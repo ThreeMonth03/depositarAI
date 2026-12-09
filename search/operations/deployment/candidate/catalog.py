@@ -624,7 +624,7 @@ def observe(binding, groups, networks, clients):
     return runtime, containers, network
 
 
-def collect(docker, projects):
+def collect(docker, projects, *, session_project=None):
     """Inspect all catalog/provider/client projects together, without filtering
     peers.
     """
@@ -633,12 +633,18 @@ def collect(docker, projects):
         "project_collision",
     )
     discovered = runtime_docker.project_inventories(
-        docker, [name for name, _networks in projects]
+        docker,
+        [name for name, _networks in projects],
+        exact_networks=(
+            {session_project: session_store.network_name(session_project)}
+            if session_project is not None
+            else {}
+        ),
     )
     inventories, expected_networks = {}, set()
     for project, owned in projects:
         ids, names = discovered[project]
-        count = 1 if project == session_store.PROJECT else 3
+        count = 1 if project == session_project else 3
         require(
             len(ids) == len(set(ids)) == count and names == owned,
             "inventory_changed",

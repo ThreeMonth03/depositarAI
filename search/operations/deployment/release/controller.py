@@ -167,6 +167,7 @@ class _Host:
             inference_images,
         )
         self.verify_inference = verify_inference
+        self.session_project = session_store.release_project(compose)
         self.compose, self.images, self.image_proof = (
             compose,
             images,
@@ -189,10 +190,12 @@ class _Host:
             expected[self.compose["name"]] = {
                 self.compose["networks"]["website"]["name"]
             }
-        if session_store.enabled(self.compose) and (
+        if self.session_project is not None and (
             clients or self.peer is not None
         ):
-            expected[session_store.PROJECT] = {session_store.NETWORK}
+            expected[self.session_project] = {
+                session_store.network_name(self.session_project)
+            }
         if self.peer is not None:
             expected[self.peer.project] = {self.peer.website}
             if self.peer.routed:
@@ -207,10 +210,19 @@ class _Host:
 
     def _inventory(self, expected):
         # One bulk read for every project keeps each snapshot at four calls.
-        found = runtime_docker.project_inventories(self.docker, list(expected))
+        project = self.session_project
+        found = runtime_docker.project_inventories(
+            self.docker,
+            list(expected),
+            exact_networks=(
+                {project: next(iter(expected[project]))}
+                if project in expected
+                else {}
+            ),
+        )
         for project, (ids, names) in found.items():
-            if project == session_store.PROJECT:
-                if len(ids) != 1 or names != {session_store.NETWORK}:
+            if project == self.session_project:
+                if len(ids) != 1 or names != expected[project]:
                     raise ReleaseError("release_session_store_unverified")
             elif project == composition.GATEWAY_PROJECT:
                 if ids != [self.peer.gateway_id] or names != expected[project]:
@@ -449,7 +461,7 @@ class _Host:
         groups, networks = snapshot or self.collect(
             clients=self.lease is not None
         )
-        if session_store.PROJECT in groups:
+        if self.session_project in groups:
             self._verify_session_store(groups, networks)
         catalog = groups[self.context["plan"]["project"]]
         execution.validate_storage_mounts(
@@ -545,8 +557,8 @@ class _Host:
         ]
         session_store.verify(
             self.compose,
-            groups[session_store.PROJECT],
-            networks[session_store.NETWORK],
+            groups[self.session_project],
+            networks[session_store.network_name(self.session_project)],
             webs,
         )
 
@@ -701,6 +713,8 @@ def _run(
     except (ReleaseError, network_pool.NetworkPoolError):
         raise
     except session_store.SessionStoreError as error:
+        if str(error) == session_store.PROJECT_COLLISION:
+            raise ReleaseError("release_session_project_collision") from None
         raise ReleaseError(*error.args) from None
     except (
         OSError,
@@ -1386,6 +1400,7 @@ def _start(
                     session_store.ensure(
                         store,
                         host.docker,
+                        project=config.session_project,
                         reserved=network_pool.ingress_reservations(config),
                     )
                 _require_operation_time(deadline, reserve=MIN_START_SECONDS)

@@ -39,6 +39,12 @@ NETWORKS = [
     "--filter",
     "name=" + PROJECT + "_",
 ]
+SESSION_PROJECT = "rehearsal_sessions"
+SESSION_CONTAINERS = [
+    *CONTAINERS[:-1],
+    "label=com.docker.compose.project=" + SESSION_PROJECT,
+]
+SESSION_NETWORKS = [*NETWORKS[:-1], "name=" + SESSION_PROJECT + "_private"]
 
 
 class FirstActivationTests(unittest.TestCase):
@@ -53,6 +59,7 @@ class FirstActivationTests(unittest.TestCase):
             pass
         self.calls, self.clients, self.timeouts = [], [], []
         self.containers = self.networks = b""
+        self.session_networks = b""
         self.fail_command = None
         self.on_command = None
 
@@ -76,13 +83,18 @@ class FirstActivationTests(unittest.TestCase):
         self.assertGreater(timeout, 0)
         self.assertLessEqual(timeout, 30)
         arguments = argv[5:]
-        self.assertIn(arguments, (CONTAINERS, NETWORKS))
+        responses = {
+            tuple(CONTAINERS): self.containers,
+            tuple(NETWORKS): self.networks,
+            tuple(SESSION_CONTAINERS): b"",
+            tuple(SESSION_NETWORKS): self.session_networks,
+        }
         self.calls.append(arguments)
         self.clients.append(client)
         self.timeouts.append(timeout)
         if self.on_command:
             self.on_command(client)
-        raw = self.containers if arguments == CONTAINERS else self.networks
+        raw = responses[tuple(arguments)]
         return subprocess.CompletedProcess(
             argv,
             1 if arguments == self.fail_command else 0,
@@ -93,7 +105,9 @@ class FirstActivationTests(unittest.TestCase):
     def invoke(self):
         with state.locked_state(self.config) as store:
             return first_activation.require_first_activation(
-                store, docker_runner=self.runner
+                store,
+                session_project=SESSION_PROJECT,
+                docker_runner=self.runner,
             )
 
     def receipt(self, index, *, operation="sync", status="staged"):
@@ -132,12 +146,15 @@ class FirstActivationTests(unittest.TestCase):
         self.assertEqual(before, self.snapshot())
         self.assertTrue(all(not path.exists() for path in self.clients))
 
-    def test_empty_gateway_inventory_uses_only_two_isolated_readonly_commands(
+    def test_empty_inventories_use_isolated_readonly_commands(
         self,
     ):
         before = self.snapshot()
         self.assertIsNone(self.invoke())
-        self.assertEqual([CONTAINERS, NETWORKS], self.calls)
+        self.assertEqual(
+            [CONTAINERS, NETWORKS, SESSION_CONTAINERS, SESSION_NETWORKS],
+            self.calls,
+        )
         self.assertEqual(1, len(set(self.clients)))
         self.assertFalse(self.clients[0].exists())
         self.assertEqual(before, self.snapshot())
@@ -251,7 +268,9 @@ class FirstActivationTests(unittest.TestCase):
             "^product_private_recovery_required$",
         ):
             first_activation.require_first_activation(
-                None, docker_runner=self.runner
+                None,
+                session_project=SESSION_PROJECT,
+                docker_runner=self.runner,
             )
         with state.locked_state(self.config) as store:
             self.config.state_root.rename(self.root / "retained")
@@ -261,7 +280,9 @@ class FirstActivationTests(unittest.TestCase):
                 "^product_private_recovery_required$",
             ):
                 first_activation.require_first_activation(
-                    store, docker_runner=self.runner
+                    store,
+                    session_project=SESSION_PROJECT,
+                    docker_runner=self.runner,
                 )
         self.assertFalse(self.calls)
 
@@ -317,7 +338,7 @@ class FirstActivationTests(unittest.TestCase):
         self.assert_rejected("product_private_gateway_inventory_unverified")
         self.assertEqual(1, len(self.calls))
 
-    def test_two_commands_share_one_thirty_second_budget(self):
+    def test_checks_share_one_thirty_second_budget(self):
         clock = [100.0]
 
         def advance(_client):
@@ -328,7 +349,13 @@ class FirstActivationTests(unittest.TestCase):
             first_activation.time, "monotonic", side_effect=lambda: clock[0]
         ):
             self.invoke()
-        self.assertEqual([30, 25], self.timeouts)
+        self.assertEqual([30, 25, 25, 25], self.timeouts)
+
+    def test_session_network_collision_blocks_first_activation(self):
+        self.session_networks = json.dumps(
+            {"Name": SESSION_PROJECT + "_private"}
+        ).encode()
+        self.assert_rejected("release_session_project_collision")
 
     def test_inventory_that_exceeds_the_deadline_is_not_a_success(self):
         clock = [100.0]

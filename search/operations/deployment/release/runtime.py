@@ -583,7 +583,9 @@ def _attachments(role, row, compose, network_ids):
     website = compose["networks"]["website"]["name"]
     expected = {website}
     if role == "web" and session_store.enabled(compose):
-        expected.add(session_store.NETWORK)
+        expected.add(
+            session_store.network_name(session_store.release_project(compose))
+        )
     attachments = row["NetworkSettings"].get("Networks")
     if (
         row["HostConfig"].get("NetworkMode") not in expected

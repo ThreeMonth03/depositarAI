@@ -64,7 +64,7 @@ class GPUHostGatherTests(unittest.TestCase):
             Path("/private/state") / session_store.DIRECTORY,
             1000,
             1000,
-            project=session_store.PROJECT,
+            project="depositar-search-sessions",
         )
         service = compose["services"][session_store.SERVICE]
         redis = container()

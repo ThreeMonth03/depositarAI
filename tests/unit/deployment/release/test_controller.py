@@ -301,7 +301,8 @@ class PrivateReleaseTests(unittest.TestCase):
 
         mock.patch.object(release, "_Host", Host).start()
 
-    def ensure_sessions(self, store, docker, *, reserved):
+    def ensure_sessions(self, store, docker, *, project, reserved):
+        self.assertEqual(project, self.config.session_project)
         self.assertEqual(store.root, self.config.state_root)
         self.assertIs(docker, self.docker)
         self.assertEqual(

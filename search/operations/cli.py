@@ -114,6 +114,7 @@ _RELEASE_CODES = frozenset(
         "release_runtime_identity_collision",
         "release_runtime_inventory_changed",
         "release_runtime_snapshot_invalid",
+        "release_session_project_collision",
         "release_session_store_unverified",
         "release_source_image_changed",
         "release_state_inventory_changed",

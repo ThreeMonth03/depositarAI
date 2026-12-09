@@ -520,7 +520,7 @@ gateway 正在路由另一個 release 時，新 release 在它旁邊啟動。舊
 #### 產品層搜尋對話儲存
 
 `start-release` 在啟動第一個相容 release 前，持有 product lock 建立獨立的
-`depositar-search-sessions` Compose project。Redis 沿用公眾入口固定 digest 的
+session Compose project，預設為 `depositar-search-sessions`。Redis 沿用公眾入口固定 digest 的
 映像，首次缺少該映像時會依 digest 拉取。Redis 只加入產品層內部 bridge，只有
 各 release 的 BFF 加入這個網路。沒有主機 port，ACL 停用預設使用者，只開放
 BFF 操作 session keys 所需的指令。密碼從 `state_root/sessions/password` 唯讀掛載。

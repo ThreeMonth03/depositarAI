@@ -17,6 +17,7 @@ from search.operations.deployment import (
     composition,
     credentials,
     runtime_docker,
+    session_store,
 )
 from search.operations.shared import private_io
 
@@ -27,6 +28,7 @@ ERROR_CODES = frozenset(
         "product_private_recovery_required",
         "product_private_receipt_capacity",
         "product_private_gateway_inventory_unverified",
+        session_store.PROJECT_COLLISION,
     }
 )
 REQUIRED_RECEIPTS = 13
@@ -97,7 +99,7 @@ def _require_local_state(store):
         raise FirstActivationError("product_private_receipt_capacity")
 
 
-def require_first_activation(store, *, docker_runner=None):
+def require_first_activation(store, *, session_project, docker_runner=None):
     """Require clean local state and an absent gateway before expensive
     work.
     """
@@ -119,7 +121,7 @@ def require_first_activation(store, *, docker_runner=None):
                     client,
                     docker_runner,
                     deadline=time.monotonic() + 30,
-                    max_commands=2,
+                    max_commands=6,
                     verify_client=verify_client,
                 )
                 containers, networks = runtime_docker.project_inventory(
@@ -129,11 +131,18 @@ def require_first_activation(store, *, docker_runner=None):
                     raise FirstActivationError(
                         "product_private_existing_activation"
                     )
+                session_store.observe_existing(
+                    docker,
+                    store.root / session_store.DIRECTORY,
+                    session_project,
+                )
                 verify_client()
             finally:
                 os.close(descriptor)
     except FirstActivationError:
         raise
+    except session_store.SessionStoreError as error:
+        raise FirstActivationError(str(error)) from None
     except (
         OSError,
         ValueError,

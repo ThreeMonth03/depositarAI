@@ -542,15 +542,20 @@ class Provider:
             projects[backend.compose["name"]] = {
                 backend.compose["networks"]["website"]["name"]
             }
-        if any(session_store.enabled(backend.compose) for backend in backends):
-            projects[session_store.PROJECT] = {session_store.NETWORK}
+        project = _session_project(backends)
+        if project is not None:
+            projects[project] = {session_store.network_name(project)}
 
         def call(arguments, *, timeout=30):
             return self.docker.call(
                 arguments, timeout=self.remaining(timeout, deadline=deadline)
             )
 
-        return collect(SimpleNamespace(call=call), list(projects.items()))
+        return collect(
+            SimpleNamespace(call=call),
+            list(projects.items()),
+            session_project=project,
+        )
 
     def check_models(
         self,
@@ -738,6 +743,16 @@ def _client(backend, groups, networks):
     }
 
 
+def _session_project(backends):
+    from search.operations.deployment import session_store
+
+    projects = {
+        session_store.release_project(backend.compose) for backend in backends
+    } - {None}
+    contract.require(len(projects) <= 1, "runtime_changed")
+    return next(iter(projects), None)
+
+
 def _verify_sessions(backends, groups, networks):
     from search.operations.deployment import session_store
 
@@ -748,10 +763,12 @@ def _verify_sessions(backends, groups, networks):
     ]
     if not shared:
         return
+    project = _session_project(backends)
+    network = session_store.network_name(project)
     contract.require(
         len({session_store.root_for(compose) for compose in shared}) == 1
-        and session_store.PROJECT in groups
-        and session_store.NETWORK in networks,
+        and project in groups
+        and network in networks,
         "runtime_changed",
     )
     webs = [
@@ -762,8 +779,8 @@ def _verify_sessions(backends, groups, networks):
     ]
     session_store.verify(
         shared[0],
-        groups[session_store.PROJECT],
-        networks[session_store.NETWORK],
+        groups[project],
+        networks[network],
         webs,
     )
 

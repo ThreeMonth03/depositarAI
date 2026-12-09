@@ -52,7 +52,7 @@ class ProviderRuntimeTests(unittest.TestCase):
 
     def test_native_release_store_is_collected_and_checked_read_only(self):
         provider, backend, groups, networks = provider_fixture(
-            shared_sessions=True
+            shared_sessions=True, session_project="rehearsal-sessions"
         )
         add_sessions(backend.compose, groups, networks)
         provider.docker = SnapshotDocker((groups, networks))
@@ -67,7 +67,7 @@ class ProviderRuntimeTests(unittest.TestCase):
             self.assertEqual(
                 proof[backend.compose["name"]], backend.expected_runtime
             )
-            peers = provider.docker.networks[session_store.NETWORK][
+            peers = provider.docker.networks["rehearsal-sessions_private"][
                 "Containers"
             ]
             peers["a" * 64] = {}

@@ -47,13 +47,14 @@ def provider_cpu_images(cpu, models):
     cpu_fixtures.reseal(cpu)
 
 
-def provider_fixture(*, shared_sessions=False):
+def provider_fixture(*, shared_sessions=False, session_project=None):
     def factory():
         return client_evidence(
             revision="6" * 40,
             api_id="d" * 64,
             image_id="sha256:" + "f" * 64,
             shared_sessions=shared_sessions,
+            session_project=session_project,
         )
 
     with patch.object(cpu_fixtures, "client_evidence", factory):

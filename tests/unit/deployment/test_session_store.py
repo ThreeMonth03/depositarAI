@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
+from search.operations.config import DEFAULT_SESSION_PROJECT
 from search.operations.deployment import session_store
 from search.operations.deployment.public_entry.profile import REDIS_IMAGE
 from search.operations.shared import private_io
@@ -23,16 +24,18 @@ IDENTITY = {
 }
 
 
-def snapshot(root, webs=()):
+def snapshot(root, webs=(), *, project=DEFAULT_SESSION_PROJECT):
     """Synthetic Docker inspections matching the Redis capability profile."""
-    profile = session_store._config(root)["services"][session_store.SERVICE]
+    compose = session_store._config(root, project)
+    profile = compose["services"][session_store.SERVICE]
+    name = compose["networks"]["private"]["name"]
     row = {
         "Id": CONTAINER,
         "Image": IDENTITY["image"],
         "RestartCount": 0,
         "Config": {
             "Labels": {
-                "com.docker.compose.project": session_store.PROJECT,
+                "com.docker.compose.project": project,
                 "com.docker.compose.service": session_store.SERVICE,
                 "com.docker.compose.oneoff": "False",
             },
@@ -67,7 +70,7 @@ def snapshot(root, webs=()):
         ],
         "NetworkSettings": {
             "Networks": {
-                session_store.NETWORK: {
+                name: {
                     "NetworkID": NETWORK_ID,
                     "Aliases": [session_store.SERVICE],
                 }
@@ -83,7 +86,7 @@ def snapshot(root, webs=()):
         },
     }
     network = {
-        "Name": session_store.NETWORK,
+        "Name": name,
         "Id": NETWORK_ID,
         "Driver": "bridge",
         "Scope": "local",
@@ -92,13 +95,13 @@ def snapshot(root, webs=()):
         "Ingress": False,
         "EnableIPv6": False,
         "Labels": {
-            "com.docker.compose.project": session_store.PROJECT,
+            "com.docker.compose.project": project,
             "com.docker.compose.network": "private",
         },
         "Containers": {CONTAINER: {}},
     }
     for web in webs:
-        attachment = web["NetworkSettings"]["Networks"][session_store.NETWORK]
+        attachment = web["NetworkSettings"]["Networks"][name]
         attachment["EndpointID"] = web["Id"]
         network["Containers"][web["Id"]] = {"EndpointID": web["Id"]}
     return [row], network
@@ -114,7 +117,10 @@ class SessionStoreTests(unittest.TestCase):
         self.store = SimpleNamespace(root=state, fd=fd)
         self.root = state / session_store.DIRECTORY
         self.release = {
-            "services": {"web": {"volumes": [session_store.web_mount(state)]}}
+            "services": {"web": {"volumes": [session_store.web_mount(state)]}},
+            "networks": {
+                "sessions": {"name": "depositar-search-sessions_private"}
+            },
         }
         self.docker = mock.Mock()
         self.docker.inspect.return_value = {"Id": IDENTITY["image"]}
@@ -243,6 +249,23 @@ class SessionStoreTests(unittest.TestCase):
             service["environment"], {"NVIDIA_VISIBLE_DEVICES": "void"}
         )
         self.assertEqual(service["restart"], "unless-stopped")
+
+    def test_foreign_state_collision_refuses_before_compose(self):
+        project = "rehearsal-sessions"
+        rows, network = snapshot(self.root / "incumbent", project=project)
+        self.docker.call.side_effect = [
+            (CONTAINER + "\n").encode(),
+            private_io.canonical({"Name": network["Name"]}),
+            private_io.canonical(rows),
+            private_io.canonical([network]),
+        ]
+        with self.assertRaisesRegex(
+            session_store.SessionStoreError,
+            "^release_session_project_collision$",
+        ):
+            session_store.ensure(self.store, self.docker, project=project)
+        self.assertEqual(self.docker.call.call_count, 4)
+        self.assertFalse((self.root / "compose.json").exists())
 
     def test_proof_refuses_unknown_network_peers_and_published_port(self):
         for kind in ("peer", "port", "image"):

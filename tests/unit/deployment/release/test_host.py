@@ -72,12 +72,15 @@ def add_sessions(compose, groups, networks):
         for row in group
         if row["Config"]["Labels"].get("com.docker.compose.service") == "web"
     ]
-    rows, network = redis_snapshot(session_store.root_for(compose), webs)
-    groups[session_store.PROJECT] = rows
-    networks[session_store.NETWORK] = network
+    project = session_store.release_project(compose)
+    rows, network = redis_snapshot(
+        session_store.root_for(compose), webs, project=project
+    )
+    groups[project] = rows
+    networks[network["Name"]] = network
 
 
-def evidence(test, *, trace_directory=None):
+def evidence(test, **release_options):
     """Align existing catalog, GPU and website fixtures to one actual topology.
 
     These are Docker inspection fixtures, not self-authenticating host
@@ -85,7 +88,7 @@ def evidence(test, *, trace_directory=None):
     receipt while every actual container/network profile is checked by the
     real validators.
     """
-    cpu = release_evidence(trace_directory=trace_directory)
+    cpu = release_evidence(**release_options)
     catalog = catalog_evidence()
     catalog_project = catalog["core_plan"]["project"]
     cpu_compose = cpu["compose"]
@@ -436,6 +439,17 @@ class SnapshotDocker:
 
 
 class ReleaseHostIntegrationTests(unittest.TestCase):
+    def test_custom_session_project_is_collected_and_bound_to_the_lease(self):
+        project = "rehearsal_sessions"
+        host, _, leased, expected, _ = evidence(self, session_project=project)
+        host.docker = SnapshotDocker(leased)
+        network = "rehearsal_sessions_private"
+        self.assertIn(network, expected["network_ids"])
+        host.docker.networks["other_" + network] = {"Name": "other_" + network}
+        host.lease = host.make_lease(host.collect(clients=True))
+        host.observe()
+        self.assertEqual(host.lease, expected)
+
     def test_baseline_to_actual_lease_proves_all_three_planes_without_mutation(
         self,
     ):

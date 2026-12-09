@@ -78,6 +78,7 @@ ERROR_CODES = frozenset(
         "update_recovery_catalog_unverified",
         model_volume.CLEANUP_FAILED,
         "inference_gpu_ownership_blocked",
+        session_store.PROJECT_COLLISION,
         OPERATION_BUSY,
         RECOVERY_REQUIRED,
     }
@@ -474,15 +475,18 @@ def _retiring_bridges(
 
 def _session_plan(config, docker, release, retiring):
     root = config.state_root / session_store.DIRECTORY
-    if not any(
-        runtime_docker.project_inventory(docker, session_store.PROJECT)
-    ):
+    project = config.session_project
+    try:
+        existing = session_store.observe_existing(docker, root, project)
+    except session_store.SessionStoreError as error:
+        raise CutoverError(str(error)) from None
+    if existing is None:
         if (root / "identity.json").exists():
             raise CutoverError("update_preflight_configuration")
         return session_store.render(
-            root, os.geteuid(), os.getegid(), project=session_store.PROJECT
+            root, os.geteuid(), os.getegid(), project=project
         )
-    rows, network = session_store._observe(docker)
+    rows, network = existing
     ids = [
         item["complete.json"]["container_ids"]["web"]
         for item in retiring
