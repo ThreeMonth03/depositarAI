@@ -6475,23 +6475,31 @@ class CalendarCommitTests(unittest.TestCase):
             self.assertIn(literal, value["message"])
 
     def test_minimum_record_count_does_not_change_requested_coverage(self):
-        for query, plan, bounds in (
+        for query, plan, bounds, count in (
             (
                 "找砂洲分布，至少 2460 筆",
                 {},
                 None,
+                "至少 2460 筆",
             ),
             (
                 "找 2022 年全年砂洲分布，至少 2460 筆",
                 {"time": {"start": "2022", "end": "2022"}, "time_op": "set"},
                 {"start": "2022-01-01", "end": "2022-12-31"},
+                "至少 2460 筆",
+            ),
+            (
+                "找 2021 年全年砂洲分布，樣本規模為 2760 個測站",
+                {"time": {"start": "2021", "end": "2021"}, "time_op": "set"},
+                {"start": "2021-01-01", "end": "2021-12-31"},
+                "樣本規模為 2760 個",
             ),
         ):
             with self.subTest(query=query):
                 value, retrieval = self.turn(query, **plan)
                 self.assertEqual("ok", value["status"], value)
                 self.assertEqual([bounds], retrieval)
-                self.assertIn("未套用的條件：至少 2460 筆。", value["notices"])
+                self.assertIn(f"未套用的條件：{count}。", value["notices"])
                 (payload,) = [
                     p
                     for op, p, _ in self.http.backend.calls
