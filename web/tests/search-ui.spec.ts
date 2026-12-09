@@ -392,7 +392,7 @@ async function verifyHeader(page: Page, width: number) {
   await link.blur();
 }
 
-test("the first clarification lets users choose a result limit and retry it", async ({
+test("a search after clarification and its retry request ten results", async ({
   page,
 }) => {
   await page.setViewportSize(viewports.mobile);
@@ -415,24 +415,21 @@ test("the first clarification lets users choose a result limit and retry it", as
   );
   await expect(page.locator(".results")).toHaveCount(0);
 
-  const limit = page.locator(".composer").getByLabel("結果數");
-  await expect(limit).toHaveValue("10");
+  await expect(page.getByLabel("結果數")).toHaveCount(0);
   await verifyLayout(page, viewports.mobile.width);
-  await limit.selectOption("20");
   await search(page, "颱風路徑");
   const alert = page.getByRole("alert");
   await expect(alert).toContainText("搜尋服務維護中，請稍後再試。");
   expect(turns).toEqual([
     { query: "只要附近的資料", top_k: 10 },
-    { query: "颱風路徑", top_k: 20 },
+    { query: "颱風路徑", top_k: 10 },
   ]);
 
-  await limit.selectOption("5");
   await alert.getByRole("button", { name: "重試這次搜尋" }).click();
   await expect(page.locator(".results")).toBeVisible();
   expect(turns).toHaveLength(3);
   expect(turns[2]).toEqual(turns[1]);
-  await expect(page.getByLabel("結果數")).toHaveValue("5");
+  await expect(page.getByLabel("結果數")).toHaveCount(0);
 });
 
 test("a whitespace-only dataset title has a visible, named link", async ({
@@ -547,9 +544,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       }
       await expect(overview(page).getByRole("link")).toHaveText(["1", "2"]);
       await expect(page.getByRole("heading", { name: title })).toBeVisible();
-      await expect(
-        page.locator(".result-note").getByLabel("結果數"),
-      ).toHaveValue("10");
+      await expect(page.getByLabel("結果數")).toHaveCount(0);
       await verifyResultBrand(page, logoPath!);
       await verifyHeader(page, viewport.width);
       const results = page.locator(".results").last();
@@ -606,7 +601,6 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await verifyLayout(page, viewport.width);
       await capture(page, prefix, "clarification");
 
-      await page.getByLabel("結果數").selectOption("20");
       await page.getByRole("button", { name: "新搜尋" }).click();
       await expect(page.getByLabel("結果數")).toHaveCount(0);
       const nextRequest = page.waitForRequest(
@@ -622,6 +616,28 @@ for (const [device, viewport] of Object.entries(viewports)) {
       ).toBeEnabled();
       await verifyLayout(page, viewport.width);
       await capture(page, prefix, "error");
+    });
+
+    test(`show more at the bottom of results: ${device} ${scheme}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+      await page.goto("/");
+      await search(page, "氣候觀測樣本");
+      const more = page.getByRole("button", { name: "顯示更多結果" });
+      const weak = page.getByRole("button", { name: /顯示.*筆關聯較弱的結果/ });
+      await expect(more).toBeVisible();
+      await verifyLayout(page, viewport.width);
+      expect((await weak.boundingBox())!.y).toBeLessThan(
+        (await more.boundingBox())!.y,
+      );
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await more.scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: `${output}/${device}-${scheme}-show-more.png`,
+        animations: "disabled",
+      });
     });
 
     test(`long description disclosure: ${device} ${scheme}`, async ({

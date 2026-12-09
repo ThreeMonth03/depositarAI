@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 import type { ConditionEdit, Reply } from "../src/api";
 import { anonymousAccess } from "./access-fixture";
 
@@ -83,6 +84,105 @@ function expectFormats(reply: Reply, include: string[], exclude: string[]) {
   else
     expect(reply.result.search?.applied_conditions?.formats ?? null).toBeNull();
 }
+
+test("show more submits one structured search and exports the expanded list", async ({
+  page,
+}) => {
+  const firstRequest = page.waitForRequest("**/api/turn");
+  const first = await firstSearch(page, "氣候觀測樣本");
+  expect((await firstRequest).postDataJSON().top_k).toBe(10);
+  await expect(page.getByLabel("結果數")).toHaveCount(0);
+  const more = page.getByRole("button", { name: "顯示更多結果" });
+  const cards = page.locator(".results").last().locator(".result-card");
+  await expect(cards).toHaveCount(10);
+  await expect(more).toBeEnabled();
+
+  const turns: unknown[] = [];
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/turn", async (route) => {
+    turns.push(route.request().postDataJSON());
+    await held;
+    await route.continue();
+  });
+
+  const expanded = await turn(page, async () => {
+    try {
+      await more.evaluate((button: HTMLButtonElement) => {
+        button.click();
+        button.click();
+      });
+      await expect(more).toBeDisabled();
+      await expect(cards).toHaveCount(10);
+    } finally {
+      release();
+    }
+  });
+  expect(expanded.result.state).toEqual(first.result.state);
+  await expect(cards).toHaveCount(20);
+  await expect(more).toHaveCount(0);
+  await expect(page.locator(".results")).toHaveCount(2);
+  await expect(page.locator(".previous-results")).not.toHaveAttribute("open");
+  expect(turns).toEqual([
+    {
+      edit: { op: "repeat" },
+      top_k: 20,
+      version: first.version,
+      timezone: expect.any(String),
+    },
+  ]);
+
+  const downloaded = page.waitForEvent("download");
+  await page.locator(".result-export > summary").click();
+  await page.getByRole("button", { name: "下載清單 JSON" }).click();
+  const saved = JSON.parse(
+    await readFile(await (await downloaded).path(), "utf8"),
+  );
+  expect(saved.metadata).toMatchObject({
+    turn_version: expanded.version,
+    requested_top_k: 20,
+  });
+  expect(
+    saved.items.map((item: { dataset_id: string }) => item.dataset_id),
+  ).toEqual(expanded.result.search!.cards.map((card) => card.dataset_id));
+  await page.unroute("**/api/turn");
+  const nextRequest = page.waitForRequest("**/api/turn");
+  await followUp(page, "只要 CSV");
+  expect((await nextRequest).postDataJSON().top_k).toBe(10);
+});
+
+test("show more belongs only to a full latest default search", async ({
+  page,
+}) => {
+  const more = page.getByRole("button", { name: "顯示更多結果" });
+  await firstSearch(page, "氣候");
+  await expect(page.locator(".result-count")).toHaveText("5");
+  await expect(more).toHaveCount(0);
+
+  await firstSearch(page, "氣候觀測樣本");
+  await expect(more).toBeVisible();
+  await followUp(page, "只要附近的資料");
+  await expect(page.locator(".clarification")).toBeVisible();
+  await expect(more).toHaveCount(0);
+});
+
+test("show more is offered once when an expanded search still returns ten", async ({
+  page,
+}) => {
+  await firstSearch(page, "氣候觀測樣本");
+  const more = page.getByRole("button", { name: "顯示更多結果" });
+  await page.route("**/api/turn", async (route) => {
+    const response = await route.fetch();
+    const reply: Reply = await response.json();
+    reply.result.search!.cards = reply.result.search!.cards.slice(0, 10);
+    await route.fulfill({ response, json: reply });
+  });
+  await turn(page, () => more.click());
+  await expect(page.locator(".result-count").last()).toHaveText("10");
+  await expect(more).toHaveCount(0);
+});
 
 test("a challenged condition edit keeps the result and selected years until re-verification", async ({
   page,

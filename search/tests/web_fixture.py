@@ -113,11 +113,11 @@ def _conversation_plan(payload):
     return PLAN.copy()
 
 
-# Reranker scores for topics that exercise relevance groups in the browser:
-# nothing relevant, or the first two results relevant and the rest weaker.
+SHOW_MORE_TOPIC = "氣候觀測樣本"
 RELEVANCE_TOPICS = {
     "火星探測影像": lambda i: -10.0 - i,
     "颱風路徑": lambda i: 5.0 - i if i < 2 else -5.0 - i,
+    SHOW_MORE_TOPIC: lambda i: 5.0 if i < 8 else -5.0,
 }
 ORDER_FALLBACK_TOPIC = "排序逾時測試"
 
@@ -240,6 +240,10 @@ def _catalog_report(payload, ids):
 
 def _catalog_fixture(operation, payload):
     if operation == "retrieve":
+        if payload["query"] == SHOW_MORE_TOPIC:
+            return report(
+                SHOW_MORE_TOPIC, 20, conditions=payload["conditions"]
+            )
         if ids := CATALOG_QUERY_IDS.get(payload["query"]):
             return _catalog_report(payload, ids)
         conditions = payload["conditions"]

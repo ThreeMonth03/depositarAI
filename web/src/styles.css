@@ -185,6 +185,7 @@ button:disabled {
 .help-link,
 .header-disclosure > summary,
 .examples button,
+.show-more-results,
 .state-notice:is(.error, .info) button {
   min-height: var(--target);
   padding-inline: var(--space-3);
@@ -196,6 +197,7 @@ button:disabled {
 }
 
 .examples button,
+.show-more-results,
 .state-notice:is(.error, .info) button {
   border-color: var(--line);
   background: var(--surface);
@@ -240,6 +242,7 @@ button:disabled {
 .header-disclosure[open] > summary,
 .help-link:hover,
 .examples button:hover:not(:disabled),
+.show-more-results:hover:not(:disabled),
 .state-notice:is(.error, .info) button:hover:not(:disabled) {
   background: var(--tint);
 }
@@ -817,14 +820,6 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
-.result-options,
-.result-limit {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  white-space: nowrap;
-}
-
 .result-duration {
   margin-inline-start: var(--space-1);
   font-size: var(--text-xs);
@@ -846,21 +841,6 @@ button:disabled {
   color: var(--accent);
   font-size: var(--text-xs);
   overflow-wrap: anywhere;
-}
-
-.composer .result-limit {
-  min-height: var(--target);
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-
-.result-limit select {
-  padding: var(--space-1) var(--space-2);
-  min-height: var(--space-8);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--ink);
 }
 
 .result-card {
@@ -977,6 +957,11 @@ button:disabled {
 
 .weak-toggle {
   margin-inline: auto;
+}
+
+.show-more-results {
+  display: block;
+  margin: var(--space-2) auto 0;
 }
 
 .resource-contexts {
