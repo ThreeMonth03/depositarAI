@@ -2306,6 +2306,7 @@ class OverviewEngine:
                     sentences=value["sentences"],
                     revision=self.settings.revision,
                     timing_ms={
+                        **value.get("timing_ms", {}),
                         "overview_model": value["model_ms"],
                         "total": round((time.monotonic() - start) * 1000, 3),
                     },

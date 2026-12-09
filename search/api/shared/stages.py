@@ -5,9 +5,25 @@ from contextvars import ContextVar
 from copy import deepcopy
 import re
 from threading import Lock
+import time
 from typing import Literal, get_args
 
 STAGE_TRACE_HEADER = "X-Search-Stages-V1"
+STAGE_METRICS_HEADER = "X-Search-Stage-Metrics-V1"
+ModelStage = Literal[
+    "conversation_plan", "conversation_translate", "conversation_overview"
+]
+ModelMetric = Literal[
+    "prompt_eval_count",
+    "eval_count",
+    "total_duration",
+    "load_duration",
+    "prompt_eval_duration",
+    "eval_duration",
+    "thinking_characters",
+    "visible_characters",
+]
+MAX_MODEL_CALLS = 32
 MAX_STAGE_BYTES = 64 * 1024
 MAX_OVERVIEW_RESPONSE_BYTES = 16 * 1024
 
@@ -90,8 +106,8 @@ current_trace = ContextVar("stage_trace", default=None)
 
 
 @contextmanager
-def capture_stages(enabled):
-    trace = StageTrace() if enabled else None
+def capture_stages(enabled, *, metrics=False):
+    trace = StageTrace(metrics=metrics) if enabled else None
     token = current_trace.set(trace)
     try:
         yield trace
@@ -103,6 +119,45 @@ def stage_status(name, status):
     trace = current_trace.get()
     if trace is not None:
         trace.mark(name, status)
+
+
+def measure_model_call(stage: ModelStage, generate, *args, **kwargs):
+    trace = current_trace.get()
+    if trace is None or not trace.metrics:
+        return generate(*args, **kwargs)
+    result = {}
+    tick = time.perf_counter()
+    try:
+        result = generate(*args, **kwargs)
+        return result
+    finally:
+        _record_model_call(
+            trace, stage, result, (time.perf_counter() - tick) * 1000
+        )
+
+
+def record_model_call(stage: ModelStage, result):
+    trace = current_trace.get()
+    if trace is not None and trace.metrics:
+        _record_model_call(trace, stage, result, None)
+
+
+def _record_model_call(trace, stage, result, elapsed):
+    result = result if isinstance(result, dict) else {}
+    counts = {
+        key: result[key]
+        for key in get_args(ModelMetric)
+        if type(result.get(key)) is int and 0 <= result[key] < 2**63
+    }
+    reported = result.get("model_http_ms")
+    if type(reported) in (int, float) and 0 <= reported < 2**63:
+        counts["model_http_ms"] = reported
+    elif elapsed is not None:
+        counts["model_http_ms"] = elapsed
+    with trace.lock:
+        calls = trace.model_calls.setdefault(stage, [])
+        if len(calls) < MAX_MODEL_CALLS:
+            calls.append(counts)
 
 
 def _candidate(identifier, score):
@@ -123,8 +178,11 @@ def _draft_sources(sources):
 class StageTrace:
     """Collect request-local evidence across the event loop and CPU workers."""
 
-    def __init__(self):
+    def __init__(self, *, metrics=False):
         self.lock = Lock()
+        self.metrics = metrics
+        self.model_calls = {}
+        self.rerank_calls = []
         self.status = dict.fromkeys(TURN_STAGES, "skipped")
         self.first_recall_failure = None
         self.recall = {"bm25": {}, "vector": {}}
@@ -214,10 +272,20 @@ class StageTrace:
                     "index_filter": self.index_filter,
                     "conditions": self.conditions,
                     "rerank": self.rerank,
+                    **(
+                        {"model_calls": self.model_calls}
+                        if self.model_calls
+                        else {}
+                    ),
+                    **(
+                        {"rerank_calls": self.rerank_calls}
+                        if self.rerank_calls
+                        else {}
+                    ),
                 }
             )
 
-    def overview_data(self, ids, status):
+    def overview_data(self, ids, status, timing=None):
         reason = self.overview_reason
         if status == "unavailable":
             reason = (
@@ -237,11 +305,24 @@ class StageTrace:
             if row["decision"] in {"kept", "metadata_fallback"}
             for source in row["sources"]
         }
+        with self.lock:
+            calls = deepcopy(self.model_calls)
+        phases = {
+            key: timing[key]
+            for key in (
+                "overview_metadata",
+                "overview_model",
+                "overview_check",
+            )
+            if self.metrics and timing and key in timing
+        }
         return {
             "status": stage_status,
             "reason": reason,
             "dataset_ids": ids,
             "input_count": self.overview_count,
+            **({"model_calls": calls} if calls else {}),
+            **({"timing_ms": phases} if phases else {}),
             "candidates": deepcopy(self.overview),
             "dataset_cited": [
                 source in cited for source in range(1, len(ids) + 1)

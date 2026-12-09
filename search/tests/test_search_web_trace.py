@@ -33,6 +33,7 @@ from search.api.shared.stages import (
     MAX_STAGE_BYTES,
     STAGE_TRACE_HEADER,
     capture_stages,
+    measure_model_call,
 )
 from search.tests.asgi_client import ASGITestClient
 from search.tests.fixtures import (
@@ -319,7 +320,9 @@ class StageBackend(LargeReplayBackend):
 
     async def call(self, operation, payload, timeout):
         if operation == "conversation_plan":
-            return {**PLAN, "formats": include("CSV")}
+            return measure_model_call(
+                operation, lambda: {**PLAN, "formats": include("CSV")}
+            )
         if operation == "rerank":
             return ranked_with_digests(
                 [
@@ -1031,6 +1034,9 @@ class ConsentedWebsiteTests(unittest.TestCase):
     def _check_observed_turn(self, event, expected):
         stages, overview = event["stages"], event["overview"]
         self.assertIsNotNone(stages)
+        (measured,) = stages["model_calls"]["conversation_plan"]
+        self.assertEqual({"model_http_ms"}, set(measured))
+        self.assertGreaterEqual(measured["model_http_ms"], 0)
         self.assertEqual("executed", stages["status"]["planning"])
         self.assertEqual("executed", stages["status"]["conditions"])
         self.assertEqual("executed", stages["status"]["rerank"])

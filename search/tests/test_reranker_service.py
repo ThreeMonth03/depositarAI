@@ -1,6 +1,7 @@
 """Wire/HTTP boundaries without GPU, downloads, or a running search stack."""
 
 import asyncio
+from contextlib import nullcontext
 import hashlib
 import http.client
 import json
@@ -19,6 +20,7 @@ from search.api.shared.backend import (
     BackendTimeout,
     LocalBackend,
 )
+from search.api.shared.stages import capture_stages
 from search.reranker import contract, model
 from search.reranker.server import InferenceSlot, Server
 
@@ -598,6 +600,27 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
                     ]
                 },
             )
+
+    async def test_each_forward_reports_real_tokens_and_elapsed_time(self):
+        del self.ranker._score_batch
+        self.ranker.torch.inference_mode = nullcontext
+        mask = Mock()
+        mask.sum.return_value.item.return_value = 17
+        self.ranker.tokenizer = Mock(return_value={"attention_mask": mask})
+        self.ranker.model = Mock()
+        logits = self.ranker.model.return_value.logits
+        logits.view.return_value.cpu.return_value.tolist.return_value = [1, 2]
+        plain = await self.rerank()
+        with (
+            capture_stages(True, metrics=True) as trace,
+            patch.object(model, "perf_counter_ns", side_effect=[0, 123]),
+        ):
+            self.assertEqual(plain, await self.rerank())
+        (row,) = trace.turn_data()["rerank_calls"]
+        self.assertEqual(
+            [{"prompt_eval_count": 17, "eval_count": 0, "eval_duration": 123}],
+            row["batches"],
+        )
 
     async def test_legacy_or_invalid_digests_leave_ranking_available(self):
         for value in (None, "invalid"):

@@ -41,6 +41,7 @@ from search.api.shared.stages import (
     MAX_OVERVIEW_RESPONSE_BYTES,
     MAX_STAGE_BYTES,
     STAGE_TRACE_HEADER,
+    STAGE_METRICS_HEADER,
 )
 from search.web.origin import validate_origin
 
@@ -267,6 +268,7 @@ class Upstream:
             NETWORK_HEADER: network,
             RERANK_REPLAY_HEADER: "1" if capture_replay else None,
             STAGE_TRACE_HEADER: "1" if capture_replay else None,
+            STAGE_METRICS_HEADER: "1" if capture_replay else None,
         }
         return await self._post(
             "/v1/turn",
@@ -296,7 +298,9 @@ class Upstream:
             OverviewResponse,
             MAX_OVERVIEW_RESPONSE_BYTES,
             35,
-            admission={STAGE_TRACE_HEADER: "1"} if capture_stages else None,
+            admission={STAGE_TRACE_HEADER: "1", STAGE_METRICS_HEADER: "1"}
+            if capture_stages
+            else None,
         )
 
     async def _post(

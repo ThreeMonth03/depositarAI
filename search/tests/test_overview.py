@@ -1852,10 +1852,19 @@ class GenerateTests(unittest.TestCase):
         planner = FakePlanner(
             {"sentences": [sentence("綠島溪流水質涵蓋 2023 年。", 2)]}
         )
-        result = overview.generate(self.payload(), planner, self.settings)
+        with (
+            patch("search.api.conversation.overview.time") as clock,
+            capture_stages(True, metrics=True) as trace,
+        ):
+            clock.perf_counter.side_effect = [1.0, 1.025, 2.0, 2.005]
+            result = overview.generate(self.payload(), planner, self.settings)
         self.assertEqual(
             {
                 "status": "ok",
+                "timing_ms": {
+                    "overview_metadata": 25.0,
+                    "overview_check": 5.0,
+                },
                 "sentences": [
                     sentence("綠島溪流水質涵蓋 2023 年。", 2),
                     sentence("資料集〈珊瑚礁魚類〉提供 CSV。", 1),
@@ -1863,6 +1872,10 @@ class GenerateTests(unittest.TestCase):
                 "model_ms": 12.5,
             },
             result,
+        )
+        calls = trace.overview_data(IDS[:2], "ok")["model_calls"]
+        self.assertEqual(
+            [{"model_http_ms": 12.5}], calls["conversation_overview"]
         )
         prompt, query, schema, think = planner.calls[0]
         self.assertEqual("low", think)

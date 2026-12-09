@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import Field, field_validator, model_validator
 
 from search.catalog.policy import CATALOG_FIELDS, CatalogField
+from search.reranker.contract import MAX_BATCH_METRICS
 
 from .schemas import StrictModel
 from .stages import (
@@ -12,6 +13,9 @@ from .stages import (
     MAX_DRAFT_SOURCES,
     MAX_OVERVIEW_CANDIDATES,
     MAX_OVERVIEW_INPUTS,
+    MAX_MODEL_CALLS,
+    ModelMetric,
+    ModelStage,
     StageName,
     TURN_STAGES,
     legacy_safe_excerpt,
@@ -46,7 +50,37 @@ class ConditionCheck(StrictModel):
     retained: bool
 
 
+Milliseconds = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+Metric = Annotated[int | float, Field(ge=0, lt=2**63)]
+ModelCalls = dict[
+    ModelStage,
+    Annotated[
+        list[dict[ModelMetric | Literal["model_http_ms"], Metric]],
+        Field(max_length=MAX_MODEL_CALLS),
+    ],
+]
+
+
+class RerankBatch(StrictModel):
+    prompt_eval_count: int = Field(ge=0, lt=2**63)
+    eval_count: Literal[0]
+    eval_duration: int = Field(ge=0, lt=2**63)
+
+
+class RerankCall(StrictModel):
+    model_http_ms: Milliseconds
+    batches: list[RerankBatch] = Field(max_length=MAX_BATCH_METRICS)
+
+
 class TurnStages(StrictModel):
+    model_calls: ModelCalls = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
+    rerank_calls: list[RerankCall] = Field(
+        default_factory=list,
+        max_length=MAX_MODEL_CALLS,
+        exclude_if=lambda value: not value,
+    )
     status: dict[StageName, Status]
     discarded_catalog_fields: list[
         Literal[CatalogField, "catalog_pairing"]
@@ -149,6 +183,13 @@ class LegacyOverviewStage(OverviewStageFields):
 
 
 class OverviewStage(OverviewStageFields):
+    model_calls: ModelCalls = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
+    timing_ms: dict[
+        Literal["overview_metadata", "overview_model", "overview_check"],
+        Milliseconds,
+    ] = Field(default_factory=dict, exclude_if=lambda value: not value)
     candidates: list[OverviewCandidate] = Field(
         max_length=MAX_OVERVIEW_CANDIDATES
     )
