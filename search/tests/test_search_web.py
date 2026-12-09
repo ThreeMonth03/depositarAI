@@ -433,6 +433,39 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(status, response.status_code, response.text)
         self.assertEqual(code, response.json()["error"]["code"])
 
+    def test_repeat_uses_committed_state_and_counts_as_one_turn(self):
+        self.store.max_turns = 2
+        self.use_conversation_engine()
+        first = self.turn(query="找氣候資料")
+        self.assertEqual(200, first.status_code, first.text)
+        session = self.store.get(self.token)
+        retrieval_text = session.retrieval_text.model_dump()
+        edit = {"op": "repeat"}
+        response = self.edit(edit, top_k=20)
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(2, response.json()["version"])
+        state = first.json()["result"]["state"]
+        self.assertEqual(state, response.json()["result"]["state"])
+        sent = self.upstream.calls[-1]
+        self.assertEqual(
+            (edit, state, 20), (sent["edit"], sent["state"], sent["top_k"])
+        )
+        self.assertEqual(retrieval_text, sent["retrieval_text"])
+        self.assert_edit_error(edit, "turn_limit", status=410, version=2)
+        self.assertEqual(2, len(self.upstream.calls))
+
+    def test_repeat_rejects_extra_fields_and_requires_a_committed_topic(self):
+        edit = {"op": "repeat"}
+        self.assert_edit_error(edit, "invalid_condition_edit", version=0)
+        self.assertEqual(200, self.turn().status_code)
+        for fields in ({"id": "extra"}, {"value": {}}, {"top_k": 20}):
+            with self.subTest(fields=fields):
+                self.assert_edit_error(
+                    {**edit, **fields}, "invalid_condition_edit"
+                )
+        self.assertEqual(1, len(self.upstream.calls))
+        self.assertEqual(1, self.store.get(self.token).version)
+
     def test_condition_ids_are_session_and_turn_bound(self):
         initial = json.loads(self.turn().headers["X-Search-Condition-Tools"])[
             "ids"

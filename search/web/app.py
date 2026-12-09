@@ -40,6 +40,7 @@ from search.api.conversation.contract import (
     MAX_CONDITION_YEAR,
     MAX_FORMAT_VALUES,
     MIN_CONDITION_YEAR,
+    RepeatCondition,
     SetCondition,
     TurnRequest,
 )
@@ -100,7 +101,7 @@ class ChooseById(StrictModel):
 
 class UserConditionTurn(TurnSettings):
     edit: Annotated[
-        RemoveById | UpdateById | AddCondition | ChooseById,
+        RemoveById | UpdateById | AddCondition | ChooseById | RepeatCondition,
         Field(discriminator="op"),
     ]
 
@@ -123,7 +124,7 @@ def _user_turn(data):
 
 
 def _condition_edit(edit, ids):
-    if isinstance(edit, AddCondition):
+    if isinstance(edit, (AddCondition, RepeatCondition)):
         return edit.model_dump()
     group = next((kind for kind, key in ids.items() if key == edit.id), None)
     if (

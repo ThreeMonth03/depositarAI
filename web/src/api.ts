@@ -180,7 +180,8 @@ export type ConditionEdit =
   | { op: "remove"; id: string }
   | { op: "update"; id: string; value: ConditionValue }
   | { op: "add"; value: ConditionValue }
-  | { op: "choose"; id: string };
+  | { op: "choose"; id: string }
+  | { op: "repeat" };
 
 export type Reply = {
   condition_tools?: ConditionTools | null;

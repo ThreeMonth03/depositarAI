@@ -43,6 +43,9 @@ import {
   takeVerificationText,
 } from "./verification";
 
+export const DEFAULT_RESULT_LIMIT = 10;
+const EXPANDED_RESULT_LIMIT = 20;
+
 export type OverviewView =
   | { state: "loading" }
   | { state: "ready"; sentences: OverviewSentence[] }
@@ -54,6 +57,7 @@ export type SearchMessage = {
   role: "user" | "assistant";
   text: string;
   result?: TurnResult;
+  requestedTopK?: number;
   conditionTools?: ConditionTools | null;
   exportSnapshot?: ResultExportSnapshot | null;
   overview?: OverviewView;
@@ -76,7 +80,7 @@ type Verification = {
 };
 type SearchNotice = { message: string; tone: "error" | "info" };
 
-export function useSearchSession(topK: number, showHelp: boolean) {
+export function useSearchSession(showHelp: boolean) {
   const [messages, setMessages] = useState<SearchMessage[]>([]);
   const [isRunning, setRunning] = useState(false);
   const [waiting, setWaiting] = useState<TurnWait | null>(null);
@@ -512,7 +516,9 @@ export function useSearchSession(topK: number, showHelp: boolean) {
     const ownerGeneration = generation.current;
     // A newer attempt invalidates status responses from an earlier turn.
     const turnTraceGeneration = ++traceGeneration.current;
-    const requestedTopK = retry?.topK ?? topK;
+    const requestedTopK =
+      retry?.topK ??
+      (edit?.op === "repeat" ? EXPANDED_RESULT_LIMIT : DEFAULT_RESULT_LIMIT);
     const recoveryAttempts = retry?.recoveryAttempts ?? [];
     let current = session.current;
     let submission = retry?.submission;
@@ -637,6 +643,7 @@ export function useSearchSession(topK: number, showHelp: boolean) {
             ? resultSummary(reply.result.search)
             : reply.result.message,
           result: reply.result,
+          requestedTopK,
           conditionTools: reply.condition_tools,
           exportSnapshot,
           ...(cited ? { overview: { state: "loading" as const } } : {}),

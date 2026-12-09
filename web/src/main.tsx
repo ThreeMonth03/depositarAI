@@ -8,7 +8,7 @@ import {
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
 import type { AppendMessage, ThreadMessageLike } from "@assistant-ui/react";
-import { useSearchSession } from "./search/session";
+import { DEFAULT_RESULT_LIMIT, useSearchSession } from "./search/session";
 import type { SearchMessage } from "./search/session";
 import { Results, TurnNotice } from "./search-results";
 import { RetryCountdown, SearchProgress } from "./search-progress";
@@ -17,8 +17,6 @@ import { SearchHelp, useHelpNavigation } from "./search-help";
 import { TraceChoice } from "./trace-choice";
 import searchSymbol from "./assets/search-symbol.svg?no-inline";
 import "./styles.css";
-
-const DEFAULT_RESULT_LIMIT = 10;
 
 const convertMessage = (message: SearchMessage): ThreadMessageLike => ({
   id: message.id,
@@ -44,7 +42,6 @@ const examples = [
 function SearchApp() {
   const { showHelp, helpPath, helpLink, openHelp, returnToSearch } =
     useHelpNavigation();
-  const [topK, setTopK] = useState(DEFAULT_RESULT_LIMIT);
   const [openResults, setOpenResults] = useState<Set<string>>(() => new Set());
   const {
     messages,
@@ -81,11 +78,7 @@ function SearchApp() {
     editConditions,
     recheckAccess,
     retryOverview,
-  } = useSearchSession(topK, showHelp);
-
-  useEffect(() => {
-    setTopK(DEFAULT_RESULT_LIMIT);
-  }, [epoch]);
+  } = useSearchSession(showHelp);
 
   // The input is disabled during a turn, which drops keyboard focus to <body>.
   // Return it only if the user submitted from the input and nothing else took it.
@@ -149,20 +142,6 @@ function SearchApp() {
     verification?.phase === "leaving" ||
     access !== "ready";
   const hasConversation = messages.length > 0;
-  const resultLimit = (
-    <label className="result-limit">
-      結果數
-      <select
-        value={topK}
-        disabled={composerDisabled}
-        onChange={(event) => setTopK(Number(event.target.value))}
-      >
-        {[5, 10, 20].map((k) => (
-          <option key={k}>{k}</option>
-        ))}
-      </select>
-    </label>
-  );
   // Announce the clarification and its condition status together.
   const latest = messages[messages.length - 1];
   const conditionTurn = newestFirst.find(
@@ -359,10 +338,12 @@ function SearchApp() {
                                     }
                                   : undefined
                               }
-                              controls={
-                                source.id === latestResultId
-                                  ? resultLimit
-                                  : undefined
+                              showMore={
+                                source.id === conditionTurn?.id &&
+                                source.result.status === "ok" &&
+                                source.requestedTopK === DEFAULT_RESULT_LIMIT &&
+                                source.result.search?.cards.length ===
+                                  DEFAULT_RESULT_LIMIT
                               }
                             />
                           )
@@ -411,7 +392,6 @@ function SearchApp() {
                     maxLength={512}
                     disabled={composerDisabled}
                   />
-                  {hasConversation && !latestResultId && resultLimit}
                   <ComposerPrimitive.Send
                     disabled={composerDisabled}
                     aria-label="送出搜尋"
