@@ -18,7 +18,14 @@ from pathlib import Path
 from unittest import mock
 
 from search.api.shared.catalog import catalog_languages
-from search.catalog.build import builder, cli, identity, policy, storage
+from search.catalog.build import (
+    builder,
+    cli,
+    identity,
+    normalize,
+    policy,
+    storage,
+)
 from search.catalog.bundle import (
     DOCUMENTS_NAME,
     CatalogBundle,
@@ -326,6 +333,76 @@ class CatalogBundleTests(unittest.TestCase):
         CatalogBundle.load(
             path, expected_manifest_sha256=result["manifest_sha256"]
         )
+
+    def test_cjk_file_whitespace_is_removed_between_supported_characters(self):
+        cases = (
+            ("澎 \t\n\u3000湖 縣", "澎湖縣"),
+            ("㐀 \uf900 \U00020000", "㐀\uf900\U00020000"),
+            ("気 象 \nデー タ", "気象データ"),
+            ("か \tカ ㄅ ㆠ", "かカㄅㆠ"),
+            ("「 觀 測 、 資料 」 ，", "「觀測、資料」，"),
+            (
+                " PDF \t觀 測 \n2023 年 English ",
+                " PDF \t觀測 \n2023 年 English ",
+            ),
+            ("水 \n， 英文 A 語 ５ 號 !", "水，英文 A 語 ５ 號 !"),
+        )
+        for value, expected in cases:
+            with self.subTest(value=value):
+                cleaned = normalize.join_cjk_file_text(value)
+                self.assertEqual(expected, cleaned)
+                self.assertEqual(
+                    cleaned, normalize.join_cjk_file_text(cleaned)
+                )
+
+    def test_cjk_file_whitespace_preserves_hangul_word_boundaries(self):
+        cases = (
+            "서울 대기 질 데이터",
+            " 서울 \t\n대기\u3000질  데이터 ",
+            "서울 大氣 데이터",
+            "ᄒ ᅡ",
+            "ㅎ ㅏ",
+            "\ua960 \ua961",
+            "\ud7b0 \ud7b1",
+        )
+        for value in cases:
+            with self.subTest(value=value):
+                self.assertEqual(value, normalize.join_cjk_file_text(value))
+
+    def test_resource_text_normalization_preserves_metadata_and_csv_columns(
+        self,
+    ):
+        dataset = _dataset()
+        dataset.update(
+            title="水 資源",
+            notes="監 測說明",
+            tags=[{"name": "水 文"}],
+        )
+        dataset["resources"][0].update(id=RESOURCE_UUID, name="監 測檔")
+        entry = _resource_enrichment(columns=["水 \t位", "測\u3000站"])
+        entry["context"]["name"] = "監 測檔"
+        result = builder.build_bundle(
+            self.write_jsonl([dataset]),
+            self.output,
+            resource_context={UUID_1: [entry]},
+        )
+        path = Path(result["bundle_path"])
+        document = self.read_jsonl(path / DOCUMENTS_NAME)[0]
+        corpus = self.read_jsonl(path / "corpus.v2.jsonl.gz")[0]
+        for field in ("title", "notes", "tags"):
+            with self.subTest(field=field):
+                expected = {
+                    "title": "水 資源",
+                    "notes": "監 測說明",
+                    "tags": ["水 文"],
+                }[field]
+                self.assertEqual(expected, corpus[field])
+                self.assertEqual(expected, document[field])
+        self.assertEqual("監 測檔", corpus["resources"][0]["name"])
+        context = document["resource_context"][0]
+        self.assertEqual("監 測檔", context["name"])
+        self.assertEqual(["水位", "測站"], context["columns"])
+        self.assertIn("水位 測站", document["content"])
 
     def test_resource_selection_rejects_unknown_dataset_resource_or_format(
         self,
