@@ -18,6 +18,7 @@ from search.serialization import strict_json
 from ..retrieval.engine import _chinese
 from search.catalog.query import MAX_ALTERNATES
 from ..shared.model_transport import ModelTransport
+from ..shared.stages import measure_model_call
 
 PROMPT = (
     "Translate a dataset search phrase into Traditional Chinese as used in "
@@ -195,7 +196,9 @@ def generate(payload, planner=None):
     topic = checked_query(payload["topic"])
     chinese = needs_translation(topic)
     planner = planner or LocalPlanner(ModelTransport("answer", keep_alive=-1))
-    result = planner.generate(
+    result = measure_model_call(
+        "conversation_translate",
+        planner.generate,
         PROMPT if chinese else ENGLISH_PROMPT,
         json.dumps({"topic": topic}, ensure_ascii=False),
         SCHEMA if chinese else ENGLISH_SCHEMA,

@@ -29,6 +29,15 @@ BM25 和向量各保存每個查詢說法的原生候選與分數，用說法序
 期限與容量。第 7 版的 `overview.dataset_ids` 記錄模型輸入順序，`dataset_cited`
 逐筆記錄是否出現在最終引文。沒有送出摘要請求的輪次顯示 `skipped`。
 
+第 7 版的選填數字量測由 BFF 在擷取時啟用。研究 runner 可在私有 API 請求同時帶
+`X-Search-Stages-V1: 1` 和 `X-Search-Stage-Metrics-V1: 1`，從 `stage_trace`
+讀取同樣的欄位。少了量測欄位表示當次沒有該觀測。
+`model_calls` 依操作分組，保留同一操作的呼叫順序（包括重試）。Ollama 的 token
+計數與原生奈秒耗時原樣記錄。思考和可見輸出各記字元數，生成 token 數是模型回報的總數。
+`rerank_calls` 逐次保留 HTTP 耗時（毫秒），並在 `batches` 記錄每次模型 forward 的
+非 padding token 數及含 logits 回傳 CPU 的耗時（奈秒）。重排只評分，生成 token 數為 0。
+摘要的 `timing_ms` 包含 metadata 準備、模型 HTTP 呼叫與 `checked_sentences` 的毫秒耗時。
+
 `overview.candidates` 每筆只保存引用序號和判定碼。每句最多保存前 12 個引用位置，
 其中整數 1 至 5 原樣保留，其餘值以 null 表示。每輪最多保留 12 筆候選及備援紀錄，
 `input_count` 是模型候選總數。判讀時依輸入順序找資料集的引用序號，再查看對應候選。

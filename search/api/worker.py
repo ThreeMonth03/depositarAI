@@ -1,6 +1,7 @@
 """Single bounded operation; model text and exceptions never leave it."""
 
 import json
+import time
 
 from search.scope import OllamaScopeClassifier
 from search.model_policy import (
@@ -12,6 +13,8 @@ from search.model_policy import (
 from search.reranker.contract import (
     DEADLINE_HEADER,
     MAX_RESPONSE_BYTES,
+    MAX_BATCH_METRICS,
+    METRICS_HEADER,
     MODEL_REVISION,
     REQUEST_DEADLINE_S,
     reranker_digests,
@@ -29,6 +32,7 @@ from .shared.backend import (
     current_deadline,
 )
 from .shared.catalog import sealed_bundle
+from .shared.stages import current_trace, MAX_MODEL_CALLS
 from search.transport.http import HTTPRequest, UrllibTransport
 
 
@@ -41,6 +45,7 @@ def run(operation, payload, settings):
         _, passages = validate_request(payload)
         url = service_address("reranker", 8001) + "/rerank"
         deadline = current_deadline.get() or CallDeadline(REQUEST_DEADLINE_S)
+        tick = time.perf_counter()
         try:
             response = UrllibTransport(on_connect=deadline.bind_socket).send(
                 HTTPRequest(
@@ -59,6 +64,7 @@ def run(operation, payload, settings):
             )
         except TimeoutError:
             raise BackendTimeout("reranker deadline exceeded") from None
+        _record_rerank_metrics(response, url, tick)
         deadline.remaining()
         value = _rerank_reply(response, url)
         validate_order(value, len(passages))
@@ -92,6 +98,49 @@ def _rerank_reply(response, url):
     if response.status == 504 and value == {"error": "timeout"}:
         raise BackendTimeout("reranker deadline exceeded")
     raise ValueError("reranker unavailable")
+
+
+def _record_rerank_metrics(response, url, tick):
+    trace = current_trace.get()
+    if trace is None or not trace.metrics:
+        return
+    elapsed = (time.perf_counter() - tick) * 1000
+    batches = _rerank_batch_metrics(response, url)
+    with trace.lock:
+        if len(trace.rerank_calls) < MAX_MODEL_CALLS:
+            trace.rerank_calls.append(
+                {"model_http_ms": elapsed, "batches": batches}
+            )
+
+
+def _rerank_batch_metrics(response, url):
+    if response.url != url:
+        return []
+    headers = [
+        value
+        for key, value in response.headers
+        if key.lower() == METRICS_HEADER.lower()
+    ]
+    if len(headers) != 1 or len(headers[0]) > MAX_RESPONSE_BYTES:
+        return []
+    try:
+        rows = strict_json(headers[0].encode())
+    except (ValueError, RecursionError):
+        return []
+    if type(rows) is not list or len(rows) > MAX_BATCH_METRICS:
+        return []
+    return [
+        {"prompt_eval_count": count, "eval_count": 0, "eval_duration": ns}
+        for count, ns in filter(_valid_batch_metrics, rows)
+    ]
+
+
+def _valid_batch_metrics(row):
+    return (
+        type(row) is list
+        and len(row) == 2
+        and all(type(value) is int and 0 <= value < 2**63 for value in row)
+    )
 
 
 def _ready(settings):

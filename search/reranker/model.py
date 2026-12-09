@@ -3,9 +3,11 @@
 import hashlib
 from collections import deque
 from contextlib import nullcontext
+from contextvars import ContextVar
 from math import ceil
 from pathlib import Path
 import time
+from time import perf_counter_ns
 
 from .contract import INFERENCE_BUDGET_S, MODEL_SHA256, prompt, rank_scores
 
@@ -16,6 +18,7 @@ BATCH_COLD_START_S = 0.75
 BATCH_MIN_ESTIMATE_S = 0.05
 BATCH_MAX_ESTIMATE_S = 3.0
 REQUEST_PROBE_INTERVAL_S = 30
+batch_metrics = ContextVar("reranker_batch_metrics", default=None)
 
 MODEL_HASHES = {
     "model.safetensors": MODEL_SHA256,
@@ -107,15 +110,25 @@ class Ranker:
             return_tensors="pt",
         )
         _require_time(deadline)
+        metrics = batch_metrics.get()
+        mask = batch["attention_mask"] if metrics is not None else None
         batch = {key: value.to("cuda:0") for key, value in batch.items()}
         _require_time(deadline)
-        with self.torch.inference_mode():
-            return (
-                self.model(**batch, use_cache=False)
-                .logits.view(-1)
-                .cpu()
-                .tolist()
-            )
+        tick = perf_counter_ns() if hasattr(mask, "sum") else None
+        try:
+            with self.torch.inference_mode():
+                return (
+                    self.model(**batch, use_cache=False)
+                    .logits.view(-1)
+                    .cpu()
+                    .tolist()
+                )
+        finally:
+            if tick is not None:
+                elapsed = perf_counter_ns() - tick
+                count = mask.sum().item()
+                if type(count) is int:
+                    metrics.append([count, elapsed])
 
     def _estimate_batch(self, size, now):
         times = self._batch_times.get(size)

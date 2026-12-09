@@ -43,6 +43,7 @@ from ..shared.stages import (
     MAX_OVERVIEW_RESPONSE_BYTES,
     MAX_STAGE_BYTES,
     STAGE_TRACE_HEADER,
+    STAGE_METRICS_HEADER,
     capture_stages,
 )
 from ..shared.middleware import (
@@ -231,7 +232,9 @@ def _attach_stages(response, trace, payload):
         if isinstance(payload, OverviewRequest):
             stages = OverviewStage.model_validate(
                 trace.overview_data(
-                    payload.dataset_ids, response.data["status"]
+                    payload.dataset_ids,
+                    response.data["status"],
+                    response.data["timing_ms"],
                 )
             ).model_dump()
             limit = MAX_OVERVIEW_RESPONSE_BYTES
@@ -270,7 +273,8 @@ class SlotSearch(PrivateView):
         except ValidationError:
             return error_response(422, request_id)
         with capture_stages(
-            request.headers.get(STAGE_TRACE_HEADER) == "1"
+            request.headers.get(STAGE_TRACE_HEADER) == "1",
+            metrics=request.headers.get(STAGE_METRICS_HEADER) == "1",
         ) as trace:
             try:
                 value = await self.run(payload, request_id, keys)

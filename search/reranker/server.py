@@ -18,10 +18,12 @@ import threading
 import time
 
 from search.serialization import strict_json
+from .model import batch_metrics
 from .contract import (
     DEADLINE_HEADER,
     LOCK_WAIT_S,
     MAX_REQUEST_BYTES,
+    METRICS_HEADER,
     MODEL_DIGEST_HEADER,
     MODEL_REVISION,
     MODEL_SHA256,
@@ -132,7 +134,7 @@ class Handler(BaseHTTPRequestHandler):
     def send_error(self, code, message=None, explain=None):
         self.reply(code, {"error": "invalid_request"})
 
-    def reply(self, status, value, *, ranking=False):
+    def reply(self, status, value, *, ranking=False, metrics=None):
         body = json.dumps(value, allow_nan=False).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
@@ -142,6 +144,8 @@ class Handler(BaseHTTPRequestHandler):
         if ranking:
             self.send_header(MODEL_DIGEST_HEADER, MODEL_SHA256)
             self.send_header(PROMPT_DIGEST_HEADER, PROMPT_SHA256)
+        if metrics:
+            self.send_header(METRICS_HEADER, json.dumps(metrics))
         self.end_headers()
         self.wfile.write(body)
         self.close_connection = True
@@ -205,8 +209,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(504, {"error": "timeout"})
         except (ValueError, UnicodeError, RecursionError, OSError):
             return self.reply(400, {"error": "invalid_request"})
-        status, value = self._rank_before(query, passages, deadline)
-        self.reply(status, value, ranking=status == 200)
+        metrics = []
+        token = batch_metrics.set(metrics)
+        try:
+            status, value = self._rank_before(query, passages, deadline)
+        finally:
+            batch_metrics.reset(token)
+        self.reply(status, value, ranking=status == 200, metrics=metrics)
 
     def _rank_before(self, query, passages, deadline):
         started = False
