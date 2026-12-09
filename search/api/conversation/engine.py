@@ -14,6 +14,7 @@ from pydantic import Field, ValidationError
 
 from search.catalog.errors import BundleError
 from search.catalog.policy import CATALOG_FIELDS
+from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.clock import normalize_context
 from search.planning.predicates import (
     MAX_DAY,
@@ -1712,17 +1713,33 @@ def _limit_plan(plan, request, limits):
     return plan
 
 
-def _repeat_rejected_search(plan, request, scope_search):
-    previous = request.previous_search
+async def _override_rejected_search(
+    plan, request, scope_search, found, translate
+):
     if not (
         scope_search
-        and request.state.topic
-        and previous is not None
-        and previous.query == _state_query(request.state)
         and isinstance(plan, TurnResponse)
         and plan.status == "rejected"
         and plan.reason == "off_topic"
     ):
+        return None
+    if request.state.topic:
+        return _repeat_rejected_search(request)
+    search = TurnPlan(
+        action="new_search",
+        topic=request.query,
+        time_op="keep",
+        time=None,
+        formats="keep",
+        reason="none",
+    )
+    search, english = await _translated_plan(request, search, found, translate)
+    return search, english, None, (), None
+
+
+def _repeat_rejected_search(request):
+    previous = request.previous_search
+    if previous is None or previous.query != _state_query(request.state):
         return None
     repeat = TurnPlan(
         action="refine",
@@ -1789,8 +1806,10 @@ async def _plan(
             request,
             limits,
         )
-        if repeat := _repeat_rejected_search(plan, request, scope_search):
-            return repeat
+        if override := await _override_rejected_search(
+            plan, request, scope_search, found, translate
+        ):
+            return override
         plan = _checked_model_clear(plan, original, waived, response)
     sources = _format_sources(
         original, inputs[0], answered=confirmed is not None or waived
@@ -1821,7 +1840,8 @@ async def _plan(
 
 def _state_query(state):
     if state.unapplied_time:
-        return state.topic + " " + state.unapplied_time.text
+        suffix = " " + state.unapplied_time.text
+        return state.topic[: MAX_QUERY_CHARS - len(suffix)].rstrip() + suffix
     return state.topic
 
 

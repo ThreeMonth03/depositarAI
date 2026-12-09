@@ -1177,7 +1177,7 @@ class InvalidCatalogCondition(ValueError):
 
 
 class SearchState(CatalogConditions):
-    topic: str = Field(default="", max_length=256)
+    topic: str = Field(default="", max_length=512)
     time: Interval | None = None
     formats: FormatCondition | None = None
     extensions: ExtensionCondition | None = None
@@ -1446,7 +1446,7 @@ Clarification = (
 
 class TurnPlan(StrictModel):
     action: Literal["new_search", "refine", "clarify", "reject"]
-    topic: str | None = Field(max_length=256)
+    topic: str | None = Field(max_length=512)
     # The searched topic in Chinese when it is written in another language,
     # for ranking Chinese metadata. The turn translates it after planning
     # if the planner did not supply it. Defaults to None so that recorded
@@ -1559,6 +1559,7 @@ class TurnPlan(StrictModel):
 class PlannerTurnPlan(TurnPlan):
     """A compiled reply uses only the formats supported by text planning."""
 
+    topic: str | None = Field(max_length=256)
     formats: Literal["keep", "clear"] | FormatEdit
 
 

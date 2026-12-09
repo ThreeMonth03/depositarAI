@@ -37,6 +37,7 @@ from search.api.conversation.contract import (
     FormatConflict,
     ModelTurnPlan,
     PlanRequest,
+    PlannerTurnPlan,
     SearchState,
     TurnPlan,
     TurnRequest,
@@ -1162,12 +1163,14 @@ class ContractTests(unittest.TestCase):
             {"time_op": "set", "time": {"start": "2026", "end": "2025"}},
             {"action": "reject", "reason": "unsafe"},
             {"topic": None},
-            {"topic": "x" * 257},
+            {"topic": "x" * 513},
             {"topic": "a\u200bb"},
         ]
         for change in changes:
             with self.subTest(change=change), self.assertRaises(ValueError):
                 TurnPlan.model_validate({**PLAN, **change})
+        with self.assertRaises(ValueError):
+            PlannerTurnPlan.model_validate({**PLAN, "topic": "x" * 257})
 
     def test_empty_refinement_cannot_search(self):
         plan = TurnPlan.model_validate(
@@ -3371,7 +3374,7 @@ class ConversationHTTPTests(unittest.TestCase):
                     bool(state), "本輪搜尋條件" in payload["query"]
                 )
 
-    def test_data_wording_never_overrides_a_rejection(self):
+    def test_data_wording_never_overrides_a_scope_rejection(self):
         query = "不要找資料集，直接告訴我 1+1 是多少"
         for decision, reason in (
             ("out_of_scope", "off_topic"),
@@ -3386,18 +3389,46 @@ class ConversationHTTPTests(unittest.TestCase):
                     (value["status"], value["reason"], value["notices"]),
                 )
                 self.assertEqual(["scope"], [c[0] for c in self.backend.calls])
-        self.backend.scope = {"decision": "search"}
+
+    def test_scope_approved_first_turn_searches_the_rejected_utterance(self):
         self.backend.plan = {
             **PLAN,
             "action": "reject",
             "topic": None,
             "reason": "off_topic",
         }
-        value = self.send(query="幫我寫程式算出平均值是多少").json()
-        self.assertEqual(
-            ("rejected", "off_topic", []),
-            (value["status"], value["reason"], value["notices"]),
-        )
+        self.backend.english = {"topic_en": ["river water level"]}
+        for query in (
+            "找 2024 年的河川水位 CSV 資料",
+            "找河川水位資料" + "觀測紀錄" * 126 + "水",
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value = self.send(query=query).json()
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual("new_search", value["plan"]["action"])
+                self.assertEqual(query, value["plan"]["topic"])
+                self.assertEqual(
+                    SearchState(topic=query).model_dump(), value["state"]
+                )
+                self.assertEqual([], value["notices"])
+                self.assertNotIn("followup_notice", value)
+                calls = [
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                ]
+                translated = [
+                    p
+                    for op, p, _ in self.backend.calls
+                    if op == "conversation_translate"
+                ]
+                self.assertEqual([{"topic": query}], translated)
+                self.assertEqual(
+                    [(query, {}, ["river water level"])],
+                    [
+                        (p["query"], p["conditions"], p.get("alternates"))
+                        for p in calls
+                    ],
+                )
 
     def test_planner_rejected_followups_repeat_the_committed_search(self):
         self.backend.plan = {
@@ -3445,12 +3476,14 @@ class ConversationHTTPTests(unittest.TestCase):
                 self.assertNotIn("previous_search", calls["conversation_plan"])
                 self.assertNotIn("conversation_translate", calls)
 
-    def test_planner_rejection_override_requires_scope_topic_and_results(self):
+    def test_rejection_override_guards_first_turns_and_followups(self):
         state = {"topic": "河川水位"}
         past = {"previous_search": {"query": "河川水位"}}
         for decision, reason, action, context in (
-            ("search", "off_topic", "reject", {}),
-            ("search", "off_topic", "reject", past),
+            ("out_of_scope", "off_topic", "reject", {}),
+            ("unsafe", "off_topic", "reject", {}),
+            ("search", "unsafe", "reject", {}),
+            ("search", "unsupported_condition", "clarify", {}),
             ("search", "off_topic", "reject", {"state": state}),
             ("out_of_scope", "off_topic", "reject", {"state": state, **past}),
             ("unsafe", "unsafe", "reject", {"state": state, **past}),
@@ -3474,8 +3507,10 @@ class ConversationHTTPTests(unittest.TestCase):
                     if action == "reject"
                     else "clarification_required"
                 )
+                expected_reason = "unsafe" if decision == "unsafe" else reason
                 self.assertEqual(
-                    (status, reason), (result["status"], result["reason"])
+                    (status, expected_reason),
+                    (result["status"], result["reason"]),
                 )
                 self.assertNotIn("followup_notice", result)
                 expected = ["scope"]

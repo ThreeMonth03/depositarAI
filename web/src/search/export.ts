@@ -205,7 +205,7 @@ function catalogConditions(
 
 function state(value: SearchState): SearchState {
   return {
-    topic: text(value.topic, 256),
+    topic: text(value.topic, 512),
     time:
       value.time === null
         ? null
