@@ -722,6 +722,12 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+.transcript-action {
+  margin: 0 0 var(--space-4);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
 .turn-notice {
   color: var(--ink);
   margin: var(--space-2) 0 0;

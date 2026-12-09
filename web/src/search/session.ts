@@ -57,6 +57,7 @@ export type SearchMessage = {
   role: "user" | "assistant";
   text: string;
   result?: TurnResult;
+  expandedResults?: boolean;
   requestedTopK?: number;
   conditionTools?: ConditionTools | null;
   exportSnapshot?: ResultExportSnapshot | null;
@@ -509,7 +510,9 @@ export function useSearchSession(showHelp: boolean) {
     maintenanceDraft.current = null;
     setVerification(null);
     const attemptId =
-      retry && !retry.freshSession ? null : String(++nextMessageId.current);
+      edit?.op === "repeat" || (retry && !retry.freshSession)
+        ? null
+        : String(++nextMessageId.current);
     if (attemptId) {
       setMessages((prev) => [...prev, { id: attemptId, role: "user", text }]);
     }
@@ -643,6 +646,8 @@ export function useSearchSession(showHelp: boolean) {
             ? resultSummary(reply.result.search)
             : reply.result.message,
           result: reply.result,
+          expandedResults:
+            edit?.op === "repeat" && reply.result.status === "ok",
           requestedTopK,
           conditionTools: reply.condition_tools,
           exportSnapshot,

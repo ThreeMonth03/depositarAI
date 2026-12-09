@@ -769,6 +769,22 @@ for (const [device, viewport] of Object.entries(viewports)) {
         path: `${output}/${device}-${scheme}-show-more.png`,
         animations: "disabled",
       });
+
+      await more.click();
+      await expect(page.locator(".result-count").last()).toHaveText("20");
+      await expect(
+        page.getByText("已顯示更多結果", { exact: true }),
+      ).toBeVisible();
+      await expect(page.locator(".message.user")).toHaveText([
+        "你的搜尋氣候觀測樣本",
+      ]);
+      const previous = page.locator(".previous-results");
+      await expect(previous.locator("summary")).toHaveText(
+        "查看這次的 10 筆結果",
+      );
+      await expect(previous).not.toHaveAttribute("open");
+      await verifyLayout(page, viewport.width);
+      await capture(page, `${device}-${scheme}`, "results-expanded");
     });
 
     test(`long description disclosure: ${device} ${scheme}`, async ({

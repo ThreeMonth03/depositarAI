@@ -274,6 +274,9 @@ function SearchApp() {
                       <MessagePrimitive.Root
                         className={`message ${message.role}${needsInput ? " state-notice clarification" : ""}`}
                       >
+                        {source?.expandedResults && (
+                          <p className="transcript-action">已顯示更多結果</p>
+                        )}
                         {source?.text && (
                           <div className="message-label">
                             {message.role === "user"
