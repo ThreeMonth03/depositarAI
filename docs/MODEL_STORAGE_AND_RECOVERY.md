@@ -95,9 +95,12 @@ python3 scripts/prepare_search_models.py verify --destination "$api_model_root"
 ```
 
 下載中斷時，使用同一目錄重跑對應的 `fetch`。通過重新核對的 blob 會跳過，未完成
-的 blob 會從頭下載。若目錄內已有摘要或大小不符的檔案，保留該目錄供診斷，改用
-新的私有目錄重試。若官方 Registry 無法供應固定摘要或回傳的 blob 核對失敗，停止
-模型準備並保留錯誤資訊。
+的 blob 會從頭下載。沿用手動準備的快取時，`blobs` 與 `manifests` 下的每層既有
+目錄也要由操作者擁有，且使用 `0700`。`doctor` 通過的目錄可能仍不符合 `fetch`
+寫入前的檢查。若回報 `model_destination_directory_unsafe`，核對這些目錄的權限；
+若快取已被其他操作使用，先複製到新的私有目錄，再調整副本並重跑 `fetch`。
+若目錄內已有摘要或大小不符的檔案，保留該目錄供診斷，改用新的私有目錄重試。
+若官方 Registry 無法供應固定摘要或回傳的 blob 核對失敗，停止模型準備並保留錯誤資訊。
 
 `copy` 將 scope 和 planner 的檔案複製到新的 API 快取，並建立 `verify` 所需的
 `verified-models.json`。Embedding 的下載目錄可直接使用。備妥下節的 reranker 後，

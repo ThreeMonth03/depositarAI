@@ -458,6 +458,23 @@ repository 的 `main` 並記錄 `git rev-parse HEAD` 的完整 SHA。設定、st
 1. 執行 `build-images`，保留每個角色的 image ID、revision 與來源摘要。共享 daemon
    的建置可能命中既有 layer 或映像；記錄結果和使用的 builder。需要驗證沒有既有
    cache 的建置時，使用專用的乾淨 daemon 或 builder，避免清理其他工作使用的 cache。
+   開始前，依[還原時的 daemon 身分核對](#verify-product-docker-daemon)確認產品 CLI
+   實際使用的 daemon。切換 Docker context 前後都要核對，單獨切換 context 無法
+   改變一般產品建置命令使用的固定 socket。`build-images --docker-socket`
+   是 `--package` 的載入後核對選項。對同一 revision 重跑會使用同一組產品標籤；
+   如果無法確認這些標籤的歸屬，請把冷建置安排在產品預設端點為獨立 daemon 的環境。
+   記錄建置前的映像及 cache 狀態，以及各映像的建置時間、整批耗時和 layer 命中情形。
+   Catalog 冷建置也要涵蓋 `prepare-index`。它會先建置 OpenSearch 密碼雜湊 helper，
+   其餘 catalog 映像由 `build-catalog-images` 準備。保存 builder 的紀錄以確認
+   兩個命令都確實使用所選的 builder。
+
+   如果產品 CLI 未使用指定的 builder，可依[來源封存建置範例](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PUBLIC_ACCESS.md#3-為獨立網站建置同一版本的前端與-bff)
+   和[映像目錄表](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/README.md#映像的責任)，
+   對同一個 revision 以 `docker buildx build --builder NAME --no-cache` 做獨立核對。
+   使用專用標籤。Fess 和 OpenSearch 的 build args 可從本次 `prepare-index` 的
+   `compose_file` 取得。OpenSearch 服務和密碼雜湊 helper 的 context 使用
+   `deploy/docker/opensearch/`。獨立建置的標籤與 image ID 作為冷建置證據，部署
+   繼續由產品 CLI 封存並核對 runtime 的映像身分。
 
    ```sh
    python3 scripts/depositarai.py --config "$product_config" build-images
@@ -481,15 +498,21 @@ repository 的 `main` 並記錄 `git rev-parse HEAD` 的完整 SHA。設定、st
    等待停止及確認程序結束的時間也計在窗口內。
 
    ```sh
-   if [ -n "${sync_stop_utc:-}" ]; then
-     stop_epoch=$(date -u -d "$sync_stop_utc" +%s)
-     remaining=$((stop_epoch - $(date -u +%s)))
-     test "$remaining" -gt 0 &&
+   (
+     if [ -n "${sync_stop_utc:-}" ]; then
+       stop_epoch=$(date -u -d "$sync_stop_utc" +%s) || exit 1
+       now_epoch=$(date -u +%s) || exit 1
+       remaining=$((stop_epoch - now_epoch))
+       if [ "$remaining" -le 0 ]; then
+         printf '%s\n' 'CKAN sync stop time has passed. Reschedule the sync.' >&2
+         exit 1
+       fi
        timeout --kill-after=5s "${remaining}s" \
          python3 scripts/depositarai.py --config "$product_config" sync
-   else
-     python3 scripts/depositarai.py --config "$product_config" sync
-   fi
+     else
+       python3 scripts/depositarai.py --config "$product_config" sync
+     fi
+   )
    ```
 
 4. 以成功的同步結果繼續下列步驟。它們從本次 state 讀取候選及收據，無須再次連線
@@ -522,7 +545,9 @@ repository 的 `main` 並記錄 `git rev-parse HEAD` 的完整 SHA。設定、st
    ```
 
    Catalog 的 Granite embedding 在 CPU 執行。保留乾淨的向量 checkpoint，可用同一
-   來源與設定繼續 `build-vectors`。GPU 推論需另外協調四張卡的使用權與切換窗口；
+   來源與設定繼續 `build-vectors`。向量建置持有產品鎖，同一 state 的 `status`
+   可能回報 `product_operation_busy`。等本次命令結束後再核對結果。
+   GPU 推論需另外協調四張卡的使用權與切換窗口；
    未取得窗口時先保留 CPU 準備結果。
 5. 執行 `prepare-secrets` 與 `doctor --deep`。保留各檢查結果並處理 `blocked` 項目。
 
@@ -535,17 +560,38 @@ repository 的 `main` 並記錄 `git rev-parse HEAD` 的完整 SHA。設定、st
 
 ### 分段啟用服務
 
-完成映像、模型和 catalog 準備，且深度檢查通過後，在取得 GPU 與切換窗口時依序執行：
+已有上一個演練版本的 catalog 時，先依[配方相容規則](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#只改程式時沿用已-staged-的-catalog)
+核對來源。`build-images` 回報 `product_release_candidate_source_changed` 時，
+依前一節在允許的時段重新同步並建置 CPU catalog。
+
+完成映像、模型和 catalog 準備後，先核對 `doctor --deep` 與 `status`。首次啟用
+可在 GPU 窗口前執行 `prepare-query`，確認新 catalog 已具備查詢權限及投影。這一步會
+寫入 catalog，因此要確認目標 slot 專屬本次操作且無 release client。
+`preflight-update` 的對象是已有現役 release 的停機更新，首次啟用請走以下分段流程。
+
+```sh
+python3 scripts/depositarai.py --config "$product_config" prepare-query
+```
+
+開始前，確認四張指定 GPU、私有 gateway 的 loopback port，以及 gateway 和
+`depositar-search-sessions` 等固定 Compose project 可供本次部署使用。
+以 [Compose project 核對方式](#first-build-from-source)檢查同名容器及網路。
+若有其他部署的同名資源，請由管理者安排隔離環境或協調專用窗口，再依序執行：
 
 ```sh
 python3 scripts/depositarai.py --config "$product_config" start-inference
-python3 scripts/depositarai.py --config "$product_config" prepare-query
 python3 scripts/depositarai.py --config "$product_config" start-release
 python3 scripts/depositarai.py --config "$product_config" prepare-gateway
 python3 scripts/depositarai.py --config "$product_config" activate-gateway
 ```
 
 瀏覽器驗收依[連線與試用](#private-website-access)。
+
+需要結束隔離演練時，依[停止命令](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#停止命令)
+先拆除 gateway，再依本次啟動紀錄停止 release 和 inference。
+`stop-catalog` 只接受已解除候選及 release 引用的 slot。產品層 session store 會保留。
+若驗收要求清除所有容器與網路，演練前須安排能整體退役的隔離 daemon，或由維護者
+先核准逐一確認歸屬的清除流程。
 
 ### 在已準備的主機上一併啟用
 
@@ -2498,6 +2544,8 @@ CLI 的 checkout。`checks` 提供固定診斷，例如 `product_restore_asset_m
 準入及載入後核對都會比對指定 socket 與產品固定端點的 daemon ID。
 `docker_product_daemon_unavailable` 或 `docker_product_daemon_mismatch` 時，
 請確認產品預設端點連到受驗 daemon，並重跑核對。
+
+<a id="verify-product-docker-daemon"></a>
 
 主機準入回報 `status=ok` 後，將報告的 `daemon_id_sha256` 設為
 `admitted_daemon_id_sha256`。載入前比對目前 daemon 的 ID 摘要。相符時載入已核對的
