@@ -122,10 +122,11 @@ _COUNT_LIMIT = rf"(?:{_COMPARISON_PREFIX}|{_RANGE_START}|[約约])"
 _COUNT_AMOUNT = r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?"
 _AMOUNT_LINK = r"(?:到|至|[-~〜—–]|\bto\b)"
 _BETWEEN_AMOUNTS = rf"\bbetween\s+{_COUNT_AMOUNT}\s+and\s+{_COUNT_AMOUNT}"
-_COUNT_RANGE = (
+_AMOUNT_RANGE = (
     rf"(?:{_BETWEEN_AMOUNTS}"
-    rf"|{_COUNT_AMOUNT}(?:\s*{_AMOUNT_LINK}\s*{_COUNT_AMOUNT})?)"
+    rf"|{_COUNT_AMOUNT}\s*{_AMOUNT_LINK}\s*{_COUNT_AMOUNT})"
 )
+_COUNT_RANGE = rf"(?:{_AMOUNT_RANGE}|{_COUNT_AMOUNT})"
 _UNIT_GAP = r"\s*(?:[多餘余萬万億亿]\s*)?"
 _COUNT_UNIT = rf"{_UNIT_GAP}(?:{_RECORD_UNIT}|{_MEASUREMENT_UNIT})"
 _RECORD_SUFFIX = rf"{_UNIT_GAP}{_RECORD_UNIT}"
@@ -145,11 +146,20 @@ _LABELED_MEASUREMENT = (
     rf"{_MEASUREMENT_LABEL}\s*(?:[:：]|[為为是在]|\b(?:is|of)\b)?\s*"
     rf"(?:{_COUNT_LIMIT}\s*)?{_COUNT_RANGE}{_AMOUNT_END}"
 )
+# A plausible bare year needs quantity wording or a unit that ends a word.
+# A symbol such as % is already distinct from the following word.
+_PLAUSIBLE_YEAR = r"(?:1[89][0-9]{2}|20[0-9]{2}|2100)(?![0-9]|\.[0-9])"
+_UNIT_BOUNDARY = rf"(?:(?<!\w)|(?!\w)|(?={_COMPARISON_SUFFIX}))"
+_UNLABELED_QUANTITY = (
+    rf"(?<![a-z0-9_.])(?:"
+    rf"(?:{_COUNT_LIMIT}\s*{_COUNT_RANGE}|{_AMOUNT_RANGE}"
+    rf"|(?!{_PLAUSIBLE_YEAR}){_COUNT_AMOUNT}){_COUNT_UNIT}"
+    rf"|{_PLAUSIBLE_YEAR}{_COUNT_UNIT}{_UNIT_BOUNDARY})"
+)
 _QUANTITY = re.compile(
     rf"(?:(?:{_LABEL_AMOUNT}|{_LABELED_MEASUREMENT}"
     rf"|{_COUNT_TOTAL}\s*{_COUNT_RANGE}{_AMOUNT_END})(?:{_COUNT_UNIT})?"
-    rf"|(?<![a-z0-9_.])(?:{_COUNT_LIMIT}\s*)?{_COUNT_RANGE}{_COUNT_UNIT}"
-    rf"|{_LIMITED_DATASET_COUNT})"
+    rf"|{_UNLABELED_QUANTITY}|{_LIMITED_DATASET_COUNT})"
     rf"(?:\s*{_COMPARISON_SUFFIX})?",
     re.IGNORECASE,
 )

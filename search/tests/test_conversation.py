@@ -6739,6 +6739,45 @@ class CalendarCommitTests(unittest.TestCase):
                     value["notices"],
                 )
 
+    def test_bare_year_with_unit_like_topic_applies_to_both_turns(self):
+        topic = "米白釉圖錄"
+        for query, year, previous, plan in (
+            (
+                f"找 2021 {topic}，只要 CSV",
+                "2021",
+                SearchState(),
+                {"topic": topic, "formats": include("CSV")},
+            ),
+            (
+                f"改查 2023{topic}",
+                "2023",
+                SearchState(
+                    topic=topic,
+                    time={"start": "2021", "end": "2021"},
+                    formats=format_state(["CSV"]),
+                ),
+                {"action": "refine", "topic": None},
+            ),
+        ):
+            with self.subTest(query=query):
+                self.previous = previous.model_dump()
+                self.assert_calendar_question(*self.turn(query, **plan), year)
+                value, retrieval = self.turn(
+                    query,
+                    time_op="set",
+                    time={"start": year, "end": year},
+                    **plan,
+                )
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(
+                    [{"start": f"{year}-01-01", "end": f"{year}-12-31"}],
+                    retrieval,
+                )
+                self.assertEqual(topic, value["state"]["topic"])
+                self.assertEqual(
+                    format_state(["CSV"]), value["state"]["formats"]
+                )
+
     def test_minimum_record_count_does_not_change_requested_coverage(self):
         for query, plan, bounds, count in (
             (
