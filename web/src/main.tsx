@@ -268,6 +268,9 @@ function SearchApp() {
                     const hasEarlierResults = messages
                       .slice(0, position)
                       .some((m) => m.result?.search);
+                    const nextResult = messages
+                      .slice(position + 1)
+                      .find((m) => m.result?.search);
                     const needsInput =
                       source?.result?.status === "clarification_required";
                     return (
@@ -299,7 +302,8 @@ function SearchApp() {
                           />
                         )}
                         {source?.result?.search &&
-                        source.id !== latestResultId ? (
+                        source.id !== latestResultId &&
+                        !nextResult?.expandedResults ? (
                           <details
                             className="previous-results"
                             onToggle={(event) => {
@@ -324,7 +328,8 @@ function SearchApp() {
                             />
                           </details>
                         ) : (
-                          source?.result && (
+                          source?.result &&
+                          source.id === latestResultId && (
                             <Results
                               result={source.result}
                               exportSnapshot={source.exportSnapshot ?? null}
@@ -334,7 +339,6 @@ function SearchApp() {
                               showOverviewNote={source.id === latestOverviewId}
                               onRetryOverview={() => retryOverview(source.id)}
                               conditionEditor={
-                                source.id === latestResultId &&
                                 conditionTurn?.conditionTools &&
                                 conditionTurn.result
                                   ? {

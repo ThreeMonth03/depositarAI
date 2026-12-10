@@ -778,11 +778,8 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(page.locator(".message.user")).toHaveText([
         "你的搜尋氣候觀測樣本",
       ]);
-      const previous = page.locator(".previous-results");
-      await expect(previous.locator("summary")).toHaveText(
-        "查看這次的 10 筆結果",
-      );
-      await expect(previous).not.toHaveAttribute("open");
+      await expect(page.locator(".previous-results")).toHaveCount(0);
+      await expect(page.locator(".result-card")).toHaveCount(20);
       await verifyLayout(page, viewport.width);
       await capture(page, `${device}-${scheme}`, "results-expanded");
     });

@@ -125,8 +125,7 @@ test("show more submits one structured search and exports the expanded list", as
   expect(expanded.result.state).toEqual(first.result.state);
   await expect(cards).toHaveCount(20);
   await expect(more).toHaveCount(0);
-  await expect(page.locator(".results")).toHaveCount(2);
-  await expect(page.locator(".previous-results")).not.toHaveAttribute("open");
+  await expect(page.locator(".previous-results")).toHaveCount(0);
   expect(turns).toEqual([
     {
       edit: { op: "repeat" },
@@ -153,10 +152,34 @@ test("show more submits one structured search and exports the expanded list", as
   const nextRequest = page.waitForRequest("**/api/turn");
   await followUp(page, "只要 CSV");
   expect((await nextRequest).postDataJSON().top_k).toBe(10);
+  await expect(page.locator(".previous-results > summary")).toHaveText([
+    "查看這次的 20 筆結果",
+  ]);
   await followUp(page, "顯示更多結果");
   await expect(page.locator(".message.user").last()).toHaveText(
     "你的搜尋顯示更多結果",
   );
+});
+
+test("a different follow-up keeps the earlier search results available", async ({
+  page,
+}) => {
+  await firstSearch(page, "氣候觀測樣本");
+  await followUp(page, "只要 CSV");
+
+  const earlier = page.locator(".previous-results");
+  const summary = earlier.locator("summary");
+  await expect(summary).toHaveText("查看這次的 10 筆結果");
+  const cards = earlier.locator(".result-card");
+  await expect(cards.first()).toBeHidden();
+  await summary.click();
+  await expect(cards).toHaveCount(10);
+  await expect(cards.first()).toBeVisible();
+
+  await page.getByRole("button", { name: "顯示更多結果" }).click();
+  await expect(page.getByText("已顯示更多結果")).toBeVisible();
+  await expect(summary).toHaveText("查看這次的 10 筆結果");
+  await expect(cards.first()).toBeVisible();
 });
 
 test("show more belongs only to a full latest default search", async ({
