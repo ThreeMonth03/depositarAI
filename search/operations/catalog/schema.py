@@ -1,6 +1,9 @@
 """Explicit OpenSearch recipe for the sealed catalog."""
 
+from copy import deepcopy
+
 from search.catalog.embedding import DIMENSIONS
+from search.operations.shared import private_io
 from search.planning import index_filters as filters
 
 
@@ -11,6 +14,9 @@ TEXT = {
     "search_analyzer": "standard_search_analyzer",
     "term_vector": "with_positions_offsets",
 }
+GENERATED_SETTINGS = frozenset(
+    {"creation_date", "provided_name", "uuid", "version.created"}
+)
 
 
 def index_definition():
@@ -158,13 +164,16 @@ def _settings(value, prefix=""):
     for key, item in value.items():
         path = prefix + key
         if type(item) is dict:
-            flattened.update(_settings(item, path + "."))
+            entries = _settings(item, path + ".")
         else:
-            flattened[path] = (
-                [_setting(entry) for entry in item]
+            entries = {
+                path: [_setting(entry) for entry in item]
                 if type(item) is list
                 else _setting(item)
-            )
+            }
+        if not entries or flattened.keys() & entries.keys():
+            raise ValueError("catalog_index_settings_invalid")
+        flattened.update(entries)
     return flattened
 
 
@@ -172,28 +181,34 @@ def _setting(value):
     return str(value).lower() if type(value) is bool else str(value)
 
 
+def _effective_mapping(mapping):
+    mapping = deepcopy(mapping)
+    properties = mapping["properties"]
+    for field in (filters.FIELD, "resource_context"):
+        properties[field].setdefault("type", "object")
+    # CodeLibs MinHash serializes its absent copy targets as an empty list.
+    properties["content_minhash_bits"].setdefault("copy_bits_to", [])
+    return private_io.canonical(mapping)
+
+
 def matches(definition, observed):
     """Compare the effective mapping and the sealed index settings."""
-    from copy import deepcopy
-
-    from search.operations.shared import private_io
-
     try:
-        mappings = deepcopy(observed["mappings"])
-        for field in (filters.FIELD, "resource_context"):
-            mappings["properties"][field].setdefault("type", "object")
+        mappings = _effective_mapping(observed["mappings"])
         actual = _settings(observed["settings"]["index"])
-    except (KeyError, TypeError, AttributeError):
+    except (KeyError, TypeError, AttributeError, ValueError):
         return False
     expected = _settings(definition["settings"]["index"])
     expected.update(_settings(definition["settings"]["analysis"], "analysis."))
+    # The Get Index response can include the document replication default.
+    actual.setdefault("replication.type", "DOCUMENT")
+    expected.setdefault("replication.type", "DOCUMENT")
     return (
-        private_io.canonical(mappings)
-        == private_io.canonical(definition["mappings"])
+        mappings == _effective_mapping(definition["mappings"])
         and {
             key: value
             for key, value in actual.items()
-            if key in expected or key.startswith(("analysis.", "similarity."))
+            if key not in GENERATED_SETTINGS
         }
         == expected
     )

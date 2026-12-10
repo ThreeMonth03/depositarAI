@@ -14,6 +14,10 @@ import re
 import stat
 import uuid
 
+from search.operations.catalog.policy import (
+    DIRECT_WRITE_CODES,
+    RuntimeError as CatalogRuntimeError,
+)
 from search.operations.config import (
     ProductConfig,
     _model_digests,
@@ -296,6 +300,16 @@ def _receipt_acceptance(value):
     )
 
 
+def _receipt_error_code(value):
+    return "error_code" not in value or (
+        value["operation"] == "build-vectors"
+        and value["status"] == "failed"
+        and value.get("error_type") == CatalogRuntimeError.__name__
+        and type(value["error_code"]) is str
+        and value["error_code"] in DIRECT_WRITE_CODES
+    )
+
+
 def named_operation_receipts(store):
     """Strict receipt validation before interpreting a possibly interrupted
     run.
@@ -323,6 +337,7 @@ def named_operation_receipts(store):
                 "bundle_id",
                 "manifest_sha256",
                 "error_type",
+                "error_code",
                 "candidate_source_revision",
                 *diagnostics.KEYS,
             }
@@ -336,6 +351,7 @@ def named_operation_receipts(store):
             or value["status"] not in {"started", "staged", "failed"}
             or not _receipt_active_changed(value)
             or not _receipt_acceptance(value)
+            or not _receipt_error_code(value)
         ):
             raise ValueError("product_operation_receipt_invalid")
         if "candidate_source_revision" in value and (
@@ -384,6 +400,14 @@ def _operation_failure(value, error):
     failed = _failed(value, type(error).__name__)
     if value["operation"] == "start-release":
         failed.update(diagnostics.fields(vars(error)))
+    if (
+        value["operation"] == "build-vectors"
+        and type(error) is CatalogRuntimeError
+        and len(error.args) == 1
+        and type(error.args[0]) is str
+        and error.args[0] in DIRECT_WRITE_CODES
+    ):
+        failed["error_code"] = error.args[0]
     return failed
 
 

@@ -150,17 +150,21 @@ def _mapping(client, index=None, *, projected=False, max_url_length):
     return physical, has_projection
 
 
-def require_complete_shards(value):
+def complete_shards(value):
     shards = value.get("_shards", {})
-    if (
-        type(shards) is not dict
-        or type(shards.get("total")) is not int
-        or shards["total"] < 1
-        or type(shards.get("successful")) is not int
-        or shards["successful"] != shards["total"]
-        or type(shards.get("failed")) is not int
-        or shards["failed"] != 0
-    ):
+    return (
+        type(shards) is dict
+        and type(shards.get("total")) is int
+        and shards["total"] >= 1
+        and type(shards.get("successful")) is int
+        and shards["successful"] == shards["total"]
+        and type(shards.get("failed")) is int
+        and shards["failed"] == 0
+    )
+
+
+def require_complete_shards(value):
+    if not complete_shards(value):
         raise ProjectionError("catalog_projection_partial_shards")
 
 
