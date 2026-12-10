@@ -105,10 +105,14 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
             "website": {"aliases": ["conversation-api"]},
             "outbound": {"aliases": ["conversation-api"]},
         }
+        api_key = root / "secrets/api_key"
+        api_key.parent.mkdir(mode=0o700)
+        api_key.write_bytes((root / "api-key").read_bytes())
+        api_key.chmod(0o600)
         backend["volumes"].append(
             {
                 "type": "bind",
-                "source": str(root / "api-key"),
+                "source": str(api_key),
                 "target": "/run/secrets/api_key",
                 "read_only": True,
             }
@@ -247,7 +251,7 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
                             "volumes": [
                                 {
                                     "type": "bind",
-                                    "source": str(root / "api-key"),
+                                    "source": str(api_key),
                                     "target": "/run/secrets/api_key",
                                     "read_only": True,
                                 }

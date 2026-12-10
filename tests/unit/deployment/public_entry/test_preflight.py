@@ -11,24 +11,27 @@ from unittest.mock import Mock, patch
 
 from search.operations.deployment import composition
 from search.operations.deployment.public_entry import preflight
+from search.web import site_notice
 
 
 PROJECT = "depositar-ai-release-" + "a" * 12 + "-" + "b" * 12
 NETWORK = PROJECT + "_website"
 NETWORK_ID, API_ID = "c" * 64, "d" * 64
 API_IMAGE = "sha256:" + "e" * 64
-KEY_PATH = "/private/api-key"
 
 
-def fixture():
+def fixture(root=Path("/private")):
+    key_path = str(root / "secrets/api_key")
+    notice = composition.notice_mount(root)
     profile = {
         "x-depositar-plan": {
+            "site_notice": notice["source"],
             "private_backend": {
                 "schema_version": 1,
                 "release_project": PROJECT,
                 "network_name": NETWORK,
                 "api_image": API_IMAGE,
-            }
+            },
         },
         "networks": {"existing-release": {"external": True, "name": NETWORK}},
         "services": {
@@ -36,10 +39,11 @@ def fixture():
                 "volumes": [
                     {
                         "type": "bind",
-                        "source": KEY_PATH,
+                        "source": key_path,
                         "target": "/run/secrets/api_key",
                         "read_only": True,
-                    }
+                    },
+                    notice,
                 ]
             }
         },
@@ -84,7 +88,7 @@ def fixture():
         "Mounts": [
             {
                 "Type": "bind",
-                "Source": KEY_PATH,
+                "Source": key_path,
                 "Destination": "/run/secrets/api_key",
                 "RW": False,
             }
@@ -157,7 +161,10 @@ class IngressInventoryTests(unittest.TestCase):
 
 class PrivateBackendPreflightTests(unittest.TestCase):
     def setUp(self):
-        self.profile, self.release, self.network, self.api = fixture()
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.notice_directory = root / site_notice.DIRECTORY
+        self.notice_directory.mkdir(mode=0o700)
+        self.profile, self.release, self.network, self.api = fixture(root)
         self.runner = MetadataRunner(self.network, [self.api])
 
     def verify(self):
@@ -179,6 +186,44 @@ class PrivateBackendPreflightTests(unittest.TestCase):
             self.assertEqual(options["stdin"], subprocess.DEVNULL)
             self.assertNotIn(".Config.Env", " ".join(argv))
             self.assertNotIn("Health.Log", " ".join(argv))
+
+    def test_preflight_refuses_missing_mismatched_or_writable_notice_mount(
+        self,
+    ):
+        mounts = self.profile["services"]["public-web"]["volumes"]
+        key, notice = mounts
+        for candidate in (
+            [],
+            [{**notice, "source": "/another-product/site-notice"}],
+            [{**notice, "read_only": False}],
+            [{**notice, "bind": {"create_host_path": True}}],
+            [notice, notice],
+        ):
+            mounts[:] = [key, *candidate]
+            with (
+                self.subTest(mounts=candidate),
+                self.rejected("notice_unverified"),
+            ):
+                self.verify_bound()
+        mounts[:] = [key, notice]
+        self.profile["x-depositar-plan"].pop("site_notice")
+        with self.rejected("notice_unverified"):
+            self.verify_bound()
+        self.assertEqual(self.runner.calls, [])
+
+    def test_preflight_refuses_missing_loose_or_linked_notice_directory(self):
+        self.notice_directory.rmdir()
+        with self.rejected("notice_unverified"):
+            self.verify_bound()
+        self.notice_directory.mkdir(mode=0o755)
+        with self.rejected("notice_unverified"):
+            self.verify_bound()
+        self.notice_directory.rmdir()
+        with tempfile.TemporaryDirectory() as other:
+            self.notice_directory.symlink_to(other, target_is_directory=True)
+            with self.rejected("notice_unverified"):
+                self.verify_bound()
+        self.assertEqual(self.runner.calls, [])
 
     def test_existing_gateway_and_embedding_peers_are_allowed(self):
         for number, role in ((1, "web-nginx"), (2, "filtered-embedding")):

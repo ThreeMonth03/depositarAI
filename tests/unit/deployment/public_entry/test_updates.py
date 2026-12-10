@@ -32,6 +32,7 @@ from search.operations.deployment.public_entry import (
 from search.operations.deployment.public_entry.antibot import INGRESS
 from search.operations.deployment.public_entry.quota import CEILINGS
 from search.operations.shared import network_pool, persistent_usage, private_io
+from search.web import site_notice
 from tests.unit.deployment.public_entry import (
     test_preflight as preflight_fixture,
 )
@@ -162,7 +163,8 @@ class PublicEntryUpdatesTests(unittest.TestCase):
         self.config_path = self.root / "entry.json"
         self.config_path.write_text(json.dumps(raw))
         self.config_path.chmod(0o600)
-        self.key = self.root / "api-key"
+        self.key = self.root / "secrets/api_key"
+        self.key.parent.mkdir(mode=0o700)
         self.key.write_text("9" * 64)
         self.key.chmod(0o600)
         project = "depositar-ai-release-" + "a" * 12 + "-" + "b" * 12
@@ -213,7 +215,7 @@ class PublicEntryUpdatesTests(unittest.TestCase):
             },
         }
 
-    def invoke(self, function, web=OLD, frontend=FRONT):
+    def invoke(self, function, web=OLD, frontend=FRONT, **options):
         kwargs = dict(
             runner=self.runner,
             image_inspector=self.inspector,
@@ -222,7 +224,12 @@ class PublicEntryUpdatesTests(unittest.TestCase):
         if function is updates.rollback_public_entry:
             return function(self.config_path, **kwargs)
         return function(
-            self.config_path, self.release_path, web, frontend, **kwargs
+            self.config_path,
+            self.release_path,
+            web,
+            frontend,
+            **kwargs,
+            **options,
         )
 
     def active(self):
@@ -661,6 +668,36 @@ class PublicEntryUpdatesTests(unittest.TestCase):
             [b"preserved"] * len(filenames),
         )
 
+    def test_standalone_notice_reseal_can_reuse_stopped_state(self):
+        host.prepare_public_entry(
+            self.config_path,
+            self.release_path,
+            OLD,
+            FRONT,
+            image_inspector=self.inspector,
+        )
+        markers = [
+            self.base / name
+            for name in (
+                "redis-data/quota.fixture",
+                "antibot-data/requests.fixture",
+            )
+        ]
+        for marker in markers:
+            marker.write_bytes(b"preserved")
+        with self.assertRaisesRegex(
+            ValueError, "public_entry_runtime_changed$"
+        ):
+            self.invoke(updates.bootstrap_public_entry)
+        started = self.invoke(
+            updates.bootstrap_public_entry, reuse_stopped_state=True
+        )
+        self.assertEqual(started["status"], "public_entry_started")
+        self.assertEqual(
+            [marker.read_bytes() for marker in markers],
+            [b"preserved", b"preserved"],
+        )
+
     def test_rollback_reseals_internal_only_native_entry_before_starting(self):
         raw = self.use_native_profile()
         render = updates.public_entry.render_public_entry
@@ -987,6 +1024,9 @@ class PublicEntryUpdatesTests(unittest.TestCase):
         self.assertEqual(started["status"], "public_entry_started")
         self.assertEqual(self.runner.redis_starts, 1)
         baseline = self.release_path.read_bytes()
+        notice = self.root / site_notice.DIRECTORY / site_notice.FILENAME
+        notice.write_text("{}")
+        notice.chmod(0o600)
         count = len(self.runner.commands)
         updated = self.invoke(updates.update_public_entry, NEW, NEW_FRONT)
         self.assertEqual(updated["status"], "public_entry_updated")

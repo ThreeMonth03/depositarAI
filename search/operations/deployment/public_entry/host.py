@@ -185,6 +185,7 @@ def _bind_website(config, rendered, image, frontend_image, revision, key_path):
         or "existing-release" in compose["networks"]
     ):
         raise ValueError("public_entry_binding_exists")
+    notice_mount = public_entry.standalone_notice_mount(key_path)
     compose["services"]["public-web"] = {
         **composition._runtime(
             uid, gid, cpus=1, memory=512 * 1024**2, pids=64
@@ -202,6 +203,7 @@ def _bind_website(config, rendered, image, frontend_image, revision, key_path):
             composition._mount(
                 config.edge_secret_file, "/run/secrets/public_edge_key"
             ),
+            notice_mount,
         ],
         "healthcheck": composition._http_health(8000),
     }
@@ -234,6 +236,7 @@ def _bind_website(config, rendered, image, frontend_image, revision, key_path):
     plan = compose.setdefault("x-depositar-plan", {})
     plan["status"] = "public_entry_prepared"
     plan["revision"] = revision
+    plan["site_notice"] = notice_mount["source"]
     return result
 
 
@@ -410,6 +413,9 @@ def prepare_public_entry(
         image_inspector,
         sealed_ingress=sealed_ingress,
     )
+    plan = rendered["compose"]["x-depositar-plan"]
+    if "site_notice" in plan:
+        public_entry.verify_notice_directory(plan["site_notice"], create=True)
     assets = {
         name: value.encode("utf-8")
         for name, value in rendered["assets"].items()
@@ -421,7 +427,7 @@ def prepare_public_entry(
         "compose_file": str(config.state_root / "public-entry/compose.json"),
         "web_image": web_image,
         "web_nginx_image": web_nginx_image,
-        "revision": rendered["compose"]["x-depositar-plan"].get("revision"),
+        "revision": plan.get("revision"),
         "files": {
             name: hashlib.sha256(raw).hexdigest()
             for name, raw in assets.items()
@@ -435,7 +441,7 @@ def prepare_public_entry(
         assets,
         report,
         rendered["state_directories"],
-        enable_modes="quota_modes" in rendered["compose"]["x-depositar-plan"],
+        enable_modes="quota_modes" in plan,
     )
     return report
 

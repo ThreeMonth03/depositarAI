@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from search.operations.deployment.public_entry import host
 from search.operations.shared import persistent_usage
+from search.web import site_notice
 
 
 IMAGE = "sha256:" + "a" * 64
@@ -25,7 +26,10 @@ class PublicEntryBindingTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        self.key = self.root / "api-key"
+        self.product = self.root / "product"
+        self.key = self.product / "secrets/api_key"
+        self.product.mkdir(mode=0o700)
+        self.key.parent.mkdir(mode=0o700)
         self.key.write_text("c" * 64 + "\n")
         self.key.chmod(0o600)
         self.config = SimpleNamespace(
@@ -149,6 +153,35 @@ class PublicEntryBindingTests(unittest.TestCase):
         self.assertNotIn(
             "private_backend", self.rendered["compose"]["x-depositar-plan"]
         )
+
+    def test_notice_binds_product_state_to_bff_read_only(self):
+        profile = self.bind()["compose"]
+        directory = self.product / site_notice.DIRECTORY
+        plan = profile["x-depositar-plan"]
+        self.assertEqual(plan["site_notice"], str(directory))
+        mounts = profile["services"]["public-web"]["volumes"]
+        self.assertIn(
+            {
+                "type": "bind",
+                "source": str(directory),
+                "target": str(site_notice.MOUNT),
+                "read_only": True,
+                "bind": {"create_host_path": False},
+            },
+            mounts,
+        )
+        self.assertFalse(directory.exists())
+        self.prepare()
+        self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
+        self.assertFalse(
+            (self.config.state_root / site_notice.DIRECTORY).exists()
+        )
+
+    def test_preparation_refuses_existing_unsafe_notice_directory(self):
+        (self.product / site_notice.DIRECTORY).mkdir(mode=0o755)
+        with self.assertRaisesRegex(ValueError, "notice_unverified$"):
+            self.prepare()
+        self.assertFalse((self.config.state_root / "public-entry").exists())
 
     def test_private_api_image_must_be_immutable_before_offline_binding(self):
         for image in (
