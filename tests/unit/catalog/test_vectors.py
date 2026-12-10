@@ -27,8 +27,8 @@ from search.tests.catalog_fixtures import (
     ManualClock,
     NONCE,
     PASSWORD,
+    PartialTransport,
 )
-from search.tests.test_vector_pass import PartialTransport
 
 
 def host_context(root, bundle, manifest_sha256, document_count):

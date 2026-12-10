@@ -70,7 +70,8 @@ depositarAI/
 
 各 domain 的短導覽見 [search](../../search/README.md)、[API](../../search/api/README.md)、
 [catalog](../../search/catalog/README.md)及 [operations](../../search/operations/README.md)。
-產品 CLI、辦公室 HTTPS 與開發前端的入口見[部署資產](../../deploy/README.md)。
+產品 CLI、辦公室 HTTPS 與開發前端的入口見[部署資產](../../deploy/README.md)。各服務的
+映像配方、Compose、設定與維護入口見[部署元件對照表](../../deploy/README.md#部署元件對照表)。
 
 ## 新檔案放哪裡
 

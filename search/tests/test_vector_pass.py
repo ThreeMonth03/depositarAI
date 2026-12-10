@@ -18,7 +18,6 @@ from search.catalog.vectors import (
     VectorProgressSnapshot,
 )
 
-import copy
 import datetime
 import importlib.util
 import io
@@ -34,10 +33,10 @@ import urllib.parse
 from search import vector_journal as evidence
 from search.tests.catalog_fixtures import (
     BuiltBundle,
-    FakeTransport,
     ManualClock,
     NONCE,
     PASSWORD,
+    PartialTransport,
     TOKEN,
     _response,
 )
@@ -45,29 +44,6 @@ from search.tests.catalog_fixtures import (
 
 RUN_ID = "1" * 32
 RECIPE = "2" * 64
-
-
-class PartialTransport(FakeTransport):
-    def __init__(self, limit=1):
-        super().__init__()
-        self.limit = limit
-
-    def send(self, request, **kwargs):
-        starting = urllib.parse.urlsplit(request.url).path.endswith(
-            "/vector-scheduler/start"
-        )
-        before = copy.deepcopy(self.documents) if starting else None
-        response = super().send(request, **kwargs)
-        if before is not None and self.vector_job_status == "ok":
-            self.documents = before
-            pending = [
-                row
-                for row in self.documents.values()
-                if row.get("content_chunk_status") is None
-            ]
-            for row in pending[: self.limit]:
-                row["content_chunk_status"] = "done"
-        return response
 
 
 class ScriptedProgress:

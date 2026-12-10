@@ -49,10 +49,14 @@ repository and invokes `main`.
 CLI and lifecycle orchestration depend on domain modules. Fess data/admin
 primitives live in [search/catalog](../catalog/README.md); this operations domain
 owns host preparation and runtime authority. Shared IO and metadata
-acquisition must not depend on deployment controllers. Catalog code does not
-import deployment orchestration; deployment consumes verified catalog state and
-leases. A failed or uncertain receipt does not grant runtime authority, and a
-cached catalog still undergoes compatibility and actual-runtime verification.
+acquisition must not depend on deployment controllers. Deployment code such as
+[release/runtime.py](deployment/release/runtime.py) consumes verified catalog
+state and uses [catalog/client_lease.py](catalog/client_lease.py) to verify leases.
+The lease verifier imports deployment helpers from
+[session_store.py](deployment/session_store.py) for project and network names and
+[source_bundle.py](deployment/source_bundle.py) for image environment parsing.
+A failed or uncertain receipt does not grant runtime authority, and a cached
+catalog still undergoes compatibility and actual-runtime verification.
 Shared HTTP types live in `search.transport.http`. Package initializers contain
 documentation; callers import implementations from their owning modules.
 Private service-key reads use [search/secrets.py](../secrets.py), separate from

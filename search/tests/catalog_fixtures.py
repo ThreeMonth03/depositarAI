@@ -6,6 +6,7 @@ from search.catalog.codec import _json_wire_copy
 from search.catalog.errors import CatalogTimeout
 from search.catalog.transport import HTTPResponse
 
+import copy
 import gzip
 import hashlib
 import json
@@ -719,6 +720,29 @@ class FakeTransport:
     def assert_json_body(request, expected):
         if request.body is None or json.loads(request.body) != expected:
             raise AssertionError("request did not carry the exact JSON body")
+
+
+class PartialTransport(FakeTransport):
+    def __init__(self, limit=1):
+        super().__init__()
+        self.limit = limit
+
+    def send(self, request, **kwargs):
+        starting = urllib.parse.urlsplit(request.url).path.endswith(
+            "/vector-scheduler/start"
+        )
+        before = copy.deepcopy(self.documents) if starting else None
+        response = super().send(request, **kwargs)
+        if before is not None and self.vector_job_status == "ok":
+            self.documents = before
+            pending = [
+                row
+                for row in self.documents.values()
+                if row.get("content_chunk_status") is None
+            ]
+            for row in pending[: self.limit]:
+                row["content_chunk_status"] = "done"
+        return response
 
 
 class ScriptedInventory:
