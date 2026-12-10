@@ -19,4 +19,5 @@
 #     Typed edits reuse the retrieval and ranking text of the last search.
 # 15: exact publisher, data type and language filters, facets, and TIFF.
 # 16: cards can carry a separately inferred language.
-CONVERSATION_CONTRACT_VERSION = 16
+# 17: cards can carry the publisher's language labels.
+CONVERSATION_CONTRACT_VERSION = 17

@@ -13,7 +13,11 @@ from search.catalog.policy import INFERRED_LANGUAGES
 from search.catalog.query import MAX_TOP_K, normalize_query
 from search.catalog.resources import validate_resource_context
 
-from .metadata import bounded_text, validate_temporal_coverage
+from .metadata import (
+    bounded_text,
+    validate_published_languages,
+    validate_temporal_coverage,
+)
 
 
 TOP_K = 5
@@ -149,7 +153,7 @@ def _canonical_dataset_url(value: Any, slug: Any) -> bool:
 
 def _copy_catalog_context(row):
     try:
-        return {
+        context = {
             "temporal_coverage": validate_temporal_coverage(
                 row["temporal_coverage"]
             ),
@@ -157,6 +161,9 @@ def _copy_catalog_context(row):
                 row["resource_context"]
             ),
         }
+        if "language" in row:
+            context["language"] = validate_published_languages(row["language"])
+        return context
     except ValueError:
         raise ResultError("invalid catalog context") from None
 
@@ -173,7 +180,7 @@ def _inferred_language(row):
 def validate_result(row: Any) -> dict[str, Any]:
     if (
         type(row) is not dict
-        or set(row) - {"inferred_language"} != _RESULT_FIELDS
+        or set(row) - {"language", "inferred_language"} != _RESULT_FIELDS
     ):
         raise ResultError("invalid retrieval result")
     _inferred_language(row)
@@ -273,7 +280,7 @@ def _validated_rows(
 
 
 def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:
-    return {
+    card = {
         "rank": rank,
         "dataset_id": row["dataset_id"],
         "title": row["title"],
@@ -286,6 +293,9 @@ def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:
         **_inferred_language(row),
         "resource_context": validate_resource_context(row["resource_context"]),
     }
+    if languages := row.get("language"):
+        card["language"] = list(languages)
+    return card
 
 
 @dataclass(frozen=True)

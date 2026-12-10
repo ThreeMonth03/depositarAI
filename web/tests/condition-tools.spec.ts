@@ -105,10 +105,51 @@ test("built language evidence reaches the condition chip and cards", async ({
   const card = (title: string) =>
     page.locator(".result-card").filter({ has: page.getByText(title) });
   await expect(card("河川水質監測紀錄").getByText("推測：中文")).toBeVisible();
-  await expect(card("湖泊水質採樣紀錄").getByText("推測：中文")).toHaveCount(0);
+  await expect(
+    card("湖泊水質採樣紀錄").getByText("中文", { exact: true }),
+  ).toBeVisible();
   await expect(card("海岸水質觀測紀錄")).toHaveCount(0);
   await expect(card("Station 42").getByText("語言待確認")).toBeVisible();
 });
+
+for (const { name, width, height } of [
+  { name: "desktop", width: 1440, height: 1000 },
+  { name: "390px", width: 390, height: 844 },
+]) {
+  test(`cards show published and inferred languages at ${name}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    const reply = await firstSearch(page, "水質資料");
+    const tags = (title: string) =>
+      page
+        .locator(".result-card")
+        .filter({ has: page.getByRole("heading", { name: title }) })
+        .getByLabel("資料集資訊");
+    for (const [title, label] of [
+      ["河川水質監測紀錄", "推測：中文"],
+      ["湖泊水質採樣紀錄", "中文"],
+      ["海岸水質觀測紀錄", "英文、nld"],
+      ["River water observations", "推測：英文"],
+    ]) {
+      await expect(tags(title).getByText(label, { exact: true })).toBeVisible();
+    }
+    const unknown = reply.result.search?.cards.find(
+      (card) => card.title === "Station 42",
+    );
+    expect(unknown).toBeDefined();
+    expect(unknown).not.toHaveProperty("language");
+    expect(unknown).not.toHaveProperty("inferred_language");
+    await expect(tags("Station 42").locator("span")).toHaveText([
+      /^資料涵蓋：/,
+      ...unknown!.resource_formats,
+    ]);
+    await page.screenshot({
+      path: `${output}/card-language-${name}.png`,
+      fullPage: true,
+    });
+  });
+}
 
 test("show more submits one structured search and exports the expanded list", async ({
   page,

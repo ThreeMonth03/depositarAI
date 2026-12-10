@@ -39,6 +39,7 @@ from search.api.conversation.contract import (
 from search.api.conversation.engine import ConversationEngine
 from search.api.retrieval import index as retrieval_index
 from search.api.shared.admission import ScoreSession
+from search.api.retrieval.metadata import MAX_TURN_LANGUAGE_BYTES
 from search.api.shared.backend import MAX_WORKER_BYTES, LocalBackend
 from search.api.shared.config import Settings
 from search.planning.contract import checked_query
@@ -214,7 +215,8 @@ class PublicReplyTests(unittest.TestCase):
             {
                 "condition_parts": {"language": "match"},
                 "inferred_language": "eng",
-            }
+            },
+            {"language": ["eng", "nld"]},
         ]
         response = self.client.get("/api/session", headers=self.headers)
         self.assertEqual(200, response.status_code, response.text)
@@ -233,6 +235,9 @@ class PublicReplyTests(unittest.TestCase):
         )
         self.assertEqual(
             "eng", public["search"]["cards"][0]["inferred_language"]
+        )
+        self.assertEqual(
+            ["eng", "nld"], public["search"]["cards"][1]["language"]
         )
 
     def test_missing_data_version_does_not_expose_private_identity(self):
@@ -3545,6 +3550,21 @@ class TransportTests(unittest.TestCase):
             coverage,
         )
 
+    def test_card_language_fields_pass_through_upstream(self):
+        for language_fields in (
+            {"language": ["zho"]},
+            {"inferred_language": "zho"},
+            {"language": ["eng", "nld"]},
+            {},
+        ):
+            with self.subTest(language_fields=language_fields):
+                value = self.search_response()
+                value["search"]["cards"][0].update(language_fields)
+                result = self.invoke(
+                    lambda _request: httpx.Response(200, json=value)
+                )
+                self.assertEqual(value, result.model_dump())
+
     def resource_context(self, dataset_url):
         return [
             {
@@ -3841,7 +3861,11 @@ class TransportTests(unittest.TestCase):
             all("catalog_values" not in r for r in envelope["results"])
         )
         self.assertEqual(200, response.status_code, response.text[:500])
-        self.assertLessEqual(len(response.content), MAX_TURN_RESPONSE_BYTES)
+        self.assertGreater(len(response.content), MAX_TURN_RESPONSE_BYTES)
+        self.assertLessEqual(
+            len(response.content),
+            MAX_TURN_RESPONSE_BYTES + MAX_TURN_LANGUAGE_BYTES,
+        )
         result = self.browser_budget_response(fixture, response)
         self.assertEqual("ok", result["status"])
         self.assertEqual(
@@ -3851,6 +3875,10 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(
             [3] * 20,
             [len(c["resource_context"]) for c in result["search"]["cards"]],
+        )
+        self.assertEqual(
+            [metadata[key]["language"] for key in documents],
+            [card["language"] for card in result["search"]["cards"]],
         )
 
     def browser_budget_response(self, fixture, response):
@@ -3876,7 +3904,10 @@ class TransportTests(unittest.TestCase):
                     headers=headers,
                 )
         self.assertEqual(200, reply.status_code, reply.text[:500])
-        self.assertLessEqual(len(reply.content), MAX_TURN_RESPONSE_BYTES)
+        self.assertLessEqual(
+            len(reply.content),
+            MAX_TURN_RESPONSE_BYTES + MAX_TURN_LANGUAGE_BYTES,
+        )
         return reply.json()["result"]
 
     def extreme_facet_row(self, template, i):

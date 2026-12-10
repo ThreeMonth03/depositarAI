@@ -26,6 +26,10 @@ from search.api.conversation.contract import (
     OverviewResponse,
     TurnResponse,
 )
+from search.api.retrieval.metadata import (
+    MAX_TURN_LANGUAGE_BYTES,
+    published_language_bytes,
+)
 from search.api.shared.admission import (
     MAX_REPLAY_BYTES,
     MAX_TURN_RESPONSE_BYTES,
@@ -95,6 +99,13 @@ def _upstream_value(raw, model, admission):
         if model is TurnResponse:
             replay = data.pop(RERANK_REPLAY_FIELD, None)
     value = model.model_validate(data)
+    if model is TurnResponse and len(raw) > MAX_TURN_RESPONSE_BYTES:
+        cards = value.search.cards if value.search else ()
+        language_bytes = sum(
+            published_language_bytes(card.language) for card in cards
+        )
+        if len(raw) - language_bytes > MAX_TURN_RESPONSE_BYTES:
+            raise ValueError("upstream response limit")
     if captured:
         stage = _validate_stages(stage_trace, model)
         if model is not OverviewResponse or _overview_matches(value, stage):
@@ -276,7 +287,7 @@ class Upstream:
             "/v1/turn",
             payload,
             TurnResponse,
-            MAX_TURN_RESPONSE_BYTES,
+            MAX_TURN_RESPONSE_BYTES + MAX_TURN_LANGUAGE_BYTES,
             125,
             admission={
                 **{k: v for k, v in keys.items() if v is not None},

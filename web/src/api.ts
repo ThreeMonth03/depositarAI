@@ -56,6 +56,7 @@ export type Card = {
   organization_title: string;
   resource_formats: string[];
   temporal_coverage: TemporalCoverage;
+  language?: string[];
   inferred_language?: InferredLanguage;
   resource_context: ResourceContext[];
   condition_status: "match" | "unknown" | "not_checked";
@@ -434,6 +435,7 @@ function card(value: unknown): boolean {
     ) &&
     strings(value.resource_formats) &&
     temporalCoverage(value.temporal_coverage) &&
+    (value.language === undefined || strings(value.language)) &&
     (value.inferred_language === undefined ||
       value.inferred_language === "zho" ||
       value.inferred_language === "eng") &&

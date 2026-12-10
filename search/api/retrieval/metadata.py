@@ -3,10 +3,39 @@
 from typing import Any, Mapping
 import unicodedata
 
+from search.catalog.policy import MAX_CATALOG_LABEL, catalog_label
+from search.catalog.query import MAX_TOP_K
 from search.planning.predicates import date_bounds, project
+from search.serialization import canonical_json
 
 COVERAGE_KEYS = frozenset({"start", "end", "status"})
 COVERAGE_SOURCES = ("metadata", "title")
+MAX_CARD_LANGUAGES = 32
+_LANGUAGE_FIELD = b',"language":'
+MAX_TURN_LANGUAGE_BYTES = MAX_TOP_K * (
+    len(_LANGUAGE_FIELD)
+    + 1  # Opening bracket. Each item includes quotes and a comma or bracket.
+    + MAX_CARD_LANGUAGES * (4 * MAX_CATALOG_LABEL + 3)
+)
+
+
+def validate_published_languages(value: Any) -> list[str]:
+    """Validate and copy publisher-supplied language labels for a card."""
+    if (
+        type(value) is not list
+        or len(value) > MAX_CARD_LANGUAGES
+        or not all(catalog_label(label) for label in value)
+        or len(set(value)) != len(value)
+    ):
+        raise ValueError("invalid published languages")
+    return list(value)
+
+
+def published_language_bytes(labels: list[str]) -> int:
+    """Count the optional card field in the compact UTF-8 turn JSON."""
+    if not labels:
+        return 0
+    return len(_LANGUAGE_FIELD) + len(canonical_json(labels)) - 1
 
 
 def bounded_text(value: Any, maximum: int) -> bool:
