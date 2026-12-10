@@ -116,6 +116,7 @@
     "resource_formats": [true],
     "metadata_modified": true,
     "temporal_coverage": "coverage",
+    "inferred_language": true,
     "resource_context": [
       {
         "resource_id": true,

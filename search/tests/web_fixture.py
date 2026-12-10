@@ -31,6 +31,11 @@ from search.tests.fixtures import (
     ranked_with_digests,
     report,
 )
+from search.tests.language_fixture import (
+    LANGUAGE_TOPIC,
+    language_bundle,
+    language_report,
+)
 
 
 def key():
@@ -125,8 +130,9 @@ def _conversation_plan(payload):
         }
     if payload["state"]["topic"]:
         return _refinement_plan(query)
-    if query in CATALOG_QUERY_IDS:
-        return {**PLAN, "topic": query}
+    catalog_topic = query.removeprefix("找")
+    if catalog_topic in CATALOG_QUERY_IDS.keys() | {LANGUAGE_TOPIC}:
+        return {**PLAN, "topic": catalog_topic}
     if "澎湖" in (payload.get("pending") or query):
         return {**PLAN, "topic": "澎湖古蹟"}
     if calendar.exact:
@@ -228,13 +234,11 @@ CATALOG_METADATA = {
         year,
     ) in CATALOG_ROWS_BY_ID.items()
 }
-CATALOG = CatalogBundle("a" * 64, "b" * 64, "c" * 64, (), {}, CATALOG_METADATA)
 
 
-def _catalog_parts(ids, conditions):
+def _catalog_parts(ids, conditions, metadata=CATALOG_METADATA):
     return {
-        key: classify_parts(project(CATALOG_METADATA[key]), conditions)
-        for key in ids
+        key: classify_parts(project(metadata[key]), conditions) for key in ids
     }
 
 
@@ -263,8 +267,11 @@ def _catalog_report(payload, ids):
     return envelope
 
 
-def _catalog_fixture(operation, payload):
+def _catalog_fixture(operation, payload, built, metadata):
     if operation == "retrieve":
+        if built is not None and payload["query"] == LANGUAGE_TOPIC:
+            value = language_report(built, payload)
+            return {**value, "manifest_sha256": "b" * 64}
         if payload["query"] == SHOW_MORE_TOPIC:
             return report(
                 SHOW_MORE_TOPIC, 20, conditions=payload["conditions"]
@@ -274,11 +281,8 @@ def _catalog_fixture(operation, payload):
         conditions = payload["conditions"]
         if (conditions.get("time") or {}).get("start") == "2090-01-01":
             return report(payload["query"], 0, conditions=conditions)
-    if (
-        operation == "condition_states"
-        and payload["ids"][0] in CATALOG_METADATA
-    ):
-        parts = _catalog_parts(payload["ids"], payload["conditions"])
+    if operation == "condition_states" and payload["ids"][0] in metadata:
+        parts = _catalog_parts(payload["ids"], payload["conditions"], metadata)
         return {
             "manifest_sha256": "b" * 64,
             "states": {
@@ -290,6 +294,11 @@ def _catalog_fixture(operation, payload):
 
 
 class Backend(ConversationFixture):
+    def __init__(self, built=None, metadata=CATALOG_METADATA):
+        super().__init__()
+        self.built = built
+        self.catalog_metadata = metadata
+
     async def call(self, operation, payload, timeout):
         if operation == "scope" and HOLD in payload["query"]:
             await asyncio.sleep(HOLD_SECONDS)
@@ -297,7 +306,10 @@ class Backend(ConversationFixture):
             return await self._rerank(payload, timeout)
         if operation == "conversation_plan" and _relevance_plan(payload):
             return _relevance_plan(payload)
-        if (catalog := _catalog_fixture(operation, payload)) is not None:
+        catalog = _catalog_fixture(
+            operation, payload, self.built, self.catalog_metadata
+        )
+        if catalog is not None:
             return catalog
         if operation == "conversation_overview":
             return _overview(payload)
@@ -328,6 +340,9 @@ class Backend(ConversationFixture):
 
 def conversation():
     path = key()
+    built = language_bundle()
+    metadata = {**CATALOG_METADATA, **built.bundle.condition_metadata}
+    catalog = CatalogBundle("a" * 64, "b" * 64, "c" * 64, (), {}, metadata)
     fixture = gpu_app(
         Settings(
             "a" * 40,
@@ -337,7 +352,7 @@ def conversation():
             True,
             20,
         ),
-        Backend(),
+        Backend(built, metadata),
         # A short wait, so a turn behind HOLD turns plain within the test.
         queue=FairQueue(wait_seconds=2),
     )
@@ -347,14 +362,17 @@ def conversation():
             with (
                 patch(
                     "search.api.conversation.engine.sealed_bundle",
-                    return_value=CATALOG,
+                    return_value=catalog,
                 ),
                 patch(
                     "search.api.shared.catalog.read_facet_metadata",
-                    return_value=CATALOG.condition_metadata,
+                    return_value=metadata,
                 ),
             ):
-                await fixture(scope, receive, send)
+                try:
+                    await fixture(scope, receive, send)
+                finally:
+                    built.close()
         else:
             await fixture(scope, receive, send)
 

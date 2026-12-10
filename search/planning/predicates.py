@@ -21,7 +21,11 @@ from search.catalog.formats import (
     literal_extension,
 )
 
-from search.catalog.policy import CATALOG_FIELDS, catalog_label
+from search.catalog.policy import (
+    CATALOG_FIELDS,
+    catalog_label,
+    effective_languages,
+)
 
 TextFormatName = Literal[
     "CSV", "PDF", "XLSX", "ZIP", "JSON", "GEOJSON", "SHP", "JPEG"
@@ -129,6 +133,10 @@ def project(document):
     result.update(_project_formats(document))
     for field in CATALOG_FIELDS:
         result[field] = sorted(set(document.get(field, ())))
+    result["inferred_language"] = (
+        None if result["language"] else document.get("inferred_language")
+    )
+    result["language_known"] = bool(effective_languages(result))
     return result
 
 
@@ -522,6 +530,8 @@ def _group_filters(terms, mode, include, exclude):
 
 
 def _catalog_filters(field, include, exclude):
+    if field == "language":
+        return _group_filters(_language_terms, "any", include, exclude)
     # An absent field is an empty catalog value set. An inclusion must
     # have evidence, and an exclusion only removes an exact match.
     matches, outside = [], []
@@ -534,7 +544,26 @@ def _catalog_filters(field, include, exclude):
     return matches, outside
 
 
-def _catalog_state(values, include, exclude):
+def _language_terms(value):
+    c = _comparison
+    fields = ("language", "inferred_language")
+    return (
+        _logic("OR", *(c(field, "in", [value]) for field in fields)),
+        _logic(
+            "AND",
+            c("language_known", "==", True),
+            *(c(field, "not in", [value]) for field in fields),
+        ),
+    )
+
+
+def _catalog_state(meta, field, include, exclude):
+    if field == "language":
+        values = effective_languages(meta)
+        if not values:
+            return "unknown"
+    else:
+        values = meta.get(field, ())
     values = set(values)
     failed = (include and values.isdisjoint(include)) or not values.isdisjoint(
         exclude
@@ -656,7 +685,7 @@ def classify_parts(meta, conditions):
             lambda value: extension_state(meta, value), *query["extensions"]
         )
     parts.update(
-        (field, _catalog_state(meta.get(field, ()), *query[field][1:]))
+        (field, _catalog_state(meta, field, *query[field][1:]))
         for field in CATALOG_FIELDS
         if field in query
     )

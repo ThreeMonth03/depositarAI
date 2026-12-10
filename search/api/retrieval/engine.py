@@ -19,7 +19,11 @@ import unicodedata
 
 from .results import RANKING, ValidatedSearch
 
-from search.catalog.policy import CATALOG_FIELDS, MAX_FACET_OPTIONS
+from search.catalog.policy import (
+    CATALOG_FIELDS,
+    MAX_FACET_OPTIONS,
+    effective_languages,
+)
 from search.planning.conditions import validate_conditions
 from search.planning.predicates import combine
 from search.reranker.contract import (
@@ -261,9 +265,15 @@ def _facet_options(metadata, name, condition):
     selected = set(condition.get("include", ())) | set(
         condition.get("exclude", ())
     )
-    counts = Counter(
-        value for row in metadata for value in set(row.get(name, ()))
-    )
+
+    def values(row):
+        return (
+            effective_languages(row)
+            if name == "language"
+            else row.get(name, ())
+        )
+
+    counts = Counter(value for row in metadata for value in set(values(row)))
     return [
         {"value": value, "count": counts[value]}
         for value in counts.keys() | selected

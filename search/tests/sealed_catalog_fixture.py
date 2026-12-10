@@ -1,0 +1,113 @@
+"""Build and query a sealed catalog using only the API test dependencies."""
+
+import hashlib
+import json
+import os
+from operator import ge, gt, le, lt
+from pathlib import Path
+import tempfile
+
+from search.catalog.build import builder
+from search.catalog.bundle import CatalogBundle, MANIFEST_NAME
+
+
+def evaluate(query, flat):
+    if "bool" in query:
+        value = query["bool"]
+        return (
+            all(evaluate(q, flat) for q in value.get("filter", []))
+            and not any(evaluate(q, flat) for q in value.get("must_not", []))
+            and sum(evaluate(q, flat) for q in value.get("should", []))
+            >= value.get("minimum_should_match", 0)
+        )
+    kind, values = next(iter(query.items()))
+    field, expected = next(iter(values.items()))
+    actual = flat.get(field)
+    if kind == "term":
+        return (
+            expected in actual
+            if isinstance(actual, list)
+            else actual == expected
+        )
+    if kind == "terms":
+        # A keyword array matches when any one of its values does.
+        values = actual if isinstance(actual, list) else [actual]
+        return any(value in expected for value in values)
+    if kind == "range":
+        # One range matches when a single value meets all its bounds.
+        compare = {"lt": lt, "lte": le, "gt": gt, "gte": ge}
+        values = actual if isinstance(actual, list) else [actual]
+        return any(
+            value is not None
+            and all(
+                compare[op](value, limit) for op, limit in expected.items()
+            )
+            for value in values
+        )
+    raise AssertionError(kind)
+
+
+def _record(number, name):
+    return {
+        "private": False,
+        "state": "active",
+        "type": "dataset",
+        "id": "00000000-0000-4000-8000-%012d" % number,
+        "name": name,
+        "title": "第 %d 筆環境資料" % number,
+        "notes": "雨量、溫度與觀測站 metadata",
+        "organization": {"id": "org", "name": "lab", "title": "研究室"},
+        "tags": [{"name": "氣候"}],
+        "groups": [{"name": "環境"}],
+        "license_id": "cc-by",
+        "license_title": "CC BY",
+        "metadata_created": "2026-01-01T00:00:00",
+        "metadata_modified": "2026-01-02T00:00:00",
+        "resources": [
+            {
+                "id": "resource-%d" % number,
+                "name": "測站 CSV",
+                "description": "逐時觀測",
+                "format": "CSV",
+                "mimetype": "text/csv",
+            }
+        ],
+    }
+
+
+class SealedCatalogFixture:
+    def __init__(self, records):
+        self.temporary = tempfile.TemporaryDirectory()
+        base = Path(self.temporary.name)
+        source = base / "source.jsonl"
+        source.write_bytes(
+            b"".join(
+                json.dumps(
+                    row,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+                + b"\n"
+                for row in records
+            )
+        )
+        os.chmod(source, 0o600)
+        output = base / "bundles"
+        output.mkdir(mode=0o700)
+        result = builder.build_bundle(source, output)
+        self.path = Path(result["bundle_path"])
+        manifest = self.path / MANIFEST_NAME
+        self.manifest_sha256 = hashlib.sha256(
+            manifest.read_bytes()
+        ).hexdigest()
+        self.bundle = CatalogBundle.load(
+            self.path, expected_manifest_sha256=self.manifest_sha256
+        )
+
+    def close(self):
+        os.chmod(self.path, 0o700)
+        for child in self.path.iterdir():
+            if not child.is_symlink():
+                os.chmod(child, 0o600)
+        self.temporary.cleanup()

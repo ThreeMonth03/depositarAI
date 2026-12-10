@@ -210,7 +210,12 @@ class PublicReplyTests(unittest.TestCase):
             "language": [{"value": "英文", "count": 1, "internal": "omit"}],
             "internal": [{"value": "omit", "count": 1}],
         }
-        search["cards"] = [{"condition_parts": {"language": "match"}}]
+        search["cards"] = [
+            {
+                "condition_parts": {"language": "match"},
+                "inferred_language": "eng",
+            }
+        ]
         response = self.client.get("/api/session", headers=self.headers)
         self.assertEqual(200, response.status_code, response.text)
         public = response.json()["result"]
@@ -225,6 +230,9 @@ class PublicReplyTests(unittest.TestCase):
         self.assertEqual(
             "match",
             public["search"]["cards"][0]["condition_parts"]["language"],
+        )
+        self.assertEqual(
+            "eng", public["search"]["cards"][0]["inferred_language"]
         )
 
     def test_missing_data_version_does_not_expose_private_identity(self):

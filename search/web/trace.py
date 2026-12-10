@@ -38,6 +38,7 @@ CARD_FIELDS = {
     "title",
     "resource_formats",
     "temporal_coverage",
+    "inferred_language",
     "condition_status",
     "condition_parts",
 }

@@ -1692,9 +1692,9 @@ class PlannerTurnPlan(TurnPlan):
 
 
 class CatalogConditionPlan(TurnPlan):
-    """A toolbar edit that can change an exact catalog condition."""
+    """An executable plan that can change exact catalog conditions."""
 
-    action: Literal["refine"]
+    action: Literal["new_search", "refine"]
     publisher: CatalogEdit | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

@@ -44,10 +44,11 @@ API 不提供公開 Swagger UI；request／response 型別以
 API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切換；回退也須選回
 對應的 API 與 BFF。不要只更新其中一端，再把回應驗證失敗當成暫時網路問題。
 
-`/v1/version` 的整數 `conversation_contract_version` 目前為 `15`，表示使用目前的
+`/v1/version` 的整數 `conversation_contract_version` 目前為 `16`，表示使用目前的
 `TurnRequest`／`TurnResponse`（第 11 版加入 `degraded` 狀態，第 12 版在卡片的
 `temporal_coverage` 加入 `source`）：格式、發布者、資料類型和語言使用下述的 `{mode, include, exclude}` 群組，
 資料集卡片必須包含 `temporal_coverage`、`resource_context` 與 `condition_parts`，
+推測出語言的卡片另有 `inferred_language`（`zho` 為中文，`eng` 為英文）。
 搜尋結果必須包含 `relevant_count`（見下方「結果相關性」），並提供
 `POST /v1/overview`（見下方「AI 摘要」，`/v1/version` 的 `dataset_overview` 為 `true`）。
 回合結果另有 `plan`（含檢索與排序用的中文主題 `topic_zh`）與搜尋的 `rerank_scores`

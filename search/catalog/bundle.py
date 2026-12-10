@@ -37,10 +37,12 @@ from .policy import (
     CATALOG_LABEL,
     CATALOG_SEARCH_ROLE,
     CATALOG_VIRTUAL_HOST,
+    INFERRED_LANGUAGES,
     MAX_DOCUMENTS,
     SHA256_RE,
     _BIDI_CONTROLS,
     catalog_label,
+    effective_languages,
 )
 
 MANIFEST_NAME = "bundle-manifest.json"
@@ -865,7 +867,7 @@ def _validate_source_and_corpus(
         or source.get("state") != "active"
         or source.get("type") != "dataset"
         or not isinstance(corpus, Mapping)
-        or set(corpus) != _CORPUS_KEYS
+        or set(corpus) - {"inferred_language"} != _CORPUS_KEYS
         or not _exact_int(corpus.get("schema_version"), minimum=2, maximum=2)
         or corpus.get("visibility") != "public"
         or corpus.get("state") != "active"
@@ -1234,6 +1236,11 @@ def _condition_entry(
         corpus.get("bbox"), dict
     ):
         raise BundleError("condition metadata shape is invalid")
+    inferred = corpus.get("inferred_language")
+    if "inferred_language" in corpus and (
+        inferred not in INFERRED_LANGUAGES or source.get("language")
+    ):
+        raise BundleError("inferred language is invalid")
     return MappingProxyType(
         {
             "temporal": MappingProxyType(dict(corpus["temporal"])),
@@ -1242,6 +1249,7 @@ def _condition_entry(
             "publisher": _condition_publisher(source, publisher),
             "data_type": _condition_labels(corpus, source, "data_type"),
             "language": _condition_labels(corpus, source, "language"),
+            "inferred_language": inferred,
             # Validates each resource as a mapping before names are read.
             "resource_evidence": _resource_evidence(corpus, contexts),
             "file_years": file_years(
@@ -1312,7 +1320,11 @@ class CatalogBundle:
                 field: frozenset(
                     value
                     for row in self.condition_metadata.values()
-                    for value in row.get(field, ())
+                    for value in (
+                        effective_languages(row)
+                        if field == "language"
+                        else row.get(field, ())
+                    )
                 )
                 for field in CATALOG_FIELDS
             }

@@ -85,6 +85,31 @@ function expectFormats(reply: Reply, include: string[], exclude: string[]) {
     expect(reply.result.search?.applied_conditions?.formats ?? null).toBeNull();
 }
 
+test("built language evidence reaches the condition chip and cards", async ({
+  page,
+}) => {
+  const reply = await firstSearch(page, "找中文的水質資料");
+  expect(reply.result.search?.applied_conditions?.language?.include).toEqual([
+    "zho",
+  ]);
+  const cards = reply.result.search?.cards ?? [];
+  const inferred = cards.find((card) => card.title === "河川水質監測紀錄");
+  expect(inferred).toMatchObject({
+    inferred_language: "zho",
+    condition_status: "match",
+    condition_parts: { language: "match" },
+  });
+  await expect(
+    byName(page, "修改條件：語言 中文（含推測：中文）"),
+  ).toBeVisible();
+  const card = (title: string) =>
+    page.locator(".result-card").filter({ has: page.getByText(title) });
+  await expect(card("河川水質監測紀錄").getByText("推測：中文")).toBeVisible();
+  await expect(card("湖泊水質採樣紀錄").getByText("推測：中文")).toHaveCount(0);
+  await expect(card("海岸水質觀測紀錄")).toHaveCount(0);
+  await expect(card("Station 42").getByText("語言待確認")).toBeVisible();
+});
+
 test("show more submits one structured search and exports the expanded list", async ({
   page,
 }) => {

@@ -22,6 +22,16 @@ BUNDLE_BUILDER_NAME = "search.catalog.build"
 CatalogField = Literal["publisher", "data_type", "language"]
 CATALOG_FIELDS: tuple[CatalogField, ...] = get_args(CatalogField)
 
+InferredLanguage = Literal["zho", "eng"]
+INFERRED_LANGUAGES = get_args(InferredLanguage)
+
+
+def effective_languages(row):
+    """Use the inferred label only in the absence of published labels."""
+    inferred = row.get("inferred_language")
+    return row.get("language", ()) or ((inferred,) if inferred else ())
+
+
 MAX_CATALOG_LABEL = 512
 MAX_FACET_OPTIONS = 32
 _CATALOG_LINK = re.compile(

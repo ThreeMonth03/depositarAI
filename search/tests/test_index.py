@@ -25,7 +25,10 @@ from search.catalog.policy import (
 from search.planning import index_filters
 from search.tests.fixtures import IDS, CONDITIONS, report
 from search.tests.fixtures import condition_document, formats
-from search.tests.test_index_filters import evaluate
+from search.tests.language_fixture import language_bundle, language_report
+from search.planning.conditions import classify_parts
+from search.planning.predicates import project
+from search.tests.sealed_catalog_fixture import evaluate
 
 INDEX = "fess.20260917120000"
 
@@ -685,6 +688,72 @@ class WithdrawnRecallTests(unittest.TestCase):
                     settings,
                 )
             client.assert_not_called()
+
+
+class LanguageIndexTests(unittest.TestCase):
+    def test_built_language_projection_and_api_cards(self):
+        built = language_bundle()
+        self.addCleanup(built.close)
+        rows = built.bundle.condition_metadata
+        chinese, declared, override, unknown, english, *mixed = rows
+        self.assertEqual(
+            ["zho", None, None, None, "eng", None, None, None],
+            [row.get("inferred_language") for row in rows.values()],
+        )
+        self.assertEqual(
+            {"zho", "eng", "nld"}, built.bundle.condition_values["language"]
+        )
+        for key, expected in (
+            (declared, b'["zho"]'),
+            (override, b'["eng","nld"]'),
+        ):
+            projected = index_filters.metadata(
+                rows[key], built.bundle.bundle_id
+            )
+            self.assertEqual(
+                expected,
+                json.dumps(
+                    projected["language"], separators=(",", ":")
+                ).encode(),
+            )
+            self.assertIsNone(projected["inferred_language"])
+        self.assertEqual([], project(rows[chinese])["language"])
+
+        conditions = {"language": formats(["zho"], exclude=["nld"])}
+        payload = {
+            "query": "水質資料",
+            "top_k": 8,
+            "conditions": conditions,
+            "withdrawn": [],
+        }
+        value = language_report(built, payload)
+        found = ValidatedSearch.from_report(
+            payload["query"],
+            value,
+            conditions=conditions,
+            manifest_sha256=built.manifest_sha256,
+            maximum=8,
+        )
+        self.assertEqual(
+            [chinese, declared, unknown, *mixed],
+            [row["dataset_id"] for row in found.rows],
+        )
+        for i, row in enumerate(found.cards()):
+            parts = classify_parts(
+                project(rows[row["dataset_id"]]), conditions
+            )
+            state = "match" if i < 2 else "unknown"
+            self.assertEqual({"language": state}, parts)
+            self.assertEqual(
+                "zho" if i == 0 else None, row.get("inferred_language")
+            )
+
+        payload["conditions"] = {"language": formats(exclude=["zho"])}
+        rows = language_report(built, payload)["results"]
+        self.assertEqual(
+            [override, unknown, english, *mixed],
+            [row["dataset_id"] for row in rows],
+        )
 
 
 @unittest.skipUnless(

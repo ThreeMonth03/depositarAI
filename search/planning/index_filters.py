@@ -11,8 +11,8 @@ from .predicates import FORMATS, project
 
 
 FIELD = "depositar_conditions"
-# v7 adds TIFF and exact catalog metadata groups.
-VERSION = "time-format-v7"
+# v8 adds inferred language, separate from the publisher's labels.
+VERSION = "time-format-v8"
 VECTOR_PATH = "content_chunk_vector"
 VECTOR_FIELD = VECTOR_PATH + ".vector"
 BOOLEAN_FIELDS = (
@@ -21,6 +21,7 @@ BOOLEAN_FIELDS = (
     "end_known",
     "formats_complete",
     "extensions_complete",
+    "language_known",
 ) + tuple("format_" + f for f in FORMATS)
 # file_years_outside_coverage holds zero or more years.
 INTEGER_FIELDS = (
@@ -36,6 +37,7 @@ KEYWORD_FIELDS = (
     "end_precision",
     "extensions",
     *CATALOG_FIELDS,
+    "inferred_language",
 )
 FIELDS = BOOLEAN_FIELDS + INTEGER_FIELDS + KEYWORD_FIELDS
 

@@ -9,6 +9,7 @@ import re
 from typing import Any, Mapping, Optional, Tuple
 import urllib.parse
 
+from search.catalog.policy import INFERRED_LANGUAGES
 from search.catalog.query import MAX_TOP_K, normalize_query
 from search.catalog.resources import validate_resource_context
 
@@ -160,9 +161,22 @@ def _copy_catalog_context(row):
         raise ResultError("invalid catalog context") from None
 
 
+def _inferred_language(row):
+    if "inferred_language" not in row:
+        return {}
+    inferred = row["inferred_language"]
+    if inferred not in INFERRED_LANGUAGES:
+        raise ResultError("invalid inferred language")
+    return {"inferred_language": inferred}
+
+
 def validate_result(row: Any) -> dict[str, Any]:
-    if type(row) is not dict or set(row) != _RESULT_FIELDS:
+    if (
+        type(row) is not dict
+        or set(row) - {"inferred_language"} != _RESULT_FIELDS
+    ):
         raise ResultError("invalid retrieval result")
+    _inferred_language(row)
     if (
         type(row.get("dataset_id")) is not str
         or _DATASET_ID_RE.fullmatch(row["dataset_id"]) is None
@@ -269,6 +283,7 @@ def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:
         "resource_formats": list(row["resource_formats"]),
         "metadata_modified": row["metadata_modified"],
         "temporal_coverage": dict(row["temporal_coverage"]),
+        **_inferred_language(row),
         "resource_context": validate_resource_context(row["resource_context"]),
     }
 
