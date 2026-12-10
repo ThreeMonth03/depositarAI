@@ -376,7 +376,9 @@ function SearchApp() {
               {notice && (
                 <div className={`state-notice ${notice.tone}`} role="alert">
                   <p>{notice.message}</p>
-                  {retryAt !== null && <RetryCountdown until={retryAt} />}
+                  {retryAt !== null && (
+                    <RetryCountdown key={retryAt} until={retryAt} />
+                  )}
                   <div className="notice-actions">
                     {!hasConversation && mustReset && resetButton}
                     {canRetry && (

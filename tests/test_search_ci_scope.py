@@ -1963,13 +1963,15 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                         for args in docker
                     ),
                 )
+                npm_checks = [
+                    args for args in docker if args[-3:-1] == ["npm", "run"]
+                ]
                 self.assertEqual(
-                    1,
-                    sum(
-                        args[-3:] == ["npm", "run", "format:check"]
-                        for args in docker
-                    ),
+                    ["format:check", "lint"],
+                    [args[-1] for args in npm_checks],
                 )
+                for args in npm_checks:
+                    self.assertEqual("none", args[args.index("--network") + 1])
                 self.assertEqual(
                     {"conversation", "web"},
                     {

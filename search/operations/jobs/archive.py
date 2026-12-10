@@ -126,7 +126,7 @@ def _evidence_matches(directory, expected, *, source=False):
 
 def _idle(registry, *, absent=None):
     state = queue.queue_state(registry)
-    for task_id, row in state["tasks"].items():
+    for row in state["tasks"].values():
         require(
             set(row["status"]) == {"Done"}
             and type(row["status"]["Done"]) is dict

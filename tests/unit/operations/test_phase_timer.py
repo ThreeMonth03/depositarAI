@@ -41,7 +41,7 @@ class PhaseTimerTests(unittest.TestCase):
         with phase_timer.recording() as timings:
             with self.assertRaises(ZeroDivisionError):
                 with phase_timer.phase("failed"):
-                    1 / 0
+                    raise ZeroDivisionError
             work(1, scale=1)
         self.assertEqual({"failed", "work"}, set(timings))
         with phase_timer.recording() as nested:

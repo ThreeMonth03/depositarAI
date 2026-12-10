@@ -32,8 +32,13 @@
   不為形式一致而一次要求整個專案通過 strict type checking。
 
 Python lint 使用 `search/api/requirements-test.lock` 固定的 Ruff 與 Vulture。
-`ruff.toml` 明列目前已使用的 `E4`、`E7`、`E9`、`F`、`E501`，目前未啟用命名、import
-排序或 docstring lint。新增規則須另提變更，說明實際收益。
+`ruff.toml` 啟用 `E4`、`E7`、`E9`、`F`、`E501` 與 bugbear（`B`）。
+`B023` 檢查閉包對迴圈變數的使用，初次量測有 256 筆既有命中，需逐案確認，
+因此暫緩並列為後續候選。新增規則須另提變更，說明實際收益。
+
+`search/catalog/formats.py` 讀取 `parts.port` 以驗證 URL port，Ruff 只在此檔
+略過 `B018`。下次調整 catalog 配方時，將這段驗證改成明確的檢查，
+保留相同的 `ValueError` 行為，並移除這個例外。
 
 先在 repository 外建立並啟用 Python virtual environment，安裝同一份 lock 中的
 lint 工具；不會安裝 API 或模型依賴：
@@ -99,11 +104,17 @@ python3 scripts/ci/complexity.py --report /absolute/private/complexity.json
 - 保留 Markdown 與必要的中文內容。文件入口見 [docs/README.md](docs/README.md)，
   目錄與 package 邊界見 [repository layout](docs/development/REPOSITORY_LAYOUT.md)。
 
-目前前端由 `web/package.json` 的 Prettier 檢查格式，TypeScript 與 Vite 檢查建置。
-`web/tsconfig.json` 在產品 `src/` 啟用 `noUnusedLocals` 與 `noUnusedParameters`，
-阻擋未使用的本機宣告與參數；仍被匯出的入口是否有用，須由呼叫端及 review 判斷。
 產品手冊使用 MkDocs 建置，來源只取 `docs/guide/`。
 修改手冊時一併確認導覽、連結與本機預覽；編輯方式見開發指南。
+
+## 網站
+
+在 `web/` 執行 `npm run lint`，檢查產品源碼、測試、驗收腳本及根目錄的 JS／TS 設定。
+`web/eslint.config.js` 採用 ESLint、typescript-eslint 與 React Hooks 的推薦規則。
+ESLint 使用 TypeScript 6 的 API 做語法層級檢查，建置仍由 TypeScript 7 和 Vite 執行。
+CI 在同一個網站 job 執行 `npm run format:check` 和 `npm run lint`，格式由 Prettier 檢查。
+`web/tsconfig.json` 在產品 `src/` 啟用 `noUnusedLocals` 與 `noUnusedParameters`，
+阻擋未使用的本機宣告與參數；仍被匯出的入口是否有用，須由呼叫端及 review 判斷。
 
 ## 提交與驗證
 

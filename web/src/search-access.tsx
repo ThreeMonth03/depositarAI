@@ -88,6 +88,7 @@ export function SiteNoticeBanner({
   const end = Date.parse(notice.end);
   const id = JSON.stringify(notice);
   const [hidden, setHidden] = useState(() => {
+    if (end <= Date.now()) return true;
     try {
       return sessionStorage.getItem(noticeStorageKey) === id;
     } catch {
@@ -108,7 +109,7 @@ export function SiteNoticeBanner({
     return () => clearTimeout(timeout);
   }, [end, hidden]);
 
-  if (hidden || end <= Date.now()) return null;
+  if (hidden) return null;
   return (
     <aside className="state-notice site-notice" aria-label="站台公告">
       <div role="status">

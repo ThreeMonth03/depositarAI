@@ -305,7 +305,7 @@ class PipelineTests(unittest.TestCase):
                     raise ValueError("private error")
                 return [("found", 1)]
 
-        with self.assertRaises(Exception):
+        with self.assertRaisesRegex(ValueError, "private error"):
             retrieve(Client(), ["水質"], {}, [[1.0] * 768], 5)
 
     def test_both_empty_produce_empty_results(self):

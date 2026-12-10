@@ -364,7 +364,7 @@ def _validate_network_topology(compose, by_service, by_network, clients):
                 "inference_runtime_network_peers_changed"
             )
         network_ids[key] = row["Id"]
-        for name, container in by_service.items():
+        for container in by_service.values():
             if container["Id"] in peers:
                 attachment = container["NetworkSettings"]["Networks"][
                     expected["name"]

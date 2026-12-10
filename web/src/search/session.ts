@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import {
   ApiError,
   BUSY_RETRY_ATTEMPTS,
@@ -140,9 +146,20 @@ export function useSearchSession(showHelp: boolean) {
     setNotice({ message, tone: "error" });
   }
 
+  const recheckAccess = useCallback(() => {
+    setAccess("checking");
+    setAccessAttempt((value) => value + 1);
+  }, []);
+  const clearSessionForAccess = useEffectEvent(() => clearSession());
+  const verifyAccess = useEffectEvent(() => {
+    requireVerification(messages.length > 0);
+  });
+  const replayVerifiedQuery = useEffectEvent((query: string) => {
+    void submit(query, undefined, undefined, true);
+  });
+
   useEffect(() => {
     let active = true;
-    setAccess("checking");
     requestAccess()
       .then((value) => {
         if (!active) return;
@@ -153,7 +170,7 @@ export function useSearchSession(showHelp: boolean) {
             previous.principal.kind !== value.principal.kind ||
             previous.principal.id !== value.principal.id)
         ) {
-          clearSession();
+          clearSessionForAccess();
           setMustReset(false);
           setError("使用身分已變更，請開始新的搜尋。");
         }
@@ -167,7 +184,7 @@ export function useSearchSession(showHelp: boolean) {
           isVerificationRequired(err) &&
           previousAccess.current?.mode !== "private"
         ) {
-          requireVerification(messages.length > 0);
+          verifyAccess();
         } else if (isPublicEntryMaintenance(err)) {
           setAccessMaintenance(maintenanceMessage(err));
           setAccess("maintenance");
@@ -184,15 +201,15 @@ export function useSearchSession(showHelp: boolean) {
     const restored = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
       // Recheck the identity before reusing a restored page.
-      clearSession();
+      clearSessionForAccess();
       setMustReset(false);
       setNotice(null);
       setVerification(null);
-      setAccessAttempt((value) => value + 1);
+      recheckAccess();
     };
     window.addEventListener("pageshow", restored);
     return () => window.removeEventListener("pageshow", restored);
-  }, []);
+  }, [recheckAccess]);
 
   useEffect(() => {
     if (showHelp || verification?.phase !== "automatic") return;
@@ -238,10 +255,10 @@ export function useSearchSession(showHelp: boolean) {
     void claimReplay(pending).then((claimed) => {
       if (generation.current !== ownerGeneration) return;
       if (claimed && location.pathname === "/")
-        void submit(pending.query, undefined, undefined, true);
+        replayVerifiedQuery(pending.query);
       else restoreDraft(pending.query);
     });
-  }, [access, showHelp]);
+  }, [access, accessInfo?.mode, arrivedAt, showHelp]);
 
   function requireVerification(
     interrupted: boolean,
@@ -410,7 +427,7 @@ export function useSearchSession(showHelp: boolean) {
       if (generation.current !== ownerGeneration || session.current !== current)
         return;
       clearSession(clearedTrace);
-      if (access === "verify") setAccessAttempt((value) => value + 1);
+      if (access === "verify") recheckAccess();
       setNotice(null);
       setMustReset(false);
     } catch (err) {
@@ -710,8 +727,7 @@ export function useSearchSession(showHelp: boolean) {
         });
       const wait = busyRetryAfter(err);
       setRetryAt(wait === null ? null : Date.now() + wait * 1000);
-      if (err instanceof ApiError && err.status === 410)
-        setAccessAttempt((value) => value + 1);
+      if (err instanceof ApiError && err.status === 410) recheckAccess();
       setNotice({
         message: failure.message,
         tone: maintenance ? "info" : "error",
@@ -822,6 +838,6 @@ export function useSearchSession(showHelp: boolean) {
     submit,
     editConditions: (edit: ConditionEdit, label: string) =>
       submit(label, undefined, edit),
-    recheckAccess: () => setAccessAttempt((value) => value + 1),
+    recheckAccess,
   };
 }

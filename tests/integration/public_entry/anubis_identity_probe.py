@@ -691,7 +691,7 @@ def _incompatible():
 
 
 def _expect_protocol_mismatch(path, cookie):
-    for attempt in range(20):
+    for _ in range(20):
         with _request("GET", path, cookie=cookie) as response:
             if response.status == 426:
                 assert b"Public entry protocol mismatch" in response.read()

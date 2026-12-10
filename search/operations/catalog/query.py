@@ -990,7 +990,7 @@ def _bind_query_identity(root, history, identity):
             or list(history.iterdir())
             or os.path.lexists(history.with_name(ARCHIVE_NAME))
         ):
-            raise RuntimeError("catalog_query_orphan_evidence")
+            raise RuntimeError("catalog_query_orphan_evidence") from None
         _write(history, "identity.json", identity)
     else:
         if not projection.same_json(saved, identity):

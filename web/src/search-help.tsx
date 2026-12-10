@@ -172,7 +172,6 @@ export function SearchHelp({
     heading?.focus({ preventScroll: true });
     heading?.scrollIntoView();
     selected.current = { id, scrollY: window.scrollY };
-    setChapter(id);
   }
 
   useLayoutEffect(() => {
@@ -191,10 +190,8 @@ export function SearchHelp({
       if (location.pathname !== helpPath) return;
       const id = currentChapter();
       if (mobile.matches && id) scrollToChapter(id);
-      else {
-        selected.current = null;
-        setChapter(id ?? chapters[0].id);
-      }
+      else selected.current = null;
+      setChapter(id ?? chapters[0].id);
     };
     const updateChapter = () => {
       if (!mobile.matches) return;
@@ -335,6 +332,7 @@ export function SearchHelp({
                   if (window.matchMedia(mobileHelpQuery).matches) {
                     history.replaceState(history.state, "", hash);
                     scrollToChapter(id);
+                    setChapter(id);
                     return;
                   }
                   if (location.hash !== hash) {

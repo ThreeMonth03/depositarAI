@@ -111,7 +111,7 @@ def _admit_cache_layout(root_fd, folders):
         if set(os.listdir(root_fd)) != {".sync.lock"}:
             raise storage.SyncError(
                 "unmarked cache is not empty; inspect it before reuse"
-            )
+            ) from None
         for name in ("snapshots", "bundles", "runs"):
             folders[name] = storage.private_directory(
                 root_fd, name, create=True
@@ -687,7 +687,7 @@ def _stage_snapshot(
         if hashlib.sha256(existing).hexdigest() != snapshot_sha:
             raise storage.SyncError(
                 "existing immutable metadata snapshot is corrupted"
-            )
+            ) from None
     os.unlink("snapshot.jsonl.gz", dir_fd=run_fd)
     os.fsync(run_fd)
     os.fsync(folders["snapshots"])
