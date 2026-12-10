@@ -140,6 +140,7 @@ OverviewDecision = (
     LegacyOverviewDecision
     | Literal[
         "metadata_fallback",
+        "no_confirmed_source",
         "invalid_sources",
         "unsupported_fragment",
     ]

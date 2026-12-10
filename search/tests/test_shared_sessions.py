@@ -1442,6 +1442,40 @@ return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
             ],
         )
 
+    async def test_overview_sources_follow_the_turn_across_workers(
+        self,
+    ):
+        token = await self.start(self.a)
+        key = self.store_a._key(token)
+        legacy_request = OverviewRequest(
+            query="河川水質 CSV",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=["00000000-0000-4000-8000-000000000001"],
+        )
+        request = legacy_request.model_copy(update={"confirmed_sources": []})
+        async with self.store_a.turn(token, 0, None) as session:
+            session.version = session.overview_version = 1
+            session.overview = request
+
+        raw = await self.store_a.redis.get(key)
+        self.assertEqual(
+            legacy_request.model_dump(), json.loads(raw)["overview"]
+        )
+        async with self.store_b.overview(token, None, 1) as session:
+            self.assertEqual(request, session.overview)
+            session.overview = None
+
+        self.store_class = Contract14Store
+        legacy_store = self.backend()
+        async with legacy_store.turn(token, 1, None) as session:
+            session.version = session.overview_version = 2
+            session.overview = legacy_request
+        self.assertIsNotNone(
+            await self.store_a.redis.get(key + ":overview-sources")
+        )
+        async with self.store_b.overview(token, None, 2) as session:
+            self.assertEqual(legacy_request, session.overview)
+
     async def test_unknown_schema_and_store_failure_never_fall_back_to_ram(
         self,
     ):

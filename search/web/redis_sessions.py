@@ -145,6 +145,13 @@ if KEYS[3] then
             redis.call('SET', KEYS[7], ARGV[7], 'PX', ttl)
         end
     end
+    if KEYS[8] then
+        if ARGV[8] == '' then
+            redis.call('DEL', KEYS[8])
+        else
+            redis.call('SET', KEYS[8], ARGV[8], 'PX', ttl)
+        end
+    end
 end
 redis.call('SET', KEYS[1], ARGV[2], 'XX', 'KEEPTTL')
 if KEYS[4] then redis.call('DEL', KEYS[4]) end
@@ -215,8 +222,9 @@ if ARGV[2] == '1' and redis.call('GET', KEYS[2]) then return 2 end
 -- Revoke first. Redis can reject an allocating first write at maxmemory,
 -- and an error advancing the generation must leave the token revoked.
 redis.call('DEL',
-    KEYS[1], KEYS[2], KEYS[3], KEYS[5], KEYS[6], KEYS[7], KEYS[8], KEYS[9])
-for i = 10, #KEYS do
+    KEYS[1], KEYS[2], KEYS[3], KEYS[5], KEYS[6], KEYS[7], KEYS[8], KEYS[9],
+    KEYS[10])
+for i = 11, #KEYS do
     redis.call('ZREM', KEYS[i], KEYS[1])
 end
 local generation = redis.call('GET', KEYS[4]) or '0'
@@ -389,6 +397,25 @@ def _legacy_state(state):
     )
 
 
+def _encode_overview_sources(session):
+    overview = session.overview
+    if overview is None or overview.confirmed_sources is None:
+        return b""
+    return canonical_json(
+        [session.overview_version, overview.confirmed_sources]
+    )
+
+
+def _restore_overview_sources(session, raw):
+    if raw is None:
+        return
+    version, sources = strict_json(raw)
+    if version == session.overview_version:
+        session.overview = OverviewRequest.model_validate(
+            {**session.overview.model_dump(), "confirmed_sources": sources}
+        )
+
+
 def _encode(session, *, preserve_schema_4=False):
     schema = CHOICE_SCHEMA if session.pending_choice else SCHEMA
     state = _legacy_state(session.state)
@@ -415,7 +442,8 @@ def _encode(session, *, preserve_schema_4=False):
             last_attempt=session.last_attempt,
             snapshot_id=session.snapshot_id,
         )
-        .model_dump_json()
+        # Older BFFs can still read the record during a gateway rollback.
+        .model_dump_json(exclude={"overview": {"confirmed_sources"}})
         .encode()
     )
     if len(value) > MAX_SESSION_STATE_BYTES:
@@ -687,6 +715,7 @@ class RedisSessions(Sessions):
                     key + ":catalog",
                     key + ":catalog-generation",
                     key + ":previous-results",
+                    key + ":overview-sources",
                     *self._indexes(session),
                 ],
                 raw,
@@ -758,12 +787,14 @@ class RedisSessions(Sessions):
             # Bind to the committed version so an older writer can advance
             # the session without either consuming or refreshing this proof.
             previous = str(value.version) if value.has_previous_results else ""
+            overview_sources = _encode_overview_sources(value)
             if (
                 len(record)
                 + len(metadata)
                 + len(catalog_state)
                 + len(generation)
                 + len(previous)
+                + len(overview_sources)
                 > MAX_SESSION_STATE_BYTES
             ):
                 raise ValueError("session state exceeds its reserved size")
@@ -774,9 +805,18 @@ class RedisSessions(Sessions):
                     key + ":catalog",
                     key + ":catalog-generation",
                     key + ":previous-results",
+                    key + ":overview-sources",
                 ]
             )
-            args.extend([metadata, catalog_state, generation, previous])
+            args.extend(
+                [
+                    metadata,
+                    catalog_state,
+                    generation,
+                    previous,
+                    overview_sources,
+                ]
+            )
         return await self._script(_UPDATE, keys, *args)
 
     async def _commit(self, key, owner, version, session, claim):
@@ -827,6 +867,8 @@ class RedisSessions(Sessions):
             raw, session = await self._load(key, owner)
             if session.overview_version != version or session.overview is None:
                 break
+            sources = await self._call("GET", key + ":overview-sources")
+            _restore_overview_sources(session, sources)
             if await self._update(key, raw, replace(session, overview=None)):
                 return session
         raise SessionError(409, "overview_unavailable")

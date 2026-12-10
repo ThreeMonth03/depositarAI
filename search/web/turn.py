@@ -57,17 +57,26 @@ def _commit(session, result, query):
         result.status == "ok" and search is not None and bool(search.cards)
     )
     if result.status == "ok" and search is not None and search.relevant_count:
-        session.overview = OverviewRequest(
-            query=query,
-            catalog_manifest_sha256=search.catalog_manifest_sha256,
-            dataset_ids=[
-                card.dataset_id
-                for card in search.cards[
-                    : min(search.relevant_count, MAX_OVERVIEW_DATASETS)
-                ]
-            ],
-        )
+        session.overview = _overview_request(search, query)
         session.overview_version = session.version
+
+
+def _overview_request(search, query):
+    cards = search.cards[: min(search.relevant_count, MAX_OVERVIEW_DATASETS)]
+    confirmed = None
+    # A retrieval reply labels every card for the same applied conditions.
+    if cards[0].condition_status != "not_checked":
+        confirmed = [
+            source
+            for source, card in enumerate(cards, 1)
+            if card.condition_status == "match"
+        ]
+    return OverviewRequest(
+        query=query,
+        catalog_manifest_sha256=search.catalog_manifest_sha256,
+        dataset_ids=[card.dataset_id for card in cards],
+        confirmed_sources=confirmed,
+    )
 
 
 def _commit_question(session, result, query):

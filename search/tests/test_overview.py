@@ -2056,7 +2056,6 @@ class GenerateTests(unittest.TestCase):
         self.bundle.condition_metadata = {
             dataset_id: conditions(None, None) for dataset_id in ids
         }
-        payload = self.payload(dataset_ids=ids)
         kept = sentence("水文觀測。", 3)
         for drafts, expected in (
             (
@@ -2075,11 +2074,95 @@ class GenerateTests(unittest.TestCase):
                 ],
             ),
         ):
-            with self.subTest(drafts=drafts):
-                planner = FakePlanner({"sentences": drafts})
-                result = overview.generate(payload, planner, self.settings)
-                self.assertEqual("ok", result["status"])
-                self.assertEqual(expected, result["sentences"])
+            for confirmed in (None, [1, 2, 3, 4]):
+                with self.subTest(drafts=drafts, confirmed=confirmed):
+                    payload = self.payload(
+                        dataset_ids=ids, confirmed_sources=confirmed
+                    )
+                    planner = FakePlanner({"sentences": drafts})
+                    result = overview.generate(payload, planner, self.settings)
+                    self.assertEqual("ok", result["status"])
+                    self.assertEqual(expected, result["sentences"])
+
+    def test_confirmed_fallback_uses_original_sources_in_rank_order(self):
+        titles = ["River Survey", "River Flow 2024", "River Flow 2025"]
+        ids = IDS[: len(titles)]
+        self.bundle.documents = tuple(
+            document(dataset_id, title=title)
+            for dataset_id, title in zip(ids, titles, strict=True)
+        )
+        self.bundle.condition_metadata = {
+            dataset_id: conditions(None, None) for dataset_id in ids
+        }
+        self.languages[ids[1]] = ("en",)
+        result = overview.generate(
+            self.payload(dataset_ids=ids, confirmed_sources=[2, 3]),
+            FakePlanner({"sentences": []}),
+            self.settings,
+        )
+        self.assertEqual("ok", result["status"])
+        self.assertEqual(
+            [
+                sentence("英文資料集〈River Flow 2024〉提供 CSV。", 2),
+                sentence("資料集〈River Flow 2025〉提供 CSV。", 3),
+            ],
+            result["sentences"],
+        )
+
+    def test_conditions_require_a_confirmed_citation_in_the_final_overview(
+        self,
+    ):
+        self.bundle.documents = (
+            document(IDS[0], title="河川水質"),
+            document(IDS[1], title="湖泊水質", resource_formats=("URL",)),
+        )
+        drafts = [sentence("河川水質提供 CSV。", 1)]
+        for confirmed in ([], [2]):
+            with (
+                self.subTest(confirmed=confirmed),
+                capture_stages(True) as trace,
+            ):
+                result = overview.generate(
+                    self.payload(
+                        dataset_ids=IDS[:2], confirmed_sources=confirmed
+                    ),
+                    FakePlanner({"sentences": drafts}),
+                    self.settings,
+                )
+                self.assertEqual("none", result["status"])
+                self.assertEqual([], result["sentences"])
+                data = trace.overview_data(IDS[:2], result["status"])
+                self.assertEqual([False, False], data["dataset_cited"])
+                self.assertEqual(
+                    [{"sources": [1], "decision": "no_confirmed_source"}],
+                    data["candidates"],
+                )
+
+    def test_model_sentences_may_mix_confirmed_and_unconfirmed_sources(self):
+        drafts = [
+            sentence("珊瑚礁魚類提供 CSV。", 1),
+            sentence("綠島溪流水質提供 CSV。", 2),
+            sentence("綠島溪流水質與珊瑚礁魚類提供 CSV。", 1, 2),
+        ]
+        result = overview.generate(
+            self.payload(confirmed_sources=[2]),
+            FakePlanner({"sentences": drafts}),
+            self.settings,
+        )
+        self.assertEqual("ok", result["status"])
+        self.assertEqual(drafts, result["sentences"])
+
+    def test_confirmed_fallback_skips_titles_with_phone_numbers(self):
+        self.bundle.documents = (
+            document(IDS[0], title="River Survey (202) 555-0147"),
+        )
+        result = overview.generate(
+            self.payload(dataset_ids=IDS[:1], confirmed_sources=[1]),
+            FakePlanner({"sentences": []}),
+            self.settings,
+        )
+        self.assertEqual("none", result["status"])
+        self.assertEqual([], result["sentences"])
 
     def test_fallback_skips_unsafe_titles_and_continues(self):
         for kind, title_part in (
@@ -2789,6 +2872,11 @@ class OverviewHTTPTests(unittest.TestCase):
             {"dataset_ids": [IDS[0], IDS[0]]},
             {"catalog_manifest_sha256": "B" * 64},
             {"query": ""},
+            {"confirmed_sources": [0]},
+            {"confirmed_sources": [3]},
+            {"confirmed_sources": [1, 1]},
+            {"confirmed_sources": [2, 1]},
+            {"confirmed_sources": [True]},
             {"extra": 1},
         ):
             with self.subTest(body=body):

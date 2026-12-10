@@ -258,6 +258,14 @@ class StageTrace:
         if decision == "kept":
             self.overview_reason = "validated"
 
+    def suppress_overview(self):
+        # Preserve the verdicts for drafts that failed sentence validation.
+        for row in self.overview:
+            if row["decision"] == "kept":
+                row["decision"] = "no_confirmed_source"
+        if self.overview_reason == "validated":
+            self.overview_reason = "all_removed"
+
     def turn_data(self):
         with self.lock:
             return deepcopy(

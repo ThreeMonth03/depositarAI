@@ -2138,14 +2138,22 @@ MAX_OVERVIEW_DATASETS = 5
 class OverviewRequest(StrictModel):
     """Ask for a cited overview of datasets already returned by a turn.
 
-    The API reads the datasets' metadata from its own sealed catalog; the
-    caller supplies only their identities, in card order.
+    The API reads metadata from its own sealed catalog. The caller supplies
+    dataset IDs in card order and the positions that matched every applied
+    condition.
     """
 
     query: str = Field(min_length=1, max_length=512)
     catalog_manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     dataset_ids: list[DatasetId] = Field(
         min_length=1, max_length=MAX_OVERVIEW_DATASETS
+    )
+    # None covers requests without conditions and older callers. An empty
+    # list means conditions were applied but none of these cards matched.
+    confirmed_sources: list[int] | None = Field(
+        default=None,
+        max_length=MAX_OVERVIEW_DATASETS,
+        exclude_if=lambda value: value is None,
     )
 
     @field_validator("query")
@@ -2159,6 +2167,17 @@ class OverviewRequest(StrictModel):
         if len(set(value)) != len(value):
             raise ValueError("duplicate dataset")
         return value
+
+    @model_validator(mode="after")
+    def confirmed_sources_in_card_order(self):
+        sources = self.confirmed_sources
+        if sources and (
+            sources != sorted(set(sources))
+            or sources[0] < 1
+            or sources[-1] > len(self.dataset_ids)
+        ):
+            raise ValueError("invalid confirmed sources")
+        return self
 
 
 class OverviewSentence(StrictModel):
