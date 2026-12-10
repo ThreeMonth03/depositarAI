@@ -322,6 +322,7 @@ def status(
 ):
     """Report local receipt identities and TLS inventory."""
     from search.operations.deployment.tls_expiry import product_expiry
+    from search.operations.metadata import retention
 
     certificates = product_expiry(
         config, vm_tls_dir, vm_local_dir=vm_local_tls_dir
@@ -338,6 +339,7 @@ def status(
             "active_release": None,
             "standby_release": None,
             "candidate": None,
+            "metadata_runs": {"count": 0, "limit": catalog_sync.MAX_RUNS},
             "runtime_epoch": None,
             "runtime_verified": False,
         }
@@ -363,6 +365,7 @@ def status(
             "withdrawals": withdrawals.summary(store),
             "image_sources": staging.retained_sources(store),
             "catalog_slots": catalog_stop.summary(store),
+            "metadata_runs": retention.summary(store),
             **(
                 {
                     "catalog_retirement_pending": True,
@@ -2558,16 +2561,25 @@ def _refresh_open_outage(config, store, run, options, stop):
 def _refresh_retirement(config, store, source_revision, run, options):
     from search.operations import refresh
     from search.operations.deployment import catalog_retire, catalog_stop
+    from search.operations.metadata import retention
 
     if CATALOG_RETIREMENT in os.listdir(store.fd):
         return
     facts = run.checked(
         "preflight", lambda: _refresh_facts(store, source_revision)
     )
-    if (
-        refresh.preflight(facts) is not None
-        or refresh.sync_pause(facts) != "refresh_catalog_slots_full"
-        or not _refresh_receipts_fit(facts["receipts"])
+    if refresh.preflight(facts) is not None:
+        return
+    pause = refresh.sync_pause(facts)
+    if pause == "refresh_metadata_runs_full":
+        report = run.step(
+            refresh.RETIRE_METADATA, lambda: retention.retire(store)
+        )
+        run.note(metadata_run_retirement=report)
+        facts["metadata_room"] = _metadata_room(retention.summary(store))
+        pause = refresh.sync_pause(facts)
+    if pause != "refresh_catalog_slots_full" or not _refresh_receipts_fit(
+        facts["receipts"]
     ):
         return
     run.checked(
@@ -2654,6 +2666,7 @@ def _refresh_facts(store, source_revision):
     from search.operations.catalog.backend import MAX_SLOTS
     from search.operations.deployment import catalog_stop
     from search.operations.deployment.release import controller as release
+    from search.operations.metadata import retention
 
     local, operations, _epoch = _local_state(store)
     active = local["active_release"]
@@ -2662,7 +2675,6 @@ def _refresh_facts(store, source_revision):
         slot = active["release_project"].removeprefix("depositar-ai-")
         release_slot = slot if release.SLOT.fullmatch(slot) else None
     slots = catalog_stop.summary(store)["slots"]
-    runs = _child_names(store, "cache", "runs")
     return {
         "status": local["status"],
         "active": active,
@@ -2674,10 +2686,13 @@ def _refresh_facts(store, source_revision):
         "release_slot": release_slot,
         "releases": _child_names(store, "releases"),
         "catalog_room": slots is not None and len(slots) < MAX_SLOTS,
-        "metadata_room": runs is not None
-        and len(runs) < catalog_sync.MAX_RUNS,
+        "metadata_room": _metadata_room(retention.summary(store)),
         "receipts": len(operations),
     }
+
+
+def _metadata_room(runs):
+    return runs["count"] is not None and runs["count"] < runs["limit"]
 
 
 def _child_names(store, *path):

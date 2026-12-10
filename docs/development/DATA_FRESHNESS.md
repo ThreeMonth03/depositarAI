@@ -35,8 +35,9 @@ catalog。配方與推論 slot 相同時可以並行完成重建和驗收，交�
 短暫中斷。每個 catalog 只登記自己的 release，各項保護見
 [兩個 release 使用不同 catalog](PRODUCT_LIFECYCLE.md#兩個-release-使用不同-catalog)。
 
-1. **檢查**：讀取本地紀錄。Catalog 滿額時，在同一把 product lock 內先獨立
-   嘗試退役一個 slot，再執行預檢。若收據容量不足，執行 `retire-receipts`，
+1. **檢查**：讀取本地紀錄。Metadata runs 滿額時先退役最舊且未被引用的 run，
+   再確認 catalog slot 容量。Catalog 滿額時，在同一把 product lock 內嘗試
+   退役一個 slot，再執行預檢。若收據容量不足，執行 `retire-receipts`，
    再因未完成候選或容量不足而暫停（代碼見下表）。
 2. **同步**：以路由中的 bundle 為基準執行 `sync`（略過 TTL）。搜尋文件沒變就結束；
    變更超過門檻也結束。這兩種情況都不把新快照寫成候選，路由中的版本仍可由
@@ -185,11 +186,12 @@ systemctl --user list-timers --all depositarai-catalog-refresh.timer
 | 操作收據 | 確認本地狀態可安全退役後，若剩餘容量不足 16 份，自動 `retire-receipts`，移到 `retired/NNNN-receipts/`，為同步保留 1 份、為換版保留 15 份。即使未完成候選、catalog slot 或 metadata run 滿額而暫停，仍先處理容量，讓 `check-visibility` 能繼續寫入收據 |
 | 舊 release、gateway 紀錄 | `stop-release` 與切換紀錄（停機順序為 `stop-gateway`、`stop-inference`）移到 `retired/`；每次換版增加兩個項目（停機順序三個），上限 9999 |
 | 舊 catalog slot | `stop-catalog` 移除容器和專用網路，保留索引與紀錄。滿額時排程至多退役一個不再引用的較舊 slot |
-| metadata cache | 每次同步在 `cache/runs/` 增加一筆（上限 128）；有變更時另增一份快照與 bundle |
+| metadata cache | 每次同步在 `cache/runs/` 增加一筆。達上限 128 筆時，`refresh-catalog` 在同步前將最舊且未被引用的 run 移到 `retired/NNNN-receipts/`，只騰出下一次同步所需的空間。保留最近 16 筆、路由中／待命／可回退／候選 bundle 所引用的 run，以及未完成操作與仍在使用的收據所引用的 run。`status` 的 `metadata_runs` 顯示筆數與上限 |
 
 沒有可安全退役的 slot 時，排程以 `refresh_catalog_slots_full` 暫停。保留規則、
 退役後從快照重建和人工操作見[退役已停止的 catalog](../guide/operations.md#retire-catalog-slots)。
-Metadata runs 滿 128 次後以 `refresh_metadata_runs_full` 暫停，快照與 bundle 仍保留。
+Metadata runs 滿額且無法安全騰出空間時，以 `refresh_metadata_runs_full` 暫停。
+退役只移動 run 紀錄，快照與 bundle 仍保留。
 
 
 ### 結果與故障處理

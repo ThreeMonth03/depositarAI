@@ -41,6 +41,7 @@ from search.operations.withdrawals import observed_at
 
 
 SUMMARY = "catalog-refresh.json"
+RETIRE_METADATA = "retire-metadata-runs"
 DEFAULT_MAX_MISSING = 20
 DEFAULT_MAX_CHANGED = 200
 MAX_LIMIT = 100_000
@@ -234,14 +235,8 @@ def _unresolved(previous):
         return None
     failure = previous.get("last_failure")
     failure = failure if type(failure) is dict else None
-    if (
-        status == "running"
-        and type(steps := previous.get("steps")) is list
-        and len(steps) == 1
-        and type(steps[0]) is dict
-        and steps[0].get("step") == "retire-catalogs"
-    ):
-        # The retirement journal alone tracks incomplete archive work.
+    if status == "running" and _only_retirement(previous.get("steps")):
+        # Archival steps have no candidate or routing side effects.
         return failure
     if status in ("failed", "running"):
         current = {
@@ -258,13 +253,30 @@ def _unresolved(previous):
     return failure
 
 
+def _only_retirement(steps):
+    if type(steps) is not list or not all(
+        type(step) is dict for step in steps
+    ):
+        return False
+    return tuple(step.get("step") for step in steps) in (
+        (RETIRE_METADATA,),
+        ("retire-catalogs",),
+        (RETIRE_METADATA, "retire-catalogs"),
+    )
+
+
 def _failure_step_history(steps, failed_step):
-    # Receipt retirement is archival bookkeeping before the source read.
+    # Retirement is archival bookkeeping before the source read.
     if type(steps) is not list or not all(
         type(step) is dict for step in steps
     ):
         return False
     history = tuple((step.get("step"), step.get("status")) for step in steps)
+    if history[:1] in (
+        ((RETIRE_METADATA, "metadata_runs_retired"),),
+        ((RETIRE_METADATA, "metadata_runs_kept"),),
+    ):
+        history = history[1:]
     if history[:1] == (("retire-catalogs", "catalogs_retired"),):
         history = history[1:]
     failed = (failed_step, "failed")

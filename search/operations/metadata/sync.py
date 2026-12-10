@@ -126,14 +126,11 @@ def _admit_cache_layout(root_fd, folders):
             raise storage.SyncError("invalid public metadata cache marker")
         for name in ("snapshots", "bundles", "runs"):
             folders[name] = storage.private_directory(root_fd, name)
-    if len(os.listdir(folders["runs"])) >= MAX_RUNS:
-        raise storage.SyncError(
-            "metadata cache run limit reached; archive evidence first"
-        )
 
 
 @contextmanager
-def _locked_cache(root):
+def locked_cache(root):
+    """Hold the metadata sync lock with the verified cache layout open."""
     root = storage.real_path(root)
     if root in (Path("/"), Path.home(), ROOT):
         raise storage.SyncError("use a dedicated private cache directory")
@@ -175,6 +172,15 @@ def _locked_cache(root):
         if lock_fd is not None:
             os.close(lock_fd)
         os.close(root_fd)
+
+
+def _open_run(runs_fd):
+    if len(os.listdir(runs_fd)) >= MAX_RUNS:
+        raise storage.SyncError(
+            "metadata cache run limit reached; archive evidence first"
+        )
+    run_id = uuid.uuid4().hex
+    return run_id, storage.private_directory(runs_fd, run_id, create=True)
 
 
 def _baseline(value):
@@ -979,11 +985,8 @@ def sync(
     if outer_deadline is not None:
         deadline = min(deadline, outer_deadline)
     download = _Download(deadline, retry=retry_source)
-    with _locked_cache(cache_root) as (root, root_fd, folders):
-        run_id = uuid.uuid4().hex
-        run_fd = storage.private_directory(
-            folders["runs"], run_id, create=True
-        )
+    with locked_cache(cache_root) as (root, root_fd, folders):
+        run_id, run_fd = _open_run(folders["runs"])
         try:
             storage.write_record(
                 run_fd, "started.json", {"schema_version": 2, "run_id": run_id}
