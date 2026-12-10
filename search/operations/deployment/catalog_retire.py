@@ -358,13 +358,14 @@ def _absolute(value, code="invalid"):
     return path
 
 
-def _planned_path(path):
-    """Resolve a destination or removed path through its existing ancestors."""
-    try:
-        path.lstat()
-    except FileNotFoundError:
-        return _planned_path(path.parent) / path.name
-    return path.resolve(strict=True)
+def _mount_path(value):
+    """Resolve visible symlinks and keep inaccessible suffixes lexically."""
+    _require(
+        isinstance(value, (str, Path))
+        and "\x00" not in os.fspath(value)
+        and Path(value).is_absolute()
+    )
+    return Path(os.path.realpath(value))
 
 
 def _daemon(docker):
@@ -407,7 +408,7 @@ def _mount_sources(rows, ids):
         for mount in mounts:
             if mount["Type"] == "tmpfs" and mount["Source"] == "":
                 continue
-            sources.add(_absolute(mount["Source"]).resolve(strict=True))
+            sources.add(_mount_path(mount["Source"]))
     return sources
 
 
@@ -536,23 +537,20 @@ class _Target:
                     "pending",
                 )
 
-    def mounted(self, archive, *, volume_present=True):
-        volume = _absolute(self.receipt["metadata"]["mountpoint"])
+    def mounted(self, archive):
         paths = {
-            self.path.resolve(strict=True),
-            _planned_path(self.canonical),
-            _planned_path(self.store.root / ARCHIVE / archive),
-            volume.resolve(strict=True)
-            if volume_present
-            else _planned_path(volume),
+            _mount_path(path)
+            for path in (
+                self.path,
+                self.canonical,
+                self.store.root / ARCHIVE / archive,
+                self.receipt["metadata"]["mountpoint"],
+            )
         }
         return _mounted(self.docker, paths)
 
-    def require_unused(self, archive, *, volume_present=True):
-        _require(
-            not self.mounted(archive, volume_present=volume_present),
-            "volume_in_use",
-        )
+    def require_unused(self, archive):
+        _require(not self.mounted(archive), "volume_in_use")
 
     def ready(self):
         running, network = catalog_stop._observe(
@@ -697,7 +695,7 @@ def _move(store, parent, archive_fd, target, intent):
 def _remove_volume(target, intent):
     _verify_daemon(target, intent)
     present = target.volume()
-    target.require_unused(intent["archive"], volume_present=present)
+    target.require_unused(intent["archive"])
     target.verify()
     _verify_daemon(target, intent)
     if present:
@@ -717,7 +715,7 @@ def _complete(store, parent, archive_fd, target, intent):
     os.fsync(parent)
     os.fsync(archive_fd)
     _remove_volume(target, intent)
-    target.require_unused(intent["archive"], volume_present=False)
+    target.require_unused(intent["archive"])
     target.verify()
     _require_unmounted(target.path)
     target.prune_payloads()
@@ -769,7 +767,7 @@ def _resume(store, parent, intent, dry_run, docker_runner, deadline):
             _verify_daemon(target, intent)
             present = target.volume()
             _require(present or archived, "volume_changed")
-            target.require_unused(archive, volume_present=present)
+            target.require_unused(archive)
             return {
                 "slot": name,
                 "volume": target.identity["name"],

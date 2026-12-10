@@ -2058,7 +2058,7 @@ def _validate_options(arguments, options):
         arguments.error("--config is required for runtime commands")
     if (
         options.command in _CATALOG_REPORTS
-        and options.profile_baseline_bundle is not None
+        and getattr(options, "profile_baseline_bundle", None) is not None
         and options.profile_set is None
     ):
         arguments.error("--profile-baseline-bundle requires --profile-set")
