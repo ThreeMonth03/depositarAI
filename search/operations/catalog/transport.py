@@ -142,6 +142,7 @@ def _operation(method, path):
         or method == "POST"
         and (
             re.fullmatch("/" + INDEX + r"/_(?:search|bulk|refresh)", path)
+            or re.fullmatch("/" + DIRECT_INDEX + "/_mget", path)
             or path in {"/fess_user.user/_search", OFF_INDEX}
         )
         or method == "PUT"

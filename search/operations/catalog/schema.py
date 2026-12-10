@@ -102,6 +102,7 @@ def index_definition():
     properties.update(filters.mapping()["properties"])
     properties.update(
         resource_context={"type": "object", "enabled": False},
+        depositar_embedding_reused={"type": "boolean", "index": False},
         **{
             filters.VECTOR_PATH: {
                 "type": "nested",

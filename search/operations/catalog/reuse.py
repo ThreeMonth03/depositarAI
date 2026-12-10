@@ -43,13 +43,15 @@ SLOT = re.compile(r"[0-9a-f]{12}-[0-9a-f]{12}\Z")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 RUN_ID = re.compile(r"[0-9a-f]{32}\Z")
 NATIVE_FIELDS = {"content", "content_chunk_vector", "content_chunk_status"}
-PROFILE_FILES = (
-    "deploy/docker/fess/Dockerfile",
-    "deploy/docker/fess/Dockerfile.dockerignore",
-    "deploy/docker/fess/entrypoint.sh",
-    "deploy/docker/fess/fess_healthcheck.sh",
-    "deploy/config/fess/scheduled_job.bulk",
-)
+# Source digests that bind the old request path to the pinned plugin.
+LEGACY_SOURCES = {
+    "deploy/docker/fess/Dockerfile": "d0e697b1016b73a3832f236e2ada125863902c01fb8bc039791cd60c2b89953d",
+    "deploy/docker/fess/Dockerfile.dockerignore": "8a83f10c12ec526b0e9e12ab842f6ce2b2d0961cb0a6d332754b7727ab536d66",
+    "deploy/docker/fess/entrypoint.sh": "45a1dd9c0987c50b1ccb6427bf2c96d6e04b6bbd454f8cd5b66488d6d62d98ea",
+    "deploy/docker/fess/fess_healthcheck.sh": "826e599fa948fa2ed71e1c6bf27712a13f0617ec26e0d5eb57a55c679ee1ecf3",
+    "deploy/config/fess/scheduled_job.bulk": "abb580576f1f24a767ec32079fdb1a4b84b9d26281f8f923c1d7be3ac6723653",
+}
+PROFILE_FILES = tuple(LEGACY_SOURCES)
 
 
 def _require(condition):
@@ -163,8 +165,67 @@ def _discard_temporaries(root):
         os.close(descriptor)
 
 
+def _direct_profile(ollama):
+    return {
+        "schema_version": 2,
+        "model": embedding.MODEL,
+        "model_manifest_sha256": embedding.MODEL_DIGEST,
+        "dimensions": embedding.DIMENSIONS,
+        "native_chunk_profile": chunks.PROFILE,
+        "boundary_recipe": "fess-15.8.0-temurin-21",
+        "request": {"truncate": True, "document_prefix": ""},
+        "embedding_image": ollama["image"],
+        "embedding_environment": {
+            key: value
+            for key, value in ollama["environment"].items()
+            if key != "OLLAMA_HOST"
+        },
+    }
+
+
+def _compatible_profile(target, donor):
+    if target == donor:
+        return True
+    if target["schema_version"] != 2 or donor["schema_version"] != 1:
+        return False
+    if donor["fess_sources"] != LEGACY_SOURCES:
+        return False
+    if any(
+        target[key] != donor[key]
+        for key in (
+            "model",
+            "model_manifest_sha256",
+            "dimensions",
+            "native_chunk_profile",
+            "embedding_image",
+        )
+    ):
+        return False
+    environment = donor["fess_environment"]
+    options = environment["FESS_JAVA_OPTS"].split()
+    prefix = "-Dfess.system.content_chunker.embedding.ollama."
+    required = {
+        prefix + "document.prefix=",
+        prefix + "model=" + embedding.MODEL,
+        prefix + "api.url=http://127.0.0.1:11434",
+        prefix + "query.prefix=",
+    }
+    return (
+        environment["FESS_PLUGINS"] == ""
+        and {item for item in options if item.startswith(prefix)} == required
+        and target["embedding_environment"]
+        == {
+            key: value
+            for key, value in donor["embedding_environment"].items()
+            if key != "OLLAMA_HOST"
+        }
+    )
+
+
 def _profile(context):
     services = context["compose"]["services"]
+    if "fess-search" not in services:
+        return _direct_profile(services["ollama-embedding"])
     fess, ollama = services["fess-search"], services["ollama-embedding"]
     return {
         "schema_version": 1,
@@ -227,8 +288,20 @@ def _record(original, native_content, vectors):
 
 def _source_profile(root, plan, manifest):
     """Bind exported inputs to the original completed catalog recipe."""
-    recipe, recipe_sha = _read(root / "vector-operations/recipe.json")
     compose, compose_sha = _read(root / "compose.json")
+    _require(compose_sha == plan["compose_sha256"])
+    if "fess-search" not in compose["services"]:
+        completion, _ = _read(root / "catalog-build.json")
+        _require(
+            completion["recipe_sha256"]
+            == manifest["query_ready"]["identity"]["recipe_sha256"]
+            and completion["vectors_sha256"] == manifest["vectors_sha256"]
+            and completion["profile"]
+            == manifest["profile"]
+            == _direct_profile(compose["services"]["ollama-embedding"])
+        )
+        return
+    recipe, recipe_sha = _read(root / "vector-operations/recipe.json")
     _require(
         recipe_sha == manifest["query_ready"]["identity"].get("recipe_sha256")
         and compose_sha == plan["compose_sha256"]
@@ -417,7 +490,7 @@ def _published(root, profile):
             },
         )
     )
-    if manifest["profile"] != profile:
+    if not _compatible_profile(profile, manifest["profile"]):
         return None
     return {
         "root": root,
@@ -566,6 +639,27 @@ def _sources(context, profile):
         return found
     finally:
         os.close(descriptor)
+
+
+def donor_lookup(context):
+    """Return vectors from a verified donor with identical ordered chunks."""
+    by_content = {}
+    for donor in _sources(context, _profile(context)):
+        for entry in donor["manifest"]["entries"]:
+            if entry["record_sha256"] is not None:
+                by_content.setdefault(entry["content_sha256"], []).append(
+                    (donor["root"] / "vector-cache", entry)
+                )
+
+    def load(_identifier, content):
+        original = "".join(content)
+        for exported, entry in by_content.get(_content_sha256(original), ()):
+            native = _load_record(exported, entry, original)
+            if native["content"] == content:
+                return native["content_chunk_vector"]
+        return None
+
+    return load
 
 
 def _target_inventory(client, bundle):

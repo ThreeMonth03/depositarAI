@@ -15,7 +15,11 @@ import json
 from search.catalog.bundle import CatalogBundle
 from search.catalog.codec import _json_wire_copy
 from search.catalog.inventory import InventorySnapshot
-from search.catalog.policy import MAX_DOCUMENTS, valid_catalog_index
+from search.catalog.policy import (
+    CATALOG_INDEX_PREFIX,
+    MAX_DOCUMENTS,
+    valid_catalog_index,
+)
 from search.catalog.vectors import VectorProgressSnapshot
 from search.operations.catalog import chunks
 from search.operations.shared import private_io
@@ -189,21 +193,31 @@ def _native_chunks(source, original_content):
     return native
 
 
-def _inventory_page(client, index, start, count):
+def page_size(index):
+    return 16 if index.startswith(CATALOG_INDEX_PREFIX) else PAGE_SIZE
+
+
+def _inventory_page(client, index, start, count, *, full_source=False):
     """One complete, untimed page of the index in URL order."""
+    fields = list(SOURCE_FIELDS)
+    if index.startswith(CATALOG_INDEX_PREFIX):
+        fields.extend(
+            ("title", "important_content", "depositar_embedding_reused")
+        )
+    size = page_size(index)
     response = _ok(
         client,
         "POST",
         "/" + index + "/_search",
         {
             "from": start,
-            "size": PAGE_SIZE,
+            "size": size,
             # Canonical, unique URLs retain their order across segment
             # merges.
             "sort": [{"url": "asc"}],
             "track_total_hits": True,
             "seq_no_primary_term": True,
-            "_source": list(SOURCE_FIELDS),
+            "_source": True if full_source else fields,
             "query": {"match_all": {}},
         },
     )
@@ -219,13 +233,15 @@ def _inventory_page(client, index, start, count):
     if (
         not same_json(total, {"value": count, "relation": "eq"})
         or type(rows) is not list
-        or len(rows) != min(PAGE_SIZE, count - start)
+        or len(rows) != min(size, count - start)
     ):
         raise ProjectionError("catalog_projection_inventory_incomplete")
     return rows
 
 
-def _inventory(client, bundle, index, *, projected, capture=None):
+def _inventory(
+    client, bundle, index, *, projected, capture=None, verify_payload=None
+):
     expected = {row["dataset_id"]: row for row in bundle.documents}
     expected_hashes = {
         url: digest
@@ -235,8 +251,12 @@ def _inventory(client, bundle, index, *, projected, capture=None):
     found, native_ids = {}, set()
     vector_hashes, chunk_count = {}, 0
     previous_url = None
-    for start in range(0, count, PAGE_SIZE):
-        rows = _inventory_page(client, index, start, count)
+    direct = index.startswith(CATALOG_INDEX_PREFIX)
+    projected |= direct
+    for start in range(0, count, page_size(index)):
+        rows = _inventory_page(
+            client, index, start, count, full_source=verify_payload is not None
+        )
         for row in rows:
             if type(row) is not dict or type(row.get("_source")) is not dict:
                 raise ProjectionError("catalog_projection_document_invalid")
@@ -288,6 +308,13 @@ def _inventory(client, bundle, index, *, projected, capture=None):
                     "catalog_projection_resource_context_changed"
                 )
             native = _native_chunks(source, document["content"])
+            reused = (
+                _direct_document(native_id, source, document)
+                if direct
+                else None
+            )
+            if verify_payload is not None:
+                verify_payload(identifier, source)
             vectors = native[filters.VECTOR_PATH]
             chunk_count += len(vectors)
             vector_hashes[identifier] = chunks.digest(native)
@@ -300,6 +327,7 @@ def _inventory(client, bundle, index, *, projected, capture=None):
                 "seq_no": row["_seq_no"],
                 "primary_term": row["_primary_term"],
                 "projected": actual is not None and has_context,
+                **({"reused": reused} if direct else {}),
                 "projection": projection,
                 "resource_context": context,
             }
@@ -311,6 +339,18 @@ def _inventory(client, bundle, index, *, projected, capture=None):
         private_io.canonical(sorted(vector_hashes.items()))
     ).hexdigest()
     return found, chunk_count, vector_digest
+
+
+def _direct_document(native_id, source, document):
+    if (
+        native_id != document["dataset_id"]
+        or source["content"] != chunks.split(document["content"])
+        or source.get("title") != document["title"]
+        or source.get("important_content") != document["important_content"]
+        or type(source.get("depositar_embedding_reused")) is not bool
+    ):
+        raise ProjectionError("catalog_projection_document_changed")
+    return source["depositar_embedding_reused"]
 
 
 def _update(client, index, rows):
@@ -407,7 +447,15 @@ def _report(bundle, index, count, vector_digest, updated):
     }
 
 
-def verify_vectors(client, bundle, index=None, *, capture=None):
+def verify_vectors(
+    client,
+    bundle,
+    index=None,
+    *,
+    capture=None,
+    counters=None,
+    verify_payload=None,
+):
     """Read all actual vectors and catalog identities, without changing the
     index.
 
@@ -431,9 +479,19 @@ def verify_vectors(client, bundle, index=None, *, capture=None):
     physical, _projected = _mapping(
         client, index, max_url_length=max_url_length
     )
-    _rows, chunks, digest = _inventory(
-        client, bundle, physical, projected=False, capture=capture
+    rows, chunks, digest = _inventory(
+        client,
+        bundle,
+        physical,
+        projected=False,
+        capture=capture,
+        verify_payload=verify_payload,
     )
+    if counters is not None:
+        reused = sum(row["reused"] for row in rows.values())
+        counters.update(
+            reused_documents=reused, computed_documents=len(rows) - reused
+        )
     repeated, _projected = _mapping(
         client, index, max_url_length=max_url_length
     )

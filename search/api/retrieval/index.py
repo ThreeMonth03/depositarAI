@@ -4,7 +4,7 @@ from ..shared.catalog import sealed_bundle
 from ..shared.backend import current_deadline
 from ..shared.stages import current_trace
 from search.catalog.codec import _json_wire_copy
-from search.catalog.embedding import MODEL, MODEL_DIGEST
+from search.catalog import embedding
 from search.catalog.errors import UnsafeQuery
 from search.catalog.policy import valid_catalog_index
 from search.catalog.query import MAX_ALTERNATES, normalize_query
@@ -13,7 +13,6 @@ from search.catalog.resources import validate_resource_context
 import base64
 from functools import lru_cache
 import hashlib
-import json
 import math
 import os
 from pathlib import Path
@@ -29,7 +28,7 @@ from .results import (
     ValidatedSearch,
 )
 from .query import retrieval_query
-from search.transport.http import HTTPRequest, UrllibTransport, _NoRedirect
+from search.transport.http import UrllibTransport, _NoRedirect
 
 from search import eligibility
 from search.planning import index_filters as filters
@@ -99,57 +98,35 @@ class IndexClient:
 
     @staticmethod
     def json_request(transport, url, payload=None, *, authorization=None):
-        headers = [("Content-Type", "application/json")]
-        if authorization:
-            headers.append(("Authorization", authorization))
-        request = HTTPRequest(
-            "POST" if payload is not None else "GET",
-            url,
-            tuple(headers),
-            json.dumps(payload, allow_nan=False).encode()
-            if payload is not None
-            else None,
-        )
+        headers = (("Authorization", authorization),) if authorization else ()
         deadline = current_deadline.get()
         timeout = 11 if deadline is None else min(11, deadline.remaining())
         try:
-            response = transport.send(
-                request, timeout=timeout, max_bytes=2 * 1024**2
+            return embedding.json_request(
+                transport, url, payload, timeout=timeout, headers=headers
             )
         finally:
             if deadline is not None:
                 deadline.remaining()
-        if response.status != 200 or response.url != url:
-            raise ValueError("index dependency unavailable")
-        return strict_json(response.body)
 
     def embed(self, queries):
         """Return the embedding of each query text, from one request."""
         tags = self.json_request(
             self.embedding_transport, self.embedding_origin + "/api/tags"
         )
-        if [
-            m.get("digest")
-            for m in tags.get("models", [])
-            if m.get("name") == MODEL
-        ] != [MODEL_DIGEST]:
-            raise ValueError("embedding identity mismatch")
+        embedding.verify_model(tags)
         data = self.json_request(
             self.embedding_transport,
             self.embedding_origin + "/api/embed",
             {
-                "model": MODEL,
+                "model": embedding.MODEL,
                 "input": [normalize_query(query) for query in queries],
                 "truncate": False,
                 "keep_alive": "5m",
                 "options": {"num_gpu": 0, "num_thread": 8},
             },
         )
-        if data.get("model") != MODEL or len(
-            data.get("embeddings", [])
-        ) != len(queries):
-            raise ValueError("embedding response mismatch")
-        return data["embeddings"]
+        return embedding.decode(data, len(queries))
 
     def retrieve(self, query, conditions, branch, vector):
         body = retrieval_query(
