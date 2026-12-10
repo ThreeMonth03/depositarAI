@@ -1207,8 +1207,9 @@ API 啟動時預載依 manifest 驗證的 facet 中繼資料。`/readyz` 同時�
 
   slot 名稱是 `state_root` 下 `catalogs/` 的目錄名；`status` 的 `catalog_slots` 列出
   全部 slot 與已停止的 slot。仍被路由中或待命的版本、任何 release 或候選紀錄使用的
-  slot，命令在改動前拒絕。停止後會移除該 slot 的容器與專用 bridge，保留索引和
-  slot 紀錄。已驗證並記錄停止的 slot 可以重複執行以完成移除。現有流程會拒絕
+  slot，命令在改動前拒絕。停止前也會[檢查主機上所有容器的 bind 來源](#retire-catalog-slots)。
+  停止後會移除該 slot 的容器與專用 bridge，保留索引和 slot 紀錄。
+  已驗證並記錄停止的 slot 可以重複執行以完成移除。現有流程會拒絕
   重新啟動已停止的 slot。待退役或重建時依[退役規則](#retire-catalog-slots)操作。
   沒有停止的舊 slot 會在主機重開後被 Docker 帶起來，讓 `recover-runtime` 拒絕。
   拒絕代碼見
@@ -1385,22 +1386,33 @@ python3 scripts/depositarai.py --config "$product_config" retire-catalogs
 `--dry-run` 列出各 slot 的處置、待移除的索引 volume 和可回收的向量快取用量。
 
 在同一操作主機與 Docker daemon 執行所有產品寫入。退役持有 product lock 與待退
-slot 的寫入鎖，逐筆核對鎖、引用、停止收據與索引 volume。退役檢查所有容器
-（包含 created、exited）。具名 volume 以 Docker 回報的名稱認定。Bind 掛載以
-解析後的路徑比對 slot、封存目的地及 volume 掛載點，包含相同路徑、祖先及
-子孫。若來源已不存在，嚴格解析尚存的祖先後接上缺少的路徑元件。只有在 root
-擁有且其他帳號不可寫入的 Docker 資料根目錄之下，才允許對其他無法
-解析的來源按路徑元件比對。其他無法驗證的 bind 會以
-`catalog_retire_bind_unverified` 拒絕退役。完整清查確認仍被掛載的槽列為
-`volume_in_use`，接著檢查其他槽。清冊不完整、掛載來源格式無效，或已有 intent
-的槽仍被掛載時，退役會拒絕。
+slot 的寫入鎖，逐筆核對鎖、引用、停止收據與索引 volume。退役與 `stop-catalog`
+都檢查主機上所有狀態的容器，包括 `created` 和 `exited`。具名 volume 以 Docker
+回報的名稱認定。每個 bind 掛載的來源都必須能在主機上嚴格解析。退役以解析後的路徑
+比對 slot、封存目的地及 volume 掛載點，包含相同路徑、祖先及子孫。
+
+任一 bind 來源無法嚴格解析時，命令會拒絕並在 `state_root` 寫入對應的失敗收據。
+
+- `stop-catalog` 回報 `catalog_stop_bind_unverified`，寫入 `stop-catalog-failure.json`。
+- `retire-catalogs` 回報 `catalog_retire_bind_unverified`，寫入 `retire-catalogs-failure.json`。
+
+這類拒絕會保留所有 volume，除失敗收據外不變更其他狀態。
+`retire-catalogs --dry-run` 回報相同的拒絕原因，且維持唯讀。
+在操作主機上用 `docker ps --all` 列出容器，再以唯讀的 `docker inspect` 查看各容器
+的 `Mounts`。檢查 `Type` 為 `bind` 的 `Source`，找出來源不存在或無法讀取的容器。
+產品容器透過產品命令修正或移除。其他人的容器保留原狀，與擁有者協調。確認現有
+容器的 bind 來源都能解析後，再重跑原操作。
+
+完整清查確認仍被掛載的槽列為 `volume_in_use`，接著檢查其他槽。清冊不完整、
+掛載來源格式無效，或已有 intent 的槽仍被掛載時，退役會拒絕。
 遇到 `runtime_remaining`，先確認舊 catalog
 沒有使用者，再用 `stop-catalog` 清理留下的合法容器和專用網路。
 若退役清冊顯示仍被該槽的失敗管理作業容器掛載，可再次執行 `stop-catalog`。
 它會核對容器已退出、啟動與失敗收據及記錄的容器 ID 一致，且沒有其他容器或
-release 使用。Bind 來源可位於槽內，或唯讀掛載產品 bundle 快取中摘要相符的項目
-（`state/cache/bundles/sha256-<digest>`）。符合時只移除該容器，保留作業收據，並在
-`removed.helper_container_ids` 列出已移除的 ID。證明不完整時拒絕，保留現場。
+release 使用。嚴格解析後，bind 來源須位於槽內，或指向產品 bundle 快取中摘要相符、
+以唯讀方式掛載的目錄（`state/cache/bundles/sha256-<digest>`）。符合時只移除該容器，
+保留作業收據，並在 `removed.helper_container_ids` 列出已移除的 ID。證明不完整時
+拒絕，保留現場。
 
 命令逐筆回收已驗證的索引 volume 與 slot 內的可再生向量快取，並將收據與
 紀錄搬入 `retired-catalogs/`。快照、bundle、模型與其他封存均保留。
@@ -1441,8 +1453,10 @@ release，再切換 gateway（網站只在交換 gateway 時中斷，摘要記�
 排程會在啟動新 release 前暫停。Slot 滿額時，排程在同一把 product lock 內、
 預檢前依[退役規則](#retire-catalog-slots)至多退役一個 slot。先查核其他
 前置條件，metadata run 滿額或收據仍需騰出空間時保留所有 catalog。若整體期限
-剩餘不足 5 分鐘，
-排程會以 `refresh_catalog_slots_full` 暫停，退役摘要記為 `catalog_retire_deadline`。退役已記錄 intent 但未完成時，以
+剩餘不足 5 分鐘，排程以 `refresh_catalog_slots_full` 暫停，退役摘要記為
+`catalog_retire_deadline`。若 bind 來源無法驗證，摘要 `catalog_retirement` 的狀態為
+`refused`，原因是 `catalog_retire_bind_unverified`。沒有退役任何 slot 時，排程以
+`refresh_catalog_slots_full` 暫停。退役已記錄 intent 但未完成時，以
 `refresh_catalog_retirement_pending` 暫停，等人工接續。
 收據容量不足時先退役收據。同步後若沒有變更，
 這次執行就結束。Product lock 被占用就跳過，超過變更門檻就暫停。暫時性下載錯誤

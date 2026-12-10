@@ -41,7 +41,6 @@ from search.serialization import strict_json
 
 KEEP_RECENT = 2
 ARCHIVE = "retired-catalogs"
-VOLUME_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 BUNDLE = re.compile(r"sha256-([0-9a-f]{64})")
 HEX = re.compile(r"[0-9a-f]{64}")
 CACHE_PAYLOAD = re.compile(r"[0-9a-f]{64}\.json")
@@ -328,7 +327,7 @@ def _volume_present(docker, identity, receipt):
     names = result.decode("ascii").splitlines()
     _require(
         len(names) == len(set(names))
-        and all(map(VOLUME_NAME.fullmatch, names)),
+        and all(map(runtime_docker.VOLUME_NAME.fullmatch, names)),
         "volume_changed",
     )
     if volume not in names:
@@ -394,75 +393,8 @@ def _daemon_proof(proof):
     return {"id": proof["id"], "root": str(root)}
 
 
-def _all_ids(docker):
-    return runtime_docker._container_ids(
-        docker.call(["ps", "--all", "--no-trunc", "--quiet"])
-    )
-
-
-def _root_owned(path):
-    try:
-        info = path.lstat()
-    except OSError:
-        return False
-    return (
-        stat.S_ISDIR(info.st_mode)
-        and info.st_uid == 0
-        and not (info.st_mode & 0o022)
-    )
-
-
-def _bind_path(source, data_root):
-    path = _absolute(source)
-    try:
-        return runtime_docker.planned_mount_path(path)
-    except OSError:
-        # A non-root operator may be unable to traverse the daemon's store.
-        _require(
-            data_root in path.parents and _root_owned(data_root),
-            "bind_unverified",
-        )
-        return path
-
-
-def _mount_sources(rows, ids, data_root):
-    _require(len(rows) == len(ids) and set(ids) == {row["id"] for row in rows})
-    binds, volumes = set(), set()
-    for row in rows:
-        mounts = row["mounts"]
-        _require(type(mounts) is list)
-        for mount in mounts:
-            kind = mount["Type"]
-            if kind == "volume":
-                name = mount.get("Name")
-                _require(isinstance(name, str) and VOLUME_NAME.fullmatch(name))
-                volumes.add(name)
-            elif kind == "bind":
-                binds.add(_bind_path(mount["Source"], data_root))
-            else:
-                _require(kind == "tmpfs" and mount["Source"] == "")
-    return binds, volumes
-
-
-def _mounted(docker, paths, volume, data_root):
-    ids = _all_ids(docker)
-    binds, volumes = set(), set()
-    if ids:
-        raw = docker.call(
-            [
-                "container",
-                "inspect",
-                "--format",
-                '{"id":{{json .Id}},"mounts":{{json .Mounts}}}',
-                *ids,
-            ]
-        )
-        binds, volumes = _mount_sources(
-            [images._json(line) for line in raw.splitlines()],
-            ids,
-            Path(data_root),
-        )
-    _require(set(_all_ids(docker)) == set(ids))
+def _mounted(docker, paths, volume):
+    binds, volumes = runtime_docker.mount_sources(docker)
     return volume in volumes or any(
         source == path or source in path.parents or path in source.parents
         for source in binds
@@ -571,7 +503,7 @@ class _Target:
                     "pending",
                 )
 
-    def mounted(self, archive, data_root):
+    def mounted(self, archive):
         paths = {
             _mount_path(path)
             for path in (
@@ -581,10 +513,10 @@ class _Target:
                 self.receipt["metadata"]["mountpoint"],
             )
         }
-        return _mounted(self.docker, paths, self.identity["name"], data_root)
+        return _mounted(self.docker, paths, self.identity["name"])
 
-    def require_unused(self, archive, data_root):
-        _require(not self.mounted(archive, data_root), "volume_in_use")
+    def require_unused(self, archive):
+        _require(not self.mounted(archive), "volume_in_use")
 
     def ready(self):
         running, network = catalog_stop._observe(
@@ -716,7 +648,7 @@ def _move(store, parent, archive_fd, target, intent):
     archive = intent["archive"]
     _require(archive not in os.listdir(archive_fd))
     _verify_daemon(target, intent)
-    target.require_unused(archive, intent["daemon"]["root"])
+    target.require_unused(archive)
     target.verify()
     private_io.verify_directory(parent, store.root / catalog_stop.PARENT)
     private_io.verify_directory(archive_fd, store.root / ARCHIVE)
@@ -729,7 +661,7 @@ def _move(store, parent, archive_fd, target, intent):
 def _remove_volume(target, intent):
     _verify_daemon(target, intent)
     present = target.volume()
-    target.require_unused(intent["archive"], intent["daemon"]["root"])
+    target.require_unused(intent["archive"])
     target.verify()
     _verify_daemon(target, intent)
     if present:
@@ -749,7 +681,7 @@ def _complete(store, parent, archive_fd, target, intent):
     os.fsync(parent)
     os.fsync(archive_fd)
     _remove_volume(target, intent)
-    target.require_unused(intent["archive"], intent["daemon"]["root"])
+    target.require_unused(intent["archive"])
     target.verify()
     _require_unmounted(target.path)
     target.prune_payloads()
@@ -801,7 +733,7 @@ def _resume(store, parent, intent, dry_run, docker_runner, deadline):
             _verify_daemon(target, intent)
             present = target.volume()
             _require(present or archived, "volume_changed")
-            target.require_unused(archive, intent["daemon"]["root"])
+            target.require_unused(archive)
             return {
                 "slot": name,
                 "volume": target.identity["name"],
@@ -839,7 +771,7 @@ def _one(store, parent, row, dry_run, docker_runner, deadline):
         daemon = _daemon(target.docker)
         archive_name = name + "-" + uuid4().hex
         _require(target.volume(), "volume_changed")
-        if target.mounted(archive_name, daemon["root"]):
+        if target.mounted(archive_name):
             row["reason"] = "volume_in_use"
             return None
         target.verify()
@@ -893,6 +825,11 @@ def retire(
     """Retire each stopped, unreferenced slot as its own transaction."""
     try:
         return _retire(config, store, dry_run, docker_runner, limit, deadline)
+    except runtime_docker.UnverifiedBindSource:
+        error = CatalogRetireError("catalog_retire_bind_unverified")
+        if not dry_run:
+            catalog_stop._record_mount_failure(store, "retire-catalogs", error)
+        raise error from None
     except (
         CatalogRetireError,
         catalog_stop.CatalogStopError,

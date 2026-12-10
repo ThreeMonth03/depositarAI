@@ -257,7 +257,8 @@ journal。`steps` 列出每步的結果（含失敗）與秒數，`diff` 是新�
 | `refresh_revision_not_routed` | 單元檔指向的不是路由中版本的 checkout |
 | `refresh_candidate_pending` | 候選不是路由中的 bundle，例如手動 staging 或上次 checkpoint；完成或放棄那次更新 |
 | `refresh_release_unrouted` | `releases/` 還有其他 release；不需要時 `stop-release` |
-| `refresh_catalog_slots_full`、`refresh_metadata_runs_full` | 見[舊資料保留](#舊資料保留) |
+| `refresh_catalog_slots_full` | 見[舊資料保留](#舊資料保留)。若 `catalog_retirement.status` 為 `refused` 且 `catalog_retirement.reason` 為 `catalog_retire_bind_unverified`，依[掛載來源檢查與故障處理](../guide/operations.md#retire-catalog-slots)處理後重跑 |
+| `refresh_metadata_runs_full` | 見[舊資料保留](#舊資料保留) |
 | `refresh_catalog_retirement_pending` | 退役 intent 尚未完成。依[退役規則](../guide/operations.md#retire-catalog-slots)在原 daemon 接續，再確認狀態 |
 | `refresh_receipts_full` | 自動退役後仍沒有同步和換版所需的容量。由操作人員檢查仍須保留的收據及 `status`，處理容量後再執行 |
 | `refresh_missing_limit`、`refresh_changed_limit` | 先看 `sync_run` 的差異並確認來源正常。接受時手動執行一次並將相關門檻提高到核准的筆數，例如 `refresh-catalog --max-missing 25`；它會重新同步、重新判斷，timer 的門檻維持原值 |

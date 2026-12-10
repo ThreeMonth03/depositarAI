@@ -23,6 +23,7 @@ from search.operations.shared.bounded_process import (
 MAX_COMMANDS = 64
 TOTAL_SECONDS = 1800
 _CONTAINER_ID = re.compile(r"[0-9a-f]{64}\Z")
+VOLUME_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 _PROJECT_INVENTORY_FORMAT = (
     '{"Id":{{json .ID}},'
     '"Project":{{json (.Label "com.docker.compose.project")}}}'
@@ -32,6 +33,10 @@ _NETWORK_INVENTORY_FORMAT = '{"Name":{{json .Name}}}'
 
 class InferenceError(ValueError):
     """Fixed operator errors without command output, Env, secrets or bytes."""
+
+
+class UnverifiedBindSource(ValueError):
+    """Docker reported a bind source that cannot be resolved on this host."""
 
 
 def _stdin_options(input_bytes, max_input_bytes):
@@ -156,16 +161,17 @@ class Docker:
         return value
 
 
-def planned_mount_path(path):
-    """Resolve a missing path without hiding other filesystem errors."""
-    allow_missing = getattr(os.path, "ALLOW_MISSING", None)
-    if allow_missing is not None:
-        return Path(os.path.realpath(path, strict=allow_missing))
+def verified_bind_source(source):
+    """Resolve an existing Docker bind source without assuming a suffix."""
+    if not isinstance(source, str) or "\x00" in source:
+        raise ValueError("docker_bind_source_invalid")
+    path = Path(source)
+    if path.anchor != "/" or ".." in path.parts:
+        raise ValueError("docker_bind_source_invalid")
     try:
-        path.lstat()
-    except FileNotFoundError:
-        return planned_mount_path(path.parent) / path.name
-    return Path(os.path.realpath(path, strict=True))
+        return Path(os.path.realpath(path, strict=True))
+    except (OSError, UnicodeError):
+        raise UnverifiedBindSource() from None
 
 
 def _container_ids(raw):
@@ -178,6 +184,52 @@ def _container_ids(raw):
     ):
         raise InferenceError("inference_container_inventory_invalid")
     return ids
+
+
+def _mount_sources(rows):
+    binds, volumes = set(), set()
+    for row in rows:
+        mounts = row["mounts"]
+        if type(mounts) is not list:
+            raise ValueError("docker_mount_inventory_invalid")
+        for mount in mounts:
+            kind = mount["Type"]
+            if kind == "bind":
+                binds.add(verified_bind_source(mount["Source"]))
+            elif kind == "volume":
+                name = mount.get("Name")
+                if not isinstance(name, str) or not VOLUME_NAME.fullmatch(
+                    name
+                ):
+                    raise ValueError("docker_mount_inventory_invalid")
+                volumes.add(name)
+            elif kind != "tmpfs" or mount["Source"] != "":
+                raise ValueError("docker_mount_inventory_invalid")
+    return binds, volumes
+
+
+def mount_sources(docker):
+    """Verify bind paths and volume names across all container states."""
+    command = ["ps", "--all", "--no-trunc", "--quiet"]
+    ids = _container_ids(docker.call(command))
+    rows = []
+    if ids:
+        raw = docker.call(
+            [
+                "container",
+                "inspect",
+                "--format",
+                '{"id":{{json .Id}},"mounts":{{json .Mounts}}}',
+                *ids,
+            ]
+        )
+        rows = [image_build._json(line) for line in raw.splitlines()]
+    if len(rows) != len(ids) or {row["id"] for row in rows} != set(ids):
+        raise ValueError("docker_mount_inventory_invalid")
+    sources = _mount_sources(rows)
+    if set(_container_ids(docker.call(command))) != set(ids):
+        raise ValueError("docker_mount_inventory_invalid")
+    return sources
 
 
 def network_references(docker, row):

@@ -4,10 +4,11 @@ Every catalog data-recipe change makes ``stage-catalog`` open a new slot
 under ``catalogs/``. Once the routed release uses the new slot and the old
 release has stopped, the old slot's containers still run.
 
-``session`` refuses before the operation receipt, changing nothing, while
+``session`` refuses before the operation receipt while
 a switch or another operation is open, while any record may still use the
 slot, or unless the host holds exactly the slot's recorded runtime. A
 record uses the slot when it names its Compose project or its directory.
+An unresolved bind source leaves a separate failure receipt.
 
 ``run`` stops the containers and seals ``stopped.json`` before removing
 any of them. A retry uses that record to finish removal of the recorded
@@ -68,6 +69,7 @@ _LOCAL_ERRORS = (
 ERROR_CODES = frozenset(
     "catalog_stop_" + code
     for code in (
+        "bind_unverified",
         "busy",
         "candidate",
         "clients_attached",
@@ -104,7 +106,7 @@ def _closed(code="failed"):
     """
     try:
         yield
-    except CatalogStopError:
+    except (CatalogStopError, runtime_docker.UnverifiedBindSource):
         raise
     except _LOCAL_ERRORS:
         raise CatalogStopError("catalog_stop_" + code) from None
@@ -499,14 +501,6 @@ def _helper_receipts(slot, work, row, run_id, operation):
     )
 
 
-def _bind_source(mount):
-    source = mount["Source"]
-    _require(isinstance(source, str) and "\x00" not in source, "helper_unsafe")
-    path = Path(source)
-    _require(path.anchor == "/" and ".." not in path.parts, "helper_unsafe")
-    return path
-
-
 def _verify_helper_mounts(row, path, bundle_id):
     bundle = path.parents[1] / "cache" / "bundles" / ("sha256-" + bundle_id)
     mounts = row["Mounts"]
@@ -515,7 +509,7 @@ def _verify_helper_mounts(row, path, bundle_id):
         if mount["Type"] == "tmpfs" and mount["Source"] == "":
             continue
         _require(mount["Type"] == "bind", "helper_unsafe")
-        source = Path(os.path.realpath(_bind_source(mount), strict=True))
+        source = runtime_docker.verified_bind_source(mount["Source"])
         _require(
             path in source.parents
             or (
@@ -586,7 +580,7 @@ def _uses_slot(row, slot, path):
         ):
             return True
         if mount["Type"] == "bind":
-            source = runtime_docker.planned_mount_path(_bind_source(mount))
+            source = runtime_docker.verified_bind_source(mount["Source"])
             if (
                 source == path
                 or source in path.parents
@@ -633,6 +627,21 @@ def _lock(stack, config, slot):
 
 
 # Session ------------------------------------------------------------------
+
+
+def _record_mount_failure(store, operation, error):
+    store.verify_lock()
+    store.write(
+        operation + "-failure.json",
+        {
+            "schema_version": 1,
+            "operation": operation,
+            "status": "failed",
+            "error_code": str(error),
+            "active_changed": False,
+        },
+        replace=True,
+    )
 
 
 class _Stop:
@@ -727,7 +736,7 @@ class _Stop:
 
 @contextmanager
 def session(config, store, name, *, docker_runner=None):
-    """Check every refusal before the operation receipt; change nothing.
+    """Check runtime and mount preconditions before the operation receipt.
 
     The caller holds the product lock. The session holds the slot's
     catalog operation lock until the caller leaves.
@@ -736,18 +745,24 @@ def session(config, store, name, *, docker_runner=None):
     :return: a context that yields the checked stop.
     """
     with ExitStack() as stack:
-        with _closed():
-            _admit(config, store)
-            slot, work = _read_slot(stack, store, name)
-            with _closed("records_invalid"):
-                _require_unused(store, slot)
-            _lock(stack, config, slot)
-            docker = stack.enter_context(teardown._Docker(docker_runner))
-            _observe(docker, slot, stopped=STOPPED in os.listdir(work))
-            path = config.state_root / PARENT / slot.name
-            with _closed("helper_unsafe"):
-                helpers = _exited_helpers(docker, slot, work, path)
-        yield _Stop(path, slot, work, docker, helpers)
+        try:
+            with _closed():
+                _admit(config, store)
+                slot, work = _read_slot(stack, store, name)
+                with _closed("records_invalid"):
+                    _require_unused(store, slot)
+                _lock(stack, config, slot)
+                docker = stack.enter_context(teardown._Docker(docker_runner))
+                _observe(docker, slot, stopped=STOPPED in os.listdir(work))
+                path = config.state_root / PARENT / slot.name
+                with _closed("helper_unsafe"):
+                    runtime_docker.mount_sources(docker)
+                    helpers = _exited_helpers(docker, slot, work, path)
+            yield _Stop(path, slot, work, docker, helpers)
+        except runtime_docker.UnverifiedBindSource:
+            error = CatalogStopError("catalog_stop_bind_unverified")
+            _record_mount_failure(store, "stop-catalog", error)
+            raise error from None
 
 
 def summary(store):

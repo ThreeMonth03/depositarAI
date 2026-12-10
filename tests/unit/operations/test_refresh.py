@@ -1472,6 +1472,31 @@ class RefreshTests(unittest.TestCase):
         )
         self.assertIn("stage-catalog", self.events)
 
+    def test_full_catalog_refresh_refuses_retirement_with_missing_bind(self):
+        docker, (oldest, *_recent) = (
+            self.full_store_with_retirement_candidates()
+        )
+        root = self.config.state_root
+        outsider = docker.container("unrelated", "backup")
+        docker.containers[outsider]["mounts"] = [
+            {"Type": "bind", "Source": str(root / "vanished")}
+        ]
+        report = self.refresh(self.changed_rows(), docker_runner=docker)
+        self.assertEqual("refresh_catalog_slots_full", report["reason"])
+        self.assertEqual(
+            {"status": "refused", "reason": "catalog_retire_bind_unverified"},
+            report["catalog_retirement"],
+        )
+        receipt = self.record("retire-catalogs-failure.json")
+        self.assertEqual("failed", receipt["status"])
+        self.assertEqual(
+            "catalog_retire_bind_unverified", receipt["error_code"]
+        )
+        self.assertIn(
+            test_catalog_stop.project(oldest) + "-index", docker.volumes
+        )
+        self.assertEqual([], self.events)
+
     def test_full_catalog_refresh_keeps_storage_if_metadata_full_or_late(
         self,
     ):
