@@ -2072,8 +2072,7 @@ bash scripts/generate-edge-tls-test-certs.sh "$edge_certs" "$office_dns" "$origi
 `public_origin` 一致。
 
 以 0600 私有設定檔保存允許的用戶端 IPv4 CIDR，每行一個。將路徑設為
-`office_client_cidrs_file`。範圍由維護者核准，
-包含辦公室使用的 RFC1918 私有網段，以及包含實驗室出站位址的機構網段。
+`office_client_cidrs_file`。只列入維護者核准的實驗室區域網路網段。
 每段都要傳給一個 `--allow-client-cidr`。清單至少一段，必須是寫到網段邊界的
 IPv4 CIDR，不接受涵蓋全部位址的網段。兩種傳輸均在 VM stream 層依 TCP peer
 比對，未列出的來源在 TLS 前斷線。上游若把外部連線的來源改寫成允許位址，
