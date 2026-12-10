@@ -17,18 +17,6 @@ import uuid
 from search.serialization import canonical_json as canonical
 
 
-def planned_path(path):
-    """Resolve a missing path without hiding other filesystem errors."""
-    allow_missing = getattr(os.path, "ALLOW_MISSING", None)
-    if allow_missing is not None:
-        return Path(os.path.realpath(path, strict=allow_missing))
-    try:
-        path.lstat()
-    except FileNotFoundError:
-        return planned_path(path.parent) / path.name
-    return Path(os.path.realpath(path, strict=True))
-
-
 def identity(info):
     return tuple(
         getattr(info, key)

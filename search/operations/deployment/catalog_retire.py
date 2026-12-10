@@ -415,7 +415,7 @@ def _root_owned(path):
 def _bind_path(source, data_root):
     path = _absolute(source)
     try:
-        return private_io.planned_path(path)
+        return runtime_docker.planned_mount_path(path)
     except OSError:
         # A non-root operator may be unable to traverse the daemon's store.
         _require(

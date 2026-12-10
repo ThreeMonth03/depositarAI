@@ -7,6 +7,8 @@ The default command runner and image JSON parsing remain owned by image_build.
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
 import re
 import subprocess
 import time
@@ -152,6 +154,18 @@ class Docker:
         if type(value) is not dict:
             raise InferenceError("inference_image_inspection_invalid")
         return value
+
+
+def planned_mount_path(path):
+    """Resolve a missing path without hiding other filesystem errors."""
+    allow_missing = getattr(os.path, "ALLOW_MISSING", None)
+    if allow_missing is not None:
+        return Path(os.path.realpath(path, strict=allow_missing))
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return planned_mount_path(path.parent) / path.name
+    return Path(os.path.realpath(path, strict=True))
 
 
 def _container_ids(raw):
