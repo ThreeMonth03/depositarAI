@@ -232,6 +232,7 @@ class FakeDocker:
                 mounts.append(
                     {
                         "Type": "volume",
+                        "Name": row["volume"],
                         "Source": self.volumes[row["volume"]]["mountpoint"],
                     }
                 )
@@ -1046,6 +1047,51 @@ class CatalogStopTests(unittest.TestCase):
         self.assertTrue(self.path("catalogs", victim).exists())
         self.assertFalse(self.path(CATALOG_RETIREMENT).exists())
 
+    def test_retirement_matches_the_named_volume_without_its_source(self):
+        victim = self.retirement_batch()
+        outsider = self.docker.container("unrelated", "backup")
+        self.docker.containers[outsider]["mounts"] = [
+            {
+                "Type": "volume",
+                "Name": project(victim) + "-index",
+                "Source": "/unavailable/mountpoint",
+            }
+        ]
+        report = self.retire()
+        self.assertEqual([], report["retired"])
+        self.assertIn(
+            "volume_in_use", [item["reason"] for item in report["kept"]]
+        )
+        self.assertTrue(self.path("catalogs", victim).exists())
+        self.assertFalse(self.path(CATALOG_RETIREMENT).exists())
+
+    def test_retirement_allows_the_named_volume_of_another_slot(self):
+        victim = self.retirement_batch()
+        outsider = self.docker.container("unrelated", "backup")
+        volume = project(victim) + "-index"
+        self.docker.containers[outsider]["mounts"] = [
+            {
+                "Type": "volume",
+                "Name": project(self.retired_slot(2)) + "-index",
+                "Source": self.docker.volumes[volume]["mountpoint"],
+            }
+        ]
+        self.assertEqual(victim, self.retire()["retired"][0]["slot"])
+
+    def test_retirement_refuses_unverifiable_bind_outside_docker_root(self):
+        victim = self.retirement_batch()
+        outsider = self.docker.container("unrelated", "backup")
+        self.docker.containers[outsider]["mounts"] = [
+            {"Type": "bind", "Source": str(self.path("missing", "source"))}
+        ]
+        with self.assertRaisesRegex(
+            ValueError, "catalog_retire_bind_unverified"
+        ):
+            self.retire()
+        self.assertTrue(self.path("catalogs", victim).exists())
+        self.assertFalse(self.path(CATALOG_RETIREMENT).exists())
+        self.assertIn(project(victim) + "-index", self.docker.volumes)
+
     def test_retirement_checks_aliases_through_unreadable_docker_root(self):
         victim = self.retirement_batch()
         volume = project(victim) + "-index"
@@ -1067,15 +1113,35 @@ class CatalogStopTests(unittest.TestCase):
                     for item in self.retire(dry_run=True)["would_retire"]
                 ],
             )
-            for source in (alias, self.path("catalogs"), docker_root):
-                with self.subTest(source=source):
-                    row["mounts"] = [{"Type": "bind", "Source": str(source)}]
-                    report = self.retire(dry_run=True)
-                    self.assertEqual([], report["would_retire"])
-                    self.assertIn(
-                        "volume_in_use",
-                        [item["reason"] for item in report["kept"]],
-                    )
+            row["mounts"] = [{"Type": "bind", "Source": str(alias)}]
+            with self.assertRaisesRegex(
+                ValueError, "catalog_retire_bind_unverified"
+            ):
+                self.retire(dry_run=True)
+
+            with patch.object(
+                catalog_retire, "_root_owned", return_value=True
+            ):
+                for source in (mountpoint, self.path("catalogs"), docker_root):
+                    with self.subTest(source=source):
+                        row["mounts"] = [
+                            {"Type": "bind", "Source": str(source)}
+                        ]
+                        report = self.retire(dry_run=True)
+                        self.assertEqual([], report["would_retire"])
+                        self.assertIn(
+                            "volume_in_use",
+                            [item["reason"] for item in report["kept"]],
+                        )
+                lookalike = mountpoint.with_name("_data-other")
+                row["mounts"] = [{"Type": "bind", "Source": str(lookalike)}]
+                self.assertEqual(
+                    [victim],
+                    [
+                        row["slot"]
+                        for row in self.retire(dry_run=True)["would_retire"]
+                    ],
+                )
         finally:
             docker_root.chmod(0o700)
 
@@ -1125,6 +1191,7 @@ class CatalogStopTests(unittest.TestCase):
                 ):
                     self.retire()
         lookalike = mountpoint.with_name(mountpoint.name + "-other")
+        lookalike.mkdir()
         row["mounts"] = [{"Type": "bind", "Source": str(lookalike)}]
         self.docker.partial_mount_inventory = True
         with self.assertRaisesRegex(ValueError, "catalog_retire_invalid"):
