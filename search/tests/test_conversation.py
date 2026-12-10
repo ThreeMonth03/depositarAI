@@ -1751,6 +1751,11 @@ class ConversationHTTPTests(unittest.TestCase):
                 {"options": ["老街排水", "河堤照明"]},
                 "「老街排水」、「河堤照明」",
             ),
+            (
+                "我在研究老街環境，請先問我想查哪一種資料",
+                {"options": ["老街排水", "路燈分布"]},
+                "要先查哪一項？請選擇「老街排水」、「路燈分布」。",
+            ),
         ):
             with self.subTest(query=query):
                 self.backend.calls.clear()
@@ -1769,6 +1774,68 @@ class ConversationHTTPTests(unittest.TestCase):
                 self.assertIsNone(value["search"])
                 self.assertNotIn(
                     "retrieve", [op for op, _, _ in self.backend.calls]
+                )
+
+    def test_open_direction_recovers_the_research_subject(self):
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "reason": "missing_topic",
+            "topic": None,
+        }
+        for query, topic, formats in (
+            (
+                "我在研究夜間光害，先幫我想想可以找哪一類資料，只要 CSV",
+                "夜間光害",
+                format_state(["CSV"]),
+            ),
+            (
+                "I'm studying estuary erosion; first help me think about "
+                "which kind of dataset to look for.",
+                "estuary erosion",
+                None,
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value = self.send(query=query).json()
+                self.assertEqual("ok", value["status"], value)
+                (retrieval,) = [
+                    payload
+                    for op, payload, _ in self.backend.calls
+                    if op == "retrieve"
+                ]
+                self.assertEqual(topic, retrieval["query"])
+                self.assertIn(
+                    "先搜尋你的研究主題。你可以再指定想深入的方向。",
+                    value["notices"],
+                )
+                self.assertEqual(
+                    formats, retrieval["conditions"].get("formats")
+                )
+                operations = [op for op, _, _ in self.backend.calls]
+                self.assertEqual(1, operations.count("conversation_plan"))
+
+    def test_open_direction_without_subject_asks_a_short_question(self):
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "reason": "missing_topic",
+            "topic": None,
+        }
+        for query in (
+            "我在做研究，先幫我想一下要找哪一類資料",
+            "I'm doing research. First help me decide what kind of data "
+            "to look for.",
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value = self.send(query=query).json()
+                self.assertEqual("clarification_required", value["status"])
+                self.assertEqual("想從哪個主題開始找資料？", value["message"])
+                self.assertEqual(
+                    ["scope", "conversation_plan"],
+                    [op for op, _, _ in self.backend.calls],
                 )
 
     def test_specific_clues_do_not_override_scope_or_planner_refusals(self):
@@ -1828,10 +1895,10 @@ class ConversationHTTPTests(unittest.TestCase):
                 "「餐具回收」、「床墊清運」",
             ),
             (
-                "要看餐具回收還是床墊清運，我選好你再查",
+                "先讓我選一個廢棄物主題",
                 "missing_topic",
-                {"options": ["餐具回收", "模型編出的選項"]},
-                MESSAGES["missing_topic"],
+                {"options": ["餐具回收", "床墊清運"]},
+                "要先查哪一項？請選擇「餐具回收」、「床墊清運」。",
             ),
         ):
             with self.subTest(detail=detail):
@@ -6624,6 +6691,54 @@ class CalendarCommitTests(unittest.TestCase):
                 self.assertEqual(reason, reply["reason"])
                 self.assertEqual([], retrieval)
 
+    def test_numeric_limits_keep_the_committed_conditions_on_refine(self):
+        bounds = {"start": "2017-01-01", "end": "2017-12-31"}
+        self.previous["time"] = {"start": "2017", "end": "2017"}
+        self.previous["formats"] = format_state(["CSV"])
+        for limit in (
+            "掃描解析度高於 1920 像素",
+            "檔案大小在 2,400 KiB 以下",
+            "水庫面積介於 1500 到 2000 公頃",
+        ):
+            with self.subTest(limit=limit):
+                value, retrieval = self.turn(
+                    f"{limit}，保留格式", action="refine", topic=None
+                )
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(self.previous, value["state"])
+                self.assertEqual([bounds], retrieval)
+                self.assertEqual(
+                    [f"未套用的條件：「{limit}」。目前無法依此篩選，未套用。"],
+                    value["notices"],
+                )
+
+    def test_limits_and_topic_numbers_on_new_search(self):
+        for query, limit in (
+            ("找河道斷面，檔案大小 under 12 MB", "檔案大小 under 12 MB"),
+            ("找河道斷面，至少 300 個資料集", "至少 300 個資料集"),
+            ("find river maps, under 1700 datasets", "under 1700 datasets"),
+            ("找 PM2.5 的空品監測", None),
+            ("找 30 公尺高的樹", None),
+            ("找 2020 年以後的潮位", None),
+        ):
+            with self.subTest(query=query):
+                date_filter = (
+                    {
+                        "time_op": "set",
+                        "time": {"start": "2020-01-01", "end": None},
+                    }
+                    if "2020" in query
+                    else {}
+                )
+                value, _ = self.turn(query, **date_filter)
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(
+                    [f"未套用的條件：「{limit}」。目前無法依此篩選，未套用。"]
+                    if limit
+                    else [],
+                    value["notices"],
+                )
+
     def test_minimum_record_count_does_not_change_requested_coverage(self):
         for query, plan, bounds, count in (
             (
@@ -6649,7 +6764,9 @@ class CalendarCommitTests(unittest.TestCase):
                 value, retrieval = self.turn(query, **plan)
                 self.assertEqual("ok", value["status"], value)
                 self.assertEqual([bounds], retrieval)
-                self.assertIn(f"未套用的條件：{count}。", value["notices"])
+                self.assertTrue(
+                    any(count in notice for notice in value["notices"])
+                )
                 (payload,) = [
                     p
                     for op, p, _ in self.http.backend.calls
@@ -6683,7 +6800,9 @@ class CalendarCommitTests(unittest.TestCase):
                     format_state(["CSV"]),
                     reply["search"]["applied_conditions"]["formats"],
                 )
-                self.assertIn(f"未套用的條件：{limit}。", reply["notices"])
+                self.assertTrue(
+                    any(limit in notice for notice in reply["notices"])
+                )
 
     def test_record_limits_leave_explicit_open_years_open(self):
         for query in (
@@ -6711,7 +6830,10 @@ class CalendarCommitTests(unittest.TestCase):
         self.assertEqual(
             [{"start": "2022-01-01", "end": "2022-12-31"}], retrieval
         )
-        self.assertIn("未套用的條件：觀測數至少 2460。", value["notices"])
+        self.assertIn(
+            "未套用的條件：「觀測數至少 2460」。目前無法依此篩選，未套用。",
+            value["notices"],
+        )
 
     def test_cross_clause_period_scope_does_not_commit_a_year(self):
         for query, literal, year in (

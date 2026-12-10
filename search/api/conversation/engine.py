@@ -33,6 +33,7 @@ from .calendar import (
     calendar_text,
     civil_day_edit,
     closed_range_edit,
+    compares_quantities,
     corrected_pending,
     coverage_cutoff,
     coverage_start,
@@ -69,6 +70,7 @@ from .translation import checked_forms, needs_translation
 from .contract import (
     MESSAGES,
     ChoiceReply,
+    ClarificationOptions,
     ConditionChoice,
     ConditionEditRequest,
     FormatConflict,
@@ -97,7 +99,6 @@ from .contract import (
     dated_format_replacement,
     format_parse_within_budget,
     format_replacement,
-    grounded_choice_source,
     literal_format_patch,
     mistaken_format_extensions,
     omitted_file_formats,
@@ -1211,13 +1212,13 @@ def _catalogue_plan(request, plan):
     return plan
 
 
-def _clarification_message(plan, request):
+def _clarification_message(plan):
     detail = plan.clarification
     if detail == "month":
         return "要查哪個月份？請提供年份和月份，或回覆「不限時間」。"
     if detail == "identifying_detail":
         return "要找哪一筆資料？請提供名稱、來源，或其他能辨識的線索。"
-    if grounded_choice_source(plan, request.query, request.pending):
+    if isinstance(detail, ClarificationOptions):
         options = "、".join(f"「{option}」" for option in detail.options)
         return f"要先查哪一項？請選擇{options}。"
     return None
@@ -1242,7 +1243,7 @@ def _model_plan(output, request, request_id, waived, response, calendar):
             "rejected"
             if plan.action == "reject"
             else "clarification_required",
-            _clarification_message(plan, request) or MESSAGES[message_key],
+            _clarification_message(plan) or MESSAGES[message_key],
             reason=plan.reason,
             plan=plan,
         )
@@ -1513,7 +1514,9 @@ def _matches_choice(request, state):
     )
 
 
-def _stated_condition_notice(query, state, satisfied_lower_bound=None):
+def _stated_condition_notice(
+    query, state, satisfied_lower_bound=None, named_clauses=()
+):
     """List stated conditions omitted from retrieval."""
     unquoted = without_titles(query)
     requested_years = {year for _, year in stated_years(unquoted)}
@@ -1530,7 +1533,11 @@ def _stated_condition_notice(query, state, satisfied_lower_bound=None):
     values = [f"{year} 年" for year in sorted(requested_years)] + sorted(
         formats
     )
-    values.extend(stated_record_counts(unquoted))
+    values.extend(
+        count
+        for count in stated_record_counts(unquoted)
+        if not any(count in clause for clause in named_clauses)
+    )
     return _omitted_notice(values) if values else None
 
 
@@ -1576,12 +1583,23 @@ def _turn_notices(cue_notices, state, calendar, request):
         notices.insert(0, f"{names} 條件目前無法套用，以下結果未依它篩選。")
     if len(notices) > 4:
         notices[3:] = ["".join(notices[3:])]
+    return _add_stated_notices(notices, state, calendar, query)
+
+
+def _add_stated_notices(notices, state, calendar, query):
+    clauses = [
+        clause.strip()
+        for clause in list(_split_clauses(query))[::2]
+        if compares_quantities(clause)
+    ]
     lower = _satisfied_lower_bound(state, calendar, query)
-    if omitted := _stated_condition_notice(query, state, lower):
+    other = _other_clause_notice(clauses) if clauses else ""
+    omitted = _stated_condition_notice(query, state, lower, clauses) or ""
+    if other or omitted:
         if len(notices) == 4:
-            notices[-1] += omitted
+            notices[-1] += other + omitted
         else:
-            notices.insert(0, omitted)
+            notices.insert(0, other + omitted)
     return notices
 
 
@@ -1951,12 +1969,22 @@ def _clue_fallback(reply, request, calendar, scope_search):
     if (
         reply.plan.reason != "missing_topic"
         or reply.plan.clarification not in (None, "identifying_detail")
-        or not cues.searchable_clue(request.query)
     ):
         return reply, []
-    return _literal_clue_plan(request, calendar, request.query), [
-        reply.message
-    ]
+    topic = cues.open_direction_subject(request.query)
+    if topic is not None:
+        if topic and cues.searchable_clue(topic):
+            return _literal_clue_plan(request, calendar, topic), [
+                MESSAGES["direction_narrow"]
+            ]
+        return reply.model_copy(
+            update={"message": MESSAGES["direction_topic"]}
+        ), []
+    if cues.searchable_clue(request.query):
+        return _literal_clue_plan(request, calendar, request.query), [
+            reply.message
+        ]
+    return reply, []
 
 
 def _literal_clue_plan(request, calendar, topic):

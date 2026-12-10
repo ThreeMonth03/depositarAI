@@ -246,6 +246,25 @@ _CREATIVE_REQUEST = re.compile(
     r"(?:[幫帮]我|[請请])\s*(?:想(?:一|幾|几)?[個个]|"
     r"[寫写](?:一|首|篇)|[設设][計计](?:一|[個个]))"
 )
+_OPEN_DIRECTION = re.compile(
+    r"(?:你|您)?\s*(?:可不可以|可以|[請请])?\s*先\s*"
+    r"(?:(?:[幫帮]我|[跟和]我一起)\s*)?"
+    r"(?:想(?:想|一下)?|建[議议]|[規规][劃划]|[討讨][論论])"
+    r"[^,;。!?]{0,20}?(?:哪[一幾几]?[種种類类些]|什[麼么]|怎[樣样]的)"
+    r"[^,;。!?]{0,14}?(?:[資资]料集?|[數数][據据])"
+    r"|\b(?:first\s+)?help me\s+(?:think(?: about)?|decide|choose|work out)"
+    r"\s+(?:which|what)\s+(?:kinds?|types?|categories)\s+of\s+"
+    r"(?:public\s+)?data(?:\s*sets?)?\b",
+    re.IGNORECASE,
+)
+_RESEARCH_INTRO = re.compile(
+    r"^(?:我(?:正?在|想要?|要)?(?:做)?(?:研究|探[討讨]|分析)"
+    r"|我(?:正?在|想)?[寫写](?:研究)?(?:[論论]文|[報报]告)"
+    r"|\b(?:i(?:['’]m| am)\s+"
+    r"(?:researching|studying|looking into|doing research)"
+    r"|my research (?:is )?(?:about|on))\b)",
+    re.IGNORECASE,
+)
 _CLUE_FILLER = re.compile(
     rf"{_SEARCH_VERB}|(?:不(?:知道|清楚|記得)(?:資料集的?)?(?:正式|官方)?"
     r"(?:名稱|名称|名字|全名))|[幫帮]我|[給给]我|我(?:想|要)|"
@@ -617,6 +636,17 @@ def _topic_suffix(clause):
             )
         )
     return bool(literal_interval(clause))
+
+
+def open_direction_subject(query):
+    """Return the topic before an open-ended request for a data direction."""
+    match = _OPEN_DIRECTION.search(query)
+    if match is None or _DEFERRED_LOOKUP.search(query):
+        return None
+    subject = query[: match.start()].strip(" ,;:.。")
+    if re.search(r"或|還是|还是|\bor\b", subject, re.IGNORECASE):
+        return None
+    return _RESEARCH_INTRO.sub("", subject, count=1).strip(" ,;:.。")
 
 
 def searchable_clue(query):

@@ -90,44 +90,89 @@ _RECORD_UNIT = (
     r"participants?|items?)\b)"
 )
 _MEASUREMENT_UNIT = (
-    r"(?:公尺|公分|公里|公釐|毫米|公斤|公噸|元(?!旦)|%|"
-    r"\b(?:mm|cm|km|kg|kwh|mwh|kb|mb|gb|tb)\b)"
+    r"(?:平方(?:公里|公尺|公分|米)|公頃|公顷|公畝|公亩|"
+    r"公尺|公分|公里|公釐|毫米|米|公斤|公噸|公吨|元(?!旦)|%|"
+    r"位元組|字[節节]|[像畫画]素|[萬万]畫素|"
+    r"(?:(?:km|cm|mm|m)[²2³3]|[kmgt]i?b|bytes?|pixels?|"
+    r"(?:kilo|centi|milli)?met(?:er|re)s?|hectares?|"
+    r"dpi|ppi|px|mm|cm|km|m|ha|kg|kwh|mwh|ppm|°[cf])(?![a-z0-9_]))"
+)
+_MEASUREMENT_LABEL = (
+    r"(?:[檔档]案大小|文件大小|解析度|分辨率|[長长]度|面[積积]|"
+    r"\b(?:file size|resolution|length|area)\b)"
 )
 _COUNT_LABEL = (
     r"(?:[資资][料源]量|[資资]料[筆笔][數数]|[筆笔列行件][數数]|"
     r"(?:紀錄|記錄|记录|觀測|观测|案件|事件)[數数]|"
     r"(?:樣本|样本)[數数]量?|(?:[資资]料|樣本|样本)?[規规]模|[數数]量|"
-    r"\b(?:(?:record|row|sample|observation|case) count|"
+    r"\b(?:(?:record|row|sample|observation|case|data\s*set) count|"
     r"(?:dataset|sample) size)\b)"
 )
 _COUNT_TOTAL = r"(?:[總总一]共|(?<!公)共)(?:有|[計计])?"
-_COUNT_LIMIT = (
-    r"(?:至少|至多|最[多少]|超[過过]|多[於于]|少[於于]|不少[於于]|"
-    r"不低[於于]|不[超高][過过於于]|[約约]|"
-    r"\b(?:at least|at most|more than|fewer than|no fewer than)\b)"
+_COMPARISON_PREFIX = (
+    r"(?:至少(?:\s*有)?|至多|最[多少]|不?超[過过]|不?[大小高低多少][於于]|不到|不足|"
+    r"[<>≥≤]=?|\b(?:at least|at most|(?:no )?(?:more|less|fewer) than|"
+    r"under|over|above|below|not (?:exceeding|above|below))\b)"
 )
+_COMPARISON_SUFFIX = (
+    r"(?:以[上下]|或更[大小高低多少]|\bor (?:more|less|fewer)\b)"
+)
+_RANGE_START = r"(?:介[於于]|\bbetween\b)"
+_COUNT_LIMIT = rf"(?:{_COMPARISON_PREFIX}|{_RANGE_START}|[約约])"
 _COUNT_AMOUNT = r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?"
-_COUNT_RANGE = rf"{_COUNT_AMOUNT}(?:\s*(?:到|至|[-~〜—–])\s*{_COUNT_AMOUNT})?"
+_AMOUNT_LINK = r"(?:到|至|[-~〜—–]|\bto\b)"
+_BETWEEN_AMOUNTS = rf"\bbetween\s+{_COUNT_AMOUNT}\s+and\s+{_COUNT_AMOUNT}"
+_COUNT_RANGE = (
+    rf"(?:{_BETWEEN_AMOUNTS}"
+    rf"|{_COUNT_AMOUNT}(?:\s*{_AMOUNT_LINK}\s*{_COUNT_AMOUNT})?)"
+)
 _UNIT_GAP = r"\s*(?:[多餘余萬万億亿]\s*)?"
 _COUNT_UNIT = rf"{_UNIT_GAP}(?:{_RECORD_UNIT}|{_MEASUREMENT_UNIT})"
 _RECORD_SUFFIX = rf"{_UNIT_GAP}{_RECORD_UNIT}"
+_DATASET_SUFFIX = r"\s+data\s*sets?\b"
+# A bare year followed by "datasets" can name the requested vintage.
+_LIMITED_DATASET_COUNT = (
+    rf"(?:{_COUNT_LIMIT}\s*{_COUNT_RANGE}|{_BETWEEN_AMOUNTS}){_DATASET_SUFFIX}"
+    rf"|(?<![a-z0-9_.]){_COUNT_RANGE}{_DATASET_SUFFIX}\s*{_COMPARISON_SUFFIX}"
+)
 _AMOUNT_END = r"(?![0-9.]|[-/][0-9]|\s*[年月日])"
 _LABEL_AMOUNT = (
     rf"{_COUNT_LABEL}\s*[:：]?\s*"
     rf"(?:{_COUNT_LIMIT}|[為为是]|[<>=≥≤]{{1,2}}|\b(?:is|was|of)\b)?"
     rf"\s*{_COUNT_RANGE}{_AMOUNT_END}"
 )
+_LABELED_MEASUREMENT = (
+    rf"{_MEASUREMENT_LABEL}\s*(?:[:：]|[為为是在]|\b(?:is|of)\b)?\s*"
+    rf"(?:{_COUNT_LIMIT}\s*)?{_COUNT_RANGE}{_AMOUNT_END}"
+)
 _QUANTITY = re.compile(
-    rf"(?:{_LABEL_AMOUNT}|{_COUNT_TOTAL}\s*{_COUNT_RANGE}{_AMOUNT_END})"
-    rf"(?:{_COUNT_UNIT})?"
-    rf"|(?<![a-z0-9_.])(?:{_COUNT_LIMIT}\s*)?"
-    rf"{_COUNT_RANGE}{_COUNT_UNIT}",
+    rf"(?:(?:{_LABEL_AMOUNT}|{_LABELED_MEASUREMENT}"
+    rf"|{_COUNT_TOTAL}\s*{_COUNT_RANGE}{_AMOUNT_END})(?:{_COUNT_UNIT})?"
+    rf"|(?<![a-z0-9_.])(?:{_COUNT_LIMIT}\s*)?{_COUNT_RANGE}{_COUNT_UNIT}"
+    rf"|{_LIMITED_DATASET_COUNT})"
+    rf"(?:\s*{_COMPARISON_SUFFIX})?",
     re.IGNORECASE,
 )
 _RECORD_COUNT_CONDITION = re.compile(
     rf"{_LABEL_AMOUNT}(?:{_RECORD_SUFFIX})?"
     rf"|(?:{_COUNT_LIMIT}|{_COUNT_TOTAL})\s*{_COUNT_RANGE}{_RECORD_SUFFIX}"
-    rf"|(?<![a-z0-9_.]){_COUNT_RANGE}{_RECORD_SUFFIX}\s*以[上下]",
+    rf"|(?<![a-z0-9_.]){_COUNT_RANGE}{_RECORD_SUFFIX}\s*以[上下]"
+    rf"|{_LIMITED_DATASET_COUNT}",
+    re.IGNORECASE,
+)
+_TIME_AMOUNT_UNIT = (
+    r"(?:(?:[個个]\s*)?[年月日天季週周]|(?:[個个]\s*)?星期|小[時时]|"
+    r"[分秒][鐘钟]|\b(?:years?|months?|weeks?|days?|hours?|minutes?|seconds?)\b)"
+)
+_COMPARISON_VALUE = (
+    rf"{_COUNT_AMOUNT}(?:{_COUNT_UNIT}|{_DATASET_SUFFIX}|"
+    rf"(?![a-z0-9_.]|[-/][0-9]|\s*{_TIME_AMOUNT_UNIT}))"
+)
+_NUMERIC_COMPARISON = re.compile(
+    rf"{_COMPARISON_PREFIX}\s*{_COMPARISON_VALUE}"
+    rf"|(?<![a-z0-9_.]){_COMPARISON_VALUE}\s*{_COMPARISON_SUFFIX}"
+    rf"|{_RANGE_START}\s*{_COMPARISON_VALUE}\s*(?:{_AMOUNT_LINK}|\band\b)"
+    rf"\s*{_COMPARISON_VALUE}",
     re.IGNORECASE,
 )
 _SHARED_ERA_LINK = re.compile(
@@ -640,6 +685,14 @@ def stated_record_counts(query):
     return tuple(dict.fromkeys(match[0] for match in matches))
 
 
+def compares_quantities(query):
+    """Recognize numeric limits outside stated dates and titled works."""
+    text = without_titles(query)
+    for match, _ in reversed(stated_years(text)):
+        text = text[: match.start()] + "#" + text[match.end() :]
+    return bool(_NUMERIC_COMPARISON.search(text))
+
+
 def time_wording(query):
     """Whether the latest text supplies literal or calendar time wording."""
     return bool(
@@ -1073,8 +1126,9 @@ def _exact_date_context(query, source, matches):
     if len(matches) != 1:
         return None
     match = matches[0]
-    prefix = query[: match.start()]
-    suffix = query[match.end() :]
+    scope = without_quantities(query)
+    prefix = scope[: match.start()]
+    suffix = scope[match.end() :]
     qualifiers = (
         _ERA_QUALIFIERS
         if match["era"] in _JAPANESE_ERAS

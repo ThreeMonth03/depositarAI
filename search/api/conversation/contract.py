@@ -721,7 +721,8 @@ def dated_format_replacement(head, tail):
 
 
 _CLAUSE_PARTS = re.compile(
-    rf"{_QUOTED.pattern}|[,;。!?]|\.(?=\s|[^\x00-\x7f]|$)"
+    rf"{_QUOTED.pattern}|(?<![0-9]),|,(?![0-9]{{3}}(?![0-9]))|[;。!?]"
+    r"|\.(?=\s|[^\x00-\x7f]|$)"
 )
 
 
@@ -2439,6 +2440,8 @@ MESSAGES = {
     ),
     "time_unapplied": "未套用時間條件，也未依新舊排序。",
     "missing_topic": "想找哪一類資料集？例如河川水質或氣候觀測。",
+    "direction_topic": "想從哪個主題開始找資料？",
+    "direction_narrow": "先搜尋你的研究主題。你可以再指定想深入的方向。",
     "unsupported_condition": (
         "目前無法依這個條件篩選。要改用資料涵蓋期間、格式或副檔名嗎？"
     ),
