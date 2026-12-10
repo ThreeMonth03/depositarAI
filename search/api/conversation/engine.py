@@ -35,6 +35,7 @@ from .calendar import (
     closed_range_edit,
     compares_quantities,
     corrected_pending,
+    counted_record_years,
     coverage_cutoff,
     coverage_start,
     date_edit_text,
@@ -1735,6 +1736,16 @@ def _followup_calendar(request, calendar):
     )
 
 
+def _bounds_from_record_counts(interval, request):
+    if request.pending:
+        return False
+    query = without_titles(request.query)
+    if time_wording(query):
+        return False
+    years = {value[:4] for value in (interval.start, interval.end) if value}
+    return bool(years) and years <= counted_record_years(query)
+
+
 def _check_time(plan, request, inputs, confirmed, response):
     if bounds := confirmed or _pending_half_year(request):
         return _with_confirmed_time(plan, bounds), []
@@ -1768,6 +1779,9 @@ def _check_time(plan, request, inputs, confirmed, response):
         and not (civil or relative_cues)
         and _ungrounded_time(plan.time, request)
     ):
+        if _bounds_from_record_counts(plan.time, request):
+            plan = plan.model_copy(update={"time_op": "keep", "time": None})
+            return plan, notices
         return response(
             "clarification_required",
             MESSAGES["time_not_stated"],
