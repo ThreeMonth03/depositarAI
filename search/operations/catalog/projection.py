@@ -13,11 +13,8 @@ import hashlib
 
 from search.catalog.bundle import CatalogBundle
 from search.catalog.codec import _json_wire_copy
-from search.catalog.policy import (
-    CATALOG_INDEX_PREFIX,
-    MAX_DOCUMENTS,
-    valid_catalog_index,
-)
+from search.catalog.index_name import CATALOG_INDEX_PREFIX, valid_catalog_index
+from search.catalog.policy import MAX_DOCUMENTS
 from search.operations.catalog import chunks
 from search.operations.shared import private_io
 from search.planning import index_filters as filters

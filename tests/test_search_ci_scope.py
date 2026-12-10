@@ -194,7 +194,7 @@ class SearchCIScopeTests(unittest.TestCase):
             "search.tests.test_catalog_bundle",
             "search.tests.test_retrieval_results",
             "search.tests.test_scope",
-            "search.tests.test_fess_catalog",
+            "tests.unit.catalog.test_direct_writer",
             "tests.test_validate_catalog_compose",
             "deploy/compose/compose.catalog.yaml",
             "python3 scripts/validate_catalog_compose.py",
@@ -2259,10 +2259,7 @@ class CorePhaseInvocationTests(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes((ROOT / relative).read_bytes())
             target.chmod(0o700)
-        for relative in (
-            Path("deploy/docker/api"),
-            Path("deploy/docker/importer"),
-        ):
+        for relative in (Path("deploy/docker/api"),):
             target = self.root / relative / "Dockerfile"
             target.parent.mkdir(parents=True)
             target.write_bytes((ROOT / relative / "Dockerfile").read_bytes())
@@ -2478,26 +2475,9 @@ raise SystemExit(0)
                     self.assertEqual(code, result.returncode, result.stderr)
                     self.assertNotIn("CI_PHASE phase=api", result.stdout)
 
-    def test_python_builds_use_exact_mirror_context_and_keep_offline_importer(
-        self,
-    ):
-        result, rows = self.invoke(("--phase", "api"))
-        self.assertEqual(0, result.returncode, result.stderr)
-        builds = [row["argv"] for row in rows if row["argv"][:1] == ["build"]]
-        self.assertEqual(3, len(builds))
-        for arguments in builds:
-            with self.subTest(image=arguments[arguments.index("-t") + 1]):
-                self.assertEqual(1, arguments.count("--build-context"))
-                self.assertEqual(
-                    PYTHON_CONTEXT,
-                    arguments[arguments.index("--build-context") + 1],
-                )
-        self.assertEqual("none", builds[1][builds[1].index("--network") + 1])
-
     def test_each_python_build_failure_stops_before_later_builds(self):
         targets = (
             "depositar-search-conversation:ci",
-            "depositar-search-catalog-admin:ci",
             "depositar-search-api:ci",
         )
         for index, target in enumerate(targets):

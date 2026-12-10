@@ -15,6 +15,7 @@ from search.api.retrieval import index
 from search.api.shared import backend
 from search.api.shared.stages import capture_stages
 from search.api.retrieval.results import ValidatedSearch
+from search.catalog import embedding
 from search.catalog.build import builder
 from search.catalog.bundle import CatalogBundle
 from search.catalog.policy import (
@@ -316,7 +317,9 @@ class IndexBoundaryTests(unittest.TestCase):
         client.embedding_transport = object()
         client.embedding_origin = "http://172.18.0.2:11434"
         tags = {
-            "models": [{"name": index.MODEL, "digest": index.MODEL_DIGEST}]
+            "models": [
+                {"name": embedding.MODEL, "digest": embedding.MODEL_DIGEST}
+            ]
         }
         vectors = [[1.0] * 768, [0.5] * 768]
         with patch.object(
@@ -324,7 +327,7 @@ class IndexBoundaryTests(unittest.TestCase):
             "json_request",
             side_effect=[
                 tags,
-                {"model": index.MODEL, "embeddings": vectors},
+                {"model": embedding.MODEL, "embeddings": vectors},
             ],
         ) as send:
             # One request embeds every query text, in order.
@@ -338,7 +341,7 @@ class IndexBoundaryTests(unittest.TestCase):
             "json_request",
             side_effect=[
                 tags,
-                {"model": index.MODEL, "embeddings": vectors[:1]},
+                {"model": embedding.MODEL, "embeddings": vectors[:1]},
             ],
         ):
             with self.assertRaises(ValueError):
@@ -363,11 +366,14 @@ class IndexBoundaryTests(unittest.TestCase):
                 clock[0] += 2.5
                 value = {
                     "models": [
-                        {"name": index.MODEL, "digest": index.MODEL_DIGEST}
+                        {
+                            "name": embedding.MODEL,
+                            "digest": embedding.MODEL_DIGEST,
+                        }
                     ]
                 }
             else:
-                value = {"model": index.MODEL, "embeddings": [[1.0]]}
+                value = {"model": embedding.MODEL, "embeddings": [[1.0] * 768]}
             return SimpleNamespace(
                 status=200, url=request.url, body=json.dumps(value).encode()
             )
@@ -377,7 +383,9 @@ class IndexBoundaryTests(unittest.TestCase):
             backend, "time", SimpleNamespace(monotonic=lambda: clock[0])
         ):
             deadline = backend.CallDeadline(3)
-            self.assertEqual([[1.0]], deadline.run(client.embed, ["水質"]))
+            self.assertEqual(
+                [[1.0] * 768], deadline.run(client.embed, ["水質"])
+            )
             self.assertEqual([3, 0.5], bounds)
             bounds.clear()
             with self.assertRaises(backend.BackendTimeout):

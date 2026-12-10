@@ -6,7 +6,7 @@ from ..shared.stages import current_trace
 from search.catalog.codec import _json_wire_copy
 from search.catalog import embedding
 from search.catalog.errors import UnsafeQuery
-from search.catalog.policy import valid_catalog_index
+from search.catalog.index_name import valid_catalog_index
 from search.catalog.query import MAX_ALTERNATES, normalize_query
 from search.catalog.resources import validate_resource_context
 

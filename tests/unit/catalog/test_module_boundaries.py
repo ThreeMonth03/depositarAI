@@ -191,8 +191,6 @@ class CatalogModuleBoundaryTests(unittest.TestCase):
             "execution",
             "runtime",
             "volumes",
-            "administration",
-            "vectors",
         ):
             with self.subTest(consumer=name):
                 found = dependencies(name)
@@ -221,13 +219,8 @@ class CatalogModuleBoundaryTests(unittest.TestCase):
                 )
                 self.assertIn("search.operations.metadata.storage", found)
 
-    def test_administration_never_borrows_runtime_private_functions(self):
-        found = dependencies("administration")
-        self.assertFalse(imports_namespace(found, PACKAGE + ".runtime"))
-        self.assertIn(PACKAGE + ".execution", found)
-
-    def test_runtime_and_administration_share_one_execution_layer(self):
-        for name in ("runtime", "administration"):
+    def test_build_and_runtime_share_one_execution_layer(self):
+        for name in ("runtime", "vectors"):
             with self.subTest(module=name):
                 self.assertIn(PACKAGE + ".execution", dependencies(name))
 

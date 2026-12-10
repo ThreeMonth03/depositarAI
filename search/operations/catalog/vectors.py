@@ -2,7 +2,7 @@
 
 import time
 
-from search.catalog.policy import catalog_index
+from search.catalog.index_name import catalog_index
 from search.catalog.policy import SHA256_RE
 from search.operations.catalog import (
     connection,

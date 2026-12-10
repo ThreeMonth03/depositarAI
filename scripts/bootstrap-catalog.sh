@@ -298,6 +298,7 @@ ensure_runtime_directory "$SEARCH_CATALOG_DATA_ROOT/ollama"
 ensure_runtime_directory "$SEARCH_CATALOG_DATA_ROOT/ollama/models"
 ensure_runtime_directory "$SEARCH_CATALOG_DATA_ROOT/state"
 
+readonly secret_names=(opensearch_admin_password)
 secret_dir="$SEARCH_CATALOG_DATA_ROOT/secrets"
 
 lock_file="$SEARCH_CATALOG_DATA_ROOT/state/operations.lock"
@@ -770,7 +771,9 @@ dictionary_target="$SEARCH_CATALOG_DATA_ROOT/opensearch/dictionary"
 (cd "$dictionary_source" && sha256sum --strict --status -c SHA256SUMS) \
   || die "catalog dictionary source checksum changed"
 ensure_runtime_directory "$dictionary_target/en"
-for name in mapping.txt synonym.txt en/stopwords.txt en/protwords.txt en/stemmer_override.txt; do
+ensure_runtime_directory "$dictionary_target/ja"
+for name in mapping.txt synonym.txt en/stopwords.txt en/protwords.txt \
+  en/stemmer_override.txt ja/mapping.txt; do
   target="$dictionary_target/$name"
   if [[ ! -e "$target" && ! -L "$target" ]]; then
     install -m 0400 "$dictionary_source/$name" "$target"

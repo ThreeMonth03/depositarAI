@@ -37,6 +37,19 @@ SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 RUN_ID = re.compile(r"[0-9a-f]{32}\Z")
 NATIVE_FIELDS = {"content", "content_chunk_vector", "content_chunk_status"}
 # Source digests that bind the old request path to the pinned plugin.
+LEGACY_BUILD_ARGUMENTS = {
+    "FESS_BASE_IMAGE": (
+        "ghcr.io/codelibs/fess:15.8.0@"
+        "sha256:442a58831e87aae6ae22ef60e0536ececbda553bd5f5e8e5dc98cc022578dc75"
+    ),
+    "FESS_OLLAMA_PLUGIN_URL": (
+        "https://maven.codelibs.org/release/org/codelibs/fess/"
+        "fess-llm-ollama/15.8.0/fess-llm-ollama-15.8.0.jar"
+    ),
+    "FESS_OLLAMA_PLUGIN_SHA256": (
+        "08301d94101404ea8fd4ae9efb12cb61cf7d2f28b554653a1b65ee5233d39b84"
+    ),
+}
 LEGACY_SOURCES = {
     "deploy/docker/fess/Dockerfile": (
         "d0e697b1016b73a3832f236e2ada125863902c01fb8bc039791cd60c2b89953d"
@@ -191,7 +204,10 @@ def _compatible_profile(target, donor):
         return True
     if target["schema_version"] != 2 or donor["schema_version"] != 1:
         return False
-    if donor["fess_sources"] != LEGACY_SOURCES:
+    if (
+        donor["fess_sources"] != LEGACY_SOURCES
+        or donor["fess_build_arguments"] != LEGACY_BUILD_ARGUMENTS
+    ):
         return False
     if any(
         target[key] != donor[key]
@@ -663,39 +679,3 @@ def donor_lookup(context):
         return None
 
     return load
-
-
-def _require_hits(hits, documents):
-    """A started intent's donor hits: one sealed record per target dataset,
-    in dataset order."""
-    _require(type(hits) is list and len(hits) <= len(documents))
-    for hit in hits:
-        _require(
-            type(hit) is dict
-            and set(hit)
-            == {
-                "dataset_id",
-                "source_slot",
-                "source_manifest_sha256",
-                "source_dataset_id",
-                "record_sha256",
-            }
-        )
-        _require(
-            type(hit["dataset_id"]) is str
-            and hit["dataset_id"] in documents
-            and type(hit["source_dataset_id"]) is str
-            and type(hit["source_slot"]) is str
-            and SLOT.fullmatch(hit["source_slot"]) is not None
-        )
-        _require(
-            all(
-                type(hit[key]) is str
-                and SHA256.fullmatch(hit[key]) is not None
-                for key in ("source_manifest_sha256", "record_sha256")
-            )
-        )
-    _require(
-        [row["dataset_id"] for row in hits]
-        == sorted({row["dataset_id"] for row in hits})
-    )

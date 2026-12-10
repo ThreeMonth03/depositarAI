@@ -315,9 +315,7 @@ class ProductPackagingTests(unittest.TestCase):
         entries = {}
         for index, role in enumerate(
             (
-                "fess-search",
                 "opensearch-search",
-                "catalog-admin",
                 "ollama-embedding",
             ),
             1,
@@ -344,7 +342,6 @@ class ProductPackagingTests(unittest.TestCase):
                 "_require_staged_images",
                 return_value={
                     "images": entries,
-                    "admin_image": entries["catalog-admin"],
                 },
             ),
             patch.object(
@@ -358,16 +355,14 @@ class ProductPackagingTests(unittest.TestCase):
             ),
         ):
             result = packaging._catalog_images(self.context)
-        self.assertEqual(4, verify.call_count)
+        self.assertEqual(2, verify.call_count)
         return result
 
     def test_helper_uses_prepare_receipt_and_exact_committed_sources(self):
         result = self.catalog_images()
         self.assertEqual(
             {
-                "fess-search",
                 "opensearch-search",
-                "catalog-admin",
                 "opensearch-hash",
                 "ollama",
             },

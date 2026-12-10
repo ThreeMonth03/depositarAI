@@ -26,7 +26,7 @@ import hashlib
 from pathlib import PurePosixPath
 import re
 
-from search.catalog.policy import CATALOG_INDEX_PREFIX, valid_catalog_index
+from search.catalog.index_name import CATALOG_INDEX_PREFIX, valid_catalog_index
 from search.operations import model_mount
 from search.operations.catalog import policy
 from search.operations.deployment import session_store, source_bundle

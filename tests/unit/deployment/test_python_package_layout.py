@@ -131,9 +131,6 @@ MODULE_MOVES = {
     "search/operations/catalog_runtime.py": (
         "search/operations/catalog/runtime.py"
     ),
-    "search/operations/catalog_administration.py": (
-        "search/operations/catalog/administration.py"
-    ),
     "search/operations/catalog_runtime_policy.py": (
         "search/operations/catalog/policy.py"
     ),

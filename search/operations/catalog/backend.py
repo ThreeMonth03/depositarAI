@@ -36,18 +36,14 @@ APPROVED_OPENSEARCH_BASE = (
 )
 MAX_SLOTS = 16
 DICTIONARY_ROOT = "deploy/config/opensearch/dictionary/"
-DICTIONARIES = (
-    "mapping.txt",
-    "synonym.txt",
-    "en/stopwords.txt",
-    "en/protwords.txt",
-    "en/stemmer_override.txt",
-)
-DICTIONARY_FILES = tuple(DICTIONARY_ROOT + name for name in DICTIONARIES)
-
 STAGED_FILES = (
-    *DICTIONARY_FILES,
-    DICTIONARY_ROOT + "SHA256SUMS",
+    "deploy/config/opensearch/dictionary/mapping.txt",
+    "deploy/config/opensearch/dictionary/synonym.txt",
+    "deploy/config/opensearch/dictionary/en/stopwords.txt",
+    "deploy/config/opensearch/dictionary/en/protwords.txt",
+    "deploy/config/opensearch/dictionary/en/stemmer_override.txt",
+    "deploy/config/opensearch/dictionary/ja/mapping.txt",
+    "deploy/config/opensearch/dictionary/SHA256SUMS",
     "scripts/bootstrap-catalog.sh",
     "scripts/search-lib.sh",
     "scripts/read_env.py",
@@ -60,6 +56,15 @@ STAGED_FILES = (
     "deploy/compose/compose.catalog.yaml",
     "scripts/validate_catalog_compose.py",
 )
+DICTIONARY_FILES = tuple(
+    path
+    for path in STAGED_FILES
+    if path.startswith(DICTIONARY_ROOT) and path.endswith(".txt")
+)
+DICTIONARIES = tuple(
+    path.removeprefix(DICTIONARY_ROOT) for path in DICTIONARY_FILES
+)
+
 BUILD_FILES = (
     "deploy/docker/opensearch/Dockerfile",
     "deploy/docker/opensearch/.dockerignore",
@@ -105,6 +110,7 @@ DATA_FILES = (
     "search/operations/catalog/transport.py",
     "search/transport/http.py",
     "search/catalog/embedding.py",
+    "search/catalog/index_name.py",
     "search/operations/catalog/projection.py",
     "search/operations/catalog/chunks.py",
     "search/operations/catalog/connection.py",
@@ -1036,8 +1042,8 @@ def _build_slot(slot, state_fd, catalogs_fd, work_fd):
         compose = _render_compose(slot)
         phase = "validate_compose"
         _validate_slot_compose(slot, compose)
-        verify_dictionaries(slot.data_root, slot.identity["source_sha256"])
         _verify_slot_directories(slot, state_fd, catalogs_fd, work_fd)
+        verify_dictionaries(slot.data_root, slot.identity["source_sha256"])
         storage.write_record(work_fd, "compose.json", compose)
         plan = {
             **slot.identity,

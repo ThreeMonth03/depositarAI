@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
+from search.catalog.index_name import catalog_index
 from search.operations.catalog import client_lease, policy
 from search.operations.config import (
     GPUConfig,
@@ -100,11 +101,17 @@ def evidence(
         "security_material_sha256": "5" * 64,
     }
     core_ids = CORE_IDS
+    index = "fess.20261008050000"
     if catalog_slot is not None:
         config, plan, runtime = catalog_slot
         catalog_revision = plan["revision"]
-        core_ids = {role: runtime["container_ids"][role] for role in CORE_IDS}
+        containers = runtime["container_ids"]
+        core_ids = {
+            role: containers[role] for role in policy.bridge_roles(containers)
+        }
     bundle_id = Path(plan["bundle_path"]).name.removeprefix("sha256-")
+    if core_ids.keys() == policy.bridge_roles(policy.SERVICES):
+        index = catalog_index(bundle_id)
     compose = render_composition(
         config,
         plan,
@@ -156,7 +163,7 @@ def evidence(
         "core_container_ids": dict(core_ids),
         "bundle_id": bundle_id,
         "manifest_sha256": plan["manifest_sha256"],
-        "physical_index": "fess.20261008050000",
+        "physical_index": index,
         "projection_sha256": "4" * 64,
         "access_sha256": "5" * 64,
     }
@@ -349,6 +356,20 @@ def leased_runtime_evidence(*, catalog_revision=REVISION):
         ),
     }
     compose = backend_fixture.adapted_config(work / "data", project)
+    compose["services"] = {
+        "fess-search": {
+            **copy.deepcopy(compose["services"]["opensearch-search"]),
+            "volumes": [
+                {
+                    "type": "bind",
+                    "source": str(work / "data/opensearch/config/root-ca.pem"),
+                    "target": "/run/opensearch-ca/root-ca.pem",
+                    "read_only": True,
+                }
+            ],
+        },
+        **compose["services"],
+    }
     for role, service in compose["services"].items():
         service["healthcheck"].update(
             interval="20s",
@@ -377,6 +398,7 @@ def leased_runtime_evidence(*, catalog_revision=REVISION):
             row["HostConfig"]["NetworkMode"] = (
                 "container:" + CORE_IDS["fess-search"]
             )
+            row["NetworkSettings"]["Networks"] = {}
         images[role] = {"image_id": row["Image"]}
         inspections[role] = {
             "Id": row["Image"],
@@ -425,6 +447,37 @@ class LeasedRuntimeTests(unittest.TestCase):
         self.assertRegex(str(caught.exception), r"^catalog_client_[a-z_]+$")
         if error is not None:
             self.assertEqual(error, str(caught.exception))
+
+    def test_direct_release_lease_keeps_search_and_excludes_build_listener(
+        self,
+    ):
+        values = self.values
+        fess = core_row(values, "fess-search")
+        ollama = core_row(values, "ollama-embedding")
+        opensearch = CORE_IDS["opensearch-search"]
+        del values["core_compose"]["services"]["fess-search"]
+        del values["core_images"]["fess-search"]
+        del values["core_image_inspections"]["fess-search"]
+        values["core_containers"].remove(fess)
+        del values["catalog_network"]["Containers"][fess["Id"]]
+        for key in ("lease", "catalog_identity"):
+            values[key]["core_container_ids"] = {
+                "opensearch-search": opensearch
+            }
+            values[key]["physical_index"] = catalog_index(BUNDLE)
+        ollama["HostConfig"]["NetworkMode"] = "container:" + opensearch
+
+        proof = self.verify()
+        peers = {opensearch, values["lease"]["api_container_id"]}
+        self.assertEqual(peers, set(proof["expected_peer_ids"]))
+        self.assertEqual(
+            "127.0.0.1:11434",
+            values["core_compose"]["services"]["ollama-embedding"][
+                "environment"
+            ]["OLLAMA_HOST"],
+        )
+        values["catalog_network"]["Containers"][ollama["Id"]] = {}
+        self.reject()
 
     def test_combines_actual_core_profiles_with_unfiltered_three_peer_network(
         self,
@@ -1088,9 +1141,7 @@ class ClientLeaseTests(unittest.TestCase):
         with mock.patch("builtins.open", side_effect=AssertionError("no IO")):
             self.verify()
         self.assertEqual(
-            frozenset(
-                {"fess-search", "opensearch-search", "ollama-embedding"}
-            ),
+            frozenset({"opensearch-search", "ollama-embedding"}),
             policy.SERVICES,
         )
         self.assertNotIn("conversation-api", policy.SERVICES)

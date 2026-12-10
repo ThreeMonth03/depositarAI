@@ -156,9 +156,9 @@ class CatalogVolumeFixture(VolumeDocker):
         }
         self.security = self.patched(execution, "verify_security_material")
         self.image = self.patched(
-            volumes.administration,
-            "_admin_image",
-            return_value={"image_id": IMAGE},
+            execution,
+            "volume_helper_image",
+            return_value=IMAGE,
         )
         self.inspect_image = self.patched(
             execution,

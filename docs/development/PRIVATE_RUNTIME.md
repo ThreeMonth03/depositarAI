@@ -9,7 +9,7 @@ catalog，也讓資料準備不直接改動使用者入口。這頁說明元件�
 
 | 平面 | 服務與資源 | 責任 |
 |---|---|---|
-| Catalog | CPU：Fess、OpenSearch、Granite embedding | 準備 metadata、文字／向量索引與查詢權限；新資料使用隔離候選 |
+| Catalog | CPU：OpenSearch、Ollama Granite embedding | 準備 metadata、文字／向量索引與查詢權限；新資料使用隔離候選 |
 | Inference | GPU：scope 一張、planner 兩張、reranker 一張 | 用途檢查、搜尋條件規劃與候選排序；相同推論配方可跨網站版本沿用既有模型服務 |
 | Release 與 gateway | CPU：網站／session BFF、conversation API、query embedding、Nginx | 私有 release 提供查詢；獨立 singleton gateway 管理使用者入口 |
 
@@ -34,8 +34,7 @@ LLM 負責用途檢查與結構化搜尋條件，搜尋結果來自索引及排�
 多輪狀態、篩選範圍與網站 HTTP 契約見[網站參考](../SEARCH_WEBSITE.md)。
 
 所有查詢都走同一條 OpenSearch／Haystack 流程；文字與向量兩路在索引內套用
-相同條件，再取得有界候選。Fess 用於資料匯入、inventory 與向量工作，不接收
-使用者搜尋。Query embedding 使用與 catalog 向量配方相同的固定模型身分。
+相同條件，再取得有界候選。離線建置器直接寫入 OpenSearch 並核對資料身分。Query embedding 使用與 catalog 向量配方相同的固定模型身分。
 
 資料準備是另一條流程：公開 metadata 與選取的資源摘要經快取與封存後，匯入隔離 catalog 並建立
 向量及查詢權限。`stage-catalog` 不下載原始資源檔、不改 active release，也不啟動
@@ -89,12 +88,11 @@ GPU ownership、推論或首次啟用的驗收。
 
 ## Catalog 平台配置
 
-產品 CLI 封存並驗證 Fess／OpenSearch Compose、bootstrap、security templates 與
-排程設定。Catalog 共用 `deploy/compose/compose.catalog.yaml`、
+產品 CLI 封存並驗證 OpenSearch／Ollama Compose、bootstrap 與安全範本。Catalog 共用 `deploy/compose/compose.catalog.yaml`、
 `deploy/env/catalog.env.example` 及內部 `scripts/bootstrap-catalog.sh`；
 `scripts/validate_catalog_compose.py` 核對配置。Bootstrap 只由產品 CLI 以封存的
 product 配置呼叫，不提供另一個獨立啟動入口。
-安全與排程範本在 `deploy/config/opensearch/`、`deploy/config/fess/`；
+OpenSearch 安全範本及分析器字典位於 `deploy/config/opensearch/`。
 真實安全素材留在私有 state，不在文件複製第二份配置。
 
 OpenSearch 索引資料使用 catalog project 專用的 Docker local volume。建立與重用時
@@ -102,29 +100,21 @@ OpenSearch 索引資料使用 catalog project 專用的 Docker local volume。�
 或只憑同名就接管 volume。Metadata、dictionary、模型與憑證仍各自保留私有路徑。
 
 OpenSearch 保持 authentication／TLS，查詢身分與管理身分分開。
-ConfigSync 使用所需的獨立索引與持久 dictionary mount，其餘配置唯讀；
+Bootstrap 核對字典雜湊後，以唯讀掛載供文字分析器使用。
 初始化與重建期間皆須維持安全模組啟用。索引遺失時見
 [從零重建](../MODEL_STORAGE_AND_RECOVERY.md#從零重建)。
 
-Catalog embedding 與 Fess 共用 network namespace，使模型 API 保持 loopback-only。
-主機／Docker daemon 重啟後，須重新核對實際 namespace 與 peers；三個容器各自
-healthy 不足以證明這個關係已恢復，不能直接公開 embedding port 作替代。
-
-向量排程平時停用，只在有界管理工作內啟動，結束後核對已停用。
-`OLLAMA_NUM_PARALLEL=1` 是單 runner 的模型並行限制；`OLLAMA_MAX_QUEUE=1`
-只限制 pinned Ollama 的 cold-load scheduler queue，同模型已載入的請求可能繞過
-該 queue。因此 workload 還需由管理鎖、Fess batch concurrency 與 deadline 約束，
-不能把 queue 設定當成使用者請求 admission。續跑與失敗處理見
-[Vector passes](VECTOR_PASSES.md)及 [Token 清理](../CATALOG_CLEANUP_RECOVERY.md)。
+CPU Ollama 所在的 catalog 私有網路與 OpenSearch 相同。建置器使用容器
+實際位址，並再核對模型 manifest SHA-256。兩個服務的 ports 都保留在私有網路。
+批次大小、回應大小和時間由建置器限制，續跑方式見 [Catalog 建置](VECTOR_PASSES.md)。
 
 ## Catalog 共享與 client lease
 
-Catalog 的三個 core services 仍各自接受 runtime 驗證；以下 peer 數量只指
-`search_backend` network，不是 catalog 容器總數：
+Host 對 `search_backend` 核對以下完整實際 peer 清冊。
 
 | 狀態 | 該 network 允許的實際 peers |
 |---|---|
-| 基本 catalog runtime | Fess 與 OpenSearch，恰好兩個 |
+| 基本 catalog runtime | CPU Ollama 與 OpenSearch，恰好兩個 |
 | 具備有效 client lease | 原本兩個 core peers，加一個封存身分的 conversation API，恰好三個 |
 
 Client lease 綁定 catalog、query authority、release source／image 及 API container
@@ -143,7 +133,7 @@ web 透過唯讀檔案 mount 使用。Key 及其私有驗證 digest 不輸出到
 也會阻止 key 目錄遺失後靜默再生；未知或部分狀態須保留並交由操作人員處理。
 
 Catalog 查詢身分與管理身分分開：OpenSearch query role 限定一個 physical index。
-Fess 管理憑證只供資料準備使用，不提供給 conversation API。查詢準備須核對正常
+建置器持有管理憑證。查詢準備須核對正常
 搜尋與拒絕權限，並重新核對投影及資料身分，才可提供 `query-ready` authority。
 權限、密碼或投影的不確定狀態不會自動重建帳號或重送操作；處理方式見
 [產品生命週期](PRODUCT_LIFECYCLE.md)。

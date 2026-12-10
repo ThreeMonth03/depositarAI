@@ -215,20 +215,20 @@ class VectorInputCLITests(unittest.TestCase):
                     expected_inputs_sha256=expected,
                 )
 
-    def test_missing_admin_lookup_has_a_closed_operator_diagnostic(self):
+    def test_missing_completion_lookup_has_a_closed_operator_diagnostic(self):
         with (
             patch.object(product_config, "load_config", return_value=object()),
             patch.object(
                 lifecycle,
                 "vector_inputs",
                 side_effect=CatalogRuntimeError(
-                    "catalog_admin_image_evidence_missing"
+                    "catalog_vector_completion_evidence_missing"
                 ),
             ),
         ):
             code, output, errors = self.invoke(["vector-inputs"])
         self.assertEqual((1, ""), (code, output))
         self.assertEqual(
-            "catalog_admin_image_evidence_missing",
+            "catalog_vector_completion_evidence_missing",
             json.loads(errors)["error_code"],
         )

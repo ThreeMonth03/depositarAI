@@ -1,12 +1,9 @@
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 import io
-import json
 from pathlib import Path
 import re
-import subprocess
 import unittest
 from unittest import mock
 import urllib.error
@@ -186,82 +183,6 @@ class OpenSearchHealthcheckTests(unittest.TestCase):
 
 
 class SearchRuntimeStaticTests(unittest.TestCase):
-    def test_authenticated_queries_receive_only_the_shared_catalog_role(
-        self,
-    ) -> None:
-        script = (ROOT / "deploy/docker/fess/entrypoint.sh").read_text(
-            encoding="utf-8"
-        )
-        self.assertEqual(
-            1,
-            script.count(
-                'set_property "$override_dir/fess_config.properties" '
-                "role.search.default.permissions '{role}depositar_catalog'"
-            ),
-        )
-        self.assertEqual(
-            1,
-            script.count(
-                'set_property "$override_dir/fess_config.properties" '
-                "query.additional.response.fields "
-                "depositar_bundle_id,depositar_document_sha256,content_chunk_status"
-            ),
-        )
-        self.assertEqual(
-            1,
-            script.count(
-                'set_property "$override_dir/fess_config.properties" '
-                "paging.page.size 25"
-            ),
-        )
-        compose = (ROOT / "deploy/compose/compose.catalog.yaml").read_text(
-            encoding="utf-8"
-        )
-        self.assertEqual(1, compose.count("-Dfess.config.paging.page.size=25"))
-        self.assertEqual(1, compose.count("-Duser.timezone=UTC"))
-        self.assertIn(
-            "Fess JVM timezone property must appear exactly once", script
-        )
-        self.assertIn("conflicting Fess JVM timezone property", script)
-        self.assertNotIn(
-            "query.additional.api.response.fields=depositar_bundle_id", script
-        )
-        self.assertNotIn(
-            "query.additional.api.response.fields=depositar_document_sha256",
-            script,
-        )
-        self.assertEqual(
-            1,
-            script.count(
-                'set_property "$override_dir/fess_config.properties" '
-                "query.additional.sort.fields url"
-            ),
-        )
-        self.assertEqual(
-            1,
-            script.count(
-                'set_property "$override_dir/fess_config.properties" '
-                "virtual.host.headers 'X-Depositar-Catalog:"
-                "catalog=depositar_catalog'"
-            ),
-        )
-
-    def test_fess_secrets_are_read_from_files_not_argv_or_environment(
-        self,
-    ) -> None:
-        script = (ROOT / "deploy/docker/fess/entrypoint.sh").read_text(
-            encoding="utf-8"
-        )
-        for name in (
-            "fess_opensearch_password",
-            "fess_app_cipher_key",
-            "fess_initial_admin_password",
-        ):
-            self.assertIn(f"/run/secrets/{name}", script)
-        self.assertIn("set_secret_property", script)
-        self.assertNotIn("SEARCH_ENGINE_PASSWORD=", script)
-        self.assertNotIn("-Dfess.config.search_engine.password=", script)
-
     def test_security_templates_have_no_demo_credentials_or_disable_switch(
         self,
     ) -> None:
@@ -269,12 +190,12 @@ class SearchRuntimeStaticTests(unittest.TestCase):
         rendered = "\n".join(
             path.read_text(encoding="utf-8")
             for path in sorted(template_dir.iterdir())
+            if path.name != "dictionary"
         ).lower()
         self.assertNotIn("admin/admin", rendered)
         self.assertNotIn("plugins.security.disabled", rendered)
         self.assertNotIn("disable_security_plugin", rendered)
         self.assertIn("__admin_hash__", rendered)
-        self.assertIn("__fess_hash__", rendered)
         self.assertIn("plugins.security.ssl.http.enabled: true", rendered)
 
     def test_security_rest_api_is_enabled_only_for_the_operator_role(
@@ -293,10 +214,7 @@ class SearchRuntimeStaticTests(unittest.TestCase):
         mapping = (template_dir / "roles_mapping.yml").read_text(
             encoding="utf-8"
         )
-        for role, backend in (
-            ("all_access", "admin"),
-            ("fess_backend", "fess_backend"),
-        ):
+        for role, backend in (("all_access", "admin"),):
             with self.subTest(role=role):
                 blocks = re.findall(
                     rf"(?ms)^{role}:\n(.*?)(?=^\S|\Z)", mapping
@@ -310,195 +228,6 @@ class SearchRuntimeStaticTests(unittest.TestCase):
                     ],
                     [line for line in blocks[0].splitlines() if line],
                 )
-
-    def test_fess_identity_cannot_inherit_the_operator_backend_role(
-        self,
-    ) -> None:
-        users = (
-            ROOT / "deploy/config/opensearch/internal_users.yml.in"
-        ).read_text(encoding="utf-8")
-        self.assertNotIn("opendistro_security_roles", users)
-        for user, backend in (("admin", "admin"), ("fess", "fess_backend")):
-            with self.subTest(user=user):
-                blocks = re.findall(rf"(?ms)^{user}:\n(.*?)(?=^\S|\Z)", users)
-                self.assertEqual(1, len(blocks))
-                backend_roles = re.findall(
-                    r"(?m)^  backend_roles:\n((?:    - [^\n]*\n)+)", blocks[0]
-                )
-                self.assertEqual(["    - " + backend + "\n"], backend_roles)
-
-    def test_configsync_dictionary_path_index_and_role_are_exact(self) -> None:
-        dictionary_path = "/usr/share/opensearch/config/dictionary/"
-        opensearch = (
-            ROOT / "deploy/config/opensearch/opensearch.yml"
-        ).read_text(encoding="utf-8")
-        roles = (ROOT / "deploy/config/opensearch/roles.yml").read_text(
-            encoding="utf-8"
-        )
-        compose = (ROOT / "deploy/compose/compose.catalog.yaml").read_text(
-            encoding="utf-8"
-        )
-        entrypoint = (ROOT / "deploy/docker/fess/entrypoint.sh").read_text(
-            encoding="utf-8"
-        )
-
-        self.assertEqual(
-            1,
-            opensearch.count(f"configsync.config_path: {dictionary_path}"),
-        )
-        self.assertEqual(1, opensearch.count("configsync.index: configsync"))
-        for composite_permission in (
-            "indices:data/write/bulk",
-            "indices:data/read/scroll",
-            "indices:data/read/scroll/clear",
-        ):
-            self.assertEqual(1, roles.count(f'- "{composite_permission}"'))
-        self.assertRegex(
-            roles, re.compile(r'^\s*- "configsync"$', re.MULTILINE)
-        )
-        self.assertNotRegex(
-            roles,
-            re.compile(r'^\s*- ["\']?\.configsync["\']?$', re.MULTILINE),
-        )
-        self.assertEqual(
-            1,
-            compose.count(f"FESS_DICTIONARY_PATH: {dictionary_path}"),
-        )
-        self.assertIn(
-            "[[ ${FESS_DICTIONARY_PATH:-} == " + dictionary_path + " ]]",
-            entrypoint,
-        )
-        self.assertIn("export FESS_DICTIONARY_PATH", entrypoint)
-
-    def test_fess_15_8_scheduler_seed_has_all_jobs_fail_closed(self) -> None:
-        bulk_path = ROOT / "deploy/config/fess/scheduled_job.bulk"
-        lines = bulk_path.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(28, len(lines))
-
-        expected_ids = {
-            "default_crawler",
-            "suggest_indexer",
-            "log_aggregator",
-            "log_purger",
-            "doc_purger",
-            "thumbnail_generate",
-            "thumbnail_purger",
-            "reload_config",
-            "ping_es",
-            "score_booster",
-            "label_updater",
-            "index_exporter",
-            "log_notification",
-            "content-chunk-vector-indexer",
-        }
-        ids: set[str] = set()
-        orders: list[int] = []
-        for offset in range(0, len(lines), 2):
-            action = json.loads(lines[offset])
-            document = json.loads(lines[offset + 1])
-            self.assertEqual({"index"}, set(action))
-            self.assertEqual(
-                "fess_config.scheduled_job", action["index"]["_index"]
-            )
-            ids.add(action["index"]["_id"])
-            self.assertIs(document["available"], False)
-            self.assertEqual("", document["cronExpression"])
-            orders.append(document["sortOrder"])
-        self.assertEqual(expected_ids, ids)
-        self.assertEqual(list(range(1, 15)), orders)
-
-        digest = hashlib.sha256(bulk_path.read_bytes()).hexdigest()
-        dockerfile = (ROOT / "deploy/docker/fess/Dockerfile").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn(digest, dockerfile)
-        self.assertIn(
-            "fess_indices/fess_config.scheduled_job/scheduled_job.bulk",
-            dockerfile,
-        )
-
-    def test_existing_scheduler_guard_is_authenticated_and_fail_closed(
-        self,
-    ) -> None:
-        script = (ROOT / "deploy/docker/fess/entrypoint.sh").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn("FESS_SCHEDULER_ENABLED", script)
-        self.assertIn("fess_config.scheduled_job", script)
-        self.assertIn("/_update_by_query?", script)
-        self.assertIn("/_count?filter_path=count", script)
-        self.assertIn("for attempt in {1..24}; do", script)
-        self.assertIn("for attempt in {1..12}; do", script)
-        self.assertIn("opensearch_post_json_status", script)
-        self.assertIn("429 | 502 | 503 | 504", script)
-        self.assertIn(
-            "unexpected OpenSearch scheduler-update HTTP status", script
-        )
-        self.assertIn(
-            "OpenSearch scheduler primary shard did not become readable",
-            script,
-        )
-        self.assertLess(
-            script.index(
-                "OpenSearch scheduler primary shard did not become readable"
-            ),
-            script.index("/_update_by_query?"),
-        )
-        self.assertIn("--cacert /run/opensearch-ca/root-ca.pem", script)
-        self.assertIn("--config -", script)
-        self.assertIn("--noproxy '*'", script)
-        self.assertNotIn("--user", script)
-        self.assertRegex(
-            script,
-            re.compile(
-                r"disable_existing_scheduled_jobs\s*\n\s*\n\s*fess_pid=",
-                re.MULTILINE,
-            ),
-        )
-        self.assertIn(
-            'set_property "$override_dir/fess_config.properties" '
-            "job.max.crawler.processes 1",
-            script,
-        )
-        self.assertIn(
-            'set_property "$override_dir/fess_config.properties" '
-            "crawler.http.thread_pool.size 1",
-            script,
-        )
-        self.assertNotIn("job.max.crawler.processes 0", script)
-        self.assertNotIn("crawler.http.thread_pool.size 0", script)
-
-    def test_scheduler_readiness_json_regex_is_executable_bash(self) -> None:
-        script = (ROOT / "deploy/docker/fess/entrypoint.sh").read_text(
-            encoding="utf-8"
-        )
-        match = re.search(
-            r"local ready_response_regex='([^']+)'",
-            script,
-        )
-        self.assertIsNotNone(match)
-        readiness_regex = match.group(1)
-        for value, expected in (
-            ('{"count":14}', True),
-            ('{"count":0}', True),
-            ('{"count":-1}', False),
-            ('{"count":14,"timed_out":false}', False),
-            ('{"count":"14"}', False),
-        ):
-            with self.subTest(value=value):
-                result = subprocess.run(
-                    [
-                        "bash",
-                        "-c",
-                        '[[ "$1" =~ $2 ]]',
-                        "bash",
-                        value,
-                        readiness_regex,
-                    ],
-                    check=False,
-                    timeout=5,
-                )
-                self.assertEqual(expected, result.returncode == 0)
 
 
 if __name__ == "__main__":

@@ -18,8 +18,9 @@ from tests.unit.catalog.test_projection import INDEX, make_bundle, shards
 
 
 class AccessClient:
-    def __init__(self, count):
+    def __init__(self, count, *, index=INDEX):
         self.count = count
+        self.index = index
         self.values = {}
         self.password = None
         self.calls = []
@@ -53,7 +54,7 @@ class AccessClient:
             return 401, None
         if "rolesmapping" not in self.values or "roles" not in self.values:
             return 403, None
-        if method == "POST" and path == "/" + INDEX + "/_search":
+        if method == "POST" and path == "/" + self.index + "/_search":
             response = {
                 "timed_out": False,
                 "_shards": shards(),

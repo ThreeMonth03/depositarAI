@@ -488,7 +488,7 @@ repository 的 `main` 並記錄 `git rev-parse HEAD` 的完整 SHA。設定、st
    如果產品 CLI 未使用指定的 builder，可依[來源封存建置範例](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PUBLIC_ACCESS.md#3-為獨立網站建置同一版本的前端與-bff)
    和[映像目錄表](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/README.md#映像的責任)，
    對同一個 revision 以 `docker buildx build --builder NAME --no-cache` 做獨立核對。
-   使用專用標籤。Fess 和 OpenSearch 的 build args 可從本次 `prepare-index` 的
+   使用專用標籤。OpenSearch 的 build args 可從本次 `prepare-index` 的
    `compose_file` 取得。OpenSearch 服務和密碼雜湊 helper 的 context 使用
    `deploy/docker/opensearch/`。獨立建置的標籤與 image ID 作為冷建置證據，部署
    繼續由產品 CLI 封存並核對 runtime 的映像身分。
@@ -557,7 +557,6 @@ repository 的 `main` 並記錄 `git rev-parse HEAD` 的完整 SHA。設定、st
    ```sh
    python3 scripts/depositarai.py --config "$product_config" build-catalog-images
    python3 scripts/depositarai.py --config "$product_config" start-index
-   python3 scripts/depositarai.py --config "$product_config" import-index
    python3 scripts/depositarai.py --config "$product_config" build-vectors
    ```
 
@@ -738,17 +737,23 @@ $cli switch-gateway
   `failed_step` 與 `failed_check` 分別指出子步驟與檢查項目。
 
 - 新版本啟動與驗收期間，舊版本的搜尋與新版本的驗收共用模型，回應會暫時變慢。
-- 回退：確認目標版本包含工作階段世代的查詢快取隔離修正後，在目標版本的
-  clean checkout 只執行 `$cli switch-gateway`，不必
-  `build-images` 或 `prepare-gateway`。舊版本持續執行，排空上限由該 checkout 的
-  程式決定。兩個方向的切換可以重複。
-  舊版 checkout 若在回退時仍要求最新映像候選與推論
-  slot 的原始建置相同，請依[停機回退順序](#rollback-with-downtime)操作。
+- 回退期間以並行部署的反向切換為主要回退方式。待命 release 和它使用的 catalog
+  slot 都須持續執行。從支援兩種 catalog 配方的新版 clean checkout，用相容的
+  產品設定執行 `$cli switch-gateway`。
+  checkout 的 Git 歷史須包含待命 release 的 commit。
+  指令依待命版本的封存紀錄核對映像、catalog lease、查詢證明和 gateway 綁定，
+  支援切回 Fess 建置的 `time-format-v8` slot。完成後可用同一命令再切回新版。
+  切換中斷時，在同一 checkout 執行 `$cli switch-gateway --abort` 恢復原路由，
+  或用 `--resume` 完成原切換。
 - 舊版本還在待命時，不能再啟動第三個版本（`release_peer_standby_recorded`）；
   先[結束回退期](#end-release-rollback)。
 - 第一次更新到支援切換的版本時，gateway 的健康檢查設定改變，`start-release` 會回報
   `release_peer_profile_incompatible`；這次改用停機順序。舊版本沒有
   `switch-gateway` 時，回退也用停機順序。
+
+首次更換 Fess 與直接建置配方時，依[停機更新版本](#release-downtime-upgrade)
+安排維護，保留原始 checkout、設定、封存與仍執行的舊 catalog。上述快速回退
+適用於兩個 release 都仍在運行、已就緒且入口契約相容的窗口。
 
 <a id="failed-release-cleanup"></a>
 
@@ -1210,7 +1215,7 @@ API 啟動時預載依 manifest 驗證的 facet 中繼資料。`/readyz` 同時�
   時無法核對，`start-release` 在啟動任何服務之前回報
   `release_peer_catalog_unverified`；這時 `build-images` 之後改用上方的停機順序，
   先通過 `preflight-update`，再停用公開入口並執行 `stop-gateway --for-update`。
-- 新的 catalog slot 開好後，舊 slot 的 OpenSearch、Fess 與 embedding 容器繼續執行、
+- 新的 catalog slot 開好後，舊 slot 的容器在回滾窗口內繼續執行、
   占用記憶體；切換後兩個 catalog 同時執行到舊 slot 停止。`switch-gateway` 或
   `activate-gateway` 成功、舊版本已停止（切換後以 `--end-rollback` 結束回退期），
   且確定不再回退到舊 slot 後，停止舊 slot：
@@ -1232,9 +1237,10 @@ API 啟動時預載依 manifest 驗證的 facet 中繼資料。`/readyz` 同時�
   `build-images`），並停止新版本的 release slot；推論配方不同時，`to_stop` 指出
   新版本的推論 slot。舊映像仍在時，`build-images` 只
   重新核對；略過它的話，舊版本的 `start-inference` 會看到新版本的映像紀錄而失敗。
-- 如果目標 checkout 早於預檢命令，在新版操作工具的預檢、`stop-gateway --for-update`
-  及啟動命令指定相同的 `--target-source`，停機時用 `--config` 傳現役設定，
-  啟動時傳目標設定。若目標版本使用 native 公開入口，在 `activate-gateway` 之後
+- 來源與 catalog 規則相容時，若目標 checkout 早於預檢命令，可在新版工具的
+  預檢、`stop-gateway --for-update` 與啟動命令指定相同的 `--target-source`。
+  停機時用 `--config` 傳現役設定，啟動時傳目標設定。若目標版本使用 native
+  公開入口，在 `activate-gateway` 之後
   [恢復入口與 HTTPS 並驗收](#restore-native-public-entry)。
 
 省略 `--for-update` 的 `stop-gateway` 會略過更新預檢，只在緊急下架或
@@ -1278,22 +1284,41 @@ $cli retire-images
 `update_recovery_gpu_ownership_blocked`，先由該負載的管理者處理違反 GPU
 擁有權政策的容器或程序。回復舊 slot 仍須通過相同的主機安全檢查。
 
-1. 依失敗步驟和私有收據確認現況。若目標 gateway 已部分啟動，使用
-   `stop-gateway` 下架該綁定。依序停止已建立的目標 release 和目標推論 slot，
+1. 依失敗步驟和私有收據確認現況。若 `activate-gateway` 中斷並留下 `started`
+   收據，先執行 `status` 並依[失敗診斷步驟](#diagnose-operation-failure)人工處理，
+   保留收據與現場。該收據會阻擋 `stop-gateway` 和 `restore-update-catalog`。
+   若目標 gateway 已部分啟動，使用 `stop-gateway` 下架該綁定。
+   依序停止已建立的目標 release 和目標推論 slot，
    保留仍可重用的舊推論、catalog、模型與 session 資料。
 2. 若已遷移模型 marker，先以原設定回復 marker。網站處於停機狀態時，
-   以支援預檢的工具執行
-   `restore-update-catalog`，重選預檢時封存的舊 catalog。這個指令只改寫啟動所用
+   從執行預檢的 checkout 用舊產品設定執行
+   `python3 -I -S -B scripts/depositarai.py --config "$previous_config" restore-update-catalog`，
+   重選預檢時封存的舊 catalog。這個指令只改寫啟動所用
    的候選指標並記錄回復狀態。若更新收據停留在 `stopping`，指令會核對本次
    gateway 停止的完成收據與離線狀態，再接續回復。
-   若要恢復 NFS 推論，先停止已無 release 或候選使用的目標 volume
-   catalog。
-3. 在支援預檢的工具使用舊產品設定與 `--target-source`，依序執行 `build-images`、`start-inference`、
-   `start-release`、`prepare-gateway`、`activate-gateway`。先驗證 loopback
-   的首頁、健康檢查與搜尋，再恢復舊公開入口。
+   若要恢復 NFS 推論，先停止已無 release 或候選使用的目標 volume catalog。
+   目標若已達 `query-ready`，須先解除查詢候選，才能停止該 catalog。
+   目前 CLI 沒有解除查詢候選的命令，此情況不支援停機回復，請用
+   [反向切換](#release-upgrade-and-rollback)。
+3. 從原 release 的 clean checkout，用舊產品設定執行以下命令。先驗證
+   loopback 的首頁、健康檢查與搜尋，再恢復舊公開入口。
 
-快切在 `switch-preflight.json` 留存預檢結果。若快切已開啟切換日誌，從之前
-的 checkout 執行 `switch-gateway --abort` 回復。回復前同樣須處理阻擋的安全檢查。
+   ```sh
+   (
+     cd "$previous_source" || exit
+     for step in build-images start-inference start-release prepare-gateway activate-gateway; do
+       python3 -I -S -B scripts/depositarai.py --config "$previous_config" "$step" || exit
+     done
+   )
+   ```
+
+   `previous_source` 對應更新收據的 `previous_revision`，`previous_config`
+   是更新前的產品設定。由原 checkout 載入舊版映像和 catalog 規則。
+   回復 Fess 時，舊 catalog slot 須保持執行。來源與 catalog 規則均相容時，
+   新版工具也可用 `--target-source "$previous_source"` 執行這些啟動步驟。
+
+快切在 `switch-preflight.json` 留存預檢結果。若快切已開啟切換日誌，依
+[切換中斷時](#gateway-switch-interruption)回復原路由。
 
 <a id="gateway-switch-interruption"></a>
 
@@ -1303,13 +1328,13 @@ $cli retire-images
 程序被中斷或某一步失敗時，紀錄留下，`status` 回報
 `recovery_reasons=["gateway_switch_open", ...]`；其他 gateway 與 release 命令都會
 拒絕，`switch-gateway` 也不會自動重試。程序被 Ctrl-C 或強制終止時，操作收據
-還停在 `started`，處理方式相同。先決定由哪個版本服務，再在該版本的 clean
-checkout 執行一次：
+還停在 `started`，處理方式相同。先決定由哪個版本服務，再從支援兩種
+catalog 配方的新版 clean checkout 執行對應命令。
 
 ```sh
-# 完成切換：在新版本的 checkout
+# 完成切換，服務切換日誌中的目標版本
 $cli switch-gateway --resume
-# 放棄切換：在舊版本的 checkout
+# 放棄切換，恢復切換日誌中的原路由
 $cli switch-gateway --abort
 ```
 
@@ -1396,7 +1421,7 @@ python3 scripts/depositarai.py --config "$product_config" retire-catalogs
 命令保留現役、仍被 release、gateway（含待命與回退）、候選或有效預檢使用的 slot，
 以及最近兩個有停止收據的 slot。兩個最近的 slot 便於交接及事後比對，同時保留刷新
 所需空間。缺少停止收據的 slot 會保留。以 slot ID 和匯出 manifest 摘要辨認的向量
-來源，也會保留到候選完成第一個可獨立接續的 pass，或經既有流程停止該候選。
+來源，會保留到使用它的候選達到 `query-ready`，或經既有流程停止該候選。
 `--dry-run` 列出各 slot 的處置、待移除的索引 volume 和可回收的向量快取用量。
 
 在同一操作主機與 Docker daemon 執行所有產品寫入。退役持有 product lock 與待退
@@ -1428,8 +1453,8 @@ release 使用。嚴格解析後，bind 來源須位於槽內，或指向產品 
 保留作業收據，並在 `removed.helper_container_ids` 列出已移除的 ID。證明不完整時
 拒絕，保留現場。
 
-命令逐筆回收已驗證的索引 volume 與 slot 內的可再生向量快取，並將收據與
-紀錄搬入 `retired-catalogs/`。快照、bundle、模型與其他封存均保留。
+命令逐筆回收已驗證的索引 volume、可再生向量快取及 `write-intents/` 內的
+寫入資料，並將收據與紀錄搬入 `retired-catalogs/`。快照、bundle、模型與其他封存均保留。
 `status` 顯示 `catalog_retirement_pending` 時，確認原 Docker daemon 的身分與
 非空的絕對資料根目錄後重跑 `retire-catalogs --dry-run`，再重跑 `retire-catalogs`。
 命令會依 `catalog-retirement.json` 驗證並完成該筆退役，再處理其他候選。
@@ -1448,7 +1473,6 @@ release 使用。嚴格解析後，bind 來源須位於槽內，或指向產品 
 $cli prepare-index --catalog-revision "$original_catalog_revision"
 $cli build-catalog-images
 $cli start-index
-$cli import-index
 $cli build-vectors
 $cli prepare-query
 ```
@@ -2714,6 +2738,8 @@ python3 scripts/depositarai.py restore-product \
   --destination /absolute/path/restored-source
 ```
 
+Fess 時期製作的產品包，使用該包原始 revision 的 checkout 執行 `restore-product`。
+
 `restore-product` 離線核對素材並還原來源與 metadata。大型素材仍留在原包，
 `restore.json` 中的 `retained_package` 指向這份私有依賴。保留原包及外部交付的
 revision 和 manifest SHA256，供後續準入再次核對。
@@ -2786,8 +2812,7 @@ Classic archive 的 image ID 就是 config SHA256。OCI archive 的 image ID 指
 index 或 manifest；以載入後的 target descriptor 核對，並沿 archive 的摘要鏈
 取得 config SHA256。還原時使用與套件格式相容的 Docker 映像庫。每個映像也核對
 `Config.Env` 指紋及適用的 revision 與來源標籤。來源編譯的
-四個應用映像使用應用 revision。Fess、OpenSearch、catalog admin 與 OpenSearch
-hash helper 使用 catalog revision，其中前三者也核對 catalog 專案及來源標籤。
+四個應用映像使用應用 revision。OpenSearch 與密碼雜湊 helper 使用 catalog revision。OpenSearch 也核對 catalog 專案及來源標籤。
 Ollama 另須在 `RepoDigests` 中包含產品 pin 的 repository digest，且完整 pin
 必須解析到同一個 image ID。`docker image load` 可能省略這項 registry 身分。
 此時報告 `product_package_registry_digest_mismatch` 或
@@ -2856,7 +2881,7 @@ state 目錄遺失不在此範圍。步驟與拒絕代碼見
    ```
 
 3. 核對 `operations` 與 `recovery_reasons`。有 `started` 收據時，同一 state 的產品
-   變更命令都會拒絕，包含 `reconcile-index`；已捕捉的 `failed` 則須依各步驟的
+   變更命令都會拒絕；已捕捉的 `failed` 則須依各步驟的
    native 證據判斷。先依[故障診斷與人工停用](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#故障診斷與人工停用)
    選擇 checkpoint 續跑、匯入 inventory 核對或人工診斷，不刪狀態後重試。
 

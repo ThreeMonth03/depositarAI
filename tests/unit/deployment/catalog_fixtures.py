@@ -43,8 +43,17 @@ def sealed_catalog_storage(test, context):
         "mountpoint": "/opaque/docker/volume",
     }
     image = "sha256:" + "1" * 64
+    image_receipt = (
+        {"admin-image.json": {"image_id": image}}
+        if "fess-search" in context["compose"]["services"]
+        else {
+            "images.json": {
+                "images": {"opensearch-search": {"image_id": image}}
+            }
+        }
+    )
     for name, record in {
-        "admin-image.json": {"image_id": image},
+        **image_receipt,
         "volume-started.json": volume_policy.started(identity, image),
         "volume.json": volume_policy.expected_receipt(
             identity, image, metadata

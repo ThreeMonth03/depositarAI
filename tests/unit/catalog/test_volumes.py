@@ -78,7 +78,7 @@ class CatalogVolumeTests(unittest.TestCase):
         self.assertEqual(receipt, volumes.require(self.fixture.context))
         self.assertTrue(
             all(
-                call.kwargs["read_only"]
+                call.args == (self.fixture.context,) and not call.kwargs
                 for call in self.fixture.image.call_args_list[1:]
             )
         )
@@ -411,7 +411,7 @@ class CatalogVolumeFixtureTests(unittest.TestCase):
         failure = OSError("injected volume patch setup failure")
         original_patch = CatalogVolumeFixture.patched
         original_security = execution.verify_security_material
-        original_image = volumes.administration._admin_image
+        original_image = execution.volume_helper_image
 
         def fail_inspection(fixture, owner, name, **options):
             if owner is execution and name == "inspect_image":
@@ -436,7 +436,7 @@ class CatalogVolumeFixtureTests(unittest.TestCase):
             parent.run(result)
         self.assert_parent_error(parent, result, failure)
         self.assertIs(original_security, execution.verify_security_material)
-        self.assertIs(original_image, volumes.administration._admin_image)
+        self.assertIs(original_image, execution.volume_helper_image)
         self.assertEqual(1, len(allocations))
         self.assertFalse(Path(allocations[0].name).exists())
 

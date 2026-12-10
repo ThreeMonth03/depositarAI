@@ -34,6 +34,11 @@ def index_definition():
     }
     analysis = {
         "analyzer": {
+            "minhash_analyzer": {
+                **standard,
+                "char_filter": ["mapping_ja_filter"],
+                "filter": common + english + ["minhash_filter"],
+            },
             "standard_analyzer": {**standard, "filter": common + english},
             "standard_search_analyzer": {
                 **standard,
@@ -44,9 +49,19 @@ def index_definition():
             "mapping_filter": {
                 "type": "mapping",
                 "mappings_path": DICTIONARY + "mapping.txt",
-            }
+            },
+            "mapping_ja_filter": {
+                "type": "mapping",
+                "mappings_path": DICTIONARY + "ja/mapping.txt",
+            },
         },
         "filter": {
+            "minhash_filter": {
+                "type": "minhash",
+                "seed": 1,
+                "bit": 2,
+                "size": 64,
+            },
             "alphanum_word_filter": {
                 "type": "alphanum_word",
                 "max_token_length": 20,
@@ -99,6 +114,12 @@ def index_definition():
             for field in ("title", "content", "important_content")
         }
     )
+    properties["content"]["copy_to"] = ["content_minhash_bits"]
+    properties["content_minhash_bits"] = {
+        "type": "minhash",
+        "bit_string": True,
+        "minhash_analyzer": "minhash_analyzer",
+    }
     properties.update(filters.mapping()["properties"])
     properties.update(
         resource_context={"type": "object", "enabled": False},

@@ -28,7 +28,7 @@ HTTP, JSON and secret-file validation do not import an app factory or operator
 controller. Every search uses OpenSearch lexical and vector retrieval, with
 time/format conditions applied in the index before candidate limits. Haystack
 RRF combines the two ranked lists; the configured reranker can then reorder the
-candidates. Fess handles catalog administration, import and vector jobs, outside
+candidates. The catalog builder handles bulk writes and document embeddings outside
 the runtime query path. The shared embedding profile lives in
 [catalog/embedding.py](../catalog/embedding.py).
 

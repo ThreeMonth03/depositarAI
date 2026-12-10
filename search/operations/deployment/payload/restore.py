@@ -214,8 +214,7 @@ SOURCE_PROOF = (
     "if region_builder in tree:\n"
     "    metadata_builder_files += (region_builder,\n"
     '        "search/catalog/build/region_data/places.tsv")\n'
-    "from importlib.util import find_spec\n"
-    'if find_spec("search.operations.catalog.administration") is not None:\n'
+    'if "catalog-admin" in catalog_roles:\n'
     "    from search.operations.catalog import administration\n"
     "    names = set(administration.ADMIN_FILES)\n"
     "else:\n"

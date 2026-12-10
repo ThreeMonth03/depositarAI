@@ -17,6 +17,7 @@ search/catalog/**
 !search/catalog/bundle.py
 !search/catalog/codec.py
 !search/catalog/embedding.py
+!search/catalog/index_name.py
 !search/catalog/errors.py
 !search/catalog/formats.py
 !search/catalog/policy.py

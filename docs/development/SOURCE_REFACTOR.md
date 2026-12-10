@@ -29,7 +29,6 @@
 | 封存資料與精確 inventory | `search.catalog.bundle`、`inventory` |
 | 純查詢文字正規化與輸入／結果數限額 | `search.catalog.query` |
 | Catalog 向量與 query 共用的 embedding 模型身分 | `search.catalog.embedding` |
-| 共用 Fess session／transport 與管理 token 生命週期 | `search.catalog.session`、`transport`、`admin` |
 | 匯入與向量工作 | `search.catalog.importer`、`vectors`、`journal` |
 | Catalog 命令及 stdout 驗證 | `search.operations.catalog.commands` |
 | Metadata／catalog 私有收據 IO | `search.operations.metadata.storage` |
@@ -46,10 +45,10 @@ HTTP 介面直接匯入 `search.transport.http`，配置直接匯入
 - Browser → BFF → conversation → retrieval → workers／adapters。HTTP 請求不載入
   deployment 或 catalog orchestration。
 - Retrieval 對 OpenSearch 執行相同條件的文字與向量查詢，再使用 Haystack RRF
-  合併候選。Fess administration、inventory 與向量工作留在 catalog 準備流程。
+  合併候選。索引寫入、清冊校驗與文件向量工作留在 catalog 準備流程。
 - CLI／lifecycle → operations domain → shared primitives。共用 Docker client 與
   完成映像 reader 不反向依賴 inference、控制器或 GPU ownership。
-- CLI 在選定命令後載入對應 domain；help／參數解析不載入產品配置、Fess 或部署
+- CLI 在選定命令後載入對應 domain；help／參數解析不載入產品配置或部署
   控制器。測試直接匯入 `search.operations.cli`。
 - Planning、transport、serialization 與 key reader 不依賴 app factory、operator
   lifecycle。診斷 peer probe 不為了解析位址而載入 worker dispatcher。

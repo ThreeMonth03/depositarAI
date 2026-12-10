@@ -226,6 +226,15 @@ class _Host:
                 else {}
             ),
         )
+        catalog_counts = {
+            self.context["plan"]["project"]: len(
+                self.context["compose"]["services"]
+            )
+        }
+        if self.peer is not None and self.peer.catalog is not None:
+            catalog_counts[self.peer.catalog.project] = len(
+                self.peer.catalog.context["compose"]["services"]
+            )
         for project, (ids, names) in found.items():
             if project == self.session_project:
                 if len(ids) != 1 or names != expected[project]:
@@ -233,7 +242,10 @@ class _Host:
             elif project == composition.GATEWAY_PROJECT:
                 if ids != [self.peer.gateway_id] or names != expected[project]:
                     raise ReleaseError("release_peer_gateway_changed")
-            elif len(ids) != 3 or names != expected[project]:
+            elif (
+                len(ids) != catalog_counts.get(project, 3)
+                or names != expected[project]
+            ):
                 raise ReleaseError("release_runtime_inventory_changed")
         return {project: set(ids) for project, (ids, _names) in found.items()}
 

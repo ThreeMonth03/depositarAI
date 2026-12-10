@@ -15,7 +15,8 @@ import secrets
 
 from search.serialization import strict_json
 from search.catalog.bundle import CatalogBundle
-from search.catalog.policy import CATALOG_INDEX_PREFIX, MAX_DOCUMENTS
+from search.catalog.index_name import CATALOG_INDEX_PREFIX
+from search.catalog.policy import MAX_DOCUMENTS
 from search.operations.catalog import projection
 from search.operations.catalog.transport import OFF_INDEX
 from search.operations.shared import private_io

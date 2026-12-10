@@ -1,0 +1,446 @@
+"""Exercise the direct schema, chunking, and interrupted bulk readback."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+from search.catalog import embedding
+from search.catalog.index_name import catalog_index, valid_catalog_index
+from search.operations.catalog import (
+    chunks,
+    projection,
+    reuse,
+    vectors,
+    writer,
+)
+from search.operations.catalog.transport import OFF_INDEX, _operation
+from search.operations.shared import private_io
+from search.planning import index_filters as filters
+from tests.unit.catalog.test_projection import make_bundle
+
+
+VECTOR = [1.0] + [0.0] * 767
+SHARDS = {"total": 1, "successful": 1, "failed": 0}
+
+
+class Index:
+    def __init__(self, bundle):
+        self.index = catalog_index(bundle.bundle_id)
+        self.definition = None
+        self.documents = {}
+        self.interrupted = False
+
+    def request(self, method, path, payload, **options):
+        if method == "GET" and path == "/" + self.index:
+            if self.definition is None:
+                return 404, {}
+            definition = self.definition
+            return 200, {
+                self.index: {
+                    "mappings": definition["mappings"],
+                    "settings": {
+                        "index": {
+                            **definition["settings"]["index"],
+                            "analysis": definition["settings"]["analysis"],
+                        }
+                    },
+                }
+            }
+        if path.endswith("/_mapping"):
+            if self.definition is None:
+                return 404, {}
+            return 200, {self.index: {"mappings": self.definition["mappings"]}}
+        if method == "PUT":
+            self.definition = payload
+            return 200, {
+                "acknowledged": True,
+                "shards_acknowledged": True,
+                "index": self.index,
+            }
+        handlers = {
+            "_bulk": self.bulk,
+            "_mget": self.mget,
+            "_search": self.search,
+            "_refresh": lambda _: (200, {"_shards": SHARDS}),
+        }
+        assert options.get("ndjson", False) == path.endswith("/_bulk")
+        return handlers[path.rsplit("/", 1)[1]](payload)
+
+    def bulk(self, payload):
+        items = []
+        lines = map(json.loads, payload.splitlines())
+        for action, doc in zip(lines, lines, strict=True):
+            identifier = action["create"]["_id"]
+            assert identifier == doc["dataset_id"]
+            assert identifier not in self.documents
+            self.documents[identifier] = doc
+            if self.interrupted:
+                raise ConnectionResetError
+            items.append(
+                {
+                    "create": {
+                        **self.row(identifier),
+                        "status": 201,
+                        "result": "created",
+                        "_shards": SHARDS,
+                    }
+                }
+            )
+        return 200, {"errors": False, "items": items}
+
+    def row(self, identifier):
+        return {"_index": self.index, "_id": identifier}
+
+    def mget(self, payload):
+        return 200, {
+            "docs": [
+                {
+                    **self.row(identifier),
+                    "found": identifier in self.documents,
+                    "_source": self.documents.get(identifier),
+                }
+                for identifier in payload["ids"]
+            ]
+        }
+
+    def search(self, payload):
+        ordered = sorted(
+            self.documents.items(), key=lambda item: item[1]["url"]
+        )
+        start = payload["from"]
+        return 200, {
+            "_shards": SHARDS,
+            "timed_out": False,
+            "hits": {
+                "total": {"value": len(ordered), "relation": "eq"},
+                "hits": [
+                    {
+                        **self.row(identifier),
+                        "sort": [doc["url"]],
+                        "_seq_no": number,
+                        "_primary_term": 1,
+                        "_source": doc,
+                    }
+                    for number, (identifier, doc) in enumerate(
+                        ordered[start : start + payload["size"]]
+                    )
+                ],
+            },
+        }
+
+
+class WriterTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.bundle = make_bundle(Path(directory.name), count=2)
+        self.intents = Path(directory.name) / "intents"
+        self.index = Index(self.bundle)
+        self.inputs = []
+
+    def build(self, *, limit=10):
+        def embed(inputs):
+            self.inputs.extend(inputs)
+            return [VECTOR for _ in inputs]
+
+        def donor(identifier, content):
+            if identifier == self.bundle.documents[0]["dataset_id"]:
+                return [{"vector": VECTOR} for _ in content]
+            return None
+
+        return writer.write_documents(
+            lambda: self.index,
+            self.bundle,
+            recipe="a" * 64,
+            intent_root=self.intents,
+            donor=donor,
+            embed=embed,
+            limit=limit,
+            deadline=time.monotonic() + 300,
+        )
+
+    def test_checkpoint_restarts_with_the_remaining_document(self):
+        first = self.build(limit=1)
+        self.assertEqual("checkpoint", first["status"])
+        self.assertEqual((1, 1), (first["done_count"], first["pending_count"]))
+        self.assertEqual(1, len(self.index.documents))
+        resumed = self.build(limit=1)
+        self.assertEqual(1, resumed["written_this_invocation"])
+        self.assertEqual(2, resumed["done_count"])
+
+    def test_resume_after_the_intent_link_is_published(self):
+        child = """
+import os
+import sys
+from pathlib import Path
+from search.operations.catalog.writer import Intents
+from search.operations.shared import private_io
+
+link = os.link
+def interrupted(*args, **kwargs):
+    link(*args, **kwargs)
+    os._exit(75)
+
+os.link = interrupted
+fd = private_io.open_directory(Path(sys.argv[1]), create=True)
+Intents(fd, "a" * 64).intend({"dataset_id": "fixture", "content": ["text"]})
+"""
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", child, str(self.intents)], timeout=15
+        )
+        self.assertEqual(75, result.returncode)
+        (published,) = self.intents.glob("*.json")
+        self.assertEqual(2, published.stat().st_nlink)
+        fd = private_io.open_directory(self.intents)
+        try:
+            record = writer.Intents(fd, "a" * 64).read("fixture")
+            self.assertEqual(["text"], record["pending"]["content"])
+        finally:
+            os.close(fd)
+        self.assertEqual(1, published.stat().st_nlink)
+        self.assertEqual([published], list(self.intents.iterdir()))
+
+    def test_ambiguous_write_resumes_and_counts_origins(self):
+        self.index.interrupted = True
+        with self.assertRaisesRegex(projection.ProjectionError, "transport"):
+            self.build()
+        self.assertEqual(1, len(self.index.documents))
+        self.index.interrupted = False
+        self.inputs.clear()
+        result = self.build()
+        self.assertEqual(1, result["reused_documents"])
+        self.assertEqual(1, result["computed_documents"])
+        self.assertEqual(1, result["written_this_invocation"])
+        self.assertEqual([], self.inputs)
+        fields = self.index.definition["mappings"]["properties"]
+        self.assertEqual(
+            filters.mapping()["properties"][filters.FIELD],
+            fields[filters.FIELD],
+        )
+        self.assertEqual(
+            768,
+            fields[filters.VECTOR_PATH]["properties"]["vector"]["dimension"],
+        )
+
+    def test_changed_vector_or_origin_is_rejected_after_lost_ack(self):
+        self.index.interrupted = True
+        with self.assertRaises(projection.ProjectionError):
+            self.build()
+        self.index.interrupted = False
+        document = next(iter(self.index.documents.values()))
+        document[filters.VECTOR_PATH][0]["vector"][0] = 2.0
+        with self.assertRaisesRegex(ValueError, "write_evidence_invalid"):
+            self.build()
+        document[filters.VECTOR_PATH][0]["vector"][0] = 1.0
+        document["depositar_embedding_reused"] = False
+        with self.assertRaisesRegex(ValueError, "write_evidence_invalid"):
+            self.build()
+
+    def test_effective_recipe_is_verified_when_resuming(self):
+        self.build(limit=1)
+        definition = self.index.definition
+        prop = definition["mappings"]["properties"]
+        for mapping, key, value in (
+            (prop["content"], "analyzer", "standard"),
+            (
+                prop[filters.VECTOR_PATH]["properties"]["vector"]["method"],
+                "space_type",
+                "l2",
+            ),
+            (definition["settings"]["index"], "number_of_replicas", "1"),
+            (
+                definition["settings"]["analysis"]["char_filter"][
+                    "mapping_filter"
+                ],
+                "mappings_path",
+                "changed",
+            ),
+        ):
+            with self.subTest(key=key), patch.dict(mapping, {key: value}):
+                with self.assertRaisesRegex(
+                    ValueError, "write_evidence_invalid"
+                ):
+                    self.build()
+
+    def test_readback_rejects_wrong_text(self):
+        self.build()
+        document = next(iter(self.index.documents.values()))
+        document["title"] = "changed"
+        with self.assertRaisesRegex(projection.ProjectionError, "changed"):
+            projection.verify_vectors(
+                IndexProxy(self.index), self.bundle, self.index.index
+            )
+
+    def test_donor_requires_ordered_chunk_equality(self):
+        original = self.bundle.documents[0]["content"]
+        entry = {
+            "record_sha256": "b" * 64,
+            "content_sha256": reuse._content_sha256(original),
+        }
+        sources = [{"root": Path("/unused"), "manifest": {"entries": [entry]}}]
+        context = {
+            "compose": {
+                "services": {
+                    "ollama-embedding": {
+                        "image": "fixture",
+                        "environment": {},
+                    },
+                }
+            }
+        }
+        native = {
+            "content": [original],
+            "content_chunk_vector": [{"vector": VECTOR}],
+        }
+        with (
+            patch.object(reuse, "_sources", return_value=sources),
+            patch.object(reuse, "_load_record", return_value=native),
+        ):
+            lookup = reuse.donor_lookup(context)
+            self.assertIsNone(lookup("unused", [original[:1], original[1:]]))
+            self.assertEqual(
+                native["content_chunk_vector"], lookup("unused", [original])
+            )
+
+
+class IndexProxy:
+    def __init__(self, index):
+        self.request = index.request
+
+
+class ContractTests(unittest.TestCase):
+    def test_running_legacy_receipt_must_match_the_terminal_checkpoint(self):
+        identity = {"bundle_id": "a" * 64, "manifest_sha256": "b" * 64}
+        recipe, image, state = "c" * 64, "sha256:" + "d" * 64, "e" * 64
+        bound = {
+            **identity,
+            "recipe_sha256": recipe,
+            "run_id": "f" * 32,
+        }
+        terminal = {
+            **bound,
+            "status": "completed",
+            "pass_number": 1,
+            "admin_image_id": image,
+            "helper_removed_verified": True,
+            "expected_before_state_sha256": None,
+            "result": {
+                **bound,
+                "status": "complete-clean",
+                "done_count": 1,
+                "pending_count": 0,
+                "document_count": 1,
+                "after_state_sha256": state,
+            },
+        }
+        vectors._verify_legacy_passes(
+            [terminal], terminal, identity, recipe, image, state, 1
+        )
+        terminal["result"]["recipe_sha256"] = "0" * 64
+        with self.assertRaisesRegex(
+            vectors.RuntimeError, "completion_evidence_missing"
+        ):
+            vectors._verify_legacy_passes(
+                [terminal], terminal, identity, recipe, image, state, 1
+            )
+
+    def test_legacy_donor_requires_the_pinned_release_and_document_request(
+        self,
+    ):
+        profile = reuse._direct_profile({"image": "ollama", "environment": {}})
+        option = "-Dfess.system.content_chunker.embedding.ollama."
+        legacy = {
+            **profile,
+            "schema_version": 1,
+            "fess_sources": reuse.LEGACY_SOURCES,
+            "fess_build_arguments": reuse.LEGACY_BUILD_ARGUMENTS,
+            "fess_environment": {
+                "FESS_PLUGINS": "",
+                "FESS_JAVA_OPTS": " ".join(
+                    option + setting
+                    for setting in (
+                        "document.prefix=",
+                        "query.prefix=",
+                        "model=" + embedding.MODEL,
+                        "api.url=http://127.0.0.1:11434",
+                    )
+                ),
+            },
+        }
+        self.assertTrue(reuse._compatible_profile(profile, legacy))
+        self.assertFalse(
+            reuse._compatible_profile(
+                profile, {**legacy, "fess_build_arguments": {}}
+            )
+        )
+
+    def test_exact_names_bind_bundle_and_legacy_names_remain_readable(self):
+        bundle = "a" * 64
+        self.assertTrue(valid_catalog_index(catalog_index(bundle), bundle))
+        self.assertFalse(valid_catalog_index(catalog_index(bundle), "b" * 64))
+        self.assertTrue(valid_catalog_index("fess.20261210161000", bundle))
+        _operation("POST", OFF_INDEX)
+        _operation("POST", "/" + catalog_index(bundle) + "/_mget")
+
+    def test_golden_windows_from_pinned_java_tests(self):
+        cases = (
+            ("A" * 799 + "😀B", [799, 2]),
+            (
+                "これは最初の文です。これは二番目の文です。これは三番目の文です。"
+                * 85,
+                [800, 800, 800, 320],
+            ),
+            ("x" + "\n" * 1600, [800, 800, 1]),
+            ("A" * 798 + "👩‍❤️‍👩" * 5 + "B" * 800, [798, 790, 40]),
+        )
+        for text, lengths in cases:
+            actual = chunks.split(text)
+            self.assertEqual(text, "".join(actual))
+            self.assertEqual(lengths, list(map(len, actual)))
+
+    def test_embedding_uses_exact_document_wire_text_and_default_options(self):
+        calls = []
+
+        container = "a" * 64
+
+        def runner(argv, *, timeout, input_text):
+            self.assertEqual(["docker", "exec", "-i", container], argv[:4])
+            self.assertIn('"127.0.0.1", 11434', argv[-3])
+            self.assertLessEqual(timeout, 180)
+            calls.append((argv[-2], input_text))
+            body = (
+                {
+                    "models": [
+                        {
+                            "name": embedding.MODEL,
+                            "digest": embedding.MODEL_DIGEST,
+                        }
+                    ]
+                }
+                if argv[-2] == "/api/tags"
+                else {"model": embedding.MODEL, "embeddings": [VECTOR]}
+            )
+            return subprocess.CompletedProcess(argv, 0, json.dumps(body), "")
+
+        embed = writer.slot_embedding(
+            {"runner": runner},
+            {"container_ids": {"opensearch-search": container}},
+            time.monotonic() + 200,
+        )
+        self.assertEqual([VECTOR], list(embed(["原文\n\t x "])))
+        self.assertEqual("/api/tags", calls[0][0])
+        self.assertEqual("/api/embed", calls[1][0])
+        self.assertEqual(
+            {
+                "input": ["原文\n\t x "],
+                "model": embedding.MODEL,
+                "truncate": True,
+            },
+            json.loads(calls[1][1]),
+        )

@@ -6,7 +6,6 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 import copy
 from dataclasses import replace
-import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -16,19 +15,14 @@ from unittest.mock import patch
 from search.catalog.build import builder
 from search.catalog.bundle import CatalogBundle
 from search.catalog.codec import _json_wire_copy
-from search.catalog.inventory import InventorySnapshot
-from search.catalog.resources import validate_resource_context
-from search.catalog.vectors import VectorProgressSnapshot
 from search.operations.catalog import projection, query, query_scan, transport
 from search.operations.catalog.transport import (
-    MAX_REQUEST_BYTES,
     MAX_RESPONSE_BYTES,
 )
 from search.operations.shared import phase_timer, private_io
 from search.planning import index_filters as filters
 from search.planning.conditions import classify
 from search.planning.predicates import project
-from search.vector_journal import state_sha256
 from tests.unit.catalog.test_transport import Response
 from tests.unit.operations.test_metadata_sync import dataset
 
@@ -80,7 +74,7 @@ class ProjectionClient:
     """Faithful enough to catch missing paging/CAS/item validation, not a
     server."""
 
-    def __init__(self, bundle):
+    def __init__(self, bundle, *, projected=False):
         self.bundle = bundle
         self.mapping = {
             INDEX: {
@@ -136,6 +130,17 @@ class ProjectionClient:
                     "_source": source,
                 }
             )
+        if projected:
+            self.mapping[INDEX]["mappings"]["properties"].update(
+                filters.mapping()["properties"]
+            )
+            for row in self.rows:
+                source = row["_source"]
+                source[filters.FIELD] = filters.metadata(
+                    bundle.condition_metadata[source["dataset_id"]],
+                    bundle.bundle_id,
+                )
+                source.setdefault("resource_context", [])
         self.calls = []
         self.scans = 0
         self.search_fault = None
@@ -272,8 +277,10 @@ class QueryInventoryRangeTests(unittest.TestCase):
         cls.bundle = make_bundle(Path(root.name), count=105)
 
     def setUp(self):
-        original = ProjectionClient(self.bundle)
-        self.expected = projection.provision_projection(original, self.bundle)
+        original = ProjectionClient(self.bundle, projected=True)
+        self.expected = projection.verify_projection(
+            original, self.bundle, INDEX
+        )
         self.client = KeysetProjectionClient(self.bundle)
         self.client.mapping = original.mapping
         self.client.rows = original.rows
@@ -502,32 +509,6 @@ class CatalogResourceProjectionTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.temporary.cleanup()
 
-    def test_nested_context_survives_actual_serialized_cas_update(self):
-        client = ProjectionClient(self.bundle)
-        report = projection.provision_projection(client, self.bundle)
-        self.assertEqual(1, report["projection_updated_count"])
-        updates = [
-            body
-            for _, path, body, _ in client.calls
-            if path.endswith("/_bulk")
-        ]
-        self.assertEqual(1, len(updates))
-        action, body = [json.loads(line) for line in updates[0].splitlines()]
-        self.assertEqual(0, action["update"]["if_seq_no"])
-        self.assertEqual(1, action["update"]["if_primary_term"])
-        self.assertEqual([self.context], body["doc"]["resource_context"])
-        self.assertEqual(
-            [self.context], client.rows[0]["_source"]["resource_context"]
-        )
-        client.calls.clear()
-        self.assertEqual(
-            "ready",
-            projection.verify_projection(client, self.bundle, INDEX)["status"],
-        )
-        self.assertTrue(
-            all(method != "PUT" for method, _, _, _ in client.calls)
-        )
-
     def test_invalid_enriched_context_fails_before_write(
         self,
     ):
@@ -538,7 +519,7 @@ class CatalogResourceProjectionTests(unittest.TestCase):
             [],
             [{**self.context, "columns": ["invented"]}],
         ):
-            client = ProjectionClient(self.bundle)
+            client = ProjectionClient(self.bundle, projected=True)
             if value is missing:
                 del client.rows[0]["_source"]["resource_context"]
             else:
@@ -549,107 +530,13 @@ class CatalogResourceProjectionTests(unittest.TestCase):
                     projection.ProjectionError, "resource_context_changed"
                 ),
             ):
-                projection.provision_projection(client, self.bundle)
+                projection.verify_projection(client, self.bundle, INDEX)
             self.assertTrue(
                 all(
                     method == "GET" or path.endswith("/_search")
                     for method, path, _, _ in client.calls
                 )
             )
-
-    def test_postscan_rejects_enriched_context_removed_or_mutated_after_cas(
-        self,
-    ):
-        for mutate in (
-            lambda rows: rows[0]["_source"].pop("resource_context"),
-            lambda rows: rows[0]["_source"]["resource_context"][0][
-                "columns"
-            ].append("invented"),
-        ):
-            client = ProjectionClient(self.bundle)
-            client.after_bulk = mutate
-            with (
-                self.subTest(mutate=mutate),
-                self.assertRaisesRegex(
-                    projection.ProjectionError, "resource_context_changed"
-                ),
-            ):
-                projection.provision_projection(client, self.bundle)
-
-    def test_worst_unicode_context_fits_transport_for_one_hundred_rows(self):
-        astral = "\U00020000"
-        contexts = []
-        for number in range(1, 4):
-            resource_id = f"11111111-1111-4111-8111-{number:012d}"
-            prefix = "https://data.depositar.io/dataset/"
-            suffix = "/resource/" + resource_id
-            contexts.append(
-                {
-                    "resource_id": resource_id,
-                    "name": astral * 160,
-                    "format": "CSV",
-                    "url": prefix
-                    + "a" * (2048 - len(prefix) - len(suffix))
-                    + suffix,
-                    "columns": [astral * 64] * 32,
-                    "excerpt": "",
-                }
-            )
-        contexts = validate_resource_context(contexts)
-        row = {
-            "id": astral * 1000,
-            "seq_no": 100,
-            "primary_term": 1,
-            "projection": {"schema": filters.VERSION},
-            "resource_context": contexts,
-        }
-
-        class Client:
-            payload = None
-
-            def request(self, method, path, payload, **kwargs):
-                self.payload = payload
-                return 200, {
-                    "errors": False,
-                    "items": [
-                        {
-                            "update": {
-                                "_index": INDEX,
-                                "_id": row["id"],
-                                "status": 200,
-                                "result": "updated",
-                                "_shards": shards(),
-                            }
-                        }
-                        for _ in range(100)
-                    ],
-                }
-
-        client = Client()
-        projection._update(client, INDEX, [row] * 100)
-        self.assertLess(len(client.payload.encode("utf-8")), MAX_REQUEST_BYTES)
-        escaped = "\n".join(
-            json.dumps(json.loads(line))
-            for line in client.payload.splitlines()
-        )
-        self.assertGreater(len(escaped.encode("ascii")), MAX_REQUEST_BYTES)
-        response = {
-            "hits": {
-                "hits": [
-                    {
-                        "_id": row["id"],
-                        "_source": {
-                            "resource_context": contexts,
-                            filters.VECTOR_PATH: [{"vector": [1.0] * 768}],
-                        },
-                    }
-                ]
-                * 100
-            }
-        }
-        self.assertLess(
-            len(private_io.canonical(response)), MAX_RESPONSE_BYTES
-        )
 
 
 class CatalogProjectionTests(unittest.TestCase):
@@ -665,10 +552,10 @@ class CatalogProjectionTests(unittest.TestCase):
         cls.temporary.cleanup()
 
     def setUp(self):
-        self.client = ProjectionClient(self.bundle)
+        self.client = ProjectionClient(self.bundle, projected=True)
 
     def provision(self):
-        return projection.provision_projection(self.client, self.bundle)
+        return projection.verify_projection(self.client, self.bundle, INDEX)
 
     def writes(self):
         return [
@@ -676,62 +563,6 @@ class CatalogProjectionTests(unittest.TestCase):
             for method, path, _, _ in self.client.calls
             if method == "PUT" or path.endswith("/_bulk")
         ]
-
-    def test_complete_paging_cas_projection_and_postscan(self):
-        report = self.provision()
-        self.assertEqual("ready", report["status"])
-        self.assertEqual(INDEX, report["index"])
-        self.assertEqual(101, report["document_count"])
-        self.assertEqual(101, report["projection_updated_count"])
-        self.assertEqual(101, report["vector_chunk_count"])
-        for name in (
-            "inventory_verified",
-            "projection_verified",
-            "vector_state_verified",
-        ):
-            self.assertIs(report[name], True)
-        searches = [
-            payload
-            for _, path, payload, _ in self.client.calls
-            if path.endswith("/_search")
-        ]
-        self.assertEqual(
-            [0, 50, 100, 0, 50, 100], [p["from"] for p in searches]
-        )
-        self.assertTrue(
-            all(p["seq_no_primary_term"] is True for p in searches)
-        )
-        self.assertTrue(
-            all("resource_context" in p["_source"] for p in searches)
-        )
-        self.assertTrue(
-            all(path.startswith("/" + INDEX) for _, path in self.writes())
-        )
-        for row in self.client.rows:
-            identifier = row["_source"]["dataset_id"]
-            self.assertEqual(
-                filters.metadata(
-                    self.bundle.condition_metadata[identifier],
-                    self.bundle.bundle_id,
-                ),
-                row["_source"][filters.FIELD],
-            )
-            self.assertEqual([], row["_source"]["resource_context"])
-        updates = [
-            payload
-            for _, path, payload, _ in self.client.calls
-            if path.endswith("/_bulk")
-        ]
-        self.assertTrue(updates)
-        for payload in updates:
-            for body in payload.splitlines()[1::2]:
-                self.assertEqual(
-                    {filters.FIELD, "resource_context"},
-                    set(json.loads(body)["doc"]),
-                )
-                self.assertEqual(
-                    [], json.loads(body)["doc"]["resource_context"]
-                )
 
     def test_verified_repeat_never_rewrites_mapping_or_projection(self):
         first = self.provision()
@@ -761,6 +592,7 @@ class CatalogProjectionTests(unittest.TestCase):
         self.assertEqual(pages, len(searches))
 
     def test_one_scan_still_requires_a_projected_index(self):
+        self.client = ProjectionClient(self.bundle)
         with self.assertRaisesRegex(
             projection.ProjectionError, "catalog_projection_mapping_changed"
         ):
@@ -780,9 +612,7 @@ class CatalogProjectionTests(unittest.TestCase):
             {**projected, "projection_updated_count": 0},
             final,
         )
-        self.assertEqual(
-            len(self.bundle.documents), projected["projection_updated_count"]
-        )
+        self.assertEqual(0, projected["projection_updated_count"])
         searches = [
             payload
             for _, path, payload, _ in self.client.calls
@@ -808,7 +638,7 @@ class CatalogProjectionTests(unittest.TestCase):
             },
         ):
             with self.subTest(options=options):
-                self.client = ProjectionClient(self.bundle)
+                self.client = ProjectionClient(self.bundle, projected=True)
                 self.client.mapping[INDEX]["mappings"]["properties"][
                     "url"
                 ].update(options)
@@ -904,7 +734,7 @@ class CatalogProjectionTests(unittest.TestCase):
             {},
         ):
             with self.subTest(sort=value):
-                self.client = ProjectionClient(self.bundle)
+                self.client = ProjectionClient(self.bundle, projected=True)
 
                 def fault(response, _start, _scan):
                     row = response["hits"]["hits"][0]
@@ -947,7 +777,7 @@ class CatalogProjectionTests(unittest.TestCase):
     ):
         for omitted in (False, True):
             with self.subTest(omitted=omitted):
-                self.client = ProjectionClient(self.bundle)
+                self.client = ProjectionClient(self.bundle, projected=True)
 
                 def server_mapping(value):
                     field = value[INDEX]["mappings"]["properties"].get(
@@ -959,7 +789,7 @@ class CatalogProjectionTests(unittest.TestCase):
                 self.client.mapping_fault = server_mapping
                 first = self.provision()
                 self.assertEqual("ready", first["status"])
-                self.assertEqual(101, first["projection_updated_count"])
+                self.assertEqual(0, first["projection_updated_count"])
                 self.client.calls.clear()
                 repeated = self.provision()
                 verified = projection.verify_projection(
@@ -993,27 +823,11 @@ class CatalogProjectionTests(unittest.TestCase):
                     self.provision()
                 self.assertEqual([], self.writes())
 
-    def test_partial_known_projection_can_resume_without_overwriting(self):
-        self.client.mapping[INDEX]["mappings"]["properties"].update(
-            filters.mapping()["properties"]
-        )
-        row = self.client.rows[0]
-        row["_source"][filters.FIELD] = filters.metadata(
-            self.bundle.condition_metadata[row["_source"]["dataset_id"]],
-            self.bundle.bundle_id,
-        )
-        row["_source"]["resource_context"] = []
-        report = self.provision()
-        self.assertEqual(100, report["projection_updated_count"])
-        updates = "".join(
-            p for _, path, p, _ in self.client.calls if path.endswith("/_bulk")
-        )
-        self.assertNotIn('"_id": "native-0"', updates)
-
     def test_readonly_verify_requires_projection_and_issues_no_writes(self):
+        self.client = ProjectionClient(self.bundle)
         with self.assertRaises(projection.ProjectionError):
             projection.verify_projection(self.client, self.bundle, INDEX)
-        self.provision()
+        self.client = ProjectionClient(self.bundle, projected=True)
         self.client.calls.clear()
         projection.verify_projection(self.client, self.bundle, INDEX)
         self.assertEqual([], self.writes())
@@ -1125,61 +939,6 @@ class CatalogProjectionTests(unittest.TestCase):
                 self.provision()
             self.assertEqual([], self.writes())
 
-    def test_bulk_every_item_must_confirm_the_expected_update(self):
-        for fault in (
-            lambda value: value.update(errors=True),
-            lambda value: value["items"].pop(),
-            lambda value: value["items"][0]["update"].update(status=409),
-            lambda value: value["items"][0]["update"].update(_id="foreign"),
-            lambda value: value["items"][0]["update"].update(
-                error={"reason": "sensitive"}
-            ),
-            lambda value: value["items"][0]["update"]["_shards"].update(
-                failed=1
-            ),
-        ):
-            self.client = ProjectionClient(self.bundle)
-            self.client.bulk_fault = fault
-            with (
-                self.subTest(fault=fault),
-                self.assertRaises(projection.ProjectionError),
-            ):
-                self.provision()
-
-    def test_postscan_detects_omitted_projection_and_vector_changes(self):
-        for mutate in (
-            lambda rows: rows[0]["_source"].pop(filters.FIELD, None),
-            lambda rows: rows[0]["_source"].pop("resource_context", None),
-            lambda rows: rows[0]["_source"].update(resource_context=None),
-            lambda rows: rows[0]["_source"][filters.VECTOR_PATH][0][
-                "vector"
-            ].__setitem__(0, 2.0),
-        ):
-            self.client = ProjectionClient(self.bundle)
-            self.client.after_bulk = mutate
-            with self.assertRaises(projection.ProjectionError):
-                self.provision()
-
-    def test_conditions_without_empty_context_are_repaired_in_same_cas(
-        self,
-    ):
-        self.client.mapping[INDEX]["mappings"]["properties"].update(
-            filters.mapping()["properties"]
-        )
-        for row in self.client.rows:
-            row["_source"][filters.FIELD] = filters.metadata(
-                self.bundle.condition_metadata[row["_source"]["dataset_id"]],
-                self.bundle.bundle_id,
-            )
-        report = self.provision()
-        self.assertEqual(101, report["projection_updated_count"])
-        self.assertTrue(
-            all(
-                row["_source"]["resource_context"] == []
-                for row in self.client.rows
-            )
-        )
-
     def test_null_context_is_not_treated_as_fess_empty_collection_omission(
         self,
     ):
@@ -1189,17 +948,6 @@ class CatalogProjectionTests(unittest.TestCase):
         ):
             self.provision()
         self.assertEqual([], self.writes())
-
-    def test_mapping_ack_and_refresh_must_be_confirmed(self):
-        self.client.mapping_ack = False
-        with self.assertRaises(projection.ProjectionError):
-            self.provision()
-        self.client = ProjectionClient(self.bundle)
-        self.client.refresh_fault = lambda value: value["_shards"].update(
-            failed=1
-        )
-        with self.assertRaises(projection.ProjectionError):
-            self.provision()
 
     def test_existing_wrong_projection_is_not_silently_replaced(self):
         row = self.client.rows[0]
@@ -1218,14 +966,14 @@ class CatalogProjectionTests(unittest.TestCase):
                 raise OSError("administrator-password-and-remote-body")
 
         with self.assertRaises(projection.ProjectionError) as error:
-            projection.provision_projection(Broken(), self.bundle)
+            projection.verify_projection(Broken(), self.bundle, INDEX)
         self.assertNotIn("administrator-password", str(error.exception))
         self.assertTrue(error.exception.__suppress_context__)
 
     def test_document_limit_is_checked_before_transport(self):
         bundle = replace(self.bundle, documents=self.bundle.documents * 100)
         with self.assertRaises(projection.ProjectionError):
-            projection.provision_projection(self.client, bundle)
+            projection.verify_projection(self.client, bundle, INDEX)
         self.assertEqual([], self.client.calls)
 
     def test_no_legacy_4000_result_cap(self):
@@ -1233,10 +981,10 @@ class CatalogProjectionTests(unittest.TestCase):
             prefix="depositar-projection-large-"
         ) as temporary:
             bundle = make_bundle(Path(temporary), count=4001)
-            client = ProjectionClient(bundle)
-            report = projection.provision_projection(client, bundle)
+            client = ProjectionClient(bundle, projected=True)
+            report = projection.verify_projection(client, bundle, INDEX)
         self.assertEqual(4001, report["document_count"])
-        self.assertEqual(4001, report["projection_updated_count"])
+        self.assertEqual(4001, report["document_count"])
         self.assertTrue(
             any(
                 p.get("from") == 4000
@@ -1345,25 +1093,6 @@ class CatalogVectorVerificationTests(unittest.TestCase):
                 for _, path, payload, _ in self.client.calls
                 if path.endswith("/_search")
             ],
-        )
-
-    def test_complete_partition_digest_matches_fess_pass_and_durable_journal(
-        self,
-    ):
-        report = self.verify()
-        entries = self.bundle.expected_inventory_entries
-        snapshot = VectorProgressSnapshot(
-            InventorySnapshot(entries),
-            done_entries=entries,
-            pending_entries=(),
-        )
-        self.assertEqual(snapshot.sha256, report["after_state_sha256"])
-        self.assertEqual(
-            state_sha256(snapshot.as_dict()), report["after_state_sha256"]
-        )
-        self.assertEqual(
-            hashlib.sha256(private_io.canonical(entries)).hexdigest(),
-            report["inventory_sha256"],
         )
 
     def test_physical_index_is_bound_and_invalid_index_fails_before_transport(

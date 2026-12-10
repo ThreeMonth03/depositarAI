@@ -9,7 +9,7 @@ from search.catalog import embedding
 from search.catalog.policy import SHA256_RE
 from search.serialization import strict_json
 from search.catalog.codec import _json_wire_copy
-from search.catalog.policy import catalog_index
+from search.catalog.index_name import catalog_index
 from search.operations.catalog import chunks, commands, projection, schema
 from search.operations.catalog.policy import RuntimeError
 from search.operations.catalog.transport import MAX_REQUEST_BYTES

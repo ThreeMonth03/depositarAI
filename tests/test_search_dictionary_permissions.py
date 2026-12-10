@@ -142,21 +142,18 @@ class SearchDictionaryPermissionsTests(unittest.TestCase):
             with self.assertRaisesRegex(POLICY.PolicyError, "entry limit"):
                 POLICY.enforce(str(self.root), False)
 
-    def test_bootstrap_uses_the_shared_policy(self) -> None:
+    def test_bootstrap_verifies_source_and_installed_dictionaries(
+        self,
+    ) -> None:
         bootstrap = (ROOT / "scripts/bootstrap-catalog.sh").read_text(
             encoding="utf-8"
         )
-        self.assertLess(
-            bootstrap.index("flock -n 9"),
-            bootstrap.index('"$dictionary_permissions" --converge'),
-        )
-        self.assertEqual(
-            1, bootstrap.count('"$dictionary_permissions" --converge')
-        )
-        self.assertEqual(
-            1,
-            bootstrap.count("timeout --signal=TERM --kill-after=5s 60s"),
-        )
+        checks = "sha256sum --strict --status -c"
+        copy = bootstrap.index('install -m 0400 "$dictionary_source/$name"')
+        self.assertEqual(2, bootstrap.count(checks))
+        self.assertLess(bootstrap.index("flock -n 9"), bootstrap.index(checks))
+        self.assertLess(bootstrap.index(checks), copy)
+        self.assertLess(copy, bootstrap.rindex(checks))
 
     def test_limits_keep_global_count_and_partial_modes(self) -> None:
         nested = self.dictionary / "nested"

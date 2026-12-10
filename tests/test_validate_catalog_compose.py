@@ -12,10 +12,6 @@ PROJECT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_DIR / "scripts"))
 
 from validate_catalog_compose import (  # noqa: E402
-    FESS_BASE_IMAGE,
-    FESS_IMAGE,
-    FESS_PLUGIN_SHA256,
-    FESS_PLUGIN_URL,
     OLLAMA_IMAGE,
     OPENSEARCH_BASE_IMAGE,
     OPENSEARCH_IMAGE,
@@ -78,116 +74,6 @@ def base_service() -> dict[str, Any]:
 
 
 def valid_config() -> dict[str, Any]:
-    fess = base_service()
-    fess.update(
-        {
-            "build": {
-                "context": str(PROJECT_DIR),
-                "dockerfile": "deploy/docker/fess/Dockerfile",
-                "args": {
-                    "FESS_BASE_IMAGE": FESS_BASE_IMAGE,
-                    "FESS_OLLAMA_PLUGIN_URL": FESS_PLUGIN_URL,
-                    "FESS_OLLAMA_PLUGIN_SHA256": FESS_PLUGIN_SHA256,
-                },
-            },
-            "image": FESS_IMAGE,
-            "environment": {
-                "HOME": "/var/lib/fess",
-                "TZ": "UTC",
-                "NVIDIA_VISIBLE_DEVICES": "void",
-                "SEARCH_ENGINE_HTTP_URL": "https://opensearch-search:9200",
-                "SEARCH_ENGINE_TYPE": "opensearch",
-                "FESS_DICTIONARY_PATH": (
-                    "/usr/share/opensearch/config/dictionary/"
-                ),
-                "FESS_HEAP_SIZE": "2g",
-                "FESS_CRAWLER_ENABLED": "false",
-                "FESS_SCHEDULER_ENABLED": "false",
-                "FESS_RAG_CHAT_ENABLED": "false",
-                "FESS_LOGIN_REQUIRED": "true",
-                "FESS_SEMANTIC_MODEL": "granite-embedding:278m",
-                "FESS_PLUGINS": "",
-                "FESS_JAVA_OPTS": (
-                    "-Dfess.system.content_chunker.enabled=true "
-                    "-Dfess.system.content_chunker.embedding.name=ollama "
-                    "-Dfess.system.content_chunker.embedding.dimension=768 "
-                    "-Dfess.system.content_chunker.embedding.ollama.api.url="
-                    "http://127.0.0.1:11434 "
-                    "-Dfess.system.content_chunker.embedding.ollama.model="
-                    "granite-embedding:278m "
-                    "-Dfess.system.content_chunker.embedding.ollama."
-                    "document.prefix= "
-                    "-Dfess.system.content_chunker.embedding.ollama."
-                    "query.prefix= "
-                    "-Dfess.system.content_chunker.chunker.name=length "
-                    "-Dfess.system.content_chunker.length.chunk_size=800 "
-                    "-Dfess.system.content_chunker.length.overlap=0 "
-                    "-Dfess.system.content_chunker.length.boundary."
-                    "enabled=true "
-                    "-Dfess.system.content_chunker.length.boundary."
-                    "lookback_percent=20 "
-                    "-Dfess.system.content_chunker.length.boundary."
-                    "lookahead_percent=5 "
-                    "-Dfess.system.content_chunker."
-                    "max_chunks_per_document=1000 "
-                    "-Dfess.system.content_chunker.job.concurrency=2 "
-                    "-Dfess.system.content_chunker.job.bulk_size=100 "
-                    "-Dfess.system.content_chunker.job."
-                    "max_documents_per_run=256 "
-                    "-Dfess.system.content_chunker.search.enabled=true "
-                    "-Dfess.system.login.required=true "
-                    "-Duser.timezone=UTC "
-                    "-Dfess.config.thumbnail.crawler.enabled=false "
-                    "-Dfess.config.rag.chat.enabled=false "
-                    "-Dfess.config.api.access.token.required=true "
-                    "-Dfess.config.rate.limit.enabled=true "
-                    "-Dfess.config.paging.page.size=25 "
-                    "-Dfess.config.query.additional.api.response.fields="
-                    "rf_score,searcher "
-                    "-Dfess.config.query.orsearch.min.hit.count=-1 "
-                    "-Drank.fusion.searchers=default,semantic_chunk"
-                ),
-            },
-            "networks": {"search_backend": None},
-            "depends_on": {
-                "opensearch-search": {
-                    "condition": "service_healthy",
-                    "required": True,
-                    "restart": False,
-                }
-            },
-            "secrets": [
-                {
-                    "source": name,
-                    "target": name,
-                }
-                for name in (
-                    "fess_opensearch_password",
-                    "fess_app_cipher_key",
-                    "fess_initial_admin_password",
-                )
-            ],
-            "volumes": [
-                bind_mount(
-                    "opensearch/config/root-ca.pem",
-                    "/run/opensearch-ca/root-ca.pem",
-                    read_only=True,
-                )
-            ],
-            "tmpfs": [
-                f"/tmp:rw,noexec,nosuid,nodev,size=256m,uid={RUNTIME_UID},gid={RUNTIME_GID},mode=1770",
-                f"/opt/fess:rw,noexec,nosuid,nodev,size=2m,uid={RUNTIME_UID},gid={RUNTIME_GID},mode=0700",
-                f"/var/lib/fess:rw,noexec,nosuid,nodev,size=256m,uid={RUNTIME_UID},gid={RUNTIME_GID},mode=0700",
-                f"/var/log/fess:rw,noexec,nosuid,nodev,size=512m,uid={RUNTIME_UID},gid={RUNTIME_GID},mode=0700",
-                f"/var/tmp/fess:rw,noexec,nosuid,nodev,size=512m,uid={RUNTIME_UID},gid={RUNTIME_GID},mode=0700",
-            ],
-        }
-    )
-    fess["healthcheck"]["test"] = [
-        "CMD",
-        "/usr/local/bin/depositar-fess-healthcheck",
-    ]
-
     opensearch = base_service()
     opensearch.update(
         {
@@ -226,7 +112,7 @@ def valid_config() -> dict[str, Any]:
                 bind_mount(
                     "opensearch/dictionary",
                     "/usr/share/opensearch/config/dictionary",
-                    read_only=False,
+                    read_only=True,
                 ),
                 bind_mount(
                     "opensearch/config/opensearch.yml",
@@ -295,12 +181,12 @@ def valid_config() -> dict[str, Any]:
                 "OLLAMA_KEEP_ALIVE": "10m",
                 "DEPOSITAR_EMBEDDING_MODEL": "granite-embedding:278m",
             },
-            "network_mode": "service:fess-search",
+            "network_mode": "service:opensearch-search",
             "depends_on": {
-                "fess-search": {
+                "opensearch-search": {
                     "condition": "service_started",
+                    "restart": True,
                     "required": True,
-                    "restart": False,
                 }
             },
             "volumes": [
@@ -319,19 +205,7 @@ def valid_config() -> dict[str, Any]:
             "catalog-index": {"name": CATALOG_VOLUME_NAME, "external": True}
         },
         "networks": {"search_backend": {"internal": True}},
-        "secrets": {
-            name: {
-                "file": f"{CATALOG_ROOT}/secrets/{name}",
-                "name": f"{CATALOG_PROJECT}_{name}",
-            }
-            for name in (
-                "fess_opensearch_password",
-                "fess_app_cipher_key",
-                "fess_initial_admin_password",
-            )
-        },
         "services": {
-            "fess-search": fess,
             "opensearch-search": opensearch,
             "ollama-embedding": ollama,
         },
@@ -510,55 +384,6 @@ class CatalogVolumeComposePolicyTests(unittest.TestCase):
 
 
 class SearchComposePolicyTests(unittest.TestCase):
-    def test_native_chunks_preserve_nonoverlapping_lengths(
-        self,
-    ):
-        options = (
-            ("chunker.name=length", "chunker.name=other"),
-            ("length.chunk_size=800", "length.chunk_size=801"),
-            ("length.overlap=0", "length.overlap=1"),
-            ("length.boundary.enabled=true", "length.boundary.enabled=false"),
-            (
-                "length.boundary.lookback_percent=20",
-                "length.boundary.lookback_percent=0",
-            ),
-            (
-                "length.boundary.lookahead_percent=5",
-                "length.boundary.lookahead_percent=0",
-            ),
-            ("max_chunks_per_document=1000", "max_chunks_per_document=1001"),
-        )
-        for fixed, changed in options:
-            token = "-Dfess.system.content_chunker." + fixed
-            for mutation in ("remove", "change", "duplicate"):
-                with self.subTest(property=fixed, mutation=mutation):
-                    config = valid_config()
-                    env = config["services"]["fess-search"]["environment"]
-                    if mutation == "remove":
-                        env["FESS_JAVA_OPTS"] = env["FESS_JAVA_OPTS"].replace(
-                            token, ""
-                        )
-                    elif mutation == "change":
-                        env["FESS_JAVA_OPTS"] = env["FESS_JAVA_OPTS"].replace(
-                            token, "-Dfess.system.content_chunker." + changed
-                        )
-                    else:
-                        env["FESS_JAVA_OPTS"] += " " + token
-                    with self.assertRaises(ValueError):
-                        validate(config)
-
-    def test_only_fixed_product_vector_budget_is_accepted(self):
-        validate(valid_config())
-        for invalid in (10000, True, "256 ", 0, 255, 257, 50000):
-            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
-                config = valid_config()
-                env = config["services"]["fess-search"]["environment"]
-                env["FESS_JAVA_OPTS"] = env["FESS_JAVA_OPTS"].replace(
-                    "max_documents_per_run=256",
-                    f"max_documents_per_run={invalid}",
-                )
-                validate(config)
-
     def assert_mutations_fail(self, mutations: tuple[Mutation, ...]) -> None:
         for label, mutate in mutations:
             with self.subTest(label=label), self.assertRaises(ValueError):
@@ -566,27 +391,17 @@ class SearchComposePolicyTests(unittest.TestCase):
                 mutate(config)
                 validate(config)
 
-    def test_secure_normalized_config_is_accepted(self) -> None:
+    def test_secure_normalized_config_is_accepted(self):
+        validate(valid_config())
+
+    def test_compose_secrets_are_forbidden(self):
         config = valid_config()
-        fess_options = config["services"]["fess-search"]["environment"][
-            "FESS_JAVA_OPTS"
-        ]
-        ollama_environment = config["services"]["ollama-embedding"][
-            "environment"
-        ]
-        self.assertIn(
-            "-Dfess.system.content_chunker.job.concurrency=2", fess_options
-        )
-        self.assertIn(
-            "-Dfess.system.content_chunker.job.bulk_size=100", fess_options
-        )
-        self.assertEqual("1", ollama_environment["OLLAMA_NUM_PARALLEL"])
-        self.assertEqual("1", ollama_environment["OLLAMA_MAX_QUEUE"])
-        self.assertEqual("1", ollama_environment["OLLAMA_MAX_LOADED_MODELS"])
-        validate(config)
+        config["secrets"] = {}
+        with self.assertRaisesRegex(ValueError, "Compose secrets"):
+            validate(config)
 
     def test_cpu_catalog_rejects_device_reservations(self) -> None:
-        for name in ("fess-search", "opensearch-search", "ollama-embedding"):
+        for name in ("opensearch-search", "ollama-embedding"):
             with self.subTest(service=name), self.assertRaises(ValueError):
                 config = valid_config()
                 config["services"][name]["deploy"] = {
@@ -616,7 +431,7 @@ class SearchComposePolicyTests(unittest.TestCase):
     def test_runtime_devices_and_accelerator_requests_are_forbidden(
         self,
     ) -> None:
-        for name in ("fess-search", "opensearch-search", "ollama-embedding"):
+        for name in ("opensearch-search", "ollama-embedding"):
             for host_config in ({}, {"Devices": [], "DeviceRequests": None}):
                 with self.subTest(service=name, host_config=host_config):
                     assert_exact_runtime_device_requests(name, host_config)
@@ -675,9 +490,9 @@ class SearchComposePolicyTests(unittest.TestCase):
                 ),
                 (
                     "fess extra network",
-                    lambda c: c["services"]["fess-search"]["networks"].update(
-                        public=None
-                    ),
+                    lambda c: c["services"]["opensearch-search"][
+                        "networks"
+                    ].update(public=None),
                 ),
                 (
                     "opensearch extra network",
@@ -690,7 +505,7 @@ class SearchComposePolicyTests(unittest.TestCase):
 
     def test_published_ports_and_host_escape_paths_are_rejected(self) -> None:
         def reserve_device(config: dict[str, Any]) -> None:
-            config["services"]["fess-search"]["deploy"] = {
+            config["services"]["opensearch-search"]["deploy"] = {
                 "resources": {
                     "reservations": {"devices": [{"capabilities": ["gpu"]}]}
                 }
@@ -707,7 +522,6 @@ class SearchComposePolicyTests(unittest.TestCase):
                     )
                     for name in sorted(
                         {
-                            "fess-search",
                             "opensearch-search",
                             "ollama-embedding",
                         }
@@ -715,7 +529,7 @@ class SearchComposePolicyTests(unittest.TestCase):
                 ),
                 (
                     "privileged",
-                    lambda c: c["services"]["fess-search"].update(
+                    lambda c: c["services"]["opensearch-search"].update(
                         privileged=True
                     ),
                 ),
@@ -727,44 +541,52 @@ class SearchComposePolicyTests(unittest.TestCase):
                 ),
                 (
                     "host pid",
-                    lambda c: c["services"]["fess-search"].update(pid="host"),
+                    lambda c: c["services"]["opensearch-search"].update(
+                        pid="host"
+                    ),
                 ),
                 (
                     "host ipc",
-                    lambda c: c["services"]["fess-search"].update(ipc="host"),
+                    lambda c: c["services"]["opensearch-search"].update(
+                        ipc="host"
+                    ),
                 ),
                 (
                     "cap add",
-                    lambda c: c["services"]["fess-search"].update(
+                    lambda c: c["services"]["opensearch-search"].update(
                         cap_add=["SYS_ADMIN"]
                     ),
                 ),
                 (
                     "direct device",
-                    lambda c: c["services"]["fess-search"].update(
+                    lambda c: c["services"]["opensearch-search"].update(
                         devices=["/dev/nvidia0"]
                     ),
                 ),
                 (
                     "device rule",
-                    lambda c: c["services"]["fess-search"].update(
+                    lambda c: c["services"]["opensearch-search"].update(
                         device_cgroup_rules=["c 195:* rmw"]
                     ),
                 ),
                 (
                     "gpus shorthand",
-                    lambda c: c["services"]["fess-search"].update(gpus="all"),
+                    lambda c: c["services"]["opensearch-search"].update(
+                        gpus="all"
+                    ),
                 ),
                 (
                     "nvidia runtime",
-                    lambda c: c["services"]["fess-search"].update(
+                    lambda c: c["services"]["opensearch-search"].update(
                         runtime="nvidia"
                     ),
                 ),
                 ("device reservation", reserve_device),
                 (
                     "docker socket source",
-                    lambda c: c["services"]["fess-search"]["volumes"].append(
+                    lambda c: c["services"]["opensearch-search"][
+                        "volumes"
+                    ].append(
                         {
                             "type": "bind",
                             "source": "/var/run/docker.sock",
@@ -775,11 +597,13 @@ class SearchComposePolicyTests(unittest.TestCase):
                 ),
                 (
                     "cap drop removed",
-                    lambda c: c["services"]["fess-search"].update(cap_drop=[]),
+                    lambda c: c["services"]["opensearch-search"].update(
+                        cap_drop=[]
+                    ),
                 ),
                 (
                     "nnp removed",
-                    lambda c: c["services"]["fess-search"].update(
+                    lambda c: c["services"]["opensearch-search"].update(
                         security_opt=[]
                     ),
                 ),
@@ -790,7 +614,7 @@ class SearchComposePolicyTests(unittest.TestCase):
         self,
     ) -> None:
         mutations: list[Mutation] = []
-        for name in ("fess-search", "opensearch-search", "ollama-embedding"):
+        for name in ("opensearch-search", "ollama-embedding"):
             mutations.extend(
                 (
                     (
@@ -858,7 +682,7 @@ class SearchComposePolicyTests(unittest.TestCase):
                 (
                     f"unexpected service field {field}",
                     lambda c, field=field, value=value: c["services"][
-                        "fess-search"
+                        "opensearch-search"
                     ].update({field: copy.deepcopy(value)}),
                 )
             )
@@ -870,7 +694,7 @@ class SearchComposePolicyTests(unittest.TestCase):
     ) -> None:
         mutations: list[Mutation] = []
         baseline = valid_config()
-        for name in ("fess-search", "opensearch-search", "ollama-embedding"):
+        for name in ("opensearch-search", "ollama-embedding"):
             environment = baseline["services"][name]["environment"]
             for key in environment:
                 mutations.extend(
@@ -901,7 +725,7 @@ class SearchComposePolicyTests(unittest.TestCase):
             (
                 (
                     "Fess JAVA_TOOL_OPTIONS injection",
-                    lambda c: c["services"]["fess-search"][
+                    lambda c: c["services"]["opensearch-search"][
                         "environment"
                     ].update(
                         JAVA_TOOL_OPTIONS="-Djavax.net.ssl.trustStore=/tmp/evil"
@@ -921,7 +745,7 @@ class SearchComposePolicyTests(unittest.TestCase):
                 ),
                 (
                     "proxy environment injection",
-                    lambda c: c["services"]["fess-search"][
+                    lambda c: c["services"]["opensearch-search"][
                         "environment"
                     ].update(HTTP_PROXY="http://127.0.0.1:3128"),
                 ),
@@ -935,15 +759,17 @@ class SearchComposePolicyTests(unittest.TestCase):
             (
                 (
                     "missing user",
-                    lambda c: c["services"]["fess-search"].pop("user"),
+                    lambda c: c["services"]["opensearch-search"].pop("user"),
                 ),
                 (
                     "root user",
-                    lambda c: c["services"]["fess-search"].update(user="0:0"),
+                    lambda c: c["services"]["opensearch-search"].update(
+                        user="0:0"
+                    ),
                 ),
                 (
                     "symbolic user",
-                    lambda c: c["services"]["fess-search"].update(
+                    lambda c: c["services"]["opensearch-search"].update(
                         user="fess:fess"
                     ),
                 ),
@@ -960,7 +786,7 @@ class SearchComposePolicyTests(unittest.TestCase):
         self,
     ) -> None:
         mutations: list[Mutation] = []
-        for name in ("fess-search", "opensearch-search", "ollama-embedding"):
+        for name in ("opensearch-search", "ollama-embedding"):
             mutations.extend(
                 (
                     (
@@ -1084,7 +910,7 @@ class SearchComposePolicyTests(unittest.TestCase):
 
     def test_every_service_requires_a_read_only_root_filesystem(self) -> None:
         mutations: list[Mutation] = []
-        for name in ("fess-search", "opensearch-search", "ollama-embedding"):
+        for name in ("opensearch-search", "ollama-embedding"):
             mutations.extend(
                 (
                     (
@@ -1105,15 +931,17 @@ class SearchComposePolicyTests(unittest.TestCase):
 
     def test_volume_allowlist_is_exact_for_every_service(self) -> None:
         def remove_read_only(config: dict[str, Any]) -> None:
-            config["services"]["fess-search"]["volumes"][0].pop("read_only")
+            config["services"]["opensearch-search"]["volumes"][1].pop(
+                "read_only"
+            )
 
         def remove_create_host_path(config: dict[str, Any]) -> None:
-            config["services"]["fess-search"]["volumes"][0]["bind"].pop(
+            config["services"]["opensearch-search"]["volumes"][1]["bind"].pop(
                 "create_host_path"
             )
 
         mutations: list[Mutation] = []
-        for name in ("fess-search", "opensearch-search", "ollama-embedding"):
+        for name in ("opensearch-search", "ollama-embedding"):
             mutations.extend(
                 (
                     (
@@ -1150,29 +978,29 @@ class SearchComposePolicyTests(unittest.TestCase):
             (
                 (
                     "changed mount source",
-                    lambda c: c["services"]["fess-search"]["volumes"][
-                        0
+                    lambda c: c["services"]["opensearch-search"]["volumes"][
+                        1
                     ].update(
                         source=f"{CATALOG_ROOT}/opensearch/config/other-ca.pem"
                     ),
                 ),
                 (
                     "changed mount target",
-                    lambda c: c["services"]["fess-search"]["volumes"][
-                        0
+                    lambda c: c["services"]["opensearch-search"]["volumes"][
+                        1
                     ].update(target="/tmp/root-ca.pem"),
                 ),
                 (
                     "named volume type",
-                    lambda c: c["services"]["fess-search"]["volumes"][
-                        0
+                    lambda c: c["services"]["opensearch-search"]["volumes"][
+                        1
                     ].update(type="volume"),
                 ),
                 ("removed read-only flag", remove_read_only),
                 (
                     "writable config mount",
-                    lambda c: c["services"]["fess-search"]["volumes"][
-                        0
+                    lambda c: c["services"]["opensearch-search"]["volumes"][
+                        1
                     ].update(read_only=False),
                 ),
                 (
@@ -1184,20 +1012,20 @@ class SearchComposePolicyTests(unittest.TestCase):
                 ("missing create_host_path", remove_create_host_path),
                 (
                     "auto-created host path",
-                    lambda c: c["services"]["fess-search"]["volumes"][0][
+                    lambda c: c["services"]["opensearch-search"]["volumes"][1][
                         "bind"
                     ].update(create_host_path=True),
                 ),
                 (
                     "extra bind option",
-                    lambda c: c["services"]["fess-search"]["volumes"][0][
+                    lambda c: c["services"]["opensearch-search"]["volumes"][1][
                         "bind"
                     ].update(propagation="rshared"),
                 ),
                 (
                     "extra mount field",
-                    lambda c: c["services"]["fess-search"]["volumes"][
-                        0
+                    lambda c: c["services"]["opensearch-search"]["volumes"][
+                        1
                     ].update(consistency="cached"),
                 ),
                 (
@@ -1214,7 +1042,7 @@ class SearchComposePolicyTests(unittest.TestCase):
 
     def test_tmpfs_allowlist_is_exact_and_native_exec_is_scoped(self) -> None:
         mutations: list[Mutation] = []
-        for name in ("fess-search", "opensearch-search", "ollama-embedding"):
+        for name in ("opensearch-search", "ollama-embedding"):
             mutations.extend(
                 (
                     (
@@ -1290,13 +1118,13 @@ class SearchComposePolicyTests(unittest.TestCase):
             (
                 (
                     "unpinned fess base",
-                    lambda c: c["services"]["fess-search"]["build"][
+                    lambda c: c["services"]["opensearch-search"]["build"][
                         "args"
                     ].update(FESS_BASE_IMAGE="ghcr.io/codelibs/fess:latest"),
                 ),
                 (
                     "different digest-pinned fess base",
-                    lambda c: c["services"]["fess-search"]["build"][
+                    lambda c: c["services"]["opensearch-search"]["build"][
                         "args"
                     ].update(
                         FESS_BASE_IMAGE="evil.invalid/fess@sha256:" + DIGEST_A
@@ -1333,13 +1161,13 @@ class SearchComposePolicyTests(unittest.TestCase):
                 ),
                 (
                     "plugin checksum",
-                    lambda c: c["services"]["fess-search"]["build"][
+                    lambda c: c["services"]["opensearch-search"]["build"][
                         "args"
                     ].update(FESS_OLLAMA_PLUGIN_SHA256=DIGEST_B),
                 ),
                 (
                     "plugin URL",
-                    lambda c: c["services"]["fess-search"]["build"][
+                    lambda c: c["services"]["opensearch-search"]["build"][
                         "args"
                     ].update(
                         FESS_OLLAMA_PLUGIN_URL="https://evil.invalid/plugin.jar"
@@ -1347,15 +1175,15 @@ class SearchComposePolicyTests(unittest.TestCase):
                 ),
                 (
                     "secret build arg",
-                    lambda c: c["services"]["fess-search"]["build"][
+                    lambda c: c["services"]["opensearch-search"]["build"][
                         "args"
                     ].update(ADMIN_PASSWORD="plaintext"),
                 ),
                 (
                     "fess build context",
-                    lambda c: c["services"]["fess-search"]["build"].update(
-                        context="/tmp/evil"
-                    ),
+                    lambda c: c["services"]["opensearch-search"][
+                        "build"
+                    ].update(context="/tmp/evil"),
                 ),
                 (
                     "opensearch Dockerfile",
@@ -1365,7 +1193,7 @@ class SearchComposePolicyTests(unittest.TestCase):
                 ),
                 (
                     "fess output image",
-                    lambda c: c["services"]["fess-search"].update(
+                    lambda c: c["services"]["opensearch-search"].update(
                         image="depositar-fess-catalog:unreviewed"
                     ),
                 ),
@@ -1387,7 +1215,7 @@ class SearchComposePolicyTests(unittest.TestCase):
                 ),
                 (
                     "command override",
-                    lambda c: c["services"]["fess-search"].update(
+                    lambda c: c["services"]["opensearch-search"].update(
                         command=["sleep", "infinity"]
                     ),
                 ),
@@ -1413,13 +1241,13 @@ class SearchComposePolicyTests(unittest.TestCase):
                 ),
                 (
                     "token environment",
-                    lambda c: c["services"]["fess-search"][
+                    lambda c: c["services"]["opensearch-search"][
                         "environment"
                     ].update(FESS_ADMIN_TOKEN="plaintext"),
                 ),
                 (
                     "URL userinfo",
-                    lambda c: c["services"]["fess-search"][
+                    lambda c: c["services"]["opensearch-search"][
                         "environment"
                     ].update(
                         SEARCH_ENGINE_HTTP_URL="https://admin:plaintext@opensearch-search:9200"
@@ -1427,7 +1255,7 @@ class SearchComposePolicyTests(unittest.TestCase):
                 ),
                 (
                     "password hidden in generic options",
-                    lambda c: c["services"]["fess-search"][
+                    lambda c: c["services"]["opensearch-search"][
                         "environment"
                     ].update(
                         FESS_JAVA_OPTS="-Dsearch_engine.password=plaintext"
@@ -1441,115 +1269,12 @@ class SearchComposePolicyTests(unittest.TestCase):
                 ),
                 (
                     "label credential",
-                    lambda c: c["services"]["fess-search"].update(
+                    lambda c: c["services"]["opensearch-search"].update(
                         labels={"admin-token": "plaintext"}
                     ),
                 ),
             )
         )
-
-    def test_only_exact_fess_secret_files_are_accepted(self) -> None:
-        def add_admin_secret(config: dict[str, Any]) -> None:
-            config["secrets"]["opensearch_admin_password"] = {
-                "file": f"{CATALOG_ROOT}/secrets/opensearch_admin_password",
-                "name": "depositar-catalog_opensearch_admin_password",
-            }
-            config["services"]["opensearch-search"]["secrets"] = [
-                {
-                    "source": "opensearch_admin_password",
-                    "target": "opensearch_admin_password",
-                }
-            ]
-
-        self.assert_mutations_fail(
-            (
-                (
-                    "missing Fess service secret",
-                    lambda c: c["services"]["fess-search"]["secrets"].pop(),
-                ),
-                (
-                    "duplicate Fess service secret",
-                    lambda c: c["services"]["fess-search"]["secrets"].append(
-                        copy.deepcopy(
-                            c["services"]["fess-search"]["secrets"][0]
-                        )
-                    ),
-                ),
-                (
-                    "unexpected Fess service secret",
-                    lambda c: c["services"]["fess-search"]["secrets"][
-                        0
-                    ].update(source="undefined"),
-                ),
-                (
-                    "changed secret target",
-                    lambda c: c["services"]["fess-search"]["secrets"][
-                        0
-                    ].update(target="renamed-secret"),
-                ),
-                (
-                    "unsupported file-secret target mode",
-                    lambda c: c["services"]["fess-search"]["secrets"][
-                        0
-                    ].update(mode="0440"),
-                ),
-                (
-                    "extra secret mount field",
-                    lambda c: c["services"]["fess-search"]["secrets"][
-                        0
-                    ].update(uid="21599"),
-                ),
-                (
-                    "missing top-level secret",
-                    lambda c: c["secrets"].pop("fess_app_cipher_key"),
-                ),
-                (
-                    "relative top-level secret file",
-                    lambda c: c["secrets"]["fess_app_cipher_key"].update(
-                        file="./secret"
-                    ),
-                ),
-                (
-                    "changed top-level secret name",
-                    lambda c: c["secrets"]["fess_app_cipher_key"].update(
-                        name="shared-secret"
-                    ),
-                ),
-                (
-                    "external top-level secret",
-                    lambda c: c["secrets"]["fess_app_cipher_key"].update(
-                        external=True
-                    ),
-                ),
-                (
-                    "OpenSearch receives a Fess secret",
-                    lambda c: c["services"]["opensearch-search"].update(
-                        secrets=[
-                            copy.deepcopy(
-                                c["services"]["fess-search"]["secrets"][0]
-                            )
-                        ]
-                    ),
-                ),
-                (
-                    "Ollama receives a Fess secret",
-                    lambda c: c["services"]["ollama-embedding"].update(
-                        secrets=[
-                            copy.deepcopy(
-                                c["services"]["fess-search"]["secrets"][0]
-                            )
-                        ]
-                    ),
-                ),
-                ("OpenSearch admin password reintroduced", add_admin_secret),
-            )
-        )
-
-    def test_file_secret_target_mode_is_rejected_as_unsupported(self) -> None:
-        config = valid_config()
-        config["services"]["fess-search"]["secrets"][0]["mode"] = 0o400
-        with self.assertRaisesRegex(ValueError, "secret fields changed"):
-            validate(config)
 
     def test_opensearch_tls_and_security_cannot_be_disabled(self) -> None:
         def mutate_os_java_options(
@@ -1566,7 +1291,7 @@ class SearchComposePolicyTests(unittest.TestCase):
             (
                 (
                     "Fess plaintext backend",
-                    lambda c: c["services"]["fess-search"][
+                    lambda c: c["services"]["opensearch-search"][
                         "environment"
                     ].update(
                         SEARCH_ENGINE_HTTP_URL="http://opensearch-search:9200"
@@ -1623,183 +1348,11 @@ class SearchComposePolicyTests(unittest.TestCase):
             )
         )
 
-    def test_fess_crawler_chat_login_and_model_policy_is_enforced(
-        self,
-    ) -> None:
-        def mutate_fess_java_options(
-            config: dict[str, Any], old: str, new: str
-        ) -> None:
-            environment = config["services"]["fess-search"]["environment"]
-            environment["FESS_JAVA_OPTS"] = environment[
-                "FESS_JAVA_OPTS"
-            ].replace(old, new)
-
+    def test_ollama_is_private_and_bounded(self) -> None:
         self.assert_mutations_fail(
             (
                 (
-                    "redirect-tolerant Fess healthcheck",
-                    lambda c: c["services"]["fess-search"][
-                        "healthcheck"
-                    ].update(
-                        test=[
-                            "CMD",
-                            "curl",
-                            "--fail",
-                            "http://127.0.0.1:8080/api/v2/health",
-                        ]
-                    ),
-                ),
-                (
-                    "crawler marker",
-                    lambda c: c["services"]["fess-search"][
-                        "environment"
-                    ].update(FESS_CRAWLER_ENABLED="true"),
-                ),
-                (
-                    "missing dictionary path",
-                    lambda c: c["services"]["fess-search"]["environment"].pop(
-                        "FESS_DICTIONARY_PATH"
-                    ),
-                ),
-                (
-                    "mismatched dictionary path",
-                    lambda c: c["services"]["fess-search"][
-                        "environment"
-                    ].update(
-                        FESS_DICTIONARY_PATH="/usr/share/opensearch/config/"
-                    ),
-                ),
-                (
-                    "scheduler marker",
-                    lambda c: c["services"]["fess-search"][
-                        "environment"
-                    ].update(FESS_SCHEDULER_ENABLED="true"),
-                ),
-                (
-                    "crawler override",
-                    lambda c: mutate_fess_java_options(
-                        c,
-                        "-Dfess.config.thumbnail.crawler.enabled=false",
-                        "-Dfess.config.thumbnail.crawler.enabled=true",
-                    ),
-                ),
-                (
-                    "chat marker",
-                    lambda c: c["services"]["fess-search"][
-                        "environment"
-                    ].update(FESS_RAG_CHAT_ENABLED="true"),
-                ),
-                (
-                    "chat override",
-                    lambda c: mutate_fess_java_options(
-                        c,
-                        "-Dfess.config.rag.chat.enabled=false",
-                        "-Dfess.config.rag.chat.enabled=true",
-                    ),
-                ),
-                (
-                    "login disabled",
-                    lambda c: c["services"]["fess-search"][
-                        "environment"
-                    ].update(FESS_LOGIN_REQUIRED="false"),
-                ),
-                (
-                    "missing Java login property",
-                    lambda c: mutate_fess_java_options(
-                        c, " -Dfess.system.login.required=true", ""
-                    ),
-                ),
-                (
-                    "false Java login property",
-                    lambda c: mutate_fess_java_options(
-                        c,
-                        "-Dfess.system.login.required=true",
-                        "-Dfess.system.login.required=false",
-                    ),
-                ),
-                (
-                    "duplicate Java login property",
-                    lambda c: c["services"]["fess-search"][
-                        "environment"
-                    ].update(
-                        FESS_JAVA_OPTS=(
-                            c["services"]["fess-search"]["environment"][
-                                "FESS_JAVA_OPTS"
-                            ]
-                            + " -Dfess.system.login.required=true"
-                        )
-                    ),
-                ),
-                (
-                    "malformed Java options",
-                    lambda c: c["services"]["fess-search"][
-                        "environment"
-                    ].update(FESS_JAVA_OPTS='"unterminated'),
-                ),
-                (
-                    "different embedding model",
-                    lambda c: c["services"]["fess-search"][
-                        "environment"
-                    ].update(FESS_SEMANTIC_MODEL="snowflake-arctic-embed2"),
-                ),
-                (
-                    "second Ollama model",
-                    lambda c: c["services"]["ollama-embedding"][
-                        "environment"
-                    ].update(OLLAMA_MODEL="mistral:7b"),
-                ),
-                (
-                    "Java property model override",
-                    lambda c: mutate_fess_java_options(
-                        c,
-                        "-Dfess.system.content_chunker.embedding.ollama.model=granite-embedding:278m",
-                        "-Dfess.system.content_chunker.embedding.ollama.model=mistral:7b",
-                    ),
-                ),
-                (
-                    "single vector batch regression",
-                    lambda c: mutate_fess_java_options(
-                        c,
-                        "-Dfess.system.content_chunker.job.concurrency=2",
-                        "-Dfess.system.content_chunker.job.concurrency=1",
-                    ),
-                ),
-                (
-                    "expanded vector batches",
-                    lambda c: mutate_fess_java_options(
-                        c,
-                        "-Dfess.system.content_chunker.job.concurrency=2",
-                        "-Dfess.system.content_chunker.job.concurrency=4",
-                    ),
-                ),
-                (
-                    "old vector bulk size",
-                    lambda c: mutate_fess_java_options(
-                        c,
-                        "-Dfess.system.content_chunker.job.bulk_size=100",
-                        "-Dfess.system.content_chunker.job.bulk_size=20",
-                    ),
-                ),
-                (
-                    "Ollama pull command",
-                    lambda c: c["services"]["ollama-embedding"].update(
-                        command=["ollama", "pull", "mistral:7b"]
-                    ),
-                ),
-                (
-                    "GPT OSS anywhere",
-                    lambda c: c["services"]["fess-search"].update(
-                        labels={"model": "gpt-oss:20b"}
-                    ),
-                ),
-            )
-        )
-
-    def test_ollama_is_loopback_and_bounded_in_fess_namespace(self) -> None:
-        self.assert_mutations_fail(
-            (
-                (
-                    "wildcard bind",
+                    "all-interface bind",
                     lambda c: c["services"]["ollama-embedding"][
                         "environment"
                     ].update(OLLAMA_HOST="0.0.0.0:11434"),
@@ -1807,13 +1360,13 @@ class SearchComposePolicyTests(unittest.TestCase):
                 (
                     "separate network",
                     lambda c: c["services"]["ollama-embedding"].update(
-                        network_mode=None, networks={"search_backend": None}
+                        networks={"default": None}
                     ),
                 ),
                 (
                     "wrong shared namespace",
                     lambda c: c["services"]["ollama-embedding"].update(
-                        network_mode="service:opensearch-search"
+                        network_mode="service:fess-search"
                     ),
                 ),
                 (

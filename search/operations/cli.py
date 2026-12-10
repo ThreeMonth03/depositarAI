@@ -196,34 +196,7 @@ _RELEASE_PROBE_CODES = frozenset(
 # this list equal to the codes their source can raise.
 _CATALOG_RUNTIME_CODES = frozenset(
     {
-        "catalog_admin_already_started",
         "catalog_admin_bundle_id_invalid",
-        "catalog_admin_capabilities_changed",
-        "catalog_admin_completion_evidence_missing",
-        "catalog_admin_container_evidence_changed",
-        "catalog_admin_create_identity_invalid",
-        "catalog_admin_diagnostic_failed",
-        "catalog_admin_document_count_changed",
-        "catalog_admin_duplicate_environment",
-        "catalog_admin_evidence_identity_changed",
-        "catalog_admin_evidence_image_changed",
-        "catalog_admin_failure_evidence_changed",
-        "catalog_admin_helper_requires_explicit_recovery",
-        "catalog_admin_identity_changed",
-        "catalog_admin_image_evidence_missing",
-        "catalog_admin_image_receipt_changed",
-        "catalog_admin_inventory_invalid",
-        "catalog_admin_mount_path_invalid",
-        "catalog_admin_operation_failed",
-        "catalog_admin_operation_not_supported",
-        "catalog_admin_operation_requires_recovery",
-        "catalog_admin_orphan_evidence",
-        "catalog_admin_readonly_invalid",
-        "catalog_admin_retention_limit",
-        "catalog_admin_secret_changed",
-        "catalog_admin_secret_invalid",
-        "catalog_admin_unexpected_journal",
-        "catalog_admin_unknown_evidence",
         "catalog_build_source_is_dirty",
         "catalog_container_inventory_invalid",
         "catalog_healthcheck_duration_invalid",
@@ -241,7 +214,6 @@ _CATALOG_RUNTIME_CODES = frozenset(
         "catalog_image_stage_receipt_changed",
         "catalog_image_stage_requires_explicit_recovery",
         "catalog_image_stage_requires_fresh_prepared_slot",
-        "catalog_import_requires_readonly_reconcile",
         "catalog_ollama_registry_digest_changed",
         "catalog_operation_lock_changed",
         "catalog_operation_lock_unsafe",
@@ -269,9 +241,7 @@ _CATALOG_RUNTIME_CODES = frozenset(
         "catalog_query_secret_invalid",
         "catalog_query_source_changed",
         "catalog_query_vector_evidence_changed",
-        "catalog_reconciliation_identity_changed",
         "catalog_registry_reference_not_reviewed",
-        "catalog_requires_exactly_three_services",
         "catalog_runner_invalid",
         "catalog_runtime_command_changed",
         "catalog_runtime_duplicate_environment",
@@ -303,37 +273,13 @@ _CATALOG_RUNTIME_CODES = frozenset(
         "catalog_tmpfs_duplicate",
         "catalog_tmpfs_invalid",
         "catalog_vector_budget_invalid",
-        "catalog_vector_checkpoint_invalid",
         "catalog_vector_completion_evidence_missing",
-        "catalog_vector_existing_helper_requires_recovery",
         "catalog_vector_expected_inputs_invalid",
-        "catalog_vector_helper_already_started",
-        "catalog_vector_helper_failed",
-        "catalog_vector_helper_identity_invalid",
-        "catalog_vector_helper_removal_unverified",
-        "catalog_vector_history_invalid_or_full",
-        "catalog_vector_history_sequence_invalid",
-        "catalog_vector_host_cleanup_receipt_changed",
-        "catalog_vector_host_receipt_invalid",
-        "catalog_vector_import_requires_reconcile",
         "catalog_vector_inputs_changed",
-        "catalog_vector_journal_identity_invalid",
-        "catalog_vector_journal_inventory_changed",
-        "catalog_vector_journal_result_mismatch",
-        "catalog_vector_orphan_evidence",
-        "catalog_vector_pass_requires_explicit_recovery",
-        "catalog_vector_profile_changed",
-        "catalog_vector_progress_checkpoint_changed",
-        "catalog_vector_readonly_invalid",
-        "catalog_vector_recipe_changed",
-        "catalog_vector_recipe_evidence_missing",
-        "catalog_vector_result_values_invalid",
         "catalog_vector_reuse_evidence_invalid",
         "catalog_vector_reuse_export_invalid",
-        "catalog_vector_reuse_seed_invalid",
         "catalog_vector_runtime_changed",
         "catalog_vector_runtime_receipt_changed",
-        "catalog_vector_started_receipt_changed",
         "catalog_volume_existing_without_receipt",
         "catalog_volume_helper_declares_extra_volumes",
         "catalog_volume_helper_identity_changed",
@@ -346,9 +292,11 @@ _CATALOG_RUNTIME_CODES = frozenset(
         "catalog_volume_receipt_changed",
         "catalog_volume_requires_explicit_recovery",
         "catalog_volume_start_intent_changed",
+        "catalog_direct_write_evidence_invalid",
+        "catalog_image_service_invalid",
+        "catalog_legacy_slot_read_only",
     }
 )
-
 _CATALOG_ACCESS_CODES = frozenset(
     {
         "catalog_access_binding_changed",
@@ -369,9 +317,6 @@ _CATALOG_ACCESS_CODES = frozenset(
 
 _CATALOG_PROJECTION_CODES = frozenset(
     {
-        "catalog_projection_bulk_incomplete",
-        "catalog_projection_bulk_item_failed",
-        "catalog_projection_bulk_partial_shards",
         "catalog_projection_bundle_invalid",
         "catalog_projection_capture_invalid",
         "catalog_projection_chunk_content_invalid",
@@ -383,7 +328,6 @@ _CATALOG_PROJECTION_CODES = frozenset(
         "catalog_projection_inventory_changed",
         "catalog_projection_inventory_incomplete",
         "catalog_projection_mapping_changed",
-        "catalog_projection_mapping_unconfirmed",
         "catalog_projection_partial_search",
         "catalog_projection_partial_shards",
         "catalog_projection_request_failed",
@@ -392,7 +336,6 @@ _CATALOG_PROJECTION_CODES = frozenset(
         "catalog_projection_transport_failed",
         "catalog_projection_vector_invalid",
         "catalog_projection_vector_mapping_invalid",
-        "catalog_projection_vectors_changed",
         "catalog_projection_vectors_incomplete",
     }
 )
@@ -803,14 +746,6 @@ def _diagnostic_argument(error):
     return candidate if type(candidate) is str else None
 
 
-def _valid_catalog_diagnostic(error, candidate):
-    if candidate != "catalog_admin_diagnostic_failed":
-        return True
-    from search.catalog.errors import valid_failure_record
-
-    return valid_failure_record(error.__dict__.get("catalog_diagnostic"))
-
-
 def _valid_slot_diagnostic(error, candidate):
     if candidate != "inference_recorded_slot_holds_gpu":
         return True
@@ -830,11 +765,7 @@ def _operator_error_code(error, command):
     if error_type is not canonical_type:
         return None
     candidate = _diagnostic_argument(error)
-    if (
-        candidate is None
-        or not _valid_catalog_diagnostic(error, candidate)
-        or not _valid_slot_diagnostic(error, candidate)
-    ):
+    if candidate is None or not _valid_slot_diagnostic(error, candidate):
         return None
     return candidate if candidate in codes else None
 
@@ -2176,8 +2107,6 @@ def _failure_report(error, command):
         report["error_code"] = error_code
         if command == "restore-product":
             report["install_complete"] = False
-        if error_code == "catalog_admin_diagnostic_failed":
-            report["catalog_diagnostic"] = error.__dict__["catalog_diagnostic"]
         if error_code == "inference_recorded_slot_holds_gpu":
             report["inference_slot_to_stop"] = error.__dict__[
                 "inference_slot_to_stop"

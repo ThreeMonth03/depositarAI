@@ -18,7 +18,7 @@ prerequisites, side effects and incomplete installer boundaries.
 | [local_status.py](local_status.py) | Local preparation/activation records and recovery reasons; never live service health |
 | [refresh.py](refresh.py) | Scheduled catalog refresh decisions: preflight, change limits and the per-run summary; `lifecycle.refresh_catalog` runs the existing steps |
 | [metadata/](metadata/sync.py) | Public source acquisition, bounded sync and metadata cache |
-| [documents/](documents/controller.py) | Selected CSV/PDF acquisition, private content/profile caches and isolated Fess extraction; no catalog activation |
+| [documents/](documents/controller.py) | Selected CSV/PDF acquisition, private content/profile caches and isolated resource extraction; no catalog activation |
 | [jobs/queue.py](jobs/queue.py), [profiles.py](jobs/profiles.py), [execution.py](jobs/execution.py) | Private Pueue submission and durable job state, frozen fixed profiles, and native command/evidence adapters; domain commands retain their locks and runtime authority |
 | [jobs/archive.py](jobs/archive.py), [sources.py](jobs/sources.py) | Archive one verified idle job and preserve a verified Git bundle before removing its owned source worktree; archived IDs retain their original evidence |
 | [metadata/storage.py](metadata/storage.py) | Metadata/catalog private receipt IO, with the existing 4 MiB record limit and `SyncError` contract |
@@ -42,12 +42,11 @@ prerequisites, side effects and incomplete installer boundaries.
 | [shared/](shared/private_io.py) | Private IO, bounded HTTP/JSON, process-pipe capture, source identity and runtime probes |
 
 The CLI loads a command's domain when dispatching it. Help and argument parsing
-do not import product configuration, Fess or deployment controllers. CLI tests
+do not import product configuration or deployment controllers. CLI tests
 import `search.operations.cli` directly; the launcher only locates the
 repository and invokes `main`.
 
-CLI and lifecycle orchestration depend on domain modules. Fess data/admin
-primitives live in [search/catalog](../catalog/README.md); this operations domain
+CLI and lifecycle orchestration depend on domain modules. Sealed bundle and embedding contracts live in [search/catalog](../catalog/README.md); this operations domain
 owns host preparation and runtime authority. Shared IO and metadata
 acquisition must not depend on deployment controllers. Deployment code such as
 [release/runtime.py](deployment/release/runtime.py) consumes verified catalog

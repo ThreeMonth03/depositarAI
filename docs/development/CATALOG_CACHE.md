@@ -1,7 +1,7 @@
 # Reuse catalog data across application releases
 
 `stage-catalog` can reuse a completed catalog after an application, frontend or
-gateway change. It retains the original catalog plan, images, vector journals
+gateway change. It retains the original catalog plan, images, build receipts
 and query identities. New application images and release receipts still belong
 to the current clean Git commit. For command/configuration details, use the
 [product CLI reference](PRODUCT_LIFECYCLE.md); for the first deployment, start
@@ -19,9 +19,8 @@ python3 scripts/depositarai.py --config /private/product.json prepare-query
 
 With identical metadata and compatible data-producing sources, preparation
 selects an existing complete slot instead of creating one for the new app
-commit. Import is skipped when its matching completion receipt exists. Completed
-vectors are reverified with `passes_this_invocation: 0`; no new vector helper,
-administrator token or journal is created. The stage result reports the current
+commit. The writer rechecks its completion receipt with
+`passes_this_invocation: 0`. The stage result reports the current
 `source_revision`, original `catalog_revision` and actual `catalog_reused` flag.
 
 The normal image, inference, release and gateway commands follow staging. Their
@@ -33,61 +32,20 @@ checkout path is not used to build or authenticate current application code.
 
 ## Reuse unchanged text after a metadata update
 
-Continue using the same private product configuration and state root. A changed
-snapshot or profile-set creates a fresh catalog and imports its metadata. Before
-the first vector pass, `build-vectors` looks for completed native-vector exports
-in retained catalogs. `stage-catalog` uses the same preparation flow.
-
-Reuse requires identical normalized document content and the same embedding
-model manifest, Fess sources and fixed chunking profile. The cache keeps native
-chunk text and vectors together, with their order and complete input verified.
-A changed document is regenerated in full by Fess; partial reuse within a changed
-document is outside this contract.
-
-Only the native chunk text, vectors and completion status are copied into the
-freshly imported document. Its dataset identity, permissions, conditions,
-resource provenance and other metadata come from the new catalog. The ordinary
-vector journal and query checks still run, including when every document was
-reused. Cache data never grants query or deployment authority.
-
-`prepare-query` publishes a private, immutable vector export after its normal
-completion checks. Later catalogs can use it while the source runtime is
-stopped. The source bundle, original query completion and joint text/vector
-digest remain part of its provenance. Retain these files together; do not edit
-or copy receipts to make a cache appear compatible. Missing exports are normal
-cache misses; a malformed published export fails explicitly.
-
-Query preparation and the following export each use one HTTP client with a
-600-second lifetime budget and a 20-second request cap. Before creating the
-export client, preparation rechecks the original source, runtime, peers and
-credentials; changed identities are rejected. These two budgets are not a
-1,200-second CLI deadline: preflight, CPU work, private-file IO and publication
-can add elapsed time. Work between a client's requests still consumes its
-remaining budget. A failed export retains completed query evidence and partial
-immutable records, but publishes no usable cache until its manifest is complete.
-Continuing a retained operation requires the normal source and resource admission.
-
-The first catalog built with this export contract generates its vectors
-normally. Pre-contract catalogs do not seed the new cache. Interrupted exports
-publish no manifest until their complete scan passes; repeating `prepare-query`
-can finish the derived export from the retained query evidence. A seeding
-interruption retains its intent and checks any already-applied updates before
-continuing. Once a vector pass has started, its existing journal governs resume
-and no additional documents are seeded.
-
-Exports consume additional private disk space. Records that exceed the fixed
-size limits are counted and omitted without truncating their arrays; their
-documents are generated normally in a later catalog. Removing an old export
-loses that reuse opportunity while leaving the source index intact. Keep
-original catalog data and completion evidence according to the retention policy.
+`prepare-query` publishes a private, verified vector export. The next
+`build-vectors` compares the exact ordered chunks for each unchanged text
+under the pinned embedding profile. A verified Fess-era export is eligible
+when the source evidence and current chunk boundaries agree. The completed
+build reports `reused_documents` and `computed_documents`.
+See [catalog build budgets and recovery](VECTOR_PASSES.md).
 
 ## Cache compatibility
 
 Reuse requires the full metadata bundle path, manifest digest and document
 count, plus compatible committed sources for:
 
-- Fess/OpenSearch/Ollama Compose configuration, bootstrap and image builds;
-- metadata generation, importer, vector journal and administrator image;
+- OpenSearch/Ollama Compose configuration, bootstrap and image builds;
+- metadata generation, native writer and analyzer inputs;
 - embedding model identity, chunk/vector recipe, projection, filters and ACL;
 - the original private security material and rendered Compose configuration.
 
@@ -98,15 +56,9 @@ bound. Source-boundary tests reject new unsealed external profile
 dependencies. Reusing a compatible catalog still requires validating its
 checkpoint and retained runtime evidence.
 
-Catalog preparation lives in `search/catalog/`: sealed bundles, Fess
-administration, inventory, import and vector work have separate owners. The
-importer runs `python3 -m search.catalog_admin`. `embedding.py` owns the fixed
-embedding model identity shared by vector jobs and runtime query embedding.
-`query.py` owns literal query normalization and limits, without IO.
-Runtime queries use `search/api/retrieval/index.py` and `pipeline.py` for
-OpenSearch lexical/vector retrieval and Haystack RRF.
-The admin/import/vector source closure, Docker COPY inputs and helper entrypoint
-belong to the data recipe. API retrieval code stays outside that admin closure, so
+The sealed bundle builder and shared embedding protocol live in
+`search/catalog/`. The catalog writer and runtime checks live in
+`search/operations/catalog/`. API retrieval code stays outside the data recipe, so
 a query change need not invalidate persisted data. Likewise,
 `search/planning/predicates.py` projects the condition fields and is a recipe
 input, while condition states and filters over those fields live in
@@ -119,9 +71,8 @@ current source or corrupted retained evidence is an error, not a cache hit.
 Keep the original source history; the product's Git bundle includes it.
 
 Only completed retained catalogs are selected automatically. A current commit's
-partial slot keeps its existing recovery rules, rather than silently switching
-to a different slot. Automatic selection is bounded by the existing slot and
-journal limits and never prunes old data.
+partial slot can resume its own build. Automatic selection observes the slot
+limit and leaves retirement to the operator.
 
 ## Catalog storage and bootstrap changes
 
@@ -133,7 +84,7 @@ reuse. Compose references that volume as external with `nocopy: true`; an
 existing volume is not adopted by name alone.
 
 Storage and bootstrap inputs belong to the catalog recipe. A change requires a
-new catalog slot, metadata import and vector generation. It does not itself
+new catalog slot and index build. It does not itself
 change the metadata builder: an intact sealed metadata bundle remains reusable
 when its builder sources and manifest still pass validation. Keep its original
 identity and snapshot rather than downloading the same source unnecessarily.
@@ -152,8 +103,8 @@ exact builder source closure, package initializers and catalog identity policy.
 The reader validates the manifest format, fixed policy and artifact integrity;
 product restore independently checks the builder digest against committed source.
 Changing these inputs changes the bundle and catalog recipe even if normalized
-documents are identical. Prepare a new catalog slot and import metadata. Compatible
-exports can seed unchanged document vectors; Fess generates the remainder.
+documents are identical. Prepare a new catalog slot and build its index. Compatible
+exports can seed unchanged document vectors. The builder embeds the remainder.
 An application-only change outside this closure can still use the normal reuse
 flow described above.
 
@@ -218,36 +169,14 @@ python3 scripts/depositarai.py --config /private/product.json prepare-index \
   --catalog-revision ORIGINAL_CATALOG_COMMIT
 python3 scripts/depositarai.py --config /private/product.json build-catalog-images
 python3 scripts/depositarai.py --config /private/product.json start-index
-python3 scripts/depositarai.py --config /private/product.json import-index
 python3 scripts/depositarai.py --config /private/product.json build-vectors
 python3 scripts/depositarai.py --config /private/product.json prepare-query
 ```
 
-`build-catalog-images` prepares the service images and catalog-admin helper,
-including their sealed receipts for this slot; it may build images. This is
-source-based preparation, not an archive-only installer. Volume initialization
-requires a verified local catalog-admin image and this slot's completed
-`admin-image.json` in addition to the three catalog service images.
-
-`start-index --prebuilt-images /private/package/catalog-images.json` is an
-alternative only after those admin prerequisites already exist and pass
-verification. That startup path does not build or pull missing images; it
-rejects absent or invalid admin evidence before writing startup intent. A
-package's three-service image receipt alone cannot cold-start a new catalog,
-and `restore-product` does not install images or restore runtime receipts.
-
-The explicit revision option requires the same source compatibility check; it
-does not permit an incompatible catalog. `stage-catalog --catalog-revision COMMIT`
-also supports this choice when using the normal image-staging flow.
-
-**Packages currently carry metadata, models and images, not built index
-snapshots.** A fresh host still imports metadata and builds vectors. Same-host
-reuse avoids repeating that work across compatible application commits.
-
-The current package does not automate index snapshot transfer. OpenSearch
-snapshot/restore would need a repository-enabled runtime profile and fresh
-restored-index validation; copying data directories or old host runtime receipts
-does not establish a restored catalog. See the [official snapshot documentation](https://docs.opensearch.org/latest/tuning-your-cluster/availability-and-recovery/snapshots/snapshot-restore/).
+`build-catalog-images` seals the two service image identities. The
+OpenSearch image also supplies the isolated volume ownership probe.
+Use the [product operations guide](../guide/operations.md) for restoration
+and activation of a packaged release.
 
 ## Keep development checks bounded
 

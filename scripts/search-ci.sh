@@ -76,8 +76,6 @@ shell_files=(
   scripts/ci/source-restore.sh
   scripts/bootstrap-catalog.sh
   scripts/search-lib.sh
-  deploy/docker/fess/entrypoint.sh
-  deploy/docker/fess/fess_healthcheck.sh
   scripts/test-search-api.sh
   scripts/search-web.sh
   scripts/test-search-web.sh
@@ -106,8 +104,6 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   search.tests.test_eligibility \
   search.tests.test_local_backend \
   search.tests.test_readiness \
-  search.tests.test_fess_catalog \
-  search.tests.test_token_cleanup \
   search.tests.test_temporal_spatial \
   search.tests.test_index_filters \
   search.tests.test_index \
@@ -199,18 +195,16 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   tests.unit.catalog.test_results \
   tests.unit.catalog.test_module_boundaries \
   tests.unit.catalog.test_safe_inputs \
-  tests.unit.catalog.test_vectors \
-  tests.unit.catalog.test_vector_inputs \
   tests.unit.operations.test_vector_inputs \
   tests.unit.catalog.test_chunks \
+  tests.unit.catalog.test_direct_writer \
   tests.unit.catalog.test_reuse \
   tests.unit.catalog.test_projection \
   tests.unit.catalog.test_access \
   tests.unit.catalog.test_transport \
   tests.unit.catalog.test_query \
+  tests.unit.catalog.test_legacy_query \
   tests.unit.catalog.test_client_lease \
-  search.tests.test_vector_pass \
-  search.tests.test_vector_journal \
   tests.unit.deployment.test_source_artifact \
   tests.unit.deployment.test_ci_gitleaks_install \
   tests.unit.deployment.test_composition \

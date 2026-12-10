@@ -30,12 +30,20 @@ from tests.unit.deployment.release.test_host import (
 
 @unittest.skipIf(os.geteuid() == 0, "gateway operator requires non-root")
 class GatewayPreparationTests(unittest.TestCase):
-    def setUp(self, *, native_public=False, edge_subnet=None, revision=None):
+    def setUp(
+        self,
+        *,
+        native_public=False,
+        edge_subnet=None,
+        source_repo=None,
+        revision=None,
+    ):
         temporary = tempfile.TemporaryDirectory(
             prefix="depositar-gateway-prepare-"
         )
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+        self.repo = source_repo or self.root
         self.config = replace(product(), state_root=self.root / "product")
         if native_public:
             key = self.root / "edge-key"
@@ -70,6 +78,12 @@ class GatewayPreparationTests(unittest.TestCase):
         self.proof["revision"] = self.revision
         self.lease = copy.deepcopy(self.values["lease"])
         self.lease["revision"] = self.revision
+        digest = "6" * 64
+        if source_repo is not None:
+            plan = gateway.source_bundle.committed_source_plan(
+                source_repo, self.revision
+            )
+            digest = plan["services"]["reranker"]["source_sha256"]
         self.compose = composition.render_composition(
             self.config,
             self.plan,
@@ -77,7 +91,7 @@ class GatewayPreparationTests(unittest.TestCase):
             self.revision,
             uid=os.geteuid(),
             gid=os.getegid(),
-            inference_source_sha256="6" * 64,
+            inference_source_sha256=digest,
         )["release"]
         for role, service in self.compose["services"].items():
             service["image"] = self.values["images"][role]["Id"]
@@ -127,25 +141,11 @@ class GatewayPreparationTests(unittest.TestCase):
                 os.close(parent)
             store.write("release-candidate.json", self.completed)
         self.addCleanup(mock.patch.stopall)
-        mock.patch.object(gateway.inference, "_source_revision").start()
-        mock.patch.object(
-            gateway.source_bundle,
-            "committed_source_plan",
-            return_value={
-                "revision": self.revision,
-                "services": {"reranker": {"source_sha256": "6" * 64}},
-            },
-        ).start()
-        mock.patch.object(
-            gateway.image_evidence,
-            "read_completed_images",
-            return_value={
-                "source_manifest_sha256": "e" * 64,
-                "images": {"web-nginx": self.proof},
-            },
-        ).start()
         self.docker = mock.Mock()
-        self.docker.inspect.return_value = self.values["gateway_image"]
+        if source_repo is None:
+            self.mock_source()
+        else:
+            self.stage_sources()
         mock.patch.object(
             gateway.runtime_docker, "Docker", return_value=self.docker
         ).start()
@@ -154,11 +154,6 @@ class GatewayPreparationTests(unittest.TestCase):
             gateway.runtime_docker,
             "project_inventory",
             return_value=([], set()),
-        ).start()
-        self.image_check = mock.patch.object(
-            gateway.source_bundle,
-            "validate_built_image",
-            return_value=self.proof,
         ).start()
         self.acceptance = mock.patch.object(
             gateway.release,
@@ -181,6 +176,31 @@ class GatewayPreparationTests(unittest.TestCase):
             ),
         ).start()
 
+    def mock_source(self):
+        mock.patch.object(gateway.inference, "_source_revision").start()
+        mock.patch.object(
+            gateway.source_bundle,
+            "committed_source_plan",
+            return_value={
+                "revision": self.revision,
+                "services": {"reranker": {"source_sha256": "6" * 64}},
+            },
+        ).start()
+        mock.patch.object(
+            gateway.image_evidence,
+            "read_completed_images",
+            return_value={
+                "source_manifest_sha256": "e" * 64,
+                "images": {"web-nginx": self.proof},
+            },
+        ).start()
+        self.docker.inspect.return_value = self.values["gateway_image"]
+        self.image_check = mock.patch.object(
+            gateway.source_bundle,
+            "validate_built_image",
+            return_value=self.proof,
+        ).start()
+
     def prepare(self):
         with locked_state(self.config) as store:
             return gateway.prepare_gateway(
@@ -188,7 +208,7 @@ class GatewayPreparationTests(unittest.TestCase):
                 store,
                 self.revision,
                 self.plan,
-                repo_root=self.root,
+                repo_root=self.repo,
             )
 
     def test_candidate_publishes_only_after_release_reverification(

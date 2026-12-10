@@ -3,7 +3,7 @@
 set -euo pipefail
 
 if [[ "$#" -ne 2 ]]; then
-  echo 'Usage: runtime-imports.sh IMAGE {conversation|web|reranker|catalog-admin}' >&2
+  echo 'Usage: runtime-imports.sh IMAGE {conversation|web|reranker}' >&2
   exit 64
 fi
 
@@ -14,7 +14,7 @@ if [[ -z "$image" || "$image" == -* ]]; then
   exit 64
 fi
 case "$role" in
-  conversation|web|catalog-admin) interpreter='/usr/local/bin/python' ;;
+  conversation|web) interpreter='/usr/local/bin/python' ;;
   reranker) interpreter='/opt/conda/bin/python' ;;
   *)
     echo 'Error: unsupported runtime import role.' >&2
@@ -51,10 +51,9 @@ roles = {
         "search.operations.shared.private_io",
     ),
     "reranker": ("search.reranker.server",),
-    "catalog-admin": ("search.catalog_admin",),
 }
 role = sys.argv[1]
-package_root = "/opt/depositar-search" if role == "catalog-admin" else "/app"
+package_root = "/app"
 search_root = Path(package_root) / "search"
 assert not any(Path("/dev").glob("nvidia*")), "GPU exposed to CPU-only import probe"
 assert search_root.is_dir() and not search_root.is_symlink(), "missing image package"
@@ -132,15 +131,9 @@ if role == "web":
             in {"__init__.py", "contract.py"}
         ), "reranker runtime in web image"
 
-if role == "catalog-admin":
-    for relative in ("api", "web", "catalog/query.py", "catalog/client.py"):
-        path = search_root / relative
-        assert not (path.exists() or path.is_symlink()), "query code in admin image"
-
 sys.path.insert(0, package_root)
 importlib.import_module("search.serialization")
-if role != "catalog-admin":
-    importlib.import_module("search.secrets")
+importlib.import_module("search.secrets")
 for name in roles[role]:
     importlib.import_module(name)
 

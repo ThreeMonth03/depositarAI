@@ -21,10 +21,8 @@ from unittest.mock import patch
 
 from search.operations import cli, lifecycle
 from search.operations.catalog import (
-    chunks,
     execution,
     policy,
-    reuse,
     volume_policy,
 )
 from search.operations.config import ProductConfig
@@ -1130,6 +1128,12 @@ class CatalogStopTests(unittest.TestCase):
         victim = self.retirement_batch()
         root = self.path("catalogs", victim)
         original = (root / "volume.json").read_bytes()
+        intents = root / "write-intents"
+        intents.mkdir(mode=0o700)
+        pending = intents / ("a" * 64 + ".json")
+        pending.write_text('{"pending":{"content":["fixture"],"vector":[1]}}')
+        pending.chmod(0o600)
+        os.link(pending, intents / (".record-" + "b" * 32))
         report = self.retire()
         self.assertEqual("catalogs_retired", report["status"])
         (result,) = report["retired"]
@@ -1144,8 +1148,53 @@ class CatalogStopTests(unittest.TestCase):
         self.assertEqual(
             ["manifest.json"], os.listdir(archived / "vector-cache")
         )
+        self.assertEqual([], os.listdir(archived / "write-intents"))
         self.assertFalse(self.path(CATALOG_RETIREMENT).exists())
         self.assertEqual([], self.retire()["retired"])
+
+    def test_retirement_rejects_nonprivate_write_intent_before_mutation(self):
+        for interrupted_at in (None, "_move", "_remove_volume"):
+            with self.subTest(interrupted_at=interrupted_at):
+                self.fresh()
+                victim = self.retirement_batch()
+                root = self.path("catalogs", victim)
+                journal = self.path(CATALOG_RETIREMENT)
+                name = "write-intents/" + "a" * 64 + ".json"
+                self.write(
+                    f"catalogs/{victim}/{name}",
+                    {"pending": {"content": ["fixture"], "vector": [1]}},
+                )
+                if interrupted_at is not None:
+                    with (
+                        patch.object(
+                            catalog_retire, interrupted_at, side_effect=OSError
+                        ),
+                        self.assertRaisesRegex(
+                            ValueError, "catalog_retire_invalid"
+                        ),
+                    ):
+                        self.retire()
+                if interrupted_at == "_remove_volume":
+                    archive = json.loads(journal.read_bytes())["archive"]
+                    root = self.path(catalog_retire.ARCHIVE, archive)
+                pending = root / name
+                pending.chmod(0o644)
+
+                for dry_run in (True, False):
+                    with (
+                        self.subTest(dry_run=dry_run),
+                        self.assertRaisesRegex(
+                            ValueError, "catalog_retire_invalid"
+                        ),
+                    ):
+                        self.retire(dry_run=dry_run)
+                    self.assertTrue(pending.is_file())
+                    self.assertIn(
+                        project(victim) + "-index", self.docker.volumes
+                    )
+                    self.assertEqual(
+                        interrupted_at is not None, journal.exists()
+                    )
 
     def test_retirement_resumes_after_volume_removal_fails(self):
         victim = self.retirement_batch()
@@ -1255,6 +1304,21 @@ class CatalogStopTests(unittest.TestCase):
                     self.fail(
                         "retirement must finish before another product write"
                     )
+
+    def test_stopped_legacy_v7_retires_without_query_checks(self):
+        victim = self.retirement_batch(legacy=True)
+        self.write(
+            "catalogs/" + victim + "/query-access/ready.json",
+            {
+                "identity": {"projection_schema": "time-format-v7"},
+            },
+        )
+        with patch(
+            "search.operations.catalog.query.read_authority",
+            side_effect=AssertionError("stopped slot has no query authority"),
+        ):
+            self.stop(victim)
+            self.assertEqual(victim, self.retire()["retired"][0]["slot"])
 
     def test_retirement_keeps_legacy_runtime_remnants(self):
         victim = self.retirement_batch(legacy=True)
@@ -1629,82 +1693,6 @@ class CatalogStopTests(unittest.TestCase):
                 self.retire()
         self.assertIn(volume, self.docker.volumes)
         self.assertTrue(self.path(CATALOG_RETIREMENT).exists())
-
-    def test_zero_pass_checkpoint_resumes_with_retained_donor(self):
-        donor = self.retirement_batch()
-        candidate = self.add_retirement_slot(4, stopped=False)
-        root = self.path("catalogs", candidate)
-        donor_root = self.path("catalogs", donor)
-        cache = donor_root / "vector-cache"
-        manifest = cache / "manifest.json"
-        vectors = [{"vector": [0.5] * chunks.DIMENSIONS}]
-        native = {"content": ["text"], "content_chunk_vector": vectors}
-        record = reuse._record("text", ["text"], vectors)
-        digest = execution.digest_record(record)
-        entry = {
-            "dataset_id": "old",
-            "record_sha256": digest,
-            "content_sha256": record["content_sha256"],
-            "vectors_sha256": chunks.digest(native),
-        }
-        exported = json.loads(manifest.read_bytes())
-        (cache / ("f" * 64 + ".json")).unlink()
-        manifest.unlink()
-        reuse._write(cache / (digest + ".json"), record, immutable=True)
-        manifest_sha = reuse._write(
-            manifest, {**exported, "entries": [entry]}, immutable=True
-        )
-        plan = json.loads((root / "plan.json").read_bytes())
-        target = {
-            key: plan[key]
-            for key in (
-                "project",
-                "revision",
-                "bundle_id",
-                "manifest_sha256",
-                "compose_sha256",
-                "security_material_sha256",
-            )
-        }
-        base = {"schema_version": 1, "target": target}
-        hit = {
-            "dataset_id": "new",
-            "source_slot": donor,
-            "source_dataset_id": "old",
-            "source_manifest_sha256": manifest_sha,
-            "record_sha256": entry["record_sha256"],
-        }
-        directory = root / "vector-reuse"
-        self.write(
-            f"catalogs/{candidate}/vector-reuse/started.json",
-            {**base, "metadata_sha256": {"new": "c" * 64}, "hits": [hit]},
-        )
-        self.write(
-            f"catalogs/{candidate}/vector-reuse/complete.json",
-            {"status": "seeded"},
-        )
-        report = self.retire()
-        self.assertIn(
-            {"slot": donor, "reason": "vector_donor"},
-            [
-                {k: row[k] for k in ("slot", "reason")}
-                for row in report["kept"]
-            ],
-        )
-        intent, _ = reuse._started_intent(directory, base, {}, {"new": {}}, [])
-        sources = [
-            {
-                "root": donor_root,
-                "manifest": {"entries": [entry]},
-                "manifest_sha256": manifest_sha,
-            }
-        ]
-        self.assertEqual(
-            {**native, "content_chunk_status": "done"},
-            reuse._donor_record(sources, intent["hits"][0], "text"),
-        )
-        self.stop(candidate)
-        self.assertIn(donor, [row["slot"] for row in self.retire()["retired"]])
 
     def test_retirement_refuses_an_unbound_active_record(self):
         victim = self.retirement_batch()

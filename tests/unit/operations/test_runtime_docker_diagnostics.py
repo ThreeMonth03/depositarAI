@@ -318,8 +318,6 @@ class RuntimeDockerDiagnosticTests(unittest.TestCase):
             "prepare-query",
             "prepare-index",
             "start-index",
-            "import-index",
-            "reconcile-index",
             "package-product",
         ):
             with self.subTest(command=command):

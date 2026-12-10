@@ -41,7 +41,7 @@ class PythonLintGateTests(unittest.TestCase):
             shutil.copyfile(ROOT / relative, destination)
         (self.root / "deploy/docker").mkdir(parents=True)
         signatures = {
-            "search/catalog/transport.py": "fp, message, new_url",
+            "search/catalog/build/normalize.py": "attrs",
             "search/operations/metadata/source.py": (
                 "req, fp, code, msg, newurl"
             ),

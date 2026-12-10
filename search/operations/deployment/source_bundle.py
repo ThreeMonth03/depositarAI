@@ -88,7 +88,7 @@ CATALOG_QUERY = _paths(
     "__init__.py errors.py formats.py policy.py query.py resources.py",
 )
 CATALOG_RETRIEVAL = _paths(
-    "search/catalog/", "bundle.py codec.py embedding.py"
+    "search/catalog/", "bundle.py codec.py embedding.py index_name.py"
 )
 WEB_CONTRACT = (
     _paths("search/", "__init__.py serialization.py secrets.py")
@@ -189,10 +189,10 @@ API_PATTERNS = (
 RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
-        "dockerfile_sha256": "c48e55a312a14b1bd2e45aded124c2b2"
-        "b9d529fdbe0eab2afccaa9b3972b8ea5",
-        "dockerignore_sha256": "a00f28e1a11868fef9d57be5b3ecf"
-        "8e060116cfceae88b02296f3cff838a8747",
+        "dockerfile_sha256": "7f942782ff3cb9ccca272b236913e20e"
+        "bfa1369ba188f91b126b79f52681e737",
+        "dockerignore_sha256": "4f1b37bf5efd9bb895abacdcc42d63ac"
+        "8b7be860058542f2f6e6ff44815d50f4",
         "bases": (PYTHON_BASE,),
         "inputs": COMMON
         | HTTP

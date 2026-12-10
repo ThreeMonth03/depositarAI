@@ -14,13 +14,9 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from search.catalog.bundle import CatalogBundle
-from search.catalog.errors import BundleError
-from search.catalog import errors as catalog
 from search.operations import doctor, lifecycle, model_volume
 from search.operations import state as product_state
 from search.operations.catalog import commands, execution, runtime
-from search.operations.catalog.administration import _admin_failure_diagnostic
 from search.operations.catalog.policy import (
     _duration,
     _memory_bytes,
@@ -66,7 +62,6 @@ class CatalogRuntimeTests(unittest.TestCase):
                     interval="20s",
                     timeout="10s" if name == "ollama-embedding" else "5s",
                     start_period={
-                        "fess-search": "2m0s",
                         "opensearch-search": "1m30s",
                         "ollama-embedding": "30s",
                     }[name],
@@ -221,13 +216,12 @@ class CatalogRuntimeTests(unittest.TestCase):
         tag = argv[argv.index("--tag") + 1]
         service = next(
             name
-            for name in (*runtime.SERVICES, "catalog-admin")
+            for name in runtime.SERVICES
             if tag.endswith("-" + name + ":1")
         )
         if service == self.build_failure_service:
             return self.completed(argv, code=1, stderr="private build failure")
         number = {
-            "fess-search": "1",
             "opensearch-search": "2",
             "catalog-admin": "3",
         }[service]
@@ -242,19 +236,8 @@ class CatalogRuntimeTests(unittest.TestCase):
             "Id": image_id,
             "Config": {"Labels": labels, "Cmd": None, "Entrypoint": None},
         }
-        if service == "catalog-admin":
-            image["Config"]["Entrypoint"] = [
-                "python3",
-                "-E",
-                "-s",
-                "-B",
-                "-u",
-                "-m",
-                "search.catalog_admin",
-            ]
-            image["Config"]["WorkingDir"] = "/opt/depositar-search"
         self.images[tag] = self.images[image_id] = image
-        if service == "fess-search" and self.after_build_mutation:
+        if service == "opensearch-search" and self.after_build_mutation:
             self.after_build_mutation()
         return self.completed(argv)
 
@@ -314,57 +297,6 @@ class CatalogRuntimeTests(unittest.TestCase):
     def network_inspect_command(self, argv, timeout):
         return self.completed(argv, [self.network])
 
-    def create_command(self, argv, timeout):
-        self.create_helper(argv)
-        if self.helper_mutation:
-            self.helper_mutation(self.helpers["d" * 64])
-        return self.completed(argv, "d" * 64 + "\n")
-
-    def start_attach_command(self, argv, timeout):
-        row = self.helpers[argv[-1]]
-        if self.helper_timeout:
-            row["State"] = {"Status": "running", "Running": True}
-            raise subprocess.TimeoutExpired(argv, timeout)
-        row["State"] = {
-            "Status": "exited",
-            "Running": False,
-            "ExitCode": self.helper_exit,
-        }
-        operation = row["Config"]["Labels"][
-            runtime.LABEL_PREFIX + "admin-operation"
-        ]
-        self.assertEqual(840 if operation == "import" else 420, timeout)
-        report = {
-            "schema_version": 1,
-            "status": "imported"
-            if operation == "import"
-            else "reconciled-active",
-            "bundle_id": self.fixture.bundle["bundle_id"],
-            "manifest_sha256": self.plan["manifest_sha256"],
-            "document_count": 1,
-            "batch_count": 1 if operation == "import" else 0,
-            "elapsed_seconds": 0.5,
-            "inventory_verified": True,
-        }
-        if self.helper_report_mutation:
-            self.helper_report_mutation(report)
-        outcome = self.completed(
-            argv,
-            json.dumps(report) + "\n",
-            code=self.helper_exit,
-            stderr="private failure" if self.helper_exit else "",
-        )
-        if self.helper_outcome_mutation:
-            self.helper_outcome_mutation(outcome)
-        return outcome
-
-    def remove_command(self, argv, timeout):
-        if self.cleanup_timeout:
-            raise subprocess.TimeoutExpired(argv, timeout)
-        self.assertEqual(3, len(argv))
-        del self.helpers[argv[2]]
-        return self.completed(argv)
-
     docker_commands = {
         "volume": volume_command,
         "run": volume_command,
@@ -374,9 +306,6 @@ class CatalogRuntimeTests(unittest.TestCase):
         "ps": ps_command,
         "inspect": inspect_command,
         ("network", "inspect"): network_inspect_command,
-        "create": create_command,
-        ("start", "--attach"): start_attach_command,
-        "rm": remove_command,
     }
 
     def create_services(self):
@@ -496,9 +425,11 @@ class CatalogRuntimeTests(unittest.TestCase):
                         }
                         for key, entry in expected.get("ulimits", {}).items()
                     ],
-                    "NetworkMode": "container:" + ids["fess-search"]
-                    if name == "ollama-embedding"
-                    else network,
+                    "NetworkMode": (
+                        "container:" + ids["opensearch-search"]
+                        if name == "ollama-embedding"
+                        else network
+                    ),
                 },
                 "Mounts": mounts,
                 "State": {"Running": True, "Health": {"Status": "healthy"}},
@@ -514,159 +445,13 @@ class CatalogRuntimeTests(unittest.TestCase):
             "Name": network,
             "Internal": True,
             "Attachable": False,
-            "Containers": {
-                ids[name]: {} for name in ("fess-search", "opensearch-search")
-            },
+            "Containers": {ids["opensearch-search"]: {}},
             "Labels": {"com.docker.compose.project": self.plan["project"]},
         }
 
-    def create_helper(self, argv):
-        labels = dict(
-            argv[index + 1].split("=", 1)
-            for index, argument in enumerate(argv)
-            if argument == "--label"
-        )
-        image = next(
-            argument
-            for argument in argv
-            if runtime.IMAGE_ID.fullmatch(argument)
-        )
-        mounts = []
-        for index, argument in enumerate(argv):
-            if argument == "--mount":
-                options = argv[index + 1].split(",")
-                fields = dict(
-                    entry.split("=", 1) for entry in options if "=" in entry
-                )
-                mounts.append(
-                    {
-                        "Type": fields["type"],
-                        "Source": fields["src"],
-                        "Destination": fields["dst"],
-                        "RW": "readonly" not in options,
-                    }
-                )
-        command = argv[argv.index(image) + 1 :]
-        bundle_target = Path(command[command.index("--bundle") + 1])
-        bundle_mount = next(
-            mount
-            for mount in mounts
-            if mount["Destination"] == str(bundle_target)
-        )
-        helper_roots = self.fixture.root / "helper-roots"
-        helper_roots.mkdir(mode=0o700, exist_ok=True)
-        container_root = (
-            helper_roots / labels[runtime.LABEL_PREFIX + "admin-run"]
-        )
-        container_root.mkdir(mode=0o700)
-        mounted_bundle = container_root / bundle_target.relative_to("/")
-        mounted_bundle.parent.mkdir(mode=0o700, exist_ok=True)
-        shutil.copytree(bundle_mount["Source"], mounted_bundle)
-        # Model the actual mount/argv together and run the real loader before
-        # returning any canned import result. /catalog alone must not pass.
-        loaded = CatalogBundle.load(
-            mounted_bundle,
-            expected_manifest_sha256=command[
-                command.index("--manifest-sha256") + 1
-            ],
-        )
-        self.helper_bundle_loads.append((bundle_target, bundle_mount, loaded))
-        self.helpers["d" * 64] = {
-            "Id": "d" * 64,
-            "Image": image,
-            "Config": {
-                "User": f"{os.geteuid()}:{os.getegid()}",
-                "Env": [
-                    "NVIDIA_VISIBLE_DEVICES=void",
-                    "CUDA_VISIBLE_DEVICES=",
-                ],
-                "Labels": labels,
-                "Entrypoint": [
-                    "python3",
-                    "-E",
-                    "-s",
-                    "-B",
-                    "-u",
-                    "-m",
-                    "search.catalog_admin",
-                ],
-                "WorkingDir": "/opt/depositar-search",
-                "Cmd": command,
-            },
-            "HostConfig": {
-                "Runtime": "runc",
-                "ReadonlyRootfs": True,
-                "CapDrop": ["ALL"],
-                "SecurityOpt": ["no-new-privileges:true"],
-                "Init": True,
-                "NanoCpus": 10**9,
-                "Memory": 1024**3,
-                "MemorySwap": 1024**3,
-                "PidsLimit": 64,
-                "RestartPolicy": {"Name": "no"},
-                "LogConfig": {"Type": "none"},
-                "Ulimits": [{"Name": "nofile", "Soft": 1024, "Hard": 1024}],
-                "Tmpfs": {
-                    "/tmp": argv[argv.index("--tmpfs") + 1].split(":", 1)[1]
-                },
-                "NetworkMode": argv[argv.index("--network") + 1],
-            },
-            "Mounts": mounts,
-            "State": {"Status": "created", "Running": False},
-            "NetworkSettings": {"Networks": {}},
-        }
-
-    def prebuilt_admin_image(self):
-        if (self.root / "admin-image.json").exists():
-            return
-        context = {"plan": self.plan, "repo": ROOT, "runner": self.runner}
-        sources = {
-            name: hashlib.sha256(
-                execution.sealed_source(context, name)
-            ).hexdigest()
-            for name in runtime.administration.ADMIN_FILES
-        }
-        labels = execution.image_labels(
-            {"plan": self.plan},
-            "catalog-admin",
-            sources,
-            runtime.administration.ADMIN_BASE,
-        )
-        image_id = "sha256:" + "3" * 64
-        reference = self.plan["project"] + "-catalog-admin:1"
-        self.images[reference] = self.images[image_id] = {
-            "Id": image_id,
-            "Config": {
-                "Labels": labels,
-                "Entrypoint": [
-                    "python3",
-                    "-E",
-                    "-s",
-                    "-B",
-                    "-u",
-                    "-m",
-                    "search.catalog_admin",
-                ],
-                "WorkingDir": "/opt/depositar-search",
-                "Cmd": None,
-            },
-        }
-        execution.write_record(
-            self.root,
-            "admin-image.json",
-            {
-                "image_id": image_id,
-                "reference": reference,
-                "labels": labels,
-                "sources": sources,
-            },
-        )
-
-    def prebuilt_receipt(self, *, admin_image=True):
-        if admin_image:
-            self.prebuilt_admin_image()
+    def prebuilt_receipt(self):
         images = {}
-        for name, number in (("opensearch-search", "2"), ("fess-search", "1")):
+        for name, number in (("opensearch-search", "2"),):
             sources = {
                 path: self.plan["source_sha256"][path]
                 for path in execution.service_sources(name)
@@ -730,20 +515,10 @@ class CatalogRuntimeTests(unittest.TestCase):
             runner=self.runner,
         )
 
-    def admin(self, operation):
-        return runtime.admin(
-            self.fixture.config,
-            self.plan,
-            repo_root=ROOT,
-            operation=operation,
-            runner=self.runner,
-        )
-
     def test_cross_commit_context_and_start_keep_origin_receipts(
         self,
     ):
         receipt = self.start()
-        self.admin("import")
         before = {
             path: path.read_bytes()
             for path in self.root.rglob("*")
@@ -768,7 +543,6 @@ class CatalogRuntimeTests(unittest.TestCase):
                 for argv, _ in self.calls[previous_calls:]
             )
         )
-        self.assertEqual(1, len(self.helper_bundle_loads))
         self.assertEqual(1, sum("up" in argv for argv, _ in self.calls))
 
     def test_cross_commit_runtime_reuse_rejects_actual_resource_and_peer_drift(
@@ -828,7 +602,7 @@ class CatalogRuntimeTests(unittest.TestCase):
     def test_cross_commit_recipe_change_cannot_reuse_existing_runtime(self):
         self.start()
         self.source_revision = "b" * 40
-        relative = "deploy/config/fess/scheduled_job.bulk"
+        relative = "search/operations/catalog/schema.py"
         self.fixture.original_sources[(REVISION, relative)] = (
             ROOT / relative
         ).read_text() + "\n# Different catalog recipe\n"
@@ -852,24 +626,6 @@ class CatalogRuntimeTests(unittest.TestCase):
         with execution.operation_lock(context):
             observed, _images = execution.require_runtime(context)
         self.assertEqual("running", observed["status"])
-
-    def test_start_and_import_share_default_context_runner(self):
-        runner = self.runner
-        with patch.object(
-            commands, "default_runner", return_value=runner
-        ) as factory:
-            started = runtime.start(
-                self.fixture.config, self.plan, repo_root=ROOT
-            )
-            imported = runtime.admin(
-                self.fixture.config,
-                self.plan,
-                repo_root=ROOT,
-                operation="import",
-            )
-        self.assertEqual(2, factory.call_count)
-        self.assertEqual("running", started["status"])
-        self.assertEqual("imported", imported["result"]["status"])
 
     def test_noncallable_context_runner_rejected_before_source_or_docker(self):
         self.calls.clear()
@@ -902,7 +658,7 @@ class CatalogRuntimeTests(unittest.TestCase):
         self.assertIs(context["runner"], runner)
         self.assertEqual("running", observed["status"])
 
-    def test_start_proves_three_cpu_services_and_no_active_switch(self):
+    def test_start_proves_two_cpu_services_and_no_active_switch(self):
         receipt = self.start()
         self.assertEqual("running", receipt["status"])
         self.assertFalse(receipt["active_changed"])
@@ -969,7 +725,7 @@ class CatalogRuntimeTests(unittest.TestCase):
             for path in self.root.rglob("*.json")
         }
         self.calls.clear()
-        for index in range(3):
+        for index in range(len(self.containers)):
             for state in (
                 {"Running": False},
                 {"Health": {"Status": "unhealthy"}},
@@ -1065,7 +821,7 @@ class CatalogRuntimeTests(unittest.TestCase):
                     row
                     for row in self.containers
                     if row["Config"]["Labels"]["com.docker.compose.service"]
-                    == "fess-search"
+                    == "opensearch-search"
                 )
                 previous = fess["Id"]
                 fess["Id"] = "f" * 64
@@ -1186,36 +942,6 @@ class CatalogRuntimeTests(unittest.TestCase):
         self.assertFalse(any(self.root.glob("build-*")))
         self.assertFalse(any(self.root.glob("image-*.iid")))
 
-    def test_invalid_prebuilt_admin_image_rejects_before_start_intent(
-        self,
-    ):
-        prebuilt = self.prebuilt_receipt(admin_image=False)
-        for changed in (False, True):
-            with self.subTest(changed=changed):
-                if changed:
-                    self.prebuilt_admin_image()
-                    image = self.images["sha256:" + "3" * 64]
-                    image["Config"]["Labels"][
-                        runtime.LABEL_PREFIX + "revision"
-                    ] = "9" * 40
-                self.calls.clear()
-                with self.assertRaisesRegex(
-                    ValueError,
-                    "admin_image_evidence_missing|source_labels_changed",
-                ):
-                    self.start(prebuilt_images=prebuilt)
-                self.assertFalse((self.root / "start-started.json").exists())
-                self.assertFalse((self.root / "start-failure.json").exists())
-                self.assertFalse((self.root / "volume-started.json").exists())
-                self.assertFalse(self.volume.calls)
-                self.assertFalse(
-                    any(
-                        argv[0] == "docker"
-                        and argv[1] in {"build", "pull", "compose"}
-                        for argv, _ in self.calls
-                    )
-                )
-
     def test_image_stage_builds_and_reverifies_without_starting_or_switching(
         self,
     ):
@@ -1225,9 +951,6 @@ class CatalogRuntimeTests(unittest.TestCase):
         self.assertIs(result["active_changed"], False)
         self.assertEqual(runtime.SERVICES, set(result["images"]))
         self.assertEqual(
-            "sha256:" + "3" * 64, result["admin_image"]["image_id"]
-        )
-        self.assertEqual(
             result,
             json.loads((self.root / "image-stage-complete.json").read_text()),
         )
@@ -1235,11 +958,10 @@ class CatalogRuntimeTests(unittest.TestCase):
             "image-stage-started.json",
             "image-stage-complete.json",
             "images.json",
-            "admin-image.json",
         ):
             self.assertEqual(0o600, (self.root / name).stat().st_mode & 0o777)
         self.assertEqual(
-            3, sum(argv[:2] == ["docker", "build"] for argv, _ in self.calls)
+            1, sum(argv[:2] == ["docker", "build"] for argv, _ in self.calls)
         )
         self.assertFalse(
             any(
@@ -1292,40 +1014,11 @@ class CatalogRuntimeTests(unittest.TestCase):
         # services_started=False records the stage operation, even after start.
         self.assertIs(staged["services_started"], False)
 
-    def test_failed_admin_image_stage_cannot_retry_or_be_bypassed_by_start(
-        self,
-    ):
-        self.build_failure_service = "catalog-admin"
-        with self.assertRaisesRegex(commands.BackendError, "command failed"):
-            self.stage_images()
-        self.assertTrue((self.root / "image-stage-started.json").exists())
-        self.assertTrue((self.root / "images.json").exists())
-        self.assertFalse((self.root / "admin-image.json").exists())
-        self.assertFalse((self.root / "image-stage-complete.json").exists())
-        self.build_failure_service = None
-        self.calls.clear()
-        with self.assertRaisesRegex(ValueError, "explicit_recovery"):
-            self.stage_images()
-        with self.assertRaisesRegex(ValueError, "explicit_recovery"):
-            self.start()
-        with self.assertRaisesRegex(ValueError, "explicit_recovery"):
-            self.start(prebuilt_images=self.prebuilt_receipt())
-        self.assertFalse((self.root / "start-started.json").exists())
-        self.assertFalse(
-            any(
-                argv[1]
-                in {"build", "pull", "compose", "create", "start", "rm"}
-                for argv, _ in self.calls
-                if argv[0] == "docker"
-            )
-        )
-
     def test_image_stage_rejects_unknown_build_evidence_before_intent(self):
         for name in (
             "images.json",
-            "admin-image.json",
-            "build-fess-search",
-            "image-fess-search.iid",
+            "build-opensearch-search",
+            "image-opensearch-search.iid",
         ):
             path = self.root / name
             path.write_text("unreviewed evidence\n")
@@ -1341,22 +1034,11 @@ class CatalogRuntimeTests(unittest.TestCase):
             self.stage_images()
         self.assertFalse((self.root / "image-stage-started.json").exists())
 
-    def test_image_stage_does_not_adopt_orphan_service_or_helper_containers(
-        self,
-    ):
-        for helper in (False, True):
-            if helper:
-                self.helpers["d" * 64] = {}
-            else:
-                self.containers = [{"Id": "a" * 64}]
-            with (
-                self.subTest(helper=helper),
-                self.assertRaisesRegex(ValueError, "fresh_prepared_slot"),
-            ):
-                self.stage_images()
-            self.assertFalse((self.root / "image-stage-started.json").exists())
-            self.containers.clear()
-            self.helpers.clear()
+    def test_image_stage_does_not_adopt_orphan_service_containers(self):
+        self.containers = [{"Id": "a" * 64}]
+        with self.assertRaisesRegex(ValueError, "fresh_prepared_slot"):
+            self.stage_images()
+        self.assertFalse((self.root / "image-stage-started.json").exists())
 
     def test_image_stage_receipt_mutations_are_rejected_without_rebuilding(
         self,
@@ -1368,11 +1050,8 @@ class CatalogRuntimeTests(unittest.TestCase):
             lambda value: value.update(active_changed=0),
             lambda value: value.update(revision="9" * 40),
             lambda value: value.update(extra=True),
-            lambda value: value["images"]["fess-search"].update(
+            lambda value: value["images"]["opensearch-search"].update(
                 image_id="sha256:" + "9" * 64
-            ),
-            lambda value: value["admin_image"].update(
-                reference="unreviewed:1"
             ),
         ):
             changed = copy.deepcopy(result)
@@ -1399,35 +1078,7 @@ class CatalogRuntimeTests(unittest.TestCase):
             self.start()
         self.assertFalse((self.root / "start-started.json").exists())
         self.assertEqual(
-            3, sum(argv[:2] == ["docker", "build"] for argv, _ in self.calls)
-        )
-
-    def test_image_stage_reuse_requires_actual_images_and_admin_evidence(self):
-        staged = self.stage_images()
-        self.calls.clear()
-        fess = staged["images"]["fess-search"]
-        original = self.images.pop(fess["reference"])
-        with self.assertRaisesRegex(commands.BackendError, "command failed"):
-            self.stage_images()
-        self.images[fess["reference"]] = original
-        admin = staged["admin_image"]
-        image = self.images[admin["image_id"]]
-        image["Config"]["Labels"][runtime.LABEL_PREFIX + "revision"] = "9" * 40
-        with self.assertRaisesRegex(ValueError, "source_labels_changed"):
-            self.stage_images()
-        image["Config"]["Labels"] = copy.deepcopy(admin["labels"])
-        (self.root / "admin-image.json").unlink()
-        with self.assertRaisesRegex(
-            ValueError, "admin_image_evidence_missing"
-        ):
-            self.stage_images()
-        self.assertFalse(
-            any(
-                argv[1]
-                in {"build", "pull", "tag", "compose", "create", "start"}
-                for argv, _ in self.calls
-                if argv[0] == "docker"
-            )
+            1, sum(argv[:2] == ["docker", "build"] for argv, _ in self.calls)
         )
 
     def test_invalid_prebuilt_source_or_shape_is_rejected_before_intent(self):
@@ -1437,14 +1088,17 @@ class CatalogRuntimeTests(unittest.TestCase):
             lambda value: value.update(project="different-project"),
             lambda value: value.update(schema_version=True),
             lambda value: value.update(extra=True),
-            lambda value: value["images"].pop("fess-search"),
-            lambda value: value["images"]["fess-search"].update(
+            lambda value: value["images"].pop("opensearch-search"),
+            lambda value: value["images"]["opensearch-search"].update(
                 image_id="mutable:tag"
             ),
-            lambda value: value["images"]["fess-search"]["sources"].update(
+            lambda value: value["images"]["opensearch-search"][
+                "sources"
+            ].update(
                 {
-                    next(iter(value["images"]["fess-search"]["sources"])): "0"
-                    * 64
+                    next(
+                        iter(value["images"]["opensearch-search"]["sources"])
+                    ): "0" * 64
                 }
             ),
         )
@@ -1463,7 +1117,7 @@ class CatalogRuntimeTests(unittest.TestCase):
 
     def test_prebuilt_missing_image_has_no_build_or_pull_fallback(self):
         prebuilt = self.prebuilt_receipt()
-        reference = prebuilt["images"]["fess-search"]["reference"]
+        reference = prebuilt["images"]["opensearch-search"]["reference"]
         del self.images[reference]
         with self.assertRaisesRegex(commands.BackendError, "command failed"):
             self.start(prebuilt_images=prebuilt)
@@ -1481,7 +1135,7 @@ class CatalogRuntimeTests(unittest.TestCase):
         self,
     ):
         prebuilt = self.prebuilt_receipt()
-        fess = self.images[prebuilt["images"]["fess-search"]["image_id"]]
+        fess = self.images[prebuilt["images"]["opensearch-search"]["image_id"]]
         labels = copy.deepcopy(fess["Config"]["Labels"])
         for key in (
             runtime.LABEL_PREFIX + "revision",
@@ -1507,7 +1161,7 @@ class CatalogRuntimeTests(unittest.TestCase):
 
     def test_prebuilt_image_change_at_startup_is_quarantined(self):
         prebuilt = self.prebuilt_receipt()
-        reference = prebuilt["images"]["fess-search"]["reference"]
+        reference = prebuilt["images"]["opensearch-search"]["reference"]
         self.startup_mutation = lambda: self.images[reference].update(
             Id="sha256:" + "9" * 64
         )
@@ -1516,16 +1170,16 @@ class CatalogRuntimeTests(unittest.TestCase):
         self.assertTrue((self.root / "start-started.json").exists())
         self.assertTrue((self.root / "start-failure.json").exists())
         self.assertFalse((self.root / "runtime.json").exists())
-        self.assertEqual(3, len(self.containers))
+        self.assertEqual(2, len(self.containers))
 
     def test_prebuilt_cannot_replace_or_bypass_existing_runtime_choice(self):
         prebuilt = self.prebuilt_receipt()
         self.start(prebuilt_images=prebuilt)
         changed = copy.deepcopy(prebuilt)
         new_id = "sha256:" + "9" * 64
-        original = changed["images"]["fess-search"]["image_id"]
-        reference = changed["images"]["fess-search"]["reference"]
-        changed["images"]["fess-search"]["image_id"] = new_id
+        original = changed["images"]["opensearch-search"]["image_id"]
+        reference = changed["images"]["opensearch-search"]["reference"]
+        changed["images"]["opensearch-search"]["image_id"] = new_id
         self.images[new_id] = {**self.images[original], "Id": new_id}
         self.images[reference] = self.images[new_id]
         observations = 0
@@ -1555,7 +1209,7 @@ class CatalogRuntimeTests(unittest.TestCase):
         original = copy.deepcopy(prebuilt)
 
         def mutate_caller_manifest(image):
-            prebuilt["images"]["fess-search"]["image_id"] = (
+            prebuilt["images"]["opensearch-search"]["image_id"] = (
                 "sha256:" + "9" * 64
             )
 
@@ -1565,8 +1219,8 @@ class CatalogRuntimeTests(unittest.TestCase):
             original, json.loads((self.root / "images.json").read_text())
         )
         self.assertEqual(
-            original["images"]["fess-search"]["image_id"],
-            receipt["image_ids"]["fess-search"],
+            original["images"]["opensearch-search"]["image_id"],
+            receipt["image_ids"]["opensearch-search"],
         )
 
     def test_memory_malformed_or_changed_values_are_rejected_for_every_service(
@@ -1639,7 +1293,6 @@ class CatalogRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(
             {
-                "fess-search": "a" * 64,
                 "opensearch-search": "b" * 64,
                 "ollama-embedding": "c" * 64,
             },
@@ -1665,7 +1318,7 @@ class CatalogRuntimeTests(unittest.TestCase):
         ):
             with self.subTest(count=len(rows)):
                 with self.assertRaisesRegex(
-                    runtime.RuntimeError, "exactly_three_services"
+                    runtime.RuntimeError, "runtime_service_inventory_changed"
                 ):
                     validate_core_containers(
                         self.plan, self.compose, images, rows
@@ -1716,7 +1369,7 @@ class CatalogRuntimeTests(unittest.TestCase):
             for value in rows
         }
         self.assertEqual(
-            {"fess-search", "opensearch-search", "ollama-embedding"},
+            set(runtime.SERVICES),
             set(validate_core_containers(self.plan, compose, images, rows)),
         )
         for field, value in (
@@ -1824,7 +1477,7 @@ class CatalogRuntimeTests(unittest.TestCase):
             self.start()
         failure = json.loads((self.root / "start-failure.json").read_text())
         self.assertEqual("quarantined", failure["status"])
-        self.assertEqual(3, len(self.containers))
+        self.assertEqual(2, len(self.containers))
         with self.assertRaisesRegex(runtime.RuntimeError, "quarantined"):
             self.start()
         self.assertFalse(
@@ -1837,7 +1490,7 @@ class CatalogRuntimeTests(unittest.TestCase):
 
     def test_retagged_image_rejected_on_every_start(self):
         self.start()
-        reference = self.plan["project"] + "-fess-search:1"
+        reference = self.plan["project"] + "-opensearch-search:1"
         self.images[reference] = {
             **self.images[reference],
             "Id": "sha256:" + "5" * 64,
@@ -1849,398 +1502,17 @@ class CatalogRuntimeTests(unittest.TestCase):
         self.start()
         path = self.root / "images.json"
         value = json.loads(path.read_text())
-        value["images"]["fess-search"]["sources"] = {}
+        value["images"]["opensearch-search"]["sources"] = {}
         path.write_text(json.dumps(value))
         with self.assertRaises(runtime.RuntimeError):
             self.start()
-
-    def test_import_bounded_helper_is_removed_but_evidence_retained(self):
-        self.start()
-        receipt = self.admin("import")
-        self.assertEqual("completed", receipt["status"])
-        self.assertEqual("imported", receipt["result"]["status"])
-        self.assertFalse(receipt["active_changed"])
-        self.assertEqual({}, self.helpers)
-        create = next(
-            argv for argv, _ in self.calls if argv[:2] == ["docker", "create"]
-        )
-        self.assertEqual(
-            "container:" + "a" * 64, create[create.index("--network") + 1]
-        )
-        self.assertIn("--read-only", create)
-        self.assertNotIn("--privileged", create)
-        self.assertEqual(2, create.count("--mount"))
-        self.assertEqual("runc", create[create.index("--runtime") + 1])
-
-    def test_helper_mount_and_argv_keep_the_real_generated_bundle_loadable(
-        self,
-    ):
-        self.start()
-        for operation in ("import", "reconcile"):
-            self.admin(operation)
-        self.assertEqual(2, len(self.helper_bundle_loads))
-        for target, mount, loaded in self.helper_bundle_loads:
-            with self.subTest(target=target):
-                source = Path(self.plan["bundle_path"])
-                self.assertEqual("/catalog/" + source.name, str(target))
-                self.assertEqual(source.name, target.name)
-                self.assertEqual(str(source), mount["Source"])
-                self.assertIs(mount["RW"], False)
-                self.assertEqual(
-                    self.fixture.bundle["bundle_id"], loaded.bundle_id
-                )
-                self.assertEqual(
-                    self.plan["manifest_sha256"], loaded.manifest_sha256
-                )
-        invalid_root = self.fixture.root / "old-helper-mount"
-        invalid_root.mkdir(mode=0o700)
-        invalid_bundle = invalid_root / "catalog"
-        shutil.copytree(self.plan["bundle_path"], invalid_bundle)
-        with self.assertRaisesRegex(
-            BundleError, "bundle manifest values are invalid"
-        ):
-            CatalogBundle.load(
-                invalid_bundle,
-                expected_manifest_sha256=self.plan["manifest_sha256"],
-            )
-
-    def test_exit_three_never_retries_import_and_requires_explicit_reconcile(
-        self,
-    ):
-        self.start()
-        self.helper_exit = 3
-        with self.assertRaisesRegex(runtime.RuntimeError, "operation_failed"):
-            self.admin("import")
-        count = sum(
-            argv[1:3] == ["start", "--attach"] for argv, _ in self.calls
-        )
-        with self.assertRaisesRegex(
-            runtime.RuntimeError, "readonly_reconcile"
-        ):
-            self.admin("import")
-        self.assertEqual(
-            count,
-            sum(argv[1:3] == ["start", "--attach"] for argv, _ in self.calls),
-        )
-        self.helper_exit = 0
-        receipt = self.admin("reconcile")
-        self.assertEqual("reconciled-active", receipt["result"]["status"])
-        self.assertEqual(
-            1,
-            len(list((self.root / "admin-operations").glob("*-failure.json"))),
-        )
-        self.admin("import")
-
-    def test_unstructured_helper_failure_retains_quarantine(
-        self,
-    ):
-        self.start()
-        self.helper_exit = 3
-
-        def failure(outcome):
-            outcome.stdout = ""
-            outcome.stderr = (
-                "catalog-admin failed: InventoryConflict: "
-                "private-response-not-for-output\n"
-            )
-
-        self.helper_outcome_mutation = failure
-        with self.assertRaises(runtime.RuntimeError) as caught:
-            self.admin("import")
-        self.assertEqual(
-            ("catalog_admin_operation_failed",), caught.exception.args
-        )
-        directory = self.root / "admin-operations"
-        failure_path = next(directory.glob("*-failure.json"))
-        failure_record = json.loads(failure_path.read_text())
-        started = json.loads(
-            next(directory.glob("*-started.json")).read_text()
-        )
-        self.assertEqual(
-            {**started, "status": "quarantined", "error_type": "RuntimeError"},
-            failure_record,
-        )
-        self.assertNotIn("private-response", failure_path.read_text())
-        self.assertFalse(list(directory.glob("*-complete.json")))
-        self.assertFalse(self.helpers)
-        count = sum(
-            argv[1:3] == ["start", "--attach"] for argv, _ in self.calls
-        )
-        with self.assertRaisesRegex(
-            runtime.RuntimeError, "readonly_reconcile"
-        ):
-            self.admin("import")
-        self.assertEqual(
-            count,
-            sum(argv[1:3] == ["start", "--attach"] for argv, _ in self.calls),
-        )
-        self.helper_exit = 0
-        self.helper_outcome_mutation = None
-        self.assertEqual("completed", self.admin("reconcile")["status"])
-
-    def test_ambiguous_helper_output_or_exit_remains_generic(self):
-        self.start()
-        self.helper_exit = 3
-        known = "catalog-admin failed: InventoryConflict: private-value\n"
-        cases = (
-            ("", known.replace("InventoryConflict", "UnknownError"), 3, 3),
-            (
-                "",
-                known.replace(
-                    "InventoryConflict", "InventoryConflictSubclass"
-                ),
-                3,
-                3,
-            ),
-            ("", "prefix " + known, 3, 3),
-            ("", known + "private-extra-line\n", 3, 3),
-            ("", known + "\n", 3, 3),
-            ("", known.replace("private-value", "private\rvalue"), 3, 3),
-            ("", known.replace("private-value", "private\u2028value"), 3, 3),
-            (
-                "",
-                known.replace("private-value", "\x1b[31mprivate-value"),
-                3,
-                3,
-            ),
-            ("", known + "x" * 4096, 3, 3),
-            ("unexpected stdout", known, 3, 3),
-            (None, known, 3, 3),
-            ("", known.encode(), 3, 3),
-            ("", known, 4, 4),
-            ("", known, 2, 2),
-            ("", known, 3, 0),
-            ("", known, 0, 3),
-            ("", known, 3, True),
-        )
-        for position, (stdout, stderr, returncode, exitcode) in enumerate(
-            cases
-        ):
-            with self.subTest(position=position):
-
-                def failure(outcome):
-                    outcome.stdout, outcome.stderr = stdout, stderr
-                    outcome.returncode = returncode
-                    self.helpers["d" * 64]["State"]["ExitCode"] = exitcode
-
-                self.helper_outcome_mutation = failure
-                with self.assertRaises(runtime.RuntimeError) as caught:
-                    self.admin("reconcile")
-                self.assertEqual(
-                    ("catalog_admin_operation_failed",), caught.exception.args
-                )
-        self.assertFalse(self.helpers)
-        self.assertFalse(
-            list((self.root / "admin-operations").glob("*-complete.json"))
-        )
-
-    def test_closed_helper_json_keeps_diagnostics_and_quarantine(
-        self,
-    ):
-        self.start()
-        primary = catalog._diagnosed(
-            catalog.ImportFailed("private-value"),
-            stage="bulk_dispatched",
-            cause="http_503",
-        )
-        cleanup = catalog.TokenCleanupError(
-            "private-value", possibly_polluted=True
-        )
-        cleanup.primary_diagnostic = catalog._failure_detail(primary)
-        cleanup.cleanup_diagnostic = catalog._failure_detail(
-            catalog.ProtocolError("private-value"), stage="token_cleanup"
-        )
-        catalog._diagnosed(
-            cleanup, stage="token_cleanup", cause="response_invalid"
-        )
-        for position, (error, polluted) in enumerate(
-            (
-                (catalog.TransportError("private-value"), False),
-                (primary, True),
-                (cleanup, True),
-            )
-        ):
-            record = catalog.failure_record(error, possibly_polluted=polluted)
-            with self.subTest(error_type=record["error_type"]):
-                self.helper_exit = 4 if polluted else 3
-
-                def failure(outcome):
-                    outcome.stdout = ""
-                    outcome.stderr = json.dumps(record) + "\n"
-
-                self.helper_outcome_mutation = failure
-                with self.assertRaises(runtime.RuntimeError) as caught:
-                    self.admin("import" if position == 0 else "reconcile")
-                self.assertEqual(
-                    ("catalog_admin_diagnostic_failed",), caught.exception.args
-                )
-                self.assertEqual(record, caught.exception.catalog_diagnostic)
-        directory = self.root / "admin-operations"
-        for path in directory.glob("*-failure.json"):
-            failure_record = json.loads(path.read_text())
-            started = json.loads(
-                path.with_name(
-                    path.name.replace("-failure", "-started")
-                ).read_text()
-            )
-            self.assertEqual(
-                {
-                    **started,
-                    "status": "quarantined",
-                    "error_type": "RuntimeError",
-                },
-                failure_record,
-            )
-            self.assertNotIn("diagnostic", path.read_text())
-            self.assertNotIn("private-value", path.read_text())
-        self.assertFalse(self.helpers)
-        self.assertFalse(list(directory.glob("*-complete.json")))
-        count = sum(
-            argv[1:3] == ["start", "--attach"] for argv, _ in self.calls
-        )
-        with self.assertRaisesRegex(
-            runtime.RuntimeError, "readonly_reconcile"
-        ):
-            self.admin("import")
-        self.assertEqual(
-            count,
-            sum(argv[1:3] == ["start", "--attach"] for argv, _ in self.calls),
-        )
-
-    def test_malformed_helper_json_or_native_exit_is_generic(self):
-        error = catalog._diagnosed(
-            catalog.ImportFailed("private-value"),
-            stage="bulk_dispatched",
-            cause="http_503",
-        )
-        record = catalog.failure_record(error, possibly_polluted=True)
-        good = json.dumps(record) + "\n"
-        invalid = []
-        for mutate in (
-            lambda r: r.update(schema_version=True),
-            lambda r: r.update(schema_version=2),
-            lambda r: r.update(error_type="ImportFailedSubclass"),
-            lambda r: r.update(possibly_polluted=False),
-            lambda r: r.update(possibly_polluted=1),
-            lambda r: r.update(private_value="private-value"),
-            lambda r: r["diagnostic"].update(stage="private-value"),
-            lambda r: r["diagnostic"].update(cause="private-value"),
-            lambda r: r["diagnostic"].update(error_type="ProtocolError"),
-            lambda r: r["diagnostic"].update(private_value="private-value"),
-            lambda r: r.update(primary_diagnostic=r["diagnostic"]),
-        ):
-            bad = copy.deepcopy(record)
-            mutate(bad)
-            invalid.append(json.dumps(bad) + "\n")
-        cleanup = catalog.TokenCleanupError(
-            "private-value", possibly_polluted=True
-        )
-        cleanup.primary_diagnostic = catalog._failure_detail(error)
-        cleanup.cleanup_diagnostic = catalog._failure_detail(
-            catalog.TransportError("private-value"), stage="token_cleanup"
-        )
-        catalog._diagnosed(cleanup, stage="token_cleanup", cause="transport")
-        cleanup_record = catalog.failure_record(
-            cleanup, possibly_polluted=True
-        )
-        for mutate in (
-            lambda r: r.update(possibly_polluted=False),
-            lambda r: r["diagnostic"].update(cause="http_503"),
-        ):
-            bad = copy.deepcopy(cleanup_record)
-            mutate(bad)
-            invalid.append(json.dumps(bad) + "\n")
-        invalid += [
-            good.rstrip("\n"),
-            good + "\n",
-            good + "private-value\n",
-            good.replace(
-                '"schema_version": 1',
-                '"schema_version": 1,"schema_version": 1',
-            ),
-            good.replace('"schema_version": 1', '"schema_version": NaN'),
-            "[null]\n",
-            "x" * 4097 + "\n",
-            "é" * 3000 + "\n",
-            good.encode(),
-        ]
-        for raw in invalid:
-            with self.subTest(raw_type=type(raw).__name__):
-                outcome = subprocess.CompletedProcess([], 4, "", raw)
-                self.assertIsNone(
-                    _admin_failure_diagnostic(
-                        outcome, {"Status": "exited", "ExitCode": 4}
-                    )
-                )
-        for original in (record, cleanup_record):
-            bad = copy.deepcopy(original)
-            bad["possibly_polluted"] = False
-            outcome = subprocess.CompletedProcess(
-                [], 3, "", json.dumps(bad) + "\n"
-            )
-            self.assertIsNone(
-                _admin_failure_diagnostic(
-                    outcome, {"Status": "exited", "ExitCode": 3}
-                )
-            )
-        for returned, native, status, stdout in (
-            (3, 3, "exited", ""),
-            (4, 3, "exited", ""),
-            (3, 4, "exited", ""),
-            (4, 4, "running", ""),
-            (True, 4, "exited", ""),
-            (4, True, "exited", ""),
-            (2, 2, "exited", ""),
-            (4, 4, "exited", "unexpected stdout"),
-            (4, 4, "exited", None),
-        ):
-            with self.subTest(returned=returned, native=native, status=status):
-                outcome = subprocess.CompletedProcess(
-                    [], returned, stdout, good
-                )
-                self.assertIsNone(
-                    _admin_failure_diagnostic(
-                        outcome, {"Status": status, "ExitCode": native}
-                    )
-                )
-
-    def test_boolean_schema_or_wrong_count_is_not_a_success(self):
-        self.start()
-        self.helper_report_mutation = lambda value: value.update(
-            schema_version=True
-        )
-        with self.assertRaises(ValueError):
-            self.admin("import")
-        self.assertFalse(
-            list((self.root / "admin-operations").glob("*-complete.json"))
-        )
-
-    def test_running_timed_out_helper_is_not_killed_or_automatically_retried(
-        self,
-    ):
-        self.start()
-        self.helper_timeout = True
-        with self.assertRaises(subprocess.TimeoutExpired):
-            self.admin("import")
-        self.assertTrue(self.helpers["d" * 64]["State"]["Running"])
-        self.assertFalse(
-            any(argv[:2] == ["docker", "rm"] for argv, _ in self.calls)
-        )
-        with self.assertRaisesRegex(
-            runtime.RuntimeError, "helper_requires_explicit_recovery"
-        ):
-            self.admin("reconcile")
-        self.assertEqual(
-            1,
-            sum(argv[1:3] == ["start", "--attach"] for argv, _ in self.calls),
-        )
 
     def test_namespace_peer_sharing_and_nonrunc_are_rejected_for_every_service(
         self,
     ):
         self.start()
         original = copy.deepcopy(self.containers)
-        for index in range(3):
+        for index in range(len(self.containers)):
             for field in ("PidMode", "IpcMode", "UTSMode", "UsernsMode"):
                 for value in ("host", "container:" + "f" * 64):
                     self.containers = copy.deepcopy(original)
@@ -2262,113 +1534,6 @@ class CatalogRuntimeTests(unittest.TestCase):
             ):
                 self.start()
 
-    def test_helper_changed_working_directory_is_rejected_before_start(self):
-        self.start()
-        self.helper_mutation = lambda row: row["Config"].update(
-            WorkingDir="/tmp"
-        )
-        with self.assertRaisesRegex(
-            runtime.RuntimeError, "capabilities_changed"
-        ):
-            self.admin("reconcile")
-        self.assertFalse(
-            any(argv[1:3] == ["start", "--attach"] for argv, _ in self.calls)
-        )
-        self.assertFalse(
-            list((self.root / "admin-operations").glob("*-complete.json"))
-        )
-
-    def test_helper_namespace_peer_sharing_is_rejected_before_start(self):
-        self.start()
-        self.helper_mutation = lambda row: row["HostConfig"].update(
-            IpcMode="container:" + "f" * 64
-        )
-        with self.assertRaisesRegex(
-            runtime.RuntimeError, "capabilities_changed"
-        ):
-            self.admin("import")
-        self.assertFalse(
-            any(argv[1:3] == ["start", "--attach"] for argv, _ in self.calls)
-        )
-
-    def test_cleanup_timeout_cannot_replace_a_completed_outcome(self):
-        self.start()
-        self.cleanup_timeout = True
-        result = self.admin("import")
-        self.assertEqual("completed", result["status"])
-        self.assertTrue(
-            list((self.root / "admin-operations").glob("*-complete.json"))
-        )
-        with self.assertRaisesRegex(
-            runtime.RuntimeError, "helper_requires_explicit_recovery"
-        ):
-            self.admin("reconcile")
-
-    def test_cleanup_timeout_cannot_replace_the_original_import_failure(self):
-        self.start()
-        self.helper_exit = 3
-        self.cleanup_timeout = True
-        with self.assertRaisesRegex(runtime.RuntimeError, "operation_failed"):
-            self.admin("import")
-        self.assertTrue(
-            list((self.root / "admin-operations").glob("*-failure.json"))
-        )
-
-    def test_orphan_admin_receipt_is_not_ignored(self):
-        self.start()
-        directory = self.root / "admin-operations"
-        directory.mkdir(mode=0o700)
-        path = directory / ("a" * 32 + "-container.json")
-        path.write_text("{}\n")
-        path.chmod(0o600)
-        with self.assertRaisesRegex(runtime.RuntimeError, "orphan_evidence"):
-            self.admin("import")
-
-    def test_admin_failure_evidence_cannot_be_rebound_to_another_run(self):
-        self.start()
-        self.helper_exit = 3
-        with self.assertRaises(runtime.RuntimeError):
-            self.admin("import")
-        path = next((self.root / "admin-operations").glob("*-failure.json"))
-        value = json.loads(path.read_text())
-        value["run_id"] = "f" * 32
-        path.write_text(json.dumps(value))
-        with self.assertRaisesRegex(
-            runtime.RuntimeError, "failure_evidence_changed"
-        ):
-            self.admin("reconcile")
-
-    def test_nonobject_admin_evidence_uses_fixed_errors_not_attribute_errors(
-        self,
-    ):
-        self.start()
-        self.helper_exit = 3
-        with self.assertRaises(runtime.RuntimeError):
-            self.admin("import")
-        directory = self.root / "admin-operations"
-        for suffix, code in (
-            ("container", "container_evidence_changed"),
-            ("failure", "failure_evidence_changed"),
-            ("reconciled", "reconciliation_identity_changed"),
-        ):
-            path = (
-                directory / "reconciled.json"
-                if suffix == "reconciled"
-                else next(directory.glob("*-" + suffix + ".json"))
-            )
-            original = path.read_bytes() if path.exists() else None
-            path.write_text("[]\n")
-            path.chmod(0o600)
-            with (
-                self.subTest(suffix=suffix),
-                self.assertRaisesRegex(runtime.RuntimeError, code),
-            ):
-                self.admin("reconcile")
-            if original is None:
-                path.unlink()
-            else:
-                path.write_bytes(original)
-
     def test_wrong_canonical_registry_digest_cannot_start_services(self):
         reference = self.compose["services"]["ollama-embedding"]["image"]
         self.images[reference]["RepoDigests"] = [
@@ -2382,8 +1547,7 @@ class CatalogRuntimeTests(unittest.TestCase):
 
     def test_secret_changed_during_build_prevents_compose_up(self):
         secret = (
-            Path(self.plan["data_root"])
-            / "secrets/fess_initial_admin_password"
+            Path(self.plan["data_root"]) / "secrets/opensearch_admin_password"
         )
         self.after_build_mutation = lambda: secret.write_text("f" * 64 + "\n")
         with self.assertRaisesRegex(
@@ -2392,63 +1556,6 @@ class CatalogRuntimeTests(unittest.TestCase):
             self.start()
         self.assertFalse(any("up" in argv for argv, _ in self.calls))
         self.assertFalse((self.root / "runtime.json").exists())
-
-    def test_secret_changed_during_admin_is_detected_before_completion(self):
-        self.start()
-        secret = (
-            Path(self.plan["data_root"])
-            / "secrets/fess_initial_admin_password"
-        )
-        self.helper_report_mutation = lambda report: secret.write_text(
-            "f" * 64 + "\n"
-        )
-        with self.assertRaisesRegex(runtime.RuntimeError, "secret_changed"):
-            self.admin("import")
-        self.assertFalse(
-            list((self.root / "admin-operations").glob("*-complete.json"))
-        )
-
-    def test_extra_secret_or_docker_socket_mount_blocks_helper_before_start(
-        self,
-    ):
-        self.start()
-        self.helper_mutation = lambda row: row["Mounts"].append(
-            {
-                "Type": "bind",
-                "Source": "/var/run/docker.sock",
-                "Destination": "/var/run/docker.sock",
-                "RW": True,
-            }
-        )
-        with self.assertRaisesRegex(
-            runtime.RuntimeError, "capabilities_changed"
-        ):
-            self.admin("import")
-        self.assertFalse(
-            any(argv[1:3] == ["start", "--attach"] for argv, _ in self.calls)
-        )
-        self.assertIn("d" * 64, self.helpers)
-
-    def test_fake_reconcile_pointer_cannot_unlock_a_failed_import(self):
-        self.start()
-        self.helper_exit = 3
-        with self.assertRaises(ValueError):
-            self.admin("import")
-        path = self.root / "admin-operations/reconciled.json"
-        path.write_text(
-            json.dumps(
-                {
-                    "bundle_id": self.fixture.bundle["bundle_id"],
-                    "manifest_sha256": self.plan["manifest_sha256"],
-                    "resolved_import_runs": [],
-                }
-            )
-        )
-        path.chmod(0o600)
-        with self.assertRaisesRegex(
-            runtime.RuntimeError, "reconciliation_identity_changed"
-        ):
-            self.admin("import")
 
     def test_runtime_receipt_bool_schema_or_image_proof_change_is_rejected(
         self,
@@ -2471,28 +1578,6 @@ class CatalogRuntimeTests(unittest.TestCase):
                 ),
             ):
                 self.start()
-
-    def test_wrong_document_count_rejected_after_readonly_reconcile(self):
-        self.start()
-        self.helper_report_mutation = lambda value: value.update(
-            document_count=2
-        )
-        with self.assertRaisesRegex(
-            runtime.RuntimeError, "document_count_changed"
-        ):
-            self.admin("reconcile")
-        self.assertFalse(
-            (self.root / "admin-operations/reconciled.json").exists()
-        )
-
-    def test_vector_and_query_commands_are_out_of_scope(self):
-        for operation in ("vectors", "query", "delete", "promote"):
-            with (
-                self.subTest(operation=operation),
-                self.assertRaisesRegex(runtime.RuntimeError, "not_supported"),
-            ):
-                self.admin(operation)
-        self.assertEqual([], self.calls)
 
 
 class CatalogVolumeStartTests(unittest.TestCase):
@@ -2543,19 +1628,11 @@ class CatalogCoreProfileTests(unittest.TestCase):
         for row in rows:
             row["Config"]["Env"].append("INHERITED_FIXTURE=yes")
         before = copy.deepcopy(self.values)
-        for indices in (
-            (0, 1, 2),
-            (0, 2, 1),
-            (1, 0, 2),
-            (1, 2, 0),
-            (2, 0, 1),
-            (2, 1, 0),
-        ):
+        for indices in ((0, 1), (1, 0)):
             ordered = [rows[index] for index in indices]
             result = validate_core_containers(*self.values[:3], ordered)
             self.assertEqual(
                 {
-                    "fess-search": "a" * 64,
                     "opensearch-search": "b" * 64,
                     "ollama-embedding": "c" * 64,
                 },
@@ -2699,7 +1776,7 @@ class CatalogCoreProfileTests(unittest.TestCase):
             with self.subTest(container_type=type(rows)):
                 with self.assertRaisesRegex(
                     runtime.RuntimeError,
-                    "^catalog_requires_exactly_three_services$",
+                    "^catalog_runtime_service_inventory_changed$",
                 ):
                     validate_core_containers(*self.values[:3], rows)
         for row in (None, Row(self.values[3][0])):

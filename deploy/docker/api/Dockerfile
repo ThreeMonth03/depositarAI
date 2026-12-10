@@ -12,7 +12,7 @@ COPY search/http /app/search/http/
 COPY search/transport /app/search/transport/
 COPY search/catalog/__init__.py search/catalog/bundle.py search/catalog/codec.py \
     search/catalog/embedding.py search/catalog/errors.py search/catalog/formats.py \
-    search/catalog/policy.py search/catalog/query.py search/catalog/resources.py \
+    search/catalog/index_name.py search/catalog/policy.py search/catalog/query.py search/catalog/resources.py \
     /app/search/catalog/
 COPY search/api/*.py /app/search/api/
 COPY search/api/conversation/*.py /app/search/api/conversation/

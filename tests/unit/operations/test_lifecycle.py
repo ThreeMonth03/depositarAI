@@ -13,7 +13,6 @@ import unittest
 from unittest.mock import patch
 
 from search.operations import cli
-from search.catalog import errors as catalog
 from search.operations import lifecycle
 from search.operations import state
 from search.operations.config import GPUConfig, ProductConfig
@@ -1831,7 +1830,7 @@ class ProductLifecycleTests(unittest.TestCase):
                 (CatalogRuntimeError(code), code)
                 for code in (
                     "catalog_runtime_network_peers_changed",
-                    "catalog_admin_operation_failed",
+                    "catalog_direct_write_evidence_invalid",
                     "catalog_query_runtime_changed",
                     "catalog_vector_inputs_changed",
                 )
@@ -1874,126 +1873,6 @@ class ProductLifecycleTests(unittest.TestCase):
                     json.loads(output.call_args.args[0]),
                 )
                 self.assertIs(cli.sys.stderr, output.call_args.kwargs["file"])
-
-    def test_cli_emits_only_revalidated_closed_catalog_failure_record(self):
-        from search.operations.catalog.policy import (
-            RuntimeError as CatalogRuntimeError,
-        )
-
-        primary = catalog._diagnosed(
-            catalog.ImportFailed("private-response-not-for-output"),
-            stage="bulk_dispatched",
-            cause="http_503",
-        )
-        cleanup = catalog.TokenCleanupError(
-            "private-response-not-for-output", possibly_polluted=True
-        )
-        cleanup.primary_diagnostic = catalog._failure_detail(primary)
-        cleanup.cleanup_diagnostic = catalog._failure_detail(
-            catalog.TransportError("private-response-not-for-output"),
-            stage="token_cleanup",
-        )
-        catalog._diagnosed(cleanup, stage="token_cleanup", cause="transport")
-        record = catalog.failure_record(cleanup, possibly_polluted=True)
-        error = CatalogRuntimeError("catalog_admin_diagnostic_failed")
-        error.catalog_diagnostic = record
-        with (
-            patch(
-                "search.operations.config.load_config",
-                return_value=self.config,
-            ),
-            patch.object(lifecycle, "prepare_query", side_effect=error),
-            patch.object(
-                CatalogRuntimeError,
-                "__str__",
-                side_effect=AssertionError("must not render exception"),
-            ),
-            patch("builtins.print") as output,
-        ):
-            self.assertEqual(
-                1, cli.main(["--config", "/config.json", "prepare-query"])
-            )
-        printed = output.call_args.args[0]
-        report = json.loads(printed)
-        self.assertEqual(
-            "catalog_admin_diagnostic_failed", report["error_code"]
-        )
-        self.assertEqual(record, report["catalog_diagnostic"])
-        self.assertNotIn("private-response-not-for-output", printed)
-
-    def test_cli_rejects_forged_catalog_failure_attributes_and_downgrade(self):
-        from search.operations.catalog.policy import (
-            RuntimeError as CatalogRuntimeError,
-        )
-
-        class RuntimeSubclass(CatalogRuntimeError):
-            pass
-
-        class PrivateDiagnostic:
-            def __str__(self):
-                raise AssertionError("private value must not be rendered")
-
-        record = catalog.failure_record(
-            catalog.TransportError("private-response-not-for-output"),
-            possibly_polluted=False,
-        )
-        bad_detail = json.loads(json.dumps(record))
-        bad_detail["diagnostic"]["cause"] = PrivateDiagnostic()
-        primary = catalog._diagnosed(
-            catalog.ImportFailed("private-response-not-for-output"),
-            stage="bulk_dispatched",
-            cause="http_503",
-        )
-        cleanup = catalog.TokenCleanupError(
-            "private-response-not-for-output", possibly_polluted=True
-        )
-        cleanup.primary_diagnostic = catalog._failure_detail(primary)
-        cleanup.cleanup_diagnostic = catalog._failure_detail(
-            catalog.TransportError("private-value"), stage="token_cleanup"
-        )
-        catalog._diagnosed(cleanup, stage="token_cleanup", cause="transport")
-        cleanup_record = catalog.failure_record(
-            cleanup, possibly_polluted=True
-        )
-        downgrade = json.loads(json.dumps(cleanup_record))
-        downgrade["possibly_polluted"] = False
-        contradictory = json.loads(json.dumps(cleanup_record))
-        contradictory["diagnostic"]["cause"] = "http_503"
-        spoofed = type("RuntimeError", (ValueError,), {})
-        for kind, detail in (
-            (CatalogRuntimeError, None),
-            (CatalogRuntimeError, PrivateDiagnostic()),
-            (CatalogRuntimeError, bad_detail),
-            (CatalogRuntimeError, downgrade),
-            (CatalogRuntimeError, contradictory),
-            (RuntimeSubclass, record),
-            (spoofed, record),
-        ):
-            with self.subTest(
-                kind=kind.__name__, detail_type=type(detail).__name__
-            ):
-                error = kind("catalog_admin_diagnostic_failed")
-                error.catalog_diagnostic = detail
-                with (
-                    patch(
-                        "search.operations.config.load_config",
-                        return_value=self.config,
-                    ),
-                    patch.object(
-                        lifecycle, "prepare_query", side_effect=error
-                    ),
-                    patch("builtins.print") as output,
-                ):
-                    self.assertEqual(
-                        1,
-                        cli.main(
-                            ["--config", "/config.json", "prepare-query"]
-                        ),
-                    )
-                report = json.loads(output.call_args.args[0])
-                self.assertNotIn("error_code", report)
-                self.assertNotIn("catalog_diagnostic", report)
-                self.assertEqual("product_operation_failed", report["code"])
 
     def test_cli_rejects_spoofed_operator_diagnostics_without_rendering_values(
         self,
@@ -2166,29 +2045,18 @@ class ProductLifecycleTests(unittest.TestCase):
             store.write("index-candidate.json", plan)
         return plan
 
-    def test_index_commands_share_candidate_binding_and_keep_active_unchanged(
+    def test_start_index_binds_candidate_and_keeps_active_unchanged(
         self,
     ):
         from search.operations.catalog import runtime as catalog_runtime
 
         plan = self.stage_index_plan()
-        with (
-            patch.object(
-                catalog_runtime, "start", return_value={"status": "running"}
-            ) as start,
-            patch.object(
-                catalog_runtime, "admin", return_value={"status": "completed"}
-            ) as admin,
-        ):
+        with patch.object(
+            catalog_runtime, "start", return_value={"status": "running"}
+        ) as start:
             lifecycle.start_index(self.config)
-            lifecycle.import_index(self.config)
-            lifecycle.reconcile_index(self.config)
         start.assert_called_once_with(
             self.config, plan, repo_root=lifecycle.ROOT, runner=None
-        )
-        self.assertEqual(
-            ["import", "reconcile"],
-            [call.kwargs["operation"] for call in admin.call_args_list],
         )
         value = lifecycle.status(self.config)
         self.assertIsNone(value["active_release"])
@@ -2199,7 +2067,7 @@ class ProductLifecycleTests(unittest.TestCase):
             )
         )
         self.assertEqual(
-            {"sync", "start-index", "import-index", "reconcile-index"},
+            {"sync", "start-index"},
             {item["operation"] for item in value["operations"]},
         )
 
@@ -2320,11 +2188,11 @@ class ProductLifecycleTests(unittest.TestCase):
         self.rows[0]["title"] = "Changed public metadata"
         self.sync()
         with (
-            patch.object(catalog_runtime, "admin") as admin,
+            patch.object(catalog_runtime, "start") as start,
             self.assertRaisesRegex(ValueError, "prepare_required"),
         ):
-            lifecycle.import_index(self.config)
-        admin.assert_not_called()
+            lifecycle.start_index(self.config)
+        start.assert_not_called()
 
     def test_failed_index_operation_never_stores_secret_error_text(self):
         from search.operations.catalog import runtime as catalog_runtime
@@ -2332,11 +2200,11 @@ class ProductLifecycleTests(unittest.TestCase):
         self.stage_index_plan()
         with (
             patch.object(
-                catalog_runtime, "admin", side_effect=ValueError("private-key")
+                catalog_runtime, "start", side_effect=ValueError("private-key")
             ),
             self.assertRaises(ValueError),
         ):
-            lifecycle.import_index(self.config)
+            lifecycle.start_index(self.config)
         records = [
             path.read_text()
             for path in self.config.state_root.glob("op-*.json")
@@ -2350,8 +2218,6 @@ class ProductLifecycleTests(unittest.TestCase):
         for command in (
             "prepare-index",
             "start-index",
-            "import-index",
-            "reconcile-index",
         ):
             with (
                 self.subTest(command=command),
@@ -2437,11 +2303,6 @@ class ProductLifecycleTests(unittest.TestCase):
             step("start")
             return {"status": "running"}
 
-        def admin(config, plan, *, repo_root, operation, runner):
-            self.assertEqual("import", operation)
-            step("import")
-            return {"status": "completed"}
-
         def build(
             config,
             plan,
@@ -2482,9 +2343,6 @@ class ProductLifecycleTests(unittest.TestCase):
         ).start()
         self.stage_images = patch.object(
             runtime, "stage_images", side_effect=stage_images
-        ).start()
-        self.stage_admin = patch.object(
-            runtime, "admin", side_effect=admin
         ).start()
         self.stage_vectors = patch.object(
             vectors, "build", side_effect=build
@@ -2569,7 +2427,7 @@ class ProductLifecycleTests(unittest.TestCase):
             result = self.stage(max_passes=2, wall_seconds=4800)
         lock.assert_called_once_with(self.config, create=True)
         self.assertEqual(
-            ["prepare", "images", "start", "import", "vectors"],
+            ["prepare", "images", "start", "vectors"],
             self.stage_calls,
         )
         self.assertEqual("stage-catalog", result["operation"])
@@ -2577,7 +2435,6 @@ class ProductLifecycleTests(unittest.TestCase):
         self.assertIs(result["staging_only"], True)
         self.assertIs(result["active_changed"], False)
         self.assertIs(result["runtime_verified"], True)
-        self.assertIs(result["import_skipped"], False)
         self.assertIs(result["image_staging_skipped"], False)
         self.assertEqual(
             [
@@ -2587,21 +2444,19 @@ class ProductLifecycleTests(unittest.TestCase):
                     ("prepare-index", "staged"),
                     ("build-catalog-images", "staged"),
                     ("start-index", "staged"),
-                    ("import-index", "staged"),
                     ("build-vectors", "vectors-complete"),
                 )
             ],
             result["steps"],
         )
         receipts = lifecycle.status(self.config)["operations"]
-        self.assertEqual(6, len(receipts))
+        self.assertEqual(5, len(receipts))
         self.assertEqual(
             {
                 "sync",
                 "prepare-index",
                 "build-catalog-images",
                 "start-index",
-                "import-index",
                 "build-vectors",
             },
             {receipt["operation"] for receipt in receipts},
@@ -2623,7 +2478,7 @@ class ProductLifecycleTests(unittest.TestCase):
             self.assertEqual("staged", receipt["status"])
         self.assertFalse((self.config.state_root / "active.json").exists())
 
-    def test_stage_checkpoint_skips_reimport_and_rechecks_vectors(
+    def test_stage_checkpoint_rechecks_vectors(
         self,
     ):
         self.fake_stage_backend(vector_status="checkpoint")
@@ -2633,11 +2488,9 @@ class ProductLifecycleTests(unittest.TestCase):
         self.vector_status = "vectors-complete"
         second = self.stage()
         self.assertEqual("vectors-complete", second["status"])
-        self.assertIs(second["import_skipped"], True)
-        self.assertEqual(1, self.stage_admin.call_count)
         self.assertEqual(2, self.stage_start.call_count)
         self.assertEqual(2, self.stage_vectors.call_count)
-        self.assertEqual("skipped", second["steps"][4]["status"])
+        self.assertEqual("vectors-complete", second["steps"][4]["status"])
         self.assertEqual(2, self.stage_images.call_count)
 
     def test_cross_commit_stage_keeps_origin_receipts_and_rechecks_host_gates(
@@ -2660,8 +2513,6 @@ class ProductLifecycleTests(unittest.TestCase):
         self.assertEqual(REVISION, second["catalog_revision"])
         self.assertEqual(self.stage_revision, second["source_revision"])
         self.assertIs(second["catalog_reused"], True)
-        self.assertIs(second["import_skipped"], True)
-        self.assertEqual(1, self.stage_admin.call_count)
         self.assertEqual(2, self.stage_start.call_count)
         self.assertEqual(2, self.stage_vectors.call_count)
         self.assertEqual(
@@ -2700,49 +2551,18 @@ class ProductLifecycleTests(unittest.TestCase):
         )
         self.assertFalse((self.config.state_root / "active.json").exists())
 
-    def test_cross_commit_stage_accepts_current_source_granular_import_receipt(
-        self,
-    ):
-        self.fake_stage_backend()
-        self.stage()
-        origin_imports = [
-            path
-            for path in self.config.state_root.glob("op-*.json")
-            if json.loads(path.read_bytes())["operation"] == "import-index"
-        ]
-        runner = self.retain_stage_catalog()
-        lifecycle.import_index(self.config, runner=runner)
-        for path in origin_imports:
-            path.unlink()
-        current_imports = {
-            path: path.read_bytes()
-            for path in self.config.state_root.glob("op-*.json")
-            if json.loads(path.read_bytes())["operation"] == "import-index"
-        }
-        self.assertEqual(1, len(current_imports))
-        result = self.stage(runner=runner)
-        self.assertIs(result["import_skipped"], True)
-        self.assertEqual(2, self.stage_admin.call_count)
-        self.assertEqual(
-            current_imports,
-            {path: path.read_bytes() for path in current_imports},
-        )
-
-    def test_cross_commit_metadata_change_cannot_reuse_import_receipt(self):
+    def test_cross_commit_metadata_change_requires_new_build(self):
         self.fake_stage_backend()
         first = self.stage()
         runner = self.retain_stage_catalog()
-        self.assertIs(self.stage(runner=runner)["import_skipped"], True)
         self.rows[0]["title"] = "Changed sealed public metadata"
         self.vector_passes = 1
         changed = self.stage(runner=runner)
         self.assertNotEqual(first["bundle_id"], changed["bundle_id"])
         self.assertIs(changed["catalog_reused"], False)
-        self.assertIs(changed["import_skipped"], False)
         self.assertEqual(self.stage_revision, changed["catalog_revision"])
-        self.assertEqual(2, self.stage_admin.call_count)
-        self.assertEqual(3, self.stage_start.call_count)
-        self.assertEqual(3, self.stage_vectors.call_count)
+        self.assertEqual(2, self.stage_start.call_count)
+        self.assertEqual(2, self.stage_vectors.call_count)
 
     def test_cross_commit_cache_cannot_bypass_runtime_start_failure(self):
         self.fake_stage_backend()
@@ -2751,7 +2571,6 @@ class ProductLifecycleTests(unittest.TestCase):
         self.stage_failure = "start"
         with self.assertRaisesRegex(ValueError, "private-error"):
             self.stage(runner=runner)
-        self.assertEqual(1, self.stage_admin.call_count)
         self.assertEqual(1, self.stage_vectors.call_count)
         self.assertTrue(
             any(
@@ -2769,7 +2588,6 @@ class ProductLifecycleTests(unittest.TestCase):
         self.stage_failure = "vectors"
         with self.assertRaisesRegex(ValueError, "private-error"):
             self.stage(runner=runner)
-        self.assertEqual(1, self.stage_admin.call_count)
         self.assertEqual(2, self.stage_start.call_count)
         self.assertEqual(2, self.stage_vectors.call_count)
         self.assertTrue(
@@ -2791,7 +2609,6 @@ class ProductLifecycleTests(unittest.TestCase):
             self.stage()
         self.assertEqual(["prepare", "images"], self.stage_calls)
         self.stage_start.assert_not_called()
-        self.stage_admin.assert_not_called()
         self.stage_vectors.assert_not_called()
         self.assertTrue(
             any(
@@ -2813,7 +2630,6 @@ class ProductLifecycleTests(unittest.TestCase):
             self.stage()
         self.assertEqual(2, self.stage_images.call_count)
         self.assertEqual(1, self.stage_start.call_count)
-        self.assertEqual(1, self.stage_admin.call_count)
         self.assertEqual(1, self.stage_vectors.call_count)
 
     def test_stage_legacy_runtime_only_skips_image_stage_and_still_calls_start(
@@ -2826,9 +2642,7 @@ class ProductLifecycleTests(unittest.TestCase):
         paths["runtime.json"].touch(mode=0o600)
         self.stage_calls.clear()
         result = self.stage()
-        self.assertEqual(
-            ["prepare", "start", "import", "vectors"], self.stage_calls
-        )
+        self.assertEqual(["prepare", "start", "vectors"], self.stage_calls)
         self.stage_images.assert_not_called()
         self.stage_start.assert_called_once()
         self.assertIs(result["image_staging_skipped"], True)
@@ -2855,7 +2669,6 @@ class ProductLifecycleTests(unittest.TestCase):
             self.stage()
         self.stage_images.assert_not_called()
         self.stage_start.assert_called_once()
-        self.stage_admin.assert_not_called()
         self.stage_vectors.assert_not_called()
         self.assertFalse(paths["image-stage-started.json"].exists())
         self.assertFalse(paths["image-stage-complete.json"].exists())
@@ -2874,7 +2687,6 @@ class ProductLifecycleTests(unittest.TestCase):
             self.stage()
         self.stage_images.assert_called_once()
         self.stage_start.assert_not_called()
-        self.stage_admin.assert_not_called()
         self.stage_vectors.assert_not_called()
 
     def test_stage_nonregular_or_linked_markers_fail_before_build_or_start(
@@ -2909,10 +2721,9 @@ class ProductLifecycleTests(unittest.TestCase):
             path.unlink()
         self.stage_images.assert_not_called()
         self.stage_start.assert_not_called()
-        self.stage_admin.assert_not_called()
         self.stage_vectors.assert_not_called()
 
-    def test_stage_complete_noop_rechecks_runtime_and_journal(
+    def test_stage_complete_noop_rechecks_runtime_and_completion(
         self,
     ):
         self.fake_stage_backend()
@@ -2920,7 +2731,6 @@ class ProductLifecycleTests(unittest.TestCase):
         self.stage_failure = "vectors"
         with self.assertRaisesRegex(ValueError, "private-error"):
             self.stage()
-        self.assertEqual(1, self.stage_admin.call_count)
         self.assertEqual(2, self.stage_start.call_count)
         self.assertEqual(2, self.stage_vectors.call_count)
         receipts = lifecycle.status(self.config)["operations"]
@@ -2933,61 +2743,12 @@ class ProductLifecycleTests(unittest.TestCase):
         )
         self.assertFalse((self.config.state_root / "active.json").exists())
 
-    def test_stage_missing_import_receipt_does_not_skip_import(
-        self,
-    ):
-        self.fake_stage_backend()
-        self.sync()
-        with locked_state(self.config) as store:
-            candidate = lifecycle._candidate(store)
-            with operation(store, "prepare-index", REVISION) as outcome:
-                outcome.update(lifecycle._outcome(candidate))
-        result = self.stage()
-        self.assertIs(result["import_skipped"], False)
-        self.stage_admin.assert_called_once()
-
-    def test_stage_new_metadata_requires_new_import(self):
+    def test_stage_new_metadata_requires_new_build(self):
         self.fake_stage_backend()
         old = self.stage()
         self.rows[0]["title"] = "Different public metadata"
         new = self.stage()
         self.assertNotEqual(old["bundle_id"], new["bundle_id"])
-        self.assertIs(new["import_skipped"], False)
-        self.assertEqual(2, self.stage_admin.call_count)
-
-    def test_stage_uncertain_import_stops_no_retry_reconcile_or_vector_work(
-        self,
-    ):
-        self.fake_stage_backend()
-        self.stage_failure = "import"
-        for _ in range(2):
-            with self.assertRaisesRegex(ValueError, "private-error"):
-                self.stage()
-        self.assertEqual(
-            ["import", "import"],
-            [
-                call.kwargs["operation"]
-                for call in self.stage_admin.call_args_list
-            ],
-        )
-        self.stage_vectors.assert_not_called()
-        self.assertFalse((self.config.state_root / "active.json").exists())
-        receipts = lifecycle.status(self.config)["operations"]
-        self.assertEqual(
-            2,
-            sum(
-                receipt["operation"] == "import-index"
-                and receipt["status"] == "failed"
-                for receipt in receipts
-            ),
-        )
-        self.assertNotIn(
-            "private-error",
-            "".join(
-                path.read_text()
-                for path in self.config.state_root.glob("op-*.json")
-            ),
-        )
 
     def test_stage_failure_stops_later_steps_and_never_records_activation(
         self,
@@ -2996,7 +2757,6 @@ class ProductLifecycleTests(unittest.TestCase):
         self.stage_failure = "start"
         with self.assertRaises(ValueError):
             self.stage()
-        self.stage_admin.assert_not_called()
         self.stage_vectors.assert_not_called()
         self.assertFalse((self.config.state_root / "active.json").exists())
 
@@ -3008,7 +2768,6 @@ class ProductLifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invocation_source_changed"):
             self.stage()
         self.stage_start.assert_not_called()
-        self.stage_admin.assert_not_called()
         self.stage_vectors.assert_not_called()
         self.assertFalse(
             (self.config.state_root / "index-candidate.json").exists()
@@ -3050,7 +2809,6 @@ class ProductLifecycleTests(unittest.TestCase):
         self.assertEqual(0, self.fetch_calls)
         self.stage_prepare.assert_not_called()
         self.stage_start.assert_not_called()
-        self.stage_admin.assert_not_called()
         self.stage_vectors.assert_not_called()
 
     def test_stage_invalid_budget_refuses_before_state_or_network_mutation(

@@ -27,7 +27,7 @@ depositar AI 將網站互動、搜尋處理與資料準備分開。使用者只�
 | 網站入口與 BFF | 由 Nginx 接收網站請求；BFF 管理暫存搜尋狀態、呼叫私有 API，處理瀏覽器與 API 之間的互動。 |
 | 對話搜尋 API | 理解新搜尋與追問、檢查時間及格式條件、協調檢索與排序。 |
 | OpenSearch 與 Haystack | OpenSearch 保存索引並執行有界文字／向量檢索，Haystack RRF 合併候選排序。 |
-| Fess 與資料準備工具 | 匯入 metadata、核對 inventory 及執行向量工作；由維護流程使用。 |
+| Catalog 建置工具 | 切分封存文字、透過 CPU Ollama 建立向量，並用 OpenSearch bulk 寫入及回讀完整文件。 |
 | 本機模型與 reranker | 協助判斷搜尋意圖、整理條件與重排候選資料。 |
 
 瀏覽器呼叫網站的 `/api/session`、`/api/turn` 與 `/api/overview`；網站後端再呼叫私有的 `/v1/turn` 與 `/v1/overview`。服務憑證由後端持有，不交給瀏覽器。

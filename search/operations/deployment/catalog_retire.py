@@ -306,7 +306,7 @@ def _volume_receipt(slot, work, path):
         gid=os.getegid(),
         embedding_volume=next(iter(models), None),
     )
-    if "fess-search" in compose["services"]:
+    if "fess-search" in slot.runtime["image_ids"]:
         helper = images._record(work, "admin-image.json")["image_id"]
     else:
         helper = slot.runtime["image_ids"]["opensearch-search"]

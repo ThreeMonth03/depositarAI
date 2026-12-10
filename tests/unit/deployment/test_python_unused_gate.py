@@ -54,7 +54,7 @@ class PythonUnusedGateTests(unittest.TestCase):
             "PYTHONDONTWRITEBYTECODE": "1",
         }
         signatures = {
-            "search/catalog/transport.py": "fp, message, new_url",
+            "search/catalog/build/normalize.py": "attrs",
             "search/operations/metadata/source.py": (
                 "req, fp, code, msg, newurl"
             ),
@@ -134,9 +134,9 @@ class PythonUnusedGateTests(unittest.TestCase):
 
     def test_framework_files_still_reject_other_unused_arguments(self):
         self.write(
-            "search/catalog/transport.py",
+            "search/catalog/build/normalize.py",
             (
-                "def framework_override(new_url, unexpected_unused_probe):\n"
+                "def framework_override(attrs, unexpected_unused_probe):\n"
                 "    pass\n"
             ),
         )

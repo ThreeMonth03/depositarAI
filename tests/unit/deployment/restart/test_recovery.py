@@ -921,6 +921,13 @@ class RecoveryTests(RuntimeRecoveryTests):
         self.assertEqual("active_recorded", self.status()["status"])
 
     def test_later_commands_prove_the_recovered_runtime(self):
+        for owner, name, result in (
+            (switch, "require_compatible_boundary", None),
+            (lifecycle, "_routed_catalog", (self.context["plan"], {}, None)),
+        ):
+            preflight = mock.patch.object(owner, name, return_value=result)
+            preflight.start()
+            self.addCleanup(preflight.stop)
         self.docker.restart(*LAYERS)
 
         def prove(*args, **kwargs):

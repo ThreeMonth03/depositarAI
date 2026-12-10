@@ -23,7 +23,7 @@ import ssl
 import threading
 import time
 
-from search.catalog.policy import DIRECT_INDEX, PHYSICAL_INDEX
+from search.catalog.index_name import DIRECT_INDEX, PHYSICAL_INDEX
 from search.serialization import strict_json
 from search.operations.shared import bounded_json, phase_timer, private_io
 from search.operations.shared.bounded_http import AbortableConnection
@@ -141,7 +141,9 @@ def _operation(method, path):
         )
         or method == "POST"
         and (
-            re.fullmatch("/" + INDEX + r"/_(?:search|bulk|refresh)", path)
+            re.fullmatch(
+                "/" + INDEX + r"/_(?:search|bulk|refresh|analyze)", path
+            )
             or re.fullmatch("/" + DIRECT_INDEX + "/_mget", path)
             or path in {"/fess_user.user/_search", OFF_INDEX}
         )

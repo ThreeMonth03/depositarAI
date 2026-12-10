@@ -1520,6 +1520,9 @@ def build_vectors(
     """Build/resume only proven clean isolated vectors; never activate a
     site.
     """
+    from search.operations.catalog.vectors import validate_inputs_sha256
+
+    validate_inputs_sha256(expected_inputs_sha256)
     source_revision = revision(repo_root)
     with staging_state(config, current_config) as store:
         return _vectors_locked(
