@@ -31,9 +31,10 @@ from search.catalog.resources import resource_url
 from search.operations import cli, lifecycle, local_status, refresh
 from search.operations.config import ProductConfig
 from search.operations.deployment import catalog_retire, teardown
+from search.operations.deployment.gateway import bindings
 from search.operations.deployment.release.controller import ReleaseError
 from search.operations.lifecycle_errors import ProductLifecycleError
-from search.operations.metadata import source, sync, visibility
+from search.operations.metadata import retention, source, sync, visibility
 from search.operations.shared import private_io
 from search.operations.state import (
     CATALOG_RETIREMENT,
@@ -269,6 +270,13 @@ class RefreshTests(unittest.TestCase):
             ):
                 os.makedirs(self.config.state_root / parent / name, 0o700)
                 os.chmod(self.config.state_root / parent, 0o700)
+            self.write_test_record(
+                store.root / "releases" / self.release_slot / "lease.json",
+                {
+                    "release_project": self.pointer["release_project"],
+                    **lifecycle._outcome(candidate),
+                },
+            )
 
     @staticmethod
     def routed(candidate, revision=REVISION):
@@ -752,6 +760,7 @@ class RefreshTests(unittest.TestCase):
         self.assertIs(summary["site_offline"], True)
 
     def test_a_failed_sync_changes_neither_candidate_nor_route(self):
+        self.closed_metadata_runs(127)
         candidate = self.record("candidate.json")
 
         def broken(_start, _size, _deadline):
@@ -1311,10 +1320,187 @@ class RefreshTests(unittest.TestCase):
         os.unlink(self.config.state_root / "active.json")
 
     def fill_metadata_runs(self):
+        # An interrupted sync can leave its directory without a result.
         for index in range(127):
             os.mkdir(
                 self.config.state_root / f"cache/runs/{index:032x}", 0o700
             )
+
+    def closed_metadata_runs(self, count, *, bundles=None):
+        root = self.config.state_root / "cache/runs"
+        for path in root.iterdir():
+            os.utime(path, (1, 1))
+        paths = []
+        for index in range(count):
+            path = root / f"{count - index:032x}"
+            path.mkdir(mode=0o700)
+            value = (bundles or {}).get(index, {})
+            self.write_test_record(
+                path / "result.json", {"run_id": path.name, **value}
+            )
+            os.utime(path, (index + 2, index + 2))
+            paths.append(path)
+        return paths
+
+    def test_full_metadata_store_archives_oldest_and_syncs(self):
+        candidate = self.record("candidate.json")
+        identity = lifecycle._outcome(candidate)
+        runs = self.closed_metadata_runs(
+            127, bundles=dict.fromkeys(range(127), identity)
+        )
+        self.write(
+            "candidate.json",
+            {**candidate, "receipt_path": str(runs[0] / "result.json")},
+        )
+        self.write(
+            refresh.SUMMARY, {"status": "unchanged", "sync_run": runs[1].name}
+        )
+        self.assertEqual(
+            {"count": 128, "limit": 128},
+            lifecycle.status(self.config)["metadata_runs"],
+        )
+
+        retire = teardown._retire
+
+        def retire_locked(store, *args):
+            self.assert_locked(store)
+            with self.assertRaisesRegex(ValueError, "another metadata sync"):
+                with sync.locked_cache(store.root / "cache"):
+                    pass
+            return retire(store, *args)
+
+        with patch.object(teardown, "_retire", side_effect=retire_locked):
+            report = self.refresh()
+
+        self.assertEqual("unchanged", report["status"])
+        self.assertEqual(
+            [refresh.RETIRE_METADATA, "preflight", "sync"],
+            [step["step"] for step in report["steps"]],
+        )
+        archive = (
+            self.config.state_root
+            / report["metadata_run_retirement"]["retired"]
+        )
+        self.assertEqual("0001-receipts", archive.name)
+        self.assertEqual(
+            {
+                "schema_version": 1,
+                "kind": "receipts",
+                "metadata_runs": [runs[2].name],
+            },
+            json.loads((archive / "retired.json").read_bytes()),
+        )
+        self.assertTrue((archive / runs[2].name / "result.json").is_file())
+        self.assertFalse(runs[2].exists())
+        self.assertTrue(all(path.is_dir() for path in (*runs[:2], *runs[3:])))
+        self.assertTrue(Path(candidate["receipt_path"]).is_file())
+        with locked_state(self.config) as store:
+            teardown.verify_retired(store, reserve=1)
+        self.assertEqual(
+            {"count": 128, "limit": 128},
+            lifecycle.status(self.config)["metadata_runs"],
+        )
+
+    def test_full_metadata_store_keeps_recent_sixteen(self):
+        runs = self.closed_metadata_runs(16)
+        before = self.receipts()
+        with patch.object(sync, "MAX_RUNS", 17):
+            report = self.refresh()
+        self.assertEqual(
+            ("paused", "refresh_metadata_runs_full"),
+            (report["status"], report["reason"]),
+        )
+        self.assertEqual(before, self.receipts())
+        self.assertTrue(all(path.is_dir() for path in runs))
+        self.assertFalse((self.config.state_root / teardown.RETIRED).exists())
+
+    def test_metadata_below_limit_is_not_archived(self):
+        runs = self.closed_metadata_runs(126)
+        self.assertEqual("unchanged", self.refresh()["status"])
+        self.assertTrue(all(path.is_dir() for path in runs))
+        self.assertFalse((self.config.state_root / teardown.RETIRED).exists())
+
+    def test_metadata_retention_keeps_binding_and_receipt_bundle_provenance(
+        self,
+    ):
+        for previous in (False, True):
+            with self.subTest(previous=previous):
+                self.new_case()
+                self.assert_binding_runs_kept(previous)
+
+    def assert_binding_runs_kept(self, previous):
+        # Bindings and operation receipts can lack a direct path to a run.
+        identities = [
+            {"bundle_id": f"{i:064x}", "manifest_sha256": f"{i + 1:064x}"}
+            for i in range(1, 5)
+        ]
+        runs = self.closed_metadata_runs(
+            127, bundles={i: value for i, value in enumerate(identities)}
+        )
+        root = self.config.state_root
+        self.write("active.json", {**self.pointer, **identities[0]})
+        for name, identity in zip(
+            (bindings.ROUTED, bindings.STANDBY), identities[1:3]
+        ):
+            directory = root / name
+            directory.mkdir(mode=0o700)
+            slot = "release-" + name
+            project = {"release_project": "depositar-ai-" + slot}
+            self.write_test_record(directory / "intent.json", project)
+            release = root / "releases" / slot
+            release.mkdir(mode=0o700)
+            self.write_test_record(
+                release / "lease.json", {**project, **identity}
+            )
+        if previous:
+            self.write_test_record(
+                root / bindings.STANDBY / bindings.PREVIOUS, {}
+            )
+        with locked_state(self.config) as store:
+            with operation(store, "sync", REVISION) as outcome:
+                outcome.update(identities[3])
+            report = retention.retire(store)
+        self.assertEqual("metadata_runs_retired", report["status"])
+        self.assertTrue(all(path.is_dir() for path in runs[:4]))
+        self.assertFalse(runs[4].exists())
+
+    def test_full_metadata_store_preserves_unfinished_operation(self):
+        runs = self.closed_metadata_runs(127)
+        receipt = "op-" + "b" * 32 + ".json"
+        self.write(
+            receipt,
+            {
+                "schema_version": 1,
+                "operation": "sync",
+                "source_revision": REVISION,
+                "status": "started",
+                "active_changed": False,
+            },
+        )
+        report = self.refresh()
+        self.assertEqual("refresh_recovery_required", report["reason"])
+        self.assertTrue(all(path.is_dir() for path in runs))
+        self.assertEqual("started", self.record(receipt)["status"])
+        self.assertFalse((self.config.state_root / teardown.RETIRED).exists())
+
+    def test_metadata_retention_keeps_latest_and_origin_for_ttl(self):
+        root = self.config.state_root
+        cache = root / "cache"
+        origin = sync.sync(cache, fetch=fetcher(self.changed_rows()))
+        latest = sync.sync(
+            cache, ttl_seconds=3600, fetch=Mock(side_effect=AssertionError)
+        )
+        runs = self.closed_metadata_runs(125)
+        with locked_state(self.config) as store:
+            report = retention.retire(store)
+        self.assertEqual("metadata_runs_retired", report["status"])
+        self.assertFalse(runs[0].exists())
+        self.assertTrue(Path(origin["receipt_path"]).is_file())
+        self.assertTrue(Path(latest["receipt_path"]).is_file())
+        cached = sync.sync(
+            cache, ttl_seconds=3600, fetch=Mock(side_effect=AssertionError)
+        )
+        self.assertTrue(cached["cache_hit"])
 
     def open_rollback(self):
         self.standby = {"release_project": "depositar-ai-release-x"}
@@ -1395,6 +1581,16 @@ class RefreshTests(unittest.TestCase):
         self.assertTrue((root / "catalogs" / second).exists())
         self.assertNotIn(retired["volume"], docker.volumes)
         self.assertIn("stage-catalog", self.events)
+
+    def test_full_metadata_and_catalog_stores_can_both_make_room(self):
+        self.closed_metadata_runs(127)
+        docker, _ = self.full_store_with_retirement_candidates()
+        report = self.refresh(docker_runner=docker)
+        self.assertEqual("unchanged", report["status"])
+        self.assertEqual(
+            [refresh.RETIRE_METADATA, "retire-catalogs", "preflight", "sync"],
+            [item["step"] for item in report["steps"]],
+        )
 
     def test_full_catalog_refresh_capacity_refusal_and_pending_attention(self):
         docker, (oldest, second, *_recent) = (
@@ -1613,6 +1809,8 @@ class RefreshTests(unittest.TestCase):
     def capacity_steps(reason):
         if reason == "refresh_catalog_slots_full":
             return ["retire-catalogs", "preflight"]
+        if reason == "refresh_metadata_runs_full":
+            return [refresh.RETIRE_METADATA, "preflight"]
         return ["preflight"]
 
     def write(self, name, value):
@@ -1728,7 +1926,12 @@ class RefreshTests(unittest.TestCase):
         )
         self.assert_visibility_records_a_withdrawal()
         self.assertEqual(
-            ["preflight", "retire-receipts"],
+            (
+                [refresh.RETIRE_METADATA]
+                if reason == "refresh_metadata_runs_full"
+                else []
+            )
+            + ["preflight", "retire-receipts"],
             [item["step"] for item in report["steps"]],
         )
         self.assertEqual([], self.events)
