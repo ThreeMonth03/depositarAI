@@ -64,6 +64,13 @@ test("labels an unsupported condition while keeping time and format", async ({
   const limit = "影像解析度至少 620 dpi";
   await ask(page, `${limit}，保留年份`);
   await expect(caption(page)).toHaveText(`未套用：「${limit}」`);
+  const sizeLimit = "檔案大小不得超過 1,500 KiB";
+  await ask(page, `${sizeLimit}，保留格式`);
+  await expect(caption(page)).toHaveText(`未套用：「${sizeLimit}」`);
+  await about(page).click();
+  await expect(
+    conditions(page).getByText("目前無法依此篩選", { exact: false }),
+  ).toContainText(sizeLimit);
   await expect(
     applied(page).filter({ hasText: wholeYear("2018") }),
   ).toBeVisible();

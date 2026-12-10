@@ -721,7 +721,8 @@ def dated_format_replacement(head, tail):
 
 
 _CLAUSE_PARTS = re.compile(
-    rf"{_QUOTED.pattern}|[,;。!?]|\.(?=\s|[^\x00-\x7f]|$)"
+    rf"{_QUOTED.pattern}|(?<![0-9]),|,(?![0-9]{{3}}(?![0-9]))|[;。!?]"
+    r"|\.(?=\s|[^\x00-\x7f]|$)"
 )
 
 

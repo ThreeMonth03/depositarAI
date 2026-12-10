@@ -12,6 +12,7 @@ from search.api.shared.config import Settings
 from search.api.conversation.calendar import (
     CalendarText,
     calendar_text,
+    compares_quantities,
     corrected_pending,
     literal_interval,
     number,
@@ -21,6 +22,7 @@ from search.api.conversation.calendar import (
     stated_date_literals,
     stated_record_counts,
     stated_years,
+    without_quantities,
 )
 from search.api.conversation.contract import (
     ModelTurnPlan,
@@ -57,6 +59,17 @@ class CalendarTextTests(unittest.TestCase):
             "波高資料，at least 1600 observations",
             "濕地調查 2100 筆以上",
             "渠道長度 1720 公尺",
+            "照片解析度高於 1920 像素",
+            "解析度至少 1440",
+            "給我超過 1800dpi的影像",
+            "檔案大小在 3400 位元組以下",
+            "use less than 1800 KiB for the export",
+            "林區面積介於 1250 到 1850 平方公尺",
+            "查面積在 1990 km² 以上的水庫",
+            "canal length between 1710 and 1950 m",
+            "河道寬度 1800 cm",
+            "at least 2400 datasets",
+            "between 2000 and 2750 data sets",
             "浮標風速取樣 2600–3100 筆",
             "港口通行量 2200 至 1750 件",
             "井水檢測有 2370 個採樣點",
@@ -79,6 +92,55 @@ class CalendarTextTests(unittest.TestCase):
                 self.assertEqual([], list(stated_date_literals(query)))
                 self.assertEqual(set(), stated_civil_periods(query))
                 self.assertEqual("", calendar_text(query).reason)
+
+    def test_quantity_masking_keeps_explicit_and_open_dates(self):
+        for date_text, count in (
+            ("民國 103 年", "檔案至少 2000 MB"),
+            ("令和 4 年", "面積不超過 1700 公頃"),
+            ("2021-06", "高於 1440 px"),
+            ("2020 年到 2022 年", "長度超過 1450 m"),
+            ("since 2021", "size under 1200 KB"),
+        ):
+            with self.subTest(date_text=date_text):
+                text = f"{date_text} {count}"
+                masked = without_quantities(text)
+                self.assertEqual(len(text), len(masked))
+                self.assertEqual(date_text, masked[: len(date_text)])
+                dates = stated_years(date_text)
+                self.assertEqual(
+                    [(m[0], year, m.span()) for m, year in dates],
+                    [(m[0], year, m.span()) for m, year in stated_years(text)],
+                )
+                self.assertNotIn("至少", masked)
+                self.assertNotRegex(masked[len(date_text) :], r"[0-9]")
+
+    def test_only_comparative_quantities_are_limits(self):
+        for clause in (
+            "檔案大小不得超過 2,400 KB",
+            "檔案大小低於 1.5 GB",
+            "影像解析度 1980 px 以上",
+            "面積介於 20 到 90 公頃",
+            "water depth between 7 and 12 meters",
+            "only maps under 20 KB",
+            "欄位數大於 12",
+            "至少有 12 個資料集",
+            "2800 datasets or more",
+        ):
+            with self.subTest(clause=clause):
+                self.assertTrue(compares_quantities(clause))
+        for clause in (
+            "PM2.5 的污染觀測",
+            "30 公尺高的樹",
+            "範圍在 2021 年以上",
+            "至少從 2020 年起",
+            "between 2020 and 2024",
+            "find 2021 datasets",
+            "at least 2 years",
+            "少於 3 個月",
+            "最近 4 個月，只要 CSV",
+        ):
+            with self.subTest(clause=clause):
+                self.assertFalse(compares_quantities(clause))
 
     def test_stated_size_and_total_are_omitted_record_counts(self):
         for query, count in (
@@ -105,6 +167,8 @@ class CalendarTextTests(unittest.TestCase):
                 self.assertEqual((), stated_record_counts(query))
 
     def test_dates_keep_their_spans_next_to_quantities(self):
+        [(_, year)] = stated_years("find 2021 datasets")
+        self.assertEqual(2021, year)
         for literal, start, end in (
             ("2021", date(2021, 1, 1), date(2021, 12, 31)),
             ("2022 年", date(2022, 1, 1), date(2022, 12, 31)),
