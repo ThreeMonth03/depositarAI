@@ -111,6 +111,30 @@ class CatalogSyncTests(unittest.TestCase):
         self.assertEqual(2, len(list((self.cache / "runs").iterdir())))
         self.assertEqual(1, len(list((self.cache / "snapshots").iterdir())))
 
+    def test_download_deadline_leaves_time_for_the_local_build(self):
+        now = 1000.0
+        build_bundle = syncer.builder.build_bundle
+
+        def fetch(after_id, rows, deadline):
+            nonlocal now
+            self.assertEqual(1730.0, deadline)
+            now += 182.25  # Four pages consume 729 seconds across two scans.
+            return self.fetch(after_id, rows, deadline)
+
+        def build(*args, **kwargs):
+            nonlocal now
+            now += 95
+            return build_bundle(*args, **kwargs)
+
+        with (
+            patch.object(syncer.time, "monotonic", side_effect=lambda: now),
+            patch.object(syncer.builder, "build_bundle", side_effect=build),
+        ):
+            report = syncer.sync(self.cache, fetch=fetch)
+        self.assertEqual(824.0, report["elapsed_seconds"])
+        self.assertEqual(4, len(self.calls))
+        self.assertTrue(self.pointer().is_file())
+
     def test_unchanged_requires_complete_bundle_identity(self):
         first = self.sync()
         same = self.sync(baseline=self.baseline(first))

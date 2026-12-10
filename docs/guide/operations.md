@@ -1497,8 +1497,10 @@ release，再切換 gateway（網站只在交換 gateway 時中斷，摘要記�
 `refresh_catalog_slots_full` 暫停。退役已記錄 intent 但未完成時，以
 `refresh_catalog_retirement_pending` 暫停，等人工接續。
 收據容量不足時先退役收據。同步後若沒有變更，
-這次執行就結束。Product lock 被占用就跳過，超過變更門檻就暫停。暫時性下載錯誤
-會在本次期限內重試，失敗時依 `status` 的錯誤代碼判斷處置。
+這次執行就結束。Product lock 被占用就跳過，超過變更門檻就暫停。同步預算為
+825 秒，下載與最多兩次重試共用 730 秒，保留 95 秒供本機快照與 bundle 建置及驗證。
+整次更新期限若更早到期，也會限制同步。失敗時依 `status` 的錯誤代碼處置，並用同步
+收據的 `retry_reasons` 查閱各次重試的原因與耗時。
 可安裝成每日一次的 systemd user timer；安裝、驗證排程、最長延遲、停用與故障處理見
 [資料新鮮度與撤下](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md#每日更新-catalog)。
 

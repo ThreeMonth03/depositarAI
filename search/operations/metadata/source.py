@@ -23,7 +23,6 @@ from search.operations.shared.bounded_http import AbortableConnection
 ENDPOINT = "https://data.depositar.io/api/3/action/package_search"
 MAX_PAGE_BYTES = 8 * 1024**2
 PAGE_ROWS = 100
-DEADLINE_SECONDS = 600
 REQUEST_TIMEOUT_SECONDS = 30
 REQUEST_INTERVAL_SECONDS = 0.5
 
