@@ -61,7 +61,6 @@ function secondsUntil(time: number): number {
 export function RetryCountdown({ until }: { until: number }) {
   const [left, setLeft] = useState(() => secondsUntil(until));
   useEffect(() => {
-    setLeft(secondsUntil(until));
     const timer = setInterval(() => {
       const next = secondsUntil(until);
       setLeft(next);

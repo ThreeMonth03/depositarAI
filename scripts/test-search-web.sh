@@ -196,7 +196,11 @@ if (( run_common )); then
     --mount "type=bind,src=$project_dir/web,dst=/web" --workdir /web "$node_image" \
     npm ci --ignore-scripts --no-audit --no-fund
   docker run --rm --network none --pull never --user "$(id -u):$(id -g)" \
-    --mount "type=bind,src=$project_dir/web,dst=/web,readonly" --workdir /web "$node_image" npm run format:check
+    --mount "type=bind,src=$project_dir/web,dst=/web,readonly" --workdir /web "$node_image" \
+    npm run format:check
+  docker run --rm --network none --pull never --user "$(id -u):$(id -g)" \
+    --mount "type=bind,src=$project_dir/web,dst=/web,readonly" --workdir /web "$node_image" \
+    npm run lint
   begin_phase web-image
   ci_source_revision="$(git rev-parse HEAD)"
   python3 -B scripts/ci/registry.py build --build-arg "SOURCE_REVISION=$ci_source_revision" \
