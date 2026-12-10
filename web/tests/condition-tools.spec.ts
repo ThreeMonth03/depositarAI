@@ -85,31 +85,63 @@ function expectFormats(reply: Reply, include: string[], exclude: string[]) {
     expect(reply.result.search?.applied_conditions?.formats ?? null).toBeNull();
 }
 
-test("built language evidence reaches the condition chip and cards", async ({
+const languageViewports = [
+  { name: "desktop", width: 1440, height: 1000 },
+  { name: "390px", width: 390, height: 844 },
+];
+
+for (const { name, width, height } of languageViewports) {
+  test(`built language evidence reaches the condition chip and cards at ${name}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    const reply = await firstSearch(page, "找中文的水質資料");
+    expect(reply.result.search?.applied_conditions?.language?.include).toEqual([
+      "zho",
+    ]);
+    const cards = reply.result.search?.cards ?? [];
+    const inferred = cards.find((card) => card.title === "河川水質監測紀錄");
+    expect(inferred).toMatchObject({
+      inferred_language: "zho",
+      condition_status: "match",
+      condition_parts: { language: "match" },
+    });
+    await expect(byName(page, "修改條件：語言 中文（含推測）")).toBeVisible();
+    const card = (title: string) =>
+      page.locator(".result-card").filter({ has: page.getByText(title) });
+    await expect(
+      card("河川水質監測紀錄").getByText("推測：中文"),
+    ).toBeVisible();
+    await expect(
+      card("湖泊水質採樣紀錄").getByText("中文", { exact: true }),
+    ).toBeVisible();
+    await expect(card("海岸水質觀測紀錄")).toHaveCount(0);
+    await expect(card("Station 42").getByText("語言待確認")).toBeVisible();
+    await page.screenshot({
+      path: `${output}/applied-language-${name}.png`,
+      fullPage: true,
+    });
+  });
+}
+
+test("language exclusion names a different inferred language", async ({
   page,
 }) => {
-  const reply = await firstSearch(page, "找中文的水質資料");
-  expect(reply.result.search?.applied_conditions?.language?.include).toEqual([
+  await firstSearch(page, "水質資料");
+  await byName(page, "語言").click();
+  await toolbar(page)
+    .getByRole("combobox", { name: "語言條件" })
+    .selectOption("exclude");
+  await toolbar(page)
+    .getByRole("checkbox", { name: /^中文 / })
+    .check();
+  const reply = await apply(page);
+  expect(reply.result.search?.applied_conditions?.language?.exclude).toEqual([
     "zho",
   ]);
-  const cards = reply.result.search?.cards ?? [];
-  const inferred = cards.find((card) => card.title === "河川水質監測紀錄");
-  expect(inferred).toMatchObject({
-    inferred_language: "zho",
-    condition_status: "match",
-    condition_parts: { language: "match" },
-  });
   await expect(
-    byName(page, "修改條件：語言 中文（含推測：中文）"),
+    byName(page, "修改條件：排除語言 中文（含推測：英文）"),
   ).toBeVisible();
-  const card = (title: string) =>
-    page.locator(".result-card").filter({ has: page.getByText(title) });
-  await expect(card("河川水質監測紀錄").getByText("推測：中文")).toBeVisible();
-  await expect(
-    card("湖泊水質採樣紀錄").getByText("中文", { exact: true }),
-  ).toBeVisible();
-  await expect(card("海岸水質觀測紀錄")).toHaveCount(0);
-  await expect(card("Station 42").getByText("語言待確認")).toBeVisible();
 });
 
 test("catalog languages use the same labels on cards and facet options", async ({
@@ -173,10 +205,7 @@ test("catalog languages use the same labels on cards and facet options", async (
   await expect(byName(page, "修改條件：語言 荷蘭文")).toBeVisible();
 });
 
-for (const { name, width, height } of [
-  { name: "desktop", width: 1440, height: 1000 },
-  { name: "390px", width: 390, height: 844 },
-]) {
+for (const { name, width, height } of languageViewports) {
   test(`cards show published and inferred languages at ${name}`, async ({
     page,
   }) => {
