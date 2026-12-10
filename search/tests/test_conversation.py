@@ -6810,6 +6810,38 @@ class CalendarCommitTests(unittest.TestCase):
                 self.assertEqual([None], retrieval)
                 self.assertEqual([], value["notices"])
 
+    def test_planner_cannot_turn_a_record_count_into_a_year(self):
+        self.previous = SearchState().model_dump()
+        for query, count, expected in (
+            ("找砂洲分布，2022 筆資料", "2022", None),
+            ("找砂洲分布，2022筆資料", "2022", None),
+            ("Show sandbar distribution, 2022 records", "2022", None),
+            (
+                "2022 年的砂洲分布，2023 筆資料",
+                "2023",
+                {"start": "2022-01-01", "end": "2022-12-31"},
+            ),
+        ):
+            with self.subTest(query=query):
+                value, retrieval = self.turn(
+                    query,
+                    time_op="set",
+                    time={"start": count, "end": count},
+                )
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual([expected], retrieval)
+                if expected is None:
+                    self.assertIsNone(value["state"]["time"])
+
+    def test_unsupplied_years_still_require_clarification(self):
+        self.previous = SearchState().model_dump()
+        result = self.turn(
+            "找砂洲分布，2022 筆資料",
+            time_op="set",
+            time={"start": "2021", "end": "2022"},
+        )
+        self.assert_calendar_question(*result, "年份")
+
     def test_minimum_record_count_does_not_change_requested_coverage(self):
         for query, plan, bounds, count in (
             (

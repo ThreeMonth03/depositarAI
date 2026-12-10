@@ -158,6 +158,11 @@ _RECORD_NOUN = (
 _CLASSIFIED_RECORD_SUFFIX = (
     rf"{_UNIT_GAP}[筆笔個个份件項项](?=\s*(?:的\s*)?{_RECORD_NOUN})"
 )
+_COUNTED_RECORD_YEAR = re.compile(
+    rf"(?<![a-z0-9_.])({_PLAUSIBLE_YEAR})"
+    rf"(?:{_RECORD_SUFFIX}{_UNIT_BOUNDARY}|{_CLASSIFIED_RECORD_SUFFIX})",
+    re.IGNORECASE,
+)
 _UNLABELED_QUANTITY = (
     rf"(?<![a-z0-9_.])(?:"
     rf"(?:{_COUNT_LIMIT}\s*{_COUNT_RANGE}|{_AMOUNT_RANGE}"
@@ -696,6 +701,11 @@ def stated_years(query):
         if year is not None and 1 <= year <= 9999:
             found.append((match, year))
     return found
+
+
+def counted_record_years(query):
+    """Return year-shaped numerals explicitly counting records."""
+    return {match[1] for match in _COUNTED_RECORD_YEAR.finditer(query)}
 
 
 def stated_record_counts(query):
