@@ -125,6 +125,7 @@ class CalendarTextTests(unittest.TestCase):
             (2023, "小米栽培索引"),
             (2018, "糯米"),
             (2022, "像素風格分類"),
+            (2023, "度量衡資料"),
             (2024, "樣本館藏索引"),
         ):
             for gap in ("", " "):
@@ -171,6 +172,42 @@ class CalendarTextTests(unittest.TestCase):
             [("2022 年", 2022)],
             [(match[0], year) for match, year in stated_years(query)],
         )
+
+    def test_explicit_measurements_do_not_supply_years(self):
+        for unit, tail in (
+            ("像素", "的圖片"),
+            ("px", "的圖片"),
+            ("pixels", " wide"),
+            ("公尺", "高的塔"),
+            ("公里", "長的路"),
+            ("m", "的步道"),
+            ("km", "的步道"),
+            ("公克", "重的樣本"),
+            ("kg", "重的樣本"),
+            ("度", "的讀數"),
+        ):
+            for gap in ("", " "):
+                amount = f"2023{gap}{unit}"
+                query = f"找 {amount}{tail}"
+                with self.subTest(query=query):
+                    self.assertEqual([], stated_years(query))
+                    self.assertEqual(set(), stated_civil_periods(query))
+                    self.assertEqual(
+                        "找 " + " " * len(amount) + tail,
+                        without_quantities(query),
+                    )
+
+    def test_measurement_masking_preserves_year_wording(self):
+        for query in (
+            "2023 年",
+            "2023 的照片",
+            "2023 像素統計，上半年",
+            "找 2023 年拍的 2024 像素的圖片",
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(
+                    [2023], [year for _, year in stated_years(query)]
+                )
 
     def test_year_sized_quantities_keep_contextual_masks(self):
         for quantity, tail in (
