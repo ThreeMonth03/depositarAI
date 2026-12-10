@@ -16,16 +16,12 @@ from typing import Any, NoReturn
 CATALOG_PROJECT = re.compile(
     r"depositar-ai-catalog-[0-9a-f]{12}-[0-9a-f]{12}\Z"
 )
-EXPECTED_SERVICES = {"fess-search", "opensearch-search", "ollama-embedding"}
+EXPECTED_SERVICES = {"opensearch-search", "ollama-embedding"}
 EXPECTED_NETWORK = "search_backend"
 CATALOG_VOLUME_NAME = re.compile(
     r"depositar-ai-catalog-[0-9a-f]{12}-[0-9a-f]{12}-index\Z"
 )
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-FESS_BASE_IMAGE = (
-    "ghcr.io/codelibs/fess:15.8.0@sha256:"
-    "442a58831e87aae6ae22ef60e0536ececbda553bd5f5e8e5dc98cc022578dc75"
-)
 OPENSEARCH_BASE_IMAGE = (
     "ghcr.io/codelibs/fess-opensearch:3.8.0@sha256:"
     "c59dd34da6d0c6e0117b8851ded0832f168de9b33e275e62cd3ef3139362d7fc"
@@ -34,15 +30,7 @@ OLLAMA_IMAGE = (
     "ollama/ollama:0.32.14@sha256:"
     "9d30908e41144b1f1da89b9d8e33c07e4aeb43ff41a8660241b1686e2cc330ad"
 )
-FESS_IMAGE = "depositar-fess-catalog:15.8.0-local"
 OPENSEARCH_IMAGE = "depositar-opensearch-catalog:3.8.0-local"
-FESS_PLUGIN_URL = (
-    "https://maven.codelibs.org/release/org/codelibs/fess/"
-    "fess-llm-ollama/15.8.0/fess-llm-ollama-15.8.0.jar"
-)
-FESS_PLUGIN_SHA256 = (
-    "08301d94101404ea8fd4ae9efb12cb61cf7d2f28b554653a1b65ee5233d39b84"
-)
 PINNED_IMAGE = re.compile(r"^[^\s@]+@sha256:[0-9a-fA-F]{64}$")
 CREDENTIAL_WORD = re.compile(
     r"(?<![A-Za-z0-9])(?:api[_.-]?key|credential|passwd|password|secret|token)"
@@ -63,10 +51,7 @@ OLLAMA_MODEL_COMMAND = re.compile(
     r"\bollama\s+(?:create|pull|run)\s+([^\s]+)", re.IGNORECASE
 )
 GRANITE_MODEL = "granite-embedding:278m"
-FESS_DICTIONARY_PATH = "/usr/share/opensearch/config/dictionary/"
 NUMERIC_NON_ROOT_USER = re.compile(r"^[1-9][0-9]*:[1-9][0-9]*$")
-FESS_LOGIN_TOKEN = "-Dfess.system.login.required=true"
-FESS_HEALTHCHECK = ["CMD", "/usr/local/bin/depositar-fess-healthcheck"]
 OPENSEARCH_HEALTHCHECK = [
     "CMD",
     "python3",
@@ -74,11 +59,6 @@ OPENSEARCH_HEALTHCHECK = [
     "https://127.0.0.1:9200",
 ]
 OLLAMA_HEALTHCHECK = ["CMD", "ollama", "list"]
-FESS_SECRET_NAMES = {
-    "fess_opensearch_password",
-    "fess_app_cipher_key",
-    "fess_initial_admin_password",
-}
 COMMON_SERVICE_FIELDS = {
     "cap_drop",
     "command",
@@ -100,64 +80,16 @@ COMMON_SERVICE_FIELDS = {
     "volumes",
 }
 EXPECTED_SERVICE_FIELDS = {
-    "fess-search": COMMON_SERVICE_FIELDS
-    | {"build", "depends_on", "networks", "secrets"},
     "opensearch-search": COMMON_SERVICE_FIELDS
     | {"build", "networks", "ulimits"},
     "ollama-embedding": COMMON_SERVICE_FIELDS | {"depends_on", "network_mode"},
 }
-FESS_JAVA_OPTIONS = (
-    "-Dfess.system.content_chunker.enabled=true",
-    "-Dfess.system.content_chunker.embedding.name=ollama",
-    "-Dfess.system.content_chunker.embedding.dimension=768",
-    "-Dfess.system.content_chunker.embedding.ollama.api.url=http://127.0.0.1:11434",
-    "-Dfess.system.content_chunker.embedding.ollama.model=granite-embedding:278m",
-    "-Dfess.system.content_chunker.embedding.ollama.document.prefix=",
-    "-Dfess.system.content_chunker.embedding.ollama.query.prefix=",
-    "-Dfess.system.content_chunker.chunker.name=length",
-    "-Dfess.system.content_chunker.length.chunk_size=800",
-    "-Dfess.system.content_chunker.length.overlap=0",
-    "-Dfess.system.content_chunker.length.boundary.enabled=true",
-    "-Dfess.system.content_chunker.length.boundary.lookback_percent=20",
-    "-Dfess.system.content_chunker.length.boundary.lookahead_percent=5",
-    "-Dfess.system.content_chunker.max_chunks_per_document=1000",
-    "-Dfess.system.content_chunker.job.concurrency=2",
-    "-Dfess.system.content_chunker.job.bulk_size=100",
-    "-Dfess.system.content_chunker.job.max_documents_per_run=256",
-    "-Dfess.system.content_chunker.search.enabled=true",
-    "-Dfess.system.login.required=true",
-    "-Duser.timezone=UTC",
-    "-Dfess.config.thumbnail.crawler.enabled=false",
-    "-Dfess.config.rag.chat.enabled=false",
-    "-Dfess.config.api.access.token.required=true",
-    "-Dfess.config.rate.limit.enabled=true",
-    "-Dfess.config.paging.page.size=25",
-    "-Dfess.config.query.additional.api.response.fields=rf_score,searcher",
-    "-Dfess.config.query.orsearch.min.hit.count=-1",
-    "-Drank.fusion.searchers=default,semantic_chunk",
-)
 OPENSEARCH_JAVA_OPTIONS = (
     "-Xms2g",
     "-Xmx2g",
     "-Djava.io.tmpdir=/run/opensearch-native",
 )
 EXPECTED_ENVIRONMENTS = {
-    "fess-search": {
-        "HOME": "/var/lib/fess",
-        "TZ": "UTC",
-        "NVIDIA_VISIBLE_DEVICES": "void",
-        "SEARCH_ENGINE_HTTP_URL": "https://opensearch-search:9200",
-        "SEARCH_ENGINE_TYPE": "opensearch",
-        "FESS_DICTIONARY_PATH": FESS_DICTIONARY_PATH,
-        "FESS_HEAP_SIZE": "2g",
-        "FESS_CRAWLER_ENABLED": "false",
-        "FESS_SCHEDULER_ENABLED": "false",
-        "FESS_RAG_CHAT_ENABLED": "false",
-        "FESS_LOGIN_REQUIRED": "true",
-        "FESS_SEMANTIC_MODEL": GRANITE_MODEL,
-        "FESS_PLUGINS": "",
-        "FESS_JAVA_OPTS": " ".join(FESS_JAVA_OPTIONS),
-    },
     "opensearch-search": {
         "HOME": "/tmp/opensearch-home",
         "NVIDIA_VISIBLE_DEVICES": "void",
@@ -193,7 +125,7 @@ EXPECTED_VOLUME_PATHS = {
         (
             "opensearch/dictionary",
             "/usr/share/opensearch/config/dictionary",
-            False,
+            True,
         ),
         (
             "opensearch/config/opensearch.yml",
@@ -228,13 +160,6 @@ EXPECTED_VOLUME_PATHS = {
         (
             "opensearch/config/roles_mapping.yml",
             "/usr/share/opensearch/config/opensearch-security/roles_mapping.yml",
-            True,
-        ),
-    ),
-    "fess-search": (
-        (
-            "opensearch/config/root-ca.pem",
-            "/run/opensearch-ca/root-ca.pem",
             True,
         ),
     ),
@@ -364,7 +289,6 @@ def assert_exact_environment(
 
 
 RESOURCE_BOUNDS = {
-    "fess-search": ((1.0, 8.0), (4 * 1024**3, 16 * 1024**3), (128, 2048)),
     "opensearch-search": (
         (1.0, 8.0),
         (4 * 1024**3, 16 * 1024**3),
@@ -420,74 +344,6 @@ def volumes(service: Mapping[str, Any], name: str) -> list[Mapping[str, Any]]:
     for item in value:
         result.append(as_mapping(item, f"{name}: volume entry"))
     return result
-
-
-def assert_exact_secrets(
-    config: Mapping[str, Any],
-    services: Mapping[str, Mapping[str, Any]],
-    root: PurePosixPath,
-    project: str,
-) -> None:
-    top_secrets = as_mapping(config.get("secrets"), "top-level secrets")
-    require(
-        set(top_secrets) == FESS_SECRET_NAMES,
-        "top-level secret allowlist changed",
-    )
-    for name in FESS_SECRET_NAMES:
-        definition = as_mapping(top_secrets[name], f"top-level secret {name}")
-        require(
-            set(definition) == {"file", "name"},
-            f"top-level secret {name}: fields changed",
-        )
-        require(
-            definition.get("name") == f"{project}_{name}",
-            f"top-level secret {name}: generated name changed",
-        )
-        require(
-            definition.get("file") == str(root / "secrets" / name),
-            f"top-level secret {name}: file path changed",
-        )
-
-    for name in ("opensearch-search", "ollama-embedding"):
-        require(
-            not services[name].get("secrets"), f"{name}: secrets are forbidden"
-        )
-
-    raw_fess_secrets = services["fess-search"].get("secrets")
-    require(
-        isinstance(raw_fess_secrets, list),
-        "fess-search: secrets must be a list",
-    )
-    require(
-        len(raw_fess_secrets) == len(FESS_SECRET_NAMES),
-        "fess-search: secret allowlist changed",
-    )
-    found: set[str] = set()
-    for raw_secret in raw_fess_secrets:
-        item = as_mapping(raw_secret, "fess-search: secret entry")
-        require(
-            set(item) == {"source", "target"},
-            "fess-search: secret fields changed",
-        )
-        source = str(item.get("source") or "")
-        require(
-            source in FESS_SECRET_NAMES,
-            "fess-search: unexpected secret source",
-        )
-        require(source not in found, "fess-search: duplicate secret source")
-        require(
-            item.get("target") == source, "fess-search: secret target changed"
-        )
-        found.add(source)
-    require(
-        found == FESS_SECRET_NAMES, "fess-search: secret allowlist changed"
-    )
-
-    rendered = json.dumps(config, sort_keys=True)
-    require(
-        "opensearch_admin_password" not in rendered,
-        "OpenSearch admin password must not enter the Compose model",
-    )
 
 
 def assert_no_device_reservations(
@@ -810,13 +666,6 @@ def assert_exact_tmpfs(
             f"/run/opensearch-native:rw,exec,nosuid,nodev,size=64m,uid={uid},gid={gid},mode=0700",
             f"/usr/share/opensearch/logs:rw,noexec,nosuid,nodev,size=512m,uid={uid},gid={gid},mode=0750",
         },
-        "fess-search": {
-            f"/tmp:rw,noexec,nosuid,nodev,size=256m,uid={uid},gid={gid},mode=1770",
-            f"/opt/fess:rw,noexec,nosuid,nodev,size=2m,uid={uid},gid={gid},mode=0700",
-            f"/var/lib/fess:rw,noexec,nosuid,nodev,size=256m,uid={uid},gid={gid},mode=0700",
-            f"/var/log/fess:rw,noexec,nosuid,nodev,size=512m,uid={uid},gid={gid},mode=0700",
-            f"/var/tmp/fess:rw,noexec,nosuid,nodev,size=512m,uid={uid},gid={gid},mode=0700",
-        },
         "ollama-embedding": {
             f"/tmp:rw,noexec,nosuid,nodev,size=1g,uid={uid},gid={gid},mode=0700"
         },
@@ -833,7 +682,7 @@ def assert_exact_tmpfs(
 
 
 def assert_granite_only(services: Mapping[str, Mapping[str, Any]]) -> None:
-    for name in ("fess-search", "ollama-embedding"):
+    for name in ("ollama-embedding",):
         service = services[name]
         env = environment(service, name)
         for key, value in env.items():
@@ -882,6 +731,11 @@ def validate(config: Any) -> None:
         "one qualified catalog project is required",
     )
     require("configs" not in config, "top-level Compose configs are forbidden")
+    require("secrets" not in config, "Compose secrets are forbidden")
+    require(
+        "opensearch_admin_password" not in json.dumps(config, sort_keys=True),
+        "OpenSearch admin password must not enter the Compose model",
+    )
     top_volumes = as_mapping(config.get("volumes"), "top-level volumes")
     require(
         "catalog-index" in top_volumes,
@@ -940,27 +794,13 @@ def validate(config: Any) -> None:
     )
     runtime_identity = next(iter(runtime_users))
 
-    fess = typed_services["fess-search"]
     opensearch = typed_services["opensearch-search"]
     ollama = typed_services["ollama-embedding"]
 
     root = derive_catalog_root(opensearch)
     assert_exact_volumes(typed_services, root, model_volume)
-    assert_exact_secrets(config, typed_services, root, project)
     assert_exact_tmpfs(typed_services, runtime_identity)
 
-    assert_exact_build(
-        fess,
-        "fess-search",
-        context=PROJECT_ROOT,
-        dockerfile="deploy/docker/fess/Dockerfile",
-        image=FESS_IMAGE,
-        args={
-            "FESS_BASE_IMAGE": FESS_BASE_IMAGE,
-            "FESS_OLLAMA_PLUGIN_URL": FESS_PLUGIN_URL,
-            "FESS_OLLAMA_PLUGIN_SHA256": FESS_PLUGIN_SHA256,
-        },
-    )
     assert_exact_build(
         opensearch,
         "opensearch-search",
@@ -976,60 +816,22 @@ def validate(config: Any) -> None:
     )
 
     require(
-        network_names(fess, "fess-search") == {EXPECTED_NETWORK}
-        and not fess.get("network_mode"),
-        "fess-search: must attach only to search_backend",
-    )
-    require(
         network_names(opensearch, "opensearch-search") == {EXPECTED_NETWORK}
         and not opensearch.get("network_mode"),
         "opensearch-search: must attach only to search_backend",
     )
     require(
-        ollama.get("network_mode") == "service:fess-search"
-        and not network_names(ollama, "ollama-embedding"),
-        "ollama-embedding: must share only the fess-search network namespace",
-    )
-
-    fess_env = environment(fess, "fess-search")
-    try:
-        fess_java_options = shlex.split(fess_env.get("FESS_JAVA_OPTS", ""))
-    except ValueError as error:
-        raise ValueError("fess-search: FESS_JAVA_OPTS is malformed") from error
-    login_options = [
-        option
-        for option in fess_java_options
-        if option.startswith("-Dfess.system.login.required=")
-    ]
-    require(
-        tuple(fess_java_options) == FESS_JAVA_OPTIONS,
-        "fess-search: reviewed FESS_JAVA_OPTS changed",
-    )
-    require(
-        login_options == [FESS_LOGIN_TOKEN],
-        f"fess-search: exactly one {FESS_LOGIN_TOKEN} option is required",
-    )
-    fess_health = as_mapping(
-        fess.get("healthcheck"), "fess-search: healthcheck"
-    )
-    require(
-        fess_health.get("test") == FESS_HEALTHCHECK,
-        "fess-search: exact HTTP-200 healthcheck helper is required",
-    )
-
-    fess_text = json.dumps(fess, sort_keys=True).lower()
-    require(
-        re.search(r"(?:rag[._-])?chat[._-]enabled\s*[=:]\s*true", fess_text)
-        is None,
-        "fess-search: RAG chat must remain disabled",
-    )
-    require(
-        re.search(r"crawler[._-]enabled\s*[=:]\s*true", fess_text) is None,
-        "fess-search: crawler must remain disabled",
-    )
-    require(
-        re.search(r"scheduler[._-]enabled\s*[=:]\s*true", fess_text) is None,
-        "fess-search: scheduler must remain disabled",
+        not network_names(ollama, "ollama-embedding")
+        and ollama.get("network_mode") == "service:opensearch-search"
+        and ollama.get("depends_on")
+        == {
+            "opensearch-search": {
+                "condition": "service_started",
+                "restart": True,
+                "required": True,
+            }
+        },
+        "ollama-embedding: must use the private OpenSearch loopback",
     )
 
     os_env = environment(opensearch, "opensearch-search")

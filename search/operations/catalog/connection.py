@@ -8,7 +8,7 @@ import os
 import re
 
 from search.operations.catalog import execution, projection
-from search.operations.catalog.policy import RuntimeError
+from search.operations.catalog.policy import RuntimeError, bridge_roles
 from search.operations.shared import private_io
 
 
@@ -60,7 +60,7 @@ def snapshot_peers(context, runtime, snapshot):
     name = context["plan"]["project"] + "_search_backend"
     by_id = {row["Id"]: row for row in containers}
     peers = {}
-    for role in ("fess-search", "opensearch-search"):
+    for role in bridge_roles(proof["container_ids"]):
         container_id = proof["container_ids"][role]
         try:
             attachment = by_id[container_id]["NetworkSettings"]["Networks"][
@@ -90,6 +90,6 @@ def snapshot_peers(context, runtime, snapshot):
         if not valid:
             raise RuntimeError("catalog_query_peer_changed")
         peers[role] = literal
-    if len(set(peers.values())) != 2:
+    if len(set(peers.values())) != len(peers):
         raise RuntimeError("catalog_query_peer_changed")
     return peers

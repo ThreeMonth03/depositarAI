@@ -666,6 +666,7 @@ def _read_release_authorities(
     *,
     own_images=False,
     credential_config=None,
+    operator_revision=None,
 ):
     """Read the target catalog, credentials, source and sealed build.
 
@@ -677,7 +678,10 @@ def _read_release_authorities(
         credential_config or config, store
     )
     source_plan = source_bundle.committed_source_plan(
-        repo, revision, runner=source_runner
+        repo,
+        revision,
+        runner=source_runner,
+        operator_revision=operator_revision,
     )
     images = image_evidence.read_completed_images(
         config, store, source_plan, own=own_images
@@ -692,7 +696,15 @@ def _read_release_authorities(
 
 
 def _read_authorities(
-    config, store, context, repo, revision, source_runner, *, own_images=False
+    config,
+    store,
+    context,
+    repo,
+    revision,
+    source_runner,
+    *,
+    own_images=False,
+    operator_revision=None,
 ):
     """Read the release and reusable inference authorities for routing."""
     auth = _read_release_authorities(
@@ -703,6 +715,7 @@ def _read_authorities(
         revision,
         source_runner,
         own_images=own_images,
+        operator_revision=operator_revision,
     )
     inference_plan = composition._inference(
         config,

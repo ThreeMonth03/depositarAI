@@ -968,7 +968,7 @@ def track_switch(store):
                 ),
                 "steps": [
                     "inspect_switch_journal_and_clear_reported_blocker",
-                    "switch-gateway --abort from the previous checkout",
+                    "switch-gateway --abort from the operator checkout",
                 ],
             }
             store.write(SWITCH_RECEIPT, report, replace=True)

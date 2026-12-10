@@ -229,9 +229,18 @@ def _vector(value, code, profile):
                     and profiles.SHA256.fullmatch(value[key])
                     for key in ("after_state_sha256", "runtime_sha256")
                 )
-                and type(value.get("admin_image_id")) is str
-                and value["admin_image_id"].startswith("sha256:")
-                and profiles.SHA256.fullmatch(value["admin_image_id"][7:]),
+                and (
+                    all(
+                        type(value.get(key)) is int
+                        and 0 <= value[key] <= count
+                        for key in ("reused_documents", "computed_documents")
+                    )
+                    and value["reused_documents"] + value["computed_documents"]
+                    == count
+                    or type(value.get("admin_image_id")) is str
+                    and value["admin_image_id"].startswith("sha256:")
+                    and profiles.SHA256.fullmatch(value["admin_image_id"][7:])
+                ),
                 "operation_result_unverified",
             )
         return "completed"

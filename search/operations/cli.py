@@ -1411,14 +1411,6 @@ def parser():
         ),
     )
     commands.add_parser(
-        "import-index",
-        help="import metadata into the private candidate; no vectors",
-    )
-    commands.add_parser(
-        "reconcile-index",
-        help="explicitly check full inventory; never retry import",
-    )
-    commands.add_parser(
         "vector-inputs",
         help=(
             "read the selected catalog's static vector-input digest "
@@ -1733,8 +1725,6 @@ def _runtime_report(options):
         "prepare-query": lifecycle.prepare_query,
         "prepare-index": lifecycle.prepare_index,
         "start-index": lifecycle.start_index,
-        "import-index": lifecycle.import_index,
-        "reconcile-index": lifecycle.reconcile_index,
         "vector-inputs": lifecycle.vector_inputs,
     }
     return actions.get(options.command, lifecycle.status)(

@@ -146,7 +146,8 @@ def _web_url(url):
     """Split a well-formed http(s) URL without credentials, or return None."""
     try:
         parts = urlsplit(url)
-        parts.port
+        if parts.port is not None and not 0 <= parts.port <= 65535:
+            raise ValueError("Port out of range 0-65535")
     except (TypeError, ValueError):
         return None
     if (

@@ -803,10 +803,10 @@ def switch_gateway(
     gpu_runner=None,
     http_probe=None,
 ):
-    """Route this checkout's standby binding; the old release keeps running.
+    """Route the sealed standby binding while the old release keeps running.
 
-    ``recover`` is ``"resume"`` or ``"abort"`` for an interrupted switch:
-    route this checkout's release from the state the journal shows.
+    ``recover`` is ``"resume"`` or ``"abort"`` for an interrupted switch.
+    The journal identifies the release to route.
     """
     from search.operations.deployment.gateway.switch import SwitchCheck, check
     from search.operations.deployment.release.controller import ReleaseError
@@ -855,7 +855,7 @@ def _switch_gateway_locked(
         switch = step.switch_gateway
         if recover is None:
             step.require_compatible_boundary(
-                config, store, source_revision, docker_runner, guard
+                config, store, docker_runner, guard
             )
         else:
             # Close the receipt a killed switch or recovery left started.
@@ -887,6 +887,7 @@ def _switch_gateway_locked(
                 outcome,
                 repo_root=repo_root,
                 runner=catalog_runner,
+                switch_target=True,
             )
         report = switch(
             config,
@@ -1043,7 +1044,14 @@ def _prepare_locked(
 
 
 def _routed_catalog(
-    store, target, source_revision, evidence, *, repo_root, runner
+    store,
+    target,
+    source_revision,
+    evidence,
+    *,
+    repo_root,
+    runner,
+    switch_target=False,
 ):
     """The catalog plan for routing ``target`` and its receipt metadata.
 
@@ -1057,6 +1065,7 @@ def _routed_catalog(
     :param target: the ``release_project`` and ``revision`` to route.
     :return: ``(plan, metadata, compatibility)``.
     """
+    from search.operations.catalog import backend
     from search.operations.deployment.release import peer
 
     lease = _target(lambda: peer.release_lease(store, target))
@@ -1066,7 +1075,14 @@ def _routed_catalog(
         if "index-candidate.json" in names
         else None
     )
-    if lease is None or staged in (None, lease.get("catalog_project")):
+    frozen_target = (
+        switch_target
+        and target is not None
+        and (target["revision"] != source_revision)
+    )
+    if lease is None or (
+        not frozen_target and staged in (None, lease.get("catalog_project"))
+    ):
         candidate = _candidate(store)
         compatibility = _compatible_candidate(
             candidate,
@@ -1086,13 +1102,17 @@ def _routed_catalog(
         return plan, _outcome(candidate), compatibility
     try:
         plan = peer.sealed_plan(store.fd, lease)
-        compatibility = _compatible_candidate(
-            {"source_revision": plan["revision"]},
-            source_revision,
-            "product_release_catalog_invalid",
-            {},
-            repo_root=repo_root,
-            runner=runner,
+        compatibility = (
+            None
+            if backend.legacy_plan(plan)
+            else _compatible_candidate(
+                {"source_revision": plan["revision"]},
+                source_revision,
+                "product_release_catalog_invalid",
+                {},
+                repo_root=repo_root,
+                runner=runner,
+            )
         )
     except (OSError, ValueError, TypeError, KeyError):
         raise ProductLifecycleError(
@@ -1213,17 +1233,6 @@ def _index_locked(
             result = catalog_runtime.stage_images(
                 config, plan, repo_root=repo_root, runner=runner
             )
-        else:
-            result = catalog_runtime.admin(
-                config,
-                plan,
-                repo_root=repo_root,
-                operation={
-                    "import-index": "import",
-                    "reconcile-index": "reconcile",
-                }[name],
-                runner=runner,
-            )
         _require_revision(source_revision, repo_root)
         outcome.update(_outcome(candidate))
         return result
@@ -1299,24 +1308,6 @@ def package_product(
             _require_revision(source_revision, repo_root)
             outcome.update(_outcome(candidate))
             return result
-
-
-def import_index(config: ProductConfig, *, repo_root=ROOT, runner=None):
-    """Import metadata into the isolated catalog, without vectors or
-    promotion.
-    """
-    return _index_operation(
-        config, "import-index", repo_root=repo_root, runner=runner
-    )
-
-
-def reconcile_index(config: ProductConfig, *, repo_root=ROOT, runner=None):
-    """Explicitly verify complete inventory after an uncertain import; no
-    retry.
-    """
-    return _index_operation(
-        config, "reconcile-index", repo_root=repo_root, runner=runner
-    )
 
 
 def build_images(
@@ -1610,32 +1601,14 @@ def _validate_vector_outcome(result, candidate, source_revision):
         raise ProductLifecycleError("product_stage_vector_outcome_unverified")
 
 
-def _inventory_staged(
-    store, candidate, source_revision, *, catalog_revision=None
-):
-    """A local skip hint, never a substitute for actual vector/runtime
-    proofs.
-    """
-    return any(
-        receipt["operation"] in {"import-index", "reconcile-index"}
-        and receipt["status"] == "staged"
-        and receipt["source_revision"] in {source_revision, catalog_revision}
-        and all(
-            receipt.get(key) == value
-            for key, value in _outcome(candidate).items()
-        )
-        for receipt in operation_receipts(store)
-    )
-
-
 def _validate_stage_budget(max_passes, wall_seconds):
-    from search.operations.catalog.vectors import HELPER_TIMEOUT, MAX_PASSES
+    from search.operations.catalog.vectors import MIN_BUILD_SECONDS, MAX_PASSES
 
     if (
         type(max_passes) is not int
         or not 1 <= max_passes <= MAX_PASSES
         or type(wall_seconds) is not int
-        or not HELPER_TIMEOUT <= wall_seconds <= 36000
+        or not MIN_BUILD_SECONDS <= wall_seconds <= 36000
     ):
         raise ProductLifecycleError("catalog_vector_budget_invalid")
 
@@ -1834,18 +1807,6 @@ def _stage_synced_locked(
         runner=runner,
     )
     candidate = _candidate(store)
-    import_skipped = _inventory_staged(
-        store, candidate, source_revision, catalog_revision=plan["revision"]
-    )
-    if not import_skipped:
-        _index_locked(
-            config,
-            store,
-            source_revision,
-            "import-index",
-            repo_root=repo_root,
-            runner=runner,
-        )
     result = _vectors_locked(
         config,
         store,
@@ -1871,7 +1832,6 @@ def _stage_synced_locked(
         "active_changed": False,
         "runtime_verified": complete,
         "image_staging_skipped": image_staging_skipped,
-        "import_skipped": import_skipped,
         "steps": [
             {"operation": name, "status": status}
             for name, status in (
@@ -1884,7 +1844,6 @@ def _stage_synced_locked(
                     else "staged",
                 ),
                 ("start-index", "staged"),
-                ("import-index", "skipped" if import_skipped else "staged"),
                 ("build-vectors", result["status"]),
             )
         ],

@@ -1,9 +1,9 @@
 """Route the standby binding with an outage of seconds.
 
-Run from the checkout of the release to route (B) while the gateway routes
-release A. ``start-release`` started B beside A and ``prepare-gateway``
-sealed B's binding in ``gateway-standby/``. While A still serves, the
-switch proves the catalog authority, every image, B's release and A with
+Run from a clean checkout at the target revision or a descendant while the
+gateway routes release A. ``start-release`` started B beside A and
+``prepare-gateway`` sealed B's binding in ``gateway-standby/``. While A serves,
+the switch proves the catalog authority, every image, B's release and A with
 its gateway exactly as A's activation recorded them, and lets Compose
 validate B's gateway file. Only then does the outage start:
 
@@ -17,10 +17,9 @@ validate B's gateway file. Only then does the outage start:
 
 The site serves again after step 4. The loopback search probe, a second
 runtime proof and the pointer follow; the journal is then retired. A keeps
-running through rollback, which uses the command and drain policy from A's
-checkout. Any failure after step 1 leaves the journal: gateway and
-release commands then refuse until ``switch-gateway --resume`` from B's
-checkout or ``--abort`` from A's (``recovery``) routes one release again.
+running through rollback. Any failure after step 1 leaves the journal: gateway
+and release commands then refuse until ``switch-gateway --resume`` or
+``--abort`` (``recovery``) routes one release again.
 ``stop-gateway`` stays the last resort.
 
 Requests still in flight after the two-second drain are interrupted and
@@ -244,7 +243,7 @@ def _same(left, right, code="standby_changed"):
     _require(private_io.canonical(left) == private_io.canonical(right), code)
 
 
-def require_compatible_boundary(config, store, revision, docker_runner, guard):
+def require_compatible_boundary(config, store, docker_runner, guard):
     """Check sealed settings and live public generation before the receipt."""
     with check(SwitchCheck.COMPATIBILITY):
         names = set(os.listdir(store.fd))
@@ -259,7 +258,7 @@ def require_compatible_boundary(config, store, revision, docker_runner, guard):
         ):
             return
         standby = bindings.standby_release(store)
-        if standby is None or standby["revision"] != revision:
+        if standby is None:
             return
         routed = release_peer.read_pointer(store)
         routed_gateway, routed_prepared, _proof = release_peer._gateway(
@@ -386,7 +385,7 @@ def switch_gateway(
     gpu_runner=None,
     http_probe=None,
 ):
-    """Route this checkout's standby binding; never retry after the intent."""
+    """Route the sealed standby binding; never retry after the intent."""
     with check(SwitchCheck.STATE):
         _require(
             isinstance(config, ProductConfig)
@@ -403,13 +402,17 @@ def switch_gateway(
         pointer = release_peer.read_pointer(store)
         _require(pointer is not None, "route_required")
         standby = bindings.standby_release(store)
-        _require(
-            standby is not None and standby["revision"] == revision,
-            "standby_required",
-        )
+        _require(standby is not None, "standby_required")
+        target_revision = standby["revision"]
     with check(SwitchCheck.PREPARATION):
         prepared = _prepared_target(
-            config, store, revision, catalog_plan, repo_root, source_runner
+            config,
+            store,
+            target_revision,
+            catalog_plan,
+            repo_root,
+            source_runner,
+            operator_revision=revision,
         )
     with check(SwitchCheck.CATALOG):
         context = execution.load_context(
@@ -418,17 +421,20 @@ def switch_gateway(
             repo_root=Path(repo_root),
             runner=catalog_runner,
         )
+        if target_revision != revision:
+            context = {**context, "client_revision": target_revision}
         with execution.operation_lock(context):
             return _Switch(
                 config,
                 store,
-                revision,
+                target_revision,
                 context,
                 Path(repo_root),
                 prepared,
                 pointer,
                 deadline,
                 source_runner,
+                operator_revision=revision,
             ).run(
                 docker_runner,
                 gpu_runner,
@@ -438,7 +444,16 @@ def switch_gateway(
             )
 
 
-def _prepared_target(config, store, revision, plan, repo_root, source_runner):
+def _prepared_target(
+    config,
+    store,
+    revision,
+    plan,
+    repo_root,
+    source_runner,
+    *,
+    operator_revision,
+):
     prepared = gateway.read_prepared_gateway(
         config,
         store,
@@ -446,6 +461,7 @@ def _prepared_target(config, store, revision, plan, repo_root, source_runner):
         plan,
         repo_root=repo_root,
         source_runner=source_runner,
+        operator_revision=operator_revision,
     )
     _require(
         prepared.get("binding") == bindings.STANDBY
@@ -483,8 +499,11 @@ class _Switch:
         pointer,
         deadline,
         source_runner,
+        *,
+        operator_revision=None,
     ):
         self.config, self.store, self.revision = config, store, revision
+        self.operator_revision = operator_revision or revision
         self.context, self.repo, self.prepared = context, repo, prepared
         self.pointer, self.deadline = pointer, deadline
         self.source_runner = source_runner
@@ -600,7 +619,7 @@ class _Switch:
         # at each of its steps.
         if not self.in_outage:
             inference._source_revision(
-                self.repo, self.revision, self.source_runner
+                self.repo, self.operator_revision, self.source_runner
             )
         store._check_directory()
         _same(store.read("active.json"), self.pointer, "pointer_changed")
@@ -722,7 +741,10 @@ class _Switch:
         with check(SwitchCheck.AUTHORITY):
             # Read a previous release's own build instead of the candidate.
             switching_back = bindings.standby_is_previous(self.store)
-            auth = self._authorities(own_images=switching_back)
+            auth = self._authorities(
+                own_images=switching_back
+                or self.operator_revision != self.revision
+            )
         with ExitStack() as state:
             with check(SwitchCheck.BINDINGS):
                 previous = self._read_target(state)
@@ -757,6 +779,7 @@ class _Switch:
             self.revision,
             self.source_runner,
             own_images=own_images,
+            operator_revision=self.operator_revision,
         )
 
     def _check_retirement_capacity(self, previous):

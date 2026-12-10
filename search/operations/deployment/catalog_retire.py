@@ -1,6 +1,7 @@
 """Retire stopped, unreferenced catalogs under the product and slot locks."""
 
 from __future__ import annotations
+from collections import Counter
 from contextlib import ExitStack
 from dataclasses import dataclass
 import hashlib
@@ -305,7 +306,10 @@ def _volume_receipt(slot, work, path):
         gid=os.getegid(),
         embedding_volume=next(iter(models), None),
     )
-    helper = images._record(work, "admin-image.json")["image_id"]
+    if "fess-search" in compose["services"]:
+        helper = images._record(work, "admin-image.json")["image_id"]
+    else:
+        helper = slot.runtime["image_ids"]["opensearch-search"]
     _require(
         images._record(work, "volume-started.json")
         == volume_policy.started(identity, helper),
@@ -447,6 +451,47 @@ def _cache_payloads(stack, work, catalog):
     return cache, files, _cache_manifest(cache, catalog, files)
 
 
+def _check_write_intents(target, *, prune=False):
+    """Validate rebuildable per-document state before retirement or removal."""
+    name = "write-intents"
+    if name not in os.listdir(target.work):
+        return
+    directory = private_io.open_child_directory(target.work, name)
+    try:
+        _require(os.fstat(directory).st_dev == os.fstat(target.work).st_dev)
+        files = {}
+        for entry in os.listdir(directory):
+            _require(
+                CACHE_PAYLOAD.fullmatch(entry)
+                or private_io.RECORD_TEMP.fullmatch(entry)
+            )
+            info = os.stat(entry, dir_fd=directory, follow_symlinks=False)
+            _require(
+                stat.S_ISREG(info.st_mode)
+                and info.st_uid == os.geteuid()
+                and stat.S_IMODE(info.st_mode) == 0o600
+            )
+            files[entry] = info
+        links = Counter(info.st_ino for info in files.values())
+        _require(
+            all(
+                info.st_nlink == links[info.st_ino] <= 2
+                for info in files.values()
+            )
+        )
+        target.verify(references=False)
+        private_io.verify_directory(directory, target.path / name)
+        if not prune:
+            return
+        for entry, info in files.items():
+            named = os.stat(entry, dir_fd=directory, follow_symlinks=False)
+            _require(os.path.samestat(named, info))
+            os.unlink(entry, dir_fd=directory)
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
 @dataclass
 class _Target:
     store: object
@@ -541,6 +586,7 @@ class _Target:
             os.unlink(name, dir_fd=self.cache)
         if self.cache is not None:
             os.fsync(self.cache)
+        _check_write_intents(self, prune=True)
 
 
 def _require_unmounted(path):
@@ -728,6 +774,7 @@ def _resume(store, parent, intent, dry_run, docker_runner, deadline):
             stack, store, slot, work, path, docker_runner, deadline
         )
         target.verify()
+        _check_write_intents(target)
         if dry_run:
             _require(intent["proof"] == target.proof() and target.ready())
             _verify_daemon(target, intent)
@@ -775,6 +822,7 @@ def _one(store, parent, row, dry_run, docker_runner, deadline):
             row["reason"] = "volume_in_use"
             return None
         target.verify()
+        _check_write_intents(target)
         size = sum(info.st_blocks * 512 for info in target.payloads.values())
         if dry_run:
             return {

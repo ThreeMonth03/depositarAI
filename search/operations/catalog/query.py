@@ -15,14 +15,13 @@ import stat
 import time
 import uuid
 
-from search.catalog.inventory import InventorySnapshot
-from search.catalog.vectors import VectorProgressSnapshot
 
 from search.operations.catalog import (
     access,
     connection,
     execution,
     projection,
+    policy,
     query_scan,
     reuse,
     vectors,
@@ -110,6 +109,8 @@ def _write(root, name, value, *, replace=False):
 def _identity(context, gate, scan):
     if (
         scan.get("after_state_sha256") != gate["after_state_sha256"]
+        or "vectors_sha256" in gate
+        and gate["vectors_sha256"] != scan.get("vectors_sha256")
         or type(scan.get("done_count")) is not int
         or scan["done_count"] != context["plan"]["document_count"]
         or type(scan.get("pending_count")) is not int
@@ -537,18 +538,20 @@ def _read_sealed_complete(context, history, identity, scan, hashes, ready):
 
 
 def _authority_identity(context, identity, runtime, projected, indexed):
+    client_revision = context.get(
+        "client_revision", context.get("source_revision", identity["revision"])
+    )
     return {
         **(
             {"catalog_revision": identity["revision"]}
-            if context.get("source_revision", identity["revision"])
-            != identity["revision"]
+            if client_revision != identity["revision"]
             else {}
         ),
         "catalog_project": identity["project"],
         "catalog_network_id": runtime["network_id"],
         "core_container_ids": {
             role: runtime["container_ids"][role]
-            for role in ("fess-search", "opensearch-search")
+            for role in policy.bridge_roles(runtime["container_ids"])
         },
         "bundle_id": identity["bundle_id"],
         "manifest_sha256": identity["manifest_sha256"],
@@ -568,16 +571,12 @@ def _vectors_and_projection(client, bundle, index, read_inventory=None):
     makes every staged catalog incompatible with the new revision.
     """
     chunks, digest = _scan_projection(client, bundle, index, read_inventory)
-    entries = bundle.expected_inventory_entries
-    state = VectorProgressSnapshot(
-        InventorySnapshot(entries), done_entries=entries, pending_entries=()
-    )
     vectors = {
         **projection._vector_report(bundle, index, chunks, digest),
         "acl_verified": True,
-        "done_count": state.inventory.count,
+        "done_count": len(bundle.documents),
         "pending_count": 0,
-        "after_state_sha256": state.sha256,
+        "after_state_sha256": projection.complete_state_digest(bundle),
     }
     return vectors, projection._report(bundle, index, chunks, digest, 0)
 
@@ -875,7 +874,9 @@ def _provision_recorded(context, opensearch_factory):
     admin, ca = connection.materials(context)
     client = opensearch_factory(peers["opensearch-search"], ca, admin)
     requests = _ProjectionRequests(client)
-    scan = requests.run(projection.verify_vectors, context["bundle"])
+    scan = requests.run(
+        projection.verify_vectors, context["bundle"], gate["index"]
+    )
     identity = _identity(context, gate, scan)
     root, history = _query_directories(context)
     _bind_query_identity(root, history, identity)
@@ -1181,7 +1182,7 @@ def _run_reports(requests, context, identity, root, ready):
     """Provision a first run; a ready repeat only verifies, never writes."""
     if ready is None:
         projected = requests.run(
-            projection.provision_projection, context["bundle"]
+            projection.verify_projection, context["bundle"], identity["index"]
         )
         indexed = access.provision_access(
             requests.client, context["bundle"], identity["index"], root

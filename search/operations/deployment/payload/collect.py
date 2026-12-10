@@ -87,7 +87,7 @@ def _catalog_images(context):
     helper.
     """
     staged = runtime._require_staged_images(context)
-    images, admin = staged["images"], staged["admin_image"]
+    images = staged["images"]
     helper = execution.read_record(context["root"], "hash-image.json")
     revision = context["plan"]["revision"]
     sources = {
@@ -106,9 +106,7 @@ def _catalog_images(context):
         raise ValueError("product_package_hash_image_receipt_changed")
     result = {}
     for role, entry in (
-        ("fess-search", images["fess-search"]),
         ("opensearch-search", images["opensearch-search"]),
-        ("catalog-admin", admin),
         ("opensearch-hash", helper),
     ):
         labels = (

@@ -1,1 +1,1 @@
-"""Sealed catalog data, bounded Fess search and operator-only admin."""
+"""Sealed catalog data and shared search contracts."""

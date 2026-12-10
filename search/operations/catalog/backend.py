@@ -35,11 +35,22 @@ APPROVED_OPENSEARCH_BASE = (
     "c59dd34da6d0c6e0117b8851ded0832f168de9b33e275e62cd3ef3139362d7fc"
 )
 MAX_SLOTS = 16
+DICTIONARY_ROOT = "deploy/config/opensearch/dictionary/"
+DICTIONARIES = (
+    "mapping.txt",
+    "synonym.txt",
+    "en/stopwords.txt",
+    "en/protwords.txt",
+    "en/stemmer_override.txt",
+)
+DICTIONARY_FILES = tuple(DICTIONARY_ROOT + name for name in DICTIONARIES)
+
 STAGED_FILES = (
+    *DICTIONARY_FILES,
+    DICTIONARY_ROOT + "SHA256SUMS",
     "scripts/bootstrap-catalog.sh",
     "scripts/search-lib.sh",
     "scripts/read_env.py",
-    "scripts/search_dictionary_permissions.py",
     "scripts/search_model_source.py",
     "deploy/env/catalog.env.example",
     "deploy/config/opensearch/opensearch.yml",
@@ -50,11 +61,6 @@ STAGED_FILES = (
     "scripts/validate_catalog_compose.py",
 )
 BUILD_FILES = (
-    "deploy/docker/fess/Dockerfile",
-    "deploy/docker/fess/Dockerfile.dockerignore",
-    "deploy/docker/fess/entrypoint.sh",
-    "deploy/docker/fess/fess_healthcheck.sh",
-    "deploy/config/fess/scheduled_job.bulk",
     "deploy/docker/opensearch/Dockerfile",
     "deploy/docker/opensearch/.dockerignore",
     "deploy/docker/opensearch/opensearch_healthcheck.py",
@@ -64,8 +70,6 @@ BUILD_FILES = (
 # and access policy. App/UI/gateway commits do not change this recipe. Keep the
 # original catalog revision on plans, images and journals when reusing data.
 DATA_FILES = (
-    "deploy/docker/importer/Dockerfile",
-    "deploy/docker/importer/Dockerfile.dockerignore",
     "search/catalog/build/__init__.py",
     "search/catalog/build/__main__.py",
     "search/catalog/build/builder.py",
@@ -86,24 +90,20 @@ DATA_FILES = (
     "search/catalog/errors.py",
     "search/catalog/policy.py",
     "search/catalog/codec.py",
-    "search/catalog/transport.py",
-    "search/catalog/session.py",
-    "search/catalog/admin.py",
     "search/catalog/bundle.py",
     "search/catalog/formats.py",
     "search/catalog/resources.py",
-    "search/catalog/inventory.py",
-    "search/catalog/importer.py",
-    "search/catalog/journal.py",
-    "search/catalog/vectors.py",
-    "search/catalog_admin.py",
-    "search/vector_journal.py",
     "search/operations/shared/private_io.py",
     "search/operations/metadata/source.py",
     "search/operations/metadata/storage.py",
     "search/operations/catalog/backend.py",
-    "search/operations/catalog/administration.py",
     "search/operations/catalog/vectors.py",
+    "search/operations/catalog/writer.py",
+    "search/operations/catalog/schema.py",
+    "search/operations/catalog/chunk_boundary.py",
+    "search/operations/catalog/chunk_unicode.txt",
+    "search/operations/catalog/transport.py",
+    "search/transport/http.py",
     "search/catalog/embedding.py",
     "search/operations/catalog/projection.py",
     "search/operations/catalog/chunks.py",
@@ -113,8 +113,9 @@ DATA_FILES = (
     "search/planning/index_filters.py",
     "search/planning/predicates.py",
 )
-SECRET_NAMES = (
-    "opensearch_admin_password",
+SECRET_NAMES = ("opensearch_admin_password",)
+LEGACY_SECRET_NAMES = (
+    *SECRET_NAMES,
     "fess_opensearch_password",
     "fess_app_cipher_key",
     "fess_initial_admin_password",
@@ -267,46 +268,16 @@ def _compatible_slot(
 
 
 def _completed_slot_hint(work_fd, count):
-    """Select complete histories; the vector gate later proves every byte."""
+    """Select completed direct builds; the vector gate proves every byte."""
     try:
-        vectors = storage.private_directory(work_fd, "vector-operations")
+        record = storage.read_record(work_fd, "catalog-build.json")
     except FileNotFoundError:
         return False
-    try:
-        names = os.listdir(vectors)
-        if not 2 <= len(names) <= 129 or "recipe.json" not in names:
-            return False
-        complete = False
-        for name in names:
-            if name == "recipe.json":
-                continue
-            if re.fullmatch(r"[0-9a-f]{32}", name) is None:
-                return False
-            run = storage.private_directory(vectors, name)
-            try:
-                if set(os.listdir(run)) != {
-                    "started.json",
-                    "container.json",
-                    "complete.json",
-                    "events",
-                }:
-                    return False
-                record = storage.read_record(run, "complete.json")
-                result = record.get("result") if type(record) is dict else None
-                if (
-                    type(result) is dict
-                    and result.get("status") == "complete-clean"
-                    and type(result.get("done_count")) is int
-                    and result["done_count"] == count
-                    and type(result.get("pending_count")) is int
-                    and result["pending_count"] == 0
-                ):
-                    complete = True
-            finally:
-                os.close(run)
-        return complete
-    finally:
-        os.close(vectors)
+    return (
+        record.get("status") == "vectors-complete"
+        and record.get("done_count") == count
+        and record.get("pending_count") == 0
+    )
 
 
 def _sealed_sources(repo_root, revision, runner):
@@ -344,7 +315,7 @@ def _source_bytes(path):
             or before.st_nlink != 1
             or before.st_uid not in {0, os.geteuid()}
             or before.st_mode & 0o022
-            or not 1 <= before.st_size <= commands.MAX_OUTPUT_BYTES
+            or not 0 <= before.st_size <= commands.MAX_OUTPUT_BYTES
         ):
             raise commands.BackendError("unsafe repository source file")
         chunks, size = [], 0
@@ -512,15 +483,19 @@ def _staged_bytes(tooling, relative):
             child = storage.private_directory(fd, name)
             os.close(fd)
             fd = child
-        return storage.file_bytes(
-            fd, parts[-1], mode=0o600, limit=commands.MAX_OUTPUT_BYTES
+        return private_io.read_file(
+            fd,
+            parts[-1],
+            mode=0o600,
+            max_bytes=commands.MAX_OUTPUT_BYTES,
+            allow_empty=relative in DICTIONARY_FILES,
         )
     finally:
         os.close(fd)
 
 
 def _verify_staged_sources(tooling, sources):
-    for name in (*STAGED_FILES, *BUILD_FILES):
+    for name in sources:
         if _staged_bytes(tooling, name) != sources[name]:
             raise commands.BackendError("sealed bootstrap source changed")
 
@@ -617,7 +592,7 @@ def _environment(template, *, data_root, config, uid, gid, project):
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 
-def security_material_digest(data_root):
+def security_material_digest(data_root, *, legacy=False):
     """Seal actual small credential/config bytes, exposing one aggregate only.
 
     Bootstrap establishes certificate/hash validity. This read-only baseline
@@ -634,15 +609,15 @@ def security_material_digest(data_root):
         descriptors.append(search_fd)
         config_fd = private_io.open_child_directory(search_fd, "config")
         descriptors.append(config_fd)
-        if set(os.listdir(secret_fd)) != set(SECRET_NAMES) or set(
+        names = LEGACY_SECRET_NAMES if legacy else SECRET_NAMES
+        if set(os.listdir(secret_fd)) != set(names) or set(
             os.listdir(config_fd)
         ) != {*SECURITY_FILES, "security-material.sha256"}:
             raise commands.BackendError(
                 "catalog security material inventory changed"
             )
         entries = [
-            (secret_fd, "secrets/" + name, name, 0o600, 65)
-            for name in SECRET_NAMES
+            (secret_fd, "secrets/" + name, name, 0o600, 65) for name in names
         ]
         entries.extend(
             (
@@ -822,6 +797,29 @@ def _slot_layout(
     )
 
 
+def verify_dictionaries(data, source_hashes):
+    root = data / "opensearch" / "dictionary"
+    for name in DICTIONARIES:
+        relative = Path(name)
+        fd = private_io.open_directory(root / relative.parent)
+        try:
+            raw = private_io.read_file(
+                fd,
+                relative.name,
+                mode=0o400,
+                max_bytes=MAX_SECURITY_BYTES,
+                allow_empty=True,
+            )
+            private_io.verify_directory(fd, root / relative.parent)
+        finally:
+            os.close(fd)
+        if (
+            hashlib.sha256(raw).hexdigest()
+            != source_hashes[DICTIONARY_ROOT + name]
+        ):
+            raise commands.BackendError("sealed catalog dictionary changed")
+
+
 def _open_catalogs(state_fd, allow_create):
     try:
         return storage.private_directory(state_fd, "catalogs")
@@ -898,7 +896,7 @@ def _read_matching_plan(slot, work_fd):
     return plan
 
 
-def _verify_existing_slot(slot, state_fd, catalogs_fd):
+def _verify_existing_slot(slot, state_fd, catalogs_fd, *, legacy=False):
     """Reverify a retained slot read-only; never write, build or bootstrap."""
     work_fd = storage.private_directory(catalogs_fd, slot.work_name)
     try:
@@ -906,7 +904,7 @@ def _verify_existing_slot(slot, state_fd, catalogs_fd):
         data_fd = private_io.open_directory(slot.data_root)
         os.close(data_fd)
         if plan.get("security_material_sha256") != security_material_digest(
-            slot.data_root
+            slot.data_root, legacy=legacy
         ):
             raise commands.BackendError(
                 "sealed catalog security material digest mismatch"
@@ -919,12 +917,17 @@ def _verify_existing_slot(slot, state_fd, catalogs_fd):
         _validate_slot_compose(
             slot,
             compose,
-            sealed_build_root=compose.get("services", {})
-            .get("fess-search", {})
-            .get("build", {})
-            .get("context"),
+            sealed_build_root=str(
+                Path(
+                    compose["services"]["opensearch-search"]["build"][
+                        "context"
+                    ]
+                ).parents[2]
+            ),
         )
         _verify_staged_sources(slot.tooling, slot.sources)
+        if not legacy:
+            verify_dictionaries(slot.data_root, plan["source_sha256"])
         expected_environment = _slot_environment(slot)
         if _staged_bytes(slot.tooling, ".env.catalog") != expected_environment:
             raise commands.BackendError("sealed bootstrap environment changed")
@@ -1033,6 +1036,7 @@ def _build_slot(slot, state_fd, catalogs_fd, work_fd):
         compose = _render_compose(slot)
         phase = "validate_compose"
         _validate_slot_compose(slot, compose)
+        verify_dictionaries(slot.data_root, slot.identity["source_sha256"])
         _verify_slot_directories(slot, state_fd, catalogs_fd, work_fd)
         storage.write_record(work_fd, "compose.json", compose)
         plan = {
@@ -1174,3 +1178,72 @@ def load_prepared(
         allow_create=False,
         catalog_revision=catalog_revision,
     )
+
+
+LEGACY_BUILD_FILES = (
+    "deploy/docker/fess/Dockerfile",
+    "deploy/docker/fess/Dockerfile.dockerignore",
+    "deploy/docker/fess/entrypoint.sh",
+    "deploy/docker/fess/fess_healthcheck.sh",
+    "deploy/config/fess/scheduled_job.bulk",
+)
+
+
+def legacy_plan(plan):
+    sources = plan.get("source_sha256", {})
+    return type(sources) is dict and LEGACY_BUILD_FILES[0] in sources
+
+
+def load_legacy(config, plan, bundle, *, repo_root, revision, runner):
+    """Reverify a frozen Fess slot from its original committed recipe."""
+    config, repo_root = _checked_request(config, repo_root, revision)
+    origin = plan["revision"]
+    if not REVISION.fullmatch(origin):
+        raise commands.BackendError("invalid historical catalog revision")
+    commands.command_output(
+        runner,
+        [
+            "git",
+            "-C",
+            str(repo_root),
+            "merge-base",
+            "--is-ancestor",
+            origin,
+            revision,
+        ],
+    )
+    names = set(STAGED_FILES) - {
+        *DICTIONARY_FILES,
+        DICTIONARY_ROOT + "SHA256SUMS",
+    } | {
+        "scripts/search_dictionary_permissions.py",
+        *BUILD_FILES,
+        *LEGACY_BUILD_FILES,
+    }
+    sources = {
+        name: commands.command_output(
+            runner, ["git", "-C", str(repo_root), "show", origin + ":" + name]
+        ).encode("utf-8")
+        for name in sorted(names)
+    }
+    slot = _slot_layout(
+        config,
+        bundle,
+        bundle_path=storage.real_path(Path(plan["bundle_path"])),
+        manifest_sha256=plan["manifest_sha256"],
+        repo_root=repo_root,
+        revision=origin,
+        runner=runner,
+        sources=sources,
+    )
+    state_fd = private_io.open_directory(config.state_root)
+    try:
+        catalogs_fd = _open_catalogs(state_fd, False)
+        try:
+            return _verify_existing_slot(
+                slot, state_fd, catalogs_fd, legacy=True
+            )
+        finally:
+            os.close(catalogs_fd)
+    finally:
+        os.close(state_fd)

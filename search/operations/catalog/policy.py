@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 import re
 
@@ -11,7 +10,18 @@ from search.operations import model_mount
 
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 CONTAINER_ID = re.compile(r"[0-9a-f]{64}\Z")
-SERVICES = frozenset({"fess-search", "opensearch-search", "ollama-embedding"})
+SERVICES = frozenset({"opensearch-search", "ollama-embedding"})
+LEGACY_SERVICES = SERVICES | {"fess-search"}
+SERVICE_SETS = (SERVICES, LEGACY_SERVICES)
+
+
+def bridge_roles(roles):
+    roles = frozenset(roles)
+    if roles not in SERVICE_SETS:
+        raise RuntimeError("catalog_runtime_service_inventory_changed")
+    return roles - {"ollama-embedding"}
+
+
 LABEL_PREFIX = "io.depositar.ai.catalog."
 
 
@@ -254,15 +264,17 @@ def _validate_named_mounts(name, named_mounts, host, expected):
 
 
 def validate_core_containers(plan, compose, images, containers):
-    """Validate exactly three catalog services without making a peer claim.
+    """Validate recorded catalog services without making a peer claim.
 
     This is only a pure container-profile proof. Its caller independently
     authenticates the prepared Compose/image receipts and actual image startup
     commands. The baseline runtime and separately sealed client-lease runtime
     each validate their own unfiltered actual network after this shared check.
     """
-    if type(containers) is not list or len(containers) != 3:
-        raise RuntimeError("catalog_requires_exactly_three_services")
+    services = set(compose["services"])
+    bridge = bridge_roles(services)
+    if type(containers) is not list or len(containers) != len(services):
+        raise RuntimeError("catalog_runtime_service_inventory_changed")
     by_service = {}
     expected_network = plan["project"] + "_search_backend"
     for row in containers:
@@ -276,7 +288,7 @@ def validate_core_containers(plan, compose, images, containers):
         labels = config.get("Labels") or {}
         name = labels.get("com.docker.compose.service")
         if (
-            name not in SERVICES
+            name not in services
             or name in by_service
             or labels.get("com.docker.compose.project") != plan["project"]
             or labels.get("com.docker.compose.oneoff") != "False"
@@ -288,37 +300,37 @@ def validate_core_containers(plan, compose, images, containers):
         expected = compose["services"][name]
         _validate_execution_profile(row, config, host, state, expected)
         _validate_mount_profile(compose, name, row, host, expected)
-    if set(by_service) != SERVICES:
+    if set(by_service) != services:
         raise RuntimeError("catalog_runtime_service_inventory_changed")
-    fess_id = by_service["fess-search"]["Id"]
     for name, row in by_service.items():
+        namespace = (
+            "fess-search"
+            if services == LEGACY_SERVICES
+            else ("opensearch-search")
+        )
         mode = (
-            "container:" + fess_id
-            if name == "ollama-embedding"
+            "container:" + by_service[namespace]["Id"]
+            if name not in bridge
             else expected_network
         )
         if row["HostConfig"].get("NetworkMode") != mode:
             raise RuntimeError("catalog_runtime_network_namespace_changed")
         attachments = set(row.get("NetworkSettings", {}).get("Networks") or {})
-        if attachments != (
-            set() if name == "ollama-embedding" else {expected_network}
-        ):
+        if attachments != ({expected_network} if name in bridge else set()):
             raise RuntimeError("catalog_runtime_network_attachments_changed")
     return {name: row["Id"] for name, row in by_service.items()}
 
 
 def validate_runtime(plan, compose, images, containers, network):
-    """Validate the baseline runtime with exactly its two actual network peers.
+    """Validate the baseline runtime with exactly its own bridge peers.
 
     This contract deliberately does not accept client leases or a network from
     which peers have been filtered. The separately named leased-runtime proof
-    validates the extended three-peer profile without weakening this baseline.
+    validates the extended profile without weakening this baseline.
     """
     container_ids = validate_core_containers(plan, compose, images, containers)
     expected_network = plan["project"] + "_search_backend"
-    peers = {
-        container_ids[name] for name in ("fess-search", "opensearch-search")
-    }
+    peers = {container_ids[name] for name in bridge_roles(container_ids)}
     if (
         network.get("Name") != expected_network
         or network.get("Internal") is not True
@@ -380,159 +392,3 @@ def _duration(value):
             raise RuntimeError("catalog_healthcheck_duration_invalid")
         previous_scale = scale
     return total
-
-
-def admin_arguments(context, identity, *, journal=None):
-    """One closed command/mount contract shared by create and inspect."""
-    command = [
-        "--bundle",
-        catalog_bundle_target(context["bundle"].bundle_id),
-        "--manifest-sha256",
-        context["plan"]["manifest_sha256"],
-        identity["operation"],
-        "--deadline-seconds",
-    ]
-    if identity["operation"] in {"import", "reconcile"}:
-        if journal is not None:
-            raise RuntimeError("catalog_admin_unexpected_journal")
-        return [
-            *command,
-            "600" if identity["operation"] == "import" else "180",
-        ]
-    if (
-        identity["operation"] != "vector-pass"
-        or re.fullmatch(r"[0-9a-f]{32}", identity.get("run_id", "")) is None
-        or re.fullmatch(r"[0-9a-f]{64}", identity.get("recipe_sha256", ""))
-        is None
-        or journal
-        != context["root"]
-        / "vector-operations"
-        / identity["run_id"]
-        / "events"
-        or any(character in str(journal) for character in (",", "\n", "\r"))
-    ):
-        raise RuntimeError("catalog_vector_journal_identity_invalid")
-    result = [
-        *command,
-        "1200",
-        "--journal-dir",
-        "/vector-journal",
-        "--run-id",
-        identity["run_id"],
-        "--recipe-sha256",
-        identity["recipe_sha256"],
-        "--poll-seconds",
-        "1",
-    ]
-    expected_state = identity.get("expected_before_state_sha256")
-    if expected_state is not None:
-        if (
-            type(expected_state) is not str
-            or re.fullmatch(r"[0-9a-f]{64}", expected_state) is None
-        ):
-            raise RuntimeError("catalog_vector_checkpoint_invalid")
-        result.extend(["--expected-before-state-sha256", expected_state])
-    return result
-
-
-def validate_admin(
-    context, image, identity, row, fess_id, secret, *, stopped, journal=None
-):
-    """Prove the exact helper's capabilities before secret reads or exit."""
-    host, config, state = (
-        row.get("HostConfig", {}),
-        row.get("Config", {}),
-        row.get("State", {}),
-    )
-    labels = config.get("Labels") or {}
-    environment = {}
-    for entry in config.get("Env") or []:
-        key, value = entry.split("=", 1)
-        if key in environment:
-            raise RuntimeError("catalog_admin_duplicate_environment")
-        environment[key] = value
-    bundle_target = catalog_bundle_target(context["bundle"].bundle_id)
-    expected_cmd = admin_arguments(context, identity, journal=journal)
-    expected_mounts = {
-        (
-            "bind",
-            str(Path(context["plan"]["bundle_path"])),
-            bundle_target,
-            False,
-        ),
-        (
-            "bind",
-            str(secret),
-            "/run/secrets/fess_initial_admin_password",
-            False,
-        ),
-    }
-    if journal is not None:
-        expected_mounts.add(("bind", str(journal), "/vector-journal", True))
-    mounts = [
-        (
-            mount.get("Type"),
-            mount.get("Source"),
-            mount.get("Destination"),
-            mount.get("RW"),
-        )
-        for mount in row.get("Mounts") or []
-        if mount.get("Type") != "tmpfs"
-    ]
-    if (
-        type(row.get("Id")) is not str
-        or CONTAINER_ID.fullmatch(row["Id"]) is None
-        or row.get("Image") != image["image_id"]
-        or config.get("User") != f"{os.geteuid()}:{os.getegid()}"
-        or config.get("WorkingDir") != "/opt/depositar-search"
-        or config.get("Cmd") != expected_cmd
-        or config.get("Entrypoint")
-        != ["python3", "-E", "-s", "-B", "-u", "-m", "search.catalog_admin"]
-        or labels.get(LABEL_PREFIX + "admin-project")
-        != context["plan"]["project"]
-        or labels.get(LABEL_PREFIX + "admin-run") != identity["run_id"]
-        or labels.get(LABEL_PREFIX + "admin-operation")
-        != identity["operation"]
-        or labels.get("com.docker.compose.project")
-        or environment.get("NVIDIA_VISIBLE_DEVICES") != "void"
-        or environment.get("CUDA_VISIBLE_DEVICES") != ""
-        or host.get("NetworkMode") != "container:" + fess_id
-        or row.get("NetworkSettings", {}).get("Networks")
-        or any((host.get("PortBindings") or {}).values())
-        or any((row.get("NetworkSettings", {}).get("Ports") or {}).values())
-        or host.get("ReadonlyRootfs") is not True
-        or host.get("Privileged")
-        or host.get("CapDrop") != ["ALL"]
-        or host.get("CapAdd")
-        or host.get("SecurityOpt") != ["no-new-privileges:true"]
-        or host.get("Init") is not True
-        or host.get("AutoRemove")
-        or host.get("VolumesFrom")
-        or host.get("DeviceRequests")
-        or host.get("Devices")
-        or not _private_namespaces(host)
-        or host.get("NanoCpus") != 10**9
-        or host.get("Memory") != 1024**3
-        or host.get("MemorySwap") != 1024**3
-        or host.get("PidsLimit") != 64
-        or host.get("RestartPolicy", {}).get("Name") != "no"
-        or host.get("LogConfig", {}).get("Type") != "none"
-        or _ulimits(host.get("Ulimits") or []) != {"nofile": (1024, 1024)}
-        or _tmpfs(host.get("Tmpfs") or {})
-        != {
-            "/tmp": frozenset(
-                f"rw,noexec,nosuid,nodev,size=64m,uid={os.geteuid()},gid={os.getegid()},mode=700".split(
-                    ","
-                )
-            )
-        }
-        or len(mounts) != len(set(mounts))
-        or set(mounts) != expected_mounts
-        or state.get("Paused")
-        or state.get("OOMKilled")
-        or state.get("Status")
-        not in ({"created", "exited"} if stopped else {"created"})
-        or state.get("Running") is not False
-    ):
-        raise RuntimeError("catalog_admin_capabilities_changed")
-    return row["Id"]

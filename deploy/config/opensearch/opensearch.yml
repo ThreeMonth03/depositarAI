@@ -4,12 +4,6 @@ network.host: 0.0.0.0
 discovery.type: single-node
 node.store.allow_mmap: false
 
-# Fess uploads its reviewed analyzer dictionaries through the bundled
-# configsync plugin before creating the search index.  This path is a dedicated
-# writable bind mount; the rest of the OpenSearch configuration stays read-only.
-configsync.config_path: /usr/share/opensearch/config/dictionary/
-configsync.index: configsync
-
 plugins.security.ssl.transport.pemcert_filepath: node.pem
 plugins.security.ssl.transport.pemkey_filepath: node-key.pem
 plugins.security.ssl.transport.pemtrustedcas_filepath: root-ca.pem

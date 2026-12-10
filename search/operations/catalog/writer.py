@@ -10,15 +10,14 @@ from search.catalog.policy import SHA256_RE
 from search.serialization import strict_json
 from search.catalog.codec import _json_wire_copy
 from search.catalog.policy import catalog_index
-from search.operations.catalog import chunks, projection, schema
+from search.operations.catalog import chunks, commands, projection, schema
 from search.operations.catalog.policy import RuntimeError
 from search.operations.catalog.transport import MAX_REQUEST_BYTES
 from search.operations.shared import private_io
 from search.planning import index_filters as filters
-from search.transport.http import UrllibTransport
 
 
-PAGE = 16
+PAGE = 8
 DOCUMENT_FIELDS = (
     "dataset_id",
     "url",
@@ -219,20 +218,65 @@ def _write(client, index, documents):
         _bulk(client, index, identifiers, body)
 
 
-class SlotEmbedding:
-    def __init__(self, peer, deadline, *, transport=None):
-        self.origin = f"http://{peer}:11434"
-        self.transport = UrllibTransport() if transport is None else transport
-        self.deadline = deadline
-        embedding.verify_model(self.request("/api/tags"))
+# This runs inside the verified OpenSearch namespace, which already has
+# Python for its health check. Use stdin for catalog text and fixed loopback
+# HTTP with no proxies or redirects.
+_LOOPBACK_REQUEST = """
+import http.client
+import sys
 
-    def request(self, path, payload=None):
-        return embedding.json_request(
-            self.transport,
-            self.origin + path,
-            payload,
-            timeout=min(180, self.deadline - time.monotonic()),
+limit = 2 * 1024**2
+body = sys.stdin.buffer.read(limit + 1)
+if len(body) > limit:
+    sys.exit(1)
+client = http.client.HTTPConnection(
+    "127.0.0.1", 11434, timeout=float(sys.argv[2])
+)
+client.request("POST" if body else "GET", sys.argv[1], body or None,
+               {"Content-Type": "application/json"})
+reply = client.getresponse()
+data = reply.read(limit + 1)
+if reply.status != 200 or len(data) > limit:
+    sys.exit(1)
+sys.stdout.buffer.write(data)
+"""
+
+
+def slot_embedding(context, runtime, deadline):
+    container = runtime["container_ids"]["opensearch-search"]
+
+    def request(path, payload):
+        body = (
+            "" if payload is None else private_io.canonical(payload).decode()
         )
+        seconds = min(180, deadline - time.monotonic())
+        _require(seconds > 0 and len(body.encode()) <= 2 * 1024**2)
+        raw = commands.command_output(
+            context["runner"],
+            [
+                "docker",
+                "exec",
+                "-i",
+                container,
+                "python3",
+                "-I",
+                "-c",
+                _LOOPBACK_REQUEST,
+                path,
+                str(seconds),
+            ],
+            timeout=seconds,
+            input_text=body,
+        )
+        return strict_json(raw.encode())
+
+    return SlotEmbedding(request)
+
+
+class SlotEmbedding:
+    def __init__(self, request):
+        self.request = request
+        embedding.verify_model(self.request("/api/tags", None))
 
     def __call__(self, inputs):
         for group in _batched(inputs, embedding.MAX_EMBED_INPUTS):

@@ -81,13 +81,13 @@ def _require(condition, code):
         raise GatewayError("gateway_" + code)
 
 
-def _require_candidate(store, completed, previous, verify_runtime):
+def _require_candidate(store, completed, own_images, verify_runtime):
     """Prepare only the latest started release, or reread the previous
     release of the last switch: a newer release has started since, and its
     sealed preparation names its completion instead. Only switch-gateway
     rereads that binding; a full preparation would recheck the release as
     the latest started one."""
-    if previous:
+    if own_images:
         _require(not verify_runtime, "previous_binding")
     else:
         _same(store.read("release-candidate.json"), completed)
@@ -170,6 +170,7 @@ def read_prepared_gateway(
     *,
     repo_root,
     source_runner=None,
+    operator_revision=None,
 ):
     """Recheck an existing preparation's records without the runtime.
 
@@ -193,6 +194,7 @@ def read_prepared_gateway(
             None,
             None,
             verify_runtime=False,
+            operator_revision=operator_revision,
         ),
     )
 
@@ -319,10 +321,15 @@ def _prepare(
     gpu_runner,
     *,
     verify_runtime=True,
+    operator_revision=None,
 ):
-    inference._source_revision(repo, revision, source_runner)
+    checkout_revision = operator_revision or revision
+    inference._source_revision(repo, checkout_revision, source_runner)
     source_plan = source_bundle.committed_source_plan(
-        repo, revision, runner=source_runner
+        repo,
+        revision,
+        runner=source_runner,
+        operator_revision=checkout_revision,
     )
     plans = composition.render_composition(
         config,
@@ -356,6 +363,7 @@ def _prepare(
     previous = (
         standby and binding in names and bindings.standby_is_previous(store)
     )
+    own_images = previous or checkout_revision != revision
     with ExitStack() as stack:
         parent = private_io.open_child_directory(store.fd, "releases")
         stack.callback(os.close, parent)
@@ -369,7 +377,7 @@ def _prepare(
             name: image_build._record(slot, name) for name in release.FILES
         }
         completed = records["complete.json"]
-        _require_candidate(store, completed, previous, verify_runtime)
+        _require_candidate(store, completed, own_images, verify_runtime)
         _require(
             completed.get("status") == "private_release_running"
             and completed.get("revision") == revision
@@ -397,7 +405,7 @@ def _prepare(
             )
         deadline = time.monotonic() + TOTAL_SECONDS
         authority = image_evidence.read_completed_images(
-            config, store, source_plan, own=previous
+            config, store, source_plan, own=own_images
         )
         proof = authority["images"][gateway_runtime.ROLE]
         _require(reused or verify_runtime, "partial_state_recovery_required")
@@ -464,7 +472,7 @@ def _prepare(
         }
 
         def check_release():
-            inference._source_revision(repo, revision, source_runner)
+            inference._source_revision(repo, checkout_revision, source_runner)
             store._check_directory()
             private_io.verify_directory(parent, config.state_root / "releases")
             private_io.verify_directory(
@@ -473,7 +481,7 @@ def _prepare(
             _require(set(os.listdir(slot)) == release.FILES, "release_changed")
             for name, value in records.items():
                 _same(image_build._record(slot, name), value)
-            _require_candidate(store, completed, previous, verify_runtime)
+            _require_candidate(store, completed, own_images, verify_runtime)
             _require(time.monotonic() < deadline, "preparation_deadline")
 
         check_release()
