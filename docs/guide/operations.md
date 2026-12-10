@@ -1381,11 +1381,12 @@ python3 scripts/depositarai.py --config "$product_config" retire-catalogs
 `--dry-run` 列出各 slot 的處置、待移除的索引 volume 和可回收的向量快取用量。
 
 在同一操作主機與 Docker daemon 執行所有產品寫入。退役持有 product lock 與待退
-slot 的寫入鎖，逐筆核對鎖、引用、停止收據與索引 volume。操作帳號必須能解析
-容器掛載來源與 volume 路徑。退役檢查所有容器（包含 created、exited），解析
-符號連結後核對 slot、封存目的地及 volume 與掛載來源是否重疊，包含祖先及子孫。
-完整清查確認仍被掛載的槽列為 `volume_in_use`，接著檢查其他槽。清冊不完整、
-路徑無法解析或已留下 intent 的槽仍被掛載時，退役會拒絕。
+slot 的寫入鎖，逐筆核對鎖、引用、停止收據與索引 volume。退役檢查所有容器
+（包含 created、exited），解析可讀的符號連結，再以標準化的絕對路徑比對 slot、
+封存目的地及 volume 與掛載來源。比對包含祖先及子孫，Docker 資料根目錄下無法
+讀取的部分按路徑名稱比對。完整清查確認仍被掛載的槽列為 `volume_in_use`，
+接著檢查其他槽。清冊不完整、掛載來源格式無效，或已有 intent 的槽仍被掛載時，
+退役會拒絕。
 遇到 `runtime_remaining`，先確認舊 catalog
 沒有使用者，再用 `stop-catalog` 清理留下的合法容器和專用網路。
 

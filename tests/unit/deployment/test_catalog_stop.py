@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import contextlib
 import fcntl
+import io
 import json
 import os
 from pathlib import Path
@@ -18,9 +19,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from search.operations import lifecycle
+from search.operations import cli, lifecycle
 from search.operations.catalog import chunks, execution, reuse, volume_policy
-from search.operations.config import GPUConfig, ProductConfig
+from search.operations.config import ProductConfig
 from search.operations.deployment import (
     catalog_retire,
     catalog_stop,
@@ -29,6 +30,7 @@ from search.operations.deployment import (
 from search.operations.deployment.restart import host
 from search.operations.shared import private_io
 from search.operations.state import CATALOG_RETIREMENT, locked_state, operation
+from tests.unit.deployment.test_composition import product
 
 REVISION = "a" * 40
 OLD, ROUTED = "1" * 12 + "-" + "2" * 12, "1" * 12 + "-" + "3" * 12
@@ -274,7 +276,7 @@ class CatalogStopTests(unittest.TestCase):
             root / "api-models",
             root / "embedding-models",
             root / "reranker-models",
-            GPUConfig("GPU-a", ("GPU-b", "GPU-c"), "GPU-d"),
+            product().gpus,
         )
         with locked_state(self.config, create=True):
             pass
@@ -1021,6 +1023,62 @@ class CatalogStopTests(unittest.TestCase):
             {row["slot"]: row["reason"] for row in report["kept"]}[victim],
         )
 
+    def test_retirement_dry_run_loads_configuration_through_cli(self):
+        victim = self.retirement_batch()
+        config = self.config.state_root.parent / "product.json"
+        config.write_text(json.dumps(self.config.to_dict()), encoding="utf-8")
+        config.chmod(0o600)
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with (
+            patch.object(catalog_retire.images, "_run", self.docker),
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
+        ):
+            code = cli.main(
+                ["--config", str(config), "retire-catalogs", "--dry-run"]
+            )
+        self.assertEqual(0, code, stderr.getvalue())
+        report = json.loads(stdout.getvalue())
+        self.assertEqual("catalog_retirement_planned", report["status"])
+        self.assertEqual(
+            [victim], [row["slot"] for row in report["would_retire"]]
+        )
+        self.assertTrue(self.path("catalogs", victim).exists())
+        self.assertFalse(self.path(CATALOG_RETIREMENT).exists())
+
+    def test_retirement_checks_aliases_through_unreadable_docker_root(self):
+        victim = self.retirement_batch()
+        volume = project(victim) + "-index"
+        mountpoint = Path(self.docker.volumes[volume]["mountpoint"])
+        docker_root = mountpoint.parent.parent
+        self.docker.daemon["root"] = str(docker_root)
+        alias = self.path("hidden-volume-alias")
+        alias.symlink_to(mountpoint / "child")
+        outsider = self.docker.container("unrelated", "backup")
+        row = self.docker.containers[outsider]
+        docker_root.chmod(0)
+        try:
+            with self.assertRaises(PermissionError):
+                mountpoint.resolve(strict=True)
+            self.assertEqual(
+                [victim],
+                [
+                    item["slot"]
+                    for item in self.retire(dry_run=True)["would_retire"]
+                ],
+            )
+            for source in (alias, self.path("catalogs"), docker_root):
+                with self.subTest(source=source):
+                    row["mounts"] = [{"Type": "bind", "Source": str(source)}]
+                    report = self.retire(dry_run=True)
+                    self.assertEqual([], report["would_retire"])
+                    self.assertIn(
+                        "volume_in_use",
+                        [item["reason"] for item in report["kept"]],
+                    )
+        finally:
+            docker_root.chmod(0o700)
+
     def test_retirement_checks_external_bind_paths_and_incomplete_inventory(
         self,
     ):
@@ -1059,13 +1117,14 @@ class CatalogStopTests(unittest.TestCase):
                 self.assertTrue(root.exists())
                 self.assertFalse(self.path(CATALOG_RETIREMENT).exists())
         nested.rmdir()
-        alias.unlink()
-        row["mounts"] = [{"Type": "bind", "Source": str(alias)}]
-        with self.assertRaisesRegex(ValueError, "catalog_retire_invalid"):
-            self.retire()
-        alias.mkdir()
+        for source in ("relative", "/invalid\x00path", None):
+            with self.subTest(source=source):
+                row["mounts"] = [{"Type": "bind", "Source": source}]
+                with self.assertRaisesRegex(
+                    ValueError, "catalog_retire_invalid"
+                ):
+                    self.retire()
         lookalike = mountpoint.with_name(mountpoint.name + "-other")
-        lookalike.mkdir()
         row["mounts"] = [{"Type": "bind", "Source": str(lookalike)}]
         self.docker.partial_mount_inventory = True
         with self.assertRaisesRegex(ValueError, "catalog_retire_invalid"):
