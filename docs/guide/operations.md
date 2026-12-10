@@ -1386,13 +1386,21 @@ python3 scripts/depositarai.py --config "$product_config" retire-catalogs
 
 在同一操作主機與 Docker daemon 執行所有產品寫入。退役持有 product lock 與待退
 slot 的寫入鎖，逐筆核對鎖、引用、停止收據與索引 volume。退役檢查所有容器
-（包含 created、exited），解析可讀的符號連結，再以標準化的絕對路徑比對 slot、
-封存目的地及 volume 與掛載來源。比對包含祖先及子孫，Docker 資料根目錄下無法
-讀取的部分按路徑名稱比對。完整清查確認仍被掛載的槽列為 `volume_in_use`，
-接著檢查其他槽。清冊不完整、掛載來源格式無效，或已有 intent 的槽仍被掛載時，
-退役會拒絕。
+（包含 created、exited）。具名 volume 以 Docker 回報的名稱認定。Bind 掛載以
+解析後的路徑比對 slot、封存目的地及 volume 掛載點，包含相同路徑、祖先及
+子孫。若來源已不存在，嚴格解析尚存的祖先後接上缺少的路徑元件。只有在 root
+擁有且其他帳號不可寫入的 Docker 資料根目錄之下，才允許對其他無法
+解析的來源按路徑元件比對。其他無法驗證的 bind 會以
+`catalog_retire_bind_unverified` 拒絕退役。完整清查確認仍被掛載的槽列為
+`volume_in_use`，接著檢查其他槽。清冊不完整、掛載來源格式無效，或已有 intent
+的槽仍被掛載時，退役會拒絕。
 遇到 `runtime_remaining`，先確認舊 catalog
 沒有使用者，再用 `stop-catalog` 清理留下的合法容器和專用網路。
+若退役清冊顯示仍被該槽的失敗管理作業容器掛載，可再次執行 `stop-catalog`。
+它會核對容器已退出、啟動與失敗收據及記錄的容器 ID 一致，且沒有其他容器或
+release 使用。Bind 來源可位於槽內，或唯讀掛載產品 bundle 快取中摘要相符的項目
+（`state/cache/bundles/sha256-<digest>`）。符合時只移除該容器，保留作業收據，並在
+`removed.helper_container_ids` 列出已移除的 ID。證明不完整時拒絕，保留現場。
 
 命令逐筆回收已驗證的索引 volume 與 slot 內的可再生向量快取，並將收據與
 紀錄搬入 `retired-catalogs/`。快照、bundle、模型與其他封存均保留。

@@ -59,6 +59,7 @@ ERROR_CODES = frozenset(
         "pending",
         "daemon_changed",
         "daemon_root_invalid",
+        "bind_unverified",
         "deadline",
     )
 )
@@ -352,7 +353,7 @@ def _volume_present(docker, identity, receipt):
 
 
 def _absolute(value, code="invalid"):
-    _require(isinstance(value, str), code)
+    _require(isinstance(value, str) and "\x00" not in value, code)
     path = Path(value)
     _require(path.anchor == "/" and ".." not in path.parts, code)
     return path
@@ -399,22 +400,53 @@ def _all_ids(docker):
     )
 
 
-def _mount_sources(rows, ids):
+def _root_owned(path):
+    try:
+        info = path.lstat()
+    except OSError:
+        return False
+    return (
+        stat.S_ISDIR(info.st_mode)
+        and info.st_uid == 0
+        and not (info.st_mode & 0o022)
+    )
+
+
+def _bind_path(source, data_root):
+    path = _absolute(source)
+    try:
+        return private_io.planned_path(path)
+    except OSError:
+        # A non-root operator may be unable to traverse the daemon's store.
+        _require(
+            data_root in path.parents and _root_owned(data_root),
+            "bind_unverified",
+        )
+        return path
+
+
+def _mount_sources(rows, ids, data_root):
     _require(len(rows) == len(ids) and set(ids) == {row["id"] for row in rows})
-    sources = set()
+    binds, volumes = set(), set()
     for row in rows:
         mounts = row["mounts"]
         _require(type(mounts) is list)
         for mount in mounts:
-            if mount["Type"] == "tmpfs" and mount["Source"] == "":
-                continue
-            sources.add(_mount_path(mount["Source"]))
-    return sources
+            kind = mount["Type"]
+            if kind == "volume":
+                name = mount.get("Name")
+                _require(isinstance(name, str) and VOLUME_NAME.fullmatch(name))
+                volumes.add(name)
+            elif kind == "bind":
+                binds.add(_bind_path(mount["Source"], data_root))
+            else:
+                _require(kind == "tmpfs" and mount["Source"] == "")
+    return binds, volumes
 
 
-def _mounted(docker, paths):
+def _mounted(docker, paths, volume, data_root):
     ids = _all_ids(docker)
-    sources = set()
+    binds, volumes = set(), set()
     if ids:
         raw = docker.call(
             [
@@ -425,13 +457,15 @@ def _mounted(docker, paths):
                 *ids,
             ]
         )
-        sources = _mount_sources(
-            [images._json(line) for line in raw.splitlines()], ids
+        binds, volumes = _mount_sources(
+            [images._json(line) for line in raw.splitlines()],
+            ids,
+            Path(data_root),
         )
     _require(set(_all_ids(docker)) == set(ids))
-    return any(
+    return volume in volumes or any(
         source == path or source in path.parents or path in source.parents
-        for source in sources
+        for source in binds
         for path in paths
     )
 
@@ -537,7 +571,7 @@ class _Target:
                     "pending",
                 )
 
-    def mounted(self, archive):
+    def mounted(self, archive, data_root):
         paths = {
             _mount_path(path)
             for path in (
@@ -547,10 +581,10 @@ class _Target:
                 self.receipt["metadata"]["mountpoint"],
             )
         }
-        return _mounted(self.docker, paths)
+        return _mounted(self.docker, paths, self.identity["name"], data_root)
 
-    def require_unused(self, archive):
-        _require(not self.mounted(archive), "volume_in_use")
+    def require_unused(self, archive, data_root):
+        _require(not self.mounted(archive, data_root), "volume_in_use")
 
     def ready(self):
         running, network = catalog_stop._observe(
@@ -682,7 +716,7 @@ def _move(store, parent, archive_fd, target, intent):
     archive = intent["archive"]
     _require(archive not in os.listdir(archive_fd))
     _verify_daemon(target, intent)
-    target.require_unused(archive)
+    target.require_unused(archive, intent["daemon"]["root"])
     target.verify()
     private_io.verify_directory(parent, store.root / catalog_stop.PARENT)
     private_io.verify_directory(archive_fd, store.root / ARCHIVE)
@@ -695,7 +729,7 @@ def _move(store, parent, archive_fd, target, intent):
 def _remove_volume(target, intent):
     _verify_daemon(target, intent)
     present = target.volume()
-    target.require_unused(intent["archive"])
+    target.require_unused(intent["archive"], intent["daemon"]["root"])
     target.verify()
     _verify_daemon(target, intent)
     if present:
@@ -715,7 +749,7 @@ def _complete(store, parent, archive_fd, target, intent):
     os.fsync(parent)
     os.fsync(archive_fd)
     _remove_volume(target, intent)
-    target.require_unused(intent["archive"])
+    target.require_unused(intent["archive"], intent["daemon"]["root"])
     target.verify()
     _require_unmounted(target.path)
     target.prune_payloads()
@@ -767,7 +801,7 @@ def _resume(store, parent, intent, dry_run, docker_runner, deadline):
             _verify_daemon(target, intent)
             present = target.volume()
             _require(present or archived, "volume_changed")
-            target.require_unused(archive)
+            target.require_unused(archive, intent["daemon"]["root"])
             return {
                 "slot": name,
                 "volume": target.identity["name"],
@@ -805,7 +839,7 @@ def _one(store, parent, row, dry_run, docker_runner, deadline):
         daemon = _daemon(target.docker)
         archive_name = name + "-" + uuid4().hex
         _require(target.volume(), "volume_changed")
-        if target.mounted(archive_name):
+        if target.mounted(archive_name, daemon["root"]):
             row["reason"] = "volume_in_use"
             return None
         target.verify()
