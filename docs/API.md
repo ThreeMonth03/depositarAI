@@ -44,11 +44,16 @@ API 不提供公開 Swagger UI；request／response 型別以
 API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切換；回退也須選回
 對應的 API 與 BFF。不要只更新其中一端，再把回應驗證失敗當成暫時網路問題。
 
-`/v1/version` 的整數 `conversation_contract_version` 目前為 `16`，表示使用目前的
+`/v1/version` 的整數 `conversation_contract_version` 目前為 `17`，表示使用目前的
 `TurnRequest`／`TurnResponse`（第 11 版加入 `degraded` 狀態，第 12 版在卡片的
 `temporal_coverage` 加入 `source`）：格式、發布者、資料類型和語言使用下述的 `{mode, include, exclude}` 群組，
 資料集卡片必須包含 `temporal_coverage`、`resource_context` 與 `condition_parts`，
-推測出語言的卡片另有 `inferred_language`（`zho` 為中文，`eng` 為英文）。
+有發布者語言標籤的卡片另有 `language` 字串陣列，例如 `["eng", "nld"]`。
+網站優先顯示這些標籤，將 `zho` 與 `eng` 分別顯示為中文與英文，其餘沿用原標籤，
+並以 `、` 串接多個值。只有推測值時，卡片使用 `inferred_language`（`zho` 或 `eng`），
+網站加上「推測：」。語言未知時兩個欄位都省略。
+契約 16 的 BFF 會拒絕新增的 `language` 欄位，更新與回退時須配對 API 和 BFF。
+`/v1/turn` 的回應大小上限以 1 MiB 為基準，額外計入卡片 `language` 欄位的 UTF-8 JSON 位元組。
 搜尋結果必須包含 `relevant_count`（見下方「結果相關性」），並提供
 `POST /v1/overview`（見下方「AI 摘要」，`/v1/version` 的 `dataset_overview` 為 `true`）。
 回合結果另有 `plan`（含檢索與排序用的中文主題 `topic_zh`）與搜尋的 `rerank_scores`

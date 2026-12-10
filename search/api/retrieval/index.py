@@ -375,6 +375,7 @@ def search(payload, settings):
         if inferred := metadata.get("inferred_language"):
             row["inferred_language"] = inferred
         row.update(
+            language=list(metadata.get("language", ())),
             resource_context=_json_wire_copy(
                 by_id[hit.id]["resource_context"]
             ),

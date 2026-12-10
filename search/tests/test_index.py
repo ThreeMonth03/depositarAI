@@ -691,6 +691,39 @@ class WithdrawnRecallTests(unittest.TestCase):
 
 
 class LanguageIndexTests(unittest.TestCase):
+    def test_cards_keep_published_and_inferred_language_separate(self):
+        built = language_bundle()
+        self.addCleanup(built.close)
+        payload = {
+            "query": "水質資料",
+            "top_k": 8,
+            "conditions": {},
+            "withdrawn": [],
+        }
+        found = ValidatedSearch.from_report(
+            payload["query"],
+            language_report(built, payload),
+            conditions={},
+            manifest_sha256=built.manifest_sha256,
+            maximum=8,
+        )
+        self.assertEqual(
+            [
+                (None, "zho"),
+                (["zho"], None),
+                (["eng", "nld"], None),
+                (None, None),
+                (None, "eng"),
+                (None, None),
+                (None, None),
+                (None, None),
+            ],
+            [
+                (card.get("language"), card.get("inferred_language"))
+                for card in found.cards()
+            ],
+        )
+
     def test_built_language_projection_and_api_cards(self):
         built = language_bundle()
         self.addCleanup(built.close)

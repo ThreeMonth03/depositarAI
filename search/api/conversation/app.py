@@ -17,6 +17,7 @@ from search.eligibility import EligibilityError
 from search.serialization import canonical_json
 
 from ..retrieval.engine import bounded_facets
+from ..retrieval.metadata import published_language_bytes
 from ..shared.config import CONVERSATION_CONTRACT_VERSION, Settings
 from ..shared.admission import (
     MAX_REPLAY_BYTES,
@@ -68,10 +69,18 @@ def error_response(status, request_id, retry_after=2):
     return Response(data, status=status, headers=headers)
 
 
+def _turn_response_limit(data):
+    cards = (data.get("search") or {}).get("cards", ())
+    return MAX_TURN_RESPONSE_BYTES + sum(
+        published_language_bytes(card.get("language", [])) for card in cards
+    )
+
+
 def _turn_response_budget(data):
+    limit = _turn_response_limit(data)
     if (data.get("search") or {}).get("facets"):
-        return MAX_TURN_RESPONSE_BYTES - 32 * 1024
-    return MAX_TURN_RESPONSE_BYTES
+        return limit - 32 * 1024
+    return limit
 
 
 def _fit_turn_facets(data):
@@ -83,7 +92,7 @@ def _fit_turn_facets(data):
     if remaining >= 0:
         return
     del search["facets"]
-    hard_room = MAX_TURN_RESPONSE_BYTES - len(renderer.render(data))
+    hard_room = _turn_response_limit(data) - len(renderer.render(data))
     field_bytes = len(b',"facets":')
     available = remaining + len(renderer.render(facets))
     applied = search["applied_conditions"]

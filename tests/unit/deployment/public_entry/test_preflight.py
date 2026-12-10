@@ -71,7 +71,7 @@ def fixture(root=Path("/private")):
         "Labels": {
             "com.docker.compose.project": PROJECT,
             "com.docker.compose.service": "conversation-api",
-            "io.depositar.ai.conversation.version": "16",
+            "io.depositar.ai.conversation.version": "17",
         },
         "State": {
             "Running": True,

@@ -24,6 +24,33 @@ export const catalogNames: Record<CatalogField, string> = {
   language: "語言",
 };
 
+const languageLabels = new Map([
+  ["zho", "中文"],
+  ["eng", "英文"],
+  // Chromium aliases these codes to broader language names.
+  ["tgl", "他加祿語"],
+  ["cmn", "華語"],
+  // Chromium does not supply localized names for these codes.
+  ["nan", "閩南語"],
+  ["nut", "儂語"],
+  ["lha", "拉哈語"],
+]);
+let languageNames: Intl.DisplayNames | undefined;
+
+export function languageLabel(value: string): string {
+  const label = languageLabels.get(value);
+  if (label !== undefined) return label;
+  try {
+    languageNames ??= new Intl.DisplayNames("zh-Hant-TW", {
+      type: "language",
+      fallback: "none",
+    });
+    return languageNames.of(value) ?? value;
+  } catch {
+    return value;
+  }
+}
+
 // The API sums the compact JSON size of the three catalog groups.
 const MAX_CATALOG_CONDITION_BYTES = 3_500;
 
@@ -208,24 +235,27 @@ function ValueEditor({
     );
   }, [exclude, field, mode, overBudget, side, values, onChange]);
 
-  const checkbox = (value: string, count: number | null) => (
-    <label key={value} title={value}>
-      <input
-        type="checkbox"
-        checked={values.includes(value)}
-        disabled={!values.includes(value) && values.length >= limit}
-        onChange={(event) =>
-          setValues(
-            event.target.checked
-              ? [...values, value]
-              : values.filter((item) => item !== value),
-          )
-        }
-      />
-      <span>{value}</span>
-      {count !== null && <span className="facet-count">{count} 筆</span>}
-    </label>
-  );
+  const checkbox = (value: string, count: number | null) => {
+    const label = field === "language" ? languageLabel(value) : value;
+    return (
+      <label key={value} title={label}>
+        <input
+          type="checkbox"
+          checked={values.includes(value)}
+          disabled={!values.includes(value) && values.length >= limit}
+          onChange={(event) =>
+            setValues(
+              event.target.checked
+                ? [...values, value]
+                : values.filter((item) => item !== value),
+            )
+          }
+        />
+        <span>{label}</span>
+        {count !== null && <span className="facet-count">{count} 筆</span>}
+      </label>
+    );
+  };
 
   return (
     <>

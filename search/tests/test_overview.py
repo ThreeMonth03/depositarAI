@@ -2918,7 +2918,7 @@ class OverviewHTTPTests(unittest.TestCase):
         ).json()
         self.assertIs(True, version["dataset_overview"])
         self.assertIs(False, version["generated_answers"])
-        self.assertEqual(16, version["conversation_contract_version"])
+        self.assertEqual(17, version["conversation_contract_version"])
 
 
 if __name__ == "__main__":

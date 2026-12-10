@@ -39,7 +39,11 @@ from search.planning.predicates import (
     combine,
 )
 from search.reranker.contract import RELEVANCE_FLOOR
-from .metadata import validate_temporal_coverage
+from .metadata import (
+    MAX_CARD_LANGUAGES,
+    validate_published_languages,
+    validate_temporal_coverage,
+)
 from search.catalog.query import MAX_ALTERNATES
 from ..shared.schemas import StrictModel
 
@@ -306,6 +310,11 @@ class Card(StrictModel):
     resource_formats: list[str]
     metadata_modified: str
     temporal_coverage: TemporalCoverage
+    language: list[CatalogLabel] = Field(
+        default_factory=list,
+        max_length=MAX_CARD_LANGUAGES,
+        exclude_if=lambda value: not value,
+    )
     inferred_language: InferredLanguage | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -315,6 +324,11 @@ class Card(StrictModel):
     condition_parts: dict[ConditionName, Literal["match", "unknown"]] = Field(
         default_factory=dict
     )
+
+    @field_validator("language")
+    @classmethod
+    def valid_published_languages(cls, value):
+        return validate_published_languages(value)
 
     @field_validator("resource_context", mode="before")
     @classmethod

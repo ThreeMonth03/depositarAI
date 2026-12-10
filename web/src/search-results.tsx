@@ -5,6 +5,7 @@ import {
   catalogNames,
   ConditionGuidance,
   ConditionToolbar,
+  languageLabel,
 } from "./condition-tools";
 import type { ConditionChip } from "./condition-tools";
 import { ResultExportError, serializeResultExport } from "./search/export";
@@ -114,12 +115,6 @@ function appliedChips(conditions: SearchConditions) {
   );
 }
 
-function languageLabel(value: string): string {
-  if (value === "zho") return "中文";
-  if (value === "eng") return "英文";
-  return value;
-}
-
 function markInferredLanguages<T extends AppliedChip>(
   chips: T[],
   cards: Card[],
@@ -128,7 +123,11 @@ function markInferredLanguages<T extends AppliedChip>(
   if (!language) return chips;
   const inferred = new Set<InferredLanguage>();
   for (const card of cards) {
-    if (card.inferred_language && card.condition_parts.language === "match")
+    if (
+      !card.language?.length &&
+      card.inferred_language &&
+      card.condition_parts.language === "match"
+    )
       inferred.add(card.inferred_language);
   }
   return chips.map((chip) => {
@@ -752,9 +751,11 @@ function ResultCard({
         <span className="card-coverage">
           資料涵蓋：{coverageLabel(card.temporal_coverage)}
         </span>
-        {card.inferred_language && (
+        {card.language?.length ? (
+          <span>{card.language.map(languageLabel).join("、")}</span>
+        ) : card.inferred_language ? (
           <span>推測：{languageLabel(card.inferred_language)}</span>
-        )}
+        ) : null}
         {card.resource_formats.map((format) => (
           <span key={format}>{format}</span>
         ))}
