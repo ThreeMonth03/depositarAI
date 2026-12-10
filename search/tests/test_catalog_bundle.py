@@ -24,6 +24,7 @@ from search.catalog.build import (
     identity,
     normalize,
     policy,
+    regions,
     storage,
 )
 from search.catalog.bundle import (
@@ -82,10 +83,12 @@ EXPECTED_BUILDER_SOURCES = {
     "search/catalog/build/codec.py",
     "search/catalog/build/identity.py",
     "search/catalog/build/normalize.py",
+    "search/catalog/build/regions.py",
     "search/catalog/build/policy.py",
     "search/catalog/build/snapshot.py",
     "search/catalog/build/storage.py",
 }
+GAZETTEER = "search/catalog/build/region_data/places.tsv"
 
 
 def _dataset(identifier=UUID_1, slug="dataset-one"):
@@ -225,6 +228,94 @@ class CatalogBundleTests(unittest.TestCase):
             path, "rt", encoding="utf-8", errors="strict"
         ) as stream:
             return [json.loads(line) for line in stream]
+
+    def test_inferred_regions_only_change_derived_corpus_and_search_text(self):
+        dataset = _dataset()
+        dataset["title"] = "司馬庫斯聯絡道路調查"
+        dataset["notes"] = "本工程位於日月潭。"
+        dataset["organization"]["title"] = "臺北市大安區範例研究室"
+        source = self.write_jsonl([dataset])
+        result = builder.build_bundle(source, self.output)
+        with mock.patch.object(regions, "infer_regions", return_value=[]):
+            legacy = builder.build_bundle(source, self.output)
+        path, before = (Path(row["bundle_path"]) for row in (result, legacy))
+        self.assertEqual(
+            (before / "source.jsonl.gz").read_bytes(),
+            (path / "source.jsonl.gz").read_bytes(),
+        )
+        self.assertEqual(
+            source.read_bytes(),
+            gzip.decompress((path / "source.jsonl.gz").read_bytes()),
+        )
+        corpus = self.read_jsonl(path / "corpus.v2.jsonl.gz")[0]
+        self.assertEqual(
+            [
+                {
+                    "place": "司馬庫斯",
+                    "source": "title",
+                    "county_code": "10004",
+                    "county": "新竹縣",
+                    "town_code": "10004120",
+                    "town": "尖石鄉",
+                }
+            ],
+            corpus.pop("inferred_regions"),
+        )
+        self.assertEqual(
+            self.read_jsonl(before / "corpus.v2.jsonl.gz")[0], corpus
+        )
+        before_doc, doc = [
+            self.read_jsonl(directory / DOCUMENTS_NAME)[0]
+            for directory in (before, path)
+        ]
+        prefix = "推定地區 新竹縣 尖石鄉 "
+        for field in ("content", "important_content"):
+            self.assertEqual(prefix + before_doc.pop(field), doc.pop(field))
+        self.assertEqual(before_doc, doc)
+        loaded = CatalogBundle.load(
+            path, expected_manifest_sha256=result["manifest_sha256"]
+        )
+        comparable = CatalogBundle.load(
+            before, expected_manifest_sha256=legacy["manifest_sha256"]
+        )
+        self.assertEqual(
+            comparable.condition_metadata, loaded.condition_metadata
+        )
+
+    def test_inferred_regions_require_evidence_and_projection(self):
+        dataset = dict(_dataset(), title="司馬庫斯聯絡道路調查")
+        source = self.write_jsonl([dataset])
+        cases = (
+            ([{"county": "新竹縣"}], "inferred regions are invalid"),
+            ([], "inferred regions are invalid"),
+            (None, "indexed content omits inferred regions"),
+        )
+        for value, error in cases:
+            with self.subTest(value=value):
+                # A malformed or empty optional field must reach the bundle
+                # reader so it can reject even a correctly hashed artifact.
+                original = normalize.normalize_package
+
+                def package(raw, counters):
+                    result = original(raw, counters)
+                    if value is not None:
+                        result[2]["inferred_regions"] = value
+                    return result
+
+                with (
+                    mock.patch.object(
+                        normalize, "normalize_package", side_effect=package
+                    ),
+                    mock.patch.object(
+                        normalize, "inferred_region_text", return_value=""
+                    ),
+                ):
+                    result = builder.build_bundle(source, self.output)
+                with self.assertRaisesRegex(BundleError, error):
+                    CatalogBundle.load(
+                        Path(result["bundle_path"]),
+                        expected_manifest_sha256=result["manifest_sha256"],
+                    )
 
     def test_metadata_only_bundle_has_canonical_empty_resource_context(self):
         result = builder.build_bundle(
@@ -1056,7 +1147,7 @@ class CatalogBundleTests(unittest.TestCase):
     def copied_builder_sources(self):
         root = self.base / "builder-source"
         source_root = Path(__file__).resolve().parents[2]
-        for name in EXPECTED_BUILDER_SOURCES:
+        for name in EXPECTED_BUILDER_SOURCES | {GAZETTEER}:
             destination = root / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes((source_root / name).read_bytes())
@@ -1082,7 +1173,7 @@ class CatalogBundleTests(unittest.TestCase):
         root = self.copied_builder_sources()
         hashes = {
             name: hashlib.sha256((root / name).read_bytes()).hexdigest()
-            for name in EXPECTED_BUILDER_SOURCES
+            for name in EXPECTED_BUILDER_SOURCES | {GAZETTEER}
         }
         payload = json.dumps(
             hashes,
@@ -1095,7 +1186,7 @@ class CatalogBundleTests(unittest.TestCase):
         result = self.isolated_source_digest(root)
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(expected + "\n", result.stdout)
-        for name in sorted(EXPECTED_BUILDER_SOURCES):
+        for name in sorted(EXPECTED_BUILDER_SOURCES | {GAZETTEER}):
             with self.subTest(source=name):
                 path = root / name
                 original = path.read_bytes()
@@ -1246,7 +1337,8 @@ class CatalogBundleTests(unittest.TestCase):
             graph, "search.catalog.build.__main__"
         )
         self.assertEqual(
-            set(identity.SOURCE_FILES), {sources[name] for name in closure}
+            set(identity.SOURCE_FILES) - {GAZETTEER},
+            {sources[name] for name in closure},
         )
 
     def test_deterministic_across_input_order_and_idempotent(self):
@@ -2141,6 +2233,64 @@ class TitleCoverageTests(unittest.TestCase):
                 self.assertIsNone(title_coverage("111年度應急工程", modified))
         with self.assertRaises(BundleError):
             title_coverage(None, "2025-06-01")
+
+
+class InferredRegionTests(unittest.TestCase):
+    def test_unambiguous_places_and_explicit_parent_pins(self):
+        cases = (
+            ("司馬庫斯聯絡道", "", "新竹縣", "尖石鄉", "title"),
+            ("七股潟湖牡蠣養殖", "", "臺南市", "七股區", "title"),
+            ("台北市大安區調查", "", "臺北市", "大安區", "title"),
+            ("新竹市東區水質調查", "", "新竹市", "東區", "title"),
+            ("新北市紅毛城古蹟", "", "新北市", "淡水區", "title"),
+            ("土城區植群調查", "", "新北市", "土城區", "title"),
+            (
+                "年度報告",
+                "附錄載明本工程位於司馬庫斯。",
+                "新竹縣",
+                "尖石鄉",
+                "notes",
+            ),
+            ("水質調查", "採樣地點：日月潭。", "南投縣", "魚池鄉", "notes"),
+            (
+                "水質調查",
+                "承包商位於淡水區；施作範圍：新竹市 東區。",
+                "新竹市",
+                "東區",
+                "notes",
+            ),
+        )
+        for title, notes, county, town, source in cases:
+            with self.subTest(title=title, notes=notes):
+                (region,) = regions.infer_regions(title, notes)
+                self.assertEqual(
+                    (county, town, source),
+                    (region["county"], region["town"], region["source"]),
+                )
+
+    def test_ambiguous_or_incidental_regions_are_skipped(self):
+        cases = (
+            ("中正區調查", ""),
+            ("東區調查", ""),
+            ("大安區調查", ""),
+            ("中正區調查", "主管機關：臺北市"),
+            ("嘉義縣東區調查", ""),
+            ("紅毛城古蹟調查", ""),
+            ("二重疏洪道左岸加高工程", ""),
+            ("司馬庫斯及七股潟湖調查", ""),
+            ("嘉義縣水質調查", "採樣地點：日月潭"),
+            ("成果報告", "本文引用司馬庫斯聯絡道路報告"),
+            ("成果報告", "位於沿線各地，另引用司馬庫斯聯絡道路報告"),
+            ("工程成果報告", "包商公司位於阿里山鄉"),
+            ("工程成果報告", "承包商聯絡地址：鹿港鎮範例路"),
+            ("承辦單位：淡水區公所", ""),
+            ("承包商地址：淡水區範例路 1 號", ""),
+            ("成立新社區的政策", ""),
+            ("https://example.test/淡水區", ""),
+        )
+        for title, notes in cases:
+            with self.subTest(title=title, notes=notes):
+                self.assertEqual([], regions.infer_regions(title, notes))
 
 
 if __name__ == "__main__":

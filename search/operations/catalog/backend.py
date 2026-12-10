@@ -73,6 +73,8 @@ DATA_FILES = (
     "search/catalog/build/codec.py",
     "search/catalog/build/identity.py",
     "search/catalog/build/normalize.py",
+    "search/catalog/build/regions.py",
+    "search/catalog/build/region_data/places.tsv",
     "search/catalog/build/policy.py",
     "search/catalog/build/snapshot.py",
     "search/catalog/build/storage.py",
