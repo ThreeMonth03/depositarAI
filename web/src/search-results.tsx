@@ -5,6 +5,7 @@ import {
   catalogNames,
   ConditionGuidance,
   ConditionToolbar,
+  languageLabel,
 } from "./condition-tools";
 import type { ConditionChip } from "./condition-tools";
 import { ResultExportError, serializeResultExport } from "./search/export";
@@ -112,12 +113,6 @@ function appliedChips(conditions: SearchConditions) {
   return [...chips, ...catalogChips(conditions)].filter(
     ({ descriptions }) => descriptions.length > 0,
   );
-}
-
-function languageLabel(value: string): string {
-  if (value === "zho") return "中文";
-  if (value === "eng") return "英文";
-  return value;
 }
 
 function markInferredLanguages<T extends AppliedChip>(

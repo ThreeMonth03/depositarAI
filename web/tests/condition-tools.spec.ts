@@ -112,6 +112,67 @@ test("built language evidence reaches the condition chip and cards", async ({
   await expect(card("Station 42").getByText("語言待確認")).toBeVisible();
 });
 
+test("catalog languages use the same labels on cards and facet options", async ({
+  page,
+}) => {
+  const labels = {
+    zho: "中文",
+    eng: "英文",
+    jpn: "日文",
+    tgl: "他加祿語",
+    nld: "荷蘭文",
+    nan: "閩南語",
+    cmn: "華語",
+    deu: "德文",
+    spa: "西班牙文",
+    ind: "印尼文",
+    vie: "越南文",
+    nut: "儂語",
+    lha: "拉哈語",
+    qaa: "qaa",
+    bad_code: "bad_code",
+  };
+  const title = "海岸水質觀測紀錄";
+  await page.route(
+    "**/api/turn",
+    async (route) => {
+      const response = await route.fetch();
+      const reply: Reply = await response.json();
+      const search = reply.result.search!;
+      const codes = Object.keys(labels);
+      search.cards.find((card) => card.title === title)!.language = codes;
+      search.facets = {
+        ...search.facets,
+        language: codes.map((value) => ({ value, count: 1 })),
+      };
+      await route.fulfill({ response, json: reply });
+    },
+    { times: 1 },
+  );
+
+  await firstSearch(page, "水質資料");
+  const card = page
+    .locator(".result-card")
+    .filter({ has: page.getByRole("heading", { name: title }) });
+  await expect(
+    card.getByText(Object.values(labels).join("、"), { exact: true }),
+  ).toBeVisible();
+
+  await byName(page, "語言").click();
+  const menu = toolbar(page).getByRole("group", { name: "要包含的語言" });
+  for (const label of Object.values(labels)) {
+    await expect(
+      menu.getByRole("checkbox", { name: `${label} 1 筆`, exact: true }),
+    ).toBeVisible();
+  }
+  await menu
+    .getByRole("checkbox", { name: "荷蘭文 1 筆", exact: true })
+    .check();
+  const result = await apply(page);
+  expect(result.result.state.language?.include).toEqual(["nld"]);
+  await expect(byName(page, "修改條件：語言 荷蘭文")).toBeVisible();
+});
+
 for (const { name, width, height } of [
   { name: "desktop", width: 1440, height: 1000 },
   { name: "390px", width: 390, height: 844 },
@@ -129,7 +190,7 @@ for (const { name, width, height } of [
     for (const [title, label] of [
       ["河川水質監測紀錄", "推測：中文"],
       ["湖泊水質採樣紀錄", "中文"],
-      ["海岸水質觀測紀錄", "英文、nld"],
+      ["海岸水質觀測紀錄", "英文、荷蘭文"],
       ["River water observations", "推測：英文"],
     ]) {
       await expect(tags(title).getByText(label, { exact: true })).toBeVisible();
