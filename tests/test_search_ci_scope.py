@@ -1413,6 +1413,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 "            failed.touch()\n"
                 "            sys.exit('toomanyrequests: Rate exceeded')\n"
                 "        cached.touch()\n"
+                "    if command == ['info', '--format', '{{json .ID}}']:\n"
+                "        print(json.dumps('fixture-daemon'))\n"
                 "    if command[0] == 'compose':\n"
                 "        assert cached.exists()\n"
                 "        assert command[command.index('--pull') + 1] "
@@ -1750,11 +1752,12 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             for kind, args in calls
             if kind == "docker" and args[0] == "--host"
         ]
-        inspect, first, retry, compose, _ = commands
+        inspect, first, retry, info, compose, _ = commands
         self.assertEqual(inspect[4:6], ["image", "inspect"])
         self.assertEqual(first[4:], ["pull", inspect[-1]])
         self.assertTrue(inspect[-1].startswith("redis:8.4.2-alpine@sha256:"))
         self.assertEqual(first, retry)
+        self.assertEqual(info[4:], ["info", "--format", "{{json .ID}}"])
         self.assertEqual(inspect[:4], compose[:4])
         self.assertEqual(inspect[:4], first[:4])
         self.assertEqual(compose[compose.index("--pull") + 1], "never")

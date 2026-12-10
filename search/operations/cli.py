@@ -2086,11 +2086,6 @@ def _validate_update_options(arguments, options):
 
 def _validate_public_entry_options(arguments, options):
     pair = (options.web_image, options.web_nginx_image)
-    if (
-        getattr(options, "reuse_stopped_state", False)
-        and not options.native_gateway
-    ):
-        arguments.error("--reuse-stopped-state requires --native-gateway")
     if options.native_gateway:
         if any(pair):
             arguments.error("--native-gateway uses the active website images")

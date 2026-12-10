@@ -254,6 +254,11 @@ from search.operations.shared import private_io
 
 root = Path(sys.argv[1])
 project = sys.argv[2]
+# CI runners may lack a login runtime directory. Use this fixture's protected
+# directory and keep the same owner, mode, and daemon checks as deployment.
+session_store.LOCK_ROOT = root / "runtime"
+session_store.LOCK_ROOT.mkdir(mode=0o700)
+(session_store.LOCK_ROOT / str(os.geteuid())).mkdir(mode=0o700)
 client = root / "docker-client"
 client.mkdir(mode=0o700)
 docker = runtime_docker.Docker(client, None)

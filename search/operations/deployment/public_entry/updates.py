@@ -36,6 +36,7 @@ from search.operations.deployment.public_entry import (
 from search.operations.deployment.public_entry import preflight, redis_disk
 from search.operations.deployment.public_entry.antibot import INGRESS
 from search.operations.shared import persistent_usage, private_io
+from search.web.site_notice import MOUNT as NOTICE_MOUNT
 
 EDGE_SERVICES = frozenset({"public-entry", "quota-redis"})
 SERVICES = EDGE_SERVICES | {"public-web", "public-frontend"}
@@ -217,7 +218,13 @@ def _material(config, profile):
         if path is not None:
             paths.append(path)
     web = profile["services"].get("public-web", {})
-    paths.extend(Path(mount["source"]) for mount in web.get("volumes", ()))
+    # The sealed Compose profile binds the directory. Notice contents change
+    # independently of an entry generation.
+    paths.extend(
+        Path(mount["source"])
+        for mount in web.get("volumes", ())
+        if mount["target"] != str(NOTICE_MOUNT)
+    )
     for path in paths:
         raw = public_entry._read_private(
             path, uid=os.geteuid(), maximum=256 * 1024
@@ -979,10 +986,6 @@ def bootstrap_public_entry(
     reuse_stopped_state=False,
 ):
     config = public_entry.load_public_entry_config(Path(config_path))
-    _require(
-        not reuse_stopped_state or config.native_gateway_subnet is not None,
-        "profile_changed",
-    )
     with _lock(config.state_root) as root:
         if config.native_gateway_subnet is not None:
             preflight.refuse_legacy_entry(runner)

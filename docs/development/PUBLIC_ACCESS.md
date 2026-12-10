@@ -449,6 +449,10 @@ python3 scripts/depositarai.py up-public-entry \
 仍在指定的內部 network、健康、使用指定映像與 API key，且沒有對外發布 port。
 第一次啟動拒絕接管既有同 project 容器或非空 Redis／Anubis 資料目錄。
 
+獨立入口的 BFF 唯讀掛載候選私有 API 所用產品 state root 的 `site-notice/`。
+以相同產品設定執行 `notice set` 或 `notice clear`，即可更新該入口的站台公告。
+準備時建立私有公告目錄，入口啟動前則核對封存的來源、唯讀掛載和目錄權限。
+
 Compose 負責建立 APISIX、Redis、Nginx 與 BFF。Nginx 只連入口的 `website` network，
 沒有 API key、edge secret、GPU 或私有 backend network。BFF 在此網路使用 `web`
 alias，另經指定的私有 release network 呼叫 conversation API。
@@ -476,6 +480,9 @@ python3 scripts/depositarai.py rollback-public-entry \
 更新僅允許網站映像與 revision 改變。配額、Redis、secret 或私有 backend
 設定若有變更，先安排獨立維護；不要把它混成網站更新。以相同版本執行
 `update-public-entry` 只核對設定、私有 backend 與 HTTP，不重建網站服務。
+若原入口封存早於公告掛載，依[保留狀態流程](../guide/operations.md#retire-legacy-public-entry)
+預檢、停掉並封存原入口。沿用同一份入口設定，以本節的獨立候選選項重新準備，
+複製回 Redis 與 Anubis 資料，再以相同候選選項加上 `--reuse-stopped-state` 啟動。
 首次部署後重跑 `up-public-entry` 仍可能暫停入口並重新執行同一組 Compose，保留 Redis；
 不要將它當成無變更的狀態查詢。回退選擇先前保存的整組映像，不允許只換回其中一個。
 

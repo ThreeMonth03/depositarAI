@@ -192,6 +192,26 @@ class PublicEntryCLITests(unittest.TestCase):
         ):
             cli.main(arguments + ["--web-image", "sha256:" + "a" * 64])
 
+    def test_standalone_bootstrap_accepts_stopped_state_reuse(self):
+        arguments = [
+            *self.arguments("up-public-entry"),
+            "--reuse-stopped-state",
+        ]
+        with (
+            patch.object(
+                host, "up_public_entry", return_value={"status": "started"}
+            ) as start,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(cli.main(arguments), 0)
+        start.assert_called_once_with(
+            Path("/private/public.json"),
+            Path("/private/release/compose.json"),
+            "sha256:" + "a" * 64,
+            "sha256:" + "b" * 64,
+            reuse_stopped_state=True,
+        )
+
     def test_retired_backend_config_is_rejected_before_dispatch(self):
         for command, module, action in (
             ("prepare-public-entry", host, "prepare_public_entry"),

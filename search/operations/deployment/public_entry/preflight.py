@@ -27,6 +27,7 @@ from search.web.origin import (
     NATIVE_PUBLIC_VERSION,
     validate_origin,
 )
+from search.web.site_notice import MOUNT as NOTICE_MOUNT
 
 
 MAX_PEERS = 32
@@ -48,6 +49,7 @@ ERROR_CODES = frozenset(
         "contract_changed",
         "ports_exposed",
         "key_changed",
+        "notice_unverified",
         "legacy_entry_running",
         "ingress_subnet_conflict",
     )
@@ -211,8 +213,30 @@ def _plan(profile, release):
         ) from None
 
 
+def _verify_notice_mount(profile, key_source):
+    try:
+        expected = entry_profile.standalone_notice_mount(key_source)
+        mounts = [
+            mount
+            for mount in profile["services"]["public-web"]["volumes"]
+            if mount.get("target") == str(NOTICE_MOUNT)
+        ]
+        _require(
+            mounts == [expected]
+            and profile["x-depositar-plan"].get("site_notice")
+            == expected["source"],
+            "notice_unverified",
+        )
+        entry_profile.verify_notice_directory(expected["source"])
+    except entry_profile.PublicEntryError:
+        raise PublicEntryPreflightError(
+            "public_entry_backend_notice_unverified"
+        ) from None
+
+
 def _verify_private_backend(profile, release, runner):
     project, network_name, expected_image, key_source = _plan(profile, release)
+    _verify_notice_mount(profile, key_source)
     networks = _objects(
         _output(
             runner,
