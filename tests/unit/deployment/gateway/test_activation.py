@@ -407,6 +407,7 @@ def probe_report(identity, options):
 
 class GatewayActivationTests(unittest.TestCase):
     prepare = preparation_tests.GatewayPreparationTests.prepare
+    mock_source = preparation_tests.GatewayPreparationTests.mock_source
 
     def setUp(self, **options):
         preparation_tests.GatewayPreparationTests.setUp(self, **options)
@@ -516,7 +517,13 @@ class GatewayActivationTests(unittest.TestCase):
             (activation.release.inference_runtime, "ownership_proofs", []),
         )
         for owner, name, value in patches:
-            mock.patch.object(owner, name, return_value=value).start()
+            if self.repo == self.root or name not in {
+                "read_prepared_gateway",
+                "read_completed_images",
+                "render_composition",
+                "_inference",
+            }:
+                mock.patch.object(owner, name, return_value=value).start()
         mock.patch.object(
             activation.release,
             "_images",
@@ -793,7 +800,10 @@ class GatewayActivationTests(unittest.TestCase):
     def native_call_budget(self, *, bad_metadata=False):
         self.context["compose"] = {
             "name": self.plan["project"],
-            "services": {"opensearch-search": {"volumes": []}},
+            "services": {
+                "opensearch-search": {"volumes": []},
+                "ollama-embedding": {},
+            },
         }
         volume_name = self.plan["project"] + "-index"
         self.context["compose"]["volumes"] = {
@@ -849,7 +859,7 @@ class GatewayActivationTests(unittest.TestCase):
         catalog_images = {
             role: {"image_id": "sha256:" + digit * 64}
             for role, digit in zip(
-                ("ollama-embedding", "fess-search", "opensearch-search"), "789"
+                ("ollama-embedding", "opensearch-search"), "79"
             )
         }
         activation.execution.load_images.return_value = catalog_images
@@ -877,6 +887,7 @@ class GatewayActivationTests(unittest.TestCase):
         sessions = activation.composition.session_store
         project = sessions.release_project(self.compose)
         groups[project] = [{"Id": "f" * 64}]
+        groups[self.plan["project"]].pop()
         index_row = groups[self.plan["project"]][-1]
         index_row.update(
             Config={
@@ -1001,7 +1012,7 @@ class GatewayActivationTests(unittest.TestCase):
                 self.assertFalse((self.gateway_root / "activation").exists())
                 self.assertFalse(self.started)
                 self.assertEqual(1, len(catalog_calls))
-                self.assertEqual(15, len(all_calls))
+                self.assertEqual(14, len(all_calls))
                 return
             result = activation.activate_gateway(
                 self.config,
@@ -1011,7 +1022,7 @@ class GatewayActivationTests(unittest.TestCase):
                 repo_root=self.root,
             )
         self.assertIs(result["active_changed"], True)
-        self.assertEqual(112, len(all_calls))
+        self.assertEqual(109, len(all_calls))
         self.assertEqual(len(all_calls), transports[0].calls)
         self.assertEqual(128, transports[0].max_commands)
         self.assertEqual(12, len(native.calls))

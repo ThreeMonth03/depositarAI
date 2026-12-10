@@ -25,8 +25,7 @@
 | `web-nginx`（靜態檔與代理） | [Nginx Dockerfile](docker/web-nginx/Dockerfile)，包含 React app 建置 | 產生的產品 gateway Compose 或 [CPU 網站 Compose](compose/compose.search-web.yaml)，使用 [Nginx 設定](config/web-nginx/) | [composition.py](../search/operations/deployment/composition.py) 產生產品設定，[gateway/activation.py](../search/operations/deployment/gateway/activation.py) 啟用 |
 | Reranker | [Reranker Dockerfile](docker/reranker/Dockerfile) | 產生的 inference Compose，模型由產品設定指定 | [composition.py](../search/operations/deployment/composition.py) 產生，[inference.py](../search/operations/deployment/inference.py) 控制 |
 | Ollama 模型服務 | Compose 使用固定的上游映像 | 產生的 inference 與 release Compose，以及 [catalog Compose](compose/compose.catalog.yaml)，使用[模型 manifests](models/ollama/) | [composition.py](../search/operations/deployment/composition.py)、[catalog/backend.py](../search/operations/catalog/backend.py) |
-| Fess 與 OpenSearch | [Fess Dockerfile](docker/fess/Dockerfile)、[OpenSearch Dockerfile](docker/opensearch/Dockerfile) | [Catalog Compose](compose/compose.catalog.yaml)、[環境範本](env/catalog.env.example)、[Fess 設定](config/fess/)與 [OpenSearch 設定](config/opensearch/) | [catalog/backend.py](../search/operations/catalog/backend.py) 呼叫 [bootstrap-catalog.sh](../scripts/bootstrap-catalog.sh)，[validate_catalog_compose.py](../scripts/validate_catalog_compose.py) 驗證 Compose |
-| Catalog importer | [Importer Dockerfile](docker/importer/Dockerfile) | 單次容器工作，使用 catalog bundle 和 Fess 連線設定 | [catalog/administration.py](../search/operations/catalog/administration.py) 建置及啟動工作 |
+| OpenSearch 與 CPU Ollama | [OpenSearch Dockerfile](docker/opensearch/Dockerfile) | [Catalog Compose](compose/compose.catalog.yaml)、[OpenSearch 設定](config/opensearch/) | [Catalog bootstrap](../scripts/bootstrap-catalog.sh) |
 | 文件 extractor | [Extractor Dockerfile](docker/extractor/Dockerfile) | 單次容器工作，使用[記錄設定](docker/extractor/log4j2.xml)及工作參數 | [documents/extractor.py](../search/operations/documents/extractor.py) 建置及執行擷取 |
 | 網站 session Redis | 固定的上游 Redis 映像 | Compose 與 Redis 設定由工具產生 | [session_store.py](../search/operations/deployment/session_store.py) 產生及控制 |
 | 公開入口（APISIX、Anubis、配額 Redis） | 固定的上游映像 | 產生的入口 Compose、[設定範本](env/public-entry.example.json)與[入口設定](config/public-entry/) | [public_entry/profile.py](../search/operations/deployment/public_entry/profile.py) 和 [antibot.py](../search/operations/deployment/public_entry/antibot.py) 產生，[host.py](../search/operations/deployment/public_entry/host.py) 控制 |
@@ -41,7 +40,7 @@
 - `compose/compose.catalog.yaml`：產品 catalog 準備流程仍使用的索引配置。
 - `compose/compose.search-web.yaml`：開發用 CPU 前端。
 - `env/`：產品、公眾入口、catalog 與開發前端的非私密範本。
-- `config/`：Nginx、Fess、OpenSearch 的設定。
+- `config/`：Nginx、OpenSearch 的設定。
 
 產品 runtime 由工具產生，不另維護單輪 API 或 local／filtered 網站組合。
 真實憑證、模型、索引與 runtime 資料保存在原始碼目錄之外。

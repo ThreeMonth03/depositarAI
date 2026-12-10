@@ -48,7 +48,6 @@ for name in (
     "search.operations.catalog.execution",
     "search.operations.catalog.runtime",
     "search.operations.catalog.volumes",
-    "search.operations.catalog.administration",
     "search.operations.catalog.vectors",
     "search.catalog",
     "search.api", "torch", "fastapi", "django", """

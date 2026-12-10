@@ -1,16 +1,14 @@
-"""Startup orchestration for exactly three private CPU catalog services."""
+"""Startup orchestration for exactly two private CPU catalog services."""
 
 from __future__ import annotations
 
 import copy
 
 from search.operations.catalog import (
-    administration,
     commands,
     execution,
     volumes,
 )
-from search.operations.catalog.administration import admin as execute_admin
 from search.operations.catalog.policy import (
     CONTAINER_ID as CONTAINER_ID,
     IMAGE_ID as IMAGE_ID,
@@ -23,18 +21,17 @@ from search.operations.shared import network_pool
 
 def _build_services(context):
     services = context["compose"]["services"]
-    built = {}
-    for name in ("opensearch-search", "fess-search"):
-        files = execution.service_sources(name)
-        build = services[name]["build"]
-        dockerfile = (
-            "Dockerfile"
-            if name == "opensearch-search"
-            else build["dockerfile"]
+    name = "opensearch-search"
+    built = {
+        name: execution.build_image(
+            context,
+            name,
+            execution.service_sources(name),
+            "Dockerfile",
+            services[name]["build"]["args"],
+            network="default",
         )
-        built[name] = execution.build_image(
-            context, name, files, dockerfile, build["args"], network="default"
-        )
+    }
     reference = services["ollama-embedding"]["image"]
     try:
         image = execution.inspect_image(context, reference)
@@ -94,13 +91,11 @@ def _require_staged_images(context):
     ):
         raise RuntimeError("catalog_image_stage_receipt_changed")
     images = execution.load_images(context)
-    admin_image = administration._admin_image(context, read_only=True)
     expected = {
         **identity,
         "status": "images_staged",
         "services_started": False,
         "images": images,
-        "admin_image": admin_image,
     }
     if complete != expected:
         raise RuntimeError("catalog_image_stage_receipt_changed")
@@ -108,7 +103,7 @@ def _require_staged_images(context):
 
 
 def stage_images(config, plan, *, repo_root, runner=None):
-    """Build and seal catalog service/admin images without starting services.
+    """Build and seal catalog service images without starting services.
 
     Only a fresh prepared slot or an exactly completed image stage is accepted.
     Partial stages and older runtime/build evidence need explicit recovery; no
@@ -120,6 +115,8 @@ def stage_images(config, plan, *, repo_root, runner=None):
         config, plan, repo_root=repo_root, runner=runner
     )
     with execution.operation_lock(context):
+        if "fess-search" in context["compose"]["services"]:
+            raise RuntimeError("catalog_legacy_slot_read_only")
         root = context["root"]
         if (root / "image-stage-started.json").exists() or (
             root / "image-stage-complete.json"
@@ -127,7 +124,6 @@ def stage_images(config, plan, *, repo_root, runner=None):
             return _require_staged_images(context)
         evidence = (
             "images.json",
-            "admin-image.json",
             "image-lock.json",
             "runtime.json",
             "start-started.json",
@@ -138,7 +134,6 @@ def stage_images(config, plan, *, repo_root, runner=None):
             or any(root.glob("build-*"))
             or any(root.glob("image-*.iid"))
             or execution.container_ids(context)
-            or administration._admin_ids(context)
         ):
             raise RuntimeError(
                 "catalog_image_stage_requires_fresh_prepared_slot"
@@ -152,15 +147,11 @@ def stage_images(config, plan, *, repo_root, runner=None):
         # A failed build intentionally leaves the durable intent. Retrying it
         # implicitly could overwrite image provenance or adopt partial state.
         _build_services(context)
-        administration._admin_image(context)
         result = {
             **identity,
             "status": "images_staged",
             "services_started": False,
             "images": execution.load_images(context),
-            "admin_image": administration._admin_image(
-                context, read_only=True
-            ),
         }
         execution.write_record(root, "image-stage-complete.json", result)
         return result
@@ -171,7 +162,7 @@ def _start_images(context, prebuilt_images):
 
     Return ``(images, staged)``. ``images`` stays ``None`` for the default
     reviewed-build mode; an explicit receipt is verified before any staged
-    receipt and its admin image is checked read-only afterwards.
+    receipt.
     """
     root = context["root"]
     images = (
@@ -187,8 +178,6 @@ def _start_images(context, prebuilt_images):
         if images is not None and images != staged["images"]:
             raise RuntimeError("catalog_prebuilt_images_differ_from_stage")
         images = staged["images"]
-    if prebuilt_images is not None:
-        administration._admin_image(context, read_only=True)
     return images, staged
 
 
@@ -204,7 +193,6 @@ def _prepare_start_images(context, plan, images, staged):
     """Build or record the images selected for this startup attempt."""
     if images is None:
         images = _build_services(context)
-        administration._admin_image(context)
     elif staged is None:
         execution.write_record(
             context["root"],
@@ -315,6 +303,8 @@ def start(config, plan, *, repo_root, runner=None, prebuilt_images=None):
         config, plan, repo_root=repo_root, runner=runner
     )
     with execution.operation_lock(context):
+        if "fess-search" in context["compose"]["services"]:
+            raise RuntimeError("catalog_legacy_slot_read_only")
         root = context["root"]
         if (root / "start-failure.json").exists():
             raise RuntimeError("catalog_start_is_quarantined")
@@ -356,10 +346,3 @@ def start(config, plan, *, repo_root, runner=None, prebuilt_images=None):
                 },
             )
             raise
-
-
-def admin(config, plan, *, repo_root, operation, runner=None):
-    """Execute one bounded import or explicit read-only reconciliation."""
-    return execute_admin(
-        config, plan, repo_root=repo_root, operation=operation, runner=runner
-    )

@@ -18,6 +18,7 @@ actual immutable IDs before using an image proof in a client lease.
 
 from __future__ import annotations
 
+import ast
 import fnmatch
 import hashlib
 import os
@@ -87,7 +88,7 @@ CATALOG_QUERY = _paths(
     "__init__.py errors.py formats.py policy.py query.py resources.py",
 )
 CATALOG_RETRIEVAL = _paths(
-    "search/catalog/", "bundle.py codec.py embedding.py"
+    "search/catalog/", "bundle.py codec.py embedding.py index_name.py"
 )
 WEB_CONTRACT = (
     _paths("search/", "__init__.py serialization.py secrets.py")
@@ -188,10 +189,10 @@ API_PATTERNS = (
 RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
-        "dockerfile_sha256": "c48e55a312a14b1bd2e45aded124c2b2"
-        "b9d529fdbe0eab2afccaa9b3972b8ea5",
-        "dockerignore_sha256": "a00f28e1a11868fef9d57be5b3ecf"
-        "8e060116cfceae88b02296f3cff838a8747",
+        "dockerfile_sha256": "7f942782ff3cb9ccca272b236913e20e"
+        "bfa1369ba188f91b126b79f52681e737",
+        "dockerignore_sha256": "4f1b37bf5efd9bb895abacdcc42d63ac"
+        "8b7be860058542f2f6e6ff44815d50f4",
         "bases": (PYTHON_BASE,),
         "inputs": COMMON
         | HTTP
@@ -273,6 +274,55 @@ class SourceBundleError(ValueError):
     """Fixed error codes; never include source bytes, paths or Git stderr."""
 
 
+class _HistoricalPlan(dict):
+    """Carry the Git-authenticated policy without changing receipt bytes."""
+
+    def __init__(self, plan, recipes):
+        super().__init__(plan)
+        self.recipes = recipes
+
+
+def _recipe_value(node, definitions):
+    """Read the declarative recipe expressions without importing old code."""
+    match node:
+        case ast.Name(id=name):
+            return _recipe_value(definitions[name], definitions)
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            return _recipe_value(left, definitions) | _recipe_value(
+                right, definitions
+            )
+        case ast.Call(func=ast.Name(id="_paths"), args=args, keywords=[]):
+            return _paths(*(ast.literal_eval(arg) for arg in args))
+        case ast.Tuple(elts=items):
+            return tuple(_recipe_value(item, definitions) for item in items)
+        case ast.Set(elts=items):
+            return {_recipe_value(item, definitions) for item in items}
+        case ast.Dict(keys=keys, values=values):
+            return {
+                ast.literal_eval(key): _recipe_value(value, definitions)
+                for key, value in zip(keys, values, strict=True)
+            }
+        case _:
+            return ast.literal_eval(node)
+
+
+def _historical_recipes(raw):
+    try:
+        definitions = {
+            assignment.targets[0].id: assignment.value
+            for assignment in ast.parse(raw).body
+            if isinstance(assignment, ast.Assign)
+            and len(assignment.targets) == 1
+            and isinstance(assignment.targets[0], ast.Name)
+        }
+        recipes = _recipe_value(definitions["RECIPES"], definitions)
+        if type(recipes) is dict and recipes.keys() == RECIPES.keys():
+            return recipes
+    except (KeyError, SyntaxError, TypeError, ValueError, RecursionError):
+        pass
+    raise SourceBundleError("source_bundle_historical_recipes_invalid")
+
+
 def _digest(value):
     return hashlib.sha256(private_io.canonical(value)).hexdigest()
 
@@ -303,7 +353,7 @@ def _matches(path, pattern):
     )
 
 
-def _closure(tracked_tree):
+def _closure(tracked_tree, recipes):
     if (
         type(tracked_tree) is not dict
         or not 1 <= len(tracked_tree) <= MAX_TRACKED_FILES
@@ -323,7 +373,7 @@ def _closure(tracked_tree):
         ):
             raise SourceBundleError("source_bundle_tree_invalid")
     selected = set()
-    for recipe in RECIPES.values():
+    for recipe in recipes.values():
         selected.update(recipe["inputs"])
         selected.update(
             {recipe["dockerfile"], recipe["dockerfile"] + ".dockerignore"}
@@ -361,13 +411,13 @@ def _record(value):
         raise SourceBundleError("source_bundle_record_invalid")
 
 
-def _plan(revision, records):
+def _plan(revision, records, recipes):
     _revision(revision)
     expected = set().union(
         *(
             recipe["inputs"]
             | {recipe["dockerfile"], recipe["dockerfile"] + ".dockerignore"}
-            for recipe in RECIPES.values()
+            for recipe in recipes.values()
         )
     )
     if (
@@ -383,7 +433,7 @@ def _plan(revision, records):
     if total > MAX_TOTAL_BYTES:
         raise SourceBundleError("source_bundle_total_byte_limit")
     services = {}
-    for name, recipe in RECIPES.items():
+    for name, recipe in recipes.items():
         dockerfile = recipe["dockerfile"]
         dockerignore = dockerfile + ".dockerignore"
         if any(
@@ -428,7 +478,15 @@ def _plan(revision, records):
     }
 
 
-def plan_source_bundle(revision, tracked_tree, committed_sources):
+def _check_blob(raw, object_id):
+    blob = b"blob " + str(len(raw)).encode("ascii") + b"\x00" + raw
+    if hashlib.sha1(blob).hexdigest() != object_id:
+        raise SourceBundleError("source_bundle_git_blob_changed")
+
+
+def plan_source_bundle(
+    revision, tracked_tree, committed_sources, *, recipes=None
+):
     """Plan reviewed COPY closures from explicit committed Git blob bytes.
 
     ``tracked_tree`` maps paths to exactly ``mode,type,object`` (Git ls-tree
@@ -440,8 +498,9 @@ def plan_source_bundle(revision, tracked_tree, committed_sources):
     authority;
     the host must authenticate the revision/tree before staging or building.
     """
+    recipes = RECIPES if recipes is None else recipes
     _revision(revision)
-    selected = _closure(tracked_tree)
+    selected = _closure(tracked_tree, recipes)
     if type(committed_sources) is not dict or set(committed_sources) != set(
         selected
     ):
@@ -454,19 +513,17 @@ def plan_source_bundle(revision, tracked_tree, committed_sources):
         total += len(raw)
         if total > MAX_TOTAL_BYTES:
             raise SourceBundleError("source_bundle_total_byte_limit")
-        blob = b"blob " + str(len(raw)).encode("ascii") + b"\x00" + raw
-        if hashlib.sha1(blob).hexdigest() != tracked_tree[path]["object"]:
-            raise SourceBundleError("source_bundle_git_blob_changed")
+        _check_blob(raw, tracked_tree[path]["object"])
         records[path] = {
             "mode": tracked_tree[path]["mode"],
             "size": len(raw),
             "sha256": hashlib.sha256(raw).hexdigest(),
         }
-    return _plan(revision, records)
+    return _plan(revision, records, recipes)
 
 
 def _verified_plan(plan):
-    if type(plan) is not dict or set(plan) != {
+    if type(plan) not in {dict, _HistoricalPlan} or set(plan) != {
         "schema_version",
         "status",
         "revision",
@@ -480,7 +537,8 @@ def _verified_plan(plan):
         raise SourceBundleError("source_bundle_plan_invalid")
     if type(plan["schema_version"]) is not int or plan["schema_version"] != 1:
         raise SourceBundleError("source_bundle_plan_invalid")
-    expected = _plan(plan["revision"], plan["files"])
+    recipes = plan.recipes if type(plan) is _HistoricalPlan else RECIPES
+    expected = _plan(plan["revision"], plan["files"], recipes)
     # Canonical comparison distinguishes True from 1 and excludes loose numeric
     # equality in caller-supplied records or manifest fields.
     try:
@@ -644,9 +702,12 @@ def _runner(argv, *, timeout):
         stderr=subprocess.PIPE,
         start_new_session=True,
         env={
-            key: value
-            for key, value in os.environ.items()
-            if not key.startswith("GIT_")
+            **{
+                key: value
+                for key, value in os.environ.items()
+                if not key.startswith("GIT_")
+            },
+            "GIT_GRAFT_FILE": os.devnull,
         },
     )
     with captured_pipes(
@@ -840,12 +901,20 @@ def _repository_path(repo_root):
     return repo
 
 
-def _committed_sources(git, revision):
+def _committed_sources(git, revision, *, operator_revision=None):
     """One shared bounded Git/COPY closure reader for planning and staging."""
-    git.clean(revision)
+    checkout = operator_revision or revision
+    git.clean(checkout)
+    if revision != checkout:
+        merge_base = git.raw(
+            ["git", "-C", str(git.repo), "merge-base", revision, checkout]
+        )
+        if merge_base != revision.encode("ascii") + b"\n":
+            raise SourceBundleError("source_bundle_revision_not_ancestor")
     tree = git.tree(revision)
+    recipes = RECIPES if revision == checkout else _git_recipes(git, tree)
     sources, total = {}, 0
-    for path in _closure(tree):
+    for path in _closure(tree, recipes):
         raw = git.raw(
             ["git", "-C", str(git.repo), "show", revision + ":" + path],
             max_bytes=MAX_FILE_BYTES,
@@ -854,22 +923,41 @@ def _committed_sources(git, revision):
         if total > MAX_TOTAL_BYTES:
             raise SourceBundleError("source_bundle_total_byte_limit")
         sources[path] = raw
-    plan = plan_source_bundle(revision, tree, sources)
-    git.clean(revision)
+    plan = plan_source_bundle(revision, tree, sources, recipes=recipes)
+    git.clean(checkout)
+    if revision != checkout:
+        plan = _HistoricalPlan(plan, recipes)
     return plan, sources
 
 
-def committed_source_plan(repo_root, verified_clean_sha, runner=None):
-    """Authenticate one clean literal Git revision's reviewed source closure.
+def _git_recipes(git, tree):
+    entry = tree.get("search/operations/deployment/source_bundle.py")
+    if entry is None or entry["mode"] not in {"100644", "100755"}:
+        raise SourceBundleError("source_bundle_historical_recipes_invalid")
+    raw = git.raw(
+        ["git", "-C", str(git.repo), "cat-file", "blob", entry["object"]],
+        max_bytes=MAX_FILE_BYTES,
+    )
+    _check_blob(raw, entry["object"])
+    return _historical_recipes(raw)
 
-    This read-only independent plan can bind a previously staged manifest
-    before
-    any Docker command. It never reads working-tree bytes or creates artifacts.
-    Git replacement refs cannot relabel other tree/blob bytes with this SHA.
+
+def committed_source_plan(
+    repo_root, revision, runner=None, *, operator_revision=None
+):
+    """Authenticate the target revision's reviewed Git source closure.
+
+    Require the target checkout to be clean by default. When an operator
+    revision is supplied, require that clean checkout and allow an ancestor
+    target with its own committed recipe policy.
     """
-    _revision(verified_clean_sha)
+    _revision(revision)
+    if operator_revision is not None:
+        _revision(operator_revision)
     git = _Git(_repository_path(repo_root), runner)
-    plan, _ = _committed_sources(git, verified_clean_sha)
+    plan, _ = _committed_sources(
+        git, revision, operator_revision=operator_revision
+    )
     return plan
 
 

@@ -746,6 +746,20 @@ class SourceBundleStageTests(unittest.TestCase):
             bundle.committed_source_plan(self.repo, self.revision)
         self.assertFalse(self.destination.exists())
 
+    def test_operator_checkout_refuses_a_newer_target(self):
+        self.git("checkout", "--detach", self.revision)
+        (self.repo / "search/catalog/query.py").write_text("other bytes\n")
+        self.git("add", ".")
+        self.commit()
+        target = self.git("rev-parse", "HEAD").strip()
+        self.git("checkout", "--detach", self.revision)
+        with self.assertRaisesRegex(
+            bundle.SourceBundleError, "revision_not_ancestor"
+        ):
+            bundle.committed_source_plan(
+                self.repo, target, operator_revision=self.revision
+            )
+
     def test_real_git_context_manifest_modes_and_exact_closure(self):
         (self.repo / ".env.private").write_text(
             "must not enter build context\n"

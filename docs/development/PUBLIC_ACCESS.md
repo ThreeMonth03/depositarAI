@@ -45,7 +45,7 @@ APISIX 與 Anubis 留在私有網路。外層只信任明確設定的 HTTPS 代�
 
 Nginx、Anubis 與 APISIX 共用 `antibot-gateway` 私有網路。Nginx 的 `public-edge`
 固定使用該網段最後一個主機位址，其他容器從前半段取得位址。APISIX 只信任這個
-固定位址送來的來源 IP。`public-web`、Redis、GPU 服務、OpenSearch、Fess 與管理介面
+固定位址送來的來源 IP。`public-web`、Redis、GPU 服務、OpenSearch、CPU Ollama 與管理介面
 都不發布主機 port。
 同主機的 native gateway 使用現役 release 的 website network 與 BFF。
 APISIX 使用固定的 Docker bridge 入口，每個 API 請求都由現役 BFF 核對入口金鑰和

@@ -4,8 +4,6 @@ project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$project_dir"
 python3 -B scripts/ci/registry.py build -f deploy/docker/api/Dockerfile -t depositar-search-conversation:ci .
 bash scripts/ci/runtime-imports.sh depositar-search-conversation:ci conversation
-python3 -B scripts/ci/registry.py build --network none -f deploy/docker/importer/Dockerfile -t depositar-search-catalog-admin:ci .
-bash scripts/ci/runtime-imports.sh depositar-search-catalog-admin:ci catalog-admin
 python3 -B scripts/ci/registry.py build --target tests -f deploy/docker/api/Dockerfile -t depositar-search-api:ci .
 # Product roots cover new modules and tests without a parallel file list.
 lint_roots=(search scripts tests deploy/docker)

@@ -135,8 +135,7 @@ SOURCE_PROOF = (
     ")\n"
     "sys.path.insert(0, str(root))\n"
     "from search.operations.deployment import source_bundle\n"
-    "from search.operations.catalog import backend, execution, "
-    "administration\n"
+    "from search.operations.catalog import backend, execution\n"
     "from search.operations.shared import private_io\n"
     "environment = [\n"
     '    "PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8", '
@@ -215,9 +214,16 @@ SOURCE_PROOF = (
     "if region_builder in tree:\n"
     "    metadata_builder_files += (region_builder,\n"
     '        "search/catalog/build/region_data/places.tsv")\n'
-    "names = set(administration.ADMIN_FILES)\n"
-    'for role in ("fess-search", "opensearch-search"):\n'
-    "    names.update(execution.service_sources(role))\n"
+    'if "catalog-admin" in catalog_roles:\n'
+    "    from search.operations.catalog import administration\n"
+    "    names = set(administration.ADMIN_FILES)\n"
+    "else:\n"
+    "    names = set()\n"
+    "for role in catalog_roles:\n"
+    '    if role != "catalog-admin":\n'
+    '        service = "opensearch-search" if role == "opensearch-hash" '
+    "else role\n"
+    "        names.update(execution.service_sources(service))\n"
     "names.update(metadata_builder_files)\n"
     "blobs = {}\n"
     "for name in sorted(names):\n"

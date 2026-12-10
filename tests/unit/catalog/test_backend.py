@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import ast
 from contextlib import ExitStack
 from dataclasses import replace
 import hashlib
@@ -21,6 +20,7 @@ from unittest.mock import patch
 from search.catalog.build import builder
 from search.catalog.errors import CatalogError
 from search.operations import lifecycle, model_volume
+from search.operations.shared import private_io
 from search.operations.catalog import backend, commands, execution
 from search.operations.config import (
     GPUConfig,
@@ -63,8 +63,6 @@ def adapted_config(data_root, project):
     config["networks"]["search_backend"]["name"] = project + "_search_backend"
     config["networks"]["search_backend"]["attachable"] = False
     config["networks"]["search_backend"]["ipam"] = {}
-    for name, value in config["secrets"].items():
-        value["name"] = project + "_" + name
     return config
 
 
@@ -192,15 +190,26 @@ class CatalogBackendTests(unittest.TestCase):
 
     def write_bootstrap_data(self, data):
         data.mkdir(mode=0o700)
-        for name in ("state", "secrets", "opensearch", "opensearch/config"):
+        for name in (
+            "state",
+            "secrets",
+            "opensearch",
+            "opensearch/config",
+            "opensearch/dictionary",
+            "opensearch/dictionary/en",
+            "opensearch/dictionary/ja",
+        ):
             (data / name).mkdir(mode=0o700)
         (data / "state/operations.lock").touch(mode=0o600)
-        for number, name in enumerate(backend.SECRET_NAMES, 1):
-            secret = data / "secrets" / name
-            secret.write_text(
-                str(number) * (32 if name == "fess_app_cipher_key" else 64)
-                + "\n"
+        for name in backend.DICTIONARIES:
+            target = data / "opensearch/dictionary" / name
+            target.write_bytes(
+                (ROOT / (backend.DICTIONARY_ROOT + name)).read_bytes()
             )
+            target.chmod(0o400)
+        for name in backend.SECRET_NAMES:
+            secret = data / "secrets" / name
+            secret.write_text("1" * 64 + "\n")
             secret.chmod(0o600)
         for name in (*backend.SECURITY_FILES, "security-material.sha256"):
             target = data / "opensearch/config" / name
@@ -489,7 +498,7 @@ class CatalogBackendTests(unittest.TestCase):
         directory = Path(result["data_root"])
         manifest = directory / "opensearch/config/security-material.sha256"
         original_manifest = manifest.read_bytes()
-        secret = directory / "secrets/fess_initial_admin_password"
+        secret = directory / "secrets/opensearch_admin_password"
         secret.write_text("f" * 64 + "\n")
         with self.assertRaisesRegex(
             commands.BackendError, "security material digest mismatch"
@@ -551,30 +560,18 @@ class CatalogBackendTests(unittest.TestCase):
         self.assertTrue(Path(first["compose_file"]).exists())
 
     def complete_hint(self, plan):
-        """Selection fixture only; runtime/vector authority is tested
-        separately."""
-        root = Path(plan["work_root"])
-        backend._write_file(root / "runtime.json", b"{}\n")
-        vectors = root / "vector-operations"
-        vectors.mkdir(mode=0o700)
-        backend._write_file(vectors / "recipe.json", b"{}\n")
-        run = vectors / ("1" * 32)
-        run.mkdir(mode=0o700)
-        (run / "events").mkdir(mode=0o700)
-        for name in ("started.json", "container.json"):
-            backend._write_file(run / name, b"{}\n")
-        backend._write_file(
-            run / "complete.json",
-            json.dumps(
+        path = Path(plan["work_root"]) / "catalog-build.json"
+        path.write_bytes(
+            private_io.canonical(
                 {
-                    "result": {
-                        "status": "complete-clean",
-                        "done_count": plan["document_count"],
-                        "pending_count": 0,
-                    }
+                    "status": "vectors-complete",
+                    "done_count": plan["document_count"],
+                    "pending_count": 0,
                 }
-            ).encode(),
+            )
         )
+        path.chmod(0o600)
+        path.with_name("runtime.json").touch(mode=0o600)
 
     def test_complete_catalog_survives_unrelated_commit_without_docker(
         self,
@@ -648,11 +645,6 @@ class CatalogBackendTests(unittest.TestCase):
         self.assertEqual(current, self.prepare(revision="b" * 40))
         self.assertTrue(all(argv[0] == "git" for argv, _ in self.calls))
 
-    def test_data_closure_covers_every_importer_image_source(self):
-        from search.operations.catalog.administration import ADMIN_FILES
-
-        self.assertLessEqual(set(ADMIN_FILES), set(backend.DATA_FILES))
-
     def test_new_checkout_reuses_completed_catalog_compose(
         self,
     ):
@@ -718,10 +710,10 @@ class CatalogBackendTests(unittest.TestCase):
             "search/catalog/bundle.py",
             "search/catalog/embedding.py",
             "search/operations/catalog/projection.py",
-            "search/operations/catalog/administration.py",
+            "search/operations/catalog/writer.py",
             "search/operations/catalog/backend.py",
             "search/operations/metadata/storage.py",
-            "deploy/docker/fess/Dockerfile",
+            "deploy/docker/opensearch/Dockerfile",
             "deploy/compose/compose.catalog.yaml",
         ):
             with self.subTest(relative=relative):
@@ -912,36 +904,12 @@ class CatalogBackendTests(unittest.TestCase):
             {*backend.STAGED_FILES, *backend.BUILD_FILES, *backend.DATA_FILES},
         )
 
-    def test_vector_profile_has_no_unsealed_external_constant_dependency(self):
-        tree = ast.parse(
-            (ROOT / "search/operations/catalog/vectors.py").read_text()
-        )
-        recipe = next(
-            node
-            for node in tree.body
-            if isinstance(node, ast.FunctionDef) and node.name == "_recipe"
-        )
-        local = {argument.arg for argument in recipe.args.args}
-        for node in ast.walk(recipe):
-            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
-                local.add(node.id)
-            elif isinstance(node, (ast.Import, ast.ImportFrom)):
-                local.update(
-                    alias.asname or alias.name for alias in node.names
-                )
-        loaded = {
-            node.id
-            for node in ast.walk(recipe)
-            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
-        }
-        self.assertEqual({"any", "execution", "RuntimeError"}, loaded - local)
-
     def test_incompatible_origin_refuses_before_slot_or_docker(
         self,
     ):
         for relative in (
             "search/catalog/embedding.py",
-            "search/operations/catalog/administration.py",
+            "search/operations/catalog/writer.py",
         ):
             with self.subTest(relative=relative):
                 self.original_sources.clear()
@@ -1103,9 +1071,9 @@ class CatalogBackendTests(unittest.TestCase):
         self.assertTrue(all(argv[0] != "bash" for argv, _ in self.calls))
 
     def test_render_rejects_ports_and_retains_failure_evidence(self):
-        self.compose_mutation = lambda c: c["services"]["fess-search"].update(
-            ports=["8080:8080"]
-        )
+        self.compose_mutation = lambda c: c["services"][
+            "opensearch-search"
+        ].update(ports=["8080:8080"])
         with self.assertRaises(ValueError):
             self.prepare()
         slot = next((self.config.state_root / "catalogs").iterdir())
@@ -1218,7 +1186,7 @@ class CatalogBackendTests(unittest.TestCase):
         result = self.prepare()
         compose_path = Path(result["compose_file"])
         compose = json.loads(compose_path.read_text())
-        compose["services"]["fess-search"]["ports"] = ["8080:8080"]
+        compose["services"]["opensearch-search"]["ports"] = ["8080:8080"]
         compose_path.write_text(json.dumps(compose))
         with self.assertRaisesRegex(commands.BackendError, "digest mismatch"):
             self.prepare()
@@ -1324,17 +1292,14 @@ class CatalogBackendTests(unittest.TestCase):
             lambda c: c["networks"]["search_backend"].update(
                 ipam={"driver": "custom"}
             ),
-            lambda c: next(iter(c["secrets"].values())).update(
-                name="shared-secret"
+            lambda c: c.update(secrets={"unexpected": {}}),
+            lambda c: c["services"]["opensearch-search"].update(
+                ports=["80:8080"]
             ),
-            lambda c: next(iter(c["secrets"].values())).update(
-                file="/run/active-secret"
-            ),
-            lambda c: c["services"]["fess-search"].update(ports=["80:8080"]),
             lambda c: c["services"]["opensearch-search"]["volumes"][0].update(
                 source="/run/active-index"
             ),
-            lambda c: c["services"]["fess-search"]["build"].update(
+            lambda c: c["services"]["opensearch-search"]["build"].update(
                 context="/run/other-source"
             ),
             lambda c: c["services"]["opensearch-search"]["environment"].update(
@@ -1378,7 +1343,7 @@ class CatalogBackendTests(unittest.TestCase):
             for mount in service.get("volumes", [])
             if mount["type"] != "volume"
         )
-        fess = "fess-search"
+        search = "opensearch-search"
         cases = (
             (
                 "project identity mismatch",
@@ -1392,21 +1357,21 @@ class CatalogBackendTests(unittest.TestCase):
             ),
             (
                 "CPU-only",
-                lambda c: c["services"][fess].update(ports=["80:8080"]),
+                lambda c: c["services"][search].update(ports=["80:8080"]),
             ),
             (
                 "CPU-only",
-                lambda c: c["services"][fess].update(privileged=True),
+                lambda c: c["services"][search].update(privileged=True),
             ),
-            ("CPU-only", lambda c: c["services"][fess].update(user="0:0")),
+            ("CPU-only", lambda c: c["services"][search].update(user="0:0")),
             (
                 "CPU-only",
-                lambda c: c["services"][fess].update(devices=["/dev/gpu"]),
+                lambda c: c["services"][search].update(devices=["/dev/gpu"]),
             ),
-            ("CPU-only", lambda c: c["services"][fess].update(gpus="all")),
+            ("CPU-only", lambda c: c["services"][search].update(gpus="all")),
             (
                 "CPU-only",
-                lambda c: c["services"][fess].update(
+                lambda c: c["services"][search].update(
                     deploy={"resources": {"reservations": {"devices": [{}]}}}
                 ),
             ),
@@ -1418,12 +1383,6 @@ class CatalogBackendTests(unittest.TestCase):
                     for mount in service.get("volumes", [])
                     if mount["source"] == bind["source"]
                 ).update(source="/run/active"),
-            ),
-            (
-                "secret points outside",
-                lambda c: next(iter(c["secrets"].values())).update(
-                    file="/run/active-secret"
-                ),
             ),
         )
         for number, (message, mutate) in enumerate(cases):
@@ -1446,7 +1405,7 @@ class CatalogBackendTests(unittest.TestCase):
         with self.assertRaisesRegex(commands.BackendError, "network"):
             check(altered, rejecting)
         altered = copy.deepcopy(config)
-        altered["services"][fess]["ports"] = ["80:8080"]
+        altered["services"][search]["ports"] = ["80:8080"]
         with self.assertRaisesRegex(RuntimeError, "policy"):
             check(altered, rejecting)
         with self.assertRaisesRegex(commands.BackendError, "CPU-only"):

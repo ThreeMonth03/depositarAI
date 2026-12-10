@@ -99,7 +99,7 @@ class ProductPackageTests(unittest.TestCase):
         ).hexdigest()
         for role in package_plan.IMAGE_ROLES:
             source_digest = hashlib.sha256(role.encode()).hexdigest()
-            if role in {"fess-search", "opensearch-search"}:
+            if role in {"opensearch-search"}:
                 sources = {
                     name: hashlib.sha256(name.encode()).hexdigest()
                     for name in catalog_execution.service_sources(role)
@@ -155,7 +155,6 @@ class ProductPackageTests(unittest.TestCase):
             "images": {},
         }
         for service, base in (
-            ("fess-search", validate_catalog_compose.FESS_BASE_IMAGE),
             (
                 "opensearch-search",
                 validate_catalog_compose.OPENSEARCH_BASE_IMAGE,
@@ -270,7 +269,7 @@ class ProductPackageTests(unittest.TestCase):
             inspected.update(Id=image_id, Config=config["config"])
             self.inspections[image_id] = inspected
             entry.update(revision=revision, image_id=image_id)
-        for service in ("fess-search", "opensearch-search"):
+        for service in ("opensearch-search",):
             receipt = self.catalog_images["images"][service]
             receipt["reference"] = (
                 self.catalog["project"] + "-" + service + ":1"
@@ -315,7 +314,7 @@ class ProductPackageTests(unittest.TestCase):
 
     def test_mixed_package_cannot_relabel_catalog_or_application_images(self):
         self.use_origin_catalog()
-        for role, wrong in (("web", "1" * 40), ("catalog-admin", REVISION)):
+        for role, wrong in (("web", "1" * 40), ("opensearch-hash", REVISION)):
             with self.subTest(role=role):
                 entry = self.images[role]
                 original = entry["revision"]
@@ -335,7 +334,7 @@ class ProductPackageTests(unittest.TestCase):
 
     def test_origin_image_label_drift_still_blocks_export(self):
         self.use_origin_catalog()
-        row = self.inspections[self.images["catalog-admin"]["image_id"]]
+        row = self.inspections[self.images["opensearch-hash"]["image_id"]]
         row["Config"]["Labels"]["org.opencontainers.image.revision"] = REVISION
         with self.assertRaisesRegex(
             contract.ProductPackageError, "image_source_mismatch"
@@ -382,7 +381,7 @@ class ProductPackageTests(unittest.TestCase):
                     (self.destination / name).read_bytes()
                 ).hexdigest(),
             )
-        self.assertEqual(19, len(self.docker.calls))
+        self.assertEqual(15, len(self.docker.calls))
         self.assertTrue(
             all(
                 call[5:7] in (["image", "inspect"], ["image", "save"])
@@ -418,15 +417,15 @@ class ProductPackageTests(unittest.TestCase):
         self,
     ):
         def change_source(value):
-            sources = value["images"]["fess-search"]["sources"]
+            sources = value["images"]["opensearch-search"]["sources"]
             sources[next(iter(sources))] = "f" * 64
 
         mutations = (
             change_source,
-            lambda value: value["images"]["fess-search"]["labels"].update(
-                password="private-sentinel"
-            ),
-            lambda value: value["images"]["fess-search"].update(
+            lambda value: value["images"]["opensearch-search"][
+                "labels"
+            ].update(password="private-sentinel"),
+            lambda value: value["images"]["opensearch-search"].update(
                 image_id=self.images["web"]["image_id"]
             ),
             lambda value: value.update(project="private-sentinel"),
@@ -434,7 +433,7 @@ class ProductPackageTests(unittest.TestCase):
                 reference="ollama:latest"
             ),
             lambda value: value.update(password="private-sentinel"),
-            lambda value: value["images"]["fess-search"].update(
+            lambda value: value["images"]["opensearch-search"].update(
                 credential="private-sentinel"
             ),
         )
@@ -470,7 +469,7 @@ class ProductPackageTests(unittest.TestCase):
         self,
     ):
         for mutation in (
-            lambda: self.images.pop("catalog-admin"),
+            lambda: self.images.pop("opensearch-hash"),
             lambda: self.images["web"].update(revision="f" * 40),
             lambda: self.images["ollama"].update(reference="ollama:latest"),
         ):

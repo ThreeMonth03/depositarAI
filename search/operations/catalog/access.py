@@ -15,8 +15,10 @@ import secrets
 
 from search.serialization import strict_json
 from search.catalog.bundle import CatalogBundle
+from search.catalog.index_name import CATALOG_INDEX_PREFIX
 from search.catalog.policy import MAX_DOCUMENTS
 from search.operations.catalog import projection
+from search.operations.catalog.transport import OFF_INDEX
 from search.operations.shared import private_io
 from search.planning import index_filters as filters
 
@@ -232,7 +234,9 @@ def _probes(client, bundle, index, password):
         (
             "config_denied",
             "POST",
-            "/fess_user.user/_search",
+            OFF_INDEX
+            if index.startswith(CATALOG_INDEX_PREFIX)
+            else "/fess_user.user/_search",
             {"size": 0},
             password,
             403,

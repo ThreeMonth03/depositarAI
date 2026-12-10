@@ -86,7 +86,9 @@ class Layer:
     images: dict
 
     def waves(self):
-        return WAVES.get(self.name, (tuple(sorted(self.roles)),))
+        if self.name == "catalog" and "fess-search" in self.roles:
+            return WAVES["catalog"]
+        return (tuple(sorted(self.roles)),)
 
 
 def _inventory(docker, layers):

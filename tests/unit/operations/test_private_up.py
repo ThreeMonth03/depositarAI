@@ -47,7 +47,6 @@ STAGE_STEPS = (
     "prepare-index",
     "build-catalog-images",
     "start-index",
-    "import-index",
     "build-vectors",
 )
 STARTUP_STEPS = (
@@ -95,7 +94,6 @@ class PrivateUpTests(unittest.TestCase):
             (backend, "prepare", self.prepare),
             (runtime, "stage_images", self.catalog_images),
             (runtime, "start", self.start_index),
-            (runtime, "admin", self.import_index),
             (vectors, "build", self.build_vectors),
             (image_staging, "stage_product_images", self.build_images),
             (credentials, "prepare_api_key", self.prepare_secrets),
@@ -220,12 +218,6 @@ class PrivateUpTests(unittest.TestCase):
         self.step("start-index", config=config)
         self.assertEqual(plan, self.catalog)
         return {"status": "running"}
-
-    def import_index(self, config, plan, *, repo_root, operation, runner):
-        self.step("import-index", config=config)
-        self.assertEqual(operation, "import")
-        self.assertEqual(plan, self.catalog)
-        return {"status": "completed"}
 
     def build_vectors(
         self,

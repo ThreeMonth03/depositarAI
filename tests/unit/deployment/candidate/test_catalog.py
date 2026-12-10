@@ -1238,22 +1238,12 @@ class BoundedDriverFixture:
             self.complete_slot(slot)
 
     def complete_slot(self, slot):
-        history = slot / "vector-operations"
-        history.mkdir(mode=0o700)
-        self.write(history / "recipe.json", {})
-        run = history / ("e" * 32)
-        run.mkdir(mode=0o700)
-        (run / "events").mkdir(mode=0o700)
-        self.write(run / "started.json", {})
-        self.write(run / "container.json", {})
         self.write(
-            run / "complete.json",
+            slot / "catalog-build.json",
             {
-                "result": {
-                    "status": "complete-clean",
-                    "done_count": 1,
-                    "pending_count": 0,
-                }
+                "status": "vectors-complete",
+                "done_count": 1,
+                "pending_count": 0,
             },
         )
 

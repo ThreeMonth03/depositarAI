@@ -34,7 +34,7 @@ from tests.unit.catalog.test_projection import (
     ProjectionClient,
     make_bundle,
 )
-from tests.unit.catalog.test_vectors import host_context
+from tests.unit.catalog.fixtures import host_context
 from tests.unit.catalog.test_transport import Response
 from tests.unit.catalog.test_reuse import PROFILE
 
@@ -44,7 +44,7 @@ EXPORT_CACHE = reuse.export
 
 class QueryClient:
     def __init__(self, bundle):
-        self.projection = ProjectionClient(bundle)
+        self.projection = ProjectionClient(bundle, projected=True)
         self.access = AccessClient(len(bundle.documents))
         self.after_access = None
         self.before_write = None
@@ -106,6 +106,7 @@ class CatalogQueryTests(unittest.TestCase):
         self.gate = {
             **execution.catalog_identity(self.context),
             "status": "vectors-complete",
+            "index": INDEX,
             "runtime_sha256": execution.digest_record(self.runtime),
             "recipe_sha256": "5" * 64,
             "after_state_sha256": self.scan["after_state_sha256"],
@@ -628,29 +629,11 @@ class CatalogQueryTests(unittest.TestCase):
 
     def test_mapping_timeout_receipt(self):
         self.assert_projection_failure_receipt(
-            "PUT",
+            "GET",
             "_mapping",
             TimeoutError("private upstream"),
             "mapping",
             "timeout",
-        )
-
-    def test_bulk_connection_refused_receipt(self):
-        self.assert_projection_failure_receipt(
-            "POST",
-            "_bulk",
-            ConnectionRefusedError("private upstream"),
-            "update",
-            "refused",
-        )
-
-    def test_refresh_connection_reset_receipt(self):
-        self.assert_projection_failure_receipt(
-            "POST",
-            "_refresh",
-            ConnectionResetError("private upstream"),
-            "refresh",
-            "reset",
         )
 
     def test_inventory_response_too_large_receipt(self):

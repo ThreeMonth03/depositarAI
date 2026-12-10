@@ -504,22 +504,22 @@ def _admit_operation(
     ):
         raise ValueError("product_operation_retention_limit")
     if any(receipt["status"] == "started" for receipt in receipts):
-        _resume_prepare_query(store, name, resume_revision)
+        _resume_catalog_operation(store, name, resume_revision)
 
 
-def _resume_prepare_query(store, name, revision):
-    """Unblock only a killed query command from the same operator revision."""
+def _resume_catalog_operation(store, name, revision):
+    """Close a matching interrupted catalog operation under the lock."""
     started = started_receipts(store)
     (receipt, value), *others = started.items()
     if (
         others
-        or name != "prepare-query"
+        or name not in {"prepare-query", "build-vectors"}
         or value["operation"] != name
         or value["source_revision"] != revision
     ):
         raise ProductStateError(RECOVERY_REQUIRED)
     # The product lock proves the original process exited. Catalog recovery
-    # independently validates its identity, journal and client-free runtime.
+    # independently verifies its slot, runtime and operation-specific evidence.
     close_interrupted(store, receipt, value)
 
 

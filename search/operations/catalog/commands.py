@@ -25,7 +25,7 @@ def default_runner(repo_root):
         if not key.startswith(("SEARCH_", "COMPOSE_", "SOURCE_REVISION"))
     }
 
-    def execute(argv, *, timeout):
+    def execute(argv, *, timeout, input_text=None):
         # Git outputs source blobs. Decode them without universal newlines.
         git = argv[0] == "git"
         result = subprocess.run(
@@ -36,7 +36,8 @@ def default_runner(repo_root):
             check=False,
             text=not git,
             capture_output=True,
-            stdin=subprocess.DEVNULL,
+            input=input_text,
+            stdin=subprocess.DEVNULL if input_text is None else None,
             umask=0o077,
         )
         if git:
@@ -47,8 +48,9 @@ def default_runner(repo_root):
     return execute
 
 
-def command_output(runner, argv, *, timeout=30):
-    result = runner(argv, timeout=timeout)
+def command_output(runner, argv, *, timeout=30, input_text=None):
+    options = {} if input_text is None else {"input_text": input_text}
+    result = runner(argv, timeout=timeout, **options)
     if (
         result.returncode != 0
         or type(result.stdout) is not str

@@ -7,7 +7,7 @@ cd "$project_dir"
 # These stdlib overrides must preserve their caller's keyword signature.
 # Each waiver applies to one file only; all other files see the same names.
 framework_arguments=(
-  "search/catalog/transport.py:fp,message,new_url"
+  "search/catalog/build/normalize.py:attrs"
   "search/operations/metadata/source.py:req,fp,code,msg,newurl"
   "search/reranker/server.py:message,explain"
   "search/transport/http.py:message,new_url"

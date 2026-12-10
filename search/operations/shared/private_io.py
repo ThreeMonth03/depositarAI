@@ -11,10 +11,15 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 import stat
 import uuid
 
 from search.serialization import canonical_json as canonical
+from search.serialization import strict_json
+
+
+RECORD_TEMP = re.compile(r"\.record-[0-9a-f]{32}")
 
 
 def identity(info):
@@ -43,10 +48,18 @@ def _name(name):
         raise ValueError("private_io_name_invalid")
 
 
-def read_file(parent_fd, name, *, mode, max_bytes):
+def read_file(parent_fd, name, *, mode, max_bytes, allow_empty=False):
     """Read one operator-owned, single-link regular file and detect
     replacement.
     """
+    return _read_file(
+        parent_fd, name, mode, max_bytes, allow_empty=allow_empty
+    )
+
+
+def _read_file(
+    parent_fd, name, mode, max_bytes, *, allow_empty=False, links=1
+):
     _name(name)
     if type(max_bytes) is not int or max_bytes < 1:
         raise ValueError("private_io_byte_limit_invalid")
@@ -58,11 +71,11 @@ def read_file(parent_fd, name, *, mode, max_bytes):
         if (
             not stat.S_ISREG(before.st_mode)
             or before.st_uid != os.geteuid()
-            or before.st_nlink != 1
+            or before.st_nlink != links
             or stat.S_IMODE(before.st_mode) != mode
         ):
             raise ValueError("private_io_file_unsafe")
-        if not 1 <= before.st_size <= max_bytes:
+        if not (0 if allow_empty else 1) <= before.st_size <= max_bytes:
             raise ValueError("private_io_file_size_invalid")
         chunks, size = [], 0
         while size <= max_bytes:
@@ -82,6 +95,51 @@ def read_file(parent_fd, name, *, mode, max_bytes):
         return b"".join(chunks)
     finally:
         os.close(fd)
+
+
+def read_recoverable_json(parent_fd, name, *, max_bytes, verify=None):
+    """Read a private record and optionally finish an interrupted publish.
+
+    The caller holds the record writer's lock. Passing a verifier enables
+    repair after it confirms ownership and validates the recovered record.
+    """
+    try:
+        raw = read_file(parent_fd, name, mode=0o600, max_bytes=max_bytes)
+    except ValueError:
+        return _recover_json(parent_fd, name, max_bytes, verify)
+    return strict_json(raw)
+
+
+def _recover_json(parent_fd, name, max_bytes, verify):
+    def info(entry):
+        return identity(
+            os.stat(entry, dir_fd=parent_fd, follow_symlinks=False)
+        )
+
+    expected = info(name)
+    raw = _read_file(parent_fd, name, 0o600, max_bytes, links=2)
+    aliases = [
+        entry
+        for entry in os.listdir(parent_fd)
+        if RECORD_TEMP.fullmatch(entry) and info(entry) == expected
+    ]
+    if len(aliases) != 1:
+        raise ValueError("private_io_file_unsafe")
+    alias = aliases[0]
+    if (
+        raw != _read_file(parent_fd, alias, 0o600, max_bytes, links=2)
+        or info(name) != expected
+        or info(alias) != expected
+    ):
+        raise ValueError("private_io_file_changed")
+    value = strict_json(raw)
+    if verify is not None:
+        verify(value)
+        if info(name) != expected or info(alias) != expected:
+            raise ValueError("private_io_file_changed")
+        os.unlink(alias, dir_fd=parent_fd)
+        os.fsync(parent_fd)
+    return value
 
 
 def write_json(parent_fd, name, value, *, replace=False, max_bytes):

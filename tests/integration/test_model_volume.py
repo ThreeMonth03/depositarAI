@@ -1,7 +1,6 @@
 """Exercise model volume admission and the CPU catalog lifecycle."""
 
 from dataclasses import replace
-import datetime
 from functools import partial
 import hashlib
 import json
@@ -13,25 +12,25 @@ import sys
 from unittest.mock import patch
 import uuid
 
-from search import vector_journal
 from search.catalog import embedding
-from search.catalog.admin import AdminAccess
-from search.catalog.vectors import VectorBuilder
-from search.operations import doctor, lifecycle
+from search.operations import lifecycle
 from search.operations import model_integrity, model_mount, model_volume, state
-from search.operations.catalog import backend, execution, policy, query, reuse
+from search.operations.catalog import (
+    access,
+    backend,
+    policy,
+    query,
+    vectors,
+    writer,
+)
 from search.operations.config import ModelDigests, model_volume_name
 from search.operations.deployment.gpu import collect, snapshot
 from search.operations.deployment.release import runtime as release_runtime
 from search.operations.doctor import PROBE_IMAGE
 from search.operations.shared import private_io
-from search.tests.catalog_fixtures import (
-    FakeTransport,
-    ManualClock,
-    NONCE,
-    PASSWORD,
-)
-from tests.unit.catalog.test_query import QueryClient
+from search.catalog.bundle import CatalogBundle
+from tests.unit.catalog.test_access import AccessClient
+from tests.unit.catalog.test_direct_writer import Index, VECTOR
 from tests.unit.catalog import test_runtime as catalog_fixture
 from tests.unit.catalog.volume_fixtures import embedding_inspect
 from tests.unit.deployment.release import test_runtime as release_fixture
@@ -45,10 +44,11 @@ class CatalogStageDockerFixture:
     def use_plan(self, plan):
         self.runtime.use_plan(plan)
         self.runtime.startup_mutation = self.observe_peers_and_mount
-        self.runtime.docker_commands = {
-            **self.runtime.docker_commands,
-            ("start", "--attach"): self.start_attach_command,
-        }
+        bundle = CatalogBundle.load(
+            Path(plan["bundle_path"]),
+            expected_manifest_sha256=plan["manifest_sha256"],
+        )
+        self.client = StageIndex(bundle)
 
     def observe_peers_and_mount(self):
         catalog = self.runtime
@@ -59,7 +59,7 @@ class CatalogStageDockerFixture:
         network = catalog.network
         for identifier, address in zip(
             sorted(network["Containers"]),
-            ("172.19.0.2", "172.19.0.3"),
+            ("172.19.0.2",),
             strict=True,
         ):
             row = peers[identifier]
@@ -69,75 +69,16 @@ class CatalogStageDockerFixture:
             }
             network["Containers"][identifier]["IPv4Address"] = address + "/16"
 
-    def start_attach_command(self, catalog, argv, timeout):
-        helper = catalog.helpers[argv[-1]]
-        operation = helper["Config"]["Labels"][
-            policy.LABEL_PREFIX + "admin-operation"
-        ]
-        if operation == "import":
-            result = catalog.start_attach_command(argv, timeout)
-            self.import_documents(catalog.helper_bundle_loads[-1][2])
-            return result
-        catalog.assertEqual("vector-pass", operation)
-        report = self.vector_pass(helper)
-        helper["State"] = {"Status": "exited", "Running": False, "ExitCode": 0}
-        return catalog.completed(argv, private_io.canonical(report).decode())
 
-    def import_documents(self, bundle):
-        self.client = QueryClient(bundle)
-        self.native = {}
-        for row in self.client.projection.rows:
-            source = row["_source"]
-            self.native[source["url"]] = {
-                name: source.pop(name) for name in reuse.NATIVE_FIELDS
-            }
-            source["content"] = self.native[source["url"]]["content"][0]
+class StageIndex(Index):
+    def __init__(self, bundle):
+        super().__init__(bundle)
+        self.access = AccessClient(len(bundle.documents), index=self.index)
 
-    def vector_pass(self, helper):
-        bundle = self.client.projection.bundle
-        transport = FakeTransport()
-        transport.documents = {
-            row["url"]: dict(row) for row in bundle.documents
-        }
-        clock = ManualClock()
-        builder = VectorBuilder(
-            bundle,
-            AdminAccess(
-                "http://127.0.0.1:8080",
-                transport=transport,
-                clock=clock,
-                sleep=clock.sleep,
-                utcnow=lambda: datetime.datetime(
-                    2026, 9, 9, 12, tzinfo=datetime.timezone.utc
-                ),
-            ),
-        )
-        (mount,) = [
-            mount
-            for mount in helper["Mounts"]
-            if mount["Destination"] == "/vector-journal"
-        ]
-        directory = Path(mount["Source"])
-        started = execution.read_record(directory.parent, "started.json")
-        with vector_journal.DurableVectorJournal(
-            directory, query.vectors._journal_identity(started)
-        ) as journal:
-            report = builder.build_vector_pass(
-                "admin",
-                PASSWORD,
-                journal=journal,
-                run_id=started["run_id"],
-                recipe_sha256=started["recipe_sha256"],
-                nonce=NONCE,
-            )
-        for row in self.client.projection.rows:
-            source = row["_source"]
-            if (
-                transport.documents[source["url"]]["content_chunk_status"]
-                == "done"
-            ):
-                source.update(self.native[source["url"]])
-        return report.as_dict()
+    def request(self, method, path, payload=None, **options):
+        if path.startswith(access.SECURITY_PATH) or "username" in options:
+            return self.access.request(method, path, payload, **options)
+        return super().request(method, path, payload, **options)
 
 
 class ModelVolumeCatalogTests(ModelFixture):
@@ -247,10 +188,11 @@ class ModelVolumeCatalogTests(ModelFixture):
             lifecycle, "revision", return_value=catalog_fixture.REVISION
         )
         self.start_patch(backend, "prepare", side_effect=observe_plan)
+        self.start_patch(vectors, "OpenSearchClient", side_effect=self.client)
         self.start_patch(
-            reuse,
-            "seed",
-            new=partial(reuse.seed, opensearch_factory=self.client),
+            writer,
+            "slot_embedding",
+            return_value=lambda inputs: (VECTOR for _ in inputs),
         )
         self.start_patch(
             query,
@@ -264,7 +206,7 @@ class ModelVolumeCatalogTests(ModelFixture):
             runner=self.runner,
         )
 
-    def client(self, _peer, _ca, _admin):
+    def client(self, _peer, _ca, _admin, **_options):
         return self.staging.client
 
     def test_stage_catalog_and_prepare_query_with_empty_slot_model_directory(
@@ -314,7 +256,7 @@ class ModelVolumeCatalogTests(ModelFixture):
     def reject_volume_change(self, path, payload, code):
         build = lifecycle._vectors_locked
 
-        def corrupt_after_import(*args, **kwargs):
+        def corrupt_before_build(*args, **kwargs):
             path.chmod(0o600)
             path.write_bytes(payload)
             path.chmod(0o400)
@@ -322,21 +264,27 @@ class ModelVolumeCatalogTests(ModelFixture):
 
         with (
             patch.object(
-                lifecycle, "_vectors_locked", side_effect=corrupt_after_import
+                lifecycle, "_vectors_locked", side_effect=corrupt_before_build
             ),
             self.assertRaisesRegex(ValueError, code),
         ):
             self.stage()
-        self.assertFalse((self.catalog.root / "vector-operations").exists())
+        self.assertFalse((self.catalog.root / "catalog-build.json").exists())
 
     def test_build_vectors_still_deep_verifies_the_slot_bind(self):
-        with patch.object(
-            doctor, "_embedding_model", wraps=doctor._embedding_model
-        ) as verify:
-            self.assertEqual("vectors-complete", self.stage()["status"])
-        verify.assert_called_once_with(
-            Path(self.catalog.plan["data_root"]) / "ollama/models", deep=True
+        self.assertEqual("vectors-complete", self.stage()["status"])
+        model = (
+            Path(self.catalog.plan["data_root"]) / "ollama/models" / self.blob
         )
+        model.chmod(0o600)
+        model.write_bytes(b"x" * model.stat().st_size)
+        model.chmod(0o400)
+        with self.assertRaisesRegex(
+            ValueError, "product_model_cache_inventory_mismatch"
+        ):
+            lifecycle.build_vectors(
+                self.config, repo_root=catalog_fixture.ROOT, runner=self.runner
+            )
 
 
 class ModelVolumeDockerTests(ModelFixture):

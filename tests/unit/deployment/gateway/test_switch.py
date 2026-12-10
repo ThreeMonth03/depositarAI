@@ -175,6 +175,7 @@ def run_cli(fixture, *flags, use_catalog=True):
 class GatewaySwitchTests(unittest.TestCase):
     # The activation fixture's helpers; its own setUp needs them by name.
     prepare = activation_tests.GatewayActivationTests.prepare
+    mock_source = activation_tests.GatewayActivationTests.mock_source
     models = activation_tests.GatewayActivationTests.models
     query = activation_tests.GatewayActivationTests.query
     runtime_inventory = (
@@ -189,12 +190,15 @@ class GatewaySwitchTests(unittest.TestCase):
         old_target=False,
         edge_subnet=None,
         routed_revision=BASELINE,
+        source_repo=None,
+        revision=None,
     ):
         activation_tests.GatewayActivationTests.setUp(
             self,
             native_public=native_public,
             edge_subnet=edge_subnet,
-            revision=BASELINE if old_target else None,
+            revision=BASELINE if old_target else revision,
+            source_repo=source_repo,
         )
         root = self.config.state_root
         self.check_bridges = mock.patch.object(
@@ -708,9 +712,7 @@ class GatewaySwitchTests(unittest.TestCase):
             locked_state(self.config) as store,
             contextlib.ExitStack() as guard,
         ):
-            switch.require_compatible_boundary(
-                self.config, store, self.pointer["revision"], None, guard
-            )
+            switch.require_compatible_boundary(self.config, store, None, guard)
         self.assertEqual(before, self.state_bytes())
 
     def test_main_and_head_switch_in_both_directions(self):

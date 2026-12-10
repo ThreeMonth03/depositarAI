@@ -20,9 +20,7 @@ ENV_NAMES = (
 )
 PRODUCTION_DOCKERFILES = (
     "api/Dockerfile",
-    "fess/Dockerfile",
     "extractor/Dockerfile",
-    "importer/Dockerfile",
     "opensearch/Dockerfile",
     "reranker/Dockerfile",
     "web/Dockerfile",
@@ -111,13 +109,10 @@ class RepositoryLayoutTests(unittest.TestCase):
         ]
         new_paths += [
             "deploy/config/web-nginx/nginx.conf",
-            "deploy/config/fess/scheduled_job.bulk",
             "deploy/config/opensearch/opensearch.yml",
             "deploy/config/opensearch/internal_users.yml.in",
             "deploy/config/opensearch/roles.yml",
             "deploy/config/opensearch/roles_mapping.yml",
-            "deploy/docker/fess/entrypoint.sh",
-            "deploy/docker/fess/fess_healthcheck.sh",
             "deploy/docker/opensearch/opensearch_healthcheck.py",
         ]
         for relative in new_paths:
@@ -135,10 +130,6 @@ class RepositoryLayoutTests(unittest.TestCase):
             ("deploy/compose/compose.catalog.yaml", "opensearch-search"): (
                 "../docker/opensearch",
                 "Dockerfile",
-            ),
-            ("deploy/compose/compose.catalog.yaml", "fess-search"): (
-                "../..",
-                "deploy/docker/fess/Dockerfile",
             ),
             ("deploy/compose/compose.search-web.yaml", "web"): (
                 "../..",
@@ -220,73 +211,6 @@ class RepositoryLayoutTests(unittest.TestCase):
                         self.assertEqual(
                             pattern[1:] + "**", patterns[index + 1]
                         )
-
-    def test_importer_keeps_an_explicit_canonical_package_source_closure(
-        self,
-    ) -> None:
-        from search.catalog.build.identity import SOURCE_FILES
-        from search.operations.catalog.administration import ADMIN_FILES
-        from search.operations.catalog.backend import DATA_FILES
-
-        files = set(ADMIN_FILES)
-        self.assertLess(files, set(DATA_FILES))
-        self.assertLessEqual(set(SOURCE_FILES), set(DATA_FILES))
-        self.assertEqual(len(DATA_FILES), len(set(DATA_FILES)))
-        self.assertTrue(
-            {
-                "search/__init__.py",
-                "search/serialization.py",
-                "search/catalog/__init__.py",
-                "search/catalog/admin.py",
-                "search/catalog/importer.py",
-                "search/catalog/vectors.py",
-                "search/catalog_admin.py",
-            }
-            <= files
-        )
-        for relative in files:
-            with self.subTest(relative=relative):
-                self.assertTrue((ROOT / relative).is_file())
-                self.assertFalse(
-                    relative.startswith(
-                        (
-                            "search/tests/",
-                            "search/evaluation/",
-                            "search/api/",
-                            "search/web/",
-                        )
-                    )
-                )
-                self.assertNotEqual(relative, "search/catalog/query.py")
-                self.assertFalse(relative.startswith("search/catalog/build/"))
-        dockerfile = (ROOT / "deploy/docker/importer/Dockerfile").read_text()
-        copied = copy_sources(dockerfile)
-        self.assertEqual(
-            {name for name in files if name.startswith("search/")}, set(copied)
-        )
-        self.assertEqual(len(copied), len(set(copied)))
-        self.assertIn(
-            (
-                'ENTRYPOINT ["python3", "-E", "-s", "-B", "-u", '
-                '"-m", "search.catalog_admin"]'
-            ),
-            dockerfile,
-        )
-        self.assertIn("WORKDIR /opt/depositar-search", dockerfile)
-        self.assertIn("USER 65534:65534", dockerfile)
-        ignore = (
-            ROOT / "deploy/docker/importer/Dockerfile.dockerignore"
-        ).read_text()
-        allowed_files = {
-            line[1:]
-            for line in ignore.splitlines()
-            if line.startswith("!") and not line.endswith("/")
-        }
-        self.assertEqual(
-            {"Dockerfile"}
-            | {name for name in files if name.startswith("search/")},
-            allowed_files,
-        )
 
     def test_website_sealed_builds_use_full_repository_archives(self) -> None:
         script = (ROOT / "scripts/search-web.sh").read_text()

@@ -30,12 +30,7 @@ BOOTSTRAP_OPTIONS = (
     "--hash-image-id",
     HASH_IMAGE_ID,
 )
-SECRET_NAMES = (
-    "opensearch_admin_password",
-    "fess_opensearch_password",
-    "fess_app_cipher_key",
-    "fess_initial_admin_password",
-)
+SECRET_NAMES = ("opensearch_admin_password",)
 MODEL_MANIFEST = "manifests/registry.ollama.ai/library/granite-embedding/278m"
 MODEL_DIGEST = (
     "a658c903bf83a9d84fe1b9869874229ddfdfc1c88b04f958f17dd24e243d262c"
@@ -192,7 +187,7 @@ exec /usr/bin/sha256sum "$@"
         secret_dir = root / "secrets"
         secret_dir.mkdir(mode=0o700)
         values = {
-            name: character * (32 if name == "fess_app_cipher_key" else 64)
+            name: character * 64
             for name, character in zip(SECRET_NAMES, "abcd")
         }
         for name, value in values.items():
@@ -213,7 +208,6 @@ exec /usr/bin/sha256sum "$@"
             encoding="utf-8"
         )
         internal = internal.replace("__ADMIN_HASH__", "$2y$12$" + "A" * 53)
-        internal = internal.replace("__FESS_HASH__", "$2y$12$" + "B" * 53)
         write_file(config / "internal_users.yml", internal, 0o400)
         for name, value in (
             ("root-ca.pem", "test root ca\n"),
@@ -321,8 +315,7 @@ exec /usr/bin/sha256sum "$@"
             path = secret_dir / name
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
             value = path.read_text(encoding="ascii").strip()
-            expected_length = 32 if name == "fess_app_cipher_key" else 64
-            self.assertRegex(value, rf"^[0-9a-f]{{{expected_length}}}$")
+            self.assertRegex(value, r"^[0-9a-f]{64}$")
             self.assertNotIn(value, first.stdout + first.stderr)
             values.append(value)
         self.assertEqual(len(values), len(set(values)))
@@ -331,26 +324,25 @@ exec /usr/bin/sha256sum "$@"
         missing.unlink()
         second = self.run_bootstrap(project, fake_bin)
         self.assertNotEqual(second.returncode, 0)
-        self.assertIn("incomplete", second.stderr)
+        self.assertIn("secrets inventory changed", second.stderr)
         self.assertFalse(
             missing.exists(),
             "bootstrap must never regenerate a missing secret",
         )
 
-    def test_legacy_64_character_fess_cipher_key_is_rejected(self) -> None:
-        project, root, fake_bin = self.workspace("legacy-fess-cipher-key")
+    def test_unexpected_secret_is_rejected(self) -> None:
+        project, root, fake_bin = self.workspace("unexpected-secret")
         self.prepare_managed_root(root)
         self.prepare_secrets(root)
         write_file(
-            root / "secrets" / "fess_app_cipher_key", "c" * 64 + "\n", 0o600
+            root / "secrets" / "unreviewed-secret", "c" * 64 + "\n", 0o600
         )
 
         result = self.run_bootstrap(project, fake_bin)
 
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(
-            "fess_app_cipher_key must contain exactly 32 lowercase "
-            "hexadecimal characters",
+            "catalog secrets inventory changed",
             result.stderr,
         )
 
@@ -686,7 +678,7 @@ count=0
 [[ ! -f "$FAKE_OPENSSL_COUNT" ]] || count=$(<"$FAKE_OPENSSL_COUNT")
 count=$((count + 1))
 printf '%s' "$count" >"$FAKE_OPENSSL_COUNT"
-[[ "$count" -ne 3 ]] || exit 43
+[[ "$count" -ne 1 ]] || exit 43
 case "$count" in
   1) printf '%064d\\n' 0 ;;
   2) printf '%064d\\n' 1 ;;
@@ -814,7 +806,7 @@ esac
             for line in docker_calls.splitlines()
             if line.startswith("CALL\trun\t")
         ]
-        self.assertEqual(2, len(runs))
+        self.assertEqual(1, len(runs))
         for line in runs:
             self.assertIn("\t" + HASH_IMAGE_ID + "\t", line)
             self.assertNotIn(HASH_IMAGE, line)

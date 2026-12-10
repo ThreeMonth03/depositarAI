@@ -23,8 +23,8 @@ from search.operations.catalog import (
     reuse,
 )
 from search.operations.shared import private_io
-from tests.unit.catalog.test_projection import INDEX, ProjectionClient
-from tests.unit.catalog.test_vectors import host_context
+from tests.unit.catalog.test_projection import ProjectionClient
+from tests.unit.catalog.fixtures import host_context
 from tests.unit.operations.test_metadata_sync import dataset
 
 
@@ -198,91 +198,6 @@ class VectorReuseTests(unittest.TestCase):
         ready = self.ready(context, scan, run_id=run_id)
         return reuse.export(context, client, scan, ready)
 
-    def seed(self, context, client):
-        def factory(peer, ca, admin):
-            self.assertEqual(
-                ("172.19.0.3", b"ca", "a" * 64), (peer, ca, admin)
-            )
-            return client
-
-        return reuse.seed(
-            context,
-            {},
-            {},
-            opensearch_factory=factory,
-        )
-
-    def target(self, *, changed=False, all_hits=False):
-        rows = [dataset(1, metadata_modified="2026-10-29T00:00:00")]
-        rows.append(
-            dataset(2, notes="Changed discovery text")
-            if changed
-            else dataset(2)
-        )
-        if not all_hits:
-            rows.append(dataset(3))
-        context = self.context("target", rows, TARGET_REVISION)
-        return context, self.client(context, done=False)
-
-    def bulk(self, client):
-        return [
-            call
-            for call in client.calls
-            if call[:2] == ("POST", "/" + INDEX + "/_bulk")
-        ]
-
-    def test_mixed_reuse_keeps_metadata_and_writes_only_native_vectors(
-        self,
-    ):
-        self.export()
-        context, client = self.target(changed=True)
-        before = copy.deepcopy(client.rows)
-        source_before = copy.deepcopy(self.source_client.rows)
-        source_calls = len(self.source_client.calls)
-        self.seed(context, client)
-        self.assertEqual(
-            "done", client.rows[0]["_source"]["content_chunk_status"]
-        )
-        self.assertNotIn("content_chunk_status", client.rows[1]["_source"])
-        self.assertNotIn("content_chunk_status", client.rows[2]["_source"])
-        for old, new in zip(before, client.rows):
-            self.assertEqual(
-                {
-                    k: v
-                    for k, v in old["_source"].items()
-                    if k not in NATIVE_FIELDS
-                },
-                {
-                    k: v
-                    for k, v in new["_source"].items()
-                    if k not in NATIVE_FIELDS
-                },
-            )
-        for call in self.bulk(client):
-            lines = call[2].splitlines()
-            for offset in range(1, len(lines), 2):
-                self.assertEqual(
-                    NATIVE_FIELDS, set(json.loads(lines[offset])["doc"])
-                )
-        self.assertEqual(source_before, self.source_client.rows)
-        self.assertEqual(source_calls, len(self.source_client.calls))
-
-    def test_new_project_and_revision_reuse_all_unchanged_content(
-        self,
-    ):
-        self.export()
-        context, client = self.target(all_hits=True)
-        self.assertNotEqual(
-            self.source["bundle"].bundle_id, context["bundle"].bundle_id
-        )
-        self.seed(context, client)
-        self.assertTrue(
-            all(
-                row["_source"]["content_chunk_status"] == "done"
-                for row in client.rows
-            )
-        )
-
     def assert_profile_miss(self, field, changed):
         self.export()
         self.profiles[TARGET_REVISION] = {**PROFILE, field: changed}
@@ -290,30 +205,20 @@ class VectorReuseTests(unittest.TestCase):
         before = copy.deepcopy(client.rows)
         self.seed(context, client)
         self.assertEqual(before, client.rows)
-        self.assertEqual([], self.bulk(client))
+        self.assertEqual([], client.calls)
 
-    def test_changed_logical_model_is_a_cache_miss(self):
-        self.assert_profile_miss("model_manifest_sha256", "9" * 64)
+    def target(self, *, all_hits=True):
+        rows = [dataset(1), dataset(2)]
+        if not all_hits:
+            rows.append(dataset(3))
+        context = self.context("target", rows, TARGET_REVISION)
+        return context, self.client(context, done=False)
 
-    def test_changed_chunk_profile_is_a_cache_miss(self):
-        self.assert_profile_miss(
-            "native_chunk_profile",
-            {**chunks.PROFILE, "length.chunk_size": "400"},
-        )
-
-    def test_completed_seed_replay_does_not_write_again(self):
-        self.export()
-        context, client = self.target(all_hits=True)
-        self.seed(context, client)
-        before = len(self.bulk(client))
-        calls = len(client.calls)
-        self.seed(context, client)
-        self.assertEqual(before, len(self.bulk(client)))
-        self.assertTrue(
-            all(
-                call[1].endswith(("/_mapping", "/_search"))
-                for call in client.calls[calls:]
-            )
+    def seed(self, context, _client):
+        lookup = reuse.donor_lookup(context)
+        return sum(
+            lookup(row["dataset_id"], chunks.split(row["content"])) is not None
+            for row in context["bundle"].documents
         )
 
     def test_export_publishes_readonly_records_and_manifest(self):
@@ -346,7 +251,7 @@ class VectorReuseTests(unittest.TestCase):
         context, client = self.target(all_hits=True)
         with self.assertRaisesRegex(ValueError, "catalog_vector_reuse_"):
             self.seed(context, client)
-        self.assertEqual([], self.bulk(client))
+        self.assertEqual([], client.calls)
 
     def test_source_query_history_tampering_cannot_authorize_cache(self):
         self.export()
@@ -362,32 +267,7 @@ class VectorReuseTests(unittest.TestCase):
         context, client = self.target(all_hits=True)
         with self.assertRaisesRegex(ValueError, "catalog_vector_reuse_"):
             self.seed(context, client)
-        self.assertEqual([], self.bulk(client))
-
-    def test_partial_bulk_keeps_intent_and_retry_observes_applied_values(
-        self,
-    ):
-        self.export()
-        context, client = self.target(all_hits=True)
-        client.bulk_fault = lambda response: response.update(errors=True)
-        with self.assertRaisesRegex(ValueError, "catalog_vector_reuse_"):
-            self.seed(context, client)
-        first_writes = len(self.bulk(client))
-        client.bulk_fault = None
-        self.seed(context, client)
-        self.assertEqual(1, first_writes)
-        written_ids = [
-            json.loads(call[2].splitlines()[0])["update"]["_id"]
-            for call in self.bulk(client)
-        ]
-        self.assertEqual(len(client.rows), len(written_ids))
-        self.assertEqual(len(written_ids), len(set(written_ids)))
-        self.assertTrue(
-            all(
-                row["_source"]["content_chunk_status"] == "done"
-                for row in client.rows
-            )
-        )
+        self.assertEqual([], client.calls)
 
     def test_source_manifest_hash_covers_canonical_record_bytes(self):
         self.export()
@@ -422,7 +302,7 @@ class VectorReuseTests(unittest.TestCase):
             )
             context, client = self.target(all_hits=True)
             self.seed(context, client)
-            self.assertEqual([], self.bulk(client))
+            self.assertEqual([], client.calls)
 
     def test_export_budget_skips_remaining_records_without_partial_data(
         self,
@@ -550,16 +430,6 @@ class VectorReuseTests(unittest.TestCase):
             },
         )
 
-    def test_existing_vector_history_prevents_new_seeding(self):
-        self.export()
-        context, client = self.target(all_hits=True)
-        history = context["root"] / "vector-operations"
-        history.mkdir(mode=0o700)
-        (history / ("3" * 32)).mkdir(mode=0o700)
-        with self.assertRaisesRegex(ValueError, "catalog_vector_reuse_"):
-            self.seed(context, client)
-        self.assertEqual([], self.bulk(client))
-
     def test_manifest_numbers_require_exact_integer_types(self):
         self.export()
         path = self.source["root"] / "vector-cache/manifest.json"
@@ -583,7 +453,7 @@ class VectorReuseTests(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "catalog_vector_reuse_"),
             ):
                 self.seed(context, client)
-        self.assertEqual([], self.bulk(client))
+        self.assertEqual([], client.calls)
 
     def test_rehashed_logical_profile_cannot_relabel_the_source_model(self):
         self.export()
@@ -604,7 +474,7 @@ class VectorReuseTests(unittest.TestCase):
         context, client = self.target(all_hits=True)
         with self.assertRaisesRegex(ValueError, "catalog_vector_reuse_"):
             self.seed(context, client)
-        self.assertEqual([], self.bulk(client))
+        self.assertEqual([], client.calls)
 
     def test_record_boolean_version_is_rejected_even_with_updated_record_hash(
         self,
@@ -632,25 +502,7 @@ class VectorReuseTests(unittest.TestCase):
         context, client = self.target(all_hits=True)
         with self.assertRaisesRegex(ValueError, "catalog_vector_reuse_"):
             self.seed(context, client)
-        self.assertEqual([], self.bulk(client))
-
-    def test_corrupt_partial_seed_intent_does_not_authorize_remaining_writes(
-        self,
-    ):
-        self.export()
-        context, client = self.target(all_hits=True)
-        client.bulk_fault = lambda response: response.update(errors=True)
-        with self.assertRaisesRegex(ValueError, "catalog_vector_reuse_"):
-            self.seed(context, client)
-        before = len(self.bulk(client))
-        root = context["root"] / "vector-reuse"
-        intent = json.loads((root / "started.json").read_bytes())
-        intent["schema_version"] = True
-        write_record(root, "started.json", intent)
-        client.bulk_fault = None
-        with self.assertRaisesRegex(ValueError, "catalog_vector_reuse_"):
-            self.seed(context, client)
-        self.assertEqual(before, len(self.bulk(client)))
+        self.assertEqual([], client.calls)
 
     def test_missing_manifest_entry_cannot_hide_source_catalog_documents(self):
         self.export()
@@ -663,15 +515,7 @@ class VectorReuseTests(unittest.TestCase):
         context, client = self.target(all_hits=True)
         with self.assertRaisesRegex(ValueError, "catalog_vector_reuse_"):
             self.seed(context, client)
-        self.assertEqual([], self.bulk(client))
-
-    def test_changed_target_acl_is_rejected_before_cache_writes(self):
-        self.export()
-        context, client = self.target(all_hits=True)
-        client.rows[0]["_source"]["role"] = ["foreign-role"]
-        with self.assertRaisesRegex(ValueError, "catalog_vector_reuse_"):
-            self.seed(context, client)
-        self.assertEqual([], self.bulk(client))
+        self.assertEqual([], client.calls)
 
     def test_quarantined_source_catalog_is_a_cache_miss(self):
         self.export()
@@ -685,33 +529,10 @@ class VectorReuseTests(unittest.TestCase):
         context, client = self.target(all_hits=True)
         before = copy.deepcopy(client.rows)
         result = self.seed(context, client)
-        self.assertEqual(0, result["reused_documents"])
+        self.assertEqual(0, result)
         self.assertEqual(before, client.rows)
-        self.assertEqual([], self.bulk(client))
+        self.assertEqual([], client.calls)
         self.assertEqual(original, manifest.read_bytes())
-
-    def test_completed_zero_hit_plan_does_not_add_later_available_donors(self):
-        context, client = self.target(all_hits=True)
-        first = self.seed(context, client)
-        self.assertEqual(0, first["reused_documents"])
-        before = copy.deepcopy(client.rows)
-        self.export()
-        second = self.seed(context, client)
-        self.assertEqual(0, second["reused_documents"])
-        self.assertEqual(before, client.rows)
-        self.assertEqual([], self.bulk(client))
-
-    def test_concurrent_target_metadata_drift_prevents_completion(self):
-        self.export()
-        context, client = self.target(all_hits=True)
-        client.after_bulk = lambda rows: rows[0]["_source"].update(
-            metadata_modified="changed-during-write"
-        )
-        with self.assertRaisesRegex(ValueError, "catalog_vector_reuse_"):
-            self.seed(context, client)
-        self.assertFalse(
-            (context["root"] / "vector-reuse/complete.json").exists()
-        )
 
 
 if __name__ == "__main__":

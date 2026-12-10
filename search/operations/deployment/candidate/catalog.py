@@ -205,9 +205,11 @@ def validate_chunk_profile(context):
     """Require the explicit fixed recipe for a newly selected shadow
     catalog.
     """
-    options = context["compose"]["services"]["fess-search"]["environment"][
-        "FESS_JAVA_OPTS"
-    ].split()
+    services = context["compose"]["services"]
+    if "fess-search" not in services:
+        require(set(services) == policy.SERVICES, "chunk_profile_changed")
+        return
+    options = services["fess-search"]["environment"]["FESS_JAVA_OPTS"].split()
     for expected in chunks.JAVA_OPTIONS:
         name = expected.split("=", 1)[0]
         actual = [

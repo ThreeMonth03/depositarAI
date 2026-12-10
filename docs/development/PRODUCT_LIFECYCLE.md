@@ -45,7 +45,7 @@ JSON 必須恰有上述欄位，不接受重複鍵、額外欄位或以字串代
 ### 本機 Docker 索引 volume
 
 OpenSearch 索引資料固定放在 catalog project 專用的 Docker local named volume；
-metadata、Fess dictionary、模型、配置與憑證仍使用受保護的私有路徑與 bind mounts。
+metadata、分析器字典、模型、配置與憑證仍使用受保護的私有路徑與 bind mounts。
 `state_root` 可放在 home 下的專用子目錄，須符合上述權限與路徑限制。
 
 CLI 建立並核對固定 volume identity；Compose 使用 external volume 與 `nocopy=true`。
@@ -58,7 +58,7 @@ local volume 使用 Docker daemon 的本機儲存，不會自動設定 quota 或
 `doctor` 的 `available_bytes` 是檔案系統可用量，不代表個人或群組 quota 剩餘額度。
 後續命令保持同一個 `state_root`；不要搬動目錄或修改收據來認領既有資料。
 
-儲存或 bootstrap 配方變更需要新 catalog slot，重新匯入 metadata 並建立向量；
+儲存或 bootstrap 配方變更需要新 catalog slot，使用封存 metadata 建立索引；
 metadata builder 未變時，原有 sealed metadata 仍可核對後沿用。舊 bind 設定、state
 與 runtime 收據不原地遷移；改用本範本及新的私有 state，保留原始資料供交接。
 不要修改設定 marker、manifest 或完成收據來認領舊服務；詳見
@@ -143,9 +143,7 @@ API key、推論、query 或 release；這些中途流程須以原細項命令�
 | `sync` | 下載或讀取公開 metadata，可匯入明確選取的既有資源摘要，建立 cache、封存資料包及 candidate；不改 live index |
 | `prepare-index` | 封存與 candidate、catalog source 相符的隔離 CPU plan；不啟動服務 |
 | `build-catalog-images` | 建置或重新核對 catalog／admin images 與完成收據；不啟動服務 |
-| `start-index` | 啟動或核對 OpenSearch、Fess、CPU embedding；可能 build／取得必要映像，不發布 ports |
-| `import-index` | 將 candidate metadata 寫入隔離索引；不建立向量 |
-| `reconcile-index` | 顯式比對完整 inventory，不重送 import；可能建立有界 helper 與本地收據 |
+| `start-index` | 啟動或核對 OpenSearch、CPU Ollama；可能 build／取得必要映像，不發布 ports |
 | `build-vectors` | 在固定預算內建立向量或從乾淨 checkpoint 續跑 |
 | `stage-catalog` | 持有同一 product lock，串接 sync、prepare、catalog images、start、import、vectors |
 
@@ -249,25 +247,18 @@ qualified tag 與 immutable image ID 成對傳給內部 bootstrap helper。操�
 產品 CLI，不另拼接 bootstrap／Compose 指令；既有 security material 必須先核對
 才能重用，不能手動改 hash 來繞過 provenance。
 
-首次初始化索引 volume 還需要已核對的 catalog-admin image，以及本 slot 封存的
-`admin-image.json`。`build-catalog-images` 會準備服務與 admin images 及其收據，
-這個準備步驟可能建置映像，不是完全不 build 的安裝流程。
-`start-index --prebuilt-images /private/catalog-images.json` 本身不 build 或 pull；
-它要求這些 admin 素材已存在，缺少或不符時會在寫入啟動 intent 前拒絕。
-三個 catalog services 的映像收據不能取代 admin image 或 volume 初始化證據；
-不可從別的 slot 複製收據來補足前置條件。
+首次索引 volume 初始化使用已封存的 OpenSearch 映像。初始化與權限驗證
+以無網路的短暫容器執行。預先提供對應 slot 的映像收據時，`start-index
+--prebuilt-images` 只使用本機已核對的 immutable image IDs。
 
 ### 相容重用與向量預算
 
 metadata bundle、manifest、document count 與資料產生來源相容時，`stage-catalog`
 可選用已完整完成的 catalog，保留原 `catalog_revision`；當前應用程式仍使用自己的
 `source_revision`。詳細相容範圍見 [catalog cache](CATALOG_CACHE.md)。
-映像、security material、Compose、runtime、import 與 vector journals 仍會重新核對；
-完成收據不是跳過實際 authority 檢查的理由。
-相同來源與 bundle 的成功 import 或 reconcile 收據可避免重送 import；
-後續向量步驟仍會核對 runtime、完整 inventory 與 journal。
-只有相符的成功 import 收據才能跳過重送；已完成 vectors 也須核對 runtime、
-inventory、helper cleanup 與完整 journal，才回報本次沒有新增 pass。
+重用前重新核對映像、字典、安全材料、Compose、runtime 和完整建置收據。
+新索引以封存 dataset ID 為 `_id`。寫入中斷時，以同一候選重跑
+`build-vectors`，逐批驗證現存文件並補齊缺少的文件。
 
 資料 recipe 改變會產生新 slot；壞掉的證據、缺少原始 Git objects 或當前 partial slot
 不會自動改選其他 slot。只改 host orchestration 不必然重建資料，但必須通過既有
@@ -324,14 +315,20 @@ Slot tooling 封存的 bootstrap、Compose 與安全設定。
 
 | 檔案 | 納入原因 |
 | --- | --- |
+| `deploy/config/opensearch/dictionary/mapping.txt` | 固定 analyzer 字典與其 SHA-256。 |
+| `deploy/config/opensearch/dictionary/synonym.txt` | 固定 analyzer 字典與其 SHA-256。 |
+| `deploy/config/opensearch/dictionary/en/stopwords.txt` | 固定 analyzer 字典與其 SHA-256。 |
+| `deploy/config/opensearch/dictionary/en/protwords.txt` | 固定 analyzer 字典與其 SHA-256。 |
+| `deploy/config/opensearch/dictionary/en/stemmer_override.txt` | 固定 analyzer 字典與其 SHA-256。 |
+| `deploy/config/opensearch/dictionary/ja/mapping.txt` | 固定 content 複製欄位的 MinHash 字元 mapping。 |
+| `deploy/config/opensearch/dictionary/SHA256SUMS` | 固定 analyzer 字典與其 SHA-256。 |
 | `scripts/bootstrap-catalog.sh` | 初始化 slot、字典、embedding 模型與 OpenSearch 安全材料。 |
 | `scripts/search-lib.sh` | 提供 bootstrap 的環境載入與前置條件檢查。 |
 | `scripts/read_env.py` | 解析和驗證 bootstrap 與 Compose 使用的環境變數。 |
-| `scripts/search_dictionary_permissions.py` | 驗證分析器字典的可讀與可寫範圍。 |
 | `scripts/search_model_source.py` | 驗證 bootstrap 載入的固定 embedding 模型來源。 |
 | `deploy/env/catalog.env.example` | 提供 slot 專用環境變數的範本與預設值。 |
 | `deploy/config/opensearch/opensearch.yml` | 定義 OpenSearch 節點、儲存與安全設定。 |
-| `deploy/config/opensearch/internal_users.yml.in` | 產生管理與 Fess 服務帳號的安全設定。 |
+| `deploy/config/opensearch/internal_users.yml.in` | 產生管理帳號的安全設定。 |
 | `deploy/config/opensearch/roles.yml` | 定義索引角色與動作權限。 |
 | `deploy/config/opensearch/roles_mapping.yml` | 綁定索引角色與服務身分。 |
 | `deploy/compose/compose.catalog.yaml` | 定義服務映像、模型、掛載與索引 runtime 參數。 |
@@ -339,15 +336,10 @@ Slot tooling 封存的 bootstrap、Compose 與安全設定。
 
 ##### `BUILD_FILES`
 
-Slot tooling 封存的 Fess 與 OpenSearch 建置來源。
+Slot tooling 封存的 OpenSearch 建置來源。
 
 | 檔案 | 納入原因 |
 | --- | --- |
-| `deploy/docker/fess/Dockerfile` | 定義 Fess runtime、字典與排程初始化內容的建置方式。 |
-| `deploy/docker/fess/Dockerfile.dockerignore` | 限定 Fess 建置 context。 |
-| `deploy/docker/fess/entrypoint.sh` | 定義 Fess 啟動時載入的設定與安全材料。 |
-| `deploy/docker/fess/fess_healthcheck.sh` | 定義 Fess 啟動與可用性判定。 |
-| `deploy/config/fess/scheduled_job.bulk` | 提供新索引使用的 Fess 排程初始內容。 |
 | `deploy/docker/opensearch/Dockerfile` | 定義 OpenSearch runtime 與密碼雜湊 helper 的建置方式。 |
 | `deploy/docker/opensearch/.dockerignore` | 限定 OpenSearch 建置 context。 |
 | `deploy/docker/opensearch/opensearch_healthcheck.py` | 定義 OpenSearch 啟動與可用性判定。 |
@@ -358,8 +350,6 @@ Bundle 生成、匯入、向量、投影與查詢權限的相容性輸入。Slot
 
 | 檔案 | 納入原因 |
 | --- | --- |
-| `deploy/docker/importer/Dockerfile` | 固定管理 helper 的 Python 基底、來源、執行身分與入口。 |
-| `deploy/docker/importer/Dockerfile.dockerignore` | 限定管理 helper 的建置 context。 |
 | `search/catalog/build/__init__.py` | 初始化離線 bundle builder package，並納入 builder 來源身分。 |
 | `search/catalog/build/__main__.py` | 提供離線 builder 的 module 執行入口。 |
 | `search/catalog/build/builder.py` | 組裝並發佈 bundle、manifest 與文件。 |
@@ -372,33 +362,30 @@ Bundle 生成、匯入、向量、投影與查詢權限的相容性輸入。Slot
 | `search/catalog/build/policy.py` | 定義 builder 欄位、大小上限與驗證規則。 |
 | `search/catalog/build/snapshot.py` | 定義來源 JSONL snapshot 的讀取與邊界。 |
 | `search/catalog/build/storage.py` | 定義私有 bundle 的讀寫與原子發佈。 |
-| `search/__init__.py` | 初始化 builder 與匯入 helper 的根 package，並納入兩者的來源範圍。 |
+| `search/__init__.py` | 初始化 builder 與catalog builder 的根 package，並納入兩者的來源範圍。 |
 | `search/serialization.py` | 提供 catalog 邊界使用的嚴格 JSON 解碼。 |
-| `search/operations/__init__.py` | 初始化匯入映像中提供私有 IO 的父 package。 |
-| `search/operations/shared/__init__.py` | 初始化匯入映像中提供私有 IO 的 package。 |
-| `search/catalog/__init__.py` | 初始化 builder 與匯入 helper 共用的 catalog package。 |
+| `search/operations/__init__.py` | 初始化提供私有 IO 的父 package。 |
+| `search/operations/shared/__init__.py` | 初始化提供私有 IO 的 package。 |
+| `search/catalog/__init__.py` | 初始化 builder 與catalog builder 共用的 catalog package。 |
 | `search/catalog/errors.py` | 定義匯入與管理失敗的分類與可讀取診斷。 |
 | `search/catalog/policy.py` | 定義 catalog wire 欄位、上限與端點規則。 |
 | `search/catalog/codec.py` | 定義 catalog 請求與回應的 JSON 及 wire value 邊界。 |
-| `search/catalog/transport.py` | 定義匯入 helper 的 HTTP 傳輸與回應限制。 |
-| `search/catalog/session.py` | 建立並限制 Fess 管理 session 與請求來源。 |
-| `search/catalog/admin.py` | 管理匯入、向量作業用的管理 session 與暫時 token。 |
 | `search/catalog/bundle.py` | 驗證 manifest、文件及封存 bundle 的身分。 |
 | `search/catalog/formats.py` | 產生資源格式證據與投影使用的格式條件。 |
 | `search/catalog/resources.py` | 定義公開資源 context 與 provenance。 |
-| `search/catalog/inventory.py` | 定義匯入後的文件清冊與分頁查核。 |
-| `search/catalog/importer.py` | 定義 bundle 匯入、索引核對與 reconcile 行為。 |
-| `search/catalog/journal.py` | 定義 token 與向量作業的持久事件契約。 |
-| `search/catalog/vectors.py` | 定義向量批次的排程、完成核對與恢復。 |
-| `search/catalog_admin.py` | 提供匯入映像內的管理、匯入與向量命令入口。 |
-| `search/vector_journal.py` | 記錄向量作業證據，並核對其編碼與身分。 |
 | `search/operations/shared/private_io.py` | 提供投影與收據的 canonical JSON，以及嚴格的私有資料讀寫。 |
 | `search/operations/metadata/source.py` | 提供 `compose_sha256` 使用的 canonical JSON，以及 catalog 驗證的嚴格解碼。 |
 | `search/operations/metadata/storage.py` | 讀寫並驗證 slot plan 和已展開的 Compose 紀錄。 |
 | `search/operations/catalog/backend.py` | 定義展開 Compose、建立 slot 及產生與驗證 `compose_sha256` 的流程。 |
-| `search/operations/catalog/administration.py` | 封存管理映像來源，並以它執行匯入與管理操作。 |
 | `search/operations/catalog/vectors.py` | 固定向量 recipe 的模型、工作設定與批次參數。 |
+| `search/operations/catalog/writer.py` | 寫入完整文件，重跑路徑逐筆核對既有文件。 |
+| `search/operations/catalog/schema.py` | 建立文字 analyzer、欄位及巢狀向量 mapping。 |
+| `search/operations/catalog/chunk_boundary.py` | 依固定 UTF-16 規則產生原生切片。 |
+| `search/operations/catalog/chunk_unicode.txt` | 固定 Java Unicode 字元屬性。 |
+| `search/operations/catalog/transport.py` | 限制索引讀寫請求、TLS 與回應邊界。 |
+| `search/transport/http.py` | 提供有界的 embedding API 請求。 |
 | `search/catalog/embedding.py` | 固定 catalog 向量與查詢共用的 embedding 模型身分。 |
+| `search/catalog/index_name.py` | 驗證實體索引名稱與 bundle 的綁定。 |
 | `search/operations/catalog/projection.py` | 定義寫入實體索引的欄位、mapping 與投影。 |
 | `search/operations/catalog/chunks.py` | 定義 native chunk 格式、順序、維度與設定。 |
 | `search/operations/catalog/connection.py` | 以封存的憑證與驗證過的容器連線綁定操作目標。 |
@@ -415,11 +402,10 @@ Bundle 生成、匯入、向量、投影與查詢權限的相容性輸入。Slot
 | `--max-passes` | `16` | `1`–`40` |
 | `--wall-seconds` | `7200` | `2400`–`36000` 秒 |
 
-每個向量 helper 最多 2400 秒；剩餘預算不足一輪時不啟動新一輪。
-正常 `checkpoint` 可以在相同來源、資料及乾淨 journal 下續跑；`partial`、timeout、
-未確認 cleanup 或殘留 helper 須先調查，不因 done count 增加就當成可續跑。
-`stage-catalog` 不會自動 reconcile 不確定的 import，也不清除失敗 slot。
-舊 granular runtime 若沒有 image-stage 收據，仍須核對 runtime，不能事後補造可打包證據。
+每輪預算最多新增 256 份完整文件，另受 `--wall-seconds` 約束。
+`checkpoint` 可用同一設定、來源及候選重跑 `build-vectors`。
+`vectors-complete` 只在完整回讀通過後發布，並列出
+`reused_documents`、`computed_documents` 和向量摘要。
 
 ### 應用映像、key 與推論
 
@@ -428,7 +414,7 @@ Bundle 生成、匯入、向量、投影與查詢權限的相容性輸入。Slot
 | `build-images` | 從 clean committed source 建置 conversation API、web、reranker、Nginx；封存 immutable image IDs，不啟動服務或推送 registry；每個版本保留一組 staged source，最多 16 組（見[映像來源保留](#映像來源保留)）；輸出的 `inference_slot` 指出推論服務是否須換 slot（見下文）；沿用較早 revision staged 的 candidate 時另含 `catalog_compatibility`（見上文） |
 | `prepare-secrets` | 在 product lock 下建立或核對 `state_root/secrets/api_key`；不輸出 key、不啟動 API |
 | `start-inference` | 要求已封存的推論映像、本機 pinned Ollama image 與完整模型；核對 GPU ownership 後啟動或重用三個私有 GPU 服務 |
-| `prepare-query` | 要求完整 catalog／vectors；建立條件投影與 query-only 身分，完成正／負權限檢查，不啟動網站 |
+| `prepare-query` | 要求完整 catalog／vectors；核對條件投影並建立 query-only 身分，完成正／負權限檢查，不啟動網站 |
 
 產品 API key 供 web 呼叫 API，OpenSearch query identity 則由 `prepare-query`
 管理，兩者不可混用。key 使用 operator-owned `0600` 檔案與 readonly mounts；
@@ -438,8 +424,7 @@ Bundle 生成、匯入、向量、投影與查詢權限的相容性輸入。Slot
 秘密目錄遺失時先恢復原因與原資料，不刪 identity 來產生替代 key。
 
 `prepare-query` 同時持有 product／catalog lock；確認完整 inventory、vectors、projection
-及 runtime 後才授權。OpenSearch query-only role 僅涵單一 physical index；Fess
-管理身分僅供資料準備使用。完成前須重新核對索引投影、唯讀權限與資料身分。
+及 runtime 後才授權。OpenSearch query-only role 僅涵單一 physical index。完成前須重新核對索引投影、唯讀權限與資料身分。
 
 投影或授權中斷後，可對同一份 catalog 重跑 `prepare-query`。命令先核對 catalog、
 physical index、向量證據、投影 schema 與執行中的容器和網路，確認沒有 release client，
@@ -761,12 +746,11 @@ python3 scripts/depositarai.py --config "$product_config" recover-runtime
    所連網路與網路 ID 都相符，網路上沒有紀錄外的容器。其他 `depositar-ai-*`
    project 只能全部停止，列在 `stopped_unrecorded_projects`，不接手。執行中的容器
    不能暫停或重啟中，也不能曾由 restart policy 自動重啟（`RestartCount` 須為 0）；
-   停止的容器須為 `exited`。Ollama embedding 共用 Fess 的網路 namespace，若它比
-   Fess 早啟動，表示它還留在舊的 namespace。
+   停止的容器須為 `exited`。
 3. 寫入 `recover-runtime` 收據與新的 `runtime-epochs/epoch-NNNN/intent.json`，記下
    要啟動的容器與它取代的失敗恢復收據。
 4. 只以 `docker start` 啟動紀錄中已停止的容器，依產品 session Redis（若配置）、
-   catalog（OpenSearch、Fess、
+   catalog（OpenSearch、
    Ollama embedding 逐一）、推論、R、S、gateway 的順序，每一批等 Docker health
    變成 `healthy`（每 10 秒查一次，最多 90 次）。不重建、不移除、不重啟執行中的
    容器，不改路由，也不另起模型服務。
@@ -822,7 +806,6 @@ project），並略過
 | `runtime_recovery_peer_unknown` | 紀錄中的網路上有其他容器；不從清單中過濾。 |
 | `runtime_recovery_container_state_ambiguous` | 容器暫停、重啟中、dead 或尚未啟動過；等狀態穩定後再查。 |
 | `runtime_recovery_container_crashed` | 容器曾由 restart policy 自動重啟（例如 OOM）；查明原因後由維護者 `docker stop` 該容器，再執行本命令依順序啟動。 |
-| `runtime_recovery_namespace_stale` | Ollama embedding 比 Fess 早啟動；`docker stop` Ollama embedding 後再執行。 |
 | `runtime_recovery_container_unhealthy`、`runtime_recovery_health_timeout` | 啟動的容器不健康或 15 分鐘內未變成 `healthy`。 |
 | `runtime_recovery_runtime_changed` | 驗收期間又有 process 改變；確認沒有人在操作後再執行。 |
 | `runtime_recovery_standby_not_ready` | S 沒有通過 readiness。 |
@@ -867,7 +850,7 @@ active pointer。
 
 ### 停止舊 catalog slot
 
-catalog 資料配方改變時，`stage-catalog` 在 `catalogs/` 開新的 slot：OpenSearch、Fess
+catalog 資料配方改變時，`stage-catalog` 在 `catalogs/` 開新的 slot：OpenSearch、CPU Ollama
 與 Ollama embedding 三個容器，Compose project 為 `depositar-ai-catalog-<slot>`。舊
 slot 不會自動停止，仍占用記憶體；主機重開後 Docker 也會把它帶起來，`recover-runtime`
 因此回報 `runtime_recovery_project_unknown`。停機順序的 `activate-gateway` 成功、舊
@@ -894,13 +877,12 @@ slot 名稱是 `catalogs/` 下的目錄名（bundle 與配方 revision 各取前
    slot 的 bundle 與它相同，而 `index-candidate.json` 還沒把它綁到別的 slot 時也算
    使用，因為下一次 `prepare-index` 可能選到這個 slot。
 4. 不等待地取得該 slot 的 catalog 操作鎖（`data/state/operations.lock`）。
-5. 主機上該 project 正好是 `runtime.json` 的三個容器，容器 ID、Compose label 與映像
+5. 主機上該 project 正好是 `runtime.json` 記錄的容器，容器 ID、Compose label 與映像
    ID 都相符。`_search_backend` 網路的 ID 相符，且所有狀態的容器都沒有外部引用，
    包含 `created` 和 `exited`。已有驗證相符的 `stopped.json` 時，尚存的容器與網路
    必須屬於這組紀錄，且尚存容器都已停止。
 
-通過後寫入 `stop-catalog` 收據，依 Ollama embedding、Fess、OpenSearch 的順序停止
-容器，確認都已停止後在 slot 寫入 `stopped.json`。接著依相同順序移除停止的容器，
+通過後寫入 `stop-catalog` 收據，依 Ollama embedding、OpenSearch 的順序停止容器。舊 slot 在兩者之間停止 Fess，確認都已停止後在 slot 寫入 `stopped.json`。接著依相同順序移除停止的容器，
 再次按名稱與 ID 核對所有容器的網路引用後，移除專用 bridge。CLI 輸出的
 `schema_version` 升為 2，`stopped_container_ids` 列出本次停止的容器，
 `removed.container_ids` 與 `removed.network_id` 列出本次移除的資源。
@@ -1129,7 +1111,7 @@ history policy；來源先通過 exact Git／archive／CLI roundtrip，才匯出
 | `source/` | clean committed source、Git history bundle 與來源掃描證據 |
 | `metadata/` | 已封存 metadata bundle 與 manifest |
 | `models/` | 固定模型清單與經完整 hash 核對的內容 |
-| `images.tar` | 四個 app images、Fess、OpenSearch、catalog admin、hash helper、共用 Ollama 的映像素材 |
+| `images.tar` | 四個 app images、OpenSearch、hash helper、共用 Ollama 的映像素材 |
 | `catalog-images.json` | 原 catalog revision 的映像收據，供明確選擇本機 prebuilt images |
 | `package.json`、`SHA256SUMS` | 固定 schema 的素材身分、來源與 checksum |
 
@@ -1142,7 +1124,7 @@ history policy；來源先通過 exact Git／archive／CLI roundtrip，才匯出
 只有 payload、checksum、source 與 image authority 最後核對成功，才發布 `package.json`。
 失敗目的目錄保留診斷，不覆寫、不自動刪除或續寫；修正原因後改用新的目的目錄。
 
-使用既有 prepared slot 與本機映像，且已完成本 slot 的 catalog-admin image 與
+使用既有 prepared slot 與本機映像，且已完成本 slot 的
 `admin-image.json` 核對時，可明確避免重新 build／pull：
 
 ```sh
@@ -1217,7 +1199,7 @@ native intent、完成紀錄、容器與網路身分。設定、憑證及原始 
 |---|---|
 | 在建立操作收據與 native intent 前失敗 | 修正參數或前置條件後，再執行原命令。 |
 | 已捕捉的 `failed` 操作，沒有 `started` 收據 | 依該命令的 native 證據判斷；只有符合原控制器前置條件的分段命令能繼續，不能直接重跑整套啟用。 |
-| 任何 `started` 操作收據 | 同一 state 的產品變更命令都會拒絕，包含 `reconcile-index`。切換紀錄仍在時，被中止的 `switch-gateway` 收據由 `switch-gateway --resume`／`--abort` 結束，見[切換 gateway](#切換-gateway)；其他收據沒有解決的 CLI，保留原狀，安排人工診斷。 |
+| 任何 `started` 操作收據 | 同一 state 的產品變更命令都會拒絕，。切換紀錄仍在時，被中止的 `switch-gateway` 收據由 `switch-gateway --resume`／`--abort` 結束，見[切換 gateway](#切換-gateway)；其他收據沒有解決的 CLI，保留原狀，安排人工診斷。 |
 | inference、release 或 gateway 有不完整的 native intent／完成紀錄 | 原控制器不接管或重建；目前沒有 partial start／activation 的修復入口。 |
 | 完成紀錄仍在，但容器已停止或 process 已重新啟動 | 在路由版本的 checkout 執行 `recover-runtime`，見[重新啟動後恢復 runtime](#重新啟動後恢復-runtime)。`start-inference`、`start-release` 的重用只核對原本仍在執行的 process，不是 restart 命令。 |
 | activation 失敗或 pointer 寫入結果不確定 | 一起核對 gateway intent、路由與實際容器；missing pointer 或 `active_changed=false` 仍可能已有路由流量。 |
@@ -1229,34 +1211,14 @@ bundle／來源仍可能產生相同 Docker project，不能藉此繞過既有 r
 
 #### 向量 checkpoint
 
-正常 checkpoint 的 journal 與 helper cleanup 完整時，保持相同設定、來源與
-candidate，直接續跑向量，不重新同步資料：
+保留相同設定、來源與 candidate，直接續跑建索引：
 
 ```sh
 python3 scripts/depositarai.py --config "$product_config" build-vectors
 ```
 
-完成後依原分段流程繼續應用準備與啟用。若仍是乾淨的 catalog-only state，也可
-再使用 `up-private`，但它與 `stage-catalog` 都會先執行 sync。範本的
-`cache_ttl_seconds=0` 不重用 TTL cache；重新下載可能改變 candidate，因此若要
-重新 staging 同一輸入，須使用同一份已保留且身分相符的 `--snapshot`，並核對結果。
-Snapshot 仍會重新建置 metadata，不能替代 sealed bundle 或跳過 journal 檢查。
-
-#### 已捕捉的匯入失敗
-
-只有原匯入已被捕捉為 `failed`、沒有任何 product `started` 收據，且原設定、來源、
-candidate、catalog runtime 與 native journal 可正常核對時，才使用明確的 inventory
-核對入口。先確認沒有殘留的執行中 helper，再執行：
-
-```sh
-python3 scripts/depositarai.py --config "$product_config" reconcile-index
-```
-
-它可能建立有界的唯讀 helper 與本地收據，不重新匯入 metadata；只有完整且一致的
-inventory 才接受為 `status=completed`、`result.status=reconciled-active`。
-確認此結果後，才執行前述 `build-vectors`。若 inventory 不完整、helper 未清理或
-紀錄不符，維持停止狀態；這個命令不修復部分匯入，也不解決 product `started`
-收據。成功 reconcile 保留歷史失敗，不能據此改用 `up-private`。
+收到 `vectors-complete` 後執行 `prepare-query`，核對條件投影和唯讀權限。
+重新同步可能改變候選，離線重建時請使用同一份封存快照。
 
 #### 人工維護停用
 
@@ -1316,7 +1278,7 @@ CLI 可回報以下固定 `error_code`，協助定位原 owner 拒絕的原因�
 | `catalog_projection_transport_failed` | 投影請求的 `phase` 為 `mapping`（讀寫映射）、`update`（批次更新）、`refresh`（更新可見性）或 `verify`（分頁全量核對）。`transport` 為 `timeout`（請求或共用期限）、`refused`（連線遭拒）、`reset`（連線或回應中斷）、`too_large`（回應超過上限）或 `other`。排除原因後可依上文的身分與 client 條件重跑。 |
 | `catalog_query_identity_changed` / `catalog_query_receipt_changed` | Catalog 身分或操作收據無法通過比對。保留原收據，核對 slot、索引與向量證據。 |
 | `catalog_query_recovery_required` | 無法證明未完成紀錄或既有權限可由這次操作撤銷。保留歷程和權限，核對私有紀錄。 |
-| `catalog_runtime_network_peers_changed` | Catalog 的 backend 網路成員不是只有 catalog 自己的 Fess 與 OpenSearch。最常見的原因是已有 release 以 client 身分接上這份 catalog：`prepare-query` 只接受沒有 client 的 catalog，所以網站上線後從新 checkout 執行它會被拒絕。只改程式、catalog 沒變時不必重跑 `prepare-query`，既有查詢權限仍然有效，`start-release` 會在 client 接著時重新核對它；依序執行 `build-images`、在舊版本旁邊 `start-release`、`prepare-gateway`、`switch-gateway`（見[部署與維護](../guide/operations.md)）。沒有 release 接著卻出現此碼時，查明多出或缺少的容器，不要把容器移出網路來通過檢查。 |
+| `catalog_runtime_network_peers_changed` | Catalog 的 backend 網路成員超出已封存的 catalog 服務。最常見的原因是已有 release 以 client 身分接上這份 catalog：`prepare-query` 只接受沒有 client 的 catalog，所以網站上線後從新 checkout 執行它會被拒絕。只改程式、catalog 沒變時不必重跑 `prepare-query`，既有查詢權限仍然有效，`start-release` 會在 client 接著時重新核對它；依序執行 `build-images`、在舊版本旁邊 `start-release`、`prepare-gateway`、`switch-gateway`（見[部署與維護](../guide/operations.md)）。沒有 release 接著卻出現此碼時，查明多出或缺少的容器，不要把容器移出網路來通過檢查。 |
 | `inference_runtime_resource_or_health_changed` | 推論的資源或程序健康條件不符；此碼未細分停止、OOM、重啟或資源漂移，須核對私有 runtime。 |
 | `inference_runtime_network_peers_changed` | 推論網路的身分、屬性或完整 peer 集合不符；先確認 baseline 或 lease-aware 流程，不隱藏 peer。 |
 | `inference_runtime_snapshot_invalid` | Runtime snapshot 結構不符；核對檢查來源與 Docker 格式，不以空集合代替失敗查詢。 |

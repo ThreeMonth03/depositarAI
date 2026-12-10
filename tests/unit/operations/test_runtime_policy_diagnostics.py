@@ -37,7 +37,7 @@ OWNERS = (
         policy.RuntimeError,
         (
             "catalog_runtime_not_healthy",
-            "catalog_requires_exactly_three_services",
+            "catalog_runtime_service_inventory_changed",
             "catalog_runtime_receipt_changed",
         ),
     ),
@@ -164,7 +164,6 @@ class RuntimePolicyDiagnosticTests(unittest.TestCase):
                 "doctor",
                 "status",
                 "start-index",
-                "reconcile-index",
             ):
                 with self.subTest(code=code, command=command):
                     self.failure(
@@ -178,7 +177,6 @@ class RuntimePolicyDiagnosticTests(unittest.TestCase):
                     "doctor",
                     "status",
                     "start-index",
-                    "reconcile-index",
                     "build-vectors",
                     "stage-catalog",
                     "prepare-query",

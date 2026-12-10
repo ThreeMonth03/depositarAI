@@ -25,22 +25,18 @@ class CatalogExecutionTests(unittest.TestCase):
     ):
         from search.operations.catalog import volumes
         from tests.unit.catalog.volume_fixtures import (
-            IMAGE,
             CatalogVolumeFixture,
         )
 
         fixture = CatalogVolumeFixture(self)
         fixture.start_intent()
         expected = volumes.ensure(fixture.context)
-        execution.write_record(
-            fixture.root, "admin-image.json", {"image_id": IMAGE}
-        )
         fixture.calls.clear()
         image_calls = fixture.image.call_count
         self.assertEqual(expected, execution.require_storage(fixture.context))
         self.assertEqual(1, len(fixture.calls))
         self.assertEqual(["docker", "volume", "inspect"], fixture.calls[0][:3])
-        self.assertEqual(image_calls, fixture.image.call_count)
+        self.assertEqual(image_calls + 1, fixture.image.call_count)
         for field, value in (
             ("mountpoint", "/different/volume"),
             ("created_at", "later"),
@@ -140,7 +136,7 @@ class CatalogExecutionTests(unittest.TestCase):
                 "search.operations.catalog.administration",
                 "search.operations.lifecycle",
             },
-            "administration": {"search.operations.catalog.runtime"},
+            "vectors": {"search.operations.catalog.runtime"},
         }
         for module, banned in prohibited.items():
             found = dependencies(module)
@@ -164,7 +160,7 @@ class CatalogPrebuiltImageReceiptTests(unittest.TestCase):
     def setUp(self):
         self.sources = {
             name: {path: "a" * 64 for path in execution.service_sources(name)}
-            for name in ("fess-search", "opensearch-search")
+            for name in ("opensearch-search",)
         }
         self.reference = "ollama/ollama:0.32.14@sha256:" + "f" * 64
         self.context = {
@@ -248,14 +244,14 @@ class CatalogPrebuiltImageReceiptTests(unittest.TestCase):
         writer.assert_not_called()
         source_reader.assert_not_called()
         self.assertEqual(self.receipt["images"], images)
-        images["fess-search"]["sources"].clear()
-        self.assertTrue(self.receipt["images"]["fess-search"]["sources"])
+        images["opensearch-search"]["sources"].clear()
+        self.assertTrue(self.receipt["images"]["opensearch-search"]["sources"])
 
     def test_local_labels_cannot_replace_sealed_source_identity(
         self,
     ):
         supplied = copy.deepcopy(self.receipt)
-        entry = supplied["images"]["fess-search"]
+        entry = supplied["images"]["opensearch-search"]
         entry["sources"][next(iter(entry["sources"]))] = "9" * 64
         entry["labels"][execution.LABEL_PREFIX + "source-sha256"] = (
             execution.digest_record(entry["sources"])
@@ -301,7 +297,7 @@ class CatalogImageIdFileTests(unittest.TestCase):
         self.parent = Path(temporary.name)
         self.root = self.parent / "slot"
         self.root.mkdir(mode=0o700)
-        self.path = self.root / "image-fess-search.iid"
+        self.path = self.root / "image-opensearch-search.iid"
         self.image_id = "sha256:" + "a" * 64
 
     def write_iid(self, *, mode=0o600, raw=None):
@@ -455,7 +451,7 @@ class CatalogImageIdFileTests(unittest.TestCase):
 
     def test_non_iid_names_cannot_select_other_files(self):
         self.write_iid()
-        for name in ("secrets.json", "../image-fess-search.iid", None):
+        for name in ("secrets.json", "../image-opensearch-search.iid", None):
             with (
                 self.subTest(name=name),
                 self.assertRaisesRegex(

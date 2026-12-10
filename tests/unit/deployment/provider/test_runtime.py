@@ -231,6 +231,10 @@ class ProviderRuntimeTests(unittest.TestCase):
 
         snapshot = dual_snapshot(separate_catalogs=True)
         selected = snapshot.catalogs[1]
+        services = selected.context["compose"]["services"]
+        services["fess-search"].setdefault("environment", {})[
+            "FESS_JAVA_OPTS"
+        ] = " ".join(catalog.chunks.JAVA_OPTIONS)
         config = replace(
             gpu_fixtures.product(), state_root=Path("/private/shadow-state")
         )

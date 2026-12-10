@@ -7,7 +7,6 @@ import stat
 import uuid
 
 from search.operations.catalog import (
-    administration,
     commands,
     execution,
     volume_policy,
@@ -48,12 +47,12 @@ def _inspect(context, identity):
     return volume_policy.inspect_metadata(value, identity)
 
 
-def _image(context, *, read_only):
-    entry = administration._admin_image(context, read_only=read_only)
-    inspected = execution.inspect_image(context, entry["image_id"])
+def _image(context):
+    identifier = execution.volume_helper_image(context)
+    inspected = execution.inspect_image(context, identifier)
     if inspected.get("Config", {}).get("Volumes") not in (None, {}):
         raise RuntimeError("catalog_volume_helper_declares_extra_volumes")
-    return entry["image_id"]
+    return identifier
 
 
 def _run(context, identity, image, *, initialize=False):
@@ -138,7 +137,7 @@ def require(context):
         or not (root / "volume-started.json").exists()
     ):
         raise RuntimeError("catalog_volume_requires_explicit_recovery")
-    image = _image(context, read_only=True)
+    image = _image(context)
     started = volume_policy.started(identity, image)
     if execution.digest_record(
         execution.read_record(root, "volume-started.json")
@@ -174,7 +173,7 @@ def ensure(context):
         raise RuntimeError("catalog_volume_requires_explicit_recovery")
     if _exists(context, identity["name"]):
         raise RuntimeError("catalog_volume_existing_without_receipt")
-    image = _image(context, read_only=True)
+    image = _image(context)
     execution.write_record(
         root,
         "volume-started.json",

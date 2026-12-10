@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import hashlib
-import math
 
+from search.catalog.embedding import DIMENSIONS as DIMENSIONS, valid_vector
 from search.catalog.build.policy import STRING_LIMITS
+from search.operations.catalog import chunk_boundary
 from search.operations.shared import private_io
 
 
-DIMENSIONS = 768
 MAX_CONTENT_CHARACTERS = STRING_LIMITS["fess_content"]
 PROFILE = {
     "chunker.name": "length",
@@ -27,13 +27,18 @@ JAVA_OPTIONS = tuple(
 )
 
 
-def _finite(number):
-    if type(number) not in {int, float}:
-        return False
-    try:
-        return math.isfinite(number)
-    except OverflowError:
-        return False
+def split(original_content):
+    """Produce ordered chunks under the pinned UTF-16 length profile."""
+    if (
+        type(original_content) is not str
+        or not 1 <= len(original_content) <= MAX_CONTENT_CHARACTERS
+    ):
+        raise ValueError("catalog_chunk_content_invalid")
+    original_content.encode("utf-8", "strict")
+    values = chunk_boundary.split(original_content, max_chunks=MAX_CHUNKS + 1)
+    if not 1 <= len(values) <= MAX_CHUNKS:
+        raise ValueError("catalog_chunk_content_invalid")
+    return values
 
 
 def validate(content_chunks, vectors, original_content):
@@ -41,8 +46,7 @@ def validate(content_chunks, vectors, original_content):
     input.
 
     The fixed Fess length-chunker profile has zero overlap and preserves every
-    character. This verifies its result without implementing Java chunking in
-    Python; alternate profiles must not use this validator or its cache key.
+    character. Direct builds and donor admission also check exact boundaries.
     """
     if (
         type(original_content) is not str
@@ -66,10 +70,7 @@ def validate(content_chunks, vectors, original_content):
         if (
             type(item) is not dict
             or set(item) != {"vector"}
-            or type(vector) is not list
-            or len(vector) != DIMENSIONS
-            or any(not _finite(number) for number in vector)
-            or not any(vector)
+            or not valid_vector(vector)
         ):
             raise ValueError("catalog_chunk_vectors_invalid")
         copied.append({"vector": list(vector)})

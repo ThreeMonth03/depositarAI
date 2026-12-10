@@ -7,8 +7,3 @@ all_access:
   reserved: false
   backend_roles:
     - admin
-
-fess_backend:
-  reserved: false
-  backend_roles:
-    - fess_backend

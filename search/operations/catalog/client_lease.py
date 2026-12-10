@@ -26,6 +26,7 @@ import hashlib
 from pathlib import PurePosixPath
 import re
 
+from search.catalog.index_name import CATALOG_INDEX_PREFIX, valid_catalog_index
 from search.operations import model_mount
 from search.operations.catalog import policy
 from search.operations.deployment import session_store, source_bundle
@@ -40,7 +41,6 @@ NETWORK_KEYS = frozenset(
 )
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 REVISION = re.compile(r"[0-9a-f]{40}\Z")
-INDEX = re.compile(r"fess\.[0-9]{14,20}\Z")
 CATALOG_FIELDS = frozenset(
     {
         "catalog_project",
@@ -274,12 +274,14 @@ def _identity(lease, catalog, compose, image):
                 "source_sha256",
             )
         )
-        or not _matches(lease["physical_index"], INDEX)
+        or not valid_catalog_index(lease["physical_index"], lease["bundle_id"])
     ):
         raise LeaseError("catalog_client_lease_identity_invalid")
     cores = _closed(
         lease["core_container_ids"],
-        CORES,
+        policy.bridge_roles(policy.SERVICES)
+        if lease["physical_index"].startswith(CATALOG_INDEX_PREFIX)
+        else CORES,
         "catalog_client_core_identity_invalid",
     )
     if (
@@ -287,7 +289,8 @@ def _identity(lease, catalog, compose, image):
             not _matches(value, policy.CONTAINER_ID)
             for value in cores.values()
         )
-        or len(set(cores.values()) | {lease["api_container_id"]}) != 3
+        or len(set(cores.values()) | {lease["api_container_id"]})
+        != len(cores) + 1
     ):
         raise LeaseError("catalog_client_core_identity_invalid")
     catalog_revision = lease.get("catalog_revision", lease["revision"])
@@ -998,7 +1001,7 @@ def _core_role(row):
 def _check_core_image_startup(core_images, core_containers, inspections):
     _closed(
         inspections,
-        policy.SERVICES,
+        set(core_images),
         "catalog_client_core_image_inspections_invalid",
     )
     for row in core_containers:
@@ -1044,8 +1047,8 @@ def _check_catalog_network_driver(catalog_network):
 def _check_core_network_attachments(lease, core_containers):
     network_name = lease["catalog_project"] + "_search_backend"
     for row in core_containers:
-        if _core_role(row) not in CORES:
-            continue  # The CPU embedding shares Fess's verified namespace.
+        if _core_role(row) not in lease["core_container_ids"]:
+            continue  # The builder has only a loopback listener.
         attachment = row["NetworkSettings"]["Networks"][network_name]
         if (
             type(attachment) is not dict
@@ -1062,9 +1065,9 @@ def _check_core_catalog_binding(core_plan, core_ids, lease):
         or core_plan.get("revision")
         != lease.get("catalog_revision", lease["revision"])
         or core_plan.get("manifest_sha256") != lease["manifest_sha256"]
-        or {role: core_ids[role] for role in CORES}
+        or {role: core_ids[role] for role in policy.bridge_roles(core_ids)}
         != lease["core_container_ids"]
-        or len(set(core_ids.values()) | {lease["api_container_id"]}) != 4
+        or lease["api_container_id"] in core_ids.values()
     ):
         raise LeaseError("catalog_client_core_catalog_binding_changed")
 

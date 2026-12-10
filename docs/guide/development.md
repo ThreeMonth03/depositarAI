@@ -16,7 +16,7 @@
 | 離線品質計畫契約與回應核對 | `search/quality/` | `tests/unit/quality/` |
 | API 共用設定、admission 與 worker 邊界 | `search/api/shared/` | `search/tests/` 的 API／worker 案例 |
 | 離線 metadata 正規化與 bundle 建置 | `search/catalog/build/` | `search/tests/` 的 bundle 案例 |
-| 封存資料、embedding 配方、Fess 管理與匯入／向量 | `search/catalog/` | `search/tests/` 的 catalog 案例 |
+| 封存資料與共用 embedding 契約 | `search/catalog/` | `search/tests/` 的 catalog 案例 |
 | 產品 CLI、參數與退出碼 | `search/operations/cli.py` | `tests/unit/operations/` 的 CLI 案例 |
 | Metadata、catalog 與部署操作 | `search/operations/` | `tests/unit/{operations,catalog,deployment}/` |
 | Compose、映像與版本化設定範本 | `deploy/` | `tests/unit/deployment/`、`tests/integration/` |
@@ -24,7 +24,7 @@
 
 `scripts/depositarai.py` 是產品命令入口；參數解析、dispatch、診斷與退出碼由
 `search.operations.cli` 負責。CLI 測試直接匯入這個模組。
-命令選定後才載入對應 domain；`--help` 不載入產品配置、Fess 或部署控制器。
+命令選定後才載入對應 domain；`--help` 不載入產品配置或部署控制器。
 配置、資料準備與部署政策放在所屬 operations domain。
 
 Metadata builder 以 `python3 -m search.catalog.build` 執行，從既有快照建立封存資料；

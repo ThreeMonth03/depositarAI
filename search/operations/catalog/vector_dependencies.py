@@ -3,44 +3,30 @@
 from pathlib import Path
 
 from search.catalog.bundle import CatalogBundle
-from search.operations.catalog import execution, reuse, vectors
+from search.operations.catalog import execution, reuse
 
 
 def _completed_first_pass(root, plan, target):
     history = root / "vector-operations"
     if not history.exists():
         return False
-    runs = vectors._history_runs(history, True)
-    for run in runs:
-        try:
-            complete = vectors._host_record(run, "complete.json")
-        except FileNotFoundError:
-            continue
-        if complete.get("pass_number") != 1:
-            continue
-        recipe = execution.read_record(history, "recipe.json")
-        reuse._require(all(recipe.get(k) == v for k, v in target.items()))
-        bundle = CatalogBundle.load(
-            Path(plan["bundle_path"]),
-            expected_manifest_sha256=plan["manifest_sha256"],
-        )
-        context = {"plan": plan, "bundle": bundle}
-        expected = vectors._history_started(
-            context,
-            {"image_id": complete["admin_image_id"]},
-            execution.digest_record(recipe),
-            run,
-            {},
-        )
-        result = vectors._history_cleanup(context, run, expected)
-        vectors._history_progress(
-            {1: result},
-            {
-                1: expected["expected_before_state_sha256"],
-            },
-        )
-        return True
-    return False
+    ready = root / "query-access" / "ready.json"
+    try:
+        record, _ = reuse._read(ready)
+    except FileNotFoundError:
+        return False
+    recipe, digest = reuse._read(history / "recipe.json")
+    reuse._require(all(recipe.get(k) == v for k, v in target.items()))
+    bundle = CatalogBundle.load(
+        Path(plan["bundle_path"]),
+        expected_manifest_sha256=plan["manifest_sha256"],
+    )
+    identity = execution.catalog_identity({"plan": plan, "bundle": bundle})
+    reuse._require(record["identity"]["recipe_sha256"] == digest)
+    reuse._query_proof(
+        root, identity, record, record["identity"]["vectors_sha256"]
+    )
+    return True
 
 
 def unfinished_donors(root, plan):

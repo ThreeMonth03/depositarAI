@@ -8,7 +8,6 @@ cd "$project_dir"
 
 search_project=""
 readonly search_env_file="$project_dir/.env.catalog"
-readonly dictionary_permissions="$project_dir/scripts/search_dictionary_permissions.py"
 readonly model_source_helper="$project_dir/scripts/search_model_source.py"
 
 isolated_project_seen=false
@@ -108,8 +107,6 @@ assert_no_symlink_components() {
 
 require_command python3
 require_command timeout
-[[ -f "$dictionary_permissions" && ! -L "$dictionary_permissions" ]] \
-  || die "$dictionary_permissions is missing or unsafe"
 [[ -f "$model_source_helper" && ! -L "$model_source_helper" ]] \
   || die "$model_source_helper is missing or unsafe"
 assert_regular_owned_mode "$search_env_file" 600 ".env.catalog"
@@ -229,10 +226,7 @@ cleanup_bootstrap_temps() {
   if [[ -n "${secret_stage:-}" \
     && "$secret_stage" == "$SEARCH_CATALOG_DATA_ROOT/state/.secret-set.tmp."* ]]; then
     rm -f -- \
-      "$secret_stage/opensearch_admin_password" \
-      "$secret_stage/fess_opensearch_password" \
-      "$secret_stage/fess_app_cipher_key" \
-      "$secret_stage/fess_initial_admin_password"
+      "$secret_stage/opensearch_admin_password"
     rmdir -- "$secret_stage" 2>/dev/null || true
   fi
 }
@@ -300,18 +294,11 @@ ensure_runtime_directory "$SEARCH_CATALOG_DATA_ROOT/opensearch"
 ensure_runtime_directory "$SEARCH_CATALOG_DATA_ROOT/opensearch/data"
 ensure_runtime_directory "$SEARCH_CATALOG_DATA_ROOT/opensearch/dictionary"
 ensure_runtime_directory "$SEARCH_CATALOG_DATA_ROOT/opensearch/config"
-ensure_runtime_directory "$SEARCH_CATALOG_DATA_ROOT/fess"
-ensure_runtime_directory "$SEARCH_CATALOG_DATA_ROOT/fess/data"
 ensure_runtime_directory "$SEARCH_CATALOG_DATA_ROOT/ollama"
 ensure_runtime_directory "$SEARCH_CATALOG_DATA_ROOT/ollama/models"
 ensure_runtime_directory "$SEARCH_CATALOG_DATA_ROOT/state"
 
-secret_names=(
-  opensearch_admin_password
-  fess_opensearch_password
-  fess_app_cipher_key
-  fess_initial_admin_password
-)
+readonly secret_names=(opensearch_admin_password)
 secret_dir="$SEARCH_CATALOG_DATA_ROOT/secrets"
 
 lock_file="$SEARCH_CATALOG_DATA_ROOT/state/operations.lock"
@@ -329,13 +316,6 @@ fi
 require_command flock
 exec 9<>"$lock_file"
 flock -n 9 || die "another catalog deploy/down/bootstrap operation is already running"
-
-# A cold Ceph metadata cache can take tens of seconds even for this bounded
-# (4,096-entry / 16-level) walk.  Keep a hard deadline while avoiding a false
-# deployment failure on the reviewed shared filesystem.
-timeout --signal=TERM --kill-after=5s 60s \
-  python3 "$dictionary_permissions" --converge "$SEARCH_CATALOG_DATA_ROOT" \
-  || die "could not safely converge the ConfigSync dictionary tree"
 
 assert_recoverable_secret_initialization_state() {
   local existing_catalog_containers existing_index_volumes
@@ -363,7 +343,6 @@ def entry_names(directory: Path) -> set[str]:
 expected_root_entries = {
     ".depositar-catalog-root",
     "opensearch",
-    "fess",
     "ollama",
     "state",
 }
@@ -386,7 +365,6 @@ if actual_root_entries != expected_root_entries:
 
 expected_children = {
     "opensearch": {"data", "dictionary", "config"},
-    "fess": {"data"},
     "ollama": {"models"},
     "state": {"operations.lock"},
 }
@@ -403,7 +381,6 @@ for relative in (
     "opensearch/data",
     "opensearch/dictionary",
     "opensearch/config",
-    "fess/data",
     "ollama/models",
 ):
     directory = root / relative
@@ -443,49 +420,13 @@ PY
 }
 
 verify_secret_set() {
-  local candidate name value
-  local count=0
-
   assert_directory_owned_mode "$secret_dir" 700 "catalog secrets directory"
-  while IFS= read -r candidate; do
-    [[ -n "$candidate" ]] || continue
-    name="$(basename -- "$candidate")"
-    case "$name" in
-      opensearch_admin_password|fess_opensearch_password|fess_app_cipher_key|fess_initial_admin_password) ;;
-      *) die "unexpected entry in the immutable catalog secret set: $name" ;;
-    esac
-    assert_regular_owned_mode "$candidate" 600 "$name secret"
-    value="$(<"$candidate")"
-    if [[ "$name" == fess_app_cipher_key ]]; then
-      # Fess passes this value directly to Java's AES implementation.  The
-      # textual key must therefore be exactly 16, 24, or 32 bytes; a
-      # 64-character hex encoding is 64 bytes and leaves the cipher
-      # uninitialised.  Thirty-two hex characters supply 128 bits of random
-      # entropy in an AES-accepted 32-byte textual key.
-      [[ "$value" =~ ^[0-9a-f]{32}$ ]] \
-        || die "$name must contain exactly 32 lowercase hexadecimal characters"
-    else
-      [[ "$value" =~ ^[0-9a-f]{64}$ ]] \
-        || die "$name secret must contain exactly 64 lowercase hexadecimal characters"
-    fi
-    unset value
-    ((count += 1))
-  done < <(find "$secret_dir" -mindepth 1 -maxdepth 1 -print)
-  [[ "$count" == "${#secret_names[@]}" ]] \
-    || die "immutable catalog secret set is incomplete; refusing to regenerate it"
-  for name in "${secret_names[@]}"; do
-    [[ -f "$secret_dir/$name" && ! -L "$secret_dir/$name" ]] \
-      || die "immutable catalog secret is missing; refusing to regenerate it: $name"
-  done
-  for ((left_index = 0; left_index < ${#secret_names[@]}; left_index++)); do
-    for ((right_index = left_index + 1; right_index < ${#secret_names[@]}; right_index++)); do
-      if cmp -s \
-        "$secret_dir/${secret_names[$left_index]}" \
-        "$secret_dir/${secret_names[$right_index]}"; then
-        die "catalog secrets must all have distinct values"
-      fi
-    done
-  done
+  [[ "$(find "$secret_dir" -mindepth 1 -maxdepth 1 -printf x)" == x ]] \
+    || die "catalog secrets inventory changed"
+  assert_regular_owned_mode "$secret_dir/opensearch_admin_password" 600 "admin secret"
+  local value
+  value="$(<"$secret_dir/opensearch_admin_password")"
+  [[ "$value" =~ ^[0-9a-f]{64}$ ]] || die "invalid OpenSearch admin secret"
 }
 
 if [[ -e "$secret_dir" || -L "$secret_dir" ]]; then
@@ -495,23 +436,8 @@ else
   require_command openssl
   secret_stage="$(mktemp -d "$SEARCH_CATALOG_DATA_ROOT/state/.secret-set.tmp.XXXXXX")"
   chmod 700 "$secret_stage"
-  for name in "${secret_names[@]}"; do
-    if [[ "$name" == fess_app_cipher_key ]]; then
-      openssl rand -hex 16 >"$secret_stage/$name"
-    else
-      openssl rand -hex 32 >"$secret_stage/$name"
-    fi
-    chmod 600 "$secret_stage/$name"
-  done
-  for ((left_index = 0; left_index < ${#secret_names[@]}; left_index++)); do
-    for ((right_index = left_index + 1; right_index < ${#secret_names[@]}; right_index++)); do
-      if cmp -s \
-        "$secret_stage/${secret_names[$left_index]}" \
-        "$secret_stage/${secret_names[$right_index]}"; then
-        die "generated catalog secrets unexpectedly match"
-      fi
-    done
-  done
+  openssl rand -hex 32 >"$secret_stage/opensearch_admin_password"
+  chmod 600 "$secret_stage/opensearch_admin_password"
   mv -T --no-clobber -- "$secret_stage" "$secret_dir"
   [[ ! -e "$secret_stage" && ! -L "$secret_stage" ]] \
     || die "secret directory appeared during atomic initialization; refusing to overwrite it"
@@ -592,8 +518,6 @@ verify_security_material() {
     || die "rendered roles_mapping.yml differs from its reviewed template"
   ! grep -Fq '__ADMIN_HASH__' "$security_config_dir/internal_users.yml" \
     || die "admin hash placeholder remains in internal_users.yml"
-  ! grep -Fq '__FESS_HASH__' "$security_config_dir/internal_users.yml" \
-    || die "Fess hash placeholder remains in internal_users.yml"
   python3 - "$security_config_dir/internal_users.yml" <<'PY'
 import re
 import sys
@@ -601,8 +525,8 @@ from pathlib import Path
 
 text = Path(sys.argv[1]).read_text(encoding="utf-8")
 hashes = re.findall(r'^\s*hash:\s*"(\$2y\$12\$[./A-Za-z0-9]{53})"\s*$', text, re.MULTILINE)
-if len(hashes) != 2 or len(set(hashes)) != 2:
-    raise SystemExit("Error: internal_users.yml must contain two distinct BCrypt-12 hashes")
+if len(hashes) != 1:
+    raise SystemExit("Error: internal_users.yml must contain one BCrypt-12 hash")
 PY
 
   manifest_schema="$(sed -n 's/^schema=//p' "$security_manifest")"
@@ -747,9 +671,6 @@ PY
   }
 
   admin_hash="$(generate_bcrypt_hash "$SEARCH_CATALOG_DATA_ROOT/secrets/opensearch_admin_password")"
-  fess_hash="$(generate_bcrypt_hash "$SEARCH_CATALOG_DATA_ROOT/secrets/fess_opensearch_password")"
-  [[ "$admin_hash" != "$fess_hash" ]] \
-    || die "OpenSearch account hashes unexpectedly match"
 
   install -m 0400 "$security_template_dir/opensearch.yml" \
     "$security_stage/opensearch.yml"
@@ -759,20 +680,19 @@ PY
     "$security_stage/roles_mapping.yml"
   python3 - \
     "$security_template_dir/internal_users.yml.in" \
-    "$security_stage/internal_users.yml" \
-    "$admin_hash" "$fess_hash" <<'PY'
+    "$security_stage/internal_users.yml" "$admin_hash" <<'PY'
 import sys
 from pathlib import Path
 
-source, destination, admin_hash, fess_hash = sys.argv[1:]
+source, destination, admin_hash = sys.argv[1:]
 text = Path(source).read_text(encoding="utf-8")
-if text.count("__ADMIN_HASH__") != 1 or text.count("__FESS_HASH__") != 1:
-    raise SystemExit("invalid internal_users.yml template placeholders")
-text = text.replace("__ADMIN_HASH__", admin_hash).replace("__FESS_HASH__", fess_hash)
+if text.count("__ADMIN_HASH__") != 1:
+    raise SystemExit("invalid internal_users.yml template placeholder")
+text = text.replace("__ADMIN_HASH__", admin_hash)
 Path(destination).write_text(text, encoding="utf-8")
 PY
   chmod 400 "$security_stage/internal_users.yml"
-  unset admin_hash fess_hash
+  unset admin_hash
 
   {
     printf '[req]\n'
@@ -844,6 +764,24 @@ PY
   security_stage=""
   verify_security_material
 fi
+
+# Slot bootstrap freezes these exact files on a read-only container mount.
+dictionary_source="$security_template_dir/dictionary"
+dictionary_target="$SEARCH_CATALOG_DATA_ROOT/opensearch/dictionary"
+(cd "$dictionary_source" && sha256sum --strict --status -c SHA256SUMS) \
+  || die "catalog dictionary source checksum changed"
+ensure_runtime_directory "$dictionary_target/en"
+ensure_runtime_directory "$dictionary_target/ja"
+for name in mapping.txt synonym.txt en/stopwords.txt en/protwords.txt \
+  en/stemmer_override.txt ja/mapping.txt; do
+  target="$dictionary_target/$name"
+  if [[ ! -e "$target" && ! -L "$target" ]]; then
+    install -m 0400 "$dictionary_source/$name" "$target"
+  fi
+  assert_regular_owned_mode "$target" 400 "analyzer dictionary"
+done
+(cd "$dictionary_target" && sha256sum --strict --status -c "$dictionary_source/SHA256SUMS") \
+  || die "slot analyzer dictionary checksum changed"
 
 if [[ "$external_model_volume" == false ]]; then
 readonly granite_manifest_sha256="1a37926bf842899cbf90583e3932f3820548716d9d07661ba622199ffe95c552"

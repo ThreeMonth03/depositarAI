@@ -9,16 +9,22 @@ containers, so each test shows which gateway serves and when.
 
 from __future__ import annotations
 
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 import copy
 from dataclasses import replace
 import hashlib
 import json
 import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 from unittest import mock
 
 from search.operations import lifecycle
+from search.operations.catalog import backend, execution
+from search.operations.deployment import composition
 from search.operations.deployment.gateway import (
     activation,
     bindings,
@@ -26,10 +32,13 @@ from search.operations.deployment.gateway import (
     switch,
 )
 from search.operations.shared import private_io
+from search.operations.deployment.release import runtime as release_runtime
 from search.operations import state
 from search.operations.state import locked_state
 from tests.unit.deployment.gateway import test_activation as activation_tests
 from tests.unit.deployment.gateway import test_switch as switch_tests
+from tests.unit.deployment.test_composition import catalog
+from tests.unit.catalog.test_legacy_query import FESS_V8
 
 A_REVISION = "1" * 40
 A_RELEASE = "depositar-ai-release-" + "b" * 12 + "-" + A_REVISION[:12]
@@ -40,6 +49,36 @@ INGRESS, INGRESS_ID = switch_tests.INGRESS, switch_tests.INGRESS_ID
 STARTED = ("e" * 64, "c" * 64, "9" * 64)
 # Commands that remove or start a gateway.
 OUTAGE = {"stop", "rm", "rm-force", "up"}
+ROOT = Path(__file__).resolve().parents[4]
+
+STAGE_IMAGES = """
+from dataclasses import replace
+import json
+from pathlib import Path
+import sys
+
+from search.operations.deployment import source_bundle
+from search.operations.deployment.images import build, staging
+from search.operations.state import locked_state
+from tests.unit.deployment.images.fixtures import FakeDocker
+from tests.unit.deployment.test_composition import product
+
+revision, root, prefix = sys.argv[1:]
+repo = Path.cwd()
+config = replace(product(), state_root=Path(root))
+plan = source_bundle.committed_source_plan(repo, revision)
+docker = FakeDocker(root, plan)
+for image in docker.images.values():
+    image["Id"] = "sha256:" + prefix + image["Id"][8:]
+with locked_state(config) as store:
+    authority = staging.stage_product_images(
+        config, store, revision, repo_root=repo, docker_runner=docker,
+    )
+gateway = docker.images["web-nginx"]
+print(json.dumps([plan, authority, {
+    gateway["Id"]: gateway, build.TAGS["web-nginx"] + revision: gateway,
+}]))
+"""
 
 
 def _write(parent_fd, records):
@@ -66,6 +105,7 @@ def _write(parent_fd, records):
 @unittest.skipIf(os.geteuid() == 0, "gateway operator requires non-root")
 class SwitchRecoveryTests(unittest.TestCase):
     prepare = activation_tests.GatewayActivationTests.prepare
+    mock_source = activation_tests.GatewayActivationTests.mock_source
     models = activation_tests.GatewayActivationTests.models
     query = activation_tests.GatewayActivationTests.query
     runtime_inventory = (
@@ -75,7 +115,8 @@ class SwitchRecoveryTests(unittest.TestCase):
     names = switch_tests.GatewaySwitchTests.names
     generation_response = switch_tests.GatewaySwitchTests.generation_response
 
-    def setUp(self, *, native_public=False):
+    def setUp(self, *, native_public=False, mixed_catalog=False):
+        self.mixed_catalog = mixed_catalog
         self.native_public = native_public
         self.containers = {A_GATEWAY: True}
         self.next_ids = list(STARTED)
@@ -84,8 +125,9 @@ class SwitchRecoveryTests(unittest.TestCase):
         self.refuse_phase = self.kill_phase = None
         # Whether a started gateway's health command fails.
         self.unready = False
+        sources = self.git_sources() if mixed_catalog else {}
         switch_tests.GatewaySwitchTests.setUp(
-            self, native_public=native_public
+            self, native_public=native_public, **sources
         )
         self.load.return_value = replace(self.peer, project=A_RELEASE)
         self.loaded = []
@@ -125,6 +167,8 @@ class SwitchRecoveryTests(unittest.TestCase):
 
         mock.patch.object(activation.release, "_Host", Host).start()
         mock.patch.object(activation, "_RoutedHost", Host).start()
+        if mixed_catalog:
+            return
         # The fixture's image proofs and lease are B's; A's compose plan is
         # proved by the activation tests.
         plan = switch.gateway_runtime._plan
@@ -138,10 +182,59 @@ class SwitchRecoveryTests(unittest.TestCase):
             switch.gateway_runtime, "_plan", side_effect=gateway_plan
         ).start()
 
-    def reset(self, *, native_public=False):
+    def git_sources(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        repo = Path(temporary.name) / "checkout"
+        subprocess.run(
+            ["git", "clone", "--quiet", "--shared", str(ROOT), str(repo)],
+            check=True,
+            timeout=30,
+        )
+        old = self.git(repo, "rev-parse", FESS_V8)
+        mock.patch(__name__ + ".A_REVISION", old).start()
+        return {
+            "source_repo": repo,
+            "revision": self.git(repo, "rev-parse", "HEAD"),
+        }
+
+    def git(self, repo, *args):
+        return subprocess.check_output(
+            ["git", "-C", str(repo), *args], text=True, timeout=15
+        ).strip()
+
+    def stage_sources(self):
+        inspections = {}
+        for revision, prefix in ((A_REVISION, "a"), (self.revision, "b")):
+            self.git(self.repo, "checkout", "--quiet", "--detach", revision)
+            plan, authority, rows = json.loads(
+                subprocess.check_output(
+                    [
+                        sys.executable,
+                        "-B",
+                        "-c",
+                        STAGE_IMAGES,
+                        revision,
+                        str(self.config.state_root),
+                        prefix,
+                    ],
+                    cwd=self.repo,
+                    timeout=45,
+                )
+            )
+            inspections.update(rows)
+            if revision == A_REVISION:
+                self.old_plan, self.old_images = plan, authority
+            else:
+                self.proof = authority["images"]["web-nginx"]
+        self.docker.inspect.side_effect = lambda ref: inspections.get(
+            ref, self.values["gateway_image"]
+        )
+
+    def reset(self, *, native_public=False, mixed_catalog=False):
         """A fresh fixture for the next subtest."""
         mock.patch.stopall()
-        self.setUp(native_public=native_public)
+        self.setUp(native_public=native_public, mixed_catalog=mixed_catalog)
 
     def proof_for(self, gateway_id):
         """The routed proof of the release behind ``gateway_id``."""
@@ -169,22 +262,39 @@ class SwitchRecoveryTests(unittest.TestCase):
         """A's sealed release, activated binding in gateway/ and pointer."""
         root = self.config.state_root
         standby = root / "gateway-standby"
-        compose = {**copy.deepcopy(self.compose), "name": A_RELEASE}
         digest = activation.execution.digest_record
+        lease = self.legacy_catalog() if self.mixed_catalog else self.lease
+        compose = {**copy.deepcopy(self.compose), "name": A_RELEASE}
+        gateway = json.loads((standby / "compose.json").read_bytes())
+        identity = {"release_project": A_RELEASE, "revision": A_REVISION}
+        if self.mixed_catalog:
+            compose, gateway = self.legacy_render(lease)
+            identity = json.loads((standby / "intent.json").read_bytes())
+            identity.update(
+                source_manifest_sha256=self.old_images[
+                    "source_manifest_sha256"
+                ],
+                gateway_image_proof=self.old_images["images"]["web-nginx"],
+                compose_sha256=digest(gateway),
+            )
+        self.a_lease_sha = digest(lease)
         complete = {
             **self.completed,
             "project": A_RELEASE,
             "revision": A_REVISION,
             "compose_sha256": digest(compose),
+            "lease_sha256": self.a_lease_sha,
         }
         self.a_prepared = {
             **json.loads((standby / "prepared.json").read_bytes()),
+            **identity,
             "revision": A_REVISION,
             "release_project": A_RELEASE,
             "release_complete_sha256": digest(complete),
-            "release_lease_sha256": digest(self.lease),
+            "release_lease_sha256": digest(lease),
             "route_sha256": hashlib.sha256(A_ROUTE).hexdigest(),
         }
+        identity = {key: self.a_prepared[key] for key in identity}
         self.a_activation = {
             "status": "gateway_active",
             "release_project": A_RELEASE,
@@ -211,15 +321,10 @@ class SwitchRecoveryTests(unittest.TestCase):
                 {
                     slot + "/started.json": {"revision": A_REVISION},
                     slot + "/compose.json": compose,
-                    slot + "/lease.json": self.lease,
+                    slot + "/lease.json": lease,
                     slot + "/complete.json": complete,
-                    "gateway/intent.json": {
-                        "release_project": A_RELEASE,
-                        "revision": A_REVISION,
-                    },
-                    "gateway/compose.json": json.loads(
-                        (standby / "compose.json").read_bytes()
-                    ),
+                    "gateway/intent.json": identity,
+                    "gateway/compose.json": gateway,
                     "gateway/prepared.json": self.a_prepared,
                     "gateway/routes/candidate.conf": A_ROUTE,
                     "gateway/routes/active.conf": A_ROUTE,
@@ -228,6 +333,64 @@ class SwitchRecoveryTests(unittest.TestCase):
             )
             store.write("active.json", pointer)
         return pointer
+
+    def legacy_render(self, lease):
+        plans = composition.render_composition(
+            self.config,
+            self.legacy_plan,
+            composition.QueryBindingPaths.for_catalog(
+                self.config, self.legacy_plan
+            ),
+            A_REVISION,
+            uid=os.geteuid(),
+            gid=os.getegid(),
+            inference_source_sha256=self.old_plan["services"]["reranker"][
+                "source_sha256"
+            ],
+        )
+        compose, gateway = plans["release"], plans["gateway"]
+        mock.patch(__name__ + ".A_RELEASE", compose["name"]).start()
+        mock.patch(
+            __name__ + ".A_ROUTE",
+            gateway["x-depositar-plan"]["route_text"].encode(),
+        ).start()
+        proof = self.old_images["images"]["web-nginx"]
+        gateway["services"]["web-nginx"].update(
+            image=proof["image_id"],
+            labels=release_runtime._labels(
+                lease, "web-nginx", proof["source_sha256"]
+            ),
+        )
+        return compose, gateway
+
+    def legacy_catalog(self):
+        marker = backend.LEGACY_BUILD_FILES[0]
+        source = subprocess.check_output(
+            ["git", "-C", str(self.repo), "show", f"{A_REVISION}:{marker}"],
+            timeout=15,
+        )
+        self.legacy_plan = {
+            **catalog(self.config, revision=A_REVISION),
+            "source_sha256": {marker: hashlib.sha256(source).hexdigest()},
+        }
+        project = self.legacy_plan["project"]
+        with locked_state(self.config) as store:
+            folder = project.removeprefix("depositar-ai-catalog-")
+            _write(
+                store.fd,
+                {"catalogs/" + folder + "/plan.json": self.legacy_plan},
+            )
+        return {
+            **self.lease,
+            "catalog_project": project,
+            "catalog_revision": A_REVISION,
+            "revision": A_REVISION,
+            "release_project": "depositar-ai-release-"
+            + self.lease["bundle_id"][:12]
+            + "-"
+            + A_REVISION[:12],
+            "physical_index": "fess.20261210000000",
+        }
 
     def load_recorded(
         self, config, store, docker, release, binding, routed, **rendering
@@ -809,30 +972,54 @@ class SwitchRecoveryTests(unittest.TestCase):
 
     # Refusals ------------------------------------------------------------
 
-    def test_each_command_runs_only_from_its_target_checkout(self):
-        self.refuse_phase = "up"
-        self.interrupt()
-        for action, revision in (
-            ("resume", A_REVISION),
-            ("abort", self.revision),
-        ):
-            with self.subTest(action=action):
-                with self.assertRaises(recovery.RecoveryError) as raised:
-                    with locked_state(self.config) as store:
-                        recovery.recover_switch(
-                            self.config,
-                            store,
-                            revision,
-                            self.plan,
-                            action=action,
-                            repo_root=self.root,
-                            http_probe=self.http,
-                        )
-                self.assertEqual(
-                    ("gateway_switch_recovery_revision",),
-                    raised.exception.args,
-                )
-        self.assertEqual([], self.events)
+    def test_same_checkout_switches_to_direct_and_back_to_sealed_fess(self):
+        self.reset(mixed_catalog=True)
+        self.assertNotIn(
+            "search/catalog/index_name.py", self.old_plan["files"]
+        )
+        forward = self.lifecycle(self.revision)
+        self.assertEqual(self.revision, forward["revision"])
+        self.assertEqual(self.plan, execution.load_context.call_args.args[1])
+        self.routed(self.compose["name"], STARTED[0], previous=True)
+
+        self.pointer = self.record("active.json")
+        self.load.return_value = replace(
+            self.peer,
+            project=self.compose["name"],
+            gateway_id=STARTED[0],
+        )
+        self.private_proof["lease_sha256"] = self.a_lease_sha
+        reverse = self.lifecycle(self.revision)
+        self.assertEqual(A_REVISION, reverse["revision"])
+        self.assertEqual(
+            self.legacy_plan, execution.load_context.call_args.args[1]
+        )
+        self.routed(A_RELEASE, STARTED[1], previous=True)
+        self.assertEqual(
+            A_ROUTE,
+            (
+                self.config.state_root / "gateway/routes/active.conf"
+            ).read_bytes(),
+        )
+
+    def test_interrupted_forward_switch_can_abort_from_the_new_checkout(self):
+        self.reset(mixed_catalog=True)
+        self.kill("up")
+        self.private_proof["lease_sha256"] = self.a_lease_sha
+        self.aborted(
+            STARTED[0],
+            ["up"],
+            run=lambda action: self.lifecycle(self.revision, recover=action),
+        )
+        self.assertEqual(
+            self.legacy_plan, execution.load_context.call_args.args[1]
+        )
+        self.assertEqual(
+            A_ROUTE,
+            (
+                self.config.state_root / "gateway/routes/active.conf"
+            ).read_bytes(),
+        )
 
     def test_without_a_journal_there_is_nothing_to_recover(self):
         self.refused("abort", "gateway_switch_journal_required")
@@ -951,7 +1138,11 @@ class SwitchRecoveryTests(unittest.TestCase):
 
     def lifecycle(self, revision, **options):
         with (
-            mock.patch.object(lifecycle, "revision", return_value=revision),
+            nullcontext()
+            if self.mixed_catalog
+            else mock.patch.object(
+                lifecycle, "revision", return_value=revision
+            ),
             mock.patch.object(lifecycle, "_candidate"),
             mock.patch.object(lifecycle, "_compatible_candidate"),
             mock.patch.object(
@@ -971,7 +1162,7 @@ class SwitchRecoveryTests(unittest.TestCase):
         ):
             return lifecycle.switch_gateway(
                 self.config,
-                repo_root=self.root,
+                repo_root=self.repo,
                 http_probe=self.http,
                 **options,
             )
@@ -1149,14 +1340,6 @@ class SwitchRecoveryTests(unittest.TestCase):
                     store.write(name, started, replace=True)
                     if extra:
                         os.unlink(second, dir_fd=store.fd)
-        # The wrong checkout is refused before the receipt is closed.
-        with self.assertRaises(recovery.RecoveryError) as raised:
-            self.lifecycle(A_REVISION, recover="resume")
-        self.assertEqual(
-            ("gateway_switch_recovery_revision",), raised.exception.args
-        )
-        self.assertEqual({name: started}, self.receipts())
-        self.assertFalse(OUTAGE & set(self.events))
         # Only a started receipt read as it is closes.
         with locked_state(self.config) as store:
             for value in (

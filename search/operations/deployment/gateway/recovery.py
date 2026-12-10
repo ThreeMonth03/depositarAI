@@ -104,7 +104,6 @@ OWN_CODES = frozenset(
         "probe_unresolved",
         "product_state_invalid",
         "receipt_unmatched",
-        "recovery_revision",
     )
 )
 ERROR_CODES = OWN_CODES | switch.ERROR_CODES
@@ -141,8 +140,7 @@ def recover_switch(
     """Resume or abort the interrupted switch once; never retry.
 
     :param action: ``"resume"`` routes the release the switch was routing
-        to, from its checkout; ``"abort"`` routes the release it routed
-        from, from that checkout.
+        to; ``"abort"`` routes the release it routed from.
     :param interrupted: the receipt ``close_interrupted`` closed, if any.
     """
     with _closed():
@@ -212,8 +210,8 @@ def close_interrupted(store, action, revision):
     as failed only when it is the one started receipt, a ``switch-gateway``
     run from either checkout the journal names (the switch or an earlier
     resume or abort), and the pointer is still the one the switch started
-    from, so the run published nothing. This checkout must be the action's
-    target, as for the recovery itself.
+    from, so the run published nothing. The current operator checkout may
+    also have started the interrupted operation.
 
     :return: the closed receipt's name, or None when none is started.
     """
@@ -237,7 +235,7 @@ def close_interrupted(store, action, revision):
             not others
             and value["operation"] == "switch-gateway"
             and value["source_revision"]
-            in {origin["revision"], destination["revision"]},
+            in {origin["revision"], destination["revision"], revision},
             "receipt_unmatched",
         )
         intent = records.get("intent.json")
@@ -247,8 +245,6 @@ def close_interrupted(store, action, revision):
             or intent["pointer_sha256"] == execution.digest_record(pointer),
             "interrupted_after_pointer",
         )
-        target = destination if action == "resume" else origin
-        _require(revision == target["revision"], "recovery_revision")
         with switch.check(switch.SwitchCheck.RECEIPT):
             close_receipt(store, name, value)
         return name
@@ -399,7 +395,9 @@ class _Recovery(switch._Switch):
             if self.action == "resume"
             else (self.origin, self.destination)
         )
-        _require(self.revision == self.target["revision"], "recovery_revision")
+        self.revision = self.target["revision"]
+        if self.revision != self.operator_revision:
+            self.context = {**self.context, "client_revision": self.revision}
         self.layout = switch._Layout(None)
         self.layout.journal = names
 
@@ -657,7 +655,11 @@ class _Recovery(switch._Switch):
         )
         # Like the switch, B reads its own image build when it was the
         # previous release; A was routed before, so it always does.
-        self.own_images = earlier is not None or not resume
+        self.own_images = (
+            earlier is not None
+            or not resume
+            or self.operator_revision != self.revision
+        )
 
     # Docker --------------------------------------------------------------
 

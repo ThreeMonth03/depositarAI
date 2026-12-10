@@ -9,10 +9,3 @@ admin:
   backend_roles:
     - admin
   description: Catalog operator; password is generated locally
-
-fess:
-  hash: "__FESS_HASH__"
-  reserved: true
-  backend_roles:
-    - fess_backend
-  description: Fess backend service identity

@@ -61,7 +61,7 @@ def _client(docker, item, catalog, network):
 
 def _leased(context, docker, releases, authority, images):
     plan = context["plan"]
-    ids, names = runtime_inventory(docker, plan)
+    ids, names = runtime_inventory(docker, context)
     (network_name,) = names
     (network,) = image_build._json(
         docker.call(["network", "inspect", network_name])
@@ -100,10 +100,12 @@ def _leased(context, docker, releases, authority, images):
     return proof, rows, network
 
 
-def runtime_inventory(docker, plan):
-    project = plan["project"]
+def runtime_inventory(docker, context):
+    project = context["plan"]["project"]
     ids, names = runtime_docker.project_inventory(docker, project)
-    if len(ids) != 3 or names != {project + "_search_backend"}:
+    if len(ids) != len(context["compose"]["services"]) or names != {
+        project + "_search_backend"
+    }:
         raise ValueError("update_catalog_inventory_changed")
     return ids, names
 
@@ -118,7 +120,7 @@ def verify(context, docker, releases, authority, images, *, deadline):
     def observe(current):
         if clients:
             return _leased(current, docker, clients, authority, images)
-        runtime_inventory(docker, current["plan"])
+        runtime_inventory(docker, current)
         return execution.inspect_runtime(
             current, images, include_snapshot=True
         )

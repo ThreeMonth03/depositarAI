@@ -36,9 +36,7 @@ from tests.unit.operations.test_metadata_sync import dataset
 ROOT = Path(__file__).resolve().parents[4]
 APP_PATHS = {role: "fixture/" + role + ".py" for role in image_build.SERVICES}
 CATALOG_PATHS = {
-    "fess-search": ("fixture/fess.py",),
     "opensearch-search": ("fixture/opensearch.py",),
-    "catalog-admin": ("fixture/admin.py",),
     "opensearch-hash": ("fixture/opensearch.py",),
 }
 

@@ -24,7 +24,6 @@ from search.operations.catalog.policy import (
     CONTAINER_ID,
     IMAGE_ID,
     LABEL_PREFIX,
-    SERVICES,
     RuntimeError as RuntimeError,
     validate_runtime,
 )
@@ -88,24 +87,13 @@ def load_context(config, plan, *, repo_root, runner=None):
     ):
         raise RuntimeError("catalog_plan_invalid")
     revision = require_clean_revision(repo_root, runner=runner)
-    options = {}
-    if revision != plan["revision"]:
-        options["catalog_revision"] = plan["revision"]
-    loaded = backend.load_prepared(
-        config,
-        repo_root=repo_root,
-        bundle_path=Path(plan["bundle_path"]),
-        manifest_sha256=plan["manifest_sha256"],
-        revision=revision,
-        runner=runner,
-        **options,
-    )
-    if plan != loaded:
-        raise RuntimeError("catalog_plan_differs_from_sealed_record")
     bundle = CatalogBundle.load(
         Path(plan["bundle_path"]),
         expected_manifest_sha256=plan["manifest_sha256"],
     )
+    loaded = _read_prepared(config, plan, bundle, repo_root, revision, runner)
+    if plan != loaded:
+        raise RuntimeError("catalog_plan_differs_from_sealed_record")
     compose = read_record(Path(plan["work_root"]), "compose.json")
     if require_clean_revision(repo_root, runner=runner) != revision:
         raise RuntimeError("catalog_source_revision_changed")
@@ -120,6 +108,31 @@ def load_context(config, plan, *, repo_root, runner=None):
         "source_revision": revision,
         "config": config,
     }
+
+
+def _read_prepared(config, plan, bundle, repo_root, revision, runner):
+    if backend.legacy_plan(plan):
+        return backend.load_legacy(
+            config,
+            plan,
+            bundle,
+            repo_root=repo_root,
+            revision=revision,
+            runner=runner,
+        )
+    return backend.load_prepared(
+        config,
+        repo_root=repo_root,
+        bundle_path=Path(plan["bundle_path"]),
+        manifest_sha256=plan["manifest_sha256"],
+        revision=revision,
+        runner=runner,
+        **(
+            {"catalog_revision": plan["revision"]}
+            if revision != plan["revision"]
+            else {}
+        ),
+    )
 
 
 @contextmanager
@@ -261,10 +274,7 @@ def _read_iid(root, name):
     """
     if (
         type(name) is not str
-        or re.fullmatch(
-            r"image-(?:fess-search|opensearch-search|catalog-admin)\.iid", name
-        )
-        is None
+        or re.fullmatch(r"image-opensearch-search\.iid", name) is None
     ):
         raise RuntimeError("catalog_image_id_file_name_invalid")
     descriptor = private_io.open_directory(root)
@@ -314,16 +324,7 @@ def build_image(context, service, files, dockerfile, arguments, *, network):
     if list(directory.iterdir()):
         raise RuntimeError("catalog_image_build_context_already_used")
     for relative, raw in raw_sources.items():
-        target = relative
-        if service == "catalog-admin":
-            target = (
-                ".dockerignore"
-                if relative == files[1]
-                else ("Dockerfile" if relative == files[0] else relative)
-            )
-        elif service == "opensearch-search":
-            target = Path(relative).name
-        backend._write_file(directory / target, raw)
+        backend._write_file(directory / Path(relative).name, raw)
     iid = context["root"] / ("image-" + service + ".iid")
     backend._write_file(iid, b"not-built\n")
     tag = context["plan"]["project"] + "-" + service + ":1"
@@ -357,22 +358,26 @@ def build_image(context, service, files, dockerfile, arguments, *, network):
 
 
 def service_sources(name):
-    return tuple(
-        relative
-        for relative in backend.BUILD_FILES
-        if (
-            relative.startswith("deploy/docker/opensearch/")
-            if name == "opensearch-search"
-            else relative.startswith(
-                ("deploy/docker/fess/", "deploy/config/fess/")
-            )
-        )
-    )
+    if name == "fess-search":
+        return backend.LEGACY_BUILD_FILES
+    if name != "opensearch-search":
+        raise RuntimeError("catalog_image_service_invalid")
+    return backend.BUILD_FILES
+
+
+def volume_helper_image(context):
+    if "fess-search" in context["compose"]["services"]:
+        return read_record(context["root"], "admin-image.json")["image_id"]
+    return read_record(context["root"], "images.json")["images"][
+        "opensearch-search"
+    ]["image_id"]
 
 
 def verify_security_material(context):
     if (
-        backend.security_material_digest(context["data"])
+        backend.security_material_digest(
+            context["data"], legacy=backend.legacy_plan(context["plan"])
+        )
         != context["plan"]["security_material_sha256"]
     ):
         raise RuntimeError("catalog_security_material_changed")
@@ -390,7 +395,7 @@ def _verify_images_receipt(context, receipt):
         or receipt["project"] != context["plan"]["project"]
         or receipt["revision"] != context["plan"]["revision"]
         or type(receipt["images"]) is not dict
-        or set(receipt["images"]) != SERVICES
+        or set(receipt["images"]) != set(context["compose"]["services"])
     ):
         raise RuntimeError("catalog_image_receipt_invalid")
     for name, entry in receipt["images"].items():
@@ -473,8 +478,8 @@ def inspect_runtime(context, images, *, include_snapshot=False):
         raise RuntimeError("catalog_runtime_snapshot_option_invalid")
     storage_proof = require_storage(context)
     ids = container_ids(context)
-    if len(ids) != 3:
-        raise RuntimeError("catalog_requires_exactly_three_services")
+    if len(ids) != len(context["compose"]["services"]):
+        raise RuntimeError("catalog_runtime_service_inventory_changed")
     containers = run_json(context["runner"], ["docker", "inspect", *ids])
     validate_storage_mounts(storage_proof, containers, context=context)
     networks = run_json(
@@ -520,7 +525,7 @@ def require_storage(context):
 
     identity = volume_identity(context)
     root = context["root"]
-    image = read_record(root, "admin-image.json").get("image_id")
+    image = volume_helper_image(context)
     if type(image) is not str or IMAGE_ID.fullmatch(image) is None:
         raise RuntimeError("catalog_volume_helper_identity_changed")
     started = read_record(root, "volume-started.json")

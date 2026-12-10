@@ -6,7 +6,6 @@ import socket
 
 def service_address(host: str, port: int) -> str:
     if (host, port) not in {
-        ("fess-search", 8080),
         ("scope-model", 11434),
         ("answer-model", 11434),
         ("reranker", 8001),

@@ -23,6 +23,7 @@ import ssl
 import threading
 import time
 
+from search.catalog.index_name import DIRECT_INDEX, PHYSICAL_INDEX
 from search.serialization import strict_json
 from search.operations.shared import bounded_json, phase_timer, private_io
 from search.operations.shared.bounded_http import AbortableConnection
@@ -36,7 +37,8 @@ MAX_RESPONSE_BYTES = 32 * 1024**2
 MAX_JSON_DEPTH = bounded_json.MAX_DEPTH
 REQUEST_SECONDS = 20
 TOTAL_SECONDS = 600
-INDEX = r"fess\.[0-9]{14,20}"
+INDEX = PHYSICAL_INDEX
+OFF_INDEX = "/depositar-authorization-probe/_search"
 SECURITY = "/_plugins/_security/api/"
 QUERY_USER = "depositar_filtered"
 
@@ -132,18 +134,23 @@ def _operation(method, path):
         method == "GET"
         and (
             path == "/fess.search/_mapping"
+            or re.fullmatch("/" + DIRECT_INDEX, path)
             or re.fullmatch("/" + INDEX + "/_mapping", path)
             or _query_security_resource(path)
             or path == SECURITY + "internalusers"
         )
         or method == "POST"
         and (
-            re.fullmatch("/" + INDEX + r"/_(?:search|bulk|refresh)", path)
-            or path == "/fess_user.user/_search"
+            re.fullmatch(
+                "/" + INDEX + r"/_(?:search|bulk|refresh|analyze)", path
+            )
+            or re.fullmatch("/" + DIRECT_INDEX + "/_mget", path)
+            or path in {"/fess_user.user/_search", OFF_INDEX}
         )
         or method == "PUT"
         and (
-            re.fullmatch("/" + INDEX + r"/_mapping", path)
+            re.fullmatch("/" + DIRECT_INDEX, path)
+            or re.fullmatch("/" + INDEX + r"/_mapping", path)
             or re.fullmatch("/" + INDEX + r"/_doc/authorization-probe", path)
             or _query_security_resource(path)
         )
@@ -159,7 +166,7 @@ def _credential_operation(username, method, path):
         method == "GET"
         and path == SECURITY + "internalusers"
         or method == "POST"
-        and path == "/fess_user.user/_search"
+        and path in {"/fess_user.user/_search", OFF_INDEX}
         or method == "PUT"
         and re.fullmatch("/" + INDEX + "/_doc/authorization-probe", path)
     )

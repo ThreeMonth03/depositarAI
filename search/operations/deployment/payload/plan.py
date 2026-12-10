@@ -14,9 +14,7 @@ from search.operations.shared import private_io
 
 
 CATALOG_ROLES = (
-    "fess-search",
     "opensearch-search",
-    "catalog-admin",
     "opensearch-hash",
 )
 BUILT_ROLES = (*image_build.SERVICES, *CATALOG_ROLES)
@@ -280,11 +278,10 @@ def catalog_images(plan, receipt):
         contract.fail("catalog_images_identity_mismatch")
     contract.keys(
         receipt["images"],
-        {"fess-search", "opensearch-search", "ollama-embedding"},
+        {"opensearch-search", "ollama-embedding"},
         "catalog_images_inventory_invalid",
     )
     bases = {
-        "fess-search": validate_catalog_compose.FESS_BASE_IMAGE,
         "opensearch-search": validate_catalog_compose.OPENSEARCH_BASE_IMAGE,
     }
     clean = {

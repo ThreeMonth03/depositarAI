@@ -180,7 +180,8 @@ def _valid(slot):
         and policy.CONTAINER_ID.fullmatch(runtime["network_id"]) is not None
         and type(roles) is dict
         and type(images) is dict
-        and set(roles) == set(images) == policy.SERVICES
+        and set(roles) == set(images)
+        and set(roles) in policy.SERVICE_SETS
         and len(set(roles.values())) == len(roles)
         and all(
             type(value) is str and policy.CONTAINER_ID.fullmatch(value)
@@ -328,7 +329,7 @@ def _container(row, slot):
     labels = (row.get("Config") or {}).get("Labels") or {}
     role = labels.get("com.docker.compose.service")
     _require(
-        role in policy.SERVICES
+        role in slot.runtime["container_ids"]
         and row.get("Id") == slot.runtime["container_ids"][role]
         and row.get("Image") == slot.runtime["image_ids"][role]
         and labels.get("com.docker.compose.project") == slot.project
@@ -659,6 +660,8 @@ class _Stop:
         running, _ = _observe(self.docker, self.slot, stopped=done)
         stopped = []
         for role in ORDER:
+            if role not in roles:
+                continue
             identifier = roles[role]
             if running.get(identifier):
                 self.docker.call(
@@ -683,6 +686,8 @@ class _Stop:
         roles = self.slot.runtime["container_ids"]
         removed = []
         for role in ORDER:
+            if role not in roles:
+                continue
             identifier = roles[role]
             if identifier in remaining:
                 self.docker.call(["rm", identifier], timeout=60)

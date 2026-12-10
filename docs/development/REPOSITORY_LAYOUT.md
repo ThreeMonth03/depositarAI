@@ -14,7 +14,7 @@ depositarAI/
 │   ├── docker/                各服務 Dockerfile 與專屬 ignore
 │   ├── compose/               Catalog 配方與開發用 CPU 前端
 │   ├── edge-tls/              辦公室 VM 與主機 HTTPS 代理設定
-│   ├── config/                Nginx、Fess、OpenSearch 非私密設定
+│   ├── config/                Nginx、OpenSearch 非私密設定
 │   └── env/                   產品、入口及前端設定範本
 ├── web/
 │   ├── src/                   React 畫面、呈現元件及 HTTP client
@@ -27,7 +27,7 @@ depositarAI/
 │   │   ├── retrieval/         內部條件檢索、篩選、排序與型別
 │   │   └── shared/            strict model、admission、設定與 worker IO
 │   ├── web/                   CPU BFF、session 與私有 API client
-│   ├── catalog/               封存資料、embedding 配方、Fess admin、匯入與向量工作
+│   ├── catalog/               封存資料、共用 embedding 與索引契約
 │   │   └── build/             離線 metadata 正規化、封存及 builder CLI
 │   ├── planning/              條件、日期、clock 與模型規劃
 │   ├── quality/               離線品質計畫契約與回應核對，不操作服務
@@ -85,7 +85,7 @@ depositarAI/
 | Django／DRF 設定、HTTP 生命週期與共用 view 支援 | `search/http/`；不匯入搜尋或維運 domain |
 | 對話與 HTTP 契約 | `search/api/conversation/` |
 | OpenSearch 條件檢索、Haystack RRF 與重排 | `search/api/retrieval/`；純條件／時間規則放 `search/planning/` |
-| Embedding 配方、Fess data／admin 與向量工作 | `search/catalog/`；與操作主機的 catalog orchestration 分開 |
+| 封存資料與共用 embedding 契約 | `search/catalog/`；與操作主機的 catalog orchestration 分開 |
 | 離線 metadata 正規化與 bundle 建置 | `search/catalog/build/`；下載、TTL cache 與 diff 放 `search/operations/metadata/` |
 | API 共用邊界 | `search/api/shared/`；不讓 BFF／readiness 反向依賴 engine |
 | 產品 CLI 參數、dispatch 與退出碼 | `search/operations/cli.py`；`scripts/depositarai.py` 為薄執行入口 |

@@ -34,12 +34,10 @@ ROLE_MODULES = {
         "search.operations.shared.private_io",
     ),
     "reranker": ("search.reranker.server",),
-    "catalog-admin": ("search.catalog_admin",),
 }
 CI_GATES = {
     "scripts/test-search-api.sh": (
         ("depositar-search-conversation:ci", "conversation"),
-        ("depositar-search-catalog-admin:ci", "catalog-admin"),
     ),
     "scripts/test-search-web.sh": (
         ("depositar-search-conversation:ci", "conversation"),
@@ -328,18 +326,7 @@ class RuntimeImportGateTests(unittest.TestCase):
             )
         ]
         self.assertEqual(1, len(root_values))
-        self.assertEqual(
-            ast.dump(
-                ast.parse(
-                    (
-                        '"/opt/depositar-search" if role == '
-                        '"catalog-admin" else "/app"'
-                    ),
-                    mode="eval",
-                ).body
-            ),
-            ast.dump(root_values[0]),
-        )
+        self.assertEqual("/app", ast.literal_eval(root_values[0]))
         forbidden_calls = {
             "create_app",
             "startup",
