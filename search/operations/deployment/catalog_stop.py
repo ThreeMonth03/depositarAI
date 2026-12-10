@@ -586,7 +586,7 @@ def _uses_slot(row, slot, path):
         ):
             return True
         if mount["Type"] == "bind":
-            source = private_io.planned_path(_bind_source(mount))
+            source = runtime_docker.planned_mount_path(_bind_source(mount))
             if (
                 source == path
                 or source in path.parents
