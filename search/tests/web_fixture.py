@@ -52,16 +52,16 @@ def _refinement_plan(query):
 
 
 _DIRECTIONS = ["漁港船舶登記", "碼頭裝卸紀錄"]
-_DIRECTION_PLANS = {
-    "先問我港口運輸要查哪一類資料": {
+_DIRECTION_PLANS = dict.fromkeys(
+    ["先問我港口運輸要查哪一類資料", *_DIRECTIONS],
+    {
         **PLAN,
         "action": "clarify",
         "topic": None,
         "reason": "missing_topic",
         "clarification": {"options": _DIRECTIONS},
     },
-    **{topic: {**PLAN, "topic": topic} for topic in _DIRECTIONS},
-}
+)
 
 
 def _conversation_plan(payload):

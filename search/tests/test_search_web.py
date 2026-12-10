@@ -802,6 +802,36 @@ class WebHTTPTests(unittest.TestCase):
                 self.assertEqual(original.formats, reply.state.formats)
                 self.assertIsNone(item.pending_choice)
 
+    def test_repeated_displayed_directions_search_the_selected_label(self):
+        backend = self.use_conversation_engine()
+        original = self.start_reference_session(backend, "CSV")
+        source, options = self.offer_paraphrased_directions(backend, version=1)
+        backend.calls.clear()
+        reply = self.reference_turn("第一個", 2)
+        sent = self.upstream.calls[-1]
+        self.assertEqual(options[0], sent["query"])
+        self.assertEqual(checked_query(source), sent["pending"])
+        self.assertEqual(options[0], reply.state.topic)
+        self.assertEqual(original.time, reply.state.time)
+        self.assertEqual(original.formats, reply.state.formats)
+        operations = [op for op, _, _ in backend.calls]
+        self.assertEqual(1, operations.count("conversation_plan"))
+        self.assertEqual(1, operations.count("retrieve"))
+        self.assertIsNone(self.store.get(self.token).pending_choice)
+
+    def test_initial_direction_list_still_waits_for_a_selection(self):
+        backend = self.use_conversation_engine()
+        backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "missing_topic",
+            "clarification": {"options": ["道路交通量", "道路維修"]},
+        }
+        reply = self.reference_turn("道路交通量", 0, "clarification_required")
+        self.assertIsNone(reply.search)
+        self.assertNotIn("retrieve", [op for op, _, _ in backend.calls])
+
     def test_unrelated_clarification_clears_displayed_directions(self):
         backend = self.use_conversation_engine()
         self.offer_paraphrased_directions(backend)
