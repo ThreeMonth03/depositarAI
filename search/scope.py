@@ -30,7 +30,7 @@ from search.transport.http import (
 
 
 SCOPE_SYSTEM_PROMPT_SHA256 = (
-    "be7c38898c74b3f59d9ea602738cce70b3dd13dab7bae07fccc61549a976078e"
+    "a7567f66bba62a48835483e21e8426fb217f2d0fb78da54bcc90696924492d35"
 )
 
 
@@ -91,11 +91,10 @@ _SCOPE_SYSTEM_PROMPT = (
     "Choose exactly one decision:\n"
     "- search: The request is to find, identify, compare, or inspect "
     "public datasets, resources, files, formats, fields, metadata, or "
-    "research-data topics that Depositár may contain. Fragment-style "
-    "descriptions of a topic, place, time range, columns, "
-    "PDF/CSV/SHP/WARC, etc. are search even if they omit the words 'find' "
-    "or 'dataset'. Requests whose evidence may later prove insufficient "
-    "are still search; this gate does not judge evidence or truth. "
+    "research-data topics that Depositár may contain. Topic, place, time, "
+    "column and PDF/CSV/SHP/WARC fragments are search. Insufficient "
+    "evidence is still search. Dataset choices are search: 'Ask me "
+    "whether I want watershed maps or erosion surveys first.' "
     "Questions asking a value, comparison or calculation from some kind of "
     "data (2024 average rainfall, which reservoir's water is better, "
     "averaging readings) are search, not general knowledge: the system "

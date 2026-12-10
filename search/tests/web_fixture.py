@@ -69,6 +69,7 @@ def _conversation_plan(payload):
             for wording, reason in (
                 ("附近", "location_not_supported"),
                 ("最後更新", "unsupported_condition"),
+                ("影像解析度至少 620 dpi", "unsupported_condition"),
             )
             if wording in query
         ),

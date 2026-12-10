@@ -330,6 +330,8 @@ class CalendarText:
     literal: bool = False
     lunar_date: bool = False
     english_range: tuple[str, str] | None = None
+    edit_range: tuple[str, str] | None = None
+    condition_text: str | None = None
 
 
 class InvalidEraDate(ValueError):
@@ -1168,6 +1170,110 @@ def english_month_text(query):
     ):
         return query, ranges[0]
     return query, None
+
+
+_PERIOD_EDIT_PREFIX = re.compile(
+    r"^(?:(?:change\s+(?:it\s+)?to|switch\s+to)\s+)?"
+    r"(?:(?:從|从)\s*|from\s+)?",
+    re.I,
+)
+_PERIOD_EDIT_SUFFIX = re.compile(
+    r"\s*(?:的?\s*[資资]料(?:集)?|\b(?:data|datasets?))$", re.I
+)
+_MONTH_EDIT_RANGE = re.compile(
+    rf"(?P<first>{_NUMBER})\s*月(?:份)?{_SHARED_YEAR_MONTH.pattern}"
+)
+_SEASONS = {
+    "春": (3, 5),
+    "spring": (3, 5),
+    "夏": (6, 8),
+    "summer": (6, 8),
+    "秋": (9, 11),
+    "autumn": (9, 11),
+    "fall": (9, 11),
+    "冬": (12, 2),
+    "winter": (12, 2),
+}
+_SEASON = re.compile(
+    r"([春夏秋冬])(?:天|季)?|(spring|summer|autumn|fall|winter)", re.I
+)
+_SEASON_LINK = re.compile(
+    rf"{_RANGE_LINK.pattern}|\s*\b(?:to|through|until)\b\s*", re.I
+)
+
+
+def _season_months(text):
+    if season := _SEASON.fullmatch(text):
+        return _SEASONS[(season[1] or season[2]).lower()]
+    part = _YEAR_PART.fullmatch(text)
+    if part and not part["half"]:
+        first = 3 * number(part["quarter"] or part["quarter_code"]) - 2
+        return first, first + 2
+    return None
+
+
+def _season_edit(text, year):
+    if (match := _DATE.match(text)) and (
+        match["year"] or not _dated_iso(match)
+    ):
+        years = stated_years(text)
+        if len(years) == 1:
+            year = f"{years[0][1]:04d}"
+            text = text[match.end() :].strip()
+    parts = _SEASON_LINK.split(text)
+    if len(parts) != 2:
+        return None
+    endpoints = [_season_months(part) for part in parts]
+    if not all(endpoints):
+        return None
+    first, last = endpoints[0][0], endpoints[-1][1]
+    if endpoints[0][0] > endpoints[0][1] or endpoints[-1][0] > last:
+        return ()
+    return _month_edit_bounds(year, first, last)
+
+
+def _month_edit_bounds(year, first, last):
+    if year and 1 <= first <= last <= 12:
+        return f"{year}-{first:02d}", f"{year}-{last:02d}"
+    return ()
+
+
+def closed_range_edit(query, year):
+    """Resolve a complete month/season edit, or return () if it needs dates."""
+    text = _PERIOD_EDIT_PREFIX.sub("", date_edit_text(query), count=1)
+    text = _PERIOD_EDIT_SUFFIX.sub("", text).strip()
+    english, explicit = english_month_text(text)
+    if explicit and literal_interval(english):
+        return explicit
+    if interval := literal_interval(text):
+        if (
+            all(len(value) == 7 for value in interval)
+            and interval[0] != interval[1]
+        ):
+            return interval
+    if ranges := stated_month_ranges(text):
+        first = _DATE.match(text)
+        if (
+            len(ranges) == 1
+            and first
+            and _SHARED_YEAR_MONTH.fullmatch(text, first.end())
+        ):
+            return tuple(
+                date.fromordinal(day).isoformat()[:7] for day in ranges.pop()
+            )
+    if match := _MONTH_EDIT_RANGE.fullmatch(text):
+        if not match["day"]:
+            return _month_edit_bounds(
+                year, number(match["first"]), number(match["month"])
+            )
+    if match := _ENGLISH_MONTH_RANGE.fullmatch(text):
+        if not (match["first_year"] or match["last_year"]):
+            return _month_edit_bounds(
+                year,
+                _ENGLISH_MONTHS[match["first"].lower()],
+                _ENGLISH_MONTHS[match["last"].lower()],
+            )
+    return _season_edit(text, year)
 
 
 def calendar_text(query):
