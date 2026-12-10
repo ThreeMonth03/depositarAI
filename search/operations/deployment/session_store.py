@@ -1,12 +1,12 @@
 """Product-owned Redis for private release BFFs on one Docker host."""
 
 from contextlib import contextmanager
-import errno
+import fcntl
+import hashlib
 import os
 from pathlib import Path
 import re
 import secrets
-import socket
 import stat
 import time
 
@@ -15,7 +15,7 @@ from search.operations.config import (
     validate_session_project,
 )
 from search.operations.deployment import runtime_docker
-from search.operations.shared import network_pool
+from search.operations.shared import namespace, network_pool
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.restart import host
 from search.operations.shared import private_io
@@ -29,6 +29,7 @@ REDIS_IMAGE = (
 )
 DIRECTORY = "sessions"
 PROJECT_COLLISION = "release_session_project_collision"
+LOCK_ROOT = Path("/run/user")
 NETWORK_SUFFIX = "_private"
 # Stored release sources can import the current module when re-rendered.
 PROJECT = DEFAULT_SESSION_PROJECT
@@ -589,16 +590,54 @@ def observe_existing(docker, root, project):
 
 
 @contextmanager
-def _project_lock(project):
-    # State locks are per root. The local Docker daemon shares one namespace.
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as lock:
+def _project_lock(docker, project):
+    # Use the same host-local directory for all state roots of this account.
+    root = LOCK_ROOT / str(os.geteuid())
+    namespace.check_directory(root, private=True)
+    parent = private_io.open_directory(root)
+    lock = None
+    try:
+        daemon = image_build._json(
+            docker.call(["info", "--format", "{{json .ID}}"], timeout=15)
+        )
+        _require(
+            type(daemon) is str
+            and re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", daemon)
+        )
+        digest = hashlib.sha256(f"{daemon}\0{project}".encode()).hexdigest()
+        name = f"depositarai-session-{digest}.lock"
+        lock = os.open(
+            name,
+            os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK,
+            0o600,
+            dir_fd=parent,
+        )
+        _verify_project_lock(parent, name, lock)
         try:
-            lock.bind("\0depositarai-session-project-" + project)
-        except OSError as error:
-            if error.errno == errno.EADDRINUSE:
-                raise SessionStoreError(PROJECT_COLLISION) from None
-            raise
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SessionStoreError(PROJECT_COLLISION) from None
+        private_io.verify_directory(parent, root)
+        _verify_project_lock(parent, name, lock)
         yield
+    finally:
+        if lock is not None:
+            os.close(lock)
+        os.close(parent)
+
+
+def _verify_project_lock(parent, name, lock):
+    info = os.fstat(lock)
+    _require(
+        stat.S_ISREG(info.st_mode)
+        and info.st_uid == os.geteuid()
+        and stat.S_IMODE(info.st_mode) == 0o600
+        and info.st_nlink == 1
+        and private_io.identity(info)
+        == private_io.identity(
+            os.stat(name, dir_fd=parent, follow_symlinks=False)
+        )
+    )
 
 
 def _ensure(root, fd, docker, project, *, pull_missing, reserved):
@@ -606,7 +645,7 @@ def _ensure(root, fd, docker, project, *, pull_missing, reserved):
         prepared = _verified_restart(root, fd, docker, project)
         _restart_verified(docker, prepared, time.sleep)
         return
-    with _project_lock(project):
+    with _project_lock(docker, project):
         _provision_runtime(root, fd, docker, project, pull_missing, reserved)
 
 

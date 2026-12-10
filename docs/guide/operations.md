@@ -48,6 +48,10 @@ repository、home 根目錄或 symlink；設定檔設為0600，state 使用私�
 volume、向量與查詢權限。
 Docker 已有另一套 state 的同名容器或網路時，啟動會回報
 `release_session_project_collision`。在兩套服務開始準備前就分配不同名稱。
+首次佈建共用 session Redis 時，同一 Docker daemon 與 session 專案須由同一個
+部署帳號操作。從該帳號的系統登入工作階段執行，並確認
+`/run/user/<uid>` 由該帳號擁有且權限為 `0700`。不同 state root 會共用這裡的
+佈建鎖。已有身分收據的 Redis 恢復流程沿用收據。
 
 後續命令使用同一個設定路徑。先將它指向已寫好的私有設定檔：
 

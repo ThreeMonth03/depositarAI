@@ -17,6 +17,7 @@ from tests.unit.deployment.network_fixtures import NetworkCommands
 
 CONTAINER = "63" * 32
 NETWORK_ID = "f" * 64
+DAEMON_INFO = ["info", "--format", "{{json .ID}}"]
 IDENTITY = {
     "container": CONTAINER,
     "image": "sha256:" + "63" * 32,
@@ -124,6 +125,14 @@ class SessionStoreTests(unittest.TestCase):
         }
         self.docker = mock.Mock()
         self.docker.inspect.return_value = {"Id": IDENTITY["image"]}
+        self.docker.call.return_value = b'"fixture-daemon"\n'
+        runtime = tempfile.TemporaryDirectory()
+        self.addCleanup(runtime.cleanup)
+        self.runtime = Path(runtime.name) / str(os.geteuid())
+        self.runtime.mkdir(mode=0o700)
+        self.enterContext(
+            mock.patch.object(session_store, "LOCK_ROOT", self.runtime.parent)
+        )
 
     def provision(self):
         fd = private_io.open_child_directory(
@@ -204,7 +213,13 @@ class SessionStoreTests(unittest.TestCase):
         rows, network = snapshot(self.root)
         pool = NetworkCommands()
         pool.mock_routes(self)
-        self.docker.call.side_effect = lambda args, **_options: pool.call(args)
+
+        def call(args, **_options):
+            if args == DAEMON_INFO:
+                return self.docker.call.return_value
+            return pool.call(args)
+
+        self.docker.call.side_effect = call
         with (
             mock.patch.object(
                 session_store.runtime_docker,
@@ -231,10 +246,86 @@ class SessionStoreTests(unittest.TestCase):
             inode = password.stat().st_ino
             checkpoint = self.root / "data" / "fixture-aof"
             checkpoint.touch(mode=0o600)
+            self.runtime.chmod(0o755)
             session_store.ensure(self.store, self.docker)
             self.assertEqual(calls, self.docker.call.call_args_list)
             self.assertEqual(password.stat().st_ino, inode)
             self.assertTrue(checkpoint.is_file())
+
+    def test_first_provisioning_refuses_unsafe_lock_directory(self):
+        self.runtime.chmod(0o755)
+        with self.assertRaises(session_store.SessionStoreError):
+            session_store.ensure(self.store, self.docker)
+        self.docker.call.assert_not_called()
+        self.assertFalse((self.root / "compose.json").exists())
+
+    def test_first_provisioning_refuses_wrong_lock_owner_or_mode(self):
+        with session_store._project_lock(self.docker, DEFAULT_SESSION_PROJECT):
+            (lock,) = self.runtime.iterdir()
+        lock_info = lock.stat()
+        real_fstat = os.fstat
+
+        def wrong_lock_owner(fd):
+            info = real_fstat(fd)
+            if (info.st_dev, info.st_ino) == (
+                lock_info.st_dev,
+                lock_info.st_ino,
+            ):
+                return SimpleNamespace(
+                    st_mode=info.st_mode, st_uid=info.st_uid + 1
+                )
+            return info
+
+        with (
+            mock.patch.object(os, "fstat", side_effect=wrong_lock_owner),
+            self.assertRaises(session_store.SessionStoreError),
+        ):
+            session_store.ensure(self.store, self.docker)
+        lock.chmod(0o640)
+        with self.assertRaises(session_store.SessionStoreError):
+            session_store.ensure(self.store, self.docker)
+        self.assertFalse((self.root / "compose.json").exists())
+        self.assertTrue(
+            all(
+                call.args[0] == DAEMON_INFO
+                for call in self.docker.call.call_args_list
+            )
+        )
+
+    def test_first_provisioning_excludes_same_daemon_and_project_across_roots(
+        self,
+    ):
+        other = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        fd = private_io.open_directory(other)
+        self.addCleanup(os.close, fd)
+        other_store = SimpleNamespace(root=other, fd=fd)
+        other_docker = mock.Mock()
+        other_docker.call.return_value = self.docker.call.return_value
+        with mock.patch.object(
+            session_store, "_provision_runtime"
+        ) as provision:
+            provision.side_effect = lambda *_args: self.assertRaisesRegex(
+                session_store.SessionStoreError,
+                session_store.PROJECT_COLLISION,
+                session_store.ensure,
+                other_store,
+                other_docker,
+            )
+            session_store.ensure(self.store, self.docker)
+            provision.assert_called_once()
+            provision.side_effect = None
+            session_store.ensure(other_store, other_docker)
+            self.assertEqual(provision.call_count, 2)
+
+    def test_lock_keys_allow_another_daemon_or_project(self):
+        other_docker = mock.Mock()
+        other_docker.call.return_value = b'"other-daemon"\n'
+        with (
+            session_store._project_lock(self.docker, DEFAULT_SESSION_PROJECT),
+            session_store._project_lock(other_docker, DEFAULT_SESSION_PROJECT),
+            session_store._project_lock(self.docker, "other-sessions"),
+        ):
+            self.assertEqual(len(list(self.runtime.iterdir())), 3)
 
     def test_render_has_one_private_network_and_no_port_or_gpu(self):
         compose = session_store._config(self.root)
@@ -254,6 +345,7 @@ class SessionStoreTests(unittest.TestCase):
         project = "rehearsal-sessions"
         rows, network = snapshot(self.root / "incumbent", project=project)
         self.docker.call.side_effect = [
+            self.docker.call.return_value,
             (CONTAINER + "\n").encode(),
             private_io.canonical({"Name": network["Name"]}),
             private_io.canonical(rows),
@@ -264,7 +356,7 @@ class SessionStoreTests(unittest.TestCase):
             "^release_session_project_collision$",
         ):
             session_store.ensure(self.store, self.docker, project=project)
-        self.assertEqual(self.docker.call.call_count, 4)
+        self.assertEqual(self.docker.call.call_count, 5)
         self.assertFalse((self.root / "compose.json").exists())
 
     def test_proof_refuses_unknown_network_peers_and_published_port(self):
