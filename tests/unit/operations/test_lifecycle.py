@@ -1460,6 +1460,24 @@ class ProductLifecycleTests(unittest.TestCase):
                     ):
                         state.operation_receipts(store)
 
+    def test_vector_failure_receipt_keeps_only_reviewed_error_codes(self):
+        from search.operations.catalog.policy import (
+            RuntimeError as CatalogRuntimeError,
+        )
+
+        code = "catalog_direct_index_schema_mismatch"
+        with locked_state(self.config, create=True) as store:
+            for reason in (code, "private-response-not-for-output"):
+                with self.assertRaises(CatalogRuntimeError):
+                    with state.operation(store, "build-vectors", REVISION):
+                        raise CatalogRuntimeError(reason)
+            receipts = state.operation_receipts(store)
+            self.assertEqual(2, len(receipts))
+            self.assertTrue(all(row["status"] == "failed" for row in receipts))
+            self.assertCountEqual(
+                [code, None], [row.get("error_code") for row in receipts]
+            )
+
     def test_gateway_activation_keeps_lock_and_records_pointer_change(
         self,
     ):
@@ -1830,7 +1848,7 @@ class ProductLifecycleTests(unittest.TestCase):
                 (CatalogRuntimeError(code), code)
                 for code in (
                     "catalog_runtime_network_peers_changed",
-                    "catalog_direct_write_evidence_invalid",
+                    "catalog_direct_index_schema_mismatch",
                     "catalog_query_runtime_changed",
                     "catalog_vector_inputs_changed",
                 )

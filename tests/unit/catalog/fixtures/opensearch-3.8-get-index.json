@@ -1,0 +1,186 @@
+{
+  "depositar-catalog.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+    "aliases": {},
+    "mappings": {
+      "_meta": {
+        "catalog_build_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "dynamic": "strict",
+      "properties": {
+        "content": {
+          "analyzer": "standard_analyzer",
+          "copy_to": ["content_minhash_bits"],
+          "search_analyzer": "standard_search_analyzer",
+          "term_vector": "with_positions_offsets",
+          "type": "text"
+        },
+        "content_chunk_status": {"type": "keyword"},
+        "content_chunk_vector": {
+          "properties": {
+            "vector": {
+              "dimension": 768,
+              "method": {
+                "engine": "lucene",
+                "name": "hnsw",
+                "parameters": {"ef_construction": 100, "m": 16},
+                "space_type": "cosinesimil"
+              },
+              "type": "knn_vector"
+            }
+          },
+          "type": "nested"
+        },
+        "content_minhash_bits": {
+          "bit_string": true,
+          "copy_bits_to": [],
+          "minhash_analyzer": "minhash_analyzer",
+          "type": "minhash"
+        },
+        "dataset_id": {"type": "keyword"},
+        "depositar_bundle_id": {"type": "keyword"},
+        "depositar_conditions": {
+          "dynamic": "strict",
+          "properties": {
+            "catalog": {"type": "keyword"},
+            "data_type": {"type": "keyword"},
+            "end_hi": {"type": "integer"},
+            "end_known": {"type": "boolean"},
+            "end_lo": {"type": "integer"},
+            "end_precision": {"type": "keyword"},
+            "extensions": {"type": "keyword"},
+            "extensions_complete": {"type": "boolean"},
+            "file_years_outside_coverage": {"type": "integer"},
+            "format_CSV": {"type": "boolean"},
+            "format_GEOJSON": {"type": "boolean"},
+            "format_JPEG": {"type": "boolean"},
+            "format_JSON": {"type": "boolean"},
+            "format_PDF": {"type": "boolean"},
+            "format_SHP": {"type": "boolean"},
+            "format_TIFF": {"type": "boolean"},
+            "format_XLSX": {"type": "boolean"},
+            "format_ZIP": {"type": "boolean"},
+            "formats_complete": {"type": "boolean"},
+            "inferred_language": {"type": "keyword"},
+            "language": {"type": "keyword"},
+            "language_known": {"type": "boolean"},
+            "publisher": {"type": "keyword"},
+            "record": {"type": "boolean"},
+            "schema": {"type": "keyword"},
+            "start_hi": {"type": "integer"},
+            "start_known": {"type": "boolean"},
+            "start_lo": {"type": "integer"},
+            "start_precision": {"type": "keyword"},
+            "time_status": {"type": "keyword"}
+          }
+        },
+        "depositar_document_sha256": {"type": "keyword"},
+        "depositar_embedding_reused": {"index": false, "type": "boolean"},
+        "important_content": {
+          "analyzer": "standard_analyzer",
+          "search_analyzer": "standard_search_analyzer",
+          "term_vector": "with_positions_offsets",
+          "type": "text"
+        },
+        "label": {"type": "keyword"},
+        "resource_context": {"enabled": false, "type": "object"},
+        "role": {"type": "keyword"},
+        "title": {
+          "analyzer": "standard_analyzer",
+          "search_analyzer": "standard_search_analyzer",
+          "term_vector": "with_positions_offsets",
+          "type": "text"
+        },
+        "url": {"type": "keyword"},
+        "virtual_host": {"type": "keyword"}
+      }
+    },
+    "settings": {
+      "index": {
+        "analysis": {
+          "analyzer": {
+            "minhash_analyzer": {
+              "char_filter": ["mapping_ja_filter"],
+              "filter": [
+                "asciifolding",
+                "alphanum_word_filter",
+                "lowercase",
+                "cjk_bigram",
+                "stopword_en_filter",
+                "english_keywords",
+                "english_override",
+                "stemmer_en_filter",
+                "minhash_filter"
+              ],
+              "tokenizer": "standard",
+              "type": "custom"
+            },
+            "standard_analyzer": {
+              "char_filter": ["mapping_filter"],
+              "filter": [
+                "asciifolding",
+                "alphanum_word_filter",
+                "lowercase",
+                "cjk_bigram",
+                "stopword_en_filter",
+                "english_keywords",
+                "english_override",
+                "stemmer_en_filter"
+              ],
+              "tokenizer": "standard",
+              "type": "custom"
+            },
+            "standard_search_analyzer": {
+              "char_filter": ["mapping_filter"],
+              "filter": [
+                "asciifolding",
+                "alphanum_word_filter",
+                "lowercase",
+                "cjk_bigram",
+                "synonym_filter",
+                "stopword_en_filter",
+                "english_keywords",
+                "english_override",
+                "stemmer_en_filter"
+              ],
+              "tokenizer": "standard",
+              "type": "custom"
+            }
+          },
+          "char_filter": {
+            "mapping_filter": {"mappings_path": "dictionary/mapping.txt", "type": "mapping"},
+            "mapping_ja_filter": {"mappings_path": "dictionary/ja/mapping.txt", "type": "mapping"}
+          },
+          "filter": {
+            "alphanum_word_filter": {"max_token_length": "20", "type": "alphanum_word"},
+            "english_keywords": {
+              "keywords_path": "dictionary/en/protwords.txt",
+              "type": "keyword_marker"
+            },
+            "english_override": {
+              "rules_path": "dictionary/en/stemmer_override.txt",
+              "type": "stemmer_override"
+            },
+            "minhash_filter": {"bit": "2", "seed": "1", "size": "64", "type": "minhash"},
+            "stemmer_en_filter": {"name": "english", "type": "stemmer"},
+            "stopword_en_filter": {"stopwords_path": "dictionary/en/stopwords.txt", "type": "stop"},
+            "synonym_filter": {"synonyms_path": "dictionary/synonym.txt", "type": "synonym_graph"}
+          }
+        },
+        "auto_expand_replicas": "0-0",
+        "codec": "default",
+        "creation_date": "0",
+        "knn": "true",
+        "knn.derived_source": {"enabled": "false"},
+        "max_result_window": "10000",
+        "merge": {"policy": {"floor_segment": "16mb", "max_merge_at_once": "30"}},
+        "number_of_replicas": "0",
+        "number_of_shards": "1",
+        "provided_name": "depositar-catalog.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "refresh_interval": "1s",
+        "replication": {"type": "DOCUMENT"},
+        "uuid": "fixture",
+        "version": {"created": "137297827"}
+      }
+    }
+  }
+}

@@ -967,12 +967,13 @@ class CatalogDiagnosticTests(unittest.TestCase):
 
     def test_cli_lists_every_catalog_code_the_source_can_raise(self):
         from search.operations import cli
+        from search.operations.catalog.policy import DIRECT_WRITE_CODES
 
         for owner, name, listed in (
             (
                 "search.operations.catalog.policy",
                 "RuntimeError",
-                cli._CATALOG_RUNTIME_CODES,
+                cli._CATALOG_RUNTIME_CODES | DIRECT_WRITE_CODES,
             ),
             (
                 "search.operations.catalog.access",
@@ -1010,7 +1011,8 @@ class CatalogDiagnosticTests(unittest.TestCase):
         )
         # This one also needs a valid diagnostic record; tested elsewhere.
         for code in sorted(
-            cli._CATALOG_RUNTIME_CODES - {"catalog_admin_diagnostic_failed"}
+            (cli._CATALOG_RUNTIME_CODES | policy.DIRECT_WRITE_CODES)
+            - {"catalog_admin_diagnostic_failed"}
         ):
             with self.subTest(code=code):
                 report = self.run_error(
@@ -1024,8 +1026,8 @@ def catalog_raised_codes(owner, name):
 
     The class is shared by many modules, so every product file that binds it
     is scanned. A code reaches the call as a literal, a conditional between
-    literals, or a name assigned only such values; anything else is returned
-    as unresolved so that no dynamic code can bypass the list.
+    literals, or a name assigned only such values. Trace the writer's local
+    validation helpers back to their call sites. Anything else is unresolved.
     """
     import ast
 
@@ -1041,6 +1043,11 @@ def catalog_raised_codes(owner, name):
                 for target in node.targets:
                     if isinstance(target, ast.Name):
                         assigned.setdefault(target.id, []).append(node.value)
+        if (
+            owner == "search.operations.catalog.policy"
+            and path == ROOT / "search/operations/catalog/writer.py"
+        ):
+            assigned["code"] = _writer_code_arguments(tree)
         for call in _error_calls(tree, owner, name, own):
             found = _call_codes(call, assigned)
             if found:
@@ -1048,6 +1055,36 @@ def catalog_raised_codes(owner, name):
             else:
                 unresolved.append(f"{path.relative_to(ROOT)}:{call.lineno}")
     return codes, unresolved
+
+
+def _writer_code_arguments(tree):
+    import ast
+
+    positions = {"_require": 1, "_post": 2}
+    post = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "_post"
+    )
+    post_body = set(ast.walk(post))
+    arguments = []
+    for call in ast.walk(tree):
+        if not isinstance(call, ast.Call):
+            continue
+        name = getattr(call.func, "id", None)
+        if name not in positions:
+            continue
+        pos = positions[name]
+        argument = call.args[pos] if len(call.args) > pos else None
+        if (
+            name == "_require"
+            and call in post_body
+            and isinstance(argument, ast.Name)
+            and argument.id == "code"
+        ):
+            continue
+        arguments.append(argument)
+    return arguments
 
 
 def _error_calls(tree, owner, name, own):

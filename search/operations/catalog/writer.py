@@ -30,9 +30,9 @@ DOCUMENT_FIELDS = (
 )
 
 
-def _require(valid):
+def _require(valid, code):
     if not valid:
-        raise RuntimeError("catalog_direct_write_evidence_invalid")
+        raise RuntimeError(code)
 
 
 def source_fields(bundle, document, digest):
@@ -66,14 +66,17 @@ def _index(client, index, recipe, *, create=False):
             and type(value) is dict
             and value.get("acknowledged") is True
             and value.get("shards_acknowledged") is True
-            and value.get("index") == index
+            and value.get("index") == index,
+            "catalog_direct_index_create_ack_invalid",
         )
         status, value = projection.request(client, "GET", path)
     _require(
-        status == 200
-        and type(value) is dict
-        and set(value) == {index}
-        and schema.matches(definition, value[index])
+        status == 200 and type(value) is dict and set(value) == {index},
+        "catalog_direct_index_response_invalid",
+    )
+    _require(
+        schema.matches(definition, value[index]),
+        "catalog_direct_index_schema_mismatch",
     )
 
 
@@ -109,11 +112,15 @@ class Intents:
             type(value) is dict
             and value.get("recipe") == self.recipe
             and type(value.get("sha256")) is str
-            and SHA256_RE.fullmatch(value["sha256"]) is not None
+            and SHA256_RE.fullmatch(value["sha256"]) is not None,
+            "catalog_direct_intent_record_invalid",
         )
         pending = value.get("pending")
         if pending is not None:
-            _require(_digest(pending) == value["sha256"])
+            _require(
+                _digest(pending) == value["sha256"],
+                "catalog_direct_intent_digest_mismatch",
+            )
 
     def _write(self, identifier, value, *, replace=False):
         private_io.write_json(
@@ -137,7 +144,10 @@ class Intents:
 
     def verify(self, identifier, document, *, compact=False):
         value = self.read(identifier)
-        _require(value is not None and _digest(document) == value["sha256"])
+        _require(
+            value is not None and _digest(document) == value["sha256"],
+            "catalog_direct_readback_intent_mismatch",
+        )
         if compact and "pending" in value:
             del value["pending"]
             self._write(identifier, value, replace=True)
@@ -155,37 +165,63 @@ def _expect_document(actual, data, content):
         }
         and projection.same_json({key: actual[key] for key in data}, data)
         and actual["content"] == content
-        and type(actual["depositar_embedding_reused"]) is bool
+        and type(actual["depositar_embedding_reused"]) is bool,
+        "catalog_direct_document_mismatch",
     )
     chunks.validate(content, actual[filters.VECTOR_PATH], "".join(content))
 
 
+def _post(client, path, code, payload=None, **options):
+    status, value = projection.request(
+        client, "POST", path, payload, **options
+    )
+    _require(status == 200 and type(value) is dict, code)
+    return value
+
+
 def _existing(client, index, identities):
-    response = projection._ok(
-        client, "POST", "/" + index + "/_mget", {"ids": list(identities)}
+    response = _post(
+        client,
+        "/" + index + "/_mget",
+        "catalog_direct_mget_request_failed",
+        {"ids": list(identities)},
     )
     rows = response.get("docs")
-    _require(type(rows) is list and len(rows) == len(identities))
+    _require(
+        type(rows) is list and len(rows) == len(identities),
+        "catalog_direct_mget_count_mismatch",
+    )
     for identifier, row in zip(identities, rows, strict=True):
         _require(
             type(row) is dict
             and row.get("_id") == identifier
             and row.get("_index") == index
             and "error" not in row
-            and type(row.get("found")) is bool
+            and type(row.get("found")) is bool,
+            "catalog_direct_mget_item_invalid",
         )
-        yield row["_source"] if row["found"] else None
+        source = row.get("_source")
+        _require(
+            type(source) is dict if row["found"] else "_source" not in row,
+            "catalog_direct_mget_source_invalid",
+        )
+        yield source
 
 
 def _bulk(client, index, identifiers, body):
-    response = projection._ok(
-        client, "POST", "/" + index + "/_bulk", body.decode(), ndjson=True
+    response = _post(
+        client,
+        "/" + index + "/_bulk",
+        "catalog_direct_bulk_request_failed",
+        body.decode(),
+        ndjson=True,
     )
     rows = response.get("items")
     _require(
         response.get("errors") is False
         and type(rows) is list
-        and len(rows) == len(identifiers)
+        and len(rows) == len(identifiers),
+        "catalog_direct_bulk_response_invalid",
     )
     for identifier, row in zip(identifiers, rows, strict=True):
         item = row.get("create") if type(row) is dict else None
@@ -194,11 +230,16 @@ def _bulk(client, index, identifiers, body):
             and set(row) == {"create"}
             and item.get("_index") == index
             and item.get("_id") == identifier
+            and type(item.get("status")) is int
             and item.get("status") == 201
             and item.get("result") == "created"
-            and "error" not in item
+            and "error" not in item,
+            "catalog_direct_bulk_item_invalid",
         )
-        projection.require_complete_shards(item)
+        _require(
+            projection.complete_shards(item),
+            "catalog_direct_bulk_shards_invalid",
+        )
 
 
 def _write(client, index, documents):
@@ -208,7 +249,10 @@ def _write(client, index, documents):
         entry = private_io.canonical(
             {"create": {"_id": identifier}}
         ) + private_io.canonical(document)
-        _require(len(entry) <= MAX_REQUEST_BYTES)
+        _require(
+            len(entry) <= MAX_REQUEST_BYTES,
+            "catalog_direct_bulk_entry_too_large",
+        )
         if len(body) + len(entry) > MAX_REQUEST_BYTES:
             _bulk(client, index, identifiers, body)
             identifiers, body = [], bytearray()
@@ -250,7 +294,10 @@ def slot_embedding(context, runtime, deadline):
             "" if payload is None else private_io.canonical(payload).decode()
         )
         seconds = min(180, deadline - time.monotonic())
-        _require(seconds > 0 and len(body.encode()) <= 2 * 1024**2)
+        _require(
+            seconds > 0 and len(body.encode()) <= 2 * 1024**2,
+            "catalog_direct_embedding_request_invalid",
+        )
         raw = commands.command_output(
             context["runner"],
             [
@@ -313,7 +360,9 @@ def _writes(pending, donor, embed):
             filters.VECTOR_PATH: vector,
             "depositar_embedding_reused": hit is not None,
         }
-    _require(next(computed, None) is None)
+    _require(
+        next(computed, None) is None, "catalog_direct_embedding_count_mismatch"
+    )
 
 
 def _batch(client, index, data, donor, embed, intents):
@@ -331,7 +380,9 @@ def _batch(client, index, data, donor, embed, intents):
         if previous is None:
             pending.append((fields, content))
         else:
-            _require("pending" in previous)
+            _require(
+                "pending" in previous, "catalog_direct_retry_payload_missing"
+            )
             _expect_document(previous["pending"], fields, content)
             retry.append(previous["pending"])
 
@@ -389,8 +440,14 @@ def _build(client, bundle, intents, donor, embed, limit, deadline):
         written += _batch(client(), index, data, donor, embed, intents)
         done += len(data)
     verify = client()
-    projection.require_complete_shards(
-        projection._ok(verify, "POST", "/" + index + "/_refresh")
+    refresh = _post(
+        verify,
+        "/" + index + "/_refresh",
+        "catalog_direct_refresh_request_failed",
+    )
+    _require(
+        projection.complete_shards(refresh),
+        "catalog_direct_refresh_shards_invalid",
     )
     counters = {}
     proof = projection.verify_vectors(

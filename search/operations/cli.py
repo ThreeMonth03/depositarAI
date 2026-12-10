@@ -292,7 +292,6 @@ _CATALOG_RUNTIME_CODES = frozenset(
         "catalog_volume_receipt_changed",
         "catalog_volume_requires_explicit_recovery",
         "catalog_volume_start_intent_changed",
-        "catalog_direct_write_evidence_invalid",
         "catalog_image_service_invalid",
         "catalog_legacy_slot_read_only",
     }
@@ -344,10 +343,11 @@ _CATALOG_PROJECTION_CODES = frozenset(
 def _catalog_error_policy(owner):
     if owner == "search.operations.catalog.policy":
         from search.operations.catalog.policy import (
+            DIRECT_WRITE_CODES,
             RuntimeError as CatalogRuntimeError,
         )
 
-        return CatalogRuntimeError, _CATALOG_RUNTIME_CODES
+        return CatalogRuntimeError, _CATALOG_RUNTIME_CODES | DIRECT_WRITE_CODES
     elif owner == "search.operations.catalog.access":
         from search.operations.catalog.access import AccessError
 

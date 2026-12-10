@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from search.catalog import embedding
 from search.catalog.index_name import catalog_index, valid_catalog_index
@@ -103,7 +103,11 @@ class Index:
                 {
                     **self.row(identifier),
                     "found": identifier in self.documents,
-                    "_source": self.documents.get(identifier),
+                    **(
+                        {"_source": self.documents[identifier]}
+                        if identifier in self.documents
+                        else {}
+                    ),
                 }
                 for identifier in payload["ids"]
             ]
@@ -235,11 +239,11 @@ Intents(fd, "a" * 64).intend({"dataset_id": "fixture", "content": ["text"]})
         self.index.interrupted = False
         document = next(iter(self.index.documents.values()))
         document[filters.VECTOR_PATH][0]["vector"][0] = 2.0
-        with self.assertRaisesRegex(ValueError, "write_evidence_invalid"):
+        with self.assertRaisesRegex(ValueError, "readback_intent_mismatch"):
             self.build()
         document[filters.VECTOR_PATH][0]["vector"][0] = 1.0
         document["depositar_embedding_reused"] = False
-        with self.assertRaisesRegex(ValueError, "write_evidence_invalid"):
+        with self.assertRaisesRegex(ValueError, "readback_intent_mismatch"):
             self.build()
 
     def test_effective_recipe_is_verified_when_resuming(self):
@@ -264,7 +268,7 @@ Intents(fd, "a" * 64).intend({"dataset_id": "fixture", "content": ["text"]})
         ):
             with self.subTest(key=key), patch.dict(mapping, {key: value}):
                 with self.assertRaisesRegex(
-                    ValueError, "write_evidence_invalid"
+                    ValueError, "index_schema_mismatch"
                 ):
                     self.build()
 
@@ -315,6 +319,59 @@ class IndexProxy:
 
 
 class ContractTests(unittest.TestCase):
+    def test_create_and_verify_captured_opensearch_index(self):
+        # GET /<index> from the pinned 3.8 image, with synthetic identities.
+        fixture = Path(__file__).with_name("fixtures") / (
+            "opensearch-3.8-get-index.json"
+        )
+        response = json.loads(fixture.read_bytes())
+        ((index, observed),) = response.items()
+        client = Mock()
+        client.request.side_effect = [
+            (404, None),
+            (
+                200,
+                {
+                    "acknowledged": True,
+                    "shards_acknowledged": True,
+                    "index": index,
+                },
+            ),
+            (200, response),
+        ]
+        writer._index(client, index, "a" * 64, create=True)
+        self.assertEqual(
+            ["GET", "PUT", "GET"],
+            [call.args[0] for call in client.request.call_args_list],
+        )
+
+        client.request.side_effect = None
+        client.request.return_value = (200, response)
+        minhash = observed["mappings"]["properties"]["content_minhash_bits"]
+        settings = observed["settings"]["index"]
+        for target, change in (
+            (minhash, {"copy_bits_to": ["title"]}),
+            (minhash, {"copy_bits_to": None}),
+            (settings, {"knn.memory_optimized_search": "true"}),
+            (settings, {"similarity": {"default": {"type": "boolean"}}}),
+            (settings["replication"], {"type": "SEGMENT"}),
+            (settings, {"replication.type": "DOCUMENT"}),
+        ):
+            with self.subTest(change=change), patch.dict(target, change):
+                with self.assertRaisesRegex(
+                    ValueError, "index_schema_mismatch"
+                ):
+                    writer._index(client, index, "a" * 64)
+
+    def test_mget_requires_source_for_found_document(self):
+        client = Mock()
+        client.request.return_value = (
+            200,
+            {"docs": [{"_index": "index", "_id": "id", "found": True}]},
+        )
+        with self.assertRaisesRegex(ValueError, "mget_source_invalid"):
+            list(writer._existing(client, "index", ["id"]))
+
     def test_running_legacy_receipt_must_match_the_terminal_checkpoint(self):
         identity = {"bundle_id": "a" * 64, "manifest_sha256": "b" * 64}
         recipe, image, state = "c" * 64, "sha256:" + "d" * 64, "e" * 64
