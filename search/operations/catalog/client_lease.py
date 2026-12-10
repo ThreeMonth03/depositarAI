@@ -26,6 +26,7 @@ import hashlib
 from pathlib import PurePosixPath
 import re
 
+from search.catalog.policy import valid_catalog_index
 from search.operations import model_mount
 from search.operations.catalog import policy
 from search.operations.deployment import session_store, source_bundle
@@ -40,7 +41,6 @@ NETWORK_KEYS = frozenset(
 )
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 REVISION = re.compile(r"[0-9a-f]{40}\Z")
-INDEX = re.compile(r"fess\.[0-9]{14,20}\Z")
 CATALOG_FIELDS = frozenset(
     {
         "catalog_project",
@@ -274,7 +274,7 @@ def _identity(lease, catalog, compose, image):
                 "source_sha256",
             )
         )
-        or not _matches(lease["physical_index"], INDEX)
+        or not valid_catalog_index(lease["physical_index"], lease["bundle_id"])
     ):
         raise LeaseError("catalog_client_lease_identity_invalid")
     cores = _closed(

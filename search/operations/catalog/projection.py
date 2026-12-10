@@ -11,19 +11,17 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 
 from search.catalog.bundle import CatalogBundle
 from search.catalog.codec import _json_wire_copy
 from search.catalog.inventory import InventorySnapshot
-from search.catalog.policy import MAX_DOCUMENTS
+from search.catalog.policy import MAX_DOCUMENTS, valid_catalog_index
 from search.catalog.vectors import VectorProgressSnapshot
 from search.operations.catalog import chunks
 from search.operations.shared import private_io
 from search.planning import index_filters as filters
 
 
-PHYSICAL_INDEX = re.compile(r"fess\.[0-9]{14,20}\Z")
 PAGE_SIZE = 50
 BULK_SIZE = 50
 VECTOR_DIMENSION = chunks.DIMENSIONS
@@ -51,7 +49,7 @@ class ProjectionError(ValueError):
 
 
 def require_index(index):
-    if type(index) is not str or PHYSICAL_INDEX.fullmatch(index) is None:
+    if not valid_catalog_index(index):
         raise ProjectionError("catalog_projection_index_invalid")
     return index
 

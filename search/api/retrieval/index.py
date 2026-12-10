@@ -6,6 +6,7 @@ from ..shared.stages import current_trace
 from search.catalog.codec import _json_wire_copy
 from search.catalog.embedding import MODEL, MODEL_DIGEST
 from search.catalog.errors import UnsafeQuery
+from search.catalog.policy import valid_catalog_index
 from search.catalog.query import MAX_ALTERNATES, normalize_query
 from search.catalog.resources import validate_resource_context
 
@@ -16,7 +17,6 @@ import json
 import math
 import os
 from pathlib import Path
-import re
 import ssl
 import stat
 import urllib.request
@@ -44,8 +44,6 @@ from search.secrets import read_secret
 from search.serialization import strict_json
 from ..shared.peers import service_address
 
-INDEX_RE = re.compile(r"fess\.[0-9]{14,20}\Z")
-
 
 def load_binding(path, bundle):
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
@@ -68,8 +66,7 @@ def load_binding(path, bundle):
         type(value) is not dict
         or set(value)
         != {"index", "manifest_sha256", "bundle_id", "projection_schema"}
-        or type(value["index"]) is not str
-        or not INDEX_RE.fullmatch(value["index"])
+        or not valid_catalog_index(value["index"], bundle.bundle_id)
         or value["manifest_sha256"] != bundle.manifest_sha256
         or value["bundle_id"] != bundle.bundle_id
         or value["projection_schema"] != filters.VERSION

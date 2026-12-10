@@ -1,0 +1,9 @@
+# Catalog analyzer dictionaries
+
+The five dictionary files are unmodified resources from Fess 15.8.0
+(commit `219f3b5071697bd98e8efa3d174d21c78d883dff`), under
+`src/main/resources/fess_indices/fess/`. The release and its Apache License
+2.0 are available in the [pinned source tree](https://github.com/codelibs/fess/tree/219f3b5071697bd98e8efa3d174d21c78d883dff)
+and [license](https://github.com/codelibs/fess/blob/219f3b5071697bd98e8efa3d174d21c78d883dff/LICENSE).
+Copyright CodeLibs Project. See `SHA256SUMS` for the exact bytes admitted
+by catalog bootstrap.
