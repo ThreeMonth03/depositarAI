@@ -51,6 +51,19 @@ def _refinement_plan(query):
     return result
 
 
+_DIRECTIONS = ["漁港船舶登記", "碼頭裝卸紀錄"]
+_DIRECTION_PLANS = dict.fromkeys(
+    ["先問我港口運輸要查哪一類資料", *_DIRECTIONS],
+    {
+        **PLAN,
+        "action": "clarify",
+        "topic": None,
+        "reason": "missing_topic",
+        "clarification": {"options": _DIRECTIONS},
+    },
+)
+
+
 def _conversation_plan(payload):
     query = payload["query"]
     if query in {
@@ -295,7 +308,9 @@ class Backend(ConversationFixture):
                 else "search"
             }
         if operation == "conversation_plan":
-            return _conversation_plan(payload)
+            return _DIRECTION_PLANS.get(
+                payload["query"]
+            ) or _conversation_plan(payload)
         return await super().call(operation, payload, timeout)
 
     async def _rerank(self, payload, timeout):

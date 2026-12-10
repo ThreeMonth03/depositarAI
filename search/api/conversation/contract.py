@@ -1481,6 +1481,26 @@ def choice_answer(query, pending, options, state):
     return query, pending
 
 
+def displayed_choice_answer(query, pending, options, state):
+    """Resolve a displayed label when a literal choice cannot be resumed."""
+    answer, source = choice_answer(query, pending, options, state)
+    if (
+        source is not None
+        or (selected := selected_option(query, options)) is None
+    ):
+        return answer, source
+    if pending and all(option in pending for option in options):
+        # Preserve the literal checks for listed condition combinations and
+        # disagreeing option order. Free-form topic lists can use the planner.
+        if (
+            _choice_parts(pending)[1]
+            or not _ordered_options(pending, options)
+            or not all(map(_plain_choice_subject, options))
+        ):
+            return answer, source
+    return selected, pending
+
+
 def resume_choice(request):
     """Rebuild supported requests after discarding the other alternatives."""
     head, options = _choice_parts(request.pending)

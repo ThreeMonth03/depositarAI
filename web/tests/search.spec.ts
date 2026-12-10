@@ -62,6 +62,32 @@ test("shows a direction notice with broad research results", async ({
   await expect(result.locator(".result-card").first()).toBeVisible();
 });
 
+test("selects a displayed research direction by ordinal and narrows its format", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await ask(page, "先問我港口運輸要查哪一類資料");
+  await expect(
+    page.getByText("要先查哪一項？請選擇「漁港船舶登記」、「碼頭裝卸紀錄」。", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  const chosen = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/turn") &&
+      response.request().method() === "POST",
+  );
+  await ask(page, "第 2 個");
+  const { result } = await (await chosen).json();
+  expect(result.status).toBe("ok");
+  expect(result.state.topic).toBe("碼頭裝卸紀錄");
+  await expect(latest(page).locator(".result-card").first()).toBeVisible();
+  await ask(page, "只要 CSV");
+  await expect(
+    applied(page).filter({ hasText: listsFormat("CSV") }),
+  ).toBeVisible();
+});
+
 test("labels an unsupported condition while keeping time and format", async ({
   page,
 }) => {

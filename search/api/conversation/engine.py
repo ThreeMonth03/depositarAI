@@ -1966,10 +1966,12 @@ def _clue_fallback(reply, request, calendar, scope_search):
         or reply.plan.action != "clarify"
     ):
         return reply, []
-    if (
-        reply.plan.reason != "missing_topic"
-        or reply.plan.clarification not in (None, "identifying_detail")
-    ):
+    if reply.plan.reason != "missing_topic":
+        return reply, []
+    detail = reply.plan.clarification
+    if isinstance(detail, ClarificationOptions):
+        return _answered_direction(reply, request, calendar, detail.options)
+    if detail not in (None, "identifying_detail"):
         return reply, []
     topic = cues.open_direction_subject(request.query)
     if topic is not None:
@@ -1985,6 +1987,20 @@ def _clue_fallback(reply, request, calendar, scope_search):
             reply.message
         ]
     return reply, []
+
+
+def _answered_direction(reply, request, calendar, options):
+    """Search an exact topic reply if the planner offers that choice again."""
+    if (
+        not request.pending
+        or request.query not in options
+        or not cues.searchable_clue(request.query)
+    ):
+        return reply, []
+    plan = _literal_clue_plan(request, calendar, request.query)
+    if request.state.topic:
+        plan = plan.model_copy(update={"action": "refine"})
+    return plan, []
 
 
 def _literal_clue_plan(request, calendar, topic):

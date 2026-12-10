@@ -759,6 +759,117 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual("海藻養殖", retrieved[-1]["query"])
         self.assertIsNone(self.store.get(self.token).pending)
 
+    def offer_paraphrased_directions(self, backend, version=0):
+        source = "想比較港區的車流和人流，先問我從哪一類查起"
+        options = ["道路交通量", "行人通行量"]
+        backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "missing_topic",
+            "clarification": {"options": options},
+        }
+        result = self.reference_turn(source, version, "clarification_required")
+        self.assertIn("「道路交通量」、「行人通行量」", result.message)
+        return source, options
+
+    def test_displayed_directions_resolve_ordinal_and_named_replies(self):
+        backend = self.use_conversation_engine()
+        for answer in ("第 2 個", "行人通行量"):
+            with self.subTest(answer=answer):
+                original = self.start_reference_session(backend, "CSV")
+                source, options = self.offer_paraphrased_directions(
+                    backend, version=1
+                )
+                item = self.store.get(self.token)
+                self.assertEqual(
+                    ClarificationOptions(options=options), item.pending_choice
+                )
+                self.assertEqual(checked_query(source), item.pending)
+
+                backend.plan = {
+                    **PLAN,
+                    "action": "refine",
+                    "topic": "行人通行量",
+                }
+                reply = self.reference_turn(answer, 2)
+                sent = self.upstream.calls[-1]
+                self.assertEqual(options[1], sent["query"])
+                self.assertEqual(checked_query(source), sent["pending"])
+                self.assertEqual(original.model_dump(), sent["state"])
+                self.assertEqual(options[1], reply.state.topic)
+                self.assertEqual(original.time, reply.state.time)
+                self.assertEqual(original.formats, reply.state.formats)
+                self.assertIsNone(item.pending_choice)
+
+    def test_repeated_displayed_directions_search_the_selected_label(self):
+        backend = self.use_conversation_engine()
+        original = self.start_reference_session(backend, "CSV")
+        source, options = self.offer_paraphrased_directions(backend, version=1)
+        backend.calls.clear()
+        reply = self.reference_turn("第一個", 2)
+        sent = self.upstream.calls[-1]
+        self.assertEqual(options[0], sent["query"])
+        self.assertEqual(checked_query(source), sent["pending"])
+        self.assertEqual(options[0], reply.state.topic)
+        self.assertEqual(original.time, reply.state.time)
+        self.assertEqual(original.formats, reply.state.formats)
+        operations = [op for op, _, _ in backend.calls]
+        self.assertEqual(1, operations.count("conversation_plan"))
+        self.assertEqual(1, operations.count("retrieve"))
+        self.assertIsNone(self.store.get(self.token).pending_choice)
+
+    def test_initial_direction_list_still_waits_for_a_selection(self):
+        backend = self.use_conversation_engine()
+        backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "missing_topic",
+            "clarification": {"options": ["道路交通量", "道路維修"]},
+        }
+        reply = self.reference_turn("道路交通量", 0, "clarification_required")
+        self.assertIsNone(reply.search)
+        self.assertNotIn("retrieve", [op for op, _, _ in backend.calls])
+
+    def test_unrelated_clarification_clears_displayed_directions(self):
+        backend = self.use_conversation_engine()
+        self.offer_paraphrased_directions(backend)
+        source = "改找魚塭水溫，還沒決定月份"
+        backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "ambiguous_time",
+            "clarification": "month",
+        }
+        self.reference_turn(source, 1, "clarification_required")
+        item = self.store.get(self.token)
+        self.assertEqual(checked_query(source), item.pending)
+        self.assertIsNone(item.pending_choice)
+        self.assert_reference_clarifies(backend, "第一個", 2, SearchState())
+
+    def test_displayed_literal_topics_without_a_closed_edit_can_be_chosen(
+        self,
+    ):
+        backend = self.use_conversation_engine()
+        query = "想看醫療院所或公園設施，先問我是哪一種"
+        backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "missing_topic",
+            "clarification": {"options": ["醫療院所", "公園設施"]},
+        }
+        self.reference_turn(query, 0, "clarification_required")
+        backend.plan = {**PLAN, "topic": "公園設施"}
+        reply = self.reference_turn("第二個", 1)
+        self.assertEqual("公園設施", reply.state.topic)
+        self.assertEqual("公園設施", self.upstream.calls[-1]["query"])
+        self.assertEqual(
+            checked_query(query), self.upstream.calls[-1]["pending"]
+        )
+
     def test_ordinal_answer_grounds_only_the_selected_format(self):
         backend = self.use_conversation_engine()
         original = self.start_reference_session(backend, "CSV")
