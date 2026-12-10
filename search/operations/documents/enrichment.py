@@ -35,6 +35,7 @@ ERROR_CODES = frozenset(
         "document_enrichment_provenance_invalid",
         "document_enrichment_selection_invalid",
         "document_enrichment_source_mismatch",
+        "document_enrichment_coverage_mismatch",
         "document_enrichment_result_invalid",
         "document_enrichment_content_mismatch",
         "document_enrichment_limit_exceeded",

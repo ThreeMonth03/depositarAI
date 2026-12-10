@@ -229,6 +229,7 @@ def _sync_locked(
     profile_baseline_bundle=None,
     accept=None,
     carry_profiles=False,
+    require_unchanged_profiles=False,
     retry_source=False,
     outer_deadline=None,
     refresh_run=None,
@@ -280,6 +281,7 @@ def _sync_locked(
             force=force,
             fetch=fetch,
             carry_profiles=carry_profiles,
+            require_unchanged_profiles=require_unchanged_profiles,
             retry_source=retry_source,
             outer_deadline=outer_deadline,
         )
@@ -1645,6 +1647,7 @@ def stage_catalog(
     profile_files=(),
     profile_set=None,
     profile_baseline_bundle=None,
+    carry_active_profiles=False,
     force=False,
     repo_root=ROOT,
     current_config=None,
@@ -1678,6 +1681,7 @@ def stage_catalog(
             profile_files=profile_files,
             profile_set=profile_set,
             profile_baseline_bundle=profile_baseline_bundle,
+            carry_active_profiles=carry_active_profiles,
             force=force,
             fetch=fetch,
             runner=runner,
@@ -1685,6 +1689,25 @@ def stage_catalog(
             wall_seconds=wall_seconds,
             catalog_revision=catalog_revision,
         )
+
+
+def _active_profile_origin(store):
+    from search.operations.deployment.gateway import bindings
+    from search.operations.local_status import recorded_activation
+
+    try:
+        if bindings.JOURNAL not in os.listdir(store.fd):
+            return recorded_activation(store)
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        RecursionError,
+        OverflowError,
+    ):
+        pass
+    raise ProductLifecycleError("product_active_profile_origin_unverified")
 
 
 def _stage_catalog_locked(
@@ -1697,6 +1720,7 @@ def _stage_catalog_locked(
     profile_files=(),
     profile_set=None,
     profile_baseline_bundle=None,
+    carry_active_profiles=False,
     force=False,
     fetch=None,
     runner=None,
@@ -1704,7 +1728,22 @@ def _stage_catalog_locked(
     wall_seconds=7200,
     catalog_revision=None,
 ):
-    _sync_locked(
+    origin = _active_profile_origin(store) if carry_active_profiles else None
+    baseline = None
+    if origin is not None:
+        baseline = (
+            store.root / "cache/bundles" / ("sha256-" + origin["bundle_id"]),
+            origin["manifest_sha256"],
+        )
+
+    def accept(_report):
+        if _active_profile_origin(store) != origin:
+            raise ProductLifecycleError(
+                "product_active_profile_origin_unverified"
+            )
+        return True
+
+    synced = _sync_locked(
         config,
         store,
         source_revision,
@@ -1714,10 +1753,13 @@ def _stage_catalog_locked(
         profile_set=profile_set,
         profile_baseline_bundle=profile_baseline_bundle,
         force=force,
-        baseline=None,
+        baseline=baseline,
         fetch=fetch,
+        accept=accept if origin is not None else None,
+        carry_profiles=carry_active_profiles,
+        require_unchanged_profiles=carry_active_profiles,
     )
-    return _stage_synced_locked(
+    staged = _stage_synced_locked(
         config,
         store,
         source_revision,
@@ -1727,6 +1769,9 @@ def _stage_catalog_locked(
         wall_seconds=wall_seconds,
         catalog_revision=catalog_revision,
     )
+    if origin is not None:
+        staged["resource_profiles"] = synced["resource_profiles"]
+    return staged
 
 
 def _stage_synced_locked(

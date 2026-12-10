@@ -19,6 +19,7 @@ ERROR_CODES = frozenset(
         "product_gateway_activation_result_invalid",
         "product_query_preparation_not_verified",
         "product_stage_catalog_hint_invalid",
+        "product_active_profile_origin_unverified",
         "product_runtime_epoch_invalid",
         "product_inference_candidate_invalid",
         "product_refresh_limits_invalid",
