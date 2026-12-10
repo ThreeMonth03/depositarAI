@@ -6778,6 +6778,38 @@ class CalendarCommitTests(unittest.TestCase):
                     format_state(["CSV"]), value["state"]["formats"]
                 )
 
+    def test_year_before_classifier_like_topic_applies_to_both_turns(self):
+        topic = "件名索引"
+        self.previous = SearchState().model_dump()
+        for query, year, plan in (
+            (f"找 2022 {topic}", "2022", {"topic": topic}),
+            (f"改查 2023{topic}", "2023", {"action": "refine", "topic": None}),
+        ):
+            with self.subTest(query=query):
+                value, retrieval = self.turn(
+                    query,
+                    time_op="set",
+                    time={"start": year, "end": year},
+                    **plan,
+                )
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(topic, value["state"]["topic"])
+                self.assertEqual(
+                    [{"start": f"{year}-01-01", "end": f"{year}-12-31"}],
+                    retrieval,
+                )
+                self.previous = value["state"]
+
+    def test_record_count_does_not_add_a_time_condition(self):
+        self.previous = SearchState().model_dump()
+        for query in ("找砂洲分布，2022 筆資料", "找砂洲分布，2022筆資料"):
+            with self.subTest(query=query):
+                value, retrieval = self.turn(query)
+                self.assertEqual("ok", value["status"], value)
+                self.assertIsNone(value["state"]["time"])
+                self.assertEqual([None], retrieval)
+                self.assertEqual([], value["notices"])
+
     def test_minimum_record_count_does_not_change_requested_coverage(self):
         for query, plan, bounds, count in (
             (

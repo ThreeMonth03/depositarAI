@@ -118,6 +118,10 @@ class CalendarTextTests(unittest.TestCase):
         for year, topic in (
             (1800, "米白釉圖錄"),
             (2100, "件名索引"),
+            (2022, "個案資料"),
+            (2022, "筆記資料"),
+            (2022, "份額報告"),
+            (2022, "項目調查"),
             (2023, "小米栽培索引"),
             (2018, "糯米"),
             (2022, "像素風格分類"),
@@ -139,6 +143,34 @@ class CalendarTextTests(unittest.TestCase):
                         },
                         stated_civil_periods(query),
                     )
+
+    def test_explicit_record_counts_do_not_supply_years(self):
+        for count, noun in (
+            ("2022 筆", "資料"),
+            ("2022筆", "資料"),
+            ("2023多筆", "資料"),
+            ("2022笔", "资料"),
+            ("2022筆", "記錄"),
+            ("2022 個", "測站"),
+            ("2022份", "報告"),
+            ("2022 件", "文物"),
+            ("2022項", "計畫"),
+            ("2022 records", " for review"),
+        ):
+            query = count + noun
+            with self.subTest(query=query):
+                self.assertEqual([], stated_years(query))
+                self.assertEqual(set(), stated_civil_periods(query))
+                self.assertEqual(
+                    " " * len(count) + noun, without_quantities(query)
+                )
+
+    def test_record_count_preserves_an_explicit_year(self):
+        query = "找 2022 年的 2023筆資料"
+        self.assertEqual(
+            [("2022 年", 2022)],
+            [(match[0], year) for match, year in stated_years(query)],
+        )
 
     def test_year_sized_quantities_keep_contextual_masks(self):
         for quantity, tail in (
