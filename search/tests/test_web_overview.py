@@ -1,26 +1,40 @@
 """The website summarizes only the latest turn's relevant datasets, once."""
 
 import asyncio
+from dataclasses import replace
+import json
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
+import httpx
+
+from search.api.conversation import overview
+from search.api.conversation.app import create_app as create_api
 from search.api.conversation.contract import (
     OverviewRequest,
     OverviewResponse,
     TurnResponse,
 )
 from search.api.shared.admission import FairQueue
+from search.api.shared.config import Settings
 from search.reranker.contract import rank_scores
 from search.tests.asgi_client import ASGITestClient
 from search.tests.fixtures import (
     IDS,
+    KEY,
     ConversationFixture,
     ConversationHTTPFixture,
+    condition_document,
+    include,
 )
 from search.tests.web_support import ORIGIN, SETTINGS, FakeUpstream
 from search.web.app import create_app, problem
 from search.web.sessions import Session, Sessions
 from search.web.turn import admitted_overview
-from search.web.upstream import UpstreamError
+from search.web.upstream import Upstream, UpstreamError
 
 
 class ScoredFixture(ConversationFixture):
@@ -32,6 +46,156 @@ class ScoredFixture(ConversationFixture):
                 [5.0 - i if i < 2 else -9.0 - i for i in range(5)]
             )
         return await super().call(operation, payload, timeout)
+
+
+class LandUseFixture(ScoredFixture):
+    title = (
+        "Water quality and multi-scale landscape metrics of 25 ponds "
+        "in Taoyuan, Taiwan (2026)"
+    )
+
+    def __init__(self, settings):
+        super().__init__()
+        self.settings = settings
+        self.plan.update(topic="土地利用", formats=include("CSV"))
+        self.documents = (
+            {
+                "dataset_id": IDS[0],
+                "title": self.title,
+                "notes": (
+                    "Water quality and multi-scale landscape metrics of "
+                    "25 ponds in Taoyuan, Taiwan using six land-use "
+                    "categories."
+                ),
+                "resource_formats": ["CSV", "TXT", "XLSX", "ZIP"],
+            },
+            {
+                "dataset_id": IDS[1],
+                "title": "土地用分區",
+                "resource_formats": ["JPEG", "RAR"],
+            },
+        )
+        self.planner = Mock()
+        self.planner.generate.return_value = {
+            "status": "ok",
+            "model_http_ms": 1.0,
+            "visible_output": json.dumps(
+                {
+                    "sentences": [
+                        {
+                            "text": self.title
+                            + " 包含 CSV 檔，記錄 25 個池塘的"
+                            "土地利用類別與景觀指標。",
+                            "sources": [1],
+                        }
+                    ]
+                }
+            ),
+        }
+
+    async def call(self, operation, payload, timeout):
+        if operation == "conversation_overview":
+            self.calls.append((operation, payload, timeout))
+            return overview.generate(payload, self.planner, self.settings)
+        value = await super().call(operation, payload, timeout)
+        if operation == "retrieve":
+            for row, document in zip(value["results"], self.documents):
+                row.update(document)
+            self.bundle = SimpleNamespace(
+                documents=value["results"][:2],
+                condition_metadata={
+                    IDS[0]: condition_document("2026-01", "2026-10"),
+                    IDS[1]: condition_document(),
+                },
+            )
+        if operation == "condition_states":
+            for dataset_id, state in zip(
+                IDS[:2], ("match", "unknown"), strict=True
+            ):
+                value["states"][dataset_id] = state
+                value["parts"][dataset_id]["formats"] = state
+        return value
+
+
+class OverviewRoundTripTests(unittest.TestCase):
+    def test_rejected_land_use_draft_falls_back_to_confirmed_csv_card(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            key = Path(temporary) / "key"
+            key.write_text(KEY + "\n")
+            key.chmod(0o600)
+            settings = Settings(
+                "b" * 40, "b" * 64, key.parent, key, rerank_enabled=True
+            )
+            backend = LandUseFixture(settings)
+            api = create_api(settings, backend)
+            web_settings = replace(SETTINGS, key_file=key)
+            async_client = httpx.AsyncClient
+            app = create_app(web_settings, Upstream(web_settings), Sessions())
+            with ASGITestClient(app) as client:
+                headers = {"Origin": ORIGIN}
+                token = client.post(
+                    "/api/session", json={}, headers=headers
+                ).json()["token"]
+                headers["Authorization"] = "Bearer " + token
+                transport = httpx.ASGITransport(app=api)
+                with patch(
+                    "search.web.upstream.httpx.AsyncClient",
+                    side_effect=lambda **options: async_client(
+                        transport=transport, **options
+                    ),
+                ):
+                    turn = client.post(
+                        "/api/turn",
+                        json={"query": "找土地利用的 CSV 資料", "version": 0},
+                        headers=headers,
+                    )
+                    self.assertEqual(200, turn.status_code, turn.text)
+                    cards = turn.json()["result"]["search"]["cards"]
+                    self.assertEqual(
+                        [(IDS[0], "match"), (IDS[1], "unknown")],
+                        [
+                            (card["dataset_id"], card["condition_status"])
+                            for card in cards[:2]
+                        ],
+                    )
+                    with (
+                        patch.object(
+                            overview,
+                            "sealed_bundle",
+                            return_value=backend.bundle,
+                        ),
+                        patch.object(
+                            overview, "catalog_languages", return_value={}
+                        ),
+                        self.assertLogs(overview.LOGGER, level="INFO") as logs,
+                    ):
+                        reply = client.post(
+                            "/api/overview",
+                            json={"version": 1},
+                            headers=headers,
+                        )
+        self.assertEqual(200, reply.status_code, reply.text)
+        validation = json.loads(logs.records[0].getMessage())
+        self.assertEqual(
+            {"unsupported_content": 1}, validation["removed_by_reason"]
+        )
+        title = backend.title.removesuffix(" (2026)")
+        self.assertEqual(
+            {
+                "status": "ok",
+                "sentences": [
+                    {
+                        "text": f"資料集〈{title}〉提供 CSV、TXT、XLSX、ZIP。",
+                        "sources": [1],
+                    }
+                ],
+            },
+            reply.json()["overview"],
+        )
+        operation, payload, _ = backend.calls[-1]
+        self.assertEqual("conversation_overview", operation)
+        self.assertEqual(IDS[:2], payload["dataset_ids"])
+        self.assertEqual([1], payload["confirmed_sources"])
 
 
 class OverviewUpstream(FakeUpstream):

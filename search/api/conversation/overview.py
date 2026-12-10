@@ -117,6 +117,7 @@ _TITLE_PUNCTUATION = frozenset("-－()（）,，、:：.．。\"＂'＇“”‘
 # Even allowed punctuation can join the parts of a host, filename or address.
 _FALLBACK_SENSITIVE = re.compile(
     r"[^\W_]\.[^\W_]|(?a:[a-z]。[a-z])|::"
+    r"|\b\d(?:[ ()-]*\d){6,}\b"
     r"|\b(?:bearer|basic|authorization|cookie|(?:api|private)[ -]?key|"
     r"pass(?:word|wd|phrase)|token|secret|credentials?)\b"
     r"|\bsk-|密碼|密码|憑證|凭证|權杖",
@@ -1384,19 +1385,23 @@ def _fallback_title_character(char):
     )
 
 
-def _fallback_title(title):
+def _fallback_title(title, *, allow_digits):
     checked = _normalized(title)
     if (
         not any(char.isalpha() for char in checked)
-        or not all(map(_fallback_title_character, title + checked))
+        or not all(
+            _fallback_title_character(char)
+            or (allow_digits and char.isdecimal())
+            for char in title + checked
+        )
         or _FALLBACK_SENSITIVE.search(checked)
     ):
         return None
     return title.strip()
 
 
-def _metadata_sentence(dataset, source, formats):
-    title = _fallback_title(dataset["title"])
+def _metadata_sentence(dataset, source, formats, *, allow_digits):
+    title = _fallback_title(dataset["title"], allow_digits=allow_digits)
     names = "、".join(sorted(formats - {"URL"}))
     if title is None or not names:
         return None
@@ -1423,20 +1428,34 @@ def _with_language_label(sentence, language, evidence, question):
 
 
 def _fill_from_metadata(
-    sentences, datasets, evidence, question, trace, load_dataset_languages
+    sentences,
+    datasets,
+    evidence,
+    question,
+    trace,
+    load_dataset_languages,
+    confirmed_sources,
 ):
     cited = {
         source for sentence in sentences for source in sentence["sources"]
     }
     limit = min(MAX_SENTENCES, len(sentences) + MAX_FALLBACK_SENTENCES)
     dataset_languages = None
-    for source, dataset in enumerate(datasets, 1):
+    sources = (
+        range(1, len(datasets) + 1)
+        if confirmed_sources is None
+        else confirmed_sources
+    )
+    for source in sources:
         if len(sentences) == limit:
             break
         if source in cited:
             continue
         draft = _metadata_sentence(
-            dataset, source, evidence[source - 1].formats
+            datasets[source - 1],
+            source,
+            evidence[source - 1].formats,
+            allow_digits=confirmed_sources is not None,
         )
         sentence, _ = _checked_sentence(draft, evidence, question)
         if sentence is None:
@@ -1474,6 +1493,7 @@ def checked_sentences(
     catalog_conditions=None,
     fill_from_metadata=False,
     load_dataset_languages=None,
+    confirmed_sources=None,
 ):
     """Check model drafts and optionally fill spare slots with catalog facts.
 
@@ -1491,6 +1511,8 @@ def checked_sentences(
         using their catalog titles and recorded file formats.
     :param load_dataset_languages: optional reader of language codes by
         source number, called only when a metadata sentence can be added.
+    :param confirmed_sources: ordered source numbers eligible for metadata
+        fallback when conditions were applied, or None for all sources.
     :return: at most three ``{"text", "sources"}`` sentences. Checked model
         sentences and catalog titles are shown as returned.
     :raises ValueError: when the output is not the requested object.
@@ -1545,6 +1567,7 @@ def checked_sentences(
             question,
             trace,
             load_dataset_languages,
+            confirmed_sources,
         )
     _observe_sentence_limit(trace, candidates)
     return sentences
@@ -1592,6 +1615,18 @@ def _overview_languages(settings, dataset_ids):
     }
 
 
+def _require_confirmed_citation(sentences, confirmed_sources):
+    if confirmed_sources is None or any(
+        source in confirmed_sources
+        for sentence in sentences
+        for source in sentence["sources"]
+    ):
+        return sentences
+    if (trace := current_trace.get()) is not None:
+        trace.suppress_overview()
+    return []
+
+
 def generate(payload, planner=None, settings=None):
     """Return checked sentences and elapsed milliseconds for one request."""
     request = OverviewRequest.model_validate(payload)
@@ -1635,12 +1670,16 @@ def generate(payload, planner=None, settings=None):
             load_dataset_languages=partial(
                 _overview_languages, settings, request.dataset_ids
             ),
+            confirmed_sources=request.confirmed_sources,
         )
     except ValueError:
         trace = current_trace.get()
         if trace is not None:
             trace.overview_reason = "invalid_output"
         raise
+    sentences = _require_confirmed_citation(
+        sentences, request.confirmed_sources
+    )
     timing["overview_check"] = round((time.perf_counter() - tick) * 1000, 3)
     return {
         "status": "ok" if sentences else "none",
