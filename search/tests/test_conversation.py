@@ -1776,6 +1776,68 @@ class ConversationHTTPTests(unittest.TestCase):
                     "retrieve", [op for op, _, _ in self.backend.calls]
                 )
 
+    def test_open_direction_recovers_the_research_subject(self):
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "reason": "missing_topic",
+            "topic": None,
+        }
+        for query, topic, formats in (
+            (
+                "我在研究夜間光害，先幫我想想可以找哪一類資料，只要 CSV",
+                "夜間光害",
+                format_state(["CSV"]),
+            ),
+            (
+                "I'm studying estuary erosion; first help me think about "
+                "which kind of dataset to look for.",
+                "estuary erosion",
+                None,
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value = self.send(query=query).json()
+                self.assertEqual("ok", value["status"], value)
+                (retrieval,) = [
+                    payload
+                    for op, payload, _ in self.backend.calls
+                    if op == "retrieve"
+                ]
+                self.assertEqual(topic, retrieval["query"])
+                self.assertIn(
+                    "先搜尋你的研究主題。你可以再指定想深入的方向。",
+                    value["notices"],
+                )
+                self.assertEqual(
+                    formats, retrieval["conditions"].get("formats")
+                )
+                operations = [op for op, _, _ in self.backend.calls]
+                self.assertEqual(1, operations.count("conversation_plan"))
+
+    def test_open_direction_without_subject_asks_a_short_question(self):
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "reason": "missing_topic",
+            "topic": None,
+        }
+        for query in (
+            "我在做研究，先幫我想一下要找哪一類資料",
+            "I'm doing research. First help me decide what kind of data "
+            "to look for.",
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value = self.send(query=query).json()
+                self.assertEqual("clarification_required", value["status"])
+                self.assertEqual("想從哪個主題開始找資料？", value["message"])
+                self.assertEqual(
+                    ["scope", "conversation_plan"],
+                    [op for op, _, _ in self.backend.calls],
+                )
+
     def test_specific_clues_do_not_override_scope_or_planner_refusals(self):
         state = SearchState(topic="潮位").model_dump()
         for decision, reason, expected_calls in (

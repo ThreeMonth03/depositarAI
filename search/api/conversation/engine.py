@@ -1969,12 +1969,22 @@ def _clue_fallback(reply, request, calendar, scope_search):
     if (
         reply.plan.reason != "missing_topic"
         or reply.plan.clarification not in (None, "identifying_detail")
-        or not cues.searchable_clue(request.query)
     ):
         return reply, []
-    return _literal_clue_plan(request, calendar, request.query), [
-        reply.message
-    ]
+    topic = cues.open_direction_subject(request.query)
+    if topic is not None:
+        if topic and cues.searchable_clue(topic):
+            return _literal_clue_plan(request, calendar, topic), [
+                MESSAGES["direction_narrow"]
+            ]
+        return reply.model_copy(
+            update={"message": MESSAGES["direction_topic"]}
+        ), []
+    if cues.searchable_clue(request.query):
+        return _literal_clue_plan(request, calendar, request.query), [
+            reply.message
+        ]
+    return reply, []
 
 
 def _literal_clue_plan(request, calendar, topic):

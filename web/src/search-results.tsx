@@ -367,6 +367,7 @@ const PLACE_EXCLUSION_NOTICE =
 const SEARCH_CLARIFICATION_NOTICES = new Set([
   "要找哪一筆資料？請提供名稱、來源，或其他能辨識的線索。",
   "想找哪一類資料集？例如河川水質或氣候觀測。",
+  "先搜尋你的研究主題。你可以再指定想深入的方向。",
 ]);
 
 function ResultNotices({

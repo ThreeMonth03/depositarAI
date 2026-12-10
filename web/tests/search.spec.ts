@@ -48,6 +48,20 @@ test("shows a recovered search question above the result cards", async ({
   expect(noticeBox!.y).toBeLessThan(cardBox!.y);
 });
 
+test("shows a direction notice with broad research results", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await ask(page, "我在研究港口照度，先幫我想想可以找哪一類資料");
+  const result = latest(page);
+  const notice = result.getByText(
+    "先搜尋你的研究主題。你可以再指定想深入的方向。",
+  );
+  await expect(notice).toHaveClass("turn-notice");
+  await expect(notice).toBeVisible();
+  await expect(result.locator(".result-card").first()).toBeVisible();
+});
+
 test("labels an unsupported condition while keeping time and format", async ({
   page,
 }) => {
