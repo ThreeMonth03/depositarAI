@@ -4,7 +4,6 @@ boundaries.
 
 from copy import deepcopy
 import itertools
-from operator import ge, gt, le, lt
 import unittest
 
 from search.catalog.policy import (
@@ -21,6 +20,7 @@ from search.planning.conditions import (
     declared_added_formats,
 )
 from search.planning.predicates import project
+from search.tests.sealed_catalog_fixture import evaluate
 from search.tests.fixtures import (
     condition_document,
     evidence_document,
@@ -28,42 +28,6 @@ from search.tests.fixtures import (
     resource,
     upload,
 )
-
-
-def evaluate(query, flat):
-    if "bool" in query:
-        value = query["bool"]
-        return (
-            all(evaluate(q, flat) for q in value.get("filter", []))
-            and not any(evaluate(q, flat) for q in value.get("must_not", []))
-            and sum(evaluate(q, flat) for q in value.get("should", []))
-            >= value.get("minimum_should_match", 0)
-        )
-    kind, values = next(iter(query.items()))
-    field, expected = next(iter(values.items()))
-    actual = flat.get(field)
-    if kind == "term":
-        return (
-            expected in actual
-            if isinstance(actual, list)
-            else actual == expected
-        )
-    if kind == "terms":
-        # A keyword array matches when any one of its values does.
-        values = actual if isinstance(actual, list) else [actual]
-        return any(value in expected for value in values)
-    if kind == "range":
-        # One range matches when a single value meets all its bounds.
-        compare = {"lt": lt, "lte": le, "gt": gt, "gte": ge}
-        values = actual if isinstance(actual, list) else [actual]
-        return any(
-            value is not None
-            and all(
-                compare[op](value, limit) for op, limit in expected.items()
-            )
-            for value in values
-        )
-    raise AssertionError(kind)
 
 
 class IndexFilterTests(unittest.TestCase):
@@ -163,7 +127,15 @@ class IndexFilterTests(unittest.TestCase):
             {**base, "publisher": ["Lab A"], "data_type": ["科學資料"]},
         ]
         self.assertEqual(
-            ["outside"] * 5 + ["match", "match"],
+            [
+                "outside",
+                "outside",
+                "outside",
+                "unknown",
+                "outside",
+                "match",
+                "match",
+            ],
             [classify(project(row), conditions) for row in records],
         )
         self.assertTrue(
@@ -197,7 +169,7 @@ class IndexFilterTests(unittest.TestCase):
                 for i, row in enumerate(records)
                 if evaluate(filters, self._flat_catalog_doc(row))
             ][: body["size"]]
-            self.assertEqual([5, 6], found, branch)
+            self.assertEqual([3, 5], found, branch)
 
     def _flat_catalog_doc(self, row):
         return {

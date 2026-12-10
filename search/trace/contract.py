@@ -20,6 +20,7 @@ from search.api.shared.stage_contract import (
     OverviewStage,
     TurnStages,
 )
+from search.catalog.policy import InferredLanguage
 from search.reranker.contract import (
     RELEVANCE_FLOOR,
     ReplayCoverageError,
@@ -155,6 +156,9 @@ class TraceCard(StrictModel):
     title: str = Field(max_length=512)
     resource_formats: list[str] = Field(max_length=256)
     temporal_coverage: TemporalCoverage
+    inferred_language: InferredLanguage | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     condition_status: Literal["match", "unknown", "not_checked"]
     condition_parts: dict[ConditionName, Literal["match", "unknown"]]
 

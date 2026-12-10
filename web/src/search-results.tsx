@@ -18,6 +18,7 @@ import type {
   ConditionEdit,
   ExtensionCondition,
   FormatCondition,
+  InferredLanguage,
   ResourceContext,
   SearchConditions,
   SearchState,
@@ -83,10 +84,12 @@ function coverageLabel({
 }
 
 type AppliedConditions = SearchConditions | null | undefined;
+type AppliedChip = Pick<ConditionChip, "label" | "descriptions"> &
+  Partial<Pick<ConditionChip, "group">>;
 
 function appliedChips(conditions: SearchConditions) {
   const { time, formats, extensions } = conditions;
-  const chips: { label: string; descriptions: string[] }[] = [];
+  const chips: AppliedChip[] = [];
   if (time) {
     const label = timeLabel(time);
     const open = time.start === null || time.end === null;
@@ -109,6 +112,36 @@ function appliedChips(conditions: SearchConditions) {
   return [...chips, ...catalogChips(conditions)].filter(
     ({ descriptions }) => descriptions.length > 0,
   );
+}
+
+function languageLabel(value: string): string {
+  if (value === "zho") return "中文";
+  if (value === "eng") return "英文";
+  return value;
+}
+
+function markInferredLanguages<T extends AppliedChip>(
+  chips: T[],
+  cards: Card[],
+  language: SearchConditions["language"],
+): T[] {
+  if (!language) return chips;
+  const inferred = new Set<InferredLanguage>();
+  for (const card of cards) {
+    if (card.inferred_language && card.condition_parts.language === "match")
+      inferred.add(card.inferred_language);
+  }
+  return chips.map((chip) => {
+    const used =
+      chip.group === "language_include"
+        ? [...inferred].filter((value) => language.include.includes(value))
+        : chip.group === "language_exclude"
+          ? [...inferred]
+          : [];
+    if (!used.length) return chip;
+    const label = `${chip.label}（含推測：${used.map(languageLabel).join("、")}）`;
+    return { ...chip, label, descriptions: [label] };
+  });
 }
 
 // Dataset-level wording: "lists" means some resource of the dataset declares
@@ -213,7 +246,8 @@ function catalogChips(
       if (!values?.length) return [];
       const name = catalogNames[field];
       const action = side === "include" ? name : `排除${name}`;
-      const label = `${action} ${values.join(" 或 ")}`;
+      const labels = field === "language" ? values.map(languageLabel) : values;
+      const label = `${action} ${labels.join(" 或 ")}`;
       return [{ group: `${field}_${side}`, label, descriptions: [label] }];
     }),
   );
@@ -718,6 +752,9 @@ function ResultCard({
         <span className="card-coverage">
           資料涵蓋：{coverageLabel(card.temporal_coverage)}
         </span>
+        {card.inferred_language && (
+          <span>推測：{languageLabel(card.inferred_language)}</span>
+        )}
         {card.resource_formats.map((format) => (
           <span key={format}>{format}</span>
         ))}
@@ -990,26 +1027,32 @@ export function Results({
               {topic}
             </span>
           )}
-          {chips.map(({ label, descriptions }) => (
-            <span
-              className="condition-chip"
-              key={label}
-              title={descriptions.join("；")}
-            >
-              <span aria-hidden="true">{label}</span>
-              {descriptions.map((description) => (
-                <span className="applied-item sr-only" key={description}>
-                  {description}
-                </span>
-              ))}
-            </span>
-          ))}
+          {markInferredLanguages(chips, cards, grouped?.language).map(
+            ({ label, descriptions }) => (
+              <span
+                className="condition-chip"
+                key={label}
+                title={descriptions.join("；")}
+              >
+                <span aria-hidden="true">{label}</span>
+                {descriptions.map((description) => (
+                  <span className="applied-item sr-only" key={description}>
+                    {description}
+                  </span>
+                ))}
+              </span>
+            ),
+          )}
         </div>
       )}
       {conditionEditor && (
         <ConditionToolbar
           {...conditionEditor}
-          chips={activeChips}
+          chips={
+            showAppliedChips
+              ? activeChips
+              : markInferredLanguages(activeChips, cards, grouped?.language)
+          }
           facets={result.status === "ok" ? result.search.facets : undefined}
           topic={topic}
           applied={hasAppliedChips && !showAppliedChips}

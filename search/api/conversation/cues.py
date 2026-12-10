@@ -87,6 +87,10 @@ _LANGUAGE_TOKEN = re.compile(
     r"(?:資料集|资料集|資料|资料|數據|数据|datasets?|data)?",
     re.IGNORECASE,
 )
+_DATASET_LANGUAGE_PREFIX = re.compile(
+    r"^((?:請|请)?\s*(?:幫我|帮我)?\s*(?:查找|搜尋|搜索|找)\s*)"
+    r"(中文|英文)的\s*(?![或和及與与且、])(?=\S)"
+)
 
 # Known Taiwanese places and regions. Never geocoded.
 _KNOWN_PLACE = (
@@ -620,6 +624,14 @@ def without_language(topic):
         for token in topic.split()
         if not _LANGUAGE_TOKEN.fullmatch(_normalized(token))
     )
+
+
+def dataset_language(query):
+    """Separate an explicit positive language prefix from the topic."""
+    if prefix := _DATASET_LANGUAGE_PREFIX.match(query):
+        code = {"中文": "zho", "英文": "eng"}[prefix[2]]
+        return prefix[1] + query[prefix.end() :], code
+    return query, None
 
 
 def _topic_suffix(clause):

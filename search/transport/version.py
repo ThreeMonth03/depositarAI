@@ -18,4 +18,5 @@
 # 14: turns can suggest and atomically select one supported condition pair.
 #     Typed edits reuse the retrieval and ranking text of the last search.
 # 15: exact publisher, data type and language filters, facets, and TIFF.
-CONVERSATION_CONTRACT_VERSION = 15
+# 16: cards can carry a separately inferred language.
+CONVERSATION_CONTRACT_VERSION = 16

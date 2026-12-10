@@ -219,7 +219,7 @@ def classify_parts(meta, conditions, *, declared=()):
             lambda value: extension_state(meta, value), *query["extensions"]
         )
     parts.update(
-        (field, _catalog_state(meta.get(field, ()), *query[field][1:]))
+        (field, _catalog_state(meta, field, *query[field][1:]))
         for field in CATALOG_FIELDS
         if field in query
     )

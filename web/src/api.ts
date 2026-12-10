@@ -46,6 +46,7 @@ export type ResourceContext = {
   columns: string[];
   excerpt: string;
 };
+export type InferredLanguage = "zho" | "eng";
 export type Card = {
   rank?: number;
   dataset_id: string;
@@ -55,6 +56,7 @@ export type Card = {
   organization_title: string;
   resource_formats: string[];
   temporal_coverage: TemporalCoverage;
+  inferred_language?: InferredLanguage;
   resource_context: ResourceContext[];
   condition_status: "match" | "unknown" | "not_checked";
   // One label per checked condition; which one is still unconfirmed.
@@ -432,6 +434,9 @@ function card(value: unknown): boolean {
     ) &&
     strings(value.resource_formats) &&
     temporalCoverage(value.temporal_coverage) &&
+    (value.inferred_language === undefined ||
+      value.inferred_language === "zho" ||
+      value.inferred_language === "eng") &&
     resourceContexts(value.resource_context) &&
     ["match", "unknown", "not_checked"].includes(
       value.condition_status as string,

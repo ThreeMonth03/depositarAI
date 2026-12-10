@@ -371,11 +371,14 @@ def search(payload, settings):
     results = []
     for hit in fused:
         row = {k: _json_wire_copy(by_id[hit.id][k]) for k in METADATA_FIELDS}
+        metadata = bundle.condition_metadata[hit.id]
+        if inferred := metadata.get("inferred_language"):
+            row["inferred_language"] = inferred
         row.update(
             resource_context=_json_wire_copy(
                 by_id[hit.id]["resource_context"]
             ),
-            temporal_coverage=card_coverage(bundle.condition_metadata[hit.id]),
+            temporal_coverage=card_coverage(metadata),
             rank_fusion_score=hit.score,
             searchers=[
                 label

@@ -26,6 +26,7 @@ from pydantic import (
 from search.planning.clock import normalize_context
 from search.catalog.policy import (
     CATALOG_FIELDS,
+    InferredLanguage,
     MAX_CATALOG_LABEL,
     MAX_FACET_OPTIONS,
     CatalogField,
@@ -305,6 +306,9 @@ class Card(StrictModel):
     resource_formats: list[str]
     metadata_modified: str
     temporal_coverage: TemporalCoverage
+    inferred_language: InferredLanguage | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     resource_context: list[ResourceContext] = Field(max_length=MAX_RESOURCES)
     condition_status: Literal["match", "unknown", "not_checked"]
     # Per applied condition; outside results never reach a card.

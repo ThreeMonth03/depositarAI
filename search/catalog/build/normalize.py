@@ -21,6 +21,7 @@ from urllib.parse import quote
 
 from . import policy
 from search.catalog import resources as resource_contract
+from search.catalog.policy import InferredLanguage
 
 
 _BIDI_CODEPOINTS = frozenset(
@@ -485,6 +486,49 @@ def _package_identity(
     return dataset_id, slug, dataset_url
 
 
+_LINK_OR_EMAIL = re.compile(r"(?:https?://|www\.)\S+|\S+@\S+", re.I)
+_WORDS = re.compile(r"[a-z]+", re.I | re.ASCII)
+# Distinct function words give stronger evidence than names or loanwords.
+_ENGLISH_WORDS = frozenset(
+    "the and of to in for with from by as is are was were has have "
+    "this these those which each that their they its between".split()
+)
+
+
+def _english(text: str) -> bool:
+    words = _WORDS.findall(text.lower())
+    clues = [word for word in words if word in _ENGLISH_WORDS]
+    return (
+        len(words) >= 8
+        and len(set(clues)) >= 4
+        and len(clues) * 5 >= len(words)
+    )
+
+
+def _infer_language(
+    title: str, description: str
+) -> Optional[InferredLanguage]:
+    """Infer Chinese from Han share or English from Latin prose."""
+    title = _LINK_OR_EMAIL.sub(" ", title)
+    description = _LINK_OR_EMAIL.sub(" ", description)
+    text = title + " " + description
+    letters = [unicodedata.name(char, "") for char in text if char.isalpha()]
+    han = sum(name.startswith("CJK ") for name in letters)
+    latin = sum(name.startswith("LATIN ") for name in letters)
+    chinese = sum(name.startswith("BOPOMOFO ") for name in letters)
+    # Kana, Hangul and other scripts make the language ambiguous. A short
+    # Latin acronym is fine in Chinese prose, but a separate English passage
+    # can indicate bilingual metadata even when it is a small share overall.
+    if han + latin + chinese != len(letters):
+        return None
+    if han >= 8 and han * 100 >= len(letters) * 85:
+        if not (_english(title) or _english(description)):
+            return "zho"
+    if latin and latin == len(letters) and _english(text):
+        return "eng"
+    return None
+
+
 def normalize_package(
     package: Any, counters: MutableMapping[str, Any]
 ) -> Tuple[str, str, Dict[str, Any]]:
@@ -605,6 +649,10 @@ def normalize_package(
         "state": "active",
         "dataset_type": "dataset",
     }
+    if not package.get("language"):
+        inferred = _infer_language(corpus["title"], corpus["notes"])
+        if inferred is not None:
+            corpus["inferred_language"] = inferred
     return dataset_id, dataset_url, corpus
 
 

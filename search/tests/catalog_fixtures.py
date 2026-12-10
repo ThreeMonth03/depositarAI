@@ -1,7 +1,7 @@
 """Sealed catalog fixtures and scripted Fess IO; no test-suite imports."""
 
 from search.catalog.admin import ADMIN_PERMISSION
-from search.catalog.bundle import CatalogBundle, MANIFEST_NAME
+from search.catalog.bundle import MANIFEST_NAME
 from search.catalog.codec import _json_wire_copy
 from search.catalog.errors import CatalogTimeout
 from search.catalog.transport import HTTPResponse
@@ -11,11 +11,9 @@ import gzip
 import hashlib
 import json
 import os
-from pathlib import Path
-import tempfile
 import urllib.error
 import urllib.parse
-from search.catalog.build import builder
+from search.tests.sealed_catalog_fixture import SealedCatalogFixture, _record
 
 # Fixed Fess scheduler protocol expected by the scripted server.
 VECTOR_JOB_NAME = "Content Chunk Vector Indexer"
@@ -55,66 +53,13 @@ def _different_sha256(value):
     return ("0" if value[0] != "0" else "1") + value[1:]
 
 
-def _record(number, name):
-    return {
-        "private": False,
-        "state": "active",
-        "type": "dataset",
-        "id": "00000000-0000-4000-8000-%012d" % number,
-        "name": name,
-        "title": "第 %d 筆環境資料" % number,
-        "notes": "雨量、溫度與觀測站 metadata",
-        "organization": {"id": "org", "name": "lab", "title": "研究室"},
-        "tags": [{"name": "氣候"}],
-        "groups": [{"name": "環境"}],
-        "license_id": "cc-by",
-        "license_title": "CC BY",
-        "metadata_created": "2026-01-01T00:00:00",
-        "metadata_modified": "2026-01-02T00:00:00",
-        "resources": [
-            {
-                "id": "resource-%d" % number,
-                "name": "測站 CSV",
-                "description": "逐時觀測",
-                "format": "CSV",
-                "mimetype": "text/csv",
-            }
-        ],
-    }
-
-
-class BuiltBundle:
+class BuiltBundle(SealedCatalogFixture):
     def __init__(self, count=2):
-        self.temporary = tempfile.TemporaryDirectory()
-        base = Path(self.temporary.name)
-        source = base / "source.jsonl"
-        rows = [
-            _record(index, "資料 集/%d" % index)
-            for index in range(1, count + 1)
-        ]
-        source.write_bytes(
-            b"".join(
-                json.dumps(
-                    row,
-                    ensure_ascii=False,
-                    sort_keys=True,
-                    separators=(",", ":"),
-                ).encode("utf-8")
-                + b"\n"
-                for row in rows
-            )
-        )
-        os.chmod(source, 0o600)
-        output = base / "bundles"
-        output.mkdir(mode=0o700)
-        result = builder.build_bundle(source, output)
-        self.path = Path(result["bundle_path"])
-        manifest = self.path / MANIFEST_NAME
-        self.manifest_sha256 = hashlib.sha256(
-            manifest.read_bytes()
-        ).hexdigest()
-        self.bundle = CatalogBundle.load(
-            self.path, expected_manifest_sha256=self.manifest_sha256
+        super().__init__(
+            [
+                _record(index, "資料 集/%d" % index)
+                for index in range(1, count + 1)
+            ]
         )
 
     def reseal(self, *, artifact_mutations=None, manifest_mutation=None):
@@ -189,13 +134,6 @@ class BuiltBundle:
         self.path = destination
         os.chmod(self.path, 0o500)
         self.manifest_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
-
-    def close(self):
-        os.chmod(self.path, 0o700)
-        for child in self.path.iterdir():
-            if not child.is_symlink():
-                os.chmod(child, 0o600)
-        self.temporary.cleanup()
 
 
 def _response(request, value, status=200, headers=()):

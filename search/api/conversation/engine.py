@@ -70,6 +70,9 @@ from .time import (
 from .translation import checked_forms, needs_translation
 from .contract import (
     MESSAGES,
+    CatalogConditionPlan,
+    CatalogEdit,
+    CatalogInclude,
     ChoiceReply,
     ClarificationOptions,
     ConditionChoice,
@@ -2195,6 +2198,20 @@ async def _grounded_search(
     return plan, english, notices + fallback_notices + omitted
 
 
+def _with_dataset_language(plan, code):
+    if code is None:
+        return plan
+    return CatalogConditionPlan.model_validate(
+        {
+            **plan.model_dump(),
+            "language": CatalogEdit(
+                include=CatalogInclude(mode="any", values=[code]),
+                exclude="clear",
+            ),
+        }
+    )
+
+
 async def _plan(
     request, request_id, call, response, translate, deadline, limits
 ):
@@ -2207,6 +2224,8 @@ async def _plan(
     # A yes takes the offered order before any gate reads the turn.
     raw, confirmed = confirmed_range(raw_original)
     request = _distance_free_request(raw)
+    topic_query, language = cues.dataset_language(request.query)
+    request = request.model_copy(update={"query": topic_query})
     original = _distance_free_request(raw_original)
     calendar = calendar_text(request.query or raw.query)
     if calendar.reason == "reversed_time":
@@ -2295,7 +2314,7 @@ async def _plan(
         return grounded
     plan, english, notices = grounded
     return (
-        plan,
+        _with_dataset_language(plan, language),
         english,
         calendar,
         notices + _cue_notices(found, waived),
