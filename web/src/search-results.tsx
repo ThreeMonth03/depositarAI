@@ -131,14 +131,26 @@ function markInferredLanguages<T extends AppliedChip>(
       inferred.add(card.inferred_language);
   }
   return chips.map((chip) => {
-    const used =
+    const side =
       chip.group === "language_include"
-        ? [...inferred].filter((value) => language.include.includes(value))
+        ? "include"
         : chip.group === "language_exclude"
-          ? [...inferred]
-          : [];
+          ? "exclude"
+          : null;
+    if (!side) return chip;
+    const selected = language[side];
+    const used = [...inferred].filter(
+      (value) => side === "exclude" || selected.includes(value),
+    );
     if (!used.length) return chip;
-    const label = `${chip.label}（含推測：${used.map(languageLabel).join("、")}）`;
+    const selectedLabels = selected.map(languageLabel);
+    const different = used
+      .map(languageLabel)
+      .filter((label) => !selectedLabels.includes(label));
+    const suffix = different.length
+      ? `（含推測：${different.join("、")}）`
+      : "（含推測）";
+    const label = `${chip.label}${suffix}`;
     return { ...chip, label, descriptions: [label] };
   });
 }
