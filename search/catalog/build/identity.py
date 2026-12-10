@@ -17,6 +17,8 @@ SOURCE_FILES = tuple(
             "search/catalog/build/__main__.py",
             "search/catalog/build/policy.py",
             "search/catalog/build/normalize.py",
+            "search/catalog/build/regions.py",
+            "search/catalog/build/region_data/places.tsv",
             "search/catalog/build/codec.py",
             "search/catalog/build/storage.py",
             "search/catalog/build/snapshot.py",
@@ -38,7 +40,11 @@ def source_digest() -> str:
         path.relative_to(ROOT).as_posix()
         for path in (ROOT / "search/catalog/build").rglob("*.py")
     }
-    expected = {path for path in SOURCE_FILES if "/build/" in path}
+    expected = {
+        path
+        for path in SOURCE_FILES
+        if "/build/" in path and path.endswith(".py")
+    }
     if actual != expected:
         raise policy.BundleError("metadata builder source closure mismatch")
     source_bytes = {path: (ROOT / path).read_bytes() for path in SOURCE_FILES}

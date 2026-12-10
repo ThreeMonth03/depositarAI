@@ -211,6 +211,10 @@ SOURCE_PROOF = (
     "repo_root=root,\n"
     "    revision=revision, runner=text_run)\n"
     "tree = git.tree(origin)\n"
+    'region_builder = "search/catalog/build/regions.py"\n'
+    "if region_builder in tree:\n"
+    "    metadata_builder_files += (region_builder,\n"
+    '        "search/catalog/build/region_data/places.tsv")\n'
     "names = set(administration.ADMIN_FILES)\n"
     'for role in ("fess-search", "opensearch-search"):\n'
     "    names.update(execution.service_sources(role))\n"

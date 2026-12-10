@@ -39,10 +39,12 @@ from .policy import (
     CATALOG_VIRTUAL_HOST,
     INFERRED_LANGUAGES,
     MAX_DOCUMENTS,
+    MAX_INFERRED_REGIONS,
     SHA256_RE,
     _BIDI_CONTROLS,
     catalog_label,
     effective_languages,
+    inferred_region_text,
 )
 
 MANIFEST_NAME = "bundle-manifest.json"
@@ -867,7 +869,8 @@ def _validate_source_and_corpus(
         or source.get("state") != "active"
         or source.get("type") != "dataset"
         or not isinstance(corpus, Mapping)
-        or set(corpus) - {"inferred_language"} != _CORPUS_KEYS
+        or set(corpus) - {"inferred_language", "inferred_regions"}
+        != _CORPUS_KEYS
         or not _exact_int(corpus.get("schema_version"), minimum=2, maximum=2)
         or corpus.get("visibility") != "public"
         or corpus.get("state") != "active"
@@ -964,6 +967,54 @@ def _validate_context_resources(
             )
 
 
+_INFERRED_REGION_FORMATS = {
+    "place": re.compile(r"[㐀-鿿\U00020000-\U000323af]{2,40}"),
+    "county": re.compile(r"[㐀-鿿]{2}[縣市]"),
+    "town": re.compile(r"[㐀-鿿\U00020000-\U000323af]{1,5}[鄉鎮市區]"),
+    "county_code": re.compile(r"[0-9]{5}"),
+    "town_code": re.compile(r"[0-9]{8}"),
+    "source": re.compile(r"title|notes"),
+}
+
+
+def _valid_region(region, corpus):
+    return (
+        isinstance(region, dict)
+        and region.keys() == _INFERRED_REGION_FORMATS.keys()
+        and all(
+            isinstance(region[key], str) and pattern.fullmatch(region[key])
+            for key, pattern in _INFERRED_REGION_FORMATS.items()
+        )
+        and isinstance(corpus.get(region["source"]), str)
+        and region["place"] in corpus[region["source"]]
+    )
+
+
+def _validate_region_projection(corpus, document):
+    if "inferred_regions" not in corpus:
+        return
+    regions = corpus["inferred_regions"]
+    if (
+        not isinstance(regions, list)
+        or not 1 <= len(regions) <= MAX_INFERRED_REGIONS
+        or not all(_valid_region(region, corpus) for region in regions)
+    ):
+        raise BundleError("inferred regions are invalid")
+    codes = [region["town_code"] for region in regions]
+    if (
+        codes != sorted(set(codes))
+        or len({(r["county_code"], r["county"], r["source"]) for r in regions})
+        != 1
+    ):
+        raise BundleError("inferred regions disagree on scope")
+    prefix = inferred_region_text(regions)
+    for field in ("important_content", "content"):
+        if document[field] != prefix and not document[field].startswith(
+            prefix + " "
+        ):
+            raise BundleError("catalog indexed content omits inferred regions")
+
+
 def _bound_row(
     source_line: bytes,
     corpus_line: bytes,
@@ -977,6 +1028,7 @@ def _bound_row(
     )
     source_id, source_resources = _validate_source_and_corpus(source, corpus)
     _validate_dataset_identity(source_id, corpus, document)
+    _validate_region_projection(corpus, document)
     enrichment, contexts = _validated_enrichment(context_row, document)
     _validate_context_resources(
         document["url"], contexts, corpus, source_resources

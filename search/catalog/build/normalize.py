@@ -19,9 +19,9 @@ from typing import (
 )
 from urllib.parse import quote
 
-from . import policy
+from . import policy, regions
 from search.catalog import resources as resource_contract
-from search.catalog.policy import InferredLanguage
+from search.catalog.policy import InferredLanguage, inferred_region_text
 
 
 _BIDI_CODEPOINTS = frozenset(
@@ -653,6 +653,10 @@ def normalize_package(
         inferred = _infer_language(corpus["title"], corpus["notes"])
         if inferred is not None:
             corpus["inferred_language"] = inferred
+    if inferred_regions := regions.infer_regions(
+        corpus["title"], corpus["notes"]
+    ):
+        corpus["inferred_regions"] = inferred_regions
     return dataset_id, dataset_url, corpus
 
 
@@ -936,6 +940,9 @@ def fess_document(
         [corpus["notes"], corpus["remarks"], corpus["process_step"]]
     )
     content_parts.extend(item["description"] for item in resources)
+    if region_text := inferred_region_text(corpus.get("inferred_regions", [])):
+        important_parts.insert(0, region_text)
+        content_parts.insert(0, region_text)
 
     title = _redacted_fess_text(
         corpus["title"] or corpus["name"] or corpus["dataset_id"],

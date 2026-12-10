@@ -32,6 +32,17 @@ def effective_languages(row):
     return row.get("language", ()) or ((inferred,) if inferred else ())
 
 
+MAX_INFERRED_REGIONS = 8
+
+
+def inferred_region_text(regions):
+    """Project derived region names into the existing indexed text fields."""
+    names = dict.fromkeys(
+        region[field] for region in regions for field in ("county", "town")
+    )
+    return "推定地區 " + " ".join(names) if names else ""
+
+
 MAX_CATALOG_LABEL = 512
 MAX_FACET_OPTIONS = 32
 _CATALOG_LINK = re.compile(
