@@ -18,7 +18,7 @@ from search.operations.documents import controller, extractor
 IMAGE = {
     "image_id": "sha256:" + "b" * 64,
     "source_sha256": "a" * 64,
-    "base_image": extractor.FESS_IMAGE,
+    "base_image": extractor.BASE_IMAGE,
 }
 
 
@@ -661,6 +661,13 @@ class RuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(extractor.ExtractorError, "image_invalid"):
             extractor.extract(self.path, "CSV", image=IMAGE, runner=docker)
         self.assertFalse(any(call[0][5] == "run" for call in docker.calls))
+
+    def test_legacy_base_label_never_admits_a_runtime_image(self):
+        old = dict(IMAGE, base_image=extractor.LEGACY_BASE_IMAGE)
+        docker = FakeDocker(image=old)
+        with self.assertRaisesRegex(extractor.ExtractorError, "image_invalid"):
+            extractor.extract(self.path, "CSV", image=old, runner=docker)
+        self.assertEqual(["image"], [call[0][5] for call in docker.calls])
 
 
 class BuildIdentityTests(unittest.TestCase):

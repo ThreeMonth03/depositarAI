@@ -226,7 +226,10 @@ class ResourceEnrichmentTests(unittest.TestCase):
             self.base = self.sync()
             profile = self.make_profile(other)
             profile["extractor"].update(
-                image_id="sha256:" + "c" * 64, source_sha256="d" * 64
+                image_id="sha256:" + "c" * 64,
+                source_sha256=(
+                    "6f053634cd38d18354400359767a114c7e6673cab908748c0dbfbb8e2c00cb6c"
+                ),
             )
             origin = self.sync(
                 profile_files=[

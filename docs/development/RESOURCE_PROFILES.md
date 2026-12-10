@@ -1,7 +1,7 @@
 # 批次準備 CSV／PDF 資源摘要
 
-`profile-resources` 把明確選取的公開檔案下載到私有快取，再用固定 Fess 映像的
-Tika、CSV 與 PDF 抽取器產生欄位及文字摘要。整份計畫可以分批執行、中斷後續跑；
+`profile-resources` 把明確選取的公開檔案下載到私有快取，再用 Temurin 21 上的
+Tika Core、CodeLibs crawler CSV 與 PDF 抽取器產生欄位及文字摘要。整份計畫可以分批執行、中斷後續跑；
 完成後把明確的 profile-set 交給既有 `sync`／`stage-catalog` 流程，封入搜尋 catalog。
 搜尋請求不觸發下載或解析。
 
@@ -38,9 +38,10 @@ chmod 600 /absolute/private/resource-input/resource-ids.json
 
 ## 準備與執行計畫
 
-主機需要 Docker、curl。第一次使用須能取得固定的 helper 建置映像；Java 編譯
-在容器內完成，主機不需要 JDK。若搬到離線主機，須另外備妥對應 helper 或其
-建置映像；既有產品包的固定 image 集合未包含抽取 helper。
+主機需要 Docker（含 BuildKit）、curl。第一次建置須能取得固定的 Temurin 21 映像，
+以及 [Dockerfile](../../deploy/docker/extractor/Dockerfile) 列出的 JAR。
+BuildKit 按版本取得 JAR 並逐一驗證 SHA-256，Java 編譯在容器內完成。
+離線主機須事先備妥對應來源身分的 helper 映像；固定的產品映像集合未包含它。
 
 請使用有 Docker 權限的非 root 帳號執行。`run` 與直接解析入口會在處理檔案前
 拒絕任何 real／effective UID 或 GID 為 0 的身分，回報
@@ -150,6 +151,12 @@ python3 scripts/depositarai.py profile-resources status \
 政策或抽取器 recipe／映像變更時，建立新的計畫與專用 `state-root`。既有計畫仍綁
 原 helper，不能只換映像續跑；舊 profiles 保留其原映像與 provenance。
 身分不符或損毀的快取會明確失敗。
+
+從 Fess 映像版遷移時，未完成計畫可由原版 checkout 使用原 helper 續跑。
+若要改用 Temurin 版，使用原始 metadata-only bundle、manifest SHA256、選取清單
+與解析政策，在新的 `state-root` 執行 `prepare` 和 `run`。`derive` 要求來源與目標
+使用相同的抽取器身分。`stage-catalog --carry-active-profiles` 仍可依既有來源核對
+沿用已封入現役 catalog 的舊 profiles，並保留原映像與來源 SHA256。
 
 素材、profiles 與進度記錄留在私有目錄。每個完整原檔最多 16 MiB；容量需涵蓋
 所選原檔、解析快取與 profiles。`run` 會先檢查剩餘空間，空間不足時停止。
