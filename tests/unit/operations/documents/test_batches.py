@@ -24,7 +24,7 @@ from search.operations.documents import (
 IMAGE = {
     "image_id": "sha256:" + "a" * 64,
     "source_sha256": "b" * 64,
-    "base_image": extractor.FESS_IMAGE,
+    "base_image": extractor.BASE_IMAGE,
 }
 
 
@@ -654,6 +654,43 @@ class BatchTests(unittest.TestCase):
         )
         self.assertEqual(self.fetch.call_count, 1)
         self.assertEqual(self.run_batch()["status"], "completed")
+
+    def test_legacy_checkpoint_requires_fresh_plan_for_new_extractor(self):
+        legacy = dict(
+            IMAGE,
+            base_image=extractor.LEGACY_BASE_IMAGE,
+            source_sha256=(
+                "6f053634cd38d18354400359767a114c7e6673cab908748c0dbfbb8e2c00cb6c"
+            ),
+        )
+        with (
+            patch.object(
+                extractor,
+                "source_identity",
+                return_value=legacy["source_sha256"],
+            ),
+            patch.object(extractor, "build_image", return_value=legacy),
+        ):
+            self.prepare()
+            self.run_batch(max_resources=1)
+        legacy_state, legacy_sha = self.state, self.plan_sha
+        self.assertEqual(
+            1, batches.status(legacy_state, legacy_sha)["profile_count"]
+        )
+        with self.assertRaisesRegex(batches.BatchError, "tool_changed"):
+            self.run_batch()
+        self.image.assert_not_called()
+        self.assertEqual(1, self.fetch.call_count)
+
+        self.state = self.root / "temurin-state"
+        self.prepare()
+        self.assertNotEqual(legacy_sha, self.plan_sha)
+        self.assertEqual("completed", self.run_batch()["status"])
+        self.image.assert_called_once()
+        self.assertEqual(3, self.fetch.call_count)
+        self.assertEqual(
+            legacy, json.loads((legacy_state / "tool.json").read_bytes())
+        )
 
     def test_terminal_run_still_requires_matching_bundle_and_recipe(self):
         self.prepare()

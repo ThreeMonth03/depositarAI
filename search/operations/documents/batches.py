@@ -333,11 +333,17 @@ def _tool(descriptor, plan):
         value = _read(descriptor, "tool.json", controller.MAX_RECORD_BYTES)
     except FileNotFoundError:
         return None
+    source_sha256 = plan["extractor_source_sha256"]
+    base_image = (
+        extractor.LEGACY_BASE_IMAGE
+        if source_sha256 in extractor.LEGACY_SOURCE_IDENTITIES
+        else extractor.BASE_IMAGE
+    )
     if (
         type(value) is not dict
         or set(value) != {"image_id", "source_sha256", "base_image"}
-        or value.get("source_sha256") != plan["extractor_source_sha256"]
-        or value.get("base_image") != extractor.FESS_IMAGE
+        or value.get("source_sha256") != source_sha256
+        or value.get("base_image") != base_image
         or type(value.get("image_id")) is not str
         or not re.fullmatch(r"sha256:[0-9a-f]{64}", value["image_id"])
     ):

@@ -27,7 +27,7 @@ from search.operations.shared import private_io
 IMAGE = {
     "image_id": "sha256:" + "a" * 64,
     "source_sha256": "b" * 64,
-    "base_image": extractor.FESS_IMAGE,
+    "base_image": extractor.BASE_IMAGE,
 }
 REVISION = "f" * 40
 DATASET = "00000000-0000-4000-8000-000000000001"

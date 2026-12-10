@@ -1,4 +1,4 @@
-"""Opt-in actual Fess Java output; no original resources or GPU work."""
+"""Exercise the pinned Java parsers with synthetic files in Docker."""
 
 import csv
 import hashlib
@@ -122,14 +122,16 @@ class ExtractorRuntimeTests(unittest.TestCase):
         self.commands.append((list(argv), dict(kwargs), result))
         return result
 
-    def extract_report(self, raw, format, encoding="utf-8"):
+    def extract_report(
+        self, raw, format, encoding="utf-8", header_policy="first_record"
+    ):
         path = self.directory / ("resource." + format.lower())
         path.write_bytes(raw)
         path.chmod(0o600)
         start = len(self.commands)
         with patch.object(extractor, "_run", side_effect=self.record_run):
             report = extractor.extract(
-                path, format, encoding, "first_record", image=self.image
+                path, format, encoding, header_policy, image=self.image
             )
         runs = [
             result
@@ -205,3 +207,64 @@ class ExtractorRuntimeTests(unittest.TestCase):
             extractor.MAX_TEXT_CHARS,
         )
         self.assertNotIn("\x00", report["text"])
+
+    def test_csv_delimiter_and_quoted_multiline_records(self):
+        ambiguous = self.extract_report(
+            b"name;score,site\nA;7,East\nB;1,West\n", "CSV"
+        )
+        self.assertEqual(["name;score", "site"], ambiguous["columns"])
+        self.assertEqual(2, ambiguous["rows_observed"])
+
+        raw = b'name;score;site\r\n"A, B";7;"East\nRoom ""2"""\r\n'
+        headed = self.extract_report(raw, "CSV")
+        self.assertEqual(["name", "score", "site"], headed["columns"])
+        self.assertEqual(1, headed["rows_observed"])
+        self.assertEqual(
+            'name score site\nname: A, B score: 7 site: East\nRoom "2"',
+            headed["text"],
+        )
+        absent = self.extract_report(raw, "CSV", header_policy="absent")
+        self.assertEqual([], absent["columns"])
+        self.assertEqual(2, absent["rows_observed"])
+        self.assertEqual(
+            'name score site\nA, B 7 East\nRoom "2"', absent["text"]
+        )
+
+    def test_csv_cp950_and_malformed_bytes(self):
+        raw = csv_fixture(["測站", "數值"], ["臺灣", "7"], "cp950")
+        good = self.extract_report(raw, "CSV", "cp950")
+        self.assertEqual(["測站", "數值"], good["columns"])
+        self.assertEqual("測站 數值\n測站: 臺灣 數值: 7", good["text"])
+        for raw, encoding in ((b"\xc3(", "utf-8"), (b"\xa4", "cp950")):
+            with self.subTest(encoding=encoding):
+                bad = self.extract_report(
+                    b"station,pH\nA," + raw + b"\n", "CSV", encoding
+                )
+                self.assertEqual("text/csv", bad["detected_mime"])
+                self.assertEqual("parse_error", bad["status"])
+                self.assertEqual("", bad["text"])
+
+    def test_csv_row_limit_sets_truncation_at_the_boundary(self):
+        for count, truncated in ((9999, False), (10000, True), (10001, True)):
+            with self.subTest(count=count):
+                result = self.extract_report(b"a\n" + b"x\n" * count, "CSV")
+                self.assertEqual(min(count, 10000), result["rows_observed"])
+                self.assertIs(truncated, result["text_truncated"])
+                self.assertFalse(result["rows_complete"])
+
+    def test_csv_text_limit_counts_utf16_and_does_not_split_surrogates(self):
+        maximum = extractor.MAX_TEXT_CHARS
+        prefix = "column\n"
+        at_limit = "A" * (maximum - len(prefix))
+        for value, expected, truncated in (
+            (at_limit, prefix + at_limit, False),
+            (at_limit + "B", prefix + at_limit, True),
+            (at_limit[:-1] + "😀", prefix + at_limit[:-1], True),
+        ):
+            with self.subTest(truncated=truncated, final_character=value[-1]):
+                raw = csv_fixture(["column"], [value])
+                result = self.extract_report(
+                    raw, "CSV", header_policy="absent"
+                )
+                self.assertEqual(expected, result["text"])
+                self.assertIs(truncated, result["text_truncated"])

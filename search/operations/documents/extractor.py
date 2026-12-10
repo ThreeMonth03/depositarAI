@@ -1,4 +1,4 @@
-"""Run bounded, offline Fess extraction without starting its application."""
+"""Run bounded, offline CSV and PDF extraction."""
 
 from __future__ import annotations
 
@@ -42,9 +42,20 @@ ERROR_CODES = frozenset(
         "document_extractor_source_invalid",
     }
 )
-FESS_IMAGE = (
+BASE_IMAGE = (
+    "eclipse-temurin:21-jdk-jammy@sha256:"
+    "4e61d0b3471137e239397789661f6adeaf8db9adcfae45916b22f628c8a32dc0"
+)
+LEGACY_BASE_IMAGE = (
     "ghcr.io/codelibs/fess:15.8.0@sha256:"
     "442a58831e87aae6ae22ef60e0536ececbda553bd5f5e8e5dc98cc022578dc75"
+)
+# The two Fess-based recipes shipped with resumable batch support.
+LEGACY_SOURCE_IDENTITIES = frozenset(
+    {
+        "e33a7d83454ed1cd120d3cafae6e7459076b610b86ccc2bb530b6c61e8bf2a1c",
+        "6f053634cd38d18354400359767a114c7e6673cab908748c0dbfbb8e2c00cb6c",
+    }
 )
 SUPPORTED_ENCODINGS = frozenset({"utf-8", "utf-8-sig", "utf-16", "cp950"})
 HEADER_POLICIES = frozenset({"first_record", "absent"})
@@ -310,13 +321,13 @@ def _image_identity(value, source_sha256):
         or not _IMAGE_ID.fullmatch(image_id)
         or type(labels) is not dict
         or labels.get(_SOURCE_LABEL) != source_sha256
-        or labels.get(_BASE_LABEL) != FESS_IMAGE
+        or labels.get(_BASE_LABEL) != BASE_IMAGE
     ):
         raise ExtractorError("document_extractor_image_invalid")
     return {
         "image_id": image_id,
         "source_sha256": source_sha256,
-        "base_image": FESS_IMAGE,
+        "base_image": BASE_IMAGE,
     }
 
 
@@ -366,6 +377,8 @@ def build_image(source_root, *, runner=None):
     """
     files = _source_files(source_root)
     source_sha256 = _source_identity(files)
+    if source_sha256 in LEGACY_SOURCE_IDENTITIES:
+        raise ExtractorError("document_extractor_source_invalid")
     tag = "depositarai-resource-extractor:" + source_sha256
     with _client() as prefix:
         existing = _inspect(prefix, tag, runner)
@@ -390,7 +403,7 @@ def build_image(source_root, *, runner=None):
                     "--label",
                     _SOURCE_LABEL + "=" + source_sha256,
                     "--label",
-                    _BASE_LABEL + "=" + FESS_IMAGE,
+                    _BASE_LABEL + "=" + BASE_IMAGE,
                     "--tag",
                     tag,
                     "--file",
