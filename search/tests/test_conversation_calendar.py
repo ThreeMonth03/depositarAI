@@ -114,6 +114,55 @@ class CalendarTextTests(unittest.TestCase):
                 self.assertNotIn("至少", masked)
                 self.assertNotRegex(masked[len(date_text) :], r"[0-9]")
 
+    def test_bare_years_before_topics_survive_quantity_masking(self):
+        for year, topic in (
+            (1800, "米白釉圖錄"),
+            (2100, "件名索引"),
+            (2023, "小米栽培索引"),
+            (2018, "糯米"),
+            (2022, "像素風格分類"),
+            (2024, "樣本館藏索引"),
+        ):
+            for gap in ("", " "):
+                query = f"找 {year}{gap}{topic}"
+                with self.subTest(query=query):
+                    self.assertEqual(query, without_quantities(query))
+                    ((match, actual_year),) = stated_years(query)
+                    self.assertEqual(year, actual_year)
+                    self.assertEqual((2, 6), match.span())
+                    self.assertEqual(
+                        {
+                            (
+                                date(year, 1, 1).toordinal(),
+                                date(year, 12, 31).toordinal(),
+                            )
+                        },
+                        stated_civil_periods(query),
+                    )
+
+    def test_year_sized_quantities_keep_contextual_masks(self):
+        for quantity, tail in (
+            ("1800份", "。"),
+            ("2100 米", ""),
+            ("1950 筆", " 請用 CSV"),
+            ("1800米以上", "的步道"),
+            ("至少 1900 筆", "的備查清冊"),
+            ("樣本數：2000", ""),
+            ("1900 到 2050 件", "文物"),
+            ("between 1810 and 2000 entries", ""),
+            ("面積介於 1850 到 2000 平方米", "的區塊"),
+            ("長度：2050 米", "的輸送帶"),
+            ("解析度 1920像素", "的掃描稿"),
+            ("檔案大小 1975 KB", " 的附件"),
+            ("2000%", "漲幅"),
+        ):
+            query = quantity + tail
+            with self.subTest(query=query):
+                self.assertEqual(
+                    " " * len(quantity) + tail, without_quantities(query)
+                )
+                self.assertEqual([], stated_years(query))
+
     def test_only_comparative_quantities_are_limits(self):
         for clause in (
             "檔案大小不得超過 2,400 KB",
