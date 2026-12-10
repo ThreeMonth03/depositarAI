@@ -7,23 +7,37 @@
 辦公室 HTTPS 請依 [VM 邊緣設定](../docs/guide/operations.md#office-edge-tls)轉送到主機。
 開發用 CPU 網站可依[網站設定](../docs/SEARCH_WEBSITE.md)執行 `scripts/search-web.sh`。
 
-## 映像的責任
+## 部署元件對照表
 
-| Dockerfile 目錄 | 用途 |
-|---|---|
-| `api/` | 對話搜尋 API；唯一 API recipe，`production` 是預設 target，`tests` 供 CI 使用 |
-| `web/` | Django BFF，提供網站 API 與暫存搜尋 session |
-| `web-nginx/` | 建置及提供 React 靜態檔，代理網站 API 與發布 gateway |
-| `reranker/` | GPU 重排服務 |
-| `fess/`、`opensearch/` | Catalog 文字與向量索引服務 |
-| `importer/` | 一次性的 catalog 匯入工作 |
+[`web/`](../web/) 是 React app，建置後由 `web-nginx` 提供靜態檔並代理網站 API。
+[`search/web/`](../search/web/) 是 Django BFF，以 Compose 服務 `web` 執行，負責網站 API
+與搜尋 session。
+
+表中的產品設定以 [product.json 範本](env/product.example.json)為入口，產品 Compose 由
+[composition.py](../search/operations/deployment/composition.py)依元件產生。開發用 CPU
+網站使用 [search-web.sh](../scripts/search-web.sh)、[基礎 Compose](compose/compose.search-web.yaml)
+與[環境範本](env/.env.search-web.example)，依用途加上同目錄的 overlays。
+
+| 元件 | 映像配方 | Compose 與設定 | Python 維護入口 |
+|---|---|---|---|
+| Conversation API | [API Dockerfile](docker/api/Dockerfile)，預設 `production`，CI 使用 `tests` | 產生的產品 release Compose，API 環境設定見 [config.py](../search/api/shared/config.py) | [composition.py](../search/operations/deployment/composition.py) 產生，[release/controller.py](../search/operations/deployment/release/controller.py) 控制 |
+| `web`（Django BFF） | [BFF Dockerfile](docker/web/Dockerfile) | 產生的產品 release Compose 或 [CPU 網站 Compose](compose/compose.search-web.yaml)，使用各自的產品或開發設定 | [composition.py](../search/operations/deployment/composition.py) 產生產品設定，[validate_search_web.py](../scripts/validate_search_web.py) 驗證開發 Compose |
+| `web-nginx`（靜態檔與代理） | [Nginx Dockerfile](docker/web-nginx/Dockerfile)，包含 React app 建置 | 產生的產品 gateway Compose 或 [CPU 網站 Compose](compose/compose.search-web.yaml)，使用 [Nginx 設定](config/web-nginx/) | [composition.py](../search/operations/deployment/composition.py) 產生產品設定，[gateway/activation.py](../search/operations/deployment/gateway/activation.py) 啟用 |
+| Reranker | [Reranker Dockerfile](docker/reranker/Dockerfile) | 產生的 inference Compose，模型由產品設定指定 | [composition.py](../search/operations/deployment/composition.py) 產生，[inference.py](../search/operations/deployment/inference.py) 控制 |
+| Ollama 模型服務 | Compose 使用固定的上游映像 | 產生的 inference 與 release Compose，以及 [catalog Compose](compose/compose.catalog.yaml)，使用[模型 manifests](models/ollama/) | [composition.py](../search/operations/deployment/composition.py)、[catalog/backend.py](../search/operations/catalog/backend.py) |
+| Fess 與 OpenSearch | [Fess Dockerfile](docker/fess/Dockerfile)、[OpenSearch Dockerfile](docker/opensearch/Dockerfile) | [Catalog Compose](compose/compose.catalog.yaml)、[環境範本](env/catalog.env.example)、[Fess 設定](config/fess/)與 [OpenSearch 設定](config/opensearch/) | [catalog/backend.py](../search/operations/catalog/backend.py) 呼叫 [bootstrap-catalog.sh](../scripts/bootstrap-catalog.sh)，[validate_catalog_compose.py](../scripts/validate_catalog_compose.py) 驗證 Compose |
+| Catalog importer | [Importer Dockerfile](docker/importer/Dockerfile) | 單次容器工作，使用 catalog bundle 和 Fess 連線設定 | [catalog/administration.py](../search/operations/catalog/administration.py) 建置及啟動工作 |
+| 文件 extractor | [Extractor Dockerfile](docker/extractor/Dockerfile) | 單次容器工作，使用[記錄設定](docker/extractor/log4j2.xml)及工作參數 | [documents/extractor.py](../search/operations/documents/extractor.py) 建置及執行擷取 |
+| 網站 session Redis | 固定的上游 Redis 映像 | Compose 與 Redis 設定由工具產生 | [session_store.py](../search/operations/deployment/session_store.py) 產生及控制 |
+| 公開入口（APISIX、Anubis、配額 Redis） | 固定的上游映像 | 產生的入口 Compose、[設定範本](env/public-entry.example.json)與[入口設定](config/public-entry/) | [public_entry/profile.py](../search/operations/deployment/public_entry/profile.py) 和 [antibot.py](../search/operations/deployment/public_entry/antibot.py) 產生，[host.py](../search/operations/deployment/public_entry/host.py) 控制 |
+| 辦公室 HTTPS 代理 | Compose 使用固定的上游映像 | [主機 Compose](edge-tls/native.compose.json)、[VM Compose](edge-tls/vm.compose.json)與[邊緣設定](edge-tls/) | [edge_tls_config.py](../search/operations/deployment/edge_tls_config.py) 產生設定，[edge_tls.py](../search/operations/deployment/edge_tls.py) 管理主機端 |
 
 這些是同一產品的服務分工。API、網站、資料庫與模型分開配置資源及憑證；
 搜尋只使用 Conversation API；條件檢索是它的內部模組。
 
 ## 檔案放置
 
-- `docker/`：上述七種映像及各自的 build-context allowlist。
+- `docker/`：上述八種自建映像及各自的 build-context allowlist。
 - `compose/compose.catalog.yaml`：產品 catalog 準備流程仍使用的索引配置。
 - `compose/compose.search-web.yaml`：開發用 CPU 前端。
 - `env/`：產品、公眾入口、catalog 與開發前端的非私密範本。
