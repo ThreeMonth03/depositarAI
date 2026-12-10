@@ -7,12 +7,14 @@ from rest_framework.response import Response
 
 from search.api.conversation.contract import (
     MAX_OVERVIEW_DATASETS,
+    ClarificationOptions,
     OverviewRequest,
     TRACE_ONLY,
-    choice_answer,
     cross_field_alternatives,
+    displayed_choice_answer,
     format_parse_within_budget,
     grounded_choice_source,
+    selected_option,
     unresolved_reference,
 )
 from search.api.shared.admission import Busy
@@ -40,6 +42,12 @@ def _commit(session, result, query):
             query = result.state.topic
     elif result.status == "clarification_required":
         _commit_question(session, result, query)
+    elif (
+        session.pending_choice
+        and unresolved_reference(query) != "option_reference"
+        and selected_option(query, session.pending_choice.options) is None
+    ):
+        session.pending_choice = None
     session.condition_choices = result.condition_choices
     session.version += 1
     session.overview, session.overview_version = None, None
@@ -75,7 +83,10 @@ def _commit_question(session, result, query):
         if unresolved_reference(query) == "option_reference":
             return
         session.pending = None
-        session.pending_choice = None
+    detail = result.plan.clarification if result.plan else None
+    session.pending_choice = (
+        detail if isinstance(detail, ClarificationOptions) else None
+    )
     if session.pending is None or cross_field_alternatives(query):
         session.pending = query
 
@@ -84,7 +95,7 @@ def _choice_reply(session, data):
     query = data.get("query")
     if query is None or session.pending_choice is None:
         return
-    data["query"], data["pending"] = choice_answer(
+    data["query"], data["pending"] = displayed_choice_answer(
         query, session.pending, session.pending_choice.options, session.state
     )
 
