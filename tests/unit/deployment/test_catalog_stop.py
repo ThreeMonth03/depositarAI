@@ -20,7 +20,13 @@ import unittest
 from unittest.mock import patch
 
 from search.operations import cli, lifecycle
-from search.operations.catalog import chunks, execution, reuse, volume_policy
+from search.operations.catalog import (
+    chunks,
+    execution,
+    policy,
+    reuse,
+    volume_policy,
+)
 from search.operations.config import ProductConfig
 from search.operations.deployment import (
     catalog_retire,
@@ -97,11 +103,18 @@ class FakeDocker:
         return {
             "Id": identifier,
             "Image": value["image"],
+            "Name": value.get("name", "/" + value["project"]),
+            "HostConfig": value.get("host", {}),
+            "NetworkSettings": {
+                "Networks": {n: {} for n in value["networks"]}
+            },
+            "Mounts": value.get("mounts", []),
             "Config": {
                 "Labels": {
                     "com.docker.compose.project": value["project"],
                     "com.docker.compose.service": value["service"],
                     "com.docker.compose.oneoff": "False",
+                    **value.get("labels", {}),
                 }
             },
             "State": {
@@ -141,9 +154,13 @@ class FakeDocker:
         if arguments == ["ps", "--all", "--no-trunc", "--quiet"]:
             return "".join(key + "\n" for key, _ in rows).encode()
         if "--quiet" in arguments:
-            owner = arguments[-1].split("=", 2)[2]
+            label, expected = (
+                arguments[-1].removeprefix("label=").split("=", 1)
+            )
             return "".join(
-                key + "\n" for key, value in rows if value["project"] == owner
+                key + "\n"
+                for key, _ in rows
+                if self._row(key)["Config"]["Labels"].get(label) == expected
             ).encode()
         # The inventory that recover-runtime reads.
         return "".join(
@@ -853,6 +870,185 @@ class CatalogStopTests(unittest.TestCase):
         self.add_retirement_slot(2)
         self.add_retirement_slot(3)
         return result
+
+    def failed_helper(self, slot, *, record_id=None, terminal=True):
+        image = "sha256:" + "e" * 64
+        run_id = "7" * 32
+        plan = json.loads(self.path("catalogs", slot, "plan.json").read_text())
+        base = "catalogs/" + slot + "/vector-operations/" + run_id + "/"
+        identity = {
+            key: plan[key]
+            for key in (
+                "project",
+                "revision",
+                "bundle_id",
+                "manifest_sha256",
+                "compose_sha256",
+                "security_material_sha256",
+            )
+        }
+        identity.update(
+            schema_version=1,
+            active_changed=False,
+            operation="vector-pass",
+            run_id=run_id,
+            admin_image_id=image,
+            recipe_sha256="d" * 64,
+            pass_number=2,
+            expected_before_state_sha256="f" * 64,
+        )
+        helper = self.docker.container("", "admin", image=image)
+        self.docker.containers[helper].update(
+            status="exited",
+            name="/" + project(slot) + "-admin-" + run_id,
+            labels={
+                policy.LABEL_PREFIX + "admin-project": project(slot),
+                policy.LABEL_PREFIX + "admin-run": run_id,
+                policy.LABEL_PREFIX + "admin-operation": "vector-pass",
+            },
+            host={"NetworkMode": "container:" + self.ids[slot]["fess-search"]},
+            mounts=[
+                {
+                    "Type": "bind",
+                    "Source": str(self.path("catalogs", slot, "data")),
+                }
+            ],
+        )
+        self.write(base + "started.json", {**identity, "status": "started"})
+        self.write(
+            base + "container.json",
+            {**identity, "container_id": record_id or helper},
+        )
+        if terminal:
+            self.write(
+                base + "failure.json",
+                {
+                    **identity,
+                    "status": "quarantined",
+                    "error_type": "RuntimeError",
+                },
+            )
+        return helper, base
+
+    def test_stop_removes_only_verified_exited_failed_helper(self):
+        slot = self.retirement_batch()
+        helper, base = self.failed_helper(slot)
+        plan_name = "catalogs/" + slot + "/plan.json"
+        legacy_plan = json.loads(self.path(plan_name).read_text())
+        del legacy_plan["bundle_id"]
+        self.write(plan_name, legacy_plan, replace=True)
+        self.assertEqual([], self.retire(dry_run=True)["would_retire"])
+        report = self.stop(slot)
+        self.assertEqual([helper], report["removed"]["helper_container_ids"])
+        self.assertNotIn(helper, self.docker.containers)
+        self.assertTrue(self.path(base + "container.json").exists())
+        self.assertTrue(self.path(base + "failure.json").exists())
+        self.assertEqual(slot, self.retire()["retired"][0]["slot"])
+
+    def test_stop_allows_readonly_bind_of_the_recorded_bundle(self):
+        slot = self.retirement_batch()
+        helper, _ = self.failed_helper(slot)
+        bundle_id = slot[:12] + "1" * 52
+        bundle = self.path("cache", "bundles", "sha256-" + bundle_id)
+        bundle.mkdir(parents=True)
+        self.docker.containers[helper]["mounts"].append(
+            {"Type": "bind", "Source": str(bundle), "RW": False}
+        )
+        self.assertEqual(
+            [helper], self.stop(slot)["removed"]["helper_container_ids"]
+        )
+        self.assertTrue(bundle.is_dir())
+
+    def test_stop_refuses_writable_or_unrelated_bundle_bind(self):
+        for defect in ("writable", "different_digest", "outside_cache"):
+            with self.subTest(defect=defect):
+                self.fresh()
+                slot = self.retirement_batch()
+                helper, _ = self.failed_helper(slot)
+                bundle_id = slot[:12] + "1" * 52
+                if defect == "different_digest":
+                    bundle_id = "4" * 64
+                parent = self.path("cache", "bundles")
+                if defect == "outside_cache":
+                    parent = self.path("unrelated")
+                bundle = parent / ("sha256-" + bundle_id)
+                bundle.mkdir(parents=True)
+                self.docker.containers[helper]["mounts"].append(
+                    {
+                        "Type": "bind",
+                        "Source": str(bundle),
+                        "RW": defect == "writable",
+                    }
+                )
+                before = self.receipts()
+                with self.assertRaisesRegex(
+                    ValueError, "catalog_stop_helper_unsafe"
+                ):
+                    self.stop(slot)
+                self.assertEqual(before, self.receipts())
+                self.assertIn(helper, self.docker.containers)
+
+    def test_stop_refuses_unverified_failed_helpers_without_removal(self):
+        for defect in (
+            "id",
+            "terminal",
+            "conflicting",
+            "running",
+            "created",
+            "external_bind",
+        ):
+            with self.subTest(defect=defect):
+                self.fresh()
+                slot = self.retirement_batch()
+                helper, base = self.failed_helper(
+                    slot,
+                    record_id="9" * 64 if defect == "id" else None,
+                    terminal=defect != "terminal",
+                )
+                if defect == "conflicting":
+                    self.write(base + "complete.json", {"status": "completed"})
+                row = self.docker.containers[helper]
+                if defect in {"running", "created"}:
+                    row["status"] = defect
+                if defect == "external_bind":
+                    external = self.path("foreign")
+                    external.mkdir()
+                    alias = self.path("catalogs", slot, "alias")
+                    alias.symlink_to(external)
+                    row["mounts"][0]["Source"] = str(alias)
+                before = self.receipts()
+                with self.assertRaisesRegex(
+                    ValueError, "catalog_stop_helper_unsafe"
+                ):
+                    self.stop(slot)
+                self.assertEqual(before, self.receipts())
+                self.assertIn(helper, self.docker.containers)
+
+    def test_stop_refuses_failed_helper_with_other_users(self):
+        for reference in ("VolumesFrom", "bind_slot"):
+            with self.subTest(reference=reference):
+                self.fresh()
+                slot = self.retirement_batch()
+                helper, _ = self.failed_helper(slot)
+                outsider = self.docker.container("unrelated", "backup")
+                row = self.docker.containers[outsider]
+                row["status"] = "created"
+                if reference == "VolumesFrom":
+                    row["host"] = {"VolumesFrom": [helper + ":ro"]}
+                else:
+                    row["mounts"] = [
+                        {
+                            "Type": "bind",
+                            "Source": str(self.path("catalogs", slot)),
+                        }
+                    ]
+                before = self.receipts()
+                with self.assertRaisesRegex(
+                    ValueError, "catalog_stop_helper_in_use"
+                ):
+                    self.stop(slot)
+                self.assertEqual(before, self.receipts())
+                self.assertIn(helper, self.docker.containers)
 
     def test_retirement_preserves_references_and_two_most_recent(self):
         victim = self.retirement_batch()

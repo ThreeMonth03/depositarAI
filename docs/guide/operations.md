@@ -1396,6 +1396,11 @@ slot 的寫入鎖，逐筆核對鎖、引用、停止收據與索引 volume。�
 的槽仍被掛載時，退役會拒絕。
 遇到 `runtime_remaining`，先確認舊 catalog
 沒有使用者，再用 `stop-catalog` 清理留下的合法容器和專用網路。
+若退役清冊顯示仍被該槽的失敗管理作業容器掛載，可再次執行 `stop-catalog`。
+它會核對容器已退出、啟動與失敗收據及記錄的容器 ID 一致，且沒有其他容器或
+release 使用。Bind 來源可位於槽內，或唯讀掛載產品 bundle 快取中摘要相符的項目
+（`state/cache/bundles/sha256-<digest>`）。符合時只移除該容器，保留作業收據，並在
+`removed.helper_container_ids` 列出已移除的 ID。證明不完整時拒絕，保留現場。
 
 命令逐筆回收已驗證的索引 volume 與 slot 內的可再生向量快取，並將收據與
 紀錄搬入 `retired-catalogs/`。快照、bundle、模型與其他封存均保留。

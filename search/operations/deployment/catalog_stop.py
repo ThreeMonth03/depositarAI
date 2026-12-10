@@ -21,6 +21,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 import hashlib
 import os
+from pathlib import Path
 import re
 import subprocess
 
@@ -72,6 +73,8 @@ ERROR_CODES = frozenset(
         "clients_attached",
         "container_state_ambiguous",
         "failed",
+        "helper_unsafe",
+        "helper_in_use",
         "operation_started",
         "product_state_invalid",
         "records_invalid",
@@ -407,6 +410,219 @@ def _observe(docker, slot, *, stopped):
     return running, bool(networks)
 
 
+def _helper_ids(docker, slot):
+    return runtime_docker._container_ids(
+        docker.call(
+            [
+                "ps",
+                "--all",
+                "--no-trunc",
+                "--quiet",
+                "--filter",
+                "label="
+                + policy.LABEL_PREFIX
+                + "admin-project="
+                + slot.project,
+            ]
+        )
+    )
+
+
+def _inspect_containers(docker, ids):
+    rows = image_build._json(docker.call(["inspect", *ids])) if ids else []
+    _require(
+        type(rows) is list
+        and len(rows) == len(ids)
+        and {row["Id"] for row in rows} == set(ids),
+        "helper_unsafe",
+    )
+    return rows
+
+
+def _helper_receipts(slot, work, row, run_id, operation):
+    with ExitStack() as stack:
+        if operation == "vector-pass":
+            parent = _open(stack, work, "vector-operations")
+            journal, prefix = _open(stack, parent, run_id), ""
+        else:
+            journal = _open(stack, work, "admin-operations")
+            prefix = run_id + "-"
+        started = image_build._record(journal, prefix + "started.json")
+        container = image_build._record(journal, prefix + "container.json")
+        failure = image_build._record(journal, prefix + "failure.json")
+        _require(
+            prefix + "complete.json" not in os.listdir(journal),
+            "helper_unsafe",
+        )
+    catalog_keys = (
+        "project",
+        "revision",
+        "manifest_sha256",
+        "compose_sha256",
+        "security_material_sha256",
+    )
+    bundle = re.fullmatch(
+        r"sha256-([0-9a-f]{64})", Path(slot.plan["bundle_path"]).name
+    )
+    _require(
+        bundle is not None and slot.runtime["bundle_id"] == bundle[1],
+        "helper_unsafe",
+    )
+    identity = {
+        **{key: slot.plan[key] for key in catalog_keys},
+        "bundle_id": bundle[1],
+        "schema_version": 1,
+        "active_changed": False,
+        "run_id": run_id,
+        "operation": operation,
+        "admin_image_id": row["Image"],
+        "status": "started",
+    }
+    _require(
+        type(started["schema_version"]) is int
+        and started["active_changed"] is False
+        and all(started[key] == value for key, value in identity.items()),
+        "helper_unsafe",
+    )
+    del started["status"]
+    _require(
+        container == {**started, "container_id": row["Id"]}
+        and isinstance(failure.get("error_type"), str)
+        and failure["error_type"]
+        and failure
+        == {
+            **started,
+            "status": "quarantined",
+            "error_type": failure["error_type"],
+        },
+        "helper_unsafe",
+    )
+
+
+def _bind_source(mount):
+    source = mount["Source"]
+    _require(isinstance(source, str) and "\x00" not in source, "helper_unsafe")
+    path = Path(source)
+    _require(path.anchor == "/" and ".." not in path.parts, "helper_unsafe")
+    return path
+
+
+def _verify_helper_mounts(row, path, bundle_id):
+    bundle = path.parents[1] / "cache" / "bundles" / ("sha256-" + bundle_id)
+    mounts = row["Mounts"]
+    _require(type(mounts) is list and mounts, "helper_unsafe")
+    for mount in mounts:
+        if mount["Type"] == "tmpfs" and mount["Source"] == "":
+            continue
+        _require(mount["Type"] == "bind", "helper_unsafe")
+        source = Path(os.path.realpath(_bind_source(mount), strict=True))
+        _require(
+            path in source.parents
+            or (
+                source == bundle
+                and mount.get("RW") is False
+                and source.is_dir()
+            ),
+            "helper_unsafe",
+        )
+
+
+def _verify_helper(slot, work, path, row):
+    labels = row["Config"]["Labels"]
+    run_id = labels[policy.LABEL_PREFIX + "admin-run"]
+    operation = labels[policy.LABEL_PREFIX + "admin-operation"]
+    _require(
+        re.fullmatch(r"[0-9a-f]{32}", run_id)
+        and operation in {"vector-pass", "import", "reconcile"}
+        and labels[policy.LABEL_PREFIX + "admin-project"] == slot.project
+        and row["Name"] == "/" + slot.project + "-admin-" + run_id,
+        "helper_unsafe",
+    )
+    state = row["State"]
+    _require(
+        state["Status"] == "exited"
+        and all(
+            state.get(key) is False
+            for key in ("Running", "Paused", "Restarting", "Dead")
+        )
+        and row["HostConfig"]["NetworkMode"]
+        == "container:" + slot.runtime["container_ids"]["fess-search"]
+        and row["NetworkSettings"]["Networks"] == {},
+        "helper_unsafe",
+    )
+    _helper_receipts(slot, work, row, run_id, operation)
+    _verify_helper_mounts(row, path, slot.runtime["bundle_id"])
+
+
+def _uses_helper(row, helpers):
+    config = row["HostConfig"]
+    modes = (
+        config.get(key) or "" for key in ("NetworkMode", "IpcMode", "PidMode")
+    )
+    names = [
+        mode.removeprefix("container:")
+        for mode in modes
+        if mode.startswith("container:")
+    ]
+    names.extend(
+        link.split(":", 1)[0]
+        for key in ("VolumesFrom", "Links")
+        for link in config.get(key) or ()
+    )
+    return any(
+        name == helper["Name"].lstrip("/") or helper["Id"].startswith(name)
+        for item in names
+        if (name := item.lstrip("/"))
+        for helper in helpers
+    )
+
+
+def _uses_slot(row, slot, path):
+    _require(type(row["Mounts"]) is list, "helper_unsafe")
+    for mount in row["Mounts"]:
+        if (
+            mount["Type"] == "volume"
+            and mount["Name"] == slot.project + "-index"
+        ):
+            return True
+        if mount["Type"] == "bind":
+            source = private_io.planned_path(_bind_source(mount))
+            if (
+                source == path
+                or source in path.parents
+                or path in source.parents
+            ):
+                return True
+    return False
+
+
+def _exited_helpers(docker, slot, work, path):
+    ids = _helper_ids(docker, slot)
+    if not ids:
+        return []
+    path = Path(os.path.realpath(path, strict=True))
+    helpers = _inspect_containers(docker, ids)
+    for row in helpers:
+        _verify_helper(slot, work, path, row)
+        _require(not _uses_helper(row, helpers), "helper_in_use")
+    command = ["ps", "--all", "--no-trunc", "--quiet"]
+    all_ids = set(runtime_docker._container_ids(docker.call(command)))
+    _require(set(ids) <= all_ids, "helper_unsafe")
+    services = set(slot.runtime["container_ids"].values())
+    users = _inspect_containers(docker, sorted(all_ids - set(ids)))
+    for row in users:
+        _require(
+            not _uses_helper(row, helpers)
+            and (row["Id"] in services or not _uses_slot(row, slot, path)),
+            "helper_in_use",
+        )
+    _require(
+        set(runtime_docker._container_ids(docker.call(command))) == all_ids,
+        "helper_unsafe",
+    )
+    return sorted(ids)
+
+
 def _lock(stack, config, slot):
     """Hold the slot's catalog operation lock without waiting."""
     data = config.state_root / PARENT / slot.name / "data"
@@ -422,9 +638,10 @@ def _lock(stack, config, slot):
 class _Stop:
     """The stop that ``session`` checked, run under the operation receipt."""
 
-    def __init__(self, path, slot, work, docker):
+    def __init__(self, path, slot, work, docker, helpers):
         self.path, self.slot, self.work = path, slot, work
         self.docker = docker
+        self.helpers = helpers
 
     def _stop(self):
         """Stop every service before sealing the authorization for removal."""
@@ -477,7 +694,22 @@ class _Stop:
         """Stop and remove the unused runtime while preserving its evidence."""
         with _closed():
             stopped, remaining, network = self._stop()
+            with _closed("helper_unsafe"):
+                helpers = _exited_helpers(
+                    self.docker, self.slot, self.work, self.path
+                )
+                _require(helpers == self.helpers, "helper_unsafe")
+                for identifier in helpers:
+                    private_io.verify_directory(self.work, self.path)
+                    self.docker.call(["rm", identifier], timeout=60)
+                if helpers:
+                    _require(
+                        not _helper_ids(self.docker, self.slot),
+                        "helper_unsafe",
+                    )
             removed = self._remove(remaining, network)
+            if helpers:
+                removed["helper_container_ids"] = helpers
         return {
             "schema_version": 2,
             "status": "catalog_stopped",
@@ -512,8 +744,10 @@ def session(config, store, name, *, docker_runner=None):
             _lock(stack, config, slot)
             docker = stack.enter_context(teardown._Docker(docker_runner))
             _observe(docker, slot, stopped=STOPPED in os.listdir(work))
-        path = config.state_root / PARENT / slot.name
-        yield _Stop(path, slot, work, docker)
+            path = config.state_root / PARENT / slot.name
+            with _closed("helper_unsafe"):
+                helpers = _exited_helpers(docker, slot, work, path)
+        yield _Stop(path, slot, work, docker, helpers)
 
 
 def summary(store):

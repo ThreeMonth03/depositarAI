@@ -412,22 +412,10 @@ def _root_owned(path):
     )
 
 
-def _planned_path(path):
-    """Resolve a missing path without hiding other filesystem errors."""
-    allow_missing = getattr(os.path, "ALLOW_MISSING", None)
-    if allow_missing is not None:
-        return Path(os.path.realpath(path, strict=allow_missing))
-    try:
-        path.lstat()
-    except FileNotFoundError:
-        return _planned_path(path.parent) / path.name
-    return Path(os.path.realpath(path, strict=True))
-
-
 def _bind_path(source, data_root):
     path = _absolute(source)
     try:
-        return _planned_path(path)
+        return private_io.planned_path(path)
     except OSError:
         # A non-root operator may be unable to traverse the daemon's store.
         _require(
