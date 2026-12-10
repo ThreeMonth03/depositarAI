@@ -1068,9 +1068,23 @@ origin 的封存、執行中的容器及網路須相符。已支援辦公室 mTL
 #### 更新到條件投影 v8
 
 1. 更新必須重建 catalog。保留目前路由的 checkout、舊 catalog slot、設定與映像供回退。用新 checkout
-   執行 `stage-catalog` 準備新 slot；若回報 `checkpoint`，執行 `build-vectors`
-   直到向量就緒，再執行 `prepare-query`。確認新 slot 回報 `query-ready`，投影為
-   `time-format-v8`。舊 slot 留供回退。
+   執行 `stage-catalog` 準備新 slot。沿用現役檔案摘要時，可將現役 bundle 的
+   `source.jsonl.gz` 用作來源快照。
+
+   ```sh
+   $cli stage-catalog --snapshot /absolute/path/to/active-source.jsonl.gz \
+       --carry-active-profiles
+   ```
+
+   此選項與 `--profile-file`、`--profile-set` 互斥。它沿用現役綁定的封存摘要和原始抽取
+   證明。來源快照、資源身分或摘要鍵集合核對失敗時，保留既有候選與路由。
+   成功時從 staging 輸出與 metadata sync 收據的 `resource_profiles` 查閱來源及目標
+   manifest 的 SHA-256、來源快照和原摘要 artifact 的 SHA-256，以及
+   `baseline_count`、`carried_count` 和 `discarded_count`。沿用數須等於基準數，
+   捨棄數須為零。
+
+   若回報 `checkpoint`，執行 `build-vectors` 直到向量就緒，再執行
+   `prepare-query`。確認新 slot 回報 `query-ready`，投影為 `time-format-v8`。
 2. 使用新 slot 與同為契約 16 的 API 和 BFF，依[停機更新版本](#release-downtime-upgrade)
    停止原路由並啟動新組合。確認 gateway 及原入口恢復，並驗收搜尋、篩選和追問。
 3. 路由與驗收成功後，才將每日 `refresh-catalog` 單元的 `WorkingDirectory` 與

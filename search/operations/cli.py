@@ -880,7 +880,7 @@ def _activation_outcome(error, command):
     }
 
 
-def _profile_selection(arguments):
+def _profile_selection(arguments, *, allow_active=False):
     selection = arguments.add_mutually_exclusive_group()
     selection.add_argument(
         "--profile-file",
@@ -894,6 +894,12 @@ def _profile_selection(arguments):
         type=Path,
         help="frozen private resource batch profile set",
     )
+    if allow_active:
+        selection.add_argument(
+            "--carry-active-profiles",
+            action="store_true",
+            help="carry all routed profiles from the same source snapshot",
+        )
     arguments.add_argument(
         "--profile-baseline-bundle",
         type=Path,
@@ -1462,7 +1468,7 @@ def parser():
         stage.add_argument(
             "--force", action="store_true", help="bypass opt-in cache TTL"
         )
-        _profile_selection(stage)
+        _profile_selection(stage, allow_active=command == "stage-catalog")
         stage.add_argument("--max-passes", type=int, default=16)
         stage.add_argument("--wall-seconds", type=int, default=7200)
         stage.add_argument(
@@ -1599,6 +1605,11 @@ def _stage_report(lifecycle, config, options):
         wall_seconds=options.wall_seconds,
         **_selected_profiles(options),
         **_staging_options(options),
+        **(
+            {"carry_active_profiles": True}
+            if getattr(options, "carry_active_profiles", False)
+            else {}
+        ),
         **(
             {}
             if options.catalog_revision is None

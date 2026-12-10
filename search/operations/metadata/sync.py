@@ -29,7 +29,11 @@ from search.catalog.build import (
     snapshot as snapshots,
     storage as build_storage,
 )
-from search.catalog.bundle import MAX_MANIFEST_BYTES, CatalogBundle
+from search.catalog.bundle import (
+    MAX_MANIFEST_BYTES,
+    RESOURCE_CONTEXT_NAME,
+    CatalogBundle,
+)
 from search.operations.metadata import source, storage
 from search.operations.shared import private_io
 
@@ -851,6 +855,43 @@ def known_failure_diagnostic(error):
     return {}
 
 
+def _profile_keys(bundle):
+    return {
+        (row["dataset_id"], profile["resource_id"])
+        for row in bundle.documents
+        for profile in row["resource_context"]
+    }
+
+
+def _unchanged_profile_evidence(routed_bundle, built, catalog):
+    from search.operations.documents.enrichment import EnrichmentError
+
+    path, origin = routed_bundle
+    descriptor = private_io.open_directory(path, mode=0o500)
+    try:
+        manifest = _profile_baseline_manifest(
+            descriptor, path, origin.manifest_sha256
+        )
+    finally:
+        os.close(descriptor)
+    artifacts = manifest["artifacts"]
+    source_descriptor = artifacts["source.jsonl.gz"]
+    if source_descriptor != built["manifest"]["artifacts"]["source.jsonl.gz"]:
+        raise EnrichmentError("document_enrichment_source_mismatch")
+    keys = _profile_keys(origin)
+    if keys != _profile_keys(catalog):
+        raise EnrichmentError("document_enrichment_coverage_mismatch")
+    return {
+        "origin_manifest_sha256": origin.manifest_sha256,
+        "target_manifest_sha256": catalog.manifest_sha256,
+        "source_snapshot_artifact_sha256": source_descriptor["sha256"],
+        "origin_resource_context_sha256": artifacts[RESOURCE_CONTEXT_NAME][
+            "sha256"
+        ],
+        "baseline_count": len(keys),
+    }
+
+
 def _build_with_profiles(
     root,
     snapshot_path,
@@ -861,17 +902,22 @@ def _build_with_profiles(
     profile_set,
     profile_baseline_bundle,
     routed_bundle,
+    require_unchanged_profiles,
     deadline,
 ):
     if routed_bundle is None and not (
         profile_files or profile_set is not None
     ):
-        return built, {
-            "selected_count": 0,
-            "included_count": 0,
-            "skipped_count": 0,
-            "resources": [],
-        }
+        return (
+            built,
+            catalog,
+            {
+                "selected_count": 0,
+                "included_count": 0,
+                "skipped_count": 0,
+                "resources": [],
+            },
+        )
 
     from search.operations.documents import enrichment
 
@@ -879,13 +925,15 @@ def _build_with_profiles(
         context, report = enrichment.carry_forward(
             *routed_bundle, built, catalog
         )
-        if not context:
-            return built, report
-        enriched = builder.build_bundle(
-            snapshot_path,
-            root / "bundles",
-            resource_context=context,
-            resource_context_is_sealed=True,
+        enriched = (
+            builder.build_bundle(
+                snapshot_path,
+                root / "bundles",
+                resource_context=context,
+                resource_context_is_sealed=True,
+            )
+            if context
+            else built
         )
     else:
         # Explicit admission is per request, including metadata TTL hits.
@@ -909,7 +957,16 @@ def _build_with_profiles(
         != built["manifest"]["artifacts"]["source.jsonl.gz"]
     ):
         raise enrichment.EnrichmentError("document_enrichment_source_mismatch")
-    return enriched, report
+    if enriched is not built:
+        catalog = CatalogBundle.load(
+            Path(enriched["bundle_path"]),
+            expected_manifest_sha256=enriched["manifest_sha256"],
+        )
+    if require_unchanged_profiles:
+        report.update(
+            _unchanged_profile_evidence(routed_bundle, enriched, catalog)
+        )
+    return enriched, catalog, report
 
 
 def _validate_profile_selection(
@@ -917,6 +974,7 @@ def _validate_profile_selection(
     profile_set,
     profile_baseline_bundle,
     carry_profiles,
+    require_unchanged_profiles,
     baseline,
 ):
     if (
@@ -932,6 +990,9 @@ def _validate_profile_selection(
             or profile_set is None
         )
         or type(carry_profiles) is not bool
+        or type(require_unchanged_profiles) is not bool
+        or require_unchanged_profiles
+        and not carry_profiles
         or carry_profiles
         and (baseline is None or profile_files or profile_set is not None)
     ):
@@ -952,6 +1013,7 @@ def sync(
     profile_set=None,
     profile_baseline_bundle=None,
     carry_profiles=False,
+    require_unchanged_profiles=False,
     retry_source=False,
     outer_deadline=None,
 ):
@@ -970,6 +1032,7 @@ def sync(
         profile_set,
         profile_baseline_bundle,
         carry_profiles,
+        require_unchanged_profiles,
         baseline,
     )
     if snapshot is not None and fetch is not None:
@@ -997,24 +1060,20 @@ def sync(
                     root, root_fd, folders, ttl_seconds
                 )
                 if candidate is not None:
-                    cache_hit, latest, snapshot_path, bundle_path, catalog = (
-                        candidate
-                    )
+                    cache_hit, latest, snapshot_path, _, catalog = candidate
                     cache_used_at = (
                         source.operator_time() if cache_hit else None
                     )
             if not cache_hit:
-                built, bundle_path, catalog, snapshot_path, latest = (
-                    _stage_snapshot(
-                        root,
-                        root_fd,
-                        folders,
-                        run_id,
-                        run_fd,
-                        download,
-                        snapshot,
-                        fetch,
-                    )
+                built, _, catalog, snapshot_path, latest = _stage_snapshot(
+                    root,
+                    root_fd,
+                    folders,
+                    run_id,
+                    run_fd,
+                    download,
+                    snapshot,
+                    fetch,
                 )
             # The metadata cache retains only downloaded snapshot identity.
             # Rebuild
@@ -1023,12 +1082,11 @@ def sync(
             # between invocations through a previous enriched bundle.
             if cache_hit:
                 built = builder.build_bundle(snapshot_path, root / "bundles")
-                bundle_path = Path(built["bundle_path"])
                 catalog = CatalogBundle.load(
-                    bundle_path,
+                    Path(built["bundle_path"]),
                     expected_manifest_sha256=built["manifest_sha256"],
                 )
-            enriched, profile_report = _build_with_profiles(
+            built, catalog, profile_report = _build_with_profiles(
                 root,
                 snapshot_path,
                 built,
@@ -1037,15 +1095,9 @@ def sync(
                 profile_set=profile_set,
                 profile_baseline_bundle=profile_baseline_bundle,
                 routed_bundle=routed_bundle,
+                require_unchanged_profiles=require_unchanged_profiles,
                 deadline=deadline,
             )
-            if enriched is not built:
-                built = enriched
-                bundle_path = Path(built["bundle_path"])
-                catalog = CatalogBundle.load(
-                    bundle_path,
-                    expected_manifest_sha256=built["manifest_sha256"],
-                )
             latest = {
                 **latest,
                 "run_id": run_id,
@@ -1064,7 +1116,7 @@ def sync(
                 "run_id": run_id,
                 "snapshot_path": str(snapshot_path),
                 "snapshot_sha256": latest["snapshot_sha256"],
-                "bundle_path": str(bundle_path),
+                "bundle_path": built["bundle_path"],
                 "bundle_id": catalog.bundle_id,
                 "manifest_sha256": catalog.manifest_sha256,
                 "document_count": len(catalog.documents),

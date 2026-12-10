@@ -2,6 +2,7 @@
 hits."""
 
 from copy import deepcopy
+from dataclasses import replace
 import gzip
 import hashlib
 import json
@@ -15,14 +16,26 @@ from unittest.mock import patch
 from search.catalog.bundle import CatalogBundle, RESOURCE_CONTEXT_NAME
 from search.catalog.build import identity, normalize
 from search.catalog.errors import BundleError
-from search.operations.documents import controller, enrichment, sets
+from search.operations import lifecycle, local_status, state
+from search.operations.deployment.gateway import activation
+from search.operations.documents import (
+    controller,
+    enrichment,
+    extractor,
+    sets,
+    source,
+)
 from search.operations.metadata import sync as metadata_sync
 from search.operations.shared import private_io
+from search.planning import index_filters
+from tests.unit.deployment.test_composition import product
 from tests.unit.operations.metadata.fixtures import keyset_page
 
 
 DATASET = "00000000-0000-4000-8000-000000000001"
 RESOURCE = "11111111-1111-4111-8111-111111111111"
+OTHER_DATASET = "00000000-0000-4000-8000-000000000002"
+OTHER_RESOURCE = "22222222-2222-4222-8222-222222222222"
 
 
 class ResourceEnrichmentTests(unittest.TestCase):
@@ -30,7 +43,10 @@ class ResourceEnrichmentTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
-        self.cache = self.root / "cache"
+        self.config = replace(product(), state_root=self.root / "product")
+        with state.locked_state(self.config, create=True):
+            pass
+        self.cache = self.config.state_root / "cache"
         self.cache.mkdir(mode=0o700)
         self.profiles = self.root / "profiles"
         self.profiles.mkdir(mode=0o700)
@@ -65,16 +81,18 @@ class ResourceEnrichmentTests(unittest.TestCase):
     def sync(self, **options):
         return metadata_sync.sync(self.cache, fetch=self.fetch, **options)
 
-    def make_profile(self):
+    def make_profile(self, row=None):
+        row = self.rows[0] if row is None else row
+        resource = row["resources"][0]
         content = hashlib.sha256(b"uniqueColumn42\nsecretValue\n").hexdigest()
         return {
             "schema_version": 1,
             "source": {
                 "catalog_manifest_sha256": self.base["manifest_sha256"],
-                "dataset_id": DATASET,
-                "resource_id": RESOURCE,
+                "dataset_id": row["id"],
+                "resource_id": resource["id"],
                 "url_sha256": hashlib.sha256(
-                    self.rows[0]["resources"][0]["url"].encode()
+                    resource["url"].encode()
                 ).hexdigest(),
                 "content_sha256": content,
                 "bytes": 26,
@@ -120,6 +138,296 @@ class ResourceEnrichmentTests(unittest.TestCase):
             baseline=(baseline["bundle_path"], baseline["manifest_sha256"]),
             carry_profiles=True,
         )
+
+    def bind_active(self, origin):
+        bundle_id = origin["bundle_id"]
+        revision = "a" * 40
+        prepared = {
+            "schema_version": 1,
+            "revision": revision,
+            "project": "depositar-ai-gateway",
+            "release_project": (
+                f"depositar-ai-release-{bundle_id[:12]}-{revision[:12]}"
+            ),
+            "source_manifest_sha256": "b" * 64,
+            "status": "gateway_prepared",
+        }
+        identity = {
+            **prepared,
+            "bundle_id": bundle_id,
+            "manifest_sha256": origin["manifest_sha256"],
+            "prepared_sha256": controller.digest(prepared),
+            "native_compose_sha256": "c" * 64,
+            "bootstrap_sha256": "d" * 64,
+            "route_sha256": "e" * 64,
+            "private_release_proof_sha256": "f" * 64,
+            "probe_run_id": "a" * 32,
+            "active_changed": False,
+        }
+        complete = activation._completion(identity, {}, {})
+        pointer = activation._pointer(identity, complete)
+        with state.locked_state(self.config) as store:
+            lifecycle._publish_candidate(store, revision, origin)
+            store.write("active.json", pointer)
+        for name, filename, record in (
+            ("gateway", "prepared.json", prepared),
+            ("gateway/activation", "complete.json", complete),
+        ):
+            directory = self.config.state_root / name
+            directory.mkdir(mode=0o700)
+            path = directory / filename
+            path.write_bytes(private_io.canonical(record))
+            path.chmod(0o600)
+        return pointer
+
+    def stage_active(self, snapshot):
+        with (
+            patch.object(lifecycle, "revision", return_value="b" * 40),
+            patch.object(lifecycle, "_stage_synced_locked", return_value={}),
+            patch.object(metadata_sync._Download, "acquire") as download,
+            patch.object(source, "acquire") as acquire,
+            patch.object(extractor, "extract") as extract,
+        ):
+            result = lifecycle.stage_catalog(
+                self.config,
+                snapshot=snapshot,
+                carry_active_profiles=True,
+            )
+        download.assert_not_called()
+        acquire.assert_not_called()
+        extract.assert_not_called()
+        return result
+
+    def add_other_dataset(self):
+        other = deepcopy(self.rows[0])
+        other.update(id=OTHER_DATASET, name="other", language=["eng"])
+        other["resources"][0].update(
+            id=OTHER_RESOURCE, url="https://data.depositar.io/other.csv"
+        )
+        self.rows.append(other)
+        return other
+
+    def all_sealed_profiles(self, report):
+        path = Path(report["bundle_path"])
+        with gzip.open(path / RESOURCE_CONTEXT_NAME, "rt") as artifact:
+            return {
+                (row["dataset_id"], entry["context"]["resource_id"]): entry
+                for row in map(json.loads, artifact)
+                for entry in row["resources"]
+            }
+
+    def bind_v7_profiles(self):
+        self.rows[0]["title"] = "臺灣河川水質觀測資料"
+        other = self.add_other_dataset()
+        with (
+            patch.object(normalize, "_infer_language", return_value=None),
+            patch.object(identity, "source_digest", return_value="a" * 64),
+        ):
+            self.base = self.sync()
+            profile = self.make_profile(other)
+            profile["extractor"].update(
+                image_id="sha256:" + "c" * 64, source_sha256="d" * 64
+            )
+            origin = self.sync(
+                profile_files=[
+                    self.publish(self.make_profile()),
+                    self.publish(profile),
+                ]
+            )
+        self.bind_active(origin)
+        return origin
+
+    def test_manual_stage_carries_v7_profiles_into_v8_from_active(self):
+        origin = self.bind_v7_profiles()
+        previous = self.sync()
+        with state.locked_state(self.config) as store:
+            lifecycle._publish_candidate(store, "b" * 40, previous)
+            active = store.read("active.json")
+        result = self.stage_active(origin["snapshot_path"])
+        with state.locked_state(self.config) as store:
+            target = store.read("candidate.json")
+            self.assertEqual(active, store.read("active.json"))
+        before = self.all_sealed_profiles(origin)
+        self.assertEqual(
+            {(DATASET, RESOURCE), (OTHER_DATASET, OTHER_RESOURCE)}, set(before)
+        )
+        self.assertEqual(before, self.all_sealed_profiles(target))
+        self.assert_v8_projection(origin, target)
+        self.assert_profile_receipt(origin, target, result)
+
+    def assert_v8_projection(self, origin, target):
+        legacy, current = (
+            CatalogBundle.load(
+                Path(report["bundle_path"]),
+                expected_manifest_sha256=report["manifest_sha256"],
+            )
+            for report in (origin, target)
+        )
+        self.assertIsNone(
+            legacy.condition_metadata[DATASET]["inferred_language"]
+        )
+        projected = {
+            key: index_filters.metadata(value, current.bundle_id)
+            for key, value in current.condition_metadata.items()
+        }
+        self.assertEqual("time-format-v8", projected[DATASET]["schema"])
+        self.assertEqual("zho", projected[DATASET]["inferred_language"])
+        self.assertEqual(["eng"], projected[OTHER_DATASET]["language"])
+        self.assertIsNone(
+            current.condition_metadata[OTHER_DATASET]["inferred_language"]
+        )
+
+    def assert_profile_receipt(self, origin, target, result):
+        report = json.loads(Path(target["receipt_path"]).read_bytes())
+        evidence = report["resource_profiles"]
+        path = Path(origin["bundle_path"])
+        self.assertEqual(evidence, result["resource_profiles"])
+        for key, expected in {
+            "origin_manifest_sha256": origin["manifest_sha256"],
+            "target_manifest_sha256": target["manifest_sha256"],
+            "source_snapshot_artifact_sha256": hashlib.sha256(
+                (path / "source.jsonl.gz").read_bytes()
+            ).hexdigest(),
+            "origin_resource_context_sha256": hashlib.sha256(
+                (path / RESOURCE_CONTEXT_NAME).read_bytes()
+            ).hexdigest(),
+            "baseline_count": 2,
+            "carried_count": 2,
+            "discarded_count": 0,
+        }.items():
+            self.assertEqual(expected, evidence[key], key)
+
+    def assert_manual_stage_rejects(self, snapshot, error, code=None):
+        guarded = ("candidate.json", "index-candidate.json", "active.json")
+        before = {}
+        for name in guarded:
+            path = self.config.state_root / name
+            if name == "index-candidate.json" and not path.exists():
+                path.write_bytes(b"{}")
+                path.chmod(0o600)
+            before[name] = path.read_bytes() if path.exists() else None
+        with (
+            self.assertRaisesRegex(error, code)
+            if code
+            else self.assertRaises(error)
+        ):
+            self.stage_active(snapshot)
+        for name, expected in before.items():
+            path = self.config.state_root / name
+            self.assertEqual(
+                expected, path.read_bytes() if path.exists() else None, name
+            )
+
+    def test_manual_stage_rejects_changed_resource_snapshot(self):
+        self.bind_v7_profiles()
+        snapshot = self.root / "changed.jsonl"
+        for field, value in (
+            ("hash", "different"),
+            ("url", "https://data.depositar.io/new-water.csv"),
+            ("format", "PDF"),
+            ("size", 27),
+            ("id", OTHER_DATASET),
+            ("last_modified", "2026-02-01T00:00:00"),
+            ("metadata_modified", "2026-02-02T00:00:00"),
+            ("owner", OTHER_DATASET),
+        ):
+            with self.subTest(field=field):
+                rows = deepcopy(self.rows)
+                if field == "owner":
+                    rows[1]["resources"].extend(rows[0]["resources"])
+                    rows[0]["resources"] = []
+                else:
+                    rows[0]["resources"][0][field] = value
+                snapshot.write_bytes(
+                    b"".join(private_io.canonical(row) for row in rows)
+                )
+                self.assert_manual_stage_rejects(
+                    snapshot,
+                    enrichment.EnrichmentError,
+                    "document_enrichment_source_mismatch",
+                )
+
+    def test_manual_stage_rejects_unverifiable_identity_on_same_snapshot(self):
+        del self.rows[0]["resources"][0]["size"]
+        self.base = self.sync()
+        origin = self.sync(profile_files=[self.publish(self.make_profile())])
+        self.bind_active(origin)
+        self.assert_manual_stage_rejects(
+            origin["snapshot_path"],
+            enrichment.EnrichmentError,
+            "document_enrichment_coverage_mismatch",
+        )
+
+    def test_manual_stage_rejects_equal_counts_with_different_profile_keys(
+        self,
+    ):
+        other = self.add_other_dataset()
+        self.base = self.sync()
+        origin = self.sync(profile_files=[self.publish(self.make_profile())])
+        alternative = self.sync(
+            profile_files=[self.publish(self.make_profile(other))]
+        )
+        self.bind_active(origin)
+        alternate_path = Path(alternative["bundle_path"])
+        alternate_bundle = CatalogBundle.load(
+            alternate_path,
+            expected_manifest_sha256=alternative["manifest_sha256"],
+        )
+        carry_forward = enrichment.carry_forward
+
+        def swap_profile(_path, _bundle, built, candidate):
+            return carry_forward(
+                alternate_path, alternate_bundle, built, candidate
+            )
+
+        with patch.object(
+            enrichment, "carry_forward", side_effect=swap_profile
+        ):
+            self.assert_manual_stage_rejects(
+                origin["snapshot_path"],
+                enrichment.EnrichmentError,
+                "document_enrichment_coverage_mismatch",
+            )
+
+    def test_manual_stage_rejects_corrupt_active_artifact_or_manifest(self):
+        origin = self.sync(profile_files=[self.publish()])
+        self.bind_active(origin)
+        for name in (RESOURCE_CONTEXT_NAME, "bundle-manifest.json"):
+            with self.subTest(name=name):
+                path = Path(origin["bundle_path"]) / name
+                raw = path.read_bytes()
+                path.chmod(0o600)
+                path.write_bytes(raw + b"corrupt")
+                path.chmod(0o400)
+                self.assert_manual_stage_rejects(
+                    origin["snapshot_path"], BundleError
+                )
+                path.chmod(0o600)
+                path.write_bytes(raw)
+                path.chmod(0o400)
+
+    def test_manual_stage_rejects_changed_or_absent_active_binding(self):
+        origin = self.sync(profile_files=[self.publish()])
+        error = "product_active_profile_origin_unverified"
+        self.assert_manual_stage_rejects(
+            origin["snapshot_path"], lifecycle.ProductLifecycleError, error
+        )
+        pointer = self.bind_active(origin)
+        journal = self.config.state_root / "gateway-switch"
+        journal.mkdir(mode=0o700)
+        self.assert_manual_stage_rejects(
+            origin["snapshot_path"], lifecycle.ProductLifecycleError, error
+        )
+        journal.rmdir()
+        switched = {**pointer, "manifest_sha256": "1" * 64}
+        with patch.object(
+            local_status,
+            "recorded_activation",
+            side_effect=[pointer, switched],
+        ):
+            self.assert_manual_stage_rejects(
+                origin["snapshot_path"], lifecycle.ProductLifecycleError, error
+            )
 
     def test_unchanged_resource_keeps_sealed_profile_and_document_digest(self):
         # Explicit admission normalizes twice, leaving a literal HTML entity

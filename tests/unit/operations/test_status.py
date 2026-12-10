@@ -154,7 +154,7 @@ class LocalStatusTests(unittest.TestCase):
                 with (
                     self.subTest(error_type=error_type.__name__),
                     mock.patch.object(
-                        local_status, "_recorded_activation", side_effect=error
+                        local_status, "recorded_activation", side_effect=error
                     ),
                 ):
                     result = local_status.classify_local_state(store, [])
@@ -177,7 +177,7 @@ class LocalStatusTests(unittest.TestCase):
                 with (
                     self.subTest(error_type=type(error).__name__),
                     mock.patch.object(
-                        local_status, "_recorded_activation", side_effect=error
+                        local_status, "recorded_activation", side_effect=error
                     ),
                     self.assertRaises(type(error)) as failure,
                 ):
@@ -192,8 +192,8 @@ class LocalStatusTests(unittest.TestCase):
             with (
                 mock.patch.object(
                     local_status,
-                    "_recorded_activation",
-                    wraps=local_status._recorded_activation,
+                    "recorded_activation",
+                    wraps=local_status.recorded_activation,
                 ) as read_activation,
                 self.assertRaises(KeyError) as failure,
             ):
@@ -215,7 +215,7 @@ class LocalStatusTests(unittest.TestCase):
                         local_status.os, name, side_effect=error
                     ),
                     mock.patch.object(
-                        local_status, "_recorded_activation"
+                        local_status, "recorded_activation"
                     ) as read_activation,
                     mock.patch.object(
                         private_io, "open_child_directory"
@@ -317,8 +317,8 @@ class LocalStatusTests(unittest.TestCase):
         with state.locked_state(self.config) as store:
             with mock.patch.object(
                 local_status,
-                "_recorded_activation",
-                wraps=local_status._recorded_activation,
+                "recorded_activation",
+                wraps=local_status.recorded_activation,
             ) as read_activation:
                 result = local_status.classify_local_state(
                     store, state.operation_receipts(store)
@@ -334,7 +334,7 @@ class LocalStatusTests(unittest.TestCase):
             operations = state.operation_receipts(store)
             events = []
             native_listdir, native_stat = os.listdir, os.stat
-            native_activation = local_status._recorded_activation
+            native_activation = local_status.recorded_activation
 
             def list_directory(descriptor):
                 events.append(("listdir", descriptor == store.fd))
@@ -353,7 +353,7 @@ class LocalStatusTests(unittest.TestCase):
                 mock.patch.object(os, "listdir", list_directory),
                 mock.patch.object(os, "stat", observe_stat),
                 mock.patch.object(
-                    local_status, "_recorded_activation", activation
+                    local_status, "recorded_activation", activation
                 ),
             ):
                 result = local_status.classify_local_state(store, operations)

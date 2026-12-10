@@ -1521,24 +1521,38 @@ class ResourceBatchCLITests(unittest.TestCase):
         self.assertFalse(report["active_changed"])
         self.assertNotIn("/private/", errors.getvalue())
 
-    def test_profile_set_and_individual_files_are_mutually_exclusive(self):
+    def test_explicit_and_active_profile_selections_are_mutually_exclusive(
+        self,
+    ):
         from contextlib import redirect_stderr
         import io
 
         from search.operations import cli
 
-        for command in ("sync", "stage-catalog", "up-private"):
-            with self.subTest(command=command), redirect_stderr(io.StringIO()):
+        profile_set = ["--profile-set", "/private/profile-set.json"]
+        profile_file = ["--profile-file", "/private/profile.json"]
+        carry = ["--carry-active-profiles"]
+        for command, selection in (
+            ("sync", profile_set + profile_file),
+            ("stage-catalog", profile_set + profile_file),
+            ("up-private", profile_set + profile_file),
+            ("stage-catalog", carry + profile_set),
+            ("stage-catalog", carry + profile_file),
+            ("sync", carry),
+            ("up-private", carry),
+            ("refresh-catalog", carry),
+        ):
+            with (
+                self.subTest(command=command, selection=selection),
+                redirect_stderr(io.StringIO()),
+            ):
                 with self.assertRaises(SystemExit) as caught:
                     cli.parser().parse_args(
                         [
                             "--config",
                             "/private/product.json",
                             command,
-                            "--profile-set",
-                            "/private/profile-set.json",
-                            "--profile-file",
-                            "/private/profile.json",
+                            *selection,
                         ]
                     )
                 self.assertEqual(2, caught.exception.code)

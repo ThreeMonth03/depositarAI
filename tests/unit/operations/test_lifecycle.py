@@ -3174,6 +3174,7 @@ class ProductLifecycleTests(unittest.TestCase):
                             "--snapshot",
                             "/private/metadata.jsonl",
                             "--force",
+                            "--carry-active-profiles",
                             "--max-passes",
                             "2",
                             "--wall-seconds",
@@ -3185,6 +3186,7 @@ class ProductLifecycleTests(unittest.TestCase):
                 self.config,
                 snapshot=Path("/private/metadata.jsonl"),
                 force=True,
+                carry_active_profiles=True,
                 max_passes=2,
                 wall_seconds=4800,
             )

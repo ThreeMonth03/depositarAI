@@ -92,7 +92,7 @@ def _record(descriptor, name):
     )
 
 
-def _recorded_activation(store):
+def recorded_activation(store):
     """Bind the fixed pointer to its completed local record, never runtime."""
     pointer = store.read("active.json")
     _require(
@@ -180,7 +180,7 @@ def _activation_evidence(store, operations, names, reasons):
     active = None
     if "active.json" in names:
         try:
-            active = _recorded_activation(store)
+            active = recorded_activation(store)
         except (
             OSError,
             ValueError,
