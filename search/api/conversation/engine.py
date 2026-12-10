@@ -35,12 +35,12 @@ from .calendar import (
     closed_range_edit,
     compares_quantities,
     corrected_pending,
-    counted_record_years,
     coverage_cutoff,
     coverage_start,
     date_edit_text,
     exclusion_lower_bound,
     english_month_text,
+    explicit_quantity_years,
     half_year_qualifier,
     half_year_reply,
     invalid_era_literal,
@@ -1736,14 +1736,14 @@ def _followup_calendar(request, calendar):
     )
 
 
-def _bounds_from_record_counts(interval, request):
+def _bounds_from_quantities(interval, request):
     if request.pending:
         return False
     query = without_titles(request.query)
     if time_wording(query):
         return False
     years = {value[:4] for value in (interval.start, interval.end) if value}
-    return bool(years) and years <= counted_record_years(query)
+    return bool(years) and years <= explicit_quantity_years(query)
 
 
 def _check_time(plan, request, inputs, confirmed, response):
@@ -1779,7 +1779,7 @@ def _check_time(plan, request, inputs, confirmed, response):
         and not (civil or relative_cues)
         and _ungrounded_time(plan.time, request)
     ):
-        if _bounds_from_record_counts(plan.time, request):
+        if _bounds_from_quantities(plan.time, request):
             plan = plan.model_copy(update={"time_op": "keep", "time": None})
             return plan, notices
         return response(

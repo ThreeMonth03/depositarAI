@@ -6842,6 +6842,39 @@ class CalendarCommitTests(unittest.TestCase):
         )
         self.assert_calendar_question(*result, "年份")
 
+    def test_planner_cannot_turn_a_measurement_into_a_year(self):
+        for intro, state in (
+            ("找", SearchState()),
+            (
+                "改查",
+                SearchState(
+                    topic="地圖", time={"start": "2021", "end": "2021"}
+                ),
+            ),
+        ):
+            for unit, tail in (
+                ("像素", "的圖片"),
+                ("px", "的圖片"),
+                ("公尺", "高的塔"),
+                ("kg", "重的樣本"),
+            ):
+                for gap in ("", " "):
+                    topic = f"2023{gap}{unit}{tail}"
+                    query = f"{intro} {topic}"
+                    with self.subTest(query=query):
+                        self.previous = state.model_dump()
+                        value, retrieval = self.turn(
+                            query,
+                            topic=topic,
+                            time_op="set",
+                            time={"start": "2023", "end": "2023"},
+                        )
+                        self.assertEqual("ok", value["status"], value)
+                        self.assertEqual(topic, value["state"]["topic"])
+                        self.assertIsNone(value["state"]["time"])
+                        self.assertEqual([None], retrieval)
+                        self.assertEqual([], value["notices"])
+
     def test_minimum_record_count_does_not_change_requested_coverage(self):
         for query, plan, bounds, count in (
             (

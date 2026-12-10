@@ -146,7 +146,7 @@ _LABELED_MEASUREMENT = (
     rf"{_MEASUREMENT_LABEL}\s*(?:[:：]|[為为是在]|\b(?:is|of)\b)?\s*"
     rf"(?:{_COUNT_LIMIT}\s*)?{_COUNT_RANGE}{_AMOUNT_END}"
 )
-# A plausible bare year needs quantity wording or a unit that ends a word.
+# A plausible bare year needs wording that establishes a quantity.
 # A symbol such as % is already distinct from the following word.
 _PLAUSIBLE_YEAR = r"(?:1[89][0-9]{2}|20[0-9]{2}|2100)(?![0-9]|\.[0-9])"
 _UNIT_BOUNDARY = rf"(?:(?<!\w)|(?!\w)|(?={_COMPARISON_SUFFIX}))"
@@ -158,17 +158,26 @@ _RECORD_NOUN = (
 _CLASSIFIED_RECORD_SUFFIX = (
     rf"{_UNIT_GAP}[筆笔個个份件項项](?=\s*(?:的\s*)?{_RECORD_NOUN})"
 )
-_COUNTED_RECORD_YEAR = re.compile(
-    rf"(?<![a-z0-9_.])({_PLAUSIBLE_YEAR})"
-    rf"(?:{_RECORD_SUFFIX}{_UNIT_BOUNDARY}|{_CLASSIFIED_RECORD_SUFFIX})",
+# A measure can modify a noun with 的, as in 像素的圖片 or 公尺高的塔.
+_EXPLICIT_MEASUREMENT_SUFFIX = (
+    rf"{_UNIT_GAP}(?:[像畫画]素|公[尺里克斤]|度|"
+    r"(?:pixels?|px|km|cm|mm|m|kg)(?![a-z0-9_]))"
+    rf"(?:{_UNIT_BOUNDARY}|(?=\s*(?:的|[高寬宽長长重]\s*的)))"
+)
+_EXPLICIT_QUANTITY_SUFFIX = (
+    rf"(?:{_RECORD_SUFFIX}{_UNIT_BOUNDARY}|{_CLASSIFIED_RECORD_SUFFIX}"
+    rf"|{_EXPLICIT_MEASUREMENT_SUFFIX})"
+)
+_EXPLICIT_QUANTITY_YEAR = re.compile(
+    rf"(?<![a-z0-9_.])({_PLAUSIBLE_YEAR}){_EXPLICIT_QUANTITY_SUFFIX}",
     re.IGNORECASE,
 )
 _UNLABELED_QUANTITY = (
     rf"(?<![a-z0-9_.])(?:"
     rf"(?:{_COUNT_LIMIT}\s*{_COUNT_RANGE}|{_AMOUNT_RANGE}"
     rf"|(?!{_PLAUSIBLE_YEAR}){_COUNT_AMOUNT}){_COUNT_UNIT}"
-    rf"|{_PLAUSIBLE_YEAR}(?:{_COUNT_UNIT}{_UNIT_BOUNDARY}"
-    rf"|{_CLASSIFIED_RECORD_SUFFIX}))"
+    rf"|{_PLAUSIBLE_YEAR}(?:{_EXPLICIT_QUANTITY_SUFFIX}"
+    rf"|{_UNIT_GAP}{_MEASUREMENT_UNIT}{_UNIT_BOUNDARY}))"
 )
 _QUANTITY = re.compile(
     rf"(?:(?:{_LABEL_AMOUNT}|{_LABELED_MEASUREMENT}"
@@ -703,9 +712,9 @@ def stated_years(query):
     return found
 
 
-def counted_record_years(query):
-    """Return year-shaped numerals explicitly counting records."""
-    return {match[1] for match in _COUNTED_RECORD_YEAR.finditer(query)}
+def explicit_quantity_years(query):
+    """Return year-shaped numerals used in explicit counts or measurements."""
+    return {match[1] for match in _EXPLICIT_QUANTITY_YEAR.finditer(query)}
 
 
 def stated_record_counts(query):
