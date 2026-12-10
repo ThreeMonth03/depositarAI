@@ -97,7 +97,7 @@ class ProductPackageTests(unittest.TestCase):
         environment_digest = hashlib.sha256(
             private_io.canonical(environment)
         ).hexdigest()
-        for index, role in enumerate(package_plan.IMAGE_ROLES):
+        for role in package_plan.IMAGE_ROLES:
             source_digest = hashlib.sha256(role.encode()).hexdigest()
             if role in {"fess-search", "opensearch-search"}:
                 sources = {

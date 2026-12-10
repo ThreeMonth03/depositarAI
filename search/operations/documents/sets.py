@@ -135,14 +135,16 @@ def publish(
             private_io.write_file(
                 parent_fd, name, raw, max_bytes=MAX_SET_BYTES
             )
-        except FileExistsError:
+        except FileExistsError as error:
             if (
                 private_io.read_file(
                     parent_fd, name, mode=0o600, max_bytes=MAX_SET_BYTES
                 )
                 != raw
             ):
-                raise ProfileSetError("document_profile_set_conflict")
+                raise ProfileSetError(
+                    "document_profile_set_conflict"
+                ) from error
         return {"profile_set_file": name, "profile_set_sha256": digest}
     except ProfileSetError:
         raise

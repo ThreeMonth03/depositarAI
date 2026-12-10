@@ -306,7 +306,9 @@ def prepare_api_key(config, store, source_revision, *, repo_root, runner=None):
                 and row["status"] in {"staged", "failed"}
                 for row in operation_receipts(store)
             ):
-                raise CredentialError("product_credentials_recovery_required")
+                raise CredentialError(
+                    "product_credentials_recovery_required"
+                ) from None
             # Check an existing directory before writing intent; never adopt
             # orphan material. Keep its FD retained through any later writes.
             if "secrets" in os.listdir(store.fd):
@@ -316,7 +318,7 @@ def prepare_api_key(config, store, source_revision, *, repo_root, runner=None):
                 if os.listdir(descriptor):
                     raise CredentialError(
                         "product_credentials_recovery_required"
-                    )
+                    ) from None
             started = {
                 "schema_version": 1,
                 "kind": "product-api-key",
