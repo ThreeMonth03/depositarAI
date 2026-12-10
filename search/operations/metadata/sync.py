@@ -40,6 +40,10 @@ from search.operations.shared import private_io
 
 MAX_RUNS = 128
 MAX_RETRIES = 2
+# Three 192s double scans, up to 3s of backoff, and 67s of local work,
+# with at least 25% headroom in each budget.
+DOWNLOAD_BUDGET_SECONDS = 730
+LOCAL_BUILD_BUDGET_SECONDS = 95
 RETRYABLE_CODES = frozenset(
     {
         "timeout",
@@ -530,11 +534,14 @@ def _verified_latest(root, root_fd, folders, checked_at):
 
 
 class MetadataDownloadError(source.MetadataSourceError):
-    def __init__(self, code, retries, count_checks):
+    def __init__(self, code, download):
         super().__init__(
-            "metadata download failed", code=code, count_checks=count_checks
+            "metadata download failed",
+            code=code,
+            count_checks=download.count_checks,
         )
-        self.retry_count = retries
+        self.retry_count = len(download.retry_reasons)
+        self._metadata_download = download
 
 
 def _download_error_code(error):
@@ -564,11 +571,12 @@ class _Download:
     def __init__(self, deadline, *, retry):
         self.deadline = deadline
         self.retry = retry
-        self.retries = 0
+        self.retry_reasons = []
         self.count_checks = None
 
     def acquire(self, fetch):
         while True:
+            started = time.monotonic()
             try:
                 records, interval, self.count_checks = (
                     source.observed_download(self.deadline, fetch)
@@ -580,34 +588,42 @@ class _Download:
                     self.count_checks = checks
                 if not self.retry:
                     raise
+                elapsed = time.monotonic() - started
                 code = _download_error_code(error)
                 if not self._wait_to_retry(code):
-                    raise MetadataDownloadError(
-                        code, self.retries, self.count_checks
-                    ) from None
+                    raise MetadataDownloadError(code, self) from None
+                self.retry_reasons.append(
+                    {
+                        "attempt": len(self.retry_reasons) + 1,
+                        "error_code": code,
+                        "elapsed_seconds": round(elapsed, 3),
+                    }
+                )
 
-    def count_fields(self):
-        if self.count_checks is None:
-            return {}
-        return {"source_count_checks": self.count_checks}
+    def receipt_fields(self):
+        fields = {
+            "retry_count": len(self.retry_reasons),
+            "retry_reasons": self.retry_reasons,
+        }
+        if self.count_checks is not None:
+            fields["source_count_checks"] = self.count_checks
+        return fields
 
     def _wait_to_retry(self, code):
+        retries = len(self.retry_reasons)
         if (
             type(code) is not str
             or code not in RETRYABLE_CODES
-            or self.retries >= MAX_RETRIES
+            or retries >= MAX_RETRIES
         ):
             return False
         # Equal jitter over 0.5–1s then 1–2s. Keep the original deadline.
-        maximum = 2**self.retries
+        maximum = 2**retries
         delay = random.uniform(maximum / 2, maximum)
         if time.monotonic() + delay >= self.deadline:
             return False
         time.sleep(delay)
-        if time.monotonic() >= self.deadline:
-            return False
-        self.retries += 1
-        return True
+        return time.monotonic() < self.deadline
 
 
 def _check_deadline(deadline):
@@ -637,7 +653,7 @@ def _cached_candidate(root, root_fd, folders, ttl_seconds):
 
 
 def _stage_snapshot(
-    root, root_fd, folders, run_id, run_fd, download, snapshot, fetch
+    root, root_fd, folders, run_id, run_fd, download, snapshot, fetch, deadline
 ):
     """Acquire and seal a snapshot and baseline without publishing latest."""
     if snapshot is None:
@@ -645,7 +661,7 @@ def _stage_snapshot(
     else:
         records = snapshots.load_source(str(storage.real_path(snapshot)))
         interval = (None, None)
-    _check_deadline(download.deadline)
+    _check_deadline(deadline)
     _verify_cache_directories(root, root_fd, folders, run_id, run_fd)
     ordered = sorted(
         ((normalize.normalize_package(item, {})[0], item) for item in records),
@@ -835,10 +851,11 @@ def failure_diagnostic(error):
         "error_code": code,
         "error_description": FAILURE_DESCRIPTIONS[code],
     }
-    if type(error) in (source.MetadataSourceError, MetadataDownloadError):
-        retries = getattr(error, "retry_count", 0)
-        if type(retries) is int and 0 <= retries <= MAX_RETRIES:
-            fields["retry_count"] = retries
+    download = getattr(error, "_metadata_download", None)
+    if type(download) is _Download:
+        return {**fields, **download.receipt_fields()}
+    if type(error) is source.MetadataSourceError:
+        fields.update(retry_count=0, retry_reasons=[])
     checks = getattr(error, "count_checks", None)
     if checks is not None:
         fields["source_count_checks"] = checks
@@ -1044,10 +1061,11 @@ def sync(
     )  # Refuse bad active identity before any network request.
     routed_bundle = (Path(baseline[0]), before) if carry_profiles else None
     started = time.monotonic()
-    deadline = started + source.DEADLINE_SECONDS
+    download_deadline = started + DOWNLOAD_BUDGET_SECONDS
+    deadline = download_deadline + LOCAL_BUILD_BUDGET_SECONDS
     if outer_deadline is not None:
         deadline = min(deadline, outer_deadline)
-    download = _Download(deadline, retry=retry_source)
+    download = _Download(min(download_deadline, deadline), retry=retry_source)
     with locked_cache(cache_root) as (root, root_fd, folders):
         run_id, run_fd = _open_run(folders["runs"])
         try:
@@ -1074,6 +1092,7 @@ def sync(
                     download,
                     snapshot,
                     fetch,
+                    deadline,
                 )
             # The metadata cache retains only downloaded snapshot identity.
             # Rebuild
@@ -1131,8 +1150,7 @@ def sync(
                 "source_observation": latest["source_observation"],
                 "decision_at": decision_at,
                 "cache_used_at": cache_used_at,
-                "retry_count": download.retries,
-                **download.count_fields(),
+                **download.receipt_fields(),
                 "diff": compare(before, catalog),
                 "elapsed_seconds": time.monotonic() - started,
                 "receipt_path": str(root / "runs" / run_id / "result.json"),
@@ -1146,6 +1164,7 @@ def sync(
             storage.write_record(root_fd, "latest.json", latest, replace=True)
             return report
         except Exception as error:
+            error._metadata_download = download
             code, error_type = _failure_details(error)
             storage.write_record(
                 run_fd,
@@ -1156,8 +1175,7 @@ def sync(
                     "error_type": error_type,
                     "failure_code": code,
                     "error_description": FAILURE_DESCRIPTIONS[code],
-                    "retry_count": download.retries,
-                    **download.count_fields(),
+                    **download.receipt_fields(),
                     "promotion_allowed": False,
                     "live_index_modified": False,
                 },

@@ -242,19 +242,33 @@ def _sync_locked(
     """
     _require_revision(source_revision, repo_root)
     publishing = False
+    report = None
 
     def record_failure(operation_id, error):
+        diagnostic = catalog_sync.failure_diagnostic(error)
+        if report is not None:
+            diagnostic.update(
+                retry_count=report["retry_count"],
+                retry_reasons=report["retry_reasons"],
+            )
         store.write(
             sync_failure_name(operation_id),
             {
                 "schema_version": 1,
                 "operation_id": operation_id,
                 "candidate_publish_started": publishing,
-                **catalog_sync.failure_diagnostic(error),
+                **diagnostic,
             },
         )
         if refresh_run is not None:
-            refresh_run.note(sync_operation_id=operation_id)
+            refresh_run.note(
+                sync_operation_id=operation_id,
+                **{
+                    key: diagnostic[key]
+                    for key in ("retry_count", "retry_reasons")
+                    if key in diagnostic
+                },
+            )
 
     with operation(
         store, "sync", source_revision, record_failure=record_failure

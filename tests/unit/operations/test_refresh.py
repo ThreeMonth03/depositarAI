@@ -1062,10 +1062,21 @@ class RefreshTests(unittest.TestCase):
             self.assertEqual(code, record[code_field])
             self.assertEqual(retries, record["retry_count"])
             self.assertEqual(
+                cache_receipt["retry_reasons"], record["retry_reasons"]
+            )
+            self.assertEqual(
                 sync.FAILURE_DESCRIPTIONS[code], record["error_description"]
             )
             self.assertNotIn(fixture, json.dumps(record))
             self.assertNotIn(str(self.root), json.dumps(record))
+        for attempt, reason in enumerate(cache_receipt["retry_reasons"], 1):
+            self.assertEqual(
+                {"attempt", "error_code", "elapsed_seconds"}, set(reason)
+            )
+            self.assertEqual(attempt, reason["attempt"])
+            self.assertEqual(code, reason["error_code"])
+            self.assertGreaterEqual(reason["elapsed_seconds"], 0.0)
+        self.assertEqual(retries, len(cache_receipt["retry_reasons"]))
         for record in (summary, diagnostic):
             self.assertEqual(
                 cache_receipt.get("source_count_checks"),
@@ -1078,21 +1089,38 @@ class RefreshTests(unittest.TestCase):
         page = fetch(None, len(rows), None)
         short_page = keyset_page(rows[:-1], None, len(rows))
         empty = keyset_page([], None, len(rows))
-        fetch = Mock(
-            side_effect=[
+        fixture = "https://example.test/private/body-secret"
+        responses = iter(
+            [
                 short_page,
                 empty,
                 page,
                 empty,
-                TimeoutError(),
+                TimeoutError(fixture),
                 page,
                 empty,
                 page,
                 empty,
             ]
         )
+        now = 1000.0
+
+        def read(*_args):
+            nonlocal now
+            now += 2
+            response = next(responses)
+            if isinstance(response, Exception):
+                raise response
+            return response
+
+        def wait(seconds):
+            nonlocal now
+            now += seconds
+
+        fetch = Mock(side_effect=read)
         with (
-            patch.object(time, "sleep") as sleep,
+            patch.object(time, "monotonic", side_effect=lambda: now),
+            patch.object(time, "sleep", side_effect=wait) as sleep,
             patch.object(
                 sync.random, "uniform", side_effect=[0.75, 1.75]
             ) as jitter,
@@ -1131,7 +1159,65 @@ class RefreshTests(unittest.TestCase):
             / report["sync_run"]
             / "result.json"
         )
-        self.assertEqual(2, json.loads(result.read_bytes())["retry_count"])
+        receipt = json.loads(result.read_bytes())
+        self.assertEqual(2, receipt["retry_count"])
+        self.assertEqual(
+            [
+                {
+                    "attempt": 1,
+                    "error_code": "source_count_changed",
+                    "elapsed_seconds": 8.0,
+                },
+                {
+                    "attempt": 2,
+                    "error_code": "timeout",
+                    "elapsed_seconds": 2.0,
+                },
+            ],
+            receipt["retry_reasons"],
+        )
+        self.assertEqual(
+            receipt["retry_reasons"], report["steps"][1]["retry_reasons"]
+        )
+        self.assertNotIn(fixture, result.read_text())
+
+    def test_local_timeout_keeps_retry_evidence_in_failure_receipts(self):
+        now = 1000.0
+        fetch_page = fetcher(self.changed_rows())
+        build_bundle = sync.builder.build_bundle
+
+        def read(*args):
+            nonlocal now
+            if fetch.call_count == 1:
+                now += 2.5
+                raise TimeoutError("https://example.test/private/body-secret")
+            return fetch_page(*args)
+
+        def build(*args, **kwargs):
+            nonlocal now
+            now += 18
+            return build_bundle(*args, **kwargs)
+
+        fetch = Mock(side_effect=read)
+        with (
+            patch.object(time, "monotonic", side_effect=lambda: now),
+            patch.object(refresh, "monotonic_ns", return_value=10**12),
+            patch.object(time, "sleep"),
+            patch.object(sync.builder, "build_bundle", side_effect=build),
+            self.assertRaises(sync.ObservationError),
+        ):
+            lifecycle.refresh_catalog(
+                self.config, fetch=fetch, deadline_seconds=20
+            )
+        self.assert_source_failure(
+            "timeout", 1, "https://example.test/private/body-secret"
+        )
+        self.assertEqual(
+            2.5,
+            self.record(refresh.SUMMARY)["retry_reasons"][0][
+                "elapsed_seconds"
+            ],
+        )
 
     def test_retry_uses_the_remaining_refresh_budget(self):
         time_now = 10_000.0
@@ -1177,21 +1263,39 @@ class RefreshTests(unittest.TestCase):
 
     def test_failure_during_candidate_publication_requires_recovery(self):
         publish = lifecycle._publish_candidate
+        fetch_page = fetcher(self.changed_rows())
 
         def fail_after_write(*args):
             publish(*args)
             raise OSError("private storage diagnostic")
 
+        def read(*args):
+            if fetch.call_count == 1:
+                raise ConnectionResetError()
+            return fetch_page(*args)
+
+        fetch = Mock(side_effect=read)
         with (
             patch.object(
                 lifecycle, "_publish_candidate", side_effect=fail_after_write
             ),
+            patch.object(time, "sleep"),
             self.assertRaises(OSError),
         ):
-            self.refresh(self.changed_rows())
+            lifecycle.refresh_catalog(self.config, fetch=fetch)
         status = lifecycle.status(self.config)
         self.assertEqual("recovery_required", status["status"])
-        self.assertTrue(status["catalog_refresh"]["candidate_publish_started"])
+        summary = status["catalog_refresh"]
+        self.assertTrue(summary["candidate_publish_started"])
+        diagnostic = self.record(
+            sync_failure_name(summary["sync_operation_id"])
+        )
+        self.assertEqual(1, diagnostic["retry_count"])
+        self.assertEqual(diagnostic["retry_reasons"], summary["retry_reasons"])
+        self.assertEqual(
+            "source_connection_failed",
+            diagnostic["retry_reasons"][0]["error_code"],
+        )
         self.assertEqual(self.pointer, status["active_release"])
         self.assertNotEqual(
             self.pointer["bundle_id"], status["candidate"]["bundle_id"]

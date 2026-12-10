@@ -74,6 +74,7 @@ FAILURE_FIELDS = (
     "error_description",
     *diagnostics.KEYS,
     "retry_count",
+    "retry_reasons",
     "source_count_checks",
     "site_offline",
     "active_changed",
@@ -446,6 +447,7 @@ def _entry(name, report, seconds):
         entry["status"] = status
     if name == "sync" and type(report) is dict and "retry_count" in report:
         entry["retry_count"] = report["retry_count"]
+        entry["retry_reasons"] = report["retry_reasons"]
     return entry
 
 
