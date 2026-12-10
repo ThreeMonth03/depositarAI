@@ -1387,8 +1387,9 @@ python3 scripts/depositarai.py --config "$product_config" retire-catalogs
 在同一操作主機與 Docker daemon 執行所有產品寫入。退役持有 product lock 與待退
 slot 的寫入鎖，逐筆核對鎖、引用、停止收據與索引 volume。退役檢查所有容器
 （包含 created、exited）。具名 volume 以 Docker 回報的名稱認定。Bind 掛載以
-嚴格解析後的路徑比對 slot、封存目的地及 volume 掛載點，包含相同路徑、祖先及
-子孫。只有在 root 擁有且其他帳號不可寫入的 Docker 資料根目錄之下，才允許對無法
+解析後的路徑比對 slot、封存目的地及 volume 掛載點，包含相同路徑、祖先及
+子孫。若來源已不存在，嚴格解析尚存的祖先後接上缺少的路徑元件。只有在 root
+擁有且其他帳號不可寫入的 Docker 資料根目錄之下，才允許對其他無法
 解析的來源按路徑元件比對。其他無法驗證的 bind 會以
 `catalog_retire_bind_unverified` 拒絕退役。完整清查確認仍被掛載的槽列為
 `volume_in_use`，接著檢查其他槽。清冊不完整、掛載來源格式無效，或已有 intent

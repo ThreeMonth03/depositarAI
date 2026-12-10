@@ -1081,16 +1081,49 @@ class CatalogStopTests(unittest.TestCase):
     def test_retirement_refuses_unverifiable_bind_outside_docker_root(self):
         victim = self.retirement_batch()
         outsider = self.docker.container("unrelated", "backup")
+        directory = self.path("unreadable")
+        directory.mkdir()
+        source = directory / "mounted"
+        source.mkdir()
         self.docker.containers[outsider]["mounts"] = [
-            {"Type": "bind", "Source": str(self.path("missing", "source"))}
+            {"Type": "bind", "Source": str(source)}
         ]
-        with self.assertRaisesRegex(
-            ValueError, "catalog_retire_bind_unverified"
-        ):
-            self.retire()
+        directory.chmod(0)
+        try:
+            with self.assertRaisesRegex(
+                ValueError, "catalog_retire_bind_unverified"
+            ):
+                self.retire()
+        finally:
+            directory.chmod(0o700)
         self.assertTrue(self.path("catalogs", victim).exists())
         self.assertFalse(self.path(CATALOG_RETIREMENT).exists())
         self.assertIn(project(victim) + "-index", self.docker.volumes)
+
+    def test_retirement_compares_deleted_bind_source(self):
+        victim = self.retirement_batch()
+        outsider = self.docker.container("unrelated", "backup")
+        source = self.path("previous-mount")
+        source.mkdir()
+        self.docker.containers[outsider]["mounts"] = [
+            {"Type": "bind", "Source": str(source)}
+        ]
+        source.rmdir()
+        self.assertEqual(victim, self.retire()["retired"][0]["slot"])
+
+    def test_retirement_resolves_missing_suffix_through_symlink_ancestor(self):
+        victim = self.retirement_batch()
+        outsider = self.docker.container("unrelated", "backup")
+        alias = self.path("bind-alias")
+        alias.symlink_to(self.path("catalogs", victim, "data"))
+        self.docker.containers[outsider]["mounts"] = [
+            {"Type": "bind", "Source": str(alias / "missing" / "child")}
+        ]
+        report = self.retire()
+        self.assertEqual([], report["retired"])
+        self.assertIn(
+            "volume_in_use", [item["reason"] for item in report["kept"]]
+        )
 
     def test_retirement_checks_aliases_through_unreadable_docker_root(self):
         victim = self.retirement_batch()
