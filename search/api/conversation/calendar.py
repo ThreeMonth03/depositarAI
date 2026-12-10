@@ -150,11 +150,20 @@ _LABELED_MEASUREMENT = (
 # A symbol such as % is already distinct from the following word.
 _PLAUSIBLE_YEAR = r"(?:1[89][0-9]{2}|20[0-9]{2}|2100)(?![0-9]|\.[0-9])"
 _UNIT_BOUNDARY = rf"(?:(?<!\w)|(?!\w)|(?={_COMPARISON_SUFFIX}))"
+# A short classifier before a counted noun need not end a word.
+_RECORD_NOUN = (
+    r"(?:[資资]料|[紀记記][錄录]|[檔档]案|文件|[報报]告|[樣样]本|"
+    r"[測测]站|文物|案件|作品|[調调]查|[計计][畫画划])"
+)
+_CLASSIFIED_RECORD_SUFFIX = (
+    rf"{_UNIT_GAP}[筆笔個个份件項项](?=\s*(?:的\s*)?{_RECORD_NOUN})"
+)
 _UNLABELED_QUANTITY = (
     rf"(?<![a-z0-9_.])(?:"
     rf"(?:{_COUNT_LIMIT}\s*{_COUNT_RANGE}|{_AMOUNT_RANGE}"
     rf"|(?!{_PLAUSIBLE_YEAR}){_COUNT_AMOUNT}){_COUNT_UNIT}"
-    rf"|{_PLAUSIBLE_YEAR}{_COUNT_UNIT}{_UNIT_BOUNDARY})"
+    rf"|{_PLAUSIBLE_YEAR}(?:{_COUNT_UNIT}{_UNIT_BOUNDARY}"
+    rf"|{_CLASSIFIED_RECORD_SUFFIX}))"
 )
 _QUANTITY = re.compile(
     rf"(?:(?:{_LABEL_AMOUNT}|{_LABELED_MEASUREMENT}"
