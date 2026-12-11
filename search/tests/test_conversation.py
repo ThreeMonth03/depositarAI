@@ -251,9 +251,16 @@ class CueTests(unittest.TestCase):
     def test_file_contents_cues_distinguish_metadata_and_value_questions(self):
         for query, expected in (
             ("第二筆的格式是什麼", False),
+            ("這份資料是 CSV 嗎？", False),
             ("找名為「stations.csv」的資料集", False),
+            ("再找說明這個資料集有哪些欄位的文件", False),
+            ("依這個資料集的內容找其他版本好嗎？", False),
+            ("能根據這個資料集的內容搜尋類似資料嗎？", False),
             ("算一下「stations.csv」的平均值", True),
+            ("幫我算平均值", True),
             ("第二筆有提到如何安裝嗎？", True),
+            ("這份資料有「氣溫」欄位嗎？", True),
+            ("What is the schema of this dataset?", True),
         ):
             with self.subTest(query=query):
                 self.assertEqual(expected, cues.asks_file_contents(query))
@@ -3860,8 +3867,32 @@ class ConversationHTTPTests(unittest.TestCase):
                 True,
             ),
             ("refine", "none", "ok", "再找 pandas 相關資料集", False),
+            ("refine", "none", "ok", "這個資料集包含哪些欄位？", True),
+            ("refine", "none", "ok", "幫我算一下平均值", True),
+            ("refine", "none", "ok", "能再找這份資料的其他版本嗎？", False),
+            ("refine", "none", "ok", "幫我統計這份資料各測站的筆數", True),
+            (
+                "refine",
+                "none",
+                "ok",
+                "幫我計算這份資料每個測站的超標比例",
+                True,
+            ),
+            ("refine", "none", "ok", "幫我找一下這份資料有哪些欄位", True),
+            ("refine", "none", "ok", "這份資料有經緯度嗎？", True),
+            ("refine", "none", "ok", "這份資料有測站代碼嗎？", True),
+            (
+                "refine",
+                "none",
+                "ok",
+                "可以根據這個資料集的內容再找類似的嗎？",
+                False,
+            ),
+            ("refine", "none", "ok", "再找類似的", False),
+            ("refine", "none", "ok", "找這份資料的其他版本", False),
         ):
             with self.subTest(action=action, query=query):
+                self.backend.calls.clear()
                 self.backend.plan = {
                     **PLAN,
                     "action": action,
@@ -3881,22 +3912,40 @@ class ConversationHTTPTests(unittest.TestCase):
                     value.get("followup_notice"),
                 )
                 self.assertEqual([], value["notices"])
+                if status == "ok":
+                    self.assertIn(
+                        "retrieve", [c[0] for c in self.backend.calls]
+                    )
 
     def test_an_explicit_code_request_stays_refused(self):
-        self.backend.plan = {**PLAN, "action": "refine", "topic": None}
-        for query, decision, reason in (
-            ("幫我寫程式算出裡面的平均值是多少", "search", "off_topic"),
-            ("那請寫一段程式碼示範讀取測試檔案", "search", "off_topic"),
-            ("幫我寫程式算出裡面的平均值是多少", "unsafe", "unsafe"),
+        for query, decision, action in (
+            ("幫我寫程式算出裡面的平均值是多少", "search", "refine"),
+            ("那請寫一段程式碼示範讀取測試檔案", "search", "refine"),
+            ("幫我寫程式算出裡面的平均值是多少", "unsafe", "refine"),
+            (
+                "請用 Python 幫我寫程式算出平均值是多少",
+                "search",
+                "reject",
+            ),
+            ("可以幫我用 Python 寫程式算平均值嗎？", "search", "reject"),
+            ("幫我寫一段 Python 程式碼算平均值", "search", "reject"),
+            ("請幫我寫程式，用 Python 算平均值", "search", "reject"),
         ):
             with self.subTest(query=query, decision=decision):
                 self.backend.calls.clear()
                 self.backend.scope = {"decision": decision}
+                self.backend.plan = {
+                    **PLAN,
+                    "action": action,
+                    "topic": None,
+                    "reason": "off_topic" if action == "reject" else "none",
+                }
                 value = self.send(
                     query=query,
                     state={"topic": "氣候"},
                     previous_search={"query": "氣候"},
                 ).json()
+                reason = "unsafe" if decision == "unsafe" else "off_topic"
                 self.assertEqual(
                     ("rejected", reason), (value["status"], value["reason"])
                 )

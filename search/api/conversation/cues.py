@@ -27,6 +27,10 @@ from search.planning.conditions import FORMATS
 
 # Question or operation wording only: a dataset request may name a statistic
 # ("平均雨量資料") without asking for its value.
+_AGGREGATE = (
+    r"(?:平均|總和|总和|加總|加总|合計|合计|中位數|中位数|"
+    r"最大值|最小值|標準差|筆數|數量|次數|比例|比率|百分比|佔比)"
+)
 _VALUE_QUESTION = re.compile(
     r"(?:是|為|为|有)多少|多少(?:毫米|公釐|公分|公尺|公里|公斤|公噸|度|人|個|次|元|%)"
     r"|(?:是|有)幾|幾(?:度|毫米|公釐|公分|公尺|公斤|人|個|次)"
@@ -34,7 +38,7 @@ _VALUE_QUESTION = re.compile(
     r"|(?:比較|比较|較|较|更)(?:好|佳|差|優|优|高|低|多|少|乾淨|干净|嚴重|严重)"
     r"(?=[?嗎吗呢。,]|$)"
     r"|(?:做|取|求|算|計算|计算|算出|統計|统计)(?:一下)?"
-    r"(?:平均|總和|总和|加總|加总|合計|合计|中位數|中位数|最大值|最小值|標準差)"
+    rf"{_AGGREGATE}"
     r"|(?:平均|加總|加总)起來|(?:列出|找出|標出)(?:哪些)?(?:異常|异常)"
     r"|\bhow\s+(?:much|many)\b"
     r"|\bwhat\s+(?:is|was|were|are)\s+the\s+"
@@ -64,7 +68,7 @@ _SHOWN_RESULT = re.compile(
 # Statistic or comparison wording: about one shown result, it asks about
 # that file's contents even without a question word.
 _STATISTIC = re.compile(
-    r"平均|總和|总和|加總|加总|合計|合计|中位數|中位数|最大值|最小值|標準差"
+    rf"{_AGGREGATE}"
     r"|數值|数值|比較|比较|對比|对比|異常|异常|統計|统计|計算|计算|多少"
     r"|最高|最低|最多|最少|最大|最小"
     r"|\b(?:average|mean|sum|total|median|maximum|minimum|compare"
@@ -73,10 +77,25 @@ _STATISTIC = re.compile(
 )
 
 _FILE_INTERIOR = re.compile(
-    r"[裡裏里][面頭头]|(?:[檔档]案|資料集|资料集)(?:內容|内容|[內内中裡里])"
-    r"|(?:這|这|那)份[^,。?]{0,12}(?:資料|资料|數據|数据)"
+    r"[裡裏里][面頭头]|(?:[檔档]案|資料集?|资料集?)的?(?:內容|内容)"
+    r"|(?:[檔档]案|資料集|资料集)[內内中裡里]"
+    r"|(?:資料|资料)[裡裏里]"
     r"|(?:資料|资料|數據|数据)的(?:數值|数值|欄位|栏位)"
     r"|\b(?:inside|in)\s+(?:it|(?:this|that|the)\s+(?:file|dataset))\b",
+    re.IGNORECASE,
+)
+_DATASET_REFERENCE = re.compile(
+    r"[這这那]一?[份個个筆笔]\s*(?:資料集?|资料集?|數據|数据|[檔档]案)"
+    r"|\b(?:this|that)\s+(?:file|dataset)\b",
+    re.IGNORECASE,
+)
+_FILE_PRESENCE = re.compile(r"\s*有[^,;。!?]+[嗎吗](?=\s|[.。!?]|$)")
+_FILE_FIELDS = re.compile(
+    r"(?:哪些|什[麼么])\s*(?:欄位|栏位|字段)"
+    r"|(?:欄位|栏位|字段)\s*(?:[有是]哪些|[有是]什[麼么])"
+    r"|有[^,;。!?]{0,16}(?:欄位|栏位|字段)\s*[?嗎吗]"
+    r"|\b(?:which|what)\s+(?:fields?|columns?)\b"
+    r"|\bwhat(?: is|'s)\s+the\s+schema\b",
     re.IGNORECASE,
 )
 _FILE_MENTION = re.compile(
@@ -90,14 +109,35 @@ _FILE_QUESTION = re.compile(
 )
 _COMPUTATION_REQUEST = re.compile(
     r"^(?:(?:[請请]|[幫帮]我|把|[將将])\s*)*"
-    r"(?:計算|计算|算出|算一下|統計|统计)"
+    rf"(?:算出|算一下|(?:算|求|取)\s*{_AGGREGATE}"
+    rf"|(?:[計计]算(?![機机器])|統計|统计)\s*(?:一下|[^,;。!?]*?{_AGGREGATE}))"
+    r"|^(?:please\s+)?(?:calculate|compute)\b",
+    re.IGNORECASE,
 )
+_CODE_POLITENESS = r"(?:[你您]|[請请]|[幫帮]我|可以|能不能|能否|先)\s*"
 _CODE_REQUEST = re.compile(
-    r"^(?:那(?:麼|么)?\s*)?(?:(?:[你您]|[請请]|[幫帮]我|可以|能不能)\s*)*"
-    r"(?:(?:用|使用)\s*[\w#+.]+\s*)?[寫写](?:出|個|个|一[段個个份支])?\s*"
+    rf"^(?:那(?:麼|么)?\s*)?(?:{_CODE_POLITENESS})*"
+    rf"(?:(?:用|使用)\s*[\w#+.]+\s*(?:{_CODE_POLITENESS})*)?"
+    r"[寫写](?:出|個|个|一[段個个份支])?\s*"
     r"(?:[a-z][\w#+.]*\s*){0,2}(?:程式(?:[碼码])?|代[碼码]|[腳脚]本)"
-    r"|^(?:please\s+)?write\s+(?:me\s+)?(?:an?\s+)?"
+    r"|^(?:please\s+)?(?:use\s+[\w#+.]+\s+to\s+)?write\s+"
+    r"(?:me\s+)?(?:an?\s+)?"
     r"(?:[a-z]+\s+){0,2}(?:code|script|program)\b",
+    re.IGNORECASE,
+)
+_EXPLICIT_FOLLOWUP_SEARCH = re.compile(
+    r"(?:再|重新)\s*(?:[尋寻查]找|找(?!出)|查[詢询])"
+    r"|找\s*(?:[類类]似|相似|其他|別的|别的)|搜[尋寻索]|改[找查]|[換换]找"
+    r"|\b(?:search\s+for|look\s+for|find\s+(?:similar|other))\b",
+    re.IGNORECASE,
+)
+_FILE_FOLLOWUP_SEARCH = re.compile(
+    r"(?:^|[,;。!?])\s*(?:(?:[請请]|[幫帮]我|能不能|能否|能|可不可以|"
+    r"可以|可否|想|[還还]|再|重新)\s*)*+"
+    r"(?:[尋寻查]找|找(?!出)|查[詢询])"
+    r"|(?:^|[,;.!?])\s*(?:(?:could|can|would)\s+you\s+|please\s+|"
+    r"also\s+|again\s+)*find\s+(?!out\b|the\s+"
+    r"(?:average|mean|sum|total|median|maximum|minimum)\b)",
     re.IGNORECASE,
 )
 
@@ -546,15 +586,29 @@ def asks_file_contents(text):
     """Recognize questions and computations about the files in a result."""
     text = _normalized(text)
     shown = _SHOWN_RESULT.search(text)
-    text = _without_quoted_text(text)
+    text = _without_quoted_text(text).lstrip()
+    if _EXPLICIT_FOLLOWUP_SEARCH.search(text):
+        return False
+    fields = _FILE_FIELDS.search(text)
+    # A direct schema question can use 找一下 as a request for an answer.
+    if fields and re.match(
+        r"\s*[嗎吗呢]?\s*(?:[,;。.!?]|$)", text[fields.end() :]
+    ):
+        return True
+    if _FILE_FOLLOWUP_SEARCH.search(text):
+        return False
+    if _COMPUTATION_REQUEST.match(text):
+        return True
     intent = (
-        _FILE_MENTION.search(text)
-        or _VALUE_QUESTION.search(text)
-        or _COMPUTATION_REQUEST.match(text)
+        _FILE_MENTION.search(text) or _VALUE_QUESTION.search(text) or fields
     )
     if _FILE_INTERIOR.search(text):
         return bool(intent or _FILE_QUESTION.search(text))
-    return bool(shown and (intent or _STATISTIC.search(text)))
+    dataset = _DATASET_REFERENCE.search(text)
+    return bool(
+        (shown and (intent or _STATISTIC.search(text)))
+        or (dataset and (intent or _FILE_PRESENCE.match(text, dataset.end())))
+    )
 
 
 def _without_quoted_text(text):
