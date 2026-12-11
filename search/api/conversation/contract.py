@@ -248,6 +248,10 @@ _FORMAT_WORD = re.compile(
     rf"|{_OFFICE_WORD})(?![a-z0-9])",
     re.IGNORECASE,
 )
+_FORMAT_PLURAL = re.compile(
+    r"(?<![a-z0-9.])(" + "|".join(FORMATS) + r")s(?![a-z0-9])",
+    re.IGNORECASE,
+)
 _FILE_CONDITION = re.compile(
     rf"{_FORMAT_WORD.pattern}|{_DOTTED_SUFFIX}|副[檔档]名|\bextensions?\b",
     re.IGNORECASE,
@@ -281,7 +285,9 @@ def stated_formats(text):
         re.sub(r"[-\s]+", " ", match[0].upper())
         for match in _FORMAT_WORD.finditer(text)
     )
-    return {_FORMAT_ALIASES.get(word, word) for word in words}
+    return {_FORMAT_ALIASES.get(word, word) for word in words} | {
+        match[1].upper() for match in _FORMAT_PLURAL.finditer(text)
+    }
 
 
 def ungrounded_formats(plan, state, texts):
@@ -1018,27 +1024,75 @@ _FORMAT_PREFERENCE = re.compile(
 )
 _OTHER_FORMAT_NAME = r"[A-Za-z][A-Za-z0-9]{1,15}"
 _OTHER_FORMAT = re.compile(
-    rf"(?:(?:格式|file type|format)\s*(?:要|用|為|为|is|[:=])\s*"
+    rf"(?:(?:格式|file type|format)\s*"
+    rf"(?:要|用|[為为]|(?:再)?(?:[換换改]|切)(?:[成用為为])|is|[:=])\s*"
     rf"(?P<after>{_OTHER_FORMAT_NAME})(?![a-z0-9])|"
     rf"(?<![.a-z0-9])(?P<before>{_OTHER_FORMAT_NAME})\s*(?:格式|圖檔|圖档|"
     r"[檔档]案?|format\b|files?\b))",
     re.I,
 )
 _OTHER_KNOWN_FORMATS = {*EXTENSION_FORMATS.values(), "PARQUET"} - set(FORMATS)
+_OTHER_FORMAT_ALIASES = {"GEOPACKAGE": "GPKG"}
+_KNOWN_OTHER = "|".join(
+    sorted(
+        _OTHER_KNOWN_FORMATS | _OTHER_FORMAT_ALIASES.keys(),
+        key=len,
+        reverse=True,
+    )
+)
+_OTHER_FORMAT_CLAUSE = re.compile(
+    rf"(?:(?:另|也|只|還|还|想|需|優先|优先)*要|限(?:定)?|(?:[改換换]成))"
+    rf"\s*({_KNOWN_OTHER})(?:\s*(?:即可|就好|也可))?",
+    re.IGNORECASE,
+)
+_OTHER_ALONGSIDE_FORMAT = re.compile(
+    rf"{_FORMAT_NAME}\s*(?:以及|[和與与及或、]|\b(?:and|or)\b)"
+    rf"\s*({_KNOWN_OTHER})(?![a-z0-9])",
+    re.IGNORECASE,
+)
+_PLAIN_TEXT_FORMAT = re.compile(r"(?:[純纯]文字|plain text)\s*(TXT)\b", re.I)
+_ARCHIVE_FORMAT = re.compile(
+    r"(?:[壓压][縮缩][檔档]|\barchive files?)\s*(?=[,;.!?。]|$)", re.I
+)
+
+
+def _other_format_names(text):
+    for match in _OTHER_FORMAT.finditer(text):
+        value = match[match.lastgroup]
+        name = value.upper()
+        if (
+            value.isupper()
+            or name in _OTHER_KNOWN_FORMATS | _OTHER_FORMAT_ALIASES.keys()
+        ):
+            yield _OTHER_FORMAT_ALIASES.get(name, name)
+    for match in _OTHER_ALONGSIDE_FORMAT.finditer(text):
+        yield _OTHER_FORMAT_ALIASES.get(match[1].upper(), match[1].upper())
+    for match in _PLAIN_TEXT_FORMAT.finditer(text):
+        yield match[1].upper()
+    for clause in list(_split_clauses(text))[::2]:
+        if match := _OTHER_FORMAT_CLAUSE.fullmatch(clause.strip()):
+            name = match[1].upper()
+            yield _OTHER_FORMAT_ALIASES.get(name, name)
+
+
+def unsupported_format_only(query):
+    """Match an unsupported file edit that supplies no search target."""
+    text = _file_format_text(query).rstrip(" .!?。")
+    return bool(
+        (_OTHER_FORMAT_CLAUSE.fullmatch(text) or _OTHER_FORMAT.fullmatch(text))
+        and omitted_file_formats(text)
+    )
 
 
 def omitted_file_formats(query):
-    """Read unsupported names where the wording identifies a format."""
+    """Read named file requirements with no corresponding format filter."""
     text = _QUOTED.sub(" ", _file_format_text(query))
-    return sorted(
-        {
-            value.upper()
-            for match in _OTHER_FORMAT.finditer(text)
-            if (value := match[match.lastgroup]).upper() not in FORMATS
-            and (value.isupper() or value.upper() in _OTHER_KNOWN_FORMATS)
-            and value.upper() not in _FORMAT_ALIASES
-        }
+    names = (
+        set(_other_format_names(text)) - set(FORMATS) - _FORMAT_ALIASES.keys()
     )
+    if _ARCHIVE_FORMAT.search(text) and "ZIP" not in stated_formats(text):
+        names.add("壓縮檔")
+    return sorted(names)
 
 
 def stated_format_edit(query, *, include_standard=False):
@@ -1060,14 +1114,16 @@ def stated_format_edit(query, *, include_standard=False):
 
 def mistaken_format_extensions(plan, query):
     """Recognize formats written as extensions by the planner."""
-    if isinstance(plan.extensions, str) or not _NEW_FILE_WORD.search(query):
+    if isinstance(plan.extensions, str):
         return False
     values = set()
     if not isinstance(plan.extensions.include, str):
         values.update(plan.extensions.include.values)
     if not isinstance(plan.extensions.exclude, str):
         values.update(plan.extensions.exclude)
-    mentioned = stated_formats(query)
+    mentioned = set(omitted_file_formats(query))
+    if _NEW_FILE_WORD.search(query):
+        mentioned.update(stated_formats(query))
     aliases = {
         key.lower()
         for key, name in _FORMAT_ALIASES.items()

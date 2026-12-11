@@ -32,7 +32,6 @@ _VALUE_QUESTION = re.compile(
     r"|(?:做|取|求|算|計算|计算|算出|統計|统计)(?:一下)?"
     r"(?:平均|總和|总和|加總|加总|合計|合计|中位數|中位数|最大值|最小值|標準差)"
     r"|(?:平均|加總|加总)起來|(?:列出|找出|標出)(?:哪些)?(?:異常|异常)"
-    r"|直接(?:告訴|告诉|回答|給|给)"
     r"|\bhow\s+(?:much|many)\b"
     r"|\bwhat\s+(?:is|was|were|are)\s+the\s+"
     r"(?:average|mean|total|median|maximum|minimum)\b"

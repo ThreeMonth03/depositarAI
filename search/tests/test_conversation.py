@@ -215,6 +215,15 @@ class CueTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertFalse(cues.read(query).value_question)
 
+    def test_response_wording_alone_does_not_request_dataset_values(self):
+        for query in (
+            "直接給我一份新的菜單",
+            "請直接回答這個幾何題",
+            "直接告訴我怎麼整理書桌",
+        ):
+            with self.subTest(query=query):
+                self.assertFalse(cues.read(query).value_question)
+
     def test_values_inside_one_shown_result_are_read_apart(self):
         # A position or a file name points at one shown result; 這份 names
         # a kind of data, so the reported follow-up stays searchable.
@@ -5705,7 +5714,7 @@ class ConversationHTTPTests(unittest.TestCase):
             with self.subTest(query=query):
                 reply = self.assert_condition_search(query)
                 self.assertIn(
-                    f"{name} 條件目前無法套用", "".join(reply["notices"])
+                    f"未套用的條件：{name}。", "".join(reply["notices"])
                 )
         for query in ("水文資料要某種格式", "我需要指定格式的海浪圖"):
             with self.subTest(query=query):
@@ -5713,6 +5722,47 @@ class ConversationHTTPTests(unittest.TestCase):
                     "clarification_required",
                     self.send(query=query).json()["status"],
                 )
+
+    def test_supported_file_filter_survives_an_unavailable_format(self):
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "unsupported_condition",
+        }
+        result = self.assert_condition_search(
+            "找河岸植生調查，要有 CSV 及 GPX",
+            formats=format_state(["CSV"]),
+        )
+        self.assertIn("未套用的條件：GPX。", "".join(result["notices"]))
+
+    def test_unsupported_format_only_cannot_supply_a_search_topic(self):
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "unsupported_condition",
+        }
+        for state in ({}, {"topic": "水文監測"}):
+            with self.subTest(state=state):
+                self.backend.calls.clear()
+                result = self.send(query="改成 GPX", state=state).json()
+                self.assertEqual("clarification_required", result["status"])
+                self.assertIsNone(result["search"])
+                self.assertFalse(
+                    any(op == "retrieve" for op, _, _ in self.backend.calls)
+                )
+
+    def test_plural_format_in_a_dataset_request_is_grounded(self):
+        self.backend.plan = {**PLAN, "formats": include("PDF")}
+        self.assert_condition_search(
+            "Which PDFs cover moth surveys?", formats=format_state(["PDF"])
+        )
+
+    def test_container_request_does_not_assume_a_specific_format(self):
+        self.backend.plan = {**PLAN, "formats": include("ZIP")}
+        result = self.assert_condition_search("找林地樣區影像的壓縮檔")
+        self.assertIn("未套用的條件：壓縮檔。", "".join(result["notices"]))
 
     def test_unstated_dates_and_formats_do_not_reach_retrieval(self):
         committed = SearchState(
@@ -6568,6 +6618,86 @@ class CalendarCommitTests(unittest.TestCase):
                 self.assertEqual(
                     self.previous["formats"],
                     value["search"]["applied_conditions"]["formats"],
+                )
+
+    def test_month_clause_and_format_edit_apply_together(self):
+        self.previous["time"] = {"start": "2025", "end": "2025"}
+        self.previous["formats"] = format_state(["CSV"])
+        value, retrieval = self.turn(
+            "期間限定五月到九月，另外換成 PDF",
+            action="refine",
+            topic=None,
+            time_op="set",
+            time={"start": "2025-06", "end": "2025-09"},
+            formats=include("PDF"),
+        )
+        self.assertEqual("ok", value["status"], value)
+        self.assertEqual(
+            [{"start": "2025-05-01", "end": "2025-09-30"}], retrieval
+        )
+        self.assertEqual(
+            format_state(["PDF"]),
+            value["search"]["applied_conditions"]["formats"],
+        )
+        self.assertEqual(self.previous["topic"], value["state"]["topic"])
+
+    def test_month_edit_keeps_the_year_and_other_conditions(self):
+        self.previous["time"] = {"start": "2023", "end": "2023"}
+        self.previous["formats"] = format_state(["PDF"])
+        for query in (
+            "年份不用改，期間限定四月到七月",
+            "改成同年四月到七月，PDF 別改",
+            "改看四月到七月，格式不動",
+        ):
+            with self.subTest(query=query):
+                value, retrieval = self.turn(
+                    query,
+                    action="refine",
+                    topic=None,
+                    time_op="set",
+                    time={"start": "2023-04", "end": "2023-07"},
+                )
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(
+                    [{"start": "2023-04-01", "end": "2023-07-31"}], retrieval
+                )
+                self.assertEqual(
+                    self.previous["formats"], value["state"]["formats"]
+                )
+
+    def test_mixed_month_edit_without_a_year_still_asks(self):
+        value = self.turn(
+            "期間限定五月到九月，另外換成 PDF",
+            action="refine",
+            topic=None,
+            time_op="set",
+            time={"start": "2025-05", "end": "2025-09"},
+            formats=include("PDF"),
+        )
+        self.assert_calendar_question(*value, "時間")
+
+    def test_explicit_year_grounds_seasons_and_shared_month_units(self):
+        self.previous = SearchState().model_dump()
+        for query, months, days in (
+            ("找 2023 年秋季的海岸測量", ("09", "11"), ("01", "30")),
+            ("找 2023 年 2 至 5 月的海岸測量", ("02", "05"), ("01", "31")),
+        ):
+            with self.subTest(query=query):
+                start, end = [f"2023-{month}" for month in months]
+                value, retrieval = self.turn(
+                    query,
+                    time_op="set",
+                    time={"start": start, "end": end},
+                )
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(
+                    [
+                        {
+                            "start": f"{start}-{days[0]}",
+                            "end": f"{end}-{days[1]}",
+                        }
+                    ],
+                    retrieval,
                 )
 
     def test_yearless_month_edits_still_ask_without_one_closed_year(self):
