@@ -7,21 +7,32 @@ import copy
 import dataclasses
 from dataclasses import replace
 import hashlib
+import json
 from pathlib import Path
+import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from search.operations.catalog import client_lease, execution
+from search.operations.catalog import (
+    backend,
+    client_lease,
+    execution,
+    query,
+)
 from search.operations.config import NativePublicEntry
 from search.operations.deployment import composition, tls
 from search.operations.deployment.gateway import bindings
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.release import peer as release_peer
+from search.operations.deployment.release import catalog_records
 from search.operations.deployment.runtime_docker import InferenceError
 from search.operations.shared import private_io
 from search.operations.state import locked_state
+from tests.unit.catalog import test_backend as backend_tests
+from tests.unit.catalog import test_query as query_tests
+from tests.unit.catalog.test_projection import make_bundle
 from tests.unit.deployment.release.compatibility_fixtures import (
     BASELINE,
     historical_module,
@@ -143,6 +154,14 @@ class LoadPeerTests(unittest.TestCase):
         }
 
     def seal(self, *, pointer=None):
+        self.prepared.update(
+            release_project=self.peer.project,
+            release_complete_sha256=execution.digest_record(self.complete),
+            release_lease_sha256=client_lease.lease_digest(self.peer.lease),
+        )
+        self.activation["prepared_sha256"] = execution.digest_record(
+            self.prepared
+        )
         slot = self.peer.project.removeprefix("depositar-ai-")
         records = {
             f"releases/{slot}/started.json": self.identity,
@@ -269,15 +288,15 @@ class LoadPeerTests(unittest.TestCase):
         catalog = SimpleNamespace(context={"plan": plan})
         leases = []
 
-        def catalogs(lease):
-            leases.append(lease)
+        def catalogs(lease, complete):
+            leases.append((lease, complete))
             return catalog
 
         loaded = self.load(catalogs=catalogs)
         self.assertIs(loaded.catalog, catalog)
-        self.assertEqual(leases, [self.peer.lease])
+        self.assertEqual(leases, [(self.peer.lease, self.complete)])
         # A shared catalog keeps the loader's None.
-        self.assertIsNone(self.load(catalogs=lambda lease: None).catalog)
+        self.assertIsNone(self.load(catalogs=lambda *_: None).catalog)
 
     def test_a_peer_catalog_is_rendered_with_its_own_plan(self):
         self.beside["bundle_id"] = "f" * 64
@@ -297,7 +316,7 @@ class LoadPeerTests(unittest.TestCase):
                 identity=self.beside,
                 source_plan={"revision": "fixture"},
                 render=render,
-                catalogs=lambda lease: SimpleNamespace(context={"plan": plan}),
+                catalogs=lambda *_: SimpleNamespace(context={"plan": plan}),
             )
         self.assertEqual(calls, [(self.identity["revision"], plan)])
 
@@ -564,16 +583,17 @@ class PeerCatalogLoaderTests(unittest.TestCase):
             }
 
         @contextmanager
-        def lock(context):
+        def lock(context, *, recheck):
+            assert recheck
             self.locks.append("held")
-            yield
+            yield lambda: None
             self.locks.append("released")
 
         for target, name, value in (
             (release_peer.execution, "load_context", load_context),
             (release_peer.execution, "operation_lock", lock),
             (
-                release_peer.query,
+                query,
                 "read_authority",
                 lambda context: copy.deepcopy(self.authority),
             ),
@@ -600,7 +620,7 @@ class PeerCatalogLoaderTests(unittest.TestCase):
             loader = release_peer.catalogs(
                 self.config, stack, self.docker, self.own
             )
-            return loader(lease or self.lease)
+            return loader(lease or self.lease, {})
 
     def test_own_slot_needs_no_second_catalog(self):
         self.assertIsNone(
@@ -614,7 +634,7 @@ class PeerCatalogLoaderTests(unittest.TestCase):
         with ExitStack() as stack:
             catalog = release_peer.catalogs(
                 self.config, stack, self.docker, self.own
-            )(self.lease)
+            )(self.lease, {})
             self.assertEqual(self.locks, ["held"])
             self.assertEqual(catalog.project, self.lease["catalog_project"])
             self.assertEqual(
@@ -672,6 +692,208 @@ class PeerCatalogLoaderTests(unittest.TestCase):
                 release_peer.PeerError, "^release_peer_catalog_unverified$"
             ):
                 self.load()
+
+
+class SealedRecipeTests(unittest.TestCase):
+    def setUp(self):
+        prepared = backend_tests.CatalogBackendTests()
+        prepared.setUp()
+        self.addCleanup(prepared.doCleanups)
+        self.config = prepared.config
+        self.repo = prepared.root / "operator"
+        subprocess.run(
+            [
+                "git",
+                "clone",
+                "--quiet",
+                "--shared",
+                str(backend_tests.ROOT),
+                str(self.repo),
+            ],
+            check=True,
+        )
+        self.runner = catalog_records.commands.default_runner(self.repo)
+        revision = catalog_records.require_clean_revision(
+            self.repo, runner=self.runner
+        )
+        cache = self.config.state_root / "cache"
+        cache.mkdir(mode=0o700)
+        bundle = make_bundle(cache, count=2)
+        prepared.bundle = {
+            "bundle_path": str(
+                cache / "bundles" / ("sha256-" + bundle.bundle_id)
+            ),
+            "manifest_sha256": bundle.manifest_sha256,
+        }
+        self.plan = prepared.prepare(revision=revision)
+        self.path = Path(self.plan["work_root"])
+        self.child_fixture = prepared.root / "fixture.json"
+        self.seal_query(bundle)
+
+    def seal_query(self, bundle):
+        fixture = query_tests.CatalogQueryTests
+        fixture.setUpClass()
+        self.addCleanup(fixture.tearDownClass)
+        producer = fixture()
+        producer.setUp()
+        self.addCleanup(producer.doCleanups)
+        producer.bundle = bundle
+        producer.client = query_tests.QueryClient(bundle)
+        producer.context.update(
+            root=self.path,
+            data=Path(self.plan["data_root"]),
+            plan=self.plan,
+            compose=execution.read_record(self.path, "compose.json"),
+            bundle=bundle,
+        )
+        producer.source_mock.return_value = self.plan["revision"]
+        producer.runtime.update(execution.catalog_identity(producer.context))
+        producer.gate.update(
+            **execution.catalog_identity(producer.context),
+            runtime_sha256=execution.digest_record(producer.runtime),
+            after_state_sha256=query.projection.complete_state_digest(bundle),
+        )
+        self.snapshot = self.runtime_snapshot(producer)
+        evidence = (producer.gate, producer.runtime, {})
+        with mock.patch.object(
+            query.vectors, "read_complete_evidence", return_value=evidence
+        ):
+            producer.provision()
+            self.authority = query.read_authority(producer.context)
+        self.lease = {
+            **self.authority["catalog_identity"],
+            "revision": self.plan["revision"],
+        }
+        self.complete = {
+            "query_authority_sha256": execution.digest_record(self.authority)
+        }
+        self.live = {
+            "evidence": evidence,
+            "accounts": producer.client.access.values,
+            "password": producer.client.access.password,
+            "change_vector": False,
+        }
+
+    def runtime_snapshot(self, producer):
+        name = self.plan["project"] + "_search_backend"
+        for row in producer.containers:
+            networks = row["NetworkSettings"]["Networks"]
+            networks[name] = networks.pop(next(iter(networks)))
+        return producer.proof, producer.containers, producer.network
+
+    def run_recipe(self, argv, *, timeout, input_text=None):
+        if argv[0] == "git":
+            return self.runner(argv, timeout=timeout)
+        self.child_fixture.write_text(json.dumps(self.live))
+        # Supply only the fake live services to the separate recipe process.
+        # It uses real Git, preparation verification and query readers.
+        argv = list(argv)
+        fixture = f"""
+from unittest.mock import Mock
+from tests.unit.catalog.test_query import QueryClient
+from search.planning import index_filters
+
+fake = json.loads(Path({str(self.child_fixture)!r}).read_text())
+bundle = CatalogBundle.load(
+    Path(plan["bundle_path"]),
+    expected_manifest_sha256=plan["manifest_sha256"],
+)
+client = QueryClient(bundle)
+client.access.values = fake["accounts"]
+client.access.password = fake["password"]
+if fake["change_vector"]:
+    entry = client.projection.rows[0]["_source"]
+    entry[index_filters.VECTOR_PATH][0]["vector"][0] = 2.0
+execution._verify_embedding = Mock()
+query.vectors.read_complete_evidence = Mock(return_value=fake["evidence"])
+query._authority_client = Mock(return_value=client)
+inference._model_plan = Mock(return_value={{"api": {{}}, "reranker": {{}}}})
+"""
+        marker = 'plan = request["plan"]'
+        argv[-2] = argv[-2].replace(marker, marker + "\n" + fixture)
+        return self.runner(argv, timeout=timeout, input_text=input_text)
+
+    def load(self, stack):
+        own = {
+            "plan": {"project": "another"},
+            "repo": self.repo,
+            "runner": self.run_recipe,
+        }
+        with (
+            mock.patch.object(
+                execution,
+                "load_context",
+                side_effect=backend.IncompatibleCatalog,
+            ),
+        ):
+            stack.enter_context(
+                mock.patch.object(execution, "load_images", return_value={})
+            )
+            loader = release_peer.catalogs(self.config, stack, Docker([]), own)
+            return loader(self.lease, self.complete)
+
+    def test_older_projection_authority_and_live_scan_survive_operator_bump(
+        self,
+    ):
+        with (
+            ExitStack() as stack,
+            mock.patch.object(query.index_filters, "VERSION", "fixture-v9"),
+        ):
+            peer = self.load(stack)
+            self.assertEqual(peer.authority, self.authority)
+            self.assertEqual(
+                catalog_records.verify_authority(
+                    peer.context, observe_runtime=lambda _: self.snapshot
+                ),
+                self.authority,
+            )
+            peer.recheck()
+            with (
+                self.assertRaises(BlockingIOError),
+                execution.operation_lock(peer.context),
+            ):
+                self.fail("peer lock was released")
+            secret = self.path / "query-access" / query.access.SECRET_NAME
+            secret.write_bytes(b"a" * 64 + b"\n")
+            with self.assertRaisesRegex(
+                release_peer.PeerError, "^release_peer_catalog_changed$"
+            ):
+                peer.recheck()
+            source = peer.context["recipe"]
+        self.assertFalse(source.exists())
+
+    def test_changed_live_vector_is_refused(self):
+        with ExitStack() as stack:
+            peer = self.load(stack)
+            self.live["change_vector"] = True
+            with self.assertRaises(ValueError):
+                catalog_records.verify_authority(
+                    peer.context, observe_runtime=lambda _: self.snapshot
+                )
+
+    def test_target_is_rejected_when_its_model_is_missing_from_release_mount(
+        self,
+    ):
+        with ExitStack() as stack:
+            peer = self.load(stack)
+            peer.context["verify_release_models"] = True
+            with self.assertRaises(ValueError):
+                catalog_records.verify_authority(
+                    peer.context, observe_runtime=lambda _: self.snapshot
+                )
+
+    def test_removing_required_source_from_plan_and_slot_is_refused(self):
+        source = "scripts/bootstrap-catalog.sh"
+        self.plan["source_sha256"].pop(source)
+        (Path(self.plan["tooling_root"]) / source).unlink()
+        execution.write_record(self.path, "plan.json", self.plan, replace=True)
+        with (
+            ExitStack() as stack,
+            self.assertRaisesRegex(
+                release_peer.PeerError, "^release_peer_catalog_unverified$"
+            ),
+        ):
+            self.load(stack)
 
 
 if __name__ == "__main__":

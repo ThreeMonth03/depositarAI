@@ -1194,12 +1194,12 @@ class PrivateReleaseTests(unittest.TestCase):
 
         def load(*args, catalogs, **kwargs):
             return SimpleNamespace(
-                catalog=catalogs(a.authority),
+                catalog=catalogs(a.authority, {}),
                 compose=self.values["compose"],
                 release_proof=self.proof,
             )
 
-        def catalog(_config, stack, _docker, _own, _lease):
+        def catalog(_config, stack, _docker, _own, _lease, _complete):
             stack.enter_context(release.execution.operation_lock(a.context))
             return a
 

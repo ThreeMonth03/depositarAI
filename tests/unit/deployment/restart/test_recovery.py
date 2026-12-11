@@ -661,7 +661,7 @@ class RuntimeRecoveryTests(unittest.TestCase):
             mock.patch.object(owner, name, side_effect=effect).start()
         self.addCleanup(mock.patch.stopall)
 
-    def verify_authority(self, context, *, observe_runtime):
+    def verify_authority(self, context, *, observe_runtime, **_options):
         observe_runtime()
         return self.authority
 
@@ -699,7 +699,7 @@ class RuntimeRecoveryTests(unittest.TestCase):
                 self.docker = "runtime-docker"
                 fixture.events.append(("host", kwargs["gateway_id"], peer))
 
-            def verify_peer_authority(self):
+            def verify_peer_authority(self, **_options):
                 pass
 
             def verify_gpu_ownership(self, config, runner):
@@ -1230,7 +1230,7 @@ class FailureTests(RuntimeRecoveryTests):
     def test_a_runtime_change_during_checks_is_not_retried(self):
         observed = []
 
-        def changed(context, *, observe_runtime):
+        def changed(context, *, observe_runtime, **_options):
             observe_runtime()
             if not observed:
                 observed.append(True)

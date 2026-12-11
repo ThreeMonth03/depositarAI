@@ -154,14 +154,17 @@ def recover_switch(
         )
         deadline = time.monotonic() + activation.TOTAL_SECONDS
         _require(bindings.JOURNAL in os.listdir(store.fd), "journal_required")
-        with switch.check(switch.SwitchCheck.CATALOG), ExitStack() as locks:
-            context = execution.load_context(
+        with (
+            switch.check(switch.SwitchCheck.CATALOG),
+            release_peer.routing_catalog(
                 config,
+                store,
                 catalog_plan,
+                lambda: target_release(store, action),
                 repo_root=Path(repo_root),
                 runner=catalog_runner,
-            )
-            locks.enter_context(execution.operation_lock(context))
+            ) as context,
+        ):
             return _Recovery(
                 config,
                 store,
@@ -1043,7 +1046,7 @@ class _Recovery(switch._Switch):
             (built, proof),
             (gateway_id, mode, host, other),
         )
-        with switch.check(switch.SwitchCheck.ACCEPTANCE):
+        with self._accepting_route(docker_runner):
             self._routed(identity)
             acceptance = self._acceptance(
                 state,

@@ -146,7 +146,7 @@ class SwitchRecoveryTests(unittest.TestCase):
                 self.gateway_id = kwargs.get("gateway_id")
                 fixture.hosts.append((self.gateway_id, kwargs.get("peer")))
 
-            def verify_peer_authority(self):
+            def verify_peer_authority(self, **_options):
                 pass
 
             def verify_gpu_ownership(self, config, runner):
@@ -872,8 +872,11 @@ class SwitchRecoveryTests(unittest.TestCase):
             self.fail_phase = "candidate-t"
             self.interrupt()
         elif step == "routed":
-            self.http.side_effect = self.failed_probe
-            self.interrupt("gateway_probe_runtime_failed")
+            self.http.side_effect = KeyboardInterrupt
+            with self.assertRaises(KeyboardInterrupt):
+                switch_tests.GatewaySwitchTests.switch(self)
+            self.http.side_effect = self.probe
+            self.events.clear()
         else:
             with mock.patch.object(
                 activation, "_pointer", side_effect=ValueError
@@ -1119,12 +1122,13 @@ class SwitchRecoveryTests(unittest.TestCase):
         self.assertEqual(
             ("gateway_probe_runtime_failed",), raised.exception.args
         )
-        # A serves on a new gateway; B waits without its attempt.
-        self.assertEqual({STARTED[1]: True}, self.containers)
+        # The failed attempt keeps the journal and withdraws its route.
+        self.assertEqual({STARTED[1]: False}, self.containers)
+        self.assertEqual(self.pointer, self.record("active.json"))
         self.http.side_effect = self.probe
         del self.events[:], self.loaded[:]
-        journal = self.resumed(STARTED[2], ["stop", "rm", "up"])
-        self.assertEqual([(A_RELEASE, True)], self.loaded)
+        journal = self.resumed(STARTED[2], ["rm-force", "up"])
+        self.assertEqual([(A_RELEASE, False)], self.loaded)
         self.assertEqual(
             ["recovery-1", "recovery-2"],
             sorted(

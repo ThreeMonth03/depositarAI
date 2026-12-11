@@ -314,7 +314,7 @@ class GatewaySwitchFixture:
             proof = {"container_ids": {"web-nginx": gateway_id}}
         return SimpleNamespace(
             observe=lambda: None,
-            verify_peer_authority=lambda: None,
+            verify_peer_authority=lambda **_options: None,
             verify_gpu_ownership=self.gpu_mount_check,
             last=({}, proof),
         )

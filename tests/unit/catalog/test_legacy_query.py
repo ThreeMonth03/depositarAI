@@ -151,7 +151,9 @@ class LegacyQueryTests(unittest.TestCase):
             ),
             patch.object(execution, "verify_image"),
             patch.object(
-                execution, "operation_lock", return_value=nullcontext()
+                execution,
+                "operation_lock",
+                return_value=nullcontext(lambda: None),
             ),
             patch.object(
                 connection, "materials", return_value=("fixture", b"ca")
@@ -171,7 +173,7 @@ class LegacyQueryTests(unittest.TestCase):
                 stack,
                 docker,
                 {**context, "plan": {"project": "direct-catalog"}},
-            )(lease)
+            )(lease, {})
             self.assertEqual(verified, catalog.authority)
             self.assertNotIn("catalog_revision", verified["catalog_identity"])
             for missing in (
@@ -181,7 +183,7 @@ class LegacyQueryTests(unittest.TestCase):
                 backup = root / "removed-receipt.json"
                 missing.rename(backup)
                 with self.assertRaisesRegex(
-                    ValueError, "completion_evidence_missing"
+                    peer.PeerError, "^release_peer_catalog_changed$"
                 ):
                     catalog.recheck()
                 backup.rename(missing)

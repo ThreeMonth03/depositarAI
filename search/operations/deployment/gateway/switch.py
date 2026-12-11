@@ -42,7 +42,7 @@ import subprocess
 import time
 import uuid
 
-from search.operations.catalog import execution, query
+from search.operations.catalog import execution
 from search.catalog.errors import CatalogError
 from search.operations.config import ProductConfig, ProductStorageError
 from search.operations.deployment import (
@@ -65,6 +65,7 @@ from search.operations.deployment.images import build as image_build
 from search.operations.lifecycle_errors import ProductLifecycleError
 from search.operations.model_integrity import ModelIntegrityError
 from search.operations.deployment.release import controller as release
+from search.operations.deployment.release import catalog_records
 from search.operations.deployment.release import peer as release_peer
 from search.operations.deployment.teardown import DRAIN_SECONDS
 from search.operations.shared import network_pool, phase_timer, private_io
@@ -414,34 +415,37 @@ def switch_gateway(
             source_runner,
             operator_revision=revision,
         )
-    with check(SwitchCheck.CATALOG):
-        context = execution.load_context(
+    with (
+        check(SwitchCheck.CATALOG),
+        release_peer.routing_catalog(
             config,
+            store,
             catalog_plan,
+            lambda: standby,
             repo_root=Path(repo_root),
             runner=catalog_runner,
-        )
+        ) as context,
+    ):
         if target_revision != revision:
             context = {**context, "client_revision": target_revision}
-        with execution.operation_lock(context):
-            return _Switch(
-                config,
-                store,
-                target_revision,
-                context,
-                Path(repo_root),
-                prepared,
-                pointer,
-                deadline,
-                source_runner,
-                operator_revision=revision,
-            ).run(
-                docker_runner,
-                gpu_runner,
-                probe_runtime.verify_gateway_from_image
-                if http_probe is None
-                else http_probe,
-            )
+        return _Switch(
+            config,
+            store,
+            target_revision,
+            context,
+            Path(repo_root),
+            prepared,
+            pointer,
+            deadline,
+            source_runner,
+            operator_revision=revision,
+        ).run(
+            docker_runner,
+            gpu_runner,
+            probe_runtime.verify_gateway_from_image
+            if http_probe is None
+            else http_probe,
+        )
 
 
 def _prepared_target(
@@ -871,11 +875,15 @@ class _Switch:
         host = host_for(built)
         host.lease = self.lease
         _same(
-            query.verify_authority(self.context, observe_runtime=host.observe),
+            catalog_records.verify_authority(
+                self.context,
+                observe_runtime=host.observe,
+                deadline=self.deadline,
+            ),
             auth.catalog,
             "authority_changed",
         )
-        host.verify_peer_authority()
+        host.verify_peer_authority(deadline=self.deadline)
         with check(SwitchCheck.PUBLIC_ENTRY):
             if native_gateway is not None:
                 activation.verify_public_generations(
@@ -980,7 +988,7 @@ class _Switch:
                 routed_peer.ingress_id,
                 private_network_id=routed_peer.private_network_id,
             )
-        with check(SwitchCheck.ACCEPTANCE):
+        with self._accepting_route(docker_runner):
             routed_proof = self._routed(identity)
             acceptance = self._acceptance(
                 state,
@@ -1161,6 +1169,23 @@ class _Switch:
             },
         )
         return created["proof"]
+
+    @contextmanager
+    def _accepting_route(self, docker_runner):
+        """Withdraw a rejected route and retain its recovery journal."""
+        with check(SwitchCheck.ACCEPTANCE):
+            try:
+                yield
+            except Exception:
+                proof = self.activation_records["created.json"]["proof"]
+                gateway_id = proof["container_ids"][gateway_runtime.ROLE]
+                # The acceptance client may already have exhausted its budget.
+                with check(SwitchCheck.STOP), ExitStack() as transport:
+                    docker, _verify = activation._docker_client(
+                        transport, docker_runner, time.monotonic() + 15, 1
+                    )
+                    teardown.drain_gateway(docker, gateway_id)
+                raise
 
     def _acceptance(
         self, state, runtime, auth, identity, routed, check, gpu_runner, probe
@@ -1386,7 +1411,7 @@ class _Switch:
         """
         config, store = self.config, self.store
         _same(
-            query.read_authority(self.context),
+            catalog_records.read_authority(self.context),
             auth.catalog,
             "authority_changed",
         )

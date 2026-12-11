@@ -478,7 +478,11 @@ class GatewayActivationTests(unittest.TestCase):
         patches = (
             (activation.gateway, "read_prepared_gateway", self.prepared),
             (activation.execution, "load_context", self.context),
-            (activation.execution, "operation_lock", nullcontext()),
+            (
+                activation.execution,
+                "operation_lock",
+                nullcontext(lambda: None),
+            ),
             (activation.query, "read_authority", self.authority),
             (activation.credentials, "read_api_key_authority", self.key),
             (
@@ -589,7 +593,7 @@ class GatewayActivationTests(unittest.TestCase):
             else ([], set())
         )
 
-    def query(self, context, *, observe_runtime):
+    def query(self, context, *, observe_runtime, **_options):
         observe_runtime()
         observe_runtime()
         return self.authority

@@ -719,8 +719,9 @@ $cli switch-gateway
 - `start-release` 讀取目前路由中的舊版本自己的封存紀錄，兩個版本的 API 一起核對；
   舊版本、gateway 與其啟用時的紀錄須完全不變，新版本只登記自己的網路。兩者須共用
   推論服務，否則回報 `release_peer_inference_not_shared`。catalog 可以不同：新版本
-  使用新的 catalog slot 時，舊版本的 catalog 依它自己的封存紀錄核對；這個版本無法
-  核對時回報 `release_peer_catalog_unverified`，與紀錄不符時回報
+  使用新的 catalog slot 時，舊版本可繼續使用自己的 CPU embedding 模型和索引。
+  舊 slot 依自己的封存計畫、bundle、映像、查詢權限、lease 與操作鎖核對。
+  讀取或驗證失敗時回報 `release_peer_catalog_unverified`，執行中發現紀錄變動時回報
   `release_peer_catalog_changed`。新版本改了 release 或 gateway 的容器設定時回報
   `release_peer_profile_incompatible`。這些情況改用下方的停機順序。
 - `prepare-gateway` 把新版本的入口設定寫到 `gateway-standby/`，不碰正在路由的
@@ -738,7 +739,7 @@ $cli switch-gateway
 
 - 新版本啟動與驗收期間，舊版本的搜尋與新版本的驗收共用模型，回應會暫時變慢。
 - 回退期間以並行部署的反向切換為主要回退方式。待命 release 和它使用的 catalog
-  slot 都須持續執行。從支援兩種 catalog 配方的新版 clean checkout，用相容的
+  slot 都須持續執行。從支援封存驗證的新版 clean checkout，用相容的
   產品設定執行 `$cli switch-gateway`。
   checkout 的 Git 歷史須包含待命 release 的 commit。
   指令依待命版本的封存紀錄核對映像、catalog lease、查詢證明和 gateway 綁定，
@@ -751,9 +752,15 @@ $cli switch-gateway
   `release_peer_profile_incompatible`；這次改用停機順序。舊版本沒有
   `switch-gateway` 時，回退也用停機順序。
 
-首次更換 Fess 與直接建置配方時，依[停機更新版本](#release-downtime-upgrade)
-安排維護，保留原始 checkout、設定、封存與仍執行的舊 catalog。上述快速回退
-適用於兩個 release 都仍在運行、已就緒且入口契約相容的窗口。
+直接建置的 catalog 更換配方或 CPU embedding 模型時，可依下方步驟先建置新 slot，
+再用上述流程並排啟動和切換。兩個 slot 都須就緒、封存可驗證，且入口、模型掛載和
+共用推論須相容。GPU scope、planner 或 reranker 模型變更走[停機更新順序](#release-downtime-upgrade)。
+若兩套 GPU 模型能同時容納，仍須另行驗證共存流程，因為目前的並排指令共用同一套推論。
+首次從 Fess 換到直接建置、或封存與共用設定無法通過核對時，使用同一停機順序。
+正向及反向切換都會在導流前核對目標版本的模型、線上向量和投影。若導流後驗收
+失敗，切換會停止未通過驗收的 gateway，保留最近驗收通過的 `active.json` 和
+journal。用 `switch-gateway --resume` 重試目標，或用 `--abort` 恢復原路由。
+主機重啟後，`recover-runtime` 會拒絕仍有待命 release 綁定不同 catalog 的狀態。
 
 <a id="failed-release-cleanup"></a>
 
@@ -1211,10 +1218,9 @@ API 啟動時預載依 manifest 驗證的 facet 中繼資料。`/readyz` 同時�
   `prepare-query`。這時還沒有 release 連上新的 slot，所以 `prepare-query` 可以通過。
   現役 release 連著的 slot 會被 `prepare-query` 以
   `catalog_runtime_network_peers_changed` 拒絕；只改程式時本來就不需要重跑它。
-- 新版本須能核對舊版本的 catalog 才能在它旁邊啟動。新版本改了 catalog 的產生來源
-  時無法核對，`start-release` 在啟動任何服務之前回報
-  `release_peer_catalog_unverified`；這時 `build-images` 之後改用上方的停機順序，
-  先通過 `preflight-update`，再停用公開入口並執行 `stop-gateway --for-update`。
+- 更換配方後保留舊版 checkout 和模型素材，直到回退期結束。回退期內每日 refresh
+  會暫停。結束回退期後，refresh 預檢要求 checkout 的 commit 與目前路由的 release
+  相同，並要求候選 bundle 與路由一致。切回舊版時也依實際路由選擇 checkout。
 - 新的 catalog slot 開好後，舊 slot 的容器在回滾窗口內繼續執行、
   占用記憶體；切換後兩個 catalog 同時執行到舊 slot 停止。`switch-gateway` 或
   `activate-gateway` 成功、舊版本已停止（切換後以 `--end-rollback` 結束回退期），

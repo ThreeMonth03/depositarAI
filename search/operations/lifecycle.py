@@ -99,7 +99,14 @@ def _require_revision(source_revision, repo_root):
 
 @phase_timer.timed("catalog_compatibility")
 def _compatible_candidate(
-    candidate, source_revision, code, outcome, *, repo_root, runner
+    candidate,
+    source_revision,
+    code,
+    outcome,
+    *,
+    repo_root,
+    runner,
+    sealed_switch_target=False,
 ):
     """Accept metadata staged by another revision when no catalog-producing
     input changed.
@@ -111,7 +118,10 @@ def _compatible_candidate(
     staged = candidate["source_revision"]
     if staged == source_revision:
         return None
-    from search.operations.catalog.backend import validate_compatibility
+    from search.operations.catalog.backend import (
+        IncompatibleCatalog,
+        validate_compatibility,
+    )
 
     try:
         proof = validate_compatibility(
@@ -120,7 +130,11 @@ def _compatible_candidate(
             revision=source_revision,
             runner=runner,
         )
-    except ValueError:
+    except ValueError as error:
+        if sealed_switch_target and isinstance(error, IncompatibleCatalog):
+            # The switch verifies the original catalog against the target's
+            # completed release under the catalog operation lock.
+            return None
         raise ProductLifecycleError(code) from None
     outcome["candidate_source_revision"] = staged
     return proof
@@ -1126,6 +1140,7 @@ def _routed_catalog(
                 {},
                 repo_root=repo_root,
                 runner=runner,
+                sealed_switch_target=switch_target,
             )
         )
     except (OSError, ValueError, TypeError, KeyError):

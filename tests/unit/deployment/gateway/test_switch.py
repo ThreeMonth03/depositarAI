@@ -19,8 +19,8 @@ import re
 import unittest
 from unittest import mock
 
-from search.operations import cli, config, lifecycle, state
-from search.operations.catalog import execution, projection, query
+from search.operations import cli, config, lifecycle, refresh, state
+from search.operations.catalog import backend, execution, projection, query
 from search.operations.deployment import composition, tls
 from search.operations.deployment import edge_tls
 from search.operations.deployment.gateway import activation, bindings, switch
@@ -224,6 +224,7 @@ class GatewaySwitchTests(unittest.TestCase):
             switch.release_peer, "load", return_value=self.peer
         ).start()
         self.gateway = "routed"
+        self.routed_proof["container_ids"]["web-nginx"] = NEW_GATEWAY
         self.apisix = None
         self.apisix_digest = b""
         self.bff_contract = b"1\n"
@@ -247,7 +248,7 @@ class GatewaySwitchTests(unittest.TestCase):
                 self.gateway_starting = kwargs.get("gateway_starting")
                 fixture.hosts.append((self.routed, kwargs.get("peer")))
 
-            def verify_peer_authority(self):
+            def verify_peer_authority(self, **_options):
                 fixture.peer_checks.append(list(fixture.events))
 
             def verify_gpu_ownership(self, config, runner):
@@ -485,7 +486,11 @@ class GatewaySwitchTests(unittest.TestCase):
         return b""
 
     def outage_phase(self, arguments):
-        if arguments[0] == "stop":
+        if arguments == ["stop", "--time", "2", NEW_GATEWAY]:
+            self.assertEqual(self.gateway, "started")
+            self.gateway = "rejected"
+            phase = "stop-rejected"
+        elif arguments[0] == "stop":
             self.assertEqual(
                 ["stop", "--time", "2", ROUTED_GATEWAY], arguments
             )
@@ -554,12 +559,12 @@ class GatewaySwitchTests(unittest.TestCase):
         }
         return activation_tests.probe_report(identity, options)
 
-    def switch(self):
+    def switch(self, operator_revision=None):
         with locked_state(self.config) as store:
             return switch.switch_gateway(
                 self.config,
                 store,
-                self.revision,
+                operator_revision or self.revision,
                 self.plan,
                 repo_root=self.root,
                 http_probe=self.http,
@@ -714,6 +719,97 @@ class GatewaySwitchTests(unittest.TestCase):
         ):
             switch.require_compatible_boundary(self.config, store, None, guard)
         self.assertEqual(before, self.state_bytes())
+
+    def test_cross_recipe_switch_and_reverse_select_the_target_catalog(self):
+        for reverse, missing_model in (
+            (False, False),
+            (True, False),
+            (True, True),
+        ):
+            with self.subTest(reverse=reverse, missing_model=missing_model):
+                self.doCleanups()
+                self.setUp()
+                operator = self.routed_revision if reverse else self.revision
+                embedding = self.compose["x-depositar-plan"]["embedding"]
+                embedding.update(
+                    model="fixture:old" if reverse else "fixture:new"
+                )
+                gateway = execution.read_record(
+                    self.config.state_root / bindings.STANDBY, "compose.json"
+                )
+                self.reseal_standby(gateway, self.compose)
+                self.target_prepared = execution.read_record(
+                    self.config.state_root / bindings.STANDBY, "prepared.json"
+                )
+                activation.gateway.read_prepared_gateway.return_value = {
+                    **self.target_prepared,
+                    "preparation_reused": True,
+                    "binding": bindings.STANDBY,
+                }
+                if reverse:
+                    self.record_previous_target()
+                    execution.load_context.side_effect = (
+                        backend.IncompatibleCatalog
+                    )
+                records = {
+                    "lease.json": self.lease,
+                    "complete.json": self.completed,
+                    "compose.json": self.compose,
+                }
+                sealed = {**self.context, "sealed_embedding": embedding}
+                with (
+                    mock.patch.object(
+                        switch.release_peer, "_release", return_value=records
+                    ),
+                    mock.patch.object(
+                        switch.catalog_records, "load", return_value=sealed
+                    ) as load,
+                ):
+                    if missing_model:
+                        self.refuse_missing_model(operator)
+                        continue
+                    result = self.switch(operator)
+                self.assertEqual(load.call_count, int(reverse))
+                self.assertEqual(result["revision"], self.revision)
+                with locked_state(self.config) as store:
+                    active = store.read("active.json")
+                facts = dict(
+                    status="active_recorded",
+                    active=active,
+                    standby=None,
+                    releases=["fixture"],
+                    release_slot="fixture",
+                    revision=active["revision"],
+                )
+                self.assertIsNone(refresh.preflight(facts))
+                self.assertEqual(
+                    refresh.preflight({**facts, "revision": "0" * 40}),
+                    "refresh_revision_not_routed",
+                )
+
+    def refuse_missing_model(self, operator):
+        def verify(context, **_options):
+            self.assertTrue(context["verify_release_models"])
+            raise ValueError("fixture old model missing")
+
+        with (
+            mock.patch.object(
+                switch.catalog_records,
+                "verify_authority",
+                side_effect=verify,
+            ),
+            self.assertRaisesRegex(
+                switch.SwitchError, "^gateway_switch_failed$"
+            ),
+        ):
+            self.switch(operator)
+        self.assertEqual("routed", self.gateway)
+        self.assertNotIn(bindings.JOURNAL, self.names())
+        self.http.assert_not_called()
+        self.assertEqual(
+            self.pointer,
+            execution.read_record(self.config.state_root, "active.json"),
+        )
 
     def test_main_and_head_switch_in_both_directions(self):
         historical = historical_module(
@@ -1440,7 +1536,7 @@ class GatewaySwitchTests(unittest.TestCase):
         def load(config, store, docker, pointer, *, catalogs, **kwargs):
             self.assertEqual(self.pointer, pointer)
             self.assertNotIn("stop", self.events)
-            peer_catalog = catalogs(lease)
+            peer_catalog = catalogs(lease, {})
             self.assertEqual(
                 ready["query_receipt_sha256"],
                 peer_catalog.authority["query_receipt_sha256"],
@@ -1553,12 +1649,15 @@ class GatewaySwitchTests(unittest.TestCase):
         self.fail_after_intent("reload")
 
     def test_failed_search_probe_keeps_its_code_and_the_journal(self):
-        """B already serves; the probe's own code points to its receipts."""
+        """A failed probe stops B and keeps the original pointer."""
         self.http.side_effect = switch.probe_runtime.GatewayProbeRuntimeError(
             "gateway_probe_runtime_failed"
         )
         self.refused("gateway_probe_runtime_failed")
-        self.assertIn("reload", self.events)
+        self.assertLess(
+            self.events.index("reload"), self.events.index("stop-rejected")
+        )
+        self.assertEqual("rejected", self.gateway)
         self.assertIn(bindings.JOURNAL, self.names())
         with locked_state(self.config) as store:
             self.assertEqual(self.pointer, store.read("active.json"))

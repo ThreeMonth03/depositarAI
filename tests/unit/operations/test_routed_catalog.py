@@ -88,7 +88,7 @@ class RoutedCatalogTests(unittest.TestCase):
     def release_lease(self, store, release):
         return dict(self.leases[release["release_project"]])
 
-    def routed(self, target):
+    def routed(self, target, *, switch_target=False):
         with locked_state(self.config) as store:
             return lifecycle._routed_catalog(
                 store,
@@ -97,6 +97,7 @@ class RoutedCatalogTests(unittest.TestCase):
                 {},
                 repo_root=Path("/srv/checkout"),
                 runner=None,
+                switch_target=switch_target,
             )
 
     def test_previous_release_routes_its_own_sealed_slot(self):
@@ -158,6 +159,16 @@ class RoutedCatalogTests(unittest.TestCase):
             with self.assertRaisesRegex(
                 ProductLifecycleError, "^product_release_catalog_invalid$"
             ):
+                self.routed(A, switch_target=True)
+        with mock.patch.object(
+            backend,
+            "validate_compatibility",
+            side_effect=backend.IncompatibleCatalog,
+        ):
+            self.assertEqual(
+                self.routed(A, switch_target=True)[0], self.plans[OLD]
+            )
+            with self.assertRaises(ProductLifecycleError):
                 self.routed(A)
 
     # The commands ----------------------------------------------------------

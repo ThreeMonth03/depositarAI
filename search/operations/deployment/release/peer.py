@@ -17,20 +17,22 @@ one release's API, and every host snapshot proves both catalogs.
 
 from __future__ import annotations
 
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import copy
 from dataclasses import dataclass, replace
 import hashlib
 import os
 import re
+import subprocess
 
-from search.operations.catalog import client_lease, execution, query
+from search.operations.catalog import backend, client_lease, execution
 from search.operations.deployment import composition
 from search.operations.deployment.gateway import bindings
 from search.operations.deployment.gateway import preparation as gateway
 from search.operations.deployment.gateway import runtime as gateway_runtime
 from search.operations.deployment.images import authority as image_evidence
 from search.operations.deployment.images import build as image_build
+from search.operations.deployment.release import catalog_records
 from search.operations.deployment.release import runtime as release_runtime
 from search.operations.deployment.runtime_docker import InferenceError
 from search.operations.shared import private_io
@@ -82,6 +84,18 @@ class PeerError(ValueError):
     """Fixed diagnostics; never raw records, Docker output or paths."""
 
 
+CATALOG_ERRORS = (
+    OSError,
+    ValueError,
+    TypeError,
+    KeyError,
+    AttributeError,
+    RecursionError,
+    OverflowError,
+    subprocess.SubprocessError,
+)
+
+
 def _require(condition, code):
     if not condition:
         raise PeerError(code)
@@ -119,20 +133,18 @@ def catalogs(config, stack, docker, context):
     """Return a loader for a peer's catalog when it is not ``context``'s.
 
     The loader returns None for a peer on ``context``'s own slot. Another
-    slot is loaded with ``context``'s checkout and runner, which also
-    requires its recipe to be compatible with this checkout, and ``stack``
-    holds that slot's catalog lock until the caller leaves.
+    slot is verified under its own operation lock, held by ``stack``.
     """
 
-    def load(lease):
+    def load(lease, complete):
         project = lease.get("catalog_project")
         if project == context["plan"]["project"]:
             return None
         try:
-            return _catalog(config, stack, docker, context, lease)
+            return _catalog(config, stack, docker, context, lease, complete)
         except PeerError:
             raise
-        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        except CATALOG_ERRORS:
             raise PeerError("release_peer_catalog_unverified") from None
 
     return load
@@ -141,8 +153,8 @@ def catalogs(config, stack, docker, context):
 def sealed_plan(state_fd, lease):
     """The sealed plan of the catalog slot ``lease`` names.
 
-    Only the slot's own record is read; ``execution.load_context`` must
-    still verify the slot before it is used.
+    Only the slot's own record is read. Its authority must still be verified
+    before it is used.
     """
     project = lease.get("catalog_project")
     match = CATALOG_PROJECT.fullmatch(project if type(project) is str else "")
@@ -170,32 +182,61 @@ def release_lease(store, release):
     return _release(store, release)["lease.json"]
 
 
-def _catalog(config, stack, docker, own, lease):
+def _read_plan(config, lease):
     with ExitStack() as files:
         root = private_io.open_directory(config.state_root)
         files.callback(os.close, root)
-        plan = sealed_plan(root, lease)
-    context = execution.load_context(
-        config, plan, repo_root=own["repo"], runner=own["runner"]
-    )
+        return sealed_plan(root, lease)
+
+
+def _catalog(config, stack, docker, own, lease, complete):
+    plan = _read_plan(config, lease)
+    verify_lock = None
+    try:
+        context = execution.load_context(
+            config, plan, repo_root=own["repo"], runner=own["runner"]
+        )
+    except backend.IncompatibleCatalog:
+        context = catalog_records.load(
+            config,
+            stack,
+            plan,
+            lease,
+            complete,
+            repo_root=own["repo"],
+            runner=own["runner"],
+        )
+        verify_lock = context["verify_lock"]
     _require(
         context["plan"]["project"] == lease["catalog_project"]
         and context["bundle"].bundle_id == lease["bundle_id"]
         and context["plan"]["manifest_sha256"] == lease["manifest_sha256"],
         "release_peer_catalog_unverified",
     )
-    stack.enter_context(execution.operation_lock(context))
-    authority = query.read_authority(context)
+    if verify_lock is None:
+        verify_lock = stack.enter_context(
+            execution.operation_lock(context, recheck=True)
+        )
+    _require(_read_plan(config, lease) == plan, "release_peer_catalog_changed")
+    authority = catalog_records.read_authority(context)
     images = execution.load_images(context)
 
     def recheck():
-        _require(
-            private_io.canonical(query.read_authority(context))
-            == private_io.canonical(authority)
-            and private_io.canonical(execution.load_images(context))
-            == private_io.canonical(images),
-            "release_peer_catalog_changed",
-        )
+        try:
+            verify_lock()
+            unchanged = (
+                private_io.canonical(_read_plan(config, lease))
+                == private_io.canonical(plan)
+                and private_io.canonical(
+                    catalog_records.read_authority(context)
+                )
+                == private_io.canonical(authority)
+                and private_io.canonical(execution.load_images(context))
+                == private_io.canonical(images)
+            )
+        except CATALOG_ERRORS:
+            unchanged = False
+        _require(unchanged, "release_peer_catalog_changed")
 
     return Catalog(
         context=context,
@@ -207,6 +248,46 @@ def _catalog(config, stack, docker, own, lease):
         },
         recheck=recheck,
     )
+
+
+@contextmanager
+def routing_catalog(config, store, plan, read_target, *, repo_root, runner):
+    """Load the exact running catalog of a switch or recovery target."""
+    with ExitStack() as stack:
+        try:
+            context = execution.load_context(
+                config, plan, repo_root=repo_root, runner=runner
+            )
+        except backend.IncompatibleCatalog:
+            try:
+                records = _release(store, read_target())
+                context = catalog_records.load(
+                    config,
+                    stack,
+                    plan,
+                    records["lease.json"],
+                    records["complete.json"],
+                    repo_root=repo_root,
+                    runner=runner,
+                )
+                compose = records["compose.json"]
+                _require(
+                    context["sealed_embedding"]
+                    == compose["x-depositar-plan"]["embedding"]
+                    and compose["services"]["filtered-embedding"]["volumes"]
+                    == [
+                        composition._model_mount(
+                            config, "embedding", "/models"
+                        )
+                    ],
+                    "release_peer_catalog_unverified",
+                )
+                context["verify_release_models"] = True
+            except CATALOG_ERRORS:
+                raise PeerError("release_peer_catalog_unverified") from None
+        else:
+            stack.enter_context(execution.operation_lock(context))
+        yield context
 
 
 @dataclass(frozen=True)
@@ -497,6 +578,10 @@ def _require_profile(config, peer, plans, authority, complete):
     """
     compose = copy.deepcopy(plans["release"])
     plan = compose["x-depositar-plan"]
+    if peer.catalog is not None:
+        embedding = peer.catalog.context.get("sealed_embedding")
+        if embedding is not None:
+            plan["embedding"] = embedding
     # Preserve the sealed layout of releases created before the notice mount.
     if "site_notice" not in peer.compose["x-depositar-plan"] and plan.pop(
         "site_notice", False
@@ -569,7 +654,7 @@ def load(
         store,
         docker,
         pointer,
-        (gateway_compose, prepared.get("gateway_image_proof")),
+        (gateway_compose, prepared),
         routed,
         source_plan=source_plan,
         render=render,
@@ -605,19 +690,12 @@ def load_recorded(
         "release_peer_records_invalid",
     )
     gateway_compose, prepared = binding
-    complete = _release(store, release)["complete.json"]
-    _require(
-        prepared.get("release_project") == release["release_project"]
-        and prepared.get("release_complete_sha256")
-        == execution.digest_record(complete),
-        "release_peer_records_invalid",
-    )
     return _peer(
         config,
         store,
         docker,
         release,
-        (gateway_compose, prepared.get("gateway_image_proof")),
+        (gateway_compose, prepared),
         routed,
         source_plan=source_plan,
         render=render,
@@ -643,9 +721,20 @@ def _peer(
     recorded routed proof, or None for a release without a gateway.
     """
     records = _release(store, pointer)
-    catalog = None if catalogs is None else catalogs(records["lease.json"])
     complete = records["complete.json"]
-    gateway_compose, gateway_proof = gateway
+    gateway_compose, prepared = gateway
+    gateway_proof = prepared.get("gateway_image_proof")
+    _require(
+        prepared.get("release_project") == pointer["release_project"]
+        and prepared.get("release_complete_sha256")
+        == execution.digest_record(complete)
+        and prepared.get("release_lease_sha256")
+        == client_lease.lease_digest(records["lease.json"]),
+        "release_peer_records_invalid",
+    )
+    catalog = (
+        None if catalogs is None else catalogs(records["lease.json"], complete)
+    )
     release_proof = {key: complete[key] for key in RELEASE_PROOF}
     _require(
         routed is None

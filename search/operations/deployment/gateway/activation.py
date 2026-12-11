@@ -35,6 +35,7 @@ from search.operations.deployment import inference
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.public_entry import preflight
 from search.operations.deployment.release import (
+    catalog_records,
     controller as release,
     probe as release_probe,
 )
@@ -673,7 +674,7 @@ def _read_release_authorities(
     ``own_images`` reads the release's own image build instead of the latest
     candidate, for a switch back to the previous release.
     """
-    catalog = query.read_authority(context)
+    catalog = catalog_records.read_authority(context)
     key = credentials.read_api_key_authority(
         credential_config or config, store
     )
@@ -773,7 +774,9 @@ def _open_runtime(
     """Open the private Docker client and seal every image it relies on."""
     models, verify_models = transport.enter_context(
         inference._verified_models(
-            config, deadline=deadline, include_embedding=True
+            config,
+            deadline=deadline,
+            include_embedding=not context.get("verify_release_models", False),
         )
     )
     docker, verify_client = _docker_client(
@@ -853,7 +856,7 @@ def _check_authorities(config, store, context, revision, auth, runtime, built):
     proof = auth.images["images"][gateway_runtime.ROLE]
     docker = runtime.docker
     runtime.verify_models()
-    _same(query.read_authority(context), auth.catalog)
+    _same(catalog_records.read_authority(context), auth.catalog)
     _same(credentials.read_api_key_authority(config, store), auth.key)
     _same(
         image_evidence.read_completed_images(

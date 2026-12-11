@@ -33,6 +33,7 @@ from search.operations.deployment.gateway import bindings
 from search.operations.deployment.images import authority as image_evidence
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.release import (
+    catalog_records,
     peer as release_peer,
     probe as release_probe,
     runtime as release_runtime,
@@ -420,8 +421,8 @@ class _Host:
             own.recheck()
         except release_peer.PeerError as error:
             raise ReleaseError(error.args[0]) from None
-        execution.validate_storage_mounts(
-            execution.require_storage(own.context), rows, context=own.context
+        catalog_records.validate_storage(
+            own.context, execution.require_storage(own.context), rows
         )
         leased = client_lease.validate_leased_runtime(
             own.context["plan"],
@@ -465,7 +466,7 @@ class _Host:
 
         options = {} if deadline is None else {"deadline": deadline}
         _same(
-            query.verify_authority(
+            catalog_records.verify_authority(
                 own.context, observe_runtime=observe, **options
             ),
             own.authority,
@@ -482,9 +483,7 @@ class _Host:
         if self.session_project in groups:
             self._verify_session_store(groups, networks)
         catalog = groups[self.context["plan"]["project"]]
-        execution.validate_storage_mounts(
-            storage_proof, catalog, context=self.context
-        )
+        catalog_records.validate_storage(self.context, storage_proof, catalog)
         catalog_network = networks[
             self.context["plan"]["project"] + "_search_backend"
         ]
