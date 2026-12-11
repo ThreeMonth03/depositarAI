@@ -393,6 +393,24 @@ def waived_time(request):
     )
 
 
+def _unbounded_time_waiver(request):
+    """Resume a committed, unrestricted search after a closed time reply."""
+    state = request.state
+    return bool(
+        state.topic
+        and state.time is None
+        and state.unapplied_time is None
+        and not request.pending
+        and not isinstance(request, ChoiceTurn)
+        and cues.waives_time(request.query)
+        and re.search(
+            r"不知道|不清楚|不確定|不确定|最新|\blatest\b|\bdon['’]t\s+know\b",
+            request.query,
+            re.IGNORECASE,
+        )
+    )
+
+
 def plain_text(request):
     """The text a plain search reads in place of a bare answer.
 
@@ -649,7 +667,12 @@ def _time_omission(request):
 
 def _initial_condition_notice(request, reason, plan=None):
     if reason == "ambiguous_time":
-        if plan is not None and plan.time_op in {"set", "relative", "lunar"}:
+        if (
+            plan is not None
+            and plan.time_op in {"set", "relative", "lunar"}
+            and _initial_explicit_range(request, calendar_text(request.query))
+            is None
+        ):
             return "已依顯示的條件搜尋，未套用無法確定的時間限制。"
         return _time_omission(request)
     if reason == "location_not_supported":
@@ -1786,7 +1809,7 @@ _COMPLEX_REPLACEMENT_TIME = re.compile(
 )
 
 
-def _closed_replacement_period(query, calendar):
+def _closed_replacement_period(query, calendar, *, ignore_rolling=False):
     if calendar.exact:
         return Interval(start=calendar.exact, end=calendar.exact)
     if calendar.english_range:
@@ -1797,7 +1820,7 @@ def _closed_replacement_period(query, calendar):
     if (
         calendar.lunar_date
         or _COMPLEX_REPLACEMENT_TIME.search(text)
-        or relative_literals(text)
+        or (not ignore_rolling and relative_literals(text))
     ):
         return None
     periods = stated_civil_periods(text)
@@ -1805,6 +1828,21 @@ def _closed_replacement_period(query, calendar):
         len(stated_years(text)) == 2 or stated_month_ranges(text)
     ):
         return _civil_bounds(*periods.pop())
+    return None
+
+
+def _initial_explicit_range(request, calendar):
+    """Prefer one explicit range when a first turn also asks for recency."""
+    if calendar.reason or not _initial_topic(request):
+        return None
+    text = without_titles(request.query)
+    rolling = durations(text)
+    if (rolling or has_bare_recent(text)) and relative_literals(
+        text
+    ) == rolling:
+        return _closed_replacement_period(
+            request.query, calendar, ignore_rolling=True
+        )
     return None
 
 
@@ -1900,6 +1938,9 @@ def _check_time(plan, request, inputs, confirmed, response):
     if bounds := confirmed or _pending_half_year(request):
         return _with_confirmed_time(plan, bounds), []
     planning_request, calendar, relative_cues = inputs
+    if interval := _initial_explicit_range(request, calendar):
+        plan = _with_confirmed_time(plan, (interval.start, interval.end))
+        return plan, [_time_omission(request)]
     if carries_time(request.query):
         return _carried_time(plan, request.state), []
     if cues.before_final_time_clear(request.query) is not None and (
@@ -2429,7 +2470,8 @@ async def _plan(
         return response(
             "clarification_required", calendar.message, reason=calendar.reason
         )
-    waived = waived_time(raw)
+    unbounded_waiver = _unbounded_time_waiver(raw)
+    waived = unbounded_waiver or waived_time(raw)
     scope_search = False
     if waived:
         # Skips the scope gate: the closed reply cannot carry an
@@ -2444,7 +2486,11 @@ async def _plan(
             return scoped
         calendar = _followup_calendar(request, calendar)
     found = cues.read(_cue_text(request, waived))
-    plan = None if waived else _explicit_refinement(request, calendar)
+    plan = (
+        _explicit_refinement(request, calendar)
+        if unbounded_waiver or not waived
+        else None
+    )
     inputs = _planning_inputs(
         request,
         calendar,

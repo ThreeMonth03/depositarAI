@@ -6387,6 +6387,108 @@ class ConversationHTTPTests(unittest.TestCase):
         self.assertEqual(value["state"]["time"]["start"], "2025")
         self.assertNotIn("scope", [c[0] for c in self.backend.calls])
 
+    def test_first_turn_prefers_explicit_range_to_rolling_duration(self):
+        bounds = {"start": "2015", "end": "2024"}
+        for years, phrase in ((10, "近十年"), (5, "近五年")):
+            with self.subTest(phrase=phrase):
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": "河川水質監測",
+                    "time_op": "relative",
+                    "relative_time": {
+                        "kind": "relative",
+                        "mode": "rolling",
+                        "unit": "year",
+                        "value": years,
+                        "text": phrase,
+                    },
+                }
+                value = self.send(
+                    query=f"我想研究{phrase}來的河川及水庫水質變化，"
+                    "希望取得長期監測資料，限定在西元2015年至西元2024年間。"
+                ).json()
+                self.assertEqual("ok", value["status"])
+                self.assertEqual(bounds, value["state"]["time"])
+                time = value["search"]["applied_conditions"]["time"]
+                self.assertEqual(
+                    ("2015-01-01", "2024-12-31"), (time["start"], time["end"])
+                )
+                self.assertEqual(
+                    [f"未套用的條件：{phrase}。"], value["notices"]
+                )
+
+    def test_mixed_range_retry_only_names_the_omitted_duration(self):
+        bounds = {"start": "2015", "end": "2024"}
+        backend = PlanSequence(
+            {
+                **PLAN,
+                "action": "clarify",
+                "topic": None,
+                "reason": "ambiguous_time",
+            },
+            {**PLAN, "time_op": "set", "time": bounds},
+        )
+        with self.assertLogs("search.api.conversation.engine", "WARNING"):
+            result = self.run_turn(
+                backend, query="找近五年的氣候資料，限定2015年到2024年"
+            )
+        self.assertEqual("ok", result.status)
+        self.assertEqual(bounds, result.state.time.model_dump())
+        self.assertEqual(["未套用的條件：近五年。"], result.notices)
+
+    def test_followup_waives_time_after_unbounded_search(self):
+        self.backend.plan = {**PLAN, "topic": "氣象資料"}
+        first = self.send(query="找最近的氣象資料").json()
+        self.assertEqual("ok", first["status"])
+        self.assertIsNone(first["state"]["time"])
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "ambiguous_time",
+        }
+        for query in (
+            TIME_WAIVERS[0],
+            "不知道，給我最新的",
+            "隨便，最新的就好",
+            "我不知道",
+        ):
+            with self.subTest(query=query):
+                value = self.send(query=query, state=first["state"]).json()
+                self.assertEqual("ok", value["status"])
+                self.assertEqual(first["state"], value["state"])
+                self.assertNotIn(
+                    "time", value["search"]["applied_conditions"] or {}
+                )
+                self.assertEqual(
+                    [MESSAGES["time_unapplied"]], value["notices"]
+                )
+
+    def test_followup_can_supply_a_range_after_unbounded_search(self):
+        self.backend.plan = {**PLAN, "topic": "氣象資料"}
+        first = self.send(query="找最近的氣象資料").json()
+        self.assertEqual("ok", first["status"])
+        self.assertIsNone(first["state"]["time"])
+        bounds = {"start": "2020", "end": "2024"}
+        self.backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": None,
+            "time_op": "set",
+            "time": bounds,
+        }
+        value = self.send(
+            query="改成2020年到2024年", state=first["state"]
+        ).json()
+        self.assertEqual("ok", value["status"])
+        self.assertEqual("氣象資料", value["state"]["topic"])
+        self.assertEqual(bounds, value["state"]["time"])
+        time = value["search"]["applied_conditions"]["time"]
+        self.assertEqual(
+            ("2020-01-01", "2024-12-31"), (time["start"], time["end"])
+        )
+        self.assertNotIn(MESSAGES["time_unapplied"], value["notices"])
+
     def test_failures_do_not_commit_plan(self):
         for stage, planned in (
             ("scope", False),
