@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from scripts.prepare_search_models import embedding_manifest_paths
 from search.operations.config import GPUConfig
 from search.operations.deployment import composition, inference, runtime_docker
 from search.operations.deployment.images import build as image_build
@@ -491,11 +492,11 @@ class PrivateInferenceTests(unittest.TestCase):
         root = self.config.embedding_model_root
         root.mkdir(mode=0o700)
         blob = root / "blobs" / ("sha256-" + digest)
-        entry = (
-            root
-            / "manifests/registry.ollama.ai/library/fixture-embedding/tiny"
-        )
-        for path, content in ((blob, raw), (entry, manifest)):
+        entries = [
+            (root / relative, manifest)
+            for relative in embedding_manifest_paths(model)
+        ]
+        for path, content in [(blob, raw), *entries]:
             path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
             path.write_bytes(content)
             path.chmod(0o400)

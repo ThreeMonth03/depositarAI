@@ -333,7 +333,13 @@ class IndexBoundaryTests(unittest.TestCase):
             # One request embeds every query text, in order.
             self.assertEqual(vectors, client.embed(["水質", "water quality"]))
             payload = send.call_args.args[2]
-            self.assertEqual(["水質", "water quality"], payload["input"])
+            self.assertEqual(
+                [
+                    "task: search result | query: 水質",
+                    "task: search result | query: water quality",
+                ],
+                payload["input"],
+            )
             self.assertIs(payload["truncate"], False)
             self.assertEqual(payload["options"]["num_gpu"], 0)
         with patch.object(

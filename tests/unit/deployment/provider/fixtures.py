@@ -10,7 +10,8 @@ from types import SimpleNamespace
 import time
 from unittest.mock import Mock, patch
 
-from search.operations.catalog import client_lease
+from search.catalog import embedding
+from search.operations.catalog import client_lease, execution
 from search.operations.deployment import composition
 from search.operations.deployment.candidate import catalog
 from search.operations.deployment.provider import runtime, contract
@@ -26,11 +27,15 @@ from tests.unit.deployment.candidate import test_probe as probe_fixtures
 from .test_contract import records
 
 
-def provider_cpu_images(cpu, models):
+def provider_cpu_images(cpu):
     image = cpu["images"]["web"]
     image["Id"] = "sha256:" + "c" * 64
     cpu["compose"]["services"]["web"]["image"] = image["Id"]
-    cpu["images"]["filtered-embedding"] = copy.deepcopy(models["scope-model"])
+    cpu["images"]["filtered-embedding"].update(
+        Os="linux",
+        Architecture="amd64",
+        RepoDigests=[execution.registry_digest(embedding.IMAGE)],
+    )
     for row in cpu["containers"][1:]:
         role = row["Config"]["Labels"]["com.docker.compose.service"]
         planned = cpu["compose"]["services"][role]
@@ -61,7 +66,7 @@ def provider_fixture(*, shared_sessions=False, session_project=None):
         cpu = cpu_fixtures.evidence()
     models = gpu_fixtures.images()
     models["scope-model"]["Config"]["Cmd"] = ["serve"]
-    provider_cpu_images(cpu, models)
+    provider_cpu_images(cpu)
     cpu["catalog_network"].update(
         Driver="bridge", Scope="local", Ingress=False
     )
@@ -206,10 +211,11 @@ def image_binding_fixture(test, provider, host, docker=None, *, shared=None):
         },
     }
     inspections = {
-        image["Id"]: copy.deepcopy(image)
-        for role, image in host.images.items()
-        if role != "filtered-embedding"
+        image["Id"]: copy.deepcopy(image) for image in host.images.values()
     }
+    inspections[embedding.IMAGE] = inspections[
+        host.images["filtered-embedding"]["Id"]
+    ]
     for role in ("web", "conversation-api"):
         inspections[build.TAGS[role] + host.source_revision] = inspections[
             host.images[role]["Id"]
@@ -297,7 +303,10 @@ def image_binding_fixture(test, provider, host, docker=None, *, shared=None):
         )
     )
     binding = provider._verified_backend_images(
-        config, host.source_root, host.source_revision
+        config,
+        host.source_root,
+        host.source_revision,
+        host.images["filtered-embedding"],
     )
     test.assertEqual(binding.images, host.images)
     test.assertEqual(binding.proof, host.image_proof)
@@ -698,7 +707,7 @@ def _cpu(member, index, models):
         cpu_fixtures, "client_evidence", lambda: copy.deepcopy(member)
     ):
         cpu = cpu_fixtures.evidence()
-    provider_cpu_images(cpu, models)
+    provider_cpu_images(cpu)
     web_image = "sha256:" + identifier(2000 + index)
     cpu["images"]["web"]["Id"] = web_image
     cpu["compose"]["services"]["web"]["image"] = web_image

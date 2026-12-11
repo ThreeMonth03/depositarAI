@@ -410,7 +410,19 @@ class LoadPeerTests(unittest.TestCase):
         self.identity["revision"] = BASELINE
         with mock.patch.object(tls, "certificate_serial", return_value="A1"):
             self.plans = self.use_native_plans(composition)
-            self.seal_native_peer(self.use_native_plans(historical))
+            # The historical renderer imports its model pins at render time.
+            from search.operations.catalog.reuse import (
+                LEGACY_MANIFEST,
+                LEGACY_MODEL,
+            )
+
+            with (
+                mock.patch("search.catalog.embedding.MODEL", LEGACY_MODEL),
+                mock.patch(
+                    "search.catalog.embedding.MODEL_DIGEST", LEGACY_MANIFEST
+                ),
+            ):
+                self.seal_native_peer(self.use_native_plans(historical))
         self.assertEqual(self.peer.compose, self.load().compose)
         self.seal_native_peer(self.use_native_plans_with_receipt())
         historical_peer = historical_module(

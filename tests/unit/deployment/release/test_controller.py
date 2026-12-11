@@ -90,6 +90,9 @@ class Docker:
         return b""
 
     def inspect(self, identifier):
+        embedding = self.fixture.images["filtered-embedding"]
+        if identifier == embedding["Id"]:
+            return copy.deepcopy(embedding)
         return {
             "Id": identifier,
             "Config": {"Cmd": ["fixture"], "Entrypoint": None},
@@ -217,7 +220,11 @@ class PrivateReleaseTests(unittest.TestCase):
             (
                 release.execution,
                 "load_images",
-                {"fixture": {"image_id": "sha256:" + "6" * 64}},
+                {
+                    "ollama-embedding": {
+                        "image_id": self.images["filtered-embedding"]["Id"]
+                    },
+                },
             ),
             (
                 release.composition,

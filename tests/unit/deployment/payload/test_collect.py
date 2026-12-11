@@ -206,11 +206,14 @@ class ProductPackagingTests(unittest.TestCase):
                 }
             else:
                 images[role] = proof
-        images["ollama"] = {
-            "image_id": "sha256:" + "9" * 64,
-            "reference": packaging.composition.OLLAMA_IMAGE,
-            "image_environment_sha256": "e" * 64,
-        }
+        for digit, (role, reference) in zip(
+            "89", package_plan.REGISTRY_IMAGES.items(), strict=True
+        ):
+            images[role] = {
+                "image_id": "sha256:" + digit * 64,
+                "reference": reference,
+                "image_environment_sha256": "e" * 64,
+            }
         metadata_root = Path(self.catalog["bundle_path"])
         metadata_root.mkdir(mode=0o700)
         for name in (*packaging.ARTIFACT_NAMES, packaging.MANIFEST_NAME):
@@ -364,7 +367,7 @@ class ProductPackagingTests(unittest.TestCase):
             {
                 "opensearch-search",
                 "opensearch-hash",
-                "ollama",
+                *package_plan.REGISTRY_IMAGES,
             },
             set(result),
         )
@@ -374,7 +377,8 @@ class ProductPackagingTests(unittest.TestCase):
         )
         self.assertEqual(REVISION, result["opensearch-hash"]["revision"])
         self.assertEqual(
-            packaging.composition.OLLAMA_IMAGE, result["ollama"]["reference"]
+            package_plan.REGISTRY_IMAGES["ollama"],
+            result["ollama"]["reference"],
         )
         self.assertNotIn(str(self.root), str(result))
 

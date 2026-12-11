@@ -12,6 +12,7 @@ import time
 import unittest
 from unittest import mock
 
+from scripts.prepare_search_models import embedding_manifest_paths
 from search.operations import model_cache, model_integrity
 from search.operations.config import GPUConfig, ModelDigests, ProductConfig
 from search.operations.deployment import inference
@@ -91,12 +92,11 @@ class ResidentModelFilesTests(unittest.TestCase):
         manifest = private_io.canonical(
             {"schemaVersion": 2, "config": layers[0], "layers": layers[1:]}
         )
-        self.write(
-            root
-            / "manifests/registry.ollama.ai/library"
-            / name.replace(":", "/"),
-            manifest,
-        )
+        paths = embedding_manifest_paths(name)
+        if root != self.config.embedding_model_root:
+            paths = paths[:1]
+        for relative in paths:
+            self.write(root / relative, manifest)
         return hashlib.sha256(manifest).hexdigest()
 
     def deep(self, *, include_embedding=True):

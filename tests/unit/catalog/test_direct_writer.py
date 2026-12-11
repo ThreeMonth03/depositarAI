@@ -10,12 +10,14 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
+from search.api.retrieval.index import IndexClient
 from search.catalog import embedding
 from search.catalog.index_name import catalog_index, valid_catalog_index
 from search.operations.catalog import (
     chunks,
     projection,
     reuse,
+    schema,
     vectors,
     writer,
 )
@@ -282,13 +284,22 @@ Intents(fd, "a" * 64).intend({"dataset_id": "fixture", "content": ["text"]})
             )
 
     def test_donor_requires_ordered_chunk_equality(self):
-        original = self.bundle.documents[0]["content"]
+        row = self.bundle.documents[0]
+        original = row["content"]
         entry = {
+            "dataset_id": row["dataset_id"],
             "record_sha256": "b" * 64,
             "content_sha256": reuse._content_sha256(original),
         }
-        sources = [{"root": Path("/unused"), "manifest": {"entries": [entry]}}]
+        sources = [
+            {
+                "root": Path("/unused"),
+                "manifest": {"entries": [entry]},
+                "titles": {row["dataset_id"]: row["title"]},
+            }
+        ]
         context = {
+            "bundle": self.bundle,
             "compose": {
                 "services": {
                     "ollama-embedding": {
@@ -296,7 +307,7 @@ Intents(fd, "a" * 64).intend({"dataset_id": "fixture", "content": ["text"]})
                         "environment": {},
                     },
                 }
-            }
+            },
         }
         native = {
             "content": [original],
@@ -307,9 +318,10 @@ Intents(fd, "a" * 64).intend({"dataset_id": "fixture", "content": ["text"]})
             patch.object(reuse, "_load_record", return_value=native),
         ):
             lookup = reuse.donor_lookup(context)
-            self.assertIsNone(lookup("unused", [original[:1], original[1:]]))
+            identifier = row["dataset_id"]
+            self.assertIsNone(lookup(identifier, [original[:1], original[1:]]))
             self.assertEqual(
-                native["content_chunk_vector"], lookup("unused", [original])
+                native["content_chunk_vector"], lookup(identifier, [original])
             )
 
 
@@ -410,7 +422,14 @@ class ContractTests(unittest.TestCase):
     def test_legacy_donor_requires_the_pinned_release_and_document_request(
         self,
     ):
-        profile = reuse._direct_profile({"image": "ollama", "environment": {}})
+        profile = reuse._direct_profile(
+            {
+                "image": "ollama",
+                "environment": {
+                    "DEPOSITAR_EMBEDDING_MODEL": reuse.LEGACY_MODEL
+                },
+            }
+        )
         option = "-Dfess.system.content_chunker.embedding.ollama."
         legacy = {
             **profile,
@@ -424,7 +443,7 @@ class ContractTests(unittest.TestCase):
                     for setting in (
                         "document.prefix=",
                         "query.prefix=",
-                        "model=" + embedding.MODEL,
+                        "model=" + reuse.LEGACY_MODEL,
                         "api.url=http://127.0.0.1:11434",
                     )
                 ),
@@ -461,17 +480,14 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(text, "".join(actual))
             self.assertEqual(lengths, list(map(len, actual)))
 
-    def test_embedding_uses_exact_document_wire_text_and_default_options(self):
+    def test_document_writer_and_query_api_share_embedding_contract(self):
         calls = []
 
         container = "a" * 64
 
-        def runner(argv, *, timeout, input_text):
-            self.assertEqual(["docker", "exec", "-i", container], argv[:4])
-            self.assertIn('"127.0.0.1", 11434', argv[-3])
-            self.assertLessEqual(timeout, 180)
-            calls.append((argv[-2], input_text))
-            body = (
+        def respond(path, payload):
+            calls.append((path, payload))
+            return (
                 {
                     "models": [
                         {
@@ -480,9 +496,16 @@ class ContractTests(unittest.TestCase):
                         }
                     ]
                 }
-                if argv[-2] == "/api/tags"
+                if path == "/api/tags"
                 else {"model": embedding.MODEL, "embeddings": [VECTOR]}
             )
+
+        def runner(argv, *, timeout, input_text):
+            self.assertEqual(["docker", "exec", "-i", container], argv[:4])
+            self.assertIn('"127.0.0.1", 11434', argv[-3])
+            self.assertLessEqual(timeout, 180)
+            payload = json.loads(input_text) if input_text else None
+            body = respond(argv[-2], payload)
             return subprocess.CompletedProcess(argv, 0, json.dumps(body), "")
 
         embed = writer.slot_embedding(
@@ -490,14 +513,41 @@ class ContractTests(unittest.TestCase):
             {"container_ids": {"opensearch-search": container}},
             time.monotonic() + 200,
         )
-        self.assertEqual([VECTOR], list(embed(["原文\n\t x "])))
+        fields = {"dataset_id": "fixture", "title": "水質"}
+        documents = list(
+            writer._writes(
+                [(fields, ["原文\n\t x "])], lambda *_args: None, embed
+            )
+        )
+        vector = documents[0][filters.VECTOR_PATH][0]["vector"]
+        self.assertEqual(VECTOR, vector)
         self.assertEqual("/api/tags", calls[0][0])
         self.assertEqual("/api/embed", calls[1][0])
         self.assertEqual(
             {
-                "input": ["原文\n\t x "],
+                "input": ["title: 水質 | text: 原文\n\t x "],
                 "model": embedding.MODEL,
                 "truncate": True,
+                "options": {"num_gpu": 0, "num_thread": 8},
             },
-            json.loads(calls[1][1]),
+            calls[1][1],
         )
+
+        client = IndexClient.__new__(IndexClient)
+        client.embedding_origin = "http://embedding.example.test"
+        client.embedding_transport = object()
+
+        def send(_transport, url, payload=None):
+            return respond(url.removeprefix(client.embedding_origin), payload)
+
+        with patch.object(client, "json_request", side_effect=send):
+            self.assertEqual([vector], client.embed(["水質"]))
+        self.assertEqual(
+            ["task: search result | query: 水質"], calls[-1][1]["input"]
+        )
+        properties = schema.index_definition()["mappings"]["properties"]
+        vector_mapping = properties[filters.VECTOR_PATH]["properties"][
+            "vector"
+        ]
+        self.assertEqual(768, vector_mapping["dimension"])
+        self.assertEqual(768, len(vector))

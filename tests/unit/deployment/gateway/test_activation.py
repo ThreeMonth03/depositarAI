@@ -456,7 +456,10 @@ class GatewayActivationTests(unittest.TestCase):
             "networks": {},
         }
         self.gpu_images = {
-            "scope-model": self.values["images"]["filtered-embedding"],
+            "scope-model": {
+                **self.values["images"]["filtered-embedding"],
+                "Id": "sha256:" + "6" * 64,
+            },
             "answer-model": {"Id": "sha256:" + "7" * 64},
             "reranker": {"Id": "sha256:" + "8" * 64},
         }
@@ -500,7 +503,13 @@ class GatewayActivationTests(unittest.TestCase):
             (
                 activation.execution,
                 "load_images",
-                {"fixture": {"image_id": "sha256:" + "9" * 64}},
+                {
+                    "ollama-embedding": {
+                        "image_id": self.values["images"][
+                            "filtered-embedding"
+                        ]["Id"]
+                    },
+                },
             ),
             (
                 activation.composition,
@@ -859,13 +868,16 @@ class GatewayActivationTests(unittest.TestCase):
         catalog_images = {
             role: {"image_id": "sha256:" + digit * 64}
             for role, digit in zip(
-                ("ollama-embedding", "opensearch-search"), "79"
+                ("ollama-embedding", "opensearch-search"), "b9"
             )
         }
         activation.execution.load_images.return_value = catalog_images
         for item in catalog_images.values():
             inspections[item["image_id"]] = {"Id": item["image_id"]}
+        embedding = self.values["images"]["filtered-embedding"]
+        inspections[embedding["Id"]] = embedding
         inspections[activation.composition.OLLAMA_IMAGE] = ollama
+        inspections[ollama["Id"]] = ollama
         inspections.update(
             {
                 activation.image_build.TAGS[role] + self.revision: image

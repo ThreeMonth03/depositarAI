@@ -22,7 +22,7 @@ from search.catalog.build import builder, identity
 from search.catalog import embedding as embedding_policy
 from search.catalog.bundle import ARTIFACT_NAMES, MANIFEST_NAME, CatalogBundle
 from search.operations import doctor
-from search.operations.deployment import composition, source_bundle
+from search.operations.deployment import source_bundle
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.payload import archive as image_archive
 from search.operations.deployment.payload import plan as package_plan
@@ -319,6 +319,9 @@ class ProductRestoreTests(unittest.TestCase):
             "manifests/registry.ollama.ai/library/"
             + model.replace(":", "/"): raw
         }
+        if role == "embedding":
+            v2 = prepare_search_models.embedding_manifest_paths(model)[1]
+            inventory[v2] = raw
         inventory.update(
             {"blobs/sha256-" + record(blob)["sha256"]: blob for blob in blobs}
         )
@@ -420,7 +423,7 @@ class ProductRestoreTests(unittest.TestCase):
                 else self.revision
             )
             labels = {"fixture-role": role}
-            if role != "ollama":
+            if role not in package_plan.REGISTRY_IMAGES:
                 labels["org.opencontainers.image.revision"] = revision
             if role in APP_PATHS:
                 labels[source_bundle.LABEL_PREFIX + "sha256"] = digest
@@ -452,8 +455,8 @@ class ProductRestoreTests(unittest.TestCase):
                 "image_environment_sha256": environment_digest,
             }
             images[role].update(
-                {"reference": composition.OLLAMA_IMAGE}
-                if role == "ollama"
+                {"reference": package_plan.REGISTRY_IMAGES[role]}
+                if role in package_plan.REGISTRY_IMAGES
                 else {
                     "revision": revision,
                     "source_sha256": digest,
