@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -135,7 +136,7 @@ class FakeDocker:
                 "Paused": value["paused"],
                 "Restarting": False,
                 "Dead": False,
-                "Health": {"Status": "healthy"},
+                "Health": {"Status": value.get("health", "healthy")},
             },
         }
 
@@ -147,6 +148,7 @@ class FakeDocker:
                 key + "\n"
                 for key, value in rows
                 if value.get("volume") == name
+                and ("--all" in arguments or key in self.running())
             ).encode()
         if arguments[-1].startswith("network="):
             references = {
@@ -308,11 +310,14 @@ class CatalogStopTests(unittest.TestCase):
         patch.object(lifecycle, "revision", return_value=REVISION).start()
         self.fresh()
 
-    def fresh(self):
+    def fresh(self, *, model_digit=None):
         """An initialized state root and an empty Docker host."""
         temporary = tempfile.TemporaryDirectory(prefix="depositar-catalog-")
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
+        digests = (
+            ModelDigests(*([model_digit * 64] * 3)) if model_digit else None
+        )
         self.config = ProductConfig(
             2,
             root / "product",
@@ -320,8 +325,10 @@ class CatalogStopTests(unittest.TestCase):
             root / "embedding-models",
             root / "reranker-models",
             product().gpus,
+            model_digests=digests,
+            model_volume=model_volume_name(digests) if digests else None,
         )
-        with locked_state(self.config, create=True):
+        with locked_state(self.config, create=True, inspect_models=False):
             pass
         self.docker = FakeDocker()
         self.ids = {}
@@ -331,7 +338,7 @@ class CatalogStopTests(unittest.TestCase):
     def write(self, path, value, *, replace=False):
         """Write a private JSON record at a path under the state root."""
         *directories, name = path.split("/")
-        with locked_state(self.config) as store:
+        with locked_state(self.config, inspect_models=False) as store:
             descriptors = [store.fd]
             try:
                 for directory in directories:
@@ -481,7 +488,7 @@ class CatalogStopTests(unittest.TestCase):
             locked_state(self.config) as store,
             teardown._Docker(self.docker) as docker,
             patch.object(local_status, "recorded_activation", return_value={}),
-            patch.object(peer, "release_lease", return_value=lease),
+            patch.object(peer, "_release", return_value={"lease.json": lease}),
             patch.object(
                 lifecycle, "_candidate", return_value=plan
             ) as candidate,
@@ -520,6 +527,127 @@ class CatalogStopTests(unittest.TestCase):
         ):
             lifecycle._check_target_catalog(self.config, store, ".", docker)
         self.assertEqual([], self.docker.calls)
+
+    def cutover_pair(self):
+        from search.operations.catalog import query
+        from search.operations.deployment import cutover_catalog, edge_tls
+
+        self.fresh(model_digit="a")
+        outgoing, docker = self.config, self.docker
+        current = self.slot(ROUTED)
+        plan = {"project": project(ROUTED), "revision": REVISION, **BUNDLE}
+        self.path("inference").mkdir(mode=0o700)
+        gpu = "depositar-ai-inference-" + "d" * 12
+        release_id = docker.container(
+            "depositar-ai-" + RELEASE, "filtered-embedding"
+        )
+        inference_id = docker.container(gpu, "ollama")
+        holders = (current["ollama-embedding"], release_id, inference_id)
+        for identifier in holders:
+            docker.containers[identifier]["volume"] = outgoing.model_volume
+        gpu_network = {"name": gpu + "_inference"}
+        records = {
+            "compose.json": {"networks": {"existing-inference": gpu_network}},
+            "complete.json": {
+                "container_ids": {"filtered-embedding": release_id}
+            },
+        }
+
+        self.fresh(model_digit="b")
+        self.outgoing, self.docker = outgoing, docker
+        incoming = self.slot(OLD, legacy=False)
+        runtime = json.loads(
+            self.path("catalogs", OLD, "runtime.json").read_bytes()
+        )
+        docker.containers[incoming["ollama-embedding"]]["volume"] = (
+            self.config.model_volume
+        )
+        for owner, name, value in (
+            (lifecycle, "_check_outgoing_catalog", (plan, records)),
+            (lifecycle, "_candidate", BUNDLE),
+            (lifecycle, "_index_plan", {**plan, "project": project(OLD)}),
+            (lifecycle, "_sealed_cutover_context", {}),
+            (cutover_catalog, "lock_for_plan", contextlib.nullcontext()),
+            (query, "read_authority", {"runtime": runtime}),
+            (
+                inference,
+                "_recorded_slot_proofs",
+                [SimpleNamespace(container_id=inference_id)],
+            ),
+            (edge_tls, "cutover_generation", None),
+        ):
+            self.enterContext(patch.object(owner, name, return_value=value))
+
+    def model_cutover(self):
+        return lifecycle.preflight_model_cutover(
+            self.outgoing, self.config, docker_runner=self.docker
+        )
+
+    def test_model_cutover_refuses_unhealthy_target_opensearch(self):
+        self.cutover_pair()
+        search = self.ids[OLD]["opensearch-search"]
+        self.docker.containers[search]["health"] = "unhealthy"
+        with self.assertRaisesRegex(
+            policy.RuntimeError, "^catalog_runtime_not_healthy$"
+        ):
+            self.model_cutover()
+
+    def test_model_cutover_names_started_operation_in_either_root(self):
+        outgoing = self.config
+        self.fresh()
+        target = self.config
+        for config, side, command in (
+            (target, "target", "build-images"),
+            (outgoing, "outgoing", "start-inference"),
+        ):
+            with self.subTest(side=side):
+                self.config = config
+                self.write(
+                    "op-" + "c" * 32 + ".json",
+                    {
+                        "schema_version": 1,
+                        "operation": command,
+                        "source_revision": REVISION,
+                        "status": "started",
+                        "active_changed": False,
+                    },
+                )
+                with self.assertRaisesRegex(
+                    ValueError, "product_cutover_operation_started"
+                ) as raised:
+                    lifecycle.preflight_model_cutover(
+                        outgoing, target, docker_runner=self.docker
+                    )
+                report = cli._failure_report(
+                    raised.exception, "preflight-model-cutover"
+                )
+                self.assertEqual(side, report["cutover_state"])
+                self.assertEqual(command, report["interrupted_operation"])
+        self.assertEqual([], self.docker.calls)
+
+    def test_model_cutover_refuses_foreign_holders_of_either_volume(self):
+        self.cutover_pair()
+        foreign = self.docker.container("benchmark", "ollama-embedding")
+        for config in (self.outgoing, self.config):
+            self.docker.containers[foreign]["volume"] = config.model_volume
+            with (
+                self.subTest(volume=config.model_volume),
+                self.assertRaisesRegex(
+                    ValueError, "product_cutover_model_volume_in_use"
+                ),
+            ):
+                self.model_cutover()
+
+    def test_model_cutover_is_ready_with_only_recorded_running_holders(self):
+        self.cutover_pair()
+        foreign = self.docker.container("benchmark", "ollama-embedding")
+        self.docker.containers[foreign].update(
+            volume=self.outgoing.model_volume, status="exited"
+        )
+        report = self.model_cutover()
+        self.assertEqual("model_cutover_ready", report["status"])
+        self.assertIs(report["active_changed"], False)
+        self.assertEqual([], self.docker.stops())
 
     def test_model_volume_cutover_and_rollback_preserve_catalog_slots(self):
         granite = self.config

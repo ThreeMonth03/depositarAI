@@ -2154,6 +2154,8 @@ def _failure_report(error, command):
         if error_code == "legacy_dual_host_state":
             report.update(_legacy_state_diagnostic(error))
     report.update(_retired_public_entry_diagnostic(error, error_code))
+    if error_code == "product_cutover_operation_started":
+        report.update(_cutover_operation_diagnostic(error))
     cause_code = _cause_code(error, error_code, command)
     if cause_code is not None:
         report["cause_code"] = cause_code
@@ -2161,6 +2163,21 @@ def _failure_report(error, command):
         report.update(_switch_diagnostic(error, report.get("error_code")))
     report.update(_release_failure_details(error, command, error_code))
     return report
+
+
+def _cutover_operation_diagnostic(error):
+    from search.operations.state import OPERATIONS
+
+    operation = vars(error).get("interrupted_operation")
+    side = vars(error).get("cutover_state")
+    if (
+        type(operation) is str
+        and operation in OPERATIONS
+        and type(side) is str
+        and side in {"outgoing", "target"}
+    ):
+        return {"interrupted_operation": operation, "cutover_state": side}
+    return {}
 
 
 def _retired_public_entry_diagnostic(error, error_code):

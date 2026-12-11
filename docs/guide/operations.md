@@ -1153,6 +1153,17 @@ product_cli "$embedding_operator_source" "$current_config" preflight-model-cutov
   refresh 和路由驗收，再依新的路由重新選定回退 slot。
 - `product_cutover_target_catalog_unready` 時確認目標 checkout、產品設定和候選 slot，
   補齊建置或查詢權限，並確認 OpenSearch（舊 slot 也包含 Fess）已啟動。
+- `catalog_runtime_not_healthy` 時先查明目標 OpenSearch 的健康檢查結果，等到其
+  狀態為 `healthy` 再重跑預檢。
+- `product_cutover_operation_started` 會以 `cutover_state` 和 `interrupted_operation`
+  指出 state 與命令。用該 state 的設定執行 `status`，依
+  [失敗診斷步驟](#diagnose-operation-failure)對照收據、容器和該命令的完成紀錄。
+  可續跑的 `build-vectors`／`prepare-query` 用原 checkout 和設定續跑。
+  `build-images`、`start-inference` 等沒有收據復原入口的命令，保留證據並由維護者
+  人工釐清容器與狀態後處理收據。確認 `status` 中沒有 `started` 收據再重跑預檢。
+- `product_cutover_model_volume_in_use` 時，對兩個設定的 `model_volume` 分別使用
+  `docker ps --filter "volume=$model_volume"` 查出運行中的容器。核對所屬 state 和
+  slot，從其設定停止切換範圍外的 workload，再重跑預檢。
 - `product_cutover_edge_tls_unready` 時核對現役 origin、入口設定和目標世代。
   以相同材料和參數重新 prepare 目標，並用所屬 state 的 `stop-origin` 清除先前在
   目標留下的啟動紀錄。確認現役 origin 正常後再重跑預檢。
@@ -1196,6 +1207,10 @@ product_cli "$target_source" "$target_config" activate-gateway
 **切換中斷後回復現役。** 保持維護頁，先依兩個 state 的 `status`、封存和容器
 確認最後完成的步驟。清理按下表由上往下，僅執行已有紀錄或啟動痕跡的步驟。
 若有中斷的 `started` 收據，先依[失敗診斷步驟](#diagnose-operation-failure)處理。
+若 `start-inference` 在啟動 GPU 容器後被終止並留下 `started` 收據，該收據會擋住
+`stop-inference` 和 `set-catalog-embedding`。此時需先依上述診斷核對收據和容器，
+由維護者人工復原後再繼續下表。相關的中斷復原工作見
+[#695](https://github.com/ThreeMonth03/depositarAI/issues/695)。
 
 | 中斷位置 | 清理順序 |
 | --- | --- |

@@ -28,6 +28,8 @@ ERROR_CODES = frozenset(
         "product_release_catalog_invalid",
         "product_cutover_requires_separate_roots",
         "product_cutover_pending_candidate",
+        "product_cutover_operation_started",
+        "product_cutover_model_volume_in_use",
         "product_cutover_staged_embedding_running",
         "product_cutover_target_catalog_unready",
         "product_cutover_edge_tls_unready",
@@ -37,3 +39,10 @@ ERROR_CODES = frozenset(
 
 class ProductLifecycleError(ValueError):
     """A product lifecycle invariant failed; ``args[0]`` is a closed code."""
+
+    def __init__(
+        self, code, *, interrupted_operation=None, cutover_state=None
+    ):
+        super().__init__(code)
+        self.interrupted_operation = interrupted_operation
+        self.cutover_state = cutover_state

@@ -128,6 +128,17 @@ def _volume_name(compose, mount):
     return name
 
 
+def require_healthy(state):
+    """Require a running, healthy service from Docker's inspected state."""
+    if (
+        state.get("Running") is not True
+        or state.get("Paused")
+        or state.get("OOMKilled")
+        or state.get("Health", {}).get("Status") != "healthy"
+    ):
+        raise RuntimeError("catalog_runtime_not_healthy")
+
+
 def _validate_execution_profile(row, config, host, state, expected):
     """Prove one core service's resources, health, ports and environment."""
     if (
@@ -159,13 +170,7 @@ def _validate_execution_profile(row, config, host, state, expected):
         != _ulimits(expected.get("ulimits", {}))
     ):
         raise RuntimeError("catalog_runtime_resource_policy_changed")
-    if (
-        state.get("Running") is not True
-        or state.get("Paused")
-        or state.get("OOMKilled")
-        or state.get("Health", {}).get("Status") != "healthy"
-    ):
-        raise RuntimeError("catalog_runtime_not_healthy")
+    require_healthy(state)
     health = config.get("Healthcheck") or {}
     approved = expected["healthcheck"]
     if (
