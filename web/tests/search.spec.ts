@@ -384,15 +384,14 @@ test("a place and distance search displays an unapplied condition", async ({
   await expect(latest(page).getByText("未套用：附近或距離篩選")).toBeVisible();
 });
 
-test("update-date and numeric questions explain the next step", async ({
+test("first-turn update date and numeric questions search with notices", async ({
   page,
 }) => {
   await page.goto("/");
   await ask(page, "找 2024 年最後更新的水質資料");
-  await expect(page.locator(".assistant .message-text").last()).toHaveText(
-    "日期可依資料涵蓋期間篩選。想查哪段期間？",
-  );
-  await expect(page.locator(".result-card")).toHaveCount(0);
+  await expect(latest(page).locator(".result-card").first()).toBeVisible();
+  await expect(caption(page)).toContainText("資料最後更新日期");
+  await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(0);
   await page.getByRole("button", { name: "新搜尋" }).click();
 
   await ask(page, "全台灣平均降雨量是多少毫米？");
@@ -429,11 +428,14 @@ test("short year asks for era; ROC reply resolves the topic and later keeps CSV"
 }) => {
   await page.goto("/");
   await ask(page, "111年的澎湖古蹟資料");
+  await expect(latest(page).locator(".result-card").first()).toBeVisible();
+  await expect(caption(page)).toContainText("紀年未明");
+  await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(0);
+  await ask(page, "改成111年");
   await expect(page.locator(".assistant").last()).toContainText(
     "是民國還是西元？",
   );
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(page.locator(".result-card")).toHaveCount(0);
   await ask(page, "民國111年");
   await expect(page.locator(".results").last()).toContainText("澎湖古蹟");
   await expect(latest(page).locator(".search-topic")).toHaveText(
@@ -463,8 +465,11 @@ test("waived time and a dismissible place exclusion explain the search", async (
 }) => {
   await page.goto("/");
   await ask(page, "找最近的氣候資料");
+  await expect(latest(page).locator(".result-card").first()).toBeVisible();
+  await expect(caption(page)).toContainText("搜尋期間");
+  await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(0);
+  await ask(page, "改成最近");
   await expect(page.locator(".assistant").last()).toContainText("不限時間");
-  await expect(page.locator(".result-card")).toHaveCount(0);
   await ask(page, "隨便，最新的就好");
   await expect(page.locator(".calendar-note").last()).toContainText(
     "未套用時間條件",

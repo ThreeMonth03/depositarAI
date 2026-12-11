@@ -386,7 +386,7 @@ def _written_format_inclusion(clause):
         return None
     return {
         "mode": "all" if match["all"] else "any",
-        "values": stated_formats(match[0]),
+        "values": sorted(stated_formats(match[0])),
     }
 
 
@@ -1394,6 +1394,7 @@ class PlanRequest(TurnRequest):
             "planner_incomplete",
             "planner_invalid_output",
             "planner_incomplete_topic",
+            "planner_initial_condition",
         ]
         | None
     ) = None

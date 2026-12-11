@@ -19,6 +19,7 @@ from search.scope import (
     OllamaScopeClassifier,
     SCOPE_SYSTEM_PROMPT_SHA256,
     _SCOPE_SYSTEM_PROMPT,
+    _SCOPE_RECONSIDERATION_PROMPT,
     scope_schema,
 )
 from search.transport.http import HTTPResponse, UrllibTransport
@@ -132,6 +133,10 @@ class ScopeAdapterTests(unittest.TestCase):
         )
         self.assertIn("not general knowledge", search)
         self.assertIn("Dataset choices are search", search)
+        self.assertIn(
+            "public records or measurements could help",
+            _SCOPE_RECONSIDERATION_PROMPT,
+        )
         self.assertNotIn("end result is not dataset discovery", out_of_scope)
         for task in (
             "chat",
@@ -202,6 +207,57 @@ class ScopeAdapterTests(unittest.TestCase):
         self.assertEqual(
             ["search", "out_of_scope", "unsafe"],
             payload["format"]["properties"]["decision"]["enum"],
+        )
+
+    def test_only_initial_out_of_scope_is_reconsidered(self):
+        for initial, decision in (
+            (False, "out_of_scope"),
+            (True, "search"),
+            (True, "unsafe"),
+            (True, "out_of_scope"),
+        ):
+            with self.subTest(initial=initial, decision=decision):
+                retry = initial and decision == "out_of_scope"
+                transport = FakeTransport(
+                    tags(SCOPE_MODEL, SCOPE_MODEL_DIGEST),
+                    chat(SCOPE_MODEL, json.dumps({"decision": decision})),
+                    tags(SCOPE_MODEL, SCOPE_MODEL_DIGEST),
+                    chat(SCOPE_MODEL, '{"decision":"search"}'),
+                )
+                classifier = OllamaScopeClassifier(transport=transport)
+                self.assertEqual(
+                    "search" if retry else decision,
+                    classifier.classify("銅管回聲", initial_turn=initial),
+                )
+                calls = [
+                    json.loads(row["request"].body)
+                    for row in transport.requests
+                    if row["request"].method == "POST"
+                ]
+                self.assertEqual(2 if retry else 1, len(calls))
+                self.assertEqual(
+                    _SCOPE_SYSTEM_PROMPT, calls[0]["messages"][0]["content"]
+                )
+                if retry:
+                    self.assertEqual(
+                        _SCOPE_RECONSIDERATION_PROMPT,
+                        calls[1]["messages"][0]["content"],
+                    )
+                    self.assertEqual(calls[0]["model"], calls[1]["model"])
+                    self.assertEqual(
+                        calls[0]["messages"][1], calls[1]["messages"][1]
+                    )
+
+    def test_failed_reconsideration_retains_out_of_scope(self):
+        transport = FakeTransport(
+            tags(SCOPE_MODEL, SCOPE_MODEL_DIGEST),
+            chat(SCOPE_MODEL, '{"decision":"out_of_scope"}'),
+            tags(SCOPE_MODEL, SCOPE_MODEL_DIGEST),
+            chat(SCOPE_MODEL, "invalid output"),
+        )
+        classifier = OllamaScopeClassifier(transport=transport)
+        self.assertEqual(
+            "out_of_scope", classifier.classify("銅管回聲", initial_turn=True)
         )
 
     def test_wrong_digest_fails_before_chat(self):

@@ -746,7 +746,7 @@ class WebHTTPTests(unittest.TestCase):
             "reason": "ambiguous_time",
             "clarification": "month",
         }
-        old = "稻作資料的月份還在選"
+        old = "最近的資料"
         self.reference_turn(old, 0, "clarification_required")
         self.assertEqual(old, self.store.get(self.token).pending)
 
@@ -1380,7 +1380,7 @@ class WebHTTPTests(unittest.TestCase):
             "topic": "水質 空氣品質",
             "formats": include("CSV", "PDF"),
         }
-        self.reference_turn("最近的河川水質", 0, "clarification_required")
+        self.reference_turn("最近的資料", 0, "clarification_required")
         reply = self.reference_turn(
             "找 2020 年的水質資料，格式限 CSV；"
             "或者找 2023 年的空氣品質資料，格式限 PDF",
