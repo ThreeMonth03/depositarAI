@@ -119,11 +119,14 @@ class IndexClient:
             self.embedding_transport,
             self.embedding_origin + "/api/embed",
             {
-                "model": embedding.MODEL,
-                "input": [normalize_query(query) for query in queries],
-                "truncate": False,
+                **embedding.request_payload(
+                    [
+                        embedding.QUERY_PREFIX + normalize_query(query)
+                        for query in queries
+                    ],
+                    truncate=False,
+                ),
                 "keep_alive": "5m",
-                "options": {"num_gpu": 0, "num_thread": 8},
             },
         )
         return embedding.decode(data, len(queries))

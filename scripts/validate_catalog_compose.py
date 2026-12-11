@@ -27,8 +27,8 @@ OPENSEARCH_BASE_IMAGE = (
     "c59dd34da6d0c6e0117b8851ded0832f168de9b33e275e62cd3ef3139362d7fc"
 )
 OLLAMA_IMAGE = (
-    "ollama/ollama:0.32.14@sha256:"
-    "9d30908e41144b1f1da89b9d8e33c07e4aeb43ff41a8660241b1686e2cc330ad"
+    "ollama/ollama:0.40.21@sha256:"
+    "8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd"
 )
 OPENSEARCH_IMAGE = "depositar-opensearch-catalog:3.8.0-local"
 PINNED_IMAGE = re.compile(r"^[^\s@]+@sha256:[0-9a-fA-F]{64}$")
@@ -50,7 +50,7 @@ MODEL_ASSIGNMENT = re.compile(
 OLLAMA_MODEL_COMMAND = re.compile(
     r"\bollama\s+(?:create|pull|run)\s+([^\s]+)", re.IGNORECASE
 )
-GRANITE_MODEL = "granite-embedding:278m"
+EMBEDDING_MODEL = "embeddinggemma-2:270m-q8-local"
 NUMERIC_NON_ROOT_USER = re.compile(r"^[1-9][0-9]*:[1-9][0-9]*$")
 OPENSEARCH_HEALTHCHECK = [
     "CMD",
@@ -108,11 +108,12 @@ EXPECTED_ENVIRONMENTS = {
         "OLLAMA_HOST": "127.0.0.1:11434",
         "OLLAMA_MODELS": "/models",
         "OLLAMA_NO_CLOUD": "1",
+        "OLLAMA_NOPRUNE": "1",
         "OLLAMA_NUM_PARALLEL": "1",
         "OLLAMA_MAX_LOADED_MODELS": "1",
         "OLLAMA_MAX_QUEUE": "1",
         "OLLAMA_KEEP_ALIVE": "10m",
-        "DEPOSITAR_EMBEDDING_MODEL": GRANITE_MODEL,
+        "DEPOSITAR_EMBEDDING_MODEL": EMBEDDING_MODEL,
     },
 }
 EXPECTED_VOLUME_PATHS = {
@@ -681,7 +682,7 @@ def assert_exact_tmpfs(
         )
 
 
-def assert_granite_only(services: Mapping[str, Mapping[str, Any]]) -> None:
+def assert_embedding_only(services: Mapping[str, Mapping[str, Any]]) -> None:
     for name in ("ollama-embedding",):
         service = services[name]
         env = environment(service, name)
@@ -689,21 +690,21 @@ def assert_granite_only(services: Mapping[str, Mapping[str, Any]]) -> None:
             normalized_key = key.upper().replace(".", "_").replace("-", "_")
             if normalized_key.endswith(("_MODEL", "_MODEL_NAME")):
                 require(
-                    value == GRANITE_MODEL,
-                    f"{name}: only {GRANITE_MODEL} is allowed",
+                    value == EMBEDDING_MODEL,
+                    f"{name}: only {EMBEDDING_MODEL} is allowed",
                 )
             for model in MODEL_ASSIGNMENT.findall(value):
                 require(
-                    model == GRANITE_MODEL,
-                    f"{name}: only {GRANITE_MODEL} is allowed",
+                    model == EMBEDDING_MODEL,
+                    f"{name}: only {EMBEDDING_MODEL} is allowed",
                 )
         for field in ("command", "entrypoint"):
             for model in OLLAMA_MODEL_COMMAND.findall(
                 command_text(service.get(field))
             ):
                 require(
-                    model == GRANITE_MODEL,
-                    f"{name}: only {GRANITE_MODEL} is allowed",
+                    model == EMBEDDING_MODEL,
+                    f"{name}: only {EMBEDDING_MODEL} is allowed",
                 )
 
 
@@ -878,14 +879,14 @@ def validate(config: Any) -> None:
         "ollama-embedding: exact local healthcheck is required",
     )
 
-    assert_granite_only(typed_services)
+    assert_embedding_only(typed_services)
     rendered = json.dumps(config, sort_keys=True).lower()
     require(
         "gpt-oss" not in rendered and "gpt_oss" not in rendered,
         "GPT-OSS is forbidden",
     )
     require(
-        GRANITE_MODEL in rendered,
+        EMBEDDING_MODEL in rendered,
         "the pinned Granite embedding model is required",
     )
 

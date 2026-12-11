@@ -36,6 +36,11 @@ SLOT = re.compile(r"[0-9a-f]{12}-[0-9a-f]{12}\Z")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 RUN_ID = re.compile(r"[0-9a-f]{32}\Z")
 NATIVE_FIELDS = {"content", "content_chunk_vector", "content_chunk_status"}
+LEGACY_MODEL = "granite-embedding:278m"
+LEGACY_MANIFEST = (
+    "1a37926bf842899cbf90583e3932f3820548716d9d07661ba622199ffe95c552"
+)
+LEGACY_REQUEST = {"truncate": True, "document_prefix": ""}
 # Source digests that bind the old request path to the pinned plugin.
 LEGACY_BUILD_ARGUMENTS = {
     "FESS_BASE_IMAGE": (
@@ -182,18 +187,30 @@ def _discard_temporaries(root):
 
 
 def _direct_profile(ollama):
+    environment = ollama["environment"]
+    legacy = environment.get("DEPOSITAR_EMBEDDING_MODEL") == LEGACY_MODEL
     return {
         "schema_version": 2,
-        "model": embedding.MODEL,
-        "model_manifest_sha256": embedding.MODEL_DIGEST,
+        "model": LEGACY_MODEL if legacy else embedding.MODEL,
+        "model_manifest_sha256": (
+            LEGACY_MANIFEST if legacy else embedding.MODEL_DIGEST
+        ),
         "dimensions": embedding.DIMENSIONS,
         "native_chunk_profile": chunks.PROFILE,
         "boundary_recipe": "fess-15.8.0-temurin-21",
-        "request": {"truncate": True, "document_prefix": ""},
+        "request": (
+            LEGACY_REQUEST
+            if legacy
+            else {
+                "truncate": True,
+                "document_template": embedding.DOCUMENT_TEMPLATE,
+                "query_prefix": embedding.QUERY_PREFIX,
+            }
+        ),
         "embedding_image": ollama["image"],
         "embedding_environment": {
             key: value
-            for key, value in ollama["environment"].items()
+            for key, value in environment.items()
             if key != "OLLAMA_HOST"
         },
     }
@@ -202,7 +219,11 @@ def _direct_profile(ollama):
 def _compatible_profile(target, donor):
     if target == donor:
         return True
-    if target["schema_version"] != 2 or donor["schema_version"] != 1:
+    if (
+        target["schema_version"] != 2
+        or donor["schema_version"] != 1
+        or target["request"] != LEGACY_REQUEST
+    ):
         return False
     if (
         donor["fess_sources"] != LEGACY_SOURCES
@@ -225,7 +246,7 @@ def _compatible_profile(target, donor):
     prefix = "-Dfess.system.content_chunker.embedding.ollama."
     required = {
         prefix + "document.prefix=",
-        prefix + "model=" + embedding.MODEL,
+        prefix + "model=" + LEGACY_MODEL,
         prefix + "api.url=http://127.0.0.1:11434",
         prefix + "query.prefix=",
     }
@@ -248,8 +269,8 @@ def _profile(context):
     fess, ollama = services["fess-search"], services["ollama-embedding"]
     return {
         "schema_version": 1,
-        "model": embedding.MODEL,
-        "model_manifest_sha256": embedding.MODEL_DIGEST,
+        "model": LEGACY_MODEL,
+        "model_manifest_sha256": LEGACY_MANIFEST,
         "dimensions": embedding.DIMENSIONS,
         "native_chunk_profile": chunks.PROFILE,
         "fess_build_arguments": fess["build"]["args"],
@@ -515,6 +536,7 @@ def _published(root, profile):
         "root": root,
         "manifest": manifest,
         "manifest_sha256": manifest_sha,
+        "titles": {key: row["title"] for key, row in documents.items()},
     }
 
 
@@ -661,18 +683,31 @@ def _sources(context, profile):
 
 
 def donor_lookup(context):
-    """Return vectors from a verified donor with identical ordered chunks."""
-    by_content = {}
-    for donor in _sources(context, _profile(context)):
+    """Return vectors from a compatible donor with identical model inputs."""
+    profile = _profile(context)
+    titled = "document_template" in profile.get("request", {})
+    titles = (
+        {
+            row["dataset_id"]: row["title"]
+            for row in context["bundle"].documents
+        }
+        if titled
+        else {}
+    )
+    by_input = {}
+    for donor in _sources(context, profile):
         for entry in donor["manifest"]["entries"]:
             if entry["record_sha256"] is not None:
-                by_content.setdefault(entry["content_sha256"], []).append(
+                title = donor["titles"][entry["dataset_id"]] if titled else ""
+                key = (title or "none", entry["content_sha256"])
+                by_input.setdefault(key, []).append(
                     (donor["root"] / "vector-cache", entry)
                 )
 
-    def load(_identifier, content):
+    def load(identifier, content):
         original = "".join(content)
-        for exported, entry in by_content.get(_content_sha256(original), ()):
+        key = (titles.get(identifier) or "none", _content_sha256(original))
+        for exported, entry in by_input.get(key, ()):
             native = _load_record(exported, entry, original)
             if native["content"] == content:
                 return native["content_chunk_vector"]

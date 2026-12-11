@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 
 from scripts import validate_catalog_compose
+from search.catalog import embedding
 from search.catalog.bundle import ARTIFACT_NAMES, MANIFEST_NAME
 from search.operations.catalog import execution as catalog_execution
 from search.operations.deployment import composition, source_bundle
@@ -18,7 +19,11 @@ CATALOG_ROLES = (
     "opensearch-hash",
 )
 BUILT_ROLES = (*image_build.SERVICES, *CATALOG_ROLES)
-IMAGE_ROLES = (*BUILT_ROLES, "ollama")
+REGISTRY_IMAGES = {
+    "ollama": embedding.IMAGE,
+    "inference-ollama": composition.OLLAMA_IMAGE,
+}
+IMAGE_ROLES = (*BUILT_ROLES, *REGISTRY_IMAGES)
 MODEL_ROLES = frozenset({"api", "embedding", "reranker"})
 
 
@@ -150,15 +155,15 @@ def _images(images, revision, catalog):
     for role in IMAGE_ROLES:
         fields = {"image_id", "image_environment_sha256"} | (
             {"reference"}
-            if role == "ollama"
+            if role in REGISTRY_IMAGES
             else {"revision", "source_sha256"}
         )
         entry = images[role]
         contract.keys(entry, fields, "image_record_invalid")
         contract.hash_value(entry["image_id"], source_bundle.IMAGE_ID)
         contract.hash_value(entry["image_environment_sha256"])
-        if role == "ollama":
-            if entry["reference"] != composition.OLLAMA_IMAGE:
+        if role in REGISTRY_IMAGES:
+            if entry["reference"] != REGISTRY_IMAGES[role]:
                 contract.fail("registry_image_unreviewed")
         elif entry["revision"] != (
             catalog["revision"] if role in CATALOG_ROLES else revision
@@ -300,7 +305,7 @@ def catalog_images(plan, receipt):
         if entry["image_id"] != plan["images"][role]["image_id"]:
             contract.fail("catalog_images_image_mismatch")
         if service == "ollama-embedding":
-            reference = composition.OLLAMA_IMAGE
+            reference = REGISTRY_IMAGES["ollama"]
             labels, sources = {}, {}
         else:
             reference = plan["catalog"]["project"] + "-" + service + ":1"

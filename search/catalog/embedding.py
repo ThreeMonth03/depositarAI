@@ -7,12 +7,34 @@ from search.serialization import strict_json
 from search.transport.http import HTTPRequest
 
 
-MODEL = "granite-embedding:278m"
+MODEL = "embeddinggemma-2:270m-q8-local"
 MODEL_DIGEST = (
-    "1a37926bf842899cbf90583e3932f3820548716d9d07661ba622199ffe95c552"
+    "3b190e632ef8093f7118dff7c98d8575e1a8fa70e133e86bf74e77b666f2df31"
+)
+WEIGHTS_DIGEST = (
+    "2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135"
+)
+IMAGE = (
+    "ollama/ollama:0.40.21@sha256:"
+    "8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd"
 )
 DIMENSIONS = 768
 MAX_EMBED_INPUTS = 128
+QUERY_PREFIX = "task: search result | query: "
+DOCUMENT_TEMPLATE = "title: {title} | text: {content}"
+
+
+def document_text(title, content):
+    return DOCUMENT_TEMPLATE.format(title=title or "none", content=content)
+
+
+def request_payload(texts, *, truncate):
+    return {
+        "model": MODEL,
+        "input": texts,
+        "truncate": truncate,
+        "options": {"num_gpu": 0, "num_thread": 8},
+    }
 
 
 def json_request(transport, url, payload=None, *, timeout, headers=()):

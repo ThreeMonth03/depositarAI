@@ -341,7 +341,7 @@ def _verify_role(report, docker, manifest, configs, role):
     try:
         inspected = _inspect(docker, entry["image_id"], "image_unavailable")
         _check_image(manifest, role, entry, inspected)
-        if role == "ollama":
+        if "reference" in entry:
             resolved = _inspect(
                 docker,
                 entry["reference"],
@@ -360,7 +360,7 @@ def _verify_role(report, docker, manifest, configs, role):
     else:
         evidence = dict(entry)
         evidence["config_digest"] = configs[entry["image_id"]]
-        if role == "ollama":
+        if "reference" in entry:
             evidence["repo_digest"] = identity.registry_digest(
                 entry["reference"]
             )

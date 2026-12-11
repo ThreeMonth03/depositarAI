@@ -784,17 +784,20 @@ done
   || die "slot analyzer dictionary checksum changed"
 
 if [[ "$external_model_volume" == false ]]; then
-readonly granite_manifest_sha256="1a37926bf842899cbf90583e3932f3820548716d9d07661ba622199ffe95c552"
-readonly granite_model_sha256="a658c903bf83a9d84fe1b9869874229ddfdfc1c88b04f958f17dd24e243d262c"
-readonly granite_config_sha256="eb0753f1773ea272958bcbd3d5c2a248b6edc665e02274fc720b1dbd58b02153"
-readonly granite_license_sha256="492069a62c2545ecde9f8cbc5c3d46adadaa3f95c0e1f68aea7ed2cca548484b"
-readonly granite_manifest_relative="manifests/registry.ollama.ai/library/granite-embedding/278m"
+readonly embedding_manifest_sha256="3b190e632ef8093f7118dff7c98d8575e1a8fa70e133e86bf74e77b666f2df31"
+readonly embedding_model_sha256="2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135"
+readonly embedding_config_sha256="0560717b09fab5091a68f4709daeba91600fcdfa60356244ccaf967478314a66"
+readonly embedding_params_sha256="80327e62bf3a32475b906d22496ec38e5fc1e1fcde0048ee72e4990027578913"
+readonly embedding_manifest_relative="manifests/registry.ollama.ai/library/embeddinggemma-2/270m-q8-local"
+readonly embedding_v2_manifest_relative="manifests-v2/ollama.com/library/embeddinggemma-2/270m-q8-local"
 model_root="$SEARCH_CATALOG_DATA_ROOT/ollama/models"
 ensure_runtime_directory "$model_root/blobs"
-ensure_runtime_directory "$model_root/manifests"
-ensure_runtime_directory "$model_root/manifests/registry.ollama.ai"
-ensure_runtime_directory "$model_root/manifests/registry.ollama.ai/library"
-ensure_runtime_directory "$model_root/manifests/registry.ollama.ai/library/granite-embedding"
+for parent in manifests/registry.ollama.ai manifests-v2/ollama.com; do
+  ensure_runtime_directory "$model_root/${parent%%/*}"
+  ensure_runtime_directory "$model_root/$parent"
+  ensure_runtime_directory "$model_root/$parent/library"
+  ensure_runtime_directory "$model_root/$parent/library/embeddinggemma-2"
+done
 
 model_source="${SEARCH_CATALOG_MODEL_SOURCE:-}"
 if [[ -n "$model_source" ]]; then
@@ -818,23 +821,23 @@ copy_or_verify_model_file() {
 
   destination_directory="$(dirname -- "$destination")"
   if [[ -e "$destination" || -L "$destination" ]]; then
-    assert_regular_owned_mode "$destination" 400 "pinned Granite model file"
+    assert_regular_owned_mode "$destination" 400 "pinned EmbeddingGemma 2 model file"
     [[ "$(stat -c '%h' -- "$destination")" == 1 ]] \
-      || die "pinned Granite model file must have exactly one hard link: $relative_path"
+      || die "pinned EmbeddingGemma 2 model file must have exactly one hard link: $relative_path"
   else
     [[ -n "$source" ]] \
-      || die "pinned Granite model is missing; set SEARCH_CATALOG_MODEL_SOURCE to a reviewed Ollama models directory"
+      || die "pinned EmbeddingGemma 2 model is missing; set SEARCH_CATALOG_MODEL_SOURCE to a reviewed Ollama models directory"
     assert_no_symlink_components "$source"
     [[ -f "$source" && ! -L "$source" ]] \
-      || die "pinned Granite source file is missing or unsafe: $source"
-    model_tmp="$(mktemp "$destination_directory/.granite-model.tmp.XXXXXX")"
+      || die "pinned EmbeddingGemma 2 source file is missing or unsafe: $source"
+    model_tmp="$(mktemp "$destination_directory/.embedding-model.tmp.XXXXXX")"
     python3 "$model_source_helper" copy \
       --source-root "$model_source" --relative "$relative_path" \
       --destination "$model_tmp" --sha256 "$expected_sha256" --size "$expected_size"
     chmod 400 "$model_tmp"
     actual_sha256="$(sha256sum "$model_tmp" | awk '{print $1}')"
     [[ "$actual_sha256" == "$expected_sha256" ]] \
-      || die "copied Granite model digest mismatch: $relative_path"
+      || die "copied EmbeddingGemma 2 model digest mismatch: $relative_path"
     if ! ln -- "$model_tmp" "$destination"; then
       die "$destination appeared while seeding the model; inspect it and retry"
     fi
@@ -843,46 +846,23 @@ copy_or_verify_model_file() {
   fi
   actual_sha256="$(sha256sum "$destination" | awk '{print $1}')"
   [[ "$actual_sha256" == "$expected_sha256" ]] \
-    || die "pinned Granite model digest mismatch: $relative_path"
+    || die "pinned EmbeddingGemma 2 model digest mismatch: $relative_path"
   [[ "$(stat -c '%s' -- "$destination")" == "$expected_size" ]] \
-    || die "pinned Granite model size mismatch: $relative_path"
+    || die "pinned EmbeddingGemma 2 model size mismatch: $relative_path"
 }
 
-copy_or_verify_model_file "$granite_manifest_relative" "$granite_manifest_sha256" 686
-copy_or_verify_model_file "blobs/sha256-$granite_model_sha256" "$granite_model_sha256" 562765632
-copy_or_verify_model_file "blobs/sha256-$granite_config_sha256" "$granite_config_sha256" 337
-copy_or_verify_model_file "blobs/sha256-$granite_license_sha256" "$granite_license_sha256" 11332
-python3 - "$model_root/$granite_manifest_relative" \
-  "$granite_model_sha256" "$granite_config_sha256" "$granite_license_sha256" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-manifest_path = Path(sys.argv[1])
-model_digest, config_digest, license_digest = (f"sha256:{value}" for value in sys.argv[2:])
-manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-if manifest.get("schemaVersion") != 2:
-    raise SystemExit("Error: unexpected Granite manifest schema")
-config = manifest.get("config")
-layers = manifest.get("layers")
-if not isinstance(config, dict) or config.get("digest") != config_digest:
-    raise SystemExit("Error: Granite manifest config digest changed")
-if not isinstance(layers, list) or [item.get("digest") for item in layers] != [
-    model_digest,
-    license_digest,
-]:
-    raise SystemExit("Error: Granite manifest layer authority changed")
-expected_sizes = {config_digest: 337, model_digest: 562765632, license_digest: 11332}
-for item in [config, *layers]:
-    if item.get("size") != expected_sizes.get(item.get("digest")):
-        raise SystemExit("Error: Granite manifest file size authority changed")
-PY
+copy_or_verify_model_file "$embedding_manifest_relative" "$embedding_manifest_sha256" 618
+copy_or_verify_model_file "$embedding_v2_manifest_relative" "$embedding_manifest_sha256" 618
+copy_or_verify_model_file "blobs/sha256-$embedding_model_sha256" "$embedding_model_sha256" 309855456
+copy_or_verify_model_file "blobs/sha256-$embedding_config_sha256" "$embedding_config_sha256" 138
+copy_or_verify_model_file "blobs/sha256-$embedding_params_sha256" "$embedding_params_sha256" 17
 
 python3 - "$model_root" "$(id -u)" \
-  "$granite_manifest_relative" \
-  "blobs/sha256-$granite_model_sha256" \
-  "blobs/sha256-$granite_config_sha256" \
-  "blobs/sha256-$granite_license_sha256" <<'PY'
+  "$embedding_manifest_relative" \
+  "$embedding_v2_manifest_relative" \
+  "blobs/sha256-$embedding_model_sha256" \
+  "blobs/sha256-$embedding_config_sha256" \
+  "blobs/sha256-$embedding_params_sha256" <<'PY'
 import os
 from pathlib import Path
 import stat

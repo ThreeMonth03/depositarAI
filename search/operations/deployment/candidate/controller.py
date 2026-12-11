@@ -480,7 +480,10 @@ class Session:
             state_root=build_root(self.profile, record["revision"]),
         )
         binding = self.provider._verified_backend_images(
-            config, source, record["revision"]
+            config,
+            source,
+            record["revision"],
+            self.query_catalog.inspections["ollama-embedding"],
         )
         images = binding.images
         plans = composition.render_composition(

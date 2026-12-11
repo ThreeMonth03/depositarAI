@@ -17,7 +17,6 @@ from search.catalog.bundle import ARTIFACT_NAMES, MANIFEST_NAME
 from search.operations import doctor
 from search.operations.catalog import backend, execution, runtime
 from search.operations.deployment import (
-    composition,
     inference,
     source_bundle,
 )
@@ -118,16 +117,22 @@ def _catalog_images(context):
             context, entry["reference"], entry["image_id"], labels
         )
         result[role] = _image_summary(revision, entry["sources"], inspected)
-    ollama = execution.inspect_image(
-        context, images["ollama-embedding"]["image_id"]
-    )
-    result["ollama"] = {
-        "image_id": ollama["Id"],
-        "reference": composition.OLLAMA_IMAGE,
-        "image_environment_sha256": _digest(
-            source_bundle.parse_image_environment(ollama["Config"].get("Env"))
-        ),
-    }
+    for role, reference in package_plan.REGISTRY_IMAGES.items():
+        image = execution.inspect_image(
+            context,
+            images["ollama-embedding"]["image_id"]
+            if role == "ollama"
+            else reference,
+        )
+        result[role] = {
+            "image_id": image["Id"],
+            "reference": reference,
+            "image_environment_sha256": _digest(
+                source_bundle.parse_image_environment(
+                    image["Config"].get("Env")
+                )
+            ),
+        }
     return result
 
 
