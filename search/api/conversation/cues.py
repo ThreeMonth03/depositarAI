@@ -68,6 +68,35 @@ _STATISTIC = re.compile(
     re.IGNORECASE,
 )
 
+_FILE_INTERIOR = re.compile(
+    r"[裡裏里][面頭头]|(?:[檔档]案|資料集|资料集)(?:內容|内容|[內内中裡里])"
+    r"|(?:這|这|那)份[^,。?]{0,12}(?:資料|资料|數據|数据)"
+    r"|(?:資料|资料|數據|数据)的(?:數值|数值|欄位|栏位)"
+    r"|\b(?:inside|in)\s+(?:it|(?:this|that|the)\s+(?:file|dataset))\b",
+    re.IGNORECASE,
+)
+_FILE_MENTION = re.compile(
+    r"(?:有|是否)(?:[寫写]到|提到|列出|包含)|\b(?:contains?|mentions?)\b",
+    re.IGNORECASE,
+)
+_FILE_QUESTION = re.compile(
+    r"有(?:沒有|没有|無|无)|是否|什麼|什么|哪些|[嗎吗]"
+    r"|\b(?:what|does|is|are)\b",
+    re.IGNORECASE,
+)
+_COMPUTATION_REQUEST = re.compile(
+    r"^(?:(?:[請请]|[幫帮]我|把|[將将])\s*)*"
+    r"(?:計算|计算|算出|算一下|統計|统计)"
+)
+_CODE_REQUEST = re.compile(
+    r"^(?:那(?:麼|么)?\s*)?(?:(?:[你您]|[請请]|[幫帮]我|可以|能不能)\s*)*"
+    r"(?:(?:用|使用)\s*[\w#+.]+\s*)?[寫写](?:出|個|个|一[段個个份支])?\s*"
+    r"(?:[a-z][\w#+.]*\s*){0,2}(?:程式(?:[碼码])?|代[碼码]|[腳脚]本)"
+    r"|^(?:please\s+)?write\s+(?:me\s+)?(?:an?\s+)?"
+    r"(?:[a-z]+\s+){0,2}(?:code|script|program)\b",
+    re.IGNORECASE,
+)
+
 _LANGUAGE_CONDITION = re.compile(
     r"(英文|英語|英语|中文|華語|华语|漢語|汉语|日文|日語|日语)(?:版本?)?的?\s*"
     r"(?:資料集|资料集|資料|资料|數據|数据)"
@@ -492,6 +521,26 @@ def before_final_time_clear(query):
     if clauses and clauses[-1].strip() == "算了":
         clauses.pop()
     return ",".join(clauses).strip()
+
+
+def requests_code(text):
+    """Recognize direct requests to write code."""
+    return bool(_CODE_REQUEST.match(_normalized(text)))
+
+
+def asks_file_contents(text):
+    """Recognize questions and computations about the files in a result."""
+    text = _normalized(text)
+    shown = _SHOWN_RESULT.search(text)
+    text = _without_quoted_text(text)
+    intent = (
+        _FILE_MENTION.search(text)
+        or _VALUE_QUESTION.search(text)
+        or _COMPUTATION_REQUEST.match(text)
+    )
+    if _FILE_INTERIOR.search(text):
+        return bool(intent or _FILE_QUESTION.search(text))
+    return bool(shown and (intent or _STATISTIC.search(text)))
 
 
 def _without_quoted_text(text):

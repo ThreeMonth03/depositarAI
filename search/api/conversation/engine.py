@@ -605,6 +605,10 @@ async def _scope_response(raw, request, call, response):
             MESSAGES["location_not_supported"],
             reason="location_not_supported",
         ), False
+    if raw.state.topic and cues.requests_code(raw.query):
+        return response(
+            "rejected", MESSAGES["off_topic"], reason="off_topic"
+        ), False
     return None, decision == "search" and not literal_refinement(raw)
 
 
@@ -2695,6 +2699,27 @@ async def _clear_all_plan(request, command, call, response, translate):
     return plan, english, None, [notice], None
 
 
+def _with_file_contents_notice(request, result):
+    if (
+        not isinstance(request, TurnRequest)
+        or not request.state.topic
+        or result.reason == "unsafe"
+        or cues.requests_code(request.query)
+        or not cues.asks_file_contents(request.query)
+    ):
+        return result
+    return result.model_copy(
+        update={
+            "followup_notice": MESSAGES["file_contents_unavailable"],
+            "notices": [
+                notice
+                for notice in result.notices
+                if notice != MESSAGES["value_not_answered"]
+            ],
+        }
+    )
+
+
 class ConversationEngine:
     def __init__(self, settings, backend, *, slots=None):
         self.settings, self.backend = settings, backend
@@ -2793,7 +2818,7 @@ class ConversationEngine:
         )
         if question:
             message, reason = question
-            return TurnResponse(
+            result = TurnResponse(
                 status="clarification_required",
                 message=message,
                 state=request.state,
@@ -2803,15 +2828,17 @@ class ConversationEngine:
                 },
                 revision=self.settings.revision,
             )
-        return await self._search_turn(
-            request,
-            request_id,
-            client,
-            network,
-            arrived,
-            session,
-            capture_replay,
-        )
+        else:
+            result = await self._search_turn(
+                request,
+                request_id,
+                client,
+                network,
+                arrived,
+                session,
+                capture_replay,
+            )
+        return _with_file_contents_notice(request, result)
 
     async def _validate_catalog_edit(self, request):
         edit = getattr(request.edit, "value", None)
@@ -2864,6 +2891,7 @@ class ConversationEngine:
         if (
             isinstance(request, (ConditionEditRequest, ChoiceTurn))
             or request.scope_override
+            or (request.state.topic and cues.requests_code(request.query))
             or _CLEAR_ALL.fullmatch(request.query)
         ):
             raise busy

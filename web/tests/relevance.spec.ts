@@ -116,3 +116,19 @@ test("a printed page keeps the collapsed state and its count", async ({
   await toggle.click();
   await expect(results(page).locator(".result-card:visible")).toHaveCount(5);
 });
+
+test("shows the file-content notice above search results", async ({ page }) => {
+  await page.goto("/");
+  await ask(page, "颱風路徑");
+  await ask(page, "裡面有寫到怎麼用 pandas 嗎？");
+  const notice = lastAnswer(page).locator(".turn-notice");
+  await expect(notice).toHaveText(
+    "我無法讀取檔案內容或計算檔案中的數值。可開啟資料集查看原始檔案。",
+  );
+  await expect(results(page).locator(".result-card:visible")).toHaveCount(2);
+  expect(
+    await lastAnswer(page)
+      .locator(".turn-notice, .results")
+      .evaluateAll((nodes) => nodes.map((node) => node.className)),
+  ).toEqual(["turn-notice", "results"]);
+});
