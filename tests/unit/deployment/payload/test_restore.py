@@ -22,7 +22,7 @@ from search.catalog.build import builder, identity
 from search.catalog import embedding as embedding_policy
 from search.catalog.bundle import ARTIFACT_NAMES, MANIFEST_NAME, CatalogBundle
 from search.operations import doctor
-from search.operations.deployment import source_bundle
+from search.operations.deployment import composition, source_bundle
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.payload import archive as image_archive
 from search.operations.deployment.payload import plan as package_plan
@@ -301,8 +301,8 @@ class ProductRestoreTests(unittest.TestCase):
             self.write(self.package, "metadata/" + name, raw)
             self.metadata["files"][name] = record(raw)
 
-    def _ollama_fixture(self, role):
-        model = "fixture-" + role + ":unit"
+    def _ollama_fixture(self, role, *, model=None, legacy=False):
+        model = model or "fixture-" + role + ":unit"
         blobs = [(role + " config").encode(), (role + " model layer").encode()]
         descriptors = [
             {"digest": "sha256:" + record(raw)["sha256"], "size": len(raw)}
@@ -319,7 +319,7 @@ class ProductRestoreTests(unittest.TestCase):
             "manifests/registry.ollama.ai/library/"
             + model.replace(":", "/"): raw
         }
-        if role == "embedding":
+        if role == "embedding" and not legacy:
             v2 = prepare_search_models.embedding_manifest_paths(model)[1]
             inventory[v2] = raw
         inventory.update(
@@ -637,6 +637,46 @@ class ProductRestoreTests(unittest.TestCase):
         self.assertEqual(result["retained_package"], str(self.package))
         self.assertFalse((self.destination / "models").exists())
         self.assertFalse((self.destination / "images.tar").exists())
+
+    def test_granite_direct_writer_package_restores_without_inference_role(
+        self,
+    ):
+        # Model bytes are synthetic. Keep the legacy manifest layout and both
+        # image roles' historical meaning.
+        import shutil
+
+        shutil.rmtree(self.package / "models" / "embedding")
+        _, digest, files = self._ollama_fixture(
+            "embedding", model="granite-embedding:278m", legacy=True
+        )
+        self.manifest["models"]["files"]["embedding"] = files
+        images = self.manifest["images"]
+        old_inference = images.pop("inference-ollama")
+        retired = images["ollama"]["image_id"]
+        images["ollama"] = old_inference
+        self.assertEqual(composition.OLLAMA_IMAGE, old_inference["reference"])
+        self.docker.images.pop(retired)
+        self.docker.configs.pop(retired)
+        self.make_archive()
+        self.manifest["image_archive"].update(
+            record((self.package / "images.tar").read_bytes())
+        )
+        self.publish_manifest()
+        with mock.patch.object(
+            package_plan, "GRANITE_MODEL_DIGEST", digest, create=True
+        ):
+            result = self.restore()
+        self.assertTrue(result["pinned_models_verified"])
+
+    def test_gemma_package_requires_inference_ollama(self):
+        images = self.manifest["images"]
+        images.pop("inference-ollama")
+        raw = private_io.canonical(self.manifest)
+        with self.assertRaisesRegex(
+            product_restore.ProductRestoreError,
+            "product_restore_manifest_invalid",
+        ):
+            product_restore._manifest(raw, self.revision)
 
     def test_external_anchor_is_checked_before_json_or_assets(self):
         self.write(self.package, "package.json", b"invalid json sentinel")

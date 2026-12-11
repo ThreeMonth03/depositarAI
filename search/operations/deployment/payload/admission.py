@@ -15,7 +15,6 @@ from search.operations.config import load_config
 from search.operations.deployment import credentials
 from search.operations.deployment.images import build
 from search.operations.deployment.payload import identity, restore
-from search.operations.deployment.payload.plan import IMAGE_ROLES
 from search.operations.state import locked_state
 
 
@@ -490,13 +489,15 @@ def verify_loaded(options, *, docker_runner=None):
     manifest, configs = package
 
     def check(docker):
-        for role in IMAGE_ROLES:
+        for role in manifest["images"]:
             _verify_role(report, docker, manifest, configs, role)
 
     _with_daemon(
         report, options.docker_socket, docker_runner, "loaded_images", check
     )
-    if not any(item["name"] in IMAGE_ROLES for item in report["checks"]):
+    if not any(
+        item["name"] in manifest["images"] for item in report["checks"]
+    ):
         report["not_run"].append("loaded_image_verification")
     _finish(report)
     report["registry_identity_restore_verified"] = report["status"] == "ok"

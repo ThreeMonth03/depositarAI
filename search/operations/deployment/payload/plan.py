@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 
-from scripts import validate_catalog_compose
+from scripts import prepare_search_models, validate_catalog_compose
 from search.catalog import embedding
 from search.catalog.bundle import ARTIFACT_NAMES, MANIFEST_NAME
 from search.operations.catalog import execution as catalog_execution
@@ -25,6 +25,10 @@ REGISTRY_IMAGES = {
 }
 IMAGE_ROLES = (*BUILT_ROLES, *REGISTRY_IMAGES)
 MODEL_ROLES = frozenset({"api", "embedding", "reranker"})
+GRANITE_MODEL = "granite-embedding:278m"
+GRANITE_MODEL_DIGEST = (
+    "1a37926bf842899cbf90583e3932f3820548716d9d07661ba622199ffe95c552"
+)
 
 
 def _files(
@@ -149,21 +153,37 @@ def _metadata_catalog(metadata, catalog):
     return metadata_files
 
 
-def _images(images, revision, catalog):
-    contract.keys(images, IMAGE_ROLES, "image_inventory_incomplete")
+def embedding_pins(files):
+    """Identify the legacy recipe by its pinned Granite model manifest."""
+    granite_manifest, _ = prepare_search_models.embedding_manifest_paths(
+        GRANITE_MODEL
+    )
+    if files.get(granite_manifest, {}).get("sha256") == GRANITE_MODEL_DIGEST:
+        return {GRANITE_MODEL: GRANITE_MODEL_DIGEST}
+    return {embedding.MODEL: embedding.MODEL_DIGEST}
+
+
+def _images(images, revision, catalog, embedding_files):
+    registry = (
+        {"ollama": composition.OLLAMA_IMAGE}
+        if GRANITE_MODEL in embedding_pins(embedding_files)
+        else REGISTRY_IMAGES
+    )
+    roles = (*BUILT_ROLES, *registry)
+    contract.keys(images, roles, "image_inventory_incomplete")
     clean_images = {}
-    for role in IMAGE_ROLES:
+    for role in roles:
         fields = {"image_id", "image_environment_sha256"} | (
             {"reference"}
-            if role in REGISTRY_IMAGES
+            if role in registry
             else {"revision", "source_sha256"}
         )
         entry = images[role]
         contract.keys(entry, fields, "image_record_invalid")
         contract.hash_value(entry["image_id"], source_bundle.IMAGE_ID)
         contract.hash_value(entry["image_environment_sha256"])
-        if role in REGISTRY_IMAGES:
-            if entry["reference"] != REGISTRY_IMAGES[role]:
+        if role in registry:
+            if entry["reference"] != registry[role]:
                 contract.fail("registry_image_unreviewed")
         elif entry["revision"] != (
             catalog["revision"] if role in CATALOG_ROLES else revision
@@ -173,7 +193,7 @@ def _images(images, revision, catalog):
             contract.hash_value(entry["source_sha256"])
         clean_images[role] = dict(entry)
     if len({entry["image_id"] for entry in clean_images.values()}) != len(
-        IMAGE_ROLES
+        roles
     ):
         contract.fail("image_role_overlap")
     return clean_images
@@ -201,7 +221,6 @@ def create(
         contract.fail("model_delivery_invalid")
     source = _source_files(revision, source)
     metadata_files = _metadata_catalog(metadata, catalog)
-    clean_images = _images(images, revision, catalog)
     contract.keys(models, MODEL_ROLES, "model_inventory_incomplete")
     from search.reranker.model import MODEL_HASHES
 
@@ -213,6 +232,9 @@ def create(
         )
         for role in sorted(models)
     }
+    clean_images = _images(
+        images, revision, catalog, clean_models["embedding"]
+    )
     return {
         "schema_version": 1,
         "kind": "depositar-ai-product-package",
@@ -305,7 +327,7 @@ def catalog_images(plan, receipt):
         if entry["image_id"] != plan["images"][role]["image_id"]:
             contract.fail("catalog_images_image_mismatch")
         if service == "ollama-embedding":
-            reference = REGISTRY_IMAGES["ollama"]
+            reference = plan["images"][role]["reference"]
             labels, sources = {}, {}
         else:
             reference = plan["catalog"]["project"] + "-" + service + ":1"
