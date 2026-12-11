@@ -1370,6 +1370,16 @@ class TurnRequest(StrictModel):
     previous_search: RetrievalText | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    # Set by the BFF after it verifies the session-bound refusal.
+    scope_override: bool = Field(
+        default=False, exclude_if=lambda value: not value
+    )
+
+    @model_validator(mode="after")
+    def override_requires_initial_search(self):
+        if self.scope_override and (self.state.topic or self.pending):
+            raise ValueError("scope override requires an initial search")
+        return self
 
     @field_validator("query", "pending")
     @classmethod
@@ -1388,6 +1398,7 @@ class PlanRequest(TurnRequest):
     """
 
     previous_search: None = Field(default=None, exclude=True)
+    scope_override: Literal[False] = Field(default=False, exclude=True)
     value_question: bool = False
     retry_after: (
         Literal[
@@ -2167,6 +2178,8 @@ TRACE_ONLY = {
 
 class BrowserTurnResponse(TurnResponse):
     """The plan-free turn accepted by private website release probes."""
+
+    search_anyway: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
     @model_validator(mode="before")
     @classmethod

@@ -82,7 +82,8 @@
       "timing_ms": { "total": true },
       "notices": [true],
       "followup_notice": true,
-      "condition_warning": true
+      "condition_warning": true,
+      "search_anyway": true
     },
     "context_used": "context",
     "trace": "trace"

@@ -515,10 +515,12 @@ export function useSearchSession(showHelp: boolean) {
     retry?: RetryQuery,
     edit = retry?.edit,
     replay = false,
+    searchAnyway?: string,
   ) {
     if (
       !text ||
-      (edit !== undefined && session.current === null) ||
+      ((edit !== undefined || searchAnyway !== undefined) &&
+        session.current === null) ||
       busy.current ||
       resetting.current ||
       traceBusy.current ||
@@ -595,7 +597,7 @@ export function useSearchSession(showHelp: boolean) {
       const active = current;
       submission = {
         ...(submission ?? {
-          ...(edit ? { edit } : { query: text }),
+          ...(edit ? { edit } : { query: text, search_anyway: searchAnyway }),
           top_k: requestedTopK,
           timezone,
           version: active.version,
@@ -730,7 +732,8 @@ export function useSearchSession(showHelp: boolean) {
       }
       if (failure.recovery === "reset") setMustReset(true);
       else if (!(
-        err instanceof ApiError && err.code === "invalid_condition_edit"
+        err instanceof ApiError &&
+        ["invalid_condition_edit", "invalid_search_anyway"].includes(err.code)
       ))
         setRetryQuery({
           text,
@@ -850,6 +853,8 @@ export function useSearchSession(showHelp: boolean) {
     retry: () => retryQuery && submit(retryQuery.text, retryQuery),
     reset,
     submit,
+    searchAnyway: (query: string, token: string) =>
+      submit(query, undefined, undefined, false, token),
     editConditions: (edit: ConditionEdit, label: string) =>
       submit(label, undefined, edit),
     recheckAccess,

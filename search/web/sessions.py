@@ -232,6 +232,12 @@ class Sessions:
             for index, choice in enumerate(session.condition_choices)
         }
 
+    def search_anyway_token(self, session, query):
+        """Bind a first-turn refusal to its session, version and query."""
+        return self._digest(
+            f"search-anyway:{session.client}:{session.version}:{query}"
+        )
+
     def network_key(self, network):
         """Return the API's opaque key for an entrance network, or None."""
         return None if network is None else self._digest("network:" + network)

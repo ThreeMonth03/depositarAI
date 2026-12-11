@@ -91,6 +91,11 @@ function SearchComposer({
   );
 }
 
+function shortQuery(text: string): string {
+  const characters = [...text];
+  return characters.length > 24 ? `${characters.slice(0, 24).join("")}…` : text;
+}
+
 function SearchApp() {
   const {
     showHelp,
@@ -133,6 +138,7 @@ function SearchApp() {
     retry,
     reset,
     submit,
+    searchAnyway,
     editConditions,
     recheckAccess,
     retryOverview,
@@ -318,6 +324,11 @@ function SearchApp() {
                       (m) => m.id === message.id,
                     );
                     const source = messages[position];
+                    const previous = messages[position - 1];
+                    const override =
+                      source === latest && previous?.role === "user"
+                        ? source.result?.search_anyway
+                        : undefined;
                     const hasEarlierResults = messages
                       .slice(0, position)
                       .some((m) => m.result?.search);
@@ -353,6 +364,20 @@ function SearchApp() {
                             result={source.result}
                             hasEarlierResults={hasEarlierResults}
                           />
+                        )}
+                        {override && (
+                          <div className="notice-actions">
+                            <button
+                              type="button"
+                              className="search-anyway"
+                              disabled={composerDisabled || isTraceBusy}
+                              onClick={() =>
+                                void searchAnyway(previous.text, override)
+                              }
+                            >
+                              仍要搜尋「{shortQuery(previous.text)}」
+                            </button>
+                          </div>
                         )}
                         {source?.result?.search &&
                         source.id !== latestResultId &&

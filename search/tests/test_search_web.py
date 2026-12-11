@@ -38,7 +38,7 @@ from search.api.conversation.contract import (
 )
 from search.api.conversation.engine import ConversationEngine
 from search.api.retrieval import index as retrieval_index
-from search.api.shared.admission import ScoreSession
+from search.api.shared.admission import Busy, FairQueue, ScoreSession
 from search.api.retrieval.metadata import MAX_TURN_LANGUAGE_BYTES
 from search.api.shared.backend import MAX_WORKER_BYTES, LocalBackend
 from search.api.shared.config import Settings
@@ -706,6 +706,138 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(SearchState(), self.store.get(self.token).state)
         self.assertIsNone(reply.search)
         self.assertEqual(["scope"], [op for op, _, _ in backend.calls])
+
+    def test_search_anyway_reuses_only_the_refused_query(self):
+        backend = self.use_conversation_engine()
+        backend.scope = {"decision": "out_of_scope"}
+        backend.plan = {**PLAN, "topic": "潮位觀測", "formats": include("CSV")}
+        query = "找潮位觀測,只要 CSV"
+        first = self.turn(query=query)
+        self.assertEqual(200, first.status_code, first.text)
+        refusal = first.json()["result"]
+        self.assertEqual("rejected", refusal["status"])
+        self.assertEqual(MESSAGES["off_topic"], refusal["message"])
+        token = refusal["search_anyway"]
+
+        for other in ("河川水位", "水" * 513):
+            with self.subTest(other=other[:10]):
+                refused = self.turn(
+                    query=other, version=1, search_anyway=token
+                )
+                self.assertEqual(422, refused.status_code, refused.text)
+        self.assertEqual(["scope"], [op for op, _, _ in backend.calls])
+
+        forced = self.turn(query=query, version=1, search_anyway=token)
+        self.assertEqual(200, forced.status_code, forced.text)
+        result = forced.json()["result"]
+        self.assertEqual("ok", result["status"])
+        self.assertTrue(result["search"]["cards"])
+        self.assertEqual(formats(["CSV"]), result["state"]["formats"])
+        self.assertEqual(
+            [query, query],
+            [data["query"] for op, data, _ in backend.calls if op == "scope"],
+        )
+        self.assertNotIn(
+            "scope_override",
+            next(
+                data
+                for op, data, _ in backend.calls
+                if op == "conversation_plan"
+            ),
+        )
+        self.assertNotIn("search_anyway", result)
+
+    def test_search_anyway_rejects_a_stale_refusal(self):
+        backend = self.use_conversation_engine()
+        backend.scope = {"decision": "out_of_scope"}
+        query = "初任薪資"
+        token = self.turn(query=query).json()["result"]["search_anyway"]
+        normal = self.turn(query=query, version=1)
+        self.assertEqual(200, normal.status_code, normal.text)
+        self.assertEqual("rejected", normal.json()["result"]["status"])
+        self.assertNotIn("search_anyway", normal.json()["result"])
+        for version, status in ((1, 409), (2, 422)):
+            reply = self.turn(
+                query=query, version=version, search_anyway=token
+            )
+            self.assertEqual(status, reply.status_code, reply.text)
+        self.assertEqual(
+            ["scope", "scope"], [op for op, _, _ in backend.calls]
+        )
+
+    def test_search_anyway_cannot_retry_an_unsafe_refusal(self):
+        backend = self.use_conversation_engine()
+        backend.scope = {"decision": "out_of_scope"}
+        query = "初任薪資"
+        token = self.turn(query=query).json()["result"]["search_anyway"]
+        self.headers.pop("Authorization")
+        other = self.client.post("/api/session", json={}, headers=self.headers)
+        self.headers["Authorization"] = "Bearer " + other.json()["token"]
+        backend.scope = {"decision": "unsafe"}
+        unsafe = self.turn(query=query)
+        self.assertEqual(200, unsafe.status_code, unsafe.text)
+        self.assertEqual(
+            MESSAGES["unsafe"], unsafe.json()["result"]["message"]
+        )
+        self.assertNotIn("search_anyway", unsafe.json()["result"])
+        reply = self.turn(query=query, version=1, search_anyway=token)
+        self.assertEqual(422, reply.status_code, reply.text)
+        self.assertEqual(
+            ["scope", "scope"], [op for op, _, _ in backend.calls]
+        )
+
+    def test_search_anyway_checks_unsafe_again_before_retrieval(self):
+        backend = self.use_conversation_engine()
+        backend.scope = {"decision": "out_of_scope"}
+        query = "初任薪資"
+        token = self.turn(query=query).json()["result"]["search_anyway"]
+        backend.scope = {"decision": "unsafe"}
+        forced = self.turn(query=query, version=1, search_anyway=token)
+        self.assertEqual(200, forced.status_code, forced.text)
+        result = forced.json()["result"]
+        self.assertEqual("rejected", result["status"])
+        self.assertEqual(MESSAGES["unsafe"], result["message"])
+        self.assertNotIn("search_anyway", result)
+        self.assertEqual(
+            ["scope", "scope"], [op for op, _, _ in backend.calls]
+        )
+
+    def test_search_anyway_preserves_planner_unsafe(self):
+        backend = self.use_conversation_engine()
+        backend.scope = {"decision": "out_of_scope"}
+        query = "初任薪資"
+        token = self.turn(query=query).json()["result"]["search_anyway"]
+        backend.plan = {
+            **PLAN,
+            "action": "reject",
+            "topic": None,
+            "reason": "unsafe",
+        }
+        forced = self.turn(query=query, version=1, search_anyway=token)
+        self.assertEqual(200, forced.status_code, forced.text)
+        self.assertEqual(
+            MESSAGES["unsafe"], forced.json()["result"]["message"]
+        )
+        calls = [op for op, _, _ in backend.calls]
+        self.assertEqual(["scope", "scope", "conversation_plan"], calls)
+
+    def test_search_anyway_waits_for_a_scope_slot(self):
+        settings = Settings(
+            "a" * 40, "b" * 64, Path("/catalog"), Path("/unused")
+        )
+        engine = ConversationEngine(settings, ConversationFixture())
+        with (
+            patch.object(FairQueue, "claim", side_effect=Busy("full")),
+            patch.object(engine, "plain") as plain,
+        ):
+            with self.assertRaises(Busy):
+                asyncio.run(
+                    engine.turn(
+                        TurnRequest(query="初任薪資", scope_override=True),
+                        "scope-slot-test",
+                    )
+                )
+        plain.assert_not_called()
 
     def test_error_does_not_advance_or_poison_state(self):
         self.upstream.error = UpstreamError()
