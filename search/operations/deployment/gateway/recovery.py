@@ -41,6 +41,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import time
 
@@ -72,6 +73,7 @@ JOURNAL_ENTRIES = JOURNAL_FILES | {
     "activation",
     "active.conf",
     "previous.json",
+    switch.SWAP_BINDING,
 }
 ASIDE = re.compile(r"recovery-([1-9][0-9]{0,3})")
 INTENT_FIELDS = {
@@ -287,6 +289,36 @@ def _closed():
         ) from None
 
 
+def _discard_record_temps(parent, records, code):
+    """Discard interrupted writes and publication aliases under lock."""
+    names = set(os.listdir(parent))
+    temps = {name for name in names if private_io.RECORD_TEMP.fullmatch(name)}
+    for name in temps:
+        info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        _require(
+            stat.S_ISREG(info.st_mode)
+            and stat.S_IMODE(info.st_mode) == 0o600
+            and info.st_uid == os.geteuid(),
+            code,
+        )
+        _require(
+            info.st_nlink == 1
+            or info.st_nlink == 2
+            and any(
+                os.path.samestat(
+                    info, os.stat(record, dir_fd=parent, follow_symlinks=False)
+                )
+                for record in records & names
+            ),
+            code,
+        )
+    for name in temps:
+        os.unlink(name, dir_fd=parent)
+    if temps:
+        os.fsync(parent)
+    return names - temps
+
+
 def _journal(store, journal_fd, action):
     """The journal's entries and files, the pointer and both releases.
 
@@ -296,7 +328,7 @@ def _journal(store, journal_fd, action):
     :return: ``(names, records, pointer, origin, destination)``, where
         ``origin`` is the release the switch routed from (A).
     """
-    names = set(os.listdir(journal_fd))
+    names = _discard_record_temps(journal_fd, JOURNAL_FILES, "journal_invalid")
     _require(
         all(
             name in JOURNAL_ENTRIES or ASIDE.fullmatch(name) for name in names
@@ -332,14 +364,6 @@ def _journal(store, journal_fd, action):
         for side in ("from", "to")
     )
     return names, records, pointer, origin, destination
-
-
-def _record_at(store, place, name):
-    descriptor = private_io.open_child_directory(store.fd, place)
-    try:
-        return image_build._record(descriptor, name)
-    finally:
-        os.close(descriptor)
 
 
 class _Recovery(switch._Switch):
@@ -401,28 +425,46 @@ class _Recovery(switch._Switch):
         self.layout = switch._Layout(None)
         self.layout.journal = names
 
-    def _read_bindings(self, state):
-        """Both bindings, in whichever of the two places each one is."""
-        store = self.store
-        present = set(os.listdir(store.fd))
-        self.places = {
-            _record_at(store, place, "intent.json").get(
+    def _binding_places(self):
+        places = {bindings.ROUTED, bindings.STANDBY} & set(
+            os.listdir(self.store.fd)
+        )
+        if switch.SWAP_BINDING in self.layout.journal:
+            places.add(switch.SWAP_BINDING)
+        _require(len(places) == 2, "bindings_changed")
+        releases = {
+            self._binding_record(place, "intent.json").get(
                 "release_project"
             ): place
-            for place in (bindings.ROUTED, bindings.STANDBY)
-            if place in present
+            for place in places
         }
         _require(
-            set(self.places)
+            set(releases)
             == {
                 self.origin["release_project"],
                 self.destination["release_project"],
             },
             "bindings_changed",
         )
+        return releases
+
+    def _binding_record(self, place, name):
+        parent, _path = self._binding_location(place)
+        descriptor = private_io.open_child_directory(parent, place)
+        try:
+            _discard_record_temps(
+                descriptor, {bindings.PREVIOUS}, "bindings_changed"
+            )
+            return image_build._record(descriptor, name)
+        finally:
+            os.close(descriptor)
+
+    def _read_bindings(self, state):
+        """Both bindings, possibly with one in the swap directory."""
+        self.places = self._binding_places()
         target_at = self.places[self.target["release_project"]]
         other_at = self.places[self.other["release_project"]]
-        self.prepared = _record_at(store, target_at, "prepared.json")
+        self.prepared = self._binding_record(target_at, "prepared.json")
         _require(
             self.prepared.get("revision") == self.revision
             and self.prepared.get("release_project")
@@ -461,9 +503,13 @@ class _Recovery(switch._Switch):
         layout.target = set(os.listdir(self.target_fd))
         layout.target_previous = target_previous
         layout.routed = set(os.listdir(self.routed_fd))
-        layout.routed_routes = set(os.listdir(self.routed_routes_fd))
+        layout.routed_routes = _discard_record_temps(
+            self.routed_routes_fd, {"active.conf"}, "bindings_changed"
+        )
         layout.routed_previous = previous
-        target_routes = set(os.listdir(self.target_routes_fd))
+        target_routes = _discard_record_temps(
+            self.target_routes_fd, {"active.conf"}, "bindings_changed"
+        )
         allowed = gateway.FILES | {bindings.PREVIOUS}
         for place, names, routes in (
             (target_at, layout.target, target_routes),
@@ -499,9 +545,12 @@ class _Recovery(switch._Switch):
     def _routed_release(self):
         """The release whose binding is in the routed place now."""
         return next(
-            project
-            for project, place in self.places.items()
-            if place == bindings.ROUTED
+            (
+                project
+                for project, place in self.places.items()
+                if place == bindings.ROUTED
+            ),
+            None,
         )
 
     def _read_origin(self):
@@ -531,6 +580,7 @@ class _Recovery(switch._Switch):
             execution.digest_record(prepared),
         )
         proof = complete["proof"]
+        self.origin_proof = proof
         self.ingress_id = proof["network_ids"][switch.INGRESS]
         private_name = composition.GATEWAY_PROJECT + "_private"
         self.private_network_id = proof["network_ids"].get(private_name)
@@ -567,6 +617,8 @@ class _Recovery(switch._Switch):
         """
         self.epoch = None
         project = self._routed_release()
+        if project is None:
+            return
         binding_fd, routes_fd, prepared = self._binding(project)
         origin_place = project == self.origin["release_project"]
         if "activation" not in os.listdir(binding_fd) or (
@@ -575,7 +627,11 @@ class _Recovery(switch._Switch):
             return
         records = private_io.open_child_directory(binding_fd, "activation")
         try:
-            names = set(os.listdir(records))
+            names = _discard_record_temps(
+                records,
+                activation.ACTIVATION_FILES - {"probe"},
+                "journal_changed",
+            )
             _require(names <= activation.ACTIVATION_FILES, "journal_changed")
             values = {
                 name: image_build._record(records, name)
@@ -663,18 +719,93 @@ class _Recovery(switch._Switch):
 
     # Docker --------------------------------------------------------------
 
-    def _recorded_gateway(self):
+    def _recorded_gateway(self, gateway_id):
         """``(gateway_id, routed_proof)`` the records expect, or None."""
         if self.origin_activation is not None:
             proof = self.origin_activation["proof"]
         elif self.epoch is not None and self.epoch["created"] is not None:
             proof = self.epoch["created"]["proof"]
         else:
-            return None
+            proof = self._archived_proof(gateway_id)
+            if proof is None:
+                return None
         return proof["container_ids"][gateway_runtime.ROLE], proof
 
+    def _archived_proof(self, gateway_id):
+        """Find the proof a keep attempt archived before publishing its own."""
+        project = self._routed_release()
+        if project is None:
+            return None
+        _binding_fd, routes_fd, prepared = self._binding(project)
+        asides = [
+            name for name in self.layout.journal if ASIDE.fullmatch(name)
+        ]
+        for name in sorted(
+            asides,
+            key=lambda name: int(name.removeprefix("recovery-")),
+            reverse=True,
+        ):
+            proof = self._kept_proof(name, gateway_id, prepared)
+            if proof is not None:
+                route = private_io.read_file(
+                    routes_fd,
+                    "active.conf",
+                    mode=0o600,
+                    max_bytes=gateway.MAX_ROUTE_BYTES,
+                )
+                _require(
+                    route
+                    == activation.bootstrap_route(
+                        self.private_network_id is not None
+                    )
+                    or hashlib.sha256(route).hexdigest()
+                    == prepared["route_sha256"],
+                    "journal_changed",
+                )
+                return proof
+        return None
+
+    def _kept_proof(self, aside, gateway_id, prepared):
+        with ExitStack() as opened:
+            try:
+                fd = private_io.open_child_directory(self.journal_fd, aside)
+                opened.callback(os.close, fd)
+                _discard_record_temps(
+                    fd, {"recovery.json", "removed.json"}, "journal_changed"
+                )
+                run = image_build._record(fd, "recovery.json")
+                project = prepared["release_project"]
+                if (
+                    run.get("gateway"),
+                    run.get("container_id"),
+                    run.get("release_project"),
+                ) != ("kept", gateway_id, project):
+                    return None
+                if (
+                    project == self.origin["release_project"]
+                    and self.origin_proof["container_ids"][
+                        gateway_runtime.ROLE
+                    ]
+                    == gateway_id
+                ):
+                    return self.origin_proof
+                archived = private_io.open_child_directory(fd, "activation")
+                opened.callback(os.close, archived)
+                created = image_build._record(archived, "created.json")
+            except FileNotFoundError:
+                return None
+        proof = created["proof"]
+        _require(
+            created.get("release_project") == project
+            and created.get("prepared_sha256")
+            == execution.digest_record(prepared)
+            and proof["container_ids"][gateway_runtime.ROLE] == gateway_id,
+            "journal_changed",
+        )
+        return proof
+
     def _gateway_now(self, docker):
-        """The gateway container now, and whether it is running.
+        """The gateway container now, whether it is running and its proof.
 
         A container no record names is accepted only where the switch may
         have started it before recording it: the routed binding has an
@@ -688,8 +819,8 @@ class _Recovery(switch._Switch):
             "gateway_unexpected",
         )
         if not ids:
-            return None, False
-        recorded = self._recorded_gateway()
+            return None, False, None
+        recorded = self._recorded_gateway(ids[0])
         if recorded is None or recorded[0] != ids[0]:
             epoch = self.epoch
             _require(
@@ -702,7 +833,7 @@ class _Recovery(switch._Switch):
                 ),
                 "gateway_unexpected",
             )
-            return ids[0], False
+            return ids[0], False, None
         rows = image_build._json(docker.call(["inspect", ids[0]]))
         _require(
             type(rows) is list
@@ -712,7 +843,7 @@ class _Recovery(switch._Switch):
             and type(rows[0].get("State")) is dict,
             "gateway_unexpected",
         )
-        return ids[0], rows[0]["State"].get("Running") is True
+        return ids[0], rows[0]["State"].get("Running") is True, recorded
 
     def _probe_resolved(self, docker):
         """A failed search probe's helper container must be gone.
@@ -845,6 +976,8 @@ class _Recovery(switch._Switch):
         """
         layout = self.layout
         project = self._routed_release()
+        if project is None:
+            return
         binding_fd, routes_fd, _prepared = self._binding(project)
         origin = project == self.origin["release_project"]
         is_target = project == self.target["release_project"]
@@ -875,14 +1008,7 @@ class _Recovery(switch._Switch):
 
     def _arrange(self):
         """Give the target's binding the routed place."""
-        layout = self.layout
-        if layout.target_at == bindings.STANDBY:
-            store = self.store
-            self._move(store.fd, bindings.ROUTED, self.journal_fd, "from")
-            self._move(store.fd, bindings.STANDBY, store.fd, bindings.ROUTED)
-            self._move(self.journal_fd, "from", store.fd, bindings.STANDBY)
-            layout.target_at = bindings.ROUTED
-            layout.routed_at = bindings.STANDBY
+        self._arrange_bindings()
         if self.action == "resume":
             self._resume_previous()
         else:
@@ -1001,9 +1127,8 @@ class _Recovery(switch._Switch):
             runtime = self._open(transport, auth, docker_runner)
         docker = runtime.docker
         with switch.check(switch.SwitchCheck.RECOVERY_GATEWAY):
-            gateway_id, running = self._gateway_now(docker)
+            gateway_id, running, recorded = self._gateway_now(docker)
             mode = self._mode(gateway_id, running)
-            recorded = self._recorded_gateway()
         with switch.check(switch.SwitchCheck.RECOVERY_PROBE):
             self._probe_resolved(docker)
         with switch.check(switch.SwitchCheck.PEER):
