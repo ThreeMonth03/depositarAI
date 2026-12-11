@@ -21,7 +21,7 @@ python3 scripts/depositarai.py --config "$product_config" build-vectors
 服務、文件清冊和向量摘要。檢查 `reused_documents + computed_documents
 == document_count`，再以 `prepare-query` 獨立核對投影和查詢權限。
 
-舊索引的收據仍可核對。回滾使用窗口內仍在運作的舊 slot，窗口關閉後由
+舊索引的收據仍可核對。回滾時恢復窗口內保留的舊 slot，窗口關閉後由
 既有的 `stop-catalog` 和 retirement 流程處理。
 
 ## 在隔離環境比對同一份 bundle
@@ -91,9 +91,10 @@ docker exec "$CONTAINER_ID" cat /sys/fs/cgroup/memory.current
 wall time、操作者 RSS 峰值以及每個服務的 peak／idle bytes。
 用 build JSON 的 bundle、配方、模型及 cache-hit／computed 數綁定各次量測。
 
-#637 的驗收通過後，由協調者以 [停機更新流程](../guide/operations.md#release-downtime-upgrade)
-完成測試站切換。保留 `preflight-update` 的 `passed` 收據、
-`prepare-query` 的 `query-ready` 收據及切換寫入的 `active.json`。
+驗收通過後，由協調者依[跨模型停機流程](../guide/operations.md#embedding-model-cutover)
+完成測試站切換。在目標 checkout 以獨立 state 的目標設定執行 `prepare-query`、
+`build-images` 和 `prepare-secrets`，再用 `status` 與 `doctor --deep` 核對準備結果。
+保留 `prepare-query` 的 `query-ready` 收據及切換寫入的 `active.json`。
 在辦公室入口用瀏覽器搜尋，記錄該次請求與新版 slot 的繫結，再執行：
 
 ```sh

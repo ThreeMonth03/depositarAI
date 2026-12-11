@@ -1109,21 +1109,75 @@ session 同時到期。回退到契約 14 後，原 token 可以繼續追問，�
 API 啟動時預載依 manifest 驗證的 facet 中繼資料。`/readyz` 同時執行必要的就緒檢查，
 並等候最多五秒的預載結果。讀取逾時或失敗時，該 API 程序的搜尋結果會省略 facet 標籤。
 
+<a id="embedding-model-cutover"></a>
+
 #### 更新 catalog 的 embedding 模型
 
-1. 保留現役 checkout、產品設定、模型快取、catalog slot 與原始收據。
-   用新的 `state_root` 和已核對的
-   [本機 EmbeddingGemma 2 快取](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#取得-ollama-模型檔)
-   準備新 slot。現有模型 volume 的 digest 綁定其內容，需保留舊 volume 並準備新的世代。
-   沿用固定快照及原有 profile 參數，並安排冷建避開每日 refresh。
-2. 完成 `prepare-query` 並驗證 768 維索引與對應版本的私有 API。在維護窗口先
-   [解除公開入口](#stop-native-public-entry)，再以現役 checkout 依序執行
-   `stop-gateway`、`stop-release`、`stop-inference`。接著依
-   [分段啟用服務](#first-private-activation)啟用新設定和新 catalog。
-   之後的 refresh 可重用相同模型配方且標題與片段相同的快取向量。
-3. 回退窗口內保留兩組 state。停止新入口後，以先前 checkout 及產品設定成對恢復
-   舊 API 和舊 catalog slot。核對 release、manifest、搜尋和 `doctor --deep` 後，
-   再恢復原入口。回退期結束後再處理舊 slot 與模型快取。
+保留兩套 checkout、產品設定、模型 volume、catalog slot 與原始收據。
+新配置使用獨立的 `state_root` 和已核對的
+[本機 EmbeddingGemma 2 快取](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#取得-ollama-模型檔)。
+每個模型 volume 的名稱綁定內容 digest。使用固定快照及原有 profile 參數，
+依[原始碼建置](#first-build-from-source)準備新 slot，並安排冷建避開每日 refresh。
+
+**準備切換。** 現役繼續運作時，在目標 checkout 用目標設定執行
+`prepare-query`、`build-images`、`prepare-secrets`、`status` 和 `doctor --deep`。
+確認目標的索引維度為 768，查詢收據、映像及模型身分均相符。
+另依[分段啟用服務](#first-private-activation)核對主機的 GPU、網路與入口。
+`preflight-update` 只支援同一個 `state_root`。
+
+**停機切換或回退。** 切換時將 Granite 設為現役、Gemma 設為目標。回退時將兩套
+checkout 與設定對調，從 `status` 重新核對目前路由的 catalog、release 與
+inference slot。回退的目標 catalog 使用保留的 Granite slot。
+在維護窗口確認每日 refresh 未執行。啟用 native 公開入口的站點先
+[停用公開入口並解除共用網路](#stop-native-public-entry)。
+逐項執行下列指令，確認成功後再繼續。
+
+```sh
+product_cli() (
+  cd "$1" || exit
+  config=$2
+  shift 2
+  python3 -I -S -B scripts/depositarai.py --config "$config" "$@"
+)
+product_cli "$current_source" "$current_config" stop-gateway
+product_cli "$current_source" "$current_config" stop-release --release "$current_release"
+# 若有待命 release，先用 stop-release 逐一停止。
+product_cli "$current_source" "$current_config" stop-inference --inference "$current_inference"
+product_cli "$embedding_operator_source" "$current_config" set-catalog-embedding \
+  --catalog "$current_catalog" --state stopped
+product_cli "$embedding_operator_source" "$target_config" set-catalog-embedding \
+  --catalog "$target_catalog" --state running
+product_cli "$target_source" "$target_config" start-inference
+product_cli "$target_source" "$target_config" start-release
+product_cli "$target_source" "$target_config" prepare-gateway
+product_cli "$target_source" "$target_config" activate-gateway
+```
+
+`embedding_operator_source` 在兩個方向都指向提供 `set-catalog-embedding`
+的新版 checkout。此命令以各 slot 自己的設定核對已封存的 Ollama 容器，停止現役
+的 CPU embedding 或啟動目標的原容器並確認健康。推論啟動會核對主機上的模型
+volume，因此先讓使用另一個 volume 的 embedding 容器離線。索引、模型、候選和
+收據留供回退。候選仍引用 slot 時，
+`stop-catalog` 會拒絕整個 slot 的停用。
+
+驗證 `status` 所示的 release 與 catalog manifest、私有搜尋和 `doctor --deep`，
+再[恢復目標的公開入口](#restore-native-public-entry)並驗收瀏覽器搜尋。
+
+**更新每日 refresh。** 每次切換或回退的路由驗收成功後，以排程的操作帳號編輯
+`depositarai-catalog-refresh.service`。將 `WorkingDirectory` 和 `ExecStart`
+中的 `scripts/depositarai.py` 絕對路徑指向已路由的 checkout，把
+`ExecStart` 中的 `--config` 絕對路徑指向該版產品設定。保留原排程參數。
+回退時將這三處恢復為 Granite 的 checkout 和設定。重新載入後核對實際值與下次排程。
+
+```sh
+systemctl --user daemon-reload
+systemctl --user show depositarai-catalog-refresh.service -p WorkingDirectory -p ExecStart
+systemctl --user list-timers --all depositarai-catalog-refresh.timer
+```
+
+舊設定指向已停止的 state 時，refresh 會回報 `refresh_not_routed`。
+只更新設定而沿用舊 checkout，則會回報 `refresh_revision_not_routed`。
+完成切換後，refresh 可重用相同模型配方且標題與片段相同的快取向量。
 
 <a id="release-downtime-upgrade"></a>
 

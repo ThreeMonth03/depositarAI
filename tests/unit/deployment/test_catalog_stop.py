@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+from dataclasses import replace
 import fcntl
 import io
 import json
@@ -25,15 +26,27 @@ from search.operations.catalog import (
     policy,
     volume_policy,
 )
-from search.operations.config import ProductConfig
+from search.operations.config import (
+    ModelDigests,
+    ProductConfig,
+    model_volume_name,
+)
 from search.operations.deployment import (
     catalog_retire,
     catalog_stop,
+    inference,
     runtime_docker,
 )
+from search.operations.deployment.gpu import collect as gpu_collect
 from search.operations.deployment.restart import host
 from search.operations.shared import private_io
 from search.operations.state import CATALOG_RETIREMENT, locked_state, operation
+from tests.unit.deployment.gpu.fixtures import (
+    GPUS,
+    LocalVolumeRunner,
+    local_volume_proof,
+    volume_container,
+)
 from tests.unit.deployment.test_composition import product
 
 REVISION = "a" * 40
@@ -101,6 +114,7 @@ class FakeDocker:
         return {
             "Id": identifier,
             "Image": value["image"],
+            "RestartCount": 0,
             "Name": value.get("name", "/" + value["project"]),
             "HostConfig": value.get("host", {}),
             "NetworkSettings": {
@@ -121,6 +135,7 @@ class FakeDocker:
                 "Paused": value["paused"],
                 "Restarting": False,
                 "Dead": False,
+                "Health": {"Status": "healthy"},
             },
         }
 
@@ -210,6 +225,10 @@ class FakeDocker:
         self.containers[arguments[-1]]["status"] = "exited"
         return b""
 
+    def _start(self, arguments):
+        self.containers[arguments[-1]]["status"] = "running"
+        return b""
+
     def _remove(self, arguments):
         identifier = arguments[-1]
         assert self.containers[identifier]["status"] != "running"
@@ -264,6 +283,7 @@ class FakeDocker:
             "volume": self._volume,
             "network": self._network,
             "inspect": self._inspect,
+            "start": self._start,
             "stop": self._stop,
             "rm": self._remove,
         }[arguments[0]]
@@ -330,13 +350,21 @@ class CatalogStopTests(unittest.TestCase):
     def path(self, *parts):
         return self.config.state_root.joinpath(*parts)
 
-    def slot(self, name, *, runtime=True):
-        """Record a started slot and run its three containers."""
+    def slot(self, name, *, runtime=True, legacy=True):
+        """Record a started slot and run its containers."""
         owner = project(name)
         network = owner + "_search_backend"
         network_id = self.docker.network(network, owner)
         roles, images = {}, {}
-        for role in ROLES:
+        roles_to_start = (
+            ROLES
+            if legacy
+            else (
+                "opensearch-search",
+                "ollama-embedding",
+            )
+        )
+        for role in roles_to_start:
             images[role] = "sha256:" + role[0] * 64
             roles[role] = self.docker.container(
                 owner,
@@ -428,6 +456,118 @@ class CatalogStopTests(unittest.TestCase):
         self.slot(OLD)
 
     # Stopping --------------------------------------------------------------
+
+    def test_model_volume_cutover_and_rollback_preserve_catalog_slots(self):
+        granite = self.config
+        host = self.docker
+        granite_slot = self.slot(OLD, legacy=False)
+        self.write("index-candidate.json", {"project": project(OLD)})
+        self.refused("candidate")
+        self.fresh()
+        gemma, self.docker = self.config, host
+        gemma_slot = self.slot(ROUTED, legacy=False)
+        self.write("index-candidate.json", {"project": project(ROUTED)})
+        slots = (
+            (granite, OLD, granite_slot, self.model_mount("a")),
+            (gemma, ROUTED, gemma_slot, self.model_mount("b")),
+        )
+        records = {
+            path: path.read_bytes()
+            for config, name, _, _ in slots
+            for path in (
+                config.state_root / "index-candidate.json",
+                config.state_root / "catalogs" / name / "runtime.json",
+            )
+        }
+        # The ordinary outage stops have already removed both releases and
+        # inference. The two catalogs still share the daemon.
+        for outgoing, incoming in (slots, slots[::-1]):
+            with self.subTest(incoming=incoming[1]):
+                with self.assertRaisesRegex(
+                    runtime_docker.InferenceError,
+                    "inference_gpu_ownership_blocked",
+                ):
+                    self.check_inference_start(incoming, slots)
+                stopped = self.set_embedding(outgoing, start=False)
+                started = self.set_embedding(incoming, start=True)
+                self.assertEqual(
+                    "catalog_embedding_stopped", stopped["status"]
+                )
+                self.assertEqual(
+                    "catalog_embedding_running", started["status"]
+                )
+                self.assertFalse(
+                    self.set_embedding(incoming, start=True)["changed"]
+                )
+                self.check_inference_start(incoming, slots)
+        self.assertEqual(
+            records, {path: path.read_bytes() for path in records}
+        )
+        self.assertEqual(
+            set(granite_slot.values()) | set(gemma_slot.values()),
+            set(host.containers),
+        )
+
+    def set_embedding(self, slot, *, start):
+        config, name, _, _ = slot
+        return lifecycle.set_catalog_embedding(
+            config, slot=name, start=start, docker_runner=self.docker
+        )
+
+    @staticmethod
+    def model_mount(digit):
+        digests = ModelDigests(*([digit * 64] * 3))
+        return local_volume_proof(model_volume_name(digests))
+
+    def check_inference_start(self, incoming, slots):
+        rows = []
+        for _, _, roles, mount in slots:
+            identifier = roles["ollama-embedding"]
+            if identifier not in self.docker.running():
+                continue
+            row = volume_container(mount)
+            row["Id"] = identifier
+            row["Mounts"][0].update(Destination="/models", RW=False)
+            row["HostConfig"].update(
+                MountSpecsCount=1,
+                VolumeMounts=[
+                    {
+                        "Source": mount.name,
+                        "Target": "/models",
+                        "ReadOnly": True,
+                        "NoCopy": True,
+                        "Subpath": "cache/models/embedding",
+                        "DriverConfigPresent": False,
+                    }
+                ],
+            )
+            rows.append(row)
+        config = replace(incoming[0], model_volume=incoming[3].name, gpus=GPUS)
+        actual = gpu_collect.run_gpu_ownership(
+            config, runner=LocalVolumeRunner(rows)
+        )
+        expected = (
+            "gpu_ownership_mount_inventory_mismatch"
+            if any(
+                row["Mounts"][0]["Name"] != config.model_volume for row in rows
+            )
+            else "gpu_ownership_verified"
+        )
+        self.assertEqual(expected, actual["code"])
+        inference._gpu(config, (), LocalVolumeRunner(rows))
+
+    def test_cannot_stop_the_embedding_runner_of_a_routed_catalog(self):
+        self.a_routed_catalog()
+        with self.assertRaisesRegex(
+            catalog_stop.CatalogStopError, "catalog_stop_routed"
+        ):
+            lifecycle.set_catalog_embedding(
+                self.config,
+                slot=ROUTED,
+                start=False,
+                docker_runner=self.docker,
+            )
+        self.assertEqual([], self.docker.stops())
 
     def test_unused_slot_removes_its_containers_and_network_and_keeps_evidence(
         self,

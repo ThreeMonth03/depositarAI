@@ -2215,6 +2215,27 @@ def _stop_catalog_locked(
         return report
 
 
+def set_catalog_embedding(
+    config: ProductConfig, *, slot, start, repo_root=ROOT, docker_runner=None
+):
+    """Stop or resume a catalog's embedding runner during model cutover."""
+    from search.operations.deployment import catalog_stop
+
+    source_revision = revision(repo_root)
+    with (
+        _runtime_state(config, inspect_models=False) as store,
+        catalog_stop.embedding_session(
+            config, store, slot, docker_runner=docker_runner
+        ) as (catalog, docker),
+    ):
+        # The same slot and container can serve again from the older release.
+        # Keep its state records readable by that checkout.
+        _require_revision(source_revision, repo_root)
+        report = catalog_stop.set_embedding(catalog, docker, start=start)
+        _require_revision(source_revision, repo_root)
+        return report
+
+
 def retire_catalogs(
     config, *, dry_run=False, repo_root=ROOT, docker_runner=None
 ):

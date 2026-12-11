@@ -639,7 +639,14 @@ _ERROR_POLICIES = {
         _cutover_error_policy,
     ),
     "search.operations.deployment.catalog_stop": (
-        frozenset({"stop-catalog", "retire-catalogs", "refresh-catalog"}),
+        frozenset(
+            {
+                "stop-catalog",
+                "set-catalog-embedding",
+                "retire-catalogs",
+                "refresh-catalog",
+            }
+        ),
         _teardown_error_policy,
     ),
     "search.operations.deployment.catalog_retire": (
@@ -1208,6 +1215,14 @@ def parser():
     stop.add_argument(
         "--catalog", required=True, help="catalog slot name under catalogs/"
     )
+    embedding = commands.add_parser(
+        "set-catalog-embedding",
+        help="stop or resume the embedding runner of an unrouted catalog",
+    )
+    embedding.add_argument("--catalog", required=True, help="catalog slot")
+    embedding.add_argument(
+        "--state", required=True, choices=("running", "stopped")
+    )
     commands.add_parser(
         "check-visibility",
         help=(
@@ -1558,11 +1573,18 @@ def _refresh_report(lifecycle, config, options):
     )
 
 
+def _set_catalog_embedding_report(lifecycle, config, options):
+    return lifecycle.set_catalog_embedding(
+        config, slot=options.catalog, start=options.state == "running"
+    )
+
+
 def _retire_catalogs_report(lifecycle, config, options):
     return lifecycle.retire_catalogs(config, dry_run=options.dry_run)
 
 
 _CATALOG_REPORTS = {
+    "set-catalog-embedding": _set_catalog_embedding_report,
     "retire-catalogs": _retire_catalogs_report,
     "sync": _sync_report,
     "stage-catalog": _stage_report,
@@ -1707,6 +1729,7 @@ def _load_runtime_config(product_config, options):
         "preflight-update",
         "restore-update-catalog",
         "retire-catalogs",
+        "set-catalog-embedding",
     }:
         return product_config.load_config(
             options.config,
