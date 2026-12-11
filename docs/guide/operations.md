@@ -560,7 +560,7 @@ repository 的 `main` 並記錄 `git rev-parse HEAD` 的完整 SHA。設定、st
    python3 scripts/depositarai.py --config "$product_config" build-vectors
    ```
 
-   Catalog 的 Granite embedding 在 CPU 執行。共用主機可用
+   Catalog 的 EmbeddingGemma 2 在 CPU 執行。共用主機可用
    `build-vectors --max-passes 2 --wall-seconds 4800` 分段執行，在各次開始前重新
    核對主機窗口。只有乾淨的 checkpoint 可以用同一來源、設定與候選續跑。
    若回報逾時並留下 quarantine，保留該次 state 和收據，依
@@ -1108,6 +1108,22 @@ session 同時到期。回退到契約 14 後，原 token 可以繼續追問，�
 
 API 啟動時預載依 manifest 驗證的 facet 中繼資料。`/readyz` 同時執行必要的就緒檢查，
 並等候最多五秒的預載結果。讀取逾時或失敗時，該 API 程序的搜尋結果會省略 facet 標籤。
+
+#### 更新 catalog 的 embedding 模型
+
+1. 保留現役 checkout、產品設定、模型快取、catalog slot 與原始收據。
+   用新的 `state_root` 和已核對的
+   [本機 EmbeddingGemma 2 快取](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#取得-ollama-模型檔)
+   準備新 slot。現有模型 volume 的 digest 綁定其內容，需保留舊 volume 並準備新的世代。
+   沿用固定快照及原有 profile 參數，並安排冷建避開每日 refresh。
+2. 完成 `prepare-query` 並驗證 768 維索引與對應版本的私有 API。在維護窗口先
+   [解除公開入口](#stop-native-public-entry)，再以現役 checkout 依序執行
+   `stop-gateway`、`stop-release`、`stop-inference`。接著依
+   [分段啟用服務](#first-private-activation)啟用新設定和新 catalog。
+   之後的 refresh 可重用相同模型配方且標題與片段相同的快取向量。
+3. 回退窗口內保留兩組 state。停止新入口後，以先前 checkout 及產品設定成對恢復
+   舊 API 和舊 catalog slot。核對 release、manifest、搜尋和 `doctor --deep` 後，
+   再恢復原入口。回退期結束後再處理舊 slot 與模型快取。
 
 <a id="release-downtime-upgrade"></a>
 

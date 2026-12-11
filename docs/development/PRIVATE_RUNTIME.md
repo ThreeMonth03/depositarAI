@@ -9,7 +9,7 @@ catalog，也讓資料準備不直接改動使用者入口。這頁說明元件�
 
 | 平面 | 服務與資源 | 責任 |
 |---|---|---|
-| Catalog | CPU：OpenSearch、Ollama Granite embedding | 準備 metadata、文字／向量索引與查詢權限；新資料使用隔離候選 |
+| Catalog | CPU：OpenSearch、Ollama EmbeddingGemma 2 | 準備 metadata、文字／向量索引與查詢權限；新資料使用隔離候選 |
 | Inference | GPU：scope 一張、planner 兩張、reranker 一張 | 用途檢查、搜尋條件規劃與候選排序；相同推論配方可跨網站版本沿用既有模型服務 |
 | Release 與 gateway | CPU：網站／session BFF、conversation API、query embedding、Nginx | 私有 release 提供查詢；獨立 singleton gateway 管理使用者入口 |
 

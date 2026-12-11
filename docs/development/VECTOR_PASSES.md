@@ -3,7 +3,11 @@
 `build-vectors` 在候選 slot 建立實體索引
 `depositar-catalog.<bundle-id>`。固定的字典、文字分析器、條件 mapping 和
 768 維向量設定由 catalog 配方封存。建置器保留有序 UTF-16 切片，使用 slot
-內部的 CPU Ollama 對缺少向量的文件計算，再以 dataset ID 寫入完整文件。
+內部的 CPU Ollama 0.40.21 與 EmbeddingGemma 2 文字版 Q8_0 計算缺少的
+向量，再以 dataset ID 寫入完整文件。文件使用
+`title: {title} | text: {content}`，無標題時填 `none`。API 查詢使用
+`task: search result | query: {query}`。配方記錄模型、manifest、維度、提示
+格式與映像。只有相容配方、相同標題及相同順序的片段可沿用向量。
 
 `--max-passes` 每輪預算最多新增 256 筆文件，預設 16 輪。
 `--wall-seconds` 限制該次建置時間，預設 7200 秒。保持相同候選、來源和設定，
@@ -50,7 +54,7 @@ python3 scripts/ci/catalog-parity.py "$PARITY_SETTINGS" "$BUNDLE" "$MANIFEST_SHA
 
 `PARITY_SETTINGS` 使用私有 JSON，包含 `old`、`reused`、`fresh`。
 每組提供各隔離 OpenSearch 的 `peer`、`index`、`ca_file` 和
-`password_file`。三組使用同一 Ollama 映像和 Granite 模型雜湊。
+`password_file`。此重用比較需固定三組的 embedding 映像和模型雜湊。
 預期回報 `parity-passed`、文件數、cache-hit 數及向量元素最大差值。
 
 ## 開發集、資源量測與測試站
