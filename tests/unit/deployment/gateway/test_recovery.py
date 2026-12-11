@@ -12,6 +12,7 @@ from __future__ import annotations
 from contextlib import ExitStack, nullcontext
 import copy
 from dataclasses import replace
+from functools import partial
 import hashlib
 import json
 import os
@@ -555,6 +556,9 @@ class SwitchRecoveryTests(unittest.TestCase):
         with locked_state(self.config) as store:
             pointer = store.read("active.json")
         self.assertEqual(project, pointer["release_project"])
+        self.assertEqual(
+            project, self.record("gateway/intent.json")["release_project"]
+        )
         complete = self.record("gateway/activation/complete.json")
         self.assertEqual(
             activation.execution.digest_record(complete),
@@ -1148,12 +1152,17 @@ class SwitchRecoveryTests(unittest.TestCase):
             root = self.config.state_root
             (root / bindings.JOURNAL / "unexpected").mkdir(mode=0o700)
 
+        def unsafe_temp():
+            journal = self.config.state_root / bindings.JOURNAL
+            (journal / (".record-" + "b" * 32)).symlink_to("stopped.json")
+
         for change, code in (
             (tamper_a_activation, "journal_changed"),
             (tamper_intent, "journal_changed"),
             (tamper_pointer, "pointer_changed"),
             (other_release, "bindings_changed"),
             (unknown_entry, "journal_invalid"),
+            (unsafe_temp, "journal_invalid"),
         ):
             for action in ("resume", "abort"):
                 with self.subTest(change=change.__name__, action=action):
@@ -1403,6 +1412,96 @@ class SwitchRecoveryTests(unittest.TestCase):
         self.assertEqual(
             "OperationInterrupted", self.receipts()[name]["error_type"]
         )
+
+    def test_retry_after_archiving_the_running_gateways_activation(self):
+        for action in ("resume", "abort"):
+            with self.subTest(action=action):
+                self.reset()
+                self.refuse_phase = "up"
+                self.interrupt()
+                resume = partial(self.via_lifecycle, "resume")
+                self.kill("candidate-t", run=resume)
+                root = self.config.state_root
+                own = root / bindings.ROUTED
+                self.assertEqual(
+                    activation.BOOTSTRAP,
+                    (own / "routes/active.conf").read_bytes(),
+                )
+                with mock.patch.object(
+                    recovery._Recovery,
+                    "_begin_epoch",
+                    side_effect=KeyboardInterrupt,
+                ):
+                    self.kill("begin-epoch", run=resume)
+                self.assertFalse((own / "activation").exists())
+                self.assertEqual({STARTED[0]: True}, self.containers)
+                if action == "resume":
+                    self.resumed(STARTED[0], [], run=self.via_lifecycle)
+                else:
+                    self.aborted(
+                        STARTED[1],
+                        ["stop", "rm", "up"],
+                        run=self.via_lifecycle,
+                    )
+
+    def test_abort_can_keep_the_origin_after_its_activation_was_archived(self):
+        self.kill("stop")
+        with mock.patch.object(
+            recovery._Recovery, "_begin_epoch", side_effect=KeyboardInterrupt
+        ):
+            self.kill("begin-epoch", run=partial(self.via_lifecycle, "abort"))
+        self.aborted(A_GATEWAY, [], run=self.via_lifecycle)
+
+    def test_retry_after_interrupted_stopped_record(self):
+        self.check_interrupted_record("stopped.json")
+
+    def test_retry_after_interrupted_previous_record(self):
+        self.check_interrupted_record(bindings.PREVIOUS)
+
+    def check_interrupted_record(self, record):
+        temporary = ".record-" + "c" * 32
+        write = private_io.write_json
+        for published in (False, True):
+            for action in ("resume", "abort"):
+                with self.subTest(published=published, action=action):
+                    self.reset()
+                    if record == bindings.PREVIOUS:
+                        self.kill("exchange")
+                        run = partial(self.via_lifecycle, "resume")
+                    else:
+                        run = None
+
+                    def interrupt(parent, name, value, **options):
+                        if name != record:
+                            return write(parent, name, value, **options)
+                        # Leave the same names and link counts as SIGKILL.
+                        if published:
+                            write(parent, temporary, value, **options)
+                            os.link(
+                                temporary,
+                                name,
+                                src_dir_fd=parent,
+                                dst_dir_fd=parent,
+                                follow_symlinks=False,
+                            )
+                        else:
+                            private_io.write_file(
+                                parent, temporary, b"{", **options
+                            )
+                        raise KeyboardInterrupt
+
+                    with mock.patch.object(
+                        private_io, "write_json", interrupt
+                    ):
+                        self.kill("record-publish", run=run)
+                    self.assertEqual({}, self.containers)
+                    root = self.config.state_root
+                    self.assertTrue(any(root.rglob(temporary)))
+                    check = (
+                        self.resumed if action == "resume" else self.aborted
+                    )
+                    check(STARTED[0], ["up"], run=self.via_lifecycle)
+                    self.assertFalse(any(root.rglob(temporary)))
 
     def test_receipts_that_did_not_leave_the_journal_still_block(self):
         name, started = self.kill("up")

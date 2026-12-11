@@ -1351,7 +1351,13 @@ $cli switch-gateway --abort
 成功的結果與一般切換相同：新的啟用紀錄與 `active.json` 生效，切換紀錄移到
 `retired/NNNN-switch/`。原先失敗的切換收據仍在，`status` 回報 `operation_failed`；
 確認網站正常後執行 `retire-receipts`；被中止的切換收據會先記為失敗，同樣留到
-那時。`--resume` 或 `--abort` 失敗時紀錄仍保留，可再執行任一個。各步驟的處理與拒絕代碼見
+那時。
+
+`--resume` 或 `--abort` 在更新 `active.json` 前再次中斷時，可依要服務的版本重跑任一指令。
+若舊 gateway 已停止，`stopped.json` 或 `previous.json` 只寫到 `.record-*`，或復原已搬走
+`activation/` 而 Nginx 仍未載入正式路由，也使用同一組指令。復原會清理可辨識的暫存檔、
+核對已發佈的紀錄，再讓選定版本的路由、binding 與 `active.json` 一致。請保留現場紀錄供核對。
+各步驟的處理與拒絕代碼見
 [切換 gateway](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#切換-gateway)。
 
 紀錄被改動、出現別的版本或不明的 gateway 容器時，兩個命令都會在改動前拒絕。只有
