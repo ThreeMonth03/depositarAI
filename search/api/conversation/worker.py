@@ -485,6 +485,15 @@ RETRY_NOTES = {
         'open end; "keep" and\n"clear" are values of time itself, never '
         "inside {start,end}.\n"
     ),
+    "planner_initial_condition": (
+        "\nProgram note: this first turn was blocked by a condition. If it "
+        "has a research subject, return new_search for that subject and "
+        "apply supported, unambiguous condition values. Leave unsupported "
+        "or ambiguous filters out of the topic and their fields. Do not "
+        "guess dates, expand a place description into a spatial filter, "
+        "or drop a supported date or format. Clarify/missing_topic if "
+        "there is no subject. Keep unsafe refusals.\n"
+    ),
     "planner_incomplete_topic": (
         "\nProgram note: the first attempt omitted a subject of an explicit "
         "research relationship. Copy the subjects requested for this turn "

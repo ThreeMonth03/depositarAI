@@ -1079,10 +1079,38 @@ class CalendarEngineTests(unittest.TestCase):
             )
         )
 
-    def test_bare_111_is_a_successful_clarification_not_503(self):
-        result = self.turn("111年的澎湖古蹟資料")
+    def test_initial_topic_searches_without_guessing_the_era(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "澎湖古蹟",
+            "formats": include("CSV"),
+        }
+        for temporal_plan in (
+            {"time_op": "set", "time": {"start": "2022", "end": "2022"}},
+            {
+                "time_op": "lunar",
+                "time": None,
+                "lunar_time": {"calendar": "lunar", "text": "111年"},
+            },
+        ):
+            with self.subTest(temporal_plan=temporal_plan):
+                self.backend.plan.update(temporal_plan)
+                result = self.turn("111年的澎湖古蹟資料，只要 CSV")
+                self.assertEqual("ok", result.status)
+                self.assertEqual("澎湖古蹟", result.state.topic)
+                self.assertIsNone(result.state.time)
+                self.assertIsNone(result.state.unapplied_time)
+                self.assertEqual(CSV_ONLY, result.state.formats)
+                self.assertEqual(
+                    ["未套用的條件：紀年未明的搜尋期間。"], result.notices
+                )
+
+    def test_unmarked_era_still_clarifies_in_followup(self):
+        previous = SearchState(topic="澎湖古蹟")
+        result = self.turn("改成111年", state=previous)
         self.assertEqual(result.status, "clarification_required")
         self.assertEqual(result.reason, "ambiguous_era")
+        self.assertEqual(result.state, previous)
         self.assertEqual([call[0] for call in self.backend.calls], ["scope"])
 
     def test_explicit_roc_uses_deterministic_year_and_preserves_formats(self):
@@ -1330,7 +1358,7 @@ class CalendarEngineTests(unittest.TestCase):
                     [call[0] for call in self.backend.calls],
                 )
 
-    def test_date_does_not_override_a_planner_rejection(self):
+    def test_release_date_is_named_without_setting_a_coverage_filter(self):
         self.backend.plan = {
             **PLAN,
             "action": "clarify",
@@ -1338,8 +1366,9 @@ class CalendarEngineTests(unittest.TestCase):
             "reason": "unsupported_condition",
         }
         result = self.turn("民國111年上架的澎湖古蹟資料")
-        self.assertEqual(result.status, "clarification_required")
+        self.assertEqual("ok", result.status)
         self.assertIsNone(result.state.time)
+        self.assertIn("資料上架", "".join(result.notices))
 
     def test_supported_reply_keeps_pending_topic_for_planner(self):
         self.backend.plan = {**PLAN, "topic": "澎湖古蹟"}

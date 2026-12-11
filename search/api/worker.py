@@ -76,7 +76,10 @@ def run(operation, payload, settings):
         return {
             "decision": OllamaScopeClassifier(
                 transport=ModelTransport("scope", keep_alive=-1)
-            ).classify(payload["query"])
+            ).classify(
+                payload["query"],
+                initial_turn=payload.get("initial_turn") is True,
+            )
         }
     if operation == "retrieve":
         from .retrieval.index import search

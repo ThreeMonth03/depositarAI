@@ -358,14 +358,12 @@ class RelativeConversationTests(unittest.TestCase):
             ],
             result.notices,
         )
-        # Bare recency is still asked, before any planner.
         self.backend.calls.clear()
+        self.backend.plan = {**PLAN, "topic": "氣象"}
         result = self.turn("找最近的氣象資料")
-        self.assertEqual(
-            ("clarification_required", "ambiguous_time"),
-            (result.status, result.reason),
-        )
-        self.assertEqual(["scope"], [c[0] for c in self.backend.calls])
+        self.assertEqual("ok", result.status)
+        self.assertIsNone(result.state.time)
+        self.assertIn("搜尋期間", "".join(result.notices))
 
     def test_english_narrative_keeps_explicit_years_and_format(self):
         query = (
@@ -400,11 +398,16 @@ class RelativeConversationTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.backend.calls.clear()
                 result = self.turn(query)
-                self.assertEqual("clarification_required", result.status)
-                self.assertEqual("ambiguous_time", result.reason)
+                self.assertEqual("ok", result.status)
+                self.assertIn("搜尋期間", "".join(result.notices))
                 self.assertEqual(
-                    ["scope"], [call[0] for call in self.backend.calls]
+                    2017 if "2017" in query else None,
+                    int(result.state.time.start)
+                    if result.state.time
+                    else None,
                 )
+                if "CSV" in query:
+                    self.assertEqual(CSV_ONLY, result.state.formats)
 
     def test_wrong_quantity_cannot_search_or_change_previous_state(self):
         self.use_relative(value=2)
@@ -419,7 +422,7 @@ class RelativeConversationTests(unittest.TestCase):
             [c[0] for c in self.backend.calls], ["scope", "conversation_plan"]
         )
 
-    def test_old_bug_absolute_output_and_silent_keep_are_blocked(self):
+    def test_bad_relative_plans_do_not_apply_a_period(self):
         for operation, interval in (
             ("set", {"start": "2024-09-18", "end": "2026-09-18"}),
             ("keep", None),
@@ -431,8 +434,9 @@ class RelativeConversationTests(unittest.TestCase):
                 "time": interval,
             }
             result = self.turn()
-            self.assertEqual(result.status, "clarification_required")
-            self.assertIsNone(result.search)
+            self.assertEqual("ok", result.status)
+            self.assertIsNone(result.state.time)
+            self.assertIn("最近三年", "".join(result.notices))
 
     def test_explicit_removal_is_allowed(self):
         self.backend.plan = {
@@ -460,10 +464,11 @@ class RelativeConversationTests(unittest.TestCase):
     def test_lunar_period_cannot_be_converted_by_relative_dsl(self):
         self.use_relative("今年")
         result = self.turn("今年農曆三月的潮位資料")
-        self.assertEqual(result.status, "clarification_required")
-        self.assertIsNone(result.search)
+        self.assertEqual("ok", result.status)
+        self.assertIsNone(result.state.time)
+        self.assertIn("未套用的條件", "".join(result.notices))
 
-    def test_relative_request_without_clock_stops_before_planner(self):
+    def test_first_turn_without_clock_searches_without_relative_time(self):
         for text in ("去年", "上一年度", "下一年度"):
             with self.subTest(text=text):
                 self.backend.calls.clear()
@@ -472,10 +477,12 @@ class RelativeConversationTests(unittest.TestCase):
                         TurnRequest(query=f"找{text}水質資料"), "test"
                     )
                 )
-                self.assertEqual(result.status, "clarification_required")
-                self.assertEqual(result.reason, "ambiguous_time")
-                self.assertEqual(result.message, MESSAGES["ambiguous_time"])
-                self.assertEqual([c[0] for c in self.backend.calls], ["scope"])
+                self.assertEqual("ok", result.status)
+                self.assertIsNone(result.state.time)
+                self.assertIn(text, "".join(result.notices))
+                self.assertTrue(
+                    any(c[0] == "retrieve" for c in self.backend.calls)
+                )
 
     def test_refine_relative_changes_only_time_and_clears_lunar(self):
         self.use_relative()
