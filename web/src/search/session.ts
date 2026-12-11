@@ -51,6 +51,20 @@ import {
 
 export const DEFAULT_RESULT_LIMIT = 10;
 const EXPANDED_RESULT_LIMIT = 20;
+const MAX_QUERY_LENGTH = 512;
+export const QUERY_LENGTH_MESSAGE = `每次請輸入 ${MAX_QUERY_LENGTH} 個字以內。`;
+
+export function queryTooLong(text: string): boolean {
+  // Match the BFF's code point limits before and after NFKC and space folding.
+  if ([...text].length > MAX_QUERY_LENGTH) return true;
+  const normalized = text
+    .normalize("NFKC")
+    // Python str.split() treats these four separators as whitespace.
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\p{White_Space}\u001c-\u001f]+/gu, " ")
+    .replace(/^ | $/g, "");
+  return [...normalized].length > MAX_QUERY_LENGTH;
+}
 
 export type OverviewView =
   | { state: "loading" }
@@ -514,9 +528,9 @@ export function useSearchSession(showHelp: boolean) {
       access !== "ready"
     )
       return;
-    if ([...text].length > 512) {
+    if (queryTooLong(text)) {
       setRetryQuery(null);
-      setError("每次請輸入 512 個字以內。");
+      setError(QUERY_LENGTH_MESSAGE);
       return;
     }
     busy.current = true;

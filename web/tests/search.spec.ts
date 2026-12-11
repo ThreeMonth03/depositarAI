@@ -23,6 +23,62 @@ const overlap = (label: string) => new RegExp(`^資料涵蓋與 ${label}重疊$`
 const wholeYear = (year: string) => overlap(`${year} 年`);
 const listsFormat = (format: string) => new RegExp(`^(· )?至少列有 ${format}$`);
 
+for (const { method, accepted, extra } of [
+  { method: "paste", accepted: "氣".repeat(512), extra: "！" },
+  { method: "type", accepted: "𠮷".repeat(512), extra: "x" },
+  { method: "paste with NFKC", accepted: "㍿".repeat(128), extra: "㍿" },
+]) {
+  test(`keeps overlong query text after ${method} until the user shortens it`, async ({
+    page,
+    context,
+  }) => {
+    await page.goto("/");
+    const input = page.getByRole("textbox", { name: "搜尋或追問" });
+    const send = page.getByRole("button", { name: "送出搜尋" });
+    const warning = page.getByRole("alert").filter({
+      hasText: "每次請輸入 512 個字以內。",
+    });
+    const turns: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/api/turn"))
+        turns.push(request.postDataJSON().query);
+    });
+
+    await expect(input).toBeEnabled();
+    if (method === "type") {
+      await input.fill(accepted);
+      await expect(send).toBeEnabled();
+      await input.press("End");
+      await input.pressSequentially(extra);
+    } else {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      await page.evaluate(
+        (query) => navigator.clipboard.writeText(query),
+        accepted + extra,
+      );
+      await input.press("Control+v");
+    }
+    await expect(input).toHaveValue(accepted + extra);
+    await expect(warning).toBeVisible();
+    await expect(send).toBeDisabled();
+    await input.press("Enter");
+    await expect(input).toHaveValue(accepted + extra);
+    expect(turns).toEqual([]);
+
+    await input.press("End");
+    await input.press("Backspace");
+    await expect(input).toHaveValue(accepted);
+    await expect(warning).toHaveCount(0);
+    await expect(send).toBeEnabled();
+    const submitted = page.waitForResponse((response) =>
+      response.url().endsWith("/api/turn"),
+    );
+    await send.click();
+    expect((await submitted).status()).toBe(200);
+    expect(turns).toEqual([accepted]);
+  });
+}
+
 test("shows a recovered search question above the result cards", async ({
   page,
 }) => {

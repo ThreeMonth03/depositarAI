@@ -1,14 +1,21 @@
 import { useEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
 import { createRoot } from "react-dom/client";
 import {
   AssistantRuntimeProvider,
   ComposerPrimitive,
   MessagePrimitive,
   ThreadPrimitive,
+  useAuiState,
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
 import type { AppendMessage, ThreadMessageLike } from "@assistant-ui/react";
-import { DEFAULT_RESULT_LIMIT, useSearchSession } from "./search/session";
+import {
+  DEFAULT_RESULT_LIMIT,
+  QUERY_LENGTH_MESSAGE,
+  queryTooLong,
+  useSearchSession,
+} from "./search/session";
 import type { SearchMessage } from "./search/session";
 import { Results, TurnNotice } from "./search-results";
 import { RetryCountdown, SearchProgress } from "./search-progress";
@@ -37,6 +44,52 @@ const examples = [
   },
   { label: "颱風路徑", query: "找颱風路徑資料" },
 ];
+
+function SearchComposer({
+  inputRef,
+  disabled,
+  placeholder,
+}: {
+  inputRef: RefObject<HTMLTextAreaElement | null>;
+  disabled: boolean;
+  placeholder: string;
+}) {
+  const tooLong = useAuiState((state) => queryTooLong(state.composer.text));
+  return (
+    <>
+      {tooLong && (
+        <div
+          id="query-length-error"
+          className="state-notice error"
+          role="alert"
+        >
+          <p>{QUERY_LENGTH_MESSAGE}</p>
+        </div>
+      )}
+      <ComposerPrimitive.Root
+        className="composer"
+        onSubmit={(event) => {
+          if (tooLong) event.preventDefault();
+        }}
+      >
+        <ComposerPrimitive.Input
+          ref={inputRef}
+          aria-label="搜尋或追問"
+          aria-invalid={tooLong || undefined}
+          aria-describedby={tooLong ? "query-length-error" : undefined}
+          placeholder={placeholder}
+          disabled={disabled}
+        />
+        <ComposerPrimitive.Send
+          disabled={disabled || tooLong}
+          aria-label="送出搜尋"
+        >
+          <span aria-hidden="true">↑</span>
+        </ComposerPrimitive.Send>
+      </ComposerPrimitive.Root>
+    </>
+  );
+}
 
 function SearchApp() {
   const {
@@ -409,21 +462,11 @@ function SearchApp() {
                 </div>
               )}
               <ThreadPrimitive.ViewportFooter className="composer-area">
-                <ComposerPrimitive.Root className="composer">
-                  <ComposerPrimitive.Input
-                    ref={composer}
-                    aria-label="搜尋或追問"
-                    placeholder={hasConversation ? "繼續追問…" : "想研究什麼？"}
-                    maxLength={512}
-                    disabled={composerDisabled}
-                  />
-                  <ComposerPrimitive.Send
-                    disabled={composerDisabled}
-                    aria-label="送出搜尋"
-                  >
-                    <span aria-hidden="true">↑</span>
-                  </ComposerPrimitive.Send>
-                </ComposerPrimitive.Root>
+                <SearchComposer
+                  inputRef={composer}
+                  disabled={composerDisabled}
+                  placeholder={hasConversation ? "繼續追問…" : "想研究什麼？"}
+                />
               </ThreadPrimitive.ViewportFooter>
               {!hasConversation && (
                 <section className="examples" aria-label="搜尋主題">
