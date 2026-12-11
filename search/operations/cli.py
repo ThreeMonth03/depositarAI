@@ -639,7 +639,14 @@ _ERROR_POLICIES = {
         _cutover_error_policy,
     ),
     "search.operations.deployment.catalog_stop": (
-        frozenset({"stop-catalog", "retire-catalogs", "refresh-catalog"}),
+        frozenset(
+            {
+                "stop-catalog",
+                "set-catalog-embedding",
+                "retire-catalogs",
+                "refresh-catalog",
+            }
+        ),
         _teardown_error_policy,
     ),
     "search.operations.deployment.catalog_retire": (
@@ -1156,6 +1163,12 @@ def parser():
         help="check a staged downtime update while the incumbent still serves",
     )
     _update_target_options(update_preflight)
+    model_cutover = commands.add_parser(
+        "preflight-model-cutover",
+        help="check a separate-root model cutover before ingress downtime",
+    )
+    _target_source_option(model_cutover)
+    model_cutover.add_argument("--target-config", type=Path, required=True)
     commands.add_parser(
         "restore-update-catalog",
         help="reselect the prior sealed catalog during downtime recovery",
@@ -1207,6 +1220,14 @@ def parser():
     )
     stop.add_argument(
         "--catalog", required=True, help="catalog slot name under catalogs/"
+    )
+    embedding = commands.add_parser(
+        "set-catalog-embedding",
+        help="stop or resume the embedding runner of an unrouted catalog",
+    )
+    embedding.add_argument("--catalog", required=True, help="catalog slot")
+    embedding.add_argument(
+        "--state", required=True, choices=("running", "stopped")
     )
     commands.add_parser(
         "check-visibility",
@@ -1558,11 +1579,18 @@ def _refresh_report(lifecycle, config, options):
     )
 
 
+def _set_catalog_embedding_report(lifecycle, config, options):
+    return lifecycle.set_catalog_embedding(
+        config, slot=options.catalog, start=options.state == "running"
+    )
+
+
 def _retire_catalogs_report(lifecycle, config, options):
     return lifecycle.retire_catalogs(config, dry_run=options.dry_run)
 
 
 _CATALOG_REPORTS = {
+    "set-catalog-embedding": _set_catalog_embedding_report,
     "retire-catalogs": _retire_catalogs_report,
     "sync": _sync_report,
     "stage-catalog": _stage_report,
@@ -1600,7 +1628,11 @@ def _runtime_report(options):
 
     if options.command in _CATALOG_REPORTS:
         return _CATALOG_REPORTS[options.command](lifecycle, config, options)
-    elif options.command in {"preflight-update", "stop-gateway"}:
+    elif options.command in {
+        "preflight-update",
+        "preflight-model-cutover",
+        "stop-gateway",
+    }:
         return _update_report(lifecycle, config, options)
     elif options.command == "build-vectors":
         return lifecycle.build_vectors(
@@ -1680,6 +1712,10 @@ def _update_report(lifecycle, config, options):
             target_config=target_config,
             repo_root=options.target_source,
         )
+    if options.command == "preflight-model-cutover":
+        return lifecycle.preflight_model_cutover(
+            config, target_config, repo_root=options.target_source
+        )
     if options.for_update:
         return lifecycle.stop_gateway(
             config,
@@ -1705,8 +1741,10 @@ def _load_runtime_config(product_config, options):
             return product_config.load_config(options.config, repo_root=ROOT)
     if options.command.startswith("stop-") or options.command in {
         "preflight-update",
+        "preflight-model-cutover",
         "restore-update-catalog",
         "retire-catalogs",
+        "set-catalog-embedding",
     }:
         return product_config.load_config(
             options.config,
@@ -2116,6 +2154,8 @@ def _failure_report(error, command):
         if error_code == "legacy_dual_host_state":
             report.update(_legacy_state_diagnostic(error))
     report.update(_retired_public_entry_diagnostic(error, error_code))
+    if error_code == "product_cutover_operation_started":
+        report.update(_cutover_operation_diagnostic(error))
     cause_code = _cause_code(error, error_code, command)
     if cause_code is not None:
         report["cause_code"] = cause_code
@@ -2123,6 +2163,21 @@ def _failure_report(error, command):
         report.update(_switch_diagnostic(error, report.get("error_code")))
     report.update(_release_failure_details(error, command, error_code))
     return report
+
+
+def _cutover_operation_diagnostic(error):
+    from search.operations.state import OPERATIONS
+
+    operation = vars(error).get("interrupted_operation")
+    side = vars(error).get("cutover_state")
+    if (
+        type(operation) is str
+        and operation in OPERATIONS
+        and type(side) is str
+        and side in {"outgoing", "target"}
+    ):
+        return {"interrupted_operation": operation, "cutover_state": side}
+    return {}
 
 
 def _retired_public_entry_diagnostic(error, error_code):

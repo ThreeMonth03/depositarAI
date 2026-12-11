@@ -767,6 +767,36 @@ class EdgeOriginTests(unittest.TestCase):
         self.assertEqual(before, self.active.read_bytes())
         self.assertEqual([], self.runner.actions)
 
+    def test_cross_state_origin_handoff_and_rollback(self):
+        origin = "https://office.example.test"
+        incoming = self.root / "incoming"
+        incoming.mkdir(mode=0o700)
+        entry = SimpleNamespace(edge_tls_subnet=str(SUBNET), origin=origin)
+        current, target = (
+            SimpleNamespace(state_root=root, native_public_entry=entry)
+            for root in (self.root, incoming)
+        )
+        generation = self.generation_dir.name
+        self.runner.named = CPU_ID
+        with self.assertRaises(FileNotFoundError):
+            edge_tls.cutover_generation(current, target, self.runner.docker)
+        self.assertEqual([], self.runner.actions)
+        _, alternate = seal_fixture_origin(
+            incoming, incoming / "materials", origin
+        )
+        (incoming / edge_tls.STATE / edge_tls.ACTIVE).unlink()
+        for source, destination, old, new in (
+            (current, target, self.runner, alternate),
+            (target, current, alternate, self.runner),
+        ):
+            self.assertEqual(
+                generation,
+                edge_tls.cutover_generation(source, destination, old.docker),
+            )
+            edge_tls.stop(source.state_root, old.docker)
+            edge_tls.start(destination.state_root, generation, new.docker)
+            self.assertEqual(("", CPU_ID), (old.named, new.named))
+
     def test_start_recovers_after_create_before_seal(self):
         self.interrupt_create()
         edge_tls.start(self.root, self.generation_dir.name, self.runner.docker)

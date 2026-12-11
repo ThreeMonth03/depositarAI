@@ -55,7 +55,7 @@
 |---|---|
 | Scope | [Mistral Ministral 3 8B Instruct 2512](https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512-GGUF) |
 | Planner | [OpenAI gpt-oss-20b](https://huggingface.co/openai/gpt-oss-20b) |
-| Embedding | [IBM granite-embedding-278m-multilingual](https://huggingface.co/ibm-granite/granite-embedding-278m-multilingual) |
+| Embedding | [Google EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2) 與 [固定的文字版 Q8_0 GGUF](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/blob/6ea3e3a309d12a4779cfda98b8c19800d2d5da71/embeddinggemma-2-Q8_0.gguf) |
 | Reranker | [NVIDIA llama-nemotron-rerank-1b-v2 的固定版本](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/tree/828765652b05bd439c9789d2a6d093db1caa1443) |
 
 Reranker 的固定版本同時提供 LICENSE 與 model card 中的 Llama 相關條款，使用前
@@ -63,15 +63,14 @@ Reranker 的固定版本同時提供 LICENSE 與 model card 中的 Llama 相關�
 
 ### 取得 Ollama 模型檔
 
-Scope、planner 與 embedding 需要 Ollama Registry 的 manifest 和 blob。從上游模型頁
-取得的單一權重檔還需要這些運行素材。下載時使用新的私有目錄，不需要啟動 Ollama
-服務或占用 GPU。
+Scope 與 planner 使用 Ollama Registry 的 manifest 和 blob。Embedding 使用已存入本機
+快取的固定文字版 GGUF。準備所有模型檔時可使用新的私有目錄，無需啟動 Ollama 或占用 GPU。
 
-| 用途 | Ollama Registry 模型 | 部署前核對 |
+| 用途 | Ollama 模型 | 部署前核對 |
 |---|---|---|
 | Scope | `ministral-3:8b-instruct-2512-q4_K_M` | `fetch`、`copy` 和 `doctor --deep` |
 | Planner | `gpt-oss:20b` | `fetch`、`copy` 和 `doctor --deep` |
-| Embedding | `granite-embedding:278m` | `fetch --model-set embedding` 和 `doctor --deep` |
+| Embedding | `embeddinggemma-2:270m-q8-local` | 從本機 GGUF 匯入並執行 `doctor --deep` |
 
 上游可以把 `gpt-oss:20b` 等 tag 改指另一份 manifest。這個 checkout 使用
 `deploy/models/ollama/` 內的原始 manifest，並以程式中的 pin 核對其 SHA-256。
@@ -79,6 +78,11 @@ Scope、planner 與 embedding 需要 Ollama Registry 的 manifest 和 blob。從
 逐檔核對大小及 SHA-256，並保留授權層。下載只透過 HTTPS 連線至 Registry 與
 工具內固定允許的 Ollama blob CDN。上游 tag 移動時繼續使用目前的 pin。
 變更 pin 前須重新驗證新模型的品質。
+
+將 `embedding_gguf` 設為本機快取中的文字版 GGUF 絕對路徑。這個檔案的 SHA-256 為
+`2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135`，
+大小為 309,855,456 bytes。匯入會驗證大小和雜湊，並安裝固定的 config、
+context 參數及新舊兩種 Ollama manifest 路徑需要的相同 manifest。
 
 先設定 `ollama_download_root`、`api_model_root` 與 `embedding_model_root` 為各自的
 絕對路徑。後兩者須與產品設定相符。`api_model_root` 必須尚未存在，且其父目錄
@@ -88,6 +92,7 @@ Scope、planner 與 embedding 需要 Ollama Registry 的 manifest 和 blob。從
 install -d -m 0700 -- "$ollama_download_root" "$embedding_model_root"
 python3 scripts/prepare_search_models.py fetch --destination "$ollama_download_root"
 python3 scripts/prepare_search_models.py fetch --model-set embedding \
+  --source "$embedding_gguf" \
   --destination "$embedding_model_root"
 python3 scripts/prepare_search_models.py copy \
   --source "$ollama_download_root" --destination "$api_model_root"
@@ -103,7 +108,7 @@ python3 scripts/prepare_search_models.py verify --destination "$api_model_root"
 若官方 Registry 無法供應固定摘要或回傳的 blob 核對失敗，停止模型準備並保留錯誤資訊。
 
 `copy` 將 scope 和 planner 的檔案複製到新的 API 快取，並建立 `verify` 所需的
-`verified-models.json`。Embedding 的下載目錄可直接使用。備妥下節的 reranker 後，
+`verified-models.json`。Embedding 的匯入目錄可直接使用。備妥下節的 reranker 後，
 以 `python3 scripts/depositarai.py --config "$product_config" doctor --deep`
 核對產品設定中的三個模型目錄。
 

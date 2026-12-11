@@ -14,7 +14,7 @@ import tempfile
 import unittest
 
 from scripts import search_model_source, validate_catalog_compose
-from search.operations.deployment import composition, source_bundle
+from search.operations.deployment import source_bundle
 from search.operations.deployment.payload import archive as image_archive
 from search.operations.deployment.payload import contract, export
 from search.operations.deployment.payload import plan as package_plan
@@ -106,7 +106,7 @@ class ProductPackageTests(unittest.TestCase):
                 }
                 source_digest = catalog_execution.digest_record(sources)
             labels = {"fixture-role": role}
-            if role != "ollama":
+            if role not in package_plan.REGISTRY_IMAGES:
                 labels["org.opencontainers.image.revision"] = REVISION
                 labels["io.depositar.ai.source.sha256"] = source_digest
                 labels["io.depositar.ai.catalog.source-sha256"] = source_digest
@@ -134,9 +134,9 @@ class ProductPackageTests(unittest.TestCase):
                 "Config": config["config"],
                 "RepoDigests": [
                     "ollama/ollama@"
-                    + composition.OLLAMA_IMAGE.split("@", 1)[1]
+                    + package_plan.REGISTRY_IMAGES[role].split("@", 1)[1]
                 ]
-                if role == "ollama"
+                if role in package_plan.REGISTRY_IMAGES
                 else [],
             }
             self.images[role] = {
@@ -144,8 +144,8 @@ class ProductPackageTests(unittest.TestCase):
                 "image_environment_sha256": environment_digest,
             }
             self.images[role].update(
-                {"reference": composition.OLLAMA_IMAGE}
-                if role == "ollama"
+                {"reference": package_plan.REGISTRY_IMAGES[role]}
+                if role in package_plan.REGISTRY_IMAGES
                 else {"revision": REVISION, "source_sha256": source_digest}
             )
         self.catalog_images = {
@@ -173,7 +173,7 @@ class ProductPackageTests(unittest.TestCase):
             self.catalog_images["images"][service] = {
                 "reference": self.catalog["project"] + "-" + service + ":1"
                 if base is not None
-                else composition.OLLAMA_IMAGE,
+                else package_plan.REGISTRY_IMAGES["ollama"],
                 "image_id": self.images[role]["image_id"],
                 "labels": catalog_execution.image_labels(
                     {"plan": self.catalog}, service, sources, base
@@ -381,7 +381,9 @@ class ProductPackageTests(unittest.TestCase):
                     (self.destination / name).read_bytes()
                 ).hexdigest(),
             )
-        self.assertEqual(15, len(self.docker.calls))
+        self.assertEqual(
+            2 * len(package_plan.IMAGE_ROLES) + 1, len(self.docker.calls)
+        )
         self.assertTrue(
             all(
                 call[5:7] in (["image", "inspect"], ["image", "save"])

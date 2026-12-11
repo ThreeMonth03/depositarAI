@@ -234,7 +234,28 @@ def _web_plan(compose, lease, web, api):
         raise ReleaseRuntimeError("release_runtime_mount_plan_invalid")
 
 
-def _embedding_plan(embedding, definitions=None):
+def _legacy_embedding(compose):
+    from search.operations.catalog.reuse import LEGACY_MANIFEST, LEGACY_MODEL
+
+    return compose["x-depositar-plan"].get("embedding") == {
+        "model": LEGACY_MODEL,
+        "manifest_sha256": LEGACY_MANIFEST,
+        "dimensions": 768,
+    }
+
+
+def preserve_legacy_embedding(compose, sealed):
+    """Render the embedding fields of a previously sealed Granite release."""
+    if _legacy_embedding(sealed):
+        compose["x-depositar-plan"]["embedding"] = sealed["x-depositar-plan"][
+            "embedding"
+        ]
+        compose["services"]["filtered-embedding"]["environment"].pop(
+            "OLLAMA_NOPRUNE", None
+        )
+
+
+def _embedding_plan(embedding, definitions=None, *, legacy=False):
     if (
         embedding["networks"] != ["website"]
         or embedding["command"] != ["serve"]
@@ -246,6 +267,7 @@ def _embedding_plan(embedding, definitions=None):
             "OLLAMA_MAX_LOADED_MODELS": "1",
             "OLLAMA_MAX_QUEUE": "1",
             "OLLAMA_NO_CLOUD": "1",
+            **({} if legacy else {"OLLAMA_NOPRUNE": "1"}),
             "CUDA_VISIBLE_DEVICES": "-1",
             "NVIDIA_VISIBLE_DEVICES": "void",
         }
@@ -296,7 +318,9 @@ def _plan(compose, lease):
     )
     _service_limits(api, web, embedding)
     _web_plan(compose, lease, web, api)
-    _embedding_plan(embedding, compose.get("volumes"))
+    _embedding_plan(
+        embedding, compose.get("volumes"), legacy=_legacy_embedding(compose)
+    )
 
 
 def _healthy(state, starting):

@@ -1247,7 +1247,12 @@ finally:os.close(fd)
             "query_profile": projection,
             "plan": catalog(self.product, revision="b" * 40),
         }
-        session.query_catalog = SimpleNamespace(config=self.product)
+        session.query_catalog = SimpleNamespace(
+            config=self.product,
+            inspections={
+                "ollama-embedding": self.values["images"]["filtered-embedding"]
+            },
+        )
         session.docker = object()
         record = {
             "revision": REVISION,
@@ -1277,7 +1282,9 @@ finally:os.close(fd)
                     ],
                 }
             )
-        images["filtered-embedding"] = gpu_images["scope-model"]
+        images["filtered-embedding"] = session.query_catalog.inspections[
+            "ollama-embedding"
+        ]
         binding = SimpleNamespace(
             images=MappingProxyType(images),
             proof=authority["images"]["conversation-api"],
@@ -1304,6 +1311,7 @@ finally:os.close(fd)
             mock.ANY,
             controller.frozen_source(self.profile, REVISION),
             REVISION,
+            session.query_catalog.inspections["ollama-embedding"],
         )
         self.assertEqual(
             factory.call_args.args[0].state_root,

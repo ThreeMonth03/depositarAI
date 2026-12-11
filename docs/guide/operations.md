@@ -560,7 +560,7 @@ repository 的 `main` 並記錄 `git rev-parse HEAD` 的完整 SHA。設定、st
    python3 scripts/depositarai.py --config "$product_config" build-vectors
    ```
 
-   Catalog 的 Granite embedding 在 CPU 執行。共用主機可用
+   Catalog 的 EmbeddingGemma 2 在 CPU 執行。共用主機可用
    `build-vectors --max-passes 2 --wall-seconds 4800` 分段執行，在各次開始前重新
    核對主機窗口。只有乾淨的 checkpoint 可以用同一來源、設定與候選續跑。
    若回報逾時並留下 quarantine，保留該次 state 和收據，依
@@ -1108,6 +1108,148 @@ session 同時到期。回退到契約 14 後，原 token 可以繼續追問，�
 
 API 啟動時預載依 manifest 驗證的 facet 中繼資料。`/readyz` 同時執行必要的就緒檢查，
 並等候最多五秒的預載結果。讀取逾時或失敗時，該 API 程序的搜尋結果會省略 facet 標籤。
+
+<a id="embedding-model-cutover"></a>
+
+#### 更新 catalog 的 embedding 模型
+
+保留兩套 checkout、產品設定、模型 volume、catalog slot 與原始收據。
+新配置使用獨立的 `state_root` 和已核對的
+[本機 EmbeddingGemma 2 快取](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#取得-ollama-模型檔)。
+每個模型 volume 的名稱綁定內容 digest。使用固定快照及原有 profile 參數，
+依[原始碼建置](#first-build-from-source)準備新 slot，並安排冷建避開每日 refresh。
+
+**準備首次切換。** 現役繼續運作時，在目標 checkout 用目標設定執行
+`prepare-query`、`build-images`、`prepare-secrets`、`status` 和 `doctor --deep`。
+確認目標的索引維度為 768，查詢收據、映像及模型身分均相符。
+另依[分段啟用服務](#first-private-activation)核對主機的 GPU、網路與入口。
+`preflight-update` 只支援同一個 `state_root`。
+
+**停機切換或回退。** 切換時將 Granite 設為現役、Gemma 設為目標。回退時將兩套
+checkout 與設定對調，從 `status` 重新核對目前路由的 catalog、release 與
+inference slot。回退的目標 catalog 使用保留的 Granite slot。
+`embedding_operator_source` 在兩個方向都指向提供 `preflight-model-cutover`
+和 `set-catalog-embedding` 的新版 checkout。辦公室入口先依
+[主機 origin 準備步驟](#deploy-office-edge-origin)，以相同材料、入口設定和傳輸參數
+對目標 `state_root` 執行 `prepare-origin`，保留同一個世代識別碼。
+在維護窗口確認 refresh 已結束，暫停其他 staging／路由操作。下列預檢必須在
+`vm-downtime` 或任何入口停用命令之前執行。預檢只讀取封存和運行狀態。
+
+```sh
+product_cli() (
+  cd "$1" || exit
+  config=$2
+  shift 2
+  python3 -I -S -B scripts/depositarai.py --config "$config" "$@"
+)
+product_cli "$embedding_operator_source" "$current_config" preflight-model-cutover \
+  --target-config "$target_config" --target-source "$target_source"
+```
+
+- `product_cutover_staged_embedding_running` 時依 `status` 核對 slot，先用
+  `stop-release` 清除其待命 release，再用 `set-catalog-embedding --state stopped`。
+  確定無引用且不保留該 slot 時可用 `stop-catalog`。
+- `product_cutover_pending_candidate` 表示候選與路由不一致。先在現役 state 完成原模型的
+  refresh 和路由驗收，再依新的路由重新選定回退 slot。
+- `product_cutover_target_catalog_unready` 時確認目標 checkout、產品設定和候選 slot，
+  補齊建置或查詢權限，並確認 OpenSearch（舊 slot 也包含 Fess）已啟動。
+- `catalog_runtime_not_healthy` 時先查明目標 OpenSearch 的健康檢查結果，等到其
+  狀態為 `healthy` 再重跑預檢。
+- `product_cutover_operation_started` 會以 `cutover_state` 和 `interrupted_operation`
+  指出 state 與命令。用該 state 的設定執行 `status`，依
+  [失敗診斷步驟](#diagnose-operation-failure)對照收據、容器和該命令的完成紀錄。
+  可續跑的 `build-vectors`／`prepare-query` 用原 checkout 和設定續跑。
+  `build-images`、`start-inference` 等沒有收據復原入口的命令，保留證據並由維護者
+  人工釐清容器與狀態後處理收據。確認 `status` 中沒有 `started` 收據再重跑預檢。
+- `product_cutover_model_volume_in_use` 時，對兩個設定的 `model_volume` 分別使用
+  `docker ps --filter "volume=$model_volume"` 查出運行中的容器。核對所屬 state 和
+  slot，從其設定停止切換範圍外的 workload，再重跑預檢。
+- `product_cutover_edge_tls_unready` 時核對現役 origin、入口設定和目標世代。
+  以相同材料和參數重新 prepare 目標，並用所屬 state 的 `stop-origin` 清除先前在
+  目標留下的啟動紀錄。確認現役 origin 正常後再重跑預檢。
+
+預檢回傳 `model_cutover_ready` 後，[停用公開入口並解除共用網路](#stop-native-public-entry)。
+辦公室 VM 保持維護頁與 SSH 轉送。將預檢回傳的 `edge_tls_generation` 設為
+`edge_generation`（沒有 origin 則留空），`current_root` 和 `target_root` 為
+各設定的 `state_root`。以下每一步成功後才繼續。
+
+```sh
+edge_cli() (
+  cd "$embedding_operator_source" || exit
+  python3 -I -S -B scripts/edge_tls.py "$@"
+)
+product_cli "$current_source" "$current_config" stop-gateway
+product_cli "$current_source" "$current_config" stop-release --release "$current_release"
+# 若有待命 release，先用 stop-release 逐一停止。
+product_cli "$current_source" "$current_config" stop-inference --inference "$current_inference"
+product_cli "$embedding_operator_source" "$current_config" set-catalog-embedding \
+  --catalog "$current_catalog" --state stopped
+product_cli "$embedding_operator_source" "$target_config" set-catalog-embedding \
+  --catalog "$target_catalog" --state running
+if [ -n "$edge_generation" ]; then
+  edge_cli stop-origin --state-root "$current_root"
+  edge_cli start-origin --state-root "$target_root" --generation "$edge_generation"
+fi
+product_cli "$target_source" "$target_config" start-inference
+product_cli "$target_source" "$target_config" start-release
+product_cli "$target_source" "$target_config" prepare-gateway
+product_cli "$target_source" "$target_config" activate-gateway
+```
+
+`set-catalog-embedding` 保留容器 ID、索引、模型、候選和收據。
+若使用 [SSH 反向轉送](#office-edge-ssh-reverse)，恢復入口前將 `reverse.json` 的
+`state_root` 改為目標並重啟、核對 `depositar-edge-tls-reverse.service`。中斷回復時，
+啟動原 origin 後將轉送改回原 state 並重啟。
+
+驗證 `status` 所示的 release 與 catalog manifest、私有搜尋和 `doctor --deep`，
+再[恢復目標的公開入口](#restore-native-public-entry)並驗收瀏覽器搜尋。
+
+**切換中斷後回復現役。** 保持維護頁，先依兩個 state 的 `status`、封存和容器
+確認最後完成的步驟。清理按下表由上往下，僅執行已有紀錄或啟動痕跡的步驟。
+若有中斷的 `started` 收據，先依[失敗診斷步驟](#diagnose-operation-failure)處理。
+若 `start-inference` 在啟動 GPU 容器後被終止並留下 `started` 收據，該收據會擋住
+`stop-inference` 和 `set-catalog-embedding`。此時需先依上述診斷核對收據和容器，
+由維護者人工復原後再繼續下表。相關的中斷復原工作見
+[#695](https://github.com/ThreeMonth03/depositarAI/issues/695)。
+
+| 中斷位置 | 清理順序 |
+| --- | --- |
+| 入口拆除或現役 gateway 停止 | 若現役仍路由且私有驗收通過，直接恢復原入口。若 gateway 停止未完成且仍有綁定紀錄，先完成其 `stop-gateway`。 |
+| 目標 gateway 準備、啟用或入口恢復 | 若已啟用目標入口，先解除公開網路。目標有 gateway 綁定或切換紀錄才執行 `stop-gateway`。 |
+| 目標 release 啟動 | 對仍存在的目標 release slot 執行 `stop-release`。若啟動已自動清理，繼續下一步。 |
+| 目標 inference 啟動 | 若留下目標 inference slot，執行 `stop-inference`。若在建立 slot 前失敗，直接清理 embedding。 |
+| 目標 embedding 或 office origin 接手 | 若曾啟動目標 embedding，對目標 slot 執行 `set-catalog-embedding --state stopped`。若已嘗試以目標 state 啟動 origin，先由目標 state 執行 `stop-origin`。 |
+| 現役 release、inference 或 embedding 停止 | 保留原候選選擇。完成已開始但未完成的現役 stop，再啟動現役服務。 |
+
+例如目標 `start-inference` 失敗時，目標尚無 gateway 或 release，從其 inference
+slot（如果已建立）開始清理。用 `set-catalog-embedding --state running` 恢復現役 slot，
+以現役 state 和原世代執行 `start-origin`（若有）。用現役 checkout 和設定依序執行
+`start-inference`、`start-release`、
+`prepare-gateway`、`activate-gateway`，核對原 catalog manifest、私有搜尋及
+`doctor --deep`，再恢復原公開入口。若已修改 refresh unit，也一併恢復。
+
+**回退窗口主機重啟。** 先從保留 slot 的 `runtime.json` 核對專案與各容器 ID，
+確認目前未路由。依序對該 slot 的 Ollama、舊版的 Fess（若有）、OpenSearch
+用 `docker stop --time 30 <封存的容器 ID>` 停止仍運行的容器。其他未路由的 staged
+catalog 也要停止。保留容器及收據後，從已路由 checkout 和設定執行 `recover-runtime`。
+之後若要回退，先用封存 ID 啟動保留 slot 的 OpenSearch，再啟動 Fess（若有），
+逐項等到健康後執行切換預檢。Ollama 在停機切換步驟才恢復。
+
+**更新每日 refresh。** 每次切換或回退的路由驗收成功後，以排程的操作帳號編輯
+`depositarai-catalog-refresh.service`。將 `WorkingDirectory` 和 `ExecStart`
+中的 `scripts/depositarai.py` 絕對路徑指向已路由的 checkout，把
+`ExecStart` 中的 `--config` 絕對路徑指向該版產品設定。保留原排程參數。
+回退時將這三處恢復為 Granite 的 checkout 和設定。重新載入後核對實際值與下次排程。
+
+```sh
+systemctl --user daemon-reload
+systemctl --user show depositarai-catalog-refresh.service -p WorkingDirectory -p ExecStart
+systemctl --user list-timers --all depositarai-catalog-refresh.timer
+```
+
+舊設定指向已停止的 state 時，refresh 會回報 `refresh_not_routed`。
+只更新設定而沿用舊 checkout，則會回報 `refresh_revision_not_routed`。
+完成切換後，refresh 可重用相同模型配方且標題與片段相同的快取向量。
 
 <a id="release-downtime-upgrade"></a>
 

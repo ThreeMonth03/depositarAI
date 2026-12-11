@@ -442,14 +442,13 @@ def _stream(root_fd, name, record, snapshot, output=None):
 def _models(root, manifest):
     try:
         from scripts.prepare_search_models import PINS
-        from search.catalog.embedding import MODEL, MODEL_DIGEST
         from search.operations import doctor
         from search.reranker.model import MODEL_HASHES
 
         expected = manifest["models"]["files"]
         for role, pins in (
             ("api", PINS),
-            ("embedding", {MODEL: MODEL_DIGEST}),
+            ("embedding", package_plan.embedding_pins(expected["embedding"])),
         ):
             if (
                 doctor._ollama_files(root / "models" / role, pins)

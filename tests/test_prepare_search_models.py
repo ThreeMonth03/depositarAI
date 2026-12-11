@@ -59,7 +59,7 @@ class ModelFetchTests(unittest.TestCase):
     def blob_path(self, data):
         return self.stage / "blobs" / ("sha256-" + self.digest(data))
 
-    def write_manifest(self, model, config, weights):
+    def write_manifest(self, model, config, *layers):
         name, tag = model.split(":")
         path = self.manifests / name / (tag + ".json")
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -67,7 +67,7 @@ class ModelFetchTests(unittest.TestCase):
             {
                 "schemaVersion": 2,
                 "config": self.descriptor(config),
-                "layers": [self.descriptor(weights)],
+                "layers": [self.descriptor(layer) for layer in layers],
             }
         ).encode()
         path.write_bytes(raw)
@@ -109,21 +109,33 @@ class ModelFetchTests(unittest.TestCase):
         opener.assert_not_called()
         self.assertEqual(list(self.stage.iterdir()), [])
 
-    def test_fetch_embedding_store_passes_deep_model_check(self):
-        opener = Mock(
-            side_effect=[
-                blob_response(BlobResponse(data))
-                for data in (self.config, self.weights)
-            ]
+    def test_local_embedding_import_checks_weights_and_both_manifests(self):
+        params = b'{"num_ctx":2048}'
+        expected = self.write_manifest(
+            self.model, self.config, self.weights, params
         )
+        model_pins = self.manifests / self.model.split(":")[0]
+        (model_pins / "config.json").write_bytes(self.config)
+        (model_pins / "params.json").write_bytes(params)
+        source = self.root / "text-q8.gguf"
         with (
             patch.object(models.embedding, "MODEL", self.model),
+            patch.object(models.embedding, "MODEL_DIGEST", expected),
             patch.object(
-                models.embedding, "MODEL_DIGEST", self.pins[self.model]
+                models.embedding, "WEIGHTS_DIGEST", self.digest(self.weights)
             ),
         ):
-            models.fetch(self.stage, model_set="embedding", open_blob=opener)
+            source.write_bytes(b"!" + self.weights[1:])
+            with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                models.import_embedding(source, self.stage)
+            self.assertFalse((self.stage / "manifests").exists())
+            source.write_bytes(self.weights)
+            models.import_embedding(source, self.stage)
             doctor._embedding_model(self.stage, deep=True)
+            v2 = self.stage / models.embedding_manifest_paths(self.model)[1]
+            v2.unlink()
+            with self.assertRaises(FileNotFoundError):
+                doctor._embedding_model(self.stage, deep=True)
 
     def test_bad_blob_leaves_no_temporary_file_or_manifest(self):
         for data, reason in (

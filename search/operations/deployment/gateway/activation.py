@@ -788,12 +788,12 @@ def _open_runtime(
     )
     gpu_images = inference._images(docker, auth.source_plan, auth.gpu)
     images = release._images(docker, auth.source_plan, auth.images)
-    images["filtered-embedding"] = gpu_images["scope-model"]
     catalog_images = execution.load_images(context)
     catalog_inspections = {
         role: docker.inspect(item["image_id"])
         for role, item in catalog_images.items()
     }
+    images["filtered-embedding"] = catalog_inspections["ollama-embedding"]
 
     def render(source_revision, plan=None):
         plan = context["plan"] if plan is None else plan

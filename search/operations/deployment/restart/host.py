@@ -260,7 +260,8 @@ def _healthy(row):
     return status == "healthy"
 
 
-def _wait(docker, identifiers, sleep):
+def wait_healthy(docker, identifiers, sleep):
+    """Wait for already-started containers to pass their health checks."""
     for attempt in range(HEALTH_POLLS):
         if attempt:
             sleep(POLL_SECONDS)
@@ -283,7 +284,7 @@ def start(docker, layers, running, sleep):
             if stopped:
                 docker.call(["start", *stopped], timeout=120)
                 started += stopped
-            _wait(docker, identifiers, sleep)
+            wait_healthy(docker, identifiers, sleep)
     return started
 
 

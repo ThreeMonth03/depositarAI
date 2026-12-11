@@ -117,7 +117,9 @@ class _ImageBinding:
 
         self.require_owner(owner)
         current = controller._images(owner.docker, self._plan, self._authority)
-        current["filtered-embedding"] = owner.inference_images["scope-model"]
+        current["filtered-embedding"] = owner.docker.inspect(
+            self.images["filtered-embedding"]["Id"]
+        )
         contract.require(current == self.images, "authority_changed")
 
 
@@ -162,7 +164,9 @@ class Provider:
 
         return catalog.load_context(source, filename, config, store)
 
-    def _verified_backend_images(self, config, source_root, source_revision):
+    def _verified_backend_images(
+        self, config, source_root, source_revision, embedding_image
+    ):
         from search.operations.deployment.images import authority as images
         from search.operations.deployment.release import controller
 
@@ -172,7 +176,7 @@ class Provider:
         store = self.store(config)
         sealed = images.read_completed_images(config, store, plan)
         inspected = controller._images(self.docker, plan, sealed)
-        inspected["filtered-embedding"] = self.inference_images["scope-model"]
+        inspected["filtered-embedding"] = embedding_image
         binding = _ImageBinding(
             self, config, source, plan, sealed, inspected, store
         )
@@ -849,7 +853,9 @@ def _backend(provider, record, name):
     contract.require(
         binding.identity() == record["catalog_binding"], "authority_changed"
     )
-    image_binding = _backend_images(provider, record, root, config)
+    image_binding = _backend_images(
+        provider, record, root, config, inspections["ollama-embedding"]
+    )
     images, proof = image_binding.images, image_binding.proof
     contract.require(proof == record["image_proof"], "authority_changed")
     composed = _backend_compose(
@@ -879,10 +885,10 @@ def _backend(provider, record, name):
     )
 
 
-def _backend_images(provider, record, root, config):
+def _backend_images(provider, record, root, config, embedding_image):
     build_config = replace(config, state_root=Path(record["build_state_root"]))
     binding = provider._verified_backend_images(
-        build_config, root, record["source"]["revision"]
+        build_config, root, record["source"]["revision"], embedding_image
     )
     contract.require(
         binding.authority_sha256 == record["image_authority_sha256"],
@@ -893,6 +899,7 @@ def _backend_images(provider, record, root, config):
 
 def _backend_compose(provider, record, config, context, images, module):
     from search.operations.deployment import session_store
+    from search.operations.deployment.release import runtime
 
     plans = module.render_composition(
         config,
@@ -907,6 +914,7 @@ def _backend_compose(provider, record, config, context, images, module):
         shared_sessions=session_store.enabled(record["compose"]),
     )
     compose = plans["release"]
+    runtime.preserve_legacy_embedding(compose, record["compose"])
     for role, image in images.items():
         compose["services"][role]["image"] = image["Id"]
         if role != "filtered-embedding":

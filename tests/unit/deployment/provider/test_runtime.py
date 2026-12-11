@@ -296,7 +296,7 @@ class ProviderRuntimeTests(unittest.TestCase):
         evidence.binding.require_host(provider, host)
         self.assertEqual(provider.docker.inspect.call_count, 4)
         evidence.binding.inspect(provider)
-        self.assertEqual(provider.docker.inspect.call_count, 8)
+        self.assertEqual(provider.docker.inspect.call_count, 9)
 
     def test_unknown_or_cross_session_binding_is_never_checkpoint_authority(
         self,
@@ -367,14 +367,14 @@ class ProviderRuntimeTests(unittest.TestCase):
         provider = evidence.provider
         before = provider.docker.calls
         provider.refresh()
-        self.assertEqual(provider.docker.calls - before, 4)
+        self.assertEqual(provider.docker.calls - before, 5)
         for _ in range(8):
             before = provider.docker.calls
             provider.check_models(evidence.policy)
             self.assertEqual(provider.docker.calls - before, 5)
         before = provider.docker.calls
         provider.refresh()
-        self.assertEqual(provider.docker.calls - before, 4)
+        self.assertEqual(provider.docker.calls - before, 5)
 
     def test_checkpoint_rechecks_roles_records_query_key_and_model_authorities(
         self,

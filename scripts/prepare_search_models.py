@@ -1,4 +1,4 @@
-"""Fetch pinned Ollama blobs, or copy and verify the two API models.
+"""Stage pinned Ollama blobs, or copy and verify the two API models.
 
 Fetch uses checked-in manifests and can resume in a private staging directory.
 Copy requires a new destination and records the verified model inventory.
@@ -123,6 +123,13 @@ def _model_path(model):
 
 def _manifest_path(model):
     return f"manifests/{REGISTRY}/library/{_model_path(model)}"
+
+
+def embedding_manifest_paths(model):
+    return (
+        _manifest_path(model),
+        f"manifests-v2/ollama.com/library/{_model_path(model)}",
+    )
 
 
 def _blob_records(raw):
@@ -385,12 +392,41 @@ def _fetch_blob(root, relative, model, item, open_blob):
             time.sleep(min(attempt, _remaining(deadline)))
 
 
-def fetch(destination, *, model_set="api", open_blob=_registry_blob):
+def import_embedding(source, destination):
+    """Stage the local Q8_0 GGUF under the pinned Ollama model identity."""
+    model, expected = embedding.MODEL, embedding.MODEL_DIGEST
+    pins = PINNED_MANIFESTS / _model_path(model)
+    raw = verified_bytes(pins.with_suffix(".json"), expected)
+    manifest = {"sha256": expected, "bytes": len(raw)}
+    blobs = dict(_blob_records(raw))
+    config, weights, params = blobs
+    if weights != "blobs/sha256-" + embedding.WEIGHTS_DIGEST:
+        raise ValueError("embedding weights pin mismatch")
+    sources = {
+        config: pins.parent / "config.json",
+        weights: source,
+        params: pins.parent / "params.json",
+    }
+    with search_model_source.open_private_root(destination) as root:
+        fcntl.flock(root.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        for name, item in blobs.items():
+            _stage_file(
+                root,
+                name,
+                item,
+                lambda output: checked_file(
+                    sources[name], item["sha256"], item["bytes"], output=output
+                ),
+            )
+        manifests = dict.fromkeys(embedding_manifest_paths(model), manifest)
+        for name, item in manifests.items():
+            _stage_file(root, name, item, lambda output: output.write(raw))
+    return {"models": {model: expected}, "files": blobs | manifests}
+
+
+def fetch(destination, *, open_blob=_registry_blob):
     """Stage a model set from verified manifests and blobs."""
-    pins = {
-        "api": PINS,
-        "embedding": {embedding.MODEL: embedding.MODEL_DIGEST},
-    }[model_set]
+    pins = PINS
     manifests, blobs, blob_models = {}, {}, {}
     for model, expected in pins.items():
         path = PINNED_MANIFESTS / (_model_path(model) + ".json")
@@ -568,11 +604,16 @@ def main():
             parser.error("copy requires --source")
         receipt = prepare(args.source, args.destination)
     elif args.action == "fetch":
-        if args.source is not None:
-            parser.error("fetch uses the checked-in manifests")
+        embed = args.model_set == "embedding"
+        if embed and args.source is None:
+            parser.error("--model-set embedding requires --source LOCAL_GGUF")
+        if not embed and args.source is not None:
+            parser.error("API model fetch uses the checked-in manifests")
         try:
-            receipt = fetch(
-                args.destination, model_set=args.model_set or "api"
+            receipt = (
+                import_embedding(args.source, args.destination)
+                if embed
+                else fetch(args.destination)
             )
         except (OSError, ValueError) as error:
             parser.exit(1, f"fetch failed: {error}\n")

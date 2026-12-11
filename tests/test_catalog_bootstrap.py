@@ -31,15 +31,18 @@ BOOTSTRAP_OPTIONS = (
     HASH_IMAGE_ID,
 )
 SECRET_NAMES = ("opensearch_admin_password",)
-MODEL_MANIFEST = "manifests/registry.ollama.ai/library/granite-embedding/278m"
+MODEL_MANIFEST = (
+    "manifests/registry.ollama.ai/library/embeddinggemma-2/270m-q8-local"
+)
+V2_MANIFEST = "manifests-v2/ollama.com/library/embeddinggemma-2/270m-q8-local"
 MODEL_DIGEST = (
-    "a658c903bf83a9d84fe1b9869874229ddfdfc1c88b04f958f17dd24e243d262c"
+    "2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135"
 )
 CONFIG_DIGEST = (
-    "eb0753f1773ea272958bcbd3d5c2a248b6edc665e02274fc720b1dbd58b02153"
+    "0560717b09fab5091a68f4709daeba91600fcdfa60356244ccaf967478314a66"
 )
-LICENSE_DIGEST = (
-    "492069a62c2545ecde9f8cbc5c3d46adadaa3f95c0e1f68aea7ed2cca548484b"
+PARAMS_DIGEST = (
+    "80327e62bf3a32475b906d22496ec38e5fc1e1fcde0048ee72e4990027578913"
 )
 
 
@@ -151,15 +154,15 @@ esac
 set -eu
 if [[ $# -eq 1 ]]; then
   case "$1" in
-    */ollama/models/{MODEL_MANIFEST})
-      printf '%s  %s\\n' '1a37926bf842899cbf90583e3932f3820"""
-            f"""548716d9d07661ba622199ffe95c552' "$1"
+    */ollama/models/{MODEL_MANIFEST}|*/ollama/models/{V2_MANIFEST})
+      printf '%s  %s\\n' '3b190e632ef8093f7118dff7c98d8575"""
+            f"""e1a8fa70e133e86bf74e77b666f2df31' "$1"
       exit 0
       ;;
     */ollama/models/blobs/sha256-*)
       name="${{1##*/sha256-}}"
       case "$name" in
-        {MODEL_DIGEST}|{CONFIG_DIGEST}|{LICENSE_DIGEST})
+        {MODEL_DIGEST}|{CONFIG_DIGEST}|{PARAMS_DIGEST})
           printf '%s  %s\\n' "$name" "$1"
           exit 0
           ;;
@@ -236,26 +239,23 @@ exec /usr/bin/sha256sum "$@"
         model_root = root / "ollama" / "models"
         manifest = {
             "schemaVersion": 2,
-            "config": {"digest": f"sha256:{CONFIG_DIGEST}", "size": 337},
+            "config": {"digest": f"sha256:{CONFIG_DIGEST}", "size": 138},
             "layers": [
-                {"digest": f"sha256:{MODEL_DIGEST}", "size": 562765632},
-                {"digest": f"sha256:{LICENSE_DIGEST}", "size": 11332},
+                {"digest": f"sha256:{MODEL_DIGEST}", "size": 309855456},
+                {"digest": f"sha256:{PARAMS_DIGEST}", "size": 17},
             ],
         }
         raw_manifest = json.dumps(manifest, separators=(",", ":"))
-        if len(raw_manifest) > 686:
+        if len(raw_manifest) > 618:
             raise AssertionError(
                 "synthetic manifest unexpectedly exceeds the pinned size"
             )
-        write_file(
-            model_root / MODEL_MANIFEST,
-            raw_manifest + " " * (686 - len(raw_manifest)),
-            0o400,
-        )
+        for relative in (MODEL_MANIFEST, V2_MANIFEST):
+            write_file(model_root / relative, raw_manifest.ljust(618), 0o400)
         for digest, size in (
-            (MODEL_DIGEST, 562765632),
-            (CONFIG_DIGEST, 337),
-            (LICENSE_DIGEST, 11332),
+            (MODEL_DIGEST, 309855456),
+            (CONFIG_DIGEST, 138),
+            (PARAMS_DIGEST, 17),
         ):
             path = model_root / "blobs" / f"sha256-{digest}"
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -782,7 +782,9 @@ esac
         )
 
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("pinned Granite model is missing", result.stderr)
+        self.assertIn(
+            "pinned EmbeddingGemma 2 model is missing", result.stderr
+        )
         docker_calls = docker_log.read_text(encoding="utf-8")
         self.assertIn(
             f"\t--user\t{os.getuid()}:{os.getgid()}\t",
@@ -971,7 +973,7 @@ esac
         )
         self.assertFalse(root.exists())
 
-    def test_real_stdlib_helper_seeds_all_four_pinned_fixture_files(
+    def test_real_stdlib_helper_seeds_all_pinned_fixture_files(
         self,
     ) -> None:
         project, root, fake_bin = self.workspace("model-source-seeding")
@@ -984,7 +986,7 @@ esac
         allocated.chmod(0o1770)
         source = allocated / "private-models"
         source.mkdir(mode=0o700)
-        payloads = ("fixture model", "fixture config", "fixture license")
+        payloads = ("fixture model", "fixture config", "fixture parameters")
         digests = [
             hashlib.sha256(value.encode()).hexdigest() for value in payloads
         ]
@@ -999,8 +1001,9 @@ esac
                 {"digest": "sha256:" + digests[2], "size": len(payloads[2])},
             ],
         }
-        manifest_text = json.dumps(manifest, separators=(",", ":")).ljust(686)
-        write_file(source / MODEL_MANIFEST, manifest_text, 0o400)
+        manifest_text = json.dumps(manifest, separators=(",", ":")).ljust(618)
+        for relative in (MODEL_MANIFEST, V2_MANIFEST):
+            write_file(source / relative, manifest_text, 0o400)
         for digest, value in zip(digests, payloads):
             write_file(source / "blobs" / ("sha256-" + digest), value, 0o400)
         # Replace only this isolated, nonsecret test fixture's authorities. The
@@ -1009,15 +1012,15 @@ esac
         raw = script.read_text()
         for old, new in (
             (
-                "1a37926bf842899cbf90583e3932f3820548716d9d07661ba622199ffe95c552",
+                "3b190e632ef8093f7118dff7c98d8575e1a8fa70e133e86bf74e77b666f2df31",
                 hashlib.sha256(manifest_text.encode()).hexdigest(),
             ),
             (MODEL_DIGEST, digests[0]),
             (CONFIG_DIGEST, digests[1]),
-            (LICENSE_DIGEST, digests[2]),
-            ("562765632", str(len(payloads[0]))),
-            ("337", str(len(payloads[1]))),
-            ("11332", str(len(payloads[2]))),
+            (PARAMS_DIGEST, digests[2]),
+            ("309855456", str(len(payloads[0]))),
+            ("138", str(len(payloads[1]))),
+            ("17", str(len(payloads[2]))),
         ):
             self.assertIn(old, raw)
             raw = re.sub(r"\b" + old + r"\b", new, raw)
@@ -1036,6 +1039,7 @@ esac
         destination = root / "ollama/models"
         expected = {
             MODEL_MANIFEST,
+            V2_MANIFEST,
             *("blobs/sha256-" + digest for digest in digests),
         }
         for relative in expected:
@@ -1122,7 +1126,7 @@ esac
                 self.assertNotEqual(result.returncode, 0)
                 self.assertRegex(
                     result.stderr,
-                    r"model tree|hard link|pinned Granite model file",
+                    r"model tree|hard link|pinned EmbeddingGemma 2 model file",
                 )
 
 

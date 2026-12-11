@@ -30,7 +30,7 @@ def check_image(role, entry, inspected, plan):
         != entry["image_environment_sha256"]
     ):
         contract.fail("image_environment_changed")
-    if role == "ollama":
+    if "reference" in entry:
         digest = registry_digest(entry["reference"])
         repo_digests = inspected.get("RepoDigests")
         if (

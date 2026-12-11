@@ -496,6 +496,7 @@ def _require_profile(config, peer, plans, authority, complete):
     would report A as changed, so the start is refused up front.
     """
     compose = copy.deepcopy(plans["release"])
+    release_runtime.preserve_legacy_embedding(compose, peer.compose)
     plan = compose["x-depositar-plan"]
     # Preserve the sealed layout of releases created before the notice mount.
     if "site_notice" not in peer.compose["x-depositar-plan"] and plan.pop(

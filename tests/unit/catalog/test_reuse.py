@@ -221,6 +221,18 @@ class VectorReuseTests(unittest.TestCase):
             for row in context["bundle"].documents
         )
 
+    def test_granite_vectors_with_identical_chunks_and_width_are_not_reused(
+        self,
+    ):
+        self.profiles[SOURCE_REVISION] = {
+            **PROFILE,
+            "model": reuse.LEGACY_MODEL,
+            "model_manifest_sha256": reuse.LEGACY_MANIFEST,
+        }
+        self.export()
+        context, client = self.target()
+        self.assertEqual(0, self.seed(context, client))
+
     def test_export_publishes_readonly_records_and_manifest(self):
         self.export()
         files = list((self.source["root"] / "vector-cache").iterdir())

@@ -22,7 +22,7 @@
 | `catalog_storage` | 必填且固定為 `"docker-volume"` |
 | `state_root` | 專用產品 state、metadata cache、操作收據及 catalog 準備目錄 |
 | `api_model_root` | 已備妥的 Ollama scope／planner 模型快取 |
-| `embedding_model_root` | 已備妥的 Granite embedding 模型快取 |
+| `embedding_model_root` | 已備妥的 EmbeddingGemma 2 模型快取 |
 | `reranker_model_root` | 已備妥的 reranker 模型與配置 |
 | `gpus.scope` | 一個實體 GPU UUID，供用途／輸入分類 |
 | `gpus.planner` | 恰有兩個實體 GPU UUID 的陣列，供搜尋條件解析 |
@@ -850,8 +850,8 @@ active pointer。
 
 ### 停止舊 catalog slot
 
-catalog 資料配方改變時，`stage-catalog` 在 `catalogs/` 開新的 slot：OpenSearch、CPU Ollama
-與 Ollama embedding 三個容器，Compose project 為 `depositar-ai-catalog-<slot>`。舊
+catalog 資料配方改變時，`stage-catalog` 在 `catalogs/` 開新的 slot。OpenSearch 與
+CPU Ollama embedding 共用 Compose project `depositar-ai-catalog-<slot>`。舊
 slot 不會自動停止，仍占用記憶體；主機重開後 Docker 也會把它帶起來，`recover-runtime`
 因此回報 `runtime_recovery_project_unknown`。停機順序的 `activate-gateway` 成功、舊
 release 已以 `stop-release` 停止（切換後以 `--end-rollback` 結束回退期），且確定不再

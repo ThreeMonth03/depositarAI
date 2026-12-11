@@ -9,6 +9,7 @@ from pathlib import Path
 import unittest
 from unittest import mock
 
+from search.catalog import embedding
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.deployment.gpu import snapshot as gpu_snapshot
 from search.operations.deployment.composition import (
@@ -525,14 +526,12 @@ class CompositionTests(unittest.TestCase):
         self,
     ):
         result = self.render()
-        ollama_services = (
-            result["inference"]["services"]["scope-model"],
-            result["inference"]["services"]["answer-model"],
-            result["release"]["services"]["filtered-embedding"],
-        )
-        for service in ollama_services:
+        for role in ("scope-model", "answer-model"):
+            service = result["inference"]["services"][role]
             self.assertEqual(OLLAMA_IMAGE, service["image"])
-            self.assertIn("@sha256:", service["image"])
+        query_embedding = result["release"]["services"]["filtered-embedding"]
+        self.assertEqual(embedding.IMAGE, query_embedding["image"])
+        self.assertNotEqual(OLLAMA_IMAGE, query_embedding["image"])
         for plane, name in (
             ("inference", "reranker"),
             ("release", "web"),

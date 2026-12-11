@@ -700,7 +700,7 @@ def render_composition(
         raise ValueError("composition_query_paths_invalid")
     for path in vars(query_paths).values():
         _path(path)
-    from search.catalog.embedding import MODEL, MODEL_DIGEST
+    from search.catalog import embedding
 
     inference = _inference(
         config,
@@ -758,7 +758,7 @@ def render_composition(
         },
         "filtered-embedding": {
             **_runtime(uid, gid, cpus=8, memory=8 * 1024**3, pids=96),
-            "image": OLLAMA_IMAGE,
+            "image": embedding.IMAGE,
             "command": ["serve"],
             "networks": ["website"],
             "environment": {
@@ -768,6 +768,7 @@ def render_composition(
                 "OLLAMA_MAX_LOADED_MODELS": "1",
                 "OLLAMA_MAX_QUEUE": "1",
                 "OLLAMA_NO_CLOUD": "1",
+                "OLLAMA_NOPRUNE": "1",
                 "CUDA_VISIBLE_DEVICES": "-1",
                 "NVIDIA_VISIBLE_DEVICES": "void",
             },
@@ -816,9 +817,9 @@ def render_composition(
             immutable_built_images_required=True,
             generated_answers=False,
             embedding={
-                "model": MODEL,
-                "manifest_sha256": MODEL_DIGEST,
-                "dimensions": 768,
+                "model": embedding.MODEL,
+                "manifest_sha256": embedding.MODEL_DIGEST,
+                "dimensions": embedding.DIMENSIONS,
             },
         ),
     }

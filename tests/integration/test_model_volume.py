@@ -12,6 +12,7 @@ import sys
 from unittest.mock import patch
 import uuid
 
+from scripts.prepare_search_models import embedding_manifest_paths
 from search.catalog import embedding
 from search.operations import lifecycle
 from search.operations import model_integrity, model_mount, model_volume, state
@@ -113,16 +114,13 @@ class ModelVolumeCatalogTests(ModelFixture):
         raw = private_io.canonical(
             {"schemaVersion": 2, "config": layer, "layers": [layer]}
         )
-        manifest = (
-            root
-            / "manifests/registry.ollama.ai/library"
-            / embedding.MODEL.replace(":", "/")
-        )
-        manifest.parent.mkdir(mode=0o700, parents=True)
-        for parent in manifest.relative_to(root).parents:
-            (root / parent).chmod(0o700)
-        manifest.write_bytes(raw)
-        manifest.chmod(0o400)
+        for relative in embedding_manifest_paths(embedding.MODEL):
+            manifest = root / relative
+            manifest.parent.mkdir(mode=0o700, parents=True)
+            for parent in manifest.relative_to(root).parents:
+                (root / parent).chmod(0o700)
+            manifest.write_bytes(raw)
+            manifest.chmod(0o400)
         self.start_patch(
             embedding, "MODEL_DIGEST", new=hashlib.sha256(raw).hexdigest()
         )

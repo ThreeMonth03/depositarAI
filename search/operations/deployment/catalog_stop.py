@@ -25,6 +25,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import time
 
 from search.operations.catalog import execution, policy
 from search.operations.catalog.backend import MAX_SLOTS
@@ -32,6 +33,7 @@ from search.operations.config import ProductConfig
 from search.operations.deployment import runtime_docker, teardown
 from search.operations.deployment.gateway import bindings
 from search.operations.deployment.images import build as image_build
+from search.operations.deployment.restart import host
 from search.operations.deployment.release import controller as release
 from search.operations.shared import private_io
 from search.operations.state import StateStore, started_receipts
@@ -301,9 +303,7 @@ def _candidate_uses(store, names, slot):
     )
 
 
-def _require_unused(store, slot):
-    """Refuse when any record that a command reads may use the slot."""
-    names = set(os.listdir(store.fd))
+def _require_no_release(store, names, slot):
     with ExitStack() as stack:
         values = _binding_records(stack, store, names)
         found, using = _releases(stack, store, names, slot)
@@ -312,6 +312,12 @@ def _require_unused(store, slot):
     )
     _require(not (using & _routed(values, found)), "routed")
     _require(not using, "release_referenced")
+
+
+def _require_unused(store, slot):
+    """Refuse when any record that a command reads may use the slot."""
+    names = set(os.listdir(store.fd))
+    _require_no_release(store, names, slot)
     for record, code in ROOT_RECORDS:
         _require(
             record not in names
@@ -377,7 +383,7 @@ def _network(docker, slot, allowed):
     return row
 
 
-def _observe(docker, slot, *, stopped):
+def _observe(docker, slot, *, stopped, require_search_health=False):
     """Verify exact runtime ownership, or the remaining subset after stop."""
     try:
         ids, networks = runtime_docker.project_inventory(docker, slot.project)
@@ -407,6 +413,10 @@ def _observe(docker, slot, *, stopped):
         and {row.get("Id") for row in rows} == set(ids),
         "runtime_changed",
     )
+    if require_search_health:
+        search_id = slot.runtime["container_ids"]["opensearch-search"]
+        search = next(row for row in rows if row["Id"] == search_id)
+        policy.require_healthy(search["State"])
     running = {row["Id"]: _container(row, slot) for row in rows}
     if stopped:
         _require(not any(running.values()), "runtime_changed")
@@ -768,6 +778,52 @@ def session(config, store, name, *, docker_runner=None):
             error = CatalogStopError("catalog_stop_bind_unverified")
             _record_mount_failure(store, "stop-catalog", error)
             raise error from None
+
+
+@contextmanager
+def embedding_session(config, store, name, *, docker_runner=None):
+    """Allow a reversible embedding stop or start on an unrouted slot."""
+    with ExitStack() as stack:
+        with _closed():
+            _admit(config, store)
+            slot, work = _read_slot(stack, store, name)
+            with _closed("records_invalid"):
+                _require_no_release(store, set(os.listdir(store.fd)), slot)
+            _require(STOPPED not in os.listdir(work), "runtime_changed")
+            _lock(stack, config, slot)
+            docker = stack.enter_context(teardown._Docker(docker_runner))
+            _observe(docker, slot, stopped=False)
+        yield slot, docker
+
+
+def set_embedding(slot, docker, *, start):
+    """Change only the sealed Ollama container's state, preserving its ID."""
+    identifier = slot.runtime["container_ids"]["ollama-embedding"]
+    with _closed():
+        running, _ = _observe(docker, slot, stopped=False)
+        changed = running[identifier] != start
+        if changed:
+            if start:
+                docker.call(["start", identifier], timeout=120)
+            else:
+                docker.call(
+                    ["stop", "--time", str(STOP_SECONDS), identifier],
+                    timeout=STOP_SECONDS + 30,
+                )
+        if start:
+            host.wait_healthy(docker, [identifier], time.sleep)
+        after, _ = _observe(docker, slot, stopped=False)
+        _require(after == {**running, identifier: start}, "runtime_changed")
+    return {
+        "schema_version": 1,
+        "status": "catalog_embedding_running"
+        if start
+        else "catalog_embedding_stopped",
+        "catalog": slot.name,
+        "container_id": identifier,
+        "changed": changed,
+        "active_changed": False,
+    }
 
 
 def summary(store):

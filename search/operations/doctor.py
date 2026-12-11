@@ -99,19 +99,27 @@ def _ollama_files(directory: Path, pins: dict[str, str]) -> dict:
     """Hash small pinned manifests; check all referenced artifacts and
     sizes.
     """
-    from scripts.prepare_search_models import verified_bytes
+    from scripts.prepare_search_models import (
+        embedding_manifest_paths,
+        verified_bytes,
+    )
+    from search.catalog import embedding
     from search.serialization import strict_json
 
     files = {}
     for model, expected in pins.items():
-        relative = Path(
-            "manifests/registry.ollama.ai/library"
-        ) / model.replace(":", "/")
-        manifest = directory / relative
-        info = _file_info(manifest)
-        if info.st_size > MAX_MANIFEST_BYTES:
-            raise ValueError("model_manifest_size")
-        raw = verified_bytes(manifest, expected, max_bytes=MAX_MANIFEST_BYTES)
+        paths = embedding_manifest_paths(model)
+        if model != embedding.MODEL:
+            paths = paths[:1]
+        for relative in paths:
+            manifest = directory / relative
+            info = _file_info(manifest)
+            if info.st_size > MAX_MANIFEST_BYTES:
+                raise ValueError("model_manifest_size")
+            raw = verified_bytes(
+                manifest, expected, max_bytes=MAX_MANIFEST_BYTES
+            )
+            files[relative] = {"sha256": expected, "bytes": info.st_size}
         value = strict_json(raw)
         if (
             type(value) is not dict
@@ -122,7 +130,6 @@ def _ollama_files(directory: Path, pins: dict[str, str]) -> dict:
             or not 1 <= len(value["layers"]) <= 16
         ):
             raise ValueError("model_manifest_schema")
-        files[str(relative)] = {"sha256": expected, "bytes": info.st_size}
         for descriptor in [value["config"], *value["layers"]]:
             if type(descriptor) is not dict:
                 raise ValueError("model_descriptor_invalid")

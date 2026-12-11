@@ -27,6 +27,7 @@ from search.operations.state import (
     operation,
     operation_receipts,
     staging_state,
+    started_receipts,
     sync_failure_name,
     update_model_configs,
 )
@@ -1895,6 +1896,216 @@ def preflight_update(
         return report
 
 
+def preflight_model_cutover(
+    config, target, *, repo_root=ROOT, docker_runner=None
+):
+    """Check the two roots while the outgoing gateway still serves."""
+    from search.operations.deployment import edge_tls, teardown
+
+    if config.state_root == target.state_root:
+        raise ProductLifecycleError("product_cutover_requires_separate_roots")
+    with (
+        locked_state(config, inspect_models=False) as current_store,
+        locked_state(target, inspect_models=False) as target_store,
+        teardown._Docker(docker_runner) as docker,
+    ):
+        _check_cutover_receipts(current_store, "outgoing")
+        _check_cutover_receipts(target_store, "target")
+        routed, release = _check_outgoing_catalog(current_store, docker)
+        embedding = _check_target_catalog(
+            target, target_store, repo_root, docker
+        )
+        allowed = {target.model_volume: {embedding}}
+        if config.model_volume is not None:
+            allowed.setdefault(config.model_volume, set()).update(
+                _outgoing_model_holders(current_store, docker, routed, release)
+            )
+        _check_cutover_model_volumes(docker, allowed)
+        try:
+            origin = edge_tls.cutover_generation(
+                config, target, lambda args: docker.call(args).decode("utf-8")
+            )
+        except (OSError, ValueError, RuntimeError, TypeError, KeyError):
+            raise ProductLifecycleError(
+                "product_cutover_edge_tls_unready"
+            ) from None
+    return {
+        "status": "model_cutover_ready",
+        "edge_tls_generation": origin,
+        "active_changed": False,
+    }
+
+
+def _check_cutover_receipts(store, side):
+    for receipt in started_receipts(store).values():
+        raise ProductLifecycleError(
+            "product_cutover_operation_started",
+            interrupted_operation=receipt["operation"],
+            cutover_state=side,
+        )
+
+
+def _check_outgoing_catalog(store, docker):
+    from search.operations.deployment import catalog_stop
+    from search.operations.deployment.release import peer
+    from search.operations.local_status import recorded_activation
+
+    active = recorded_activation(store)
+    release = peer._release(store, active)
+    routed = peer.sealed_plan(store.fd, release["lease.json"])
+    index = _target(lambda: store.read("index-candidate.json"))
+    candidate = _candidate(store)
+    if index != routed or any(
+        candidate[key] != routed[key] for key in catalog_stop.BUNDLE_FIELDS
+    ):
+        raise ProductLifecycleError("product_cutover_pending_candidate")
+    projects = {
+        catalog_stop.PREFIX + slot
+        for slot in catalog_stop.summary(store)["slots"]
+        if catalog_stop.SLOT.fullmatch(slot)
+    }
+    running = (
+        docker.call(
+            [
+                "ps",
+                "--filter",
+                "label=com.docker.compose.service=ollama-embedding",
+                "--format",
+                '{{.Label "com.docker.compose.project"}}',
+            ]
+        )
+        .decode("utf-8")
+        .splitlines()
+    )
+    if (projects & set(running)) - {routed["project"]}:
+        raise ProductLifecycleError("product_cutover_staged_embedding_running")
+    return routed, release
+
+
+def _outgoing_model_holders(store, docker, routed, release):
+    from search.operations.deployment import catalog_stop, inference
+
+    compose = release["compose.json"]
+    network = compose["networks"]["existing-inference"]["name"]
+    project = network.removesuffix("_inference")
+    name = project.removeprefix(inference.PROJECT_PREFIX)
+    if (
+        project != inference.PROJECT_PREFIX + name
+        or network != project + "_inference"
+        or inference.SLOT.fullmatch(name) is None
+    ):
+        raise ProductLifecycleError("product_cutover_model_volume_in_use")
+    with ExitStack() as files:
+        catalog, _ = catalog_stop._read_slot(
+            files, store, routed["project"].removeprefix(catalog_stop.PREFIX)
+        )
+        parent = catalog_stop._open(files, store.fd, "inference")
+        proofs = inference._recorded_slot_proofs(docker, parent, name)
+    return {
+        catalog.runtime["container_ids"]["ollama-embedding"],
+        release["complete.json"]["container_ids"]["filtered-embedding"],
+        *(proof.container_id for proof in proofs),
+    }
+
+
+def _check_cutover_model_volumes(docker, allowed):
+    from search.operations.deployment import runtime_docker
+
+    # As in the GPU snapshot, bind model-volume allowances to recorded IDs.
+    for volume, holders in allowed.items():
+        if volume is None:
+            continue
+        running = runtime_docker._container_ids(
+            docker.call(
+                ["ps", "--no-trunc", "--quiet", "--filter", f"volume={volume}"]
+            )
+        )
+        if set(running) - holders:
+            raise ProductLifecycleError("product_cutover_model_volume_in_use")
+
+
+def _check_target_catalog(config, store, repo_root, docker):
+    from search.operations.catalog import policy, query
+    from search.operations.deployment import catalog_stop, cutover_catalog
+
+    try:
+        source = revision(repo_root)
+        plan = _index_plan(
+            store, _candidate(store), source, repo_root=repo_root
+        )
+        with (
+            cutover_catalog.lock_for_plan(config, plan),
+            ExitStack() as files,
+        ):
+            catalog, work = catalog_stop._read_slot(
+                files, store, plan["project"].removeprefix(catalog_stop.PREFIX)
+            )
+            context = _sealed_cutover_context(config, plan, repo_root, source)
+            authority = query.read_authority(context)
+            running, _ = catalog_stop._observe(
+                docker, catalog, stopped=False, require_search_health=True
+            )
+            if (
+                plan != catalog.plan
+                or catalog_stop.STOPPED in os.listdir(work)
+                or catalog.runtime != authority["runtime"]
+                or not all(
+                    running[identifier]
+                    for role, identifier in catalog.runtime[
+                        "container_ids"
+                    ].items()
+                    if role != "ollama-embedding"
+                )
+            ):
+                raise ProductLifecycleError(
+                    "product_cutover_target_catalog_unready"
+                )
+            return catalog.runtime["container_ids"]["ollama-embedding"]
+    except policy.RuntimeError:
+        raise
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError):
+        raise ProductLifecycleError(
+            "product_cutover_target_catalog_unready"
+        ) from None
+
+
+def _sealed_cutover_context(config, plan, repo_root, source):
+    """Load evidence without starting the runtime model-volume probe."""
+    from search.operations import model_mount
+    from search.operations.catalog import backend, commands, execution
+
+    data = Path(plan["data_root"])
+    root = data.parent
+    compose = execution.read_record(root, "compose.json")
+    mounts = compose["services"]["ollama-embedding"]["volumes"]
+    if (
+        plan["work_root"] != str(root)
+        or plan["compose_sha256"] != backend._compose_digest(compose)
+        or config.model_volume is not None
+        and mounts
+        != [
+            model_mount.compose_mount(
+                config.model_volume, "embedding", "/models"
+            )
+        ]
+    ):
+        raise ProductLifecycleError("product_cutover_target_catalog_unready")
+    return {
+        "plan": plan,
+        "root": root,
+        "data": data,
+        "compose": compose,
+        "bundle": CatalogBundle.load(
+            Path(plan["bundle_path"]),
+            expected_manifest_sha256=plan["manifest_sha256"],
+        ),
+        "repo": repo_root,
+        "source_revision": source,
+        "config": config,
+        "runner": commands.default_runner(repo_root),
+    }
+
+
 def _cutover_runtime(
     repo_root,
     source_runner,
@@ -2211,6 +2422,27 @@ def _stop_catalog_locked(
         operation(store, "stop-catalog", source_revision),
     ):
         report = stop.run()
+        _require_revision(source_revision, repo_root)
+        return report
+
+
+def set_catalog_embedding(
+    config: ProductConfig, *, slot, start, repo_root=ROOT, docker_runner=None
+):
+    """Stop or resume a catalog's embedding runner during model cutover."""
+    from search.operations.deployment import catalog_stop
+
+    source_revision = revision(repo_root)
+    with (
+        _runtime_state(config, inspect_models=False) as store,
+        catalog_stop.embedding_session(
+            config, store, slot, docker_runner=docker_runner
+        ) as (catalog, docker),
+    ):
+        # The same slot and container can serve again from the older release.
+        # Keep its state records readable by that checkout.
+        _require_revision(source_revision, repo_root)
+        report = catalog_stop.set_embedding(catalog, docker, start=start)
         _require_revision(source_revision, repo_root)
         return report
 

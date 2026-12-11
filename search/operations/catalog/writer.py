@@ -330,11 +330,7 @@ class SlotEmbedding:
             yield from embedding.decode(
                 self.request(
                     "/api/embed",
-                    {
-                        "model": embedding.MODEL,
-                        "input": group,
-                        "truncate": True,
-                    },
+                    embedding.request_payload(group, truncate=True),
                 ),
                 len(group),
             )
@@ -347,7 +343,10 @@ def _writes(pending, donor, embed):
         data.append({**fields, "content": content})
         native.append(hit)
         if hit is None:
-            misses.extend(content)
+            misses.extend(
+                embedding.document_text(fields["title"], chunk)
+                for chunk in content
+            )
     computed = iter(embed(misses)) if misses else iter(())
     for document, hit in zip(data, native, strict=True):
         vector = (

@@ -842,12 +842,12 @@ def _runtime_inputs(
         raise ReleaseError("release_daemon_unsupported")
     gpu_images = inference._images(docker, source_plan, gpu_authority)
     images = _images(docker, source_plan, image_authority)
-    images["filtered-embedding"] = gpu_images["scope-model"]
     catalog_images = execution.load_images(context)
     catalog_inspections = {
         role: docker.inspect(proof["image_id"])
         for role, proof in catalog_images.items()
     }
+    images["filtered-embedding"] = catalog_inspections["ollama-embedding"]
 
     def render(revision, plan=None):
         plan = context["plan"] if plan is None else plan

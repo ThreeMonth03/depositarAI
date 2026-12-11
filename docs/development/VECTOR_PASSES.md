@@ -3,7 +3,11 @@
 `build-vectors` 在候選 slot 建立實體索引
 `depositar-catalog.<bundle-id>`。固定的字典、文字分析器、條件 mapping 和
 768 維向量設定由 catalog 配方封存。建置器保留有序 UTF-16 切片，使用 slot
-內部的 CPU Ollama 對缺少向量的文件計算，再以 dataset ID 寫入完整文件。
+內部的 CPU Ollama 0.40.21 與 EmbeddingGemma 2 文字版 Q8_0 計算缺少的
+向量，再以 dataset ID 寫入完整文件。文件使用
+`title: {title} | text: {content}`，無標題時填 `none`。API 查詢使用
+`task: search result | query: {query}`。配方記錄模型、manifest、維度、提示
+格式與映像。只有相容配方、相同標題及相同順序的片段可沿用向量。
 
 `--max-passes` 每輪預算最多新增 256 筆文件，預設 16 輪。
 `--wall-seconds` 限制該次建置時間，預設 7200 秒。保持相同候選、來源和設定，
@@ -17,7 +21,7 @@ python3 scripts/depositarai.py --config "$product_config" build-vectors
 服務、文件清冊和向量摘要。檢查 `reused_documents + computed_documents
 == document_count`，再以 `prepare-query` 獨立核對投影和查詢權限。
 
-舊索引的收據仍可核對。回滾使用窗口內仍在運作的舊 slot，窗口關閉後由
+舊索引的收據仍可核對。回滾時恢復窗口內保留的舊 slot，窗口關閉後由
 既有的 `stop-catalog` 和 retirement 流程處理。
 
 ## 在隔離環境比對同一份 bundle
@@ -50,7 +54,7 @@ python3 scripts/ci/catalog-parity.py "$PARITY_SETTINGS" "$BUNDLE" "$MANIFEST_SHA
 
 `PARITY_SETTINGS` 使用私有 JSON，包含 `old`、`reused`、`fresh`。
 每組提供各隔離 OpenSearch 的 `peer`、`index`、`ca_file` 和
-`password_file`。三組使用同一 Ollama 映像和 Granite 模型雜湊。
+`password_file`。此重用比較需固定三組的 embedding 映像和模型雜湊。
 預期回報 `parity-passed`、文件數、cache-hit 數及向量元素最大差值。
 
 ## 開發集、資源量測與測試站
@@ -87,9 +91,10 @@ docker exec "$CONTAINER_ID" cat /sys/fs/cgroup/memory.current
 wall time、操作者 RSS 峰值以及每個服務的 peak／idle bytes。
 用 build JSON 的 bundle、配方、模型及 cache-hit／computed 數綁定各次量測。
 
-#637 的驗收通過後，由協調者以 [停機更新流程](../guide/operations.md#release-downtime-upgrade)
-完成測試站切換。保留 `preflight-update` 的 `passed` 收據、
-`prepare-query` 的 `query-ready` 收據及切換寫入的 `active.json`。
+驗收通過後，由協調者依[跨模型停機流程](../guide/operations.md#embedding-model-cutover)
+完成測試站切換。在目標 checkout 以獨立 state 的目標設定執行 `prepare-query`、
+`build-images` 和 `prepare-secrets`，再用 `status` 與 `doctor --deep` 核對準備結果。
+保留 `prepare-query` 的 `query-ready` 收據及切換寫入的 `active.json`。
 在辦公室入口用瀏覽器搜尋，記錄該次請求與新版 slot 的繫結，再執行：
 
 ```sh

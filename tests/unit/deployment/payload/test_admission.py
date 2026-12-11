@@ -22,7 +22,11 @@ from search.operations import cli, config, lifecycle
 from search.operations.deployment import composition
 from search.operations.deployment.images import build
 from search.operations.deployment.payload import admission, identity, restore
-from search.operations.deployment.payload.plan import BUILT_ROLES, IMAGE_ROLES
+from search.operations.deployment.payload.plan import (
+    BUILT_ROLES,
+    IMAGE_ROLES,
+    REGISTRY_IMAGES,
+)
 from search.operations.shared import persistent_usage, private_io
 from tests.unit.deployment.network_fixtures import NetworkCommands
 from tests.unit.deployment.payload import test_restore
@@ -74,12 +78,13 @@ class FakeDaemon:
                 "Architecture": value["architecture"],
                 "Config": value["config"],
             }
-        ollama = payload.manifest["images"]["ollama"]
-        inspection = self.images[ollama["image_id"]]
-        inspection["RepoDigests"] = [
-            identity.registry_digest(ollama["reference"])
-        ]
-        self.images[ollama["reference"]] = inspection
+        for role in REGISTRY_IMAGES:
+            image = payload.manifest["images"][role]
+            inspection = self.images[image["image_id"]]
+            inspection["RepoDigests"] = [
+                identity.registry_digest(image["reference"])
+            ]
+            self.images[image["reference"]] = inspection
 
     def __call__(self, argv, *, timeout, environment):
         arguments = argv[5:]
