@@ -330,8 +330,10 @@ class IndexBoundaryTests(unittest.TestCase):
                 {"model": embedding.MODEL, "embeddings": vectors},
             ],
         ) as send:
-            # One request embeds every query text, in order.
-            self.assertEqual(vectors, client.embed(["水質", "water quality"]))
+            # Embed each distinct prompt once and keep all ranking forms.
+            results = client.embed(["水質", "water quality", "  水質 "])
+            self.assertEqual([vectors[0], vectors[1], vectors[0]], results)
+            self.assertIsNot(results[0], results[2])
             payload = send.call_args.args[2]
             self.assertEqual(
                 [

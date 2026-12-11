@@ -115,21 +115,24 @@ class IndexClient:
             self.embedding_transport, self.embedding_origin + "/api/tags"
         )
         embedding.verify_model(tags)
+        prompts = [
+            embedding.QUERY_PREFIX + normalize_query(query)
+            for query in queries
+        ]
+        # The original query can have several ranking forms with equal text.
+        inputs = list(dict.fromkeys(prompts))
         data = self.json_request(
             self.embedding_transport,
             self.embedding_origin + "/api/embed",
             {
-                **embedding.request_payload(
-                    [
-                        embedding.QUERY_PREFIX + normalize_query(query)
-                        for query in queries
-                    ],
-                    truncate=False,
-                ),
+                **embedding.request_payload(inputs, truncate=False),
                 "keep_alive": "5m",
             },
         )
-        return embedding.decode(data, len(queries))
+        by_prompt = dict(
+            zip(inputs, embedding.decode(data, len(inputs)), strict=True)
+        )
+        return [list(by_prompt[prompt]) for prompt in prompts]
 
     def retrieve(self, query, conditions, branch, vector):
         body = retrieval_query(
