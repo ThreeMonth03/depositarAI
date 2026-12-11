@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import asynccontextmanager
+from hmac import compare_digest
 import json
 import re
 from typing import Annotated, Literal
@@ -74,6 +75,7 @@ class TurnSettings(StrictModel):
 
 class UserTurn(TurnSettings):
     query: str = Field(min_length=1, max_length=512)
+    search_anyway: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
     @field_validator("query")
     @classmethod
@@ -150,8 +152,14 @@ def _condition_choice(edit, session, sessions):
 def _upstream_turn(payload, session, sessions, context):
     fields = dict(state=session.state, context=context, top_k=payload.top_k)
     if isinstance(payload, UserTurn):
+        if payload.search_anyway is not None and not compare_digest(
+            payload.search_anyway,
+            sessions.search_anyway_token(session, payload.query),
+        ):
+            raise SessionError(422, "invalid_search_anyway")
         return TurnRequest(
             query=payload.query,
+            scope_override=payload.search_anyway is not None,
             pending=session.pending,
             previous_search=session.retrieval_text
             if session.has_previous_results
@@ -562,16 +570,26 @@ def _lookup_attempts(header):
     return version, (first, *(attempt for _, attempt, _ in candidates))
 
 
-def _record_turn(response, session, sessions, attempt, revision):
+def _record_turn(response, session, sessions, attempt, revision, payload):
     if response.status_code != 200:
         return
+    result = response.data["result"]
+    if (
+        isinstance(payload, UserTurn)
+        and payload.version == 0
+        and result["status"] == "rejected"
+        and result["reason"] == "off_topic"
+    ):
+        result["search_anyway"] = sessions.search_anyway_token(
+            session, payload.query
+        )
     for name, value in _condition_headers(session, sessions, revision).items():
         response[name] = value
     session.last_attempt = attempt[1] if attempt is not None else None
     session.last_turn = (
         CommittedTurn(
             revision=revision,
-            result=response.data["result"],
+            result=result,
             context_used=response.data["context_used"],
         )
         if attempt is not None
@@ -611,7 +629,9 @@ async def _turn(payload, request, upstream, sessions, slots, trace, revision):
                     network=sessions.network_key(network),
                     score_session=sessions.score_session(session),
                 )
-                _record_turn(response, session, sessions, attempt, revision)
+                _record_turn(
+                    response, session, sessions, attempt, revision, payload
+                )
                 return response
     except Busy:
         return problem(429, "busy")

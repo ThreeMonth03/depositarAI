@@ -87,6 +87,7 @@ export type TurnResult = {
   notices?: string[];
   followup_notice?: string;
   condition_warning?: string;
+  search_anyway?: string;
   search: null | {
     cards: Card[];
     facets?: CatalogFacets;
@@ -207,7 +208,9 @@ export type Reply = {
   };
 };
 
-export type TurnSubmission = ({ query: string } | { edit: ConditionEdit }) & {
+export type TurnSubmission = (
+  { query: string; search_anyway?: string } | { edit: ConditionEdit }
+) & {
   top_k: number;
   timezone: string;
   version: number;
@@ -478,6 +481,11 @@ function result(value: unknown): boolean {
       typeof value.followup_notice === "string") &&
     (value.condition_warning === undefined ||
       typeof value.condition_warning === "string") &&
+    (value.search_anyway === undefined ||
+      (value.status === "rejected" &&
+        value.search === null &&
+        typeof value.search_anyway === "string" &&
+        /^[0-9a-f]{64}$/.test(value.search_anyway))) &&
     (value.search === null ||
       (record(value.search) &&
         typeof value.timing_ms.total === "number" &&
@@ -846,6 +854,11 @@ export function classifySearchError(
           message: "服務正在處理其他搜尋。這次沒有修改條件，請稍後再送出。",
         };
       case 422:
+        if (error.code === "invalid_search_anyway")
+          return {
+            recovery: "retry",
+            message: "這次的「仍要搜尋」已失效，請重新輸入搜尋。",
+          };
         if (error.code === "invalid_condition_id")
           return {
             recovery: "reset",

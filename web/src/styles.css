@@ -203,6 +203,7 @@ button:disabled {
 .header-disclosure > summary,
 .examples button,
 .show-more-results,
+.search-anyway,
 .state-notice:is(.error, .info) button:not(.reset) {
   min-height: var(--target);
   padding-inline: var(--space-3);
@@ -215,6 +216,7 @@ button:disabled {
 
 .examples button,
 .show-more-results,
+.search-anyway,
 .state-notice:is(.error, .info) button:not(.reset) {
   border-color: var(--line);
   background: var(--surface);
@@ -247,6 +249,7 @@ button:disabled {
 .help-link:hover,
 .examples button:hover:not(:disabled),
 .show-more-results:hover:not(:disabled),
+.search-anyway:hover:not(:disabled),
 .state-notice:is(.error, .info) button:not(.reset):hover:not(:disabled) {
   background: var(--tint);
 }

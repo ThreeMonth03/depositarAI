@@ -591,8 +591,11 @@ async def _scope_response(raw, request, call, response):
                 reason="missing_topic",
             ), False
         decision = verdict["decision"]
-        if decision == "out_of_scope" and catalogue_lookup:
-            continue
+        if decision == "out_of_scope":
+            if raw.scope_override:
+                decision = "search"
+            elif catalogue_lookup:
+                continue
         if decision != "search":
             reason = "unsafe" if decision == "unsafe" else "off_topic"
             return response("rejected", MESSAGES[reason], reason=reason), False
@@ -759,7 +762,11 @@ def _planning_inputs(
     planning_request = PlanRequest.model_validate(
         {
             **request.model_dump(
-                exclude={"state": set(CATALOG_FIELDS), "previous_search": True}
+                exclude={
+                    "state": set(CATALOG_FIELDS),
+                    "previous_search": True,
+                    "scope_override": True,
+                }
             ),
             "query": calendar.query,
             "pending": corrected_pending(request.pending, calendar),
@@ -2829,9 +2836,11 @@ class ConversationEngine:
     async def _plain_after_busy(
         self, request, request_id, arrived, deadline, key, busy
     ):
-        # A plain search drops every condition and cannot fulfill an edit.
-        if isinstance(request, (ConditionEditRequest, ChoiceTurn)) or (
-            _CLEAR_ALL.fullmatch(request.query)
+        # An edit needs its conditions, and an override needs a fresh verdict.
+        if (
+            isinstance(request, (ConditionEditRequest, ChoiceTurn))
+            or request.scope_override
+            or _CLEAR_ALL.fullmatch(request.query)
         ):
             raise busy
         LOGGER.warning(
