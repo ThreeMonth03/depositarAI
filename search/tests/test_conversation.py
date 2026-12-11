@@ -3995,28 +3995,35 @@ class ConversationHTTPTests(unittest.TestCase):
         previous = SearchState(
             topic="河川水質",
             time={"start": "2022", "end": "2022"},
-            formats=format_state(["CSV"]),
+            formats=format_state(["JSON"]),
             extensions=format_state(["csv"]),
             publisher=format_state(["Climate Institute"]),
             data_type=format_state(["影像"]),
             language=format_state(["中文"]),
         )
-        self.backend.plan = {**PLAN, "action": "refine", "topic": "土地利用"}
-        for query in (
-            "改找土地利用資料",
-            "換找土地利用資料",
-            "改查土地利用資料",
-            "不要這個了，改找土地利用資料",
+        for query, topic in (
+            ("改找土地利用資料", "土地利用"),
+            ("換找土地利用資料", "土地利用"),
+            ("改查土地利用資料", "土地利用"),
+            ("不要這個了，改找土地利用資料", "土地利用"),
+            ("改找原住民保留地資料", "原住民保留地"),
+            ("改找保留條件分析資料", "保留條件分析"),
+            ("改找版本控制資料", "版本控制"),
         ):
             with self.subTest(query=query):
                 self.backend.calls.clear()
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "refine",
+                    "topic": topic,
+                }
                 value = self.send(
                     query=query, state=previous.model_dump()
                 ).json()
                 self.assertEqual("ok", value["status"], value)
                 self.assertEqual("new_search", value["plan"]["action"])
                 self.assertEqual(
-                    SearchState(topic="土地利用").model_dump(), value["state"]
+                    SearchState(topic=topic).model_dump(), value["state"]
                 )
                 calls = {op: data for op, data, _ in self.backend.calls}
                 self.assertEqual({}, calls["retrieve"]["conditions"])
@@ -4024,6 +4031,114 @@ class ConversationHTTPTests(unittest.TestCase):
                     SearchState().model_dump(exclude=set(CATALOG_FIELDS)),
                     calls["conversation_plan"]["state"],
                 )
+
+    def test_topic_switch_respects_explicit_condition_retention(self):
+        conditions = {
+            "time": {"start": "2022", "end": "2022"},
+            "formats": format_state(["JSON"]),
+            "publisher": format_state(["Climate Institute"]),
+            "language": format_state(["中文"]),
+        }
+        previous = {"topic": "河川水質", **conditions}
+        self.backend.plan = {**PLAN, "action": "refine", "topic": "土地利用"}
+        for suffix in (
+            "，保留條件",
+            "，沿用剛才的條件",
+            "，條件不變",
+            "，日期、格式和資料頁的語言條件照舊",
+            "，其他條件和上次一樣",
+            "，其他條件照舊就好",
+            "；其他條件原樣",
+        ):
+            with self.subTest(suffix=suffix):
+                self.assert_retrieved_conditions(
+                    f"改找土地利用資料{suffix}",
+                    previous,
+                    "土地利用",
+                    **conditions,
+                )
+
+    def test_condition_only_switch_changes_only_the_stated_condition(self):
+        previous = {
+            "topic": "河川水質",
+            "time": {"start": "2022", "end": "2022"},
+            "formats": format_state(["JSON"]),
+            "publisher": format_state(["Climate Institute"]),
+        }
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "missing_topic",
+        }
+        for query, changed in (
+            ("改找 CSV 版本", {"formats": format_state(["CSV"])}),
+            ("改找 2023 年版本", {"time": {"start": "2023", "end": "2023"}}),
+        ):
+            with self.subTest(query=query):
+                expected = {**previous, **changed}
+                self.assert_retrieved_conditions(
+                    query, previous, expected.pop("topic"), **expected
+                )
+
+    def test_version_only_switch_keeps_planner_context(self):
+        previous = SearchState(
+            topic="河川水質",
+            time={"start": "2022", "end": "2022"},
+            formats=format_state(["JSON"]),
+        )
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "missing_topic",
+        }
+        value = self.send(
+            query="改找其他版本", state=previous.model_dump()
+        ).json()
+        self.assertEqual("clarification_required", value["status"], value)
+        self.assertEqual(previous.model_dump(), value["state"])
+        calls = {op: data for op, data, _ in self.backend.calls}
+        self.assertEqual(
+            previous.model_dump(exclude=set(CATALOG_FIELDS)),
+            calls["conversation_plan"]["state"],
+        )
+        self.assertNotIn("retrieve", calls)
+        self.backend.plan = {**PLAN, "topic": "其他版本", "formats": "clear"}
+        self.assert_retrieved_conditions(
+            "改找其他版本",
+            previous.model_dump(),
+            previous.topic,
+            time=previous.time.model_dump(),
+            formats=previous.formats.model_dump(),
+        )
+
+    def test_relative_time_switch_refines_the_committed_search(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "去年度資料",
+            "formats": "clear",
+            "time_op": "relative",
+            "relative_time": {
+                "kind": "relative",
+                "mode": "calendar",
+                "unit": "year",
+                "value": -1,
+                "text": "去年",
+            },
+        }
+        previous = {
+            "topic": "河川水質",
+            "time": {"start": "2022", "end": "2022"},
+            "formats": format_state(["JSON"]),
+        }
+        self.assert_retrieved_conditions(
+            "改找去年",
+            previous,
+            previous["topic"],
+            time={"start": "2025-01-01", "end": "2025-12-31"},
+            formats=previous["formats"],
+        )
 
     def test_topic_switch_supersedes_a_pending_condition_question(self):
         self.backend.plan = {**PLAN, "topic": "土地利用"}
@@ -4054,6 +4169,7 @@ class ConversationHTTPTests(unittest.TestCase):
             "topic": "河川水質",
             "time": {"start": "2022", "end": "2022"},
             "formats": format_state(["JSON"]),
+            "language": format_state(["中文"]),
         }
         years = {"start": "2023", "end": "2023"}
         self.backend.plan = {
@@ -4073,13 +4189,19 @@ class ConversationHTTPTests(unittest.TestCase):
         )
         self.backend.plan["topic"] = None
         self.backend.plan["formats"] = "keep"
-        for query, time, formats in (
-            ("改成 CSV", previous["time"], format_state(["CSV"])),
-            ("只要 2023 年", years, previous["formats"]),
+        for query, changed in (
+            ("改成 CSV", {"formats": format_state(["CSV"])}),
+            ("只要 2023 年", {"time": years}),
+            ("換成英文的", {}),
         ):
             with self.subTest(query=query):
+                self.backend.plan["time_op"] = (
+                    "set" if "time" in changed else "keep"
+                )
+                self.backend.plan["time"] = changed.get("time")
+                expected = {**previous, **changed}
                 self.assert_retrieved_conditions(
-                    query, previous, "河川水質", time=time, formats=formats
+                    query, previous, expected.pop("topic"), **expected
                 )
 
     def test_clear_all_searches_with_no_conditions(self):

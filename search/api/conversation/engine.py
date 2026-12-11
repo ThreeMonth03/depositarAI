@@ -1385,9 +1385,29 @@ def _clarification_message(plan):
     return None
 
 
-def _independent_topic(plan, request):
+def _topic_switch_plan(plan, request):
     if plan.action == "refine" and plan.topic and _switches_topic(request):
         return plan.model_copy(update={"action": "new_search"})
+    if (
+        plan.action in {"new_search", "refine"}
+        and request.state.topic
+        and not request.pending
+        and not isinstance(request, ChoiceTurn)
+        and (target := cues.condition_switch_target(request.query))
+    ):
+        # Literal format edits were handled before planning. Version labels
+        # have no filter, and relative dates still use the grounded time plan.
+        plan = plan.model_copy(
+            update={
+                "action": "refine",
+                "topic": None,
+                "topic_zh": None,
+                "formats": "keep",
+                "extensions": "keep",
+            }
+        )
+        if not time_only(target):
+            return _carried_time(plan, request.state)
     return plan
 
 
@@ -1400,7 +1420,7 @@ def _model_plan(output, request, request_id, waived, response, calendar):
     # The planner and turn schemas check lengths before normalizing text.
     plan = _catalogue_plan(request, TurnPlan.model_validate(output))
     plan = _recover_named_condition(plan, request, calendar)
-    plan = _independent_topic(plan, request)
+    plan = _topic_switch_plan(plan, request)
     if plan.action in {"reject", "clarify"}:
         message_key = plan.reason
         if plan.reason == "unsupported_condition" and _UPDATE_DATE.search(
@@ -1883,7 +1903,11 @@ def _initial_explicit_range(request, calendar):
 
 def _stated_replacement(request, calendar):
     query = request.query
-    if request.pending or not stated_format_edit(query):
+    if request.pending:
+        return None, None
+    if target := cues.condition_switch_target(query):
+        return format_replacement(f"改成 {target}"), None
+    if not stated_format_edit(query):
         return None, None
     if edit := format_replacement(query):
         return edit, None
@@ -1941,9 +1965,16 @@ def _explicit_refinement(request, calendar):
 def _followup_calendar(request, calendar):
     if calendar.reason or request.pending:
         return calendar
-    interval = closed_range_edit(
-        request.query, _committed_year(request.state.time)
+    target = cues.condition_switch_target(request.query)
+    interval = (
+        literal_interval(calendar_text(target).query)
+        if target and time_only(target)
+        else None
     )
+    if interval is None:
+        interval = closed_range_edit(
+            target or request.query, _committed_year(request.state.time)
+        )
     if interval is None:
         return calendar
     if not interval:
@@ -2245,10 +2276,9 @@ def _clue_fallback(reply, request, calendar, scope_search):
         return reply.model_copy(
             update={"message": MESSAGES["direction_topic"]}
         ), []
-    if cues.searchable_clue(request.query):
-        return _literal_clue_plan(request, calendar, request.query), [
-            reply.message
-        ]
+    query = request.query
+    if cues.searchable_clue(query) and not cues.condition_switch_target(query):
+        return _literal_clue_plan(request, calendar, query), [reply.message]
     return reply, []
 
 

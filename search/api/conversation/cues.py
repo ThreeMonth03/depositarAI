@@ -16,7 +16,11 @@ from search.api.conversation.calendar import (
     time_wording,
     without_titles,
 )
-from search.api.conversation.contract import NUMBER_WORD, stated_formats
+from search.api.conversation.contract import (
+    NUMBER_WORD,
+    format_replacement,
+    stated_formats,
+)
 from search.api.conversation.time import relative_literals, time_only
 from search.catalog.formats import EXTENSION_FORMATS
 from search.planning.conditions import FORMATS
@@ -316,9 +320,19 @@ _CLUE_FILLER = re.compile(
 _TOPIC_SWITCH = re.compile(
     r"^(?:不要[這这][個个]了\s*[,、。]\s*)?(?:改找|[換换]找|改查)\s*"
 )
+_SWITCH_CLAUSE_BREAK = re.compile(r"[,、;。!?]|\.(?![a-zA-Z0-9])")
 _RETAIN_CONDITIONS = re.compile(
     r"沿用|照[舊旧]|保留|維持|维持|不[變变]|原[樣样]"
     r"|(?:之前|先前|上次|前次|原[本先])[^,。;]{0,30}(?:一[樣样]|相同|一致)"
+)
+_SWITCH_CONDITION_SUFFIX = re.compile(r"\s*的?\s*(?:版本?|[資资]料(?:集)?)$")
+_SWITCH_REQUEST_END = re.compile(r"\s*(?:[嗎吗吧]|即可|就好)?[\s.!?。]*$")
+_VERSION_ONLY = re.compile(
+    rf"(?:(?:最新|[新舊旧]|較[新舊旧]|其他|別的|别的|另(?:一[個个]?)?"
+    rf"|上(?:一[個个]?)?)?\s*版本?|第\s*{NUMBER_WORD}\s*版本?"
+    r"|v\d+(?:\.\d+)*\s*(?:版本?)?|\d+(?:\.\d+)+\s*版本?"
+    r"|版本\s*v?\d+(?:\.\d+)*)",
+    re.IGNORECASE,
 )
 _CLUE_WORD = re.compile(r"[\u3400-\u9fff]{2,}|[a-z][a-z0-9_-]+", re.I)
 _TOPIC_UNCERTAINTY = re.compile(
@@ -734,13 +748,38 @@ def searchable_clue(query):
     return any(not stated_formats(word) for word in _CLUE_WORD.findall(text))
 
 
+def _condition_target(target):
+    target = _SWITCH_REQUEST_END.sub("", target).strip()
+    operand = _SWITCH_CONDITION_SUFFIX.sub("", target).rstrip()
+    if time_only(operand) or (
+        not _TITLE_OR_QUOTE.search(operand)
+        and format_replacement(f"改成 {operand}")
+    ):
+        return operand
+    return target if _VERSION_ONLY.fullmatch(target) else None
+
+
+def condition_switch_target(query):
+    """Return a whole switch operand that names a condition or version."""
+    match = _TOPIC_SWITCH.match(query)
+    if match:
+        return _condition_target(query[match.end() :])
+    return None
+
+
 def switches_topic(query, topic):
     """Recognize explicit topic replacements without a carry-over request."""
     match = _TOPIC_SWITCH.match(query)
-    if not match or _RETAIN_CONDITIONS.search(_without_quoted_text(query)):
+    if not match:
         return False
-    target = query[match.end() :].split(",", 1)[0]
-    return searchable_clue(target.replace(topic, "", 1) if topic else target)
+    target = query[match.end() :]
+    unquoted = _without_quoted_text(target)
+    if clause_break := _SWITCH_CLAUSE_BREAK.search(unquoted):
+        if _RETAIN_CONDITIONS.search(unquoted, clause_break.end()):
+            return False
+        target = target[: clause_break.start()]
+    rest = target.replace(topic, "", 1) if topic else target
+    return _condition_target(rest) is None and searchable_clue(rest)
 
 
 def _subject_clause(query):
