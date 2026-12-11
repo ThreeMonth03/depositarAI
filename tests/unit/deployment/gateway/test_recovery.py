@@ -795,6 +795,34 @@ class SwitchRecoveryTests(unittest.TestCase):
 
     # After the bindings exchange -----------------------------------------
 
+    def test_both_actions_recover_each_partial_binding_swap(self):
+        for failed_rename in (2, 3):
+            for action, check in (
+                ("resume", self.resumed),
+                ("abort", self.aborted),
+            ):
+                with self.subTest(rename=failed_rename, action=action):
+                    self.reset()
+                    move = switch._Switch._move
+                    destinations = {
+                        2: bindings.ROUTED,
+                        3: bindings.STANDBY,
+                    }
+
+                    def interrupt_exchange(step, source, name, target, to):
+                        if to == destinations[failed_rename]:
+                            raise OSError("fixture rename failed")
+                        move(step, source, name, target, to)
+
+                    with mock.patch.object(
+                        switch._Switch, "_move", interrupt_exchange
+                    ):
+                        self.interrupt()
+                    journal = self.config.state_root / bindings.JOURNAL
+                    self.assertTrue((journal / switch.SWAP_BINDING).is_dir())
+                    self.assertEqual({}, self.containers)
+                    check(STARTED[0], ["up"])
+
     def test_after_exchange_resume_starts_b_in_a_new_attempt(self):
         self.refuse_phase = "up"
         self.interrupt()
@@ -1057,7 +1085,7 @@ class SwitchRecoveryTests(unittest.TestCase):
 
         def unknown_entry():
             root = self.config.state_root
-            (root / bindings.JOURNAL / "from").mkdir(mode=0o700)
+            (root / bindings.JOURNAL / "unexpected").mkdir(mode=0o700)
 
         for change, code in (
             (tamper_a_activation, "journal_changed"),

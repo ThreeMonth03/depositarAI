@@ -77,6 +77,7 @@ from search.operations.state import (
 
 
 INGRESS = composition.GATEWAY_PROJECT + "_ingress"
+SWAP_BINDING = "from"
 # Pauses before each run of the health command in a started gateway: 30 s
 # in all, as long as the health check's start period. Nginx answers within
 # milliseconds; Docker's own first check waits a second.
@@ -522,10 +523,16 @@ class _Switch:
 
     # Sealed records ------------------------------------------------------
 
+    def _binding_location(self, name):
+        if name == SWAP_BINDING:
+            return self.journal_fd, self.root / bindings.JOURNAL / name
+        return self.store.fd, self.root / name
+
     def _read_target(self, state, at=bindings.STANDBY):
         """B's binding and release slot, bound to its preparation."""
-        store, prepared = self.store, self.prepared
-        self.target_fd = private_io.open_child_directory(store.fd, at)
+        prepared = self.prepared
+        parent, _path = self._binding_location(at)
+        self.target_fd = private_io.open_child_directory(parent, at)
         state.callback(os.close, self.target_fd)
         self.target_routes_fd = private_io.open_child_directory(
             self.target_fd, "routes"
@@ -566,7 +573,9 @@ class _Switch:
             prepared["route_sha256"],
             "standby_changed",
         )
-        self.parents = private_io.open_child_directory(store.fd, "releases")
+        self.parents = private_io.open_child_directory(
+            self.store.fd, "releases"
+        )
         state.callback(os.close, self.parents)
         self.slot_name = prepared["release_project"].removeprefix(
             "depositar-ai-"
@@ -599,7 +608,8 @@ class _Switch:
 
         A recovery passes the other release's place and project.
         """
-        self.routed_fd = private_io.open_child_directory(self.store.fd, at)
+        parent, _path = self._binding_location(at)
+        self.routed_fd = private_io.open_child_directory(parent, at)
         state.callback(os.close, self.routed_fd)
         self.routed_routes_fd = private_io.open_child_directory(
             self.routed_fd, "routes"
@@ -659,9 +669,8 @@ class _Switch:
         _require(time.monotonic() < self.deadline, "deadline")
 
     def _check_target(self, layout):
-        private_io.verify_directory(
-            self.target_fd, self.root / layout.target_at
-        )
+        path = self._binding_location(layout.target_at)[1]
+        private_io.verify_directory(self.target_fd, path)
         _require(
             set(os.listdir(self.target_fd)) == layout.target,
             "standby_changed",
@@ -678,11 +687,9 @@ class _Switch:
                 layout.target_previous,
                 "standby_changed",
             )
-        private_io.verify_directory(
-            self.target_routes_fd, self.root / layout.target_at / "routes"
-        )
+        private_io.verify_directory(self.target_routes_fd, path / "routes")
         activation._verify_activation_epoch(
-            self.root / layout.target_at,
+            path,
             self.activation_fd,
             self.activation_records,
             self.probe_fd,
@@ -696,7 +703,7 @@ class _Switch:
         if layout.routed is None:
             return
         private_io.verify_directory(
-            self.routed_fd, self.root / layout.routed_at
+            self.routed_fd, self._binding_location(layout.routed_at)[1]
         )
         _require(
             set(os.listdir(self.routed_fd)) == layout.routed,
@@ -1242,9 +1249,40 @@ class _Switch:
         os.fsync(source_fd)
         os.fsync(target_fd)
 
+    def _arrange_bindings(self):
+        """Complete the three renames, including a partial prior exchange."""
+        layout = self.layout
+        if (layout.target_at, layout.routed_at) == (
+            bindings.ROUTED,
+            bindings.STANDBY,
+        ):
+            return
+        if SWAP_BINDING not in layout.journal:
+            self._move_binding("routed_at", SWAP_BINDING)
+        if layout.target_at == SWAP_BINDING:
+            self._move_binding("routed_at", bindings.STANDBY)
+            self._move_binding("target_at", bindings.ROUTED)
+        else:
+            self._move_binding("target_at", bindings.ROUTED)
+            self._move_binding("routed_at", bindings.STANDBY)
+
+    def _move_binding(self, field, to):
+        layout = self.layout
+        at = getattr(layout, field)
+        if at == to:
+            return
+        source_fd, _path = self._binding_location(at)
+        target_fd, _path = self._binding_location(to)
+        self._move(source_fd, at, target_fd, to)
+        if at == SWAP_BINDING:
+            layout.journal.remove(SWAP_BINDING)
+        if to == SWAP_BINDING:
+            layout.journal.add(SWAP_BINDING)
+        setattr(layout, field, to)
+
     def _exchange(self):
         """Give B's binding the routed name and keep A's as previous."""
-        store, layout = self.store, self.layout
+        layout = self.layout
         self.state_check()
         self._move(self.routed_fd, "activation", self.journal_fd, "activation")
         layout.routed -= {"activation"}
@@ -1268,10 +1306,7 @@ class _Switch:
             layout.target_previous = None
             layout.journal.add(bindings.PREVIOUS)
         self.state_check()
-        self._move(store.fd, bindings.ROUTED, self.journal_fd, "from")
-        self._move(store.fd, bindings.STANDBY, store.fd, bindings.ROUTED)
-        self._move(self.journal_fd, "from", store.fd, bindings.STANDBY)
-        layout.target_at, layout.routed_at = bindings.ROUTED, bindings.STANDBY
+        self._arrange_bindings()
         previous = self._previous_record(self.routed_prepared)
         self.state_check()
         private_io.write_json(

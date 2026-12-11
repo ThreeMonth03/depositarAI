@@ -72,6 +72,7 @@ JOURNAL_ENTRIES = JOURNAL_FILES | {
     "activation",
     "active.conf",
     "previous.json",
+    switch.SWAP_BINDING,
 }
 ASIDE = re.compile(r"recovery-([1-9][0-9]{0,3})")
 INTENT_FIELDS = {
@@ -337,8 +338,8 @@ def _journal(store, journal_fd, action):
     return names, records, pointer, origin, destination
 
 
-def _record_at(store, place, name):
-    descriptor = private_io.open_child_directory(store.fd, place)
+def _record_at(parent, place, name):
+    descriptor = private_io.open_child_directory(parent, place)
     try:
         return image_build._record(descriptor, name)
     finally:
@@ -404,28 +405,39 @@ class _Recovery(switch._Switch):
         self.layout = switch._Layout(None)
         self.layout.journal = names
 
-    def _read_bindings(self, state):
-        """Both bindings, in whichever of the two places each one is."""
-        store = self.store
-        present = set(os.listdir(store.fd))
-        self.places = {
-            _record_at(store, place, "intent.json").get(
+    def _binding_places(self):
+        places = {bindings.ROUTED, bindings.STANDBY} & set(
+            os.listdir(self.store.fd)
+        )
+        if switch.SWAP_BINDING in self.layout.journal:
+            places.add(switch.SWAP_BINDING)
+        _require(len(places) == 2, "bindings_changed")
+        releases = {
+            self._binding_record(place, "intent.json").get(
                 "release_project"
             ): place
-            for place in (bindings.ROUTED, bindings.STANDBY)
-            if place in present
+            for place in places
         }
         _require(
-            set(self.places)
+            set(releases)
             == {
                 self.origin["release_project"],
                 self.destination["release_project"],
             },
             "bindings_changed",
         )
+        return releases
+
+    def _binding_record(self, place, name):
+        parent, _path = self._binding_location(place)
+        return _record_at(parent, place, name)
+
+    def _read_bindings(self, state):
+        """Both bindings, possibly with one in the swap directory."""
+        self.places = self._binding_places()
         target_at = self.places[self.target["release_project"]]
         other_at = self.places[self.other["release_project"]]
-        self.prepared = _record_at(store, target_at, "prepared.json")
+        self.prepared = self._binding_record(target_at, "prepared.json")
         _require(
             self.prepared.get("revision") == self.revision
             and self.prepared.get("release_project")
@@ -502,9 +514,12 @@ class _Recovery(switch._Switch):
     def _routed_release(self):
         """The release whose binding is in the routed place now."""
         return next(
-            project
-            for project, place in self.places.items()
-            if place == bindings.ROUTED
+            (
+                project
+                for project, place in self.places.items()
+                if place == bindings.ROUTED
+            ),
+            None,
         )
 
     def _read_origin(self):
@@ -570,6 +585,8 @@ class _Recovery(switch._Switch):
         """
         self.epoch = None
         project = self._routed_release()
+        if project is None:
+            return
         binding_fd, routes_fd, prepared = self._binding(project)
         origin_place = project == self.origin["release_project"]
         if "activation" not in os.listdir(binding_fd) or (
@@ -848,6 +865,8 @@ class _Recovery(switch._Switch):
         """
         layout = self.layout
         project = self._routed_release()
+        if project is None:
+            return
         binding_fd, routes_fd, _prepared = self._binding(project)
         origin = project == self.origin["release_project"]
         is_target = project == self.target["release_project"]
@@ -878,14 +897,7 @@ class _Recovery(switch._Switch):
 
     def _arrange(self):
         """Give the target's binding the routed place."""
-        layout = self.layout
-        if layout.target_at == bindings.STANDBY:
-            store = self.store
-            self._move(store.fd, bindings.ROUTED, self.journal_fd, "from")
-            self._move(store.fd, bindings.STANDBY, store.fd, bindings.ROUTED)
-            self._move(self.journal_fd, "from", store.fd, bindings.STANDBY)
-            layout.target_at = bindings.ROUTED
-            layout.routed_at = bindings.STANDBY
+        self._arrange_bindings()
         if self.action == "resume":
             self._resume_previous()
         else:
