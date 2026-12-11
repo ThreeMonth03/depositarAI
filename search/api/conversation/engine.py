@@ -114,6 +114,7 @@ from .contract import (
     stated_format_mode,
     ungrounded_extensions,
     ungrounded_formats,
+    unsupported_format_only,
 )
 from ..retrieval.engine import RetrievalEngine, public_conditions
 from ..retrieval.schemas import (
@@ -848,10 +849,8 @@ def _civil_interval(request, plan, calendar, relative_cues):
         return Interval(start=start, end=end)
     previous = request.state.time if plan.action == "refine" else None
     if previous is not None:
-        added, _ = _period_addition(request.query)
-        if added is not None and _period_touches(previous, added):
-            start, end = covering_range(previous, added)
-            return Interval(start=start, end=end)
+        if refined := _refined_civil_interval(request, plan, previous):
+            return refined
     if calendar.english_range and plan.time_op != "clear":
         start, end = calendar.english_range
         return Interval(start=start, end=end)
@@ -869,6 +868,27 @@ def _civil_interval(request, plan, calendar, relative_cues):
         end,
     )
     return Interval(start=start, end=end)
+
+
+def _refined_civil_interval(request, plan, previous):
+    added, _ = _period_addition(request.query)
+    if added is not None and _period_touches(previous, added):
+        start, end = covering_range(previous, added)
+        return Interval(start=start, end=end)
+    if request.pending or plan.time_op == "clear":
+        return None
+    year = _committed_year(previous)
+    query = without_titles(request.query)
+    if not year or stated_years(query):
+        return None
+    ranges = {
+        bounds
+        for clause in list(_split_clauses(query))[::2]
+        if (bounds := closed_range_edit(clause.strip(), year)) is not None
+    }
+    if len(ranges) == 1 and (bounds := ranges.pop()):
+        return Interval(start=bounds[0], end=bounds[1])
+    return None
 
 
 def _calendar_plan(
@@ -1282,7 +1302,12 @@ def _recover_named_condition(plan, request, calendar):
         "ambiguous_time": has_date,
         "unsupported_condition": bool(has_date or named_file),
     }
-    if not recover.get(plan.reason) or (plan.clarification and not has_date):
+    if (
+        not recover.get(plan.reason)
+        or plan.clarification
+        and not has_date
+        or unsupported_format_only(request.query)
+    ):
         return plan
     topic = None if request.state.topic else request.query
     interval = _closed_replacement_period(request.query, calendar)
@@ -1419,10 +1444,24 @@ def _narrows_to_closed_period(previous, candidate, bounds):
     return first <= low <= high <= last and bounds != (first, last)
 
 
+_KEPT_CONDITION = re.compile(
+    r"(?:年份|格式|[a-z]{2,8})\s*"
+    r"(?:不(?:用|必)?(?:更)?[改變变動动]|[別别][改動动])",
+    re.I,
+)
+
+
 def _negated_exclusivity(query):
     # Pair markers across the full turn, including across modal wording and
     # clause boundaries.
     query = without_quantities(query)
+    if not stated_years(query):
+        # Keeping the year or a file format does not oppose a month edit.
+        query = " ".join(
+            clause
+            for clause in list(_split_clauses(query))[::2]
+            if not _KEPT_CONDITION.fullmatch(clause.strip())
+        )
     return bool(
         re.search(r"[不非別别勿沒没未無无]", query)
         and re.search(r"[只僅仅限光]|唯一", query)
@@ -1583,8 +1622,7 @@ def _turn_notices(cue_notices, state, calendar, request):
         return notices
     query = calendar.condition_text or query
     if omitted := omitted_file_formats(query):
-        names = "、".join(omitted)
-        notices.insert(0, f"{names} 條件目前無法套用，以下結果未依它篩選。")
+        notices.insert(0, _omitted_notice(omitted) + "這些格式目前無法篩選。")
     if len(notices) > 4:
         notices[3:] = ["".join(notices[3:])]
     return _add_stated_notices(notices, state, calendar, query)
@@ -1656,7 +1694,9 @@ def _closed_replacement_period(query, calendar):
     ):
         return None
     periods = stated_civil_periods(text)
-    if len(periods) == 1 and len(stated_years(text)) == 2:
+    if len(periods) == 1 and (
+        len(stated_years(text)) == 2 or stated_month_ranges(text)
+    ):
         return _civil_bounds(*periods.pop())
     return None
 
@@ -1818,8 +1858,9 @@ def _format_sources(original, planning_request, answered):
 
 
 def _ground_named_formats(plan, request, sources):
-    written = stated_format_edit(sources[0])
-    if not written and not omitted_file_formats(sources[0]):
+    omitted = omitted_file_formats(sources[0])
+    written = stated_format_edit(sources[0], include_standard=bool(omitted))
+    if not written and not omitted:
         return plan
     current = plan.formats
     wrong = ungrounded_formats(plan, request.state, sources)

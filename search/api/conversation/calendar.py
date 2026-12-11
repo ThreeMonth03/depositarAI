@@ -763,7 +763,7 @@ def half_year_qualifier(text):
 
 
 _DATE_EDIT = (
-    r"(?:改查|改成|改[為为]|[換换]成|[縮缩]到|只查|只要|"
+    r"(?:改查|改看|改成|改[為为]|[換换]成|[縮缩]到|只查|只要|"
     r"(?:把\s*)?(?:日期|時間|时间)\s*(?:改[為为成]|[縮缩]到))"
 )
 _DATE_EDIT_PREFIX = re.compile(rf"^{_DATE_EDIT}\s*")
@@ -881,10 +881,40 @@ def half_year_reply(pending, reply):
 def _civil_period(query, match, year):
     value = _civil_value(match, year)
     start, end, precision = date_bounds(value)
-    part = _YEAR_PART.match(query, match.end())
-    if precision == "year" and part is not None:
-        return _year_part_bounds(year, part)
+    if precision == "year":
+        return _stated_year_subperiod(query, match, year) or (start, end)
     return start, end
+
+
+def _stated_year_subperiod(query, match, year):
+    if part := _YEAR_PART.match(query, match.end()):
+        return _year_part_bounds(year, part)
+    if not match["year"]:
+        return None
+    if bounds := _compact_month_bounds(query, match, year):
+        return bounds
+    if season := _SEASON_AFTER_YEAR.match(query, match.end()):
+        return _month_bounds(year, *_SEASONS[season[1]])
+    return None
+
+
+def _compact_month_bounds(query, match, year):
+    if not match["year"] or match["month"]:
+        return None
+    months = _COMPACT_MONTH_RANGE.match(query, match.end())
+    if months and not months["day"]:
+        return _month_bounds(
+            year, number(months["first"]), number(months["month"])
+        )
+    return None
+
+
+def _month_bounds(year, first, last):
+    if 1 <= first <= last <= 12:
+        return date_bounds(f"{year:04d}-{first:02d}")[0], date_bounds(
+            f"{year:04d}-{last:02d}"
+        )[1]
+    return None
 
 
 def stated_year_parts(query, year):
@@ -901,6 +931,8 @@ def stated_month_ranges(query):
     """Use the written year for an end month that shares the start year."""
     ranges = set()
     for match, year in stated_years(query):
+        if bounds := _compact_month_bounds(query, match, year):
+            ranges.add(bounds)
         end = _SHARED_YEAR_MONTH.match(query, match.end())
         if not end:
             continue
@@ -1156,7 +1188,11 @@ def modified_date_scope(query, matches):
         _NONEXCLUSIVE_PERIOD.search(scope)
         or _DETACHED_DATE_SCOPE.search(scope)
         or next(_range_pairs(query), None) is not None
-        or any(_adjacent_date_modifier(scope, match) for match in matches)
+        or any(
+            _adjacent_date_modifier(scope, match)
+            or _COMPACT_MONTH_RANGE.match(scope, match.end())
+            for match in matches
+        )
     )
 
 
@@ -1266,7 +1302,9 @@ def english_month_text(query):
 
 _PERIOD_EDIT_PREFIX = re.compile(
     r"^(?:(?:change\s+(?:it\s+)?to|switch\s+to)\s+)?"
-    r"(?:(?:從|从)\s*|from\s+)?",
+    r"(?:(?:從|从)\s*|from\s+)?"
+    r"(?:(?:(?:期間|期间|時間|时间|日期)\s*)?限(?:定|於|于)?\s*)?"
+    r"(?:(?:同一?年|[該该那]一?年)\s*)?",
     re.I,
 )
 _PERIOD_EDIT_SUFFIX = re.compile(
@@ -1274,6 +1312,12 @@ _PERIOD_EDIT_SUFFIX = re.compile(
 )
 _MONTH_EDIT_RANGE = re.compile(
     rf"(?P<first>{_NUMBER})\s*月(?:份)?{_SHARED_YEAR_MONTH.pattern}"
+)
+_COMPACT_MONTH_RANGE = re.compile(
+    rf"\s*(?P<first>{_NUMBER}){_SHARED_YEAR_MONTH.pattern}"
+)
+_SEASON_AFTER_YEAR = re.compile(
+    rf"\s*([春夏秋])(?:季|天)(?!{_RANGE_LINK.pattern})"
 )
 _SEASONS = {
     "春": (3, 5),
@@ -1348,7 +1392,10 @@ def closed_range_edit(query, year):
         if (
             len(ranges) == 1
             and first
-            and _SHARED_YEAR_MONTH.fullmatch(text, first.end())
+            and (
+                _SHARED_YEAR_MONTH.fullmatch(text, first.end())
+                or _COMPACT_MONTH_RANGE.fullmatch(text, first.end())
+            )
         ):
             return tuple(
                 date.fromordinal(day).isoformat()[:7] for day in ranges.pop()

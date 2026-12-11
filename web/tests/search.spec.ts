@@ -119,6 +119,18 @@ test("labels an unsupported condition while keeping time and format", async ({
   ).toBeVisible();
 });
 
+test("shows a supported format and the unavailable format notice", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await ask(page, "找海岸底質調查，要有 CSV 及 GPX");
+  await expect(latest(page).locator(".result-card").first()).toBeVisible();
+  await expect(
+    applied(page).filter({ hasText: listsFormat("CSV") }),
+  ).toBeVisible();
+  await expect(caption(page)).toContainText("GPX");
+});
+
 test("search → format → year, reset; real website and private API HTTP", async ({
   page,
 }) => {
