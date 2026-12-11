@@ -3911,6 +3911,97 @@ class ConversationHTTPTests(unittest.TestCase):
                     ("rejected", reason), (value["status"], value["reason"])
                 )
 
+    def test_explicit_topic_switch_starts_with_no_previous_conditions(self):
+        previous = SearchState(
+            topic="河川水質",
+            time={"start": "2022", "end": "2022"},
+            formats=format_state(["CSV"]),
+            extensions=format_state(["csv"]),
+            publisher=format_state(["Climate Institute"]),
+            data_type=format_state(["影像"]),
+            language=format_state(["中文"]),
+        )
+        self.backend.plan = {**PLAN, "action": "refine", "topic": "土地利用"}
+        for query in (
+            "改找土地利用資料",
+            "換找土地利用資料",
+            "改查土地利用資料",
+            "不要這個了，改找土地利用資料",
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                value = self.send(
+                    query=query, state=previous.model_dump()
+                ).json()
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual("new_search", value["plan"]["action"])
+                self.assertEqual(
+                    SearchState(topic="土地利用").model_dump(), value["state"]
+                )
+                calls = {op: data for op, data, _ in self.backend.calls}
+                self.assertEqual({}, calls["retrieve"]["conditions"])
+                self.assertEqual(
+                    SearchState().model_dump(exclude=set(CATALOG_FIELDS)),
+                    calls["conversation_plan"]["state"],
+                )
+
+    def test_topic_switch_supersedes_a_pending_condition_question(self):
+        self.backend.plan = {**PLAN, "topic": "土地利用"}
+        for previous in (
+            {},
+            {"topic": "潮位", "formats": format_state(["CSV"])},
+        ):
+            with self.subTest(previous=previous):
+                self.backend.calls.clear()
+                value = self.send(
+                    query="改找土地利用資料",
+                    pending="找 2022 年 CSV 或 2023 年 PDF 的潮位資料",
+                    state=previous,
+                ).json()
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(
+                    SearchState(topic="土地利用").model_dump(), value["state"]
+                )
+                payload = next(
+                    p
+                    for op, p, _ in self.backend.calls
+                    if op == "conversation_plan"
+                )
+                self.assertIsNone(payload["pending"])
+
+    def test_topic_switch_applies_new_conditions_and_keeps_narrow_edits(self):
+        previous = {
+            "topic": "河川水質",
+            "time": {"start": "2022", "end": "2022"},
+            "formats": format_state(["JSON"]),
+        }
+        years = {"start": "2023", "end": "2023"}
+        self.backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": "土地利用",
+            "time_op": "set",
+            "time": years,
+            "formats": include("CSV"),
+        }
+        self.assert_retrieved_conditions(
+            "改找 2023 年土地利用資料，只要 CSV",
+            previous,
+            "土地利用",
+            time=years,
+            formats=format_state(["CSV"]),
+        )
+        self.backend.plan["topic"] = None
+        self.backend.plan["formats"] = "keep"
+        for query, time, formats in (
+            ("改成 CSV", previous["time"], format_state(["CSV"])),
+            ("只要 2023 年", years, previous["formats"]),
+        ):
+            with self.subTest(query=query):
+                self.assert_retrieved_conditions(
+                    query, previous, "河川水質", time=time, formats=formats
+                )
+
     def test_clear_all_searches_with_no_conditions(self):
         state = SearchState(
             topic="氣候",

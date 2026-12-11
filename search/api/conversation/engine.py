@@ -711,6 +711,21 @@ def _applied_format_clause(clause, plan):
         return False
 
 
+def _switches_topic(request):
+    return (
+        not isinstance(request, ChoiceTurn)
+        and bool(request.state.topic or request.pending)
+        and closed_range_edit(request.query, None) is None
+        and cues.switches_topic(request.query, request.state.topic or "")
+    )
+
+
+def _planner_context(request, calendar):
+    if _switches_topic(request):
+        return {"state": {}, "pending": None}
+    return {"pending": corrected_pending(request.pending, calendar)}
+
+
 def _planning_inputs(
     request, calendar, found, response, *, explicit_edit, limits
 ):
@@ -769,7 +784,7 @@ def _planning_inputs(
                 }
             ),
             "query": calendar.query,
-            "pending": corrected_pending(request.pending, calendar),
+            **_planner_context(request, calendar),
             # The scope gate read this question framed as a search; the
             # planner is told the same, outside the untrusted turn.
             "value_question": found.value_question,
@@ -1366,6 +1381,12 @@ def _clarification_message(plan):
     return None
 
 
+def _independent_topic(plan, request):
+    if plan.action == "refine" and plan.topic and _switches_topic(request):
+        return plan.model_copy(update={"action": "new_search"})
+    return plan
+
+
 def _model_plan(output, request, request_id, waived, response, calendar):
     """Validate the planner output, or return the reply it decides."""
     failed = _planner_error(output, request_id, response)
@@ -1375,6 +1396,7 @@ def _model_plan(output, request, request_id, waived, response, calendar):
     # The planner and turn schemas check lengths before normalizing text.
     plan = _catalogue_plan(request, TurnPlan.model_validate(output))
     plan = _recover_named_condition(plan, request, calendar)
+    plan = _independent_topic(plan, request)
     if plan.action in {"reject", "clarify"}:
         message_key = plan.reason
         if plan.reason == "unsupported_condition" and _UPDATE_DATE.search(
@@ -1790,7 +1812,9 @@ def _resumable(request):
     """
     pending = request.pending
     if pending and (
-        unresolved_reference(pending) or cues.read(pending).result_contents
+        _switches_topic(request)
+        or unresolved_reference(pending)
+        or cues.read(pending).result_contents
     ):
         return request.model_copy(update={"pending": None})
     return request

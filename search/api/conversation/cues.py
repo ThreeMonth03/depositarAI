@@ -284,6 +284,13 @@ _CLUE_FILLER = re.compile(
     r"named|official)\b",
     re.IGNORECASE,
 )
+_TOPIC_SWITCH = re.compile(
+    r"^(?:不要[這这][個个]了\s*[,、。]\s*)?(?:改找|[換换]找|改查)\s*"
+)
+_RETAIN_CONDITIONS = re.compile(
+    r"沿用|照[舊旧]|保留|維持|维持|不[變变]|原[樣样]"
+    r"|(?:之前|先前|上次|前次|原[本先])[^,。;]{0,30}(?:一[樣样]|相同|一致)"
+)
 _CLUE_WORD = re.compile(r"[\u3400-\u9fff]{2,}|[a-z][a-z0-9_-]+", re.I)
 _TOPIC_UNCERTAINTY = re.compile(
     r"""[《》〈〉「」『』“”‘’"'()\[\]]|除外|而非|而是|不想|不找|不查"""
@@ -676,6 +683,15 @@ def searchable_clue(query):
         query = query.replace(count, " ")
     text = _CLUE_FILLER.sub(" ", _FILE_WORDS.sub(" ", query))
     return any(not stated_formats(word) for word in _CLUE_WORD.findall(text))
+
+
+def switches_topic(query, topic):
+    """Recognize explicit topic replacements without a carry-over request."""
+    match = _TOPIC_SWITCH.match(query)
+    if not match or _RETAIN_CONDITIONS.search(_without_quoted_text(query)):
+        return False
+    target = query[match.end() :].split(",", 1)[0]
+    return searchable_clue(target.replace(topic, "", 1) if topic else target)
 
 
 def _subject_clause(query):
