@@ -371,7 +371,7 @@ test("weaker groups collapse after the relevant ones and keep their headings", a
   ).toHaveCount(0);
 });
 
-test("with nothing relevant, the reason comes before the collapsed cards", async ({
+test("keeps condition groups and ranks when the weaker cards cross the fold", async ({
   page,
 }) => {
   const unknown = { time: "unknown" as const, formats: "match" as const };
@@ -383,27 +383,29 @@ test("with nothing relevant, the reason comes before the collapsed cards", async
       cards: [
         card("n1", unknown, { coverage: "absent" }),
         card("o2", unknown, { coverage: "absent" }),
+        card("p3", unknown, { coverage: "absent" }),
+        card("q4", unknown, { coverage: "absent" }),
       ],
     },
   });
   await page.goto("/");
   await ask(page, "none");
   await expect(answer(page).locator(".message-text")).toHaveText(
-    "沒有找到明顯相關的資料。可以換個關鍵字再試。",
+    "沒有完全符合的資料，以下是最接近的結果。",
   );
   await expect(notice(page)).toHaveCount(1);
-  await expect(latest(page).getByRole("heading", { level: 3 })).toHaveCount(0);
-  await expect(latest(page).locator(".result-card:visible")).toHaveCount(0);
+  const headings = latest(page).getByRole("heading", { level: 3 });
+  const ranks = latest(page).locator(".result-card:visible .card-rank");
+  await expect(headings).toHaveText(["條件待確認 3 筆"]);
+  await expect(ranks).toHaveText(["01", "02", "03"]);
   await latest(page)
-    .getByRole("button", { name: "顯示 2 筆關聯較弱的結果" })
+    .getByRole("button", { name: "顯示 1 筆關聯較弱的結果" })
     .click();
-  await expect(latest(page).getByRole("heading", { level: 3 })).toHaveText([
-    "條件待確認 2 筆",
-  ]);
-  await expect(latest(page).locator(".result-card:visible")).toHaveCount(2);
+  await expect(headings).toHaveText(["條件待確認 3 筆", "條件待確認 1 筆"]);
+  await expect(ranks).toHaveText(["01", "02", "03", "04"]);
 });
 
-test("results without conditions are not grouped", async ({ page }) => {
+test("unscored results are visible without weaker labels", async ({ page }) => {
   await mockTurns(page, {
     plain: {
       applied_conditions: applied(null, null),
@@ -415,6 +417,10 @@ test("results without conditions are not grouped", async ({ page }) => {
   await ask(page, "plain");
   await expect(latest(page).locator(".result-count")).toHaveText("2");
   await expect(latest(page).locator(".result-group")).toHaveCount(0);
+  await expect(latest(page).locator(".weak-label, .weak-toggle")).toHaveCount(
+    0,
+  );
+  await expect(answer(page).locator(".message-text")).toHaveCount(0);
   await expect(notice(page)).toHaveCount(0);
   await expect(latest(page).getByRole("heading", { level: 3 })).toHaveText([
     "資料集 i1↗",

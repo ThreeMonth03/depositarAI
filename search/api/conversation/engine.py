@@ -605,6 +605,10 @@ async def _scope_response(raw, request, call, response):
             MESSAGES["location_not_supported"],
             reason="location_not_supported",
         ), False
+    if raw.state.topic and cues.requests_code(raw.query):
+        return response(
+            "rejected", MESSAGES["off_topic"], reason="off_topic"
+        ), False
     return None, decision == "search" and not literal_refinement(raw)
 
 
@@ -711,6 +715,21 @@ def _applied_format_clause(clause, plan):
         return False
 
 
+def _switches_topic(request):
+    return (
+        not isinstance(request, ChoiceTurn)
+        and bool(request.state.topic or request.pending)
+        and closed_range_edit(request.query, None) is None
+        and cues.switches_topic(request.query, request.state.topic or "")
+    )
+
+
+def _planner_context(request, calendar):
+    if _switches_topic(request):
+        return {"state": {}, "pending": None}
+    return {"pending": corrected_pending(request.pending, calendar)}
+
+
 def _planning_inputs(
     request, calendar, found, response, *, explicit_edit, limits
 ):
@@ -769,7 +788,7 @@ def _planning_inputs(
                 }
             ),
             "query": calendar.query,
-            "pending": corrected_pending(request.pending, calendar),
+            **_planner_context(request, calendar),
             # The scope gate read this question framed as a search; the
             # planner is told the same, outside the untrusted turn.
             "value_question": found.value_question,
@@ -1366,6 +1385,32 @@ def _clarification_message(plan):
     return None
 
 
+def _topic_switch_plan(plan, request):
+    if plan.action == "refine" and plan.topic and _switches_topic(request):
+        return plan.model_copy(update={"action": "new_search"})
+    if (
+        plan.action in {"new_search", "refine"}
+        and request.state.topic
+        and not request.pending
+        and not isinstance(request, ChoiceTurn)
+        and (target := cues.condition_switch_target(request.query))
+    ):
+        # Literal format edits were handled before planning. Version labels
+        # have no filter, and relative dates still use the grounded time plan.
+        plan = plan.model_copy(
+            update={
+                "action": "refine",
+                "topic": None,
+                "topic_zh": None,
+                "formats": "keep",
+                "extensions": "keep",
+            }
+        )
+        if not time_only(target):
+            return _carried_time(plan, request.state)
+    return plan
+
+
 def _model_plan(output, request, request_id, waived, response, calendar):
     """Validate the planner output, or return the reply it decides."""
     failed = _planner_error(output, request_id, response)
@@ -1375,6 +1420,7 @@ def _model_plan(output, request, request_id, waived, response, calendar):
     # The planner and turn schemas check lengths before normalizing text.
     plan = _catalogue_plan(request, TurnPlan.model_validate(output))
     plan = _recover_named_condition(plan, request, calendar)
+    plan = _topic_switch_plan(plan, request)
     if plan.action in {"reject", "clarify"}:
         message_key = plan.reason
         if plan.reason == "unsupported_condition" and _UPDATE_DATE.search(
@@ -1790,7 +1836,9 @@ def _resumable(request):
     """
     pending = request.pending
     if pending and (
-        unresolved_reference(pending) or cues.read(pending).result_contents
+        _switches_topic(request)
+        or unresolved_reference(pending)
+        or cues.read(pending).result_contents
     ):
         return request.model_copy(update={"pending": None})
     return request
@@ -1855,7 +1903,11 @@ def _initial_explicit_range(request, calendar):
 
 def _stated_replacement(request, calendar):
     query = request.query
-    if request.pending or not stated_format_edit(query):
+    if request.pending:
+        return None, None
+    if target := cues.condition_switch_target(query):
+        return format_replacement(f"改成 {target}"), None
+    if not stated_format_edit(query):
         return None, None
     if edit := format_replacement(query):
         return edit, None
@@ -1913,9 +1965,16 @@ def _explicit_refinement(request, calendar):
 def _followup_calendar(request, calendar):
     if calendar.reason or request.pending:
         return calendar
-    interval = closed_range_edit(
-        request.query, _committed_year(request.state.time)
+    target = cues.condition_switch_target(request.query)
+    interval = (
+        literal_interval(calendar_text(target).query)
+        if target and time_only(target)
+        else None
     )
+    if interval is None:
+        interval = closed_range_edit(
+            target or request.query, _committed_year(request.state.time)
+        )
     if interval is None:
         return calendar
     if not interval:
@@ -2217,10 +2276,9 @@ def _clue_fallback(reply, request, calendar, scope_search):
         return reply.model_copy(
             update={"message": MESSAGES["direction_topic"]}
         ), []
-    if cues.searchable_clue(request.query):
-        return _literal_clue_plan(request, calendar, request.query), [
-            reply.message
-        ]
+    query = request.query
+    if cues.searchable_clue(query) and not cues.condition_switch_target(query):
+        return _literal_clue_plan(request, calendar, query), [reply.message]
     return reply, []
 
 
@@ -2671,6 +2729,27 @@ async def _clear_all_plan(request, command, call, response, translate):
     return plan, english, None, [notice], None
 
 
+def _with_file_contents_notice(request, result):
+    if (
+        not isinstance(request, TurnRequest)
+        or not request.state.topic
+        or result.reason == "unsafe"
+        or cues.requests_code(request.query)
+        or not cues.asks_file_contents(request.query)
+    ):
+        return result
+    return result.model_copy(
+        update={
+            "followup_notice": MESSAGES["file_contents_unavailable"],
+            "notices": [
+                notice
+                for notice in result.notices
+                if notice != MESSAGES["value_not_answered"]
+            ],
+        }
+    )
+
+
 class ConversationEngine:
     def __init__(self, settings, backend, *, slots=None):
         self.settings, self.backend = settings, backend
@@ -2769,7 +2848,7 @@ class ConversationEngine:
         )
         if question:
             message, reason = question
-            return TurnResponse(
+            result = TurnResponse(
                 status="clarification_required",
                 message=message,
                 state=request.state,
@@ -2779,15 +2858,17 @@ class ConversationEngine:
                 },
                 revision=self.settings.revision,
             )
-        return await self._search_turn(
-            request,
-            request_id,
-            client,
-            network,
-            arrived,
-            session,
-            capture_replay,
-        )
+        else:
+            result = await self._search_turn(
+                request,
+                request_id,
+                client,
+                network,
+                arrived,
+                session,
+                capture_replay,
+            )
+        return _with_file_contents_notice(request, result)
 
     async def _validate_catalog_edit(self, request):
         edit = getattr(request.edit, "value", None)
@@ -2840,6 +2921,7 @@ class ConversationEngine:
         if (
             isinstance(request, (ConditionEditRequest, ChoiceTurn))
             or request.scope_override
+            or (request.state.topic and cues.requests_code(request.query))
             or _CLEAR_ALL.fullmatch(request.query)
         ):
             raise busy
