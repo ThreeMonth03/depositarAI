@@ -23,6 +23,62 @@ const overlap = (label: string) => new RegExp(`^資料涵蓋與 ${label}重疊$`
 const wholeYear = (year: string) => overlap(`${year} 年`);
 const listsFormat = (format: string) => new RegExp(`^(· )?至少列有 ${format}$`);
 
+for (const { method, accepted, extra } of [
+  { method: "paste", accepted: "氣".repeat(512), extra: "！" },
+  { method: "type", accepted: "𠮷".repeat(512), extra: "x" },
+  { method: "paste with NFKC", accepted: "㍿".repeat(128), extra: "㍿" },
+]) {
+  test(`keeps overlong query text after ${method} until the user shortens it`, async ({
+    page,
+    context,
+  }) => {
+    await page.goto("/");
+    const input = page.getByRole("textbox", { name: "搜尋或追問" });
+    const send = page.getByRole("button", { name: "送出搜尋" });
+    const warning = page.getByRole("alert").filter({
+      hasText: "每次請輸入 512 個字以內。",
+    });
+    const turns: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/api/turn"))
+        turns.push(request.postDataJSON().query);
+    });
+
+    await expect(input).toBeEnabled();
+    if (method === "type") {
+      await input.fill(accepted);
+      await expect(send).toBeEnabled();
+      await input.press("End");
+      await input.pressSequentially(extra);
+    } else {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      await page.evaluate(
+        (query) => navigator.clipboard.writeText(query),
+        accepted + extra,
+      );
+      await input.press("Control+v");
+    }
+    await expect(input).toHaveValue(accepted + extra);
+    await expect(warning).toBeVisible();
+    await expect(send).toBeDisabled();
+    await input.press("Enter");
+    await expect(input).toHaveValue(accepted + extra);
+    expect(turns).toEqual([]);
+
+    await input.press("End");
+    await input.press("Backspace");
+    await expect(input).toHaveValue(accepted);
+    await expect(warning).toHaveCount(0);
+    await expect(send).toBeEnabled();
+    const submitted = page.waitForResponse((response) =>
+      response.url().endsWith("/api/turn"),
+    );
+    await send.click();
+    expect((await submitted).status()).toBe(200);
+    expect(turns).toEqual([accepted]);
+  });
+}
+
 test("shows a recovered search question above the result cards", async ({
   page,
 }) => {
@@ -46,6 +102,26 @@ test("shows a recovered search question above the result cards", async ({
     firstCard.boundingBox(),
   ]);
   expect(noticeBox!.y).toBeLessThan(cardBox!.y);
+});
+
+test("shows cleared conditions and removes their chips from the new result", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await ask(page, "找 2018 年的潮位觀測");
+  await ask(page, "只要 CSV");
+  await expect(
+    applied(page).filter({ hasText: wholeYear("2018") }),
+  ).toBeVisible();
+  await expect(
+    applied(page).filter({ hasText: listsFormat("CSV") }),
+  ).toBeVisible();
+
+  await ask(page, "取消所有條件，看全部氣候資料");
+  await expect(
+    latest(page).getByText("已清除的條件：時間、檔案格式。"),
+  ).toBeVisible();
+  await expect(applied(page)).toHaveCount(0);
 });
 
 test("shows a direction notice with broad research results", async ({

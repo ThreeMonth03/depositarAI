@@ -2603,6 +2603,67 @@ def _plain_question(request):
     return None
 
 
+_CLEAR_ALL = re.compile(
+    r"(?:請\s*)?(?:幫我\s*)?(?:(?:取消|清除)\s*所有\s*條件|"
+    r"不要\s*任何\s*條件|條件\s*全部\s*取消)"
+    r"\s*(?:[,、;。.!?]\s*(?P<topic>.*))?"
+)
+_CLEAR_ALL_SUBJECT = re.compile(
+    r"^(?:看|改找|查找|搜尋|查詢|找)\s*(?:全部|所有)?\s*"
+)
+_CLEARED_CONDITIONS = (
+    ("time", "時間"),
+    ("unapplied_time", "農曆日期"),
+    ("formats", "檔案格式"),
+    ("extensions", "副檔名"),
+    ("publisher", "發布者"),
+    ("data_type", "資料類型"),
+    ("language", "語言"),
+)
+
+
+async def _clear_all_plan(request, command, call, response, translate):
+    stated = (command["topic"] or "").strip(" ,、;。.!?")
+    if stated:
+        # A free-text suffix still needs the same scope checks as other turns.
+        scoped_request = request.model_copy(update={"pending": None})
+        scoped, _ = await _scope_response(
+            scoped_request, scoped_request, call, response
+        )
+        if scoped is not None:
+            return scoped
+    topic = _CLEAR_ALL_SUBJECT.sub("", stated) or request.state.topic
+    if not topic:
+        return response(
+            "clarification_required",
+            MESSAGES["missing_topic"],
+            reason="missing_topic",
+        )
+    # Starting with a fresh state also clears exact catalog conditions.
+    plan = TurnPlan(
+        action="new_search",
+        topic=topic,
+        time_op="clear",
+        time=None,
+        formats="clear",
+        extensions="clear",
+        reason="none",
+    )
+    plan, english = await _translated_plan(
+        request, plan, cues.read(topic), translate
+    )
+    labels = [
+        label
+        for field, label in _CLEARED_CONDITIONS
+        if getattr(request.state, field)
+    ]
+    removed = "、".join(labels)
+    notice = (
+        f"已清除的條件：{removed}。" if removed else "目前沒有已套用的條件。"
+    )
+    return plan, english, None, [notice], None
+
+
 class ConversationEngine:
     def __init__(self, settings, backend, *, slots=None):
         self.settings, self.backend = settings, backend
@@ -2744,15 +2805,23 @@ class ConversationEngine:
         if isinstance(request, ConditionEditRequest):
             await self._validate_catalog_edit(request)
             return request.plan(), (), None, (), None
+
+        def translate(topic):
+            return self.topic_forms(topic, call, request_id, session)
+
         with observe_stage("planning"):
+            if not isinstance(request, ChoiceTurn) and (
+                command := _CLEAR_ALL.fullmatch(request.query)
+            ):
+                return await _clear_all_plan(
+                    request, command, call, response, translate
+                )
             return await _plan(
                 request,
                 request_id,
                 call,
                 response,
-                lambda topic: self.topic_forms(
-                    topic, call, request_id, session
-                ),
+                translate,
                 deadline,
                 limits,
             )
@@ -2761,7 +2830,9 @@ class ConversationEngine:
         self, request, request_id, arrived, deadline, key, busy
     ):
         # A plain search drops every condition and cannot fulfill an edit.
-        if isinstance(request, (ConditionEditRequest, ChoiceTurn)):
+        if isinstance(request, (ConditionEditRequest, ChoiceTurn)) or (
+            _CLEAR_ALL.fullmatch(request.query)
+        ):
             raise busy
         LOGGER.warning(
             "conversation_degraded request_id=%s cause=%s", request_id, busy

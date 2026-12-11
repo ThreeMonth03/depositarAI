@@ -436,13 +436,15 @@ function ResultNotices({
     )
     .filter(Boolean);
   const label = [...places].join("、");
-  const question = notices.find((notice) =>
-    SEARCH_CLARIFICATION_NOTICES.has(notice),
+  const summary = notices.find(
+    (notice) =>
+      SEARCH_CLARIFICATION_NOTICES.has(notice) ||
+      notice.startsWith("已清除的條件："),
   );
 
   return (
     <>
-      {question && <p className="turn-notice">{question}</p>}
+      {summary && <p className="turn-notice">{summary}</p>}
       {label && !dismissed && (
         <div className="conditions place-exclusion-notice">
           <span className="condition-chip condition-control">
@@ -468,7 +470,7 @@ function ResultNotices({
         </div>
       )}
       <AboutResult
-        result={{ ...result, notices: notices.filter((n) => n !== question) }}
+        result={{ ...result, notices: notices.filter((n) => n !== summary) }}
         unconfirmed={unconfirmed}
       />
     </>
