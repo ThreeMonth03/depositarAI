@@ -795,6 +795,98 @@ class SwitchRecoveryTests(unittest.TestCase):
 
     # After the bindings exchange -----------------------------------------
 
+    def test_partial_forward_exchange_can_resume_or_abort(self):
+        self.check_partial_exchanges(rollback=False)
+
+    def test_partial_rollback_exchange_can_resume_or_abort(self):
+        self.check_partial_exchanges(rollback=True)
+
+    def check_partial_exchanges(self, *, rollback):
+        # Each interruption leaves one of the two partial layouts on disk.
+        for source, target, moved in (
+            (bindings.ROUTED, "from", True),
+            (bindings.STANDBY, bindings.ROUTED, False),
+            (bindings.STANDBY, bindings.ROUTED, True),
+            ("from", bindings.STANDBY, False),
+        ):
+            for action in ("resume", "abort"):
+                with self.subTest(
+                    rename=(source, target), moved=moved, action=action
+                ):
+                    self.reset()
+                    if rollback:
+                        self.switch_forward_before_rollback()
+                    self.check_partial_exchange(source, target, moved, action)
+
+    def switch_forward_before_rollback(self):
+        code, report = switch_tests.run_cli(self)
+        self.assertEqual(0, code, report)
+        self.pointer = self.record("active.json")
+        self.load.return_value = replace(
+            self.peer, project=self.compose["name"], gateway_id=STARTED[0]
+        )
+        switch.gateway.read_prepared_gateway.return_value = {
+            **self.a_prepared,
+            "binding": bindings.STANDBY,
+            "preparation_reused": True,
+        }
+
+    def check_partial_exchange(self, source, target, moved, action):
+        root = self.config.state_root
+        routed, standby = root / bindings.ROUTED, root / bindings.STANDBY
+        original = self.binding_snapshots(routed, standby)
+        had_previous = (standby / bindings.PREVIOUS).exists()
+        complete = "activation/complete.json"
+        activation_record = (routed / complete).read_bytes()
+        rename = os.rename
+
+        def interrupt(name, to, **options):
+            if (name, to) != (source, target):
+                return rename(name, to, **options)
+            if moved:
+                rename(name, to, **options)
+            raise KeyboardInterrupt
+
+        with mock.patch.object(os, "rename", interrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                switch_tests.run_cli(self)
+        journal = root / bindings.JOURNAL
+        (remaining,) = (path for path in (routed, standby) if path.exists())
+        self.assertEqual(
+            original, self.binding_snapshots(journal / "from", remaining)
+        )
+        self.assertEqual(activation_record, (journal / complete).read_bytes())
+        self.assertEqual(self.pointer, self.record("active.json"))
+        self.assertEqual({}, self.containers)
+
+        self.events.clear()
+        gateway = self.next_ids[0]
+        code, report = switch_tests.run_cli(self, "--" + action)
+        self.assertEqual(0, code, report)
+        self.assertEqual(action, report["recovery"])
+        active, other = tuple(original)
+        if action == "resume":
+            active, other = other, active
+        retired = self.routed(
+            active, gateway, previous=action == "resume" or had_previous
+        )
+        self.assertEqual(["up"], self.outage())
+        self.assertEqual(original, self.binding_snapshots(routed, standby))
+        self.assertEqual(
+            other,
+            self.record("gateway-standby/intent.json")["release_project"],
+        )
+        self.assertEqual(activation_record, (retired / complete).read_bytes())
+
+    @staticmethod
+    def binding_snapshots(*paths):
+        return {
+            json.loads((path / "intent.json").read_bytes())[
+                "release_project"
+            ]: (path.stat().st_ino, (path / "prepared.json").read_bytes())
+            for path in paths
+        }
+
     def test_after_exchange_resume_starts_b_in_a_new_attempt(self):
         self.refuse_phase = "up"
         self.interrupt()
@@ -1054,7 +1146,7 @@ class SwitchRecoveryTests(unittest.TestCase):
 
         def unknown_entry():
             root = self.config.state_root
-            (root / bindings.JOURNAL / "from").mkdir(mode=0o700)
+            (root / bindings.JOURNAL / "unexpected").mkdir(mode=0o700)
 
         for change, code in (
             (tamper_a_activation, "journal_changed"),
