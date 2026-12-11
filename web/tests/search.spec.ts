@@ -48,6 +48,26 @@ test("shows a recovered search question above the result cards", async ({
   expect(noticeBox!.y).toBeLessThan(cardBox!.y);
 });
 
+test("shows cleared conditions and removes their chips from the new result", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await ask(page, "找 2018 年的潮位觀測");
+  await ask(page, "只要 CSV");
+  await expect(
+    applied(page).filter({ hasText: wholeYear("2018") }),
+  ).toBeVisible();
+  await expect(
+    applied(page).filter({ hasText: listsFormat("CSV") }),
+  ).toBeVisible();
+
+  await ask(page, "取消所有條件，看全部氣候資料");
+  await expect(
+    latest(page).getByText("已清除的條件：時間、檔案格式。"),
+  ).toBeVisible();
+  await expect(applied(page)).toHaveCount(0);
+});
+
 test("shows a direction notice with broad research results", async ({
   page,
 }) => {
