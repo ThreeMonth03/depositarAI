@@ -460,6 +460,28 @@ def switch_origin(state_root, subnet, command):
         os.close(fd)
 
 
+def cutover_generation(current, target, command):
+    """Require the same office origin generation staged in the target root."""
+    outgoing, incoming = (
+        current.native_public_entry,
+        target.native_public_entry,
+    )
+    subnet = outgoing and outgoing.edge_tls_subnet
+    _require(subnet == (incoming and incoming.edge_tls_subnet))
+    if subnet is None:
+        _require(not _named_container(command))
+        return None
+    _require(outgoing.origin == incoming.origin)
+    with switch_origin(current.state_root, subnet, command):
+        with _directory(current.state_root / STATE) as fd:
+            generation = _read_record(fd)["generation"]
+        state = target.state_root / STATE
+        with _directory(state) as fd:
+            _require(_read_record(fd) is None)
+            _load_plan(state, generation, verify_budget=True)
+    return generation
+
+
 def _named_container(command, *, running=False):
     raw = command(
         [

@@ -1163,6 +1163,12 @@ def parser():
         help="check a staged downtime update while the incumbent still serves",
     )
     _update_target_options(update_preflight)
+    model_cutover = commands.add_parser(
+        "preflight-model-cutover",
+        help="check a separate-root model cutover before ingress downtime",
+    )
+    _target_source_option(model_cutover)
+    model_cutover.add_argument("--target-config", type=Path, required=True)
     commands.add_parser(
         "restore-update-catalog",
         help="reselect the prior sealed catalog during downtime recovery",
@@ -1622,7 +1628,11 @@ def _runtime_report(options):
 
     if options.command in _CATALOG_REPORTS:
         return _CATALOG_REPORTS[options.command](lifecycle, config, options)
-    elif options.command in {"preflight-update", "stop-gateway"}:
+    elif options.command in {
+        "preflight-update",
+        "preflight-model-cutover",
+        "stop-gateway",
+    }:
         return _update_report(lifecycle, config, options)
     elif options.command == "build-vectors":
         return lifecycle.build_vectors(
@@ -1702,6 +1712,10 @@ def _update_report(lifecycle, config, options):
             target_config=target_config,
             repo_root=options.target_source,
         )
+    if options.command == "preflight-model-cutover":
+        return lifecycle.preflight_model_cutover(
+            config, target_config, repo_root=options.target_source
+        )
     if options.for_update:
         return lifecycle.stop_gateway(
             config,
@@ -1727,6 +1741,7 @@ def _load_runtime_config(product_config, options):
             return product_config.load_config(options.config, repo_root=ROOT)
     if options.command.startswith("stop-") or options.command in {
         "preflight-update",
+        "preflight-model-cutover",
         "restore-update-catalog",
         "retire-catalogs",
         "set-catalog-embedding",

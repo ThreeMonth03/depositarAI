@@ -20,7 +20,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from search.operations import cli, lifecycle
+from search.operations import cli, lifecycle, local_status
 from search.operations.catalog import (
     execution,
     policy,
@@ -166,6 +166,13 @@ class FakeDocker:
             ).encode()
         if arguments == ["ps", "--all", "--no-trunc", "--quiet"]:
             return "".join(key + "\n" for key, _ in rows).encode()
+        if "label=com.docker.compose.service=ollama-embedding" in arguments:
+            return "".join(
+                row["project"] + "\n"
+                for key, row in rows
+                if key in self.running()
+                and row["service"] == "ollama-embedding"
+            ).encode()
         if "--quiet" in arguments:
             label, expected = (
                 arguments[-1].removeprefix("label=").split("=", 1)
@@ -457,6 +464,63 @@ class CatalogStopTests(unittest.TestCase):
 
     # Stopping --------------------------------------------------------------
 
+    def test_cutover_refuses_staged_runner_and_metadata_before_teardown(self):
+        from search.operations.deployment import teardown
+        from search.operations.deployment.release import peer
+
+        self.a_routed_catalog()
+        plan = json.loads(
+            self.path("catalogs", ROUTED, "plan.json").read_bytes()
+        )
+        self.write("index-candidate.json", plan)
+        lease = {
+            "catalog_project": plan["project"],
+            "manifest_sha256": plan["manifest_sha256"],
+        }
+        with (
+            locked_state(self.config) as store,
+            teardown._Docker(self.docker) as docker,
+            patch.object(local_status, "recorded_activation", return_value={}),
+            patch.object(peer, "release_lease", return_value=lease),
+            patch.object(
+                lifecycle, "_candidate", return_value=plan
+            ) as candidate,
+        ):
+            with self.assertRaisesRegex(
+                ValueError, "staged_embedding_running"
+            ):
+                lifecycle._check_outgoing_catalog(store, docker)
+            staged = self.ids[OLD]["ollama-embedding"]
+            self.docker.containers[staged]["status"] = "exited"
+            candidate.return_value = {**plan, "manifest_sha256": "b" * 64}
+            with self.assertRaisesRegex(ValueError, "pending_candidate"):
+                lifecycle._check_outgoing_catalog(store, docker)
+            candidate.return_value = plan
+            lifecycle._check_outgoing_catalog(store, docker)
+        self.assertTrue(self.path("active.json").is_file())
+        self.assertEqual([], self.docker.stops())
+        self.assertEqual([], self.receipts())
+
+    def test_cutover_requires_complete_target(self):
+        from search.operations.deployment import cutover_catalog, teardown
+
+        self.slot(OLD, runtime=False)
+        plan = json.loads(self.path("catalogs", OLD, "plan.json").read_bytes())
+        with (
+            locked_state(self.config) as store,
+            teardown._Docker(self.docker) as docker,
+            patch.object(lifecycle, "_candidate", return_value=plan),
+            patch.object(lifecycle, "_index_plan", return_value=plan),
+            patch.object(
+                cutover_catalog,
+                "lock_for_plan",
+                return_value=contextlib.nullcontext(),
+            ),
+            self.assertRaisesRegex(ValueError, "target_catalog_unready"),
+        ):
+            lifecycle._check_target_catalog(self.config, store, ".", docker)
+        self.assertEqual([], self.docker.calls)
+
     def test_model_volume_cutover_and_rollback_preserve_catalog_slots(self):
         granite = self.config
         host = self.docker
@@ -513,6 +577,43 @@ class CatalogStopTests(unittest.TestCase):
         return lifecycle.set_catalog_embedding(
             config, slot=name, start=start, docker_runner=self.docker
         )
+
+    def test_failed_target_inference_restores_outgoing_catalog_and_route(self):
+        granite = (self.config, OLD, self.slot(OLD), self.model_mount("a"))
+        original_plan = json.loads(
+            self.path("catalogs", OLD, "plan.json").read_bytes()
+        )
+        self.write(
+            "index-candidate.json", {**original_plan, "schema_version": 1}
+        )
+        daemon = self.docker
+        self.fresh()
+        self.docker = daemon
+        gemma = (self.config, ROUTED, self.slot(ROUTED), self.model_mount("b"))
+        self.set_embedding(granite, start=False)
+        failure = "inference_gpu_ownership_blocked"
+        with (
+            patch.object(
+                inference,
+                "start_private_inference",
+                side_effect=runtime_docker.InferenceError(failure),
+            ),
+            self.assertRaisesRegex(ValueError, failure),
+        ):
+            lifecycle.start_inference(gemma[0])
+        self.assertFalse(self.path("gateway").exists())
+        self.assertFalse(self.path("inference").exists())
+
+        self.set_embedding(gemma, start=False)
+        self.set_embedding(granite, start=True)
+        self.check_inference_start(granite, (granite, gemma))
+        self.config = granite[0]
+        with locked_state(self.config) as store:
+            selected = lifecycle._index_plan(store, original_plan, REVISION)
+        self.assertEqual(project(OLD), selected["project"])
+        self.route(self.release(RELEASE, OLD))
+        active = json.loads(self.path("active.json").read_bytes())
+        self.assertEqual("depositar-ai-" + RELEASE, active["release_project"])
 
     @staticmethod
     def model_mount(digit):
@@ -636,8 +737,9 @@ class CatalogStopTests(unittest.TestCase):
             self.assertEqual(
                 ("runtime_recovery_project_unknown",), raised.exception.args
             )
-            self.stop()
-            self.assertEqual([], host._inventory(docker, routed))
+            for role in catalog_stop.ORDER:
+                docker.call(["stop", "--time", "30", self.ids[OLD][role]])
+            self.assertEqual([project(OLD)], host._inventory(docker, routed))
 
     def test_retirement_resumes_after_partial_removal(self):
         self.a_routed_catalog()

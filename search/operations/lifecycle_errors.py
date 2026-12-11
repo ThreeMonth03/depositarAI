@@ -26,6 +26,11 @@ ERROR_CODES = frozenset(
         "product_refresh_deadline_invalid",
         "product_refresh_targets_invalid",
         "product_release_catalog_invalid",
+        "product_cutover_requires_separate_roots",
+        "product_cutover_pending_candidate",
+        "product_cutover_staged_embedding_running",
+        "product_cutover_target_catalog_unready",
+        "product_cutover_edge_tls_unready",
     }
 )
 
