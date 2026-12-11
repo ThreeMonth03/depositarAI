@@ -783,17 +783,15 @@ function ResultCard({
 
 type Run = { start: number; cards: Card[]; confirmed: boolean };
 
-// Consecutive cards sharing a condition status within one relevance tier.
-// The API orders confirmed before unconfirmed inside each tier, so the
-// groups keep the ranked order and every card keeps its rank.
-function conditionRuns(cards: Card[], weak: number | null): Run[] {
+// Group consecutive cards within one visible or folded section, keeping
+// each card's original rank.
+function conditionRuns(cards: Card[], start: number): Run[] {
   const runs: Run[] = [];
   cards.forEach((card, index) => {
     const confirmed = card.condition_status === "match";
     const last = runs[runs.length - 1];
-    if (last && last.confirmed === confirmed && index !== weak)
-      last.cards.push(card);
-    else runs.push({ start: index, cards: [card], confirmed });
+    if (last && last.confirmed === confirmed) last.cards.push(card);
+    else runs.push({ start: start + index, cards: [card], confirmed });
   });
   return runs;
 }
@@ -948,6 +946,8 @@ export function Results({
   if (!result.search) return null;
   const { cards } = result.search;
   const weak = weakFrom(result.search);
+  const visibleCount =
+    weak === 0 ? Math.min(3, cards.length) : (weak ?? cards.length);
   const applied = result.search.applied_conditions;
   const grouped = conditionsApplied(result.search) && applied ? applied : null;
   const unconfirmed =
@@ -987,14 +987,14 @@ export function Results({
       {run.cards.map((item, offset) => card(item, run.start + offset, 4))}
     </div>
   );
-  // The cards ranked in [from, to); no condition group crosses the first
-  // weaker card, so the relevant tier and the weaker tier render apart.
-  const tier = (from: number, to: number) =>
-    grouped && cards.some((item) => item.condition_status !== "match")
-      ? conditionRuns(cards, weak)
-          .filter((run) => run.start >= from && run.start < to)
-          .map(group)
-      : cards.slice(from, to).map((item, offset) => card(item, from + offset));
+  const showGroups =
+    grouped && cards.some((item) => item.condition_status !== "match");
+  const section = (from: number, to: number) => {
+    const items = cards.slice(from, to);
+    return showGroups
+      ? conditionRuns(items, from).map(group)
+      : items.map((item, offset) => card(item, from + offset));
+  };
   return (
     <div className="results">
       {overview && anchor && (
@@ -1081,10 +1081,10 @@ export function Results({
       )}
       {conditionEditor?.notice}
       <ResultNotices result={result} unconfirmed={unconfirmed} />
-      {tier(0, weak ?? cards.length)}
-      {weak !== null && (
-        <WeakResults count={cards.length - weak}>
-          {tier(weak, cards.length)}
+      {section(0, visibleCount)}
+      {visibleCount < cards.length && (
+        <WeakResults count={cards.length - visibleCount}>
+          {section(visibleCount, cards.length)}
         </WeakResults>
       )}
       {showMore && conditionEditor && (
