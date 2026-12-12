@@ -3,6 +3,7 @@
 from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from contextvars import copy_context
+from math import ceil
 from threading import Lock
 
 from haystack import Document
@@ -162,6 +163,22 @@ def _retrieve_hits(client, query, conditions, branch, vector, form, count):
     return hits
 
 
+def _fuse(rankings, top_k, area_ids):
+    fusion = DocumentJoiner(
+        join_mode="reciprocal_rank_fusion", top_k=None if area_ids else top_k
+    )
+    ranked = fusion.run(documents=rankings)["documents"]
+    if not area_ids:
+        return ranked
+
+    reserve = min(10, ceil(top_k / 4))
+    in_area = [hit.id for hit in ranked if hit.id in area_ids]
+    reserved = set(in_area[:reserve])
+    remaining = [hit.id for hit in ranked if hit.id not in reserved]
+    selected = reserved.union(remaining[: top_k - len(reserved)])
+    return [hit for hit in ranked if hit.id in selected]
+
+
 def retrieve(client, queries, conditions, vectors, top_k, *, lexical=None):
     """Search both branches with each query text and fuse every ranking.
 
@@ -199,10 +216,7 @@ def retrieve(client, queries, conditions, vectors, top_k, *, lexical=None):
                 ]
             )
     with observe_stage("rrf"):
-        fusion = DocumentJoiner(
-            join_mode="reciprocal_rank_fusion", top_k=top_k
-        )
-        fused = fusion.run(documents=rankings)["documents"]
+        fused = _fuse(rankings, top_k, getattr(client, "area_ids", None))
     trace = current_trace.get()
     if trace is not None:
         trace.fused(fused)

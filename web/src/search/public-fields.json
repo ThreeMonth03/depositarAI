@@ -134,6 +134,7 @@
     "condition_parts": "conditionParts"
   },
   "conditionParts": {
+    "place": true,
     "time": true,
     "formats": true,
     "extensions": true,
@@ -150,6 +151,7 @@
   },
   "state": {
     "topic": true,
+    "place": true,
     "time": { "start": true, "end": true },
     "formats": "formatGroup",
     "extensions": "formatGroup",

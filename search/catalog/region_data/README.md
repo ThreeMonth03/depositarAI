@@ -15,7 +15,7 @@
 
 ```sh
 python3 scripts/build_region_gazetteer.py /path/to/csvs \
-  search/catalog/build/region_data/places.tsv
+  search/catalog/region_data/places.tsv
 ```
 
 表的前段記錄行政區域類原有的縣市與鄉鎮市區代碼及名稱，

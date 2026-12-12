@@ -19,7 +19,9 @@ from typing import (
 )
 from urllib.parse import quote
 
-from . import policy, regions
+from . import policy
+from search.catalog import regions
+from search.catalog.spatial import dataset_extent
 from search.catalog import resources as resource_contract
 from search.catalog.policy import InferredLanguage, inferred_region_text
 
@@ -657,7 +659,18 @@ def normalize_package(
         corpus["title"], corpus["notes"]
     ):
         corpus["inferred_regions"] = inferred_regions
+    _add_extent(package, corpus, counters)
     return dataset_id, dataset_url, corpus
+
+
+def _add_extent(package, corpus, counters):
+    extent, invalid = dataset_extent(
+        package.get("spatial"), corpus.get("inferred_regions", ())
+    )
+    corpus["extent"] = extent
+    _increment(counters, "extent_" + extent["provenance"])
+    if invalid:
+        _increment(counters, "extent_invalid_geometry")
 
 
 def _redact_emails(value: str, counters: MutableMapping[str, Any]) -> str:

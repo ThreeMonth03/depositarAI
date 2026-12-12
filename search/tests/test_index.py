@@ -6,16 +6,19 @@ import json
 import sys
 import tempfile
 from pathlib import Path
+from threading import Event
+from time import monotonic, sleep
 from types import MappingProxyType, SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from search import eligibility
 from search.api.retrieval import index
+from search.api.retrieval.query import retrieval_query
 from search.api.shared import backend
 from search.api.shared.stages import capture_stages
 from search.api.retrieval.results import ValidatedSearch
-from search.catalog import embedding
+from search.catalog import embedding, spatial
 from search.catalog.build import builder
 from search.catalog.bundle import CatalogBundle
 from search.catalog.policy import (
@@ -84,6 +87,49 @@ class IndexBoundaryTests(unittest.TestCase):
             self.bundle.condition_metadata[IDS[0]], "a" * 64
         )
         self.assertEqual(len(self.check_hits(self.response)), 1)
+
+    def test_geographic_filter_preserves_unknown_in_both_recall_paths(self):
+        clause = index.area_filter("region:東部")
+        params = {"area_filter": clause}
+        place = {"place": "region:東部"}
+        lexical = retrieval_query(
+            "測站", place, "a" * 64, branch="lexical", **params
+        )
+        vector = retrieval_query(
+            "測站",
+            place,
+            "a" * 64,
+            branch="vector",
+            vector=[1] + [0] * (embedding.DIMENSIONS - 1),
+            **params,
+        )
+        root_filter = lexical["query"]["bool"]["filter"][0]
+        native_filter = vector["query"]["bool"]["must"][0]["nested"]["query"][
+            "knn"
+        ][index_filters.VECTOR_FIELD]["filter"]
+        self.assertEqual(root_filter, native_filter)
+        area = root_filter["bool"]["filter"][-1]["bool"]
+        self.assertEqual(1, area["minimum_should_match"])
+        self.assertEqual(
+            [clause, {"term": {spatial.PROVENANCE: "unknown"}}], area["should"]
+        )
+
+    def test_geographic_hits_fail_if_known_outside_but_keep_unknown(self):
+        area = {"place": "near:10002"}
+        self.assertEqual(
+            [(IDS[0], 1.0)],
+            index.validate_hits(
+                self.response, self.bundle, INDEX, area, set(), area_ids=set()
+            ),
+        )
+        self.bundle.condition_metadata[IDS[0]]["extent"] = {
+            "provenance": "geometry",
+            "shape": {"type": "Point", "coordinates": [140, 35]},
+        }
+        with self.assertRaisesRegex(ValueError, "index hit violates"):
+            index.validate_hits(
+                self.response, self.bundle, INDEX, area, set(), area_ids=set()
+            )
 
     def test_trace_observes_prefilter_disagreement_without_returning_hit(self):
         self.bundle.condition_metadata[IDS[0]] = condition_document(
@@ -619,6 +665,182 @@ class WithdrawnRecallTests(unittest.TestCase):
         for branch in ("lexical", "vector"):
             with self.subTest(branch=branch):
                 self.assertEqual(self.ids[20:], self.recall(client, branch))
+
+    def area_client(self, unknown, inside):
+        self.indexed = self.indexed[: unknown + inside]
+        for flat, _ in self.indexed[:unknown]:
+            flat[spatial.PROVENANCE] = "unknown"
+        members = self.ids[unknown : unknown + inside]
+        for (flat, _), member in zip(
+            self.indexed[unknown:], members, strict=True
+        ):
+            flat[spatial.TOWNSHIPS] = ["65000100"]
+            flat[spatial.PROVENANCE] = "inferred_region"
+            self.bundle.condition_metadata[member]["extent"] = {
+                "provenance": "inferred_region",
+                "codes": ("65000100",),
+            }
+        client = self.client(())
+        client.area_ids = set(members)
+        client.area_filter = index.area_filter("region:北部")
+        return client
+
+    def test_both_branches_recall_a_match_behind_twenty_unknown_hits(self):
+        client = self.area_client(unknown=20, inside=1)
+        for branch in ("lexical", "vector"):
+            with self.subTest(branch=branch):
+                self.assertEqual(self.ids[:21], self.recall(client, branch))
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("haystack"), "Pinned pipeline dependency"
+    )
+    def test_fusion_reserves_area_matches_at_small_limits(self):
+        from search.api.retrieval import pipeline
+
+        client = self.area_client(unknown=20, inside=10)
+        for inside in (1, 10):
+            with (
+                patch.object(self, "indexed", self.indexed[: 20 + inside]),
+                patch.object(
+                    client, "_search", side_effect=self.search_response
+                ),
+            ):
+                for limit, reserve in (
+                    (1, 1),
+                    (5, 2),
+                    (10, 3),
+                    (20, 5),
+                    (40, 10),
+                ):
+                    fused, _ = pipeline.retrieve(
+                        client,
+                        ["降雨"],
+                        {"place": "region:北部"},
+                        [[0.1] * 768],
+                        limit,
+                    )
+                    kept = min(inside, reserve)
+                    with self.subTest(inside=inside, limit=limit):
+                        self.assertEqual(
+                            self.ids[: min(limit - kept, 20)]
+                            + self.ids[20 : 20 + kept],
+                            [hit.id for hit in fused],
+                        )
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("haystack"), "Pinned pipeline dependency"
+    )
+    def test_fusion_keeps_the_unknown_hit_ahead_of_twenty_in_area_hits(self):
+        from search.api.retrieval import pipeline
+
+        client = self.area_client(unknown=1, inside=20)
+        with patch.object(client, "_search", side_effect=self.search_response):
+            for limit in (5, 10, 20, 40):
+                with self.subTest(limit=limit):
+                    fused, branches = pipeline.retrieve(
+                        client,
+                        ["降雨"],
+                        {"place": "region:北部"},
+                        [[0.1] * 768],
+                        limit,
+                    )
+                    self.assertEqual(
+                        self.ids[: min(limit, 21)], [hit.id for hit in fused]
+                    )
+                    self.assertEqual(self.ids[:21], branches["lexical"])
+                    self.assertEqual(self.ids[:21], branches["vector"])
+
+    def test_supplemental_failure_keeps_all_twenty_primary_area_hits(self):
+        client = self.area_client(unknown=0, inside=20)
+        started = Event()
+
+        def search(body):
+            filters = body["query"]["bool"]["filter"][0]["bool"]["filter"]
+            if client.area_filter in filters:
+                started.set()
+                raise failure
+            self.assertTrue(started.wait(2))
+            return self.search_response(body)
+
+        for failure in (TimeoutError("supplemental recall"), OSError("index")):
+            started.clear()
+            with (
+                self.subTest(error=type(failure).__name__),
+                capture_stages(True) as trace,
+                patch.object(client, "_search", side_effect=search) as mock,
+            ):
+                hits = client.retrieve(
+                    "降雨", {"place": "region:北部"}, "lexical", None
+                )
+                self.assertEqual(self.ids[:20], [key for key, _ in hits])
+                self.assertEqual(2, mock.call_count)
+                self.assertEqual(
+                    1, trace.turn_data()["supplemental_recall_failures"]
+                )
+
+    def search_response(self, body):
+        return self.opensearch(None, None, body, authorization="fixture")
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("haystack"), "Pinned pipeline dependency"
+    )
+    def test_four_slow_query_forms_fit_the_retrieval_deadline(self):
+        from search.api.retrieval import pipeline
+
+        def slow_search(body):
+            sleep(1.7)
+            return self.search_response(body)
+
+        area_client = self.area_client(unknown=20, inside=1)
+        queries = ["rain", "rainfall", "降雨", "雨量"]
+        elapsed = []
+        for client, expected_calls in (
+            (self.client(()), 8),
+            (area_client, 16),
+        ):
+            with patch.object(
+                client, "_search", side_effect=slow_search
+            ) as mock:
+                start = monotonic()
+                backend.CallDeadline(backend.RETRIEVAL_TIMEOUT_S).run(
+                    pipeline.retrieve,
+                    client,
+                    queries,
+                    {},
+                    [[0.1] * 768] * 4,
+                    40,
+                )
+                elapsed.append(monotonic() - start)
+            self.assertEqual(expected_calls, mock.call_count)
+        ordinary, area = elapsed
+        self.assertLess(area, backend.RETRIEVAL_TIMEOUT_S)
+        self.assertLessEqual(area, 1.2 * ordinary)
+        print(f"Recall latency: ordinary={ordinary:.2f}s, area={area:.2f}s")
+
+    def test_capped_circle_request_with_a_hundred_withdrawn_urls(self):
+        client = self.client(range(100))
+        client.bundle.documents = [
+            {
+                "dataset_id": i,
+                "url": f"https://example.test/dataset/ranked-{i:04}",
+            }
+            for i in range(100)
+        ]
+        key = spatial.coordinate_area(121.5, 25.05, 500)
+        self.assertEqual("radius:121.5000000,25.0500000,50.000000", key)
+        client.area_filter = index.area_filter(key)
+        with patch.object(
+            client, "_search", return_value=self.response([])
+        ) as mock:
+            client.retrieve(
+                "降雨", {"place": key}, "vector", [0.00123456789] * 768
+            )
+        body = mock.call_args.args[0]
+        terms = body["query"]["bool"]["filter"][0]["bool"]["must_not"]
+        self.assertEqual(100, len(terms[0]["terms"]["url"]))
+        self.assertLessEqual(
+            len(json.dumps(body, allow_nan=False).encode()), 50_000
+        )
 
     def test_ids_outside_the_bundle_change_nothing(self):
         stranger = "00000000-0000-4000-8000-999999999999"

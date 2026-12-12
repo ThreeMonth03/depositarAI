@@ -1,16 +1,19 @@
 """Query one sealed OpenSearch catalog with shared lexical/vector filters."""
 
 from ..shared.catalog import sealed_bundle
+from ..shared.admission import PLAIN_SEARCH_SLOTS, SEARCH_SLOTS
 from ..shared.backend import current_deadline
 from ..shared.stages import current_trace
 from search.catalog.codec import _json_wire_copy
-from search.catalog import embedding
+from search.catalog import embedding, spatial
 from search.catalog.errors import UnsafeQuery
 from search.catalog.index_name import valid_catalog_index
 from search.catalog.query import MAX_ALTERNATES, normalize_query
 from search.catalog.resources import validate_resource_context
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from functools import lru_cache
 import hashlib
 import math
@@ -27,7 +30,7 @@ from .results import (
     RANKING,
     ValidatedSearch,
 )
-from .query import retrieval_query
+from .query import catalog_filter, retrieval_query
 from search.transport.http import UrllibTransport, _NoRedirect
 
 from search import eligibility
@@ -42,6 +45,13 @@ from search.planning.predicates import project
 from search.secrets import read_secret
 from search.serialization import strict_json
 from ..shared.peers import service_address
+
+_AREA_RESERVE = 10
+# Pair each admitted search's recall with an in-area request on a bounded pool.
+_area_recall_workers = ThreadPoolExecutor(
+    max_workers=PLAIN_SEARCH_SLOTS + SEARCH_SLOTS,
+    thread_name_prefix="area-recall",
+)
 
 
 def load_binding(path, bundle):
@@ -76,6 +86,8 @@ def load_binding(path, bundle):
 
 class IndexClient:
     declared_urls = None
+    area_ids = None
+    area_filter = None
 
     def __init__(self, bundle, withdrawn):
         self.bundle = bundle
@@ -134,7 +146,83 @@ class IndexClient:
         )
         return [list(by_prompt[prompt]) for prompt in prompts]
 
+    def _search(self, body):
+        password = read_secret(Path("/run/secrets/index_query_password"))
+        token = base64.b64encode(
+            ("depositar_filtered:" + password).encode()
+        ).decode()
+        url = self.origin + "/" + self.binding["index"] + "/_search"
+        return self.json_request(
+            self.transport, url, body, authorization="Basic " + token
+        )
+
+    def area_members(self, clause):
+        """Get circle intersections once before both recall branches."""
+        response = self._search(
+            {
+                "size": len(self.by_id),
+                "timeout": "10s",
+                "track_total_hits": True,
+                "_source": False,
+                "query": {
+                    "bool": {
+                        "filter": [
+                            catalog_filter(self.bundle.bundle_id),
+                            clause,
+                        ]
+                    }
+                },
+            }
+        )
+        hits = complete_hits(response)
+        if response["hits"]["total"] != {"value": len(hits), "relation": "eq"}:
+            raise ValueError("incomplete area hits")
+        members = frozenset(hit["_id"] for hit in hits)
+        if (
+            len(members) != len(hits)
+            or any(hit["_index"] != self.binding["index"] for hit in hits)
+            or not members <= self.by_id.keys()
+            or any(
+                self.bundle.condition_metadata[key]["extent"]["provenance"]
+                == "unknown"
+                for key in members
+            )
+        ):
+            raise ValueError("area hits disagree with the sealed catalog")
+        return members
+
     def retrieve(self, query, conditions, branch, vector):
+        args = (query, conditions, branch, vector)
+        if not self.area_ids:
+            return self._recall(*args)
+        area_future = _area_recall_workers.submit(
+            copy_context().run, self._recall, *args, in_area_only=True
+        )
+        try:
+            hits = self._recall(*args)
+            try:
+                timeout = None
+                # A full primary ranking of in-area hits needs no extra wait.
+                if len(hits) == 20 and self.area_ids.issuperset(
+                    key for key, _ in hits
+                ):
+                    timeout = 0
+                elif (deadline := current_deadline.get()) is not None:
+                    timeout = deadline.remaining()
+                inside = area_future.result(timeout=timeout)
+            except Exception:
+                if (trace := current_trace.get()) is not None:
+                    trace.supplemental_recall_failed()
+                return hits
+        finally:
+            area_future.cancel()
+        known = {key for key, _ in hits}
+        reserve = min(_AREA_RESERVE, MAX_RETRIEVED - len(hits))
+        return hits + [hit for hit in inside if hit[0] not in known][:reserve]
+
+    def _recall(
+        self, query, conditions, branch, vector, *, in_area_only=False
+    ):
         body = retrieval_query(
             query,
             conditions,
@@ -142,6 +230,8 @@ class IndexClient:
             branch=branch,
             vector=vector,
             declared_urls=self.declared_urls,
+            area_filter=self.area_filter,
+            in_area_only=in_area_only,
             withdrawn_urls=[
                 row["url"]
                 for row in self.bundle.documents
@@ -158,33 +248,38 @@ class IndexClient:
             "resource_context",
             filters.FIELD,
         ]
-        password = read_secret(Path("/run/secrets/index_query_password"))
-        auth = (
-            "Basic "
-            + base64.b64encode(
-                ("depositar_filtered:" + password).encode()
-            ).decode()
-        )
-        response = self.json_request(
-            self.transport,
-            self.origin + "/" + self.binding["index"] + "/_search",
-            body,
-            authorization=auth,
-        )
-        return validate_hits(
+        response = self._search(body)
+        hits = validate_hits(
             response,
             self.bundle,
             self.binding["index"],
             conditions,
             self.withdrawn,
+            area_ids=self.area_ids,
         )
+        if in_area_only and any(key not in self.area_ids for key, _ in hits):
+            raise ValueError("in-area hits disagree with the sealed catalog")
+        return hits
 
 
-def _classified_hit(identifier, metadata, conditions):
+def place_state(identifier, metadata, area_ids):
+    extent = metadata.get("extent", spatial.UNKNOWN)
+    if extent["provenance"] == "unknown":
+        return "unknown"
+    return "match" if identifier in area_ids else "outside"
+
+
+def _classified_hit(identifier, metadata, conditions, area_ids):
+    area_state = (
+        place_state(identifier, metadata, area_ids)
+        if area_ids is not None
+        else None
+    )
     status = classify(
         project(metadata),
         conditions,
         declared=declared_added_formats(metadata),
+        place_state=area_state,
     )
     trace = current_trace.get()
     if trace is not None:
@@ -194,13 +289,7 @@ def _classified_hit(identifier, metadata, conditions):
     return status
 
 
-def validate_hits(response, bundle, index, conditions, withdrawn):
-    """Return ``(dataset ID, score)`` for hits that obey the sealed catalog.
-
-    The query excluded proven condition mismatches and withdrawn datasets,
-    so a hit that is either means the index ignored its filter. That fails
-    the search rather than quietly returning fewer results.
-    """
+def complete_hits(response):
     shards = response.get("_shards", {})
     if (
         response.get("timed_out") is not False
@@ -211,7 +300,19 @@ def validate_hits(response, bundle, index, conditions, withdrawn):
         or shards.get("successful") != shards["total"]
     ):
         raise ValueError("partial native retrieval")
-    hits = response.get("hits", {}).get("hits")
+    return response.get("hits", {}).get("hits")
+
+
+def validate_hits(
+    response, bundle, index, conditions, withdrawn, *, area_ids=None
+):
+    """Return ``(dataset ID, score)`` for hits that obey the sealed catalog.
+
+    The query excluded proven condition mismatches and withdrawn datasets,
+    so a hit that is either means the index ignored its filter. That fails
+    the search rather than quietly returning fewer results.
+    """
+    hits = complete_hits(response)
     if type(hits) is not list or len(hits) > 20:
         raise ValueError("invalid index hits")
     by_id = {r["dataset_id"]: r for r in bundle.documents}
@@ -242,7 +343,10 @@ def validate_hits(response, bundle, index, conditions, withdrawn):
                 for k in ("role", "label", "virtual_host")
             )
             or _classified_hit(
-                identifier, bundle.condition_metadata[identifier], conditions
+                identifier,
+                bundle.condition_metadata[identifier],
+                conditions,
+                area_ids,
             )
             == "outside"
             or type(score) not in (int, float)
@@ -310,6 +414,44 @@ def _declared_format_urls(settings):
     return result
 
 
+@lru_cache(maxsize=32)
+def area_filter(key):
+    _, area = spatial.area_definition(key)
+    if isinstance(area, list):
+        return {"terms": {spatial.TOWNSHIPS: area}}
+    shape = {
+        "geo_shape": {spatial.FIELD: {"shape": area, "relation": "intersects"}}
+    }
+    codes = spatial.intersecting_townships(area)
+    if not codes:
+        return shape
+    inferred = {
+        "bool": {
+            "filter": [
+                {"term": {spatial.PROVENANCE: "inferred_region"}},
+                {"terms": {spatial.TOWNSHIPS: codes}},
+            ]
+        }
+    }
+    return {"bool": {"should": [shape, inferred], "minimum_should_match": 1}}
+
+
+@lru_cache(maxsize=32)
+def area_members(settings, key):
+    clause = area_filter(key)
+    bundle = sealed_bundle(settings)
+    if key.startswith("radius:"):
+        return IndexClient(bundle, ()).area_members(clause)
+    codes = set(clause["terms"][spatial.TOWNSHIPS])
+    return frozenset(
+        key
+        for key, metadata in bundle.condition_metadata.items()
+        if not codes.isdisjoint(
+            metadata.get("extent", spatial.UNKNOWN).get("codes", ())
+        )
+    )
+
+
 def search(payload, settings):
     """Retrieve fused candidates for one bounded request.
 
@@ -340,6 +482,9 @@ def search(payload, settings):
     _, include, exclude = checked.get("formats", (None, (), ()))
     added = set(ADDED_FORMATS).intersection((*include, *exclude))
     client = IndexClient(bundle, withdrawn)
+    if place := checked.get("place"):
+        client.area_filter = area_filter(place)
+        client.area_ids = area_members(settings, place)
     if added:
         client.declared_urls = _declared_format_urls(settings)
     from .pipeline import retrieve_with_embedding

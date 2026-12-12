@@ -73,6 +73,13 @@
             "time_status": {"type": "keyword"}
           }
         },
+        "depositar_extent": {
+          "type": "geo_shape"
+        },
+        "depositar_extent_provenance": {
+          "type": "keyword"
+        },
+        "depositar_township_codes": {"type": "keyword"},
         "depositar_document_sha256": {"type": "keyword"},
         "depositar_embedding_reused": {"index": false, "type": "boolean"},
         "important_content": {

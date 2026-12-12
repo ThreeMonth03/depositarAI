@@ -31,6 +31,7 @@ from .codec import _canonical_json, _exact_int, _exact_json_equal, _strict_json
 from .errors import BundleError, ProtocolError
 from . import formats as format_contract
 from . import resources as resource_contract
+from . import spatial
 from .policy import (
     BUNDLE_BUILDER_NAME,
     CATALOG_FIELDS,
@@ -269,6 +270,10 @@ _NORMALIZATION_COUNTERS = frozenset(
         "bbox_partial",
         "bbox_invalid",
         "bbox_complete",
+        "extent_geometry",
+        "extent_inferred_region",
+        "extent_unknown",
+        "extent_invalid_geometry",
         "temporal_absent",
         "temporal_partial",
         "temporal_complete",
@@ -739,6 +744,17 @@ def _manifest_counters_valid(manifest: Mapping[str, Any]) -> bool:
             for status in ("absent", "partial", "complete")
         )
         == manifest.get("dataset_count")
+        and _extent_totals_valid(counters, manifest["dataset_count"])
+    )
+
+
+def _extent_totals_valid(counters, count):
+    totals = [
+        counters.get("extent_" + key, 0)
+        for key in ("geometry", "inferred_region", "unknown")
+    ]
+    return sum(totals) in (0, count) and (
+        counters.get("extent_invalid_geometry", 0) <= totals[2]
     )
 
 
@@ -869,7 +885,7 @@ def _validate_source_and_corpus(
         or source.get("state") != "active"
         or source.get("type") != "dataset"
         or not isinstance(corpus, Mapping)
-        or set(corpus) - {"inferred_language", "inferred_regions"}
+        or set(corpus) - {"inferred_language", "inferred_regions", "extent"}
         != _CORPUS_KEYS
         or not _exact_int(corpus.get("schema_version"), minimum=2, maximum=2)
         or corpus.get("visibility") != "public"
@@ -1015,11 +1031,38 @@ def _validate_region_projection(corpus, document):
             raise BundleError("catalog indexed content omits inferred regions")
 
 
+def _validate_extent(source, corpus, verify_membership):
+    if "extent" not in corpus:
+        return
+    extent = corpus["extent"]
+    # The API can use memberships authenticated by the release manifest.
+    try:
+        codes = (
+            spatial.checked_codes(extent.get("codes"))
+            if not verify_membership
+            and isinstance(extent, dict)
+            and extent.get("provenance") == "geometry"
+            else None
+        )
+        expected, _ = spatial.dataset_extent(
+            source.get("spatial"),
+            corpus.get("inferred_regions", ()),
+            publisher_codes=codes,
+        )
+        if _exact_json_equal(extent, expected):
+            return
+    except ValueError:
+        pass
+    raise BundleError("catalog extent disagrees with the sealed source")
+
+
 def _bound_row(
     source_line: bytes,
     corpus_line: bytes,
     document_line: bytes,
     context_line: bytes,
+    *,
+    verify_membership: bool,
 ) -> Tuple[
     Dict[str, Any], List[Dict[str, Any]], Mapping[str, Any], Mapping[str, Any]
 ]:
@@ -1029,6 +1072,7 @@ def _bound_row(
     source_id, source_resources = _validate_source_and_corpus(source, corpus)
     _validate_dataset_identity(source_id, corpus, document)
     _validate_region_projection(corpus, document)
+    _validate_extent(source, corpus, verify_membership)
     enrichment, contexts = _validated_enrichment(context_row, document)
     _validate_context_resources(
         document["url"], contexts, corpus, source_resources
@@ -1297,6 +1341,11 @@ def _condition_entry(
         {
             "temporal": MappingProxyType(dict(corpus["temporal"])),
             "bbox": MappingProxyType(dict(corpus["bbox"])),
+            **(
+                {"extent": spatial.freeze_extent(corpus["extent"])}
+                if "extent" in corpus
+                else {}
+            ),
             "resource_formats": tuple(corpus["resource_formats"]),
             "publisher": _condition_publisher(source, publisher),
             "data_type": _condition_labels(corpus, source, "data_type"),
@@ -1316,7 +1365,10 @@ def _condition_entry(
 
 
 def _load_documents(
-    artifact_lines: Mapping[str, List[bytes]], manifest: Mapping[str, Any]
+    artifact_lines: Mapping[str, List[bytes]],
+    manifest: Mapping[str, Any],
+    *,
+    verify_membership: bool,
 ) -> Tuple[
     Tuple[Mapping[str, Any], ...],
     Dict[str, Mapping[str, Any]],
@@ -1334,7 +1386,9 @@ def _load_documents(
         artifact_lines[DOCUMENTS_NAME],
         artifact_lines[RESOURCE_CONTEXT_NAME],
     ):
-        document, contexts, corpus, source = _bound_row(*row_lines)
+        document, contexts, corpus, source = _bound_row(
+            *row_lines, verify_membership=verify_membership
+        )
         url = document["url"]
         dataset_id = document["dataset_id"]
         if url in by_url or dataset_id in dataset_ids:
@@ -1352,7 +1406,25 @@ def _load_documents(
         raise BundleError("catalog dataset identity digest is invalid")
     if summed_resource_count != manifest["resource_count"]:
         raise BundleError("catalog resource count differs from its manifest")
+    _validate_extent_totals(condition_metadata, manifest)
     return tuple(documents), by_url, condition_metadata
+
+
+def _validate_extent_totals(documents, manifest):
+    counts = {}
+    for row in documents.values():
+        if extent := row.get("extent"):
+            kind = "extent_" + extent["provenance"]
+            counts[kind] = counts.get(kind, 0) + 1
+    expected = {
+        key: count
+        for key, count in manifest["normalization_counters"].items()
+        if key.startswith("extent_")
+        and key != "extent_invalid_geometry"
+        and count
+    }
+    if counts != expected:
+        raise BundleError("catalog extent counts differ from the manifest")
 
 
 @dataclass(frozen=True)
@@ -1402,6 +1474,7 @@ class CatalogBundle:
         *,
         expected_manifest_sha256: str,
         operator_uid: Optional[int] = None,
+        verify_membership: bool = True,
     ) -> "CatalogBundle":
         if SHA256_RE.fullmatch(expected_manifest_sha256 or "") is None:
             raise BundleError("expected manifest digest is malformed")
@@ -1413,7 +1486,7 @@ class CatalogBundle:
         _verify_bundle_identity(manifest)
         artifact_lines = _load_artifact_lines(directory, uid, manifest)
         documents, by_url, condition_metadata = _load_documents(
-            artifact_lines, manifest
+            artifact_lines, manifest, verify_membership=verify_membership
         )
         return cls(
             bundle_id=manifest["bundle_id"],

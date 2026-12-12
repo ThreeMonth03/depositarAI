@@ -279,6 +279,7 @@ class WorkerReadinessTests(unittest.TestCase):
         self.bundle.assert_called_once_with(
             self.settings.bundle_path,
             expected_manifest_sha256=self.settings.manifest_sha256,
+            verify_membership=False,
         )
         self.assertEqual(
             self.models.call_args_list, [call("scope"), call("answer")]
@@ -360,6 +361,7 @@ class WorkerReadinessTests(unittest.TestCase):
                 call.catalog(
                     original.bundle_path,
                     expected_manifest_sha256=original.manifest_sha256,
+                    verify_membership=False,
                 ),
                 call.search(
                     {

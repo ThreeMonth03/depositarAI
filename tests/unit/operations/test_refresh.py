@@ -436,6 +436,22 @@ class RefreshTests(unittest.TestCase):
         )
         self.assertEqual(report, self.record(refresh.SUMMARY))
 
+    def test_refresh_publishes_a_move_with_no_search_text_change(self):
+        rows = [dataset(i) for i in range(3)]
+        rows[0]["spatial"] = {"type": "Point", "coordinates": [121, 25]}
+        self.new_case(rows)
+        initial = self.record("candidate.json")
+        moved = {"coordinates": [139.7, 35.6], "type": "Point"}
+        report = self.refresh([{**rows[0], "spatial": moved}, *rows[1:]])
+        self.assertEqual("refreshed", report["status"])
+        self.assertEqual(
+            {"added": 0, "missing": 0, "changed": 1}, report["diff"]
+        )
+        self.assertNotEqual(
+            initial["bundle_id"], self.record("candidate.json")["bundle_id"]
+        )
+        self.assertNotEqual(self.pointer, self.record("active.json"))
+
     def test_unchanged_profiled_catalog_runs_only_sync(self):
         row, entries = profiled_dataset(1)
         self.new_case([row], {row["id"]: entries})
@@ -897,6 +913,32 @@ class RefreshTests(unittest.TestCase):
 
     def test_legacy_status_and_retire_read_new_failed_sync(self):
         old = self.archived_operations(LEGACY_REVISION)
+
+        def build_legacy(snapshot, output):
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-E",
+                    "-S",
+                    "-B",
+                    "-m",
+                    "search.catalog.build",
+                    "build",
+                    "--input",
+                    str(snapshot),
+                    "--output-root",
+                    str(output),
+                ],
+                cwd=old,
+                capture_output=True,
+                check=True,
+            )
+            return json.loads(result.stdout)
+
+        # The previous release still routes its own sealed catalog when a
+        # refresh fails before publishing a new bundle.
+        with patch.object(builder, "build_bundle", side_effect=build_legacy):
+            self.new_case()
         with self.assertRaises(source.MetadataSourceError):
             lifecycle.sync_metadata(
                 self.config,

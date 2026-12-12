@@ -18,13 +18,13 @@ from pathlib import Path
 from unittest import mock
 
 from search.api.shared.catalog import catalog_languages
+from search.catalog import regions, spatial
 from search.catalog.build import (
     builder,
     cli,
     identity,
     normalize,
     policy,
-    regions,
     storage,
 )
 from search.catalog.bundle import (
@@ -83,12 +83,13 @@ EXPECTED_BUILDER_SOURCES = {
     "search/catalog/build/codec.py",
     "search/catalog/build/identity.py",
     "search/catalog/build/normalize.py",
-    "search/catalog/build/regions.py",
+    "search/catalog/regions.py",
+    "search/catalog/spatial.py",
     "search/catalog/build/policy.py",
     "search/catalog/build/snapshot.py",
     "search/catalog/build/storage.py",
 }
-GAZETTEER = "search/catalog/build/region_data/places.tsv"
+GAZETTEER = "search/catalog/region_data/places.tsv"
 
 
 def _dataset(identifier=UUID_1, slug="dataset-one"):
@@ -228,6 +229,83 @@ class CatalogBundleTests(unittest.TestCase):
             path, "rt", encoding="utf-8", errors="strict"
         ) as stream:
             return [json.loads(line) for line in stream]
+
+    def test_extents_bind_global_geometry_with_known_provenance(self):
+        first = _dataset(UUID_1, "one")
+        first["title"] = "司馬庫斯氣候紀錄"
+        first["spatial"] = json.dumps(
+            {"type": "Point", "coordinates": [139.7, 35.6]}
+        )
+        second = _dataset(UUID_2, "two")
+        second["title"] = first["title"]
+        second.pop("spatial")
+        source = self.write_jsonl([first, second])
+        info = builder.build_bundle(source, self.output)
+        bundle = CatalogBundle.load(
+            info["bundle_path"],
+            expected_manifest_sha256=info["manifest_sha256"],
+        )
+        original = bundle.condition_metadata[UUID_1]["extent"]
+        inferred = bundle.condition_metadata[UUID_2]["extent"]
+        self.assertEqual(
+            {
+                "provenance": "geometry",
+                "shape": {"type": "Point", "coordinates": (139.7, 35.6)},
+                "codes": (),
+            },
+            original,
+        )
+        self.assertEqual(
+            {"provenance": "inferred_region", "codes": ("10004120",)}, inferred
+        )
+
+    def test_boundary_codes_cover_all_gazetteer_names(self):
+        areas, _ = regions._gazetteer()
+        table = spatial.areas()
+        missing = set(areas) - table.keys()
+        self.assertEqual(14, len(missing))
+        for code in missing:
+            county, _, _, name = areas[code]
+            current = regions.current_place_code(code)
+            self.assertEqual(county, current[:5])
+            self.assertEqual(name, table[current][0])
+
+    def test_overlapping_parts_and_antimeridian_rings_are_dropped(self):
+        shapes = (
+            {
+                "type": "MultiPolygon",
+                "coordinates": [
+                    [[[120, 23], [122, 23], [122, 25], [120, 25], [120, 23]]],
+                    [[[121, 24], [123, 24], [123, 26], [121, 26], [121, 24]]],
+                ],
+            },
+            {
+                "type": "Polygon",
+                "coordinates": [
+                    [[179, 20], [-179, 20], [-179, 26], [179, 26], [179, 20]],
+                ],
+            },
+        )
+        for shape in shapes:
+            with self.subTest(shape=shape):
+                source = {**_dataset(), "spatial": shape}
+                counters = {}
+                _, _, corpus = normalize.normalize_package(source, counters)
+                self.assertEqual({"provenance": "unknown"}, corpus["extent"])
+                self.assertEqual(1, counters["extent_invalid_geometry"])
+
+    def test_invalid_publisher_shape_does_not_use_inferred_region(self):
+        source = _dataset()
+        source["title"] = "司馬庫斯流量觀測"
+        source["spatial"] = {
+            "type": "Polygon",
+            "coordinates": [[[1, 1], [4, 4], [1, 4], [4, 1], [1, 1]]],
+        }
+        counters = {}
+        _, _, corpus = normalize.normalize_package(source, counters)
+        self.assertTrue(corpus["inferred_regions"])
+        self.assertEqual({"provenance": "unknown"}, corpus["extent"])
+        self.assertEqual(1, counters["extent_invalid_geometry"])
 
     def test_inferred_regions_only_change_derived_corpus_and_search_text(self):
         dataset = _dataset()
@@ -1147,7 +1225,10 @@ class CatalogBundleTests(unittest.TestCase):
     def copied_builder_sources(self):
         root = self.base / "builder-source"
         source_root = Path(__file__).resolve().parents[2]
-        for name in EXPECTED_BUILDER_SOURCES | {GAZETTEER}:
+        for name in EXPECTED_BUILDER_SOURCES | {
+            GAZETTEER,
+            *spatial.TABLE_FILES,
+        }:
             destination = root / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes((source_root / name).read_bytes())
@@ -1173,7 +1254,8 @@ class CatalogBundleTests(unittest.TestCase):
         root = self.copied_builder_sources()
         hashes = {
             name: hashlib.sha256((root / name).read_bytes()).hexdigest()
-            for name in EXPECTED_BUILDER_SOURCES | {GAZETTEER}
+            for name in EXPECTED_BUILDER_SOURCES
+            | {GAZETTEER, *spatial.TABLE_FILES}
         }
         payload = json.dumps(
             hashes,
@@ -1186,7 +1268,9 @@ class CatalogBundleTests(unittest.TestCase):
         result = self.isolated_source_digest(root)
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(expected + "\n", result.stdout)
-        for name in sorted(EXPECTED_BUILDER_SOURCES | {GAZETTEER}):
+        for name in sorted(
+            EXPECTED_BUILDER_SOURCES | {GAZETTEER, *spatial.TABLE_FILES}
+        ):
             with self.subTest(source=name):
                 path = root / name
                 original = path.read_bytes()
@@ -1337,7 +1421,7 @@ class CatalogBundleTests(unittest.TestCase):
             graph, "search.catalog.build.__main__"
         )
         self.assertEqual(
-            set(identity.SOURCE_FILES) - {GAZETTEER},
+            set(identity.SOURCE_FILES) - {GAZETTEER, *spatial.TABLE_FILES},
             {sources[name] for name in closure},
         )
 
@@ -2291,6 +2375,30 @@ class InferredRegionTests(unittest.TestCase):
         for title, notes in cases:
             with self.subTest(title=title, notes=notes):
                 self.assertEqual([], regions.infer_regions(title, notes))
+
+
+class AreaMembershipTests(unittest.TestCase):
+    def test_datong_point_keeps_its_full_resolution_membership(self):
+        point = {"type": "Point", "coordinates": [121.426167, 24.3816479]}
+        extent, invalid = spatial.dataset_extent(point, ())
+        self.assertFalse(invalid)
+        self.assertIn("10002110", extent["codes"])
+
+    @unittest.skipUnless(
+        os.environ.get("AREA_MEMBERSHIP_SNAPSHOT")
+        and os.environ.get("AREA_MEMBERSHIP_TOWNS"),
+        "requires the offline frozen snapshot and pinned township archive",
+    )
+    def test_frozen_snapshot_memberships_cover_full_resolution(self):
+        from scripts.check_area_membership import compare_memberships
+
+        counts = compare_memberships(
+            Path(os.environ["AREA_MEMBERSHIP_SNAPSHOT"]),
+            Path(os.environ["AREA_MEMBERSHIP_TOWNS"]),
+        )
+        print(json.dumps(counts))
+        self.assertEqual(700, counts["geometries"])
+        self.assertEqual(0, counts["lost"], counts)
 
 
 if __name__ == "__main__":

@@ -206,7 +206,9 @@ class SealedBundleTests(unittest.TestCase):
             self.assertIs(loaded, catalog.sealed_bundle(self.settings()))
             self.assertIs(loaded, catalog.sealed_bundle(self.settings()))
         load.assert_called_once_with(
-            "/catalog/a", expected_manifest_sha256="a" * 64
+            "/catalog/a",
+            expected_manifest_sha256="a" * 64,
+            verify_membership=False,
         )
 
     def test_a_new_binding_replaces_the_cached_copy(self):

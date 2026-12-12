@@ -76,6 +76,10 @@ BUILD_FILES = (
 # and access policy. App/UI/gateway commits do not change this recipe. Keep the
 # original catalog revision on plans, images and journals when reusing data.
 DATA_FILES = (
+    "search/catalog/spatial.py",
+    "search/catalog/geo_data/boundaries-0.json.gz.b85",
+    "search/catalog/geo_data/regions.json",
+    "search/catalog/geo_data/areas.json",
     "search/catalog/build/__init__.py",
     "search/catalog/build/__main__.py",
     "search/catalog/build/builder.py",
@@ -83,8 +87,8 @@ DATA_FILES = (
     "search/catalog/build/codec.py",
     "search/catalog/build/identity.py",
     "search/catalog/build/normalize.py",
-    "search/catalog/build/regions.py",
-    "search/catalog/build/region_data/places.tsv",
+    "search/catalog/regions.py",
+    "search/catalog/region_data/places.tsv",
     "search/catalog/build/policy.py",
     "search/catalog/build/snapshot.py",
     "search/catalog/build/storage.py",

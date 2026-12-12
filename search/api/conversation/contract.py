@@ -11,6 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, PrivateAttr, field_validator, model_validator
 
+from search.planning.conditions import PLACE_KEY
 from search.catalog.formats import (
     EXTENSION_FORMATS,
     MAX_EXTENSION_CHARS,
@@ -1342,6 +1343,9 @@ class InvalidCatalogCondition(ValueError):
 
 class SearchState(CatalogConditions):
     topic: str = Field(default="", max_length=512)
+    place: Annotated[str, Field(pattern=PLACE_KEY)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     time: Interval | None = None
     formats: FormatCondition | None = None
     extensions: ExtensionCondition | None = None

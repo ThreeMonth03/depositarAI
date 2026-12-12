@@ -165,6 +165,13 @@ class SourceBundlePlanTests(unittest.TestCase):
             [bundle.NODE_BASE, bundle.NGINX_BASE],
             plan["services"]["web-nginx"]["base_images"],
         )
+        conversation_sources = plan["services"]["conversation-api"][
+            "source_map"
+        ]
+        self.assertIn("search/catalog/regions.py", conversation_sources)
+        self.assertIn(
+            "search/catalog/region_data/places.tsv", conversation_sources
+        )
         for service in plan["services"].values():
             self.assertFalse(
                 any(
@@ -189,6 +196,10 @@ class SourceBundlePlanTests(unittest.TestCase):
                 .decode("utf-8")
                 .splitlines()[0],
             )
+
+    def test_area_paths_are_literal_in_the_historical_recipe(self):
+        raw = Path(bundle.__file__).read_bytes()
+        self.assertEqual(bundle.RECIPES, bundle._historical_recipes(raw))
 
     def test_input_order_does_not_change_identity_or_mutate_inputs(self):
         before = copy.deepcopy((self.tree, self.sources))

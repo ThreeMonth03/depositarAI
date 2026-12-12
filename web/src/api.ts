@@ -17,14 +17,18 @@ type CatalogConditions = Partial<
 export type CatalogFacets = Partial<
   Record<CatalogField, { value: string; count: number }[]>
 >;
-export type ConditionField = "time" | "formats" | "extensions" | CatalogField;
+export type ConditionField =
+  "time" | "place" | "formats" | "extensions" | CatalogField;
 
 export function isConditionField(value: string): value is ConditionField {
-  return ["time", "formats", "extensions", ...catalogFields].includes(value);
+  return ["time", "place", "formats", "extensions", ...catalogFields].includes(
+    value,
+  );
 }
 export type ConditionPart = "match" | "unknown";
 export type SearchState = CatalogConditions & {
   topic: string;
+  place?: string;
   time: { start: string | null; end: string | null } | null;
   formats: FormatCondition | null;
   extensions?: ExtensionCondition | null;
@@ -72,7 +76,7 @@ export type SearchConditions = CatalogConditions & {
     relation: "overlaps";
     endpoints: "inclusive";
   } | null;
-  place: null;
+  place: string | null;
   formats: FormatCondition | null;
   extensions?: ExtensionCondition | null;
 };
@@ -327,7 +331,7 @@ function time(value: unknown): boolean {
 function searchConditions(value: unknown): boolean {
   if (
     !record(value) ||
-    value.place !== null ||
+    (value.place !== null && !placeKey(value.place)) ||
     !formatCondition(value.formats) ||
     !optionalGroup(value.extensions) ||
     !catalogConditions(value)
@@ -344,10 +348,20 @@ function searchConditions(value: unknown): boolean {
   );
 }
 
+export function placeKey(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^(?:region:(?:北部|中部|南部|東部|離島)|near:[0-9]{5}(?:[0-9]{3})?|radius:[0-9]{1,3}\.[0-9]{7},[0-9]{1,2}\.[0-9]{7},[0-9]{1,3}\.[0-9]{6})$/.test(
+      value,
+    )
+  );
+}
+
 function state(value: unknown): boolean {
   return (
     record(value) &&
     typeof value.topic === "string" &&
+    (value.place === undefined || placeKey(value.place)) &&
     time(value.time) &&
     formatCondition(value.formats) &&
     optionalGroup(value.extensions) &&

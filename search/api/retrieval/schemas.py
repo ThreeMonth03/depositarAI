@@ -32,7 +32,11 @@ from search.catalog.policy import (
     CatalogField,
     catalog_label,
 )
-from search.planning.conditions import FormatName, validate_conditions
+from search.planning.conditions import (
+    PLACE_KEY,
+    FormatName,
+    validate_conditions,
+)
 from search.planning.predicates import (
     MAX_CATALOG_VALUES,
     checked_catalog_group,
@@ -194,7 +198,7 @@ class CatalogConditions(StrictModel):
 
 class Conditions(CatalogConditions):
     time: TimeRange | None = None
-    place: None = None
+    place: Annotated[str, Field(pattern=PLACE_KEY)] | None = None
     formats: FormatCondition | None = None
     extensions: ExtensionCondition | None = None
 
@@ -203,6 +207,8 @@ class Conditions(CatalogConditions):
         value = {}
         if self.time is not None:
             value["time"] = self.time.model_dump(include={"start", "end"})
+        if self.place is not None:
+            value["place"] = self.place
         for name in ("formats", "extensions", *CATALOG_FIELDS):
             if getattr(self, name) is not None:
                 value[name] = getattr(self, name).model_dump()
@@ -276,7 +282,7 @@ class ResourceContext(StrictModel):
 
 
 # Applied conditions a card is labelled for.
-ConditionName = Literal["time", "formats", "extensions", CatalogField]
+ConditionName = Literal["time", "place", "formats", "extensions", CatalogField]
 
 
 class FacetOption(StrictModel):

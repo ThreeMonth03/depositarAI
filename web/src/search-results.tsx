@@ -266,6 +266,7 @@ function catalogChips(
 
 const CONDITION_NAMES: Record<ConditionField, string> = {
   time: "時間",
+  place: "地點",
   formats: "格式",
   extensions: "副檔名",
   ...catalogNames,
@@ -297,6 +298,7 @@ function gap(card: Card, field: ConditionField): string {
     return card.temporal_coverage.source === "title"
       ? "標題的年份不夠精確"
       : TIME_GAPS[card.temporal_coverage.status];
+  if (field === "place") return "資料缺少可確認的地理範圍";
   if (field === "formats") return "有檔案無法判定格式";
   if (field === "extensions") return "有檔案無法判定副檔名";
   return `資料沒有標示${CONDITION_NAMES[field]}`;
@@ -436,6 +438,7 @@ function ResultNotices({
     )
     .filter(Boolean);
   const label = [...places].join("、");
+  const area = notices.find((notice) => notice.startsWith("已套用地區："));
   const summary = notices.find(
     (notice) =>
       SEARCH_CLARIFICATION_NOTICES.has(notice) ||
@@ -444,6 +447,7 @@ function ResultNotices({
 
   return (
     <>
+      {area && <p className="turn-notice">{area}</p>}
       {summary && <p className="turn-notice">{summary}</p>}
       {label && !dismissed && (
         <div className="conditions place-exclusion-notice">
@@ -470,7 +474,10 @@ function ResultNotices({
         </div>
       )}
       <AboutResult
-        result={{ ...result, notices: notices.filter((n) => n !== summary) }}
+        result={{
+          ...result,
+          notices: notices.filter((n) => n !== summary && n !== area),
+        }}
         unconfirmed={unconfirmed}
       />
     </>

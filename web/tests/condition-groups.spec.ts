@@ -528,3 +528,32 @@ test("whole years and months read as such, other days stay exact", async ({
     await expect(latest(page).locator(".applied-item")).toHaveText([label]);
   }
 });
+
+test("shows the applied area and the location gap on unconfirmed results", async ({
+  page,
+}) => {
+  await mockTurns(page, {
+    area: {
+      applied_conditions: { ...applied(null, null), place: "region:北部" },
+      cards: [
+        card("inside", { place: "match" }),
+        card("unknown-location", { place: "unknown" }),
+      ],
+      reply: {
+        state: {
+          topic: "潮汐",
+          place: "region:北部",
+          time: null,
+          formats: null,
+        },
+        notices: ["已套用地區：北部（臺北市、宜蘭縣）。"],
+      },
+    },
+  });
+  await page.goto("/");
+  await ask(page, "area");
+  await expect(
+    latest(page).getByText("已套用地區：北部（臺北市、宜蘭縣）。"),
+  ).toBeVisible();
+  await expect(latest(page).getByText("地點待確認")).toBeVisible();
+});

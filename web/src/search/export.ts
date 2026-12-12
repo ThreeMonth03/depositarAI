@@ -1,4 +1,9 @@
-import { catalogFields, isConditionField, safeDatasetUrl } from "../api";
+import {
+  catalogFields,
+  isConditionField,
+  placeKey,
+  safeDatasetUrl,
+} from "../api";
 import publicFields from "./public-fields.json" with { type: "json" };
 import type {
   Card,
@@ -152,7 +157,8 @@ function instant(value: unknown): string {
 
 function conditions(value: unknown): SearchConditions {
   const source = record(value);
-  if (source.place !== null) throw new ResultExportError("invalid_metadata");
+  if (source.place !== null && !placeKey(source.place))
+    throw new ResultExportError("invalid_metadata");
   let time: SearchConditions["time"] = null;
   if (source.time !== null) {
     const range = record(source.time);
@@ -172,7 +178,7 @@ function conditions(value: unknown): SearchConditions {
   }
   return {
     time,
-    place: null,
+    place: source.place,
     formats: formats(source.formats),
     ...extensions(source.extensions),
     ...catalogConditions(source),
@@ -206,6 +212,7 @@ function catalogConditions(
 function state(value: SearchState): SearchState {
   return {
     topic: text(value.topic, 512),
+    ...(placeKey(value.place) ? { place: value.place } : {}),
     time:
       value.time === null
         ? null

@@ -182,3 +182,106 @@ def infer_regions(title, notes):
     if len(derived) > MAX_INFERRED_REGIONS or len(counties) > 1:
         return []
     return [derived[code] for code in sorted(derived)]
+
+
+@lru_cache(maxsize=1)
+def _query_counties():
+    areas, _ = _gazetteer()
+    return {
+        name: code
+        for code, full, _, _ in areas.values()
+        for name in (full, full[:-1])
+    } | {
+        "taipei": "63000",
+        "newtaipei": "65000",
+        "keelung": "10017",
+        "taoyuan": "68000",
+        "hsinchucounty": "10004",
+        "hsinchucity": "10018",
+        "yilan": "10002",
+        "miaoli": "10005",
+        "taichung": "66000",
+        "changhua": "10007",
+        "nantou": "10008",
+        "yunlin": "10009",
+        "chiayicounty": "10010",
+        "chiayicity": "10020",
+        "tainan": "67000",
+        "kaohsiung": "64000",
+        "pingtung": "10013",
+        "hualien": "10015",
+        "taitung": "10014",
+        "penghu": "10016",
+        "kinmen": "09020",
+        "matsu": "09007",
+        "lienchiang": "09007",
+    }
+
+
+def _query_place(word, county=None):
+    areas, trie = _gazetteer()
+    hit = _longest_at(word, 0, trie)
+    if hit is None or hit[0] != len(word):
+        return ()
+    _, kind, codes = hit
+    if kind == "county":
+        return codes if county is None else ()
+    return tuple(code for code in codes if county in (None, areas[code][0]))
+
+
+@lru_cache(maxsize=1)
+def _current_town_codes():
+    from .spatial import areas
+
+    table = areas()
+    by_name = {
+        (code[:5], name): code
+        for code, (name, _) in table.items()
+        if len(code) == 8
+    }
+    gazetteer, _ = _gazetteer()
+    return {
+        old: by_name[county, town]
+        for old, (county, _, _, town) in gazetteer.items()
+        if old not in table
+    }
+
+
+def current_place_code(code):
+    return _current_town_codes().get(code, code)
+
+
+def lookup_query_place(word):
+    """Resolve a complete location phrase and preserve ambiguous candidates."""
+    word = "".join(word.casefold().replace("台", "臺").split())
+    if word.startswith("臺灣") and len(word) > 2:
+        word = word[2:]
+    return tuple(
+        sorted(
+            {current_place_code(code) for code in _lookup_query_place(word)}
+        )
+    )
+
+
+def _lookup_query_place(word):
+    if not word:
+        return ()
+    counties = _query_counties()
+    if word in ("hsinchu", "chiayi"):
+        return tuple(counties[word + suffix] for suffix in ("county", "city"))
+    if word in counties:
+        # A short name shared by a city and a county needs clarification.
+        candidates = sorted(
+            {
+                counties[key]
+                for key in (word + "市", word + "縣")
+                if key in counties
+            }
+        )
+        return tuple(candidates or [counties[word]])
+    if codes := _query_place(word):
+        return codes
+    for prefix in sorted(counties, key=len, reverse=True):
+        if word.startswith(prefix) and word != prefix:
+            return _query_place(word[len(prefix) :], counties[prefix])
+    return ()

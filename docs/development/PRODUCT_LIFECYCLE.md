@@ -357,8 +357,12 @@ Bundle 生成、匯入、向量、投影與查詢權限的相容性輸入。Slot
 | `search/catalog/build/codec.py` | 定義 bundle 的 JSON 編碼與資料驗證。 |
 | `search/catalog/build/identity.py` | 計算 manifest 內的 builder 來源身分。 |
 | `search/catalog/build/normalize.py` | 將 CKAN metadata 正規化為 catalog 文件。 |
-| `search/catalog/build/regions.py` | 由標題或有地點提示的說明推定縣市及鄉鎮市區。 |
-| `search/catalog/build/region_data/places.tsv` | 將官方地名和候選行政區綁定到 catalog 配方。 |
+| `search/catalog/regions.py` | 由標題或有地點提示的說明推定縣市及鄉鎮市區。 |
+| `search/catalog/region_data/places.tsv` | 將官方地名和候選行政區綁定到 catalog 配方。 |
+| `search/catalog/geo_data/boundaries-0.json.gz.b85` | 將地區範圍與詮釋資料中的幾何綁定到 catalog 配方。 |
+| `search/catalog/geo_data/areas.json` | 固定縣市及鄉鎮市區名稱與鄰接關係。 |
+| `search/catalog/geo_data/regions.json` | 將地區範圍與詮釋資料中的幾何綁定到 catalog 配方。 |
+| `search/catalog/spatial.py` | 將地區範圍與詮釋資料中的幾何綁定到 catalog 配方。 |
 | `search/catalog/build/policy.py` | 定義 builder 欄位、大小上限與驗證規則。 |
 | `search/catalog/build/snapshot.py` | 定義來源 JSONL snapshot 的讀取與邊界。 |
 | `search/catalog/build/storage.py` | 定義私有 bundle 的讀寫與原子發佈。 |

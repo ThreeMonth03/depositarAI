@@ -214,6 +214,19 @@ SOURCE_PROOF = (
     "if region_builder in tree:\n"
     "    metadata_builder_files += (region_builder,\n"
     '        "search/catalog/build/region_data/places.tsv")\n'
+    'region_runtime = "search/catalog/regions.py"\n'
+    "if region_runtime in tree:\n"
+    "    metadata_builder_files += (region_runtime,\n"
+    '        "search/catalog/region_data/places.tsv")\n'
+    'spatial = "search/catalog/spatial.py"\n'
+    "if spatial in tree:\n"
+    "    metadata_builder_files += (spatial, *sorted(name for name in tree\n"
+    '        if name.startswith("search/catalog/geo_data/boundaries-")\n'
+    '        and name.endswith(".json.gz.b85")),\n'
+    '        "search/catalog/geo_data/regions.json")\n'
+    'areas = "search/catalog/geo_data/areas.json"\n'
+    "if areas in tree:\n"
+    "    metadata_builder_files += (areas,)\n"
     'if "catalog-admin" in catalog_roles:\n'
     "    from search.operations.catalog import administration\n"
     "    names = set(administration.ADMIN_FILES)\n"
