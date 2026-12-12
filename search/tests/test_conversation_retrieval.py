@@ -17,6 +17,7 @@ from search import eligibility
 from search.api.conversation.contract import MESSAGES, TurnRequest
 from search.api.conversation.engine import ConversationEngine
 from search.api.retrieval import index, pipeline
+from search.api.retrieval.engine import RetrievalEngine
 from search.api.shared import catalog
 from search.api.shared.admission import SESSION_EXPIRY_HEADER, ScoreSession
 from search.api.shared.backend import (
@@ -53,6 +54,16 @@ from search.tests.fixtures import (
     IDS,
     PLAN,
 )
+
+
+def identifier_clarification():
+    return {
+        **PLAN,
+        "action": "clarify",
+        "topic": None,
+        "reason": "missing_topic",
+        "clarification": "identifying_detail",
+    }
 
 
 class ColleagueSearchTests(unittest.TestCase):
@@ -300,6 +311,126 @@ class ColleagueSearchTests(unittest.TestCase):
                     reply["search"]["applied_conditions"]["time"]
                 )
                 self.assertNotIn("followup_notice", reply)
+
+    def test_recency_stays_out_of_topic_and_place_conditions(self):
+        cases = (
+            ("找最近的氣象資料", "氣象資料", False),
+            ("找最近的測站", "測站", False),
+            ("想查近期的潮位資料", "潮位資料", False),
+            ("請搜尋最新的氣象資料", "氣象資料", True),
+            ("找淡水區最近的氣象資料", "淡水區 氣象資料", False),
+            ("Find recent weather data", "weather data", False),
+            ("Find the latest weather data", "weather data", True),
+            ("Look for the most recent weather data", "weather data", True),
+        )
+        self.score([3, 2, -3])
+        with patch.object(RetrievalEngine, "supports_place", True):
+            for query, topic, latest in cases:
+                for clarify in (False, True):
+                    with self.subTest(query=query, clarify=clarify):
+                        self.assert_recency_search(
+                            query, topic, latest, clarify
+                        )
+
+    def assert_recency_search(self, query, topic, latest, clarify):
+        self.backend.calls.clear()
+        self.backend.plan = (
+            identifier_clarification() if clarify else {**PLAN, "topic": query}
+        )
+        self.backend.retrieval = report(topic, count=3)
+        reply = self.turn(query, top_k=3)
+        self.assertEqual("ok", reply["status"])
+        self.assertEqual(topic, reply["state"]["topic"])
+        self.assertNotIn("place", reply["state"])
+        self.assertIsNone(reply["state"]["time"])
+        self.assertEqual(2, reply["search"]["relevant_count"])
+        self.assertEqual(
+            MESSAGES["recency_order"] if latest else None,
+            reply.get("followup_notice"),
+        )
+        self.assertEqual(
+            [] if latest else ["未套用的條件：未能確定的搜尋期間。"],
+            reply["notices"],
+        )
+        (retrieval,) = [
+            p for op, p, _ in self.backend.calls if op == "retrieve"
+        ]
+        self.assertEqual(topic, retrieval["query"])
+        self.assertEqual({}, retrieval["conditions"])
+        self.assertEqual(
+            1, sum(op == "conversation_plan" for op, *_ in self.backend.calls)
+        )
+
+    def test_recency_cleanup_keeps_a_planned_translation_and_literal_title(
+        self,
+    ):
+        topic = 'water measurements from "Recent Forecasts"'
+        translated = "《最新預報》的水文觀測"
+        query = f"Find the latest {topic}"
+        self.backend.plan = {
+            **PLAN,
+            "topic": "latest " + topic,
+            "topic_zh": "最新的" + translated,
+        }
+        self.backend.retrieval = report(topic)
+        reply = self.turn(query)
+        self.assertEqual("ok", reply["status"])
+        self.assertEqual(topic, reply["state"]["topic"])
+        self.assertEqual(translated, reply["retrieval_text"]["query_zh"])
+        self.assertNotIn(
+            "conversation_translate", [op for op, *_ in self.backend.calls]
+        )
+
+    def test_nearby_and_nearest_stations_use_the_same_named_area(self):
+        cases = (
+            ("找淡水區附近的測站", "near:65000100"),
+            ("找淡水區最近的測站", "near:65000100"),
+            ("找離淡水區最近的水文測站", "near:65000100"),
+            ("座標 (25.05, 121.5) 最近的測站", "near:65000020"),
+        )
+        with patch.object(RetrievalEngine, "supports_place", True):
+            for query, area in cases:
+                with self.subTest(query=query):
+                    self.backend.calls.clear()
+                    self.backend.plan = {**PLAN, "topic": "測站"}
+                    reply = self.turn(query)
+                    self.assertEqual("ok", reply["status"])
+                    self.assertEqual(area, reply["state"]["place"])
+                    self.assertEqual(
+                        area, reply["search"]["applied_conditions"]["place"]
+                    )
+                    (call,) = [
+                        p
+                        for op, p, _ in self.backend.calls
+                        if op == "conversation_plan"
+                    ]
+                    self.assertNotRegex(call["query"], r"最近|附近|離")
+                    self.assertNotIn("搜尋期間", "".join(reply["notices"]))
+                    self.assertNotIn("followup_notice", reply)
+
+    def test_identifier_clarification_is_reserved_for_a_specific_item(self):
+        self.backend.plan = identifier_clarification()
+        query = "我想找簡報提到的那份浮標維修紀錄，但忘了它的名稱"
+        reply = self.turn(query)
+        self.assertEqual("clarification_required", reply["status"])
+        self.assertIn("其他能辨識的線索", reply["message"])
+        self.assertIsNone(reply["search"])
+        self.assertEqual([], reply["notices"])
+        self.assertNotIn("retrieve", [op for op, *_ in self.backend.calls])
+
+    def test_comparison_fallback_keeps_subjects_without_identifier_prompt(
+        self,
+    ):
+        query = "比較青潭水庫與翠湖水庫的濁度，哪個較高？"
+        self.backend.plan = identifier_clarification()
+        reply = self.turn(query)
+        self.assertEqual("ok", reply["status"])
+        self.assertEqual(
+            MESSAGES["direct_value_unavailable"], reply["followup_notice"]
+        )
+        self.assertEqual([MESSAGES["value_not_answered"]], reply["notices"])
+        for name in ("青潭水庫", "翠湖水庫"):
+            self.assertIn(name, reply["retrieval_text"]["query"])
 
     def test_approximate_quantity_in_a_dataset_search_is_not_a_value_request(
         self,

@@ -317,8 +317,10 @@ class RelativeConversationTests(unittest.TestCase):
 
     def test_resolve_then_format_followup_keeps_absolute_dates(self):
         self.use_relative()
+        self.backend.plan["topic"] = "最近三年的水質"
         first = self.turn()
         self.assertEqual(first.status, "ok")
+        self.assertEqual(first.state.topic, "水質")
         self.assertEqual(first.state.time.start, "2023-09-18")
         self.backend.plan = {
             **PLAN,

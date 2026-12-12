@@ -193,6 +193,7 @@ def has_bare_recent(query):
     if durations(query):
         return False
     text = _ENGLISH_NARRATIVE_RECENT.sub(r"\1 ", query)
+    text = re.sub(r"\bmost\s+recent\b", " ", text, flags=re.IGNORECASE)
     return bool(
         re.search(
             r"最近|近期|\brecent(?:ly)?\b",
@@ -383,7 +384,7 @@ def waived_time(request):
     more than a waiver, still goes through the gate. So does a waiver of
     a range order question, which is asked before the gate.
     """
-    pending = cues.without_distance(request.pending or "")
+    pending = places.without_distance(request.pending or "")
     if not (pending and cues.waives_time(request.query)):
         return False
     reason = calendar_text(pending).reason
@@ -1318,9 +1319,9 @@ def _complete_plan_topic(request, plan, found):
         return plan
 
 
-def _replace_plan_topic(plan, topic):
+def _replace_plan_topic(plan, topic, *, topic_zh=None):
     return TurnPlan.model_validate(
-        {**plan.model_dump(), "topic": topic, "topic_zh": None}
+        {**plan.model_dump(), "topic": topic, "topic_zh": topic_zh}
     )
 
 
@@ -1354,7 +1355,11 @@ def _cue_plan(request, plan, found, response):
     topic = cues.without_places(current, found.places)
     if found.language:
         topic = cues.without_language(topic)
-    if topic == current:
+    topic_zh = plan.topic_zh if topic == current else None
+    if plan.topic is not None:
+        topic = cues.without_recency(topic)
+        topic_zh = cues.without_recency(topic_zh or "") or None
+    if topic == current and topic_zh == plan.topic_zh:
         return _complete_plan_topic(request, plan, found)
     if not topic:
         return response(
@@ -1362,7 +1367,9 @@ def _cue_plan(request, plan, found, response):
             MESSAGES["missing_topic"],
             reason="missing_topic",
         )
-    return _replace_plan_topic(plan, topic)
+    return _complete_plan_topic(
+        request, _replace_plan_topic(plan, topic, topic_zh=topic_zh), found
+    )
 
 
 def _catalogue_plan(request, plan):
@@ -1681,7 +1688,7 @@ def _literal_dates_covered(dates, low, high, modified, request, text):
 
 def _date_commit_question(request, state, calendar):
     """Check literal coverage against the actual candidate retrieval bounds."""
-    query = calendar.condition_text or cues.without_distance(request.query)
+    query = calendar.condition_text or places.without_distance(request.query)
     if state.time is None and cues.before_final_time_clear(query) is not None:
         return None
     if calendar.lunar_date and state.unapplied_time:
@@ -1794,7 +1801,7 @@ def _distance_omitted(request, query):
         return False
     resumed, _ = confirmed_range(_resumable(request))
     source = _cue_text(resumed, waived_time(resumed))
-    return source != cues.without_distance(source)
+    return source != places.without_distance(source)
 
 
 def _area_state(request, state, response, supported):
@@ -1830,7 +1837,7 @@ def _committed_search(plan, request, response, calendar, supports_place):
 def _turn_notices(cue_notices, state, calendar, request, area_omission=None):
     """Reserve a notice for any stated value omitted by the plan."""
     notices = list(cue_notices)
-    query = cues.without_distance(request.query)
+    query = places.without_distance(request.query)
     if area_omission:
         notices.append(_omitted_notice([area_omission]))
     elif not state.place and _distance_omitted(request, query):
@@ -2262,8 +2269,8 @@ def _repeat_rejected_search(request):
 def _distance_free_request(request):
     return request.model_copy(
         update={
-            "query": cues.without_distance(request.query),
-            "pending": cues.without_distance(request.pending or "") or None,
+            "query": places.without_distance(request.query),
+            "pending": places.without_distance(request.pending or "") or None,
         }
     )
 
@@ -2318,10 +2325,23 @@ def _clue_fallback(reply, request, calendar, scope_search):
         return reply.model_copy(
             update={"message": MESSAGES["direction_topic"]}
         ), []
+    if detail == "identifying_detail":
+        return _identifier_clarification(reply, request, calendar)
     query = request.query
     if cues.searchable_clue(query) and not cues.condition_switch_target(query):
         return _literal_clue_plan(request, calendar, query), [reply.message]
     return reply, []
+
+
+def _identifier_clarification(reply, request, calendar):
+    query = request.query
+    if cues.refers_to_known_item(query) or cues.condition_switch_target(query):
+        return reply, []
+    topic = cues.without_recency(query)
+    if not cues.searchable_clue(topic):
+        return reply, []
+    # A grounded subject supports a search without asking for an identifier.
+    return _literal_clue_plan(request, calendar, topic), []
 
 
 _CONDITION_CLAUSE = re.compile(
@@ -3149,7 +3169,7 @@ class ConversationEngine:
             timing = {"queue": round((start - arrived) * 1000, 3)}
             stage = "scope"
             limits = (
-                _condition_limits(cues.without_distance(request.query))
+                _condition_limits(places.without_distance(request.query))
                 if isinstance(request, TurnRequest)
                 else ConditionLimits()
             )
@@ -3405,7 +3425,7 @@ class ConversationEngine:
             )
 
         original = plain_text(request)
-        text = cues.without_distance(original)
+        text = places.without_distance(original)
         plain_request = _distance_free_request(request)
         if question := plain_request.query and _plain_question(plain_request):
             return response(
