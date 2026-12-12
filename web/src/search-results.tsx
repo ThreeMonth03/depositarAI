@@ -946,8 +946,10 @@ export function Results({
   if (!result.search) return null;
   const { cards } = result.search;
   const weak = weakFrom(result.search);
-  const visibleCount =
-    weak === 0 ? Math.min(3, cards.length) : (weak ?? cards.length);
+  const visibleCount = Math.max(
+    weak === 0 ? Math.min(3, cards.length) : (weak ?? cards.length),
+    result.comparison_visible_count ?? 0,
+  );
   const applied = result.search.applied_conditions;
   const grouped = conditionsApplied(result.search) && applied ? applied : null;
   const unconfirmed =

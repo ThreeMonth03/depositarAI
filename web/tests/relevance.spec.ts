@@ -102,6 +102,43 @@ test("collapses weaker results after the relevant ones and labels them when show
   await expect(visible).toHaveCount(2);
 });
 
+test("shows a comparison match below the band with its weaker label", async ({
+  page,
+}) => {
+  await page.route("**/api/turn", async (route) => {
+    const response = await route.fetch();
+    const reply = await response.json();
+    reply.result.followup_notice = "我無法直接回答或比較數值。";
+    reply.result.comparison_visible_count = 3;
+    await route.fulfill({ response, json: reply });
+  });
+  await page.goto("/");
+  await ask(page, "颱風路徑");
+  await expect(lastAnswer(page).locator(".turn-notice")).toHaveText(
+    "我無法直接回答或比較數值。",
+  );
+  const visible = results(page).locator(".result-card:visible");
+  await expect(visible.locator(".card-rank")).toHaveText(["01", "02", "03"]);
+  await expect(visible.locator(".weak-label")).toHaveText(["關聯較弱"]);
+  await expect(weakRegion(page)).toBeHidden();
+});
+
+test("leaves the displayed cards open after a file row request", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await ask(page, "颱風路徑");
+  const cards = results(page).locator(".result-card:visible");
+  const before = await cards.allTextContents();
+  expect(before).toHaveLength(2);
+  await ask(page, "請列出這份 CSV 檔案第 20 列到第 35 列");
+  await expect(lastAnswer(page).locator(".turn-notice")).toContainText(
+    "無法讀取檔案內容",
+  );
+  await expect(page.locator(".results")).toHaveCount(1);
+  await expect(cards).toHaveText(before);
+});
+
 test("a printed page keeps the collapsed state and its count", async ({
   page,
 }) => {

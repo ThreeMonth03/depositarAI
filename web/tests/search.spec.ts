@@ -598,9 +598,9 @@ test("waived time and a dismissible place exclusion explain the search", async (
   await ask(page, "改成最近");
   await expect(page.locator(".assistant").last()).toContainText("不限時間");
   await ask(page, "隨便，最新的就好");
-  await expect(page.locator(".calendar-note").last()).toContainText(
-    "未套用時間條件",
-  );
+  await expect(
+    page.locator(".assistant").last().locator(".turn-notice"),
+  ).toContainText("依資料涵蓋的最新日期排序");
   await expect(latest(page).locator(".search-topic")).toBeVisible();
   await expect(latest(page).locator(".search-topic")).toHaveText(
     /主題：\s*氣候/,

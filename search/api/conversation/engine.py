@@ -1303,6 +1303,12 @@ def _complete_plan_topic(request, plan, found):
     if plan.topic is None or request.pending or found.places or found.language:
         return plan
     topic = cues.complete_topic(request.query, plan.topic)
+    entities = cues.comparison_entities(request.query)
+    if entities:
+        matched = cues.matched_comparison_entities(entities, topic)
+        topic = " ".join(
+            (topic, *(name for name in entities if name not in matched))
+        )
     if topic == plan.topic:
         return plan
     try:
@@ -2750,6 +2756,124 @@ def _with_file_contents_notice(request, result):
     )
 
 
+async def _file_rows_reply(request, call, response):
+    scoped, _ = await _scope_response(request, request, call, response)
+    if scoped is not None and scoped.reason == "unsafe":
+        return scoped
+    return response(
+        "rejected",
+        "",
+        reason="file_contents_unavailable",
+        followup_notice=MESSAGES["file_contents_unavailable"],
+    )
+
+
+def _comparison_visible_count(query, search):
+    entities = cues.comparison_entities(query)
+    if not entities or search.relevant_count is None:
+        return None
+    matched = set()
+    for index, card in enumerate(search.cards, 1):
+        matched.update(
+            cues.matched_comparison_entities(
+                entities, card.title, allow_short_names=True
+            )
+        )
+        if len(matched) == len(entities):
+            return index if index > (search.relevant_count or 3) else None
+    return None
+
+
+def _date_rank(card):
+    coverage = card.temporal_coverage
+    updated = card.metadata_modified[:10]
+    for text in (coverage.end, coverage.start, updated):
+        if text:
+            try:
+                return date_bounds(text)[1]
+            except ValueError:
+                continue
+    return 0
+
+
+def _order_by_recency(search):
+    """Keep the relevance prefix and sort both bands stably by date."""
+    count = search.relevant_count
+    split = len(search.cards) if count is None else count
+    first = range(split)
+    rest = range(split, len(search.cards))
+
+    def date_rank(index):
+        return _date_rank(search.cards[index])
+
+    order = sorted(first, key=date_rank, reverse=True) + sorted(
+        rest, key=date_rank, reverse=True
+    )
+    cards = [
+        search.cards[index].model_copy(update={"rank": rank})
+        for rank, index in enumerate(order, 1)
+    ]
+    scores = search.rerank_scores
+    return search.model_copy(
+        update={
+            "cards": cards,
+            "rerank_scores": None
+            if scores is None
+            else [scores[i] for i in order],
+        }
+    )
+
+
+def _latest_preference(request, state):
+    return (
+        cues.prefers_latest(request.query)
+        and state.time is None
+        and state.unapplied_time is None
+        and not time_wording(request.query)
+        and not relative_literals(request.query)
+    )
+
+
+def _keeps_explicit_time_for_latest(request):
+    state = request.state
+    return bool(
+        not isinstance(request, ChoiceTurn)
+        and state.topic
+        and (state.time or state.unapplied_time)
+        and cues.latest_reply(request.query)
+        and (not request.pending or waived_time(request))
+    )
+
+
+def _search_answer(request, result):
+    """Expose limitations and apply a requested order to returned cards."""
+    if not isinstance(request, TurnRequest) or result.status != "ok":
+        return result
+    search = result.search
+    notices = list(result.notices)
+    followup = result.followup_notice
+    if (
+        MESSAGES["value_not_answered"] in notices
+        and not followup
+        and cues.asks_direct_value(_cue_text(request, waived_time(request)))
+    ):
+        followup = MESSAGES["direct_value_unavailable"]
+    if search.cards and _latest_preference(request, result.state):
+        search = _order_by_recency(search)
+        followup = MESSAGES["recency_order"]
+        notices = [n for n in notices if n != MESSAGES["time_unapplied"]]
+    return result.model_copy(
+        update={
+            "search": search,
+            "notices": notices,
+            "followup_notice": followup,
+            "comparison_visible_count": _comparison_visible_count(
+                request.query, search
+            ),
+        }
+    )
+
+
 class ConversationEngine:
     def __init__(self, settings, backend, *, slots=None):
         self.settings, self.backend = settings, backend
@@ -2868,7 +2992,8 @@ class ConversationEngine:
                 session,
                 capture_replay,
             )
-        return _with_file_contents_notice(request, result)
+        result = _with_file_contents_notice(request, result)
+        return _search_answer(request, result)
 
     async def _validate_catalog_edit(self, request):
         edit = getattr(request.edit, "value", None)
@@ -2898,6 +3023,21 @@ class ConversationEngine:
             return self.topic_forms(topic, call, request_id, session)
 
         with observe_stage("planning"):
+            if request.state.topic and cues.requests_file_rows(request.query):
+                return await _file_rows_reply(request, call, response)
+            if _keeps_explicit_time_for_latest(request):
+                plan = TurnPlan(
+                    action="refine",
+                    topic=None,
+                    time_op="keep",
+                    time=None,
+                    formats="keep",
+                    reason="none",
+                )
+                plan, english = await _translated_plan(
+                    request, plan, cues.read(request.query), translate
+                )
+                return plan, english, None, (), None
             if not isinstance(request, ChoiceTurn) and (
                 command := _CLEAR_ALL.fullmatch(request.query)
             ):
@@ -2922,6 +3062,7 @@ class ConversationEngine:
             isinstance(request, (ConditionEditRequest, ChoiceTurn))
             or request.scope_override
             or (request.state.topic and cues.requests_code(request.query))
+            or (request.state.topic and cues.requests_file_rows(request.query))
             or _CLEAR_ALL.fullmatch(request.query)
         ):
             raise busy

@@ -86,6 +86,7 @@ export type TurnResult = {
   timing_ms: { total?: number };
   notices?: string[];
   followup_notice?: string;
+  comparison_visible_count?: number;
   condition_warning?: string;
   search_anyway?: string;
   search: null | {
@@ -492,6 +493,11 @@ function result(value: unknown): boolean {
         Number.isFinite(value.timing_ms.total) &&
         Array.isArray(value.search.cards) &&
         value.search.cards.every(card) &&
+        (value.comparison_visible_count === undefined ||
+          (Number.isInteger(value.comparison_visible_count) &&
+            (value.comparison_visible_count as number) >= 1 &&
+            (value.comparison_visible_count as number) <=
+              value.search.cards.length)) &&
         (value.search.facets === undefined ||
           facets(value.search.facets, value.search.cards.length)) &&
         (value.search.relevant_count === null ||

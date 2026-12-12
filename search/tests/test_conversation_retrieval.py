@@ -14,7 +14,7 @@ import time
 from unittest.mock import Mock, patch
 
 from search import eligibility
-from search.api.conversation.contract import TurnRequest
+from search.api.conversation.contract import MESSAGES, TurnRequest
 from search.api.conversation.engine import ConversationEngine
 from search.api.retrieval import index, pipeline
 from search.api.shared import catalog
@@ -53,6 +53,298 @@ from search.tests.fixtures import (
     IDS,
     PLAN,
 )
+
+
+class ColleagueSearchTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = ConversationHTTPFixture(self)
+        self.backend = self.fixture.backend
+
+    def turn(self, query, **body):
+        reply = self.fixture.turn(query=query, **body)
+        self.assertEqual(200, reply.status_code, reply.text)
+        return reply.json()
+
+    def score(self, scores):
+        original = self.backend.call
+
+        async def call(operation, payload, timeout):
+            value = await original(operation, payload, timeout)
+            return rank_scores(scores) if operation == "rerank" else value
+
+        self.backend.call = call
+
+    def test_direct_value_returns_datasets_and_keeps_the_year(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "東岸平均潮位",
+            "time_op": "set",
+            "time": {"start": "2022", "end": "2022"},
+        }
+        reply = self.turn("東岸 2022 年的平均潮位是多少公分？")
+        self.assertEqual("ok", reply["status"])
+        self.assertEqual(
+            {"start": "2022", "end": "2022"}, reply["state"]["time"]
+        )
+        self.assertEqual(
+            MESSAGES["direct_value_unavailable"], reply["followup_notice"]
+        )
+        self.assertTrue(reply["search"]["cards"])
+
+    def test_comparison_recovers_both_names_in_one_search(self):
+        cases = (
+            (
+                "青潭水庫的水質較好還是翠湖水庫好？",
+                "青潭水庫 水質",
+                "翠湖水庫",
+                "青潭水庫水質監測",
+                "翠湖測站水質監測",
+            ),
+            (
+                "淡水河和基隆河哪條比較乾淨？",
+                "淡水河 水質",
+                "基隆河",
+                "淡水河水質監測",
+                "基隆流域觀測",
+            ),
+            (
+                "臺北市跟宜蘭縣，誰的雨量較高？",
+                "台北市 雨量",
+                "宜蘭縣",
+                "台北市雨量監測",
+                "宜蘭雨量站",
+            ),
+            (
+                "東湖站比南門測站的臭氧濃度較高嗎？",
+                "東湖站 臭氧",
+                "南門測站",
+                "東湖站空氣品質",
+                "南門臭氧濃度",
+            ),
+            (
+                "比較青潭國小與翠湖國小的學生人數",
+                "青潭國小 學生人數",
+                "翠湖國小",
+                "青潭國小學生人數",
+                "翠湖學生名冊統計",
+            ),
+            (
+                "黑面琵鷺、台灣藍鵲哪個族群數量較多？",
+                "黑面琵鷺 族群",
+                "台灣藍鵲",
+                "黑面琵鷺族群調查",
+                "台灣藍鵲觀察紀錄",
+            ),
+            (
+                "臺灣師大或台灣科大，哪所學校的學生較多？",
+                "臺灣師大 學生人數",
+                "台灣科大",
+                "台灣師大學生人數",
+                "台灣科大學生人數",
+            ),
+            (
+                "玉山主峰比雪山主峰高嗎？",
+                "玉山主峰 海拔",
+                "雪山主峰",
+                "玉山主峰地形資料",
+                "雪山主峰地形資料",
+            ),
+            (
+                "Red River or Blue Creek: which is cleaner?",
+                "Red River water quality",
+                "Blue Creek",
+                "Red River monitoring",
+                "BLUE CREEK water quality",
+            ),
+        )
+        self.score([3, -3, -4])
+        for query, topic, missing, first_title, second_title in cases:
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.assert_comparison(
+                    query, topic, missing, first_title, second_title
+                )
+
+    def assert_comparison(
+        self, query, topic, missing, first_title, second_title
+    ):
+        full_topic = f"{topic} {missing}"
+        self.backend.plan = {**PLAN, "topic": topic}
+        self.backend.retrieval = report(full_topic, count=3)
+        rows = self.backend.retrieval["results"]
+        rows[0]["title"] = first_title
+        rows[1]["title"] = second_title
+        reply = self.turn(query, top_k=3)
+        self.assertEqual("ok", reply["status"])
+        self.assertEqual(
+            MESSAGES["direct_value_unavailable"], reply["followup_notice"]
+        )
+        self.assertEqual(full_topic, reply["state"]["topic"])
+        (retrieval,) = [
+            p for op, p, _ in self.backend.calls if op == "retrieve"
+        ]
+        self.assertEqual(full_topic, retrieval["query"])
+        self.assertEqual(
+            1, sum(op == "conversation_plan" for op, *_ in self.backend.calls)
+        )
+        search = reply["search"]
+        self.assertEqual(1, search["relevant_count"])
+        self.assertEqual(2, reply["comparison_visible_count"])
+        self.assertEqual(
+            IDS[:2],
+            [c["dataset_id"] for c in search["cards"][:2]],
+        )
+
+    def test_comparison_titles_require_distinct_names_or_valid_short_forms(
+        self,
+    ):
+        cases = (
+            ("淡水河和新河哪條較長？", "淡水河 新河", "淡水河", "新流域觀測"),
+            ("東湖站和東湖測站誰較高？", "東湖站 東湖測站", "東湖站", "東湖"),
+            (
+                "東灣港區和北灣港區誰較深？",
+                "東灣港區 北灣港區",
+                "東灣港區",
+                "北灣水質",
+            ),
+            (
+                "Alpha or Beta: which is higher?",
+                "Alpha Beta",
+                "Alpha",
+                "Betamax",
+            ),
+        )
+        self.score([3, -3, -4])
+        for query, topic, first_title, second_title in cases:
+            with self.subTest(query=query):
+                self.backend.plan = {**PLAN, "topic": topic}
+                self.backend.retrieval = report(topic, count=3)
+                rows = self.backend.retrieval["results"]
+                rows[0]["title"] = first_title
+                rows[1]["title"] = second_title
+                # The full second name at rank 3 is the first usable match.
+                rows[2]["title"] = topic
+                reply = self.turn(query, top_k=3)
+                self.assertEqual(3, reply["comparison_visible_count"])
+
+    def test_file_rows_keep_the_search_state_without_a_second_search(self):
+        first = self.turn("找海流觀測資料")
+        self.backend.calls.clear()
+        reply = self.turn(
+            "請列出這份 CSV 檔案的第 42 列到第 64 列",
+            state=first["state"],
+            previous_search=first["retrieval_text"],
+        )
+        self.assertEqual(first["state"], reply["state"])
+        self.assertEqual("file_contents_unavailable", reply["reason"])
+        self.assertEqual(
+            MESSAGES["file_contents_unavailable"], reply["followup_notice"]
+        )
+        self.assertIsNone(reply["search"])
+        self.assertEqual(["scope"], [op for op, *_ in self.backend.calls])
+
+    def test_latest_reorders_bands_and_keeps_undated_datasets(self):
+        topic = "海流監測"
+        self.backend.plan = {**PLAN, "topic": topic}
+        self.backend.retrieval = report(topic, count=5)
+        dates = (
+            (None, ""),
+            ("2018", "2025-01-01T00:00:00"),
+            (None, "2023-09-01T00:00:00"),
+            (None, ""),
+            ("2025", ""),
+        )
+        for row, (end, updated) in zip(
+            self.backend.retrieval["results"], dates, strict=True
+        ):
+            row["temporal_coverage"] = {
+                "start": end,
+                "end": end,
+                "status": "complete" if end else "absent",
+            }
+            row["metadata_modified"] = updated
+        self.score([4, 3, 2, -3, -4])
+        first = self.turn("找近期的海流監測資料", top_k=5)
+        reply = self.turn(
+            "給我最新的資料就好",
+            state=first["state"],
+            previous_search=first["retrieval_text"],
+            top_k=5,
+        )
+        self.assertEqual(first["state"], reply["state"])
+        self.assertEqual(MESSAGES["recency_order"], reply["followup_notice"])
+        self.assertNotIn(MESSAGES["time_unapplied"], reply["notices"])
+        search = reply["search"]
+        self.assertEqual(3, search["relevant_count"])
+        self.assertEqual(
+            [IDS[i] for i in (2, 1, 0, 4, 3)],
+            [card["dataset_id"] for card in search["cards"]],
+        )
+        self.assertEqual([2, 3, 4, -4, -3], search["rerank_scores"])
+        self.assertEqual(
+            list(range(1, 6)), [c["rank"] for c in search["cards"]]
+        )
+
+    def test_latest_reply_preserves_an_explicit_year(self):
+        year = {"start": "2023", "end": "2023"}
+        for pending in (None, "找近期的氣候資料"):
+            with self.subTest(pending=pending):
+                reply = self.turn(
+                    "就給我最新的資料",
+                    state={"topic": "氣候", "time": year},
+                    pending=pending,
+                )
+                self.assertEqual("ok", reply["status"])
+                self.assertEqual(year, reply["state"]["time"])
+                self.assertIsNotNone(
+                    reply["search"]["applied_conditions"]["time"]
+                )
+                self.assertNotIn("followup_notice", reply)
+
+    def test_approximate_quantity_in_a_dataset_search_is_not_a_value_request(
+        self,
+    ):
+        reply = self.turn("好幾個漁會共用一處冷庫，有那座冷庫的資料嗎？")
+        self.assertEqual("ok", reply["status"])
+        self.assertNotIn("followup_notice", reply)
+
+    def test_ordinary_searches_have_no_new_notices(self):
+        for query in (
+            "找各港口平均潮高資料",
+            "找翠湖水庫和青潭水庫的水質監測資料",
+            "想找跟農業相關的資料",
+            "資料和數據哪個？",
+            "我們跟他們誰？",
+            "找有 40 到 60 列的觀測表",
+            "找《最新消息》這份典藏資料",
+        ):
+            with self.subTest(query=query):
+                reply = self.turn(query, state={"topic": "氣候"})
+                self.assertEqual("ok", reply["status"])
+                self.assertEqual([], reply["notices"])
+                self.assertNotIn("followup_notice", reply)
+                self.assertNotIn("comparison_visible_count", reply)
+
+    def test_two_places_in_a_dataset_request_keep_both_without_a_notice(self):
+        topic = "台北市 宜蘭縣 雨量"
+        self.backend.plan = {**PLAN, "topic": topic}
+        for query in (
+            "找台北市和宜蘭縣的雨量資料",
+            "台北市跟宜蘭縣雨量資料",
+            "台北市和宜蘭縣，哪個資料集有雨量？",
+            "台北市和宜蘭縣比較新的雨量資料",
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                reply = self.turn(query)
+                self.assertEqual("ok", reply["status"])
+                self.assertEqual([], reply["notices"])
+                self.assertNotIn("followup_notice", reply)
+                self.assertNotIn("comparison_visible_count", reply)
+                (retrieval,) = [
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                ]
+                self.assertEqual(topic, retrieval["query"])
 
 
 class TimedRankingBackend(ConversationFixture):

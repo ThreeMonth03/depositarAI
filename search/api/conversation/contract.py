@@ -2127,6 +2127,9 @@ class TurnResponse(StrictModel):
     followup_notice: str | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    comparison_visible_count: int | None = Field(
+        default=None, ge=1, le=20, exclude_if=lambda value: value is None
+    )
     condition_choices: list[ConditionChoice] = Field(
         default_factory=list,
         max_length=MAX_FORMAT_VALUES,
@@ -2588,6 +2591,11 @@ MESSAGES = {
     ),
     "file_contents_unavailable": (
         "我無法讀取檔案內容或計算檔案中的數值。可開啟資料集查看原始檔案。"
+    ),
+    "direct_value_unavailable": "我無法直接回答或比較數值。",
+    "recency_order": (
+        "同一關聯程度內，依資料涵蓋的最新日期排序。"
+        "缺少涵蓋日期時用最後更新日期，沒有日期的資料集排在後面。"
     ),
     "followup_not_answered": (
         "我沒辦法直接回答這個問題。已重新搜尋目前的主題，"
