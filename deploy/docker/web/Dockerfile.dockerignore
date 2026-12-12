@@ -31,6 +31,7 @@ search/api/conversation/**
 !search/api/conversation/__init__.py
 !search/api/conversation/calendar.py
 !search/api/conversation/contract.py
+!search/api/conversation/cues.py
 !search/api/conversation/time.py
 !search/api/retrieval/
 search/api/retrieval/**

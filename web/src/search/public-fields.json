@@ -83,6 +83,7 @@
       "timing_ms": { "total": true },
       "notices": [true],
       "followup_notice": true,
+      "version_resource": { "name": true, "date": true, "url": true },
       "comparison_visible_count": true,
       "condition_warning": true,
       "search_anyway": true

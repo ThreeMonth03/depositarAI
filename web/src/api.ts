@@ -92,6 +92,7 @@ export type TurnResult = {
   timing_ms: { total?: number };
   notices?: string[];
   followup_notice?: string;
+  version_resource?: { name: string; date: string; url: string };
   comparison_visible_count?: number;
   condition_warning?: string;
   search_anyway?: string;
@@ -500,6 +501,12 @@ function result(value: unknown): boolean {
     (value.notices === undefined || strings(value.notices)) &&
     (value.followup_notice === undefined ||
       typeof value.followup_notice === "string") &&
+    (value.version_resource === undefined ||
+      (record(value.version_resource) &&
+        typeof value.version_resource.name === "string" &&
+        typeof value.version_resource.date === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test(value.version_resource.date) &&
+        typeof value.version_resource.url === "string")) &&
     (value.condition_warning === undefined ||
       typeof value.condition_warning === "string") &&
     (value.search_anyway === undefined ||

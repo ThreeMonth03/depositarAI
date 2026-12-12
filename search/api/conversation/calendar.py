@@ -18,6 +18,21 @@ _DIGITS.update({"〇": 0, "○": 0, "兩": 2, "两": 2})
 _NUMBER = r"(?:[0-9]{1,4}|[零〇○一二三四五六七八九十百千兩两元]{1,7})"
 _ROC = r"(?:中華民國|中华民国|民國|民国|R\.?O\.?C\.?)"
 _CE = r"(?:西元|公元|西曆|西历|國曆|国历|公曆|公历)"
+_SERIES_TITLE = re.compile(
+    r"(?P<series>.+?)(?:[\s:：–—-]+|(?<=[\u3400-\u9fff]))"
+    r"(?:(?P<era>民國|民国|西元|公元)\s*)?"
+    r"(?P<year>[0-9]{2,4})\s*年(?:\s*(?P<month>[0-9]{1,2})\s*月)?"
+)
+_SERIES_FOLLOWUP = re.compile(
+    rf"(?:我(?:手上|目前)(?:有|是)\s*(?P<anchor>{_NUMBER})\s*年"
+    rf"\s*{_NUMBER}\s*月(?:份)?\s*的?\s*[,，]\s*)?"
+    r"(?:那(?:麼|么)?\s*)?(?:請問\s*|有(?:沒[有]?)?\s*|想要\s*)?"
+    rf"(?:(?P<year>{_NUMBER})\s*年|同年)"
+    rf"(?:\s*(?P<month>{_NUMBER})\s*月(?:份)?)?"
+    r"\s*(?:的\s*)?(?P<format>[A-Za-z]{2,8})?\s*"
+    r"(?:呢|[嗎吗])?\s*[?？。]?",
+    re.I,
+)
 # Inclusive civil bounds. Year precision intentionally accepts both era
 # names in a transition year.
 _JAPANESE_ERAS = {
@@ -543,7 +558,7 @@ def _inherited_era(query, match, other):
     return era
 
 
-def _resolve_short_years(query):
+def _resolve_short_years(query, series_era=None):
     inferred = _inherited_eras(query)
     fiscal_years = list(FISCAL_YEAR.finditer(query))
     for match in _date_matches(query):
@@ -565,11 +580,55 @@ def _resolve_short_years(query):
         if year is None or _unmarked_year(match):
             continue
         eras = _short_year_eras(match)
-        if len(eras) == 1:
+        if series_era in eras:
+            inferred[match.span()] = series_era
+        elif len(eras) == 1:
             inferred[match.span()] = eras[0]
         else:
             return inferred, _short_year_question(query, match, year, eras)
     return inferred, None
+
+
+def series_title_period(title, roc_coverage):
+    """Identify a dated series title and verify any short year separately."""
+    match = _SERIES_TITLE.fullmatch(title)
+    if not match:
+        return None
+    year = int(match["year"])
+    era = "roc" if len(match["year"]) < 4 else "ce"
+    if match["era"] and (match["era"] in {"民國", "民国"}) != (era == "roc"):
+        return None
+    try:
+        day = date(
+            year + (1911 if era == "roc" else 0),
+            int(match["month"] or 1),
+            1,
+        )
+    except ValueError:
+        return None
+    period = day.isoformat()[: 7 if match["month"] else 4]
+    if era == "roc" and (
+        not roc_coverage
+        or roc_coverage["start"] != period
+        or roc_coverage["end"] != period
+    ):
+        return None
+    return match["series"].casefold(), era, period
+
+
+def series_followup(query):
+    """Read only follow-ups consisting of an issue date and optional format."""
+    match = _SERIES_FOLLOWUP.fullmatch(query)
+    if not match or not (year := match["year"] or match["anchor"]):
+        return None
+    try:
+        short = 0 < number(year) < 1000
+    except ValueError:
+        return None
+    if not short:
+        return None
+    month = f"{match['month']}月" if match["month"] else ""
+    return f"{year}年{month}", match["format"]
 
 
 def _invalid_short_year(query, error):
@@ -1415,7 +1474,7 @@ def closed_range_edit(query, year):
     return _season_edit(text, year)
 
 
-def calendar_text(query):
+def calendar_text(query, *, series_era=None):
     query, english_range = english_month_text(checked_query(query))
     unquoted = without_titles(query)
     # A calendar name may be the subject. Never block it or apply Gregorian
@@ -1431,7 +1490,7 @@ def calendar_text(query):
     if reversed_range is not None:
         message = reversed_range_message(*reversed_range[1:])
         return CalendarText(query, "reversed_time", message)
-    inferred, clarification = _resolve_short_years(unquoted)
+    inferred, clarification = _resolve_short_years(unquoted, series_era)
     if clarification is not None:
         return CalendarText(query, clarification.reason, clarification.message)
     matches = _civil_matches(unquoted, inferred)

@@ -409,6 +409,15 @@ def without_withdrawn(found, withdrawn):
     )
 
 
+def without_excluded_versions(found, excludes):
+    if excludes is None:
+        return found
+    return ValidatedSearch(
+        tuple(row for row in found.rows if not excludes(row["title"])),
+        found.query_sha256,
+    )
+
+
 def eligibility_unavailable(result):
     result.update(status="unavailable", warnings=["eligibility_unavailable"])
 
@@ -1046,6 +1055,7 @@ class RetrievalEngine:
         capture_replay=False,
         request_deadline=float("inf"),
         literal_query=None,
+        exclude_version=None,
     ):
         """Retrieve, check and rank candidates for verified conditions.
 
@@ -1126,6 +1136,7 @@ class RetrievalEngine:
                     )
                     checked = withdrawals(self.settings)
                     found = without_withdrawn(found, checked.ids)
+                    found = without_excluded_versions(found, exclude_version)
         except Busy:
             raise
         except (BackendFailure, ValueError, TypeError, KeyError) as error:

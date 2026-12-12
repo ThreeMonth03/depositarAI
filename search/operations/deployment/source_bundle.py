@@ -103,7 +103,7 @@ WEB_CONTRACT = (
     | _paths("search/api/", "__init__.py")
     | _paths(
         "search/api/conversation/",
-        "__init__.py calendar.py contract.py time.py",
+        "__init__.py calendar.py contract.py cues.py time.py",
     )
     | _paths("search/api/retrieval/", "__init__.py metadata.py schemas.py")
     | _paths(
@@ -224,10 +224,10 @@ RECIPES = {
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
-        "dockerfile_sha256": "e77d3081de49864ed401aca826414342"
-        "fdbaf577e3a659a6227520c2381280b1",
-        "dockerignore_sha256": "ad1b7ab6130d65804a07afb2b45dde06"
-        "1cb1f5447f2cae98329714badb2e848d",
+        "dockerfile_sha256": "ddda6c5680279f0b7d68f978904029d02"
+        "d98a3c2a9e140308d0560fe4c3cd8f8",
+        "dockerignore_sha256": "ea0eccce65078e16ce82bc02bb8b53d"
+        "1530739ee16c791bb1102750d884b53ab",
         "bases": (PYTHON_BASE,),
         "inputs": WEB_CONTRACT
         | HTTP

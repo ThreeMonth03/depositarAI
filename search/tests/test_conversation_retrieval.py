@@ -14,6 +14,7 @@ import time
 from unittest.mock import Mock, patch
 
 from search import eligibility
+from search.api.conversation import cues
 from search.api.conversation.contract import MESSAGES, SearchState, TurnRequest
 from search.api.conversation.engine import (
     ANY_TIME,
@@ -31,6 +32,7 @@ from search.api.shared.backend import (
     LocalBackend,
 )
 from search.api.shared.config import Settings
+from search.catalog.bundle import dated_versions
 from search.planning.conditions import classify_parts
 from search.planning.predicates import combine, project
 from search.api.retrieval.schemas import RetrievalResponse
@@ -463,6 +465,185 @@ class ColleagueSearchTests(unittest.TestCase):
         self.assertEqual([2, 3, 4, -4, -3], search["rerank_scores"])
         self.assertEqual(
             list(range(1, 6)), [c["rank"] for c in search["cards"]]
+        )
+
+    def test_mid_sentence_latest_issue_uses_coverage_inside_relevance_bands(
+        self,
+    ):
+        topic = "潮間帶調查"
+        self.backend.plan = {**PLAN, "topic": topic}
+        self.backend.retrieval = report(topic, count=4)
+        for row, month in zip(
+            self.backend.retrieval["results"],
+            ("02", "08", "05", "11"),
+            strict=True,
+        ):
+            row["temporal_coverage"] = dict(
+                start=f"2026-{month}", end=f"2026-{month}", status="complete"
+            )
+        self.score([4, 2, -3, -4])
+        for query in (
+            "潮間帶調查的最新一期在哪裡？",
+            "Where is the latest issue of the intertidal survey?",
+        ):
+            with self.subTest(query=query):
+                reply = self.turn(query, top_k=4)
+                self.assertEqual(
+                    MESSAGES["recency_order"], reply["followup_notice"]
+                )
+                self.assertEqual(
+                    [IDS[i] for i in (1, 0, 3, 2)],
+                    [card["dataset_id"] for card in reply["search"]["cards"]],
+                )
+        self.assertFalse(cues.prefers_latest("找《潮間帶調查最新一期》"))
+        self.assertFalse(cues.prefers_latest("找最新穎的地圖發表"))
+
+    def test_short_year_follows_verified_series_era(self):
+        topic = "潮位監測季報"
+        self.backend.plan = {**PLAN, "topic": topic}
+        self.score([4, 3, 2, -3, -4])
+        first = self.turn(topic, top_k=5)
+        ids = [card["dataset_id"] for card in first["search"]["cards"][:3]]
+        metadata = {}
+        for dataset_id, month in zip(ids, (2, 5, 8), strict=True):
+            period = f"2024-{month:02d}"
+            metadata[dataset_id] = {
+                "title": f"{topic}113年{month}月",
+                "title_coverage": {"start": period, "end": period},
+                "publisher": ("測試測站",),
+            }
+        for query, period in (
+            ("那113年8月的呢？", "2024-08"),
+            ("我目前是113年2月的，有同年8月的 PDF 嗎？", "2024-08"),
+            ("那113年的呢？", "2024"),
+        ):
+            with (
+                self.subTest(query=query),
+                patch.object(
+                    catalog,
+                    "_cached",
+                    {
+                        (Path("/catalog"), "b" * 64): SimpleNamespace(
+                            condition_metadata=metadata
+                        ),
+                    },
+                ),
+            ):
+                reply = self.turn(
+                    query,
+                    state=first["state"],
+                    previous_dataset_ids=ids,
+                    previous_search=first["retrieval_text"],
+                    top_k=5,
+                )
+                self.assertEqual("ok", reply["status"])
+                self.assertEqual(period, reply["state"]["time"]["start"])
+                self.assertEqual(topic, reply["state"]["topic"])
+                if "PDF" in query:
+                    self.assertEqual(
+                        ["PDF"], reply["state"]["formats"]["include"]
+                    )
+        metadata[ids[-1]] = {
+            **metadata[ids[-1]],
+            "title": "河口水質 - 113年8月",
+        }
+        with patch("search.api.conversation.engine.sealed_bundle") as bundle:
+            bundle.return_value.condition_metadata = metadata
+            reply = self.turn(
+                "那113年8月的呢？",
+                state=first["state"],
+                previous_dataset_ids=ids,
+                previous_search=first["retrieval_text"],
+                top_k=5,
+            )
+        self.assertEqual("ambiguous_era", reply["reason"])
+        reply = self.turn("那113年8月的呢？", state=first["state"])
+        self.assertEqual("ambiguous_era", reply["reason"])
+
+    def test_latest_and_monthly_versions_use_the_known_datasets_files(self):
+        topic = "沿岸植物清冊"
+        self.backend.plan = {**PLAN, "topic": topic}
+        self.score([4, -3, -4])
+        self.backend.retrieval = report(topic, count=3)
+        dataset = self.backend.retrieval["results"][0]
+        resources = [
+            {"id": IDS[0], "format": "CSV", "name": "shore_v20260108"},
+            {"id": IDS[1], "format": "CSV", "name": "shore_v20251203"},
+            {"id": IDS[2], "format": "PDF", "name": "shore_v20260112.pdf"},
+            {"id": IDS[3], "format": "CSV", "name": "shore_v20260230"},
+        ]
+        versions = dated_versions(dataset["url"], resources)
+        with patch("search.api.conversation.engine.sealed_bundle") as bundle:
+            bundle.return_value.condition_metadata = {
+                IDS[0]: {"dated_versions": versions}
+            }
+            first = self.turn("沿岸植物清冊的最新版想拿 CSV 檔")
+            self.assertEqual("2026-01-08", first["version_resource"]["date"])
+            self.assertEqual(
+                f"{dataset['url']}/resource/{IDS[0]}",
+                first["version_resource"]["url"],
+            )
+            self.assertFalse(first["search"]["cards"][0]["resource_context"])
+            for query in (
+                "上個月的 CSV 版本還有嗎？",
+                "The December 2025 CSV version?",
+            ):
+                with self.subTest(query=query):
+                    reply = self.turn(
+                        query,
+                        state=first["state"],
+                        previous_search=first["retrieval_text"],
+                        previous_dataset_ids=[IDS[0]],
+                        context={
+                            "reference_time": "2026-01-15T12:00:00+08:00",
+                            "timezone": "Asia/Taipei",
+                        },
+                    )
+                    self.assertEqual(
+                        "2025-12-03", reply["version_resource"]["date"]
+                    )
+                    self.assertEqual(first["state"], reply["state"])
+                    self.assertIsNone(reply["search"]["applied_conditions"])
+            unavailable = self.turn(
+                "2025-11 的 CSV 版本呢？",
+                state=first["state"],
+                previous_search=first["retrieval_text"],
+                previous_dataset_ids=[IDS[0]],
+            )
+            self.assertNotIn("version_resource", unavailable)
+            self.assertIn("未能確認", unavailable["followup_notice"])
+            self.score([4, 3, -4])
+            ambiguous = self.turn("沿岸植物清冊的最新版想拿 CSV 檔")
+            self.assertNotIn("version_resource", ambiguous)
+
+    def test_version_exclusion_preserves_exact_match_and_other_families(self):
+        topic = "Nova 5.0 localization"
+        self.backend.plan = {**PLAN, "topic": topic}
+        self.backend.retrieval = report(topic, count=5)
+        titles = (
+            "Nova 5.0 translations",
+            "Nova 4.2 translations",
+            "Aster 4.2 translations",
+            "Nova 4.20.1 translations",
+            "Nova manual",
+        )
+        for row, title in zip(
+            self.backend.retrieval["results"], titles, strict=True
+        ):
+            row["title"] = title
+        self.score([-6, 4, -3])
+        reply = self.turn("Find Nova 5.0 translations. Exclude 4.x builds.")
+        self.assertEqual(
+            [IDS[i] for i in (0, 2, 4)],
+            [card["dataset_id"] for card in reply["search"]["cards"]],
+        )
+        self.assertEqual(2, reply["search"]["relevant_count"])
+        self.assertEqual([-6, 4, -3], reply["search"]["rerank_scores"])
+        exact = cues.version_exclusion("Find Nova 5.0 docs, not 4.2 builds")
+        self.assertTrue(exact(titles[1]))
+        self.assertFalse(exact(titles[3]))
+        self.assertIsNone(
+            cues.version_exclusion("Find translations, not 4.x builds")
         )
 
     def test_latest_reply_preserves_an_explicit_year(self):
