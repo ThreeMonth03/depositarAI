@@ -34,16 +34,6 @@ _PREFIX = re.compile(
 )
 _CLAUSE_BREAK = re.compile(r"[,，。！？?!;；:]")
 _YEAR = re.compile(r"(?:民國\s*)?\d{2,4}\s*年\s*的?\s*")
-_FOREIGN_QUALIFIER = re.compile(
-    r"日本|東京|北海道|琉球|沖繩|冲绳|韓國|韩国|南韓|朝鮮|朝鲜|中國|中国|"
-    r"香港|澳門|澳门|美國|美国|加拿大|英國|英国|法國|法国|德國|德国|"
-    r"澳洲|澳大利亞|澳大利亚|"
-    r"紐西蘭|新西兰|越南|印尼|馬來西亞|马来西亚|新加坡|菲律賓|菲律宾|"
-    r"泰國|泰国|印度|歐洲|欧洲|非洲|南極|南极|"
-    r"\b(?:japan|china|korea|tokyo|okinawa|hong kong|usa|united states"
-    r"|germany)\b",
-    re.I,
-)
 _AREA_PARENS = re.compile(r"[（(]([^）)]+)[）)]")
 _QUALIFIER = re.compile(r"^(?:[臺台][灣湾](?:地[區区])?\s*的?\s*)?$")
 _REGION_EN = re.compile(
@@ -165,7 +155,7 @@ def _broad_region(text):
         tail = _CLAUSE_BREAK.split(text[match.end(2) :], maxsplit=1)[0]
         if (
             match[2].lower() == "taiwan"
-            and not _FOREIGN_QUALIFIER.search(lead + tail)
+            and not cues._FOREIGN_QUALIFIER.search(lead + tail)
             and not _qualified_region("", tail)
         ):
             return "region:" + _EN_LABELS[match[1].lower()]
@@ -177,7 +167,7 @@ def _broad_region(text):
     lead = _CLAUSE_BREAK.split(text[: match.start()])[-1]
     tail = _CLAUSE_BREAK.split(text[match.end() :], maxsplit=1)[0]
     if not lead.endswith(("台灣", "臺灣", "台湾")) and (
-        _FOREIGN_QUALIFIER.search(lead + match[0] + tail)
+        cues._FOREIGN_QUALIFIER.search(lead + match[0] + tail)
         or _qualified_region(lead, tail)
     ):
         return ""
@@ -215,6 +205,13 @@ def without_distance(text):
     return cues.without_distance(_nearest_as_nearby(text))
 
 
+def _foreign_qualifies_place(tail):
+    tail = tail.lstrip(" ,，")
+    if qualifier := _AREA_PARENS.match(tail):
+        return bool(cues._FOREIGN_QUALIFIER.search(qualifier[1]))
+    return bool(cues._FOREIGN_QUALIFIER.match(tail))
+
+
 def _near_place(text):
     if match := _NEAR_BEFORE.search(text):
         return _place_prefix(match["prefix"])
@@ -222,6 +219,8 @@ def _near_place(text):
     if match := _EN_NEAR.search(text):
         return match[1]
     if match := _EN_NEAR_PLACE.search(text):
+        if _foreign_qualifies_place(text[match.end() :]):
+            return text[match.start(1) :]
         return match[1]
     return None
 
@@ -258,7 +257,7 @@ def _english_admin(word):
 
 
 def _preferred_area(text):
-    if _FOREIGN_QUALIFIER.search(text):
+    if cues._FOREIGN_QUALIFIER.search(text):
         return None
     resolved = set()
     for clause in _CLAUSE_BREAK.split(text):

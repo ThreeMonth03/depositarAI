@@ -6776,6 +6776,18 @@ class ConversationHTTPTests(unittest.TestCase):
             area_planning.resolve_area("座標 (25.05, 121.5) 半徑 +.5 公里"),
         )
 
+    def test_explicit_foreign_nearby_qualifier(self):
+        for query in (
+            "Find rainfall near Nantou (China)",
+            "Find rainfall near Nantou, China",
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(
+                    (None, "附近或距離篩選", ()),
+                    area_planning.resolve_area(query),
+                )
+                self.assertIn("China", area_planning.without_distance(query))
+
     def test_nearby_resolution_uses_one_area_and_preserves_ambiguity(self):
         for query in (
             "想查淡水區附近的河川資料",

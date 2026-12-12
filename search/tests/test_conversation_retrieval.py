@@ -535,6 +535,26 @@ class ColleagueSearchTests(unittest.TestCase):
             [card["dataset_id"] for card in reply["search"]["cards"]],
         )
 
+    def test_explicit_foreign_replacement_clears_committed_area(self):
+        fixture = ConversationHTTPFixture(self)
+        fixture.backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": "北海道雨量",
+        }
+        with patch.object(RetrievalEngine, "supports_place", True):
+            response = fixture.turn(
+                query="改成北海道",
+                state={"topic": "雨量", "place": "region:北部"},
+            )
+        self.assertEqual(200, response.status_code, response.text)
+        retrieve = next(
+            body for op, body, _ in fixture.backend.calls if op == "retrieve"
+        )
+        self.assertEqual(
+            ("北海道雨量", {}), (retrieve["query"], retrieve["conditions"])
+        )
+
     def test_preference_resolves_only_plain_taiwan_areas(self):
         for query, expected in (
             ("查新北市坪林區的觀測資料", "prefer:65000200"),
