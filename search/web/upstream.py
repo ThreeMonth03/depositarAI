@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from search.http.app_events import EVENT_SESSION_HEADER
 from search.http.abuse import (
     REQUEST_ID_HEADER,
     correlation_headers,
@@ -282,6 +283,9 @@ class Upstream:
             RERANK_REPLAY_HEADER: "1" if capture_replay else None,
             STAGE_TRACE_HEADER: "1" if capture_replay else None,
             STAGE_METRICS_HEADER: "1" if capture_replay else None,
+            EVENT_SESSION_HEADER: session.event_session_id
+            if session is not None
+            else None,
         }
         return await self._post(
             "/v1/turn",

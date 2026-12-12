@@ -80,8 +80,8 @@ COMMON = _paths(
 )
 HTTP = _paths(
     "search/http/",
-    "__init__.py abuse.py application.py body.py responses.py settings.py "
-    "views.py",
+    "__init__.py abuse.py app_events.py application.py body.py responses.py "
+    "settings.py views.py",
 )
 CATALOG_QUERY = _paths(
     "search/catalog/",
@@ -151,10 +151,9 @@ RERANKER = RERANKER_PY | {"search/reranker/requirements.lock"}
 PUBLIC_FIELDS = "web/src/search/public-fields.json"
 WEB = _paths(
     "search/web/",
-    "__init__.py app.py identity.py origin.py redis_sessions.py "
-    "public_reply.py session_limits.py sessions.py trace.py turn.py "
-    "upstream.py site_notice.py "
-    "requirements.lock",
+    "__init__.py app.py identity.py interactions.py origin.py "
+    "redis_sessions.py public_reply.py session_limits.py sessions.py "
+    "trace.py turn.py upstream.py site_notice.py requirements.lock",
 )
 TRACE_RUNTIME = _paths(
     "search/trace/",
@@ -171,7 +170,8 @@ ASSETS = (
     | _paths(
         "web/src/",
         "api.ts condition-tools.tsx env.d.ts main.tsx search-access.tsx "
-        "search-help.tsx search-progress.tsx search-results.tsx styles.css "
+        "search-feedback.tsx search-help.tsx search-progress.tsx "
+        "search-results.tsx styles.css "
         "trace-choice.tsx map-search.tsx map-canvas.tsx map-area.ts map.css",
     )
     | _paths(
@@ -226,8 +226,8 @@ RECIPES = {
         "dockerfile": "deploy/docker/web/Dockerfile",
         "dockerfile_sha256": "ddda6c5680279f0b7d68f978904029d02"
         "d98a3c2a9e140308d0560fe4c3cd8f8",
-        "dockerignore_sha256": "ea0eccce65078e16ce82bc02bb8b53d"
-        "1530739ee16c791bb1102750d884b53ab",
+        "dockerignore_sha256": "2c79231eea5bc36a34ff10b75e2462282"
+        "959417a0cb06e53e78f0011040d811a",
         "bases": (PYTHON_BASE,),
         "inputs": WEB_CONTRACT
         | HTTP

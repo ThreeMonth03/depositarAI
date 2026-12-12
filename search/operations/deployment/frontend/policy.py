@@ -129,17 +129,8 @@ def _secret_inputs(web, services, *, intranet, trace_output=None):
         )
 
 
-def validate(config, *, intranet=False, prepare=False):
-    if prepare and not intranet:
-        raise ValueError("admission preparation requires intranet mode")
-    services = config["services"]
-    expected_project = PROJECTS["intranet-http" if intranet else "private"]
-    if config.get("name") != expected_project:
-        raise ValueError("unexpected frontend project")
-    if set(services) != {"web", "web-nginx"}:
-        raise ValueError("remote frontend may contain only web and web-nginx")
-    web = services["web"]
-    access_mode = "intranet-http" if intranet else "private"
+def _frontend_environment(web, nginx, access_mode):
+    intranet = access_mode == "intranet-http"
     if web["environment"].get("WEB_ACCESS_MODE", "private") != access_mode:
         raise ValueError("website access mode differs from deployment mode")
     web_keys = {
@@ -149,13 +140,31 @@ def validate(config, *, intranet=False, prepare=False):
         "NVIDIA_VISIBLE_DEVICES",
     } | ({"WEB_ACCESS_MODE"} if intranet else set())
     web_keys |= set(web["environment"]) & traces.ENVIRONMENT_KEYS
+    event_keys = {"DEPOSITAR_APP_EVENTS", "DEPOSITAR_APP_EVENTS_RAW_TEXT"}
+    web_keys |= set(web["environment"]) & event_keys
     nginx_keys = {"WEB_ALLOWED_CIDRS"} if intranet else set()
     if (
         set(web["environment"]) != web_keys
         or web["environment"]["NVIDIA_VISIBLE_DEVICES"] != "void"
-        or set(services["web-nginx"].get("environment", {})) != nginx_keys
+        or set(nginx.get("environment", {})) != nginx_keys
     ):
         raise ValueError("standalone frontend environment policy drift")
+    for key in web_keys & event_keys:
+        if web["environment"][key] not in {"0", "1"}:
+            raise ValueError("invalid app event switch")
+
+
+def validate(config, *, intranet=False, prepare=False):
+    if prepare and not intranet:
+        raise ValueError("admission preparation requires intranet mode")
+    services = config["services"]
+    access_mode = "intranet-http" if intranet else "private"
+    if config.get("name") != PROJECTS[access_mode]:
+        raise ValueError("unexpected frontend project")
+    if set(services) != {"web", "web-nginx"}:
+        raise ValueError("remote frontend may contain only web and web-nginx")
+    web = services["web"]
+    _frontend_environment(web, services["web-nginx"], access_mode)
     origin = _origin(
         web["environment"].get("WEB_ORIGIN"), access_mode=access_mode
     )

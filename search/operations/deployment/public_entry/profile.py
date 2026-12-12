@@ -968,6 +968,13 @@ def _render_apisix_routes(config):
     # The website allows one overview per committed turn, so the turn quota
     # also bounds overviews.
     route("overview", "/api/overview", ["POST"], api=True, authenticated=True)
+    route(
+        "interactions",
+        "/api/interactions",
+        ["POST"],
+        api=True,
+        authenticated=True,
+    )
     return routes
 
 

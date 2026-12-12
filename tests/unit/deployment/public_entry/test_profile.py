@@ -420,7 +420,13 @@ class PublicEntryTests(unittest.TestCase):
         ]
         self.assertEqual(
             {route["uri"] for route in api},
-            {"/api/access", "/api/session", "/api/turn", "/api/overview"},
+            {
+                "/api/access",
+                "/api/session",
+                "/api/turn",
+                "/api/overview",
+                "/api/interactions",
+            },
         )
         for route in api:
             self.assertIn("serverless-post-function", route["plugins"])
@@ -652,6 +658,7 @@ class PublicEntryTests(unittest.TestCase):
             ("session-delete", "/api/session", ["DELETE"]),
             ("turn", "/api/turn", ["POST"]),
             ("overview", "/api/overview", ["POST"]),
+            ("interactions", "/api/interactions", ["POST"]),
         ]
         plan = self.plan()
         routes = plan["apisix_routes"]["routes"]

@@ -251,8 +251,16 @@ class Sessions:
 
     def score_session(self, session: Session) -> ScoreSession | None:
         if session.client and session.expires_at_ms > 0:
-            return ScoreSession(self.cache_key(session), session.expires_at_ms)
+            return ScoreSession(
+                self.cache_key(session),
+                session.expires_at_ms,
+                self.event_session_id(session),
+            )
         return None
+
+    def event_session_id(self, session: Session) -> str:
+        """Join event records across requests without using bearer tokens."""
+        return self._digest("app-events:" + session.client)
 
     def _digest(self, source):
         return hmac.new(

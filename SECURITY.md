@@ -46,9 +46,9 @@ The website BFF and private conversation API submit one JSON line per observed
 event, including a `request` completion line for each request. The fields are
 `event`, `route`, HTTP `status`, elapsed `duration_ms` and `request_id`.
 A cancelled request can have a null status if it never started a response.
-Route classes are `turn`, `overview`, `session`, `static`, `health` and
-`other`. An application may emit several events for a request. Each uses the
-final HTTP status and overall elapsed time.
+Route classes are `turn`, `overview`, `session`, `interaction`, `static`,
+`health` and `other`. An application may emit several events for a request.
+Each uses the final HTTP status and overall elapsed time.
 
 The first managed HTTP proxy overwrites the client's `X-Request-ID` with a
 fresh 32-character lowercase hexadecimal ID and returns it on the response.
@@ -89,9 +89,12 @@ For classified BFF events, an authenticated public source network may appear
 as `source`. This is the first 128 bits of an HMAC-SHA256, in hex. Its
 process-local key lives in memory for up to 24 hours and is discarded on
 expiry or shutdown. A pseudonym can group requests during that key's lifetime.
-The API can be joined by request ID. Log lines exclude source addresses, full
-paths, query strings, searches, cookies, tokens, authorization and model
-inputs or outputs.
+The API can be joined by request ID. Request-audit lines exclude source
+addresses, full paths, query strings, searches, cookies, tokens, authorization
+and model inputs or outputs.
+
+The API and BFF write separate search-quality events to stdout. See the
+[app event schema and settings](docs/development/app-events.md).
 
 Each public proxy records JSON with `event`, `request_id`, `route`, HTTP
 `status`, and elapsed `duration_ms` as an integer. A connection that ends

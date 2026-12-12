@@ -921,11 +921,21 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(b'"result":', state)
         self.assertEqual(
             set(committed.json()),
-            {"version", "result", "context_used", "trace"},
+            {"version", "result", "context_used", "trace", "interaction"},
         )
         recovered = await self.b.get("/api/session", headers=headers)
         self.assertEqual(recovered.status_code, 200, recovered.text)
         self.assertEqual(recovered.json(), committed.json())
+        feedback = await self.b.post(
+            "/api/interactions",
+            json={
+                "version": 1,
+                "action": "helpful",
+                "proof": committed.json()["interaction"]["answer"],
+            },
+            headers=self.bearer(token),
+        )
+        self.assertEqual(204, feedback.status_code, feedback.text)
         self.assertNotIn("X-BFF-Revision", recovered.headers)
         self.assertEqual(self.upstream_b.calls, [])
         mismatch = await self.b.get(

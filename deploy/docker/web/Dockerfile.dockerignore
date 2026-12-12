@@ -79,6 +79,7 @@ search/web/**
 !search/web/trace.py
 !search/web/turn.py
 !search/web/identity.py
+!search/web/interactions.py
 !search/web/sessions.py
 !search/web/redis_sessions.py
 !search/web/session_limits.py

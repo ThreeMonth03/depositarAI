@@ -301,10 +301,12 @@ SESSION_FIXTURE
   common=(--network "$ci_name" --read-only --cap-drop ALL --security-opt no-new-privileges
     --user "$(id -u):$(id -g)" --memory 512m --pids-limit 96 --tmpfs "/tmp:rw,nosuid,nodev,size=32m,mode=1777")
   docker run -d --name "$ci_name-gpu" --network-alias conversation-api "${common[@]}" \
+    -e DEPOSITAR_APP_EVENTS=0 \
     --mount "type=bind,src=$project_dir/search,dst=/app/search,readonly" \
     depositar-search-api:ci python -m uvicorn search.tests.web_fixture:conversation --factory \
     --host 0.0.0.0 --port 8000 --no-access-log >/dev/null
   docker run -d --name "$ci_name-web" --network-alias web "${common[@]}" \
+    -e DEPOSITAR_APP_EVENTS=0 \
     -e WEB_TRACE_ROOT=/tmp/trace-fixture \
     --mount "type=bind,src=$project_dir/search,dst=/app/search,readonly" \
     depositar-search-web:ci python -m uvicorn search.tests.web_fixture:website --factory \

@@ -1,7 +1,7 @@
 """Private conversation API with bounded, authenticated search turns."""
 
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 import re
 
 from django.http import JsonResponse
@@ -12,6 +12,12 @@ from rest_framework.response import Response
 
 from search.http.abuse import mark_event
 from search.http.application import application
+from search.http.app_events import (
+    EVENT_SESSION_HEADER,
+    EVENT_SESSION_PATTERN,
+    configured_events,
+    observe_turn,
+)
 from search.http.views import APIView, JSONRenderer
 from search.eligibility import EligibilityError
 from search.serialization import canonical_json
@@ -281,6 +287,16 @@ class SlotSearch(PrivateView):
             payload = self.request_model.validate_python(request.data)
         except ValidationError:
             return error_response(422, request_id)
+        with self.observe(request, payload, request_id) as event:
+            return await self.execute(
+                request, payload, request_id, keys, event
+            )
+
+    def observe(self, _request, _payload, _request_id):
+        return nullcontext()
+
+    async def execute(self, request, payload, request_id, keys, event):
+        value = None
         with capture_stages(
             request.headers.get(STAGE_TRACE_HEADER) == "1",
             metrics=request.headers.get(STAGE_METRICS_HEADER) == "1",
@@ -288,13 +304,21 @@ class SlotSearch(PrivateView):
             try:
                 value = await self.run(payload, request_id, keys)
             except Busy as busy:
-                return error_response(429, request_id, busy.retry_after)
+                response = error_response(429, request_id, busy.retry_after)
             except InvalidCatalogCondition:
-                return error_response(422, request_id)
+                response = error_response(422, request_id)
             except BackendFailure:
-                return error_response(503, request_id)
-            response = self.respond(value)
-        _attach_stages(response, trace, payload)
+                response = error_response(503, request_id)
+            else:
+                response = self.respond(value)
+        if value is not None:
+            _attach_stages(response, trace, payload)
+        if event is not None:
+            event.http_status = response.status_code
+            if value is None:
+                event.reason = response.data["error"]["code"]
+            else:
+                event.returned(value)
         return response
 
     def respond(self, value):
@@ -308,6 +332,23 @@ class SlotSearch(PrivateView):
 
 class Turn(SlotSearch):
     request_model = TypeAdapter(TurnRequest | ConditionEditRequest)
+    events = None
+
+    def observe(self, request, payload, request_id):
+        if self.events is None:
+            return nullcontext()
+        session_id = request.headers.get(EVENT_SESSION_HEADER, "")
+        return observe_turn(
+            self.events,
+            request_id,
+            request.data.get("query"),
+            session_id=(
+                session_id
+                if EVENT_SESSION_PATTERN.fullmatch(session_id)
+                else None
+            ),
+            scope_override=getattr(payload, "scope_override", False),
+        )
 
     async def run(self, payload, request_id, keys):
         _, network, _ = keys
@@ -388,11 +429,13 @@ def create_app(settings=None, backend=None, queue=None):
     # model server queues the two.
     overviews = OverviewEngine(settings, backend, slots=Slots(1))
     readiness = BackendReadiness(backend, slots=slots)
+    events = configured_events("api")
 
     @asynccontextmanager
     async def lifespan(_app):
         engine.search.start_facet_preload()
-        yield
+        with events.running() if events is not None else nullcontext():
+            yield
 
     app = application(
         [
@@ -406,6 +449,7 @@ def create_app(settings=None, backend=None, queue=None):
                 "v1/turn",
                 Turn.as_view(
                     engine=engine,
+                    events=events,
                     public_plain_slots=Slots(PLAIN_SEARCH_SLOTS - 1),
                 ),
             ),

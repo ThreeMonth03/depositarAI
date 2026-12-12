@@ -91,8 +91,8 @@ http {
 
     map "$request_method:$uri" $entry_route {
         default @gateway;
-        ~^POST:/api/(?:session|turn|overview)$ @search;
-        ~^[^:]+:/api/(?:turn|overview)$ @method_not_allowed;
+        ~^POST:/api/(?:session|turn|overview|interactions)$ @search;
+        ~^[^:]+:/api/(?:turn|overview|interactions)$ @method_not_allowed;
         ~^[^:]+:/api/access$ @access;
         ~^[^:]+:/verify$ $entry_verify_route;
         ~^[^:]+:/\.within\.website/x/cmd/anubis/api/pass-challenge$ $entry_anubis_route;

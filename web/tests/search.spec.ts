@@ -335,7 +335,7 @@ test("depositar AI branding, quieter defaults and discoverable search limitation
     page.getByRole("link", { name: "depositar AI 首頁" }),
   ).toBeVisible();
   await expect(page.getByText("私有試用", { exact: true })).toHaveCount(0);
-  await expect(page.getByText(/網站不會永久記住你的對話/)).toBeHidden();
+  await expect(page.getByText(/搜尋紀錄的保存期限/)).toBeHidden();
   await ask(page, "找 2025 年的氣候資料");
   await expect(page.locator(".unknown").first()).toBeVisible();
   const sourceScope =
@@ -355,6 +355,7 @@ test("waiting shows actual elapsed time, not fabricated stream stages", async ({
   page,
 }) => {
   await page.goto("/");
+  const progress = page.locator(".search-progress").getByRole("status");
   let release = () => {};
   const hold = new Promise<void>((resolve) => {
     release = resolve;
@@ -366,16 +367,18 @@ test("waiting shows actual elapsed time, not fabricated stream stages", async ({
   try {
     await page.getByRole("textbox", { name: "搜尋或追問" }).fill("氣候");
     await page.getByRole("button", { name: "送出搜尋" }).click();
-    await expect(page.getByRole("status")).toContainText("正在處理你的搜尋");
-    await expect(page.locator(".elapsed")).toHaveText(/已等候 [1-9][0-9]* 秒/);
+    await expect(progress).toContainText("正在處理你的搜尋");
+    await expect(progress.locator(".elapsed")).toHaveText(
+      /已等候 [1-9][0-9]* 秒/,
+    );
     await expect(page.locator(".results")).toHaveCount(0);
-    await expect(page.getByRole("status")).not.toContainText(/完成|排序中/);
+    await expect(progress).not.toContainText(/完成|排序中/);
     await page.screenshot({ path: "test-results/waiting.png", fullPage: true });
   } finally {
     release();
   }
   await expect(page.locator(".results")).toHaveCount(1);
-  await expect(page.getByRole("status")).toHaveCount(0);
+  await expect(progress).toHaveCount(0);
 });
 
 test("search artwork is bundled locally and loads under the existing CSP", async ({

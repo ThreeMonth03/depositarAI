@@ -1,6 +1,8 @@
 import { Fragment, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { catalogFields, safeDatasetUrl } from "./api";
+import type { ReportInteraction } from "./api";
+import { AnswerFeedback, CardFeedback } from "./search-feedback";
 import {
   catalogNames,
   ConditionGuidance,
@@ -593,7 +595,13 @@ export function TurnNotice({
   return null;
 }
 
-function ResourcePreview({ resource }: { resource: ResourceContext }) {
+function ResourcePreview({
+  resource,
+  onOpen,
+}: {
+  resource: ResourceContext;
+  onOpen: () => void;
+}) {
   const url = safeDatasetUrl(resource.url);
   return (
     <div className="resource-context">
@@ -605,6 +613,10 @@ function ResourcePreview({ resource }: { resource: ResourceContext }) {
             title={resource.name}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={onOpen}
+            onAuxClick={(event) => {
+              if (event.button === 1) onOpen();
+            }}
           >
             {resource.name.trim() || "查看檔案來源"}{" "}
             <span aria-hidden="true">↗</span>
@@ -701,6 +713,7 @@ function OverviewPanel({
               AI 依資料集描述整理，詳情請看原始資料。
             </p>
           )}
+          <AnswerFeedback />
         </>
       )}
       {overview.state === "failed" && (
@@ -726,6 +739,7 @@ function ResultCard({
   id,
   applied,
   weak,
+  report,
   level = 3,
 }: {
   card: Card;
@@ -733,6 +747,7 @@ function ResultCard({
   id?: string;
   applied: AppliedConditions;
   weak: boolean;
+  report?: ReportInteraction;
   level?: 3 | 4;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -741,11 +756,23 @@ function ResultCard({
   const url = safeDatasetUrl(card.url);
   const title = card.title.trim();
   const collapsible = card.snippet.length > 120;
+  const target = { dataset_id: card.dataset_id, rank };
+  function reportClick() {
+    void report?.({ action: "result_click", ...target }).catch(() => {});
+  }
   return (
     <article className="result-card" id={id}>
       <Title className="card-title">
         {url ? (
-          <a href={url} target="_blank" rel="noopener noreferrer">
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={reportClick}
+            onAuxClick={(event) => {
+              if (event.button === 1) reportClick();
+            }}
+          >
             {title || "查看資料集"}
             <span aria-hidden="true">↗</span>
           </a>
@@ -781,7 +808,11 @@ function ResultCard({
       {card.resource_context.length > 0 && (
         <div className="resource-contexts" aria-label="檔案內容節錄">
           {card.resource_context.map((resource) => (
-            <ResourcePreview key={resource.resource_id} resource={resource} />
+            <ResourcePreview
+              key={resource.resource_id}
+              resource={resource}
+              onOpen={reportClick}
+            />
           ))}
         </div>
       )}
@@ -800,6 +831,7 @@ function ResultCard({
         {card.condition_status === "unknown" && (
           <UnknownNote card={card} applied={applied} />
         )}
+        <CardFeedback {...target} />
       </div>
     </article>
   );
@@ -942,6 +974,7 @@ function ExportControls({
 
 export function Results({
   result,
+  report,
   exportSnapshot,
   canExportSnapshot,
   anchor,
@@ -952,6 +985,7 @@ export function Results({
   conditionEditor,
 }: {
   result: TurnResult;
+  report?: ReportInteraction;
   exportSnapshot?: ResultExportSnapshot | null;
   canExportSnapshot?: (snapshot: ResultExportSnapshot) => boolean;
   anchor?: string;
@@ -997,6 +1031,7 @@ export function Results({
     <ResultCard
       key={item.dataset_id}
       card={item}
+      report={report}
       rank={index + 1}
       id={anchor && cardAnchor(anchor, index + 1)}
       applied={applied}
@@ -1153,6 +1188,9 @@ export function Results({
         >
           顯示更多結果
         </button>
+      )}
+      {overview?.state !== "ready" && overview?.state !== "loading" && (
+        <AnswerFeedback />
       )}
     </div>
   );
