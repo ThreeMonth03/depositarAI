@@ -522,8 +522,8 @@ def _expected_seal():
         os.close(cache_fd)
 
 
-def _verify_pins(roots, manifests, action):
-    from search.catalog.embedding import MODEL, MODEL_DIGEST
+def _verify_pins(roots, manifests, action, digests):
+    from search.catalog import embedding
     from search.operations import doctor
     from search.operations.deployment import inference
 
@@ -534,7 +534,8 @@ def _verify_pins(roots, manifests, action):
         )
     if action != "inference-pins":
         plans["embedding"] = doctor._ollama_files(
-            roots["embedding"].root, {MODEL: MODEL_DIGEST}
+            roots["embedding"].root,
+            {embedding.MODEL: embedding.manifest_digest(digests.embedding)},
         )
     for role, files in plans.items():
         for file, info in files.items():
@@ -566,7 +567,7 @@ def _admit(action, digests):
             "all-pins",
             "export",
         }:
-            outcome["plans"] = _verify_pins(roots, manifests, action)
+            outcome["plans"] = _verify_pins(roots, manifests, action, digests)
         if action == "export":
             _export(roots, manifests, outcome["plans"])
         return outcome

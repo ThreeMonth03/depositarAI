@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import tempfile
 
+from search.catalog import embedding
 from search.catalog.bundle import CatalogBundle
 from search.operations import config as product_config
 from search.operations.catalog import (
@@ -155,15 +156,20 @@ def require(value, code):
         raise SharedCatalogError("shared_backend_catalog_" + code)
 
 
-def query_profile(source):
+def query_profile(source, *, manifest=None):
     """Read fixed embedding/projection constants, without importing candidate
     code.
     """
     values = {}
+    digest_name = (
+        "C1_MODEL_DIGEST"
+        if manifest == embedding.C1_MODEL_DIGEST
+        else "MODEL_DIGEST"
+    )
     for relative, names in (
         (
             "search/catalog/embedding.py",
-            ("MODEL", "MODEL_DIGEST", "DIMENSIONS"),
+            ("MODEL", digest_name, "DIMENSIONS"),
         ),
         ("search/planning/index_filters.py", ("VERSION", "VECTOR_PATH")),
     ):
@@ -197,6 +203,10 @@ def query_profile(source):
         and type(values["DIMENSIONS"]) is int
         and values["DIMENSIONS"] == 768,
         "query_profile_invalid",
+    )
+    values["MODEL_DIGEST"] = values.pop(digest_name)
+    require(
+        manifest in (None, values["MODEL_DIGEST"]), "query_profile_invalid"
     )
     return values
 
@@ -360,7 +370,9 @@ def load_context(
         "repo": source,
         "source_revision": revision,
         "runner": commands.default_runner(source),
-        "query_profile": query_profile(source),
+        "query_profile": query_profile(
+            source, manifest=value["compose"].get(embedding.CATALOG_MANIFEST)
+        ),
         **runners,
     }
     return context, value

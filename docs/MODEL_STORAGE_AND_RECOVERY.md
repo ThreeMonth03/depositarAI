@@ -112,6 +112,19 @@ python3 scripts/prepare_search_models.py verify --destination "$api_model_root"
 以 `python3 scripts/depositarai.py --config "$product_config" doctor --deep`
 核對產品設定中的三個模型目錄。
 
+評估 C1 時，將經核對的 C1 Q8_0 GGUF 匯入新建的 `0700` 快取目錄：
+
+```sh
+python3 scripts/prepare_search_models.py fetch --model-set embedding-c1 \
+  --source "$c1_gguf" --destination "$c1_embedding_root"
+```
+
+先將來源設定的 `embedding_model_root` 指向這個目錄，再依
+[model volume 準備流程](guide/operations.md#local-model-volume)執行 `sync-model-cache`。
+用收據中的 `model_digests` 與 `model_volume` 建立獨立的目標設定。
+C1 和原版使用相同的模型名稱、提示與 768 維向量，catalog 配方以 Ollama
+manifest SHA-256 區分兩者。
+
 ### 取得 NVIDIA reranker
 
 從表中的固定 Hugging Face revision 下載 `config.json`、`llama_bidirectional_model.py`、

@@ -26,6 +26,7 @@ import hashlib
 from pathlib import PurePosixPath
 import re
 
+from search.catalog import embedding
 from search.catalog.index_name import CATALOG_INDEX_PREFIX, valid_catalog_index
 from search.operations import model_mount
 from search.operations.catalog import policy
@@ -518,6 +519,11 @@ def _service_plan(lease, compose):
         "SEARCH_API_RERANK_ENABLED": "1",
         "SEARCH_API_RERANK_CANDIDATES": "20",
         "NVIDIA_VISIBLE_DEVICES": "void",
+        **embedding.api_environment(
+            compose["x-depositar-plan"]
+            .get("embedding", {})
+            .get("manifest_sha256")
+        ),
     }
     if expected["environment"] != environment:
         raise LeaseError("catalog_client_environment_plan_invalid")

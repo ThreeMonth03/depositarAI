@@ -15,6 +15,7 @@ from search.catalog import embedding
 from search.catalog.index_name import catalog_index, valid_catalog_index
 from search.operations.catalog import (
     chunks,
+    execution,
     projection,
     reuse,
     schema,
@@ -424,9 +425,13 @@ class ContractTests(unittest.TestCase):
     ):
         profile = reuse._direct_profile(
             {
-                "image": "ollama",
-                "environment": {
-                    "DEPOSITAR_EMBEDDING_MODEL": reuse.LEGACY_MODEL
+                "services": {
+                    "ollama-embedding": {
+                        "image": "ollama",
+                        "environment": {
+                            "DEPOSITAR_EMBEDDING_MODEL": reuse.LEGACY_MODEL
+                        },
+                    }
                 },
             }
         )
@@ -509,7 +514,7 @@ class ContractTests(unittest.TestCase):
             return subprocess.CompletedProcess(argv, 0, json.dumps(body), "")
 
         embed = writer.slot_embedding(
-            {"runner": runner},
+            {"runner": runner, "compose": {}},
             {"container_ids": {"opensearch-search": container}},
             time.monotonic() + 200,
         )
@@ -551,3 +556,56 @@ class ContractTests(unittest.TestCase):
         ]
         self.assertEqual(768, vector_mapping["dimension"])
         self.assertEqual(768, len(vector))
+
+    def test_c1_and_a_refuse_each_others_vectors(self):
+        compose = {
+            "services": {
+                "ollama-embedding": {
+                    "image": embedding.IMAGE,
+                    "environment": {
+                        "DEPOSITAR_EMBEDDING_MODEL": embedding.MODEL
+                    },
+                }
+            }
+        }
+        c1_compose = {
+            **compose,
+            embedding.CATALOG_MANIFEST: embedding.C1_MODEL_DIGEST,
+        }
+        a = reuse._direct_profile(compose)
+        c1 = reuse._direct_profile(c1_compose)
+        self.assertEqual(a["request"], c1["request"])
+        self.assertNotEqual(
+            execution.digest_record(a), execution.digest_record(c1)
+        )
+        client = IndexClient.__new__(IndexClient)
+        client.embedding_origin = "http://embedding.example.test"
+        client.embedding_transport = object()
+        for expected, mismatched in ((a, c1), (c1, a)):
+            self.assertFalse(reuse._compatible_profile(expected, mismatched))
+            manifest = expected["model_manifest_sha256"]
+            tags = {
+                "models": [
+                    {
+                        "name": embedding.MODEL,
+                        "digest": mismatched["model_manifest_sha256"],
+                    }
+                ]
+            }
+            with self.assertRaisesRegex(
+                ValueError, "embedding identity mismatch"
+            ):
+                writer.SlotEmbedding(lambda _path, _payload: tags, manifest)
+            with (
+                patch.dict(
+                    os.environ, embedding.api_environment(manifest), clear=True
+                ),
+                patch.object(
+                    client, "json_request", return_value=tags
+                ) as request,
+                self.assertRaisesRegex(
+                    ValueError, "embedding identity mismatch"
+                ),
+            ):
+                client.embed(["fixture"])
+            request.assert_called_once()

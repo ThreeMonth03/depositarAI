@@ -17,6 +17,7 @@ import stat
 import types
 from typing import Any, NamedTuple
 
+from search.catalog import embedding
 from search.catalog.build import storage as build_storage
 from search.catalog.bundle import CatalogBundle
 from search.operations import model_mount, model_volume
@@ -866,6 +867,10 @@ def _validate_slot_compose(slot, compose, **options):
         **options,
     )
     mount = compose["services"]["ollama-embedding"]["volumes"][0]
+    if embedding.catalog_manifest(compose) != embedding.configured_manifest(
+        slot.config
+    ):
+        raise commands.BackendError("catalog embedding manifest pin changed")
     if slot.config.model_volume is not None:
         expected = model_mount.compose_mount(
             slot.config.model_volume, "embedding", "/models"
@@ -1026,6 +1031,9 @@ def _render_compose(slot):
         compose["services"]["ollama-embedding"]["volumes"] = [
             model_mount.compose_mount(name, "embedding", "/models")
         ]
+        digest = embedding.configured_manifest(slot.config)
+        if digest != embedding.MODEL_DIGEST:
+            compose[embedding.CATALOG_MANIFEST] = digest
     return compose
 
 

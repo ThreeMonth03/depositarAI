@@ -317,13 +317,15 @@ def slot_embedding(context, runtime, deadline):
         )
         return strict_json(raw.encode())
 
-    return SlotEmbedding(request)
+    return SlotEmbedding(
+        request, embedding.catalog_manifest(context["compose"])
+    )
 
 
 class SlotEmbedding:
-    def __init__(self, request):
+    def __init__(self, request, expected=None):
         self.request = request
-        embedding.verify_model(self.request("/api/tags", None))
+        embedding.verify_model(self.request("/api/tags", None), expected)
 
     def __call__(self, inputs):
         for group in _batched(inputs, embedding.MAX_EMBED_INPUTS):
