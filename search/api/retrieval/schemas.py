@@ -52,6 +52,16 @@ from search.catalog.query import MAX_ALTERNATES
 from ..shared.schemas import StrictModel
 
 
+def valid_relevance_prefix(scores, count):
+    """Check the score bands, allowing one evidence-backed first card."""
+    return (
+        count is not None
+        and 0 <= count <= len(scores)
+        and all(score >= RELEVANCE_FLOOR for score in scores[1:count])
+        and all(score < RELEVANCE_FLOOR for score in scores[count:])
+    )
+
+
 class QueryContext(StrictModel):
     reference_time: str = Field(
         max_length=40, description="Offset-aware RFC3339 reference instant."
@@ -383,8 +393,8 @@ class RetrievalResponse(StrictModel):
     ] = Field(default_factory=dict, exclude_if=lambda value: not value)
     filter_scope: Literal["none", "index_prefilter"]
     condition_counts: ConditionCounts
-    # The first relevant_count cards reach the reranker's relevance floor;
-    # null when no reranker scores were applied.
+    # Relevant cards form a prefix. The first may qualify by catalog evidence.
+    # Null when no reranker scores were applied.
     relevant_count: int | None = Field(ge=0, le=20)
     # Reranker score of each card, in card order; null when the reranker
     # reported none. Only the website trace keeps them.
@@ -393,6 +403,7 @@ class RetrievalResponse(StrictModel):
     ) = Field(default=None, max_length=20)
     # Private HTTP header metadata lives outside the JSON schemas.
     _rerank_replay: dict | None = PrivateAttr(default=None)
+    _pinned_first: str | None = PrivateAttr(default=None)
 
     @field_validator("facets", mode="before")
     @classmethod
@@ -437,8 +448,7 @@ class RetrievalResponse(StrictModel):
         scores = self.rerank_scores
         if scores is not None and (
             len(scores) != len(self.cards)
-            or self.relevant_count
-            != sum(score >= RELEVANCE_FLOOR for score in scores)
+            or not valid_relevance_prefix(scores, self.relevant_count)
         ):
             raise ValueError("rerank scores disagree with ranking")
         return self

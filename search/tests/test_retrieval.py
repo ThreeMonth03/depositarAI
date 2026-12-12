@@ -320,6 +320,77 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["candidate_count"], 3)
         self.assertEqual(result["cards"][0]["dataset_id"], IDS[2])
         self.assertEqual(len(result["cards"]), 1)
+
+    async def test_unique_exact_lookup_survives_a_low_reranker_score(self):
+        for query, duplicate, expected in (
+            ("Can you locate dataset-3?", False, IDS[2]),
+            ("Show me «Coastal atlas».", False, IDS[2]),
+            ("Can you locate dataset-30?", False, IDS[0]),
+            ("Can you locate x-dataset-3?", False, IDS[0]),
+            ("Compare dataset-1 with dataset-3", False, IDS[0]),
+            ("Show me «Coastal atlas».", True, IDS[0]),
+        ):
+            with self.subTest(query=query, duplicate=duplicate):
+                self.backend.retrieval = report(query, count=3)
+                rows = self.backend.retrieval["results"]
+                rows[2]["title"] = "Coastal atlas"
+                if duplicate:
+                    rows[1]["title"] = rows[2]["title"]
+                self.backend.rerank = rank_scores([2.0, -4.0, -18.0])
+                result = await self.engine.search(
+                    RetrievalRequest(query=query, top_k=2), "test"
+                )
+                search = RetrievalResponse.model_validate(result)
+                self.assertEqual(expected, search.cards[0].dataset_id)
+                self.assertEqual(
+                    2 if expected == IDS[2] else 1, search.relevant_count
+                )
+                if expected == IDS[2]:
+                    self.assertEqual([-18.0, 2.0], search.rerank_scores)
+
+    async def test_first_weak_card_requires_title_period_and_resource(self):
+        for query, title, fmt, count in (
+            (
+                "2018 年岸線侵蝕觀測能用 Excel 嗎",
+                "2018 岸線侵蝕調查",
+                "XLSX",
+                1,
+            ),
+            (
+                "2018 年岸線侵蝕觀測能用 Excel 嗎",
+                "2019 岸線侵蝕調查",
+                "XLSX",
+                0,
+            ),
+            (
+                "2018 年岸線侵蝕觀測能用 Excel 嗎",
+                "2018 空氣品質調查",
+                "XLSX",
+                0,
+            ),
+            (
+                "2018 年岸線侵蝕觀測能用 Excel 嗎",
+                "2018 岸線侵蝕調查",
+                "PDF",
+                0,
+            ),
+            ("岸線侵蝕觀測檔能用 Excel 嗎", "2018 岸線侵蝕調查", "XLSX", 0),
+        ):
+            with self.subTest(query=query, title=title, format=fmt):
+                self.backend.retrieval = report(query, count=2)
+                first, second = self.backend.retrieval["results"]
+                first.update(title=title, resource_formats=[fmt])
+                second.update(
+                    title="2018 岸線侵蝕報告", resource_formats=["XLSX"]
+                )
+                self.backend.rerank = rank_scores([-4.0, -7.0])
+                result = await self.engine.search(
+                    RetrievalRequest(query=query, top_k=2), "test"
+                )
+                search = RetrievalResponse.model_validate(result)
+                self.assertEqual(count, search.relevant_count)
+                self.assertEqual(IDS[:2], [c.dataset_id for c in search.cards])
+                self.assertEqual([-4.0, -7.0], search.rerank_scores)
         self.assertEqual(result["rerank_status"], "applied")
 
     def fused_pool(self, count, scores, query="氣候"):

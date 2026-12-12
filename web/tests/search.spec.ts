@@ -490,9 +490,8 @@ test("mobile layout, rejection and geographic clarification", async ({
   );
   await expect(page.locator(".result-card")).toHaveCount(0);
   await ask(page, "只要附近的資料");
-  await expect(page.locator(".assistant").last()).toContainText(
-    "目前未提供附近或距離篩選",
-  );
+  await expect(page.locator(".assistant").last()).toContainText("請提供地名");
+  await expect(page.locator(".result-card")).toHaveCount(0);
   await page.screenshot({ path: "test-results/mobile.png", fullPage: true });
   expect(
     await page.evaluate(

@@ -76,6 +76,10 @@ _PLAIN = contextvars.ContextVar("plain_search", default=False)
 # Han ideographs; Latin words, kana and Hangul mark other languages.
 _HAN = re.compile("[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 _OTHER = re.compile("[A-Za-z]+|[\u3040-\u30ff\uac00-\ud7af]")
+_YEAR = re.compile(r"(?<![0-9])[12][0-9]{3}(?![0-9])")
+_DATE_IDENTIFIER = re.compile(r"[12][0-9]{3}(?:-[0-9]{2,4}){0,2}")
+_TITLE_TERMS = re.compile(r"(?=([\u3400-\u9fff]{2}))|([a-z]{3,})")
+_RESOURCE_ALIASES = {"SAV": ("spss",), "XLSX": ("excel",)}
 
 # Pauses before asking the shared reranker again after it answered busy.
 RERANK_BUSY_PAUSES_S = (0.25, 0.5, 1.0)
@@ -465,15 +469,132 @@ def _record_rank_group(replay, rows, group, payload, sent):
     )
 
 
+def _literal(text):
+    return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+
+
+def _bounded_identifier(query, value):
+    return bool(
+        re.search(
+            rf"(?<![a-z0-9_.-]){re.escape(value)}(?![a-z0-9_-]|\.[a-z0-9])",
+            query,
+        )
+    )
+
+
+def _exact_title(query, title):
+    if query == title:
+        return True
+    if len(_HAN.findall(title)) < 4 and len(title.split()) < 2:
+        return bool(title) and any(
+            left + title + right in query
+            for left, right in ('""', "“”", "《》", "「」", "『』", "«»")
+        )
+    start = r"(?<![a-z0-9])" if title[0].isascii() else ""
+    end = r"(?![a-z0-9])" if title[-1].isascii() else ""
+    return bool(re.search(start + re.escape(title) + end, query))
+
+
+def _exact_slug(query, slug):
+    if query == slug:
+        return True
+    return (
+        not _DATE_IDENTIFIER.fullmatch(slug)
+        and bool(re.search(r"[0-9_-]", slug))
+        and len(slug) >= 5
+        and _bounded_identifier(query, slug)
+    ) or _bounded_identifier(query, "/dataset/" + slug)
+
+
+def _exact_candidate(rows, query):
+    matches = []
+    for row in rows:
+        slug = _literal(row["name"])
+        if (
+            _bounded_identifier(query, row["dataset_id"])
+            or _exact_slug(query, slug)
+            or _exact_title(query, _literal(row["title"]))
+        ):
+            matches.append(row["dataset_id"])
+    return matches[0] if len(matches) == 1 else None
+
+
+def _title_terms(text):
+    return {han or latin for han, latin in _TITLE_TERMS.findall(text)} - {
+        "資料",
+        "報告",
+        "調查",
+        "data",
+        "dataset",
+        "the",
+        "and",
+        "for",
+    }
+
+
+def _supports_period(query, title, conditions):
+    time = conditions.time
+    if time:
+        if not (time.start and time.end):
+            return False
+        years = {time.start[:4], time.end[:4]}
+    else:
+        years = set(_YEAR.findall(query))
+    return bool(years) and years <= set(_YEAR.findall(title))
+
+
+def _supports_resource(query, row, conditions):
+    formats = {value.upper() for value in row["resource_formats"]}
+    requested = conditions.formats
+    if requested and requested.include:
+        matches = formats.intersection(requested.include)
+        return bool(matches) and (
+            requested.mode != "all" or matches == set(requested.include)
+        )
+    return any(
+        _bounded_identifier(query, name)
+        for fmt in formats
+        for name in (fmt.lower(), *_RESOURCE_ALIASES.get(fmt, ()))
+        if re.fullmatch(r"[a-z0-9]{2,12}", name)
+    )
+
+
+def _catalog_evidence(request, row, query):
+    title = _literal(row["title"])
+    return (
+        len(_title_terms(title) & _title_terms(query)) >= 3
+        and _supports_period(query, title, request.conditions)
+        and row["resource_count"] > 0
+        and _supports_resource(query, row, request.conditions)
+    )
+
+
+def _guard_ranked_first(request, result, rows, literal_query):
+    if result["rerank_status"] != "applied" or not rows:
+        return
+    query = _literal(request.query)
+    pinned = _exact_candidate(rows, _literal(literal_query or query))
+    relevant = result.get("_relevant")
+    if relevant is not None and not relevant and not pinned:
+        if _catalog_evidence(request, rows[0], query):
+            pinned = rows[0]["dataset_id"]
+    if pinned:
+        result["_pinned_first"] = pinned
+        if relevant is not None:
+            relevant.add(pinned)
+
+
 def _ordered_rows(rows, result):
     states = result.get("_condition_states", {})
     relevant = result.get("_relevant")
     parts = result.get("_condition_parts", {})
+    pinned = result.get("_pinned_first")
 
     # Preserve ranked order within each relevance and condition group.
     return sorted(
         rows,
         key=lambda row: (
+            pinned is not None and row["dataset_id"] != pinned,
             relevant is not None and row["dataset_id"] not in relevant,
             parts.get(row["dataset_id"], {}).get("place") == "unknown",
             states.get(row["dataset_id"]) == "unknown",
@@ -878,7 +999,7 @@ class RetrievalEngine:
         """
         rows = found.rows
         place = request.conditions.place
-        if place:
+        if place or result.get("_pinned_first"):
             rows = _ordered_rows(rows, result)
         if is_map_area(place):
             rows = _keep_map_candidates(
@@ -924,6 +1045,7 @@ class RetrievalEngine:
         *,
         capture_replay=False,
         request_deadline=float("inf"),
+        literal_query=None,
     ):
         """Retrieve, check and rank candidates for verified conditions.
 
@@ -1037,13 +1159,18 @@ class RetrievalEngine:
         except EligibilityError:
             eligibility_unavailable(result)
             return finish()
+        _guard_ranked_first(request, result, found.rows, literal_query)
         found = self.kept_candidates(request, result, found)
-        self.render_cards(request, result, found)
+        self.render_cards(
+            request, result, found, keep_pin=literal_query is not None
+        )
         self.add_facets(result)
         return finish()
 
-    def render_cards(self, request, result, found):
+    def render_cards(self, request, result, found, *, keep_pin=False):
         rows = _ordered_rows(found.rows, result)[: request.top_k]
+        if not keep_pin:
+            result.pop("_pinned_first", None)
         relevant = result.get("_relevant")
         if relevant is not None:
             result["relevant_count"] = sum(

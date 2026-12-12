@@ -3,7 +3,7 @@
 import re
 
 from search.catalog.formats import EXTENSION_FORMATS
-from search.catalog.regions import lookup_query_place
+from search.catalog.regions import current_place_code, lookup_query_place
 from search.catalog import spatial
 from search.planning.conditions import FORMATS, is_area_preference
 from . import cues
@@ -81,6 +81,14 @@ _NAMED_FEATURE = re.compile(
     r"山|河|溪|湖|島|岛|灣|湾|港|站|橋|桥)(?:[上下]游)?"
 )
 _EN_NEAREST = re.compile(r"(?a:\bnearest\s+to)(?=\s)", re.I)
+_RELATIVE_LOCATION = re.compile(
+    rf"{cues._EN_NEARBY}|(?a:\b(?:near|around)\s+(?:here|there)\b"
+    r"|\b(?:closest|nearest)\b[^,!?;]{0,80}\bto\s+"
+    r"(?:me|us|here|there)\b)"
+    r"|(?:這|这|那)(?:裡|裏|里|兒|儿)?(?:附近|周[邊边])"
+    r"|同一[帶带]",
+    re.I,
+)
 _EXCLUSION = re.compile(
     r"排除|不含|不要|除了|以外|不在|\b(?:except|exclude)\b"
 )
@@ -324,7 +332,7 @@ def _english_admin(word):
     return codes
 
 
-def _preferred_area(text):
+def _place_codes(text):
     resolved = set()
     for clause in _CLAUSE_BREAK.split(text):
         while clause:
@@ -335,13 +343,60 @@ def _preferred_area(text):
                 else _EN_SEARCH_PREFIX.sub("", _place_prefix(clause))
             )
             if _foreign_qualifies_place(qualifier):
-                return None
+                return set()
             resolved.update(codes)
             join = _PLACE_JOIN.match(tail)
             clause = tail[join.end() :] if join else ""
-    if len(resolved) == 1:
-        return "prefer:" + resolved.pop()
+    return resolved
+
+
+def _preferred_area(text):
+    codes = _place_codes(text)
+    if len(codes) == 1:
+        return "prefer:" + codes.pop()
     return None
+
+
+def relative_location(text):
+    text = cues._TITLE_OR_QUOTE.sub(" ", text)
+    if _RELATIVE_LOCATION.search(text):
+        return True
+    match = _NEAR_BEFORE.search(text)
+    return bool(match and not _place_prefix(match["prefix"]))
+
+
+def _anchor_codes(text, *, from_topic=False):
+    text = (
+        cues.without_independent_place_exclusion(
+            text, cues.excluded_places(text)
+        )
+        or text
+    )
+    text = cues._TITLE_OR_QUOTE.sub(" ", text)
+    if cues._FOREIGN_QUALIFIER.search(text):
+        return set()
+    codes = _place_codes(text)
+    # A county inside a saved topic may only qualify an unresolved locality.
+    if not from_topic:
+        for place in cues._ENGLISH_PLACE.finditer(text):
+            codes.update(_english_admin(place[0]))
+    return codes - {code[:5] for code in codes if len(code) == 8}
+
+
+def _relative_area(text, anchor, topic):
+    if _radius(text) is not None or cues._FOREIGN_QUALIFIER.search(text):
+        return None
+    codes = _anchor_codes(text)
+    if not codes:
+        kind, _, value = (anchor or "").partition(":")
+        if kind == "radius":
+            area = spatial.coordinate_area(*map(float, value.split(",")))
+            return area if area == anchor else None
+        if kind in {"near", "prefer", "county"}:
+            code = current_place_code(value)
+            return "near:" + code if code in spatial.areas() else None
+        codes = _anchor_codes(topic, from_topic=True)
+    return "near:" + codes.pop() if len(codes) == 1 else None
 
 
 def area_label(key):
@@ -355,11 +410,22 @@ def area_label(key):
     return spatial.area_definition(key)[0]
 
 
-def resolve_area(text, pending=None):
+def resolve_area(text, pending=None, *, anchor=None, topic=""):
     area, omitted, choices = _resolve_literal_area(text)
+    if (
+        relative_location(text)
+        and not choices
+        and (not area or is_area_preference(area))
+    ):
+        relative = _relative_area(text, anchor, topic)
+        return relative, None if relative else "附近或距離篩選", ()
     if (area and not is_area_preference(area)) or omitted or not pending:
         return area, omitted, choices
     previous, _, options = _resolve_literal_area(pending)
+    if relative_location(pending) and not previous and not options:
+        codes = _english_admin(text)
+        if len(codes) == 1:
+            return "near:" + codes[0], None, ()
     if options:
         named = tuple(
             code for code in lookup_query_place(text) if code in options

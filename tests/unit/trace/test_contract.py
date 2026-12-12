@@ -222,6 +222,18 @@ class ReplayTests(unittest.TestCase):
 
 
 class ScoreTests(unittest.TestCase):
+    def test_relevance_allows_a_single_leading_exception(self):
+        value = event_v3(1, score=-8.0)
+        search = value["output"]["search"]
+        search["relevant_count"] = 1
+        validate_event(value)
+        search["cards"].append(
+            {**search["cards"][0], "rank": 2, "rerank_score": -3.0}
+        )
+        search["relevant_count"] = 2
+        with self.assertRaisesRegex(ValueError, "trace_scores_invalid"):
+            validate_event(value)
+
     def test_scores_cover_every_card_and_match_relevance(self):
         validate_event(event_v3(1, score=-2.0))
         changes = {
