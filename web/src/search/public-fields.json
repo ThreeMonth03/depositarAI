@@ -82,6 +82,7 @@
       "timing_ms": { "total": true },
       "notices": [true],
       "followup_notice": true,
+      "comparison_visible_count": true,
       "condition_warning": true,
       "search_anyway": true
     },

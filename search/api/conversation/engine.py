@@ -1303,10 +1303,12 @@ def _complete_plan_topic(request, plan, found):
     if plan.topic is None or request.pending or found.places or found.language:
         return plan
     topic = cues.complete_topic(request.query, plan.topic)
-    reservoirs = cues.comparison_reservoirs(request.query)
-    if reservoirs:
-        missing = cues.missing_research_subjects(reservoirs, topic)
-        topic = " ".join((topic, *missing))
+    entities = cues.comparison_entities(request.query)
+    if entities:
+        matched = cues.matched_comparison_entities(entities, topic)
+        topic = " ".join(
+            (topic, *(name for name in entities if name not in matched))
+        )
     if topic == plan.topic:
         return plan
     try:
@@ -2767,14 +2769,17 @@ async def _file_rows_reply(request, call, response):
 
 
 def _comparison_visible_count(query, search):
-    entities = cues.comparison_reservoirs(query)
+    entities = cues.comparison_entities(query)
     if not entities or search.relevant_count is None:
         return None
-    # Station and project titles can omit the reservoir suffix.
-    missing = tuple(entity[:-2] for entity in entities)
+    matched = set()
     for index, card in enumerate(search.cards, 1):
-        missing = cues.missing_research_subjects(missing, card.title)
-        if not missing:
+        matched.update(
+            cues.matched_comparison_entities(
+                entities, card.title, allow_short_names=True
+            )
+        )
+        if len(matched) == len(entities):
             return index if index > (search.relevant_count or 3) else None
     return None
 

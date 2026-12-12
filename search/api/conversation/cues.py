@@ -48,11 +48,49 @@ _VALUE_QUESTION = re.compile(
     re.IGNORECASE,
 )
 
-_RESERVOIR = r"[\u3400-\u9fff]{2,8}?水[庫库]"
-_RESERVOIR_COMPARISON = re.compile(
-    rf"^(?:[請请][問问]?\s*)?({_RESERVOIR})\s*"
-    r"(?:的?[^,.;!?。]{1,24}?(?:還是|还是)|和|跟|與|与|或|、)\s*"
-    rf"({_RESERVOIR})"
+_COMPARISON_WORDS = (
+    r"哪一?[個个座條条間间所種种家](?!\s*(?:[資资]料|[檔档]案|[結结]果))"
+    r"|[誰谁]|(?:比)?[較较](?![新舊旧]的)"
+    r"|\bwhich\b(?!\s+(?:data(?:sets?)?|files?|results?)\b)"
+    r"|\b(?:who|compare|better|worse|higher|lower|cleaner)\b"
+)
+_COMPARISON_CUE = re.compile(
+    rf"{_COMPARISON_WORDS}|{_VALUE_QUESTION.pattern}", re.I
+)
+_COMPARISON_NAME = (
+    r"(?:(?:(?!的)[\u3400-\u9fff]){2,12}?"
+    r"|[a-z][a-z0-9' -]{0,10}?[a-z0-9](?![a-z0-9'-]))"
+)
+_COMPARISON_METRIC = (
+    r"水[質质]|水位|流量|雨量|降雨|[氣气][溫温]|[濃浓]度|人口|面[積积]|高度|"
+    r"\b(?:rainfall|water|temperature|population|area)\b"
+)
+_COMPARISON_DEGREE = r"[好差高低多少大小長长短快慢]"
+# 還是 allows a metric on each side. Only a contrast connector can make a
+# bare adjective at the end a predicate rather than part of the right name.
+_COMPARISON_PAIR = re.compile(
+    r"(?:^|[,;:!?。])\s*(?:[請请][問问]?\s*|please\s+)?"
+    r"(?:(?:比[較较](?:一下)?|(?:我)?想知道|compare\b|which\s+of\b)\s*)?"
+    rf"(?P<left>{_COMPARISON_NAME})\s*"
+    rf"(?:(?P<contrast>(?:(?:的|{_COMPARISON_METRIC})[^,.;!?。]{{0,24}}?"
+    rf"|{_COMPARISON_DEGREE}\s*)?(?:還是|还是)|比(?![較较]))"
+    r"|[和跟與与或、]|\b(?:and|or|versus|than|vs)\b\.?)\s*"
+    rf"(?P<right>{_COMPARISON_NAME})"
+    rf"(?=\s*(?:$|[,.;:!?。的嗎吗呢]|{_COMPARISON_METRIC}|"
+    rf"{_COMPARISON_CUE.pattern}|(?(contrast)(?P<degree>更?{_COMPARISON_DEGREE})"
+    r"(?=\s*(?:[嗎吗呢,.!?。]|$))|(?!))))",
+    re.I,
+)
+_COMPARISON_CATEGORIES = (
+    "水庫 水库 測站 测站 大學 大学 國小 国小 公園 公园 "
+    "河 溪 湖 縣 县 市 鄉 乡 鎮 镇 區 区 站 港"
+).split()
+_COMPARISON_GENERIC_NAMES = re.compile(
+    r"[資资]料集?|[數数][據据]|[檔档]案|[結结]果|[數数]值|[這这那哪][個个些]|"
+    r"[你我他她][們们]|以及|或者|而且|但是|如果|是否|什[麼么]|"
+    r"a|an|the|this|that|these|those|it|they|and|or|data|datasets?|files?|"
+    rf"{_COMPARISON_METRIC}|{'|'.join(_COMPARISON_CATEGORIES)}",
+    re.I,
 )
 _FILE_ROWS = re.compile(
     r"^(?:[請请]\s*)?(?:[給给]我|(?:[幫帮]我\s*)?(?:列出|[顯显]示|擷取))"
@@ -565,19 +603,73 @@ def prefers_latest(text):
     )
 
 
-def comparison_reservoirs(text):
-    """Read the two named reservoirs in a direct value comparison."""
-    text = _without_quoted_text(_normalized(text))
-    match = _RESERVOIR_COMPARISON.match(text)
-    if match and _VALUE_QUESTION.search(text) and match[1] != match[2]:
-        return match.groups()
+def comparison_entities(text):
+    """Read two short literal names in a direct comparison."""
+    text = _without_quoted_text(_normalized(text)).strip()
+    if _FILE_FOLLOWUP_SEARCH.match(text):
+        return ()
+    has_cue = _COMPARISON_CUE.search(re.sub(r"好[幾几]", " ", text))
+    if not has_cue and not re.search(r"比|還是|还是", text):
+        return ()
+    for match in _COMPARISON_PAIR.finditer(text):
+        if not (has_cue or match["degree"]):
+            continue
+        names = match["left"], match["right"]
+        if _topic_key(names[0]) != _topic_key(names[1]) and not any(
+            _COMPARISON_GENERIC_NAMES.fullmatch(name)
+            or _COMPARISON_CUE.search(name)
+            for name in names
+        ):
+            return names
     return ()
+
+
+def _comparison_name_key(text):
+    return " ".join(_normalized(text).replace("臺", "台").casefold().split())
+
+
+def _short_comparison_name(name):
+    for suffix in _COMPARISON_CATEGORIES:
+        if name.endswith(suffix):
+            short = name.removesuffix(suffix).rstrip()
+            return short if len(short) >= 2 else name
+    return name
+
+
+def _comparison_name_forms(names, allow_short_names):
+    full = {name: _comparison_name_key(name) for name in names}
+    yield from sorted(full.items(), key=lambda item: -len(item[1]))
+    if allow_short_names:
+        aliases = {name: _short_comparison_name(full[name]) for name in names}
+        shortened = list(aliases.values())
+        for name, alias in sorted(
+            aliases.items(), key=lambda item: -len(item[1])
+        ):
+            if alias not in full.values() and shortened.count(alias) == 1:
+                yield name, alias
+
+
+def matched_comparison_entities(names, text, *, allow_short_names=False):
+    """Match each name on its own span, preferring full names to aliases."""
+    remaining = _comparison_name_key(text)
+    matched = set()
+    for name, form in _comparison_name_forms(names, allow_short_names):
+        if name in matched:
+            continue
+        pattern = re.escape(form)
+        if form.isascii():
+            pattern = rf"(?<![a-z0-9'-]){pattern}(?![a-z0-9'-])"
+        remaining, count = re.subn(pattern, "\0", remaining)
+        if count:
+            matched.add(name)
+    return matched
 
 
 def asks_direct_value(text):
     """Recognize a value request outside titles and approximate counts."""
     text = _without_quoted_text(_normalized(text))
-    return bool(_VALUE_QUESTION.search(re.sub(r"好[幾几]", " ", text)))
+    text = re.sub(r"好[幾几]", " ", text)
+    return bool(_VALUE_QUESTION.search(text) or comparison_entities(text))
 
 
 def requests_file_rows(text):
@@ -749,7 +841,9 @@ def _preferences(text):
 def read(text):
     """Read the cues of one user text."""
     text = _normalized(text)
-    value_question = bool(_VALUE_QUESTION.search(text))
+    value_question = bool(
+        _VALUE_QUESTION.search(text) or comparison_entities(text)
+    )
     return Cues(
         value_question=value_question,
         result_contents=bool(
