@@ -205,6 +205,36 @@ def _baseline(value):
     )
 
 
+def _ring_key(ring):
+    # The first vertex of a closed ring is arbitrary. Preserve its winding.
+    vertices = tuple(ring[:-1])
+    start = vertices.index(min(vertices))
+    return vertices[start:] + vertices[:start]
+
+
+def _shape_key(shape):
+    kind = shape["type"]
+    if kind == "GeometryCollection":
+        value = tuple(_shape_key(child) for child in shape["geometries"])
+    elif kind == "Polygon":
+        value = tuple(_ring_key(ring) for ring in shape["coordinates"])
+    elif kind == "MultiPolygon":
+        value = tuple(
+            tuple(_ring_key(ring) for ring in polygon)
+            for polygon in shape["coordinates"]
+        )
+    else:
+        value = shape["coordinates"]
+    return kind, value
+
+
+def _extent_key(extent):
+    return {
+        **extent,
+        "shape": _shape_key(shape) if (shape := extent.get("shape")) else None,
+    }
+
+
 def _changed_fields(before, after, identifier, a, b):
     fields = {
         key
@@ -216,7 +246,9 @@ def _changed_fields(before, after, identifier, a, b):
         bundle.condition_metadata[identifier].get("extent", spatial.UNKNOWN)
         for bundle in (before, after)
     )
-    if old_extent != new_extent:
+    if old_extent != new_extent and _extent_key(old_extent) != _extent_key(
+        new_extent
+    ):
         fields.add("extent")
     return sorted(fields)
 
