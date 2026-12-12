@@ -1749,7 +1749,7 @@ class ConversationHTTPTests(unittest.TestCase):
         self.backend.calls.clear()
         value = self.send(query=query).json()
         self.assertEqual("ok", value["status"], value)
-        self.assertIn(clarification, value["notices"])
+        self.assertNotIn(clarification, value["notices"])
         self.assertEqual(query, value["state"]["topic"])
         (retrieval,) = [
             p for op, p, _ in self.backend.calls if op == "retrieve"

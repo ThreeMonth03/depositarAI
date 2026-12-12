@@ -21,7 +21,11 @@ from search.api.conversation.contract import (
     format_replacement,
     stated_formats,
 )
-from search.api.conversation.time import relative_literals, time_only
+from search.api.conversation.time import (
+    durations,
+    relative_literals,
+    time_only,
+)
 from search.catalog.formats import EXTENSION_FORMATS
 from search.planning.conditions import FORMATS
 
@@ -354,6 +358,17 @@ _NAMED_TOPIC = re.compile(
     r"(?:研究)?主[題题]\s*(?:是|[為为]|:)\s*(.+?)(?:的(?:關係|关系))?"
 )
 _SEARCH_VERB = r"(?:找|搜尋|搜索|查詢|查询)"
+_RECENCY_ZH = r"最近|最新|近期"
+_RECENCY_EN = r"latest|(?:most\s+)?recent(?:ly)?"
+_RECENCY = re.compile(rf"(?:{_RECENCY_ZH})|\b(?:{_RECENCY_EN})\b", re.I)
+_LATEST = re.compile(r"最新|\b(?:latest|most\s+recent)\b", re.I)
+_RECENCY_SEARCH_START = re.compile(
+    rf"^(?:(?:[請请]|[幫帮]我|(?:我)?想(?:要)?|要)\s*)*"
+    rf"(?:(?:找找|[尋寻]找|{_SEARCH_VERB}|查查?)\s*|"
+    r"(?:please\s+)?(?:find|search for|look for|show me|give me)\s+)?"
+    r"(?:the\s+)?",
+    re.I,
+)
 _DATA_TOPIC = re.compile(
     rf"(?:(?:請|请|想)\s*)?{_SEARCH_VERB}\s*"
     r"(.+?)(?:資料集|资料集|資料|资料|數據|数据)"
@@ -374,6 +389,13 @@ _DEFERRED_LOOKUP = re.compile(
     r"|\b(?:before (?:you )?search(?:ing)?|after I (?:choose|decide)|"
     r"let me (?:choose|decide)|not sure which)\b",
     re.IGNORECASE,
+)
+_KNOWN_ITEM = re.compile(
+    r"[這这那某]一?[筆笔份項项本](?=\s*[\u3400-\u9fff])"
+    r"|[這这那某](?:一)?[個个]\s*(?:[資资]料|[檔档]案|[報报][表告])"
+    r"|\b(?:this|that|a (?:certain|specific)|the specific)\s+"
+    r"(?:dataset|data set|file|record|report|table|entry|document)\b",
+    re.I,
 )
 _CREATIVE_REQUEST = re.compile(
     r"(?:[幫帮]我|[請请])\s*(?:想(?:一|幾|几)?[個个]|"
@@ -405,13 +427,13 @@ _CLUE_FILLER = re.compile(
     r"(?:這|这|那|某)(?:一)?[些個个筆笔份項项包本]|任[何意]|"
     r"(?:資料|资料|數據|数据)(?:集|包)?|[資资]源|[檔档]案|"
     r"公[開开]|[開开]放|不限|只要|不要|排除|格式|副[檔档]名|"
-    r"最新|近期|最近|目前|其他|時間|时间|日期|年份|年度|"
+    rf"{_RECENCY_ZH}|目前|其他|時間|时间|日期|年份|年度|"
     r"之前|之後|之后|以前|以後|以后|"
     r"[的了嗎吗呢吧就有是]"
     r"|\b(?:please|find|search|look|for|show|give|help|me|i|want|some|"
     r"the|that|this|any|a|an|public|data|datasets?|files?|format|thanks|"
     r"you|in|as|on|with|from|to|until|since|before|after|year|month|"
-    r"named|official)\b",
+    rf"named|official|{_RECENCY_EN})\b",
     re.IGNORECASE,
 )
 _TOPIC_SWITCH = re.compile(
@@ -556,6 +578,29 @@ def without_distance(text):
     return "" if _DISTANCE_FILLER.fullmatch(remaining) else remaining
 
 
+def without_recency(topic):
+    """Remove recency and its duration from a topic, preserving titles."""
+    text = _normalized(topic)
+    if not _RECENCY.search(_without_quoted_text(text)):
+        return topic
+    spans = [
+        re.escape(part) for part in durations(text) if _RECENCY.match(part)
+    ]
+    cue = "|".join((*spans, _RECENCY.pattern))
+    pattern = re.compile(
+        rf"{_TITLE_OR_QUOTE.pattern}|(?P<recency>\s*(?:{cue})\s*的?\s*)",
+        re.I,
+    )
+    text = pattern.sub(lambda m: " " if m["recency"] else m[0], text)
+    text = _RECENCY_SEARCH_START.sub("", text.strip(), count=1)
+    return text.strip(" ,、;。.!?")
+
+
+def refers_to_known_item(query):
+    """Recognize a reference to a particular item the user already knows."""
+    return bool(_KNOWN_ITEM.search(_without_quoted_text(_normalized(query))))
+
+
 def place_replacement(text):
     """Recognize a bare request to change the place in a committed search."""
     return bool(
@@ -587,21 +632,14 @@ def waives_time(reply):
 
 def latest_reply(text):
     """Recognize a closed reply asking for the newest data."""
-    return waives_time(text) and bool(
-        re.search(r"最新|\blatest\b|\bmost\s+recent\b", text, re.I)
-    )
+    return waives_time(text) and bool(_LATEST.search(text))
 
 
 def prefers_latest(text):
     """Recognize an explicit request to rank the newest data first."""
     text = _without_quoted_text(_normalized(text)).strip()
     return latest_reply(text) or bool(
-        re.match(
-            rf"^(?:[請请]|[幫帮]我|想|要|\s)*(?:{_SEARCH_VERB})?\s*"
-            r"(?:最新(?:的)?|(?:the\s+)?latest\s+)",
-            text,
-            re.I,
-        )
+        _LATEST.match(_RECENCY_SEARCH_START.sub("", text, count=1))
     )
 
 

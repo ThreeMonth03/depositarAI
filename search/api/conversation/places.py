@@ -57,6 +57,12 @@ _EN_LABELS = {
     "eastern": "東部",
 }
 _NEAR_BEFORE = re.compile(rf"(?P<prefix>[^,，。！？?!;；:]*)\s*(?:{_NEAR})")
+_NEAREST = re.compile(r"最近\s*的?")
+_NEAREST_FEATURE = re.compile(
+    r"\s*(?:(?:[氣气]象|水文|雨量|水位|空[氣气]品[質质])?[測测]站"
+    r"|[車车]站|公[園园]|[碼码][頭头])"
+)
+_DISTANCE_FROM = re.compile(r"^(?:距[離离]|[離离]|距)\s*")
 _EN_NEAR = re.compile(
     r"\b(?:near|nearby|around)\s+([\w -]+?)(?=\s+(?:for|with|about)\b|$)",
     re.I,
@@ -170,12 +176,39 @@ def _broad_region(text):
     return "region:" + name if name != "西部" else ""
 
 
+def _place_prefix(text):
+    part = _PREFIX.sub("", text.strip())
+    # Time preceding a place clause does not form part of its name.
+    part = re.sub(r"^(?:民國\s*)?\d{2,4}\s*年\s*的?\s*", "", part)
+    return part.strip(" \"'「」『』")
+
+
+def _nearest_as_nearby(text):
+    """Use the same area for a grounded nearest request as for nearby."""
+    masked = cues._TITLE_OR_QUOTE.sub(lambda m: " " * len(m[0]), text)
+    for cue in _NEAREST.finditer(masked):
+        lead = _CLAUSE_BREAK.split(masked[: cue.start()])[-1]
+        name = _place_prefix(lead)
+        distance_from = _DISTANCE_FROM.match(name)
+        if not distance_from and not _NEAREST_FEATURE.match(masked, cue.end()):
+            continue
+        tail = "附近" + text[cue.end() :]
+        if _coordinates(masked[: cue.start()] + "附近" + masked[cue.end() :]):
+            return text[: cue.start()] + tail
+        anchor = _DISTANCE_FROM.sub("", name)
+        if lookup_query_place(anchor):
+            start = cue.start() - len(lead) + lead.rfind(name)
+            return text[:start] + anchor + tail
+    return text
+
+
+def without_distance(text):
+    return cues.without_distance(_nearest_as_nearby(text))
+
+
 def _near_place(text):
     if match := _NEAR_BEFORE.search(text):
-        part = _PREFIX.sub("", match["prefix"].strip())
-        # Time preceding a place clause does not form part of its name.
-        part = re.sub(r"^(?:民國\s*)?\d{2,4}\s*年\s*的?\s*", "", part)
-        return part.strip(" \"'「」『』")
+        return _place_prefix(match["prefix"])
     # Apply an English cue only when its full anchored location phrase agrees.
     if match := _EN_NEAR.search(text):
         return match[1]
@@ -211,6 +244,7 @@ def _resolve_literal_area(text):
     text = "".join(
         " " if _EXCLUSION.search(clause) else clause for clause in clauses
     )
+    text = _nearest_as_nearby(text)
     if key := _coordinates(text):
         return key, None, ()
     if _COORD_LEAD.search(text):
