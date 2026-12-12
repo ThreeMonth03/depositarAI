@@ -28,6 +28,7 @@ from search.operations.catalog import (
     volume_policy,
 )
 from search.operations.config import (
+    DEFAULT_SESSION_PROJECT,
     ModelDigests,
     ProductConfig,
     model_volume_name,
@@ -37,6 +38,7 @@ from search.operations.deployment import (
     catalog_stop,
     inference,
     runtime_docker,
+    source_bundle,
 )
 from search.operations.deployment.gpu import collect as gpu_collect
 from search.operations.deployment.restart import host
@@ -51,10 +53,12 @@ from tests.unit.deployment.gpu.fixtures import (
 from tests.unit.deployment.test_composition import product
 
 REVISION = "a" * 40
+RERANKER_SOURCE = "b" * 64
 OLD, ROUTED = "1" * 12 + "-" + "2" * 12, "1" * 12 + "-" + "3" * 12
 RELEASE = "release-" + "1" * 12 + "-" + "4" * 12
 OTHER_RELEASE = "release-" + "1" * 12 + "-" + "5" * 12
 BUNDLE = {
+    "bundle_id": "1" * 64,
     "bundle_path": "/state/cache/bundles/sha256-" + "1" * 64,
     "manifest_sha256": "6" * 64,
     "document_count": 7,
@@ -310,7 +314,9 @@ class CatalogStopTests(unittest.TestCase):
         patch.object(lifecycle, "revision", return_value=REVISION).start()
         self.fresh()
 
-    def fresh(self, *, model_digit=None):
+    def fresh(
+        self, *, model_digit=None, session_project=DEFAULT_SESSION_PROJECT
+    ):
         """An initialized state root and an empty Docker host."""
         temporary = tempfile.TemporaryDirectory(prefix="depositar-catalog-")
         self.addCleanup(temporary.cleanup)
@@ -327,6 +333,7 @@ class CatalogStopTests(unittest.TestCase):
             product().gpus,
             model_digests=digests,
             model_volume=model_volume_name(digests) if digests else None,
+            session_project=session_project,
         )
         with locked_state(self.config, create=True, inspect_models=False):
             pass
@@ -528,11 +535,16 @@ class CatalogStopTests(unittest.TestCase):
             lifecycle._check_target_catalog(self.config, store, ".", docker)
         self.assertEqual([], self.docker.calls)
 
-    def cutover_pair(self):
+    def cutover_pair(
+        self,
+        *,
+        outgoing_project=DEFAULT_SESSION_PROJECT,
+        target_project="target-sessions",
+    ):
         from search.operations.catalog import query
         from search.operations.deployment import cutover_catalog, edge_tls
 
-        self.fresh(model_digit="a")
+        self.fresh(model_digit="a", session_project=outgoing_project)
         outgoing, docker = self.config, self.docker
         current = self.slot(ROUTED)
         plan = {"project": project(ROUTED), "revision": REVISION, **BUNDLE}
@@ -546,14 +558,18 @@ class CatalogStopTests(unittest.TestCase):
         for identifier in holders:
             docker.containers[identifier]["volume"] = outgoing.model_volume
         gpu_network = {"name": gpu + "_inference"}
+        self.outgoing_inference_network = gpu_network
         records = {
-            "compose.json": {"networks": {"existing-inference": gpu_network}},
+            "compose.json": {
+                "name": "depositar-ai-" + RELEASE,
+                "networks": {"existing-inference": gpu_network},
+            },
             "complete.json": {
                 "container_ids": {"filtered-embedding": release_id}
             },
         }
 
-        self.fresh(model_digit="b")
+        self.fresh(model_digit="b", session_project=target_project)
         self.outgoing, self.docker = outgoing, docker
         incoming = self.slot(OLD, legacy=False)
         runtime = json.loads(
@@ -575,12 +591,80 @@ class CatalogStopTests(unittest.TestCase):
                 [SimpleNamespace(container_id=inference_id)],
             ),
             (edge_tls, "cutover_generation", None),
+            (
+                source_bundle,
+                "committed_source_plan",
+                {"services": {"reranker": {"source_sha256": RERANKER_SOURCE}}},
+            ),
         ):
             self.enterContext(patch.object(owner, name, return_value=value))
 
     def model_cutover(self):
         return lifecycle.preflight_model_cutover(
             self.outgoing, self.config, docker_runner=self.docker
+        )
+
+    def assert_cutover_refusal(self, code):
+        with self.assertRaisesRegex(
+            lifecycle.ProductLifecycleError, f"^{code}$"
+        ) as raised:
+            self.model_cutover()
+        report = cli._failure_report(
+            raised.exception, "preflight-model-cutover"
+        )
+        self.assertEqual(code, report["error_code"])
+        self.assertIs(report["active_changed"], False)
+
+    def test_model_cutover_refuses_shared_session_project(self):
+        self.cutover_pair(
+            outgoing_project="shared-sessions",
+            target_project="shared-sessions",
+        )
+        self.assert_cutover_refusal("product_cutover_session_project_shared")
+        self.assertEqual([], self.docker.calls)
+
+    def test_model_cutover_refuses_two_default_session_projects(self):
+        self.cutover_pair(target_project=DEFAULT_SESSION_PROJECT)
+        self.assertNotIn("session_project", self.outgoing.to_dict())
+        self.assertNotIn("session_project", self.config.to_dict())
+        self.assert_cutover_refusal("product_cutover_session_project_shared")
+        self.assertEqual([], self.docker.calls)
+
+    def test_model_cutover_refuses_retained_inference_project(self):
+        self.cutover_pair()
+        slot = inference.planned_slot(self.config, REVISION, RERANKER_SOURCE)
+        (self.outgoing.state_root / "inference" / slot).mkdir(mode=0o700)
+        owner = inference.PROJECT_PREFIX + slot
+        # An exited container still occupies the Compose project name.
+        container = self.docker.container(owner, "reranker")
+        self.docker.containers[container]["status"] = "exited"
+        self.assert_cutover_refusal("product_cutover_runtime_project_in_use")
+
+    def test_model_cutover_allows_inference_project_it_will_stop(self):
+        self.cutover_pair()
+        slot = inference.planned_slot(self.config, REVISION, RERANKER_SOURCE)
+        (self.outgoing.state_root / "inference" / slot).mkdir(mode=0o700)
+        owner = inference.PROJECT_PREFIX + slot
+        self.outgoing_inference_network["name"] = owner + "_inference"
+        self.docker.network(owner + "_inference", owner)
+        self.assertEqual("model_cutover_ready", self.model_cutover()["status"])
+
+    def test_model_cutover_refuses_retained_release_project(self):
+        self.cutover_pair()
+        slot = "release-" + BUNDLE["bundle_id"][:12] + "-" + REVISION[:12]
+        releases = self.outgoing.state_root / "releases"
+        releases.mkdir(mode=0o700)
+        (releases / slot).mkdir(mode=0o700)
+        owner = "depositar-ai-" + slot
+        self.docker.network(owner + "_website", owner)
+        self.assert_cutover_refusal("product_cutover_runtime_project_in_use")
+
+    def test_model_cutover_refuses_retained_session_network_lookalike(self):
+        self.cutover_pair(outgoing_project="sessions-depositar-ai-gateway")
+        owner = self.outgoing.session_project
+        self.docker.network(owner + "_private", owner)
+        self.assert_cutover_refusal(
+            "product_cutover_session_network_collision"
         )
 
     def test_model_cutover_refuses_unhealthy_target_opensearch(self):
@@ -594,7 +678,7 @@ class CatalogStopTests(unittest.TestCase):
 
     def test_model_cutover_names_started_operation_in_either_root(self):
         outgoing = self.config
-        self.fresh()
+        self.fresh(session_project="target-sessions")
         target = self.config
         for config, side, command in (
             (target, "target", "build-images"),
@@ -638,7 +722,9 @@ class CatalogStopTests(unittest.TestCase):
             ):
                 self.model_cutover()
 
-    def test_model_cutover_is_ready_with_only_recorded_running_holders(self):
+    def test_model_cutover_is_ready_with_distinct_projects_and_known_holders(
+        self,
+    ):
         self.cutover_pair()
         foreign = self.docker.container("benchmark", "ollama-embedding")
         self.docker.containers[foreign].update(

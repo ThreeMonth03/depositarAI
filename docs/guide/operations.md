@@ -32,6 +32,8 @@ named volume，metadata、配置、憑證及模型另存於私有目錄。
 repository、home 根目錄或 symlink；設定檔設為0600，state 使用私有目錄。
 範本的路徑與 UUID 都要替換，不能直接當成可用設定。
 
+<a id="second-product-state"></a>
+
 同一台 Docker 主機若要用另一個 `state_root` 部署第二套產品，請在第二套
 `product.json` 加入 `"session_project": "depositar-rehearsal-sessions"`，
 並在啟動窗口另外騰出 GPU 和入口 port。名稱需以小寫英文字母或數字開頭，
@@ -1119,7 +1121,9 @@ API 啟動時預載依 manifest 驗證的 facet 中繼資料。`/readyz` 同時�
 每個模型 volume 的名稱綁定內容 digest。使用固定快照及原有 profile 參數，
 依[原始碼建置](#first-build-from-source)準備新 slot，並安排冷建避開每日 refresh。
 
-**準備首次切換。** 現役繼續運作時，在目標 checkout 用目標設定執行
+**準備首次切換。** 依[第二套產品的設定方式](#second-product-state)，在首次執行會寫入 state
+的命令前，為目標設定指定與現役不同的 `session_project`。
+現役繼續運作時，在目標 checkout 用目標設定執行
 `prepare-query`、`build-images`、`prepare-secrets`、`status` 和 `doctor --deep`。
 確認目標的索引維度為 768，查詢收據、映像及模型身分均相符。
 另依[分段啟用服務](#first-private-activation)核對主機的 GPU、網路與入口。
@@ -1146,6 +1150,13 @@ product_cli "$embedding_operator_source" "$current_config" preflight-model-cutov
   --target-config "$target_config" --target-source "$target_source"
 ```
 
+- `product_cutover_session_project_shared` 表示兩套設定解析為同一個 session 專案名，
+  包含兩套都沿用預設值的情況。依[第二套產品的設定方式](#second-product-state)準備獨立的目標 state。
+- `product_cutover_session_network_collision` 表示保留的 session 網路名稱與目標服務的
+  專案名稱篩選條件重疊。依[第二套產品的設定方式](#second-product-state)準備 state，
+  並選用不含 `depositar-ai-` 的 session 專案名。
+- `product_cutover_runtime_project_in_use` 時用 `status` 核對現役保留的 inference 或
+  release slot，從現役設定停止佔用目標專案名且已無引用的 slot，再重跑預檢。
 - `product_cutover_staged_embedding_running` 時依 `status` 核對 slot，先用
   `stop-release` 清除其待命 release，再用 `set-catalog-embedding --state stopped`。
   確定無引用且不保留該 slot 時可用 `stop-catalog`。

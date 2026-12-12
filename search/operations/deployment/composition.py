@@ -664,6 +664,12 @@ def _configure_native_trace(config, release):
         ]
 
 
+def release_project_name(bundle_id, source_revision):
+    return (
+        "depositar-ai-release-" + bundle_id[:12] + "-" + source_revision[:12]
+    )
+
+
 def render_composition(
     config,
     catalog_plan,
@@ -709,9 +715,7 @@ def render_composition(
         gid,
         inference_source_sha256=inference_source_sha256,
     )
-    project = (
-        "depositar-ai-release-" + bundle_id[:12] + "-" + source_revision[:12]
-    )
+    project = release_project_name(bundle_id, source_revision)
     alias = project + "-web"
     bundle_target = "/catalog/sha256-" + bundle_id
     services = {

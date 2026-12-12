@@ -1904,6 +1904,8 @@ def preflight_model_cutover(
 
     if config.state_root == target.state_root:
         raise ProductLifecycleError("product_cutover_requires_separate_roots")
+    if config.session_project == target.session_project:
+        raise ProductLifecycleError("product_cutover_session_project_shared")
     with (
         locked_state(config, inspect_models=False) as current_store,
         locked_state(target, inspect_models=False) as target_store,
@@ -1912,8 +1914,14 @@ def preflight_model_cutover(
         _check_cutover_receipts(current_store, "outgoing")
         _check_cutover_receipts(target_store, "target")
         routed, release = _check_outgoing_catalog(current_store, docker)
-        embedding = _check_target_catalog(
+        source, bundle_id, embedding = _check_target_catalog(
             target, target_store, repo_root, docker
+        )
+        projects = _cutover_target_projects(
+            target, source, bundle_id, repo_root
+        )
+        _check_cutover_projects(
+            config, current_store, docker, release["compose.json"], projects
         )
         allowed = {target.model_volume: {embedding}}
         if config.model_volume is not None:
@@ -1943,6 +1951,77 @@ def _check_cutover_receipts(store, side):
             interrupted_operation=receipt["operation"],
             cutover_state=side,
         )
+
+
+def _cutover_target_projects(config, source, bundle_id, repo_root):
+    from search.operations.deployment import (
+        composition,
+        inference,
+        source_bundle,
+    )
+
+    plan = source_bundle.committed_source_plan(repo_root, source)
+    slot = inference.planned_slot(
+        config, source, plan["services"]["reranker"]["source_sha256"]
+    )
+    return (
+        inference.PROJECT_PREFIX + slot,
+        composition.release_project_name(bundle_id, source),
+    )
+
+
+def _cutover_slot_occupies(store, docker, directory, project):
+    from search.operations.deployment import inference, runtime_docker
+
+    slot = project.removeprefix(inference.PROJECT_PREFIX)
+    try:
+        parent = private_io.open_child_directory(store.fd, directory)
+    except FileNotFoundError:
+        return False
+    try:
+        recorded = slot in os.listdir(parent)
+    finally:
+        os.close(parent)
+    return recorded and any(runtime_docker.project_inventory(docker, project))
+
+
+def _check_cutover_projects(config, store, docker, outgoing, projects):
+    from search.operations.deployment import (
+        composition,
+        runtime_docker,
+        session_store,
+    )
+    from search.operations.deployment.gateway import bindings
+
+    inference_project, release_project = projects
+    session_network = session_store.network_name(config.session_project)
+    # The Docker project inventory uses a substring network-name filter.
+    if any(
+        project + "_" in session_network
+        for project in (*projects, composition.GATEWAY_PROJECT)
+    ):
+        _, networks = runtime_docker.project_inventory(
+            docker, config.session_project, exact_network=session_network
+        )
+        if networks:
+            raise ProductLifecycleError(
+                "product_cutover_session_network_collision"
+            )
+    # The downtime sequence removes the routed inference and both routed
+    # and standby releases. Other slots can keep their Docker names.
+    inference_network = outgoing["networks"]["existing-inference"]["name"]
+    if inference_network != inference_project + "_inference" and (
+        _cutover_slot_occupies(store, docker, "inference", inference_project)
+    ):
+        raise ProductLifecycleError("product_cutover_runtime_project_in_use")
+    if release_project != outgoing["name"] and _cutover_slot_occupies(
+        store, docker, "releases", release_project
+    ):
+        standby = bindings.standby_release(store)
+        if standby is None or standby["release_project"] != release_project:
+            raise ProductLifecycleError(
+                "product_cutover_runtime_project_in_use"
+            )
 
 
 def _check_outgoing_catalog(store, docker):
@@ -2030,9 +2109,8 @@ def _check_target_catalog(config, store, repo_root, docker):
 
     try:
         source = revision(repo_root)
-        plan = _index_plan(
-            store, _candidate(store), source, repo_root=repo_root
-        )
+        candidate = _candidate(store)
+        plan = _index_plan(store, candidate, source, repo_root=repo_root)
         with (
             cutover_catalog.lock_for_plan(config, plan),
             ExitStack() as files,
@@ -2060,7 +2138,11 @@ def _check_target_catalog(config, store, repo_root, docker):
                 raise ProductLifecycleError(
                     "product_cutover_target_catalog_unready"
                 )
-            return catalog.runtime["container_ids"]["ollama-embedding"]
+            return (
+                source,
+                candidate["bundle_id"],
+                catalog.runtime["container_ids"]["ollama-embedding"],
+            )
     except policy.RuntimeError:
         raise
     except (OSError, ValueError, RuntimeError, KeyError, TypeError):
