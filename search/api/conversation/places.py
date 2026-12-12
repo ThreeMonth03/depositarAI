@@ -12,7 +12,8 @@ from .contract import _file_exclusion_evidence, _mask_file_edits
 
 REGION = r"北部|中部|南部|東部|东部|離島|离岛|西部"
 _DIRECTIONS = re.compile(REGION)
-_NEAR = r"附近|[鄰邻]近|周[邊边]|一[帶带]|周遭"
+_ADJACENT = r"附近|[鄰邻]近|周[邊边]|周遭"
+_NEAR = rf"{_ADJACENT}|一[帶带]"
 _PAIR = r"([+-]?\d{1,3}(?:\.\d+)?)"
 _SEPARATE_AXES = re.compile(
     rf"北[緯纬]\s*{_PAIR}[^0-9]{{0,8}}[東东][經经]\s*{_PAIR}|"
@@ -53,6 +54,9 @@ _EN_LABELS = {
     "eastern": "東部",
 }
 _NEAR_BEFORE = re.compile(rf"(?P<prefix>[^,，。！？?!;；:]*)\s*(?:{_NEAR})")
+_ADJACENT_BEFORE = re.compile(
+    rf"(?P<prefix>[^,，。！？?!;；:]*?)\s*(?P<near>{_ADJACENT})"
+)
 _NEAREST = re.compile(r"最近\s*的?")
 _NEAREST_FEATURE = re.compile(
     r"\s*(?:(?:[氣气]象|水文|雨量|水位|空[氣气]品[質质])?[測测]站"
@@ -66,6 +70,15 @@ _EN_NEAR = re.compile(
 _EN_NEAR_PLACE = re.compile(
     rf"\b(?:near|nearby|around)\s+({cues._ENGLISH_PLACE.pattern})",
     re.I,
+)
+_EN_DISTANCE_ANCHOR = re.compile(
+    rf"\b(?:near|nearby|around)\s+{cues._ENGLISH_PLACE.pattern}"
+    rf"|{cues._ENGLISH_PLACE.pattern}\s+nearby\b",
+    re.I,
+)
+_NAMED_FEATURE = re.compile(
+    r"[\u3400-\u9fff]{1,7}(?:市|縣|县|鎮|镇|鄉|乡|區|区|"
+    r"山|河|溪|湖|島|岛|灣|湾|港|站|橋|桥)(?:[上下]游)?"
 )
 _EN_NEAREST = re.compile(r"(?a:\bnearest\s+to)(?=\s)", re.I)
 _EXCLUSION = re.compile(
@@ -227,6 +240,35 @@ def _nearest_as_nearby(text):
 
 def without_distance(text):
     return cues.without_distance(_nearest_as_nearby(text))
+
+
+def distance_evidence(text):
+    """Recognize an expressed distance operand or a named nearby anchor."""
+    text = cues._TITLE_OR_QUOTE.sub(" ", _nearest_as_nearby(text))
+    for match in cues._SPATIAL_WORDING.finditer(text):
+        if re.search(r"\d", match[0]) or _RADIUS.search(match[0]):
+            return True
+    for match in _ADJACENT_BEFORE.finditer(text):
+        anchor = _place_prefix(match["prefix"])
+        if _named_anchor(anchor) or (
+            match["near"] == "附近"
+            and re.fullmatch(r"[\u3400-\u9fff]{2,8}", anchor)
+            and _NAMED_PLACE.match(text, match.end())
+        ):
+            return True
+    if _EN_DISTANCE_ANCHOR.search(text):
+        return True
+    match = _EN_NEAR.search(text.rstrip(" .!?"))
+    return bool(match and _named_anchor(match[1]))
+
+
+def _named_anchor(name):
+    return bool(
+        _english_admin(name)
+        or _NAMED_PLACE.fullmatch(name)
+        or cues._FOREIGN_QUALIFIER.fullmatch(name)
+        or _NAMED_FEATURE.fullmatch(name)
+    )
 
 
 def _foreign_qualifies_place(tail):

@@ -248,11 +248,18 @@ _FORMAT_ALIASES = {
     "逗号分隔": "CSV",
     "COMMA SEPARATED VALUES": "CSV",
 }
-_OFFICE_WORD = (
-    r"(?:EXCEL|WORD)(?=\s*+(?:格式|[檔档]|[紀記纪记][錄录]|[文表]件|表格|"
+_OFFICE_SUFFIX = (
+    r"\s*(?:的(?=\s*(?:[版檔档]|[文表]件|有[嗎吗]|[/,;。!?]|$))|"
+    r"[版檔档]|格式|[紀記纪记][錄录]|[文表]件|表格|"
     r"\b(?:format|files?|documents?|records?|spreadsheets?|workbooks?)\b|"
-    r"[/,;。!?]|$))"
+    r"[/,;。!?]|$)"
 )
+_OFFICE_WORD = (
+    rf"(?:EXCEL|WORD)(?={_OFFICE_SUFFIX})"
+    r"|(?:\bSPREADSHEETS?\b|[試试]算表)"
+    r"|(?:可[編编][輯辑]的?\s*文件|\bEDITABLE\s+DOCUMENTS?\b)"
+)
+_OFFICE_FORMAT = re.compile(rf"(?<![a-z0-9.])(?:{_OFFICE_WORD})", re.I)
 _FORMAT_WORD = re.compile(
     rf"(?<!\.){_FORMAT_NAME}"
     r"|(?<![a-z0-9.])(?:JPG|TIF|SHAPEFILE|逗[號号]分隔"
@@ -297,9 +304,17 @@ def stated_formats(text):
         re.sub(r"[-\s]+", " ", match[0].upper())
         for match in _FORMAT_WORD.finditer(text)
     )
-    return {_FORMAT_ALIASES.get(word, word) for word in words} | {
+    return {name for word in words for name in _format_values(word)} | {
         match[1].upper() for match in _FORMAT_PLURAL.finditer(text)
     }
+
+
+def _format_values(word):
+    if word.startswith("SPREADSHEET") or word.endswith(("試算表", "试算表")):
+        return ("CSV", "XLSX")
+    if word.startswith(("可編輯", "可编辑", "EDITABLE ")):
+        return ("DOCX",)
+    return (_FORMAT_ALIASES.get(word, word),)
 
 
 def ungrounded_formats(plan, state, texts):
@@ -486,7 +501,8 @@ _FORMAT_AND = (
 )
 _FORMAT_ITEM = (
     rf"(?:{_FORMAT_WORD.pattern})"
-    r"(?:\s*+(?:格式|[檔档]案?+|[圖图][檔档]|原[圖图]|影像))?+"
+    r"(?:\s*+(?:格式|[檔档]案?+|[圖图][檔档]|原[圖图]|影像|版本?"
+    r"|的(?!\s*[檔档])))?+"
 )
 _MORE_FORMATS = f"{{0,{_MAX_FORMAT_CANDIDATES - 1}}}"
 _MULTIPLE_FORMATS = f"{{1,{_MAX_FORMAT_CANDIDATES - 1}}}"
@@ -1027,12 +1043,12 @@ def stated_format_conditions(query):
 
 
 _NEW_FILE_WORD = re.compile(
-    r"(?<![a-z0-9.])(?:PNG|DOCX|TIFF?|SHAPEFILE|EXCEL|WORD)"
+    rf"(?<![a-z0-9.])(?:PNG|DOCX|TIFF?|SHAPEFILE|{_OFFICE_WORD})"
     r"(?![a-z0-9])",
     re.I,
 )
 _FORMAT_PREFERENCE = re.compile(
-    r"最好|優先|优先|\b(?:preferably|ideally)\b", re.I
+    r"最好|優先|优先|有就|\b(?:preferably|ideally|if possible)\b", re.I
 )
 _OTHER_FORMAT_NAME = r"[A-Za-z][A-Za-z0-9]{1,15}"
 _OTHER_FORMAT = re.compile(
@@ -1044,10 +1060,21 @@ _OTHER_FORMAT = re.compile(
     re.I,
 )
 _OTHER_KNOWN_FORMATS = {*EXTENSION_FORMATS.values(), "PARQUET"} - set(FORMATS)
-_OTHER_FORMAT_ALIASES = {"GEOPACKAGE": "GPKG"}
+_OTHER_FORMAT_ALIASES = {
+    "GEOPACKAGE": "GPKG",
+    "GEOTIF": "GEOTIFF",
+}
+_NAMED_OTHER_FORMAT = re.compile(
+    r"(?<![a-z0-9.])(?:GEOPACKAGE|GPKG|GEOTIFF?|"
+    r"MATLAB(?=\s+(?:files?|formats?|data)\b|\s*[檔档格式])|"
+    r"R\s+(?:(?:analysis\s+)?scripts?)\b|R\s*(?:腳本|指令碼))"
+    r"(?![a-z0-9])",
+    re.I,
+)
+_GEO_FORMATS = frozenset(("GPKG", "GEOTIFF"))
 _KNOWN_OTHER = "|".join(
     sorted(
-        _OTHER_KNOWN_FORMATS | _OTHER_FORMAT_ALIASES.keys(),
+        _OTHER_KNOWN_FORMATS | _OTHER_FORMAT_ALIASES.keys() | _GEO_FORMATS,
         key=len,
         reverse=True,
     )
@@ -1069,6 +1096,13 @@ _ARCHIVE_FORMAT = re.compile(
 
 
 def _other_format_names(text):
+    for match in _NAMED_OTHER_FORMAT.finditer(text):
+        name = match[0].upper()
+        yield (
+            "R SCRIPT"
+            if name.startswith("R")
+            else _OTHER_FORMAT_ALIASES.get(name, name)
+        )
     for match in _OTHER_FORMAT.finditer(text):
         value = match[match.lastgroup]
         name = value.upper()
@@ -1091,7 +1125,11 @@ def unsupported_format_only(query):
     """Match an unsupported file edit that supplies no search target."""
     text = _file_format_text(query).rstrip(" .!?。")
     return bool(
-        (_OTHER_FORMAT_CLAUSE.fullmatch(text) or _OTHER_FORMAT.fullmatch(text))
+        (
+            _OTHER_FORMAT_CLAUSE.fullmatch(text)
+            or _OTHER_FORMAT.fullmatch(text)
+            or _NAMED_OTHER_FORMAT.fullmatch(text)
+        )
         and omitted_file_formats(text)
     )
 
@@ -1107,13 +1145,50 @@ def omitted_file_formats(query):
     return sorted(names)
 
 
+def names_recoverable_file_format(query):
+    text = _file_format_text(query)
+    return bool(
+        _OFFICE_FORMAT.search(_EXTENSION_LIST.sub(" ", text.casefold()))
+        or _GEO_FORMATS.intersection(omitted_file_formats(query))
+    )
+
+
+_FILE_DESCRIPTION = re.compile(
+    r"\b(?:an?|the|and|with|need|want|preferably|editable|files?|formats?|"
+    r"versions?|only|if available|for download)\b|可[編编][輯辑]|"
+    r"[檔档]案?|格式|版本?|的|有就[給给]我|有[嗎吗]?|[嗎吗]|只要|"
+    r"都可以|可下[載载]",
+    re.I,
+)
+
+
+def only_file_format(query):
+    """Recognize a file operand without a separate search subject."""
+    return not without_file_description(query)
+
+
+def without_file_description(query):
+    """Keep the unhandled part of a clause that also names a file format."""
+    text = _file_format_text(query).strip()
+    if not (stated_formats(text) or omitted_file_formats(text)):
+        return query
+    text = _FORMAT_WORD.sub(" ", _NAMED_OTHER_FORMAT.sub(" ", text))
+    text = _OTHER_FORMAT.sub(" ", text)
+    return " ".join(_FILE_DESCRIPTION.sub(" ", text).split()).strip(
+        " ,。.!?;:以及與和"
+    )
+
+
 def stated_format_edit(query, *, include_standard=False):
     text = _file_format_text(query)
-    if _FORMAT_PREFERENCE.search(text) or (
-        not include_standard and not _NEW_FILE_WORD.search(text)
-    ):
+    parts = list(_split_clauses(text))
+    for index in range(0, len(parts), 2):
+        if _FORMAT_PREFERENCE.search(parts[index]):
+            parts[index] = ""
+    required = "".join(parts)
+    if not include_standard and not _NEW_FILE_WORD.search(required):
         return None
-    values = stated_format_conditions(query)
+    values = stated_format_conditions(required)
     excluded = _apply_exclusion_clauses([], _exclusion_clauses(query))
     values.difference_update(excluded)
     if 0 < len(values) <= MAX_FORMAT_VALUES:
@@ -1124,24 +1199,51 @@ def stated_format_edit(query, *, include_standard=False):
     return None
 
 
-def mistaken_format_extensions(plan, query):
-    """Recognize formats written as extensions by the planner."""
-    if isinstance(plan.extensions, str):
-        return False
-    values = set()
-    if not isinstance(plan.extensions.include, str):
-        values.update(plan.extensions.include.values)
-    if not isinstance(plan.extensions.exclude, str):
-        values.update(plan.extensions.exclude)
+def _format_spellings(query):
     mentioned = set(omitted_file_formats(query))
     if _NEW_FILE_WORD.search(query):
         mentioned.update(stated_formats(query))
     aliases = {
         key.lower()
-        for key, name in _FORMAT_ALIASES.items()
+        for key, name in (_FORMAT_ALIASES | _OTHER_FORMAT_ALIASES).items()
         if name in mentioned
     }
-    return bool(values) and values <= aliases | {v.lower() for v in mentioned}
+    for name, spellings in (
+        ("XLSX", ("spreadsheet", "spreadsheets")),
+        ("MATLAB", ("mat",)),
+        ("R SCRIPT", ("r",)),
+        ("GEOTIFF", ("tiff", "tif")),
+    ):
+        if name in mentioned:
+            aliases.update(spellings)
+    return aliases | {v.lower() for v in mentioned}
+
+
+def discard_mistaken_format_extensions(plan, texts):
+    """Remove inferred suffixes while preserving literal extension operands."""
+    spellings = _format_spellings(texts[0])
+    edit = plan.extensions
+    evidence = tuple(_file_evidence_text(text, "extensions") for text in texts)
+
+    def retain(values):
+        return [
+            value
+            for value in values
+            if value not in spellings
+            or any(stated_extension(value, text) for text in evidence)
+        ]
+
+    include, exclude = edit.include, edit.exclude
+    if not isinstance(include, str):
+        values = retain(include.values)
+        include = (
+            include.model_copy(update={"values": values}) if values else "keep"
+        )
+    if not isinstance(exclude, str):
+        exclude = retain(exclude) or "keep"
+    return plan.model_copy(
+        update={"extensions": ExtensionEdit(include=include, exclude=exclude)}
+    )
 
 
 def _merge_exclusions(planned, current, clauses):
