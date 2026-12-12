@@ -28,6 +28,7 @@ from search.api.retrieval.schemas import (
 from search.api.shared.schemas import StrictModel
 from search.catalog.policy import CATALOG_FIELDS
 from search.http.abuse import mark_event
+from search.planning.conditions import PLACE_KEY
 from search.serialization import canonical_json, strict_json
 from search.web.session_limits import (
     MAX_SESSION_STATE_BYTES,
@@ -276,6 +277,9 @@ class _CatalogState(CatalogConditions):
     generation: TurnId
     commit_id: TurnId
     visible_digest: Digest
+    place: Annotated[str, Field(pattern=PLACE_KEY)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     formats: FormatCondition | None = None
     condition_choices: list[ConditionChoice] = Field(
         default_factory=list, max_length=MAX_FORMAT_VALUES
@@ -319,7 +323,7 @@ def _encode_catalog(session, claim, generation):
     choices = session.condition_choices
     if len(choices) == len(_legacy_choices(choices)):
         choices = []
-    if not (facets or formats or choices):
+    if not (facets or formats or choices or state.place):
         return b""
     return (
         _CatalogState(
@@ -328,6 +332,7 @@ def _encode_catalog(session, claim, generation):
             generation=generation,
             commit_id=claim,
             visible_digest=_visible_digest(_legacy_state(state)),
+            place=state.place,
             formats=formats,
             condition_choices=choices,
             **facets,
@@ -350,7 +355,9 @@ def _restore_catalog(session, raw, generation):
         or extra.visible_digest != _visible_digest(session.state)
     ):
         return False
-    additions = {field: getattr(extra, field) for field in CATALOG_FIELDS}
+    additions = {
+        field: getattr(extra, field) for field in (*CATALOG_FIELDS, "place")
+    }
     if extra.formats is not None:
         additions["formats"] = extra.formats
     session.state = session.state.model_copy(update=additions)
@@ -391,7 +398,7 @@ def _restore_metadata(session, raw):
 def _legacy_state(state):
     return state.model_copy(
         update={
-            **dict.fromkeys(CATALOG_FIELDS),
+            **dict.fromkeys((*CATALOG_FIELDS, "place")),
             "formats": _legacy_formats(state.formats),
         }
     )

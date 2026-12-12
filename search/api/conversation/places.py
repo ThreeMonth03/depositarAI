@@ -1,0 +1,228 @@
+"""Extract spatial intent from the user's words and resolve pinned areas."""
+
+import re
+
+from search.catalog.regions import lookup_query_place
+from search.catalog import spatial
+from . import cues
+from .calendar import number
+from .contract import _file_exclusion_evidence, _mask_file_edits
+
+REGION = r"北部|中部|南部|東部|东部|離島|离岛|西部"
+_DIRECTIONS = re.compile(REGION)
+_NEAR = r"附近|[鄰邻]近|周[邊边]|一[帶带]|周遭"
+_PAIR = r"([+-]?\d{1,3}(?:\.\d+)?)"
+_SEPARATE_AXES = re.compile(
+    rf"北[緯纬]\s*{_PAIR}[^0-9]{{0,8}}[東东][經经]\s*{_PAIR}|"
+    rf"[東东][經经]\s*{_PAIR}[^0-9]{{0,8}}北[緯纬]\s*{_PAIR}"
+)
+_COORDINATES = re.compile(
+    rf"(?:座[標标]|[經经][緯纬]度|coordinates?)?\s*[([]?\s*"
+    rf"{_PAIR}\s*[,、]\s*{_PAIR}(?![\d.])",
+    re.I,
+)
+_RADIUS = re.compile(
+    rf"(?P<amount>{cues._DISTANCE_NUMBER})"
+    r"\s*(?P<unit>公里|公尺|km\b|meters?\b|kilomet(?:er|re)s?\b)",
+    re.I,
+)
+_PREFIX = re.compile(
+    r"^(?:我想|想|請|请|幫我|帮我|替我|希望|想要|要|有沒有|有没有|"
+    r"找找|找|尋找|寻找|查查|查詢|查询|查|搜尋|搜索|"
+    r"改成|改為|只要|僅限|限於|位於|來自|關於|在|從|的|\s)+"
+)
+_CLAUSE_BREAK = re.compile(r"[,，。！？?!;；:]")
+_YEAR = re.compile(r"(?:民國\s*)?\d{2,4}\s*年\s*的?\s*")
+_FOREIGN_QUALIFIER = re.compile(
+    r"日本|東京|北海道|琉球|沖繩|冲绳|韓國|韩国|南韓|朝鮮|朝鲜|中國|中国|"
+    r"香港|澳門|澳门|美國|美国|加拿大|英國|英国|法國|法国|德國|德国|"
+    r"澳洲|澳大利亞|澳大利亚|"
+    r"紐西蘭|新西兰|越南|印尼|馬來西亞|马来西亚|新加坡|菲律賓|菲律宾|"
+    r"泰國|泰国|印度|歐洲|欧洲|非洲|南極|南极|"
+    r"\b(?:japan|china|korea|tokyo|okinawa|hong kong|usa|united states"
+    r"|germany)\b",
+    re.I,
+)
+_AREA_PARENS = re.compile(r"[（(]([^）)]+)[）)]")
+_QUALIFIER = re.compile(r"^(?:[臺台][灣湾](?:地[區区])?\s*的?\s*)?$")
+_REGION_EN = re.compile(
+    r"\b(northern|central|southern|eastern)\s+"
+    r"([\w-]+)(?:\s+([\w-]+))?",
+    re.I,
+)
+_EN_LABELS = {
+    "northern": "北部",
+    "central": "中部",
+    "southern": "南部",
+    "eastern": "東部",
+}
+_NEAR_BEFORE = re.compile(rf"(?P<prefix>[^,，。！？?!;；:]*)\s*(?:{_NEAR})")
+_EN_NEAR = re.compile(
+    r"\b(?:near|nearby|around)\s+([\w -]+?)(?=\s+(?:for|with|about)\b|$)",
+    re.I,
+)
+_EN_NEAR_PLACE = re.compile(
+    rf"\b(?:near|nearby|around)\s+({cues._ENGLISH_PLACE.pattern})",
+    re.I,
+)
+_EXCLUSION = re.compile(
+    r"排除|不含|不要|除了|以外|不在|\b(?:except|exclude)\b"
+)
+_COORD_LEAD = re.compile(r"座[標标]|[經经][緯纬]|北[緯纬]|coordinates?", re.I)
+
+
+def _lon_lat(match):
+    a, b = (float(value) for value in match.groups())
+    if abs(a) <= 90 < abs(b):
+        return b, a
+    return a, b
+
+
+def _radius(text):
+    if not (match := _RADIUS.search(text)):
+        return None
+    raw, unit = match.group("amount", "unit")
+    raw = re.sub(r"\s+", "", raw).replace("−", "-")
+    try:
+        magnitude = raw.lstrip("+-")
+        amount = (
+            float(magnitude)
+            if magnitude[0].isascii()
+            else number(magnitude.replace("两", "兩"))
+        )
+    except ValueError:
+        return 0
+    sign = -1 if raw.startswith("-") else 1
+    return (
+        sign
+        * (amount or 0)
+        / (1000 if unit.lower() in {"公尺", "meter", "meters"} else 1)
+    )
+
+
+def invalid_coordinate_radius(text):
+    text = cues._TITLE_OR_QUOTE.sub(" ", text)
+    radius = _radius(text)
+    return (
+        radius is not None
+        and not spatial.valid_radius(radius)
+        and bool(_SEPARATE_AXES.search(text) or _COORDINATES.search(text))
+    )
+
+
+def _coordinates(text):
+    match = _SEPARATE_AXES.search(text)
+    if match:
+        values = match.groups()
+        lat, lon = (
+            (float(values[0]), float(values[1]))
+            if values[0]
+            else (float(values[3]), float(values[2]))
+        )
+    elif pair := _COORDINATES.search(text):
+        if not (
+            _COORD_LEAD.search(text)
+            or _RADIUS.search(text)
+            or re.search(_NEAR, text)
+        ):
+            return None
+        lon, lat = _lon_lat(pair)
+    else:
+        return None
+    return spatial.coordinate_area(lon, lat, _radius(text))
+
+
+def _qualified_region(lead, tail):
+    prefix = _PREFIX.sub("", lead)
+    prefix = _YEAR.sub("", prefix)
+    if not _QUALIFIER.fullmatch(prefix):
+        return True
+    # A parenthetical qualifier is admitted only if it identifies Taiwan.
+    for qualifier in _AREA_PARENS.findall(tail):
+        if not _QUALIFIER.fullmatch(_YEAR.sub("", qualifier.strip())):
+            return True
+    return False
+
+
+def _broad_region(text):
+    if match := _REGION_EN.search(text):
+        lead = _CLAUSE_BREAK.split(text[: match.end(2)])[-1]
+        tail = _CLAUSE_BREAK.split(text[match.end(2) :], maxsplit=1)[0]
+        if (
+            match[2].lower() == "taiwan"
+            and not _FOREIGN_QUALIFIER.search(lead + tail)
+            and not _qualified_region("", tail)
+        ):
+            return "region:" + _EN_LABELS[match[1].lower()]
+        return ""
+    if not (match := _DIRECTIONS.search(text)):
+        return None
+    if _DIRECTIONS.search(text, match.end()):
+        return ""
+    lead = _CLAUSE_BREAK.split(text[: match.start()])[-1]
+    tail = _CLAUSE_BREAK.split(text[match.end() :], maxsplit=1)[0]
+    if not lead.endswith(("台灣", "臺灣", "台湾")) and (
+        _FOREIGN_QUALIFIER.search(lead + match[0] + tail)
+        or _qualified_region(lead, tail)
+    ):
+        return ""
+    name = match[0].replace("东", "東").replace("离岛", "離島")
+    return "region:" + name if name != "西部" else ""
+
+
+def _near_place(text):
+    if match := _NEAR_BEFORE.search(text):
+        part = _PREFIX.sub("", match["prefix"].strip())
+        # Time preceding a place clause does not form part of its name.
+        part = re.sub(r"^(?:民國\s*)?\d{2,4}\s*年\s*的?\s*", "", part)
+        return part.strip(" \"'「」『』")
+    # Apply an English cue only when its full anchored location phrase agrees.
+    if match := _EN_NEAR.search(text):
+        return match[1]
+    if match := _EN_NEAR_PLACE.search(text):
+        return match[1]
+    return None
+
+
+def resolve_area(text, pending=None):
+    area, omitted, choices = _resolve_literal_area(text)
+    if area or omitted or not pending:
+        return area, omitted, choices
+    previous, _, options = _resolve_literal_area(pending)
+    if options:
+        named = tuple(
+            code for code in lookup_query_place(text) if code in options
+        )
+        if len(named) == 1:
+            return "near:" + named[0], None, ()
+        return None, None, options
+    # A clarification about another condition keeps the literal area.
+    return previous, None, ()
+
+
+def _resolve_literal_area(text):
+    """Return (area key, omission label, choices) for one literal turn."""
+    # Literal dataset titles may contain geographic wording.
+    text = cues._TITLE_OR_QUOTE.sub(" ", text)
+    # An exclusion can constrain a different clause, for example a format.
+    edits = tuple(_file_exclusion_evidence(text, "formats"))
+    text = _mask_file_edits(text, edits)
+    clauses = re.split(r"([,，。！？?!;；])", text)
+    text = "".join(
+        " " if _EXCLUSION.search(clause) else clause for clause in clauses
+    )
+    if key := _coordinates(text):
+        return key, None, ()
+    if _COORD_LEAD.search(text):
+        return None, "附近或距離篩選", ()
+    broad = _broad_region(text)
+    if (word := _near_place(text)) is not None:
+        # Named places use adjacency. A radius needs a point.
+        choices = lookup_query_place(word) if _radius(text) is None else ()
+        if len(choices) == 1:
+            return "near:" + choices[0], None, ()
+        if choices or not broad:
+            return None, "附近或距離篩選", choices
+    if broad is not None:
+        return (broad, None, ()) if broad else (None, "地區篩選", ())
+    return None, None, ()

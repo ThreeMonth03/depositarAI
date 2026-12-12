@@ -28,7 +28,8 @@ from search.planning.predicates import (
 from ..shared.admission import Busy, FairQueue, ScoreSession, Slots
 from ..shared.backend import BackendFailure, observe_stage
 from ..shared.catalog import sealed_bundle
-from . import cues
+from . import cues, places
+from search.catalog import spatial
 from .calendar import (
     calendar_text,
     civil_day_edit,
@@ -1796,12 +1797,47 @@ def _distance_omitted(request, query):
     return source != cues.without_distance(source)
 
 
-def _turn_notices(cue_notices, state, calendar, request):
+def _area_state(request, state, response, supported):
+    if not isinstance(request, TurnRequest) or not supported:
+        return state, None
+    area, omitted, choices = places.resolve_area(
+        request.query, request.pending
+    )
+    if choices:
+        names = "、".join(spatial.area_name(code) for code in choices)
+        return response(
+            "clarification_required",
+            f"請問你指的是哪個地區？{names}。",
+            reason="ambiguous_place",
+        )
+    if area or omitted or cues.place_replacement(request.query):
+        state = state.model_copy(update={"place": area})
+    return state, omitted
+
+
+def _committed_search(plan, request, response, calendar, supports_place):
+    committed = _applied_state(plan, request, response, calendar)
+    if isinstance(committed, TurnResponse):
+        return committed
+    plan, state, notices = committed
+    area_state = _area_state(request, state, response, supports_place)
+    if isinstance(area_state, TurnResponse):
+        return area_state
+    state, area_omission = area_state
+    return plan, state, notices, area_omission
+
+
+def _turn_notices(cue_notices, state, calendar, request, area_omission=None):
     """Reserve a notice for any stated value omitted by the plan."""
     notices = list(cue_notices)
     query = cues.without_distance(request.query)
-    if _distance_omitted(request, query):
+    if area_omission:
+        notices.append(_omitted_notice([area_omission]))
+    elif not state.place and _distance_omitted(request, query):
         notices.append(_omitted_notice([DISTANCE_CONDITION]))
+    if state.place:
+        label, _ = spatial.area_definition(state.place)
+        notices.insert(0, f"已套用地區：{label}。")
     if state.unapplied_time:
         notices.append(MESSAGES["lunar_time_unapplied"])
     elif calendar is not None:
@@ -2804,7 +2840,8 @@ def _order_by_recency(search):
     rest = range(split, len(search.cards))
 
     def date_rank(index):
-        return _date_rank(search.cards[index])
+        card = search.cards[index]
+        return card.condition_parts.get("place") != "unknown", _date_rank(card)
 
     order = sorted(first, key=date_rank, reverse=True) + sorted(
         rest, key=date_rank, reverse=True
@@ -3025,6 +3062,15 @@ class ConversationEngine:
         with observe_stage("planning"):
             if request.state.topic and cues.requests_file_rows(request.query):
                 return await _file_rows_reply(request, call, response)
+            if self.search.supports_place and places.invalid_coordinate_radius(
+                request.query
+            ):
+                return response(
+                    "clarification_required",
+                    f"請指定至少 1 公尺的半徑，搜尋上限為 "
+                    f"{spatial.MAX_RADIUS_KM} 公里。",
+                    reason="invalid_radius",
+                )
             if _keeps_explicit_time_for_latest(request):
                 plan = TurnPlan(
                     action="refine",
@@ -3171,18 +3217,23 @@ class ConversationEngine:
                         return planned
                     plan, english, calendar, cue_notices, followup = planned
                     stage = "state_application"
-                    committed = _applied_state(
-                        plan, request, response, calendar
+                    committed = _committed_search(
+                        plan,
+                        request,
+                        response,
+                        calendar,
+                        self.search.supports_place,
                     )
                     if isinstance(committed, TurnResponse):
                         return committed
-                    plan, state, state_notices = committed
+                    plan, state, state_notices, area_omission = committed
                     applied = plan
                     notices = _turn_notices(
                         [*cue_notices, *state_notices],
                         state,
                         calendar,
                         request,
+                        area_omission,
                     )
                     retrieval_text = (
                         request.previous_search
@@ -3392,8 +3443,14 @@ class ConversationEngine:
             plain_request.query, SearchState()
         ):
             message += omitted
-        if text != original:
-            message += _omitted_notice([DISTANCE_CONDITION])
+        area, omission, _ = places.resolve_area(original)
+        if area or omission or text != original:
+            label = (
+                "地區篩選"
+                if area and area.startswith("region:")
+                else DISTANCE_CONDITION
+            )
+            message += _omitted_notice([omission or label])
         return response("degraded", message, search)
 
 

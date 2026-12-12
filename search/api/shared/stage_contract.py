@@ -90,6 +90,9 @@ class TurnStages(StrictModel):
         exclude_if=lambda fields: not fields,
     )
     first_recall_failure: Literal["bm25", "vector", "index_filter"] | None
+    supplemental_recall_failures: int = Field(
+        default=0, ge=0, exclude_if=lambda count: count == 0
+    )
     bm25: list[Recall] = Field(max_length=4)
     vector: list[Recall] = Field(max_length=4)
     index_filter: dict[DatasetID, ConditionState] = Field(max_length=160)

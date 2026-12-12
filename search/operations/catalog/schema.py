@@ -3,6 +3,7 @@
 from copy import deepcopy
 
 from search.catalog.embedding import DIMENSIONS
+from search.catalog import spatial
 from search.operations.shared import private_io
 from search.planning import index_filters as filters
 
@@ -127,6 +128,9 @@ def index_definition():
         "minhash_analyzer": "minhash_analyzer",
     }
     properties.update(filters.mapping()["properties"])
+    properties[spatial.FIELD] = {"type": "geo_shape"}
+    properties[spatial.PROVENANCE] = {"type": "keyword"}
+    properties[spatial.TOWNSHIPS] = {"type": "keyword"}
     properties.update(
         resource_context={"type": "object", "enabled": False},
         depositar_embedding_reused={"type": "boolean", "index": False},

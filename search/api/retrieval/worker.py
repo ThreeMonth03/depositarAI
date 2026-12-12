@@ -13,6 +13,7 @@ from ..shared.catalog import sealed_bundle
 from ..shared.config import Settings
 from ..worker import run as api_run
 from .results import MAX_RETRIEVED
+from .index import area_members, place_state
 
 
 class RetrievalBackend(LocalBackend):
@@ -40,11 +41,19 @@ def run(operation, payload, settings):
         if "bbox" in conditions:
             raise ValueError("spatial filtering is not enabled")
         bundle = sealed_bundle(settings)
+        area = (
+            area_members(settings, conditions["place"])
+            if "place" in conditions
+            else None
+        )
         parts = {
             k: classify_parts(
                 project(metadata),
                 conditions,
                 declared=declared_added_formats(metadata),
+                place_state=place_state(k, metadata, area)
+                if area is not None
+                else None,
             )
             for k in ids
             for metadata in (bundle.condition_metadata[k],)

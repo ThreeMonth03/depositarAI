@@ -185,6 +185,7 @@ class StageTrace:
         self.rerank_calls = []
         self.status = dict.fromkeys(TURN_STAGES, "skipped")
         self.first_recall_failure = None
+        self.supplemental_failures = 0
         self.recall = {"bm25": {}, "vector": {}}
         self.index_filter = {}
         self.rrf = []
@@ -203,6 +204,10 @@ class StageTrace:
             self.status[name] = "failed"
             if self.first_recall_failure is None:
                 self.first_recall_failure = name
+
+    def supplemental_recall_failed(self):
+        with self.lock:
+            self.supplemental_failures += 1
 
     def recalled(self, name, form, hits, count):
         candidates = [_candidate(*hit) for hit in hits[:20]]
@@ -268,10 +273,16 @@ class StageTrace:
 
     def turn_data(self):
         with self.lock:
+            failures = self.supplemental_failures
             return deepcopy(
                 {
                     "status": self.status,
                     "first_recall_failure": self.first_recall_failure,
+                    **(
+                        {"supplemental_recall_failures": failures}
+                        if failures
+                        else {}
+                    ),
                     **{
                         name: [forms[key] for key in sorted(forms)]
                         for name, forms in self.recall.items()

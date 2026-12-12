@@ -22,6 +22,7 @@ import time
 import urllib.error
 import uuid
 
+from search.catalog import spatial
 from search.catalog.build import (
     builder,
     normalize,
@@ -204,6 +205,22 @@ def _baseline(value):
     )
 
 
+def _changed_fields(before, after, identifier, a, b):
+    fields = {
+        key
+        for key in a.keys() | b.keys()
+        if key not in {"depositar_bundle_id", "depositar_document_sha256"}
+        and a.get(key) != b.get(key)
+    }
+    old_extent, new_extent = (
+        bundle.condition_metadata[identifier].get("extent", spatial.UNKNOWN)
+        for bundle in (before, after)
+    )
+    if old_extent != new_extent:
+        fields.add("extent")
+    return sorted(fields)
+
+
 def compare(before, after):
     old = (
         {row["dataset_id"]: row for row in before.documents} if before else {}
@@ -216,20 +233,15 @@ def compare(before, after):
     changed = []
     for identifier in sorted(old.keys() & new.keys()):
         a, b = old[identifier], new[identifier]
-        if a["depositar_document_sha256"] != b["depositar_document_sha256"]:
+        fields = _changed_fields(before, after, identifier, a, b)
+        if (
+            fields
+            or a["depositar_document_sha256"] != b["depositar_document_sha256"]
+        ):
             changed.append(
                 {
                     "dataset_id": identifier,
-                    "fields": sorted(
-                        key
-                        for key in a.keys() | b.keys()
-                        if key
-                        not in {
-                            "depositar_bundle_id",
-                            "depositar_document_sha256",
-                        }
-                        and a.get(key) != b.get(key)
-                    ),
+                    "fields": fields,
                     "before_sha256": a["depositar_document_sha256"],
                     "after_sha256": b["depositar_document_sha256"],
                 }

@@ -32,7 +32,9 @@ def sealed_bundle(settings):
         bundle = _cached.get(key)
         if bundle is None:
             bundle = CatalogBundle.load(
-                path, expected_manifest_sha256=manifest
+                path,
+                expected_manifest_sha256=manifest,
+                verify_membership=False,
             )
             _cached.clear()
             _cached[key] = bundle
@@ -44,6 +46,7 @@ def read_facet_metadata(settings):
     return CatalogBundle.load(
         settings.bundle_path,
         expected_manifest_sha256=settings.manifest_sha256,
+        verify_membership=False,
     ).condition_metadata
 
 

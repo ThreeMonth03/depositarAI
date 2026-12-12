@@ -5,7 +5,7 @@ from itertools import islice
 import os
 import time
 
-from search.catalog import embedding
+from search.catalog import embedding, spatial
 from search.catalog.policy import SHA256_RE
 from search.serialization import strict_json
 from search.catalog.codec import _json_wire_copy
@@ -37,7 +37,14 @@ def _require(valid, code):
 
 def source_fields(bundle, document, digest):
     """Bind document data and projection before any vector is applied."""
+    metadata = bundle.condition_metadata[document["dataset_id"]]
+    extent = metadata.get("extent", spatial.UNKNOWN)
+    shape = extent.get("shape")
+    codes = extent.get("codes")
     return {
+        spatial.PROVENANCE: extent["provenance"],
+        **({spatial.FIELD: _json_wire_copy(shape)} if shape else {}),
+        **({spatial.TOWNSHIPS: list(codes)} if codes else {}),
         **{key: _json_wire_copy(document[key]) for key in DOCUMENT_FIELDS},
         "depositar_bundle_id": bundle.bundle_id,
         "depositar_document_sha256": digest,

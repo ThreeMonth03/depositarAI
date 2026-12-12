@@ -18,6 +18,16 @@ search/catalog/**
 !search/catalog/codec.py
 !search/catalog/embedding.py
 !search/catalog/index_name.py
+!search/catalog/spatial.py
+!search/catalog/regions.py
+!search/catalog/region_data/
+search/catalog/region_data/**
+!search/catalog/region_data/places.tsv
+!search/catalog/geo_data/
+search/catalog/geo_data/**
+!search/catalog/geo_data/boundaries-0.json.gz.b85
+!search/catalog/geo_data/areas.json
+!search/catalog/geo_data/regions.json
 !search/catalog/errors.py
 !search/catalog/formats.py
 !search/catalog/policy.py

@@ -30,6 +30,7 @@ from search.tests.conversation_regressions import (
 from search.api.shared.config import Settings
 from search.api.shared import catalog
 from search.api.conversation.app import create_app
+from search.api.conversation import places as area_planning
 from search.api.conversation import cues, translation
 from search.api.conversation.contract import (
     MESSAGES,
@@ -41,6 +42,7 @@ from search.api.conversation.contract import (
     SearchState,
     TurnPlan,
     TurnRequest,
+    TurnResponse,
     compile_model_plan,
     model_plan_schema,
     required_together,
@@ -6608,6 +6610,194 @@ class ConversationHTTPTests(unittest.TestCase):
         )
         self.assertEqual(
             value["state"]["time"], retrieval["conditions"]["time"]
+        )
+
+    def test_foreign_area_requests_stay_text_only(self):
+        with patch.object(RetrievalEngine, "supports_place", True):
+            for query, topic, label in (
+                ("找日本北部的水文資料", "日本北部水文", "地區篩選"),
+                ("想找北部（日本）的降雨", "日本北部降雨", "地區篩選"),
+                ("找北部的日本降雨", "日本北部降雨", "地區篩選"),
+                ("找北部的德國降雨資料", "德國北部降雨", "地區篩選"),
+                ("找花蓮北部的雨量", "花蓮北部雨量", "地區篩選"),
+                ("查東京附近的河川水文", "東京河川水文", "附近或距離篩選"),
+            ):
+                with self.subTest(query=query):
+                    self.backend.calls.clear()
+                    self.backend.plan = {**PLAN, "topic": topic}
+                    value = self.send(query=query).json()
+                    self.assertEqual("ok", value["status"])
+                    self.assertNotIn("place", value["state"])
+                    self.assertIn(f"未套用的條件：{label}。", value["notices"])
+                    call = next(
+                        p
+                        for op, p, _ in self.backend.calls
+                        if op == "retrieve"
+                    )
+                    self.assertEqual(topic, call["query"])
+                    self.assertNotIn("place", call["conditions"])
+
+    def test_taiwan_qualifier_wins_over_foreign_species_name(self):
+        self.backend.plan = {**PLAN, "topic": "德國蟑螂觀測"}
+        with patch.object(RetrievalEngine, "supports_place", True):
+            for taiwan in ("台灣", "臺灣", "台湾"):
+                with self.subTest(taiwan=taiwan):
+                    value = self.send(
+                        query=f"找{taiwan}北部的德國蟑螂觀測資料"
+                    ).json()
+                    self.assertEqual("ok", value["status"])
+                    self.assertEqual(
+                        "region:北部",
+                        value["search"]["applied_conditions"]["place"],
+                    )
+
+    def test_taiwan_area_is_applied_reported_and_ranked_first(self):
+        with patch.object(RetrievalEngine, "supports_place", True):
+            value = self.send(query="查台灣北部的潮汐觀測").json()
+        self.assertEqual("ok", value["status"])
+        self.assertEqual("region:北部", value["state"]["place"])
+        self.assertEqual(
+            "region:北部", value["search"]["applied_conditions"]["place"]
+        )
+        self.assertIn("宜蘭縣", value["notices"][0])
+        states = [
+            card["condition_parts"]["place"]
+            for card in value["search"]["cards"]
+        ]
+        self.assertIn("unknown", states)
+        self.assertEqual(sorted(states), states)
+        call = next(p for op, p, _ in self.backend.calls if op == "retrieve")
+        self.assertEqual("region:北部", call["conditions"]["place"])
+
+    def test_a_year_and_a_region_reach_retrieval(self):
+        self.backend.plan = {**PLAN, "topic": "空氣品質"}
+        with patch.object(RetrievalEngine, "supports_place", True):
+            reply = self.send(query="找2024年北部的空氣品質資料")
+        self.assertEqual(200, reply.status_code, reply.text)
+        applied = reply.json()["search"]["applied_conditions"]
+        self.assertEqual("region:北部", applied["place"])
+        self.assertEqual("2024-01-01", applied["time"]["start"])
+        self.assertEqual("2024-12-31", applied["time"]["end"])
+
+    def test_a_region_and_a_pdf_exclusion_reach_retrieval(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "潮汐",
+            "formats": {"include": "keep", "exclude": ["PDF"]},
+        }
+        with patch.object(RetrievalEngine, "supports_place", True):
+            for comma in ("", "，"):
+                with self.subTest(comma=comma):
+                    reply = self.send(query=f"找北部的潮汐資料{comma}不要 PDF")
+                    self.assertEqual(200, reply.status_code, reply.text)
+                    expected = {
+                        "place": "region:北部",
+                        "formats": format_state(exclude=["PDF"]),
+                    }
+                    value = reply.json()
+                    applied = value["search"]["applied_conditions"]
+                    retrieval = next(
+                        p
+                        for op, p, _ in reversed(self.backend.calls)
+                        if op == "retrieve"
+                    )
+                    for key, condition in expected.items():
+                        self.assertEqual(condition, applied[key])
+                        self.assertEqual(
+                            condition, retrieval["conditions"][key]
+                        )
+
+    def test_area_keeps_relevance_and_schedules_overview(self):
+        from search.web.sessions import Session
+        from search.web.turn import _commit
+
+        call = self.backend.call
+
+        async def scored(operation, payload, timeout):
+            if operation == "rerank":
+                return rank_scores([2.0] * len(payload["passages"]))
+            return await call(operation, payload, timeout)
+
+        self.backend.plan = {**PLAN, "topic": "潮汐"}
+        with (
+            patch.object(RetrievalEngine, "supports_place", True),
+            patch.object(self.backend, "call", scored),
+        ):
+            for query in ("找潮汐", "找北部的潮汐"):
+                with self.subTest(query=query):
+                    result = TurnResponse.model_validate(
+                        self.send(query=query).json()
+                    )
+                    self.assertEqual(5, result.search.relevant_count)
+                    session = Session(expires=0)
+                    _commit(session, result, query)
+                    self.assertEqual(
+                        [card.dataset_id for card in result.search.cards],
+                        session.overview.dataset_ids,
+                    )
+
+    def test_legacy_and_ambiguous_town_names_in_a_turn(self):
+        with patch.object(RetrievalEngine, "supports_place", True):
+            reply = self.send(query="台南市安平區附近的潮汐")
+            self.assertEqual(200, reply.status_code, reply.text)
+            self.assertEqual("near:67000360", reply.json()["state"]["place"])
+            reply = self.send(query="台灣新竹附近的河川")
+            self.assertEqual(200, reply.status_code, reply.text)
+            value = reply.json()
+            self.assertEqual("clarification_required", value["status"])
+            self.assertIn("新竹市", value["message"])
+            self.assertIn("新竹縣", value["message"])
+
+    def test_invalid_coordinate_radius_asks_before_retrieval(self):
+        with patch.object(RetrievalEngine, "supports_place", True):
+            for radius in ("-3 公里", "0.0001 公尺", "-.5 公里"):
+                with self.subTest(radius=radius):
+                    reply = self.send(
+                        query=f"座標 (25.05, 121.5) 半徑 {radius}的潮汐"
+                    )
+                    self.assertEqual(200, reply.status_code, reply.text)
+                    self.assertEqual("invalid_radius", reply.json()["reason"])
+                    self.assertEqual(
+                        "clarification_required", reply.json()["status"]
+                    )
+
+    def test_coordinate_radius_is_capped_and_reported(self):
+        with patch.object(RetrievalEngine, "supports_place", True):
+            reply = self.send(query="座標 (25.05, 121.5) 半徑 500 公里的潮汐")
+        self.assertEqual(200, reply.status_code, reply.text)
+        value = reply.json()
+        self.assertEqual(
+            "radius:121.5000000,25.0500000,50.000000",
+            value["search"]["applied_conditions"]["place"],
+        )
+        self.assertIn("搜尋上限為 50 公里", value["notices"][0])
+        self.assertEqual(
+            ("radius:121.5000000,25.0500000,0.500000", None, ()),
+            area_planning.resolve_area("座標 (25.05, 121.5) 半徑 +.5 公里"),
+        )
+
+    def test_nearby_resolution_uses_one_area_and_preserves_ambiguity(self):
+        for query in (
+            "想查淡水區附近的河川資料",
+            "找新北市淡水區周邊的河川資料",
+            "搜尋淡水區一帶的河川資料",
+        ):
+            self.assertEqual(
+                ("near:65000100", None, ()), area_planning.resolve_area(query)
+            )
+        pending = "找中正區附近的道路資料"
+        key, _, options = area_planning.resolve_area(pending)
+        self.assertIsNone(key)
+        self.assertEqual({"63000050", "10017010"}, set(options))
+        self.assertEqual(
+            ("near:10017010", None, ()),
+            area_planning.resolve_area("基隆市中正區", pending),
+        )
+        self.assertEqual(
+            ("radius:121.5000000,25.0500000,3.000000", None, ()),
+            area_planning.resolve_area(
+                "找座標 (25.05, 121.5) 三公里內的測站資料"
+            ),
         )
 
     def test_distance_wording_is_omitted_from_planning_and_search(self):

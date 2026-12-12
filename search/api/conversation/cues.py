@@ -280,7 +280,9 @@ _TITLE_OR_QUOTE = re.compile(
     rf'({BOOK_TITLE.pattern}|「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*"'
     r"|‘.*?’(?![a-zA-Z0-9])|(?<![a-zA-Z0-9])'.*?'(?![a-zA-Z0-9]))"
 )
-_DISTANCE_NUMBER = r"[0-9]+(?:\.[0-9]+)?|[零〇一二兩两三四五六七八九十百千]+"
+_DISTANCE_NUMBER = (
+    r"[+−-]?\s*(?:\d*\.\d+|\d+|[零〇一二兩两三四五六七八九十百千]+)"
+)
 _DISTANCE_AMOUNT = rf"(?:{_DISTANCE_NUMBER})\s*(?:公里|公尺)"
 _COORDINATE = r"[+-]?[0-9]{1,3}(?:\.[0-9]+)?"
 _DECIMAL_COORDINATE = r"[+-]?[0-9]{1,3}\.[0-9]+"

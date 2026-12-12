@@ -10,6 +10,7 @@ changes.
 """
 
 from functools import partial
+import re
 from typing import Literal, get_args
 
 from search.catalog.policy import CATALOG_FIELDS
@@ -43,7 +44,22 @@ ADDED_FORMATS = get_args(AddedFormatName)
 FORMATS: tuple[FormatName, ...] = (*INDEX_FORMATS, *ADDED_FORMATS)
 
 
+PLACE_KEY = (
+    r"^(?:region:(?:北部|中部|南部|東部|離島)|near:[0-9]{5}(?:[0-9]{3})?"
+    r"|radius:[0-9]{1,3}\.[0-9]{7},[0-9]{1,2}\.[0-9]{7},"
+    r"[0-9]{1,3}\.[0-9]{6})$"
+)
+
+
 def validate_conditions(conditions):
+    if isinstance(conditions, dict) and "place" in conditions:
+        place = conditions["place"]
+        if not isinstance(place, str) or not re.fullmatch(PLACE_KEY, place):
+            raise ValueError("invalid place condition")
+        validated = validate_conditions(
+            {key: value for key, value in conditions.items() if key != "place"}
+        )
+        return {**validated, "place": place}
     if not isinstance(conditions, dict) or "formats" not in conditions:
         return _validate_index_conditions(conditions)
     validated = _validate_index_conditions(
@@ -201,10 +217,14 @@ def compile_filters(conditions, *, declared_urls=None):
     }
 
 
-def classify_parts(meta, conditions, *, declared=()):
+def classify_parts(meta, conditions, *, declared=(), place_state=None):
     """Per-condition states: imperative, independent of the filter AST."""
     query = validate_conditions(conditions)
     parts = {}
+    if "place" in query:
+        if place_state not in ("match", "outside", "unknown"):
+            raise ValueError("missing spatial classification")
+        parts["place"] = place_state
     if "time" in query:
         parts["time"] = _time_state(meta, *query["time"])
     if "bbox" in query:
@@ -226,8 +246,10 @@ def classify_parts(meta, conditions, *, declared=()):
     return parts
 
 
-def classify(meta, conditions, *, declared=()):
+def classify(meta, conditions, *, declared=(), place_state=None):
     """Reference dataset state for all conditions combined."""
     return combine(
-        classify_parts(meta, conditions, declared=declared).values()
+        classify_parts(
+            meta, conditions, declared=declared, place_state=place_state
+        ).values()
     )

@@ -13,6 +13,7 @@ from search.catalog.policy import (
 )
 from search.catalog.query import normalize_query
 from search.eligibility import MAX_DATASETS
+from search.catalog import spatial
 from search.planning.index_filters import (
     FIELD,
     FIELDS,
@@ -130,6 +131,8 @@ def retrieval_query(
     vector=None,
     withdrawn_urls=(),
     declared_urls=None,
+    area_filter=None,
+    in_area_only=False,
 ):
     """Both lexical and nested ANN paths enforce the SAME bounded filter.
 
@@ -149,6 +152,20 @@ def retrieval_query(
             ]
         }
     }
+    if area_filter is not None:
+        filt["bool"]["filter"].append(
+            area_filter
+            if in_area_only
+            else {
+                "bool": {
+                    "should": [
+                        area_filter,
+                        {"term": {spatial.PROVENANCE: "unknown"}},
+                    ],
+                    "minimum_should_match": 1,
+                }
+            }
+        )
     if withdrawn_urls:
         filt["bool"]["must_not"] = [withdrawn_filter(list(withdrawn_urls))]
     if branch == "lexical":

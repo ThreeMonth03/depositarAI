@@ -245,7 +245,7 @@ def public_conditions(plan):
         }
         if interval
         else None,
-        "place": None,
+        "place": plan.get("place"),
         "formats": plan["formats"],
         "extensions": plan["extensions"],
         **{name: plan[name] for name in CATALOG_FIELDS if name in plan},
@@ -333,7 +333,7 @@ def executable_conditions(parsed):
         conditions["time"] = {
             key: parsed["time"][key] for key in ("start", "end")
         }
-    for name in ("formats", "extensions", *CATALOG_FIELDS):
+    for name in ("place", "formats", "extensions", *CATALOG_FIELDS):
         if parsed.get(name) is not None:
             conditions[name] = parsed[name]
     validate_conditions(conditions)
@@ -491,6 +491,11 @@ class RetrievalEngine:
             read.set_result(catalog.read_facet_metadata(self.settings))
         except Exception as error:
             read.set_exception(error)
+
+    @property
+    def supports_place(self):
+        metadata = self._facet_metadata
+        return bool(metadata and "extent" in next(iter(metadata.values())))
 
     def candidate_limit(self, request):
         """Return how many candidates a search keeps and reports."""
@@ -812,8 +817,15 @@ class RetrievalEngine:
         Without a ranking these are the first in fused order, as when no
         more were retrieved (see retrieval_limit).
         """
+        rows = found.rows
+        parts = result.get("_condition_parts", {})
+        if request.conditions.place:
+            rows = sorted(
+                rows,
+                key=lambda row: parts[row["dataset_id"]]["place"] != "match",
+            )
         found = ValidatedSearch(
-            found.rows[: self.candidate_limit(request)], found.query_sha256
+            tuple(rows[: self.candidate_limit(request)]), found.query_sha256
         )
         result["candidate_count"] = len(found.rows)
         states = result.get("_condition_states")
@@ -973,6 +985,7 @@ class RetrievalEngine:
     def render_cards(self, request, result, found):
         states = result.get("_condition_states", {})
         relevant = result.get("_relevant")
+        parts = result.get("_condition_parts", {})
 
         def weak(row):
             return relevant is not None and row["dataset_id"] not in relevant
@@ -984,6 +997,7 @@ class RetrievalEngine:
             found.rows,
             key=lambda row: (
                 weak(row),
+                parts.get(row["dataset_id"], {}).get("place") == "unknown",
                 states.get(row["dataset_id"]) == "unknown",
             ),
         )[: request.top_k]

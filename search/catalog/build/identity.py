@@ -3,6 +3,8 @@
 import hashlib
 from pathlib import Path
 
+from search.catalog.spatial import TABLE_FILES
+
 from . import codec, policy
 
 
@@ -17,8 +19,10 @@ SOURCE_FILES = tuple(
             "search/catalog/build/__main__.py",
             "search/catalog/build/policy.py",
             "search/catalog/build/normalize.py",
-            "search/catalog/build/regions.py",
-            "search/catalog/build/region_data/places.tsv",
+            "search/catalog/regions.py",
+            "search/catalog/region_data/places.tsv",
+            "search/catalog/spatial.py",
+            *TABLE_FILES,
             "search/catalog/build/codec.py",
             "search/catalog/build/storage.py",
             "search/catalog/build/snapshot.py",
