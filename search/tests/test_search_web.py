@@ -473,6 +473,37 @@ class WebHTTPTests(unittest.TestCase):
             value["notices"],
         )
 
+    def test_file_row_reply_keeps_the_last_successful_search_in_session(self):
+        backend = ConversationFixture()
+        engine = ConversationEngine(
+            Settings(
+                "a" * 40, "b" * 64, Path("/catalog"), Path("/unused"), True, 20
+            ),
+            backend,
+        )
+
+        async def run(payload, *_keys):
+            return await engine.turn(
+                TurnRequest.model_validate(payload), "test"
+            )
+
+        with patch.object(self.upstream, "turn", side_effect=run):
+            first = self.turn(query="找海流觀測資料").json()["result"]
+            previous_search = self.store.get(self.token).retrieval_text
+            backend.calls.clear()
+            second = self.turn(query="顯示這份 CSV 的 30 到 40 列", version=1)
+        self.assertEqual(200, second.status_code, second.text)
+        value = second.json()["result"]
+        self.assertEqual(first["state"], value["state"])
+        self.assertEqual(
+            MESSAGES["file_contents_unavailable"], value["followup_notice"]
+        )
+        self.assertIsNone(value["search"])
+        self.assertEqual(["scope"], [op for op, *_ in backend.calls])
+        session = self.store.get(self.token)
+        self.assertTrue(session.has_previous_results)
+        self.assertEqual(previous_search, session.retrieval_text)
+
     def test_repeated_search_overview_uses_the_committed_topic(self):
         from search.tests.web_fixture import Backend
 

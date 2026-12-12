@@ -48,6 +48,23 @@ _VALUE_QUESTION = re.compile(
     re.IGNORECASE,
 )
 
+_RESERVOIR = r"[\u3400-\u9fff]{2,8}?水[庫库]"
+_RESERVOIR_COMPARISON = re.compile(
+    rf"^(?:[請请][問问]?\s*)?({_RESERVOIR})\s*"
+    r"(?:的?[^,.;!?。]{1,24}?(?:還是|还是)|和|跟|與|与|或|、)\s*"
+    rf"({_RESERVOIR})"
+)
+_FILE_ROWS = re.compile(
+    r"^(?:[請请]\s*)?(?:[給给]我|(?:[幫帮]我\s*)?(?:列出|[顯显]示|擷取))"
+    r"\s*(?=[^,.;!?。]*(?:[這这那]份|[檔档]案|\bCSV\b))"
+    r"[^,.;!?。]{0,80}?(?:第\s*)?\d+\s*[列行]?\s*(?:到|至|[-–~])"
+    r"\s*(?:第\s*)?\d+\s*[列行]"
+    r"|^(?:please\s+)?(?:show(?: me)?|give me|extract)\s+"
+    r"rows\s+\d+\s*(?:to|through|[-–])\s*\d+\s+"
+    r"(?:from|of|in)\s+(?:this|that|the)\s+(?:csv|file|dataset)\b",
+    re.IGNORECASE,
+)
+
 _SCHOOL_GRADE = re.compile(rf"{NUMBER_WORD}\s*年\s*[級级]")
 
 # Chinese text has no word boundary, so an extension ends at the first
@@ -525,6 +542,49 @@ def waives_time(reply):
     clauses = [part for part in re.split(r"[,.。、;!?~～]+", text) if part]
     return bool(clauses) and all(
         _WAIVER_CLAUSE.fullmatch(clause) for clause in clauses
+    )
+
+
+def latest_reply(text):
+    """Recognize a closed reply asking for the newest data."""
+    return waives_time(text) and bool(
+        re.search(r"最新|\blatest\b|\bmost\s+recent\b", text, re.I)
+    )
+
+
+def prefers_latest(text):
+    """Recognize an explicit request to rank the newest data first."""
+    text = _without_quoted_text(_normalized(text)).strip()
+    return latest_reply(text) or bool(
+        re.match(
+            rf"^(?:[請请]|[幫帮]我|想|要|\s)*(?:{_SEARCH_VERB})?\s*"
+            r"(?:最新(?:的)?|(?:the\s+)?latest\s+)",
+            text,
+            re.I,
+        )
+    )
+
+
+def comparison_reservoirs(text):
+    """Read the two named reservoirs in a direct value comparison."""
+    text = _without_quoted_text(_normalized(text))
+    match = _RESERVOIR_COMPARISON.match(text)
+    if match and _VALUE_QUESTION.search(text) and match[1] != match[2]:
+        return match.groups()
+    return ()
+
+
+def asks_direct_value(text):
+    """Recognize a value request outside titles and approximate counts."""
+    text = _without_quoted_text(_normalized(text))
+    return bool(_VALUE_QUESTION.search(re.sub(r"好[幾几]", " ", text)))
+
+
+def requests_file_rows(text):
+    """Recognize a direct request to return a range of file rows."""
+    text = _without_quoted_text(_normalized(text)).strip()
+    return bool(
+        _FILE_ROWS.match(text) and not _EXPLICIT_FOLLOWUP_SEARCH.search(text)
     )
 
 

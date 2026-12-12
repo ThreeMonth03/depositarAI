@@ -4340,9 +4340,15 @@ class ConversationHTTPTests(unittest.TestCase):
                     ("氣象", None),
                     (value["state"]["topic"], value["state"]["time"]),
                 )
-                self.assertEqual(
-                    [MESSAGES["time_unapplied"]], value["notices"]
-                )
+                if cues.latest_reply(reply):
+                    self.assertEqual([], value["notices"])
+                    self.assertEqual(
+                        MESSAGES["recency_order"], value["followup_notice"]
+                    )
+                else:
+                    self.assertEqual(
+                        [MESSAGES["time_unapplied"]], value["notices"]
+                    )
                 self.assertEqual("clear", value["plan"]["time_op"])
                 # Decided before the scope gate; the planner sees only the
                 # fixed phrase and the pending subject.
@@ -6869,9 +6875,15 @@ class ConversationHTTPTests(unittest.TestCase):
                 self.assertNotIn(
                     "time", value["search"]["applied_conditions"] or {}
                 )
-                self.assertEqual(
-                    [MESSAGES["time_unapplied"]], value["notices"]
-                )
+                if cues.latest_reply(query):
+                    self.assertEqual([], value["notices"])
+                    self.assertEqual(
+                        MESSAGES["recency_order"], value["followup_notice"]
+                    )
+                else:
+                    self.assertEqual(
+                        [MESSAGES["time_unapplied"]], value["notices"]
+                    )
 
     def test_followup_can_supply_a_range_after_unbounded_search(self):
         self.backend.plan = {**PLAN, "topic": "氣象資料"}

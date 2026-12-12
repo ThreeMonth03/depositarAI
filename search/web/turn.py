@@ -53,9 +53,10 @@ def _commit(session, result, query):
     session.overview, session.overview_version = None, None
     session.overview_trace = None
     search = result.search
-    session.has_previous_results = (
-        result.status == "ok" and search is not None and bool(search.cards)
-    )
+    if result.reason != "file_contents_unavailable":
+        session.has_previous_results = (
+            result.status == "ok" and search is not None and bool(search.cards)
+        )
     if result.status == "ok" and search is not None and search.relevant_count:
         session.overview = _overview_request(search, query)
         session.overview_version = session.version
