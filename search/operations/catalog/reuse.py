@@ -186,14 +186,15 @@ def _discard_temporaries(root):
         os.close(descriptor)
 
 
-def _direct_profile(ollama):
+def _direct_profile(compose):
+    ollama = compose["services"]["ollama-embedding"]
     environment = ollama["environment"]
     legacy = environment.get("DEPOSITAR_EMBEDDING_MODEL") == LEGACY_MODEL
     return {
         "schema_version": 2,
         "model": LEGACY_MODEL if legacy else embedding.MODEL,
         "model_manifest_sha256": (
-            LEGACY_MANIFEST if legacy else embedding.MODEL_DIGEST
+            LEGACY_MANIFEST if legacy else embedding.catalog_manifest(compose)
         ),
         "dimensions": embedding.DIMENSIONS,
         "native_chunk_profile": chunks.PROFILE,
@@ -265,7 +266,7 @@ def _compatible_profile(target, donor):
 def _profile(context):
     services = context["compose"]["services"]
     if "fess-search" not in services:
-        return _direct_profile(services["ollama-embedding"])
+        return _direct_profile(context["compose"])
     fess, ollama = services["fess-search"], services["ollama-embedding"]
     return {
         "schema_version": 1,
@@ -338,7 +339,7 @@ def _source_profile(root, plan, manifest):
             and completion["vectors_sha256"] == manifest["vectors_sha256"]
             and completion["profile"]
             == manifest["profile"]
-            == _direct_profile(compose["services"]["ollama-embedding"])
+            == _direct_profile(compose)
         )
         return
     recipe, recipe_sha = _read(root / "vector-operations/recipe.json")

@@ -114,7 +114,7 @@ class IndexClient:
         tags = self.json_request(
             self.embedding_transport, self.embedding_origin + "/api/tags"
         )
-        embedding.verify_model(tags)
+        embedding.verify_model(tags, os.environ.get(embedding.API_MANIFEST))
         prompts = [
             embedding.QUERY_PREFIX + normalize_query(query)
             for query in queries

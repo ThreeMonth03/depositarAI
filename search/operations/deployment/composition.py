@@ -708,6 +708,7 @@ def render_composition(
         _path(path)
     from search.catalog import embedding
 
+    embedding_manifest = embedding.configured_manifest(config)
     inference = _inference(
         config,
         source_revision,
@@ -746,6 +747,7 @@ def render_composition(
                 "SEARCH_API_RERANK_ENABLED": "1",
                 "SEARCH_API_RERANK_CANDIDATES": "20",
                 "NVIDIA_VISIBLE_DEVICES": "void",
+                **embedding.api_environment(embedding_manifest),
             },
             "volumes": [
                 _mount(catalog_plan["bundle_path"], bundle_target),
@@ -822,7 +824,7 @@ def render_composition(
             generated_answers=False,
             embedding={
                 "model": embedding.MODEL,
-                "manifest_sha256": embedding.MODEL_DIGEST,
+                "manifest_sha256": embedding_manifest,
                 "dimensions": embedding.DIMENSIONS,
             },
         ),

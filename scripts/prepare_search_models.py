@@ -392,15 +392,21 @@ def _fetch_blob(root, relative, model, item, open_blob):
             time.sleep(min(attempt, _remaining(deadline)))
 
 
-def import_embedding(source, destination):
+def import_embedding(source, destination, *, c1=False):
     """Stage the local Q8_0 GGUF under the pinned Ollama model identity."""
     model, expected = embedding.MODEL, embedding.MODEL_DIGEST
     pins = PINNED_MANIFESTS / _model_path(model)
-    raw = verified_bytes(pins.with_suffix(".json"), expected)
+    pin_file = pins.with_suffix(".json")
+    weights_digest = embedding.WEIGHTS_DIGEST
+    if c1:
+        pin_file = pins.with_name("270m-q8-c1.json")
+        expected = embedding.C1_MODEL_DIGEST
+        weights_digest = embedding.C1_WEIGHTS_DIGEST
+    raw = verified_bytes(pin_file, expected)
     manifest = {"sha256": expected, "bytes": len(raw)}
     blobs = dict(_blob_records(raw))
     config, weights, params = blobs
-    if weights != "blobs/sha256-" + embedding.WEIGHTS_DIGEST:
+    if weights != "blobs/sha256-" + weights_digest:
         raise ValueError("embedding weights pin mismatch")
     sources = {
         config: pins.parent / "config.json",
@@ -595,7 +601,9 @@ def main():
     parser.add_argument("action", choices=("fetch", "copy", "verify"))
     parser.add_argument("--source", type=Path)
     parser.add_argument("--destination", required=True, type=Path)
-    parser.add_argument("--model-set", choices=("api", "embedding"))
+    parser.add_argument(
+        "--model-set", choices=("api", "embedding", "embedding-c1")
+    )
     args = parser.parse_args()
     if args.model_set is not None and args.action != "fetch":
         parser.error("--model-set is only for fetch")
@@ -604,14 +612,18 @@ def main():
             parser.error("copy requires --source")
         receipt = prepare(args.source, args.destination)
     elif args.action == "fetch":
-        embed = args.model_set == "embedding"
+        embed = args.model_set in {"embedding", "embedding-c1"}
         if embed and args.source is None:
             parser.error("--model-set embedding requires --source LOCAL_GGUF")
         if not embed and args.source is not None:
             parser.error("API model fetch uses the checked-in manifests")
         try:
             receipt = (
-                import_embedding(args.source, args.destination)
+                import_embedding(
+                    args.source,
+                    args.destination,
+                    c1=args.model_set == "embedding-c1",
+                )
                 if embed
                 else fetch(args.destination)
             )

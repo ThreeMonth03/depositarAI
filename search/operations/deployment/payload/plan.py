@@ -160,6 +160,14 @@ def embedding_pins(files):
     )
     if files.get(granite_manifest, {}).get("sha256") == GRANITE_MODEL_DIGEST:
         return {GRANITE_MODEL: GRANITE_MODEL_DIGEST}
+    gemma_manifest, _ = prepare_search_models.embedding_manifest_paths(
+        embedding.MODEL
+    )
+    if (
+        files.get(gemma_manifest, {}).get("sha256")
+        == embedding.C1_MODEL_DIGEST
+    ):
+        return {embedding.MODEL: embedding.C1_MODEL_DIGEST}
     return {embedding.MODEL: embedding.MODEL_DIGEST}
 
 

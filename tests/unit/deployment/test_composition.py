@@ -10,7 +10,12 @@ import unittest
 from unittest import mock
 
 from search.catalog import embedding
-from search.operations.config import GPUConfig, ProductConfig
+from search.operations.config import (
+    GPUConfig,
+    ModelDigests,
+    ProductConfig,
+    model_volume_name,
+)
 from search.operations.deployment.gpu import snapshot as gpu_snapshot
 from search.operations.deployment.composition import (
     LOOPBACK_PORT,
@@ -107,6 +112,26 @@ class CompositionTests(unittest.TestCase):
         self.assertEqual(2, self.config.to_dict()["schema_version"])
         self.assertEqual(
             "docker-volume", self.config.to_dict()["catalog_storage"]
+        )
+
+    def test_c1_volume_pins_query_embedding_to_c1(self):
+        digests = ModelDigests(
+            api="a" * 64, embedding=embedding.C1_TREE_DIGEST, reranker="b" * 64
+        )
+        config = replace(
+            self.config,
+            api_model_root=None,
+            embedding_model_root=None,
+            reranker_model_root=None,
+            model_digests=digests,
+            model_volume=model_volume_name(digests),
+        )
+        release = self.render(config=config)["release"]
+        pin = release["x-depositar-plan"]["embedding"]
+        self.assertEqual(embedding.C1_MODEL_DIGEST, pin["manifest_sha256"])
+        api = release["services"]["conversation-api"]["environment"]
+        self.assertEqual(
+            embedding.C1_MODEL_DIGEST, api[embedding.API_MANIFEST]
         )
 
     def test_notice_directory_is_bound_read_only_to_the_managed_website(self):

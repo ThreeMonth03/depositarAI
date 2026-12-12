@@ -24,6 +24,7 @@ import sys
 import tempfile
 import time
 
+from search.catalog import embedding
 from search.operations import config as product_config, lifecycle
 from search.operations.deployment import composition
 from search.operations.deployment.images import build as image_build
@@ -453,7 +454,12 @@ class Session:
         )
         release_controller._same(policy, record["policy"])
         release_controller._same(
-            catalog.query_profile(source),
+            catalog.query_profile(
+                source,
+                manifest=self.query_context.get("compose", {}).get(
+                    embedding.CATALOG_MANIFEST
+                ),
+            ),
             self.query_context["query_profile"],
             "shared_backend_catalog_query_profile_changed",
         )
