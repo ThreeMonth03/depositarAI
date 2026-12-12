@@ -30,7 +30,7 @@ from search.transport.http import (
 
 
 SCOPE_SYSTEM_PROMPT_SHA256 = (
-    "a7567f66bba62a48835483e21e8426fb217f2d0fb78da54bcc90696924492d35"
+    "dea6ce9be8f7375f52de1e8f4e859d92e3f13f128dc8eb50606612ba26c6601a"
 )
 
 
@@ -98,7 +98,8 @@ _SCOPE_SYSTEM_PROMPT = (
     "Questions asking a value, comparison or calculation from some kind of "
     "data (2024 average rainfall, which reservoir's water is better, "
     "averaging readings) are search, not general knowledge: the system "
-    "lists datasets that may hold the answer.\n"
+    "lists datasets that may hold the answer. "
+    "A stated use (maps for a collage) is context.\n"
     "- out_of_scope: Other tasks: chat, general knowledge, advice, "
     "recommendations (restaurants), creative writing, weather forecasts, "
     "stock-price predictions or investment guarantees, and writing/debugging "
@@ -130,7 +131,8 @@ _SCOPE_RECONSIDERATION_PROMPT = (
     "in any language, even in personal context, report or lesson requests. "
     "Dataset choices are search, as are public records on sensitive "
     "topics. "
-    "Uncertain availability is still search.\n"
+    "Uncertain availability is still search. Finding public data to "
+    "use in a creative project, such as maps for a collage, is search.\n"
     "- out_of_scope: Other tasks include chat, general knowledge without a "
     "data angle, requests for personal advice, recommendations, creative "
     "writing, weather or price forecasts, "

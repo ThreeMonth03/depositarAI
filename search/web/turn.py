@@ -24,6 +24,9 @@ from search.web.upstream import UpstreamError
 
 
 def _commit(session, result, query):
+    if result.reason == "catalog_metadata":
+        session.version += 1
+        return
     if result.status == "ok":
         plan = result.plan
         if (
@@ -53,6 +56,12 @@ def _commit(session, result, query):
     session.overview, session.overview_version = None, None
     session.overview_trace = None
     search = result.search
+    if result.status in {"ok", "degraded"}:
+        session.previous_dataset_ids = (
+            tuple(card.dataset_id for card in search.cards)
+            if search is not None
+            else ()
+        )
     if result.reason != "file_contents_unavailable":
         session.has_previous_results = (
             result.status == "ok" and search is not None and bool(search.cards)
@@ -153,7 +162,8 @@ async def admitted_turn(
             response = problem(503, "upstream_unavailable")
         else:
             _commit(session, result, data.get("query", turn.query))
-            _link_overview(session, snapshot)
+            if result.reason != "catalog_metadata":
+                _link_overview(session, snapshot)
             response = Response(
                 {
                     "version": session.version,

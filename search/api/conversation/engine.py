@@ -28,7 +28,7 @@ from search.planning.predicates import (
 from ..shared.admission import Busy, FairQueue, ScoreSession, Slots
 from ..shared.backend import BackendFailure, observe_stage
 from ..shared.catalog import sealed_bundle
-from . import cues, places
+from . import catalog_answers, cues, places
 from search.catalog import spatial
 from .calendar import (
     calendar_text,
@@ -598,7 +598,9 @@ async def _scope_response(raw, request, call, response):
             ), False
         decision = verdict["decision"]
         if decision == "out_of_scope":
-            if raw.scope_override:
+            if raw.scope_override or (
+                initial_turn and cues.catalog_use_subject(raw.query)
+            ):
                 decision = "search"
             elif catalogue_lookup:
                 continue
@@ -799,6 +801,7 @@ def _planning_inputs(
                 exclude={
                     "state": set(CATALOG_FIELDS),
                     "previous_search": True,
+                    "previous_dataset_ids": True,
                     "scope_override": True,
                     "map_area": True,
                 }
@@ -1400,7 +1403,10 @@ def _cue_plan(request, plan, found, response):
 def _catalogue_plan(request, plan):
     """Recover a closed lookup only after successful scope classification."""
     if plan.reason == "off_topic":
-        if topic := cues.titled_lookup(request.query):
+        if topic := (
+            cues.titled_lookup(request.query)
+            or cues.catalog_use_subject(request.query)
+        ):
             return TurnPlan(
                 action="new_search",
                 topic=topic,
@@ -1460,6 +1466,7 @@ def _model_plan(output, request, request_id, waived, response, calendar):
     plan = _catalogue_plan(request, TurnPlan.model_validate(output))
     plan = _recover_named_condition(plan, request, calendar)
     plan = _topic_switch_plan(plan, request)
+    plan = _historical_plan(plan, request)
     if plan.action in {"reject", "clarify"}:
         message_key = plan.reason
         if plan.reason == "unsupported_condition" and _UPDATE_DATE.search(
@@ -1894,6 +1901,8 @@ def _area_state(request, state, response, supported):
         return state, None
     if is_map_area(state.place):
         return state.model_copy(update={"place": None}), None
+    if request.state.topic and (update := places.area_update(request.query)):
+        return state.model_copy(update={"place": update[1]}), None
     area, omitted, choices = places.resolve_area(
         request.query, request.pending
     )
@@ -2692,6 +2701,58 @@ def _partial_condition_fallback(output, request, scope_search, response):
     return plan, english, calendar, [_other_clause_notice(other)], None
 
 
+def _era_only(request):
+    return (
+        not request.pending
+        and bool(cues.historical_eras(request.query))
+        and not time_wording(without_titles(request.query))
+        and not relative_literals(request.query)
+    )
+
+
+def _historical_plan(plan, request):
+    if not _era_only(request):
+        return plan
+    if plan.reason == "ambiguous_time":
+        return TurnPlan(
+            action="new_search",
+            topic=request.query,
+            time_op="keep",
+            time=None,
+            formats="keep",
+            reason="none",
+        )
+    if plan.time:
+        return plan.model_copy(update={"time_op": "keep", "time": None})
+    return plan
+
+
+def _preserve_search_subject(request, plan):
+    if isinstance(request, ChoiceTurn) or request.pending:
+        return plan
+    query, previous = request.query, request.state.topic
+    topic = plan.topic
+    if previous and (update := places.area_update(query)):
+        topic = places.area_update_topic(query, previous, topic, update)
+        plan = plan.model_copy(update={"action": "refine"})
+    elif previous and (plan.time_op == "set" or plan.formats != "keep"):
+        if updated := cues.updated_object(query, previous):
+            topic = updated
+            plan = plan.model_copy(update={"action": "refine"})
+    current = topic or previous
+    if current:
+        missing = [
+            era
+            for era in cues.historical_eras(query)
+            if era.casefold() not in current.casefold()
+        ]
+        if missing:
+            topic = " ".join((current, *missing))
+    if topic != plan.topic and topic and len(topic) <= MAX_QUERY_CHARS:
+        return _replace_plan_topic(plan, topic)
+    return plan
+
+
 async def _grounded_search(
     checked,
     request,
@@ -2705,6 +2766,7 @@ async def _grounded_search(
     if isinstance(checked, TurnResponse):
         return checked
     plan, notices = checked
+    plan = _preserve_search_subject(request, plan)
     plan = _cue_plan(request, plan, found, response)
     if isinstance(plan, TurnResponse):
         return plan
@@ -2955,7 +3017,7 @@ def _with_file_contents_notice(request, result):
     if (
         not isinstance(request, TurnRequest)
         or not request.state.topic
-        or result.reason == "unsafe"
+        or result.reason in {"unsafe", "catalog_metadata"}
         or cues.requests_code(request.query)
         or not cues.asks_file_contents(request.query)
     ):
@@ -3081,7 +3143,7 @@ def _keeps_explicit_time_for_latest(request):
 
 async def _search_answer(request, result, outside_preferred_area):
     """Expose limitations and apply a requested order to returned cards."""
-    if result.status != "ok":
+    if result.status != "ok" or result.search is None:
         return result
     search = result.search
     notices = list(result.notices)
@@ -3214,6 +3276,7 @@ class ConversationEngine:
         question = (
             None
             if isinstance(request, ConditionEditRequest)
+            or catalog_answers.intent(request)
             else _closed_question(request)
         )
         if question:
@@ -3260,6 +3323,24 @@ class ConversationEngine:
             raise BackendFailure("condition catalog unavailable") from None
         return bundle.condition_values
 
+    async def _catalog_answer(self, request, call, response, translate):
+        scoped, _ = await _scope_response(request, request, call, response)
+        if scoped is not None:
+            return scoped
+        documents, metadata = await asyncio.to_thread(
+            catalog_answers.catalog_records, self.settings
+        )
+        text = await catalog_answers.answer(
+            request, documents, metadata, translate
+        )
+        if text is None:
+            return response(
+                "clarification_required",
+                "請提供要查核的資料集名稱或識別碼。",
+                reason="missing_topic",
+            )
+        return response("ok", text, reason="catalog_metadata")
+
     async def _prepare_turn(
         self, request, request_id, call, response, deadline, limits, session
     ):
@@ -3273,6 +3354,10 @@ class ConversationEngine:
         with observe_stage("planning"):
             if request.state.topic and cues.requests_file_rows(request.query):
                 return await _file_rows_reply(request, call, response)
+            if catalog_answers.intent(request):
+                return await self._catalog_answer(
+                    request, call, response, translate
+                )
             if self.search.supports_place and places.invalid_coordinate_radius(
                 request.query
             ):
@@ -3321,6 +3406,7 @@ class ConversationEngine:
             or _manual_area(request)
             or (request.state.topic and cues.requests_code(request.query))
             or (request.state.topic and cues.requests_file_rows(request.query))
+            or catalog_answers.intent(request)
             or _CLEAR_ALL.fullmatch(request.query)
         ):
             raise busy
@@ -3515,6 +3601,7 @@ class ConversationEngine:
                 raise
             except (
                 BackendFailure,
+                BundleError,
                 # Capacity lost after admission: the turn already ran, so it
                 # must not answer 429, which callers read as never admitted.
                 Busy,

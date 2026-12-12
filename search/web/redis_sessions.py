@@ -14,6 +14,7 @@ from redis.exceptions import RedisError
 from redis.retry import Retry
 
 from search.api.conversation.contract import (
+    DatasetId,
     MAX_FORMAT_VALUES,
     ClarificationOptions,
     ConditionChoice,
@@ -261,6 +262,35 @@ class _Record(_RecordIdentity):
     client: TurnId
     last_attempt: TurnId | None
     snapshot_id: TurnId | None
+
+
+class _PreviousResults(StrictModel):
+    version: int
+    successful: bool
+    dataset_ids: tuple[DatasetId, ...] = Field(max_length=20)
+
+
+def _previous_results(session, raw):
+    if raw == str(session.version).encode():
+        session.has_previous_results = True
+    elif raw and raw.startswith(b"{"):
+        try:
+            previous = _PreviousResults.model_validate_json(raw)
+        except ValueError:
+            return
+        if previous.version == session.version:
+            session.has_previous_results = previous.successful
+            session.previous_dataset_ids = previous.dataset_ids
+
+
+def _encode_previous_results(session):
+    if session.previous_dataset_ids:
+        return _PreviousResults(
+            version=session.version,
+            successful=session.has_previous_results,
+            dataset_ids=session.previous_dataset_ids,
+        ).model_dump_json()
+    return str(session.version) if session.has_previous_results else ""
 
 
 class _TurnMetadata(StrictModel):
@@ -609,9 +639,7 @@ class RedisSessions(Sessions):
         raw, claim, metadata, attempts, extra, generation, previous = record
         session = self._owned(raw, owner)
         _restore_metadata(session, metadata)
-        session.has_previous_results = (
-            previous == str(session.version).encode()
-        )
+        _previous_results(session, previous)
         await self._load_catalog(key, raw, session, extra, generation)
         return raw, session, claim, attempts
 
@@ -793,7 +821,7 @@ class RedisSessions(Sessions):
             generation = generation if catalog_state else ""
             # Bind to the committed version so an older writer can advance
             # the session without either consuming or refreshing this proof.
-            previous = str(value.version) if value.has_previous_results else ""
+            previous = _encode_previous_results(value)
             overview_sources = _encode_overview_sources(value)
             if (
                 len(record)

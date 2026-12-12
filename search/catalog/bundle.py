@@ -1353,6 +1353,12 @@ def _condition_entry(
             "inferred_language": inferred,
             # Validates each resource as a mapping before names are read.
             "resource_evidence": _resource_evidence(corpus, contexts),
+            "resource_names": tuple(
+                (name, fmt)
+                for resource in corpus["resources"]
+                if "@" not in (name := resource["name"])
+                and "@" not in (fmt := resource["format"])
+            ),
             "file_years": file_years(
                 [resource.get("name") for resource in corpus["resources"]],
                 corpus.get("metadata_modified"),

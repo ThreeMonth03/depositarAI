@@ -164,6 +164,7 @@ def _upstream_turn(payload, session, sessions, context):
             map_area=payload.map_area,
             scope_override=payload.search_anyway is not None,
             pending=session.pending,
+            previous_dataset_ids=list(session.previous_dataset_ids),
             previous_search=session.retrieval_text
             if session.has_previous_results
             else None,

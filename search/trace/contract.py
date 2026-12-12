@@ -300,7 +300,14 @@ class TraceEventV3(TraceEvent):
         """A committed turn equals its plan applied to the prior state;
         any other turn leaves the state unchanged."""
         plan = self.execution.plan
-        if self.output.status != "ok":
+        if self.output.reason == "catalog_metadata" and (
+            plan or self.output.search
+        ):
+            raise ValueError("trace_catalog_metadata_has_search")
+        if (
+            self.output.status != "ok"
+            or self.output.reason == "catalog_metadata"
+        ):
             expected = self.state_before
         elif plan is None or plan.action not in {"new_search", "refine"}:
             raise ValueError("trace_plan_missing")
