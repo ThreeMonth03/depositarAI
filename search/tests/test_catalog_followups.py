@@ -71,6 +71,7 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         ):
             return await self.engine.turn(request, "test")
 
+    @patch("search.api.retrieval.engine.RetrievalEngine.supports_place", True)
     async def test_catalog_fields_answer_without_search_or_condition_edits(
         self,
     ):
@@ -81,6 +82,10 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         cases = (
             ("Is this dataset a report or a shapefile?", "Field atlas (PDF)"),
             ("Does this file list coordinates?", "station_coordinates (CSV)"),
+            (
+                "Does this file list coordinates for nearby gauges?",
+                "station_coordinates (CSV)",
+            ),
             (
                 "Does this dataset cover the whole 1985–2020 period?",
                 "samples three surveys",
@@ -217,6 +222,12 @@ class SearchSubjectTests(unittest.IsolatedAsyncioTestCase):
                 "埤頭 農業",
                 "鹿港鎮",
                 "清代街屋",
+            ),
+            (
+                "改成鹿港鎮，同一帶也找地圖",
+                "旗津港 舊航圖",
+                "鹿港鎮",
+                "舊航圖",
             ),
         ):
             with self.subTest(query=query):

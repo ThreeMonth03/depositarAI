@@ -1890,6 +1890,27 @@ def _manual_area(request):
     return None
 
 
+_ASK_FOR_PLACE = "你想找哪個地點附近的資料？請提供地名。"
+
+
+def _turn_area(request):
+    if request.state.topic and (update := places.area_update(request.query)):
+        return update[1], None, ()
+    return places.resolve_area(
+        request.query,
+        request.pending,
+        anchor=request.state.place,
+        topic=request.state.topic,
+    )
+
+
+def _missing_place_anchor(request):
+    if _manual_area(request) or not places.relative_location(request.query):
+        return False
+    area, _, choices = _turn_area(request)
+    return not (area or choices)
+
+
 def _area_state(request, state, response, supported):
     if isinstance(request, ConditionEditRequest):
         return request.apply_area(state), None
@@ -1901,11 +1922,7 @@ def _area_state(request, state, response, supported):
         return state, None
     if is_map_area(state.place):
         return state.model_copy(update={"place": None}), None
-    if request.state.topic and (update := places.area_update(request.query)):
-        return state.model_copy(update={"place": update[1]}), None
-    area, omitted, choices = places.resolve_area(
-        request.query, request.pending
-    )
+    area, omitted, choices = _turn_area(request)
     if choices:
         names = "、".join(spatial.area_name(code) for code in choices)
         return response(
@@ -3083,7 +3100,11 @@ def _order_by_recency(search):
 
     def date_rank(index):
         card = search.cards[index]
-        return card.condition_parts.get("place") != "unknown", _date_rank(card)
+        return (
+            card.dataset_id == search._pinned_first,
+            card.condition_parts.get("place") != "unknown",
+            _date_rank(card),
+        )
 
     order = sorted(first, key=date_rank, reverse=True) + sorted(
         rest, key=date_rank, reverse=True
@@ -3113,9 +3134,15 @@ def _reorder_cards(search, order):
 
 
 def _order_by_area(search, outside):
+    pinned = getattr(search, "_pinned_first", None)
+    count = search.relevant_count
     order = sorted(
         range(len(search.cards)),
-        key=lambda index: search.cards[index].dataset_id in outside,
+        key=lambda index: (
+            pinned is not None and search.cards[index].dataset_id != pinned,
+            pinned is not None and count is not None and index >= count,
+            search.cards[index].dataset_id in outside,
+        ),
     )
     return _reorder_cards(search, order)
 
@@ -3358,6 +3385,15 @@ class ConversationEngine:
                 return await self._catalog_answer(
                     request, call, response, translate
                 )
+            if self.search.supports_place and _missing_place_anchor(request):
+                scoped, _ = await _scope_response(
+                    request, request, call, response
+                )
+                return scoped or response(
+                    "clarification_required",
+                    _ASK_FOR_PLACE,
+                    reason="ambiguous_place",
+                )
             if self.search.supports_place and places.invalid_coordinate_radius(
                 request.query
             ):
@@ -3550,6 +3586,7 @@ class ConversationEngine:
                         session,
                         capture_replay=capture_replay,
                         request_deadline=request_deadline,
+                        literal_query=getattr(request, "query", None),
                     )
                     result["context_used"] = normalize_context(
                         request.context.model_dump()
@@ -3557,8 +3594,10 @@ class ConversationEngine:
                         else None
                     )
                     replay = result.pop("rerank_replay", None)
+                    pinned = result.pop("_pinned_first", None)
                     search = RetrievalResponse.model_validate(result)
                     search._rerank_replay = replay
+                    search._pinned_first = pinned
                     timing.update(
                         {
                             "search_" + k: v

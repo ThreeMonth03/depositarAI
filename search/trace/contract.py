@@ -13,6 +13,7 @@ from search.api.retrieval.schemas import (
     Conditions,
     QueryContext,
     TemporalCoverage,
+    valid_relevance_prefix,
 )
 from search.api.shared.schemas import StrictModel
 from search.api.shared.stage_contract import (
@@ -22,7 +23,6 @@ from search.api.shared.stage_contract import (
 )
 from search.catalog.policy import InferredLanguage
 from search.reranker.contract import (
-    RELEVANCE_FLOOR,
     ReplayCoverageError,
     check_replay_query_consent,
     validate_legacy_replay,
@@ -269,10 +269,9 @@ class TraceSearchV3(TraceSearch):
         scores = [card.rerank_score for card in self.cards]
         if all(score is None for score in scores):
             return self
-        if any(score is None for score in scores) or (
-            self.relevant_count
-            != sum(score >= RELEVANCE_FLOOR for score in scores)
-        ):
+        if any(
+            score is None for score in scores
+        ) or not valid_relevance_prefix(scores, self.relevant_count):
             raise ValueError("trace_scores_invalid")
         return self
 

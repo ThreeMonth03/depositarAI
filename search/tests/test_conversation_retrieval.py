@@ -893,6 +893,65 @@ class ColleagueSearchTests(unittest.TestCase):
                 self.assertEqual((None, None, ()), resolve_area(query))
                 self.assertEqual(query, without_distance(query))
 
+    def test_relative_follow_up_keeps_one_verified_anchor(self):
+        self.backend.plan = {**PLAN, "topic": "water quality stations"}
+        with patch.object(RetrievalEngine, "supports_place", True):
+            for query, state, area in (
+                (
+                    "Show me water quality stations nearby.",
+                    {"topic": "池上鄉灌溉水圳"},
+                    "near:10014060",
+                ),
+                (
+                    "Show me water quality stations nearby.",
+                    {"topic": "Hualien County river surveys"},
+                    "near:10015",
+                ),
+                (
+                    "同一帶也找水質測站",
+                    {"topic": "河道地圖", "place": "prefer:65000100"},
+                    "near:65000100",
+                ),
+                (
+                    "找附近的水質測站",
+                    {"topic": "水源地", "place": "near:65000200"},
+                    "near:65000200",
+                ),
+            ):
+                with self.subTest(query=query):
+                    reply = self.turn(query, state=state)
+                    self.assertEqual("ok", reply["status"])
+                    self.assertEqual(area, reply["state"]["place"])
+                    self.assertEqual(
+                        area, reply["search"]["applied_conditions"]["place"]
+                    )
+
+    def test_relative_location_without_a_unique_anchor_asks(self):
+        query = "Where are the closest river gauges to me?"
+        with patch.object(RetrievalEngine, "supports_place", True):
+            for state in (
+                {},
+                {"topic": "Taipei and Keelung flood maps"},
+                {"topic": "Chishang irrigation channels"},
+                {"topic": "Chishang Taitung irrigation channels"},
+                {"topic": "river maps", "place": "prefer:99999"},
+            ):
+                with self.subTest(state=state):
+                    self.backend.calls.clear()
+                    reply = self.turn(query, state=state)
+                    self.assertEqual("clarification_required", reply["status"])
+                    self.assertEqual("ambiguous_place", reply["reason"])
+                    self.assertEqual(
+                        ["scope"], [op for op, *_ in self.backend.calls]
+                    )
+            self.backend.plan = {**PLAN, "topic": "river gauges"}
+            reply = self.turn("Hualien County", pending=query)
+            self.assertEqual("ok", reply["status"])
+            self.assertEqual("near:10015", reply["state"]["place"])
+            identifier = "Find the dataset watershed-nearby-12"
+            self.assertEqual(identifier, without_distance(identifier))
+            self.assertEqual("ok", self.turn(identifier)["status"])
+
     def test_identifier_clarification_is_reserved_for_a_specific_item(self):
         self.backend.plan = identifier_clarification()
         query = "我想找簡報提到的那份浮標維修紀錄，但忘了它的名稱"
