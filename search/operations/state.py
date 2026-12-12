@@ -310,11 +310,7 @@ def _receipt_error_code(value):
     )
 
 
-def named_operation_receipts(store):
-    """Strict receipt validation before interpreting a possibly interrupted
-    run.
-    """
-    values = {}
+def _validate_operation_receipt(value):
     base = {
         "schema_version",
         "operation",
@@ -322,73 +318,101 @@ def named_operation_receipts(store):
         "status",
         "active_changed",
     }
+    if (
+        type(value) is not dict
+        or not base <= set(value)
+        or set(value)
+        - base
+        - {
+            "bundle_id",
+            "manifest_sha256",
+            "error_type",
+            "error_code",
+            "candidate_source_revision",
+            *diagnostics.KEYS,
+        }
+        or type(value.get("schema_version")) is not int
+        or value["schema_version"] != 1
+        or type(value["operation"]) is not str
+        or value["operation"] not in OPERATIONS
+        or type(value["source_revision"]) is not str
+        or re.fullmatch(r"[0-9a-f]{40}", value["source_revision"]) is None
+        or type(value["status"]) is not str
+        or value["status"] not in {"started", "staged", "failed"}
+        or not _receipt_active_changed(value)
+        or not _receipt_acceptance(value)
+        or not _receipt_error_code(value)
+    ):
+        raise ValueError("product_operation_receipt_invalid")
+    if "candidate_source_revision" in value and (
+        type(value["candidate_source_revision"]) is not str
+        or re.fullmatch(r"[0-9a-f]{40}", value["candidate_source_revision"])
+        is None
+        or value["candidate_source_revision"] == value["source_revision"]
+    ):
+        raise ValueError("product_operation_receipt_invalid")
+    for key in ("bundle_id", "manifest_sha256"):
+        if key in value and (
+            type(value[key]) is not str
+            or re.fullmatch(r"[0-9a-f]{64}", value[key]) is None
+        ):
+            raise ValueError("product_operation_receipt_invalid")
+    if "error_type" in value and (
+        type(value["error_type"]) is not str
+        or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,80}", value["error_type"])
+        is None
+    ):
+        raise ValueError("product_operation_receipt_invalid")
+
+
+def _read_operation_receipt(store, name, *, repair_switch):
+    try:
+        return store.read(name)
+    except ValueError as error:
+        if not repair_switch or error.args != ("private_io_file_unsafe",):
+            raise
+
+    def verify(value):
+        store.verify_lock()
+        _validate_operation_receipt(value)
+        if (value["operation"], value["status"]) != (
+            "switch-gateway",
+            "started",
+        ):
+            raise ValueError("product_operation_receipt_invalid")
+
+    # The recovery receipt may have been linked into place before its
+    # temporary name was removed. Only the switch recovery path repairs it.
+    return private_io.read_recoverable_json(
+        store.fd, name, max_bytes=MAX_BYTES, verify=verify
+    )
+
+
+def named_operation_receipts(store, *, repair_switch=False):
+    """Validate receipts, with optional repair for switch recovery."""
+    values = {}
     for name in sorted(os.listdir(store.fd)):
         if not name.startswith("op-"):
             continue
         if re.fullmatch(r"op-[0-9a-f]{32}\.json", name) is None:
             raise ValueError("product_operation_receipt_invalid")
-        value = store.read(name)
-        if (
-            type(value) is not dict
-            or not base <= set(value)
-            or set(value)
-            - base
-            - {
-                "bundle_id",
-                "manifest_sha256",
-                "error_type",
-                "error_code",
-                "candidate_source_revision",
-                *diagnostics.KEYS,
-            }
-            or type(value.get("schema_version")) is not int
-            or value["schema_version"] != 1
-            or type(value["operation"]) is not str
-            or value["operation"] not in OPERATIONS
-            or type(value["source_revision"]) is not str
-            or re.fullmatch(r"[0-9a-f]{40}", value["source_revision"]) is None
-            or type(value["status"]) is not str
-            or value["status"] not in {"started", "staged", "failed"}
-            or not _receipt_active_changed(value)
-            or not _receipt_acceptance(value)
-            or not _receipt_error_code(value)
-        ):
-            raise ValueError("product_operation_receipt_invalid")
-        if "candidate_source_revision" in value and (
-            type(value["candidate_source_revision"]) is not str
-            or re.fullmatch(
-                r"[0-9a-f]{40}", value["candidate_source_revision"]
-            )
-            is None
-            or value["candidate_source_revision"] == value["source_revision"]
-        ):
-            raise ValueError("product_operation_receipt_invalid")
-        for key in ("bundle_id", "manifest_sha256"):
-            if key in value and (
-                type(value[key]) is not str
-                or re.fullmatch(r"[0-9a-f]{64}", value[key]) is None
-            ):
-                raise ValueError("product_operation_receipt_invalid")
-        if "error_type" in value and (
-            type(value["error_type"]) is not str
-            or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,80}", value["error_type"])
-            is None
-        ):
-            raise ValueError("product_operation_receipt_invalid")
+        value = _read_operation_receipt(
+            store, name, repair_switch=repair_switch
+        )
+        _validate_operation_receipt(value)
         values[name] = value
     return values
 
 
-def started_receipts(store):
+def started_receipts(store, *, repair_switch=False):
     """Each started receipt by name, after strict validation of all."""
-    operation_receipts(store)
-    receipts = {}
-    for name in sorted(os.listdir(store.fd)):
-        if name.startswith("op-"):
-            value = store.read(name)
-            if value["status"] == "started":
-                receipts[name] = value
-    return receipts
+    return {
+        name: value
+        for name, value in named_operation_receipts(
+            store, repair_switch=repair_switch
+        ).items()
+        if value["status"] == "started"
+    }
 
 
 def _failed(value, error_type):
