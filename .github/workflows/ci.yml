@@ -33,6 +33,8 @@ jobs:
           PATH="$RUNNER_TEMP/depositar-lint/bin:$PATH" \
             python3 -B -m unittest \
               tests.unit.deployment.test_python_lint_gate tests.test_complexity -v
+      - name: Test office smoke without a browser
+        run: node --test tests/office-smoke.test.cjs
       - name: Check Python style and unused code
         env:
           COMPLEXITY_REPORT: ${{ runner.temp }}/depositar-complexity.json
