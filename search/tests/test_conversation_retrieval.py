@@ -14,8 +14,12 @@ import time
 from unittest.mock import Mock, patch
 
 from search import eligibility
-from search.api.conversation.contract import MESSAGES, TurnRequest
-from search.api.conversation.engine import ANY_TIME, ConversationEngine
+from search.api.conversation.contract import MESSAGES, SearchState, TurnRequest
+from search.api.conversation.engine import (
+    ANY_TIME,
+    ConversationEngine,
+    _stated_condition_notice,
+)
 from search.api.conversation.places import resolve_area, without_distance
 from search.api.retrieval import index, pipeline
 from search.api.retrieval.engine import RetrievalEngine
@@ -85,6 +89,161 @@ class ColleagueSearchTests(unittest.TestCase):
             return rank_scores(scores) if operation == "rerank" else value
 
         self.backend.call = call
+
+    def test_office_wording_grounds_the_new_search(self):
+        previous = {"topic": "橋梁巡查照片", "formats": formats(["PDF"])}
+        for query, topic, expected in (
+            ("改查河堤材料清冊，Excel 的", "河堤材料清冊", ["XLSX"]),
+            ("也要防災演練指引，Word 版有嗎", "防災演練指引", ["DOCX"]),
+            ("找溪流濁度的 spreadsheet", "溪流濁度", ["CSV", "XLSX"]),
+            ("林道維護要可編輯的文件", "林道維護", ["DOCX"]),
+            ("想下載鹽度試算表", "鹽度", ["CSV", "XLSX"]),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": topic,
+                    "formats": include("PDF"),
+                }
+                reply = self.turn(query, state=previous)
+                self.assertEqual("ok", reply["status"])
+                self.assertEqual(topic, reply["state"]["topic"])
+                self.assertEqual(formats(expected), reply["state"]["formats"])
+                self.assertEqual([], reply["notices"])
+
+    def test_office_preference_keeps_search_available(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "渠溝採樣指引",
+            "formats": include("PDF"),
+        }
+        reply = self.turn("找渠溝採樣指引，最好是 Word 版")
+        self.assertEqual("ok", reply["status"])
+        self.assertIsNone(reply["state"]["formats"])
+        self.assertEqual(1, len(reply["notices"]))
+        self.assertIn("DOCX", reply["notices"][0])
+
+    def test_geospatial_file_names_do_not_create_a_format_filter(self):
+        for word, label, mistaken in (
+            ("GeoPackage", "GPKG", "gpkg"),
+            ("GPKG", "GPKG", "geopackage"),
+            ("GeoTIFF", "GeoTIFF", "tif"),
+            ("geotif", "GeoTIFF", "tiff"),
+        ):
+            with self.subTest(word=word):
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": "河谷航測",
+                    "formats": include("TIFF"),
+                    "extensions": include(mistaken, "csv"),
+                }
+                reply = self.turn(f"找河谷航測，需要 {word}，副檔名 CSV")
+                self.assertEqual("ok", reply["status"])
+                self.assertIsNone(reply["state"]["formats"])
+                self.assertEqual(
+                    ["csv"], reply["state"]["extensions"]["include"]
+                )
+                self.assertEqual(1, len(reply["notices"]))
+                self.assertIn(label, reply["notices"][0])
+
+    def test_geotiff_clarification_keeps_new_subject_and_coverage(self):
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "unsupported_condition",
+        }
+        for period in ("時間抓 2018 到 2021", "2018 到 2021"):
+            with self.subTest(period=period):
+                reply = self.turn(
+                    f"另查白石溪堤防航拍。{period}，GeoTIFF 有就給我",
+                    state={"topic": "山區崩塌", "formats": formats(["PDF"])},
+                )
+                self.assertEqual("ok", reply["status"])
+                self.assertIn("白石溪堤防航拍", reply["state"]["topic"])
+                self.assertIsNone(reply["state"]["formats"])
+                time = reply["search"]["applied_conditions"]["time"]
+                self.assertEqual("2018-01-01", time["start"])
+                self.assertEqual("2021-12-31", time["end"])
+                self.assertEqual(1, len(reply["notices"]))
+                self.assertIn("GeoTIFF", reply["notices"][0])
+
+    def test_unsupported_file_word_gets_one_notice(self):
+        for query, label, extension in (
+            (
+                "Find harbour spectra, preferably MATLAB files.",
+                "MATLAB",
+                "mat",
+            ),
+            ("找鹽沼樣方，最好有 R analysis script", "R SCRIPT", "r"),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": "港灣光譜",
+                    "formats": include("PDF"),
+                    "extensions": include(extension),
+                }
+                reply = self.turn(query)
+                self.assertEqual("ok", reply["status"])
+                self.assertEqual(1, len(reply["notices"]))
+                self.assertIn(label, reply["notices"][0])
+
+    def test_file_notice_preserves_other_soft_preferences(self):
+        self.backend.plan = {**PLAN, "topic": "湖水溫度"}
+        reply = self.turn(
+            "Find lake temperatures, ideally MATLAB files with notes."
+        )
+        self.assertEqual("ok", reply["status"])
+        self.assertEqual(1, sum("MATLAB" in n for n in reply["notices"]))
+        self.assertTrue(any("notes" in n for n in reply["notices"]))
+
+    def test_title_year_kept_in_topic_has_no_omission(self):
+        self.backend.plan = {**PLAN, "topic": "1932海關平面圖"}
+        reply = self.turn("另查1932海關平面圖那張")
+        self.assertEqual("ok", reply["status"])
+        self.assertIsNone(reply["state"]["time"])
+        self.assertEqual([], reply["notices"])
+        state = SearchState(topic="1932海關平面圖")
+        query = "查1932海關平面圖，年份限1932年"
+        self.assertIn("1932 年", _stated_condition_notice(query, state))
+        state = SearchState(topic="海關平面圖")
+        self.assertIn("1932 年", _stated_condition_notice(query, state))
+
+    def test_cross_period_request_gets_one_notice(self):
+        for period in ("2003–04 and 2021", "2003 and 2021"):
+            with self.subTest(period=period):
+                query = f"Find marsh bird surveys covering both {period}."
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "clarify",
+                    "topic": None,
+                    "reason": "unsupported_condition",
+                }
+                reply = self.turn(query)
+                self.assertEqual("ok", reply["status"])
+                self.assertIsNone(reply["state"]["time"])
+                self.assertEqual(1, len(reply["notices"]))
+                self.assertIn(period, reply["notices"][0])
+
+    def test_distance_notice_needs_a_distance_or_anchor(self):
+        for query, omitted in (
+            ("查氣象站資料有沒有座標", False),
+            ("同一帶再查新竹古地圖", False),
+            ("找水庫入口半徑 4 公里內的雨量站", True),
+            ("查基隆附近的潮位站", True),
+            ("Find tides around Orchid Island", True),
+        ):
+            with (
+                self.subTest(query=query),
+                patch.object(RetrievalEngine, "supports_place", False),
+            ):
+                self.backend.plan = {**PLAN, "topic": "觀測紀錄"}
+                reply = self.turn(query)
+                self.assertEqual("ok", reply["status"])
+                self.assertEqual(
+                    omitted, any("距離" in n for n in reply["notices"])
+                )
 
     def test_direct_value_returns_datasets_and_keeps_the_year(self):
         self.backend.plan = {
