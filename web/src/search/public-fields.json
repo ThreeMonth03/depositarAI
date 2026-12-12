@@ -75,6 +75,7 @@
   },
   "turn": {
     "version": true,
+    "interaction": { "answer": true, "cards": [true] },
     "result": {
       "status": true,
       "message": true,

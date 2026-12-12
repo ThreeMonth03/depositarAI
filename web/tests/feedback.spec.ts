@@ -1,0 +1,148 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+
+async function ask(page: Page, query: string) {
+  const turn = page.waitForResponse("**/api/turn");
+  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
+  await page.getByRole("button", { name: "送出搜尋" }).click();
+  return (await turn).json();
+}
+
+async function expectNoClipping(page: Page) {
+  const overflowing = await page
+    .locator(".answer-feedback:visible, .format-tags:visible")
+    .evaluateAll(
+      (rows) => rows.filter((row) => row.scrollWidth > row.clientWidth).length,
+    );
+  expect(overflowing).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    page.viewportSize()!.width,
+  );
+}
+
+for (const [size, viewport] of Object.entries({
+  desktop: { width: 1280, height: 900 },
+  mobile: { width: 390, height: 844 },
+})) {
+  test(`sends first-party feedback and result clicks on ${size}`, async ({
+    context,
+    page,
+    baseURL,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    const externalRequests: string[] = [];
+    const actions: string[] = [];
+    await context.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin === origin) return route.continue();
+      // Let the test activate the result link without contacting its host.
+      if (!route.request().isNavigationRequest())
+        externalRequests.push(url.origin);
+      return route.abort();
+    });
+    page.on("request", (request) => {
+      if (request.url() === `${origin}/api/interactions`)
+        actions.push(request.postDataJSON().action);
+    });
+
+    await page.setViewportSize(viewport);
+    await page.goto("/");
+    const reply = await ask(page, "颱風路徑");
+    const answer = page.locator(".message.assistant").last();
+    const card = answer.locator(".result-card").first();
+    const overview = answer.getByRole("region", { name: "AI 摘要" });
+    const feedback = overview.getByRole("group", { name: "回答回饋" });
+    const metadata = card.locator(".format-tags");
+    const irrelevant = metadata.getByRole("button", {
+      name: "回報這筆不相關",
+    });
+    const helpful = feedback.getByRole("button", {
+      name: "有幫助",
+      exact: true,
+    });
+    const notHelpful = feedback.getByRole("button", { name: "沒幫助" });
+    await expect(feedback).toContainText("這次結果有幫助嗎？");
+    await expect(
+      overview.locator(".overview-note + .answer-feedback"),
+    ).toBeVisible();
+    await expect(metadata).toContainText("資料涵蓋");
+    await expect(irrelevant).toHaveText("不相關");
+    await expectNoClipping(page);
+    await answer.screenshot({
+      path: `test-results/ui-preview/feedback-${size}.png`,
+    });
+
+    const interaction = () => page.waitForResponse("**/api/interactions");
+    const action = size === "desktop" ? "helpful" : "not_helpful";
+    const selected = action === "helpful" ? helpful : notHelpful;
+    const other = action === "helpful" ? notHelpful : helpful;
+    const vote = interaction();
+    await selected.press("Enter");
+    expect((await vote).status()).toBe(204);
+    expect((await vote).request().postDataJSON()).toMatchObject({
+      version: 1,
+      action,
+    });
+    await expect(selected).toBeFocused();
+    await expect(selected).toHaveCSS("outline-width", "2px");
+    await expect(selected).toHaveAttribute("aria-pressed", "true");
+    await expect(feedback.getByRole("status")).toHaveText("謝謝回饋");
+    await expect(selected).toBeDisabled();
+    await expect(other).toBeDisabled();
+    await other.press("Space");
+
+    const flag = interaction();
+    await irrelevant.press("Space");
+    expect((await flag).status()).toBe(204);
+    expect((await flag).request().postDataJSON()).toMatchObject({
+      version: 1,
+      action: "not_relevant",
+      dataset_id: reply.result.search.cards[0].dataset_id,
+      rank: 1,
+    });
+    const reported = metadata.getByRole("button", { name: "已回報" });
+    await expect(reported).toBeDisabled();
+    await expect(reported).toBeFocused();
+    await expect(reported).toHaveCSS("outline-width", "2px");
+    await reported.press("Space");
+    await expectNoClipping(page);
+    await answer.screenshot({
+      path: `test-results/ui-preview/feedback-${size}-submitted.png`,
+    });
+
+    const click = interaction();
+    await card.getByRole("link").first().press("Enter");
+    expect((await click).status()).toBe(204);
+    expect((await click).request().postDataJSON()).toMatchObject({
+      version: 1,
+      action: "result_click",
+      dataset_id: reply.result.search.cards[0].dataset_id,
+      rank: 1,
+    });
+    expect(actions).toEqual([action, "not_relevant", "result_click"]);
+    expect(externalRequests).toEqual([]);
+    await ask(page, "改用 CSV");
+    const previous = page.locator(".message.assistant").first();
+    await previous.locator(".previous-results > summary").first().click();
+    await expect(previous.getByText("謝謝回饋")).toBeVisible();
+    await expect(
+      previous.locator(".result-card").first().getByRole("button", {
+        name: "已回報",
+      }),
+    ).toBeDisabled();
+  });
+}
+
+test("places answer feedback after the results when there is no overview", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await ask(page, "火星探測影像");
+  const results = page.locator(".message.assistant .results");
+  await expect(results.locator(".result-card").first()).toBeVisible();
+  await expect(results.getByRole("region", { name: "AI 摘要" })).toHaveCount(0);
+  await expect(results.locator(":scope > :last-child")).toHaveAttribute(
+    "aria-label",
+    "回答回饋",
+  );
+});

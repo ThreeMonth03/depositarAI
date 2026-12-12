@@ -139,6 +139,7 @@ async def admitted_turn(
     client=None,
     network=None,
     score_session=None,
+    event=None,
 ):
     started, result, reason = time.monotonic(), None, "upstream_unavailable"
     snapshot, response = None, None
@@ -155,6 +156,8 @@ async def admitted_turn(
         result = await upstream.turn(
             data, client, network, score_session, **trace_options
         )
+        if event is not None:
+            event.returned(result)
         if result.status == "degraded":
             mark_event("degraded")
         if result.status == "unavailable":

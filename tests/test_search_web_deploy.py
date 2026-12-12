@@ -67,6 +67,8 @@ class WebsiteDeploymentTests(unittest.TestCase):
                 "WEB_UPSTREAM",
                 "WEB_UPSTREAM_CA_FILE",
                 "WEB_TRACE_ROOT",
+                "DEPOSITAR_APP_EVENTS",
+                "DEPOSITAR_APP_EVENTS_RAW_TEXT",
                 "NVIDIA_VISIBLE_DEVICES",
             },
             set(web["environment"]),

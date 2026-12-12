@@ -155,7 +155,8 @@ class PublicReplyTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         value = response.json()
         self.assertEqual(
-            set(value), {"version", "result", "context_used", "trace"}
+            set(value),
+            {"version", "result", "context_used", "trace", "interaction"},
         )
         result = value["result"]
         self.assertEqual(

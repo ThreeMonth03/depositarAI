@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { createRoot } from "react-dom/client";
+import { AnswerFeedback, FeedbackProvider } from "./search-feedback";
 import {
   AssistantRuntimeProvider,
   ComposerPrimitive,
@@ -429,37 +430,40 @@ function SearchApp() {
                             </button>
                           </div>
                         )}
-                        {source?.result?.search &&
-                        source.id !== latestResultId &&
-                        !nextResult?.expandedResults ? (
-                          <details
-                            className="previous-results"
-                            onToggle={(event) => {
-                              const { open } = event.currentTarget;
-                              setOpenResults((previous) => {
-                                const next = new Set(previous);
-                                if (open) next.add(source.id);
-                                else next.delete(source.id);
-                                return next;
-                              });
-                            }}
-                          >
-                            <summary>
-                              查看這次的 {source.result.search.cards.length}{" "}
-                              筆結果
-                            </summary>
+                        <FeedbackProvider report={source?.reportInteraction}>
+                          {source?.result?.search &&
+                          source.id !== latestResultId &&
+                          !nextResult?.expandedResults ? (
+                            <details
+                              className="previous-results"
+                              onToggle={(event) => {
+                                const { open } = event.currentTarget;
+                                setOpenResults((previous) => {
+                                  const next = new Set(previous);
+                                  if (open) next.add(source.id);
+                                  else next.delete(source.id);
+                                  return next;
+                                });
+                              }}
+                            >
+                              <summary>
+                                查看這次的 {source.result.search.cards.length}{" "}
+                                筆結果
+                              </summary>
+                              <Results
+                                result={source.result}
+                                report={source.reportInteraction}
+                                anchor={source.id}
+                                overview={source.overview}
+                                showOverviewNote={
+                                  source.id === latestOverviewId
+                                }
+                              />
+                            </details>
+                          ) : source?.result && source.id === latestResultId ? (
                             <Results
                               result={source.result}
-                              anchor={source.id}
-                              overview={source.overview}
-                              showOverviewNote={source.id === latestOverviewId}
-                            />
-                          </details>
-                        ) : (
-                          source?.result &&
-                          source.id === latestResultId && (
-                            <Results
-                              result={source.result}
+                              report={source.reportInteraction}
                               exportSnapshot={source.exportSnapshot ?? null}
                               canExportSnapshot={canExportSnapshot}
                               anchor={source.id}
@@ -491,8 +495,10 @@ function SearchApp() {
                                   DEFAULT_RESULT_LIMIT
                               }
                             />
-                          )
-                        )}
+                          ) : (
+                            <AnswerFeedback />
+                          )}
+                        </FeedbackProvider>
                       </MessagePrimitive.Root>
                     );
                   }}

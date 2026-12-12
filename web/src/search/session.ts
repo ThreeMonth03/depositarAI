@@ -20,6 +20,7 @@ import {
   MAX_LOOKUP_ATTEMPTS,
   newTurnAttempt,
   overviewSources,
+  reportInteraction,
   request,
   requestAccess,
   retryWhileBusy,
@@ -30,6 +31,7 @@ import type {
   ConditionEdit,
   ConditionTools,
   OverviewSentence,
+  ReportInteraction,
   Session,
   TraceStatus,
   TurnResult,
@@ -83,6 +85,7 @@ export type SearchMessage = {
   conditionTools?: ConditionTools | null;
   exportSnapshot?: ResultExportSnapshot | null;
   overview?: OverviewView;
+  reportInteraction?: ReportInteraction;
 };
 
 type OverviewTarget = { session: Session; version: number; cited: number };
@@ -612,7 +615,7 @@ export function useSearchSession(showHelp: boolean) {
             return;
           }
           setMustReset(true);
-          setError("本次搜尋已到期並清除，請開始新搜尋。");
+          setError("本次搜尋已到期，請開始新搜尋。");
         }, current.expires_in * 1000);
       }
       const active = current;
@@ -683,6 +686,7 @@ export function useSearchSession(showHelp: boolean) {
         return;
       }
       const reply = decodeReply(sent.reply, current);
+      const proofs = reply.interaction;
       if (reply.result.status === "ok") setDraftArea(undefined);
       const exportSnapshot = createResultExport(
         reply,
@@ -707,6 +711,18 @@ export function useSearchSession(showHelp: boolean) {
             ? resultSummary(reply.result.search)
             : reply.result.message,
           result: reply.result,
+          reportInteraction: proofs
+            ? (action) => {
+                if (session.current !== active)
+                  return Promise.reject(new Error("interaction_session_ended"));
+                return reportInteraction(
+                  action,
+                  active.token,
+                  reply.version,
+                  proofs,
+                );
+              }
+            : undefined,
           expandedResults:
             edit?.op === "repeat" && reply.result.status === "ok",
           requestedTopK,

@@ -205,7 +205,7 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       await submit(page, "只要 CSV");
       await pendingTurn;
       await page.clock.runFor(5000);
-      const expiryMessage = "本次搜尋已到期並清除，請開始新搜尋。";
+      const expiryMessage = "本次搜尋已到期，請開始新搜尋。";
       const expired = page.getByRole("alert");
       await expect(expired.locator("p").first()).toHaveText(expiryMessage);
       await expect(page.locator(".transcript")).not.toContainText(

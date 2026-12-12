@@ -208,6 +208,7 @@ export type ConditionEdit =
 
 export type Reply = {
   condition_tools?: ConditionTools | null;
+  interaction?: { answer: string; cards: string[] };
   trace?: TraceStatus;
   version: number;
   result: TurnResult;
@@ -659,7 +660,48 @@ export function decodeReply(value: unknown, session: Session): Reply {
   )
     throw new Error("invalid_turn_response");
   optionalTrace(value);
-  return value as Reply;
+  const { interaction, ...reply } = value;
+  if (
+    record(interaction) &&
+    interactionProof(interaction.answer) &&
+    Array.isArray(interaction.cards) &&
+    interaction.cards.length ===
+      ((reply as Reply).result.search?.cards.length ?? 0) &&
+    interaction.cards.every(interactionProof)
+  )
+    return { ...reply, interaction } as Reply;
+  return reply as Reply;
+}
+
+function interactionProof(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
+}
+
+export type InteractionAction =
+  | { action: "helpful" | "not_helpful" }
+  | {
+      action: "not_relevant" | "result_click";
+      dataset_id: string;
+      rank: number;
+    };
+
+export type ReportInteraction = (action: InteractionAction) => Promise<void>;
+
+export async function reportInteraction(
+  action: InteractionAction,
+  token: string,
+  version: number,
+  proofs: NonNullable<Reply["interaction"]>,
+): Promise<void> {
+  const proof =
+    "rank" in action ? proofs.cards[action.rank - 1] : proofs.answer;
+  await request(
+    "/api/interactions",
+    { ...action, version, proof },
+    token,
+    "POST",
+    5_000,
+  );
 }
 
 export function overviewSources(search: TurnResult["search"]): number {

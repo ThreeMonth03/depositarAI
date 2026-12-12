@@ -169,7 +169,15 @@ class AntibotTests(unittest.TestCase):
         self.assertNotIn("location = /auth/", nginx)
         self.assertIn("GET @verify;", nginx)
         self.assertIn("location @gateway { proxy_pass $gateway; }", nginx)
-        self.assertIn("~^POST:/api/(?:session|turn|overview)$ @search;", nginx)
+        self.assertIn(
+            "~^POST:/api/(?:session|turn|overview|interactions)$ @search;",
+            nginx,
+        )
+        self.assertIn(
+            "~^[^:]+:/api/(?:turn|overview|interactions)$ "
+            "@method_not_allowed;",
+            nginx,
+        )
 
     def test_forwarded_identity_replaced_and_gateway_has_no_direct_port(
         self,

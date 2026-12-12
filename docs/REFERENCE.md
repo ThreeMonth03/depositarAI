@@ -32,6 +32,7 @@
 | 自願提供搜尋測試紀錄與私有維護 | [搜尋測試紀錄](development/SEARCH_TRACES.md) |
 | Browser session 與 BFF | [Search website](SEARCH_WEBSITE.md) |
 | 程式責任與依賴方向 | [Search](../search/README.md)、[API](../search/api/README.md)、[Catalog](../search/catalog/README.md)、[Operations](../search/operations/README.md) |
+| 搜尋與回饋事件 | [事件欄位及設定](development/app-events.md) |
 | 共用模組與封裝 | [模組邊界](development/SOURCE_REFACTOR.md)、[目錄規範](development/REPOSITORY_LAYOUT.md) |
 | 程式及文件寫法 | [STYLE.md](../STYLE.md) |
 | CI 操作與耗時排查 | [CI performance](development/CI_PERFORMANCE.md) |

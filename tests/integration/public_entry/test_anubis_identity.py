@@ -1440,13 +1440,37 @@ class OfficeAuditFixture(OfficeGatewayFixture):
 
     def _records(self, identifier):
         logs = self.command(["docker", "logs", identifier])
-        raw = logs.stdout + logs.stderr
-        self._assert_private(raw)
-        return [
-            json.loads(line)
-            for line in raw.splitlines()
-            if line.startswith("{")
-        ]
+        rows, audit_text = [], []
+        for line in (logs.stdout + logs.stderr).splitlines():
+            if line.startswith("{"):
+                row = json.loads(line)
+                rows.append(row)
+                line = self._audit_text(row, line)
+            audit_text.append(line)
+        self._assert_private("\n".join(audit_text))
+        return rows
+
+    def _audit_text(self, row, line):
+        # The synthetic query is allowed only in the versioned turn event's
+        # analysis field. Scan the rest of the log for all private inputs.
+        if (
+            row.get("schema_version") == 1
+            and row.get("event") == "turn"
+            and row.get("source") in {"api", "bff"}
+        ):
+            self.assertNotIn("question_raw", row)
+            question = row.get("question_analysis")
+            if isinstance(question, str):
+                return json.dumps(
+                    {
+                        **row,
+                        "question_analysis": question.replace(
+                            "synthetic_audit_query", "[fixture question]"
+                        ),
+                    },
+                    ensure_ascii=False,
+                )
+        return line
 
     def _assert_private(self, raw):
         forbidden = {

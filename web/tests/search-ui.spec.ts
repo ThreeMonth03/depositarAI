@@ -576,7 +576,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(page.locator("html")).toHaveCSS("color-scheme", scheme);
       await expect(page.getByLabel("結果數")).toHaveCount(0);
       await expect(page.locator(".trace-choice")).toHaveCount(0);
-      await expect(page.getByText(/網站不會永久記住你的對話/)).toBeHidden();
+      await expect(page.getByText(/搜尋紀錄的保存期限/)).toBeHidden();
       const logoPath = await verifyHomeBrand(page, viewport.height);
       await verifyHeader(page);
       const prefix = `after-${device}-${scheme}`;
@@ -588,7 +588,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await help.press("Enter");
       const chapters = page.getByRole("navigation", { name: "說明章節" });
       await chapters.getByRole("link", { name: "資料與隱私" }).press("Enter");
-      await expect(page.getByText(/網站不會永久記住你的對話/)).toBeVisible();
+      await expect(page.getByText(/搜尋紀錄的保存期限/)).toBeVisible();
       await chapters.getByRole("link", { name: "條件與格式" }).press("Enter");
       await expect(page.getByText(/^時間是指資料涵蓋的期間/)).toBeVisible();
       await chapters.getByRole("link", { name: "使用方式" }).press("Enter");

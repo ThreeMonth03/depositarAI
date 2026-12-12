@@ -52,6 +52,7 @@ class ScoreSession:
 
     key: str
     expires_at_ms: int
+    event_session_id: str | None = None
 
     def seconds_left(self) -> float:
         return self.expires_at_ms / 1000 - time.time()

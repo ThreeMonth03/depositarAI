@@ -1,7 +1,7 @@
 """Same-origin website API. Browser tokens are not GPU service credentials."""
 
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from hmac import compare_digest
 import json
 import re
@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from django.http import JsonResponse
 from django.urls import path
-from pydantic import Field, ValidationError, field_validator
+from pydantic import Field, TypeAdapter, ValidationError, field_validator
 from rest_framework.exceptions import MethodNotAllowed
 from rest_framework.response import Response
 
@@ -29,6 +29,7 @@ from search.http.abuse import (
     mark_event,
 )
 from search.http.application import application
+from search.http.app_events import configured_events, observe_turn
 from search.http.body import bounded_body, replay_body
 from search.http.responses import asgi_response, json_response
 from search.http.views import APIView
@@ -53,6 +54,11 @@ from search.planning.contract import checked_query
 from search.planning.conditions import FORMATS
 from search.planning.predicates import MAX_CATALOG_VALUES
 from .identity import QUOTA_REFUND, EdgeIdentity, private_edge_peer
+from .interactions import (
+    BrowserInteraction,
+    interaction_proofs,
+    record_interaction,
+)
 from .origin import (
     NATIVE_PUBLIC_HEADER,
     NATIVE_PUBLIC_PREFIX,
@@ -232,6 +238,7 @@ _WEB_ROUTES = {
     "/api/session": "session",
     "/api/turn": "turn",
     "/api/overview": "overview",
+    "/api/interactions": "interaction",
     "/healthz": "health",
 }
 _ROUTE_CLASSES = {
@@ -598,6 +605,7 @@ def _record_turn(response, session, sessions, attempt, revision, payload):
         )
     for name, value in _condition_headers(session, sessions, revision).items():
         response[name] = value
+    response.data["interaction"] = interaction_proofs(session, result)
     session.last_attempt = attempt[1] if attempt is not None else None
     session.last_turn = (
         CommittedTurn(
@@ -610,7 +618,20 @@ def _record_turn(response, session, sessions, attempt, revision, payload):
     )
 
 
-async def _turn(payload, request, upstream, sessions, slots, trace, revision):
+def _event_result(event, response):
+    if event is None:
+        return
+    event.http_status = response.status_code
+    if response.status_code == 200:
+        event.turn_version = response.data["version"]
+    elif event.status != "unavailable":
+        event.status = "error"
+        event.reason = response.data["error"]["code"]
+
+
+async def _turn(
+    payload, request, upstream, sessions, slots, trace, revision, event
+):
     header = request.headers.get("X-Search-Turn")
     attempt = _attempt(header) if header is not None else None
     if attempt is not None and attempt[0] != payload.version:
@@ -630,7 +651,13 @@ async def _turn(payload, request, upstream, sessions, slots, trace, revision):
                 attempt=attempt[1] if attempt is not None else None,
                 protect_attempt=attempt is not None and attempt[2],
             ) as session:
+                if event is not None:
+                    event.session_id = sessions.event_session_id(session)
                 turn = _upstream_turn(payload, session, sessions, context)
+                if event is not None:
+                    event.scope_override = getattr(
+                        turn, "scope_override", False
+                    )
                 response = await admitted_turn(
                     turn,
                     session,
@@ -641,16 +668,44 @@ async def _turn(payload, request, upstream, sessions, slots, trace, revision):
                     client=sessions.client_key(session),
                     network=sessions.network_key(network),
                     score_session=sessions.score_session(session),
+                    event=event,
                 )
                 _record_turn(
                     response, session, sessions, attempt, revision, payload
                 )
-                return response
+            return response
     except Busy:
         return problem(429, "busy")
 
 
-def _lifecycle(stores, sink, limits):
+async def _observe_website_turn(
+    request, upstream, sessions, slots, trace, revision, events
+):
+    payload = _user_turn(request.data)
+    with observe_turn(
+        events,
+        request.scope["state"]["request_id"],
+        request.data.get("query"),
+        require_session=True,
+    ) as event:
+        try:
+            response = await _turn(
+                payload,
+                request,
+                upstream,
+                sessions,
+                slots,
+                trace,
+                revision,
+                event,
+            )
+        except SessionError as error:
+            response = problem(error.status, error.code)
+        _event_result(event, response)
+        return response
+
+
+def _lifecycle(stores, sink, limits, events):
     @asynccontextmanager
     async def lifespan(_app):
         async def reap():
@@ -665,7 +720,8 @@ def _lifecycle(stores, sink, limits):
             pass
         task = asyncio.create_task(reap())
         try:
-            yield
+            with events.running() if events is not None else nullcontext():
+                yield
         finally:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
@@ -703,6 +759,7 @@ async def _session_status(request, sessions, trace):
             "result": reply.result,
             "context_used": reply.context_used,
             "trace": trace.status(session),
+            "interaction": interaction_proofs(session, reply.result),
         },
         headers=_condition_headers(session, sessions, reply.revision),
     )
@@ -856,6 +913,8 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
     )
     sink = trace_sink or TraceSink(settings.trace_root, settings.trace_limits)
     trace = SearchTrace(settings, sink)
+    events = configured_events("bff")
+    interaction_request = TypeAdapter(BrowserInteraction)
 
     class HealthView(WebsiteView):
         http_method_names = ["get"]
@@ -916,14 +975,14 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
         public_reply = {"POST": "turn"}
 
         async def post(self, request):
-            response = await _turn(
-                _user_turn(request.data),
+            response = await _observe_website_turn(
                 request,
                 upstream,
                 backend(request),
                 slots,
                 trace,
                 settings.revision,
+                events,
             )
             # The API never admitted a busy turn, so the entrance may
             # release the quota it counted for this request.
@@ -932,6 +991,19 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                 if proof is not None:
                     response[QUOTA_REFUND] = proof
             return response
+
+    class InteractionView(WebsiteView):
+        http_method_names = ["post"]
+
+        async def post(self, request):
+            payload = interaction_request.validate_python(request.data)
+            store = backend(request)
+            state = request.scope["state"]
+            session = await store.read(_token(request), state["owner"])
+            record_interaction(
+                events, store, session, payload, state["request_id"]
+            )
+            return Response(status=204)
 
     return WebBoundary(
         application(
@@ -950,8 +1022,9 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                 ),
                 path("api/turn", TurnView.as_view()),
                 path("api/overview", OverviewView.as_view()),
+                path("api/interactions", InteractionView.as_view()),
             ],
-            lifespan=_lifecycle(stores, sink, settings.trace_limits),
+            lifespan=_lifecycle(stores, sink, settings.trace_limits, events),
             failure_response=_internal_error,
         ),
         settings,
