@@ -1413,6 +1413,166 @@ class SwitchRecoveryTests(unittest.TestCase):
             "OperationInterrupted", self.receipts()[name]["error_type"]
         )
 
+    def test_retry_after_linking_a_recovery_receipt(self):
+        temporary = ".record-" + "d" * 32
+        write = private_io.write_json
+
+        def interrupt(parent, name, value, **options):
+            if name.startswith("op-") and value["status"] == "started":
+                self.leave_interrupted_record(
+                    parent, name, value, temporary, True, **options
+                )
+            write(parent, name, value, **options)
+
+        for finish in ("resume", "abort"):
+            with self.subTest(finish=finish):
+                self.reset()
+                self.refuse_phase = "up"
+                self.interrupt()
+                root = self.config.state_root
+                killed = {}
+                for action in ("resume", "abort", "resume", "abort"):
+                    with mock.patch.object(
+                        private_io, "write_json", interrupt
+                    ):
+                        name, started = self.kill(
+                            "record-publish",
+                            run=partial(self.via_lifecycle, action),
+                        )
+                    killed[name] = started
+                    self.assertTrue((root / name).samefile(root / temporary))
+                    self.assertEqual(2, (root / name).stat().st_nlink)
+                    self.assertEqual({}, self.containers)
+                    self.assertEqual(self.pointer, self.record("active.json"))
+                check = self.resumed if finish == "resume" else self.aborted
+                check(STARTED[0], ["up"], run=self.via_lifecycle)
+                self.assertFalse((root / temporary).exists())
+                for name, started in killed.items():
+                    self.assertEqual(
+                        {
+                            **started,
+                            "status": "failed",
+                            "error_type": "OperationInterrupted",
+                        },
+                        self.receipts()[name],
+                    )
+                    self.assertEqual(1, (root / name).stat().st_nlink)
+
+    def test_recovery_refuses_unrecognized_receipt_links(self):
+        for operation, alias in (
+            ("switch-gateway", "foreign.json"),
+            ("start-release", ".record-" + "d" * 32),
+        ):
+            with self.subTest(operation=operation, alias=alias):
+                self.reset()
+                name, started = self.kill("stop")
+                with locked_state(self.config) as store:
+                    store.write(
+                        name, {**started, "operation": operation}, replace=True
+                    )
+                    os.link(
+                        name, alias, src_dir_fd=store.fd, dst_dir_fd=store.fd
+                    )
+                before = self.receipts()
+                for action in ("resume", "abort"):
+                    with self.assertRaises(recovery.RecoveryError) as raised:
+                        self.via_lifecycle(action)
+                    self.assertEqual(
+                        switch.SwitchCheck.RECEIPT, raised.exception.check
+                    )
+                root = self.config.state_root
+                self.assertTrue((root / name).samefile(root / alias))
+                self.assertEqual(before, self.receipts())
+                self.assertEqual([], self.events)
+
+    def kill_before_switch_intent(self):
+        temporary = ".record-" + "e" * 32
+        write = private_io.write_json
+
+        def interrupt(parent, name, value, **options):
+            if name == "intent.json" and value["status"] == "switch_started":
+                self.leave_interrupted_record(
+                    parent, name, value, temporary, False, **options
+                )
+            write(parent, name, value, **options)
+
+        with mock.patch.object(private_io, "write_json", interrupt):
+            self.kill("record-publish")
+        self.assertEqual([temporary], self.names(bindings.JOURNAL))
+        self.assertEqual({A_GATEWAY: True}, self.containers)
+
+    def test_retry_after_aborting_an_unpublished_switch_intent(self):
+        for legacy in (False, True):
+            for action in ("resume", "abort"):
+                with self.subTest(legacy=legacy, action=action):
+                    self.reset()
+                    self.kill_before_switch_intent()
+                    with mock.patch.object(
+                        recovery._Recovery,
+                        "_begin_epoch",
+                        side_effect=KeyboardInterrupt,
+                    ):
+                        self.kill(
+                            "begin-epoch",
+                            run=partial(self.via_lifecycle, "abort"),
+                        )
+                    root = self.config.state_root
+                    self.assertFalse((root / "gateway/activation").exists())
+                    self.assertEqual(
+                        self.a_activation,
+                        self.record(
+                            bindings.JOURNAL, "activation/complete.json"
+                        ),
+                    )
+                    self.assertEqual(self.pointer, self.record("active.json"))
+                    self.assertEqual({A_GATEWAY: True}, self.containers)
+                    if legacy:
+                        # Older aborts could archive the activation before
+                        # putting a durable intent in the journal.
+                        journal = root / bindings.JOURNAL
+                        (journal / "intent.json").unlink(missing_ok=True)
+                    if action == "resume":
+                        self.resumed(
+                            STARTED[0],
+                            ["stop", "rm", "up"],
+                            run=self.via_lifecycle,
+                        )
+                    else:
+                        self.aborted(A_GATEWAY, [], run=self.via_lifecycle)
+
+    def test_alternating_after_aborting_an_unpublished_switch_intent(self):
+        self.kill_before_switch_intent()
+        for action, gateway in (
+            ("abort", A_GATEWAY),
+            ("resume", STARTED[0]),
+            ("abort", STARTED[1]),
+        ):
+            with self.subTest(action=action):
+                self.kill("pointer", run=partial(self.via_lifecycle, action))
+                self.assertEqual({gateway: True}, self.containers)
+                self.assertEqual(self.pointer, self.record("active.json"))
+        self.resumed(STARTED[2], ["stop", "rm", "up"], run=self.via_lifecycle)
+
+    def test_legacy_early_abort_stays_blocked_after_pointer_publication(self):
+        self.kill_before_switch_intent()
+        self.kill("retire", run=partial(self.via_lifecycle, "abort"))
+        journal = self.config.state_root / bindings.JOURNAL
+        (journal / "intent.json").unlink()
+        pointer = self.record("active.json")
+        self.assertNotEqual(self.pointer, pointer)
+        before = self.receipts()
+        for action in ("resume", "abort"):
+            with self.subTest(action=action):
+                with self.assertRaises(recovery.RecoveryError) as raised:
+                    self.via_lifecycle(action)
+                self.assertEqual(
+                    ("gateway_switch_interrupted_after_pointer",),
+                    raised.exception.args,
+                )
+        self.assertEqual(before, self.receipts())
+        self.assertEqual(pointer, self.record("active.json"))
+        self.assertEqual([], self.events)
+
     def test_retry_after_archiving_the_running_gateways_activation(self):
         for action in ("resume", "abort"):
             with self.subTest(action=action):
@@ -1474,21 +1634,14 @@ class SwitchRecoveryTests(unittest.TestCase):
                     def interrupt(parent, name, value, **options):
                         if name != record:
                             return write(parent, name, value, **options)
-                        # Leave the same names and link counts as SIGKILL.
-                        if published:
-                            write(parent, temporary, value, **options)
-                            os.link(
-                                temporary,
-                                name,
-                                src_dir_fd=parent,
-                                dst_dir_fd=parent,
-                                follow_symlinks=False,
-                            )
-                        else:
-                            private_io.write_file(
-                                parent, temporary, b"{", **options
-                            )
-                        raise KeyboardInterrupt
+                        self.leave_interrupted_record(
+                            parent,
+                            name,
+                            value,
+                            temporary,
+                            published,
+                            **options,
+                        )
 
                     with mock.patch.object(
                         private_io, "write_json", interrupt
@@ -1502,6 +1655,26 @@ class SwitchRecoveryTests(unittest.TestCase):
                     )
                     check(STARTED[0], ["up"], run=self.via_lifecycle)
                     self.assertFalse(any(root.rglob(temporary)))
+
+    @staticmethod
+    def leave_interrupted_record(
+        parent, name, value, temporary, published, **options
+    ):
+        """Leave the same names and link counts as SIGKILL."""
+        if published:
+            private_io.write_file(
+                parent, temporary, private_io.canonical(value), **options
+            )
+            os.link(
+                temporary,
+                name,
+                src_dir_fd=parent,
+                dst_dir_fd=parent,
+                follow_symlinks=False,
+            )
+        else:
+            private_io.write_file(parent, temporary, b"{", **options)
+        raise KeyboardInterrupt
 
     def test_receipts_that_did_not_leave_the_journal_still_block(self):
         name, started = self.kill("up")

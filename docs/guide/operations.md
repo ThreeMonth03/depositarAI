@@ -1506,10 +1506,18 @@ $cli switch-gateway --abort
 確認網站正常後執行 `retire-receipts`；被中止的切換收據會先記為失敗，同樣留到
 那時。
 
-`--resume` 或 `--abort` 在更新 `active.json` 前再次中斷時，可依要服務的版本重跑任一指令。
-若舊 gateway 已停止，`stopped.json` 或 `previous.json` 只寫到 `.record-*`，或復原已搬走
-`activation/` 而 Nginx 仍未載入正式路由，也使用同一組指令。復原會清理可辨識的暫存檔、
-核對已發佈的紀錄，再讓選定版本的路由、binding 與 `active.json` 一致。請保留現場紀錄供核對。
+若原切換尚未發佈 `gateway-switch/intent.json`，且還沒有開始復原，先執行 `--abort`。
+這也適用於切換意圖只寫到 `.record-*` 的情況。新版工具會在搬動啟用紀錄前補寫切換意圖。
+若舊版的 `--abort` 已搬走 `activation/`，復原會用原指標與留存的中止紀錄核對現況。
+
+復原在更新 `active.json` 前再次中斷時，可依要服務的版本選用 `--resume` 或 `--abort`。
+這包括舊 gateway 已停止，而復原的 `op-*.json` 收據與 `.record-*` 仍指向同一個檔案，
+以及 `stopped.json` 或 `previous.json` 寫入中斷，或復原已搬走 `activation/` 而 Nginx
+仍未載入正式路由。復原會清理可辨識的暫存檔、核對已發佈的紀錄，再讓選定版本的
+路由、binding 與 `active.json` 一致。請保留現場紀錄供核對。
+
+若復原已更新 `active.json`，但仍留下切換日誌與中斷的操作收據，兩個指令都會回報
+`gateway_switch_interrupted_after_pointer`。確認現況並保留紀錄，依下方最後手段處理。
 各步驟的處理與拒絕代碼見
 [切換 gateway](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#切換-gateway)。
 

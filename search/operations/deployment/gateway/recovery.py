@@ -218,11 +218,12 @@ def close_interrupted(store, action, revision):
     :return: the closed receipt's name, or None when none is started.
     """
     with _closed():
+        journal_open = bindings.JOURNAL in os.listdir(store.fd)
         with switch.check(switch.SwitchCheck.RECEIPT):
-            started = started_receipts(store)
+            started = started_receipts(store, repair_switch=journal_open)
         if not started:
             return None
-        _require(bindings.JOURNAL in os.listdir(store.fd), "journal_required")
+        _require(journal_open, "journal_required")
         journal_fd = private_io.open_child_directory(
             store.fd, bindings.JOURNAL
         )
@@ -322,9 +323,6 @@ def _discard_record_temps(parent, records, code):
 def _journal(store, journal_fd, action):
     """The journal's entries and files, the pointer and both releases.
 
-    Only a failure before the intent was written leaves an empty journal;
-    that switch never touched A's gateway, and B is the standby binding.
-
     :return: ``(names, records, pointer, origin, destination)``, where
         ``origin`` is the release the switch routed from (A).
     """
@@ -343,8 +341,7 @@ def _journal(store, journal_fd, action):
     _require(pointer is not None, "pointer_changed")
     intent = records.get("intent.json")
     if intent is None:
-        _require(not names, "journal_invalid")
-        _require(action == "abort", "intent_missing")
+        _check_unpublished_intent(journal_fd, names, pointer, action)
         destination = bindings.standby_release(store)
         _require(destination is not None, "bindings_changed")
         origin = {key: pointer[key] for key in ("release_project", "revision")}
@@ -364,6 +361,63 @@ def _journal(store, journal_fd, action):
         for side in ("from", "to")
     )
     return names, records, pointer, origin, destination
+
+
+def _check_unpublished_intent(journal_fd, names, pointer, action):
+    """Accept an early abort and the layout an older abort could leave."""
+    if not names:
+        _require(action == "abort", "intent_missing")
+        return
+    # Before intent publication the switch cannot exchange the bindings.
+    # Older recovery could start one abort before requiring the intent.
+    _require(
+        "recovery-1" in names
+        and names <= {"recovery-1", "activation", "active.conf"}
+        and ("active.conf" not in names or "activation" in names),
+        "journal_invalid",
+    )
+    with ExitStack() as opened:
+        aside = private_io.open_child_directory(journal_fd, "recovery-1")
+        opened.callback(os.close, aside)
+        aside_names = _discard_record_temps(
+            aside, {"recovery.json", "removed.json"}, "journal_invalid"
+        )
+        _require(
+            aside_names <= {"recovery.json", "removed.json"}, "journal_invalid"
+        )
+        if "recovery.json" not in aside_names:
+            _require(
+                not aside_names and names == {"recovery-1"}, "journal_invalid"
+            )
+            _require(action == "abort", "intent_missing")
+            return
+        run = image_build._record(aside, "recovery.json")
+        _require(
+            type(run) is dict
+            and type(run.get("schema_version")) is int
+            and run["schema_version"] == 1
+            and (run.get("status"), run.get("action"))
+            == ("recovery_started", "abort"),
+            "journal_invalid",
+        )
+        if "activation" in names:
+            archived = private_io.open_child_directory(
+                journal_fd, "activation"
+            )
+            opened.callback(os.close, archived)
+            complete = image_build._record(archived, "complete.json")
+            _require(
+                execution.digest_record(complete)
+                == pointer["activation_complete_sha256"],
+                "interrupted_after_pointer",
+            )
+        _require(
+            all(
+                run.get(key) == pointer[key]
+                for key in ("release_project", "revision")
+            ),
+            "journal_invalid",
+        )
 
 
 class _Recovery(switch._Switch):
@@ -446,6 +500,11 @@ class _Recovery(switch._Switch):
             },
             "bindings_changed",
         )
+        if self.intent is None:
+            _require(
+                releases[self.origin["release_project"]] == bindings.ROUTED,
+                "bindings_changed",
+            )
         return releases
 
     def _binding_record(self, place, name):
@@ -912,6 +971,27 @@ class _Recovery(switch._Switch):
 
     # Set-aside records ---------------------------------------------------
 
+    def _publish_recovery_intent(self):
+        """Seal an inferred early-abort intent before moving any binding."""
+        if self.intent is not None:
+            return
+        _fd, _routes, prepared = self._binding(
+            self.destination["release_project"]
+        )
+        intent = {
+            "schema_version": 1,
+            "status": "switch_started",
+            "pointer_sha256": execution.digest_record(self.pointer),
+            "from_release_project": self.origin["release_project"],
+            "from_revision": self.origin["revision"],
+            "to_release_project": self.destination["release_project"],
+            "to_revision": self.destination["revision"],
+            "to_prepared_sha256": execution.digest_record(prepared),
+            "drain_seconds": switch.DRAIN_SECONDS,
+        }
+        self.journal("intent.json", intent)
+        self.intent = intent
+
     def _open_aside(self, state, mode, gateway_id):
         """Open ``recovery-N/`` and record this run before any change."""
         if self.aside_fd is not None:
@@ -1160,6 +1240,7 @@ class _Recovery(switch._Switch):
             self._require_budget(docker)
         with switch.check(switch.SwitchCheck.INTENT):
             identity = self._identity(auth, native, self._release_proof())
+            self._publish_recovery_intent()
             self._open_aside(state, mode, gateway_id)
         routed = self._continue_switch(
             state,
