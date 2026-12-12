@@ -436,6 +436,37 @@ class RefreshTests(unittest.TestCase):
         )
         self.assertEqual(report, self.record(refresh.SUMMARY))
 
+    def test_equivalent_polygon_rotation_does_not_trip_change_limit(self):
+        ring = [
+            [121.5, 25.05],
+            [121.501, 25.05],
+            [121.501, 25.051],
+            [121.5, 25.05],
+        ]
+        rotated = ring[1:-1] + ring[:2]
+        rows = [
+            {
+                **dataset(0),
+                "id": f"00000000-0000-4000-8000-{number:012d}",
+                "name": f"area-fixture-{number}",
+                "spatial": {"type": "Polygon", "coordinates": [ring]},
+            }
+            for number in range(201)
+        ]
+        self.new_case(rows)
+        report = self.refresh(
+            [
+                {
+                    **row,
+                    "spatial": {"type": "Polygon", "coordinates": [rotated]},
+                }
+                for row in rows
+            ]
+        )
+        self.assertEqual(
+            ("unchanged", 0), (report["status"], report["diff"]["changed"])
+        )
+
     def test_refresh_publishes_a_move_with_no_search_text_change(self):
         rows = [dataset(i) for i in range(3)]
         rows[0]["spatial"] = {"type": "Point", "coordinates": [121, 25]}

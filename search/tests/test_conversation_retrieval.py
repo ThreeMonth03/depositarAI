@@ -463,6 +463,137 @@ class ColleagueSearchTests(unittest.TestCase):
             1, sum(op == "rerank" for op, *_ in self.backend.calls)
         )
 
+    def test_relevant_unknown_survives_candidate_truncation(self):
+        fixture = ConversationHTTPFixture(self, rerank_candidates=2)
+        fixture.backend.plan = {**PLAN, "topic": "雨量"}
+        fixture.backend.retrieval = report(
+            "雨量", 3, conditions={"place": "region:北部"}
+        )
+        original = fixture.backend.call
+
+        async def call(operation, payload, timeout):
+            if operation == "rerank":
+                return rank_scores([3.0, -3.0, -4.0])
+            return await original(operation, payload, timeout)
+
+        with (
+            patch.object(fixture.backend, "call", side_effect=call),
+            patch.object(RetrievalEngine, "supports_place", True),
+        ):
+            response = fixture.turn(query="找北部的雨量", top_k=2)
+        self.assertEqual(200, response.status_code, response.text)
+        search = response.json()["search"]
+        self.assertIn(IDS[0], [card["dataset_id"] for card in search["cards"]])
+        self.assertEqual(1, search["relevant_count"])
+
+    def test_committed_preference_ranks_areas_before_optional_facet_preload(
+        self,
+    ):
+        metadata = {
+            IDS[0]: {
+                "extent": {"provenance": "geometry", "codes": ["10002040"]}
+            },
+            IDS[1]: {"extent": {"provenance": "unknown"}},
+            IDS[2]: {
+                "extent": {"provenance": "geometry", "codes": ["10015010"]}
+            },
+        }
+        read_attempted = threading.Event()
+
+        def unavailable_facets(settings):
+            read_attempted.set()
+            raise OSError("facet fixture unavailable")
+
+        with (
+            patch(
+                "search.api.shared.catalog.read_facet_metadata",
+                side_effect=unavailable_facets,
+            ),
+            patch(
+                "search.api.shared.catalog.sealed_bundle",
+                return_value=Mock(condition_metadata=metadata),
+            ),
+        ):
+            fixture = ConversationHTTPFixture(self)
+            fixture.backend.plan = {
+                **PLAN,
+                "action": "refine",
+                "topic": "河川水質",
+            }
+            fixture.backend.retrieval = report("河川水質", 3)
+            self.assertTrue(read_attempted.wait(2))
+            response = fixture.turn(
+                query="改找河川水質",
+                state={"topic": "河川水質", "place": "prefer:10015"},
+                top_k=3,
+            )
+        self.assertEqual(200, response.status_code, response.text)
+        reply = response.json()
+        self.assertEqual("prefer:10015", reply["state"]["place"])
+        self.assertEqual(
+            [IDS[1], IDS[2], IDS[0]],
+            [card["dataset_id"] for card in reply["search"]["cards"]],
+        )
+
+    def test_explicit_foreign_replacement_clears_committed_area(self):
+        fixture = ConversationHTTPFixture(self)
+        fixture.backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": "北海道雨量",
+        }
+        with patch.object(RetrievalEngine, "supports_place", True):
+            response = fixture.turn(
+                query="改成北海道",
+                state={"topic": "雨量", "place": "region:北部"},
+            )
+        self.assertEqual(200, response.status_code, response.text)
+        retrieve = next(
+            body for op, body, _ in fixture.backend.calls if op == "retrieve"
+        )
+        self.assertEqual(
+            ("北海道雨量", {}), (retrieve["query"], retrieve["conditions"])
+        )
+
+    def test_foreign_topic_does_not_cancel_taiwan_county(self):
+        self.assertEqual(
+            ("prefer:10015", None, ()),
+            resolve_area("找花蓮縣的日本旅客人數"),
+        )
+        for query in (
+            "找花蓮縣（日本）的旅客人數",
+            "找花蓮縣和日本的旅客人數",
+        ):
+            with self.subTest(query=query):
+                self.assertEqual((None, None, ()), resolve_area(query))
+
+    def test_simplified_district_is_not_widened_to_its_city(self):
+        self.assertEqual(
+            resolve_area("查新北市坪林區的觀測資料"),
+            resolve_area("查新北市坪林区的觀測資料"),
+        )
+
+    def test_english_nearby_accepts_the_same_county_as_plain_search(self):
+        self.assertEqual(
+            ("near:10015", None, ()),
+            resolve_area("Find rainfall near Hualien County"),
+        )
+
+    def test_agency_name_does_not_override_explicit_city(self):
+        self.assertEqual(
+            ("prefer:63000", None, ()),
+            resolve_area(
+                "Find Taipei air quality data from the "
+                "Central Weather Administration"
+            ),
+        )
+
+    def test_parenthesized_format_does_not_cancel_explicit_taiwan_region(self):
+        self.assertEqual(
+            ("region:北部", None, ()),
+            resolve_area("Find Northern Taiwan precipitation data (CSV)"),
+        )
+
     def test_preference_resolves_only_plain_taiwan_areas(self):
         for query, expected in (
             ("查新北市坪林區的觀測資料", "prefer:65000200"),

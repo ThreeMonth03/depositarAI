@@ -12,7 +12,7 @@ from search.catalog.policy import (
     CATALOG_VIRTUAL_HOST,
 )
 from search.catalog.query import normalize_query
-from search.eligibility import MAX_DATASETS
+from search.eligibility import DATASET_ID, MAX_DATASETS
 from search.catalog import spatial
 from search.planning.index_filters import (
     FIELD,
@@ -130,6 +130,7 @@ def retrieval_query(
     top_k=20,
     vector=None,
     withdrawn_urls=(),
+    withdrawn_ids=(),
     declared_urls=None,
     area_filter=None,
     in_area_only=False,
@@ -168,6 +169,20 @@ def retrieval_query(
         )
     if withdrawn_urls:
         filt["bool"]["must_not"] = [withdrawn_filter(list(withdrawn_urls))]
+    if withdrawn_ids:
+        # The direct writer uses the dataset UUID as the native document ID.
+        if (
+            withdrawn_urls
+            or len(withdrawn_ids) > MAX_DATASETS
+            or any(
+                type(key) is not str or not DATASET_ID.fullmatch(key)
+                for key in withdrawn_ids
+            )
+        ):
+            raise ValueError("invalid withdrawn dataset IDs")
+        filt["bool"]["must_not"] = [
+            {"ids": {"values": sorted(set(withdrawn_ids))}}
+        ]
     if branch == "lexical":
         ranked = {
             "multi_match": {

@@ -23,6 +23,8 @@ def evaluate(query, flat):
     kind, values = next(iter(query.items()))
     field, expected = next(iter(values.items()))
     actual = flat.get(field)
+    if kind == "ids":
+        return flat["_id"] in expected
     if kind == "term":
         return (
             expected in actual

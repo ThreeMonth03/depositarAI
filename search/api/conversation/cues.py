@@ -241,6 +241,16 @@ _ENGLISH_PLACE = re.compile(
     r"|taiwan)(?:\s+(?:city|county))?\b",
     re.IGNORECASE,
 )
+_FOREIGN_QUALIFIER = re.compile(
+    r"日本|東京|北海道|琉球|沖繩|冲绳|韓國|韩国|南韓|朝鮮|朝鲜|中國|中国|"
+    r"香港|澳門|澳门|美國|美国|加拿大|英國|英国|法國|法国|德國|德国|"
+    r"澳洲|澳大利亞|澳大利亚|"
+    r"紐西蘭|新西兰|越南|印尼|馬來西亞|马来西亚|新加坡|菲律賓|菲律宾|"
+    r"泰國|泰国|印度|歐洲|欧洲|非洲|南極|南极|"
+    r"\b(?:japan|china|korea|tokyo|okinawa|hong kong|usa|united states"
+    r"|germany)\b",
+    re.I,
+)
 # 除了X以外 and 除X外: the excluded text lies between the markers.
 _BETWEEN = re.compile(
     r"(?:除了|除去|除開|除开|(?<![清移刪删去排扣解免剔])除)\s*"
@@ -603,12 +613,14 @@ def refers_to_known_item(query):
 
 def place_replacement(text):
     """Recognize a bare request to change the place in a committed search."""
+    foreign = _FOREIGN_QUALIFIER.pattern
     return bool(
-        re.fullmatch(rf"改(?:成|[為为])\s*(?:{_PLACE})", text)
+        re.fullmatch(rf"改(?:成|[為为])\s*(?:{_PLACE}|{foreign})", text, re.I)
         or re.fullmatch(
-            rf"(?:change|switch)\s+(?:it\s+)?to\s+{_ENGLISH_PLACE.pattern}",
+            rf"(?:change|switch)\s+(?:it\s+)?to\s+"
+            rf"(?:{_ENGLISH_PLACE.pattern}|{foreign})",
             text,
-            re.IGNORECASE,
+            re.I,
         )
     )
 

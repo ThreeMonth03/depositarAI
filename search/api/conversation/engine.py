@@ -2919,7 +2919,7 @@ def _keeps_explicit_time_for_latest(request):
     )
 
 
-def _search_answer(request, result, outside_preferred_area):
+async def _search_answer(request, result, outside_preferred_area):
     """Expose limitations and apply a requested order to returned cards."""
     if result.status != "ok":
         return result
@@ -2942,7 +2942,7 @@ def _search_answer(request, result, outside_preferred_area):
         followup = MESSAGES["recency_order"]
         notices = [n for n in notices if n != MESSAGES["time_unapplied"]]
     if is_area_preference(result.state.place) and search.cards:
-        outside = outside_preferred_area(
+        outside = await outside_preferred_area(
             result.state.place, (card.dataset_id for card in search.cards)
         )
         search = _order_by_area(search, outside)
@@ -3079,7 +3079,7 @@ class ConversationEngine:
                 capture_replay,
             )
         result = _with_file_contents_notice(request, result)
-        return _search_answer(
+        return await _search_answer(
             request, result, self.search.outside_preferred_area
         )
 
