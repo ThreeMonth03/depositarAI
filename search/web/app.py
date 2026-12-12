@@ -35,6 +35,8 @@ from search.http.views import APIView
 from search.serialization import strict_json
 from search.secrets import read_secret
 from search.api.shared.schemas import StrictModel
+from search.api.conversation.calendar import series_followup
+from search.api.conversation.cues import resource_version_followup
 from search.api.conversation.contract import (
     ConditionEditRequest,
     ConditionValue,
@@ -151,6 +153,13 @@ def _condition_choice(edit, session, sessions):
     return {"op": "choose", "choice": choice}
 
 
+def _previous_dataset_ids(session, query):
+    # Date and version follow-ups require the relevant set as evidence.
+    if series_followup(query) or resource_version_followup(query):
+        return session.overview.dataset_ids if session.overview else []
+    return list(session.previous_dataset_ids)
+
+
 def _upstream_turn(payload, session, sessions, context):
     fields = dict(state=session.state, context=context, top_k=payload.top_k)
     if isinstance(payload, UserTurn):
@@ -164,10 +173,10 @@ def _upstream_turn(payload, session, sessions, context):
             map_area=payload.map_area,
             scope_override=payload.search_anyway is not None,
             pending=session.pending,
-            previous_dataset_ids=list(session.previous_dataset_ids),
             previous_search=session.retrieval_text
             if session.has_previous_results
             else None,
+            previous_dataset_ids=_previous_dataset_ids(session, payload.query),
             **fields,
         )
     edit = (

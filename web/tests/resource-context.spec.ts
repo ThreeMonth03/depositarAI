@@ -20,7 +20,11 @@ const pdf: ResourceContext = {
   excerpt: "河川水質採樣摘要。<script>alert(1)</script>",
 };
 
-async function mockSearch(page: Page, context: unknown) {
+async function mockSearch(
+  page: Page,
+  context: unknown,
+  versionResource?: { name: string; date: string; url: string },
+) {
   await page.route("**/api/**", (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -45,6 +49,7 @@ async function mockSearch(page: Page, context: unknown) {
           state: { topic: "河川水質", time: null, formats: null },
           revision: "test",
           timing_ms: { total: 10 },
+          version_resource: versionResource,
           search: {
             cards: [
               {
@@ -70,6 +75,22 @@ async function mockSearch(page: Page, context: unknown) {
     });
   });
 }
+
+test("a selected version links to its resource without a content preview", async ({
+  page,
+}) => {
+  await mockSearch(page, [], {
+    name: "水質樣本_v20260801.csv",
+    date: "2026-08-01",
+    url: csv.url,
+  });
+  await ask(page);
+  await expect(page.getByText(/檔案版本 2026-08-01/)).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "水質樣本_v20260801.csv" }),
+  ).toHaveAttribute("href", csv.url);
+  await expect(page.getByLabel("檔案內容節錄")).toHaveCount(0);
+});
 
 async function ask(page: Page) {
   await page.goto("/");

@@ -10,6 +10,7 @@ import unicodedata
 
 from search.api.conversation.calendar import (
     BOOK_TITLE,
+    english_month_text,
     literal_interval,
     stated_record_counts,
     stated_years,
@@ -385,6 +386,51 @@ _LATEST = re.compile(rf"{_LATEST_ZH}|(?a:\b(?:{_LATEST_EN})\b)", re.I)
 _LATEST_FIRST = re.compile(
     rf"(?a:\b(?:{_LATEST_EN})\s+first\b)(?=[\s.!?。！？]*$)", re.I
 )
+_LATEST_ISSUE = re.compile(
+    rf"{_LATEST_ZH}\s*的?\s*(?:一[期輯辑刊]|[期輯辑刊])"
+    rf"|(?a:\b(?:{_LATEST_EN})\s+(?:issue|installment)\b)",
+    re.I,
+)
+_VERSION_WORD = r"(?:版(?:本)?|snapshot|version|release)"
+_HAS_VERSION_WORD = re.compile(_VERSION_WORD, re.I)
+_LATEST_VERSION = re.compile(
+    rf"{_LATEST_ZH}\s*的?\s*一?{_VERSION_WORD}"
+    rf"|(?a:\b(?:{_LATEST_EN})\s+(?:\w+\s+)?{_VERSION_WORD}\b)",
+    re.I,
+)
+_LATEST_VERSION_REPLY = re.compile(
+    rf"(?:(?:這份|这份|這筆|这笔|那份)\s*(?:的|有)?\s*|"
+    rf"(?:show me\s+)?the\s+)?(?:{_LATEST_VERSION.pattern})"
+    r"(?:\s+[A-Za-z]{2,8})?\s*(?:呢|[嗎吗])?\s*[?。!]?",
+    re.I,
+)
+_VERSION_MONTH = (
+    r"(?:[上前](?:一?[個个])?月|last month|[12][0-9]{3}-[01][0-9]"
+    r"|[12][0-9]{3}\s*年\s*[0-9]{1,2}\s*月)"
+)
+_MONTH_VERSION = re.compile(
+    rf"^(?:(?:那|請問|有沒有|有)\s*|(?:what|how) about\s+|"
+    rf"do you have\s+)?(?:the\s+)?"
+    rf"(?:(?P<month>{_VERSION_MONTH})\s*(?:['’]s|的)?\s*"
+    rf"(?:[A-Za-z]{{2,8}}\s+)?{_VERSION_WORD}"
+    rf"|{_VERSION_WORD}\s+(?:from|for)\s+(?P<from_month>{_VERSION_MONTH}))"
+    r"(?:\s*(?:也?(?:還在|還有|在|有)?同一?[頁页]|還有|呢|[嗎吗]|please))*"
+    r"\s*(?:[?。!]+|$)",
+    re.I,
+)
+_VERSION_NUMBER = r"[0-9]{1,3}(?:\.[0-9]{1,3}){0,2}\.(?:[0-9]{1,3}|x|\*)"
+_VERSION_SERIES = re.compile(
+    rf"(?a:\b)([a-z][a-z0-9_-]{{1,30}})\s+v?({_VERSION_NUMBER})"
+    r"(?![.a-z0-9])",
+    re.I,
+)
+_VERSION_EXCLUSION = re.compile(
+    r"(?:^|[,;。]\s*|[.!?]\s+|\bbut\s+)(?:不要|排除|不含|not\s+|"
+    r"without\s+|excluding\s+|exclude\s+|except\s+(?:for\s+)?)"
+    rf"(?:the\s+)?(?:versions?\s+)?v?({_VERSION_NUMBER})"
+    r"(?=\s*(?:$|[,;.!?。]|的|版|\b(?:versions?|builds?|releases?)\b))",
+    re.I,
+)
 _RECENCY_SEARCH_START = re.compile(
     rf"^(?:(?:[請请]|[幫帮]我|(?:我)?想(?:要)?|要)\s*)*"
     rf"(?:(?:找找|[尋寻]找|{_SEARCH_VERB}|查查?)\s*|"
@@ -620,7 +666,14 @@ def without_recency(topic, *, query=""):
     spans = [
         re.escape(part) for part in durations(text) if _RECENCY.match(part)
     ]
-    cue = "|".join((*spans, _LATEST_FIRST.pattern, _RECENCY.pattern))
+    cue = "|".join(
+        (
+            *spans,
+            _LATEST_ISSUE.pattern,
+            _LATEST_FIRST.pattern,
+            _RECENCY.pattern,
+        )
+    )
     pattern = re.compile(
         rf"{_TITLE_OR_QUOTE.pattern}|(?P<recency>\s*(?:{cue})\s*的?\s*)",
         re.I,
@@ -685,7 +738,55 @@ def prefers_latest(text):
         latest_reply(text)
         or bool(_LATEST.match(_RECENCY_SEARCH_START.sub("", text, count=1)))
         or bool(_LATEST_FIRST.search(text))
+        or bool(_LATEST_ISSUE.search(text))
     )
+
+
+def resource_version(text):
+    """Return 'latest' or a closed month operand for a resource version."""
+    text = _without_quoted_text(_normalized(text)).strip()
+    if not _HAS_VERSION_WORD.search(text):
+        return None
+    if month := _MONTH_VERSION.match(english_month_text(text)[0]):
+        return month["month"] or month["from_month"]
+    if _LATEST_VERSION.search(text):
+        return "latest"
+    return None
+
+
+def resource_version_followup(text):
+    operand = resource_version(text)
+    if operand != "latest" or _LATEST_VERSION_REPLY.fullmatch(
+        _normalized(text)
+    ):
+        return operand
+    return None
+
+
+def version_exclusion(text):
+    text = _without_quoted_text(_normalized(text))
+    exclusions = list(_VERSION_EXCLUSION.finditer(text))
+    if not exclusions:
+        return None
+    series = list(_VERSION_SERIES.finditer(text, 0, exclusions[0].start()))
+    if len(series) != 1:
+        return None
+    family = series[0][1].casefold()
+    versions = [match[1].casefold().split(".") for match in exclusions]
+
+    def excludes(title):
+        match = _VERSION_SERIES.match(_normalized(title))
+        if not match or match[1].casefold() != family:
+            return False
+        number = match[2].split(".")
+        return any(
+            number[: len(version) - 1] == version[:-1]
+            if version[-1] in {"x", "*"}
+            else number == version
+            for version in versions
+        )
+
+    return excludes
 
 
 def comparison_entities(text):

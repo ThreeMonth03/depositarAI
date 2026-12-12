@@ -54,7 +54,11 @@ _WORD = re.compile(r"[a-z0-9]+|[\u3400-\u9fff]+", re.I)
 def intent(request):
     """Recognize questions about a record, separately from search edits."""
     query = unicodedata.normalize("NFKC", request.query)
-    if cues.requests_file_rows(query) or _NEW_SEARCH.search(query):
+    if (
+        cues.requests_file_rows(query)
+        or cues.resource_version_followup(query)
+        or _NEW_SEARCH.search(query)
+    ):
         return False
     if request.previous_dataset_ids and _COMPARE.search(query):
         return True

@@ -15,6 +15,7 @@ from pydantic import Field, ValidationError
 from search.catalog.errors import BundleError
 from search.catalog.policy import CATALOG_FIELDS
 from search.catalog.query import MAX_QUERY_CHARS
+from search.eligibility import EligibilityError
 from search.planning.clock import normalize_context
 from search.planning.contract import checked_query
 from search.planning.conditions import FORMATS, is_area_preference, is_map_area
@@ -27,7 +28,7 @@ from search.planning.predicates import (
 
 from ..shared.admission import Busy, FairQueue, ScoreSession, Slots
 from ..shared.backend import BackendFailure, observe_stage
-from ..shared.catalog import sealed_bundle
+from ..shared.catalog import sealed_bundle, withdrawals
 from . import catalog_answers, cues, places
 from search.catalog import spatial
 from .calendar import (
@@ -50,6 +51,8 @@ from .calendar import (
     ordered_range,
     range_text,
     reversed_range_message,
+    series_followup,
+    series_title_period,
     stated_civil_periods,
     stated_date_literals,
     stated_month_ranges,
@@ -60,8 +63,10 @@ from .calendar import (
     without_titles,
 )
 from .time import (
+    RelativeTime,
     durations,
     fiscal_year_requires_range,
+    literal_spec,
     relative_literals,
     resolve_relative,
     stated_calendar_offsets,
@@ -91,6 +96,7 @@ from .contract import (
     TurnPlan,
     TurnRequest,
     TurnResponse,
+    VersionResource,
     unresolved_reference,
     _civil_bounds,
     _split_clauses,
@@ -115,6 +121,7 @@ from .contract import (
     stated_format_conditions,
     stated_format_edit,
     stated_format_mode,
+    stated_formats,
     ungrounded_extensions,
     ungrounded_formats,
     unsupported_format_only,
@@ -2214,6 +2221,73 @@ def _followup_calendar(request, calendar):
     )
 
 
+async def _catalog_evidence(settings, identifiers):
+    """Use current verified catalog evidence, including current eligibility."""
+    try:
+        bundle = await asyncio.to_thread(sealed_bundle, settings)
+        withdrawn = withdrawals(settings).ids
+    except (BundleError, EligibilityError, OSError):
+        return {}
+    return {
+        identifier: bundle.condition_metadata[identifier]
+        for identifier in identifiers
+        if identifier in bundle.condition_metadata
+        and identifier not in withdrawn
+    }
+
+
+def _series_era(records):
+    periods = set()
+    series = set()
+    for row in records:
+        issue = series_title_period(row["title"], row["title_coverage"])
+        if issue is None:
+            return None
+        title, era, month = issue
+        series.add((title, era, row["publisher"]))
+        periods.add(month)
+    if len(series) == 1 and len(periods) >= 2:
+        return next(iter(series))[1]
+    return None
+
+
+async def _series_refinement(request, settings, response):
+    if not (followup := series_followup(request.query)):
+        return None
+    text, fmt = followup
+    if fmt and fmt.upper() not in FORMATS:
+        return None
+    calendar = calendar_text(text)
+    if calendar.reason != "ambiguous_era":
+        return None
+    ids = request.previous_dataset_ids
+    records = await _catalog_evidence(settings, ids) if len(ids) >= 2 else {}
+    if request.previous_search and len(records) == len(ids):
+        if era := _series_era(records.values()):
+            calendar = calendar_text(text, series_era=era)
+    if not calendar.exact:
+        return response(
+            "clarification_required", calendar.message, reason=calendar.reason
+        )
+    period = (calendar.exact, calendar.exact)
+    formats = choose_formats(request.state, [fmt.upper()]) if fmt else "keep"
+    return (
+        TurnPlan(
+            action="refine",
+            topic=None,
+            topic_zh=request.previous_search.query_zh,
+            time_op="set",
+            time=Interval(start=period[0], end=period[1]),
+            formats=formats,
+            reason="none",
+        ),
+        request.previous_search.query_en,
+        replace(calendar, edit_range=period, condition_text=calendar.query),
+        (),
+        None,
+    )
+
+
 def _bounds_from_quantities(interval, request):
     if request.pending:
         return False
@@ -3157,6 +3231,83 @@ def _latest_preference(request, state):
     )
 
 
+def _resource_month(text, request):
+    try:
+        if text in relative_literals(text):
+            mode, unit, value = literal_spec(text)
+            spec = RelativeTime(
+                kind="relative", mode=mode, unit=unit, value=value, text=text
+            )
+            context = request.context.model_dump() if request.context else None
+            return resolve_relative(spec, context, text)["start"][:7]
+        return calendar_text(text).exact
+    except ValueError:
+        return None
+
+
+def _known_version_dataset(request, result, operand):
+    search = result.search
+    if request.previous_search and cues.resource_version_followup(
+        request.query
+    ):
+        if len(request.previous_dataset_ids) != 1:
+            return None
+        identifier = request.previous_dataset_ids[0]
+        if any(card.dataset_id == identifier for card in search.cards):
+            return identifier
+        return None
+    if operand == "latest" and search.relevant_count == 1:
+        return search.cards[0].dataset_id
+    return None
+
+
+def _pick_version(versions, request, state, month):
+    explicit = stated_formats(request.query)
+    group = state.formats
+    allowed = explicit or (set(group.include) if group else set())
+    excluded = set(group.exclude) if group else set()
+    matches = {
+        (day, fmt, name, url)
+        for day, fmt, name, url in versions
+        if fmt
+        and (not allowed or fmt in allowed)
+        and fmt not in excluded
+        and (month is None or day.isoformat()[:7] == month)
+    }
+    if len({entry[1] for entry in matches}) != 1:
+        return None
+    newest = max(entry[0] for entry in matches)
+    newest_matches = [entry for entry in matches if entry[0] == newest]
+    if len(newest_matches) != 1:
+        return None
+    day, _, name, url = newest_matches[0]
+    return VersionResource(name=name, date=day.isoformat(), url=url)
+
+
+async def _version_answer(request, result, settings):
+    if not isinstance(request, TurnRequest) or result.status != "ok":
+        return result
+    operand = cues.resource_version(request.query)
+    if not operand or not (
+        identifier := _known_version_dataset(request, result, operand)
+    ):
+        return result
+    month = None if operand == "latest" else _resource_month(operand, request)
+    if operand != "latest" and not month:
+        return result
+    metadata = await _catalog_evidence(settings, [identifier])
+    versions = metadata.get(identifier, {}).get("dated_versions", ())
+    version = _pick_version(versions, request, result.state, month)
+    notice = (
+        "已找到符合條件的檔案版本。"
+        if version
+        else "目錄未能確認符合條件的檔案版本。"
+    )
+    return result.model_copy(
+        update={"version_resource": version, "followup_notice": notice}
+    )
+
+
 def _keeps_explicit_time_for_latest(request):
     state = request.state
     return bool(
@@ -3175,6 +3326,8 @@ async def _search_answer(request, result, outside_preferred_area):
     search = result.search
     notices = list(result.notices)
     followup = result.followup_notice
+    if cues.version_exclusion(getattr(request, "query", "")):
+        followup = "已排除可從目錄辨識的指定版本。"
     if (
         isinstance(request, TurnRequest)
         and MESSAGES["value_not_answered"] in notices
@@ -3185,6 +3338,7 @@ async def _search_answer(request, result, outside_preferred_area):
     if (
         isinstance(request, TurnRequest)
         and search.cards
+        and not (followup and cues.resource_version(request.query))
         and _latest_preference(request, result.state)
     ):
         search = _order_by_recency(search)
@@ -3329,6 +3483,12 @@ class ConversationEngine:
                 capture_replay,
             )
         result = _with_file_contents_notice(request, result)
+        remaining = TURN_DEADLINE_S - (time.monotonic() - arrived)
+        try:
+            async with asyncio.timeout(remaining):
+                result = await _version_answer(request, result, self.settings)
+        except TimeoutError:
+            pass
         return await _search_answer(
             request, result, self.search.outside_preferred_area
         )
@@ -3403,6 +3563,10 @@ class ConversationEngine:
                     f"{spatial.MAX_RADIUS_KM} 公里。",
                     reason="invalid_radius",
                 )
+            if prepared := await self._prepare_version_followup(
+                request, call, response
+            ):
+                return prepared
             if _keeps_explicit_time_for_latest(request):
                 plan = TurnPlan(
                     action="refine",
@@ -3431,6 +3595,42 @@ class ConversationEngine:
                 deadline,
                 limits,
             )
+
+    async def _prepare_version_followup(self, request, call, response):
+        if (
+            isinstance(request, ChoiceTurn)
+            or request.pending
+            or not request.state.topic
+            or request.map_area
+        ):
+            return None
+        operand = cues.resource_version_followup(request.query)
+        if not operand or not request.previous_search:
+            return await _series_refinement(request, self.settings, response)
+        scoped, _ = await _scope_response(request, request, call, response)
+        if scoped:
+            return scoped
+        if len(request.previous_dataset_ids) != 1:
+            return response(
+                "clarification_required",
+                "要查哪一筆資料集的檔案版本？",
+                reason="missing_topic",
+            )
+        if operand != "latest" and not _resource_month(operand, request):
+            return response(
+                "clarification_required",
+                "要查哪年哪月的檔案版本？",
+                reason="ambiguous_time",
+            )
+        plan = TurnPlan(
+            action="refine",
+            topic=None,
+            time_op="keep",
+            time=None,
+            formats="keep",
+            reason="none",
+        )
+        return plan, (), None, (), "沿用上一輪的資料集搜尋。"
 
     async def _plain_after_busy(
         self, request, request_id, arrived, deadline, key, busy
@@ -3587,6 +3787,9 @@ class ConversationEngine:
                         capture_replay=capture_replay,
                         request_deadline=request_deadline,
                         literal_query=getattr(request, "query", None),
+                        exclude_version=cues.version_exclusion(
+                            getattr(request, "query", "")
+                        ),
                     )
                     result["context_used"] = normalize_context(
                         request.context.model_dump()

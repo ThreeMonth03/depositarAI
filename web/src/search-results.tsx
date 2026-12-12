@@ -568,6 +568,22 @@ export function TurnNotice({
   result: TurnResult;
   hasEarlierResults: boolean;
 }) {
+  if (result.version_resource) {
+    const { name, date, url } = result.version_resource;
+    const href = safeDatasetUrl(url);
+    return (
+      <p className="turn-notice">
+        檔案版本 {date}{" "}
+        {href ? (
+          <a href={href} target="_blank" rel="noopener noreferrer">
+            {name}
+          </a>
+        ) : (
+          name
+        )}
+      </p>
+    );
+  }
   if (result.followup_notice)
     return <p className="turn-notice">{result.followup_notice}</p>;
   if (result.status === "clarification_required")

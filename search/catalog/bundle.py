@@ -1105,6 +1105,38 @@ def _frozen_document(
     )
 
 
+_VERSION_DATE = re.compile(
+    r"(?:^|[-_ ])(?:v(?:ersion[-_ ])?|snapshot[-_ ]|release[-_ ])"
+    r"(?P<year>[12][0-9]{3})(?P<sep>[-_]?)(?P<month>[0-9]{2})"
+    r"(?P=sep)(?P<day>[0-9]{2})"
+    r"(?:\.[a-z0-9]{1,8})?$",
+    re.I,
+)
+
+
+def dated_versions(dataset_url, resources):
+    """Project date-labelled versions from the sealed resource list."""
+    versions = []
+    for resource in resources:
+        name = resource["name"]
+        if not (match := _VERSION_DATE.search(name)):
+            continue
+        try:
+            day = date(
+                int(match["year"]), int(match["month"]), int(match["day"])
+            )
+            resource_contract._text(
+                name, resource_contract.MAX_RESOURCE_NAME_CHARS, required=True
+            )
+            url = resource_contract.resource_url(
+                dataset_url, resource["id"].lower()
+            )
+        except ValueError:
+            continue
+        versions.append((day, resource["format"].strip().upper(), name, url))
+    return tuple(versions)
+
+
 def _resource_evidence(
     corpus: Mapping[str, Any], contexts: List[Dict[str, Any]]
 ) -> Tuple[Mapping[str, Any], ...]:
@@ -1340,6 +1372,7 @@ def _condition_entry(
     return MappingProxyType(
         {
             "temporal": MappingProxyType(dict(corpus["temporal"])),
+            "title": corpus["title"],
             "bbox": MappingProxyType(dict(corpus["bbox"])),
             **(
                 {"extent": spatial.freeze_extent(corpus["extent"])}
@@ -1358,6 +1391,9 @@ def _condition_entry(
                 for resource in corpus["resources"]
                 if "@" not in (name := resource["name"])
                 and "@" not in (fmt := resource["format"])
+            ),
+            "dated_versions": dated_versions(
+                corpus["url"], corpus["resources"]
             ),
             "file_years": file_years(
                 [resource.get("name") for resource in corpus["resources"]],

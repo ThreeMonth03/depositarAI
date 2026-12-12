@@ -30,6 +30,11 @@ from search.catalog.formats import (
 )
 from search.planning.contract import checked_query
 from search.catalog.policy import CATALOG_FIELDS, catalog_label
+from search.catalog.resources import (
+    MAX_RESOURCE_NAME_CHARS,
+    MAX_URL_CHARS,
+    resource_url,
+)
 from search.planning.conditions import FORMATS, FormatName, validate_conditions
 from search.planning.predicates import (
     MAX_CATALOG_VALUES,
@@ -2271,6 +2276,20 @@ def _ordered_options(text, options):
     return True
 
 
+class VersionResource(StrictModel):
+    name: str = Field(min_length=1, max_length=MAX_RESOURCE_NAME_CHARS)
+    date: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+    url: str = Field(max_length=MAX_URL_CHARS)
+
+    @field_validator("url")
+    @classmethod
+    def canonical_url(cls, value):
+        dataset, _, resource = value.rpartition("/resource/")
+        if not dataset or resource_url(dataset, resource) != value:
+            raise ValueError("invalid version resource URL")
+        return value
+
+
 class TurnResponse(StrictModel):
     _stage_trace: dict | None = PrivateAttr(default=None)
     # degraded: the line could not take the turn, so a plain search of the
@@ -2287,6 +2306,9 @@ class TurnResponse(StrictModel):
     revision: str
     notices: list[str] = Field(default_factory=list, max_length=4)
     followup_notice: str | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    version_resource: VersionResource | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     comparison_visible_count: int | None = Field(
