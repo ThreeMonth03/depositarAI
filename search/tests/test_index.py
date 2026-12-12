@@ -10,7 +10,7 @@ from threading import Event
 from time import monotonic, sleep
 from types import MappingProxyType, SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from search import eligibility
 from search.api.retrieval import index
@@ -21,6 +21,9 @@ from search.api.retrieval.results import ValidatedSearch
 from search.catalog import embedding, spatial
 from search.catalog.build import builder
 from search.catalog.bundle import CatalogBundle
+from search.catalog.build.normalize import normalize_package
+from search.catalog.index_name import catalog_index
+from search.transport.http import HTTPResponse
 from search.catalog.policy import (
     CATALOG_LABEL,
     CATALOG_SEARCH_ROLE,
@@ -595,6 +598,7 @@ class WithdrawnRecallTests(unittest.TestCase):
                 index_filters.FIELD: projected,
             }
             flat = {
+                "_id": identifier,
                 "url": url,
                 "role": CATALOG_SEARCH_ROLE,
                 "label": CATALOG_LABEL,
@@ -626,16 +630,21 @@ class WithdrawnRecallTests(unittest.TestCase):
             for flat, source in self.indexed
             if evaluate(inner, flat) and evaluate(outer, flat)
         ]
-        return self.response(passed[: body["size"]])
+        index_name = _url.split("/")[-2] if _url else INDEX
+        return self.response(passed[: body["size"]], index_name=index_name)
 
     @staticmethod
-    def response(sources):
+    def response(sources, *, index_name=INDEX):
         return {
             "timed_out": False,
             "_shards": {"total": 1, "successful": 1, "failed": 0},
             "hits": {
                 "hits": [
-                    {"_index": INDEX, "_score": 1.0 / rank, "_source": source}
+                    {
+                        "_index": index_name,
+                        "_score": 1.0 / rank,
+                        "_source": source,
+                    }
                     for rank, source in enumerate(sources, 1)
                 ]
             },
@@ -661,10 +670,14 @@ class WithdrawnRecallTests(unittest.TestCase):
 
     def test_withdrawn_top_documents_leave_every_slot_to_eligible_ones(self):
         # The twenty best-ranked documents fill a whole request.
-        client = self.client(self.ids[:20])
-        for branch in ("lexical", "vector"):
-            with self.subTest(branch=branch):
-                self.assertEqual(self.ids[20:], self.recall(client, branch))
+        for name in (INDEX, catalog_index(self.bundle.bundle_id)):
+            client = self.client(self.ids[:20])
+            client.binding["index"] = name
+            for branch in ("lexical", "vector"):
+                with self.subTest(index=name, branch=branch):
+                    self.assertEqual(
+                        self.ids[20:], self.recall(client, branch)
+                    )
 
     def area_client(self, unknown, inside):
         self.indexed = self.indexed[: unknown + inside]
@@ -816,6 +829,83 @@ class WithdrawnRecallTests(unittest.TestCase):
         self.assertLess(area, backend.RETRIEVAL_TIMEOUT_S)
         self.assertLessEqual(area, 1.2 * ordinary)
         print(f"Recall latency: ordinary={ordinary:.2f}s, area={area:.2f}s")
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("haystack"), "Pinned pipeline dependency"
+    )
+    def test_optional_recall_cannot_consume_primary_deadline(self):
+        release = Event()
+        from search.api.retrieval import pipeline
+
+        client = self.area_client(unknown=1, inside=1)
+
+        def recall(query, conditions, branch, vector, *, in_area_only=False):
+            if in_area_only:
+                release.wait(3)
+                return [(self.ids[1], 1.0)]
+            return [(self.ids[0], 2.0)]
+
+        with patch.object(client, "_recall", side_effect=recall):
+            self.addCleanup(release.set)
+            fused, branches = backend.CallDeadline(1).run(
+                pipeline.retrieve,
+                client,
+                ["rain"],
+                {"place": "region:北部"},
+                [[0.1] * 768],
+                2,
+            )
+            self.assertIn(self.ids[0], [hit.id for hit in fused])
+            self.assertEqual([self.ids[0]], branches["vector"])
+
+    def test_valid_vector_request_fits_with_area_and_withdrawals(self):
+        urls = []
+        for number in range(3530):
+            package = {
+                "id": f"00000000-0000-4000-8000-{number:012d}",
+                "name": f"{number:04d}" + "a" * 252,
+                "title": "Fixture",
+                "private": False,
+                "state": "active",
+                "type": "dataset",
+                "resources": [],
+            }
+            _, url, _ = normalize_package(package, {})
+            urls.append(url)
+        identifiers = [
+            f"00000000-0000-4000-8000-{number:012d}"
+            for number in range(len(urls))
+        ]
+        self.bundle.documents = [
+            {"dataset_id": identifier, "url": url}
+            for identifier, url in zip(identifiers, urls, strict=True)
+        ]
+        client = self.client(identifiers)
+        client.binding = {"index": catalog_index(self.bundle.bundle_id)}
+        origin = "https://index.example.test/_search"
+        transport = Mock()
+        transport.send.return_value = HTTPResponse(
+            200, (), json.dumps(self.response([])).encode(), origin
+        )
+
+        def search(body):
+            return embedding.json_request(transport, origin, body, timeout=1)
+
+        key = "radius:121.5000000,25.0500000,50.000000"
+        vector = [0.00123456789] * 768
+        with patch.object(client, "_search", side_effect=search) as request:
+            self.assertEqual([], client.retrieve("rain", {}, "vector", vector))
+            client.area_filter = index.area_filter(key)
+            self.assertEqual(
+                [],
+                client.retrieve("rain", {"place": key}, "vector", vector),
+            )
+        outer = request.call_args.args[0]["query"]["bool"]
+        expected = [{"ids": {"values": identifiers}}]
+        self.assertEqual(expected, outer["filter"][0]["bool"]["must_not"])
+        knn = outer["must"][0]["nested"]["query"]["knn"]
+        inner = knn[index_filters.VECTOR_FIELD]["filter"]["bool"]
+        self.assertEqual(expected, inner["must_not"])
 
     def test_capped_circle_request_with_a_hundred_withdrawn_urls(self):
         client = self.client(range(100))

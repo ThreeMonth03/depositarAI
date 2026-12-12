@@ -7,7 +7,7 @@ from ..shared.stages import current_trace
 from search.catalog.codec import _json_wire_copy
 from search.catalog import embedding, spatial
 from search.catalog.errors import UnsafeQuery
-from search.catalog.index_name import valid_catalog_index
+from search.catalog.index_name import CATALOG_INDEX_PREFIX, valid_catalog_index
 from search.catalog.query import MAX_ALTERNATES, normalize_query
 from search.catalog.resources import validate_resource_context
 
@@ -48,6 +48,7 @@ from search.serialization import strict_json
 from ..shared.peers import service_address
 
 _AREA_RESERVE = 10
+_AREA_RECALL_WAIT_S = 0.25
 # Pair each admitted search's recall with an in-area request on a bounded pool.
 _area_recall_workers = ThreadPoolExecutor(
     max_workers=PLAIN_SEARCH_SLOTS + SEARCH_SLOTS,
@@ -202,14 +203,15 @@ class IndexClient:
         try:
             hits = self._recall(*args)
             try:
-                timeout = None
+                timeout = _AREA_RECALL_WAIT_S
                 # A full primary ranking of in-area hits needs no extra wait.
                 if len(hits) == 20 and self.area_ids.issuperset(
                     key for key, _ in hits
                 ):
                     timeout = 0
                 elif (deadline := current_deadline.get()) is not None:
-                    timeout = deadline.remaining()
+                    # Leave time for required recall on the shared deadline.
+                    timeout = min(timeout, max(0, deadline.seconds_left() / 2))
                 inside = area_future.result(timeout=timeout)
             except Exception:
                 if (trace := current_trace.get()) is not None:
@@ -224,6 +226,16 @@ class IndexClient:
     def _recall(
         self, query, conditions, branch, vector, *, in_area_only=False
     ):
+        direct = self.binding["index"].startswith(CATALOG_INDEX_PREFIX)
+        withdrawn = (
+            [
+                row["dataset_id" if direct else "url"]
+                for row in self.bundle.documents
+                if row["dataset_id"] in self.withdrawn
+            ]
+            if self.withdrawn
+            else []
+        )
         body = retrieval_query(
             query,
             conditions,
@@ -233,11 +245,8 @@ class IndexClient:
             declared_urls=self.declared_urls,
             area_filter=self.area_filter,
             in_area_only=in_area_only,
-            withdrawn_urls=[
-                row["url"]
-                for row in self.bundle.documents
-                if row["dataset_id"] in self.withdrawn
-            ],
+            withdrawn_ids=withdrawn if direct else (),
+            withdrawn_urls=() if direct else withdrawn,
         )
         body["_source"] = [
             "dataset_id",
