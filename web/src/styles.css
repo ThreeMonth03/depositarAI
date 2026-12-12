@@ -570,7 +570,7 @@ button:disabled {
 }
 
 .home .viewport {
-  padding-block: clamp(var(--space-8), 16dvh, 14rem) var(--space-8);
+  padding-block: clamp(var(--space-8), 13dvh, 14rem) var(--space-8);
 }
 
 .has-conversation .viewport {
@@ -596,6 +596,10 @@ button:disabled {
 
 .composer-area {
   margin-block-start: var(--space-4);
+}
+
+.map-trigger {
+  margin-top: var(--space-2);
 }
 
 .home .composer-area {

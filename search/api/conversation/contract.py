@@ -9,9 +9,20 @@ import re
 import unicodedata
 from typing import Annotated, Literal
 
-from pydantic import Field, PrivateAttr, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    Field,
+    PrivateAttr,
+    field_validator,
+    model_validator,
+)
 
-from search.planning.conditions import PLACE_KEY
+from search.planning.conditions import (
+    MAP_AREA,
+    PLACE_KEY,
+    checked_map_area,
+    is_map_area,
+)
 from search.catalog.formats import (
     EXTENSION_FORMATS,
     MAX_EXTENSION_CHARS,
@@ -1341,6 +1352,11 @@ class InvalidCatalogCondition(ValueError):
     """A submitted value does not exist in the catalog."""
 
 
+MapArea = Annotated[
+    str, Field(pattern=rf"^{MAP_AREA}$"), AfterValidator(checked_map_area)
+]
+
+
 class SearchState(CatalogConditions):
     topic: str = Field(default="", max_length=512)
     place: Annotated[str, Field(pattern=PLACE_KEY)] | None = Field(
@@ -1359,6 +1375,11 @@ class SearchState(CatalogConditions):
             )
         return self
 
+    @field_validator("place")
+    @classmethod
+    def map_bounds(cls, value):
+        return checked_map_area(value) if is_map_area(value) else value
+
     @field_validator("topic")
     @classmethod
     def topic_text(cls, value):
@@ -1367,6 +1388,9 @@ class SearchState(CatalogConditions):
 
 class TurnRequest(StrictModel):
     query: str = Field(min_length=1, max_length=512)
+    map_area: MapArea | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     state: SearchState = Field(default_factory=SearchState)
     pending: str | None = Field(default=None, max_length=512)
     context: QueryContext | None = None
@@ -1801,6 +1825,7 @@ CatalogGroup = Literal[
 ]
 ConditionGroup = Literal[
     "time",
+    "place",
     "formats_include",
     "formats_exclude",
     "extensions_include",
@@ -1816,6 +1841,8 @@ def removable_conditions(state: SearchState) -> list[ConditionGroup]:
         return groups
     if state.time and (state.time.start or state.time.end):
         groups.append("time")
+    if state.place:
+        groups.append("place")
     for name in ("formats", "extensions", *CATALOG_FIELDS):
         if condition := getattr(state, name):
             groups.extend(
@@ -1883,11 +1910,17 @@ class SetCatalogCondition(StrictModel):
         return _catalog_values(value)
 
 
+class SetMapArea(StrictModel):
+    group: Literal["place"]
+    area: MapArea
+
+
 ConditionValue = Annotated[
     SetConditionTime
     | SetConditionInclude
     | SetConditionExclude
-    | SetCatalogCondition,
+    | SetCatalogCondition
+    | SetMapArea,
     Field(discriminator="group"),
 ]
 
@@ -1991,6 +2024,8 @@ def choose_formats(state, formats):
 
 def _set_condition(plan, state, edit):
     value = edit.value
+    if isinstance(value, SetMapArea):
+        return
     if isinstance(value, SetConditionTime):
         plan["time_op"], plan["time"] = "set", value.interval()
         return
@@ -2061,6 +2096,16 @@ class ConditionEditRequest(StrictModel):
         self.plan().apply(self.state)
         return self
 
+    def apply_area(self, state):
+        edit = self.edit
+        if isinstance(edit, SetCondition) and isinstance(
+            edit.value, SetMapArea
+        ):
+            return state.model_copy(update={"place": edit.value.area})
+        if isinstance(edit, RemoveCondition) and edit.group == "place":
+            return state.model_copy(update={"place": None})
+        return state
+
     def plan(self) -> TurnPlan:
         edit = self.edit
         patch = {"time_op": "keep", "time": None, "formats": "keep"}
@@ -2075,7 +2120,7 @@ class ConditionEditRequest(StrictModel):
         elif isinstance(edit, RemoveCondition):
             if edit.group == "time":
                 patch["time_op"] = "clear"
-            else:
+            elif edit.group != "place":
                 field, side = edit.group.rsplit("_", 1)
                 model = {
                     "formats": ConditionFormatEdit,

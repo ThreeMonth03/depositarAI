@@ -33,7 +33,7 @@ from search.planning import index_filters
 from search.tests.fixtures import IDS, CONDITIONS, report
 from search.tests.fixtures import condition_document, formats
 from search.tests.language_fixture import language_bundle, language_report
-from search.planning.conditions import classify_parts
+from search.planning.conditions import classify_parts, validate_conditions
 from search.planning.predicates import project
 from search.tests.sealed_catalog_fixture import evaluate
 
@@ -116,6 +116,39 @@ class IndexBoundaryTests(unittest.TestCase):
         self.assertEqual(
             [clause, {"term": {spatial.PROVENANCE: "unknown"}}], area["should"]
         )
+
+    def test_map_box_uses_worldwide_publisher_shape_intersection(self):
+        key = "bbox:139.5000000,35.5000000,140.0000000,36.0000000"
+        clause = index.area_filter(key)
+        shape = clause["geo_shape"][spatial.FIELD]
+        self.assertEqual("intersects", shape["relation"])
+        self.assertEqual(
+            [
+                [
+                    [139.5, 35.5],
+                    [140, 35.5],
+                    [140, 36],
+                    [139.5, 36],
+                    [139.5, 35.5],
+                ]
+            ],
+            shape["shape"]["coordinates"],
+        )
+        self.assertEqual("Polygon", shape["shape"]["type"])
+        self.assertEqual({"place": key}, validate_conditions({"place": key}))
+
+    def test_map_box_rejects_bad_bounds_and_crossing_the_antimeridian(self):
+        values = (
+            "179.0000000,-17.0000000,-179.0000000,-16.0000000",
+            "-0.0000000,0.0000000,0.0000000,1.0000000",
+            "139.0000000,30.0000000,150.0000000,31.0000000",
+            "139.0000000,89.0000000,140.0000000,91.0000000",
+            "179.0000000,0.0000000,181.0000000,1.0000000",
+            "nan,0.0000000,1.0000000,1.0000000",
+        )
+        for value in values:
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                validate_conditions({"place": "bbox:" + value})
 
     def test_geographic_hits_fail_if_known_outside_but_keep_unknown(self):
         area = {"place": "near:10002"}
@@ -762,6 +795,13 @@ class WithdrawnRecallTests(unittest.TestCase):
                     )
                     self.assertEqual(self.ids[:21], branches["lexical"])
                     self.assertEqual(self.ids[:21], branches["vector"])
+
+    def test_map_recall_keeps_unknown_and_inside_hits_separately(self):
+        client = self.area_client(unknown=2, inside=20)
+        client.map_area = True
+        for branch in ("lexical", "vector"):
+            with self.subTest(branch=branch):
+                self.assertEqual(self.ids[:12], self.recall(client, branch))
 
     def test_supplemental_failure_keeps_all_twenty_primary_area_hits(self):
         client = self.area_client(unknown=0, inside=20)

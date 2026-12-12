@@ -99,6 +99,7 @@ WEB_CONTRACT = (
     _paths("search/", "__init__.py serialization.py secrets.py")
     | _paths("search/transport/", "__init__.py http.py")
     | CATALOG_QUERY
+    | {"search/catalog/spatial.py", "search/catalog/geo_data/areas.json"}
     | _paths("search/api/", "__init__.py")
     | _paths(
         "search/api/conversation/",
@@ -170,13 +171,16 @@ ASSETS = (
         "web/src/",
         "api.ts condition-tools.tsx env.d.ts main.tsx search-access.tsx "
         "search-help.tsx search-progress.tsx search-results.tsx styles.css "
-        "trace-choice.tsx",
+        "trace-choice.tsx map-search.tsx map-canvas.tsx map-area.ts map.css",
     )
     | _paths(
         "web/src/search/", "session.ts export.ts summary.ts verification.ts"
     )
     | {PUBLIC_FIELDS}
-    | _paths("web/src/assets/", "search-symbol.svg search-logo.svg")
+    | _paths(
+        "web/src/assets/",
+        "search-symbol.svg search-logo.svg basemap.json.gz map-areas.json",
+    )
 )
 API_PATTERNS = (
     "search/http/*.py",
@@ -219,10 +223,10 @@ RECIPES = {
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
-        "dockerfile_sha256": "a8ffe6beb468e89dbb3340be364da182"
-        "1405acf17e81eecbe6c2198d40cdc8da",
-        "dockerignore_sha256": "84b4a9ddbba2bdd7cb07fd130b8c6422"
-        "9b2fcda243113ef6bbda8bc4c26781ba",
+        "dockerfile_sha256": "e77d3081de49864ed401aca826414342"
+        "fdbaf577e3a659a6227520c2381280b1",
+        "dockerignore_sha256": "ad1b7ab6130d65804a07afb2b45dde06"
+        "1cb1f5447f2cae98329714badb2e848d",
         "bases": (PYTHON_BASE,),
         "inputs": WEB_CONTRACT
         | HTTP
@@ -257,8 +261,8 @@ RECIPES = {
         "dockerfile": "deploy/docker/web-nginx/Dockerfile",
         "dockerfile_sha256": "e3f1cb980a9a7063e1faee999619762f"
         "e76f30a647a7ad94c443845d796dddd2",
-        "dockerignore_sha256": "4c1104df2fcddc4a5d1bf49675c0887e"
-        "320dfc5a2cae0b9942ffc06e72dd27d4",
+        "dockerignore_sha256": "72c50dd46da9200c19d5b113951ee26c"
+        "ee3d156590317273fc3f2a25bfc0bdc1",
         "bases": (NODE_BASE, NGINX_BASE),
         "inputs": ASSETS
         | _paths(

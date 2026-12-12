@@ -29,6 +29,7 @@ from search.planning.predicates import (
     _group_state,
     _logic,
     _query_years,
+    checked_bbox,
     combine,
     extension_state,
     format_state,
@@ -44,16 +45,50 @@ ADDED_FORMATS = get_args(AddedFormatName)
 FORMATS: tuple[FormatName, ...] = (*INDEX_FORMATS, *ADDED_FORMATS)
 
 
+MAX_BOX_DEGREES = 10
+_BOX_COORD = r"-?[0-9]{1,3}\.[0-9]{7}"
+MAP_AREA = rf"(?:county:[0-9]{{5}}|bbox:{_BOX_COORD}(?:,{_BOX_COORD}){{3}})"
 PLACE_KEY = (
     r"^(?:region:(?:北部|中部|南部|東部|離島)"
     r"|(?:near|prefer):[0-9]{5}(?:[0-9]{3})?"
     r"|radius:[0-9]{1,3}\.[0-9]{7},[0-9]{1,2}\.[0-9]{7},"
-    r"[0-9]{1,3}\.[0-9]{6})$"
+    rf"[0-9]{{1,3}}\.[0-9]{{6}}|{MAP_AREA})$"
 )
 
 
 def is_area_preference(key):
     return key is not None and key.startswith("prefer:")
+
+
+def is_map_area(key):
+    return key is not None and key.startswith(("bbox:", "county:"))
+
+
+def map_bounds(key):
+    west, south, east, north = checked_bbox(
+        [float(value) for value in key.removeprefix("bbox:").split(",")]
+    )
+    if not (
+        0 < round(east - west, 7) <= MAX_BOX_DEGREES
+        and 0 < round(north - south, 7) <= MAX_BOX_DEGREES
+    ):
+        raise ValueError("map box side length outside bounds")
+    return west, south, east, north
+
+
+def checked_map_area(key):
+    if not re.fullmatch(MAP_AREA, key):
+        raise ValueError("invalid map area")
+    if key.startswith("bbox:"):
+        bounds = map_bounds(key)
+        values = (0.0 if value == 0 else value for value in bounds)
+        return "bbox:" + ",".join(f"{value:.7f}" for value in values)
+
+    from search.catalog.spatial import areas
+
+    if key.removeprefix("county:") not in areas():
+        raise ValueError("unknown county")
+    return key
 
 
 def validate_conditions(conditions):
@@ -68,6 +103,8 @@ def validate_conditions(conditions):
         validated = validate_conditions(
             {key: value for key, value in conditions.items() if key != "place"}
         )
+        if is_map_area(place):
+            place = checked_map_area(place)
         return {**validated, "place": place}
     if not isinstance(conditions, dict) or "formats" not in conditions:
         return _validate_index_conditions(conditions)

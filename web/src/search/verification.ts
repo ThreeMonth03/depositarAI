@@ -1,10 +1,13 @@
+import { isMapArea } from "../map-area";
+
 const redirectKey = "depositar.verification.redirectedAt";
 const textKey = "depositar.verification.query";
 const replayKeyPrefix = "depositar.verification.replay.";
 const cooldownMs = 10 * 60 * 1000;
 const replayWindowMs = 2 * 60 * 1000;
 
-type PendingQuery = { query: string; id: string; leftAt: number };
+type Search = { query: string; mapArea?: string };
+type PendingQuery = Search & { id: string; leftAt: number };
 type PendingDraft = { draft: string };
 
 function redirectedRecently() {
@@ -22,7 +25,7 @@ export function canAutomaticallyVerify() {
 
 export function startVerification(
   automatic: boolean,
-  text?: { query: string } | PendingDraft,
+  text?: Search | PendingDraft,
 ) {
   try {
     if (automatic && redirectedRecently()) return "blocked";
@@ -30,7 +33,7 @@ export function startVerification(
     const leftAt = Date.now();
     const pending =
       text && "query" in text
-        ? { query: text.query, id: crypto.randomUUID(), leftAt }
+        ? { ...text, id: crypto.randomUUID(), leftAt }
         : text;
     if (pending) sessionStorage.setItem(textKey, JSON.stringify(pending));
     // Start the cooldown after saving any pending text.
@@ -69,7 +72,12 @@ export function takeVerificationText(): PendingQuery | PendingDraft | null {
         typeof pending.leftAt === "number" &&
         Number.isFinite(pending.leftAt)
       )
-        return { query: pending.query, id: pending.id, leftAt: pending.leftAt };
+        return {
+          query: pending.query,
+          id: pending.id,
+          leftAt: pending.leftAt,
+          mapArea: isMapArea(pending.mapArea) ? pending.mapArea : undefined,
+        };
     } catch {
       // Older tabs stored only the text. It can still be restored as a draft.
     }

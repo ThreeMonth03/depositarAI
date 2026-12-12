@@ -17,7 +17,7 @@ from search.catalog.policy import CATALOG_FIELDS
 from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.clock import normalize_context
 from search.planning.contract import checked_query
-from search.planning.conditions import FORMATS, is_area_preference
+from search.planning.conditions import FORMATS, is_area_preference, is_map_area
 from search.planning.predicates import (
     MAX_DAY,
     MIN_DAY,
@@ -785,6 +785,7 @@ def _planning_inputs(
                     "state": set(CATALOG_FIELDS),
                     "previous_search": True,
                     "scope_override": True,
+                    "map_area": True,
                 }
             ),
             "query": calendar.query,
@@ -1802,9 +1803,27 @@ def _distance_omitted(request, query):
     return source != places.without_distance(source)
 
 
+def _manual_area(request):
+    if request.map_area:
+        return request.map_area
+    if is_map_area(request.state.place) and not _CLEAR_ALL.fullmatch(
+        request.query
+    ):
+        return request.state.place
+    return None
+
+
 def _area_state(request, state, response, supported):
-    if not isinstance(request, TurnRequest) or not supported:
+    if isinstance(request, ConditionEditRequest):
+        return request.apply_area(state), None
+    if area := _manual_area(request):
+        if not supported:
+            return response("unavailable", UNAVAILABLE)
+        return state.model_copy(update={"place": area}), None
+    if not supported:
         return state, None
+    if is_map_area(state.place):
+        return state.model_copy(update={"place": None}), None
     area, omitted, choices = places.resolve_area(
         request.query, request.pending
     )
@@ -2737,6 +2756,7 @@ _CLEAR_ALL_SUBJECT = re.compile(
     r"^(?:看|改找|查找|搜尋|查詢|找)\s*(?:全部|所有)?\s*"
 )
 _CLEARED_CONDITIONS = (
+    ("place", "地區"),
     ("time", "時間"),
     ("unapplied_time", "農曆日期"),
     ("formats", "檔案格式"),
@@ -3156,6 +3176,7 @@ class ConversationEngine:
         if (
             isinstance(request, (ConditionEditRequest, ChoiceTurn))
             or request.scope_override
+            or _manual_area(request)
             or (request.state.topic and cues.requests_code(request.query))
             or (request.state.topic and cues.requests_file_rows(request.query))
             or _CLEAR_ALL.fullmatch(request.query)
@@ -3413,6 +3434,8 @@ class ConversationEngine:
         """
         if isinstance(request, ChoiceTurn):
             return _choice_question(response)
+        if _manual_area(request):
+            return response("unavailable", UNAVAILABLE)
         try:
             return await self._plain(
                 request,

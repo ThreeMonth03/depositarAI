@@ -8,8 +8,10 @@ from pathlib import Path
 import os
 from unittest.mock import patch
 
+from search.catalog import spatial
 from search.catalog.bundle import CatalogBundle
-from search.planning.conditions import classify_parts
+from search.api.retrieval.index import area_filter
+from search.planning.conditions import classify_parts, map_bounds
 from search.planning.predicates import combine, project
 from search.api.shared.admission import FairQueue
 from search.api.shared.backend import BackendFailure, BackendTimeout
@@ -130,8 +132,7 @@ def _conversation_plan(payload):
         }
     if payload["state"]["topic"]:
         return _refinement_plan(query)
-    catalog_topic = query.removeprefix("找")
-    if catalog_topic in CATALOG_QUERY_IDS.keys() | {LANGUAGE_TOPIC}:
+    if catalog_topic := _fixture_topic(query):
         return {**PLAN, "topic": catalog_topic}
     if "澎湖" in (payload.get("pending") or query):
         return {**PLAN, "topic": "澎湖古蹟"}
@@ -142,6 +143,15 @@ def _conversation_plan(payload):
             "time": {"start": calendar.exact, "end": calendar.exact},
         }
     return PLAN.copy()
+
+
+def _fixture_topic(query):
+    if query.endswith(MAP_TOPIC):
+        return MAP_TOPIC
+    name = query.removeprefix("找")
+    return (
+        name if name in CATALOG_QUERY_IDS.keys() | {LANGUAGE_TOPIC} else None
+    )
 
 
 SHOW_MORE_TOPIC = "氣候觀測樣本"
@@ -268,6 +278,13 @@ def _catalog_report(payload, ids):
 
 
 def _catalog_fixture(operation, payload, built, metadata):
+    if (
+        operation == "retrieve"
+        and payload["query"] == MAP_TOPIC
+        or operation == "condition_states"
+        and payload["ids"][0] in _MAP_ROWS
+    ):
+        return _map_fixture(operation, payload)
     if operation == "retrieve":
         if built is not None and payload["query"] == LANGUAGE_TOPIC:
             value = language_report(built, payload)
@@ -291,6 +308,75 @@ def _catalog_fixture(operation, payload, built, metadata):
             "parts": parts,
         }
     return None
+
+
+MAP_TOPIC = "地圖土壤樣本"
+_MAP_ROWS = {
+    result(i, 1 / i)["dataset_id"]: {
+        **result(i, 1 / i),
+        "title": title,
+    }
+    for i, title in enumerate(
+        ("臺北土壤樣本", "東京土壤樣本", "未標示位置的土壤樣本"), 401
+    )
+}
+_MAP_IDS = tuple(_MAP_ROWS)
+_MAP_POINTS = dict(zip(_MAP_IDS, ((121.55, 25.04), (139.75, 35.68), None)))
+_MAP_METADATA = {
+    key: {
+        **condition_document(),
+        "extent": spatial.dataset_extent(
+            {"type": "Point", "coordinates": point}, ()
+        )[0]
+        if point
+        else spatial.UNKNOWN,
+    }
+    for key, point in _MAP_POINTS.items()
+}
+
+
+def _map_place(key, place):
+    point = _MAP_POINTS[key]
+    if point is None:
+        return "unknown"
+    if place.startswith("bbox:"):
+        west, south, east, north = map_bounds(place)
+        lon, lat = point
+        matches = west <= lon <= east and south <= lat <= north
+    else:
+        clause = area_filter(place)
+        matches = set(clause["terms"][spatial.TOWNSHIPS]).intersection(
+            _MAP_METADATA[key]["extent"]["codes"]
+        )
+    return "match" if matches else "outside"
+
+
+def _map_fixture(operation, payload):
+    conditions = payload["conditions"]
+    place = conditions.get("place")
+    if operation == "retrieve":
+        envelope = report(payload["query"], 0, conditions=conditions)
+        envelope["results"] = [
+            row
+            for key, row in _MAP_ROWS.items()
+            if not place or _map_place(key, place) != "outside"
+        ][: payload["top_k"]]
+        return envelope
+    parts = {
+        key: classify_parts(
+            project(_MAP_METADATA[key]),
+            conditions,
+            place_state=_map_place(key, place) if place else None,
+        )
+        for key in payload["ids"]
+    }
+    return {
+        "manifest_sha256": "b" * 64,
+        "states": {
+            key: combine(fields.values()) for key, fields in parts.items()
+        },
+        "parts": parts,
+    }
 
 
 class Backend(ConversationFixture):
@@ -344,7 +430,11 @@ class Backend(ConversationFixture):
 def conversation():
     path = key()
     built = language_bundle()
-    metadata = {**CATALOG_METADATA, **built.bundle.condition_metadata}
+    metadata = {
+        **_MAP_METADATA,
+        **CATALOG_METADATA,
+        **built.bundle.condition_metadata,
+    }
     catalog = CatalogBundle("a" * 64, "b" * 64, "c" * 64, (), {}, metadata)
     fixture = gpu_app(
         Settings(

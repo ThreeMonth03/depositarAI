@@ -25,7 +25,11 @@ from search.catalog.policy import (
     MAX_FACET_OPTIONS,
     effective_languages,
 )
-from search.planning.conditions import is_area_preference, validate_conditions
+from search.planning.conditions import (
+    is_area_preference,
+    is_map_area,
+    validate_conditions,
+)
 from search.planning.predicates import combine
 from search.reranker.contract import (
     LOCK_WAIT_S,
@@ -227,6 +231,21 @@ async def rank_when_free(attempt, deadline):
                         raise
     except TimeoutError:
         raise BackendTimeout("rerank deadline") from None
+
+
+def _keep_map_candidates(rows, parts, limit):
+    """Make room for both map result groups within the returned-card limit."""
+    selected = rows[:limit]
+    if limit < 2 or len(selected) < limit:
+        return selected
+    first = parts[selected[0]["dataset_id"]]["place"]
+    other = next(
+        (row for row in rows if parts[row["dataset_id"]]["place"] != first),
+        None,
+    )
+    if other is not None and other not in selected:
+        return (*selected[:-1], other)
+    return selected
 
 
 def public_conditions(plan):
@@ -858,8 +877,13 @@ class RetrievalEngine:
         more were retrieved (see retrieval_limit).
         """
         rows = found.rows
-        if request.conditions.place:
+        place = request.conditions.place
+        if place:
             rows = _ordered_rows(rows, result)
+        if is_map_area(place):
+            rows = _keep_map_candidates(
+                rows, result["_condition_parts"], request.top_k
+            )
         found = ValidatedSearch(
             tuple(rows[: self.candidate_limit(request)]), found.query_sha256
         )

@@ -134,6 +134,7 @@ def retrieval_query(
     declared_urls=None,
     area_filter=None,
     in_area_only=False,
+    unknown_area_only=False,
 ):
     """Both lexical and nested ANN paths enforce the SAME bounded filter.
 
@@ -153,7 +154,11 @@ def retrieval_query(
             ]
         }
     }
-    if area_filter is not None:
+    if unknown_area_only:
+        filt["bool"]["filter"].append(
+            {"term": {spatial.PROVENANCE: "unknown"}}
+        )
+    elif area_filter is not None:
         filt["bool"]["filter"].append(
             area_filter
             if in_area_only

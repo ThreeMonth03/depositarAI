@@ -163,7 +163,7 @@ def _retrieve_hits(client, query, conditions, branch, vector, form, count):
     return hits
 
 
-def _fuse(rankings, top_k, area_ids):
+def _fuse(rankings, top_k, area_ids, *, reserve_unknown=False):
     fusion = DocumentJoiner(
         join_mode="reciprocal_rank_fusion", top_k=None if area_ids else top_k
     )
@@ -174,6 +174,9 @@ def _fuse(rankings, top_k, area_ids):
     reserve = min(10, ceil(top_k / 4))
     in_area = [hit.id for hit in ranked if hit.id in area_ids]
     reserved = set(in_area[:reserve])
+    if reserve_unknown and top_k > 1:
+        unknown = [hit.id for hit in ranked if hit.id not in area_ids]
+        reserved.update(unknown[: max(1, reserve)])
     remaining = [hit.id for hit in ranked if hit.id not in reserved]
     selected = reserved.union(remaining[: top_k - len(reserved)])
     return [hit for hit in ranked if hit.id in selected]
@@ -216,7 +219,12 @@ def retrieve(client, queries, conditions, vectors, top_k, *, lexical=None):
                 ]
             )
     with observe_stage("rrf"):
-        fused = _fuse(rankings, top_k, getattr(client, "area_ids", None))
+        fused = _fuse(
+            rankings,
+            top_k,
+            getattr(client, "area_ids", None),
+            reserve_unknown=getattr(client, "map_area", False),
+        )
     trace = current_trace.get()
     if trace is not None:
         trace.fused(fused)

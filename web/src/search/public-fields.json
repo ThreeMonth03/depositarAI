@@ -12,6 +12,7 @@
   "conditionTools": {
     "ids": {
       "time": true,
+      "place": true,
       "formats_include": true,
       "formats_exclude": true,
       "extensions_include": true,

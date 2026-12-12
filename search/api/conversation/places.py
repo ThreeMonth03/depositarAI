@@ -303,6 +303,10 @@ def _preferred_area(text):
 
 
 def area_label(key):
+    if key.startswith("county:"):
+        return spatial.area_name(key.removeprefix("county:"))
+    if key.startswith("bbox:"):
+        return "地圖框選"
     if is_area_preference(key):
         code = key.removeprefix("prefer:")
         return f"{spatial.area_name(code)}（優先排序）"
