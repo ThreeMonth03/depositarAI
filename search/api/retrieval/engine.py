@@ -24,7 +24,7 @@ from search.catalog.policy import (
     MAX_FACET_OPTIONS,
     effective_languages,
 )
-from search.planning.conditions import validate_conditions
+from search.planning.conditions import is_area_preference, validate_conditions
 from search.planning.predicates import combine
 from search.reranker.contract import (
     LOCK_WAIT_S,
@@ -231,6 +231,7 @@ async def rank_when_free(attempt, deadline):
 def public_conditions(plan):
     value = plan["time"]
     interval = validate_conditions({"time": value})["time"] if value else None
+    place = plan.get("place")
     return {
         "time": {
             "start": date.fromordinal(interval[0]).isoformat()
@@ -245,7 +246,7 @@ def public_conditions(plan):
         }
         if interval
         else None,
-        "place": plan.get("place"),
+        "place": None if is_area_preference(place) else place,
         "formats": plan["formats"],
         "extensions": plan["extensions"],
         **{name: plan[name] for name in CATALOG_FIELDS if name in plan},
@@ -496,6 +497,20 @@ class RetrievalEngine:
     def supports_place(self):
         metadata = self._facet_metadata
         return bool(metadata and "extent" in next(iter(metadata.values())))
+
+    def outside_preferred_area(self, key, identifiers):
+        from .index import area_filter, code_area_members, place_state
+
+        metadata = self._facet_metadata or {}
+        candidates = {
+            key: metadata[key] for key in identifiers if key in metadata
+        }
+        members = code_area_members(candidates, area_filter(key))
+        return {
+            identifier
+            for identifier, row in candidates.items()
+            if place_state(identifier, row, members) == "outside"
+        }
 
     def candidate_limit(self, request):
         """Return how many candidates a search keeps and reports."""

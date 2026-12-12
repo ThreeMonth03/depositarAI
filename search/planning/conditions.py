@@ -45,16 +45,25 @@ FORMATS: tuple[FormatName, ...] = (*INDEX_FORMATS, *ADDED_FORMATS)
 
 
 PLACE_KEY = (
-    r"^(?:region:(?:北部|中部|南部|東部|離島)|near:[0-9]{5}(?:[0-9]{3})?"
+    r"^(?:region:(?:北部|中部|南部|東部|離島)"
+    r"|(?:near|prefer):[0-9]{5}(?:[0-9]{3})?"
     r"|radius:[0-9]{1,3}\.[0-9]{7},[0-9]{1,2}\.[0-9]{7},"
     r"[0-9]{1,3}\.[0-9]{6})$"
 )
 
 
+def is_area_preference(key):
+    return key is not None and key.startswith("prefer:")
+
+
 def validate_conditions(conditions):
     if isinstance(conditions, dict) and "place" in conditions:
         place = conditions["place"]
-        if not isinstance(place, str) or not re.fullmatch(PLACE_KEY, place):
+        if (
+            not isinstance(place, str)
+            or not re.fullmatch(PLACE_KEY, place)
+            or is_area_preference(place)
+        ):
             raise ValueError("invalid place condition")
         validated = validate_conditions(
             {key: value for key, value in conditions.items() if key != "place"}

@@ -39,6 +39,7 @@ from search.planning.conditions import (
     ADDED_FORMATS,
     classify,
     declared_added_formats,
+    is_area_preference,
     validate_conditions,
 )
 from search.planning.predicates import project
@@ -416,7 +417,13 @@ def _declared_format_urls(settings):
 
 @lru_cache(maxsize=32)
 def area_filter(key):
-    _, area = spatial.area_definition(key)
+    if is_area_preference(key):
+        code = key.removeprefix("prefer:")
+        if code not in spatial.areas():
+            raise ValueError("unknown preferred area")
+        area = spatial.townships((code,))
+    else:
+        _, area = spatial.area_definition(key)
     if isinstance(area, list):
         return {"terms": {spatial.TOWNSHIPS: area}}
     shape = {
@@ -442,10 +449,14 @@ def area_members(settings, key):
     bundle = sealed_bundle(settings)
     if key.startswith("radius:"):
         return IndexClient(bundle, ()).area_members(clause)
+    return code_area_members(bundle.condition_metadata, clause)
+
+
+def code_area_members(metadata_by_id, clause):
     codes = set(clause["terms"][spatial.TOWNSHIPS])
     return frozenset(
         key
-        for key, metadata in bundle.condition_metadata.items()
+        for key, metadata in metadata_by_id.items()
         if not codes.isdisjoint(
             metadata.get("extent", spatial.UNKNOWN).get("codes", ())
         )
