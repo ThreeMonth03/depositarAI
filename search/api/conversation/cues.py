@@ -1239,3 +1239,71 @@ def _topic_key(text):
     return (
         re.sub(r"[\s的]", "", _normalized(text)).replace("臺", "台").casefold()
     )
+
+
+_CATALOG_USE = re.compile(
+    r"^有(?:沒有)?\s*(?P<zh>[^,。!?]{2,30}?)"
+    r"(?:的(?:東西|資料)|資料|數據)?\s*(?:可以|能)下載(?:嗎)?"
+    r"[,。!? ]+(?:我們|我)[^,。!?]{0,12}(?:要|想)(?:做|製作|準備)"
+    r"[^,。!?]{1,30}[。!?]?$"
+    r"|^(?:please )?(?:find|look for)\s+(?P<en>[^,;!?]{2,90}\b"
+    r"(?:data(?:sets?)?|maps?|records?|files?))\s+"
+    r"(?:for|to use in) (?:my|our|a|the) (?:[a-z-]+ ){0,4}"
+    r"(?:report|poster|presentation|collage|exhibit|project)[.!?]?$",
+    re.I,
+)
+_HISTORICAL_ERA = re.compile(
+    r"(?:日治|日據|荷治|清領|明鄭)(?:時期|時代)?"
+    r"|(?:清|明)(?:朝|代)|康熙|雍正|乾隆|嘉慶|道光|咸豐|同治|光緒|宣統"
+    r"|\b(?:qing|ming|edo|meiji|taish[oō]|victorian)(?:[- ]era| dynasty)?\b"
+    r"|\b(?:kangxi|yongzheng|qianlong|jiaqing|daoguang|xianfeng|tongzhi|"
+    r"guangxu|xuantong)\b",
+    re.I,
+)
+_STATION_UPDATE = re.compile(
+    r"^(?:只(?:查|看|找|要)|改(?:看|查|找|用|成))\s*"
+    r"(?P<station>[\u3400-\u9fff]{1,10}?站|[上下]游)"
+    r"(?=[\s,，、。]|\d|的\d|$)"
+)
+_EN_SUBJECT_SWITCH = re.compile(
+    r"^(?:(?:could|can|would) you |please )?(?:switch|change) to "
+    r"(?P<subject>[^,.?!]+)[,.?!]"
+    r"(?:\s*(?:i['’]m|i am) thinking of (?P<detail>[^,.?!]+)[,.?!])?",
+    re.I,
+)
+_EN_AREA_NAME = re.compile(
+    r"\b((?!Any )[A-Z][a-z]+(?: [A-Z][a-z]+)? (?:Island|County|City))\b"
+)
+
+
+def catalog_use_subject(query):
+    match = _CATALOG_USE.fullmatch(_normalized(query))
+    return (match["zh"] or match["en"]) if match else ""
+
+
+def historical_eras(query):
+    return tuple(dict.fromkeys(_HISTORICAL_ERA.findall(_normalized(query))))
+
+
+def updated_object(query, previous):
+    """Recover an explicitly changed object in a mixed condition edit."""
+    text = _normalized(query)
+    if match := _STATION_UPDATE.match(text):
+        station = match["station"]
+        old_station = (
+            r"[上下]游"
+            if station in {"上游", "下游"}
+            else (r"[\u3400-\u9fff]+?站")
+        )
+        return " ".join((re.sub(old_station, "", previous).strip(), station))
+    if match := _EN_SUBJECT_SWITCH.match(text):
+        subject = match["subject"]
+        if not searchable_clue(subject) or _condition_target(subject):
+            return None
+        area = _EN_AREA_NAME.search(previous)
+        return " ".join(
+            item
+            for item in (area[0] if area else "", subject, match["detail"])
+            if item
+        )
+    return None

@@ -47,6 +47,7 @@ class Session:
     condition_choices: list[ConditionChoice] = field(default_factory=list)
     retrieval_text: RetrievalText | None = None
     has_previous_results: bool = False
+    previous_dataset_ids: tuple[str, ...] = ()
     topic_generation: str | None = None
     version: int = 0
     busy: bool = False

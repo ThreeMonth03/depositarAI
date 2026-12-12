@@ -102,7 +102,7 @@ class ScopeAdapterTests(unittest.TestCase):
             PLANNER_MODEL_DIGEST,
         )
         self.assertEqual(
-            "a7567f66bba62a48835483e21e8426fb217f2d0fb78da54bcc90696924492d35",
+            "dea6ce9be8f7375f52de1e8f4e859d92e3f13f128dc8eb50606612ba26c6601a",
             SCOPE_SYSTEM_PROMPT_SHA256,
         )
         self.assertEqual(

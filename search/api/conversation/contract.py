@@ -1488,6 +1488,11 @@ class SearchState(CatalogConditions):
         return checked_query(value) if value else value
 
 
+DatasetId = Annotated[
+    str, Field(pattern=r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
+]
+
+
 class TurnRequest(StrictModel):
     query: str = Field(min_length=1, max_length=512)
     map_area: MapArea | None = Field(
@@ -1499,6 +1504,9 @@ class TurnRequest(StrictModel):
     top_k: int = Field(default=5, ge=1, le=20)
     previous_search: RetrievalText | None = Field(
         default=None, exclude_if=lambda value: value is None
+    )
+    previous_dataset_ids: list[DatasetId] = Field(
+        default_factory=list, max_length=20, exclude_if=lambda value: not value
     )
     # Set by the BFF after it verifies the session-bound refusal.
     scope_override: bool = Field(
@@ -1528,6 +1536,9 @@ class PlanRequest(TurnRequest):
     """
 
     previous_search: None = Field(default=None, exclude=True)
+    previous_dataset_ids: list[DatasetId] = Field(
+        default_factory=list, max_length=0, exclude=True
+    )
     scope_override: Literal[False] = Field(default=False, exclude=True)
     value_question: bool = False
     retry_after: (
@@ -2300,6 +2311,10 @@ class TurnResponse(StrictModel):
 
     @model_validator(mode="after")
     def search_has_its_plan(self):
+        if self.reason == "catalog_metadata":
+            if self.status != "ok" or self.search or self.plan:
+                raise ValueError("catalog metadata replies do not run search")
+            return self
         if self.status == "ok" and (
             self.plan is None
             or self.plan.action not in {"new_search", "refine"}
@@ -2353,9 +2368,6 @@ class BrowserTurnResponse(TurnResponse):
         return self
 
 
-DatasetId = Annotated[
-    str, Field(pattern=r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
-]
 MAX_OVERVIEW_DATASETS = 5
 
 

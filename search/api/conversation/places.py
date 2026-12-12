@@ -398,3 +398,45 @@ def _resolve_literal_area(text):
     if broad is not None:
         return (broad, None, ()) if broad else (None, "地區篩選", ())
     return _preferred_area(text), None, ()
+
+
+_AREA_UPDATE = re.compile(
+    r"(?:^|[，,。!?]\s*)(?:(?:那)?如果\s*)?"
+    r"(?:改(?:成|找|查|為)|換成|放寬到)\s*(?:整個|全|隔壁一帶的)?"
+    r"(?P<place>[\u3400-\u9fff]{2,8})\s*(?=[,，。!?？]|$)"
+)
+_UPDATE_SUBJECT = re.compile(r"(?:如果)?(?:只)?想(?:看|找|查)\s*([^,，。]+)")
+_PLACE_TOPIC_PREFIX = re.compile(
+    r"^[\u3400-\u9fff]{1,7}[鄉鎮區市縣村里港站]\s+"
+)
+_WEB_VIEW = re.compile(
+    r"(?:網頁|网页|瀏覽器)(?:上|中)?(?:直接)?(?:看|開|浏览)"
+)
+
+
+def area_update(query):
+    """Resolve a closed replacement clause without consuming the subject."""
+    if not (match := _AREA_UPDATE.search(query)):
+        return None
+    name = match["place"]
+    codes = lookup_query_place(name) or lookup_query_place(f"{name}鄉")
+    if len(codes) == 1:
+        return name, "prefer:" + codes[0]
+    return None
+
+
+def _without_leading_area(topic):
+    codes, tail = _administrative_prefix(topic)
+    return tail.lstrip(" 的") if codes else _PLACE_TOPIC_PREFIX.sub("", topic)
+
+
+def area_update_topic(query, previous, planned, update):
+    name, _ = update
+    if match := _UPDATE_SUBJECT.search(query):
+        return f"{name} {match[1].strip()}"
+    subject = _without_leading_area(
+        (planned or "").replace(name, "").strip()
+    ) or (_without_leading_area(previous) or previous)
+    if _WEB_VIEW.search(query) and "網頁" not in subject:
+        subject += " 網頁"
+    return f"{name} {subject}".strip()
