@@ -17,7 +17,7 @@ from search.catalog.policy import CATALOG_FIELDS
 from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.clock import normalize_context
 from search.planning.contract import checked_query
-from search.planning.conditions import FORMATS
+from search.planning.conditions import FORMATS, is_area_preference
 from search.planning.predicates import (
     MAX_DAY,
     MIN_DAY,
@@ -1843,7 +1843,7 @@ def _turn_notices(cue_notices, state, calendar, request, area_omission=None):
     elif not state.place and _distance_omitted(request, query):
         notices.append(_omitted_notice([DISTANCE_CONDITION]))
     if state.place:
-        label, _ = spatial.area_definition(state.place)
+        label = places.area_label(state.place)
         notices.insert(0, f"已套用地區：{label}。")
     if state.unapplied_time:
         notices.append(MESSAGES["lunar_time_unapplied"])
@@ -2866,19 +2866,36 @@ def _order_by_recency(search):
     order = sorted(first, key=date_rank, reverse=True) + sorted(
         rest, key=date_rank, reverse=True
     )
+    return _reorder_cards(search, order)
+
+
+def _reorder_cards(search, order):
     cards = [
         search.cards[index].model_copy(update={"rank": rank})
         for rank, index in enumerate(order, 1)
     ]
     scores = search.rerank_scores
+    count = search.relevant_count
+    # The response can describe relevance only as a prefix of the cards.
+    if count is not None and any(source >= count for source in order[:count]):
+        count = scores = None
     return search.model_copy(
         update={
             "cards": cards,
+            "relevant_count": count,
             "rerank_scores": None
             if scores is None
             else [scores[i] for i in order],
         }
     )
+
+
+def _order_by_area(search, outside):
+    order = sorted(
+        range(len(search.cards)),
+        key=lambda index: search.cards[index].dataset_id in outside,
+    )
+    return _reorder_cards(search, order)
 
 
 def _latest_preference(request, state):
@@ -2902,23 +2919,33 @@ def _keeps_explicit_time_for_latest(request):
     )
 
 
-def _search_answer(request, result):
+def _search_answer(request, result, outside_preferred_area):
     """Expose limitations and apply a requested order to returned cards."""
-    if not isinstance(request, TurnRequest) or result.status != "ok":
+    if result.status != "ok":
         return result
     search = result.search
     notices = list(result.notices)
     followup = result.followup_notice
     if (
-        MESSAGES["value_not_answered"] in notices
+        isinstance(request, TurnRequest)
+        and MESSAGES["value_not_answered"] in notices
         and not followup
         and cues.asks_direct_value(_cue_text(request, waived_time(request)))
     ):
         followup = MESSAGES["direct_value_unavailable"]
-    if search.cards and _latest_preference(request, result.state):
+    if (
+        isinstance(request, TurnRequest)
+        and search.cards
+        and _latest_preference(request, result.state)
+    ):
         search = _order_by_recency(search)
         followup = MESSAGES["recency_order"]
         notices = [n for n in notices if n != MESSAGES["time_unapplied"]]
+    if is_area_preference(result.state.place) and search.cards:
+        outside = outside_preferred_area(
+            result.state.place, (card.dataset_id for card in search.cards)
+        )
+        search = _order_by_area(search, outside)
     return result.model_copy(
         update={
             "search": search,
@@ -2926,7 +2953,9 @@ def _search_answer(request, result):
             "followup_notice": followup,
             "comparison_visible_count": _comparison_visible_count(
                 request.query, search
-            ),
+            )
+            if isinstance(request, TurnRequest)
+            else result.comparison_visible_count,
         }
     )
 
@@ -3050,7 +3079,9 @@ class ConversationEngine:
                 capture_replay,
             )
         result = _with_file_contents_notice(request, result)
-        return _search_answer(request, result)
+        return _search_answer(
+            request, result, self.search.outside_preferred_area
+        )
 
     async def _validate_catalog_edit(self, request):
         edit = getattr(request.edit, "value", None)
@@ -3465,11 +3496,11 @@ class ConversationEngine:
             message += omitted
         area, omission, _ = places.resolve_area(original)
         if area or omission or text != original:
-            label = (
-                "地區篩選"
-                if area and area.startswith("region:")
-                else DISTANCE_CONDITION
-            )
+            label = DISTANCE_CONDITION
+            if area and area.startswith("region:"):
+                label = "地區篩選"
+            if is_area_preference(area):
+                label = "地區優先排序"
             message += _omitted_notice([omission or label])
         return response("degraded", message, search)
 

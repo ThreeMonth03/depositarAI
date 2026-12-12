@@ -4,6 +4,7 @@ import re
 
 from search.catalog.regions import lookup_query_place
 from search.catalog import spatial
+from search.planning.conditions import is_area_preference
 from . import cues
 from .calendar import number
 from .contract import _file_exclusion_evidence, _mask_file_edits
@@ -75,6 +76,14 @@ _EXCLUSION = re.compile(
     r"排除|不含|不要|除了|以外|不在|\b(?:except|exclude)\b"
 )
 _COORD_LEAD = re.compile(r"座[標标]|[經经][緯纬]|北[緯纬]|coordinates?", re.I)
+_ADMIN_PREFIX = re.compile(r"[\u3400-\u9fff]{2,12}")
+_ADMIN_SUFFIX = re.compile(r"[市縣县鄉乡鎮镇區区](?![域間间段])")
+_PLACE_JOIN = re.compile(r"\s*(?:和|跟|與|与|及|或|、|\band\b|\bor\b)", re.I)
+_NAMED_PLACE = re.compile(cues._KNOWN_PLACE)
+_EN_SEARCH_PREFIX = re.compile(
+    r"^(?:please\s+)?(?:find|search for|look for|show me|give me)\s+", re.I
+)
+_EN_ADMIN_SUFFIX = re.compile(r"\s+(city|county)$", re.I)
 
 
 def _lon_lat(match):
@@ -217,9 +226,62 @@ def _near_place(text):
     return None
 
 
+def _administrative_prefix(text):
+    name = _place_prefix(text)
+    name = _EN_SEARCH_PREFIX.sub("", name)
+    if match := cues._ENGLISH_PLACE.match(name):
+        word = match[0]
+        codes = _english_admin(word)
+        return codes, name[match.end() :]
+    if match := _ADMIN_PREFIX.match(name):
+        ends = [suffix.end() for suffix in _ADMIN_SUFFIX.finditer(match[0])]
+        for end in reversed(ends):
+            if codes := lookup_query_place(name[:end].replace("县", "縣")):
+                return codes, name[end:]
+    if match := _NAMED_PLACE.match(name):
+        tail = name[match.end() :]
+        if not tail or tail.startswith(("的", " ")) or _PLACE_JOIN.match(tail):
+            return lookup_query_place(match[0]), tail
+    return (), ""
+
+
+def _english_admin(word):
+    codes = lookup_query_place(word)
+    if not codes and (suffix := _EN_ADMIN_SUFFIX.search(word)):
+        ending = "縣" if suffix[1].lower() == "county" else "市"
+        codes = tuple(
+            code
+            for code in lookup_query_place(word[: suffix.start()])
+            if spatial.area_name(code).endswith(ending)
+        )
+    return codes
+
+
+def _preferred_area(text):
+    if _FOREIGN_QUALIFIER.search(text):
+        return None
+    resolved = set()
+    for clause in _CLAUSE_BREAK.split(text):
+        codes, tail = _administrative_prefix(clause)
+        resolved.update(codes)
+        if join := _PLACE_JOIN.match(tail):
+            more, _ = _administrative_prefix(tail[join.end() :])
+            resolved.update(more)
+    if len(resolved) == 1:
+        return "prefer:" + resolved.pop()
+    return None
+
+
+def area_label(key):
+    if is_area_preference(key):
+        code = key.removeprefix("prefer:")
+        return f"{spatial.area_name(code)}（優先排序）"
+    return spatial.area_definition(key)[0]
+
+
 def resolve_area(text, pending=None):
     area, omitted, choices = _resolve_literal_area(text)
-    if area or omitted or not pending:
+    if (area and not is_area_preference(area)) or omitted or not pending:
         return area, omitted, choices
     previous, _, options = _resolve_literal_area(pending)
     if options:
@@ -230,7 +292,7 @@ def resolve_area(text, pending=None):
             return "near:" + named[0], None, ()
         return None, None, options
     # A clarification about another condition keeps the literal area.
-    return previous, None, ()
+    return area or previous, None, ()
 
 
 def _resolve_literal_area(text):
@@ -259,4 +321,4 @@ def _resolve_literal_area(text):
             return None, "附近或距離篩選", choices
     if broad is not None:
         return (broad, None, ()) if broad else (None, "地區篩選", ())
-    return None, None, ()
+    return _preferred_area(text), None, ()

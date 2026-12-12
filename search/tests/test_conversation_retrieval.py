@@ -16,6 +16,7 @@ from unittest.mock import Mock, patch
 from search import eligibility
 from search.api.conversation.contract import MESSAGES, TurnRequest
 from search.api.conversation.engine import ConversationEngine
+from search.api.conversation.places import resolve_area
 from search.api.retrieval import index, pipeline
 from search.api.retrieval.engine import RetrievalEngine
 from search.api.shared import catalog
@@ -341,17 +342,21 @@ class ColleagueSearchTests(unittest.TestCase):
         reply = self.turn(query, top_k=3)
         self.assertEqual("ok", reply["status"])
         self.assertEqual(topic, reply["state"]["topic"])
-        self.assertNotIn("place", reply["state"])
+        preferred = query.startswith("找淡水區")
+        self.assertEqual(
+            "prefer:65000100" if preferred else None,
+            reply["state"].get("place"),
+        )
         self.assertIsNone(reply["state"]["time"])
         self.assertEqual(2, reply["search"]["relevant_count"])
         self.assertEqual(
             MESSAGES["recency_order"] if latest else None,
             reply.get("followup_notice"),
         )
-        self.assertEqual(
-            [] if latest else ["未套用的條件：未能確定的搜尋期間。"],
-            reply["notices"],
-        )
+        notices = [] if latest else ["未套用的條件：未能確定的搜尋期間。"]
+        if preferred:
+            notices.insert(0, "已套用地區：新北市淡水區（優先排序）。")
+        self.assertEqual(notices, reply["notices"])
         (retrieval,) = [
             p for op, p, _ in self.backend.calls if op == "retrieve"
         ]
@@ -407,6 +412,68 @@ class ColleagueSearchTests(unittest.TestCase):
                     self.assertNotRegex(call["query"], r"最近|附近|離")
                     self.assertNotIn("搜尋期間", "".join(reply["notices"]))
                     self.assertNotIn("followup_notice", reply)
+
+    def test_county_preference_stably_reorders_the_same_cards(self):
+        metadata = {
+            IDS[0]: {"extent": {"provenance": "geometry", "codes": []}},
+            IDS[1]: {"extent": {"provenance": "unknown"}},
+            IDS[2]: {
+                "extent": {
+                    "provenance": "inferred_region",
+                    "codes": ["10002040"],
+                }
+            },
+            IDS[3]: {
+                "extent": {"provenance": "geometry", "codes": ["10015010"]}
+            },
+        }
+
+        class SearchWithExtents(RetrievalEngine):
+            def __init__(self, *args):
+                super().__init__(*args)
+                self._facet_metadata = metadata
+
+        with patch(
+            "search.api.conversation.engine.RetrievalEngine", SearchWithExtents
+        ):
+            self.fixture = ConversationHTTPFixture(self, self.backend)
+        self.backend.plan = {**PLAN, "topic": "河川水質"}
+        self.backend.retrieval = report("河川水質", count=4)
+        self.score([4, 3, 2, -3])
+        reply = self.turn("找花蓮縣的河川水質監測資料", top_k=4)
+        self.assertEqual("ok", reply["status"])
+        self.assertEqual("prefer:10015", reply["state"]["place"])
+        self.assertIn("已套用地區：花蓮縣（優先排序）。", reply["notices"])
+        search = reply["search"]
+        self.assertEqual("none", search["filter_scope"])
+        self.assertEqual(4, search["candidate_count"])
+        self.assertEqual(
+            [IDS[i] for i in (1, 3, 0, 2)],
+            [card["dataset_id"] for card in search["cards"]],
+        )
+        self.assertEqual(
+            [1, 2, 3, 4], [card["rank"] for card in search["cards"]]
+        )
+        self.assertIsNone(search["relevant_count"])
+        retrieval = next(
+            p for op, p, _ in self.backend.calls if op == "retrieve"
+        )
+        self.assertEqual({}, retrieval["conditions"])
+        self.assertEqual(
+            1, sum(op == "rerank" for op, *_ in self.backend.calls)
+        )
+
+    def test_preference_resolves_only_plain_taiwan_areas(self):
+        for query, expected in (
+            ("查新北市坪林區的觀測資料", "prefer:65000200"),
+            ("Find Hualien County precipitation data", "prefer:10015"),
+            ("查日本和花蓮縣的降雨資料", None),
+            ("查花蓮縣和臺東縣的降雨資料", None),
+            ("查《花蓮縣河川資料》", None),
+            ("查中正區的道路資料", None),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual((expected, None, ()), resolve_area(query))
 
     def test_identifier_clarification_is_reserved_for_a_specific_item(self):
         self.backend.plan = identifier_clarification()

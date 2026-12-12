@@ -351,7 +351,7 @@ function searchConditions(value: unknown): boolean {
 export function placeKey(value: unknown): value is string {
   return (
     typeof value === "string" &&
-    /^(?:region:(?:北部|中部|南部|東部|離島)|near:[0-9]{5}(?:[0-9]{3})?|radius:[0-9]{1,3}\.[0-9]{7},[0-9]{1,2}\.[0-9]{7},[0-9]{1,3}\.[0-9]{6})$/.test(
+    /^(?:region:(?:北部|中部|南部|東部|離島)|(?:near|prefer):[0-9]{5}(?:[0-9]{3})?|radius:[0-9]{1,3}\.[0-9]{7},[0-9]{1,2}\.[0-9]{7},[0-9]{1,3}\.[0-9]{6})$/.test(
       value,
     )
   );
