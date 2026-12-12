@@ -1,5 +1,6 @@
 """Retrieve verified state and filter candidates before bounded ranking."""
 
+from search.catalog.errors import BundleError
 from search.catalog.query import normalize_query
 
 import asyncio
@@ -445,6 +446,22 @@ def _record_rank_group(replay, rows, group, payload, sent):
     )
 
 
+def _ordered_rows(rows, result):
+    states = result.get("_condition_states", {})
+    relevant = result.get("_relevant")
+    parts = result.get("_condition_parts", {})
+
+    # Preserve ranked order within each relevance and condition group.
+    return sorted(
+        rows,
+        key=lambda row: (
+            relevant is not None and row["dataset_id"] not in relevant,
+            parts.get(row["dataset_id"], {}).get("place") == "unknown",
+            states.get(row["dataset_id"]) == "unknown",
+        ),
+    )
+
+
 class RetrievalEngine:
     def __init__(self, backend, settings):
         self.backend, self.settings = backend, settings
@@ -498,10 +515,18 @@ class RetrievalEngine:
         metadata = self._facet_metadata
         return bool(metadata and "extent" in next(iter(metadata.values())))
 
-    def outside_preferred_area(self, key, identifiers):
+    async def outside_preferred_area(self, key, identifiers):
         from .index import area_filter, code_area_members, place_state
 
-        metadata = self._facet_metadata or {}
+        metadata = self._facet_metadata
+        if metadata is None:
+            try:
+                bundle = await asyncio.to_thread(
+                    catalog.sealed_bundle, self.settings
+                )
+            except (BundleError, OSError):
+                return set()
+            metadata = bundle.condition_metadata
         candidates = {
             key: metadata[key] for key in identifiers if key in metadata
         }
@@ -833,12 +858,8 @@ class RetrievalEngine:
         more were retrieved (see retrieval_limit).
         """
         rows = found.rows
-        parts = result.get("_condition_parts", {})
         if request.conditions.place:
-            rows = sorted(
-                rows,
-                key=lambda row: parts[row["dataset_id"]]["place"] != "match",
-            )
+            rows = _ordered_rows(rows, result)
         found = ValidatedSearch(
             tuple(rows[: self.candidate_limit(request)]), found.query_sha256
         )
@@ -998,26 +1019,12 @@ class RetrievalEngine:
         return finish()
 
     def render_cards(self, request, result, found):
-        states = result.get("_condition_states", {})
+        rows = _ordered_rows(found.rows, result)[: request.top_k]
         relevant = result.get("_relevant")
-        parts = result.get("_condition_parts", {})
-
-        def weak(row):
-            return relevant is not None and row["dataset_id"] not in relevant
-
-        # The described topic comes first: results reaching the relevance
-        # floor precede weaker ones. Within each group a confirmed condition
-        # match precedes an unconfirmed one, each in ranked order.
-        rows = sorted(
-            found.rows,
-            key=lambda row: (
-                weak(row),
-                parts.get(row["dataset_id"], {}).get("place") == "unknown",
-                states.get(row["dataset_id"]) == "unknown",
-            ),
-        )[: request.top_k]
         if relevant is not None:
-            result["relevant_count"] = sum(not weak(row) for row in rows)
+            result["relevant_count"] = sum(
+                row["dataset_id"] in relevant for row in rows
+            )
         self.label_cards(
             result, ValidatedSearch(tuple(rows), found.query_sha256)
         )

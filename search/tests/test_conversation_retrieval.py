@@ -463,6 +463,78 @@ class ColleagueSearchTests(unittest.TestCase):
             1, sum(op == "rerank" for op, *_ in self.backend.calls)
         )
 
+    def test_relevant_unknown_survives_candidate_truncation(self):
+        fixture = ConversationHTTPFixture(self, rerank_candidates=2)
+        fixture.backend.plan = {**PLAN, "topic": "雨量"}
+        fixture.backend.retrieval = report(
+            "雨量", 3, conditions={"place": "region:北部"}
+        )
+        original = fixture.backend.call
+
+        async def call(operation, payload, timeout):
+            if operation == "rerank":
+                return rank_scores([3.0, -3.0, -4.0])
+            return await original(operation, payload, timeout)
+
+        with (
+            patch.object(fixture.backend, "call", side_effect=call),
+            patch.object(RetrievalEngine, "supports_place", True),
+        ):
+            response = fixture.turn(query="找北部的雨量", top_k=2)
+        self.assertEqual(200, response.status_code, response.text)
+        search = response.json()["search"]
+        self.assertIn(IDS[0], [card["dataset_id"] for card in search["cards"]])
+        self.assertEqual(1, search["relevant_count"])
+
+    def test_committed_preference_ranks_areas_before_optional_facet_preload(
+        self,
+    ):
+        metadata = {
+            IDS[0]: {
+                "extent": {"provenance": "geometry", "codes": ["10002040"]}
+            },
+            IDS[1]: {"extent": {"provenance": "unknown"}},
+            IDS[2]: {
+                "extent": {"provenance": "geometry", "codes": ["10015010"]}
+            },
+        }
+        read_attempted = threading.Event()
+
+        def unavailable_facets(settings):
+            read_attempted.set()
+            raise OSError("facet fixture unavailable")
+
+        with (
+            patch(
+                "search.api.shared.catalog.read_facet_metadata",
+                side_effect=unavailable_facets,
+            ),
+            patch(
+                "search.api.shared.catalog.sealed_bundle",
+                return_value=Mock(condition_metadata=metadata),
+            ),
+        ):
+            fixture = ConversationHTTPFixture(self)
+            fixture.backend.plan = {
+                **PLAN,
+                "action": "refine",
+                "topic": "河川水質",
+            }
+            fixture.backend.retrieval = report("河川水質", 3)
+            self.assertTrue(read_attempted.wait(2))
+            response = fixture.turn(
+                query="改找河川水質",
+                state={"topic": "河川水質", "place": "prefer:10015"},
+                top_k=3,
+            )
+        self.assertEqual(200, response.status_code, response.text)
+        reply = response.json()
+        self.assertEqual("prefer:10015", reply["state"]["place"])
+        self.assertEqual(
+            [IDS[1], IDS[2], IDS[0]],
+            [card["dataset_id"] for card in reply["search"]["cards"]],
+        )
+
     def test_preference_resolves_only_plain_taiwan_areas(self):
         for query, expected in (
             ("查新北市坪林區的觀測資料", "prefer:65000200"),
