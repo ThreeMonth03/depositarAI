@@ -15,8 +15,8 @@ from unittest.mock import Mock, patch
 
 from search import eligibility
 from search.api.conversation.contract import MESSAGES, TurnRequest
-from search.api.conversation.engine import ConversationEngine
-from search.api.conversation.places import resolve_area
+from search.api.conversation.engine import ANY_TIME, ConversationEngine
+from search.api.conversation.places import resolve_area, without_distance
 from search.api.retrieval import index, pipeline
 from search.api.retrieval.engine import RetrievalEngine
 from search.api.shared import catalog
@@ -241,19 +241,28 @@ class ColleagueSearchTests(unittest.TestCase):
 
     def test_file_rows_keep_the_search_state_without_a_second_search(self):
         first = self.turn("找海流觀測資料")
-        self.backend.calls.clear()
-        reply = self.turn(
+        for query in (
             "請列出這份 CSV 檔案的第 42 列到第 64 列",
-            state=first["state"],
-            previous_search=first["retrieval_text"],
-        )
-        self.assertEqual(first["state"], reply["state"])
-        self.assertEqual("file_contents_unavailable", reply["reason"])
-        self.assertEqual(
-            MESSAGES["file_contents_unavailable"], reply["followup_notice"]
-        )
-        self.assertIsNone(reply["search"])
-        self.assertEqual(["scope"], [op for op, *_ in self.backend.calls])
+            "Show me rows 4 to 7 from this CSV檔",
+            "請顯示CSV檔的第4列到第7列",
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                reply = self.turn(
+                    query,
+                    state=first["state"],
+                    previous_search=first["retrieval_text"],
+                )
+                self.assertEqual(first["state"], reply["state"])
+                self.assertEqual("file_contents_unavailable", reply["reason"])
+                self.assertEqual(
+                    MESSAGES["file_contents_unavailable"],
+                    reply["followup_notice"],
+                )
+                self.assertIsNone(reply["search"])
+                self.assertEqual(
+                    ["scope"], [op for op, *_ in self.backend.calls]
+                )
 
     def test_latest_reorders_bands_and_keeps_undated_datasets(self):
         topic = "海流監測"
@@ -311,6 +320,92 @@ class ColleagueSearchTests(unittest.TestCase):
                 self.assertIsNotNone(
                     reply["search"]["applied_conditions"]["time"]
                 )
+                self.assertNotIn("followup_notice", reply)
+
+    def test_most_recent_reply_preserves_the_committed_search(self):
+        topic = "estuary surveys"
+        self.backend.plan = {**PLAN, "topic": topic}
+        first = self.turn("Find estuary surveys")
+        self.backend.plan = identifier_clarification()
+        original = self.backend.call
+
+        async def call(operation, payload, timeout):
+            if (
+                operation == "conversation_plan"
+                and payload["query"] == ANY_TIME
+            ):
+                return {**PLAN, "action": "refine", "topic": None}
+            return await original(operation, payload, timeout)
+
+        self.backend.call = call
+        year = {"start": "2023", "end": "2023"}
+        for query, bounds in (
+            ("Most recent", None),
+            ("Just the most recent", None),
+            ("Just the most recent", year),
+        ):
+            with self.subTest(query=query, bounds=bounds):
+                state = {**first["state"], "time": bounds}
+                reply = self.turn(
+                    query, state=state, previous_search=first["retrieval_text"]
+                )
+                self.assertEqual("ok", reply["status"])
+                self.assertEqual(state, reply["state"])
+                self.assertEqual(
+                    None if bounds else MESSAGES["recency_order"],
+                    reply.get("followup_notice"),
+                )
+
+    def test_latest_sorting_cues_survive_script_and_clause_boundaries(self):
+        self.score([4, 3])
+        for query, topic in (
+            ("找latest潮間帶調查資料", "潮間帶調查資料"),
+            ("Find estuary surveys, most recent first", "estuary surveys"),
+            ("Find estuary surveys, latest first.", "estuary surveys"),
+        ):
+            self.backend.retrieval = report(topic, count=2)
+            for row, year in zip(
+                self.backend.retrieval["results"],
+                ("2020", "2024"),
+                strict=True,
+            ):
+                row["temporal_coverage"] = {
+                    "start": year,
+                    "end": year,
+                    "status": "complete",
+                }
+                row["metadata_modified"] = ""
+            for planned in (topic, query):
+                with self.subTest(query=query, planned=planned):
+                    self.backend.plan = {**PLAN, "topic": planned}
+                    reply = self.turn(query, top_k=2)
+                    self.assertEqual("ok", reply["status"])
+                    self.assertEqual(topic, reply["state"]["topic"])
+                    self.assertEqual(
+                        MESSAGES["recency_order"], reply.get("followup_notice")
+                    )
+                    self.assertEqual(
+                        [IDS[1], IDS[0]],
+                        [c["dataset_id"] for c in reply["search"]["cards"]],
+                    )
+
+    def test_recency_does_not_split_subjects_or_remove_a_literal_title(self):
+        for query, topic in (
+            ("找最近鄰分類的資料集", "最近鄰分類"),
+            ("找最近邻分类的资料集", "最近邻分类"),
+            ("尋找最新穎建材專利資料", "最新穎建材專利"),
+            ("寻找最新颖建材专利资料", "最新颖建材专利"),
+            ("找《近期》", "近期"),
+            ("找〈近期〉的資料", "近期"),
+            ("Find ultrarecent isotope data", "ultrarecent isotope data"),
+            ("Find LatestLab calibration data", "LatestLab calibration data"),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {**PLAN, "topic": topic}
+                reply = self.turn(query)
+                self.assertEqual("ok", reply["status"])
+                self.assertEqual(topic, reply["state"]["topic"])
+                self.assertEqual([], reply["notices"])
                 self.assertNotIn("followup_notice", reply)
 
     def test_recency_stays_out_of_topic_and_place_conditions(self):
@@ -606,6 +701,39 @@ class ColleagueSearchTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertEqual((expected, None, ()), resolve_area(query))
 
+    def test_english_nearest_matches_grounded_nearby(self):
+        near = "Find rain gauges near Taipei"
+        nearest = "Find rain gauges nearest to Taipei"
+        self.assertEqual(("near:63000", None, ()), resolve_area(near))
+        self.assertEqual(resolve_area(near), resolve_area(nearest))
+        self.assertEqual(without_distance(near), without_distance(nearest))
+        self.backend.plan = {**PLAN, "topic": "rain gauges"}
+        with patch.object(RetrievalEngine, "supports_place", True):
+            reply = self.turn(nearest)
+        self.assertEqual("near:63000", reply["state"]["place"])
+        self.assertEqual(
+            "near:63000", reply["search"]["applied_conditions"]["place"]
+        )
+        for place, expected in (
+            ("Hualien County", ("near:10015", None, ())),
+            ("Nantou (China)", (None, "附近或距離篩選", ())),
+            ("Nantou, China", (None, "附近或距離篩選", ())),
+        ):
+            with self.subTest(place=place):
+                near = f"Find rainfall near {place}"
+                nearest = f"Find rainfall nearest to {place}"
+                self.assertEqual(expected, resolve_area(nearest))
+                self.assertEqual(
+                    without_distance(near), without_distance(nearest)
+                )
+        for query in (
+            "Find rain gauges nearest to Exampleville",
+            "Find the report “Rain Gauges Nearest to Taipei”",
+        ):
+            with self.subTest(query=query):
+                self.assertEqual((None, None, ()), resolve_area(query))
+                self.assertEqual(query, without_distance(query))
+
     def test_identifier_clarification_is_reserved_for_a_specific_item(self):
         self.backend.plan = identifier_clarification()
         query = "我想找簡報提到的那份浮標維修紀錄，但忘了它的名稱"
@@ -615,6 +743,38 @@ class ColleagueSearchTests(unittest.TestCase):
         self.assertIsNone(reply["search"])
         self.assertEqual([], reply["notices"])
         self.assertNotIn("retrieve", [op for op, *_ in self.backend.calls])
+
+    def test_identifier_clarification_for_a_modified_report(self):
+        self.backend.plan = identifier_clarification()
+        reply = self.turn(
+            "I need that annual harbor safety report, but I forgot its title."
+        )
+        self.assertEqual("clarification_required", reply["status"])
+        self.assertIn("其他能辨識的線索", reply["message"])
+        self.assertNotIn("retrieve", [op for op, *_ in self.backend.calls])
+        reply = self.turn("Find datasets that include annual safety reports.")
+        self.assertEqual("ok", reply["status"])
+
+    def test_comparison_artifact_is_a_catalogue_subject(self):
+        for artifact in ("比較報告", "比较表", "比較圖表"):
+            with self.subTest(artifact=artifact):
+                topic = f"港口 漁船 {artifact}"
+                self.backend.plan = {**PLAN, "topic": topic}
+                reply = self.turn(f"請提供港口與漁船的{artifact}")
+                self.assertEqual("ok", reply["status"])
+                self.assertEqual(topic, reply["state"]["topic"])
+                self.assertEqual([], reply["notices"])
+                self.assertNotIn("followup_notice", reply)
+
+    def test_comparison_keeps_both_mixed_script_names(self):
+        self.score([3, -3, -4])
+        self.assert_comparison(
+            "比較Alpha站和Beta站的水位",
+            "Alpha站水位",
+            "Beta站",
+            "Alpha站水位",
+            "Beta站水位",
+        )
 
     def test_comparison_fallback_keeps_subjects_without_identifier_prompt(
         self,
