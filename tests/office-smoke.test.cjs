@@ -1,0 +1,163 @@
+const assert = require("node:assert/strict");
+const { randomUUID } = require("node:crypto");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const test = require("node:test");
+
+const {
+  configuredEntry,
+  exitCode,
+  localTempBase,
+  parseOptions,
+} = require("../scripts/office-smoke.cjs");
+
+const entry = new URL(`https://${randomUUID()}/`);
+
+function fixtureDirectory(t) {
+  const directory = fs.mkdtempSync(
+    path.join(os.tmpdir(), "test-office-smoke-"),
+  );
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  return directory;
+}
+
+test("parses explicit entry, scratch base and queries as separate arguments", () => {
+  assert.deepEqual(
+    parseOptions([
+      "--entry",
+      entry.href,
+      "--output",
+      "evidence",
+      "--temp-base",
+      "scratch",
+      "找臺灣河川水質資料",
+      "--",
+      "--第二筆查詢",
+    ]),
+    {
+      entry,
+      config: undefined,
+      output: "evidence",
+      tempBase: "scratch",
+      queries: ["找臺灣河川水質資料", "--第二筆查詢"],
+    },
+  );
+  assert.deepEqual(parseOptions(["--help"]), { help: true });
+});
+
+test("rejects missing, conflicting and malformed arguments", () => {
+  const base = ["--entry", entry.href, "--output", "evidence"];
+  for (const args of [
+    [],
+    ["--entry", entry.href, "query"],
+    ["--output", "evidence", "query"],
+    [...base],
+    [...base, " "],
+    [...base, "--config", "product.json", "query"],
+    [...base, "--temp-base=", "query"],
+    [...base, "--bogus", "query"],
+    ["--entry", "file:profile.json", "--output", "evidence", "query"],
+    [
+      "--entry",
+      `https://token@${entry.host}/`,
+      "--output",
+      "evidence",
+      "query",
+    ],
+  ]) {
+    assert.throws(() => parseOptions(args), JSON.stringify(args));
+  }
+});
+
+test("loads the native public origin selected by the product config", (t) => {
+  const directory = fixtureDirectory(t);
+  const product = path.join(directory, "product.json");
+  const profile = path.join(directory, "entry.json");
+  fs.writeFileSync(product, JSON.stringify({ native_public_entry: profile }));
+  fs.writeFileSync(profile, JSON.stringify({ public_origin: entry.origin }));
+  const options = parseOptions([
+    "--config",
+    product,
+    "--output",
+    directory,
+    "query",
+  ]);
+  assert.deepEqual(configuredEntry(options.config), entry);
+  fs.writeFileSync(
+    profile,
+    JSON.stringify({ public_origin: new URL("wrong", entry).href }),
+  );
+  assert.throws(
+    () => configuredEntry(options.config),
+    /native_public_entry_config_invalid/,
+  );
+});
+
+test("prefers an explicit local scratch base, then the local XDG runtime dir", (t) => {
+  const directory = fixtureDirectory(t);
+  const runtime = fs.mkdirSync(path.join(directory, "runtime"), {
+    recursive: true,
+  });
+  const xdg = path.join(directory, "alias");
+  fs.symlinkSync(runtime, xdg);
+  const filesystemAt = (resolved) => {
+    assert.notEqual(resolved, xdg);
+    return resolved === runtime ? "tmpfs" : "xfs";
+  };
+  assert.equal(
+    localTempBase(directory, xdg, filesystemAt),
+    fs.realpathSync(directory),
+  );
+  assert.equal(
+    localTempBase(undefined, xdg, filesystemAt),
+    fs.realpathSync(runtime),
+  );
+  const systemTemp = fs.realpathSync(path.join(path.sep, "tmp"));
+  assert.equal(localTempBase(undefined, undefined, filesystemAt), systemTemp);
+  assert.equal(
+    localTempBase(undefined, path.join(directory, "missing"), filesystemAt),
+    systemTemp,
+  );
+});
+
+test("refuses network and unknown filesystems without falling back", (t) => {
+  const directory = fixtureDirectory(t);
+  const target = fs.mkdirSync(path.join(directory, "scratch"), {
+    recursive: true,
+  });
+  const link = path.join(directory, "symlink");
+  fs.symlinkSync(target, link);
+  for (const fstype of ["nfs", "nfs4", "cifs", "fuse.sshfs", ""]) {
+    const filesystemAt = (resolved) => {
+      assert.equal(resolved, fs.realpathSync(target));
+      return fstype;
+    };
+    assert.throws(
+      () => localTempBase(link, directory, filesystemAt),
+      /temp_base_not_local/,
+    );
+    assert.throws(
+      () => localTempBase(undefined, link, filesystemAt),
+      /temp_base_not_local/,
+    );
+  }
+  const missing = path.join(directory, "missing");
+  assert.throws(
+    () => localTempBase(missing, directory),
+    /temp_base_unavailable/,
+  );
+  const file = path.join(directory, "file");
+  fs.writeFileSync(file, "");
+  assert.throws(
+    () => localTempBase(file, directory),
+    /temp_base_not_directory/,
+  );
+});
+
+test("maps success, product failure and harness failure to exit codes", () => {
+  assert.equal(exitCode(["ok", "ok"]), 0);
+  assert.equal(exitCode(["product_failure", "ok"]), 1);
+  assert.equal(exitCode(["ok", "harness_error"]), 2);
+  assert.equal(exitCode(["product_failure", "harness_error"]), 2);
+});

@@ -82,6 +82,8 @@ Docker 儲存探針和 `model_volume` 驗證會建立、啟動並清除短暫的
 網路家目錄載入，因此每項部署操作都信任該儲存服務及其網路。只將部署控制狀態移至
 本機，仍會由同一網路家目錄載入程式與憑證。
 
+<a id="persistent-usage"></a>
+
 ### 持久化用量
 
 以同一份產品設定執行 `doctor`，在 `persistent_usage` 查看每類資料的
@@ -287,7 +289,8 @@ manifest、檔案清單、大小、權限與封存時的檔案身分。推論、
      --target-source "$volume_source" --target-config "$volume_config"
    ```
 
-3. **通過預檢後停止現役。** 啟用 native 公開入口時，先
+3. **通過預檢後停止現役。** 先確認[停機前各項檢查](#pre-downtime-checks)。
+   啟用 native 公開入口時，先
    [停用公開入口並解除共用網路](#stop-native-public-entry)。
    `stop-gateway --for-update` 持鎖複查。接著逐一停止現役和待命的 release，
    然後停止舊推論。保留原 catalog，供回退時重用既有索引。
@@ -737,6 +740,7 @@ $cli switch-gateway
   [切換 gateway](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#切換-gateway)。
   `switch-gateway` 保留共用網路，native 公開入口可維持啟用。失敗時，輸出的
   `failed_step` 與 `failed_check` 分別指出子步驟與檢查項目。
+  切換或反向切換完成後，從辦公室連線執行[入口瀏覽器驗收](#office-entry-smoke)。
 
 - 新版本啟動與驗收期間，舊版本的搜尋與新版本的驗收共用模型，回應會暫時變慢。
 - 回退期間以並行部署的反向切換為主要回退方式。待命 release 和它使用的 catalog
@@ -1029,6 +1033,25 @@ session 可繼續追問。
 
 ### 停機順序
 
+<a id="pre-downtime-checks"></a>
+
+#### 停機前確認是否放行
+
+進入維護模式或停止現役服務前，逐項確認。任一項未通過時，維持現役服務，
+排除問題後重跑適用的預檢。
+
+- 已確認現役與目標的 checkout、設定、catalog、release 和推論 slot，並備妥
+  回退所用的來源、入口封存及設定。
+- 同一 state root 通過 `preflight-update`。跨 state root 更換模型時，
+  通過 `preflight-model-cutover`。確認 refresh 已結束，並暫停並行的更新與路由操作。
+- 依[持久化用量](#persistent-usage)盤點主機上所有產品模型 volume（含 staging），
+  加上目標尚未備妥的模型所需空間，確認合計在 `doctor` 的 64 GiB 預算內。
+- 確認預檢已放行 GPU 擁有權。若有外部容器持有 GPU 或掛載模型 volume，
+  由管理者依容器清單確認 Compose 專案、服務及掛載來源，處理後再重跑預檢。
+- 有辦公室入口時，先確認驗收端可解析入口名稱、信任 HTTPS 憑證，
+  並已準備 Chromium、本機暫存及私有存證目錄。恢復轉送後執行
+  [入口瀏覽器驗收](#office-entry-smoke)。
+
 <a id="rollback-with-downtime"></a>
 
 #### 跨不相容邊界回退
@@ -1136,7 +1159,7 @@ inference slot。回退的目標 catalog 使用保留的 Granite slot。
 和 `set-catalog-embedding` 的新版 checkout。辦公室入口先依
 [主機 origin 準備步驟](#deploy-office-edge-origin)，以相同材料、入口設定和傳輸參數
 對目標 `state_root` 執行 `prepare-origin`，保留同一個世代識別碼。
-在維護窗口確認 refresh 已結束，暫停其他 staging／路由操作。下列預檢必須在
+進入維護窗口前，確認[停機前各項檢查](#pre-downtime-checks)。下列預檢必須在
 `vm-downtime` 或任何入口停用命令之前執行。預檢只讀取封存和運行狀態。
 
 ```sh
@@ -1787,8 +1810,8 @@ public_origin=$(jq -er '.public_origin | strings' "$entry_config") &&
   printf '%s\n' "$homepage" | grep -F '<div id="root"></div>'
 ```
 
-使用瀏覽器經由同一 HTTPS origin 驗證首頁載入、訪客搜尋、追問及重設，再從兩個來源
-確認各自的配額。若保留中的模式為 `maintenance`，先驗證首頁與 API 都回維護狀態，
+經由同一 HTTPS origin 執行[入口瀏覽器驗收](#office-entry-smoke)，再手動確認訪客可追問，
+並從兩個來源確認各自的配額。若保留中的模式為 `maintenance`，先驗證首頁與 API 都回維護狀態，
 待事件結束再執行搜尋驗收。若解除 VM 維護後的 HTTPS 驗收失敗，以 `vm-downtime` 包住
 診斷和回復流程，讓訪客在處理期間繼續看到維護頁。
 
@@ -1831,6 +1854,37 @@ Docker Engine 29 可能不發布只接 internal 網路的入口埠。若入口�
 這個入口運行並用 `switch-gateway` 雙向切換，包含相容的較舊 release。若停機回退至
 同契約的 release，使用支援新 bridge 的 checkout 恢復這份入口封存。回退到不同的
 native 或 mTLS 契約時，依[停機回退順序](#rollback-office-edge-tls)重建相容的入口封存。
+
+<a id="office-entry-smoke"></a>
+
+#### 辦公室入口瀏覽器驗收
+
+在可連到辦公室入口且已信任入口憑證的 Linux 客戶端執行。使用網站 CI 同版的
+Node.js、Playwright 和 Chromium。第一次準備工具時，在 checkout 根目錄執行：
+
+```sh
+npm --prefix web ci --ignore-scripts
+(cd web && npm exec -- playwright install chromium)
+```
+
+將 `product_config` 指向現役產品設定，`evidence_dir` 指向已存在、由操作帳號持有的
+私有目錄。在切換、回退或恢復轉送後，傳入預期可查到資料的查詢：
+
+```sh
+node scripts/office-smoke.cjs --config "$product_config" --output "$evidence_dir" \
+  '找臺灣河川水質監測資料' '找花蓮縣河川水質監測資料'
+```
+
+腳本從產品設定的 `native_public_entry` 讀取 `public_origin`。也可用
+`--entry "$public_origin"` 直接指定入口。每筆查詢使用全新的瀏覽器設定檔，
+有「新搜尋」按鈕時會按下以釋放 session。暫存預設使用 `XDG_RUNTIME_DIR`，
+找不到時使用系統的 `tmp` 目錄，也可用 `--temp-base` 指定本機目錄。
+網路檔案系統會被拒絕。瀏覽器關閉後會清理暫存，清理失敗會留下警告。
+
+每次在指定的存證目錄內建立一個私有子目錄，保存 `summary.json` 及各查詢
+截圖（0600）。摘要記錄狀態、卡片總數、預設顯示的卡片數、耗時、提示及 session 釋放結果。
+結束碼 `0` 表示通過，`1` 表示入口或搜尋失敗（例如錯誤頁、查無結果或逾時），
+`2` 表示工具、參數或存證出錯。收到 `2` 時，先排除工具問題再驗收。
 
 ### 事先公告維護或服務降級
 
