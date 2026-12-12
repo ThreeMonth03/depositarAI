@@ -8,6 +8,7 @@ import {
   languageLabel,
 } from "./condition-tools";
 import type { ConditionChip } from "./condition-tools";
+import { isMapArea } from "./map-area";
 import { ResultExportError, serializeResultExport } from "./search/export";
 import type { ResultExportSnapshot } from "./search/export";
 import type { OverviewView } from "./search/session";
@@ -1004,6 +1005,29 @@ export function Results({
       ? conditionRuns(items, from).map(group)
       : items.map((item, offset) => card(item, from + offset));
   };
+  const mapArea = isMapArea(applied?.place);
+  const located = cards.flatMap((item, index) =>
+    item.condition_parts.place === "match" ? [card(item, index)] : [],
+  );
+  const noLocation = cards.flatMap((item, index) =>
+    item.condition_parts.place === "unknown" ? [card(item, index)] : [],
+  );
+  const mapResults = (
+    <>
+      <p className="result-context" role="status">
+        本輪結果 ·{" "}
+        {applied?.place?.startsWith("bbox:") ? "框選範圍內" : "縣市範圍內"}{" "}
+        {located.length} 筆 · 位置未知 {noLocation.length} 筆
+      </p>
+      {located}
+      {noLocation.length > 0 && (
+        <details className="previous-results">
+          <summary>查看 {noLocation.length} 筆沒有位置資訊的結果</summary>
+          {noLocation}
+        </details>
+      )}
+    </>
+  );
   return (
     <div className="results">
       {overview && anchor && (
@@ -1090,11 +1114,17 @@ export function Results({
       )}
       {conditionEditor?.notice}
       <ResultNotices result={result} unconfirmed={unconfirmed} />
-      {section(0, visibleCount)}
-      {visibleCount < cards.length && (
-        <WeakResults count={cards.length - visibleCount}>
-          {section(visibleCount, cards.length)}
-        </WeakResults>
+      {mapArea ? (
+        mapResults
+      ) : (
+        <>
+          {section(0, visibleCount)}
+          {visibleCount < cards.length && (
+            <WeakResults count={cards.length - visibleCount}>
+              {section(visibleCount, cards.length)}
+            </WeakResults>
+          )}
+        </>
       )}
       {showMore && conditionEditor && (
         <button

@@ -7,7 +7,9 @@ RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/api.
 COPY search/__init__.py search/serialization.py search/secrets.py /app/search/
 COPY search/transport/__init__.py search/transport/http.py /app/search/transport/
 COPY search/catalog/__init__.py search/catalog/errors.py search/catalog/formats.py \
-    search/catalog/policy.py search/catalog/query.py search/catalog/resources.py /app/search/catalog/
+    search/catalog/policy.py search/catalog/query.py search/catalog/resources.py \
+    search/catalog/spatial.py /app/search/catalog/
+COPY search/catalog/geo_data/areas.json /app/search/catalog/geo_data/
 COPY search/api/__init__.py /app/search/api/
 COPY search/api/conversation/__init__.py search/api/conversation/calendar.py \
     search/api/conversation/contract.py search/api/conversation/time.py /app/search/api/conversation/

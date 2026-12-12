@@ -40,6 +40,7 @@ from search.api.conversation.contract import (
     ConditionValue,
     MAX_CONDITION_YEAR,
     MAX_FORMAT_VALUES,
+    MapArea,
     MIN_CONDITION_YEAR,
     RepeatCondition,
     SetCondition,
@@ -74,6 +75,7 @@ class TurnSettings(StrictModel):
 
 
 class UserTurn(TurnSettings):
+    map_area: MapArea | None = None
     query: str = Field(min_length=1, max_length=512)
     search_anyway: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
@@ -159,6 +161,7 @@ def _upstream_turn(payload, session, sessions, context):
             raise SessionError(422, "invalid_search_anyway")
         return TurnRequest(
             query=payload.query,
+            map_area=payload.map_area,
             scope_override=payload.search_anyway is not None,
             pending=session.pending,
             previous_search=session.retrieval_text

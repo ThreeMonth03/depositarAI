@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -23,6 +23,8 @@ import { SearchAccess, SiteNoticeBanner } from "./search-access";
 import { BrandMark, SearchHelp, useHelpNavigation } from "./search-help";
 import { TraceChoice } from "./trace-choice";
 import "./styles.css";
+
+const MapSearch = lazy(() => import("./map-search"));
 
 const convertMessage = (message: SearchMessage): ThreadMessageLike => ({
   id: message.id,
@@ -106,6 +108,11 @@ function SearchApp() {
     focusDestination,
   } = useHelpNavigation();
   const [openResults, setOpenResults] = useState<Set<string>>(() => new Set());
+  const [mapDisclosure, setMapDisclosure] = useState<{
+    epoch: number;
+    area?: string;
+    open: boolean;
+  }>();
   const {
     messages,
     canExportSnapshot,
@@ -129,6 +136,8 @@ function SearchApp() {
     accessInfo,
     verification,
     draft,
+    draftArea,
+    setDraftArea,
     retryVerification,
     confirmVerification,
     cancelVerification,
@@ -150,6 +159,8 @@ function SearchApp() {
   const submittedFromInput = useRef(false);
   const restoreFocus = useRef(false);
   const restoreConditions = useRef(false);
+  const mapTrigger = useRef<HTMLButtonElement>(null);
+  const restoreMapFocus = useRef(false);
 
   async function onNew(message: AppendMessage) {
     const text = message.content
@@ -168,6 +179,10 @@ function SearchApp() {
     } else if (restoreFocus.current) {
       restoreFocus.current = false;
       if (document.activeElement === document.body) composer.current?.focus();
+    }
+    if (!isRunning && restoreMapFocus.current) {
+      restoreMapFocus.current = false;
+      if (document.activeElement === document.body) mapTrigger.current?.focus();
     }
     if (!isRunning && restoreConditions.current) {
       restoreConditions.current = false;
@@ -220,6 +235,41 @@ function SearchApp() {
   const conditionTurn = newestFirst.find(
     (message) => message.role === "assistant",
   );
+  const place = conditionTurn?.result?.state.place;
+  const selectedArea = draftArea ?? place;
+  const mapOpen =
+    mapDisclosure?.epoch === epoch && mapDisclosure.area === selectedArea
+      ? mapDisclosure.open
+      : !!selectedArea;
+  const placeId = conditionTurn?.conditionTools?.ids.place;
+
+  function selectArea(area: string) {
+    const input = runtime.thread.composer;
+    const text = input.getState().text.trim();
+    if (text && !queryTooLong(text)) {
+      input.setText("");
+      setDraftArea(area);
+      void submit(text, undefined, undefined, false, undefined, area);
+    } else if (conditionTurn?.result?.state.topic && !text) {
+      restoreMapFocus.current = true;
+      void editConditions(
+        { op: "add", value: { group: "place", area } },
+        "套用地圖範圍",
+      );
+    } else {
+      setDraftArea(area);
+      composer.current?.focus();
+    }
+  }
+
+  function clearArea() {
+    if (draftArea) setDraftArea(undefined);
+    else if (placeId) {
+      restoreMapFocus.current = true;
+      void editConditions({ op: "remove", id: placeId }, "清除地區");
+    }
+  }
+
   const announcement =
     latest?.role === "assistant" &&
     latest.result?.status === "clarification_required"
@@ -492,6 +542,33 @@ function SearchApp() {
                   disabled={composerDisabled}
                   placeholder={hasConversation ? "繼續追問…" : "想研究什麼？"}
                 />
+                <button
+                  type="button"
+                  ref={mapTrigger}
+                  className="map-trigger show-more-results"
+                  aria-expanded={mapOpen}
+                  disabled={access !== "ready"}
+                  onClick={() =>
+                    setMapDisclosure({
+                      epoch,
+                      area: selectedArea,
+                      open: !mapOpen,
+                    })
+                  }
+                >
+                  地圖範圍
+                </button>
+                {mapOpen && (
+                  <Suspense fallback={<p role="status">載入地圖…</p>}>
+                    <MapSearch
+                      area={selectedArea}
+                      staged={!!draftArea}
+                      disabled={composerDisabled}
+                      onSelect={selectArea}
+                      onClear={draftArea || placeId ? clearArea : undefined}
+                    />
+                  </Suspense>
+                )}
               </ThreadPrimitive.ViewportFooter>
               {!hasConversation && (
                 <section className="examples" aria-label="搜尋主題">

@@ -40,6 +40,8 @@ from search.planning.conditions import (
     classify,
     declared_added_formats,
     is_area_preference,
+    is_map_area,
+    map_bounds,
     validate_conditions,
 )
 from search.planning.predicates import project
@@ -90,6 +92,7 @@ class IndexClient:
     declared_urls = None
     area_ids = None
     area_filter = None
+    map_area = False
 
     def __init__(self, bundle, withdrawn):
         self.bundle = bundle
@@ -159,7 +162,7 @@ class IndexClient:
         )
 
     def area_members(self, clause):
-        """Get circle intersections once before both recall branches."""
+        """Get geometry intersections once before both recall branches."""
         response = self._search(
             {
                 "size": len(self.by_id),
@@ -203,17 +206,10 @@ class IndexClient:
         try:
             hits = self._recall(*args)
             try:
-                timeout = _AREA_RECALL_WAIT_S
-                # A full primary ranking of in-area hits needs no extra wait.
-                if len(hits) == 20 and self.area_ids.issuperset(
-                    key for key, _ in hits
-                ):
-                    timeout = 0
-                elif (deadline := current_deadline.get()) is not None:
-                    # Leave time for required recall on the shared deadline.
-                    timeout = min(timeout, max(0, deadline.seconds_left() / 2))
-                inside = area_future.result(timeout=timeout)
+                inside = area_future.result(timeout=self._in_area_wait(hits))
             except Exception:
+                if self.map_area:
+                    raise
                 if (trace := current_trace.get()) is not None:
                     trace.supplemental_recall_failed()
                 return hits
@@ -222,6 +218,20 @@ class IndexClient:
         known = {key for key, _ in hits}
         reserve = min(_AREA_RESERVE, MAX_RETRIEVED - len(hits))
         return hits + [hit for hit in inside if hit[0] not in known][:reserve]
+
+    def _in_area_wait(self, hits):
+        deadline = current_deadline.get()
+        # Map search needs the in-area ranking and the unknown ranking.
+        if self.map_area:
+            return deadline.remaining() if deadline is not None else None
+        if len(hits) == 20 and self.area_ids.issuperset(
+            key for key, _ in hits
+        ):
+            return 0
+        if deadline is None:
+            return _AREA_RECALL_WAIT_S
+        # Leave time for required recall on the shared deadline.
+        return min(_AREA_RECALL_WAIT_S, max(0, deadline.seconds_left() / 2))
 
     def _recall(
         self, query, conditions, branch, vector, *, in_area_only=False
@@ -245,6 +255,7 @@ class IndexClient:
             declared_urls=self.declared_urls,
             area_filter=self.area_filter,
             in_area_only=in_area_only,
+            unknown_area_only=self.map_area and not in_area_only,
             withdrawn_ids=withdrawn if direct else (),
             withdrawn_urls=() if direct else withdrawn,
         )
@@ -269,6 +280,14 @@ class IndexClient:
         )
         if in_area_only and any(key not in self.area_ids for key, _ in hits):
             raise ValueError("in-area hits disagree with the sealed catalog")
+        if (
+            self.map_area
+            and not in_area_only
+            and any(key in self.area_ids for key, _ in hits)
+        ):
+            raise ValueError(
+                "unknown-area hits disagree with the sealed catalog"
+            )
         return hits
 
 
@@ -426,11 +445,25 @@ def _declared_format_urls(settings):
 
 @lru_cache(maxsize=32)
 def area_filter(key):
-    if is_area_preference(key):
-        code = key.removeprefix("prefer:")
+    if is_area_preference(key) or key.startswith("county:"):
+        code = key.split(":", 1)[1]
         if code not in spatial.areas():
             raise ValueError("unknown preferred area")
         area = spatial.townships((code,))
+    elif key.startswith("bbox:"):
+        west, south, east, north = map_bounds(key)
+        area = {
+            "type": "Polygon",
+            "coordinates": [
+                [
+                    [west, south],
+                    [east, south],
+                    [east, north],
+                    [west, north],
+                    [west, south],
+                ]
+            ],
+        }
     else:
         _, area = spatial.area_definition(key)
     if isinstance(area, list):
@@ -456,7 +489,7 @@ def area_filter(key):
 def area_members(settings, key):
     clause = area_filter(key)
     bundle = sealed_bundle(settings)
-    if key.startswith("radius:"):
+    if key.startswith(("radius:", "bbox:")):
         return IndexClient(bundle, ()).area_members(clause)
     return code_area_members(bundle.condition_metadata, clause)
 
@@ -504,6 +537,7 @@ def search(payload, settings):
     client = IndexClient(bundle, withdrawn)
     if place := checked.get("place"):
         client.area_filter = area_filter(place)
+        client.map_area = is_map_area(place)
         client.area_ids = area_members(settings, place)
     if added:
         client.declared_urls = _declared_format_urls(settings)

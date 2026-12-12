@@ -1,3 +1,5 @@
+import { isMapArea } from "./map-area";
+
 // conditions-v1: a dataset-level format group, or null for no format filter.
 // include+any: lists at least one; include+all: lists every one;
 // exclude: lists none of them. Absence counts only with complete metadata.
@@ -171,6 +173,7 @@ export type Access = {
 };
 const conditionGroups = [
   "time",
+  "place",
   "formats_include",
   "formats_exclude",
   "extensions_include",
@@ -190,6 +193,7 @@ export type ConditionTools = {
 };
 
 export type ConditionValue =
+  | { group: "place"; area: string }
   | { group: "time"; start_year: number | null; end_year: number | null }
   | { group: "formats_include"; mode: "any" | "all"; values: string[] }
   | { group: "formats_exclude" | CatalogGroup; values: string[] };
@@ -214,7 +218,8 @@ export type Reply = {
 };
 
 export type TurnSubmission = (
-  { query: string; search_anyway?: string } | { edit: ConditionEdit }
+  | { query: string; search_anyway?: string; map_area?: string }
+  | { edit: ConditionEdit }
 ) & {
   top_k: number;
   timezone: string;
@@ -350,10 +355,11 @@ function searchConditions(value: unknown): boolean {
 
 export function placeKey(value: unknown): value is string {
   return (
-    typeof value === "string" &&
-    /^(?:region:(?:北部|中部|南部|東部|離島)|(?:near|prefer):[0-9]{5}(?:[0-9]{3})?|radius:[0-9]{1,3}\.[0-9]{7},[0-9]{1,2}\.[0-9]{7},[0-9]{1,3}\.[0-9]{6})$/.test(
-      value,
-    )
+    isMapArea(value) ||
+    (typeof value === "string" &&
+      /^(?:region:(?:北部|中部|南部|東部|離島)|(?:near|prefer):[0-9]{5}(?:[0-9]{3})?|radius:[0-9]{1,3}\.[0-9]{7},[0-9]{1,2}\.[0-9]{7},[0-9]{1,3}\.[0-9]{6})$/.test(
+        value,
+      ))
   );
 }
 

@@ -54,3 +54,17 @@ fffcd50bb158e5027a817aca05f44783d424dbd4203801d526fc8a109f665faa  areas.json
 ca6db028c8794724c71f5ef66025e34c35676018296637ed94c782411b4db494  boundaries-0.json.gz.b85
 d80d213df42ee992ffb9fc17e7261b1344d1ead0f06d5cb241f24577a1e8494b  regions.json
 ```
+
+## 網站底圖
+
+世界圖層使用 [Natural Earth v5.1.2 的 1:110m 國家多邊形](https://github.com/nvkelso/natural-earth-vector/blob/v5.1.2/geojson/ne_110m_admin_0_countries.geojson)，
+屬於[公有領域](https://www.naturalearthdata.com/about/terms-of-use/)。原始
+GeoJSON SHA-256 為 `6866c877d39cba9c357620878839b336d569f8c662d3cfab4cb1dbe2d39c977f`。
+臺灣圖層由上述固定鄉鎮資料產生，並依縣市合併出界線。僅為瀏覽而簡化圖層；
+查詢使用索引內的 WGS84 幾何及固定鄉鎮代碼。
+
+使用 Python 3.13 和 Shapely 2.1.2 離線重建兩個網站底圖產物。
+
+```sh
+python -m scripts.build_search_basemap ne_110m_admin_0_countries.geojson
+```

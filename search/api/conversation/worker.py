@@ -7,7 +7,7 @@ import json
 from search.catalog.policy import CATALOG_FIELDS
 from search.planning.clock import normalize_context
 from search.planning.model import LocalPlanner
-from search.planning.conditions import FORMATS, is_area_preference
+from search.planning.conditions import FORMATS, is_area_preference, is_map_area
 from ..shared.config import Settings
 from search.serialization import strict_json
 from .contract import (
@@ -529,7 +529,9 @@ def plan(payload):
         else ()
     )
     excluded_state = set(CATALOG_FIELDS)
-    if is_area_preference(request.state.place):
+    if is_area_preference(request.state.place) or is_map_area(
+        request.state.place
+    ):
         excluded_state.add("place")
     result = LocalPlanner(ModelTransport("answer", keep_alive=-1)).generate(
         prompt,
@@ -537,6 +539,7 @@ def plan(payload):
             request.model_dump(
                 exclude={
                     "context": True,
+                    "map_area": True,
                     "value_question": True,
                     "retry_after": True,
                     "state": excluded_state,
