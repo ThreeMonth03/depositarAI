@@ -2,9 +2,10 @@
 
 import re
 
+from search.catalog.formats import EXTENSION_FORMATS
 from search.catalog.regions import lookup_query_place
 from search.catalog import spatial
-from search.planning.conditions import is_area_preference
+from search.planning.conditions import FORMATS, is_area_preference
 from . import cues
 from .calendar import number
 from .contract import _file_exclusion_evidence, _mask_file_edits
@@ -34,12 +35,16 @@ _PREFIX = re.compile(
 )
 _CLAUSE_BREAK = re.compile(r"[,，。！？?!;；:]")
 _YEAR = re.compile(r"(?:民國\s*)?\d{2,4}\s*年\s*的?\s*")
+_FILE_FORMATS = frozenset((*FORMATS, *EXTENSION_FORMATS.values()))
 _AREA_PARENS = re.compile(r"[（(]([^）)]+)[）)]")
 _QUALIFIER = re.compile(r"^(?:[臺台][灣湾](?:地[區区])?\s*的?\s*)?$")
 _REGION_EN = re.compile(
     r"\b(northern|central|southern|eastern)\s+"
-    r"([\w-]+)(?:\s+([\w-]+))?",
+    r"([\w-]+)",
     re.I,
+)
+_EN_REGION_CUE = re.compile(
+    r"\b(?:in|across|throughout|around|near|within)\s+(?:the\s+)?$", re.I
 )
 _EN_LABELS = {
     "northern": "北部",
@@ -67,6 +72,7 @@ _EXCLUSION = re.compile(
 )
 _COORD_LEAD = re.compile(r"座[標标]|[經经][緯纬]|北[緯纬]|coordinates?", re.I)
 _ADMIN_PREFIX = re.compile(r"[\u3400-\u9fff]{2,12}")
+_TRADITIONAL_SUFFIX = str.maketrans("县乡镇区", "縣鄉鎮區")
 _ADMIN_SUFFIX = re.compile(r"[市縣县鄉乡鎮镇區区](?![域間间段])")
 _PLACE_JOIN = re.compile(r"\s*(?:和|跟|與|与|及|或|、|\band\b|\bor\b)", re.I)
 _NAMED_PLACE = re.compile(cues._KNOWN_PLACE)
@@ -142,24 +148,36 @@ def _qualified_region(lead, tail):
     prefix = _YEAR.sub("", prefix)
     if not _QUALIFIER.fullmatch(prefix):
         return True
-    # A parenthetical qualifier is admitted only if it identifies Taiwan.
     for qualifier in _AREA_PARENS.findall(tail):
-        if not _QUALIFIER.fullmatch(_YEAR.sub("", qualifier.strip())):
+        qualifier = qualifier.strip()
+        if qualifier.upper() in _FILE_FORMATS:
+            continue
+        if not _QUALIFIER.fullmatch(_YEAR.sub("", qualifier)):
             return True
     return False
 
 
-def _broad_region(text):
-    if match := _REGION_EN.search(text):
+def _english_region(text):
+    for match in _REGION_EN.finditer(text):
+        if match[2].lower() != "taiwan":
+            if cues._FOREIGN_QUALIFIER.match(
+                text, match.start(2)
+            ) or _EN_REGION_CUE.search(text[: match.start()]):
+                return ""
+            continue
         lead = _CLAUSE_BREAK.split(text[: match.end(2)])[-1]
         tail = _CLAUSE_BREAK.split(text[match.end(2) :], maxsplit=1)[0]
-        if (
-            match[2].lower() == "taiwan"
-            and not cues._FOREIGN_QUALIFIER.search(lead + tail)
-            and not _qualified_region("", tail)
+        if cues._FOREIGN_QUALIFIER.search(lead + tail) or _qualified_region(
+            "", tail
         ):
-            return "region:" + _EN_LABELS[match[1].lower()]
-        return ""
+            return ""
+        return "region:" + _EN_LABELS[match[1].lower()]
+    return None
+
+
+def _broad_region(text):
+    if (key := _english_region(text)) is not None:
+        return key
     if not (match := _DIRECTIONS.search(text)):
         return None
     if _DIRECTIONS.search(text, match.end()):
@@ -235,7 +253,9 @@ def _administrative_prefix(text):
     if match := _ADMIN_PREFIX.match(name):
         ends = [suffix.end() for suffix in _ADMIN_SUFFIX.finditer(match[0])]
         for end in reversed(ends):
-            if codes := lookup_query_place(name[:end].replace("县", "縣")):
+            if codes := lookup_query_place(
+                name[:end].translate(_TRADITIONAL_SUFFIX)
+            ):
                 return codes, name[end:]
     if match := _NAMED_PLACE.match(name):
         tail = name[match.end() :]
@@ -257,15 +277,20 @@ def _english_admin(word):
 
 
 def _preferred_area(text):
-    if cues._FOREIGN_QUALIFIER.search(text):
-        return None
     resolved = set()
     for clause in _CLAUSE_BREAK.split(text):
-        codes, tail = _administrative_prefix(clause)
-        resolved.update(codes)
-        if join := _PLACE_JOIN.match(tail):
-            more, _ = _administrative_prefix(tail[join.end() :])
-            resolved.update(more)
+        while clause:
+            codes, tail = _administrative_prefix(clause)
+            qualifier = (
+                tail
+                if codes
+                else _EN_SEARCH_PREFIX.sub("", _place_prefix(clause))
+            )
+            if _foreign_qualifies_place(qualifier):
+                return None
+            resolved.update(codes)
+            join = _PLACE_JOIN.match(tail)
+            clause = tail[join.end() :] if join else ""
     if len(resolved) == 1:
         return "prefer:" + resolved.pop()
     return None
@@ -313,7 +338,7 @@ def _resolve_literal_area(text):
     broad = _broad_region(text)
     if (word := _near_place(text)) is not None:
         # Named places use adjacency. A radius needs a point.
-        choices = lookup_query_place(word) if _radius(text) is None else ()
+        choices = _english_admin(word) if _radius(text) is None else ()
         if len(choices) == 1:
             return "near:" + choices[0], None, ()
         if choices or not broad:
