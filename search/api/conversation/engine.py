@@ -193,14 +193,7 @@ def has_bare_recent(query):
     if durations(query):
         return False
     text = _ENGLISH_NARRATIVE_RECENT.sub(r"\1 ", query)
-    text = re.sub(r"\bmost\s+recent\b", " ", text, flags=re.IGNORECASE)
-    return bool(
-        re.search(
-            r"最近|近期|\brecent(?:ly)?\b",
-            _NARRATIVE_RECENT.sub("", text),
-            re.IGNORECASE,
-        )
-    )
+    return cues.bare_recency(_NARRATIVE_RECENT.sub("", text))
 
 
 def short_non_date_reply(query):
@@ -404,11 +397,16 @@ def _unbounded_time_waiver(request):
         and state.unapplied_time is None
         and not request.pending
         and not isinstance(request, ChoiceTurn)
-        and cues.waives_time(request.query)
-        and re.search(
-            r"不知道|不清楚|不確定|不确定|最新|\blatest\b|\bdon['’]t\s+know\b",
-            request.query,
-            re.IGNORECASE,
+        and (
+            cues.latest_reply(request.query)
+            or (
+                cues.waives_time(request.query)
+                and re.search(
+                    r"不知道|不清楚|不確定|不确定|\bdon['’]t\s+know\b",
+                    request.query,
+                    re.IGNORECASE,
+                )
+            )
         )
     )
 
@@ -1357,7 +1355,7 @@ def _cue_plan(request, plan, found, response):
         topic = cues.without_language(topic)
     topic_zh = plan.topic_zh if topic == current else None
     if plan.topic is not None:
-        topic = cues.without_recency(topic)
+        topic = cues.without_recency(topic, query=request.query)
         topic_zh = cues.without_recency(topic_zh or "") or None
     if topic == current and topic_zh == plan.topic_zh:
         return _complete_plan_topic(request, plan, found)

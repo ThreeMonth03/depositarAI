@@ -54,16 +54,25 @@ _VALUE_QUESTION = re.compile(
 
 _COMPARISON_WORDS = (
     r"哪一?[個个座條条間间所種种家](?!\s*(?:[資资]料|[檔档]案|[結结]果))"
-    r"|[誰谁]|(?:比)?[較较](?![新舊旧]的)"
+    r"|[誰谁]|(?<!比)[較较](?![新舊旧]的)"
+    r"|比[較较](?![新舊旧]的|\s*(?:[報报]告|[圖图]表|表格|[資资]料"
+    r"|[表圖图](?![\u3400-\u9fff])))"
     r"|\bwhich\b(?!\s+(?:data(?:sets?)?|files?|results?)\b)"
     r"|\b(?:who|compare|better|worse|higher|lower|cleaner)\b"
 )
 _COMPARISON_CUE = re.compile(
     rf"{_COMPARISON_WORDS}|{_VALUE_QUESTION.pattern}", re.I
 )
+_COMPARISON_CATEGORIES = (
+    "水庫 水库 測站 测站 大學 大学 國小 国小 公園 公园 "
+    "河 溪 湖 縣 县 市 鄉 乡 鎮 镇 區 区 站 港"
+).split()
+_COMPARISON_SUFFIX = "|".join(_COMPARISON_CATEGORIES)
 _COMPARISON_NAME = (
     r"(?:(?:(?!的)[\u3400-\u9fff]){2,12}?"
-    r"|[a-z][a-z0-9' -]{0,10}?[a-z0-9](?![a-z0-9'-]))"
+    r"|[a-z][a-z0-9' -]{0,10}?"
+    rf"(?:[a-z0-9](?:{_COMPARISON_SUFFIX})?|{_COMPARISON_SUFFIX})"
+    r"(?![a-z0-9'-]))"
 )
 _COMPARISON_METRIC = (
     r"水[質质]|水位|流量|雨量|降雨|[氣气][溫温]|[濃浓]度|人口|面[積积]|高度|"
@@ -85,25 +94,21 @@ _COMPARISON_PAIR = re.compile(
     r"(?=\s*(?:[嗎吗呢,.!?。]|$))|(?!))))",
     re.I,
 )
-_COMPARISON_CATEGORIES = (
-    "水庫 水库 測站 测站 大學 大学 國小 国小 公園 公园 "
-    "河 溪 湖 縣 县 市 鄉 乡 鎮 镇 區 区 站 港"
-).split()
 _COMPARISON_GENERIC_NAMES = re.compile(
     r"[資资]料集?|[數数][據据]|[檔档]案|[結结]果|[數数]值|[這这那哪][個个些]|"
     r"[你我他她][們们]|以及|或者|而且|但是|如果|是否|什[麼么]|"
     r"a|an|the|this|that|these|those|it|they|and|or|data|datasets?|files?|"
-    rf"{_COMPARISON_METRIC}|{'|'.join(_COMPARISON_CATEGORIES)}",
+    rf"{_COMPARISON_METRIC}|{_COMPARISON_SUFFIX}",
     re.I,
 )
 _FILE_ROWS = re.compile(
     r"^(?:[請请]\s*)?(?:[給给]我|(?:[幫帮]我\s*)?(?:列出|[顯显]示|擷取))"
-    r"\s*(?=[^,.;!?。]*(?:[這这那]份|[檔档]案|\bCSV\b))"
+    r"\s*(?=[^,.;!?。]*(?:[這这那]份|[檔档]案|(?a:\bCSV\b)))"
     r"[^,.;!?。]{0,80}?(?:第\s*)?\d+\s*[列行]?\s*(?:到|至|[-–~])"
     r"\s*(?:第\s*)?\d+\s*[列行]"
     r"|^(?:please\s+)?(?:show(?: me)?|give me|extract)\s+"
     r"rows\s+\d+\s*(?:to|through|[-–])\s*\d+\s+"
-    r"(?:from|of|in)\s+(?:this|that|the)\s+(?:csv|file|dataset)\b",
+    r"(?:from|of|in)\s+(?:this|that|the)\s+(?a:\b(?:csv|file|dataset)\b)",
     re.IGNORECASE,
 )
 
@@ -368,10 +373,17 @@ _NAMED_TOPIC = re.compile(
     r"(?:研究)?主[題题]\s*(?:是|[為为]|:)\s*(.+?)(?:的(?:關係|关系))?"
 )
 _SEARCH_VERB = r"(?:找|搜尋|搜索|查詢|查询)"
-_RECENCY_ZH = r"最近|最新|近期"
+_RECENT_ZH = r"最近(?![鄰邻])|近期"
+_LATEST_ZH = r"最新(?![穎颖])"
+_RECENCY_ZH = rf"{_RECENT_ZH}|{_LATEST_ZH}"
+_LATEST_EN = r"latest|most\s+recent"
 _RECENCY_EN = r"latest|(?:most\s+)?recent(?:ly)?"
-_RECENCY = re.compile(rf"(?:{_RECENCY_ZH})|\b(?:{_RECENCY_EN})\b", re.I)
-_LATEST = re.compile(r"最新|\b(?:latest|most\s+recent)\b", re.I)
+_RECENCY = re.compile(rf"{_RECENCY_ZH}|(?a:\b(?:{_RECENCY_EN})\b)", re.I)
+_BARE_RECENCY = re.compile(rf"{_RECENT_ZH}|(?a:\brecent(?:ly)?\b)", re.I)
+_LATEST = re.compile(rf"{_LATEST_ZH}|(?a:\b(?:{_LATEST_EN})\b)", re.I)
+_LATEST_FIRST = re.compile(
+    rf"(?a:\b(?:{_LATEST_EN})\s+first\b)(?=[\s.!?。！？]*$)", re.I
+)
 _RECENCY_SEARCH_START = re.compile(
     rf"^(?:(?:[請请]|[幫帮]我|(?:我)?想(?:要)?|要)\s*)*"
     rf"(?:(?:找找|[尋寻]找|{_SEARCH_VERB}|查查?)\s*|"
@@ -400,11 +412,18 @@ _DEFERRED_LOOKUP = re.compile(
     r"let me (?:choose|decide)|not sure which)\b",
     re.IGNORECASE,
 )
+_DOCUMENT_NOUN = (
+    r"(?:dataset|data set|file|record|report|table|entry|document)"
+)
+_ITEM_REFERENCE = r"(?:this|that|a (?:certain|specific)|the specific)"
 _KNOWN_ITEM = re.compile(
     r"[這这那某]一?[筆笔份項项本](?=\s*[\u3400-\u9fff])"
     r"|[這这那某](?:一)?[個个]\s*(?:[資资]料|[檔档]案|[報报][表告])"
-    r"|\b(?:this|that|a (?:certain|specific)|the specific)\s+"
-    r"(?:dataset|data set|file|record|report|table|entry|document)\b",
+    rf"|\b{_ITEM_REFERENCE}\s+{_DOCUMENT_NOUN}\b"
+    rf"|\b{_ITEM_REFERENCE}\s+(?:[a-z][a-z'-]*\s+){{1,5}}{_DOCUMENT_NOUN}"
+    r"\s*[,;—]?\s+(?:(?:but|and)\s+)?i\s+"
+    r"(?:forgot|(?:can(?:not|['’]t)|don['’]t)\s+(?:remember|recall|know))"
+    r"\s+(?:its|the)\s+(?:official\s+)?(?:title|name|identifier|id)\b",
     re.I,
 )
 _CREATIVE_REQUEST = re.compile(
@@ -530,7 +549,7 @@ _WAIVER = (
     r"|最新|最近"
     r"|i?don['’]?t(?:know|care|mind)|doesn['’]?tmatter|nopreference"
     r"|any(?:time|years?|dates?)?|anything|whatever|all(?:years|time)"
-    r"|(?:the)?latest|mostrecent"
+    r"|(?:the)?(?:latest|mostrecent)"
 )
 _TAIL = (
     r"(?:的|資料集|资料集|資料|资料|數據|数据|一筆|那筆|那些|就好|就行|就可以|即可|"
@@ -553,7 +572,8 @@ _CLEAR_TIME = re.compile(
 
 _TITLED_LOOKUP = re.compile(
     rf"^(?:請|请)?(?:幫我|帮我)?(?P<lookup>{_SEARCH_VERB}\s*|我要\s*|想找\s*)?"
-    rf"(?P<topic>(?P<author>[\u3400-\u9fff]{{2,8}}\s*)?(?:{BOOK_TITLE.pattern})"
+    rf"(?P<topic>(?P<author>[\u3400-\u9fff]{{2,8}}\s*)?"
+    rf"(?P<title>{BOOK_TITLE.pattern})"
     r"(?P<artifact>\s*的?\s*(?:[書书]目|[書书]影|目[錄录]|路[線线][圖图]|"
     r"[掃扫]描[檔档]|[圖图][層层]|[資资]料(?:集)?))?)"
     r"(?:\s*(?:在[哪那](?:[裡里]|兒|儿)?|在哪[兒儿]|有[嗎吗]|[嗎吗]))?$"
@@ -588,15 +608,18 @@ def without_distance(text):
     return "" if _DISTANCE_FILLER.fullmatch(remaining) else remaining
 
 
-def without_recency(topic):
+def without_recency(topic, *, query=""):
     """Remove recency and its duration from a topic, preserving titles."""
     text = _normalized(topic)
     if not _RECENCY.search(_without_quoted_text(text)):
         return topic
+    marked = titled_lookup(query, title_only=True)
+    if marked and _normalized(marked[1:-1]) == text:
+        return topic
     spans = [
         re.escape(part) for part in durations(text) if _RECENCY.match(part)
     ]
-    cue = "|".join((*spans, _RECENCY.pattern))
+    cue = "|".join((*spans, _LATEST_FIRST.pattern, _RECENCY.pattern))
     pattern = re.compile(
         rf"{_TITLE_OR_QUOTE.pattern}|(?P<recency>\s*(?:{cue})\s*的?\s*)",
         re.I,
@@ -647,11 +670,20 @@ def latest_reply(text):
     return waives_time(text) and bool(_LATEST.search(text))
 
 
+def bare_recency(text):
+    """Detect unquantified recency wording outside latest cues and titles."""
+    return bool(
+        _BARE_RECENCY.search(_LATEST.sub(" ", _without_quoted_text(text)))
+    )
+
+
 def prefers_latest(text):
     """Recognize an explicit request to rank the newest data first."""
     text = _without_quoted_text(_normalized(text)).strip()
-    return latest_reply(text) or bool(
-        _LATEST.match(_RECENCY_SEARCH_START.sub("", text, count=1))
+    return (
+        latest_reply(text)
+        or bool(_LATEST.match(_RECENCY_SEARCH_START.sub("", text, count=1)))
+        or bool(_LATEST_FIRST.search(text))
     )
 
 
@@ -762,11 +794,11 @@ def grounds_time_clear(query, evidence):
     )
 
 
-def titled_lookup(query):
+def titled_lookup(query, *, title_only=False):
     """Recognize a complete catalogue lookup around a marked title."""
     match = _TITLED_LOOKUP.fullmatch(query.rstrip(" .!?。"))
     if match and (not match["author"] or match["artifact"] or match["lookup"]):
-        return match["topic"]
+        return match["title" if title_only else "topic"]
     return None
 
 

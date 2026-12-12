@@ -67,6 +67,7 @@ _EN_NEAR_PLACE = re.compile(
     rf"\b(?:near|nearby|around)\s+({cues._ENGLISH_PLACE.pattern})",
     re.I,
 )
+_EN_NEAREST = re.compile(r"(?a:\bnearest\s+to)(?=\s)", re.I)
 _EXCLUSION = re.compile(
     r"排除|不含|不要|除了|以外|不在|\b(?:except|exclude)\b"
 )
@@ -216,6 +217,11 @@ def _nearest_as_nearby(text):
         if lookup_query_place(anchor):
             start = cue.start() - len(lead) + lead.rfind(name)
             return text[:start] + anchor + tail
+    for cue in _EN_NEAREST.finditer(masked):
+        nearby = "near" + masked[cue.end() :]
+        match = _EN_NEAR.match(nearby) or _EN_NEAR_PLACE.match(nearby)
+        if match and _english_admin(match[1]):
+            return text[: cue.start()] + "near" + text[cue.end() :]
     return text
 
 
