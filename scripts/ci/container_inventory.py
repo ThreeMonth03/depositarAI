@@ -1,0 +1,78 @@
+"""Enumerate the Linux amd64 images shipped by the managed deployment."""
+
+import json
+from pathlib import Path
+import re
+
+import yaml
+
+from search.operations.catalog.backend import APPROVED_OPENSEARCH_BASE
+from search.operations.deployment import source_bundle
+
+
+CHART = Path("deploy/k3s/chart/workloads.yaml")
+OPENSEARCH = Path("deploy/docker/opensearch/Dockerfile")
+EXTRACTOR = Path("deploy/docker/extractor/Dockerfile")
+PIN = re.compile(r"[^@\s]+@sha256:[a-f0-9]{64}")
+
+
+def built(name, dockerfile, context=".", target=""):
+    return {
+        "name": name,
+        "dockerfile": str(dockerfile),
+        "context": str(context),
+        "target": target,
+        "path": str(dockerfile),
+        "line": 1,
+    }
+
+
+def pinned(name, image, path, prefix):
+    if not PIN.fullmatch(image):
+        raise ValueError(f"{name} requires a digest-pinned image")
+    line = next(
+        n
+        for n, row in enumerate(path.read_text().splitlines(), 1)
+        if row.startswith(prefix) and image in row
+    )
+    return {"name": name, "pin": image, "path": str(path), "line": line}
+
+
+def inventory():
+    workloads = yaml.safe_load(CHART.read_text())
+    builds = {
+        name: built(
+            name,
+            recipe["dockerfile"],
+            target="production" if name == "conversation-api" else "",
+        )
+        for name, recipe in source_bundle.RECIPES.items()
+    }
+    builds["opensearch-search"] = built(
+        "opensearch-search", OPENSEARCH, OPENSEARCH.parent
+    )
+    if set(builds) != {
+        name for name, workload in workloads.items() if "image" not in workload
+    }:
+        raise ValueError("Chart workloads and built image recipes differ")
+    builds["resource-extractor"] = built("resource-extractor", EXTRACTOR)
+
+    images = {}
+    for name, workload in workloads.items():
+        if "image" in workload and (image := workload["image"]) not in images:
+            images[image] = pinned(name, image, CHART, "  image:")
+    for name, image, path, prefix in (
+        ("opensearch-base", APPROVED_OPENSEARCH_BASE, OPENSEARCH, "ARG "),
+        (
+            "reranker-base",
+            source_bundle.RERANKER_BASE,
+            Path(builds["reranker"]["dockerfile"]),
+            "FROM ",
+        ),
+    ):
+        images[image] = pinned(name, image, path, prefix)
+    return [*builds.values(), *images.values()]
+
+
+if __name__ == "__main__":
+    print(json.dumps(inventory(), separators=(",", ":")))
