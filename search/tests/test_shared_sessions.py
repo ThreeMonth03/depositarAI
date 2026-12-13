@@ -42,9 +42,11 @@ from search.web.redis_sessions import (
     _UPDATE,
     _decode,
     _encode,
+    _encode_catalog,
     _encode_metadata,
     _encode_previous_results,
     _previous_results,
+    _restore_catalog,
 )
 from search.web.session_limits import (
     MAX_SESSION_STATE_BYTES,
@@ -92,6 +94,21 @@ class SessionSchemaTests(unittest.TestCase):
             self.assertEqual(schema, json.loads(encoded)["schema_version"])
             self.assertEqual(session.state, _decode(encoded).state)
             self.assertEqual(pending_choice, _decode(encoded).pending_choice)
+
+    def test_anchor_only_state_restores_from_rollback_bound_catalog_state(
+        self,
+    ):
+        anchor = {"key": "near:67000360", "source": "turn"}
+        state = SearchState(topic="公車站牌", place_anchor=anchor)
+        claim, generation = "1" * 32, "2" * 32
+        committed = Session(
+            expires=0, state=state, version=1, snapshot_id=claim
+        )
+        restored = _decode(_encode(committed))
+        self.assertIsNone(restored.state.place_anchor)
+        extra = _encode_catalog(committed, claim, generation)
+        self.assertTrue(_restore_catalog(restored, extra, generation.encode()))
+        self.assertEqual(state, restored.state)
 
     def test_new_conditions_and_tiff_keep_the_legacy_record_readable(self):
         choice = ClarificationOptions(options=["河川", "海岸"])

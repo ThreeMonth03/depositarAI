@@ -32,6 +32,7 @@ search/api/conversation/**
 !search/api/conversation/calendar.py
 !search/api/conversation/contract.py
 !search/api/conversation/cues.py
+!search/api/conversation/decisions.py
 !search/api/conversation/time.py
 !search/api/retrieval/
 search/api/retrieval/**
@@ -42,6 +43,7 @@ search/api/retrieval/**
 search/api/shared/**
 !search/api/shared/__init__.py
 !search/api/shared/admission.py
+!search/api/shared/dates.py
 !search/api/shared/schemas.py
 !search/api/shared/stages.py
 !search/api/shared/stage_contract.py

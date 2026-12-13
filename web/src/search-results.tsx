@@ -461,7 +461,9 @@ function ResultNotices({
     )
     .filter(Boolean);
   const label = [...places].join("、");
-  const area = notices.find((notice) => notice.startsWith("已套用地區："));
+  const area = result.applied_place_label
+    ? `已套用地區：${result.applied_place_label}。`
+    : notices.find((notice) => notice.startsWith("已套用地區："));
   const summary = notices.find(
     (notice) =>
       SEARCH_CLARIFICATION_NOTICES.has(notice) ||

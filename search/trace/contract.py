@@ -169,12 +169,14 @@ class TraceSearch(StrictModel):
     catalog_manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     status: Literal["ok", "unavailable"]
     cards: list[TraceCard] = Field(max_length=20)
-    ranking: Literal["opensearch-haystack-rrf", "nvidia-rerank"]
+    ranking: Literal[
+        "opensearch-haystack-rrf", "nvidia-rerank", "catalog-selection"
+    ]
     rerank_status: Literal["disabled", "not_run", "applied", "fallback"]
     candidate_count: int = Field(ge=0, le=20)
     condition_counts: ConditionCounts
     warnings: list[str] = Field(max_length=32)
-    filter_scope: Literal["none", "index_prefilter"]
+    filter_scope: Literal["none", "index_prefilter", "catalog_selection"]
     parsed_conditions: Conditions
     applied_conditions: Conditions | None
 

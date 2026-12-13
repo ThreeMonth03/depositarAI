@@ -245,7 +245,13 @@ def _search_condition_issues(search, expected_conditions, expected_normalized):
                 issues.append(field + "_mismatch")
         except (ValueError, TypeError, KeyError):
             issues.append(field + "_invalid")
-    scope = "index_prefilter" if expected_conditions else "none"
+    scope = "none"
+    if expected_conditions:
+        scope = (
+            "catalog_selection"
+            if search.get("ranking") == "catalog-selection"
+            else "index_prefilter"
+        )
     if search.get("filter_scope") != scope:
         issues.append("filter_scope_mismatch")
     return issues
@@ -311,6 +317,8 @@ def _ranking_issues(search, cards, count, counts, returned_counts, report):
         if rerank_status == "applied"
         else "opensearch-haystack-rrf"
     )
+    if ranking == "catalog-selection" and rerank_status == "not_run":
+        expected_ranking = ranking
     if ranking != expected_ranking:
         issues.append("ranking_status_mismatch")
         ranking = None

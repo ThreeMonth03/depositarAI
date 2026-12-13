@@ -38,7 +38,7 @@ IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 LABEL_PREFIX = "io.depositar.ai.source."
 MAX_TRACKED_FILES = 4096
-MAX_SOURCE_FILES = 160
+MAX_SOURCE_FILES = 192
 # One ls-tree plus four HEAD/status clean pairs at the staging boundaries.
 MAX_GIT_COMMANDS = MAX_SOURCE_FILES + 10
 MAX_FILE_BYTES = 2 * 1024**2
@@ -103,12 +103,13 @@ WEB_CONTRACT = (
     | _paths("search/api/", "__init__.py")
     | _paths(
         "search/api/conversation/",
-        "__init__.py calendar.py contract.py cues.py time.py",
+        "__init__.py calendar.py contract.py cues.py decisions.py time.py",
     )
     | _paths("search/api/retrieval/", "__init__.py metadata.py schemas.py")
     | _paths(
         "search/api/shared/",
-        "__init__.py admission.py schemas.py stages.py stage_contract.py",
+        "__init__.py admission.py dates.py schemas.py stages.py "
+        "stage_contract.py",
     )
     | _paths(
         "search/planning/",
@@ -124,8 +125,8 @@ API = (
     | _paths(
         "search/api/conversation/",
         "__init__.py app.py calendar.py catalog_answers.py contract.py "
-        "cues.py engine.py overview.py places.py time.py translation.py "
-        "worker.py",
+        "cues.py decisions.py engine.py overview.py periods.py places.py "
+        "time.py translation.py worker.py",
     )
     | _paths(
         "search/api/retrieval/",
@@ -134,7 +135,7 @@ API = (
     )
     | _paths(
         "search/api/shared/",
-        "__init__.py admission.py backend.py catalog.py config.py "
+        "__init__.py admission.py backend.py catalog.py config.py dates.py "
         "middleware.py model_slots.py model_transport.py peers.py "
         "readiness.py schemas.py stages.py stage_contract.py",
     )
@@ -226,10 +227,10 @@ RECIPES = {
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
-        "dockerfile_sha256": "ddda6c5680279f0b7d68f978904029d02"
-        "d98a3c2a9e140308d0560fe4c3cd8f8",
-        "dockerignore_sha256": "2c79231eea5bc36a34ff10b75e2462282"
-        "959417a0cb06e53e78f0011040d811a",
+        "dockerfile_sha256": "fa78b5df4c3e1316e504b6a33a2c37bd"
+        "38ea6bf49f2e1d26c8f63616ae2c995a",
+        "dockerignore_sha256": "7e00e8aa95c2cd958f4b17b2c91daa37"
+        "9b0fddaae43cc58fe22eb3d045b8cdf5",
         "bases": (PYTHON_BASE,),
         "inputs": WEB_CONTRACT
         | HTTP

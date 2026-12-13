@@ -13,6 +13,7 @@ from redis.backoff import NoBackoff
 from redis.exceptions import RedisError
 from redis.retry import Retry
 
+from search.api.conversation.decisions import PlaceAnchor
 from search.api.conversation.contract import (
     DatasetId,
     MAX_FORMAT_VALUES,
@@ -320,6 +321,9 @@ class _CatalogState(CatalogConditions):
     place: Annotated[str, Field(pattern=PLACE_KEY)] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    place_anchor: PlaceAnchor | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     formats: FormatCondition | None = None
     condition_choices: list[ConditionChoice] = Field(
         default_factory=list, max_length=MAX_FORMAT_VALUES
@@ -363,7 +367,7 @@ def _encode_catalog(session, claim, generation):
     choices = session.condition_choices
     if len(choices) == len(_legacy_choices(choices)):
         choices = []
-    if not (facets or formats or choices or state.place):
+    if not (facets or formats or choices or state.place or state.place_anchor):
         return b""
     return (
         _CatalogState(
@@ -373,6 +377,7 @@ def _encode_catalog(session, claim, generation):
             commit_id=claim,
             visible_digest=_visible_digest(_legacy_state(state)),
             place=state.place,
+            place_anchor=state.place_anchor,
             formats=formats,
             condition_choices=choices,
             **facets,
@@ -396,7 +401,8 @@ def _restore_catalog(session, raw, generation):
     ):
         return False
     additions = {
-        field: getattr(extra, field) for field in (*CATALOG_FIELDS, "place")
+        field: getattr(extra, field)
+        for field in (*CATALOG_FIELDS, "place", "place_anchor")
     }
     if extra.formats is not None:
         additions["formats"] = extra.formats
@@ -438,7 +444,7 @@ def _restore_metadata(session, raw):
 def _legacy_state(state):
     return state.model_copy(
         update={
-            **dict.fromkeys((*CATALOG_FIELDS, "place")),
+            **dict.fromkeys((*CATALOG_FIELDS, "place", "place_anchor")),
             "formats": _legacy_formats(state.formats),
         }
     )

@@ -266,6 +266,34 @@ class SharedRequestPolicyTests(unittest.TestCase):
                 self.change(relative, before, after)
                 self.reject()
 
+    @unittest.skipUnless((ROOT / ".git").exists(), "requires source history")
+    def test_fixed_final_channel_framing_pairs_with_legacy_planner(self):
+        self.load_revision(self.baseline, "583d45c0")
+        self.assertEqual("compatible", self.invoke()["status"])
+
+    def test_final_channel_framing_rejects_request_drift(self):
+        for relative, before, after in (
+            (
+                "search/api/conversation/worker.py",
+                "constrain_final=True",
+                "constrain_final=False",
+            ),
+            (
+                "search/planning/model.py",
+                "constrain_final=False",
+                "constrain_final=True",
+            ),
+            (
+                "search/planning/model.py",
+                '"content": " "',
+                '"content": "arbitrary prefill"',
+            ),
+        ):
+            with self.subTest(relative=relative, after=after):
+                self.reset()
+                self.change(relative, before, after)
+                self.reject()
+
     def test_each_reranker_model_and_wire_limit_is_bound(self):
         for before, after in (
             (

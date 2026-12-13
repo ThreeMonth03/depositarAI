@@ -446,7 +446,9 @@ class RetrievalResponse(StrictModel):
     status: Literal["ok", "unavailable"]
     decision: Literal["search"] = "search"
     cards: list[Card]
-    ranking: Literal["opensearch-haystack-rrf", "nvidia-rerank"]
+    ranking: Literal[
+        "opensearch-haystack-rrf", "nvidia-rerank", "catalog-selection"
+    ]
     rerank_status: Literal["disabled", "not_run", "applied", "fallback"]
     candidate_count: int = Field(ge=0, le=20)
     warnings: list[str]
@@ -458,7 +460,7 @@ class RetrievalResponse(StrictModel):
         CatalogField,
         Annotated[list[FacetOption], Field(max_length=MAX_FACET_OPTIONS)],
     ] = Field(default_factory=dict, exclude_if=lambda value: not value)
-    filter_scope: Literal["none", "index_prefilter"]
+    filter_scope: Literal["none", "index_prefilter", "catalog_selection"]
     condition_counts: ConditionCounts
     # Relevant cards form a prefix. The first may qualify by catalog evidence.
     # Null when no reranker scores were applied.

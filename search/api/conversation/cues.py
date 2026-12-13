@@ -10,6 +10,7 @@ import unicodedata
 
 from search.api.conversation.calendar import (
     BOOK_TITLE,
+    QUOTED_TITLE as _TITLE_OR_QUOTE,
     english_month_text,
     literal_interval,
     stated_record_counts,
@@ -294,11 +295,6 @@ _PLACE_CLAUSE = re.compile(
 )
 _PARENTHESIZED_PLACE_CLAUSE = re.compile(
     _PLACE_CLAUSE_PATTERN.format(place=_KNOWN_PLACE), re.IGNORECASE
-)
-# Single quotes can also be apostrophes in English words.
-_TITLE_OR_QUOTE = re.compile(
-    rf'({BOOK_TITLE.pattern}|「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*"'
-    r"|‘.*?’(?![a-zA-Z0-9])|(?<![a-zA-Z0-9])'.*?'(?![a-zA-Z0-9]))"
 )
 _DISTANCE_NUMBER = (
     r"[+−-]?\s*(?:\d*\.\d+|\d+|[零〇一二兩两三四五六七八九十百千]+)"

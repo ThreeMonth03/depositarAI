@@ -74,6 +74,11 @@ FISCAL_YEAR = re.compile(
     "|".join(r"\s*".join(text) for text in _FISCAL_YEAR_OFFSETS)
 )
 BOOK_TITLE = re.compile(r"《[^》]+》|〈[^〉]+〉")
+# Single quotes can also be apostrophes in English words.
+QUOTED_TITLE = re.compile(
+    rf'({BOOK_TITLE.pattern}|「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*"'
+    r"|‘.*?’(?![a-zA-Z0-9])|(?<![a-zA-Z0-9])'.*?'(?![a-zA-Z0-9]))"
+)
 _LUNAR = r"(?:農曆|农历|陰曆|阴历|舊曆|旧历|lunar(?:\s+calendar)?)"
 _NUMERIC_DATE = r"[0-9]{4}(?:[-/][0-9]{1,2}){1,2}"
 _LUNAR_DATE = re.compile(
@@ -288,7 +293,8 @@ _NONEXCLUSIVE_PERIOD = re.compile(
     r"|(?:只|[僅仅])(?:是|算)\s*其中(?:的)?\s*一\s*(?:[個个]\s*)?年"
     r"|(?:(?:亦|也|都)?(?:可以?|能)|或(?:者)?(?:是)?)\s*(?:再\s*)?更[早晚遲迟]"
     r"|更[早晚遲迟]的?(?:年份|年度|日期|[時时][間间])"
-    r"|(?:其他|其[餘余])(?:年份|日期|[時时]段)"
+    r"|(?:還|还|也|都|再)\s*(?:要|納入|纳入|涵[蓋盖]|包括)\s*"
+    r"(?:其他|其[餘余])(?:年份|日期|期別|期别|[時时]段)"
     r"|\b(?:not (?:only|just|limited to) (?:the year |that year|\d{4})"
     r"|earlier or later)\b",
     re.IGNORECASE,
@@ -1240,6 +1246,17 @@ def _adjacent_date_modifier(query, match):
     )
 
 
+def references_period(text):
+    """Whether the clause refers to an identified period."""
+    return bool(
+        time_wording(text)
+        or re.search(_PERIOD_REFERENCE, text)
+        or re.search(
+            r"[這这那該该此](?:個|个|段)?(?:[年月日季]|期[間间])", text
+        )
+    )
+
+
 def modified_date_scope(query, matches):
     """Recognize temporal modifiers next to a date or in a scope clause."""
     scope = without_quantities(query)
@@ -1558,3 +1575,65 @@ def corrected_pending(pending, latest):
         if not parsed.reason and parsed.exact == latest.exact
         else pending
     )
+
+
+def without_quoted_titles(text):
+    """Mask quoted material without shifting the surrounding text."""
+    return QUOTED_TITLE.sub(lambda quote: " " * len(quote[0]), text)
+
+
+_CATALOG_DATE_ROLE = re.compile(
+    r"更新|發布|发布|上架|建立|出版|"
+    r"\b(?:published|released|updated|modified|created|publication)\b",
+    re.IGNORECASE,
+)
+_DATE_CLAUSE = re.compile(r"[,;。!?！？；，]")
+
+
+def stated_coverage_dates(query):
+    text = without_quoted_titles(query)
+    for match, bounds in stated_date_literals(text):
+        prefix = _DATE_CLAUSE.split(text[: match.start()])[-1]
+        suffix = _DATE_CLAUSE.split(text[match.end() :], maxsplit=1)[0]
+        if not _CATALOG_DATE_ROLE.search(prefix + " " + suffix):
+            yield match, bounds
+
+
+def date_operand(query, evidence):
+    """Read a quoted civil operand in its original context."""
+    # Keep calendar normalization importable by the standalone evaluator.
+    from ..shared.dates import Interval
+
+    query = without_quoted_titles(query)
+    if not query.strip():
+        return None
+    calendar = calendar_text(query)
+    if calendar.reason or calendar.lunar_date:
+        return None
+    # Parse the containing turn first. A quotation of the numeric part of an
+    # identifier never creates a new match by introducing word boundaries.
+    text = without_titles(english_month_text(query)[0])
+    literal = english_month_text(evidence)[0]
+    start = text.find(literal)
+    if start < 0:
+        return None
+    matches = list(stated_coverage_dates(text))
+    selected = [
+        (match, bounds)
+        for match, bounds in matches
+        if start <= match.start() and match.end() <= start + len(literal)
+    ]
+    if len(matches) == len(selected) == 1:
+        match, (low, high) = selected[0]
+        if modified_date_scope(text, [match]):
+            return None
+        year = _civil_year(text, match)
+        if year is None:
+            return None
+        value = _civil_value(match, year)
+        operand = Interval(start=value, end=value)
+        if operand.compile() == (low, high):
+            return operand
+    if selected and (bounds := calendar.english_range or calendar.edit_range):
+        return Interval(start=bounds[0], end=bounds[1])
+    return None

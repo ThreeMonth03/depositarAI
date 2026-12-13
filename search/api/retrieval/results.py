@@ -12,9 +12,11 @@ import urllib.parse
 from search.catalog.policy import INFERRED_LANGUAGES
 from search.catalog.query import MAX_TOP_K, normalize_query
 from search.catalog.resources import validate_resource_context
+from search.catalog.codec import _json_wire_copy
 
 from .metadata import (
     bounded_text,
+    card_coverage,
     validate_card_presentation,
     validate_published_languages,
     validate_temporal_coverage,
@@ -301,6 +303,19 @@ def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:
     if presentation := row.get("presentation"):
         card["presentation"] = validate_card_presentation(presentation)
     return card
+
+
+def catalog_card(document, metadata, rank):
+    """Render a directly selected sealed record in the normal card shape."""
+    row = {
+        **document,
+        "temporal_coverage": card_coverage(metadata),
+        "language": list(metadata.get("language", ())),
+        "resource_context": _json_wire_copy(document["resource_context"]),
+    }
+    if inferred := metadata.get("inferred_language"):
+        row["inferred_language"] = inferred
+    return _card(row, rank)
 
 
 @dataclass(frozen=True)

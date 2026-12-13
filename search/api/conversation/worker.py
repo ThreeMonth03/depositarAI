@@ -22,6 +22,7 @@ from . import catalog_answers, overview, translation
 from .calendar import calendar_text, without_titles
 from .time import RELATIVE_POLICY, relative_literals
 from ..retrieval.worker import RetrievalBackend, run as retrieval_run
+from .decisions import STATE_FIELD_IDS
 from ..shared.model_transport import ModelTransport
 from ..shared.stages import record_model_call
 
@@ -37,21 +38,13 @@ PROMPT = (
     "\n"
     "Read current state, optional pending clarification query, and latest "
     "user query.\n"
-    "new_search: start an independent search. It starts from empty "
-    "conditions, so keep does not carry old values. Apply all restrictions "
-    "in the new query. When the user asks to carry only specific previous "
-    "coverage, formats or extensions to a new subject, explicitly restate "
-    "only those groups from state in the new plan. Preserve their include "
-    "mode and excluded values when asked to keep both.\n"
-    "refine: continue the committed search. Use keep for unmentioned "
-    "conditions and topic=null to keep the subject. To correct the subject "
-    "or change it while explicitly continuing the current conditions, "
-    "output the revised topic with refine. Preserve the other conditions. "
-    "When a turn changes a station or a subject and also sets a date or "
-    "format, include the revised topic and the explicit condition edits. "
-    "A place-only update is a refinement of the old subject. Replace only "
-    "the place. If the same turn names a new subject, keep that subject "
-    "with the new place.\n"
+    "new_search: start an independent subject, including when the user "
+    "keeps selected conditions from the old search. Use decisions for "
+    "that carry-over. Unmentioned conditions are cleared. "
+    "refine: continue the committed subject. Use topic=null to keep it. "
+    "A place-only update is a refinement of the old subject. "
+    "When changing both subject and place, search the new subject in the "
+    "requested place.\n"
     'Use time="clear" only on an explicit request to remove coverage. '
     "With clear, put the exact cancellation words from the latest query "
     'in "time_clear_text". Omit it otherwise.\n'
@@ -206,12 +199,9 @@ PROMPT = (
     "an explicit lunar marker are civil/Gregorian. Old pending lunar words "
     "alone can\n"
     "never justify blocking a complete newer civil date request.\n"
-    "Ordinary place names may remain literal words in topic; this is TEXT "
-    "matching,\n"
-    "NOT spatial filtering. Nearby, radius, bounding boxes or coordinates "
-    "require\n"
-    "clarify/location_not_supported. Do not geocode. Generic habitats are not "
-    "places.\n"
+    "Ordinary place names may remain literal words in topic. Use the "
+    "place decision for requested geographic conditions and anchors. "
+    "Do not invent coordinates or turn generic habitats into places.\n"
     "Dataset LANGUAGE (英文資料集, English data) is not a condition, and a "
     "place\n"
     "EXCLUSION (除了台北市以外, 不要台北市的, 不是台北的, except Taipei) "
@@ -500,6 +490,77 @@ RECORD_PROMPT = (
 )
 
 
+CONDITION_POLICY = (
+    "\nA complete new subject with a retained or removed condition "
+    "is a search. For example, 改查潮間帶樣區，年份照舊，不限檔案 "
+    "sets the subject, keeps coverage and clears file filtering. "
+    "The same new subject with no request to retain conditions clears "
+    "the old coverage too. Do not ask for a replacement for a condition "
+    "the user kept or removed.\n"
+    "For every new_search and refine, the earlier examples show just the "
+    "legacy operands. Also output decisions with subject, time, format "
+    "and place. Each gets operation "
+    "set, keep, relax or clear, source and text. With source=turn, text "
+    "must copy exact words from query. With source=previous, text is an "
+    "existing state field ID: topic for subject, time or unapplied_time "
+    "for time, formats or extensions for format, place or place_anchor "
+    "for place. Use previous only to keep on a continuation. "
+    "For an independent topic use new_search and set the subject. "
+    "Clear every unmentioned condition with the new subject's quote. "
+    "Keep an old condition on a new topic only when the user asks to "
+    "retain it. Quote the retention words, never the word keep unless it "
+    "actually occurs. On a continuation without a value for a field, clear "
+    "it with a quote from query. Drop withdrawn pending restrictions. "
+    'With 2021 coverage and CSV, "Switch to tree inventories, same year" -> '
+    '{"action":"new_search","topic":"tree inventories","time":"keep",'
+    '"formats":"keep","extensions":"keep","reason":"none","decisions":'
+    '{"subject":{"operation":"set","source":"turn","text":"tree inventories"},'
+    '"time":{"operation":"keep","source":"turn","text":"same year"},'
+    '"format":{"operation":"clear","source":"turn","text":"tree inventories"},'
+    '"place":{"operation":"clear","source":"turn",'
+    '"text":"tree inventories"}}}. '
+    "Set for replacement, clear for removal, and relax when widening an "
+    "existing condition. A search by itself needs no time or file condition. "
+    "Use time and formats for the executable values. Format covers formats "
+    "and extensions. An unsupported absolute date role can be supplied as "
+    "time.role=published or modified only if the user requests that date "
+    "as a filter. A single explicit coverage year uses the whole civil year "
+    "with matching YYYY endpoints, including alongside file changes. "
+    "Dates in titles, identifiers and citations are identifying text. "
+    "Only ask about an explicit coverage date when two plausible readings "
+    "would produce different applied conditions. "
+    "A hard but unsupported operand uses set with its exact text and a "
+    "keep placeholder for the unavailable value. Ordering, file existence "
+    "questions, cited names and the user's purpose are never filters. "
+    "Reordering the active public search is in scope. Use refine, keep "
+    "the subject and its filters, and leave publication or update wording "
+    "out of time when it specifies only the sort order. "
+    "Put other hard filters the service cannot apply in unsupported, as "
+    "exact short quotations, at most one per condition. "
+    "Place role=area for a geographic filter, preference for an order, "
+    "anchor for a named point of reference without filtering. A place set "
+    "needs exact evidence. reference=named for an explicitly named place, "
+    "previous for a relative reference to the confirmed search area, "
+    "unresolved for an unknown reference, including an unspecified private "
+    "location. Never use a displayed record as the user's location. "
+    "When the user explicitly selects a record as a nearby anchor, use "
+    "reference=record and its position from shown_places. "
+    "To find an earlier or later available issue relative to a shown "
+    "record, use refine with period_selection. This searches for a "
+    "neighboring record and can display both periods side by side. "
+    "Quote the request in text and give one or two sides in requested "
+    "order. Copy each shown position. offset=0 takes that period, "
+    "-1 the earlier available issue, 1 the later available issue. "
+    "Leave time=keep and mark decisions.time=set with the same quote. "
+    "For example, if position 2 is a verified river bulletin, "
+    '"把第二筆和前一期的水位月報一起找出來" uses '
+    'period_selection={"text":"第二筆和前一期的水位月報",'
+    '"sides":[{"position":2,"offset":0},{"position":2,"offset":-1}]}. '
+    "A side with a missing reference or unknown specified interval requires "
+    "clarification. A comparison sets no shared range.\n"
+)
+
+
 # For a turn the engine's closed cues read as a question about values in
 # some kind of data that names no shown result. The scope gate read the same
 # turn framed as this search.
@@ -525,6 +586,11 @@ VALUE_NOTE = (
 # For a second attempt in the same turn, named by the first attempt's
 # worker error; a fixed program note, never model or user text.
 RETRY_NOTES = {
+    "planner_condition_evidence": (
+        "\nRecheck the four condition decisions. Copy quotes from this query "
+        "exactly. Use state field IDs only when the field has a value and "
+        "the user is continuing the same subject.\n"
+    ),
     "planner_incomplete": (
         "\nProgram note: the first attempt for this turn ended before any "
         "visible JSON.\nReason briefly, then output only the JSON object.\n"
@@ -554,13 +620,34 @@ RETRY_NOTES = {
 }
 
 
+def _planner_user_message(request, excluded_state):
+    excluded = {
+        "context": True,
+        "map_area": True,
+        "value_question": True,
+        "retry_after": True,
+        "state": excluded_state,
+    }
+    if request.shown_records:
+        # Titles already travel with the corresponding displayed ranks.
+        excluded.update(
+            shown_places={"__all__": {"title"}},
+            shown_periods={"__all__": {"title"}},
+        )
+    return json.dumps(request.model_dump(exclude=excluded), ensure_ascii=False)
+
+
 def plan(payload):
     request = PlanRequest.model_validate(payload)
     clock = normalize_context(
         request.context.model_dump() if request.context else None
     )
     prompt = (
-        PROMPT + RECORD_PROMPT + "\nAllowed formats: " + ", ".join(FORMATS)
+        PROMPT
+        + RECORD_PROMPT
+        + CONDITION_POLICY
+        + "\nAllowed formats: "
+        + ", ".join(FORMATS)
     )
     # The relative-time contract works in civil days. A new request within
     # the same local day should send identical model inputs.
@@ -587,33 +674,38 @@ def plan(payload):
         excluded_state.add("place")
     result = LocalPlanner(ModelTransport("answer", keep_alive=-1)).generate(
         prompt,
-        json.dumps(
-            request.model_dump(
-                exclude={
-                    "context": True,
-                    "map_area": True,
-                    "value_question": True,
-                    "retry_after": True,
-                    "state": excluded_state,
-                }
-            ),
-            ensure_ascii=False,
-        ),
+        _planner_user_message(request, excluded_state),
         model_plan_schema(
             allow_refine=bool(request.state.topic),
             relative_only=bool(relative),
             relative_texts=relative,
             ranks=[record.rank for record in request.shown_records],
+            period_positions=tuple(
+                row.position for row in request.shown_periods
+            ),
+            state_fields={
+                field
+                for ids in STATE_FIELD_IDS.values()
+                for field in ids
+                if field not in excluded_state
+                and getattr(request.state, field)
+            },
         ),
         think="low",
+        constrain_final=True,
     )
     record_model_call("conversation_plan", result)
     if result["status"] != "ok":
         return {"error": "planner_incomplete"}
     try:
-        return compile_model_plan(
+        plan = compile_model_plan(
             strict_json(result["visible_output"].encode())
-        ).model_dump()
+        )
+        output = plan.model_dump()
+        if plan.action in {"new_search", "refine"}:
+            # Required on the live wire. A legacy capture can omit this key.
+            output.setdefault("decisions", {})
+        return output
     except TooManyModelExtensions:
         return {"error": "planner_extension_limit"}
     except InvalidModelExtensions:
