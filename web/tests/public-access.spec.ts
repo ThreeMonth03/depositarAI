@@ -267,7 +267,7 @@ test("a guest can retry invalid input and unavailable service with the same sess
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
   expect(turns).toHaveLength(1);
   await submit(page);
-  await expect(page.getByRole("alert")).toContainText("搜尋服務暫時無法使用");
+  await expect(page.getByRole("alert")).toContainText("暫時無法完成搜尋");
   await expect(page.getByRole("alert")).toHaveCSS(
     "border-left-color",
     "rgb(138, 48, 39)",

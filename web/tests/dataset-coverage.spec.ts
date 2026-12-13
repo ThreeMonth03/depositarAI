@@ -382,7 +382,7 @@ test("applied conditions are separate from dataset coverage and unknown status",
   await expect(monthly).not.toContainText("已套用");
 });
 
-test("cards show sourced metadata and expand duplicates at their original ranks", async ({
+test("keyword fallback cards show sourced metadata and expand duplicates at their original ranks", async ({
   page,
 }) => {
   const query = "歷年河口資料";
@@ -399,6 +399,7 @@ test("cards show sourced metadata and expand duplicates at their original ranks"
     [query]: {
       state: { topic: query, time: null, formats: null },
       search: {
+        warnings: ["vector_recall_unavailable"],
         applied_conditions: {
           time: null,
           place: null,
@@ -425,6 +426,9 @@ test("cards show sourced metadata and expand duplicates at their original ranks"
   });
   await page.goto("/");
   await ask(page, query);
+  await expect(
+    page.getByText("本輪使用關鍵字搜尋，結果可能較不完整。"),
+  ).toBeVisible();
   const cards = page.locator(".result-card");
   await expect(cards.filter({ visible: true })).toHaveCount(2);
   await expect(page.locator(".result-total")).toContainText("2 筆確認符合");

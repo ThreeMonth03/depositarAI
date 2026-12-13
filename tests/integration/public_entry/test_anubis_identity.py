@@ -784,13 +784,16 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
             self.assert_vm_ready()
             self.assert_vm_rejects_unlisted_peer()
             relay.stalled.set()
-            self.office.assert_vm_maintenance(self.public_port)
+            self.office.assert_vm_turn_failure(
+                self.public_port, 504, "gateway_timeout"
+            )
             relay.stalled.clear()
-            self.assert_upstream_maintenance(relay, status=None)
-            self.assert_upstream_maintenance(relay, status=504)
+            self.assert_upstream_failure(relay, status=None)
+            self.assert_upstream_failure(relay, status=503)
 
-        self.office.assert_vm_maintenance(self.public_port)
-        self.office.assert_vm_maintenance(self.public_port, path="/api/turn")
+        self.office.assert_vm_turn_failure(
+            self.public_port, 502, "bad_gateway"
+        )
         with loopback_forwarder(
             self.office.origin_port, listen_port=forward_port
         ):
@@ -810,13 +813,23 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
                 return
             self.assertEqual(received, b"")
 
-    def assert_upstream_maintenance(self, relay, *, status):
-        with tls_upstream(self.office.certs / "origin", status=status) as (
+    def assert_upstream_failure(self, relay, *, status):
+        body = b'{"error":{"code":"upstream_unavailable"}}'
+        with tls_upstream(
+            self.office.certs / "origin", status=status, body=body
+        ) as (
             port,
             requested,
         ):
             relay.origin_port = port
-            self.office.assert_vm_maintenance(self.public_port)
+            if status is None:
+                self.office.assert_vm_turn_failure(
+                    self.public_port, 504, "gateway_timeout"
+                )
+            else:
+                self.office.assert_vm_turn_failure(
+                    self.public_port, status, "upstream_unavailable"
+                )
             self.assertTrue(
                 requested.is_set(), "origin received no HTTP request"
             )
@@ -1057,7 +1070,9 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
     def test_office_https_local_anubis_upstream_failure(self):
         self.compose("stop", "--timeout", "2", "antibot")
         try:
-            self.public_probe("office-unavailable", "/verify")
+            self.public_probe(
+                "office-unavailable", "/verify", "503", "service_unavailable"
+            )
         finally:
             self.compose(
                 "up", "--wait", "--pull", "never", "antibot", timeout=60
@@ -1072,7 +1087,9 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
                 client="vm/client",
                 expected=502,
             )
-            self.public_probe("office-unavailable", "/healthz")
+            self.public_probe(
+                "office-unavailable", "/healthz", "502", "bad_gateway"
+            )
 
     def test_office_planned_maintenance_keeps_healthy_origin_closed(self):
         published = self.compose("port", "vm-proxy", "8443").stdout.strip()

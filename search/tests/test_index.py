@@ -397,7 +397,13 @@ class IndexBoundaryTests(unittest.TestCase):
     def test_embedding_identity_cpu_and_no_truncation(self):
         client = index.IndexClient.__new__(index.IndexClient)
         client.embedding_transport = object()
-        client.embedding_origin = "http://172.18.0.2:11434"
+        self.enterContext(
+            patch.object(
+                index,
+                "service_address",
+                return_value="http://depositarai.test",
+            )
+        )
         tags = {
             "models": [
                 {"name": embedding.MODEL, "digest": embedding.MODEL_DIGEST}
@@ -425,6 +431,7 @@ class IndexBoundaryTests(unittest.TestCase):
                 payload["input"],
             )
             self.assertIs(payload["truncate"], False)
+            self.assertEqual(-1, payload["keep_alive"])
             self.assertEqual(payload["options"]["num_gpu"], 0)
         with patch.object(
             client,
@@ -445,7 +452,13 @@ class IndexBoundaryTests(unittest.TestCase):
 
     def test_embedding_transport_uses_the_remaining_retrieval_deadline(self):
         client = index.IndexClient.__new__(index.IndexClient)
-        client.embedding_origin = "http://embedding.example.test"
+        self.enterContext(
+            patch.object(
+                index,
+                "service_address",
+                return_value="http://depositarai.test",
+            )
+        )
         clock = [0.0]
         bounds = []
 
@@ -544,7 +557,7 @@ class IndexBoundaryTests(unittest.TestCase):
         ]
         branches = {name: set(by_id) for name in ("lexical", "vector")}
         pipeline = SimpleNamespace(
-            retrieve_with_embedding=lambda *_args: (fused, branches)
+            retrieve_with_embedding=lambda *_args: (fused, branches, False)
         )
         client = SimpleNamespace(by_id=by_id)
         with (

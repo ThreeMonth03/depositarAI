@@ -102,13 +102,6 @@ class ResultError(ValueError):
     """An injected adapter returned data outside its exact boundary."""
 
 
-def _exact_keys(value: Mapping[str, Any], expected: frozenset[str]) -> bool:
-    try:
-        return set(value) == expected
-    except (TypeError, ValueError):
-        return False
-
-
 def _exact_int(value: Any, minimum: int, maximum: int) -> bool:
     return type(value) is int and minimum <= value <= maximum
 
@@ -244,8 +237,12 @@ def _validated_rows(
 ) -> list[dict[str, Any]]:
     if not _exact_int(maximum, 1, MAX_RETRIEVED):
         raise ResultError("invalid candidate bound")
-    if type(report) is not dict or not _exact_keys(report, _RETRIEVAL_FIELDS):
+    if type(report) is not dict or set(report) - {"vector_fallback"} != (
+        _RETRIEVAL_FIELDS
+    ):
         raise ResultError("invalid retrieval envelope")
+    if report.get("vector_fallback", True) is not True:
+        raise ResultError("invalid vector fallback")
     results = report.get("results")
     if (
         type(report.get("manifest_sha256")) is not str
@@ -312,6 +309,7 @@ class ValidatedSearch:
 
     rows: Tuple[Mapping[str, Any], ...]
     query_sha256: str
+    vector_fallback: bool = False
 
     @classmethod
     def from_report(
@@ -333,6 +331,7 @@ class ValidatedSearch:
                 )
             ),
             digest,
+            report.get("vector_fallback", False),
         )
 
     def cards(self) -> list[dict[str, Any]]:

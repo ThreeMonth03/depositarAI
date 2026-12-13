@@ -1019,7 +1019,9 @@ export function classifySearchError(
           recovery: "retry",
           message: "輸入格式無法處理，請調整問題後再試。",
         };
+      case 502:
       case 503:
+      case 504:
         if (isPublicEntryMaintenance(error))
           return {
             recovery: "retry",
@@ -1033,7 +1035,7 @@ export function classifySearchError(
           };
         return {
           recovery: "retry",
-          message: "搜尋服務暫時無法使用。條件未修改，請稍後再試。",
+          message: "暫時無法完成搜尋。條件未修改，請稍後再試。",
         };
     }
   }
@@ -1285,7 +1287,7 @@ async function readReconciliation(
 function mayHaveCommitted(error: unknown): boolean {
   return (
     !(error instanceof ApiError) ||
-    (!error.hasErrorCode && [502, 503, 504].includes(error.status)) ||
+    isLookupInterruption(error) ||
     error.code === "attempt_failed" ||
     error.code === "session_busy" ||
     error.code === "session_changed"
@@ -1296,8 +1298,9 @@ function isSwitchFailure(error: unknown): boolean {
   if (error instanceof TypeError) return true;
   return (
     error instanceof ApiError &&
-    !error.hasErrorCode &&
-    (error.status === 502 || error.status === 503)
+    ((error.status === 502 &&
+      (!error.hasErrorCode || error.code === "bad_gateway")) ||
+      (error.status === 503 && !error.hasErrorCode))
   );
 }
 
@@ -1305,7 +1308,9 @@ function isLookupInterruption(error: unknown): boolean {
   return (
     isSwitchFailure(error) ||
     (error instanceof DOMException && error.name === "TimeoutError") ||
-    (error instanceof ApiError && !error.hasErrorCode && error.status === 504)
+    (error instanceof ApiError &&
+      error.status === 504 &&
+      (!error.hasErrorCode || error.code === "gateway_timeout"))
   );
 }
 

@@ -724,13 +724,16 @@ class RetrievalEngine:
             # Omitted otherwise: a search without them sends what it did.
             payload["alternates"] = alternates
         envelope = await call("retrieve", payload, RETRIEVAL_TIMEOUT_S)
-        return ValidatedSearch.from_report(
+        found = ValidatedSearch.from_report(
             request.query,
             envelope,
             conditions=conditions,
             manifest_sha256=self.settings.manifest_sha256,
             maximum=maximum,
         )
+        if found.vector_fallback:
+            result["warnings"].append("vector_recall_unavailable")
+        return found
 
     async def verify_conditions(self, result, found, call):
         """Label every retrieved candidate with its condition states.

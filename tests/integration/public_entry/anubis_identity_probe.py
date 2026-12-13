@@ -18,7 +18,6 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 from office_edge_probe import (
     TLSConnection,
     assert_local_error,
-    assert_maintenance,
     assert_response_policy,
 )
 from public_entry_fixture import ORIGIN, _challenge_proof, _read_challenge
@@ -545,7 +544,7 @@ def _office_audit():
     gated, _ = _audit_request("POST", "/api/turn", 403)
     turn, api_overload = _audit_turns()
     with _held_connections("release-a", 32):
-        overload, _ = _audit_request("GET", "/healthz", 503)
+        overload, _ = _audit_request("GET", "/healthz", 502)
     print(
         json.dumps(
             {
@@ -580,9 +579,16 @@ def _direct_audit():
 def _office_maintenance_limit():
     source = "client-b"
     with _request("GET", "/verify", source=source) as response:
-        assert_maintenance(response, hsts=True, challenge=True)
+        assert response.status == 503, response.status
+        assert_response_policy(response.headers, hsts=True, challenge=True)
+        assert response.headers.get_all("Content-Type") == [
+            "text/html; charset=utf-8"
+        ]
+        assert b'data-public-entry-mode="maintenance"' in response.read()
     with _request("POST", "/api/turn", source=source) as response:
-        assert_maintenance(response, hsts=True, api=True)
+        assert_local_error(
+            response, 503, {"code": "public_entry_maintenance"}, hsts=True
+        )
     with _request("GET", "/healthz", source=source) as response:
         assert response.status == 200
         assert json.load(response) == {"status": "ok"}
@@ -605,9 +611,15 @@ def _office_expensive_limit(*, source, before_limit):
     raise AssertionError("entry did not apply its expensive-request limit")
 
 
-def _office_unavailable(path):
+def _office_unavailable(path, status, code):
     with _request("GET", path) as response:
-        assert_maintenance(response, hsts=True, challenge=path == "/verify")
+        assert_local_error(
+            response,
+            status,
+            {"code": code},
+            hsts=True,
+            challenge=path == "/verify",
+        )
 
 
 def _assert_asset_policy(path):
@@ -733,7 +745,7 @@ if __name__ == "__main__":
         _office_maintenance_limit()
     elif sys.argv[1] == "office-unavailable":
         OFFICE_TLS = True
-        _office_unavailable(sys.argv[2])
+        _office_unavailable(sys.argv[2], int(sys.argv[3]), sys.argv[4])
     elif sys.argv[1] == "office-long-turn":
         OFFICE_TLS = True
         _long_office_turn()

@@ -119,7 +119,7 @@ services:
     init: true
     read_only: true
     user: ${SEARCH_CATALOG_RUNTIME_UID:?SEARCH_CATALOG_RUNTIME_UID is required}:${SEARCH_CATALOG_RUNTIME_GID:?SEARCH_CATALOG_RUNTIME_GID is required}
-    cpus: ${SEARCH_OLLAMA_CPU_LIMIT:-12}
+    cpus: ${SEARCH_OLLAMA_CPU_LIMIT:-4}
     mem_limit: ${SEARCH_OLLAMA_MEM_LIMIT:-8G}
     memswap_limit: ${SEARCH_OLLAMA_MEM_LIMIT:-8G}
     pids_limit: ${SEARCH_OLLAMA_PIDS_LIMIT:-512}

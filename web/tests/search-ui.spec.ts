@@ -624,6 +624,35 @@ test("a search after clarification and its retry request ten results", async ({
   await expect(page.getByLabel("結果數")).toHaveCount(0);
 });
 
+test("transient search failure can be retried into keyword results", async ({
+  page,
+}) => {
+  let attempts = 0;
+  await page.route("**/api/turn", async (route) => {
+    if (++attempts === 1) {
+      await route.fulfill({
+        status: 503,
+        json: { error: { code: "upstream_unavailable" } },
+      });
+      return;
+    }
+    const response = await route.fetch();
+    const reply: Reply = await response.json();
+    reply.result.search!.warnings.push("vector_recall_unavailable");
+    await route.fulfill({ response, json: reply });
+  });
+  await page.goto("/");
+  await search(page, "颱風路徑");
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("暫時無法完成搜尋");
+  await alert.getByRole("button", { name: "重試這次搜尋" }).click();
+  await expect(page.locator(".results")).toBeVisible();
+  await expect(
+    page.getByText("本輪使用關鍵字搜尋，結果可能較不完整。"),
+  ).toBeVisible();
+  expect(attempts).toBe(2);
+});
+
 test("a whitespace-only dataset title has a visible, named link", async ({
   page,
 }) => {

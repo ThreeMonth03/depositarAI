@@ -39,7 +39,15 @@ http {
         if ($http_host != "@AUTHORITY@") {
             return 421 '{"error":{"code":"misdirected_request"}}';
         }
-        error_page 502 503 504 = @maintenance;
+        error_page 502 = @bad_gateway;
+        error_page 418 = @maintenance;
+        error_page 504 = @gateway_timeout;
+        location @bad_gateway {
+            return 502 '{"error":{"code":"bad_gateway"}}';
+        }
+        location @gateway_timeout {
+            return 504 '{"error":{"code":"gateway_timeout"}}';
+        }
         location @maintenance {
             set $vm_maintenance_page '@VM_MAINTENANCE_HTML@';
             set $vm_maintenance_error '{"error":{"code":"@VM_MAINTENANCE_CODE@"}}';
@@ -48,9 +56,10 @@ http {
         }
         set $vm_maintenance_path '@VM_MAINTENANCE_PATH@';
         location / {
-            if ($vm_maintenance_state != "") { return 503; }
+            if ($vm_maintenance_state != "") { return 418; }
             @PROXY@
-            proxy_intercept_errors on;
+            # Preserve the BFF status and error code for an upstream failure.
+            proxy_intercept_errors off;
             proxy_ssl_server_name on;
             proxy_ssl_name @ORIGIN_NAME@;
             proxy_ssl_verify on;

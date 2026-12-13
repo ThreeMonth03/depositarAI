@@ -652,6 +652,18 @@ class CompositionTests(unittest.TestCase):
             result["release"]["x-depositar-plan"]["embedding"],
         )
 
+    def test_live_inference_has_priority_over_batch_containers(self):
+        result = self.render()
+        inference = result["inference"]["services"]
+        embedding = result["release"]["services"]["filtered-embedding"]
+        self.assertEqual(
+            [8192] * 4,
+            [
+                service["cpu_shares"]
+                for service in (*inference.values(), embedding)
+            ],
+        )
+
     def test_query_embedding_is_cpu_and_separate_from_build_namespace(self):
         service = self.render()["release"]["services"]["filtered-embedding"]
         self.assertEqual(["website"], service["networks"])

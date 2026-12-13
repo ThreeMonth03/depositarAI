@@ -3,7 +3,7 @@ boundary.
 """
 
 from concurrent.futures import ThreadPoolExecutor
-from threading import Event, Lock, get_ident
+from threading import BoundedSemaphore, Event, get_ident
 import unittest
 from unittest.mock import patch
 from search.api.shared.backend import (
@@ -37,15 +37,16 @@ class PipelineTests(unittest.TestCase):
                     else [(vector, 0.75)]
                 )
 
-        with patch.object(pipeline, "_overlap_slot", Lock()):
-            plain, plain_branches = retrieve_with_embedding(
+        plain, plain_branches, fallback = retrieve_with_embedding(
+            Client(), ["water", "水質"], {}, 2
+        )
+        self.assertFalse(fallback)
+        count = len(calls)
+        with capture_stages(True) as trace:
+            traced, traced_branches, fallback = retrieve_with_embedding(
                 Client(), ["water", "水質"], {}, 2
             )
-            count = len(calls)
-            with capture_stages(True) as trace:
-                traced, traced_branches = retrieve_with_embedding(
-                    Client(), ["water", "水質"], {}, 2
-                )
+        self.assertFalse(fallback)
         stages = trace.turn_data()
         self.assertEqual(2 * count, len(calls))
         self.assertEqual(plain_branches, traced_branches)
@@ -75,42 +76,25 @@ class PipelineTests(unittest.TestCase):
                 stages[branch],
             )
 
-    def test_first_failure_returns_before_the_other_branch_drains(self):
-        for embedding_error in (True, False):
-            with self.subTest(embedding_error=embedding_error):
-                self.check_first_failure(embedding_error)
-
-    def check_first_failure(self, embedding_error):
+    def test_keyword_failure_returns_before_vector_drains(self):
         entered, release = Event(), Event()
-        calls = []
-        error = (
-            BackendFailure("embedding unavailable")
-            if embedding_error
-            else BackendTimeout("keyword deadline")
-        )
+        slots = BoundedSemaphore(1)
+        error = BackendTimeout("keyword deadline")
 
         class Client:
             def embed(self, queries):
-                calls.append("embed")
-                if embedding_error:
-                    entered.wait(2)
-                    raise error
                 entered.set()
                 release.wait(2)
                 return [[1.0] for _ in queries]
 
             def retrieve(self, query, conditions, branch, vector):
-                calls.append((branch, query))
-                if not embedding_error:
+                if branch == "lexical":
                     entered.wait(2)
                     raise error
-                entered.set()
-                release.wait(2)
-                return []
+                raise AssertionError("cancelled vector arm called the index")
 
-        slot = Lock()
         with (
-            patch.object(pipeline, "_overlap_slot", slot),
+            patch.object(pipeline, "_vector_slots", slots),
             ThreadPoolExecutor(max_workers=1) as worker,
         ):
             pending = worker.submit(
@@ -118,15 +102,14 @@ class PipelineTests(unittest.TestCase):
             )
             try:
                 self.assertTrue(entered.wait(2))
-                with self.assertRaises(type(error)) as caught:
+                with self.assertRaises(BackendTimeout) as caught:
                     pending.result(timeout=0.5)
                 self.assertIs(error, caught.exception)
-                self.assertTrue(slot.locked())
+                self.assertFalse(slots.acquire(blocking=False))
             finally:
                 release.set()
-            self.assertTrue(slot.acquire(timeout=2))
-            slot.release()
-        self.assertCountEqual(calls, ["embed", ("lexical", "first")])
+            self.assertTrue(slots.acquire(timeout=2))
+            slots.release()
 
     def test_keywords_run_while_embedding_is_in_flight(self):
         embedding_started, lexical_started = Event(), Event()
@@ -149,87 +132,95 @@ class PipelineTests(unittest.TestCase):
                 calls.append((branch, query, get_ident()))
                 return [("shared", 1.0)]
 
-        rows, _ = retrieve_with_embedding(Client(), ["水質"], {}, 20)
+        rows, _, fallback = retrieve_with_embedding(Client(), ["水質"], {}, 20)
+        self.assertFalse(fallback)
         self.assertEqual(["shared"], [row.id for row in rows])
+        self.assertEqual(("lexical", "水質", caller), calls[1])
         self.assertNotEqual(caller, calls[0][2])
-        self.assertEqual(("lexical", "水質"), calls[1][:2])
-        self.assertNotEqual(caller, calls[1][2])
-        self.assertEqual(("vector", "水質", caller), calls[2])
+        self.assertEqual(("vector", "水質", calls[0][2]), calls[2])
 
-    def test_embedding_failure_fails_closed_and_releases_overlap_slot(self):
+    def test_vector_failure_keeps_keyword_hits_and_records_warning(self):
         class Client:
-            fail = True
-            vectors = []
-
             def embed(self, queries):
-                if self.fail:
-                    raise ValueError("embedding failed")
-                return [[1.0] for _ in queries]
+                raise BackendFailure("private embedding failure")
 
             def retrieve(self, query, conditions, branch, vector):
-                self.vectors.append(vector)
-                return [("shared", 1.0)]
+                if branch != "lexical":
+                    raise AssertionError(
+                        "vector lookup after embedding failure"
+                    )
+                return [(query, 1.0)]
 
-        client = Client()
-        with capture_stages(True) as trace:
-            with self.assertRaisesRegex(ValueError, "embedding failed"):
-                retrieve_with_embedding(client, ["水質"], {}, 20)
-            stages = trace.turn_data()
+        with (
+            capture_stages(True) as trace,
+            self.assertLogs(pipeline.LOGGER, "WARNING") as logs,
+        ):
+            rows, found, fallback = retrieve_with_embedding(
+                Client(), ["first", "later"], {}, 2
+            )
+        self.assertTrue(fallback)
+        self.assertEqual(["first", "later"], [row.id for row in rows])
+        self.assertEqual({"lexical": ["first", "later"], "vector": []}, found)
+        self.assertEqual(
+            ["retrieval_degraded stage=vector fallback=keyword"],
+            [record.getMessage() for record in logs.records],
+        )
+        stages = trace.turn_data()
         self.assertEqual("vector", stages["first_recall_failure"])
         self.assertEqual("failed", stages["status"]["vector"])
-        self.assertNotEqual("failed", stages["status"]["bm25"])
-        self.assertTrue(all(vector is None for vector in client.vectors))
-        client.fail = False
-        rows, _ = retrieve_with_embedding(client, ["水質"], {}, 20)
-        self.assertEqual(["shared"], [row.id for row in rows])
-        self.assertEqual([None, [1.0]], client.vectors[-2:])
+        self.assertEqual("executed", stages["status"]["bm25"])
 
-    def test_both_branches_share_deadline_and_stop_later_queries(self):
-        embed_started, keyword_started, release = Event(), Event(), Event()
+    def test_vector_timeout_and_saturation_keep_required_recall(self):
+        for slow_branch in ("embed", "vector"):
+            with self.subTest(slow_branch=slow_branch):
+                self.check_vector_timeout(slow_branch)
+
+    def check_vector_timeout(self, slow_branch):
+        entered, release = Event(), Event()
+        slots = BoundedSemaphore(1)
         calls = []
-        deadline = CallDeadline(0.5)
 
         class Client:
             def embed(self, queries):
-                calls.append(("embed", pipeline.current_deadline.get()))
-                embed_started.set()
-                release.wait(2)
+                calls.append("embed")
+                if slow_branch == "embed":
+                    entered.set()
+                    release.wait(3)
                 return [[1.0] for _ in queries]
 
             def retrieve(self, query, conditions, branch, vector):
-                calls.append((query, pipeline.current_deadline.get()))
-                keyword_started.set()
-                release.wait(2)
-                return []
+                calls.append(branch)
+                if branch == "vector":
+                    entered.set()
+                    release.wait(3)
+                return [(branch, 1.0)]
 
-        slot = Lock()
         with (
-            patch.object(pipeline, "_overlap_slot", slot),
-            capture_stages(True) as trace,
+            patch.object(pipeline, "_vector_slots", slots),
+            patch.object(pipeline, "_VECTOR_BUDGET_S", 0.2),
         ):
             try:
-                with self.assertRaises(BackendTimeout):
-                    deadline.run(
-                        retrieve_with_embedding,
-                        Client(),
-                        ["first", "later"],
-                        {},
-                        5,
-                    )
-                self.assertTrue(embed_started.is_set())
-                self.assertTrue(keyword_started.is_set())
-                self.assertTrue(slot.locked())
-                stages = trace.turn_data()
-                self.assertIsNone(stages["first_recall_failure"])
-                self.assertEqual("unmeasured", stages["status"]["bm25"])
-                self.assertEqual("unmeasured", stages["status"]["vector"])
+                deadline = CallDeadline(2)
+                rows, _, fallback = deadline.run(
+                    retrieve_with_embedding, Client(), ["keyword"], {}, 2
+                )
+                self.assertTrue(entered.is_set())
+                self.assertTrue(fallback)
+                self.assertEqual(["lexical"], [row.id for row in rows])
+                self.assertGreater(deadline.remaining(), 0)
+                self.assertFalse(slots.acquire(blocking=False))
+                _, _, fallback = retrieve_with_embedding(
+                    Client(), ["keyword"], {}, 2
+                )
+                self.assertTrue(fallback)
             finally:
                 release.set()
-            self.assertTrue(slot.acquire(timeout=2))
-            slot.release()
-        self.assertCountEqual(
-            calls, [("embed", deadline), ("first", deadline)]
-        )
+            self.assertTrue(slots.acquire(timeout=2))
+            slots.release()
+        expected = ["embed", "lexical", "lexical"]
+        if slow_branch == "vector":
+            expected.append("vector")
+        self.assertCountEqual(expected, calls)
 
     def test_both_branches_receive_exact_same_conditions_and_fuse(self):
         calls = []
@@ -254,7 +245,9 @@ class PipelineTests(unittest.TestCase):
 
         class Client:
             def retrieve(self, query, conditions, branch, vector):
-                calls.append((query, branch, vector[0]))
+                calls.append(
+                    (query, branch, None if vector is None else vector[0])
+                )
                 return [(query + "-" + branch, 1.0)]
 
         rows, branches = retrieve(
@@ -262,9 +255,9 @@ class PipelineTests(unittest.TestCase):
         )
         self.assertEqual(
             [
-                ("水質", "lexical", 1.0),
+                ("水質", "lexical", None),
+                ("water quality", "lexical", None),
                 ("水質", "vector", 1.0),
-                ("water quality", "lexical", 2.0),
                 ("water quality", "vector", 2.0),
             ],
             calls,
@@ -298,15 +291,22 @@ class PipelineTests(unittest.TestCase):
                 self.assertEqual(top_k, len(rows))
                 self.assertIs(kept, "lexical-17" in {row.id for row in rows})
 
-    def test_failed_branch_does_not_return_one_sided_results(self):
+    def test_late_vector_failure_discards_partial_vector_results(self):
         class Client:
-            def retrieve(self, query, conditions, branch, vector):
-                if branch == "vector":
-                    raise ValueError("private error")
-                return [("found", 1)]
+            def embed(self, queries):
+                return [[1.0] for _ in queries]
 
-        with self.assertRaisesRegex(ValueError, "private error"):
-            retrieve(Client(), ["水質"], {}, [[1.0] * 768], 5)
+            def retrieve(self, query, conditions, branch, vector):
+                if branch == "vector" and query == "later":
+                    raise ValueError("private error")
+                return [(branch, 1)]
+
+        rows, found, fallback = retrieve_with_embedding(
+            Client(), ["first", "later"], {}, 5
+        )
+        self.assertTrue(fallback)
+        self.assertEqual(["lexical"], [row.id for row in rows])
+        self.assertEqual([], found["vector"])
 
     def test_both_empty_produce_empty_results(self):
         class Client:

@@ -124,7 +124,6 @@ class IndexClient:
             _NoRedirect(),
             urllib.request.HTTPSHandler(context=context),
         )
-        self.embedding_origin = service_address("filtered-embedding", 11434)
         self.embedding_transport = UrllibTransport()
         self.by_id = {r["dataset_id"]: r for r in bundle.documents}
 
@@ -143,8 +142,9 @@ class IndexClient:
 
     def embed(self, queries):
         """Return the embedding of each query text, from one request."""
+        origin = service_address("filtered-embedding", 11434)
         tags = self.json_request(
-            self.embedding_transport, self.embedding_origin + "/api/tags"
+            self.embedding_transport, origin + "/api/tags"
         )
         embedding.verify_model(tags, os.environ.get(embedding.API_MANIFEST))
         prompts = [
@@ -155,10 +155,10 @@ class IndexClient:
         inputs = list(dict.fromkeys(prompts))
         data = self.json_request(
             EmbeddingTransport(self.embedding_transport),
-            self.embedding_origin + "/api/embed",
+            origin + "/api/embed",
             {
                 **embedding.request_payload(inputs, truncate=False),
-                "keep_alive": "5m",
+                "keep_alive": -1,
             },
         )
         by_prompt = dict(
@@ -586,7 +586,7 @@ def search(payload, settings):
         client.format_urls = _supplemental_format_urls(settings)
     from .pipeline import retrieve_with_embedding
 
-    fused, branches = retrieve_with_embedding(
+    fused, branches, vector_fallback = retrieve_with_embedding(
         client, queries, conditions, payload["top_k"]
     )
     display_metadata = (
@@ -611,6 +611,8 @@ def search(payload, settings):
             )
         ),
     }
+    if vector_fallback:
+        envelope["vector_fallback"] = True
     ValidatedSearch.from_report(
         query,
         envelope,

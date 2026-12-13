@@ -297,6 +297,12 @@ class WorkerReadinessTests(unittest.TestCase):
                 self.models.assert_not_called()
                 self.health.assert_not_called()
 
+    def test_keyword_fallback_cannot_become_ready(self):
+        self.query.side_effect = [{"vector_fallback": True}]
+        with self.assertRaisesRegex(ValueError, "required vector recall"):
+            worker.run("ready", {}, self.settings)
+        self.models.assert_not_called()
+
     def test_model_identity_failure_cannot_become_ready(self):
         self.models.return_value.send.return_value.body = b'{"models":[]}'
         with self.assertRaisesRegex(ValueError, "model identity mismatch"):

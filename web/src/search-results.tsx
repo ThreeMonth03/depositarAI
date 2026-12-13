@@ -1254,6 +1254,9 @@ export function Results({
         />
       )}
       {conditionEditor?.notice}
+      {result.search.warnings.includes("vector_recall_unavailable") && (
+        <p className="result-context">本輪使用關鍵字搜尋，結果可能較不完整。</p>
+      )}
       <ResultNotices result={result} unconfirmed={unconfirmed} />
       {mapArea && (
         <p className="result-context">

@@ -1,15 +1,17 @@
 """Shared lexical/vector retrieval with the pinned upstream RRF component."""
 
-from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import copy_context
+import logging
 from math import ceil
-from threading import Lock
+from threading import BoundedSemaphore
 
 from haystack import Document
 from haystack.components.joiners import DocumentJoiner
 
 from ..shared.backend import (
+    MAX_WORKER_THREADS,
     RETRIEVAL_TIMEOUT_S,
     BackendBusy,
     BackendTimeout,
@@ -20,20 +22,20 @@ from ..shared.backend import (
 
 from ..shared.stages import current_trace, stage_status
 
+LOGGER = logging.getLogger(__name__)
 BRANCHES = ("lexical", "vector")
-# One extra CPU worker per API process. Busy searches keep the serial path
-# without waiting for this slot or changing their request admission.
-_overlap_slot = Lock()
-_embedding_worker = ThreadPoolExecutor(
-    max_workers=1, thread_name_prefix="search-embed"
-)
-_lexical_worker = ThreadPoolExecutor(
-    max_workers=1, thread_name_prefix="search-lexical"
+# Leave deadline headroom for required recall and fusion.
+_VECTOR_BUDGET_S = 11
+# At most one optional arm per adapter thread. A timed-out exchange keeps
+# its slot until it exits, preventing a queue of abandoned work.
+_vector_slots = BoundedSemaphore(MAX_WORKER_THREADS)
+_vector_workers = ThreadPoolExecutor(
+    max_workers=MAX_WORKER_THREADS, thread_name_prefix="search-vector"
 )
 
 
 def retrieve_with_embedding(client, queries, conditions, top_k):
-    """Run keyword searches while one CPU request embeds the same texts."""
+    """Retrieve keyword hits and fuse any vector hits within their budget."""
     deadline = current_deadline.get() or CallDeadline(RETRIEVAL_TIMEOUT_S)
     return deadline.run(
         _retrieve_with_embedding, client, queries, conditions, top_k, deadline
@@ -41,17 +43,64 @@ def retrieve_with_embedding(client, queries, conditions, top_k):
 
 
 def _retrieve_with_embedding(client, queries, conditions, top_k, deadline):
-    slot = _overlap_slot
-    if not slot.acquire(blocking=False):
-        return retrieve(
-            client, queries, conditions, _embed(client, queries), top_k
+    vector_deadline = CallDeadline(
+        min(_VECTOR_BUDGET_S, deadline.remaining() / 2)
+    )
+    with deadline.on_cancel(vector_deadline.cancel):
+        vector = _start_vector(client, queries, conditions, vector_deadline)
+        try:
+            lexical = _lexical_recall(client, queries, conditions)
+            vector_hits = _vector_result(vector, vector_deadline)
+        finally:
+            vector_deadline.cancel()
+            if vector is not None:
+                vector.cancel()
+    deadline.remaining()
+    if vector_hits is None:
+        LOGGER.warning("retrieval_degraded stage=vector fallback=keyword")
+        if (trace := current_trace.get()) is not None:
+            trace.recall_failed("vector")
+    fused, found = _fuse_recall(client, queries, lexical, vector_hits, top_k)
+    return fused, found, vector_hits is None
+
+
+def _start_vector(client, queries, conditions, deadline):
+    slots = _vector_slots
+    if not slots.acquire(blocking=False):
+        return None
+    try:
+        future = _vector_workers.submit(
+            copy_context().run,
+            _optional_vector,
+            client,
+            queries,
+            conditions,
+            deadline,
         )
-    vectors, lexical = _overlapped_recall(
-        client, queries, conditions, deadline, slot
-    )
-    return retrieve(
-        client, queries, conditions, vectors, top_k, lexical=lexical
-    )
+    except BaseException:
+        slots.release()
+        raise
+    future.add_done_callback(lambda _future: slots.release())
+    return future
+
+
+def _optional_vector(client, queries, conditions, deadline):
+    try:
+        vectors = deadline.run(_embed, client, queries)
+        return deadline.run(
+            _vector_recall, client, queries, conditions, vectors
+        )
+    except Exception:
+        return None
+
+
+def _vector_result(future, deadline):
+    if future is None:
+        return None
+    try:
+        return future.result(timeout=max(0, deadline.seconds_left()))
+    except TimeoutError:
+        return None
 
 
 @contextmanager
@@ -82,74 +131,15 @@ def _lexical_recall(client, queries, conditions):
     }
 
 
-def _overlapped_recall(client, queries, conditions, deadline, slot):
-    futures, failures = [], []
-    failure_lock = Lock()
-
-    def branch(operation, *args):
-        try:
-            return deadline.run(operation, *args)
-        except Exception as error:
-            with failure_lock:
-                failures.append(error)
-                deadline.cancel()
-            raise
-
-    try:
-        deadline.remaining()
-        futures.append(
-            _embedding_worker.submit(
-                copy_context().run, branch, _embed, client, queries
-            )
+def _vector_recall(client, queries, conditions, vectors):
+    return {
+        query: _retrieve_hits(
+            client, query, conditions, "vector", vector, form, len(queries)
         )
-        # The caller itself occupies a worker. The lexical branch must
-        # progress even when every adapter worker is waiting for a model.
-        futures.append(
-            _lexical_worker.submit(
-                copy_context().run,
-                branch,
-                _lexical_recall,
-                client,
-                queries,
-                conditions,
-            )
+        for form, (query, vector) in enumerate(
+            zip(queries, vectors, strict=True)
         )
-        _, pending = wait(
-            futures,
-            timeout=deadline.seconds_left(),
-            return_when=FIRST_EXCEPTION,
-        )
-        if failures:
-            raise failures[0]
-        if pending:
-            raise BackendTimeout("retrieval deadline exceeded")
-        deadline.remaining()
-        return tuple(future.result() for future in futures)
-    except Exception:
-        deadline.cancel()
-        raise
-    finally:
-        _finish_overlap(futures, slot)
-
-
-def _finish_overlap(futures, slot):
-    """Release the extra work slot only after both CPU branches finish."""
-    if not futures:
-        slot.release()
-        return
-    pending = len(futures)
-    lock = Lock()
-
-    def finished(_future):
-        nonlocal pending
-        with lock:
-            pending -= 1
-            if not pending:
-                slot.release()
-
-    for future in futures:
-        future.cancel()
-        future.add_done_callback(finished)
+    }
 
 
 def _retrieve_hits(client, query, conditions, branch, vector, form, count):
@@ -159,6 +149,8 @@ def _retrieve_hits(client, query, conditions, branch, vector, form, count):
     stage = "bm25" if branch == "lexical" else "vector"
     with _observe_recall(stage):
         hits = client.retrieve(query, conditions, branch, vector)
+        if deadline is not None:
+            deadline.remaining()
     trace = current_trace.get()
     if trace is not None:
         trace.recalled(stage, form, hits, count)
@@ -184,35 +176,15 @@ def _fuse(rankings, top_k, area_ids, *, reserve_unknown=False):
     return [hit for hit in ranked if hit.id in selected]
 
 
-def retrieve(client, queries, conditions, vectors, top_k, *, lexical=None):
-    """Search both branches with each query text and fuse every ranking.
-
-    Reciprocal rank fusion weighs each ranking equally, taken in a fixed
-    order: each text's lexical, then vector hits. A failing branch fails
-    the search rather than returning one-sided results.
-
-    :param queries: the query, then the other forms it also retrieves with.
-    :param vectors: the embedding of each query text, in the same order.
-    :param lexical: checked keyword hits already retrieved, when available.
-    :return: the fused documents, best first, and the IDs each branch found
-        with any text.
-    """
+def _fuse_recall(client, queries, lexical, vector, top_k):
+    # Keep the same tie order when both branches succeed. Failed vector
+    # recall contributes no partial rankings, including earlier query forms.
     rankings, found = [], {branch: [] for branch in BRANCHES}
-    for form, (query, vector) in enumerate(zip(queries, vectors, strict=True)):
-        for branch in BRANCHES:
-            hits = (
-                lexical[query]
-                if branch == "lexical" and lexical is not None
-                else _retrieve_hits(
-                    client,
-                    query,
-                    conditions,
-                    branch,
-                    vector,
-                    form,
-                    len(queries),
-                )
-            )
+    for query in queries:
+        for branch, source in (("lexical", lexical), ("vector", vector)):
+            if source is None:
+                continue
+            hits = source[query]
             found[branch].extend(identifier for identifier, _ in hits)
             rankings.append(
                 [
@@ -231,3 +203,14 @@ def retrieve(client, queries, conditions, vectors, top_k, *, lexical=None):
     if trace is not None:
         trace.fused(fused)
     return fused, found
+
+
+def retrieve(client, queries, conditions, vectors, top_k):
+    """Fuse required keyword and precomputed vector recall."""
+    return _fuse_recall(
+        client,
+        queries,
+        _lexical_recall(client, queries, conditions),
+        _vector_recall(client, queries, conditions, vectors),
+        top_k,
+    )

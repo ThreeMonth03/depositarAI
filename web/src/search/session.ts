@@ -738,7 +738,7 @@ export function useSearchSession(showHelp: boolean) {
             : recoveryAttempts,
         });
         setRetryAt(null);
-        setError("搜尋服務暫時無法使用，本輪未提交。可以重試這次搜尋。");
+        setError("暫時無法完成搜尋，本輪未提交。可以重試這次搜尋。");
         return;
       }
       if ("committedVersion" in sent) {

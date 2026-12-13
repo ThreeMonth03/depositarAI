@@ -2354,6 +2354,8 @@ class RefreshCLITests(unittest.TestCase):
         self.assertIn("--inference-policy", command)
         self.assertEqual(39_600, options.deadline_seconds)
         self.assertIn("TimeoutStartSec=12h", service)
+        self.assertIn("Nice=19", service)
+        self.assertIn("CPUQuota=400%", service)
         self.assertEqual(
             (refresh.DEFAULT_MAX_MISSING, refresh.DEFAULT_MAX_CHANGED),
             (options.max_missing, options.max_changed),

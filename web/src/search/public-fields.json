@@ -38,7 +38,8 @@
     "rerank_busy": "rerank_fallback",
     "rerank_fallback": "rerank_fallback",
     "rerank_timeout": "rerank_fallback",
-    "rerank_unavailable": "rerank_fallback"
+    "rerank_unavailable": "rerank_fallback",
+    "vector_recall_unavailable": "vector_recall_unavailable"
   },
   "health": { "status": true },
   "access": {

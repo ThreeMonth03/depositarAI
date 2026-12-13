@@ -224,6 +224,9 @@ def _catalog(config, plan, source_revision):
     return bundle_id
 
 
+LIVE_INFERENCE_CPU_SHARES = 8192
+
+
 def _runtime(uid, gid, *, cpus, memory, pids, gpu=False):
     return {
         "init": True,
@@ -368,6 +371,7 @@ def _inference(config, source_revision, uid, gid, *, inference_source_sha256):
             **_runtime(
                 uid, gid, cpus=8, memory=16 * 1024**3, pids=512, gpu=True
             ),
+            "cpu_shares": LIVE_INFERENCE_CPU_SHARES,
             "image": OLLAMA_IMAGE,
             "command": ["serve"],
             "networks": ["inference"],
@@ -391,6 +395,7 @@ def _inference(config, source_revision, uid, gid, *, inference_source_sha256):
         }
     services["reranker"] = {
         **_runtime(uid, gid, cpus=8, memory=20 * 1024**3, pids=256, gpu=True),
+        "cpu_shares": LIVE_INFERENCE_CPU_SHARES,
         "image": "depositar-search-reranker:" + source_revision,
         "networks": ["ranking"],
         "environment": {
@@ -768,6 +773,7 @@ def render_composition(
         },
         "filtered-embedding": {
             **_runtime(uid, gid, cpus=8, memory=8 * 1024**3, pids=96),
+            "cpu_shares": LIVE_INFERENCE_CPU_SHARES,
             "image": embedding.IMAGE,
             "command": ["serve"],
             "networks": ["website"],
