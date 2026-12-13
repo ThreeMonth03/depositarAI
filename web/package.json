@@ -11,10 +11,10 @@
     "lint": "eslint --max-warnings 0 src tests acceptance \"*.js\" \"*.ts\""
   },
   "dependencies": {
-    "@assistant-ui/react": "0.15.20",
     "leaflet": "1.9.4",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "react-textarea-autosize": "8.5.9"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

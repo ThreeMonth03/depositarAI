@@ -42,7 +42,14 @@ test("Nginx serves the homepage and bundled assets", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "depositar AI",
   );
-  expect(assets.length).toBeGreaterThan(0);
+  const stylesheet = page.locator('link[rel="stylesheet"]');
+  const preload = page.locator('link[rel="preload"][as="style"]');
+  const href = await stylesheet.getAttribute("href");
+  expect(href).toMatch(/^\/assets\//);
+  await expect(preload).toHaveAttribute("href", href!);
+  expect(
+    assets.filter((asset) => new URL(asset.url).pathname === href),
+  ).toHaveLength(1);
   expect(assets.every((asset) => asset.status === 200)).toBe(true);
 });
 
@@ -53,11 +60,12 @@ test("Nginx serves CSS with GET and HEAD and keeps missing assets unavailable", 
   expect(homepage.status()).toBe(200);
   const stylesheet = /href="([^"]+\.css)"/.exec(await homepage.text())?.[1];
   expect(stylesheet).toMatch(/^\/assets\//);
-  const css = await request.get(stylesheet!);
+  const identity = { "Accept-Encoding": "identity" };
+  const css = await request.get(stylesheet!, { headers: identity });
   expect(css.status()).toBe(200);
   expect(css.headers()["content-type"]).toContain("text/css");
   expect(await css.text()).not.toBe("");
-  const head = await request.head(stylesheet!);
+  const head = await request.head(stylesheet!, { headers: identity });
   expect(head.status()).toBe(200);
   expect(head.headers()["content-type"]).toContain("text/css");
   expect(head.headers()["content-length"]).toBe(
@@ -74,6 +82,49 @@ test("Nginx serves CSS with GET and HEAD and keeps missing assets unavailable", 
       response.headers(),
       "public, max-age=31536000, immutable",
     );
+});
+
+test("Nginx negotiates gzip for hashed JS and CSS behind a proxy", async ({
+  request,
+}) => {
+  const homepage = await request.get("/");
+  const html = await homepage.text();
+  const assets = [
+    /src="([^"]+\.js)"/.exec(html)?.[1],
+    /href="([^"]+\.css)"/.exec(html)?.[1],
+  ];
+  for (const asset of assets) {
+    expect(asset).toMatch(/^\/assets\/.+-[\w-]{8}\.(js|css)$/);
+    const via = "1.1 fixture";
+    const compressed = await request.get(asset!, {
+      headers: { "Accept-Encoding": "gzip", Via: via },
+    });
+    const identity = await request.get(asset!, {
+      headers: { "Accept-Encoding": "identity", Via: via },
+    });
+    expect(compressed.status()).toBe(200);
+    expect(identity.status()).toBe(200);
+    expect(compressed.headers()["content-encoding"]).toBe("gzip");
+    expect(identity.headers()["content-encoding"]).toBeUndefined();
+    expect(await compressed.body()).toEqual(await identity.body());
+    for (const response of [compressed, identity]) {
+      expect(response.headers().vary?.toLowerCase().split(/,\s*/)).toContain(
+        "accept-encoding",
+      );
+      expectSecurityHeaders(
+        response.headers(),
+        "public, max-age=31536000, immutable",
+      );
+    }
+    const unchanged = await request.get(asset!, {
+      headers: { "If-None-Match": identity.headers().etag },
+    });
+    expect(unchanged.status()).toBe(304);
+    expectSecurityHeaders(
+      unchanged.headers(),
+      "public, max-age=31536000, immutable",
+    );
+  }
 });
 
 test("static files reject writes and unsupported methods", async ({

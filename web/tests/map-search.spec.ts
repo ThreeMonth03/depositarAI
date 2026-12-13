@@ -13,6 +13,39 @@ async function query(page: Page, text: string) {
   await input(page).press("Enter");
 }
 
+test("requests the same-origin map bundle and basemap only on disclosure", async ({
+  page,
+  baseURL,
+}) => {
+  const origin = new URL(baseURL!).origin;
+  const thirdParty: string[] = [];
+  const mapAssets: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (/^https?:$/.test(url.protocol) && url.origin !== origin)
+      thirdParty.push(url.origin);
+    if (/\/(map-search-|basemap\.json-)/.test(url.pathname))
+      mapAssets.push(url.pathname);
+  });
+  await page.goto("/");
+  const trigger = page.getByRole("button", { name: "地圖範圍", exact: true });
+  await expect(trigger).toBeEnabled();
+  expect(mapAssets).toEqual([]);
+  await trigger.click();
+  await expect(boxButton(page)).toBeEnabled();
+  await expect(
+    map(page).locator(".leaflet-overlay-pane path:visible").first(),
+  ).toBeVisible();
+  expect(mapAssets).toEqual(
+    expect.arrayContaining([
+      expect.stringMatching(/\/map-search-.*\.js$/),
+      expect.stringMatching(/\/map-search-.*\.css$/),
+      expect.stringMatching(/\/basemap\.json-.*\.gz$/),
+    ]),
+  );
+  expect(thirdParty).toEqual([]);
+});
+
 test("shows the text area, searches its adjusted box and keeps both result groups", async ({
   page,
   baseURL,

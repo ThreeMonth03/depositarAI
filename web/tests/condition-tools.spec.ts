@@ -755,6 +755,10 @@ for (const [device, viewport] of Object.entries({
       await apply(page);
       await expect(byName(page, "移除條件：CSV")).toBeVisible();
       const prefix = `${device}-${colorScheme}`;
+      // Capture the resting toolbar. The field focus ring is checked below.
+      await toolbar(page).evaluate((element) =>
+        (element as HTMLElement).blur(),
+      );
       await capture(page, `${prefix}-results`, page.locator(".results").last());
       await showFilters();
       await byName(page, "時間").press("Enter");

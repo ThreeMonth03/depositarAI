@@ -32,7 +32,7 @@ Metadata builder 以 `python3 -m search.catalog.build` 執行，從既有快照�
 留在 `search/operations/metadata/`，封存資料 reader 留在 `search/catalog/bundle.py`。
 
 前端的 `useSearchSession` 集中管理存取確認、session 版本、搜尋訊息、到期與重設。
-`main.tsx` 負責畫面及 assistant-ui 訊息轉換；HTTP 型別、傳輸與錯誤分類留在
+`main.tsx` 負責搜尋畫面及訊息呈現；HTTP 型別、傳輸與錯誤分類留在
 `web/src/api.ts`。修改互動時沿用這些分工，不在元件中另存一份 session 狀態。
 
 Runtime 請求不匯入操作控制器；純 HTTP／JSON 等共用模組不依賴

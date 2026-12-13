@@ -79,6 +79,32 @@ for (const { method, accepted, extra } of [
   });
 }
 
+test("composer keeps multiline and composing input until plain Enter", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const input = page.getByRole("textbox", { name: "搜尋或追問" });
+  const send = page.getByRole("button", { name: "送出搜尋" });
+  await expect(input).toBeEnabled();
+  await input.fill("  ");
+  await expect(send).toBeDisabled();
+
+  await input.fill("颱風路徑");
+  await input.press("End");
+  await input.press("Shift+Enter");
+  await input.pressSequentially("2024");
+  const query = "颱風路徑\n2024";
+  await input.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  await expect(input).toHaveValue(query);
+  await expect(page.locator(".message.user")).toHaveCount(0);
+
+  const turn = page.waitForRequest("**/api/turn");
+  await input.press("Enter");
+  expect((await turn).postDataJSON().query).toBe(query);
+  await expect(input).toHaveValue("");
+  await expect(input).toBeFocused();
+});
+
 test("offers a keyboard-accessible search after a first off-topic refusal", async ({
   page,
 }) => {

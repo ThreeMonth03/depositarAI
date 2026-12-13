@@ -1,23 +1,22 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import type { RefObject } from "react";
 import { createRoot } from "react-dom/client";
+import TextareaAutosize from "react-textarea-autosize";
 import { AnswerFeedback, FeedbackProvider } from "./search-feedback";
-import {
-  AssistantRuntimeProvider,
-  ComposerPrimitive,
-  MessagePrimitive,
-  ThreadPrimitive,
-  useAuiState,
-  useExternalStoreRuntime,
-} from "@assistant-ui/react";
-import type { AppendMessage, ThreadMessageLike } from "@assistant-ui/react";
 import {
   DEFAULT_RESULT_LIMIT,
   QUERY_LENGTH_MESSAGE,
   queryTooLong,
   useSearchSession,
 } from "./search/session";
-import type { SearchMessage } from "./search/session";
 import { resultCount } from "./search/summary";
 import { Results, TurnNotice } from "./search-results";
 import { RetryCountdown, SearchProgress } from "./search-progress";
@@ -29,11 +28,6 @@ import "./styles.css";
 
 const MapSearch = lazy(() => import("./map-search"));
 
-const convertMessage = (message: SearchMessage): ThreadMessageLike => ({
-  id: message.id,
-  role: message.role,
-  content: [{ type: "text", text: message.text }],
-});
 const examples = [
   {
     label: "河川水質",
@@ -50,16 +44,33 @@ const examples = [
   { label: "颱風路徑", query: "找颱風路徑資料" },
 ];
 
+type Composer = {
+  focus: () => void;
+  setText: (text: string) => void;
+  getText: () => string;
+};
+
 function SearchComposer({
-  inputRef,
+  control,
   disabled,
   placeholder,
+  onSubmit,
 }: {
-  inputRef: RefObject<HTMLTextAreaElement | null>;
+  control: RefObject<Composer | null>;
   disabled: boolean;
   placeholder: string;
+  onSubmit: (text: string, fromInput: boolean) => void;
 }) {
-  const tooLong = useAuiState((state) => queryTooLong(state.composer.text));
+  const input = useRef<HTMLTextAreaElement>(null);
+  const [text, setText] = useState("");
+  useImperativeHandle(control, () => ({
+    focus: () => input.current?.focus(),
+    setText,
+    getText: () => input.current?.value ?? "",
+  }));
+  const tooLong = queryTooLong(text);
+  const query = text.trim();
+  const canSubmit = !disabled && !tooLong && !!query;
   return (
     <>
       {tooLong && (
@@ -71,27 +82,47 @@ function SearchComposer({
           <p>{QUERY_LENGTH_MESSAGE}</p>
         </div>
       )}
-      <ComposerPrimitive.Root
+      <form
         className="composer"
+        onMouseDown={(event) => {
+          if (event.button === 0 && event.target === event.currentTarget) {
+            event.preventDefault();
+            input.current?.focus();
+          }
+        }}
         onSubmit={(event) => {
-          if (tooLong) event.preventDefault();
+          event.preventDefault();
+          if (!canSubmit) return;
+          setText("");
+          onSubmit(query, document.activeElement === input.current);
         }}
       >
-        <ComposerPrimitive.Input
-          ref={inputRef}
+        <TextareaAutosize
+          ref={input}
+          name="input"
+          value={text}
+          onChange={(event) => setText(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing &&
+              event.keyCode !== 229
+            ) {
+              event.preventDefault();
+              event.currentTarget.form?.requestSubmit();
+            }
+          }}
           aria-label="搜尋或追問"
           aria-invalid={tooLong || undefined}
           aria-describedby={tooLong ? "query-length-error" : undefined}
           placeholder={placeholder}
           disabled={disabled}
         />
-        <ComposerPrimitive.Send
-          disabled={disabled || tooLong}
-          aria-label="送出搜尋"
-        >
+        <button type="submit" disabled={!canSubmit} aria-label="送出搜尋">
           <span aria-hidden="true">↑</span>
-        </ComposerPrimitive.Send>
-      </ComposerPrimitive.Root>
+        </button>
+      </form>
     </>
   );
 }
@@ -160,7 +191,7 @@ function SearchApp() {
 
   // The input is disabled during a turn, which drops keyboard focus to <body>.
   // Return it only if the user submitted from the input and nothing else took it.
-  const composer = useRef<HTMLTextAreaElement>(null);
+  const composer = useRef<Composer>(null);
   const submittedFromInput = useRef(false);
   const restoreFocus = useRef(false);
   const restoreConditions = useRef(false);
@@ -169,16 +200,6 @@ function SearchApp() {
   const restartFocus = useRef(false);
   const mapTrigger = useRef<HTMLButtonElement>(null);
   const restoreMapFocus = useRef(false);
-
-  async function onNew(message: AppendMessage) {
-    const text = message.content
-      .filter((part) => part.type === "text")
-      .map((part) => part.text)
-      .join(" ")
-      .trim();
-    submittedFromInput.current = document.activeElement === composer.current;
-    await submit(text);
-  }
 
   useEffect(() => {
     if (isRunning) {
@@ -215,18 +236,12 @@ function SearchApp() {
     composer.current?.focus();
   }, [epoch]);
 
-  const runtime = useExternalStoreRuntime({
-    messages,
-    convertMessage,
-    isRunning,
-    onNew,
-  });
   useEffect(() => {
     if (draft === null) return;
-    const composer = runtime.thread.composer;
-    if (draft === maintenanceDraftText && composer.getState().text) return;
-    composer.setText(draft);
-  }, [draft, maintenanceDraftText, runtime]);
+    const control = composer.current;
+    if (draft === maintenanceDraftText && control?.getText()) return;
+    control?.setText(draft);
+  }, [draft, epoch, maintenanceDraftText]);
 
   const newestFirst = [...messages].reverse();
   const latestResultId = newestFirst.find(
@@ -286,7 +301,7 @@ function SearchApp() {
   }
 
   function fillQuery(query: string) {
-    runtime.thread.composer.setText(query);
+    composer.current?.setText(query);
     composer.current?.focus();
   }
 
@@ -306,7 +321,7 @@ function SearchApp() {
       interrupted={verification?.interrupted ?? false}
       condition={verification?.condition ?? false}
       retryVerification={() =>
-        retryVerification(runtime.thread.composer.getState().text)
+        retryVerification(composer.current?.getText() ?? "")
       }
       confirmVerification={confirmVerification}
       cancelVerification={cancelVerification}
@@ -319,12 +334,12 @@ function SearchApp() {
       waiting={waiting}
       onStop={() => {
         stoppedFocus.current = true;
-        stopWaiting(runtime.thread.composer.getState().text);
+        stopWaiting(composer.current?.getText() ?? "");
       }}
     />
   );
   return (
-    <AssistantRuntimeProvider runtime={runtime}>
+    <>
       <div
         className={`app-shell ${hasConversation ? "has-conversation" : "home"}`}
         hidden={showHelp}
@@ -376,8 +391,8 @@ function SearchApp() {
           </div>
         </header>
         <main>
-          <ThreadPrimitive.Root className="thread" key={epoch}>
-            <ThreadPrimitive.Viewport className="viewport" autoScroll={false}>
+          <div className="thread" key={epoch}>
+            <div className="viewport">
               {hasConversation ? (
                 <h1 className="sr-only">depositar AI</h1>
               ) : (
@@ -394,179 +409,166 @@ function SearchApp() {
                 {announcement}
               </p>
               <div
-                className="transcript"
+                className={
+                  isRunning && latest?.role !== "assistant"
+                    ? "transcript awaiting-answer"
+                    : "transcript"
+                }
                 role="group"
                 aria-label="本次搜尋對話"
               >
-                <ThreadPrimitive.Messages>
-                  {({ message }) => {
-                    const position = messages.findIndex(
-                      (m) => m.id === message.id,
-                    );
-                    const source = messages[position];
-                    const previous = messages[position - 1];
-                    const override =
-                      source === latest && previous?.role === "user"
-                        ? source.result?.search_anyway
-                        : undefined;
-                    const offTopic =
-                      source === latest &&
-                      source?.result?.status === "rejected" &&
-                      source.text === "請描述你想找的公開資料集。";
-                    const hasEarlierResults = messages
-                      .slice(0, position)
-                      .some((m) => m.result?.search);
-                    const nextResult = messages
-                      .slice(position + 1)
-                      .find((m) => m.result?.search);
-                    const needsInput =
-                      source?.result?.status === "clarification_required";
-                    const count = source?.result?.search
-                      ? resultCount(source.result.search)
-                      : null;
-                    return (
-                      <>
-                        <MessagePrimitive.Root
-                          className={`message ${message.role}${needsInput ? " state-notice clarification" : ""}`}
-                        >
-                          {source?.expandedResults && (
-                            <p className="transcript-action">已顯示更多結果</p>
-                          )}
-                          {source?.text && (
-                            <div className="message-label">
-                              {message.role === "user"
-                                ? "你的搜尋"
-                                : "depositar AI"}
-                            </div>
-                          )}
-                          <MessagePrimitive.Parts
-                            components={{
-                              Text: ({ text }) =>
-                                text ? (
-                                  <p className="message-text">{text}</p>
-                                ) : null,
-                            }}
+                {messages.map((source, position) => {
+                  const previous = messages[position - 1];
+                  const override =
+                    source === latest && previous?.role === "user"
+                      ? source.result?.search_anyway
+                      : undefined;
+                  const offTopic =
+                    source === latest &&
+                    source.result?.status === "rejected" &&
+                    source.text === "請描述你想找的公開資料集。";
+                  const hasEarlierResults = messages
+                    .slice(0, position)
+                    .some((m) => m.result?.search);
+                  const nextResult = messages
+                    .slice(position + 1)
+                    .find((m) => m.result?.search);
+                  const needsInput =
+                    source.result?.status === "clarification_required";
+                  const count = source.result?.search
+                    ? resultCount(source.result.search)
+                    : null;
+                  return (
+                    <Fragment key={source.id}>
+                      <div
+                        data-message-id={source.id}
+                        className={`message ${source.role}${needsInput ? " state-notice clarification" : ""}`}
+                      >
+                        {source.expandedResults && (
+                          <p className="transcript-action">已顯示更多結果</p>
+                        )}
+                        {source.text && (
+                          <div className="message-label">
+                            {source.role === "user"
+                              ? "你的搜尋"
+                              : "depositar AI"}
+                          </div>
+                        )}
+                        {source.text && (
+                          <p className="message-text">{source.text}</p>
+                        )}
+                        {source.stopped && (
+                          <p className="transcript-action">已停止等待</p>
+                        )}
+                        {source.result && (
+                          <TurnNotice
+                            result={source.result}
+                            hasEarlierResults={hasEarlierResults}
                           />
-                          {source?.stopped && (
-                            <p className="transcript-action">已停止等待</p>
-                          )}
-                          {source?.result && (
-                            <TurnNotice
-                              result={source.result}
-                              hasEarlierResults={hasEarlierResults}
-                            />
-                          )}
-                          {(offTopic || override) && (
-                            <div className="notice-actions">
-                              {offTopic && (
-                                <button
-                                  type="button"
-                                  className="primary-action"
-                                  disabled={composerDisabled}
-                                  onClick={() => fillQuery(examples[0].query)}
-                                >
-                                  輸入資料集主題
-                                </button>
-                              )}
-                              {override && (
-                                <button
-                                  type="button"
-                                  className="search-anyway"
-                                  disabled={composerDisabled || isTraceBusy}
-                                  onClick={() =>
-                                    void searchAnyway(previous.text, override)
-                                  }
-                                >
-                                  仍要搜尋「{shortQuery(previous.text)}」
-                                </button>
-                              )}
-                            </div>
-                          )}
-                          <FeedbackProvider report={source?.reportInteraction}>
-                            {source?.result?.search &&
-                            source.id !== latestResultId &&
-                            !nextResult?.expandedResults ? (
-                              <details
-                                className="previous-results"
-                                onToggle={(event) => {
-                                  const { open } = event.currentTarget;
-                                  setOpenResults((previous) => {
-                                    const next = new Set(previous);
-                                    if (open) next.add(source.id);
-                                    else next.delete(source.id);
-                                    return next;
-                                  });
-                                }}
+                        )}
+                        {(offTopic || override) && (
+                          <div className="notice-actions">
+                            {offTopic && (
+                              <button
+                                type="button"
+                                className="primary-action"
+                                disabled={composerDisabled}
+                                onClick={() => fillQuery(examples[0].query)}
                               >
-                                <summary>
-                                  查看這次的結果（{count?.count} {count?.label}
-                                  ）
-                                </summary>
-                                <Results
-                                  result={source.result}
-                                  report={source.reportInteraction}
-                                  anchor={source.id}
-                                  overview={source.overview}
-                                  showOverviewNote={
-                                    source.id === latestOverviewId
-                                  }
-                                />
-                              </details>
-                            ) : source?.result &&
-                              source.id === latestResultId ? (
+                                輸入資料集主題
+                              </button>
+                            )}
+                            {override && (
+                              <button
+                                type="button"
+                                className="search-anyway"
+                                disabled={composerDisabled || isTraceBusy}
+                                onClick={() =>
+                                  void searchAnyway(previous.text, override)
+                                }
+                              >
+                                仍要搜尋「{shortQuery(previous.text)}」
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        <FeedbackProvider report={source.reportInteraction}>
+                          {source.result?.search &&
+                          source.id !== latestResultId &&
+                          !nextResult?.expandedResults ? (
+                            <details
+                              className="previous-results"
+                              onToggle={(event) => {
+                                const { open } = event.currentTarget;
+                                setOpenResults((previous) => {
+                                  const next = new Set(previous);
+                                  if (open) next.add(source.id);
+                                  else next.delete(source.id);
+                                  return next;
+                                });
+                              }}
+                            >
+                              <summary>
+                                查看這次的結果（{count?.count} {count?.label}）
+                              </summary>
                               <Results
                                 result={source.result}
                                 report={source.reportInteraction}
-                                exportSnapshot={source.exportSnapshot ?? null}
-                                canExportSnapshot={canExportSnapshot}
                                 anchor={source.id}
                                 overview={source.overview}
                                 showOverviewNote={
                                   source.id === latestOverviewId
                                 }
-                                disabled={composerDisabled}
-                                onRelax={() =>
-                                  fillQuery(source.result!.state.topic)
-                                }
-                                onRetryOverview={() => retryOverview(source.id)}
-                                conditionEditor={
-                                  conditionTurn?.conditionTools &&
-                                  conditionTurn.result
-                                    ? {
-                                        state: conditionTurn.result.state,
-                                        tools: conditionTurn.conditionTools,
-                                        disabled: composerDisabled,
-                                        notice: showConditionAccess
-                                          ? accessNotice
-                                          : undefined,
-                                        onEdit: (edit, label) => {
-                                          restoreConditions.current = true;
-                                          return editConditions(edit, label);
-                                        },
-                                      }
-                                    : undefined
-                                }
-                                showMore={
-                                  source.id === conditionTurn?.id &&
-                                  source.result.status === "ok" &&
-                                  source.requestedTopK ===
-                                    DEFAULT_RESULT_LIMIT &&
-                                  source.result.search?.cards.length ===
-                                    DEFAULT_RESULT_LIMIT
-                                }
                               />
-                            ) : (
-                              <AnswerFeedback />
-                            )}
-                          </FeedbackProvider>
-                        </MessagePrimitive.Root>
-                        {source === latest &&
-                          message.role === "user" &&
-                          progress}
-                      </>
-                    );
-                  }}
-                </ThreadPrimitive.Messages>
+                            </details>
+                          ) : source.result && source.id === latestResultId ? (
+                            <Results
+                              result={source.result}
+                              report={source.reportInteraction}
+                              exportSnapshot={source.exportSnapshot ?? null}
+                              canExportSnapshot={canExportSnapshot}
+                              anchor={source.id}
+                              overview={source.overview}
+                              showOverviewNote={source.id === latestOverviewId}
+                              disabled={composerDisabled}
+                              onRelax={() =>
+                                fillQuery(source.result!.state.topic)
+                              }
+                              onRetryOverview={() => retryOverview(source.id)}
+                              conditionEditor={
+                                conditionTurn?.conditionTools &&
+                                conditionTurn.result
+                                  ? {
+                                      state: conditionTurn.result.state,
+                                      tools: conditionTurn.conditionTools,
+                                      disabled: composerDisabled,
+                                      notice: showConditionAccess
+                                        ? accessNotice
+                                        : undefined,
+                                      onEdit: (edit, label) => {
+                                        restoreConditions.current = true;
+                                        return editConditions(edit, label);
+                                      },
+                                    }
+                                  : undefined
+                              }
+                              showMore={
+                                source.id === conditionTurn?.id &&
+                                source.result.status === "ok" &&
+                                source.requestedTopK === DEFAULT_RESULT_LIMIT &&
+                                source.result.search?.cards.length ===
+                                  DEFAULT_RESULT_LIMIT
+                              }
+                            />
+                          ) : (
+                            <AnswerFeedback />
+                          )}
+                        </FeedbackProvider>
+                      </div>
+                      {source === latest && source.role === "user" && progress}
+                    </Fragment>
+                  );
+                })}
                 {latest?.role !== "user" && progress}
               </div>
               {!showHelp && !showConditionAccess && accessNotice}
@@ -599,10 +601,10 @@ function SearchApp() {
                       <button
                         onClick={() => {
                           if (
-                            runtime.thread.composer.getState().text ===
+                            (composer.current?.getText() ?? "") ===
                             maintenanceDraftText
                           )
-                            runtime.thread.composer.setText("");
+                            composer.current?.setText("");
                           void retry();
                         }}
                         disabled={
@@ -618,11 +620,15 @@ function SearchApp() {
                   </div>
                 </div>
               )}
-              <ThreadPrimitive.ViewportFooter className="composer-area">
+              <div className="composer-area">
                 <SearchComposer
-                  inputRef={composer}
+                  control={composer}
                   disabled={composerDisabled}
                   placeholder={hasConversation ? "繼續追問…" : "想研究什麼？"}
+                  onSubmit={(text, fromInput) => {
+                    submittedFromInput.current = fromInput;
+                    void submit(text);
+                  }}
                 />
                 <div className="map-controls">
                   <button
@@ -672,7 +678,7 @@ function SearchApp() {
                     />
                   </Suspense>
                 )}
-              </ThreadPrimitive.ViewportFooter>
+              </div>
               {!hasConversation && (
                 <section className="examples" aria-label="搜尋主題">
                   {examples.map((example) => (
@@ -688,8 +694,8 @@ function SearchApp() {
                   ))}
                 </section>
               )}
-            </ThreadPrimitive.Viewport>
-          </ThreadPrimitive.Root>
+            </div>
+          </div>
         </main>
       </div>
       {showHelp && (
@@ -700,7 +706,7 @@ function SearchApp() {
           focusDestination={focusDestination}
         />
       )}
-    </AssistantRuntimeProvider>
+    </>
   );
 }
 

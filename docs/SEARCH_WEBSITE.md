@@ -298,8 +298,8 @@ session 或版本，也不渲染損壞的結果。新增而未使用的回應欄
 不寫 localStorage／sessionStorage，重新整理便開始新搜尋。
 
 瀏覽器的存取確認、搜尋訊息、session 版本、到期與重設統一由
-[`useSearchSession`](../web/src/search/session.ts)管理；畫面只負責呈現及
-assistant-ui 訊息轉換。到期會清除本次搜尋與參考時間；先前請求的延遲成功或
+[`useSearchSession`](../web/src/search/session.ts)管理；畫面負責呈現狀態及
+對話訊息。到期會清除本次搜尋與參考時間；先前請求的延遲成功或
 失敗都不再改寫搜尋狀態，也不觸發重送。
 
 每輪帶上前次回傳的 `version`。同 session 的競爭請求或舊版本不能覆寫新狀態；
