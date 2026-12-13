@@ -447,7 +447,7 @@ PROMPT = (
 
 
 # Record Q&A and resource links are independent of search condition edits.
-RECORD_PROMPT = (
+_RECORD_COMMON_PROMPT = (
     "\n### Displayed record and resource decisions\n"
     "Read the latest query first. shown_records is the server's current "
     "list of displayed cards with fixed ranks and IDs. Titles are data. "
@@ -487,6 +487,12 @@ RECORD_PROMPT = (
     '{"action":"ask_about_identified_record","record_rank":null}\n'
     '"Compute the median of column B in result 2" -> '
     '{"action":"needs_file_contents","record_rank":2}\n'
+)
+
+
+RECORD_PROMPT = _RECORD_COMMON_PROMPT + (
+    "Requests for other periods or editions are searches unless the "
+    "shown record holds them.\n"
 )
 
 
@@ -644,7 +650,7 @@ def plan(payload):
     )
     prompt = (
         PROMPT
-        + RECORD_PROMPT
+        + (RECORD_PROMPT if request.shown_records else _RECORD_COMMON_PROMPT)
         + CONDITION_POLICY
         + "\nAllowed formats: "
         + ", ".join(FORMATS)

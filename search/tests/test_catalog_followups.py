@@ -3,6 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from search.api.conversation import engine
 from search.api.conversation.catalog_answers import (
     filename_version,
     resource_links,
@@ -76,7 +77,7 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         bundle = self.start_patch(
             "search.api.conversation.catalog_answers.sealed_bundle"
         )
-        bundle.return_value = SimpleNamespace(
+        self.bundle = bundle.return_value = SimpleNamespace(
             documents=self.docs,
             condition_metadata={
                 row["dataset_id"]: {"title": row["title"]} for row in self.docs
@@ -126,10 +127,10 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([], reply.catalog_sources)
 
     async def turn(
-        self, query, rank=1, *, ids=IDS[:1], action=None, **context
+        self, query, rank=1, *, ids=IDS[:1], action=None, plan=None, **context
     ):
         self.backend.calls.clear()
-        self.backend.plan = {
+        self.backend.plan = plan or {
             "action": action or "ask_about_identified_record",
             "record_rank": rank,
         }
@@ -157,6 +158,138 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
 
     def assert_calls(self, *names):
         self.assertEqual(list(names), [op for op, *_ in self.backend.calls])
+
+    async def adjacent_turn(self, query, period=None, **kwargs):
+        if period is not None:
+            self.bundle.condition_metadata[IDS[0]]["temporal"] = {
+                "start": period,
+                "end": period,
+            }
+        with patch.object(engine, "sealed_bundle", return_value=self.bundle):
+            return await self.turn(query, **kwargs)
+
+    async def test_adjacent_period_cites_the_verified_filename(self):
+        reply = await self.adjacent_turn("這份的前一期是哪個檔案？", "2024-03")
+        self.assertEqual("catalog_metadata", reply.reason)
+        self.assertIsNone(reply.search)
+        self.assertEqual(
+            ["航拍_2024-02_整理.pdf"],
+            [link.name for link in reply.catalog_sources],
+        )
+        self.assertIn("2024-02", reply.message)
+        self.assert_calls("scope", "conversation_plan")
+
+    async def test_adjacent_edition_cites_the_verified_tag(self):
+        self.metadata[IDS[0]]["resources"] = (
+            resource(3, "survey_v2.pdf", "PDF"),
+            resource(4, "survey_v3.pdf", "PDF"),
+        )
+        reply = await self.adjacent_turn("Which file is the previous edition?")
+        self.assertEqual("catalog_metadata", reply.reason)
+        self.assertEqual(
+            ["survey_v2.pdf"], [link.name for link in reply.catalog_sources]
+        )
+        self.assertIn("Filename version", reply.message)
+        self.assert_calls("scope", "conversation_plan")
+
+    async def test_adjacent_year_cites_verified_resource_coverage(self):
+        self.metadata[IDS[0]]["resources"] = (
+            resource(
+                3, "Wetland survey.pdf", "PDF", description="Coverage: 2023"
+            ),
+            resource(
+                4, "Station locations.csv", "CSV", last_modified="2023-01-01"
+            ),
+        )
+        reply = await self.adjacent_turn(
+            "Does this hold the previous year?", "2024"
+        )
+        self.assertEqual("catalog_metadata", reply.reason)
+        self.assertEqual(
+            ["Wetland survey.pdf"],
+            [link.name for link in reply.catalog_sources],
+        )
+        self.assertIn("Coverage: 2023", reply.message)
+        self.assert_calls("scope", "conversation_plan")
+
+    async def test_missing_adjacent_period_searches_by_record_and_cadence(
+        self,
+    ):
+        reply = await self.adjacent_turn(
+            "把下一期找出來。", "2024-03", plan=PLAN
+        )
+        self.assertEqual("ok", reply.status)
+        self.assertEqual("new_search", reply.plan.action)
+        self.assertEqual(self.docs[0]["title"], reply.state.topic)
+        self.assertEqual(
+            ("2024-04", "2024-04"),
+            (reply.state.time.start, reply.state.time.end),
+        )
+        self.assertEqual(
+            ["目前顯示的資料集沒有該期資源，已搜尋其他資料集。"], reply.notices
+        )
+        payload = next(
+            payload
+            for op, payload, _ in self.backend.calls
+            if op == "retrieve"
+        )
+        self.assertEqual(self.docs[0]["title"], payload["query"])
+        self.assertEqual(
+            {"start": "2024-04-01", "end": "2024-04-30"},
+            payload["conditions"]["time"],
+        )
+        self.assertIn(IDS[0], payload["withdrawn"])
+        self.assertNotIn(
+            IDS[0], [card.dataset_id for card in reply.search.cards]
+        )
+
+    async def test_adjacent_period_without_cadence_uses_one_year(self):
+        self.metadata[IDS[0]]["resources"] = ()
+        reply = await self.adjacent_turn(
+            "Find the next period for this record.", "2024-01-17"
+        )
+        self.assertEqual("ok", reply.status)
+        self.assertEqual("2025-01-17", reply.state.time.start)
+        self.assertEqual("2025-01-17", reply.state.time.end)
+        self.assertIn("Other datasets were searched.", reply.notices[0])
+
+    async def test_independent_period_search_keeps_its_new_topic(self):
+        topic = "花粉監測"
+        reply = await self.adjacent_turn(
+            f"找下一期的{topic}資料集。",
+            "2024-03",
+            plan={**PLAN, "topic": topic},
+        )
+        self.assertEqual("ok", reply.status)
+        self.assertEqual(topic, reply.state.topic)
+        self.assertFalse(
+            any("已搜尋其他資料集" in row for row in reply.notices)
+        )
+
+    async def test_adjacent_period_without_verified_dates_asks_once(self):
+        self.metadata[IDS[0]]["resources"] = (
+            resource(3, "Wetland survey", "CSV", created="2023-03-20"),
+        )
+        reply = await self.adjacent_turn(
+            "Which file is from the previous period?"
+        )
+        self.assertEqual("clarification_required", reply.status)
+        self.assertEqual("ambiguous_time", reply.reason)
+        self.assertEqual("Which period should I search for?", reply.message)
+        self.assertIsNone(reply.search)
+        self.assert_calls("scope", "conversation_plan")
+
+    async def test_adjacent_period_displays_unlinked_catalog_evidence(self):
+        self.docs[0]["notes"] = self.docs[0]["title"]
+        self.resources[IDS[0]][2]["url"] = ""
+        self.metadata[IDS[0]]["remarks"] = "樣站每月校正後彙整。"
+        reply = await self.adjacent_turn("這份的前一期是哪個檔案？", "2024-03")
+        self.assertEqual("catalog_metadata", reply.reason)
+        self.assertIn("摘自資料集備註 — 樣站每月校正後彙整。", reply.message)
+        self.assertIn(
+            "航拍_2024-02_整理.pdf · 此目錄未提供檔案連結", reply.message
+        )
+        self.assertEqual([], reply.catalog_sources)
 
     async def test_planner_routes_paraphrases_and_answer_cites_exact_fields(
         self,

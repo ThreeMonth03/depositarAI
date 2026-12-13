@@ -436,6 +436,45 @@ class DecisionTests(unittest.TestCase):
                     result["state"]["time"],
                 )
 
+    def test_adjacent_comparison_reuses_both_verified_card_periods(self):
+        bundle = scene_fixture()
+        query = "把第一筆與上期的觀測一起對照。"
+        self.fixture.backend.plan = {
+            "action": "ask_about_identified_record",
+            "record_rank": 2,
+        }
+        with (
+            patch.object(engine, "sealed_bundle", return_value=bundle),
+            patch.object(
+                engine.catalog_answers, "sealed_bundle", return_value=bundle
+            ),
+            patch.object(
+                engine.catalog_answers,
+                "catalog_display_metadata",
+                return_value={
+                    key: {"resources": ()} for key in bundle.condition_metadata
+                },
+            ),
+        ):
+            result = self.fixture.turn(
+                query=query,
+                state={"topic": bundle.condition_metadata[LATER]["title"]},
+                previous_search={"query": "Landsat scene"},
+                previous_dataset_ids=[LATER, EARLIER],
+            ).json()
+        self.assertEqual("ok", result["status"], result)
+        self.assertIsNone(result["state"]["time"])
+        cards = result["search"]["cards"]
+        self.assertEqual(
+            [LATER, EARLIER], [card["dataset_id"] for card in cards]
+        )
+        self.assertEqual(
+            ["2015-01-23", "2015-01-07"],
+            [card["temporal_coverage"]["start"] for card in cards],
+        )
+        self.assertEqual(2, result["comparison_visible_count"])
+        self.assertIn("已搜尋其他資料集", result["notices"][0])
+
     def test_shown_record_without_context_fields_leaves_search_available(
         self,
     ):

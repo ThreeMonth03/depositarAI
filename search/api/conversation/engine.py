@@ -32,6 +32,8 @@ from ..shared.catalog import sealed_bundle, withdrawals
 from . import catalog_answers, cues, periods, places
 from .decisions import (
     ConditionDecisions,
+    PeriodSelection,
+    PeriodSide,
     PlaceAnchor,
     STATE_FIELD_IDS,
     check_decision,
@@ -3788,6 +3790,46 @@ def _closed_search_edit(request):
     )
 
 
+def _is_shown_period_request(question, planning, output, decision):
+    if cues.requests_file_rows(question):
+        return False
+    return (
+        decision is not None
+        or isinstance(output, dict)
+        and output.get("period_selection") is not None
+        or periods.refers_to_shown(question, planning.shown_records)
+    )
+
+
+def _adjacent_search(
+    record, anchor, target, offset, comparison, request, english
+):
+    side = PeriodSide(position=record.rank, offset=offset)
+    sides = (
+        [PeriodSide(position=record.rank, offset=0), side]
+        if comparison
+        else [side]
+    )
+    selection = PeriodSelection(text=request.query[:256], sides=sides)
+    plan = TurnPlan(
+        action="new_search",
+        topic=periods.period_topic(record.title, anchor),
+        time_op="set",
+        time=target,
+        formats="clear",
+        extensions="clear",
+        reason="none",
+        period_selection=selection,
+    )
+    notice = (
+        "The displayed dataset has no resource for that period. "
+        "Other datasets were searched."
+        if english
+        else "目前顯示的資料集沒有該期資源，已搜尋其他資料集。"
+    )
+    return plan, (), None, (notice,), None
+
+
 def _catalog_file_contents(decision, response):
     return response(
         "rejected",
@@ -4373,19 +4415,115 @@ class ConversationEngine:
         output = await call(
             "conversation_plan", planning.model_dump(), PLAN_TIMEOUT_S
         )
-        if isinstance(output, dict) and output.get("action") in {
-            "ask_about_identified_record",
-            "needs_file_contents",
-        }:
-            decision = CatalogTurnPlan.model_validate(output)
-            return await self._catalog_answer(
-                request, decision, records, call, response
-            )
         return (
             output,
             admitted,
             planning,
             asyncio.get_running_loop().time() - started,
+        )
+
+    async def _route_shown_record(self, request, preplanned, call, response):
+        output, _, planning, _ = preplanned
+        action = output.get("action") if isinstance(output, dict) else None
+        decision = (
+            CatalogTurnPlan.model_validate(output)
+            if action in {"ask_about_identified_record", "needs_file_contents"}
+            else None
+        )
+        question = (
+            f"{request.record_question}\n{request.query}"
+            if request.record_question
+            and decision
+            and decision.continue_record_question
+            else request.query
+        )
+        if (
+            (adjacent := periods.adjacent_request(question))
+            and action != "reject"
+            and _is_shown_period_request(question, planning, output, decision)
+        ):
+            record = periods.adjacent_record(
+                question,
+                planning.shown_records,
+                planning.focused_record_rank,
+                decision.record_rank if decision else None,
+                request.state.topic,
+            )
+            if record is not None:
+                return await self._adjacent_record(
+                    request, record, question, adjacent, response
+                )
+            if planning.shown_records:
+                return _catalog_reference(
+                    request,
+                    CatalogTurnPlan(
+                        action="ask_about_identified_record", record_rank=None
+                    ),
+                    response,
+                )
+        if decision is not None:
+            return await self._catalog_answer(
+                request, decision, planning.shown_records, call, response
+            )
+        return None
+
+    async def _adjacent_record(
+        self, request, record, question, adjacent, response
+    ):
+        decision = CatalogTurnPlan(
+            action="ask_about_identified_record", record_rank=record.rank
+        )
+        try:
+            evidence = await asyncio.to_thread(
+                catalog_answers.evidence,
+                self.settings,
+                record.dataset_id,
+                question,
+            )
+            metadata = await _catalog_evidence(
+                self.settings, request.previous_dataset_ids
+            )
+        except (BundleError, EligibilityError, OSError):
+            evidence = None
+        if evidence is None or record.dataset_id not in metadata:
+            return _catalog_reference(request, decision, response)
+        _, _, _, resources = evidence
+        offset, unit, comparison = adjacent
+        anchor, target, matching = periods.adjacent_period(
+            question,
+            resources,
+            metadata[record.dataset_id],
+            metadata.values(),
+            offset,
+            unit,
+        )
+        if not catalog_answers.still_eligible(
+            self.settings, record.dataset_id
+        ):
+            return _catalog_reference(request, decision, response)
+        english = needs_translation(question)
+        if matching:
+            text, links = catalog_answers.render_period_answer(
+                evidence, matching, english
+            )
+            return response(
+                "ok",
+                text,
+                reason="catalog_metadata",
+                plan=decision,
+                catalog_record_id=record.dataset_id,
+                catalog_sources=links,
+            )
+        if target is None:
+            return response(
+                "clarification_required",
+                "Which period should I search for?"
+                if english
+                else "你想查哪一段期間？",
+                reason="ambiguous_time",
+            )
+        return _adjacent_search(
+            record, anchor, target, offset, comparison, request, english
         )
 
     async def _prepare_turn(
@@ -4402,6 +4540,12 @@ class ConversationEngine:
             preplanned = await self._plan_shown_record(request, call, response)
             if isinstance(preplanned, TurnResponse):
                 return preplanned
+            if preplanned is not None:
+                routed = await self._route_shown_record(
+                    _resumable(request), preplanned, call, response
+                )
+                if routed is not None:
+                    return routed
             return await self._prepare_search(
                 request,
                 request_id,
@@ -4506,6 +4650,9 @@ class ConversationEngine:
     async def _search_periods(
         self, plan, state, request, request_id, response, notices
     ):
+        anchored = plan.time is not None and plan.action == "new_search"
+        if anchored and len(plan.period_selection.sides) == 1:
+            return None
         bundle = await asyncio.to_thread(sealed_bundle, self.settings)
         excluded = withdrawals(self.settings).ids
         selected = await asyncio.to_thread(
@@ -4515,6 +4662,11 @@ class ConversationEngine:
             bundle.condition_metadata,
             excluded,
         )
+        if anchored:
+            if not selected or selected[1][1].compile() != plan.time.compile():
+                return None
+            plan = without_time(plan)
+            state = state.model_copy(update={"time": None})
         if not selected:
             return response(
                 "clarification_required",
@@ -4541,6 +4693,8 @@ class ConversationEngine:
             else None,
         )
         if search is None:
+            if anchored:
+                return None
             return response(
                 "clarification_required",
                 "指定的期別無法與目前的篩選同時套用。要調整哪一項？",
@@ -4794,10 +4948,15 @@ class ConversationEngine:
         request_deadline,
         capture_replay,
     ):
+        omit_dataset = None
         if plan.period_selection:
-            return await self._search_periods(
+            selection = await self._search_periods(
                 plan, state, request, request_id, response, notices
             )
+            if selection is not None:
+                return selection
+            position = plan.period_selection.sides[0].position
+            omit_dataset = request.previous_dataset_ids[position - 1]
         retrieval_text = (
             request.previous_search
             if followup
@@ -4814,6 +4973,7 @@ class ConversationEngine:
             session,
             capture_replay=capture_replay,
             request_deadline=request_deadline,
+            omit_dataset=omit_dataset,
             literal_query=getattr(request, "query", None),
             exclude_version=cues.version_exclusion(
                 getattr(request, "query", "")

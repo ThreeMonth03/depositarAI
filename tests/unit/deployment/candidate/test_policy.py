@@ -268,7 +268,8 @@ class SharedRequestPolicyTests(unittest.TestCase):
 
     @unittest.skipUnless((ROOT / ".git").exists(), "requires source history")
     def test_fixed_final_channel_framing_pairs_with_legacy_planner(self):
-        self.load_revision(self.baseline, "583d45c0")
+        # Compare planners on the same model-slot and reranker policies.
+        self.load_revision(self.baseline, "2751e795")
         self.assertEqual("compatible", self.invoke()["status"])
 
     def test_final_channel_framing_rejects_request_drift(self):
