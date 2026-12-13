@@ -1,3 +1,5 @@
+import { localize } from "./locale";
+import type { LocalizedText } from "./locale";
 import { isMapArea } from "./map-area";
 
 // conditions-v1: a dataset-level format group, or null for no format filter.
@@ -58,15 +60,23 @@ export type ResourceContext = {
   excerpt: string;
 };
 export type InferredLanguage = "zho" | "eng";
-export const summaryLabels = {
-  remarks: "摘自資料集備註",
-  process_step: "摘自處理步驟",
-  resource_description: "摘自資源說明",
-  archived_extract: "摘自檔案內容",
-} as const;
+const summarySources = [
+  "remarks",
+  "process_step",
+  "resource_description",
+  "archived_extract",
+] as const;
+type SummarySource = (typeof summarySources)[number];
+
+function isSummarySource(value: unknown): value is SummarySource {
+  return (
+    typeof value === "string" &&
+    (summarySources as readonly string[]).includes(value)
+  );
+}
 
 type CardPresentation = {
-  summary?: { source: keyof typeof summaryLabels; text: string };
+  summary?: { source: SummarySource; text: string };
   filename_years?: number[];
   missing_links?: string[];
   duplicate_key?: string;
@@ -440,7 +450,7 @@ function cardPresentation(value: unknown): boolean {
     (summary === undefined ||
       (record(summary) &&
         typeof summary.source === "string" &&
-        Object.hasOwn(summaryLabels, summary.source) &&
+        isSummarySource(summary.source) &&
         boundedText(summary.text, 320) &&
         !!summary.text)) &&
     (filename_years === undefined ||
@@ -897,16 +907,17 @@ export function isPublicEntryMaintenance(error: unknown): boolean {
   );
 }
 
-export function maintenanceMessage(error: unknown): string {
+export function maintenanceMessage(error: unknown): LocalizedText {
   const until = error instanceof ApiError ? error.maintenanceUntil : undefined;
-  if (until === undefined || until <= Date.now())
-    return "搜尋服務維護中，請稍後再試。";
-  const time = new Intl.DateTimeFormat("zh-TW", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(until);
-  return `搜尋服務維護中，預計 ${time} 恢復。`;
+  return (m, locale) => {
+    if (until === undefined || until <= Date.now()) return m.maintenance;
+    const time = new Intl.DateTimeFormat(locale, {
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(until);
+    return m.maintenanceUntil(time);
+  };
 }
 
 export function isVerificationRequired(error: unknown): boolean {
@@ -919,27 +930,21 @@ export function isVerificationRequired(error: unknown): boolean {
 
 export type SearchErrorPolicy = {
   recovery: "reset" | "retry";
-  message: string;
+  message: LocalizedText;
 };
-
-function retryHint(seconds: number | undefined): string {
-  if (seconds === undefined) return "";
-  if (seconds < 60) return `請約 ${Math.ceil(seconds)} 秒後再試。`;
-  if (seconds < 3600) return `請約 ${Math.ceil(seconds / 60)} 分鐘後再試。`;
-  return `請約 ${Math.ceil(seconds / 3600)} 小時後再試。`;
-}
 
 function anonymousQuotaMessage(
   code: string,
   windowSeconds: number | null,
-): string | undefined {
-  const period = windowSeconds === 3600 ? "本小時" : "目前時段";
-  return {
-    guest_quota_exceeded: `${period}的搜尋次數已用完，`,
-    pool_quota_exceeded:
-      "你所在網路共用的搜尋次數已用完，同一網路（例如同一學校或公司）的訪客共用這個額度。",
-    global_quota_exceeded: "目前全站的搜尋次數已用完，所有訪客共用這個上限。",
-  }[code];
+): LocalizedText | undefined {
+  switch (code) {
+    case "guest_quota_exceeded":
+      return (m) => m.guestQuota(windowSeconds === 3600);
+    case "pool_quota_exceeded":
+      return (m) => m.networkQuota;
+    case "global_quota_exceeded":
+      return (m) => m.siteQuota;
+  }
 }
 
 // Recovery describes the user's next step once any automatic retries ended.
@@ -951,12 +956,12 @@ export function classifySearchError(
     if (isAttemptCapacity(error))
       return {
         recovery: "retry",
-        message: "本輪的自動重試紀錄已滿。你可以手動重試這次搜尋。",
+        message: (m) => m.retryTrackingExhausted,
       };
     if (isVerificationRequired(error))
       return {
         recovery: "retry",
-        message: "無法完成瀏覽器驗證，請稍後再試。",
+        message: (m) => m.verificationRetryLater,
       };
 
     const anonymousMessage = anonymousQuotaMessage(
@@ -966,9 +971,11 @@ export function classifySearchError(
     if (error.status === 429 && anonymousMessage)
       return {
         recovery: "retry",
-        message:
-          anonymousMessage +
-          (retryHint(error.retryAfterSeconds) || "請稍後再試。"),
+        message: (m, locale) =>
+          localize(anonymousMessage, m, locale) +
+          (error.retryAfterSeconds === undefined
+            ? m.retryLaterSuffix
+            : m.retryHint(error.retryAfterSeconds)),
       };
     switch (error.status) {
       case 401:
@@ -976,51 +983,48 @@ export function classifySearchError(
       case 410:
         return {
           recovery: "reset",
-          message: "搜尋已到期或狀態不同步，請開始新搜尋。",
+          message: (m) => m.searchOutOfSync,
         };
       case 429:
         if (error.code === "quota_exceeded")
           return {
             recovery: "retry",
-            message:
-              "目前 AI 搜尋額度已用完，請稍後再試。你仍可探索 depositar 的公開資料。" +
-              retryHint(error.retryAfterSeconds),
+            message: (m) =>
+              m.searchQuota + m.retryHint(error.retryAfterSeconds),
           };
         if (error.code === "session_capacity")
           return {
             recovery: "retry",
-            message: "目前搜尋連線已滿，請稍後再試。",
+            message: (m) => m.searchCapacity,
           };
         if (error.code === "rate_limited")
           return {
             recovery: "retry",
-            message:
-              "送出搜尋的頻率較高，請稍候再試。" +
-              retryHint(error.retryAfterSeconds),
+            message: (m) => m.rateLimit + m.retryHint(error.retryAfterSeconds),
           };
         return {
           recovery: "retry",
-          message: "服務正在處理其他搜尋。這次沒有修改條件，請稍後再送出。",
+          message: (m) => m.searchBusy,
         };
       case 422:
         if (error.code === "invalid_search_anyway")
           return {
             recovery: "retry",
-            message: "這次的「仍要搜尋」已失效，請重新輸入搜尋。",
+            message: (m) => m.searchAnywayExpired,
           };
         if (error.code === "invalid_condition_id")
           return {
             recovery: "reset",
-            message: "條件已變更或失效，請開始新搜尋。",
+            message: (m) => m.conditionExpired,
           };
         if (error.code === "invalid_condition_edit")
           return {
             recovery: "retry",
-            message: "無法套用這組條件。請重新選擇年份或格式。",
+            message: (m) => m.invalidCondition,
           };
         return {
           recovery: "retry",
-          message: "輸入格式無法處理，請調整問題後再試。",
+          message: (m) => m.invalidQuery,
         };
       case 502:
       case 503:
@@ -1033,18 +1037,17 @@ export function classifySearchError(
         if (error.code === "session_store_unavailable")
           return {
             recovery: "reset",
-            message:
-              "搜尋對話暫時無法確認。請在服務恢復後開始新搜尋。原有對話暫時保留。",
+            message: (m) => m.sessionStoreUnavailable,
           };
         return {
           recovery: "retry",
-          message: "暫時無法完成搜尋。條件未修改，請稍後再試。",
+          message: (m) => m.searchUnavailable,
         };
     }
   }
   return {
     recovery: "reset",
-    message: "連線中斷，無法確認本輪狀態。請開始新搜尋，避免沿用錯誤條件。",
+    message: (m) => m.searchDisconnected,
   };
 }
 

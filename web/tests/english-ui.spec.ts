@@ -1,0 +1,636 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import type { CatalogField, SearchConditions } from "../src/api";
+import { anonymousAccess } from "./access-fixture";
+import {
+  advance,
+  conditions,
+  englishScreenshots,
+  fixture,
+  longPublishers,
+  reply,
+  response,
+  results,
+  sampleCards,
+  search,
+} from "./english-fixture";
+
+test.use({ locale: "en-US", timezoneId: "Asia/Taipei" });
+
+const viewports = {
+  desktop: { width: 1440, height: 900 },
+  mobile: { width: 390, height: 844 },
+};
+const schemes = ["light", "dark"] as const;
+const banner = (page: Page) => page.getByRole("banner");
+const toolbar = (page: Page) =>
+  page.getByRole("group", { name: "Edit search filters" });
+const latest = (page: Page) => page.locator(".results").last();
+
+async function showFilters(page: Page) {
+  const toggle = toolbar(page).getByRole("button", { name: /^More filters/ });
+  if (
+    (await toggle.isVisible()) &&
+    (await toggle.getAttribute("aria-expanded")) === "false"
+  )
+    await toggle.click();
+}
+
+async function openFilter(page: Page, name: string) {
+  await showFilters(page);
+  await toolbar(page).getByRole("button", { name, exact: true }).click();
+  const editor = toolbar(page).getByRole("form");
+  await expect(editor).toBeVisible();
+  return editor;
+}
+
+const maintenance = {
+  status: 503,
+  headers: { "Retry-After": "Thu, 01 Jan 2099 04:30:00 GMT" },
+  json: { error: { code: "public_entry_maintenance" } },
+};
+const challenge = {
+  status: 403,
+  json: { error: { code: "challenge_required" } },
+};
+const facets = {
+  data_type: [{ value: "Observations", count: 5 }],
+  language: [
+    { value: "eng", count: 4 },
+    { value: "zho", count: 1 },
+  ],
+  publisher: [{ value: "River Monitoring Center", count: 5 }],
+};
+
+for (const [device, viewport] of Object.entries(viewports)) {
+  for (const scheme of schemes) {
+    test.describe(`English ${device} ${scheme}`, () => {
+      test.use({ viewport, colorScheme: scheme, reducedMotion: "reduce" });
+
+      test("home, header consent, example draft, and Help", async ({
+        page,
+      }) => {
+        const capture = englishScreenshots(page, device, scheme);
+        await fixture(page, (route) => reply(route));
+        await page.goto("/");
+        await expect(advance(page)).toBeEnabled();
+        await capture("home");
+        const trace = banner(page).locator(".trace-choice > summary");
+        await expect(trace).toHaveText("Help improve search");
+        await trace.press("Enter");
+        await expect(
+          page.getByRole("checkbox", { name: /I understand and agree/ }),
+        ).toBeVisible();
+        await capture("header-panel");
+        await capture("search-improvement", banner(page));
+        await trace.press("Escape");
+        const example = page.getByRole("button", {
+          name: /River water quality: use this example/,
+        });
+        await example.press("Enter");
+        await expect(advance(page)).toHaveValue(
+          "Find river water quality observations",
+        );
+        await capture("example-draft");
+        await banner(page)
+          .getByRole("link", { name: "Help", exact: true })
+          .click();
+        await expect(
+          page.getByRole("heading", { name: "Help", exact: true }),
+        ).toBeVisible();
+        await capture("help-pointer");
+        await capture("help-header", banner(page));
+        await capture("help");
+      });
+
+      test("results, details, weaker matches, expansion, and feedback", async ({
+        page,
+      }) => {
+        const capture = englishScreenshots(page, device, scheme);
+        let expanded = false;
+        await fixture(page, (route) => {
+          const { query, edit } = route.request().postDataJSON();
+          if (edit?.op === "repeat") expanded = true;
+          const cardCount = expanded
+            ? 12
+            : query === "More river stations"
+              ? 10
+              : 5;
+          const result = results({ cards: sampleCards(cardCount), facets });
+          result.notices = ["Language filters aren’t applied to this search."];
+          return reply(route, result);
+        });
+        await page.goto("/");
+        await search(page);
+        const first = latest(page).locator(".result-card").first();
+        await expect(first).toBeVisible();
+        await expect(
+          first.getByRole("button", { name: "Mark as not relevant" }),
+        ).toHaveText("Not relevant");
+        await expect(
+          latest(page).getByRole("region", { name: "AI summary" }),
+        ).toContainText("The datasets track");
+        await expect(latest(page).locator(".result-total")).toContainText(
+          "2 highly relevant results",
+        );
+        await expect(latest(page).locator(".result-card:visible")).toHaveCount(
+          2,
+        );
+        await capture("results");
+        await capture("results-header", banner(page));
+        await capture("candidate-descriptions");
+        await capture("description-collapsed");
+        await first
+          .getByRole("button", { name: /Show full description/ })
+          .click();
+        await expect(
+          first.getByRole("button", { name: /Show less/ }),
+        ).toBeVisible();
+        await capture("description-expanded");
+        await first
+          .getByText("The catalog has no links for these files")
+          .click();
+        await latest(page).getByText("About these results").click();
+        await expect(
+          latest(page).getByText(
+            "Language filters aren’t applied to this search.",
+          ),
+        ).toBeVisible();
+        await capture("result-details");
+        await latest(page)
+          .getByRole("button", { name: "Show 3 less relevant results" })
+          .click();
+        await expect(latest(page).locator(".result-card:visible")).toHaveCount(
+          5,
+        );
+        await capture("weaker-matches");
+        const feedback = latest(page).getByRole("group", {
+          name: "Answer feedback",
+        });
+        await capture("feedback");
+        await feedback
+          .getByRole("button", { name: "Helpful", exact: true })
+          .press("Enter");
+        await expect(feedback.getByRole("status")).toHaveText(
+          "Thank you for your feedback",
+        );
+        await capture("feedback-submitted");
+        await search(page, "More river stations");
+        await expect(latest(page).locator(".result-card")).toHaveCount(10);
+        const more = page.getByRole("button", {
+          name: "Show more results",
+          exact: true,
+        });
+        await expect(more).toBeVisible();
+        await capture("show-more");
+        await more.click();
+        await expect(latest(page).locator(".result-card")).toHaveCount(12);
+        await capture("results-expanded");
+      });
+
+      test("clarification, off-topic and safety prompts, and follow-up notice", async ({
+        page,
+      }) => {
+        const capture = englishScreenshots(page, device, scheme);
+        await fixture(page, (route) => {
+          const { query } = route.request().postDataJSON();
+          if (query === "Which dataset?")
+            return reply(
+              route,
+              response(
+                "clarification_required",
+                "Which dataset do you mean? Try adding a name.",
+              ),
+            );
+          if (query === "Suggest a café name")
+            return reply(route, {
+              ...response("rejected", "請描述你想找的公開資料集。"),
+              search_anyway: "a".repeat(64),
+            });
+          if (query === "Restricted example")
+            return reply(
+              route,
+              response(
+                "rejected",
+                "This request was blocked by the safety check.",
+              ),
+            );
+          return reply(route);
+        });
+        await page.goto("/");
+        await search(page);
+        await expect(latest(page)).toBeVisible();
+        await search(page, "Which dataset?");
+        await expect(
+          page.getByText("New filters haven’t been applied.", { exact: true }),
+        ).toBeVisible();
+        await capture("clarification");
+        await search(page, "Suggest a café name");
+        await expect(
+          page.getByRole("button", { name: /Search for .+ anyway/ }),
+        ).toBeVisible();
+        await page
+          .getByRole("button", { name: "Enter a dataset topic" })
+          .press("Enter");
+        await expect(advance(page)).toHaveValue(
+          "Find river water quality observations",
+        );
+        await capture("search-anyway-off-topic");
+        await expect(
+          page.getByText("No new filters were applied.", { exact: true }),
+        ).toBeVisible();
+        await capture("followup-notice");
+        await search(page, "Restricted example");
+        await expect(
+          page.getByText("This request was blocked by the safety check."),
+        ).toBeVisible();
+        await capture("search-anyway-unsafe");
+      });
+
+      test("search progress, reconnecting, and maintenance recovery", async ({
+        page,
+      }) => {
+        const capture = englishScreenshots(page, device, scheme);
+        const hold = Promise.withResolvers<void>();
+        let reconnecting = false;
+        await fixture(page, async (route) => {
+          const { query } = route.request().postDataJSON();
+          if (query === "Find recent observations") await hold.promise;
+          if (query === "Simulate connection loss" && !reconnecting) {
+            reconnecting = true;
+            return route.fulfill({ status: 502 });
+          }
+          if (query === "Simulate maintenance")
+            return route.fulfill(maintenance);
+          return reply(route);
+        });
+        const lookup = Promise.withResolvers<void>();
+        await page.route("**/api/session", async (route) => {
+          if (route.request().method() !== "GET") return route.fallback();
+          await lookup.promise;
+          await route.fallback();
+        });
+        await page.goto("/");
+        await search(page);
+        await expect(latest(page)).toBeVisible();
+        try {
+          await search(page, "Find recent observations");
+          await expect(
+            page.getByRole("button", { name: "Stop waiting" }),
+          ).toBeVisible();
+          await capture("follow-up-wait");
+        } finally {
+          hold.resolve();
+        }
+        await expect(advance(page)).toBeEnabled();
+        try {
+          await search(page, "Simulate connection loss");
+          await expect(
+            page.getByText("Connection lost. Reconnecting…"),
+          ).toBeVisible();
+          await capture("reconnecting");
+        } finally {
+          lookup.resolve();
+        }
+        await expect(advance(page)).toBeEnabled();
+        await search(page, "Simulate maintenance");
+        await expect(
+          page
+            .getByRole("alert")
+            .filter({ hasText: "Search is down for maintenance" }),
+        ).toBeVisible();
+        await capture("error");
+        await capture("maintenance");
+      });
+
+      test("a transient error can recover into keyword-only results", async ({
+        page,
+      }) => {
+        const capture = englishScreenshots(page, device, scheme);
+        let attempts = 0;
+        await fixture(page, (route) =>
+          ++attempts === 1
+            ? route.fulfill({
+                status: 503,
+                json: { error: { code: "upstream_unavailable" } },
+              })
+            : reply(
+                route,
+                results({ warnings: ["vector_recall_unavailable"] }),
+              ),
+        );
+        await page.goto("/");
+        await search(page);
+        const alert = page.getByRole("alert");
+        await expect(alert).toContainText("We couldn’t complete your search.");
+        await alert
+          .getByRole("button", { name: "Try this search again" })
+          .click();
+        await expect(
+          latest(page).getByText(
+            "Used keyword search. Some results may be missing.",
+          ),
+        ).toBeVisible();
+        await capture("keyword-fallback");
+      });
+
+      test("site announcement and browser verification", async ({ page }) => {
+        const capture = englishScreenshots(page, device, scheme);
+        await page.route("**/api/access", (route) =>
+          route.fulfill({
+            json: {
+              ...anonymousAccess,
+              site_notice: {
+                kind: "scheduled",
+                start: "2099-01-15T13:00:00Z",
+                end: "2099-01-15T14:00:00Z",
+                text: "Search will be briefly unavailable during maintenance.",
+              },
+            },
+          }),
+        );
+        await page.goto("/");
+        await expect(
+          page.getByRole("complementary", { name: "Site announcement" }),
+        ).toBeVisible();
+        await capture("site-notice");
+        await page.addInitScript(() =>
+          sessionStorage.setItem(
+            "depositar.verification.redirectedAt",
+            String(Date.now()),
+          ),
+        );
+        await page.route("**/api/access", (route) => route.fulfill(challenge));
+        await page.reload();
+        await expect(
+          page.getByRole("button", { name: "Verify again" }),
+        ).toBeVisible();
+        await capture("verification-required");
+      });
+
+      test("map disclosure, coordinate errors, and a selected box", async ({
+        page,
+      }) => {
+        const capture = englishScreenshots(page, device, scheme);
+        await fixture(page, (route) => {
+          const { map_area } = route.request().postDataJSON();
+          const cards = sampleCards(3);
+          cards[0].condition_parts.place = "match";
+          cards[1].condition_parts.place = "match";
+          cards[2].condition_parts.place = "unknown";
+          const result = results({
+            cards,
+            applied_conditions: { ...conditions, place: map_area },
+          });
+          result.applied_place_label = "地圖框選";
+          return reply(route, result);
+        });
+        await page.goto("/");
+        await expect(
+          page.getByRole("button", { name: "Map area" }),
+        ).toHaveAttribute("aria-expanded", "false");
+        await capture("collapsed-map");
+        await page.getByRole("button", { name: "Map area" }).click();
+        const map = page.getByRole("region", { name: "Search area map" });
+        await expect(
+          map.getByRole("button", { name: "Zoom in" }),
+        ).toBeVisible();
+        const coordinates = page.getByRole("group", {
+          name: "Enter area coordinates (decimal degrees)",
+        });
+        for (const [name, value] of Object.entries({
+          "West longitude": "122",
+          "East longitude": "121",
+          "South latitude": "22",
+          "North latitude": "25",
+        }))
+          await coordinates.getByLabel(name).fill(value);
+        await coordinates
+          .getByRole("button", { name: "Apply coordinates" })
+          .click();
+        await expect(coordinates.getByRole("alert")).toBeVisible();
+        await capture("coordinate-error");
+        await coordinates.getByLabel("West longitude").fill("120");
+        await coordinates
+          .getByRole("button", { name: "Apply coordinates" })
+          .click();
+        await expect(page.getByText(/Area selected:/)).toBeVisible();
+        await search(page);
+        await expect(
+          latest(page).getByText("Applied area: Map selection.", {
+            exact: true,
+          }),
+        ).toBeVisible();
+        await expect(
+          latest(page).getByText(/with unknown locations/),
+        ).toBeVisible();
+        await capture("map-box");
+      });
+
+      test("filter results, wrapping, empty results, and a challenged edit", async ({
+        page,
+      }) => {
+        const capture = englishScreenshots(page, device, scheme);
+        const selectedYear: SearchConditions = {
+          ...conditions,
+          time: { ...conditions.time!, start: "2090-01-01", end: "2090-12-31" },
+        };
+        let refuseEdit = false;
+        await fixture(page, (route) => {
+          const { query, edit } = route.request().postDataJSON();
+          if (edit && refuseEdit) return route.fulfill(challenge);
+          if (edit?.value?.group === "time")
+            return reply(
+              route,
+              results({
+                cards: [],
+                relevant_count: null,
+                applied_conditions: selectedYear,
+              }),
+            );
+          const result = results({ facets });
+          if (query === "Climate station data with a longer topic name") {
+            result.state.topic = query;
+            result.condition_warning =
+              "Choose a dataset or adjust your filters.";
+          }
+          return reply(route, result);
+        });
+        await page.route("**/api/access", (route) =>
+          route.fulfill({ json: anonymousAccess }),
+        );
+        await page.addInitScript(() =>
+          sessionStorage.setItem(
+            "depositar.verification.redirectedAt",
+            String(Date.now()),
+          ),
+        );
+        await page.goto("/");
+        await search(page, "Climate station data with a longer topic name");
+        await expect(toolbar(page)).toBeVisible();
+        await capture("conditions-results");
+        const time = await openFilter(page, "Time");
+        await time.getByLabel("Start year").selectOption("2090");
+        await time.getByLabel("End year").selectOption("2090");
+        await time.getByRole("button", { name: "Apply" }).press("Enter");
+        await expect(latest(page).locator(".result-total")).toContainText(
+          "0 confirmed matches",
+        );
+        await expect(
+          latest(page).getByText("Try fewer filters:"),
+        ).toBeVisible();
+        await capture("conditions-wrapped", toolbar(page));
+        await toolbar(page)
+          .getByRole("button", { name: "Edit filter: 2090" })
+          .press("Enter");
+        await expect(toolbar(page).getByLabel("Start year")).toBeFocused();
+        await capture("conditions-empty");
+        refuseEdit = true;
+        await toolbar(page).getByLabel("Start year").selectOption("2089");
+        await toolbar(page).getByRole("button", { name: "Apply" }).click();
+        await expect(
+          page.getByRole("button", { name: "Verify again" }),
+        ).toBeVisible();
+        await capture("verification-condition-edit");
+      });
+
+      test("paired format and time, excluded year and place notices", async ({
+        page,
+      }) => {
+        const capture = englishScreenshots(page, device, scheme);
+        await fixture(page, (route) => {
+          const { query } = route.request().postDataJSON();
+          const result = results();
+          if (query === "Exclude 2022")
+            result.notices = ["The excluded year wasn’t applied."];
+          if (query === "Exclude Taipei")
+            result.notices = [
+              "未套用的條件：排除Taipei。目前不支援排除地點，結果可能包含這些地點。",
+            ];
+          return reply(route, result);
+        });
+        await page.goto("/");
+        await search(page, "Water monitoring in 2020–2025 in CSV format");
+        await expect(
+          toolbar(page).getByRole("button", { name: "Edit filter: 2020–2025" }),
+        ).toBeVisible();
+        await expect(
+          toolbar(page).getByRole("button", { name: "Edit filter: CSV" }),
+        ).toBeVisible();
+        await capture("conditions-paired-options");
+        await search(page, "Exclude 2022");
+        await latest(page).getByText("About these results").click();
+        await expect(
+          latest(page).getByText("The excluded year wasn’t applied."),
+        ).toBeVisible();
+        await capture("conditions-year-exclusion");
+        await search(page, "Exclude Taipei");
+        await expect(
+          latest(page).getByRole("button", {
+            name: "Dismiss notice: exclude Taipei",
+          }),
+        ).toBeVisible();
+        await capture("conditions-place-notice");
+      });
+
+      test("catalog filters, language evidence, and long publisher options", async ({
+        page,
+      }) => {
+        const capture = englishScreenshots(page, device, scheme);
+        await fixture(page, (route) => {
+          const cards = sampleCards(5);
+          cards[0].condition_parts.language = "match";
+          cards[4].condition_parts.language = "unknown";
+          cards[4].condition_status = "unknown";
+          return reply(
+            route,
+            results({
+              cards,
+              facets: {
+                ...facets,
+                publisher: longPublishers.map((value) => ({ value, count: 1 })),
+              },
+              applied_conditions: {
+                ...conditions,
+                language: { mode: "any", include: ["zho"], exclude: [] },
+              },
+            }),
+          );
+        });
+        await page.goto("/");
+        await search(page);
+        await expect(
+          toolbar(page).getByRole("button", {
+            name: /Edit filter: Language Chinese \(includes inferred\)/,
+          }),
+        ).toBeVisible();
+        await latest(page)
+          .getByText(/Show 1 unconfirmed result/)
+          .click();
+        await capture("applied-language");
+        await expect(
+          latest(page).getByText("Inferred language: Chinese", { exact: true }),
+        ).toBeVisible();
+        await capture("card-language");
+        const entries: [CatalogField, string, string][] = [
+          ["publisher", "Publisher", "publisher"],
+          ["data_type", "Data type", "type"],
+          ["language", "Language", "language"],
+        ];
+        for (const [field, label, image] of entries) {
+          const editor = await openFilter(page, label);
+          await capture(`conditions-${image}`, toolbar(page));
+          if (field === "publisher") {
+            await capture("conditions-long-publisher", toolbar(page));
+            for (const index of [0, 1, 2, 4])
+              await editor
+                .getByRole("checkbox", {
+                  name: `${longPublishers[index]} 1 result`,
+                  exact: true,
+                })
+                .press("Space");
+            await expect(editor.getByRole("status")).toContainText(
+              "3,500-byte limit",
+            );
+            await expect(
+              editor.getByRole("button", { name: "Apply" }),
+            ).toBeDisabled();
+            await capture("conditions-over-budget", editor);
+          }
+        }
+      });
+
+      test("folded duplicates and catalog evidence", async ({ page }) => {
+        const capture = englishScreenshots(page, device, scheme);
+        await fixture(page, (route) => {
+          const cards = sampleCards(4);
+          for (const card of cards.slice(0, 2))
+            card.presentation = {
+              ...card.presentation,
+              duplicate_key: "a".repeat(64),
+            };
+          const result = results({ cards });
+          result.catalog_sources = [
+            {
+              name: "station-observations.csv",
+              format: "CSV",
+              url: "https://example.test/resource/station",
+            },
+          ];
+          return reply(route, result);
+        });
+        await page.goto("/");
+        await search(page);
+        await expect(latest(page).locator(".result-card:visible")).toHaveCount(
+          1,
+        );
+        await latest(page).getByText("1 duplicate dataset").click();
+        await expect(latest(page).locator(".result-card:visible")).toHaveCount(
+          2,
+        );
+        await expect(page.getByLabel("Catalog sources")).toBeVisible();
+        await capture("catalog-evidence");
+      });
+    });
+  }
+}

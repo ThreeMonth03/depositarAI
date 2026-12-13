@@ -1,3 +1,4 @@
+import { getMessages } from "../locale";
 import { catalogFields } from "../api";
 import type { Card, TurnResult } from "../api";
 import { isMapArea } from "../map-area";
@@ -44,14 +45,15 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
   const representatives = (indexes: number[]) =>
     indexes.filter((index) => duplicates.has(index));
   const shown = representatives(primary);
+  const m = getMessages();
   const label =
     relevant !== null
       ? shown.some((index) => index >= relevant)
-        ? "筆搜尋結果"
-        : "筆高度相關"
+        ? m.resultCountGeneral(shown.length)
+        : m.resultCountRelevant(shown.length)
       : conditioned
-        ? "筆確認符合"
-        : "筆搜尋結果";
+        ? m.resultCountConfirmed(shown.length)
+        : m.resultCountGeneral(shown.length);
   return {
     primary: shown,
     weaker: representatives(weaker),
@@ -66,14 +68,14 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
 
 export function resultCount(search: Search, comparisonVisibleCount?: number) {
   const { primary, label } = resultSections(search, comparisonVisibleCount);
-  return { count: primary.length, label };
+  return { count: primary.length, label: `${primary.length} ${label}` };
 }
 
 export function resultSummary(search: Search): string {
-  if (search.cards.length === 0)
-    return conditionsApplied(search)
-      ? "這組條件沒有找到資料。可以放寬條件再試。"
-      : "沒有找到資料。可以換個關鍵字再試。";
+  if (search.cards.length === 0) {
+    const m = getMessages();
+    return conditionsApplied(search) ? m.noFilteredResults : m.noResults;
+  }
   return "";
 }
 

@@ -3,6 +3,7 @@
 from contextlib import ExitStack, closing, contextmanager
 from email.utils import parsedate_to_datetime
 import errno
+import gzip
 from http.client import HTTPConnection
 from http.cookies import SimpleCookie
 import json
@@ -67,6 +68,13 @@ def _request(
     headers.update(extra or {})
     connection.request(method, path, body=body, headers=headers)
     return connection.getresponse()
+
+
+def _read_document(response):
+    document = response.read()
+    if response.getheader("Content-Encoding") == "gzip":
+        return gzip.decompress(document)
+    return document
 
 
 def _connection(source, *, timeout=None):
@@ -304,7 +312,9 @@ def _native_turn(source, expected):
         assert value["principal"]["kind"] == "guest", "native guest principal"
     with _request("GET", "/", **browser) as home:
         assert home.status == 200, ("native website", home.status)
-        assert b'<div id="root"></div>' in home.read(), "native static assets"
+        assert b'<div id="root"></div>' in _read_document(home), (
+            "native static assets"
+        )
     with _request(
         "POST",
         "/api/session",
@@ -353,10 +363,11 @@ def _office_policy():
         assert home.status == 200
         assert_response_policy(home.headers, hsts=True)
         assets = re.findall(
-            rb'["\'](/assets/[^"\']+\.(?:js|css))["\']', home.read()
+            rb'["\'](/assets/[^"\']+\.(?:js|css))["\']', _read_document(home)
         )
     assert {path.rsplit(b".", 1)[1] for path in assets} == {b"js", b"css"}
-    for asset in assets:
+    # The preload and stylesheet link can refer to the same asset.
+    for asset in dict.fromkeys(assets):
         _assert_asset_policy(asset.decode())
     with _request("GET", "/robots.txt") as robots:
         assert robots.status == 200
@@ -625,12 +636,12 @@ def _office_unavailable(path, status, code):
 
 def _assert_asset_policy(path):
     with _request("HEAD", path) as asset:
-        assert asset.status == 200, path
+        assert asset.status == 200, (path, asset.status)
         assert_response_policy(asset.headers, hsts=True, immutable=True)
         tag = asset.headers["ETag"]
     assert tag, path
     with _request("GET", path, extra={"If-None-Match": tag}) as unchanged:
-        assert unchanged.status == 304, path
+        assert unchanged.status == 304, (path, unchanged.status)
         assert_response_policy(unchanged.headers, hsts=True, immutable=True)
 
 

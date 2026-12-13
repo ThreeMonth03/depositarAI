@@ -13,37 +13,28 @@ import TextareaAutosize from "react-textarea-autosize";
 import { AnswerFeedback, FeedbackProvider } from "./search-feedback";
 import {
   DEFAULT_RESULT_LIMIT,
-  QUERY_LENGTH_MESSAGE,
+  MAX_QUERY_LENGTH,
   queryTooLong,
   useSearchSession,
 } from "./search/session";
-import { resultCount } from "./search/summary";
+import { resultCount, resultSummary } from "./search/summary";
 import { Results, TurnNotice } from "./search-results";
 import { RetryCountdown, SearchProgress } from "./search-progress";
 import { SearchAccess, SiteNoticeBanner } from "./search-access";
-import { BrandMark, SearchHelp, useHelpNavigation } from "./search-help";
+import {
+  BrandMark,
+  LocaleToggle,
+  SearchHelp,
+  useHelpNavigation,
+} from "./search-help";
 import { TraceChoice } from "./trace-choice";
 import { areaLabel } from "./map-area";
+import { localize, useMessages } from "./locale";
 import "./styles.css";
 
 const MapSearch = lazy(() => import("./map-search"));
 const PrivacyPage = lazy(() => import("./privacy/page"));
-
-const examples = [
-  {
-    label: "河川水質",
-    query: "找河川水質觀測資料",
-  },
-  {
-    label: "氣候變遷（2020～2025 年）",
-    query: "找 2020 到 2025 年的氣候資料",
-  },
-  {
-    label: "土地利用（CSV）",
-    query: "找土地利用的 CSV 資料",
-  },
-  { label: "颱風路徑", query: "找颱風路徑資料" },
-];
+const offTopicResponse = "請描述你想找的公開資料集。";
 
 type Composer = {
   focus: () => void;
@@ -62,6 +53,7 @@ function SearchComposer({
   placeholder: string;
   onSubmit: (text: string) => void;
 }) {
+  const m = useMessages();
   const input = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState("");
   useImperativeHandle(control, () => ({
@@ -80,13 +72,13 @@ function SearchComposer({
           className="state-notice error"
           role="alert"
         >
-          <p>{QUERY_LENGTH_MESSAGE}</p>
+          <p>{m.queryLength(MAX_QUERY_LENGTH)}</p>
         </div>
       )}
       <form
         className="composer"
         role="search"
-        aria-label="資料集搜尋"
+        aria-label={m.composerRegion}
         onMouseDown={(event) => {
           if (event.button === 0 && event.target === event.currentTarget) {
             event.preventDefault();
@@ -116,13 +108,17 @@ function SearchComposer({
               event.currentTarget.form?.requestSubmit();
             }
           }}
-          aria-label="搜尋或追問"
+          aria-label={m.composerInput}
           aria-invalid={tooLong || undefined}
           aria-describedby={tooLong ? "query-length-error" : undefined}
           placeholder={placeholder}
           disabled={disabled}
         />
-        <button type="submit" disabled={!canSubmit} aria-label="送出搜尋">
+        <button
+          type="submit"
+          disabled={!canSubmit}
+          aria-label={m.composerSubmit}
+        >
           <span aria-hidden="true">↑</span>
         </button>
       </form>
@@ -149,6 +145,8 @@ function TurnHeading({ label, current }: { label: string; current: boolean }) {
 }
 
 function SearchApp() {
+  const m = useMessages();
+  const examples = m.searchExamples;
   const {
     showHelp,
     helpPath,
@@ -254,7 +252,7 @@ function SearchApp() {
       }}
       disabled={isRunning || isTraceBusy || isResetting}
     >
-      ＋ 新搜尋
+      {m.newSearch}
     </button>
   );
   const latest = messages[messages.length - 1];
@@ -283,7 +281,10 @@ function SearchApp() {
       mapTrigger.current?.focus();
     } else if (placeId) {
       restoreMapFocus.current = true;
-      void editConditions({ op: "remove", id: placeId }, "清除地區");
+      void editConditions(
+        { op: "remove", id: placeId },
+        (messages) => messages.selectMapAreaClear,
+      );
     }
   }
 
@@ -331,14 +332,16 @@ function SearchApp() {
   if (!isRunning && latest?.role === "assistant") {
     const search = latest.result?.search;
     if (search) {
-      const { count, label } = resultCount(search);
-      announcement = latest.text
-        ? `搜尋已完成。${latest.text}`
-        : `找到 ${count} ${label}。`;
+      const { label } = resultCount(
+        search,
+        latest.result?.comparison_visible_count,
+      );
+      const summary = resultSummary(search);
+      announcement = summary ? m.turnComplete(summary) : m.turnFound(label);
     } else if (latest.result?.status === "clarification_required") {
-      announcement = `${latest.text} 新條件尚未套用。`;
+      announcement = m.turnConditionsUnapplied(latest.text);
     } else {
-      announcement = "已有新的回覆。";
+      announcement = m.turnNewReply;
     }
   }
   const showConditionAccess =
@@ -347,7 +350,7 @@ function SearchApp() {
   const accessNotice = (
     <SearchAccess
       status={access}
-      maintenance={accessMaintenance}
+      maintenance={localize(accessMaintenance, m)}
       phase={verification?.phase}
       interrupted={verification?.interrupted ?? false}
       condition={verification?.condition ?? false}
@@ -392,7 +395,7 @@ function SearchApp() {
                 selected={captureChoice}
                 setSelected={setCaptureChoice}
                 trace={trace}
-                error={traceError}
+                error={traceError ? m[traceError] : ""}
                 hasSession={hasSession}
                 locked={isRunning || isResetting || mustReset}
                 withdrawing={isTraceBusy}
@@ -404,10 +407,11 @@ function SearchApp() {
               href="https://data.depositar.io"
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="探索 depositar（另開新視窗）"
+              aria-label={m.exploreNewTab}
             >
               <span aria-hidden="true">
-                <span className="explore-prefix">探索 </span>depositar ↗
+                <span className="explore-prefix">{m.explorePrefix}</span>
+                depositar ↗
               </span>
             </a>
             <a
@@ -416,8 +420,9 @@ function SearchApp() {
               ref={helpLink}
               onClick={openHelp}
             >
-              說明
+              {m.help}
             </a>
+            <LocaleToggle />
             {hasConversation && resetButton}
           </div>
         </header>
@@ -431,9 +436,7 @@ function SearchApp() {
                   <h1 className="home-title" aria-labelledby="home-name">
                     <BrandMark size="large" nameId="home-name" />
                   </h1>
-                  <p className="home-subtitle">
-                    用一句話搜尋 depositar 的研究資料
-                  </p>
+                  <p className="home-subtitle">{m.homeSubtitle}</p>
                 </div>
               )}
               <p
@@ -450,10 +453,16 @@ function SearchApp() {
                     : "transcript"
                 }
                 role="group"
-                aria-label="本次搜尋對話"
+                aria-label={m.conversationRegion}
               >
                 {messages.map((source, position) => {
                   const previous = messages[position - 1];
+                  const displayText = source.result?.search
+                    ? resultSummary(source.result.search)
+                    : source.text === offTopicResponse &&
+                        source.role === "assistant"
+                      ? m.describePublicDataset
+                      : localize(source.localizedText ?? source.text, m);
                   const override =
                     source === latest && previous?.role === "user"
                       ? source.result?.search_anyway
@@ -461,7 +470,7 @@ function SearchApp() {
                   const offTopic =
                     source === latest &&
                     source.result?.status === "rejected" &&
-                    source.text === "請描述你想找的公開資料集。";
+                    source.text === offTopicResponse;
                   const hasEarlierResults = messages
                     .slice(0, position)
                     .some((m) => m.result?.search);
@@ -483,27 +492,31 @@ function SearchApp() {
                         className={`message ${source.role}${needsInput ? " state-notice clarification" : ""}`}
                       >
                         {source.expandedResults && (
-                          <p className="transcript-action">已顯示更多結果</p>
+                          <p className="transcript-action">
+                            {m.moreResultsShown}
+                          </p>
                         )}
                         {source.role === "assistant" ? (
                           <TurnHeading
                             current={source === latest}
                             label={
                               count
-                                ? "搜尋結果"
+                                ? m.turnResults
                                 : needsInput
-                                  ? "補充搜尋條件"
-                                  : "搜尋回覆"
+                                  ? m.turnClarification
+                                  : m.turnReply
                             }
                           />
                         ) : source.text ? (
-                          <div className="message-label">你的搜尋</div>
+                          <div className="message-label">{m.yourSearch}</div>
                         ) : null}
-                        {source.text && (
-                          <p className="message-text">{source.text}</p>
+                        {displayText && (
+                          <p className="message-text">{displayText}</p>
                         )}
                         {source.stopped && (
-                          <p className="transcript-action">已停止等待</p>
+                          <p className="transcript-action">
+                            {m.stoppedWaiting}
+                          </p>
                         )}
                         {source.result && (
                           <TurnNotice
@@ -520,7 +533,7 @@ function SearchApp() {
                                 disabled={composerDisabled}
                                 onClick={() => fillQuery(examples[0].query)}
                               >
-                                輸入資料集主題
+                                {m.enterTopic}
                               </button>
                             )}
                             {override && (
@@ -532,7 +545,7 @@ function SearchApp() {
                                   void searchAnyway(previous.text, override)
                                 }
                               >
-                                仍要搜尋「{shortQuery(previous.text)}」
+                                {m.searchAnyway(shortQuery(previous.text))}
                               </button>
                             )}
                           </div>
@@ -554,7 +567,7 @@ function SearchApp() {
                               }}
                             >
                               <summary>
-                                查看這次的結果（{count?.count} {count?.label}）
+                                {m.previousResults(count?.label ?? "")}
                               </summary>
                               <Results
                                 result={source.result}
@@ -624,7 +637,7 @@ function SearchApp() {
                 )}
               {notice && (
                 <div className={`state-notice ${notice.tone}`} role="alert">
-                  <p>{notice.message}</p>
+                  <p>{localize(notice.message, m)}</p>
                   {retryAt !== null && (
                     <RetryCountdown key={retryAt} until={retryAt} />
                   )}
@@ -639,7 +652,7 @@ function SearchApp() {
                           void reset();
                         }}
                       >
-                        開始新搜尋並保留問題
+                        {m.restartKeepQuestion}
                       </button>
                     )}
                     {canRetry && (
@@ -660,7 +673,7 @@ function SearchApp() {
                           access !== "ready"
                         }
                       >
-                        重試這次搜尋
+                        {m.retrySearch}
                       </button>
                     )}
                   </div>
@@ -683,7 +696,11 @@ function SearchApp() {
                 <SearchComposer
                   control={composer}
                   disabled={composerDisabled}
-                  placeholder={hasConversation ? "繼續追問…" : "想研究什麼？"}
+                  placeholder={
+                    hasConversation
+                      ? m.followUpPlaceholder
+                      : m.searchPlaceholder
+                  }
                   onSubmit={(text) => void submit(text)}
                 />
                 <div className="map-controls">
@@ -702,19 +719,18 @@ function SearchApp() {
                       })
                     }
                   >
-                    地圖範圍
+                    {m.mapArea}
                   </button>
                   {!mapOpen && selectedAreaLabel && (
                     <span className="condition-chip condition-control selected-area">
                       <span>
-                        {draftArea ? "下次搜尋地區" : "地區"}：
-                        {selectedAreaLabel}
+                        {m.currentArea(selectedAreaLabel, Boolean(draftArea))}
                       </span>
                       {(draftArea || placeId) && (
                         <button
                           type="button"
                           className="condition-remove"
-                          aria-label={`清除地區：${selectedAreaLabel}`}
+                          aria-label={m.clearSelectedArea(selectedAreaLabel)}
                           disabled={composerDisabled}
                           onClick={clearArea}
                         >
@@ -726,7 +742,7 @@ function SearchApp() {
                 </div>
                 <div id="search-map-panel" hidden={!mapOpen}>
                   {mapOpen && (
-                    <Suspense fallback={<p role="status">載入地圖…</p>}>
+                    <Suspense fallback={<p role="status">{m.mapLoading}</p>}>
                       <MapSearch
                         area={selectedArea}
                         staged={!!draftArea}
@@ -739,13 +755,16 @@ function SearchApp() {
                 </div>
               </div>
               {!hasConversation && (
-                <section className="examples" aria-label="搜尋主題">
+                <section
+                  className="examples"
+                  aria-label={m.searchExamplesRegion}
+                >
                   {examples.map((example) => (
                     <button
                       key={example.query}
                       type="button"
                       disabled={composerDisabled}
-                      aria-label={`${example.label}：填入搜尋範例`}
+                      aria-label={m.fillExample(example.label)}
                       onClick={() => fillQuery(example.query)}
                     >
                       {example.label}

@@ -1,3 +1,4 @@
+import { useMessages } from "./locale";
 import { useEffect, useRef } from "react";
 import type { PointerEvent } from "react";
 import * as L from "leaflet";
@@ -94,6 +95,7 @@ export default function MapCanvas({
   onBounds: (bounds: Bounds) => void;
   onReady: (status: "ready" | "error") => void;
 }) {
+  const m = useMessages();
   const surface = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const start = useRef<L.LatLng | null>(null);
@@ -115,9 +117,6 @@ export default function MapCanvas({
       inertia: !motion.matches,
       zoomAnimation: !motion.matches,
     });
-    L.control
-      .zoom({ zoomInTitle: "放大地圖", zoomOutTitle: "縮小地圖" })
-      .addTo(instance);
     instance.fitBounds(taiwan, { animate: false });
     const updateMotion = () => {
       instance.stop();
@@ -166,6 +165,17 @@ export default function MapCanvas({
       instance.remove();
     };
   }, [onReady]);
+
+  useEffect(() => {
+    const instance = map.current;
+    if (!instance) return;
+    const control = L.control
+      .zoom({ zoomInTitle: m.mapZoomIn, zoomOutTitle: m.mapZoomOut })
+      .addTo(instance);
+    return () => {
+      control.remove();
+    };
+  }, [m.mapZoomIn, m.mapZoomOut, onReady]);
 
   useEffect(() => {
     const instance = map.current;
@@ -229,7 +239,7 @@ export default function MapCanvas({
         data-drawing={drawing}
         ref={surface}
         role="region"
-        aria-label="搜尋範圍地圖"
+        aria-label={m.mapRegion}
         onKeyDown={(event) => {
           const target = event.target as HTMLElement;
           if (event.key === " " && target.matches(".leaflet-control-zoom a")) {
@@ -290,20 +300,20 @@ export default function MapCanvas({
       />
       <div className="map-attribution">
         <button type="button" onClick={() => fit(world)}>
-          世界
+          {m.mapWorld}
         </button>
         <button type="button" onClick={() => fit(taiwan)}>
-          臺灣
+          {m.mapTaiwan}
         </button>
         <span>
           <a
             href={leafletLicense}
             download="Leaflet-LICENSE.txt"
-            aria-label="下載 Leaflet 授權條款"
+            aria-label={m.mapLeafletLicense}
           >
             Leaflet
           </a>
-          {" · Natural Earth · 內政部國土測繪中心"}
+          {m.mapAttribution}
         </span>
       </div>
     </>

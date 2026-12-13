@@ -2,6 +2,8 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import type { Access } from "./api";
+import { setLocale, useLocale, useMessages } from "./locale";
+import type { Messages } from "./locale-zh-tw";
 import searchSymbol from "./assets/search-symbol.svg?no-inline";
 
 export function BrandMark({
@@ -13,11 +15,12 @@ export function BrandMark({
   nameId?: string;
   onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
+  const m = useMessages();
   return (
     <a
       className={`brand-mark ${size === "large" ? "brand-mark-large" : "wordmark"}`}
       href="/"
-      aria-label="depositar AI 首頁"
+      aria-label={m.homeLink}
       onClick={onClick}
     >
       <img src={searchSymbol} alt="" width="64" height="64" />
@@ -28,16 +31,59 @@ export function BrandMark({
   );
 }
 
+export function LocaleToggle() {
+  const locale = useLocale();
+  const messages = useMessages();
+  const targetLocale = locale === "zh-TW" ? "en" : "zh-TW";
+  const toChinese = targetLocale === "zh-TW";
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function switchLanguage() {
+    if (busy) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      await setLocale(targetLocale);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="locale-toggle"
+        lang={toChinese ? "zh-Hant" : "en"}
+        aria-label={toChinese ? messages.languageSwitch : undefined}
+        title={toChinese ? undefined : messages.languageSwitch}
+        aria-busy={busy || undefined}
+        onClick={() => void switchLanguage()}
+      >
+        {messages.languageTarget}
+      </button>
+      {failed && (
+        <span className="sr-only" role="alert">
+          {messages.languageLoadFailed}
+        </span>
+      )}
+    </>
+  );
+}
+
 const helpPath = "/help";
 const mobileHelpQuery = "(max-width: 42rem)";
 const chapters = [
-  { id: "usage", title: "使用方式" },
-  { id: "conditions", title: "條件與格式" },
-  { id: "limits", title: "使用限制" },
-  { id: "privacy", title: "資料與隱私" },
-  { id: "test-records", title: "協助改進搜尋" },
+  "usage",
+  "conditions",
+  "limits",
+  "privacy",
+  "test-records",
 ] as const;
-type ChapterId = (typeof chapters)[number]["id"];
+type ChapterId = (typeof chapters)[number];
 
 function followHere(event: MouseEvent<HTMLAnchorElement>) {
   if (
@@ -53,6 +99,7 @@ function followHere(event: MouseEvent<HTMLAnchorElement>) {
 }
 
 export function useHelpNavigation() {
+  const m = useMessages();
   const [showHelp, setShowHelp] = useState(location.pathname === helpPath);
   const searchScroll = useRef(0);
   const helpLink = useRef<HTMLAnchorElement>(null);
@@ -89,14 +136,14 @@ export function useHelpNavigation() {
   }, []);
 
   useLayoutEffect(() => {
-    document.title = showHelp ? "說明 | depositar AI" : "depositar AI";
+    document.title = showHelp ? m.helpTitle : "depositar AI";
     if (showHelp) history.scrollRestoration = "manual";
     if (previousView.current && !showHelp) {
       focusDestination(helpLink.current);
       window.scrollTo(0, searchScroll.current);
     }
     previousView.current = showHelp;
-  }, [showHelp, focusDestination]);
+  }, [showHelp, focusDestination, m.helpTitle]);
 
   function openHelp(event: MouseEvent<HTMLAnchorElement>) {
     if (!followHere(event)) return;
@@ -129,23 +176,14 @@ export function useHelpNavigation() {
 }
 
 function currentChapter() {
-  return chapters.find(({ id }) => location.hash === `#${id}`)?.id;
+  return chapters.find((id) => location.hash === `#${id}`);
 }
 
-function guestAllowance(access: Access | null) {
+function guestAllowance(access: Access | null, m: Messages) {
   if (access?.mode !== "anonymous") return null;
   const { turns, window_seconds: seconds } = access.limits;
-  if (turns === null || seconds === null) return null;
-  const window =
-    seconds % 3600 === 0
-      ? `${seconds / 3600} 小時`
-      : seconds % 60 === 0
-        ? `${seconds / 60} 分鐘`
-        : `${seconds} 秒`;
-  return (
-    <p>
-      訪客每 {window}最多可搜尋 {turns} 次。
-    </p>
+  return turns === null || seconds === null ? null : (
+    <p>{m.guestAllowance(turns, seconds)}</p>
   );
 }
 
@@ -160,12 +198,11 @@ export function SearchHelp({
   returnToSearch: (event: MouseEvent<HTMLAnchorElement>) => void;
   focusDestination: (target: HTMLElement | null) => void;
 }) {
+  const m = useMessages();
   const title = useRef<HTMLHeadingElement>(null);
   const sections = useRef<HTMLDivElement>(null);
   const selected = useRef<{ id: ChapterId; scrollY: number } | null>(null);
-  const [chapter, setChapter] = useState(
-    () => currentChapter() ?? chapters[0].id,
-  );
+  const [chapter, setChapter] = useState(() => currentChapter() ?? chapters[0]);
 
   function scrollToChapter(id: ChapterId) {
     const heading = document.getElementById(id);
@@ -191,7 +228,7 @@ export function SearchHelp({
       const id = currentChapter();
       if (mobile.matches && id) scrollToChapter(id);
       else selected.current = null;
-      setChapter(id ?? chapters[0].id);
+      setChapter(id ?? chapters[0]);
     };
     const updateChapter = () => {
       if (!mobile.matches) return;
@@ -203,8 +240,8 @@ export function SearchHelp({
       }
       selected.current = null;
       const readingLine = Math.min(window.innerHeight / 3, 144);
-      let visible: ChapterId = chapters[0].id;
-      for (const { id } of chapters) {
+      let visible: ChapterId = chapters[0];
+      for (const id of chapters) {
         const heading = document.getElementById(id);
         if (heading && heading.getBoundingClientRect().top <= readingLine)
           visible = id;
@@ -214,7 +251,7 @@ export function SearchHelp({
         Math.ceil(window.scrollY + window.innerHeight) >=
           document.documentElement.scrollHeight
       )
-        visible = chapters[chapters.length - 1].id;
+        visible = chapters[chapters.length - 1];
       setChapter(visible);
     };
     const observer = new ResizeObserver(updateChapter);
@@ -235,79 +272,42 @@ export function SearchHelp({
   const content = {
     usage: (
       <>
-        <p>用平常說話的方式提問。例如「我想找臺灣河川水質的資料」。</p>
-        <p>
-          搜尋結果會列出 depositar 上的資料集。有 AI
-          摘要時，點摘要裡的編號就能跳到下方對應的資料集。
-        </p>
-        <p>
-          {
-            "可以接著問「只看 2022 年」來縮小範圍。也可以用結果上方的工具列調整時間、格式、發布者、資料類型和語言。"
-          }
-        </p>
-        <p>
-          點資料集的標題就能開啟原始資料頁。按「下載」可把這次找到的清單存成 CSV
-          或 JSON，連收起來的結果也會一起下載。
-        </p>
+        <p>{m.helpQuery}</p>
+        <p>{m.helpCitations}</p>
+        <p>{m.helpRefine}</p>
+        <p>{m.helpDownload}</p>
       </>
     ),
     conditions: (
       <>
-        <p>
-          可以在提問時就指定時間和格式，例如「找民國 111 年的河川水質資料，只要
-          CSV」。也可以寫「西元 2022 年」，或在工具列選「格式」再選 CSV。
-        </p>
-        <p>
-          {
-            "時間是指資料涵蓋的期間，例如水質的觀測時間。網站會用你寫的地名找資料。目前無法搜尋「附近」的資料、依距離篩選，或回答檔案內文的問題。"
-          }
-        </p>
-        <p>
-          「農曆正月初一」可以當成關鍵字。網站不會把農曆日期換算成西元日期來篩選。
-        </p>
-        {clock && <p className="help-note">這次搜尋把 {clock} 當作今天。</p>}
+        <p>{m.helpDates}</p>
+        <p>{m.helpScope}</p>
+        <p>{m.helpLunar}</p>
+        {clock && <p className="help-note">{m.helpClock(clock)}</p>}
       </>
     ),
     limits: (
       <>
-        <p>
-          想換個主題時，可以按「新搜尋」。例如查完河川水質後，重新開始找土地利用資料。
-        </p>
-        <p>
-          從第一次提問起，網站會保留這段搜尋 30 分鐘。你最多可以提問 20 次。
-        </p>
-        {guestAllowance(access)}
+        <p>{m.helpNewSearch}</p>
+        <p>{m.helpSession}</p>
+        {guestAllowance(access, m)}
       </>
     ),
     privacy: (
       <>
-        <p>
-          {
-            "網站只搜尋 depositar 上公開的資料集說明，以及已收錄的 CSV 欄位和部分 PDF 文字，不會搜尋其他網站。"
-          }
-        </p>
-        <p>
-          「隱私與資料」說明網站保存哪些搜尋、回饋和連線紀錄，以及保存期限和存取權限。
-        </p>
+        <p>{m.helpIndexedData}</p>
+        <p>{m.helpPrivacyDetails}</p>
         <p>
           <a className="help-link" href="/privacy">
-            隱私與資料
+            {m.privacyTitle}
           </a>
         </p>
       </>
     ),
     "test-records": (
       <>
-        <p>
-          {
-            "如果搜尋頁有「協助改進搜尋」，你可以在開始前勾選，同意維護者另外保存這次搜尋的測試紀錄。例如網站找錯河川時，維護者可以用測試紀錄查原因。不勾選也能照常搜尋。"
-          }
-        </p>
-        <p>
-          {
-            "面板會說明測試紀錄的內容和保存期限。這次搜尋還有效時，可以在面板按「撤回並刪除紀錄」來刪除測試紀錄。搜尋到期或重新整理頁面後，你可以提供紀錄編號，請維護者協助刪除這份測試紀錄。"
-          }
-        </p>
+        <p>{m.helpOptIn}</p>
+        <p>{m.helpWithdraw}</p>
       </>
     ),
   };
@@ -316,17 +316,20 @@ export function SearchHelp({
     <div className="app-shell">
       <header className="help-header">
         <BrandMark onClick={returnToSearch} />
-        <a className="help-link" href="/" onClick={returnToSearch}>
-          <span aria-hidden="true">←</span> 返回搜尋
-        </a>
+        <div className="help-actions">
+          <LocaleToggle />
+          <a className="help-link" href="/" onClick={returnToSearch}>
+            <span aria-hidden="true">←</span> {m.backToSearch}
+          </a>
+        </div>
       </header>
       <main className="help-page" aria-labelledby="help-title">
         <h1 id="help-title" tabIndex={-1} ref={title}>
-          說明
+          {m.help}
         </h1>
         <div className="help-layout">
-          <nav className="help-nav" aria-label="說明章節">
-            {chapters.map(({ id, title }) => (
+          <nav className="help-nav" aria-label={m.helpChaptersLabel}>
+            {chapters.map((id) => (
               <a
                 key={id}
                 href={`#${id}`}
@@ -355,19 +358,19 @@ export function SearchHelp({
                   setChapter(id);
                 }}
               >
-                {title}
+                {m.helpChapters[id]}
               </a>
             ))}
           </nav>
           <div className="help-content" ref={sections}>
-            {chapters.map(({ id, title }) => (
+            {chapters.map((id) => (
               <section
                 aria-labelledby={id}
                 data-current={chapter === id}
                 key={id}
               >
                 <h2 id={id} tabIndex={-1}>
-                  {title}
+                  {m.helpChapters[id]}
                 </h2>
                 {content[id]}
               </section>

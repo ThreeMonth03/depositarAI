@@ -48,27 +48,38 @@ export function areaLabel(area?: string): string | undefined {
 }
 
 export function boxIssue(bounds: Bounds) {
-  const messages = getMessages();
   const [w, s, e, n] = bounds.map((number) => Number(number.toFixed(7)));
   if (!(-180 <= w && w <= 180 && -180 <= e && e <= 180))
-    return { fields: [0, 2], text: messages.mapBoxLongitudeRange };
+    return {
+      fields: [0, 2],
+      text: (messages: Messages) => messages.mapBoxLongitudeRange,
+    };
   if (!(-90 <= s && s <= 90 && -90 <= n && n <= 90))
-    return { fields: [1, 3], text: messages.mapBoxLatitudeRange };
+    return {
+      fields: [1, 3],
+      text: (messages: Messages) => messages.mapBoxLatitudeRange,
+    };
   if (w >= e)
     return {
       fields: [0, 2],
-      text: messages.mapBoxLongitudeOrder,
+      text: (messages: Messages) => messages.mapBoxLongitudeOrder,
     };
-  if (s >= n) return { fields: [1, 3], text: messages.mapBoxLatitudeOrder };
+  if (s >= n)
+    return {
+      fields: [1, 3],
+      text: (messages: Messages) => messages.mapBoxLatitudeOrder,
+    };
   if (Math.round((e - w) * 1e7) > MAX_BOX_DEGREES * 1e7)
     return {
       fields: [0, 2],
-      text: messages.mapBoxLongitudeSpan(MAX_BOX_DEGREES),
+      text: (messages: Messages) =>
+        messages.mapBoxLongitudeSpan(MAX_BOX_DEGREES),
     };
   if (Math.round((n - s) * 1e7) > MAX_BOX_DEGREES * 1e7)
     return {
       fields: [1, 3],
-      text: messages.mapBoxLatitudeSpan(MAX_BOX_DEGREES),
+      text: (messages: Messages) =>
+        messages.mapBoxLatitudeSpan(MAX_BOX_DEGREES),
     };
 }
 

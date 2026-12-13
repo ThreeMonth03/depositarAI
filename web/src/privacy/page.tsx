@@ -1,16 +1,17 @@
 import { useLayoutEffect } from "react";
-import { BrandMark } from "../search-help";
+import { useLocale, useMessages } from "../locale";
+import { BrandMark, LocaleToggle } from "../search-help";
 import { privacyPolicy, retention } from "./policy";
 
 export default function PrivacyPage() {
-  const english = new URLSearchParams(location.search).get("lang") === "en";
-  const locale = english ? "en" : "zh-TW";
-  const copy = english ? en : zhTW;
+  const locale = useLocale();
+  const m = useMessages();
+  const copy = locale === "en" ? en : zhTW;
 
   useLayoutEffect(() => {
     document.documentElement.lang = locale;
-    document.title = `${copy.title} | depositar AI`;
-  }, [copy.title, locale]);
+    document.title = `${m.privacyTitle} | depositar AI`;
+  }, [locale, m.privacyTitle]);
 
   function retentionLabel(key: RetentionKey) {
     const value = retention[key];
@@ -29,35 +30,15 @@ export default function PrivacyPage() {
   return (
     <div className="app-shell">
       <header className="help-header">
-        <div lang="zh-TW">
-          <BrandMark />
-        </div>
+        <BrandMark />
         <a className="help-link" href="/help#privacy">
-          <span aria-hidden="true">←</span> {copy.help}
+          <span aria-hidden="true">←</span> {m.privacyBackToHelp}
         </a>
       </header>
       <main className="help-page privacy-page" aria-labelledby="privacy-title">
         <div className="privacy-title-row">
-          <h1 id="privacy-title">{copy.title}</h1>
-          {english ? (
-            <a
-              className="help-link"
-              href="/privacy"
-              lang="zh-TW"
-              hrefLang="zh-TW"
-            >
-              繁體中文
-            </a>
-          ) : (
-            <a
-              className="help-link"
-              href="/privacy?lang=en"
-              lang="en"
-              hrefLang="en"
-            >
-              English
-            </a>
-          )}
+          <h1 id="privacy-title">{m.privacyTitle}</h1>
+          <LocaleToggle />
         </div>
         {privacyPolicy.showDraftBanner && (
           <p className="privacy-draft">{copy.draft}</p>
@@ -121,8 +102,6 @@ type Entry = {
 };
 
 type PrivacyCopy = {
-  title: string;
-  help: string;
   draft: string;
   intro: string;
   planned: string;
@@ -134,8 +113,6 @@ type PrivacyCopy = {
 };
 
 const zhTW: PrivacyCopy = {
-  title: "隱私與資料",
-  help: "返回說明",
   draft: "草稿：待單位確認",
   intro:
     "以下說明 depositar AI 為了提供搜尋、改善結果及維護服務所使用的資料。保存方式與時間依部署設定而定，這裡列出預設值。",
@@ -257,8 +234,6 @@ const zhTW: PrivacyCopy = {
 };
 
 const en: PrivacyCopy = {
-  title: "Privacy and data",
-  help: "Back to help",
   draft: "Draft pending policy confirmation",
   intro:
     "This page explains what depositar AI uses to provide search, improve results, and keep the service running. It lists the default retention settings. The deployed service may use different settings.",
