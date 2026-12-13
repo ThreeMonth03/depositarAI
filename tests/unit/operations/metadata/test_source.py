@@ -7,11 +7,12 @@ import itertools
 import json
 import os
 import socket
+import ssl
 from ssl import SSLCertVerificationError
 import threading
 import time
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
 from search.operations.metadata import source, sync
@@ -482,6 +483,27 @@ class FetchPageTests(unittest.TestCase):
                     self.fetch(response)
                 self.assertEqual(code, caught.exception.code)
                 self.assertEqual(1, response.closed)
+
+    def test_metadata_https_sets_tls_floor_and_keeps_verification(self):
+        context = ssl.create_default_context()
+        context.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
+        raw, channel = MagicMock(), Mock()
+        connection = source._PageConnection(
+            urlsplit("https://example.test/"), time.monotonic() + 10
+        )
+        with (
+            patch.object(connection, "_connect_tcp", return_value=raw),
+            patch.object(ssl, "create_default_context", return_value=context),
+            patch.object(context, "wrap_socket", return_value=channel) as wrap,
+        ):
+            connection.connect()
+        self.assertEqual(ssl.TLSVersion.TLSv1_2, context.minimum_version)
+        self.assertEqual(ssl.CERT_REQUIRED, context.verify_mode)
+        self.assertTrue(context.check_hostname)
+        wrap.assert_called_once_with(
+            raw, server_hostname="example.test", do_handshake_on_connect=False
+        )
+        channel.do_handshake.assert_called_once_with()
 
     def test_tls_certificate_failure_has_a_closed_diagnostic(self):
         with (
