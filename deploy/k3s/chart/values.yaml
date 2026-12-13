@@ -1,0 +1,43 @@
+prepared: false
+placement:
+  dataNodeLabel: ""
+  gpuNodeLabel: ""
+  gpuRuntimeClass: nvidia
+identity:
+  uid: 1000
+  gid: 1000
+  bundle: ""
+  manifest: ""
+  embeddingManifest: ""
+# Product images must be imported by digest into the approved nodes.
+images: {}
+# All references are scoped to the shadow namespace. No inline credentials.
+inputs:
+  modelCache: ""
+  catalogBundle: ""
+  catalogSettings: ""
+  catalogDictionary: ""
+  catalogTLS: ""
+  queryBinding: ""
+  queryCredentials: ""
+  eligibility: ""
+  notice: ""
+  sessionsSettings: ""
+  sessionsCredentials: ""
+  gatewaySettings: ""
+  gatewayTLS: ""
+  entrySettings: ""
+  entryCredentials: ""
+  entryTLS: ""
+  entryMode: ""
+storage:
+  className: local-path
+  index: 32Gi
+  sessions: 512Mi
+  quota: 512Mi
+  challenge: 256Mi
+route:
+  enabled: false
+  tlsSecret: ""
+  traefikNamespace: kube-system
+  traefikPodLabel: traefik

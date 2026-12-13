@@ -1,0 +1,111 @@
+{{- include "shadow.check" . }}
+{{- $contracts := .Files.Get "workloads.yaml" | fromYaml }}
+{{- $groups := dict
+  "web" (list "web") "conversation-api" (list "conversation-api")
+  "scope-model" (list "scope-model") "answer-model" (list "answer-model")
+  "reranker" (list "reranker") "filtered-embedding" (list "filtered-embedding")
+  "web-nginx" (list "web-nginx") "session-redis" (list "session-redis")
+  "quota-redis" (list "quota-redis")
+  "public-edge" (list "public-edge" "public-entry" "antibot")
+  "opensearch-search" (list "opensearch-search" "ollama-embedding") }}
+{{- $storage := dict "public-edge" "challenge" "opensearch-search" "index"
+                      "session-redis" "sessions" "quota-redis" "quota" }}
+{{- range $group, $containers := $groups }}
+{{- $primary := get $contracts $group }}
+{{- $claim := get $storage $group }}
+{{- $inputs := dict }}
+---
+apiVersion: apps/v1
+kind: {{ ternary "StatefulSet" "Deployment" (ne $claim "") }}
+metadata:
+  name: {{ $group }}
+  labels:
+    {{- include "shadow.selector" $group | nindent 4 }}
+spec:
+  replicas: 1
+  {{- if $claim }}
+  serviceName: {{ $group }}-peer
+  persistentVolumeClaimRetentionPolicy: {whenDeleted: Retain, whenScaled: Retain}
+  volumeClaimTemplates:
+    - metadata:
+        name: data-{{ $claim }}
+      spec:
+        storageClassName: {{ required "local storage class required" $.Values.storage.className }}
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: {{ get $.Values.storage $claim }}
+  {{- else if $primary.gpu }}
+  strategy: {type: Recreate}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "shadow.selector" $group | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "shadow.selector" $group | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ $.Values.identity.uid }}
+        runAsGroup: {{ $.Values.identity.gid }}
+        fsGroup: {{ $.Values.identity.gid }}
+        seccompProfile: {type: RuntimeDefault}
+      nodeSelector:
+        {{- if $primary.gpu }}
+        depositarai-gpu: {{ required "GPU node label required" $.Values.placement.gpuNodeLabel | quote }}
+        {{- else }}
+        depositarai-data: {{ required "data node label required" $.Values.placement.dataNodeLabel | quote }}
+        {{- end }}
+      {{- if $primary.gpu }}
+      runtimeClassName: {{ required "GPU runtime class required" $.Values.placement.gpuRuntimeClass }}
+      {{- end }}
+      containers:
+        {{- range $name := $containers }}
+        {{- $contract := get $contracts $name }}
+        {{- include "shadow.container" (dict "root" $ "name" $name "contract" $contract) | nindent 8 }}
+        {{- range $key, $_ := $contract.mounts }}
+        {{- if not (hasPrefix "data-" $key) }}
+        {{- $_ := set $inputs $key true }}
+        {{- end }}
+        {{- end }}
+        {{- end }}
+      volumes:
+        {{- range $name := $containers }}
+        {{- $contract := get $contracts $name }}
+        - name: tmp-{{ $name }}
+          emptyDir: {medium: Memory, sizeLimit: {{ $contract.tmp }}}
+        {{- range $key, $scratch := $contract.scratch }}
+        - name: {{ $key }}
+          emptyDir: {medium: Memory, sizeLimit: {{ index $scratch 0 }}}
+        {{- end }}
+        {{- end }}
+        {{- range $key, $_ := $inputs }}
+        {{- include "shadow.input" (dict "root" $ "key" $key) | nindent 8 }}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $group }}
+spec:
+  selector:
+    {{- include "shadow.selector" $group | nindent 4 }}
+  ports:
+    - {name: service, port: {{ $primary.port }}}
+{{- if $claim }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $group }}-peer
+spec:
+  clusterIP: None
+  selector:
+    {{- include "shadow.selector" $group | nindent 4 }}
+  ports:
+    - {name: service, port: {{ $primary.port }}}
+{{- end }}
+{{- end }}

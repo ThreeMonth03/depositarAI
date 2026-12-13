@@ -1,0 +1,35 @@
+prepared: true
+placement:
+  dataNodeLabel: fixture
+  gpuNodeLabel: fixture
+identity:
+  bundle: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  manifest: cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  embeddingManifest: 3b190e632ef8093f7118dff7c98d8575e1a8fa70e133e86bf74e77b666f2df31
+images:
+  web: depositar-search-web@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  conversation-api: depositar-search-conversation@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  reranker: depositar-search-reranker@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  web-nginx: depositar-search-web-nginx@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  opensearch-search: depositar-opensearch-catalog@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+inputs:
+  modelCache: test-model-cache
+  catalogBundle: test-catalog-bundle
+  catalogSettings: test-catalog-settings
+  catalogDictionary: test-catalog-dictionary
+  catalogTLS: test-catalog-tls
+  queryBinding: test-query-binding
+  queryCredentials: test-query-credentials
+  eligibility: test-eligibility
+  notice: test-notice
+  sessionsSettings: test-sessions-settings
+  sessionsCredentials: test-sessions-credentials
+  gatewaySettings: test-gateway-settings
+  gatewayTLS: test-gateway-tls
+  entrySettings: test-entry-settings
+  entryCredentials: test-entry-credentials
+  entryTLS: test-entry-tls
+  entryMode: test-entry-mode
+route:
+  enabled: true
+  tlsSecret: test-https

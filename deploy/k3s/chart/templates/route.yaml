@@ -1,0 +1,44 @@
+{{- if .Values.route.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: shadow
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: migration
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [depositarai.test]
+      secretName: {{ required "the shadow route needs its own TLS secret" .Values.route.tlsSecret | quote }}
+  rules:
+    - host: depositarai.test
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: public-edge
+                port: {number: 8080}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: shadow-traefik
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "shadow.selector" "public-edge" | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.route.traefikNamespace | quote }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ .Values.route.traefikPodLabel | quote }}
+      ports:
+        - {port: 8080}
+{{- end }}
