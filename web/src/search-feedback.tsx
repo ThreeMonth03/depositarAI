@@ -1,6 +1,7 @@
 import { createContext, useContext, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { ReportInteraction } from "./api";
+import { useMessages } from "./locale";
 
 type CardTarget = { dataset_id: string; rank: number };
 type FeedbackAction =
@@ -13,8 +14,6 @@ const FeedbackContext = createContext<{
   states: Partial<Record<FeedbackTarget, FeedbackState>>;
   submit: (item: FeedbackAction) => Promise<void>;
 } | null>(null);
-
-const retryMessage = "回饋未送出，請再試一次。";
 
 export function FeedbackProvider({
   report,
@@ -55,20 +54,20 @@ export function FeedbackProvider({
   );
 }
 
-const answerLabels = {
-  helpful: "有幫助",
-  not_helpful: "沒幫助",
-} as const;
-
 export function AnswerFeedback() {
+  const messages = useMessages();
   const feedback = useContext(FeedbackContext);
   if (!feedback) return null;
   const state = feedback.states.answer;
   const sent = state === "helpful" || state === "not_helpful";
 
   return (
-    <div className="answer-feedback" role="group" aria-label="回答回饋">
-      <span>這次結果有幫助嗎？</span>
+    <div
+      className="answer-feedback"
+      role="group"
+      aria-label={messages.feedbackGroup}
+    >
+      <span>{messages.feedbackQuestion}</span>
       {(["helpful", "not_helpful"] as const).map((action) => (
         <button
           key={action}
@@ -77,17 +76,24 @@ export function AnswerFeedback() {
           aria-disabled={sent || state === "pending"}
           onClick={() => void feedback.submit({ action })}
         >
-          {answerLabels[action]}
+          {action === "helpful"
+            ? messages.feedbackHelpful
+            : messages.feedbackNotHelpful}
         </button>
       ))}
       <span role="status">
-        {sent ? "謝謝回饋" : state === "failed" ? retryMessage : ""}
+        {sent
+          ? messages.feedbackThanks
+          : state === "failed"
+            ? messages.feedbackRetry
+            : ""}
       </span>
     </div>
   );
 }
 
 export function CardFeedback({ dataset_id, rank }: CardTarget) {
+  const messages = useMessages();
   const feedback = useContext(FeedbackContext);
   if (!feedback) return null;
   const state = feedback.states[rank];
@@ -97,16 +103,20 @@ export function CardFeedback({ dataset_id, rank }: CardTarget) {
     <div className="card-feedback">
       <button
         type="button"
-        aria-label={sent ? undefined : "回報這筆不相關"}
+        aria-label={sent ? undefined : messages.feedbackReportIrrelevant}
         aria-disabled={sent || state === "pending"}
         onClick={() =>
           void feedback.submit({ action: "not_relevant", dataset_id, rank })
         }
       >
-        {sent ? "已回報" : "不相關"}
+        {sent ? messages.feedbackReported : messages.feedbackIrrelevant}
       </button>
       <div role="status" className={state === "failed" ? undefined : "sr-only"}>
-        {sent ? "已回報" : state === "failed" ? retryMessage : ""}
+        {sent
+          ? messages.feedbackReported
+          : state === "failed"
+            ? messages.feedbackRetry
+            : ""}
       </div>
     </div>
   );

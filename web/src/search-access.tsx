@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { SiteNotice } from "./api";
+import { useLocale, useMessages } from "./locale";
 
 export function SearchAccess({
   status,
@@ -22,10 +23,11 @@ export function SearchAccess({
   cancelVerification: () => void;
   recheck: () => void;
 }) {
+  const messages = useMessages();
   if (status === "checking")
     return (
       <p className="access-status" role="status">
-        正在確認使用狀態…
+        {messages.accessChecking}
       </p>
     );
   if (status === "unavailable" || status === "maintenance")
@@ -35,48 +37,45 @@ export function SearchAccess({
         role="alert"
       >
         <span>
-          {status === "maintenance"
-            ? maintenance
-            : "暫時無法確認使用狀態，請稍後再試。"}
+          {status === "maintenance" ? maintenance : messages.accessUnavailable}
         </span>
-        <button onClick={recheck}>重新確認</button>
+        <button onClick={recheck}>{messages.accessRecheck}</button>
       </div>
     );
   if (phase === "automatic" || phase === "leaving")
     return (
       <p className="access-status" role="status">
-        正在驗證瀏覽器…
+        {messages.verifying}
       </p>
     );
   if (phase === "storage-unavailable")
     return (
       <div className="state-notice error access-unavailable" role="alert">
-        <span>無法暫存這次的查詢，驗證後請重新輸入</span>
-        <button onClick={confirmVerification}>繼續驗證</button>
-        <button onClick={cancelVerification}>取消</button>
+        <span>{messages.verificationDraftUnavailable}</span>
+        <button onClick={confirmVerification}>
+          {messages.verificationContinue}
+        </button>
+        <button onClick={cancelVerification}>{messages.cancel}</button>
       </div>
     );
   if (status === "verify" || phase === "required")
     return (
       <div className="state-notice error access-unavailable" role="alert">
         <span>
-          {condition && "條件未套用。"}
+          {condition && messages.verificationConditionsUnchanged}
           {interrupted
-            ? "需要重新完成瀏覽器驗證，驗證後會重新開始搜尋。"
-            : "無法完成瀏覽器驗證。請確認瀏覽器允許 cookie 與 JavaScript，再重新驗證。"}
+            ? messages.verificationInterrupted
+            : messages.verificationFailed}
         </span>
-        <button onClick={retryVerification}>重新驗證</button>
+        <button onClick={retryVerification}>
+          {messages.verificationRetry}
+        </button>
       </div>
     );
   return null;
 }
 
 const noticeStorageKey = "depositar.site-notice.dismissed";
-const noticeTime = new Intl.DateTimeFormat("zh-TW", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  hourCycle: "h23",
-});
 
 export function SiteNoticeBanner({
   notice,
@@ -85,6 +84,8 @@ export function SiteNoticeBanner({
   notice: SiteNotice;
   onDismiss: () => void;
 }) {
+  const messages = useMessages();
+  const locale = useLocale();
   const end = Date.parse(notice.end);
   const id = JSON.stringify(notice);
   const [hidden, setHidden] = useState(() => {
@@ -110,10 +111,22 @@ export function SiteNoticeBanner({
   }, [end, hidden]);
 
   if (hidden) return null;
+  const noticeTime = new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+    hourCycle: "h23",
+  });
   return (
-    <aside className="state-notice site-notice" aria-label="站台公告">
+    <aside
+      className="state-notice site-notice"
+      aria-label={messages.siteNotice}
+    >
       <div role="status">
-        <strong>{notice.kind === "scheduled" ? "預定維護" : "服務降級"}</strong>
+        <strong>
+          {notice.kind === "scheduled"
+            ? messages.noticeScheduled
+            : messages.noticeDegraded}
+        </strong>
         <div>
           <time dateTime={notice.start}>
             {noticeTime.format(new Date(notice.start))}
@@ -125,7 +138,7 @@ export function SiteNoticeBanner({
       </div>
       <button
         type="button"
-        aria-label="關閉公告"
+        aria-label={messages.noticeDismiss}
         onClick={() => {
           try {
             sessionStorage.setItem(noticeStorageKey, id);
