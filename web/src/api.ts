@@ -58,6 +58,19 @@ export type ResourceContext = {
   excerpt: string;
 };
 export type InferredLanguage = "zho" | "eng";
+export const summaryLabels = {
+  remarks: "摘自資料集備註",
+  process_step: "摘自處理步驟",
+  resource_description: "摘自資源說明",
+  archived_extract: "摘自檔案內容",
+} as const;
+
+type CardPresentation = {
+  summary?: { source: keyof typeof summaryLabels; text: string };
+  filename_years?: number[];
+  missing_links?: string[];
+  duplicate_key?: string;
+};
 export type Card = {
   rank?: number;
   dataset_id: string;
@@ -67,6 +80,7 @@ export type Card = {
   organization_title: string;
   resource_formats: string[];
   temporal_coverage: TemporalCoverage;
+  presentation?: CardPresentation;
   language?: string[];
   inferred_language?: InferredLanguage;
   resource_context: ResourceContext[];
@@ -418,6 +432,36 @@ function boundedText(value: unknown, maximum: number): value is string {
   return typeof value === "string" && Array.from(value).length <= maximum;
 }
 
+function cardPresentation(value: unknown): boolean {
+  if (!record(value)) return false;
+  const { summary, filename_years, missing_links, duplicate_key } = value;
+  return (
+    (summary === undefined ||
+      (record(summary) &&
+        typeof summary.source === "string" &&
+        Object.hasOwn(summaryLabels, summary.source) &&
+        boundedText(summary.text, 320) &&
+        !!summary.text)) &&
+    (filename_years === undefined ||
+      (Array.isArray(filename_years) &&
+        filename_years.length <= 150 &&
+        filename_years.every(
+          (year, index) =>
+            Number.isInteger(year) &&
+            year >= 1950 &&
+            year <= 2099 &&
+            (index === 0 || year > filename_years[index - 1]),
+        ))) &&
+    (missing_links === undefined ||
+      (Array.isArray(missing_links) &&
+        missing_links.length <= 256 &&
+        missing_links.every((name) => boundedText(name, 80) && !!name))) &&
+    (duplicate_key === undefined ||
+      (typeof duplicate_key === "string" &&
+        /^[0-9a-f]{64}$/.test(duplicate_key)))
+  );
+}
+
 function resourceContext(value: unknown): value is ResourceContext {
   if (
     !record(value) ||
@@ -482,6 +526,8 @@ function card(value: unknown): boolean {
     ) &&
     strings(value.resource_formats) &&
     temporalCoverage(value.temporal_coverage) &&
+    (value.presentation === undefined ||
+      cardPresentation(value.presentation)) &&
     (value.language === undefined || strings(value.language)) &&
     (value.inferred_language === undefined ||
       value.inferred_language === "zho" ||

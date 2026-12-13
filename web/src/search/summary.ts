@@ -1,5 +1,5 @@
 import { catalogFields } from "../api";
-import type { TurnResult } from "../api";
+import type { Card, TurnResult } from "../api";
 import { isMapArea } from "../map-area";
 
 type Search = NonNullable<TurnResult["search"]>;
@@ -40,4 +40,26 @@ export function resultSummary(search: Search): string {
       ? "這組條件沒有找到資料。可以放寬條件再試。"
       : "沒有找到資料。可以換個關鍵字再試。";
   return "";
+}
+
+/** Preserve the source indexes used by citations and result feedback. */
+export function groupDuplicates(
+  cards: readonly Pick<Card, "presentation">[],
+  order: readonly number[] = cards.map((_, index) => index),
+) {
+  const byKey = new Map<string, number[]>();
+  const groups = new Map<number, number[]>();
+  order.forEach((index) => {
+    const { presentation } = cards[index];
+    const key = presentation?.duplicate_key;
+    const previous = key && byKey.get(key);
+    if (previous) {
+      previous.push(index);
+    } else {
+      const duplicates: number[] = [];
+      groups.set(index, duplicates);
+      if (key) byKey.set(key, duplicates);
+    }
+  });
+  return groups;
 }
