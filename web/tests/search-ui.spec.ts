@@ -270,13 +270,17 @@ for (const [device, viewport] of Object.entries(viewports)) {
       const path = new URL(request.url()).pathname;
       if (path === "/api/session" || path === "/api/turn") requests.push(path);
     });
-    await page
-      .getByRole("button", { name: /^氣候變遷（2020～2025 年）/ })
-      .click();
+    await page.getByRole("button", { name: /^北部土壤樣本（CSV）/ }).click();
     await expect(textbox(page)).toBeFocused();
-    await expect(textbox(page)).toHaveValue("找 2020 到 2025 年的氣候資料");
-    await page.getByRole("button", { name: /^土地利用（CSV）/ }).press("Enter");
-    await expect(textbox(page)).toHaveValue("找土地利用的 CSV 資料");
+    await expect(textbox(page)).toHaveValue(
+      "找北部從 2020 到 2025 年的土壤樣本 CSV",
+    );
+    await page
+      .getByRole("button", { name: /^臺北市河川水質（CSV）/ })
+      .press("Enter");
+    await expect(textbox(page)).toHaveValue(
+      "找 2024 年臺北市的河川水質監測 CSV",
+    );
     expect(requests).toEqual([]);
     await capture(page, `ux735-${device}`, "example-draft");
   });

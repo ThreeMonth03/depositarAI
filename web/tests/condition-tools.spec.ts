@@ -238,8 +238,8 @@ for (const { name, width, height } of languageViewports) {
     expect(unknown).toBeDefined();
     expect(unknown).not.toHaveProperty("language");
     expect(unknown).not.toHaveProperty("inferred_language");
-    await expect(tags("Station 42").locator("span")).toHaveText([
-      "資料集未填涵蓋日期",
+    await expect(tags("Station 42").locator(".dataset-chip")).toHaveText([
+      "地點待確認",
       ...unknown!.resource_formats,
     ]);
     await page.screenshot({
@@ -332,7 +332,7 @@ test("a different follow-up keeps the earlier search results available", async (
   await followUp(page, "只要 CSV");
 
   const earlier = page.locator(".previous-results");
-  const summary = earlier.locator("summary");
+  const summary = earlier.locator(":scope > summary");
   const caption = `查看這次的結果（${first.result.search!.relevant_count} 筆高度相關）`;
   await expect(summary).toHaveText(caption);
   const cards = earlier.locator(".result-card");

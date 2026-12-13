@@ -64,8 +64,8 @@ test.describe("a Chinese browser", () => {
       exact: true,
     });
     await expect(switchBack).toBeFocused();
-    await expect(switchBack).toHaveText("中文");
-    await expect(switchBack).toHaveAttribute("lang", "zh-Hant");
+    await expect(switchBack).toHaveText("Chinese");
+    await expect(switchBack).toHaveAttribute("lang", "en");
     await expect(html).toHaveAttribute("lang", "en");
     await expect(search).toHaveValue(query);
     const banner = page.getByRole("complementary", {

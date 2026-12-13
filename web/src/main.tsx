@@ -28,11 +28,9 @@ import {
   useHelpNavigation,
 } from "./search-help";
 import { TraceChoice } from "./trace-choice";
-import { areaLabel } from "./map-area";
 import { localize, useMessages } from "./locale";
 import "./styles.css";
 
-const MapSearch = lazy(() => import("./map-search"));
 const PrivacyPage = lazy(() => import("./privacy/page"));
 const offTopicResponse = "請描述你想找的公開資料集。";
 
@@ -156,11 +154,6 @@ function SearchApp() {
     focusDestination,
   } = useHelpNavigation();
   const [openResults, setOpenResults] = useState<Set<string>>(() => new Set());
-  const [mapDisclosure, setMapDisclosure] = useState<{
-    epoch: number;
-    area?: string;
-    open: boolean;
-  }>();
   const {
     messages,
     canExportSnapshot,
@@ -186,8 +179,6 @@ function SearchApp() {
     accessInfo,
     verification,
     draft,
-    draftArea,
-    setDraftArea,
     retryVerification,
     confirmVerification,
     cancelVerification,
@@ -210,8 +201,6 @@ function SearchApp() {
   const stoppedFocus = useRef(false);
   const restartStopped = useRef<HTMLButtonElement>(null);
   const restartFocus = useRef(false);
-  const mapTrigger = useRef<HTMLButtonElement>(null);
-  const restoreMapFocus = useRef(false);
 
   useEffect(() => {
     if (!restartFocus.current) return;
@@ -259,35 +248,6 @@ function SearchApp() {
   const conditionTurn = newestFirst.find(
     (message) => message.role === "assistant",
   );
-  const place = conditionTurn?.result?.state.place;
-  const selectedArea = draftArea ?? place;
-  const mapOpen =
-    mapDisclosure?.epoch === epoch && mapDisclosure.area === selectedArea
-      ? mapDisclosure.open
-      : !!selectedArea;
-  const placeId = conditionTurn?.conditionTools?.ids.place;
-  const selectedAreaLabel = areaLabel(selectedArea);
-
-  function selectArea(area: string) {
-    setDraftArea(area);
-    setMapDisclosure({ epoch, area, open: true });
-    composer.current?.focus();
-  }
-
-  function clearArea() {
-    if (draftArea) {
-      setDraftArea(undefined);
-      setMapDisclosure({ epoch, area: place, open: mapOpen });
-      mapTrigger.current?.focus();
-    } else if (placeId) {
-      restoreMapFocus.current = true;
-      void editConditions(
-        { op: "remove", id: placeId },
-        (messages) => messages.selectMapAreaClear,
-      );
-    }
-  }
-
   function fillQuery(query: string) {
     composer.current?.setText(query);
     composer.current?.focus();
@@ -300,12 +260,9 @@ function SearchApp() {
     }
     if (!turnPending.current) return;
     turnPending.current = false;
-    const fallback = restoreMapFocus.current
-      ? mapTrigger.current
-      : restoreConditions.current
-        ? document.querySelector<HTMLElement>(".condition-tools")
-        : composer.current;
-    restoreMapFocus.current = false;
+    const fallback = restoreConditions.current
+      ? document.querySelector<HTMLElement>(".condition-tools")
+      : composer.current;
     restoreConditions.current = false;
     // A completed reply moves focus when its heading is rendered.
     if (
@@ -679,20 +636,7 @@ function SearchApp() {
                   </div>
                 </div>
               )}
-              <div
-                className="composer-area"
-                onKeyDown={(event) => {
-                  if (
-                    event.key !== "Escape" ||
-                    !mapOpen ||
-                    event.defaultPrevented
-                  )
-                    return;
-                  event.preventDefault();
-                  mapTrigger.current?.focus();
-                  setMapDisclosure({ epoch, area: selectedArea, open: false });
-                }}
-              >
+              <div className="composer-area">
                 <SearchComposer
                   control={composer}
                   disabled={composerDisabled}
@@ -703,56 +647,6 @@ function SearchApp() {
                   }
                   onSubmit={(text) => void submit(text)}
                 />
-                <div className="map-controls">
-                  <button
-                    type="button"
-                    ref={mapTrigger}
-                    className="map-trigger show-more-results"
-                    aria-expanded={mapOpen}
-                    aria-controls="search-map-panel"
-                    disabled={access !== "ready"}
-                    onClick={() =>
-                      setMapDisclosure({
-                        epoch,
-                        area: selectedArea,
-                        open: !mapOpen,
-                      })
-                    }
-                  >
-                    {m.mapArea}
-                  </button>
-                  {!mapOpen && selectedAreaLabel && (
-                    <span className="condition-chip condition-control selected-area">
-                      <span>
-                        {m.currentArea(selectedAreaLabel, Boolean(draftArea))}
-                      </span>
-                      {(draftArea || placeId) && (
-                        <button
-                          type="button"
-                          className="condition-remove"
-                          aria-label={m.clearSelectedArea(selectedAreaLabel)}
-                          disabled={composerDisabled}
-                          onClick={clearArea}
-                        >
-                          ×
-                        </button>
-                      )}
-                    </span>
-                  )}
-                </div>
-                <div id="search-map-panel" hidden={!mapOpen}>
-                  {mapOpen && (
-                    <Suspense fallback={<p role="status">{m.mapLoading}</p>}>
-                      <MapSearch
-                        area={selectedArea}
-                        staged={!!draftArea}
-                        disabled={composerDisabled}
-                        onSelect={selectArea}
-                        onClear={draftArea || placeId ? clearArea : undefined}
-                      />
-                    </Suspense>
-                  )}
-                </div>
               </div>
               {!hasConversation && (
                 <section

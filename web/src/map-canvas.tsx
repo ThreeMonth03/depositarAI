@@ -84,6 +84,7 @@ export default function MapCanvas({
   area,
   codes,
   drawing,
+  view,
   onDraw,
   onBounds,
   onReady,
@@ -91,6 +92,7 @@ export default function MapCanvas({
   area?: string;
   codes: Set<string>;
   drawing: boolean;
+  view?: { area: "world" | "taiwan" };
   onDraw: (bounds: Bounds) => void;
   onBounds: (bounds: Bounds) => void;
   onReady: (status: "ready" | "error") => void;
@@ -226,11 +228,12 @@ export default function MapCanvas({
     return map.current!.mouseEventToLatLng(event.nativeEvent);
   }
 
-  function fit(bounds: L.LatLngBounds) {
-    map.current?.fitBounds(bounds, {
+  useEffect(() => {
+    if (!view) return;
+    map.current?.fitBounds(view.area === "world" ? world : taiwan, {
       animate: window.matchMedia(reducedMotion).matches ? false : undefined,
     });
-  }
+  }, [view]);
 
   return (
     <>
@@ -299,12 +302,6 @@ export default function MapCanvas({
         }}
       />
       <div className="map-attribution">
-        <button type="button" onClick={() => fit(world)}>
-          {m.mapWorld}
-        </button>
-        <button type="button" onClick={() => fit(taiwan)}>
-          {m.mapTaiwan}
-        </button>
         <span>
           <a
             href={leafletLicense}

@@ -1,12 +1,10 @@
-import { isMapArea } from "../map-area";
-
 const redirectKey = "depositar.verification.redirectedAt";
 const textKey = "depositar.verification.query";
 const replayKeyPrefix = "depositar.verification.replay.";
 const cooldownMs = 10 * 60 * 1000;
 const replayWindowMs = 2 * 60 * 1000;
 
-type Search = { query: string; mapArea?: string };
+type Search = { query: string };
 type PendingQuery = Search & { id: string; leftAt: number };
 type PendingDraft = { draft: string };
 
@@ -76,7 +74,6 @@ export function takeVerificationText(): PendingQuery | PendingDraft | null {
           query: pending.query,
           id: pending.id,
           leftAt: pending.leftAt,
-          mapArea: isMapArea(pending.mapArea) ? pending.mapArea : undefined,
         };
     } catch {
       // Older tabs stored only the text. It can still be restored as a draft.

@@ -253,10 +253,9 @@ test("mixed results are grouped, and the summary separates the filters", async (
   await expect(format.locator(".unknown p")).toHaveText(
     "有檔案無法判定格式，不能確定是否至少列有 CSV。",
   );
-  await expect(format.getByLabel("資料集資訊").locator("span")).toHaveText([
-    "資料涵蓋：2020～2025 年",
-    "PDF",
-  ]);
+  await expect(
+    format.getByLabel("資料集資訊").locator(".dataset-chip"),
+  ).toHaveText(["2020～2025 年", "地點待確認", "PDF"]);
   await time.getByText("時間待確認", { exact: true }).click();
   await expect(time.locator(".unknown p")).toHaveText(
     "資料沒有標示涵蓋時間，不能確定是否涵蓋 2022 年。",
@@ -554,5 +553,9 @@ test("shows the applied area and the location gap on unconfirmed results", async
   await expect(
     latest(page).getByText("已套用地區：北部（臺北市、宜蘭縣）。"),
   ).toBeVisible();
-  await expect(latest(page).getByText("地點待確認")).toBeVisible();
+  const unknown = latest(page)
+    .locator(".result-card")
+    .filter({ hasText: "unknown-location" });
+  await unknown.getByLabel("資料涵蓋地區：地點待確認").click();
+  await expect(unknown.getByText("資料缺少可確認的地理範圍。")).toBeVisible();
 });

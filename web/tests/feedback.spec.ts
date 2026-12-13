@@ -65,7 +65,7 @@ for (const [size, viewport] of Object.entries({
     await expect(
       overview.locator(".overview-note + .answer-feedback"),
     ).toBeVisible();
-    await expect(metadata).toContainText("資料涵蓋");
+    await expect(metadata.getByLabel(/^資料涵蓋時間：/)).toBeVisible();
     await expect(irrelevant).toHaveText("不相關");
     await expectNoClipping(page);
     await answer.screenshot({
