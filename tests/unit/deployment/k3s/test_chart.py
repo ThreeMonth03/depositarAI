@@ -290,6 +290,20 @@ class HelmTests(unittest.TestCase):
                 self.assertIn("readinessProbe", container)
                 self._assert_mounts(role, original, container)
 
+    def test_inference_model_store_bootstrap_matches_compose(self):
+        compose = plan_services(private_plans(self))
+        for role in ("scope-model", "answer-model"):
+            with self.subTest(role=role):
+                _, container = self.containers[role]
+                service = compose[role]
+                self.assertEqual(service["entrypoint"], container["command"])
+                self.assertEqual(service["command"], container["args"])
+                env = {
+                    item["name"]: item["value"] for item in container["env"]
+                }
+                for name in ("OLLAMA_MODELS", "OLLAMA_NOPRUNE"):
+                    self.assertEqual(service["environment"][name], env[name])
+
     def _assert_mounts(self, role, compose, container):
         original = {
             mount["target"]: mount.get("read_only", False)
