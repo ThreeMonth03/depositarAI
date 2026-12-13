@@ -20,6 +20,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from search.operations import cli
 from search.operations.deployment import tls
 from search.operations.deployment.frontend import health
 from search.operations.deployment.public_entry import (
@@ -632,6 +633,72 @@ class PublicEntryUpdatesTests(unittest.TestCase):
             **self.native_options(),
             **options,
         )
+
+    def test_gateway_route_check_accepts_matching_active_and_prepared_seals(
+        self,
+    ):
+        self.use_native_profile()
+        entry = SimpleNamespace(
+            config_file=self.config_path, state_root=self.state
+        )
+        source = updates.public_entry.ROOT
+        updates.verify_route_profile(entry, source)
+        host.prepare_public_entry(self.config_path, None, None, None)
+        updates.verify_route_profile(entry, source)
+        self.start_native()
+        updates.verify_route_profile(entry, source)
+
+    def test_gateway_route_check_refuses_drift_from_target_checkout(self):
+        self.use_native_profile()
+        self.start_native()
+        entry = SimpleNamespace(
+            config_file=self.config_path, state_root=self.state
+        )
+        source = updates.public_entry.ROOT
+        target = self.root / "target"
+        shutil.copytree(
+            source / "search",
+            target / "search",
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+        shutil.copytree(source / "deploy/config", target / "deploy/config")
+        shutil.copytree(source / "deploy/edge-tls", target / "deploy/edge-tls")
+        profile = (
+            target / "search/operations/deployment/public_entry/profile.py"
+        )
+        template = (
+            target / "deploy/config/public-entry/antibot/nginx.conf.template"
+        )
+        for path, line, added in (
+            (
+                profile,
+                '    route("public-help", "/help", ["GET", "HEAD"])',
+                '    route("new-route", "/new-route", ["GET"])',
+            ),
+            (
+                template,
+                "        ~^POST:/api/(?:session|turn|overview|interactions)$"
+                " @search;",
+                "        ~^POST:/api/new-route$ @search;",
+            ),
+        ):
+            with self.subTest(asset=path.name):
+                original = path.read_text()
+                self.assertIn(line, original)
+                path.write_text(original.replace(line, f"{line}\n{added}", 1))
+                with self.assertRaisesRegex(
+                    updates.PublicEntryUpdateError,
+                    "^public_entry_profile_stale$",
+                ) as caught:
+                    updates.verify_route_profile(entry, target)
+                report = cli._failure_report(
+                    caught.exception, "prepare-gateway"
+                )
+                self.assertEqual(
+                    report["error_code"], "public_entry_profile_stale"
+                )
+                self.assertIn("prepare-public-entry", report["remediation"])
+                path.write_text(original)
 
     def test_live_same_host_public_web_blocks_before_preparation(self):
         self.use_native_profile()

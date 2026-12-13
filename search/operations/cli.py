@@ -703,7 +703,7 @@ _ERROR_POLICIES = {
         _public_entry_error_policy,
     ),
     "search.operations.deployment.public_entry.updates": (
-        PUBLIC_COMMANDS,
+        PUBLIC_COMMANDS | {"prepare-gateway"},
         _public_entry_error_policy,
     ),
     "search.operations.deployment.public_entry.modes": (
@@ -2153,7 +2153,7 @@ def _failure_report(error, command):
             report.update(_projection_diagnostic(error))
         if error_code == "legacy_dual_host_state":
             report.update(_legacy_state_diagnostic(error))
-    report.update(_retired_public_entry_diagnostic(error, error_code))
+    report.update(_public_entry_diagnostic(error, error_code))
     if error_code == "product_cutover_operation_started":
         report.update(_cutover_operation_diagnostic(error))
     cause_code = _cause_code(error, error_code, command)
@@ -2180,7 +2180,14 @@ def _cutover_operation_diagnostic(error):
     return {}
 
 
-def _retired_public_entry_diagnostic(error, error_code):
+def _public_entry_diagnostic(error, error_code):
+    if error_code == "public_entry_profile_stale":
+        return {
+            "remediation": (
+                "prepare-public-entry --entry-config ENTRY_CONFIG "
+                "--native-gateway"
+            )
+        }
     if error_code == "public_entry_access_mode_retired":
         return {"set_fields": {"access_mode": "anonymous"}}
     if error_code != "public_entry_oidc_retired":

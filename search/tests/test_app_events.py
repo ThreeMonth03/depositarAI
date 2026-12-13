@@ -220,10 +220,12 @@ class EventHTTPTests(unittest.TestCase):
             with ASGITestClient(
                 create_app(settings, FixtureUpstream(settings, api.client))
             ) as bff:
-                request_id, session_token = self.interact(bff)
+                request_id, probe_request_id, session_token = self.interact(
+                    bff
+                )
             api.client.close()
         self.assertNotIn(session_token, output.getvalue())
-        return records(output), request_id
+        return records(output), request_id, probe_request_id
 
     def interact(self, bff):
         origin = {"Origin": ORIGIN}
@@ -246,18 +248,24 @@ class EventHTTPTests(unittest.TestCase):
             headers={**headers, "X-Search-Turn": "0:" + "e" * 32},
         )
         self.assertEqual(recovery.json()["interaction"], reply["interaction"])
+
+        def send(action, fields):
+            return bff.post(
+                "/api/interactions",
+                json={"action": action, "version": reply["version"], **fields},
+                headers=headers,
+            )
+
+        probe = send(
+            "smoke_route_probe", {"proof": reply["interaction"]["answer"]}
+        )
+        self.assertEqual(probe.status_code, 422)
+        self.assertEqual(probe.json(), {"error": {"code": "invalid_request"}})
         bff.post(
             "/api/turn",
             json={"query": "氣候資料", "version": 1},
             headers=headers,
         ).raise_for_status()
-
-        def send(action, fields):
-            return bff.post(
-                "/api/interactions",
-                json={"action": action, "version": 1, **fields},
-                headers=headers,
-            )
 
         click = send("result_click", card)
         self.assertEqual(click.status_code, 204)
@@ -275,10 +283,15 @@ class EventHTTPTests(unittest.TestCase):
         self.assertEqual(
             send("not_helpful", {"proof": card["proof"]}).status_code, 422
         )
-        return first.headers["X-Request-ID"], session_token
+        return (
+            first.headers["X-Request-ID"],
+            probe.headers["X-Request-ID"],
+            session_token,
+        )
 
     def test_bff_turns_and_interactions_join_the_private_api(self):
-        rows, request_id = self.exercise("1")
+        rows, request_id, probe_request_id = self.exercise("1")
+        self.assertNotIn(probe_request_id, {row["request_id"] for row in rows})
         first = {
             row["source"]: row
             for row in rows
@@ -307,5 +320,5 @@ class EventHTTPTests(unittest.TestCase):
         self.assertIsNone(answer["rank"])
 
     def test_events_disabled_still_accepts_search_and_feedback(self):
-        rows, _ = self.exercise("0")
+        rows, _, _ = self.exercise("0")
         self.assertEqual(rows, [])

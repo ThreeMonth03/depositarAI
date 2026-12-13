@@ -1333,7 +1333,8 @@ systemctl --user list-timers --all depositarai-catalog-refresh.timer
   更換 slot 時，預檢從目標版本的封存核對映像，並獨立檢查舊 slot 的容器、網路與
   GPU 擁有權。舊 slot 使用 schema 1 的 `started.json` 時也可依此順序退場。
 
-  預檢通過後，若新版本需要重新準備入口並沿用舊資料，先做
+  公開路由有變更時，須依[重新產生公開入口](#rerender-native-public-entry)更新入口封存。
+  預檢通過後，若需要重新準備入口並沿用舊資料，先做
   [公開入口儲存預檢](#public-entry-storage-preflight)。啟用 native 公開入口的站點接著
   [進入維護並解除公開入口的共用網路](#stop-native-public-entry)，再依序執行下列命令。
   使用辦公室 VM 的站點，把停止、啟動與驗證放在同一次 `vm-downtime` 操作中。
@@ -1351,6 +1352,7 @@ systemctl --user list-timers --all depositarai-catalog-refresh.timer
   $cli activate-gateway
   ```
 
+  有公開路由變更時，在 `prepare-gateway` 前完成目標版本的入口準備。
   Gateway 啟用成功且私有網站正常後，若前面停用了 native 公開入口且目標版本仍使用它，
   [重啟公開入口、恢復 HTTPS 並驗收](#restore-native-public-entry)。
 
@@ -1785,18 +1787,44 @@ python3 scripts/edge_tls.py vm-downtime --vm-dir "$EDGE_TLS_VM_DIR" \
 gateway 的共用網路連線。保留入口設定、Compose 封存、憑證、金鑰及 Redis／Anubis
 資料。使用上面的 `down` 即可，勿加 `--volumes`。
 
+<a id="rerender-native-public-entry"></a>
+
+#### 重新產生公開入口
+
+升級或回退改變公開路由時，在部署中用目標 checkout 重新產生入口封存。
+先通過 [入口儲存預檢](#public-entry-storage-preflight) 並進入維護，停止入口容器並
+解除共用網路。將停止後的 `public-entry/` 移到私有保留位置。在目標 checkout
+執行下列命令，並依[保留狀態流程](#retire-legacy-public-entry)將 Redis 和 Anubis
+的資料複製回新目錄。
+
+```sh
+python3 scripts/depositarai.py prepare-public-entry --entry-config "$entry_config" --native-gateway
+```
+
+在執行 `prepare-gateway` 前完成上述準備。`prepare-gateway` 會比對目標來源
+產生的 APISIX 路由及 Anubis nginx 設定與現役封存。已重新準備且尚未啟用時，
+則比對新封存。公開路由變更需安排上述維護流程。
+
+| `prepare-gateway` 拒絕碼 | 處理方式 |
+| --- | --- |
+| `public_entry_profile_stale` | 入口封存與目標來源不同。依上述步驟用目標 checkout 執行 `prepare-public-entry` 並重跑 `prepare-gateway`。 |
+| `public_entry_profile_render_failed` | 確認目標 checkout 能讀取入口設定及所需檔案，再重新執行 `prepare-gateway`。 |
+
 <a id="restore-native-public-entry"></a>
 
 #### Gateway 啟用後恢復入口與 HTTPS
 
 `activate-gateway` 或 `recover-runtime` 成功且私有 loopback 驗證通過後，使用準備入口
-封存的 checkout 和原入口設定重啟。目標產品設定的 `native_public_entry` 須引用
+封存的 checkout 和入口設定重啟。目標產品設定的 `native_public_entry` 須引用
 同一份入口設定。輪替入口憑證時使用[憑證輪替流程](#rotate-native-entry-tls)。
 
 ```sh
 python3 scripts/depositarai.py up-public-entry \
   --entry-config "$entry_config" --native-gateway
 ```
+
+若已[重新產生入口](#rerender-native-public-entry)並複製舊資料，請從目標 checkout
+執行同一命令並加上 `--reuse-stopped-state`。
 
 `up-public-entry` 通過入口內部健康與網站檢查、主機端命令成功結束後，`vm-downtime`
 會解除 VM 維護，原 listener 接續轉送。若命令失敗或中斷，VM 保留維護頁。查明原因後，用
@@ -1877,13 +1905,19 @@ node scripts/office-smoke.cjs --config "$product_config" --output "$evidence_dir
 
 腳本從產品設定的 `native_public_entry` 讀取 `public_origin`。也可用
 `--entry "$public_origin"` 直接指定入口。每筆查詢使用全新的瀏覽器設定檔，
-有「新搜尋」按鈕時會按下以釋放 session。暫存預設使用 `XDG_RUNTIME_DIR`，
+搜尋提交成功後，腳本會使用該次搜尋的 session token、版本和回答證明，向
+`POST /api/interactions` 送出無效動作 `smoke_route_probe`。探測須收到 BFF 的
+HTTP 422 `invalid_request`，此拒絕不會寫入應用程式事件或回饋統計。
+入口或 APISIX 回傳 HTTP 404、405 或 403 時，路由驗收失敗。
+有「新搜尋」按鈕時會按下以釋放 session。驗收舊版本時使用該版本
+checkout 的腳本。暫存預設使用 `XDG_RUNTIME_DIR`，
 找不到時使用系統的 `tmp` 目錄，也可用 `--temp-base` 指定本機目錄。
 網路檔案系統會被拒絕。瀏覽器關閉後會清理暫存，清理失敗會留下警告。
 
 每次在指定的存證目錄內建立一個私有子目錄，保存 `summary.json` 及各查詢
 截圖（0600）。摘要記錄狀態、卡片總數、預設顯示的卡片數、耗時、提示及 session 釋放結果。
-結束碼 `0` 表示通過，`1` 表示入口或搜尋失敗（例如錯誤頁、查無結果或逾時），
+探測通過時，摘要中的 `interaction_request_id` 可對應到 BFF 的 HTTP 請求日誌。
+結束碼 `0` 表示通過，`1` 表示入口、搜尋或互動失敗（例如錯誤頁、查無結果或逾時），
 `2` 表示工具、參數或存證出錯。收到 `2` 時，先排除工具問題再驗收。
 
 ### 事先公告維護或服務降級

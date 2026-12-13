@@ -675,6 +675,11 @@ def _prepare_gateway_locked(
         prepare_gateway as prepare,
     )
 
+    if config.native_public_entry is not None:
+        from search.operations.deployment.public_entry import updates as entry
+
+        entry.verify_route_profile(config.native_public_entry, repo_root)
+
     with (
         _track_source_step(
             store, "prepare-gateway", source_revision, repo_root
