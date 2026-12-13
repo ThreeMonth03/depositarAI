@@ -42,7 +42,6 @@ PROFILE = {
 }
 SOURCE_REVISION = "a" * 40
 TARGET_REVISION = "b" * 40
-NATIVE_FIELDS = {"content", "content_chunk_vector", "content_chunk_status"}
 
 
 def write_record(root, name, value):
@@ -197,15 +196,6 @@ class VectorReuseTests(unittest.TestCase):
         scan = projection.verify_vectors(client, context["bundle"])
         ready = self.ready(context, scan, run_id=run_id)
         return reuse.export(context, client, scan, ready)
-
-    def assert_profile_miss(self, field, changed):
-        self.export()
-        self.profiles[TARGET_REVISION] = {**PROFILE, field: changed}
-        context, client = self.target(all_hits=True)
-        before = copy.deepcopy(client.rows)
-        self.seed(context, client)
-        self.assertEqual(before, client.rows)
-        self.assertEqual([], client.calls)
 
     def target(self, *, all_hits=True):
         rows = [dataset(1), dataset(2)]
