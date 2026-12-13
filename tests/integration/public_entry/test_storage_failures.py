@@ -104,7 +104,7 @@ class PublicEntryStorageFailureTests(test_runtime.PublicEntryRuntimeFixture):
 
     def assert_turn_blocked(self, account, baseline):
         result = self.probe("turn", account, {"query": "氣候", "version": 0})
-        self.assertIn(result["status"], (500, 502, 503))
+        self.assert_admission_unavailable(result)
         self.assertEqual(self.forwarding(), baseline)
 
     def forwarding(self):
@@ -191,7 +191,8 @@ class PublicEntryStorageFailureTests(test_runtime.PublicEntryRuntimeFixture):
         self.limit_writes("antibot", "anubis", 1)
         self.addCleanup(self.compose, "restart", "antibot", timeout=45)
         failed = self.probe("verify", account, {"redeem_only": True})
-        self.assertEqual(failed["status"], 500)
+        self.assertEqual(failed["status"], 503)
+        self.assertEqual(failed["retry_after"], ["2"])
         self.assert_proof_storage_error(failed["request_id"])
         denied = self.probe("session", account)
         self.assertEqual(denied["status"], 403)
@@ -207,7 +208,7 @@ class PublicEntryStorageFailureTests(test_runtime.PublicEntryRuntimeFixture):
         proof = [row for row in records if row["request_id"] == request_id]
         self.assertEqual(len(proof), 1)
         self.assertEqual(proof[0]["event"], "challenge_error")
-        self.assertEqual(proof[0]["status"], 500)
+        self.assertEqual(proof[0]["status"], 503)
 
 
 if __name__ == "__main__":

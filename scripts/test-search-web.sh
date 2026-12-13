@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-usage='Usage: test-search-web.sh [--suite {all|oss|oss-policy|oss-policy-common|oss-policy-anubis|oss-policy-native|oss-policy-runtime|oss-policy-guest-burst|oss-gateway|oss-gateway-a|oss-gateway-b|browser}]'
+usage='Usage: test-search-web.sh [--suite {all|oss|oss-policy|oss-policy-common|oss-policy-anubis|oss-policy-native|oss-policy-runtime|oss-gateway|oss-gateway-a|oss-gateway-b|browser}]'
 suite=all
 if [[ "$#" != 0 ]]; then
   if [[ "$#" != 2 || "$1" != --suite ]]; then
@@ -10,7 +10,7 @@ if [[ "$#" != 0 ]]; then
   suite="$2"
 fi
 case "$suite" in
-  all|oss|oss-policy|oss-policy-common|oss-policy-anubis|oss-policy-native|oss-policy-runtime|oss-policy-guest-burst|oss-gateway|oss-gateway-a|oss-gateway-b|browser) ;;
+  all|oss|oss-policy|oss-policy-common|oss-policy-anubis|oss-policy-native|oss-policy-runtime|oss-gateway|oss-gateway-a|oss-gateway-b|browser) ;;
   *)
     echo "$usage" >&2
     exit 64
@@ -65,10 +65,6 @@ case "$suite" in
       "$anubis_module.NativePublicGatewaySwitchTests"
     )
     ;;
-  oss-policy-guest-burst)
-    guest_burst=tests.integration.public_entry.test_runtime.PublicEntryConcurrencyTests
-    oss_modules=("$guest_burst.test_guest_bursts_keep_individual_network_and_session_caps")
-    ;;
   oss-gateway) oss_modules=("${oss_gateway_modules[@]}") ;;
   oss-gateway-a) oss_modules=("${oss_gateway_a_modules[@]}") ;;
   oss-gateway-b) oss_modules=("${oss_gateway_b_modules[@]}") ;;
@@ -84,7 +80,7 @@ session_fixture=''
 phase_name=contracts
 run_common=1
 case "$suite" in
-  oss-policy-anubis|oss-policy-native|oss-policy-runtime|oss-policy-guest-burst)
+  oss-policy-anubis|oss-policy-native|oss-policy-runtime)
     run_common=0
     phase_name=public-entry-images
     ;;

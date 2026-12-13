@@ -170,16 +170,13 @@ class AntibotGatewayTests(runtime_fixture.PublicEntryRuntimeFixture):
         unavailable = self.probe(
             "turn", "bob", {"query": "氣候", "version": 0}
         )
-        self.assertEqual(unavailable["status"], 503)
-        self.assertEqual(
-            unavailable["value"]["error"]["code"], "service_unavailable"
-        )
+        self.assert_admission_unavailable(unavailable)
         self.assertEqual(self.calls(), 2)
         self.compose("up", "--detach", "--wait", "antibot", timeout=45)
 
         self.compose("stop", "--timeout", "2", "quota-redis", timeout=15)
         quota_down = self.probe("turn", "bob", {"query": "氣候", "version": 0})
-        self.assertIn(quota_down["status"], (500, 503))
+        self.assert_admission_unavailable(quota_down)
         self.assertEqual(self.calls(), 2)
         self.compose("start", "quota-redis", timeout=15)
         time.sleep(1)

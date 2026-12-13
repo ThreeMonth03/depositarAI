@@ -585,6 +585,13 @@ http {
         self.assertEqual(self.probe("verify", guest)["status"], 200)
         self.assertEqual(self.probe("session", guest)["status"], 200)
 
+    def assert_admission_unavailable(self, result):
+        self.assertEqual(result["status"], 503, result)
+        self.assertEqual(
+            result["value"], {"error": {"code": "service_unavailable"}}
+        )
+        self.assertEqual(result["retry_after"], ["2"])
+
     def spend_turns_on_source_networks(self, turns_per_network):
         for network, count in enumerate(turns_per_network, start=1):
             for offset in range(0, count, self.quota_per_guest):
@@ -603,8 +610,10 @@ http {
         self.open_guest_session(guest)
         result = self.probe("turn", guest, {"query": "氣候", "version": 0})
         self.assertEqual(result["status"], 429, result)
+        error = result["value"]["error"]
+        self.assertEqual(error["code"], "global_quota_exceeded")
         self.assertEqual(
-            result["value"]["error"]["code"], "global_quota_exceeded"
+            result["retry_after"], [str(error["retry_after_seconds"])]
         )
         self.assertEqual(self.calls(), calls)
 
@@ -795,7 +804,7 @@ class PublicEntrySessionManagementTests(PublicEntryRuntimeFixture):
                 self.probe("verify", owner, {"renew": True})["status"], 200
             )
             response = self.probe(action, owner, payload)
-            self.assertIn(response["status"], (500, 503), response)
+            self.assert_admission_unavailable(response)
         self.assertEqual(
             self.management("session-delete", owner)["status"], 200
         )
@@ -956,7 +965,7 @@ class PublicEntryRuntimeTests(PublicEntryRuntimeFixture):
         self.assertEqual(self.calls(), 15)
 
         self.compose("stop", "--timeout", "2", "quota-redis", timeout=15)
-        self.assertIn(
+        self.assert_admission_unavailable(
             self.probe(
                 "turn",
                 "bob",
@@ -964,8 +973,7 @@ class PublicEntryRuntimeTests(PublicEntryRuntimeFixture):
                     "query": "氣候",
                     "version": 1,
                 },
-            )["status"],
-            (500, 503),
+            )
         )
         self.assertEqual(self.calls(), 15)
         self.compose("start", "quota-redis", timeout=15)
@@ -1169,23 +1177,6 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
         self.assert_site_cap_across_source_networks()
 
 
-def load_tests(loader, standard_tests, _pattern):
-    if os.environ.get("CI_QUARANTINE_GUEST_BURST") != "1":
-        return standard_tests
-    # Issue #751. The workflow runs this exact test separately. Preserve any
-    # other cases added to this class and keep the local suite blocking.
-    quarantined = (
-        PublicEntryConcurrencyTests.__name__
-        + ".test_guest_bursts_keep_individual_network_and_session_caps"
-    )
-    selected = loader.suiteClass()
-    for suite in standard_tests:
-        for test in suite:
-            if not test.id().endswith("." + quarantined):
-                selected.addTest(test)
-    return selected
-
-
 class PublicEntryTracePolicyTests(PublicEntryRuntimeFixture):
     web_environment = {"WEB_TRACE_ROOT": "/tmp/public-trace-fixture"}
 
@@ -1281,7 +1272,7 @@ class PublicEntryGuestAccessTests(PublicEntryRuntimeFixture):
         rejected = self.probe(
             "turn", "visitor-one", {"query": "氣候", "version": 0}
         )
-        self.assertIn(rejected["status"], (500, 503))
+        self.assert_admission_unavailable(rejected)
         self.assertEqual(self.calls(), 2)
 
 

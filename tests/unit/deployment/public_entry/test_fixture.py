@@ -3,6 +3,7 @@
 from contextlib import ExitStack, redirect_stdout
 import ast
 import copy
+from http.client import HTTPMessage
 from http.cookiejar import Cookie, MozillaCookieJar
 import io
 import json
@@ -21,7 +22,7 @@ class Response(io.BytesIO):
     def __init__(self, raw, status=200):
         super().__init__(raw)
         self.status = status
-        self.headers = {}
+        self.headers = HTTPMessage()
         self.bounds = []
 
     def read(self, size=-1):
@@ -381,8 +382,13 @@ class FixtureTests(unittest.TestCase):
                 opener = mock.Mock()
                 opener.open.return_value = response
                 if status == 503:
+                    response.headers["Retry-After"] = "2"
                     opener.open.side_effect = fixture.HTTPError(
-                        fixture.ORIGIN, 503, "fixture", {}, response
+                        fixture.ORIGIN,
+                        503,
+                        "fixture",
+                        response.headers,
+                        response,
                     )
                 stack.enter_context(
                     mock.patch.object(
@@ -444,6 +450,7 @@ class FixtureTests(unittest.TestCase):
                     {
                         "status": status,
                         "value": {"answer": "ok"},
+                        "retry_after": ["2"] if status == 503 else [],
                         "cookies": [
                             {
                                 "name": "fixture",
