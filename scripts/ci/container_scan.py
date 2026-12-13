@@ -1,7 +1,7 @@
 """Evaluate Trivy's package findings and anchor SARIF to deployment sources."""
 
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import UTC, date, datetime
 import hashlib
 import json
@@ -40,16 +40,50 @@ def exceptions(path):
     return entries
 
 
-def evaluate(image, report, allowlist, today):
-    """Count reports and return unique fixable findings with no exception."""
+def image_results(report):
     if (
         report["SchemaVersion"] != 2
         or report["ArtifactType"] != "container_image"
     ):
         raise ValueError("Unexpected Trivy image report")
+    return report.get("Results") or ()
+
+
+def finding_key(image, result, finding):
+    return (
+        image,
+        result["Type"],
+        finding["PkgName"],
+        finding["InstalledVersion"],
+        finding["VulnerabilityID"],
+    )
+
+
+def has_exception(key, allowlist, today):
+    expiry = allowlist.get(key)
+    return expiry is not None and expiry >= today
+
+
+def actionable_report(image, report, allowlist, today):
+    """Copy the Trivy report with only findings for Code Scanning."""
+    results = []
+    for result in image_results(report):
+        findings = [
+            finding
+            for finding in result.get("Vulnerabilities") or ()
+            if not has_exception(
+                finding_key(image, result, finding), allowlist, today
+            )
+        ]
+        results.append({**result, "Vulnerabilities": findings})
+    return {**report, "Results": results}
+
+
+def evaluate(image, report, allowlist, today):
+    """Count reports and return unique fixable findings with no exception."""
     reported = Counter()
     fixable = set()
-    for result in report.get("Results") or ():
+    for result in image_results(report):
         for finding in result.get("Vulnerabilities") or ():
             severity = finding["Severity"]
             reported[severity] += 1
@@ -57,22 +91,15 @@ def evaluate(image, report, allowlist, today):
                 severity in GATE_SEVERITIES
                 and (finding.get("FixedVersion") or "").strip()
             ):
-                fixable.add(
-                    (
-                        image,
-                        result["Type"],
-                        finding["PkgName"],
-                        finding["InstalledVersion"],
-                        finding["VulnerabilityID"],
-                    )
-                )
-    blocked = {key for key in fixable if allowlist.get(key, date.min) < today}
+                fixable.add(finding_key(image, result, finding))
+    blocked = {
+        key for key in fixable if not has_exception(key, allowlist, today)
+    }
     return reported, fixable, blocked
 
 
-def gate(image, path):
+def gate(image, path, today):
     report = json.loads(path.read_text())
-    today = datetime.now(UTC).date()
     reported, fixable, blocked = evaluate(
         image, report, exceptions(ALLOWLIST), today
     )
@@ -88,17 +115,28 @@ def gate(image, path):
     return int(bool(blocked))
 
 
-def anchor_result(result, image, source, line):
-    identity = result["message"]["text"].splitlines()[:2]
-    fingerprint = json.dumps([image, result["ruleId"], identity])
-    digest = hashlib.sha256(fingerprint.encode()).hexdigest()
+def anchor_result(result, source, line, digest):
     result["partialFingerprints"] = {"primaryLocationLineHash": f"{digest}:1"}
     for location in result["locations"]:
         location["physicalLocation"] = {
             "artifactLocation": {"uri": source},
             "region": {"startLine": line},
         }
-    return digest
+
+
+def sarif_findings(image, results):
+    packages = defaultdict(lambda: defaultdict(list))
+    for result in results:
+        package, version = result["message"]["text"].splitlines()[:2]
+        packages[result["ruleId"], package][version].append(result)
+
+    # A package upgrade can leave the same advisory open. Track it through
+    # the upgrade and distinguish concurrent installed versions.
+    for (advisory, package), versions in packages.items():
+        for occurrence, version in enumerate(sorted(versions)):
+            identity = json.dumps([image, advisory, package, occurrence])
+            digest = hashlib.sha256(identity.encode()).hexdigest()
+            yield digest, versions[version]
 
 
 def compact_sarif_rules(shard):
@@ -134,9 +172,10 @@ def anchor_sarif(image, source, line, path):
         }
         for number in range(count)
     ]
-    for result in run.get("results") or ():
-        digest = anchor_result(result, image, source, line)
-        shards[int(digest[:8], 16) % count]["results"].append(result)
+    for digest, findings in sarif_findings(image, run.get("results") or ()):
+        for result in findings:
+            anchor_result(result, source, line, digest)
+        shards[int(digest[:8], 16) % count]["results"].extend(findings)
     if any(len(shard["results"]) > 5_000 for shard in shards):
         raise ValueError("Split this image into more code scanning categories")
     for shard in shards:
@@ -151,15 +190,30 @@ def main():
     check = commands.add_parser("gate")
     check.add_argument("image")
     check.add_argument("report", type=Path)
+    report_filter = commands.add_parser("actionable")
+    report_filter.add_argument("image")
+    report_filter.add_argument("report", type=Path)
+    report_filter.add_argument("output", type=Path)
     sarif = commands.add_parser("sarif")
     sarif.add_argument("image")
     sarif.add_argument("source")
     sarif.add_argument("line", type=int)
     sarif.add_argument("report", type=Path)
+    for command in (check, report_filter):
+        command.add_argument("--date", type=date.fromisoformat)
     options = parser.parse_args()
+    if options.command == "sarif":
+        anchor_sarif(
+            options.image, options.source, options.line, options.report
+        )
+        return 0
+    today = options.date or datetime.now(UTC).date()
     if options.command == "gate":
-        return gate(options.image, options.report)
-    anchor_sarif(options.image, options.source, options.line, options.report)
+        return gate(options.image, options.report, today)
+    allowlist = exceptions(ALLOWLIST)
+    report = json.loads(options.report.read_text())
+    actionable = actionable_report(options.image, report, allowlist, today)
+    options.output.write_text(json.dumps(actionable) + "\n")
     return 0
 
 
