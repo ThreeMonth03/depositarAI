@@ -315,6 +315,7 @@ def run_batch(
                                     record["revision"],
                                     identity["catalog_manifest_sha256"],
                                     bff_app_sha256=bff_app_sha256,
+                                    has_interaction=binding.web_has_interaction,
                                     checkpoint=checkpoint,
                                     deadline=query_deadline,
                                 )

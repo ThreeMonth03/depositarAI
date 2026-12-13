@@ -43,7 +43,7 @@ def maximum_batch_fixture(test):
     return fixture
 
 
-def bff_response(row, revision, manifest):
+def bff_response(row, revision, manifest, *, has_interaction):
     value = http_fixtures.response(row["response"]["version"])
     value["result"].update(copy.deepcopy(row["response"]["result"]))
     value["result"]["revision"] = revision
@@ -53,6 +53,12 @@ def bff_response(row, revision, manifest):
         context_used=value["context_used"],
         timing_ms={"retrieve": 1.25, "rerank": 2.5},
     )
+    if has_interaction:
+        cards = value["result"]["search"]["cards"]
+        value["interaction"] = {
+            "answer": "a" * 32,
+            "cards": ["b" * 32 for _ in cards],
+        }
     return value
 
 
@@ -62,7 +68,18 @@ def http_case(fixture, endpoint, queries, revision, manifest, **options):
     http = http_fixtures.FakeHTTP(
         [(200, {**http_fixtures.session(revision=revision), "trace": trace})]
         + [
-            (200, {**bff_response(row, revision, manifest), "trace": trace})
+            (
+                200,
+                {
+                    **bff_response(
+                        row,
+                        revision,
+                        manifest,
+                        has_interaction=options["has_interaction"],
+                    ),
+                    "trace": trace,
+                },
+            )
             for row in fixture.fixture[: len(queries)]
         ]
         + [(200, {"status": "cleared", "trace": trace})]
