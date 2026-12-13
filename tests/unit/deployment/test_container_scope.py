@@ -1,0 +1,155 @@
+"""PR image selection and skipped Code Scanning categories."""
+
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from scripts.ci import container_inventory, container_scan, container_scope
+
+
+class ScopeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.images = container_inventory.inventory()
+        cls.names = {image["name"] for image in cls.images}
+
+    def selected(self, *paths, old_pins=None):
+        return {
+            row["name"]
+            for row in container_scope.required_images(
+                self.images, set(paths), old_pins
+            )
+        }
+
+    def test_exact_paths_and_single_directory_globs(self):
+        cases = (
+            ("docs/guide/development.md", set()),
+            ("web/tests/privacy.spec.ts", set()),
+            ("web/src/added.tsx", {"web-nginx"}),
+            ("web/src-other/added.tsx", set()),
+            ("web/src/assets/unused.ts", set()),
+            ("web/src/search/public-fields.json", {"web", "web-nginx"}),
+            ("web/package-lock.json", {"web-nginx"}),
+            ("web/package-lock.json.bak", set()),
+            ("search/api/requirements.lock", {"conversation-api", "web"}),
+            ("search/api/requirements-test.lock", set()),
+            ("search/reranker/requirements.lock", {"reranker"}),
+            ("deploy/docker/web-nginx/Dockerfile.dockerignore", {"web-nginx"}),
+            ("deploy/docker/opensearch/.dockerignore", {"opensearch-search"}),
+            ("deploy/docker/extractor/log4j2.xml", {"resource-extractor"}),
+        )
+        for path, expected in cases:
+            with self.subTest(path=path):
+                self.assertEqual(self.selected(path), expected)
+
+    def test_base_pin_files_select_the_built_image_and_base(self):
+        self.assertEqual(
+            self.selected("deploy/docker/opensearch/Dockerfile"),
+            {"opensearch-search", "opensearch-base"},
+        )
+        self.assertEqual(
+            self.selected("deploy/docker/reranker/Dockerfile"),
+            {"reranker", "reranker-base"},
+        )
+
+    def test_chart_changes_select_only_changed_registry_images(self):
+        chart = str(container_inventory.CHART)
+        pins = {
+            row["name"]: row["pin"]
+            for row in self.images
+            if row["path"] == chart
+        }
+        self.assertEqual(self.selected(chart, old_pins=pins), set())
+        pins["session-redis"] = "redis@sha256:" + "c" * 64
+        del pins["public-edge"]
+        self.assertEqual(
+            self.selected(chart, old_pins=pins),
+            {"session-redis", "public-edge"},
+        )
+
+    def test_global_inputs_select_the_whole_inventory(self):
+        for path in container_scope.FULL_SCAN_PATHS:
+            with self.subTest(path=path):
+                self.assertEqual(self.selected(path), self.names)
+
+    def test_non_pr_events_and_unavailable_pr_diff_select_all_images(self):
+        for event in ("push", "schedule", "workflow_dispatch", "pull_request"):
+            with self.subTest(event=event):
+                self.assertEqual(
+                    container_scope.select_images(
+                        self.images,
+                        {"GITHUB_EVENT_NAME": event},
+                        cwd=Path.cwd(),
+                    ),
+                    self.images,
+                )
+
+    def test_pr_checkout_classifies_both_paths_of_a_rename(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp)
+
+            def git(*args):
+                return container_scope.git(
+                    repo,
+                    "-c",
+                    "user.name=Test",
+                    "-c",
+                    "user.email=test@example.test",
+                    "-c",
+                    "commit.gpgSign=false",
+                    *args,
+                )
+
+            git("init", "--initial-branch=base")
+            old = repo / "web/src/example.ts"
+            old.parent.mkdir(parents=True)
+            old.write_text("export {};\n")
+            git("add", ".")
+            git("commit", "-m", "base")
+            base = git("rev-parse", "HEAD").decode().strip()
+            git("switch", "-c", "feature")
+            new = repo / "docs/example.ts"
+            new.parent.mkdir()
+            git("mv", str(old), str(new))
+            git("commit", "-m", "move")
+            git("switch", "base")
+            git("merge", "--no-ff", "feature")
+            head = git("rev-parse", "HEAD").decode().strip()
+            env = {
+                "GITHUB_EVENT_NAME": "pull_request",
+                "CI_BASE_SHA": base,
+                "CI_HEAD_SHA": head,
+            }
+            self.assertEqual(
+                container_scope.changed_paths(repo, base, head),
+                {"web/src/example.ts", "docs/example.ts"},
+            )
+            self.assertEqual(
+                [
+                    row["name"]
+                    for row in container_scope.select_images(
+                        self.images, env, cwd=repo
+                    )
+                ],
+                ["web-nginx"],
+            )
+            env["CI_BASE_SHA"] = head
+            self.assertEqual(
+                container_scope.select_images(self.images, env, cwd=repo),
+                self.images,
+            )
+
+    def test_skipped_sarif_keeps_each_trivy_category_including_shards(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "skipped.sarif"
+            container_scan.skipped_sarif(path, ["web", "reranker"])
+            report = json.loads(path.read_text())
+        self.assertEqual(report["version"], "2.1.0")
+        self.assertEqual(
+            [run["automationDetails"]["id"] for run in report["runs"]],
+            ["trivy/web-0/", *(f"trivy/reranker-{i}/" for i in range(4))],
+        )
+        for run in report["runs"]:
+            self.assertEqual(run["tool"]["driver"]["name"], "Trivy")
+            self.assertEqual(run["results"], [])

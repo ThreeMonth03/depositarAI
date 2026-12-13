@@ -21,19 +21,25 @@ jobs:
     timeout-minutes: 5
     outputs:
       images: ${{ steps.inventory.outputs.images }}
+      skipped: ${{ steps.inventory.outputs.skipped }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - name: Validate scan policy and deployment inventory
+          fetch-depth: 2
+      - name: Validate scan policy and select deployment images
         id: inventory
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.sha }}
         run: |
-          /usr/bin/python3 -B -m unittest -v tests.unit.deployment.test_container_scan
-          printf 'images=%s\n' "$(/usr/bin/python3 -B -m scripts.ci.container_inventory)" >> "$GITHUB_OUTPUT"
+          /usr/bin/python3 -B -m unittest -v tests.unit.deployment.test_container_scan tests.unit.deployment.test_container_scope
+          /usr/bin/python3 -B -m scripts.ci.container_scope >> "$GITHUB_OUTPUT"
 
   scan:
     name: Trivy / ${{ matrix.name }}
     needs: inventory
+    if: needs.inventory.outputs.images != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy:
@@ -134,10 +140,19 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: needs.inventory.outputs.images != '[]'
         with:
           pattern: container-scan-*
           path: ${{ runner.temp }}/container-sarif
           merge-multiple: true
+      - name: Report skipped PR categories
+        if: needs.inventory.outputs.skipped != '[]'
+        env:
+          SKIPPED_IMAGES: ${{ needs.inventory.outputs.skipped }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/container-sarif"
+          /usr/bin/python3 -B -m scripts.ci.container_scan skipped \
+            "$RUNNER_TEMP/container-sarif/skipped.sarif" "$SKIPPED_IMAGES"
       - name: Keep only SARIF for code scanning
         run: find "$RUNNER_TEMP/container-sarif" -maxdepth 1 -type f -name '*.json' -delete
       - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
