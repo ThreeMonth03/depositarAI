@@ -4,6 +4,7 @@ patch, then existing retrieval/reranking.
 
 import asyncio
 from collections import OrderedDict
+from collections.abc import Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field, replace
 import logging
@@ -52,6 +53,7 @@ from .decisions import (
 )
 from search.catalog import spatial
 from .calendar import (
+    CalendarText,
     calendar_text,
     civil_day_edit,
     closed_range_edit,
@@ -180,6 +182,17 @@ PLAN_TIMEOUT_S = 60
 PLAIN_RESERVE_S = 10
 # A retry with less time than this cannot finish; search plainly instead.
 MIN_RETRY_S = 5
+
+
+@dataclass(frozen=True)
+class PreparedTurn:
+    """A search plan and the context needed to apply and execute it."""
+
+    plan: TurnPlan
+    english: Sequence[str] = ()
+    calendar: CalendarText | None = None
+    notices: Sequence[str] = ()
+    followup_notice: str | None = None
 
 
 class UnreadablePlan(Exception):
@@ -2062,8 +2075,8 @@ async def _series_refinement(request, settings, response):
         )
     period = (calendar.exact, calendar.exact)
     formats = choose_formats(request.state, [fmt.upper()]) if fmt else "keep"
-    return (
-        TurnPlan(
+    return PreparedTurn(
+        plan=TurnPlan(
             action="refine",
             topic=None,
             topic_zh=request.previous_search.query_zh,
@@ -2072,10 +2085,10 @@ async def _series_refinement(request, settings, response):
             formats=formats,
             reason="none",
         ),
-        request.previous_search.query_en,
-        replace(calendar, edit_range=period, condition_text=calendar.query),
-        (),
-        None,
+        english=request.previous_search.query_en,
+        calendar=replace(
+            calendar, edit_range=period, condition_text=calendar.query
+        ),
     )
 
 
@@ -2475,7 +2488,7 @@ async def _override_rejected_search(
         reason="none",
     )
     search, english = await _translated_plan(request, search, found, translate)
-    return search, english, None, (), None
+    return PreparedTurn(plan=search, english=english)
 
 
 def _repeat_rejected_search(request):
@@ -2494,7 +2507,7 @@ def _repeat_rejected_search(request):
     key = "followup_not_answered"
     if needs_translation(request.query):
         key += "_en"
-    return repeat, (), None, (), MESSAGES[key]
+    return PreparedTurn(plan=repeat, followup_notice=MESSAGES[key])
 
 
 def _distance_free_request(request):
@@ -2798,12 +2811,11 @@ def _partial_condition_fallback(output, request, scope_search, response):
     english = (
         request.previous_search.query_en if request.previous_search else ()
     )
-    return (
-        plan,
-        english,
-        calendar,
-        [condition_notices.other_clause_notice(other)],
-        None,
+    return PreparedTurn(
+        plan=plan,
+        english=english,
+        calendar=calendar,
+        notices=[condition_notices.other_clause_notice(other)],
     )
 
 
@@ -2953,7 +2965,7 @@ async def _plan(
     settings,
     *,
     preplanned=None,
-):
+) -> PreparedTurn | TurnResponse:
     """Plan while borrowing the turn's timed call, reply factory, topic
     translator and deadline.
 
@@ -3075,12 +3087,11 @@ async def _plan(
     if isinstance(grounded, TurnResponse):
         return grounded
     plan, english, notices = grounded
-    return (
-        _with_dataset_language(plan, language),
-        english,
-        calendar,
-        notices + _cue_notices(found, waived),
-        None,
+    return PreparedTurn(
+        plan=_with_dataset_language(plan, language),
+        english=english,
+        calendar=calendar,
+        notices=notices + _cue_notices(found, waived),
     )
 
 
@@ -3181,7 +3192,7 @@ async def _clear_all_plan(request, command, call, response, translate):
     notice = (
         f"已清除的條件：{removed}。" if removed else "目前沒有已套用的條件。"
     )
-    return plan, english, None, [notice], None
+    return PreparedTurn(plan=plan, english=english, notices=[notice])
 
 
 def _closed_search_edit(request):
@@ -3235,7 +3246,7 @@ def _adjacent_search(
         if english
         else "目前顯示的資料集沒有該期資源，已搜尋其他資料集。"
     )
-    return plan, (), None, (notice,), None
+    return PreparedTurn(plan=plan, notices=(notice,))
 
 
 def _catalog_file_contents(decision, response):
@@ -3784,10 +3795,10 @@ class ConversationEngine:
 
     async def _prepare_turn(
         self, request, request_id, call, response, deadline, limits, session
-    ):
+    ) -> PreparedTurn | TurnResponse:
         if isinstance(request, ConditionEditRequest):
             await self._validate_catalog_edit(request)
-            return request.plan(), (), None, (), None
+            return PreparedTurn(plan=request.plan())
 
         def translate(topic):
             return self.topic_forms(topic, call, request_id, session)
@@ -3823,7 +3834,7 @@ class ConversationEngine:
         limits,
         translate,
         preplanned,
-    ):
+    ) -> PreparedTurn | TurnResponse:
         if (
             preplanned is None
             and self.search.supports_place
@@ -3866,7 +3877,7 @@ class ConversationEngine:
             plan, english = await _translated_plan(
                 request, plan, cues.read(request.query), translate
             )
-            return plan, english, None, (), None
+            return PreparedTurn(plan=plan, english=english)
         if not isinstance(request, ChoiceTurn) and (
             command := _CLEAR_ALL.fullmatch(request.query)
         ):
@@ -4092,13 +4103,12 @@ class ConversationEngine:
                     )
                     if isinstance(planned, TurnResponse):
                         return planned
-                    plan, english, calendar, cue_notices, followup = planned
                     stage = "state_application"
                     committed = commit_search(
-                        plan,
+                        planned.plan,
                         request,
                         response,
-                        calendar,
+                        planned.calendar,
                         self.search.supports_place,
                         clears_all=_CLEAR_ALL.fullmatch,
                         unavailable=UNAVAILABLE,
@@ -4109,9 +4119,9 @@ class ConversationEngine:
                     plan, state = committed.plan, committed.state
                     applied = plan
                     notices = condition_notices.for_turn(
-                        [*cue_notices, *committed.notices],
+                        [*planned.notices, *committed.notices],
                         state,
-                        calendar,
+                        planned.calendar,
                         request,
                         committed.area_omission,
                         plan=plan,
@@ -4124,9 +4134,9 @@ class ConversationEngine:
                         session,
                         plan,
                         state,
-                        english,
+                        planned.english,
                         notices,
-                        followup,
+                        planned.followup_notice,
                         response,
                         timing,
                         request_deadline,
