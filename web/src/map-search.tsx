@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { localize, useMessages } from "./locale";
 import MapCanvas from "./map-canvas";
 import {
   areaLabel,
@@ -13,7 +14,7 @@ import type { Bounds } from "./map-area";
 import "./map.css";
 
 const counties = Object.entries(areas).filter(([code]) => code.length === 5);
-const coordinates = ["西界經度", "南界緯度", "東界經度", "北界緯度"] as const;
+const coordinates = ["west", "south", "east", "north"] as const;
 
 function areaCodes(area?: string): Set<string> {
   const [kind, name] = area?.split(":") ?? [];
@@ -32,6 +33,7 @@ function CoordinateForm({
   disabled: boolean;
   onDraw: (bounds: Bounds) => void;
 }) {
+  const m = useMessages();
   const [issue, setIssue] = useState<ReturnType<typeof boxIssue>>();
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const errorId = useId();
@@ -50,10 +52,10 @@ function CoordinateForm({
   return (
     <form onSubmit={submit} onChange={() => setIssue(undefined)}>
       <fieldset className="map-coordinates" disabled={disabled}>
-        <legend>輸入框選座標（十進位度）</legend>
+        <legend>{m.mapCoordinateLegend}</legend>
         {coordinates.map((name, index) => (
           <label key={name}>
-            {name}
+            {m.mapCoordinates[name]}
             <input
               type="number"
               step="any"
@@ -72,10 +74,10 @@ function CoordinateForm({
             />
           </label>
         ))}
-        <button type="submit">套用座標</button>
+        <button type="submit">{m.applyCoordinates}</button>
         {issue && (
           <p className="coordinate-error" id={errorId} role="alert">
-            {issue.text}
+            {localize(issue.text, m)}
           </p>
         )}
       </fieldset>
@@ -96,12 +98,13 @@ export default function MapSearch({
   onSelect: (area: string) => void;
   onClear?: () => void;
 }) {
+  const m = useMessages();
   const codes = useMemo(() => areaCodes(area), [area]);
   const [mode, setMode] = useState<"pan" | "draw">("pan");
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
-  const [error, setError] = useState("");
+  const [error, setError] = useState(false);
   const [county, setCounty] = useState("");
   const [fittedBounds, setFittedBounds] = useState<Bounds>();
   const [boundsFor, setBoundsFor] = useState(area);
@@ -111,7 +114,7 @@ export default function MapSearch({
   }
 
   function select(key: string) {
-    setError("");
+    setError(false);
     setMode("pan");
     onSelect(key);
   }
@@ -119,14 +122,11 @@ export default function MapSearch({
   function draw(bounds: Bounds) {
     const key = boxKey(bounds);
     if (key) select(key);
-    else
-      setError(
-        `請輸入有效範圍，每邊最長 ${MAX_BOX_DEGREES}°，且範圍不可跨越換日線。`,
-      );
+    else setError(true);
   }
 
   return (
-    <section className="map-search" aria-label="地圖範圍">
+    <section className="map-search" aria-label={m.mapArea}>
       <div className="map-actions">
         <button
           type="button"
@@ -134,19 +134,19 @@ export default function MapSearch({
           onClick={() => setMode(mode === "draw" ? "pan" : "draw")}
           disabled={disabled || status !== "ready"}
         >
-          {mode === "draw" ? "取消框選" : "框選範圍"}
+          {mode === "draw" ? m.mapCancelDraw : m.mapDraw}
         </button>
         {onClear && (
           <button type="button" onClick={onClear} disabled={disabled}>
-            清除地區
+            {m.selectMapAreaClear}
           </button>
         )}
       </div>
       <div className="map-feedback" role="status">
-        {status === "loading" && "載入地圖…"}
-        {status === "error" && "地圖無法載入。仍可選縣市或輸入座標。"}
-        {staged && `已選取範圍：${areaLabel(area)}。確認搜尋文字後即可送出。`}
-        {mode === "draw" && "在地圖上從一角拖曳至對角。"}
+        {status === "loading" && m.mapLoading}
+        {status === "error" && m.mapUnavailable}
+        {staged && m.mapSelected(areaLabel(area) ?? "")}
+        {mode === "draw" && m.mapDrawHint}
       </div>
       <MapCanvas
         area={area}
@@ -164,22 +164,22 @@ export default function MapSearch({
         }}
       >
         <label>
-          選擇縣市
+          {m.chooseCounty}
           <select
             value={county}
             onChange={(event) => setCounty(event.target.value)}
             disabled={disabled}
           >
-            <option value="">請選擇</option>
-            {counties.map(([code, { name }]) => (
+            <option value="">{m.chooseOption}</option>
+            {counties.map(([code]) => (
               <option key={code} value={code}>
-                {name}
+                {areaLabel(`county:${code}`)}
               </option>
             ))}
           </select>
         </label>
         <button type="submit" disabled={disabled || !county}>
-          套用縣市
+          {m.applyCounty}
         </button>
       </form>
       <CoordinateForm
@@ -188,7 +188,7 @@ export default function MapSearch({
         disabled={disabled}
         onDraw={draw}
       />
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{m.mapInvalidArea(MAX_BOX_DEGREES)}</p>}
     </section>
   );
 }

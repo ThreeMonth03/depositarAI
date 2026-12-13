@@ -7,6 +7,8 @@ import {
   useState,
 } from "react";
 import type { FormEvent } from "react";
+import { getLocale, getMessages, localize, useMessages } from "./locale";
+import type { LocalizedText } from "./locale";
 import { catalogFields } from "./api";
 import type {
   CatalogFacets,
@@ -18,34 +20,23 @@ import type {
   SearchState,
 } from "./api";
 
-export const catalogNames: Record<CatalogField, string> = {
-  publisher: "發布者",
-  data_type: "資料類型",
-  language: "語言",
-};
-
-const languageLabels = new Map([
-  ["zho", "中文"],
-  ["eng", "英文"],
-  // Chromium aliases these codes to broader language names.
-  ["tgl", "他加祿語"],
-  ["cmn", "華語"],
-  // Chromium does not supply localized names for these codes.
-  ["nan", "閩南語"],
-  ["nut", "儂語"],
-  ["lha", "拉哈語"],
-]);
-let languageNames: Intl.DisplayNames | undefined;
+const languageNames = new Map<string, Intl.DisplayNames>();
 
 export function languageLabel(value: string): string {
-  const label = languageLabels.get(value);
-  if (label !== undefined) return label;
+  const labels: Readonly<Partial<Record<string, string>>> =
+    getMessages().languageLabels;
+  if (Object.hasOwn(labels, value)) return labels[value] ?? value;
+  const locale = getLocale() === "zh-TW" ? "zh-Hant-TW" : "en";
   try {
-    languageNames ??= new Intl.DisplayNames("zh-Hant-TW", {
-      type: "language",
-      fallback: "none",
-    });
-    return languageNames.of(value) ?? value;
+    let display = languageNames.get(locale);
+    if (!display) {
+      display = new Intl.DisplayNames(locale, {
+        type: "language",
+        fallback: "none",
+      });
+      languageNames.set(locale, display);
+    }
+    return display.of(value) ?? value;
   } catch {
     return value;
   }
@@ -82,7 +73,7 @@ function catalogField(group: ConditionGroup) {
 
 export type ConditionChip = {
   group: ConditionGroup;
-  label: string;
+  label: () => string;
   descriptions: string[];
   id?: string;
 };
@@ -90,7 +81,7 @@ export type ConditionChip = {
 type Editor = {
   group: ConditionValue["group"];
   id?: string;
-  label: string;
+  source: "chip" | "filter";
 };
 
 type ToolProps = {
@@ -100,7 +91,10 @@ type ToolProps = {
   facets?: CatalogFacets;
 };
 
-type SubmitEdit = (edit: ConditionEdit, label: string) => Promise<false | void>;
+export type SubmitEdit = (
+  edit: ConditionEdit,
+  label: LocalizedText,
+) => Promise<false | void>;
 
 function YearEditor({
   state,
@@ -112,6 +106,7 @@ function YearEditor({
   editing: boolean;
   onChange: (value: ConditionValue | null) => void;
 }) {
+  const m = useMessages();
   const years = Array.from(
     { length: tools.max_year - tools.min_year + 1 },
     (_, index) => String(tools.max_year - index),
@@ -140,13 +135,13 @@ function YearEditor({
   return (
     <div className="condition-fields">
       <label>
-        起始年份
+        {m.startYear}
         <select
           value={start}
           disabled={disabled}
           onChange={(event) => setStart(event.target.value)}
         >
-          <option value="">不限起年</option>
+          <option value="">{m.anyStartYear}</option>
           {years.map((year) => (
             <option key={year} disabled={!!end && year > end}>
               {year}
@@ -155,13 +150,13 @@ function YearEditor({
         </select>
       </label>
       <label>
-        結束年份
+        {m.endYear}
         <select
           value={end}
           disabled={disabled}
           onChange={(event) => setEnd(event.target.value)}
         >
-          <option value="">不限迄年</option>
+          <option value="">{m.anyEndYear}</option>
           {years.map((year) => (
             <option key={year} disabled={!!start && year < start}>
               {year}
@@ -184,8 +179,9 @@ function ValueEditor({
   initial: Editor;
   onChange: (value: ConditionValue | null) => void;
 }) {
+  const m = useMessages();
   const field = catalogField(initial.group);
-  const name = field ? catalogNames[field] : "格式";
+  const name = field ? m.catalogNames[field] : m.formatFilter;
   const filter = state[field ?? "formats"];
   const [exclude, setExclude] = useState(initial.group.endsWith("_exclude"));
   const [mode, setMode] = useState(filter?.mode ?? "any");
@@ -253,7 +249,9 @@ function ValueEditor({
           }
         />
         <span>{label}</span>
-        {count !== null && <span className="facet-count">{count} 筆</span>}
+        {count !== null && (
+          <span className="facet-count">{m.facetCount(count)}</span>
+        )}
       </label>
     );
   };
@@ -263,7 +261,7 @@ function ValueEditor({
       <div className="condition-fields">
         {!initial.id && (
           <label>
-            {name}條件
+            {m.filterMode(name)}
             <select
               value={exclude ? "exclude" : "include"}
               disabled={disabled}
@@ -272,14 +270,14 @@ function ValueEditor({
                 setValues([]);
               }}
             >
-              <option value="include">包含</option>
-              <option value="exclude">排除</option>
+              <option value="include">{m.includeFilter}</option>
+              <option value="exclude">{m.excludeFilter}</option>
             </select>
           </label>
         )}
         {!field && !exclude && (initial.id || current.length === 0) && (
           <label>
-            符合方式
+            {m.matchFormats}
             <select
               value={mode}
               disabled={disabled}
@@ -287,15 +285,15 @@ function ValueEditor({
                 setMode(event.target.value === "all" ? "all" : "any")
               }
             >
-              <option value="any">任一格式</option>
-              <option value="all">所有格式</option>
+              <option value="any">{m.anyFormat}</option>
+              <option value="all">{m.allFormats}</option>
             </select>
           </label>
         )}
       </div>
       {field === "publisher" && (
         <label className="facet-search">
-          搜尋發布者
+          {m.searchPublisher}
           <input
             type="search"
             value={lookup}
@@ -309,7 +307,7 @@ function ValueEditor({
           className="condition-formats facet-options"
           disabled={disabled}
         >
-          <legend>已選取的{name}</legend>
+          <legend>{m.selectedOptions(name)}</legend>
           {retained.map((value) => checkbox(value, null))}
         </fieldset>
       )}
@@ -319,21 +317,18 @@ function ValueEditor({
         }
         disabled={disabled}
       >
-        <legend>
-          {exclude ? "要排除的" : "要包含的"}
-          {name}
-        </legend>
+        <legend>{m.conditionOptions(name, exclude)}</legend>
         {limit <= 0 ? (
-          <span>已達選取上限。</span>
+          <span>{m.selectionLimit}</span>
         ) : options.length === 0 ? (
-          <span>{field ? "目前沒有符合的選項。" : "可用格式已選完。"}</span>
+          <span>{field ? m.noFacetOptions : m.allFormatsSelected}</span>
         ) : (
           options.map(({ value, count }) => checkbox(value, count))
         )}
       </fieldset>
       {field && (
         <p className="condition-budget-status" role="status" aria-atomic="true">
-          {overBudget && "目錄條件合計超過 3,500 位元組，請減少選取的標籤。"}
+          {overBudget && m.filterBudget}
         </p>
       )}
     </>
@@ -355,6 +350,7 @@ export function ConditionToolbar({
   appliedCount: number;
   onEdit: SubmitEdit;
 }) {
+  const m = useMessages();
   const [editor, setEditor] = useState<Editor | null>(null);
   const [value, setValue] = useState<ConditionValue | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -393,22 +389,38 @@ export function ConditionToolbar({
     const submittedForm = form.current;
     const applied = await onEdit(
       editor.id ? { op: "update", id: editor.id, value } : { op: "add", value },
-      editor.label,
+      editorLabel(editor),
     );
     if (applied !== false && form.current === submittedForm) close();
+  }
+
+  function editorLabel(target: Editor): LocalizedText {
+    if (target.source === "chip") {
+      const label = chips.find(
+        ({ group, id }) => group === target.group && id === target.id,
+      )?.label;
+      if (label) return (messages) => messages.modifyCondition(label());
+    }
+    if (target.group === "time")
+      return (messages) => (target.id ? messages.editTime : messages.addTime);
+    const field = catalogField(target.group);
+    return (messages) =>
+      messages.addCondition(
+        field ? messages.catalogNames[field] : messages.formatFilter,
+      );
   }
 
   const timeEditor: Editor = {
     group: "time",
     id: tools.ids.time,
-    label: tools.ids.time ? "修改時間條件" : "新增時間條件",
+    source: "filter",
   };
 
   return (
     <div
       className="condition-tools"
       role="group"
-      aria-label="調整搜尋條件"
+      aria-label={m.adjustFilters}
       tabIndex={-1}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -428,11 +440,11 @@ export function ConditionToolbar({
       <div
         className="conditions"
         role={appliedCount > 0 ? "group" : undefined}
-        aria-label={appliedCount > 0 ? "本輪搜尋條件" : undefined}
+        aria-label={appliedCount > 0 ? m.appliedFilters : undefined}
       >
         {topic && (
           <span className="condition-chip search-topic">
-            <span className="sr-only">主題：</span>
+            <span className="sr-only">{m.topicLabel}</span>
             {topic}
           </span>
         )}
@@ -444,23 +456,22 @@ export function ConditionToolbar({
               catalogField(group));
           return (
             <Fragment key={group}>
-              {index > 0 && <span className="condition-join">且</span>}
+              {index > 0 && (
+                <span className="condition-join">{m.andFilter}</span>
+              )}
               <span
                 className="condition-chip condition-control"
-                title={descriptions.join("；")}
+                title={descriptions.join(m.detailSeparator)}
               >
                 {editable ? (
                   <button
                     type="button"
-                    aria-label={`修改條件：${label}`}
+                    aria-label={m.modifyCondition(label())}
                     aria-expanded={
-                      !!editor &&
-                      editor.id === key &&
-                      editor.label === `修改條件：${label}`
+                      !!editor && editor.id === key && editor.source === "chip"
                     }
                     aria-controls={
-                      editor?.id === key &&
-                      editor.label === `修改條件：${label}`
+                      editor?.id === key && editor.source === "chip"
                         ? id
                         : undefined
                     }
@@ -469,14 +480,14 @@ export function ConditionToolbar({
                       open(event.currentTarget, {
                         group: group as Editor["group"],
                         id: key,
-                        label: `修改條件：${label}`,
+                        source: "chip",
                       })
                     }
                   >
-                    {label}
+                    {label()}
                   </button>
                 ) : (
-                  <span aria-hidden="true">{label}</span>
+                  <span aria-hidden="true">{label()}</span>
                 )}
                 {descriptions.map((description) => (
                   <span className="applied-item sr-only" key={description}>
@@ -487,12 +498,11 @@ export function ConditionToolbar({
                   <button
                     className="condition-remove"
                     type="button"
-                    aria-label={`移除條件：${label}`}
+                    aria-label={m.removeCondition(label())}
                     disabled={disabled}
                     onClick={() =>
-                      void onEdit(
-                        { op: "remove", id: key },
-                        `移除條件：${label}`,
+                      void onEdit({ op: "remove", id: key }, (messages) =>
+                        messages.removeCondition(label()),
                       )
                     }
                   >
@@ -516,51 +526,67 @@ export function ConditionToolbar({
           setFiltersOpen(!filtersOpen);
         }}
       >
-        更多篩選
-        {appliedCount > 0 && <span>已套用 {appliedCount} 項</span>}
+        {m.moreFilters}
+        {appliedCount > 0 && <span>{m.appliedCount(appliedCount)}</span>}
       </button>
       <div className="filter-actions" id={filtersId}>
         <button
           type="button"
           className="condition-action"
-          aria-expanded={editor?.label === timeEditor.label}
-          aria-controls={editor?.label === timeEditor.label ? id : undefined}
+          aria-expanded={editor?.source === "filter" && editor.group === "time"}
+          aria-controls={
+            editor?.source === "filter" && editor.group === "time"
+              ? id
+              : undefined
+          }
           disabled={disabled}
           onClick={(event) => open(event.currentTarget, timeEditor)}
         >
-          時間 <span aria-hidden="true">▾</span>
+          {m.timeFilter} <span aria-hidden="true">▾</span>
         </button>
         <button
           type="button"
           className="condition-action"
-          aria-expanded={editor?.label === "新增格式條件"}
-          aria-controls={editor?.label === "新增格式條件" ? id : undefined}
+          aria-expanded={
+            editor?.source === "filter" && editor.group === "formats_include"
+          }
+          aria-controls={
+            editor?.source === "filter" && editor.group === "formats_include"
+              ? id
+              : undefined
+          }
           disabled={disabled}
           onClick={(event) =>
             open(event.currentTarget, {
               group: "formats_include",
-              label: "新增格式條件",
+              source: "filter",
             })
           }
         >
-          格式 <span aria-hidden="true">▾</span>
+          {m.formatFilter} <span aria-hidden="true">▾</span>
         </button>
         {tools.max_catalog_values &&
           catalogFields.map((field) => {
-            const name = catalogNames[field];
-            const label = `新增${name}條件`;
+            const name = m.catalogNames[field];
+            const group = `${field}_include` as const;
             return (
               <button
                 key={field}
                 type="button"
                 className="condition-action"
-                aria-expanded={editor?.label === label}
-                aria-controls={editor?.label === label ? id : undefined}
+                aria-expanded={
+                  editor?.source === "filter" && editor.group === group
+                }
+                aria-controls={
+                  editor?.source === "filter" && editor.group === group
+                    ? id
+                    : undefined
+                }
                 disabled={disabled}
                 onClick={(event) =>
                   open(event.currentTarget, {
-                    group: `${field}_include`,
-                    label,
+                    group,
+                    source: "filter",
                   })
                 }
               >
@@ -571,11 +597,11 @@ export function ConditionToolbar({
       </div>
       {editor && (
         <form
-          key={editor.label}
+          key={`${editor.source}:${editor.group}:${editor.id ?? ""}`}
           id={id}
           ref={form}
           className="condition-editor"
-          aria-label={editor.label}
+          aria-label={localize(editorLabel(editor), m)}
           onSubmit={apply}
         >
           {editor.group === "time" ? (
@@ -602,14 +628,14 @@ export function ConditionToolbar({
               type="submit"
               disabled={disabled || !value}
             >
-              套用
+              {m.applyFilters}
             </button>
             <button
               className="condition-action condition-cancel"
               type="button"
               onClick={close}
             >
-              取消
+              {m.cancel}
             </button>
           </div>
         </form>
@@ -624,24 +650,29 @@ export function RelaxConditions({
   onEdit,
   onRelax,
 }: {
-  choices: { id: string; label: string; group: ConditionGroup }[];
+  choices: (Pick<ConditionChip, "label" | "group"> & { id: string })[];
   disabled?: boolean;
   onEdit?: SubmitEdit;
   onRelax?: () => void;
 }) {
+  const m = useMessages();
   if (!choices.length && !onRelax) return null;
   return (
-    <div className="relax-conditions" role="group" aria-label="放寬條件">
-      <p>放寬條件再試：</p>
+    <div className="relax-conditions" role="group" aria-label={m.relaxFilters}>
+      <p>{m.relaxHint}</p>
       {choices.map(({ id, label, group }) => (
         <button
           className="condition-action"
           type="button"
           key={id}
           disabled={disabled}
-          onClick={() => onEdit?.({ op: "remove", id }, `移除條件：${label}`)}
+          onClick={() =>
+            onEdit?.({ op: "remove", id }, (messages) =>
+              messages.removeCondition(label()),
+            )
+          }
         >
-          {group === "time" ? "不限年份" : `移除 ${label} 條件`}
+          {group === "time" ? m.anyYear : m.removeRelaxedCondition(label())}
         </button>
       ))}
       {!choices.length && onRelax && (
@@ -651,7 +682,7 @@ export function RelaxConditions({
           disabled={disabled}
           onClick={onRelax}
         >
-          調整搜尋文字
+          {m.editQuery}
         </button>
       )}
     </div>

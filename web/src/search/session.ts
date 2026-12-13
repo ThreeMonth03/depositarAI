@@ -40,7 +40,8 @@ import type {
 } from "../api";
 import { createResultExport } from "./export";
 import type { ResultExportSnapshot } from "./export";
-import { resultSummary } from "./summary";
+import { localize } from "../locale";
+import type { LocalizedText } from "../locale";
 import { isMapArea } from "../map-area";
 import {
   canAutomaticallyVerify,
@@ -54,8 +55,7 @@ import {
 
 export const DEFAULT_RESULT_LIMIT = 10;
 const EXPANDED_RESULT_LIMIT = 20;
-const MAX_QUERY_LENGTH = 512;
-export const QUERY_LENGTH_MESSAGE = `每次請輸入 ${MAX_QUERY_LENGTH} 個字以內。`;
+export const MAX_QUERY_LENGTH = 512;
 
 export function queryTooLong(text: string): boolean {
   // Match the BFF's code point limits before and after NFKC and space folding.
@@ -73,12 +73,13 @@ export type OverviewView =
   | { state: "loading" }
   | { state: "ready"; sentences: OverviewSentence[] }
   | { state: "none" }
-  | { state: "failed"; message: string; retry: boolean };
+  | { state: "failed"; message: LocalizedText; retry: boolean };
 
 export type SearchMessage = {
   id: string;
   role: "user" | "assistant";
   text: string;
+  localizedText?: LocalizedText;
   result?: TurnResult;
   expandedResults?: boolean;
   requestedTopK?: number;
@@ -106,7 +107,7 @@ type Verification = {
   query?: string;
   mapArea?: string;
 };
-type SearchNotice = { message: string; tone: "error" | "info" };
+type SearchNotice = { message: LocalizedText; tone: "error" | "info" };
 type StoppedDraft = { text: string; mapArea?: string };
 
 export function useSearchSession(showHelp: boolean) {
@@ -119,7 +120,9 @@ export function useSearchSession(showHelp: boolean) {
   const [epoch, setEpoch] = useState(0);
   const [captureChoice, setCaptureChoice] = useState(false);
   const [trace, setTrace] = useState<TraceStatus | null>(null);
-  const [traceError, setTraceError] = useState("");
+  const [traceError, setTraceError] = useState<
+    "" | "traceResetUnconfirmed" | "traceWithdrawalUnconfirmed"
+  >("");
   const [isTraceBusy, setTraceBusy] = useState(false);
   const [captureBlocked, setCaptureBlocked] = useState(false);
   const [hasSession, setHasSession] = useState(false);
@@ -127,7 +130,7 @@ export function useSearchSession(showHelp: boolean) {
   const [access, setAccess] = useState<
     "checking" | "ready" | "verify" | "unavailable" | "maintenance"
   >("checking");
-  const [accessMaintenance, setAccessMaintenance] = useState("");
+  const [accessMaintenance, setAccessMaintenance] = useState<LocalizedText>("");
   const [accessInfo, setAccessInfo] = useState<Access | null>(null);
   const [verification, setVerification] = useState<Verification | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
@@ -173,7 +176,7 @@ export function useSearchSession(showHelp: boolean) {
     [],
   );
 
-  function setError(message: string) {
+  function setError(message: LocalizedText) {
     setNotice({ message, tone: "error" });
   }
 
@@ -205,7 +208,7 @@ export function useSearchSession(showHelp: boolean) {
         ) {
           clearSessionForAccess();
           setMustReset(false);
-          setError("使用身分已變更，請開始新的搜尋。");
+          setError((m) => m.identityChanged);
         }
         previousAccess.current = value;
         setAccessInfo(value);
@@ -219,7 +222,7 @@ export function useSearchSession(showHelp: boolean) {
         ) {
           verifyAccess();
         } else if (isPublicEntryMaintenance(err)) {
-          setAccessMaintenance(maintenanceMessage(err));
+          setAccessMaintenance(() => maintenanceMessage(err));
           setAccess("maintenance");
         } else {
           setAccess("unavailable");
@@ -481,9 +484,9 @@ export function useSearchSession(showHelp: boolean) {
         setNotice({ message: maintenanceMessage(err), tone: "info" });
         return;
       }
-      setError("無法確認新搜尋是否完成，請重試。原有對話暫時保留。");
+      setError((m) => m.resetUnconfirmed);
       if (current?.trace?.test_session_id) {
-        setTraceError("目前無法確認是否已停止記錄或刪除紀錄。請重試撤回。");
+        setTraceError("traceResetUnconfirmed");
         setCaptureBlocked(true);
       }
     } finally {
@@ -526,7 +529,7 @@ export function useSearchSession(showHelp: boolean) {
         pollTraceStatus(current, traceGeneration.current);
     } catch {
       if (session.current !== current) return;
-      setTraceError("目前無法確認是否已撤回。請重試撤回後再搜尋。");
+      setTraceError("traceWithdrawalUnconfirmed");
     } finally {
       traceBusy.current = false;
       setTraceBusy(false);
@@ -536,7 +539,7 @@ export function useSearchSession(showHelp: boolean) {
   function checkTurnLimit(current: Session) {
     if (current.version >= current.max_turns) {
       setMustReset(true);
-      setError("已完成本次搜尋的 20 輪上限，請開始新搜尋。");
+      setError((m) => m.turnLimit);
     }
   }
 
@@ -562,20 +565,19 @@ export function useSearchSession(showHelp: boolean) {
     }
     setNotice({
       tone: "info",
-      message: pending.sent
-        ? "已停止等待。這輪可能已送達，請開始新搜尋後再送出。"
-        : "已停止等待。",
+      message: pending.sent ? (m) => m.stoppedSent : (m) => m.stoppedUnsent,
     });
   }
 
   async function submit(
-    text: string,
+    query: LocalizedText,
     retry?: RetryQuery,
     edit = retry?.edit,
     replay = false,
     searchAnyway?: string,
     mapArea = retry?.mapArea ?? draftArea,
   ) {
+    const text = localize(query);
     if (
       !text ||
       ((edit !== undefined || searchAnyway !== undefined) &&
@@ -591,7 +593,7 @@ export function useSearchSession(showHelp: boolean) {
       return;
     if (queryTooLong(text)) {
       setRetryQuery(null);
-      setError(QUERY_LENGTH_MESSAGE);
+      setError((m) => m.queryLength(MAX_QUERY_LENGTH));
       return;
     }
     busy.current = true;
@@ -615,7 +617,15 @@ export function useSearchSession(showHelp: boolean) {
     };
     pendingTurn.current = pending;
     if (attemptId) {
-      setMessages((prev) => [...prev, { id: attemptId, role: "user", text }]);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: attemptId,
+          role: "user",
+          text,
+          ...(typeof query === "function" && { localizedText: query }),
+        },
+      ]);
     }
     const ownerGeneration = generation.current;
     // A newer attempt invalidates status responses from an earlier turn.
@@ -677,13 +687,13 @@ export function useSearchSession(showHelp: boolean) {
             setDraftArea(retained.mapArea);
             setMustReset(false);
             setNotice({
-              message: "先前的搜尋已到期，可以重新送出保留的問題。",
+              message: (m) => m.previousSearchExpired,
               tone: "info",
             });
             return;
           }
           setMustReset(true);
-          setError("本次搜尋已到期，請開始新搜尋。");
+          setError((m) => m.sessionExpired);
         }, current.expires_in * 1000);
       }
       const active = current;
@@ -738,7 +748,7 @@ export function useSearchSession(showHelp: boolean) {
             : recoveryAttempts,
         });
         setRetryAt(null);
-        setError("暫時無法完成搜尋，本輪未提交。可以重試這次搜尋。");
+        setError((m) => m.turnUnavailable);
         return;
       }
       if ("committedVersion" in sent) {
@@ -752,7 +762,8 @@ export function useSearchSession(showHelp: boolean) {
           {
             id,
             role: "assistant",
-            text: "本輪已完成，但原結果已無法取回。你可以繼續追問，或送出新問題以取得目前的搜尋結果。",
+            text: "",
+            localizedText: (m) => m.turnResultMissing,
           },
         ]);
         checkTurnLimit(current);
@@ -780,9 +791,7 @@ export function useSearchSession(showHelp: boolean) {
         {
           id,
           role: "assistant",
-          text: reply.result.search
-            ? resultSummary(reply.result.search)
-            : reply.result.message,
+          text: reply.result.search ? "" : reply.result.message,
           result: reply.result,
           reportInteraction: proofs
             ? (action) => {
@@ -936,8 +945,8 @@ export function useSearchSession(showHelp: boolean) {
         message: maintenance
           ? maintenanceMessage(err)
           : retry
-            ? "AI 摘要目前忙碌。"
-            : "本輪暫無 AI 摘要。",
+            ? (m) => m.overviewBusy
+            : (m) => m.overviewUnavailable,
         retry,
       });
     }
@@ -983,7 +992,7 @@ export function useSearchSession(showHelp: boolean) {
     submit,
     searchAnyway: (query: string, token: string) =>
       submit(query, undefined, undefined, false, token),
-    editConditions: (edit: ConditionEdit, label: string) =>
+    editConditions: (edit: ConditionEdit, label: LocalizedText) =>
       submit(label, undefined, edit),
     recheckAccess,
   };

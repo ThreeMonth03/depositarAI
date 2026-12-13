@@ -521,7 +521,10 @@ async function verifyHeader(page: Page, hasConversation = false) {
   await expect(link).toHaveCSS("font-weight", "500");
   await expect(link).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(reset).toHaveCount(hasConversation ? 1 : 0);
-  const controls = hasConversation ? [link, help, reset] : [link, help];
+  const language = banner.getByRole("button", { name: "English", exact: true });
+  const controls = hasConversation
+    ? [link, help, language, reset]
+    : [link, help, language];
   const boxes = await Promise.all(
     controls.map(async (control) => {
       await expect(control).toBeInViewport({ ratio: 1 });
@@ -537,7 +540,11 @@ async function verifyHeader(page: Page, hasConversation = false) {
     await expect(reset).toHaveCSS("font-weight", "650");
     await expect(reset).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     const brand = (await banner.locator(".wordmark").boundingBox())!;
-    expect(boxes[0].x - brand.x - brand.width).toBeGreaterThanOrEqual(4);
+    for (const box of boxes) {
+      const horizontalGap = box.x - brand.x - brand.width;
+      const verticalGap = box.y - brand.y - brand.height;
+      expect(Math.max(horizontalGap, verticalGap)).toBeGreaterThanOrEqual(4);
+    }
   }
   await link.hover();
   await expect(link).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");

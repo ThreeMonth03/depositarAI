@@ -1,16 +1,16 @@
 import { Fragment, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { catalogFields, safeDatasetUrl, summaryLabels } from "./api";
+import { getMessages, localize, useLocale, useMessages } from "./locale";
+import { catalogFields, safeDatasetUrl } from "./api";
 import type { ReportInteraction } from "./api";
 import { AnswerFeedback, CardFeedback } from "./search-feedback";
 import {
-  catalogNames,
   ConditionGuidance,
   ConditionToolbar,
   languageLabel,
   RelaxConditions,
 } from "./condition-tools";
-import type { ConditionChip } from "./condition-tools";
+import type { ConditionChip, SubmitEdit } from "./condition-tools";
 import { areaLabel } from "./map-area";
 import { ResultExportError, serializeResultExport } from "./search/export";
 import type { ResultExportSnapshot } from "./search/export";
@@ -20,7 +20,6 @@ import type {
   Card,
   ConditionField,
   ConditionTools,
-  ConditionEdit,
   ExtensionCondition,
   FormatCondition,
   InferredLanguage,
@@ -31,11 +30,6 @@ import type {
   TemporalCoverage,
   TurnResult,
 } from "./api";
-
-function dateLabel(value: string): string {
-  const [year, month, day] = value.split("-");
-  return `${year} 年${month ? ` ${Number(month)} 月` : ""}${day ? ` ${Number(day)} 日` : ""}`;
-}
 
 function lastDay(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -71,15 +65,16 @@ function wholeUnits(
 }
 
 function timeLabel(time: NonNullable<SearchState["time"]>): string {
+  const m = getMessages();
   const [start, end] = wholeUnits(time.start, time.end);
   if (start === null)
-    return end === null ? "不限時間" : `截至 ${dateLabel(end)}`;
-  const startLabel = dateLabel(start);
-  if (end === null) return `${startLabel}起`;
-  const endLabel = dateLabel(end);
+    return end === null ? m.anyTime : m.endsBy(m.calendarDate(end));
+  const startLabel = m.calendarDate(start);
+  if (end === null) return m.startsFrom(startLabel);
+  const endLabel = m.calendarDate(end);
   if (startLabel === endLabel) return startLabel;
-  if (start.length === 4 && end.length === 4) return `${start}～${end} 年`;
-  return `${startLabel}～${endLabel}`;
+  if (start.length === 4 && end.length === 4) return m.yearRange(start, end);
+  return m.dateRange(startLabel, endLabel);
 }
 
 function coverageLabel({
@@ -88,12 +83,16 @@ function coverageLabel({
   status,
   source,
 }: TemporalCoverage): string {
-  if (status === "absent") return "資料集未填涵蓋日期";
-  if (status === "invalid") return "日期資訊無法判讀";
+  const m = getMessages();
+  if (status === "absent") return m.coverageAbsent;
+  if (status === "invalid") return m.coverageInvalid;
   if (status === "partial")
-    return `${start === null ? "起始未提供" : dateLabel(start)}～${end === null ? "結束未提供" : dateLabel(end)}`;
+    return m.dateRange(
+      start === null ? m.coverageNoStart : m.calendarDate(start),
+      end === null ? m.coverageNoEnd : m.calendarDate(end),
+    );
   const label = timeLabel({ start, end });
-  return source === "title" ? `${label}（取自標題）` : label;
+  return source === "title" ? m.coverageFromTitle(label) : label;
 }
 
 type AppliedConditions = SearchConditions | null | undefined;
@@ -127,38 +126,40 @@ function markInferredLanguages(
       (value) => side === "exclude" || selected.includes(value),
     );
     if (!used.length) return chip;
-    const selectedLabels = selected.map(languageLabel);
-    const different = used
-      .map(languageLabel)
-      .filter((label) => !selectedLabels.includes(label));
-    const suffix = different.length
-      ? `（含推測：${different.join("、")}）`
-      : "（含推測）";
-    const label = `${chip.label}${suffix}`;
-    return { ...chip, label, descriptions: [label] };
+    const label = () => {
+      const selectedLabels = selected.map(languageLabel);
+      const different = used
+        .map(languageLabel)
+        .filter((item) => !selectedLabels.includes(item));
+      return chip.label() + getMessages().inferredSuffix(different);
+    };
+    return { ...chip, label, descriptions: [label()] };
   });
 }
 
 // Dataset-level wording: "lists" means some resource of the dataset declares
 // the format; exclusion holds only when every resource declares a format.
 function formatParts({ mode, include, exclude }: FormatCondition): string[] {
+  const m = getMessages();
   const parts: string[] = [];
   if (include.length > 0)
     parts.push(
       mode === "all" && include.length > 1
-        ? `同時列有 ${include.join(" 和 ")}`
-        : `至少列有 ${include.join(" 或 ")}`,
+        ? m.formatAll(include)
+        : m.formatAny(include),
     );
-  if (exclude.length > 0) parts.push(`不含 ${exclude.join("、")}`);
+  if (exclude.length > 0)
+    parts.push(m.formatNone(exclude.join(m.listSeparator)));
   return parts;
 }
 
 function formatChip({ mode, include, exclude }: FormatCondition): string {
+  const m = getMessages();
   return [
     ...(include.length > 0
-      ? [include.join(mode === "all" ? " 且 " : " 或 ")]
+      ? [include.join(mode === "all" ? m.andJoin : m.orJoin)]
       : []),
-    ...(exclude.length > 0 ? [`不含 ${exclude.join(" 或 ")}`] : []),
+    ...(exclude.length > 0 ? [m.formatNone(exclude.join(m.orJoin))] : []),
   ].join(" · ");
 }
 
@@ -172,34 +173,42 @@ function extensionParts({
   include,
   exclude,
 }: ExtensionCondition): string[] {
+  const m = getMessages();
   const parts: string[] = [];
   if (include.length > 0)
     parts.push(
       mode === "all" && include.length > 1
-        ? `同時有副檔名 ${dotted(include, " 和 ")}`
-        : `副檔名有 ${dotted(include, " 或 ")}`,
+        ? m.extensionAll(dotted(include, m.andLongJoin))
+        : m.extensionAny(dotted(include, m.orJoin)),
     );
-  if (exclude.length > 0) parts.push(`不含副檔名 ${dotted(exclude, "、")}`);
+  if (exclude.length > 0)
+    parts.push(m.extensionNone(dotted(exclude, m.listSeparator)));
   return parts;
 }
 
 function extensionChip({ mode, include, exclude }: ExtensionCondition): string {
+  const m = getMessages();
   return [
     ...(include.length > 0
-      ? [`副檔名 ${dotted(include, mode === "all" ? " 且 " : " 或 ")}`]
+      ? [
+          m.extensionLabel(
+            dotted(include, mode === "all" ? m.andJoin : m.orJoin),
+          ),
+        ]
       : []),
-    ...(exclude.length > 0 ? [`不含 ${dotted(exclude, " 或 ")}`] : []),
+    ...(exclude.length > 0 ? [m.formatNone(dotted(exclude, m.orJoin))] : []),
   ].join(" · ");
 }
 
 function placeConditionLabel(place: string): string | undefined {
+  const m = getMessages();
   const [kind, code] = place.split(":");
   if (kind === "radius") {
     const [longitude, latitude, distance] = code.split(",").map(Number);
-    return `座標 ${longitude}, ${latitude} 周圍 ${distance} 公里`;
+    return m.radiusLabel(longitude, latitude, distance);
   }
   const label = areaLabel(place);
-  return kind === "prefer" && label ? `${label}（優先排序）` : label;
+  return kind === "prefer" && label ? m.preferredPlace(label) : label;
 }
 
 function conditionChips(
@@ -208,6 +217,7 @@ function conditionChips(
     "time" | "formats" | "extensions" | (typeof catalogFields)[number]
   > & { place?: string | null },
 ) {
+  const m = getMessages();
   const chips: SearchConditionChip[] = [];
   const { time } = conditions;
   if (time) {
@@ -215,11 +225,11 @@ function conditionChips(
     const open = time.start === null || time.end === null;
     const description =
       time.start === null && time.end === null
-        ? "不限資料涵蓋時間"
-        : `資料涵蓋與 ${label}${open ? "的期間" : ""}重疊`;
+        ? m.anyCoverage
+        : m.timeOverlap(label, open);
     chips.push({
       group: "time",
-      label,
+      label: () => timeLabel(time),
       descriptions: [description],
       value: JSON.stringify([
         timeBound(time.start, false),
@@ -227,14 +237,15 @@ function conditionChips(
       ]),
     });
   }
-  if (conditions.place) {
-    const label = placeConditionLabel(conditions.place);
+  const place = conditions.place;
+  if (place) {
+    const label = placeConditionLabel(place);
     if (label)
       chips.push({
         group: "place",
-        label,
+        label: () => placeConditionLabel(place) ?? place,
         descriptions: [label],
-        value: conditions.place,
+        value: place,
       });
   }
   for (const group of ["formats", "extensions"] as const) {
@@ -252,7 +263,7 @@ function conditionChips(
       };
       chips.push({
         group: `${group}_${side}`,
-        label: label(each),
+        label: () => label(each),
         descriptions: parts(each),
         value: JSON.stringify([
           side === "include" ? each.mode : null,
@@ -271,15 +282,19 @@ function catalogChips(
     (["include", "exclude"] as const).flatMap((side) => {
       const values = state[field]?.[side];
       if (!values?.length) return [];
-      const name = catalogNames[field];
-      const action = side === "include" ? name : `排除${name}`;
-      const labels = field === "language" ? values.map(languageLabel) : values;
-      const label = `${action} ${labels.join(" 或 ")}`;
+      const label = () => {
+        const m = getMessages();
+        const name = m.catalogNames[field];
+        const action = side === "include" ? name : m.excludeCatalog(name);
+        const labels =
+          field === "language" ? values.map(languageLabel) : values;
+        return `${action} ${labels.join(m.orJoin)}`;
+      };
       return [
         {
           group: `${field}_${side}`,
           label,
-          descriptions: [label],
+          descriptions: [label()],
           value: JSON.stringify([...values].sort()),
         },
       ];
@@ -287,15 +302,20 @@ function catalogChips(
   );
 }
 
-const CONDITION_NAMES: Record<ConditionField, string> = {
-  time: "時間",
-  place: "地點",
-  formats: "格式",
-  extensions: "副檔名",
-  ...catalogNames,
-};
+const FIELDS: ConditionField[] = [
+  "time",
+  "place",
+  "formats",
+  "extensions",
+  ...catalogFields,
+];
 
-const FIELDS = Object.keys(CONDITION_NAMES) as ConditionField[];
+function conditionName(field: ConditionField) {
+  const m = getMessages();
+  return field in m.catalogNames
+    ? m.catalogNames[field as keyof typeof m.catalogNames]
+    : m.conditionNames[field as keyof typeof m.conditionNames];
+}
 
 function unknownFields(card: Card): ConditionField[] {
   return FIELDS.filter((field) => card.condition_parts[field] === "unknown");
@@ -303,51 +323,48 @@ function unknownFields(card: Card): ConditionField[] {
 
 // Name the conditions the metadata cannot yet confirm for this dataset.
 function unknownLabel(card: Card): string {
-  const names = unknownFields(card).map((field) => CONDITION_NAMES[field]);
-  return names.length > 0 ? `${names.join("與")}待確認` : "部分條件待確認";
+  const m = getMessages();
+  const names = unknownFields(card).map(conditionName);
+  return names.length > 0 ? m.checkConditions(names) : m.someConditionsUnknown;
 }
-
-const TIME_GAPS: Record<TemporalCoverage["status"], string> = {
-  absent: "資料沒有標示涵蓋時間",
-  invalid: "涵蓋時間無法判讀",
-  partial: "只標示涵蓋時間的一端",
-  complete: "涵蓋時間不夠精確",
-};
 
 // Why the metadata cannot confirm one condition: missing evidence, which
 // is not evidence of a mismatch.
 function gap(card: Card, field: ConditionField): string {
+  const m = getMessages();
   if (field === "time")
     return card.temporal_coverage.source === "title"
-      ? "標題的年份不夠精確"
-      : TIME_GAPS[card.temporal_coverage.status];
-  if (field === "place") return "資料缺少可確認的地理範圍";
-  if (field === "formats") return "有檔案無法判定格式";
-  if (field === "extensions") return "有檔案無法判定副檔名";
-  return `資料沒有標示${CONDITION_NAMES[field]}`;
+      ? m.timeTitleImprecise
+      : m.timeGaps[card.temporal_coverage.status];
+  if (field === "place") return m.placeMissing;
+  if (field === "formats") return m.someFormatsMissing;
+  if (field === "extensions") return m.someExtensionsMissing;
+  return m.conditionMissing(conditionName(field));
 }
 
 function gaps(cards: Card[]): string {
+  const m = getMessages();
   const reasons = cards.flatMap((card) => {
     const fields = unknownFields(card);
     return fields.length > 0
       ? fields.map((field) => gap(card, field))
-      : ["資料資訊不完整"];
+      : [m.incompleteMetadata];
   });
-  return [...new Set(reasons)].join("、");
+  return [...new Set(reasons)].join(m.listSeparator);
 }
 
 // What one applied condition asks for, e.g. "涵蓋 2035 年".
 function goal(field: ConditionField, applied: SearchConditions): string {
+  const m = getMessages();
   if (field === "time" && applied.time) {
     const label = timeLabel(applied.time);
     const open = applied.time.start === null || applied.time.end === null;
-    return `涵蓋${/^[0-9]/.test(label) ? " " : ""}${label}${open ? "的期間" : ""}`;
+    return m.goalCoverage(label, open);
   }
   if (field === "formats" && applied.formats)
-    return formatParts(applied.formats).join("、");
+    return formatParts(applied.formats).join(m.listSeparator);
   if (field === "extensions" && applied.extensions)
-    return extensionParts(applied.extensions).join("、");
+    return extensionParts(applied.extensions).join(m.listSeparator);
   return "";
 }
 
@@ -358,15 +375,22 @@ function UnknownNote({
   card: Card;
   applied: AppliedConditions;
 }) {
+  const m = useMessages();
   const fields = unknownFields(card);
   const reasons = fields.map((field) => {
     const wanted = applied ? goal(field, applied) : "";
-    return gap(card, field) + (wanted ? `，不能確定是否${wanted}` : "");
+    return gap(card, field) + (wanted ? m.unknownWork(wanted) : "");
   });
   return (
     <details className="unknown">
       <summary>{unknownLabel(card)}</summary>
-      <p>{reasons.length > 0 ? reasons.join("；") : "資料資訊不完整"}。</p>
+      <p>
+        {m.sentenceEnd(
+          reasons.length > 0
+            ? reasons.join(m.detailSeparator)
+            : m.incompleteMetadata,
+        )}
+      </p>
     </details>
   );
 }
@@ -382,13 +406,24 @@ function stateParts(
     ...(time ? [timeLabel(time)] : []),
     ...(formats ? [formatChip(formats)] : []),
     ...(extensions ? [extensionChip(extensions)] : []),
-    ...catalogChips(state).map(({ label }) => label),
+    ...catalogChips(state).map(({ label }) => label()),
   ];
 }
 
 // The wire carries localized notices. Read only their condition labels,
 // including when a notice contains several sentences to fit the response limit.
+function omittedLabel(
+  value: string,
+  m: ReturnType<typeof getMessages>,
+): string {
+  const names: Readonly<Partial<Record<string, string>>> = m.omittedNames;
+  if (Object.hasOwn(names, value)) return names[value] ?? value;
+  if (value.startsWith("排除")) return m.locationExcluded(value.slice(2));
+  return value;
+}
+
 function omittedConditionNames(result: TurnResult): string[] {
+  const m = getMessages();
   const names = new Set<string>();
   const notices = [...(result.notices ?? [])];
   if (result.status === "degraded") notices.push(result.message);
@@ -396,7 +431,7 @@ function omittedConditionNames(result: TurnResult): string[] {
     for (const [, values] of notice.matchAll(
       /(?:^|。)未套用的條件：([^。]+)/g,
     )) {
-      values.split("、").forEach((value) => names.add(value));
+      values.split("、").forEach((value) => names.add(omittedLabel(value, m)));
     }
     // Older notices may describe the category without supplying its values.
     for (const [label, name] of [
@@ -406,11 +441,11 @@ function omittedConditionNames(result: TurnResult): string[] {
       ["時間條件", "時間"],
       ["新的時間條件", "新時間"],
     ]) {
-      if (notice.startsWith(`未套用${label}`)) names.add(name);
+      if (notice.startsWith(`未套用${label}`)) names.add(omittedLabel(name, m));
     }
   }
   if (result.state.unapplied_time && result.status !== "degraded")
-    names.add("農曆日期");
+    names.add(m.lunarDate);
   return [...names];
 }
 
@@ -418,19 +453,19 @@ function conditionCaption(
   result: TurnResult,
   unconfirmed: boolean,
 ): string | null {
+  const m = getMessages();
   const { search } = result;
   const applied = search?.applied_conditions;
   const omitted = omittedConditionNames(result);
-  if (omitted.length > 0) return `未套用：${omitted.join("、")}`;
-  if (result.status === "degraded") return "一般搜尋，未套用條件";
-  if (applied === undefined) return UNKNOWN_CONDITIONS_CAPTION;
+  if (omitted.length > 0)
+    return m.filtersOmitted(omitted.join(m.listSeparator));
+  if (result.status === "degraded") return m.degradedConditions;
+  if (applied === undefined) return m.conditionsUnknown;
   if (!unconfirmed) return null;
   return search?.condition_counts?.match === 0
-    ? "沒有結果能確認符合條件"
-    : "列出的資料仍待確認是否符合條件";
+    ? m.noConfirmedConditions
+    : m.unconfirmedConditions;
 }
-
-const UNKNOWN_CONDITIONS_CAPTION = "本輪條件套用狀態未確認";
 
 const PLACE_EXCLUSION_NOTICE =
   /未套用的條件：(排除[^。]+)。(目前不支援排除地點，結果可能包含這些地點。)/g;
@@ -447,22 +482,27 @@ function ResultNotices({
   result: TurnResult;
   unconfirmed: boolean;
 }) {
+  const m = useMessages();
+  const locale = useLocale();
   const [dismissed, setDismissed] = useState(false);
   const places = new Set<string>();
   const notices = (result.notices ?? [])
     .map((notice) =>
-      notice.replace(
-        PLACE_EXCLUSION_NOTICE,
-        (_notice, labels: string, reason: string) => {
-          labels.split("、").forEach((label) => places.add(label));
-          return dismissed ? "" : reason;
-        },
-      ),
+      notice.replace(PLACE_EXCLUSION_NOTICE, (_notice, labels: string) => {
+        labels
+          .split("、")
+          .forEach((label) => places.add(omittedLabel(label, m)));
+        return dismissed ? "" : m.exclusionUnsupported;
+      }),
     )
     .filter(Boolean);
-  const label = [...places].join("、");
+  const label = [...places].join(m.listSeparator);
+  const localizedPlace =
+    locale === "en" && result.applied_place_label && result.state.place
+      ? placeConditionLabel(result.state.place)
+      : undefined;
   const area = result.applied_place_label
-    ? `已套用地區：${result.applied_place_label}。`
+    ? m.appliedAreaNotice(localizedPlace ?? result.applied_place_label)
     : notices.find((notice) => notice.startsWith("已套用地區："));
   const summary = notices.find(
     (notice) =>
@@ -477,11 +517,11 @@ function ResultNotices({
       {label && !dismissed && (
         <div className="conditions place-exclusion-notice">
           <span className="condition-chip condition-control">
-            未套用：{label}
+            {m.filtersOmitted(label)}
             <button
               className="condition-remove"
               type="button"
-              aria-label={`清除未套用提示：${label}`}
+              aria-label={m.dismissOmission(label)}
               onClick={(event) => {
                 const results = event.currentTarget.closest(".results");
                 const target =
@@ -516,6 +556,7 @@ function AboutResult({
   result: TurnResult;
   unconfirmed: boolean;
 }) {
+  const m = useMessages();
   const { search, state } = result;
   if (!search) return null;
   const applied = search.applied_conditions;
@@ -540,7 +581,7 @@ function AboutResult({
   const wanted = applied
     ? FIELDS.filter((field) => applied[field])
         .map((field) => goal(field, applied))
-        .join("、")
+        .join(m.listSeparator)
     : "";
   return (
     <div
@@ -548,22 +589,22 @@ function AboutResult({
     >
       {caption && <p className="condition-caption">{caption}</p>}
       <details className="diagnostics">
-        <summary>關於這次結果</summary>
+        <summary>{m.aboutResults}</summary>
         <div className="result-details">
           {result.status === "degraded" ? (
             <>
               <p>{result.message}</p>
-              {kept.length > 0 && <p>下次搜尋沿用：{kept.join(" · ")}</p>}
+              {kept.length > 0 && <p>{m.nextSearchKeeps(kept.join(" · "))}</p>}
             </>
           ) : unknown ? (
             <>
-              {caption !== UNKNOWN_CONDITIONS_CAPTION && (
-                <p>{UNKNOWN_CONDITIONS_CAPTION}。</p>
+              {caption !== m.conditionsUnknown && (
+                <p>{m.sentenceEnd(m.conditionsUnknown)}</p>
               )}
-              {kept.length > 0 && <p>目前保留：{kept.join(" · ")}</p>}
+              {kept.length > 0 && <p>{m.keptConditions(kept.join(" · "))}</p>}
             </>
           ) : null}
-          {lunar && <p>農曆日期只作文字搜尋：{lunar.text}</p>}
+          {lunar && <p>{m.lunarQuery(lunar.text)}</p>}
           {result.notices?.map((notice, index) => (
             <p className="calendar-note" key={index}>
               {notice}
@@ -572,13 +613,13 @@ function AboutResult({
           {unconfirmed && (
             <p>
               {counts?.match === 0
-                ? `比對的 ${counts.unknown} 筆資料都缺少足夠資訊。`
-                : "顯示的資料都缺少足夠資訊。"}
-              {wanted && `待確認：${wanted}。`}
-              原因：{gaps(search.cards)}。
+                ? m.noConditionEvidence(counts.unknown)
+                : m.insufficientVisibleEvidence}
+              {wanted && m.needConfirmation(wanted)}
+              {m.conditionReason(gaps(search.cards))}
             </p>
           )}
-          {generalOrder && <p>本輪使用一般搜尋順序。</p>}
+          {generalOrder && <p>{m.generalOrdering}</p>}
         </div>
       </details>
     </div>
@@ -592,10 +633,11 @@ export function TurnNotice({
   result: TurnResult;
   hasEarlierResults: boolean;
 }) {
+  const m = useMessages();
   if (result.catalog_sources) {
     if (!result.catalog_sources.length) return null;
     return (
-      <div className="resource-contexts" aria-label="目錄來源">
+      <div className="resource-contexts" aria-label={m.catalogSources}>
         {result.catalog_sources.map((resource, index) => (
           <div className="resource-name" key={resource.url}>
             <span>[{index + 1}]</span>
@@ -610,7 +652,7 @@ export function TurnNotice({
     const href = safeDatasetUrl(url);
     return (
       <p className="turn-notice">
-        檔案版本 {date}{" "}
+        {m.fileVersion(date)}{" "}
         {href ? (
           <a href={href} target="_blank" rel="noopener noreferrer">
             {name}
@@ -624,9 +666,9 @@ export function TurnNotice({
   if (result.followup_notice)
     return <p className="turn-notice">{result.followup_notice}</p>;
   if (result.status === "clarification_required")
-    return <p className="turn-notice">新條件尚未套用。</p>;
+    return <p className="turn-notice">{m.newFiltersPending}</p>;
   if (result.status === "rejected" && hasEarlierResults)
-    return <p className="turn-notice">本輪未套用新條件。</p>;
+    return <p className="turn-notice">{m.noNewFilters}</p>;
   return null;
 }
 
@@ -661,6 +703,7 @@ function ResourcePreview({
   resource: ResourceContext;
   onOpen: () => void;
 }) {
+  const m = useMessages();
   const url = safeDatasetUrl(resource.url);
   return (
     <div className="resource-context">
@@ -677,7 +720,7 @@ function ResourcePreview({
               if (event.button === 1) onOpen();
             }}
           >
-            {resource.name.trim() || "查看檔案來源"}{" "}
+            {resource.name.trim() || m.openFileSource}{" "}
             <span aria-hidden="true">↗</span>
           </a>
         ) : (
@@ -686,11 +729,11 @@ function ResourcePreview({
       </div>
       {resource.format === "CSV" ? (
         <details>
-          <summary>CSV 欄位（節錄）</summary>
+          <summary>{m.csvExcerpt}</summary>
           <div
             className="resource-columns"
             tabIndex={0}
-            aria-label="CSV 欄位節錄"
+            aria-label={m.csvExcerptLabel}
           >
             {resource.columns.map((column, index) => (
               <code key={index}>{column}</code>
@@ -699,7 +742,7 @@ function ResourcePreview({
         </details>
       ) : (
         <p>
-          <strong>檔案摘錄：</strong>
+          <strong>{m.fileExcerpt}</strong>
           {resource.excerpt}
         </p>
       )}
@@ -725,6 +768,7 @@ function OverviewPanel({
   onRetry?: () => void;
   showNote: boolean;
 }) {
+  const m = useMessages();
   if (overview.state === "none") return null;
   const missingCoverage =
     overview.state === "ready" &&
@@ -734,19 +778,19 @@ function OverviewPanel({
       ),
     );
   return (
-    <section className="overview" aria-label="AI 摘要">
+    <section className="overview" aria-label={m.overview}>
       <h3 className="overview-title">
-        <span aria-hidden="true">✦</span> AI 摘要
+        <span aria-hidden="true">✦</span> {m.overview}
       </h3>
       <p className="sr-only" aria-live="polite" aria-atomic="true">
         {overview.state === "ready"
-          ? "AI 摘要已就緒。"
+          ? m.overviewReady
           : overview.state === "failed"
-            ? overview.message
+            ? localize(overview.message, m)
             : ""}
       </p>
       {overview.state === "loading" && (
-        <p className="overview-status">正在整理相關資料的重點…</p>
+        <p className="overview-status">{m.overviewLoading}</p>
       )}
       {overview.state === "ready" && (
         <>
@@ -765,7 +809,10 @@ function OverviewPanel({
                           className="overview-cite"
                           key={rank}
                           href={`#${cardAnchor(anchor, rank)}`}
-                          aria-label={`來源：第 ${rank} 筆「${cards[rank - 1]?.title ?? ""}」`}
+                          aria-label={m.overviewSource(
+                            rank,
+                            cards[rank - 1]?.title ?? "",
+                          )}
                           onClick={() => {
                             const target = document.getElementById(
                               cardAnchor(anchor, rank),
@@ -791,8 +838,8 @@ function OverviewPanel({
           </p>
           {showNote && (
             <p className="overview-note">
-              AI 依資料集描述整理，詳情請看原始資料。
-              {missingCoverage && "描述提到的年份可能未填在涵蓋日期欄位。"}
+              {m.overviewNote}
+              {missingCoverage && m.overviewCoverageNote}
             </p>
           )}
           <AnswerFeedback />
@@ -800,12 +847,12 @@ function OverviewPanel({
       )}
       {overview.state === "failed" && (
         <p className="overview-status">
-          {overview.message}
+          {localize(overview.message, m)}
           {overview.retry && onRetry && (
             <>
               {" "}
               <button className="text-button" onClick={onRetry}>
-                再試一次
+                {m.overviewRetry}
               </button>
             </>
           )}
@@ -832,6 +879,7 @@ function ResultCard({
   report?: ReportInteraction;
   duplicates?: ReactNode;
 }) {
+  const m = useMessages();
   const [expanded, setExpanded] = useState(false);
   const description = useId();
   const url = safeDatasetUrl(card.url);
@@ -859,23 +907,23 @@ function ResultCard({
               if (event.button === 1) reportClick();
             }}
           >
-            {title || "查看資料集"}
+            {title || m.viewDataset}
             <span aria-hidden="true">↗</span>
           </a>
         ) : (
-          title || "未命名資料集"
+          title || m.untitledDataset
         )}
       </h3>
       <div className="card-byline">
         <span>{card.organization_title || "depositar"}</span>
         <span className="card-marks">
-          {weak && <span className="weak-label">關聯較弱</span>}
+          {weak && <span className="weak-label">{m.weakerLabel}</span>}
           <span className="card-rank">{String(rank).padStart(2, "0")}</span>
         </span>
       </div>
       {summary && (
         <p className="excerpt">
-          <strong>{summaryLabels[summary.source]}</strong> {summary.text}
+          <strong>{m.summarySources[summary.source]}</strong> {summary.text}
         </p>
       )}
       {card.snippet && (
@@ -892,14 +940,14 @@ function ResultCard({
           className="description-toggle"
           aria-expanded={expanded}
           aria-controls={description}
-          aria-label={`${expanded ? "收合描述" : "展開描述"}：${title || "未命名資料集"}`}
+          aria-label={m.descriptionAction(expanded, title || m.untitledDataset)}
           onClick={() => setExpanded(!expanded)}
         >
-          {expanded ? "收合描述" : "展開描述"}
+          {expanded ? m.collapseDescription : m.expandDescription}
         </button>
       )}
       {!!card.matched_resources?.length && (
-        <div className="resource-contexts" aria-label="符合搜尋的資源">
+        <div className="resource-contexts" aria-label={m.matchedResources}>
           {card.matched_resources.map((resource) => (
             <div className="resource-name" key={resource.url}>
               {resource.format && <span>{resource.format}</span>}
@@ -909,7 +957,7 @@ function ResultCard({
         </div>
       )}
       {card.resource_context.length > 0 && (
-        <div className="resource-contexts" aria-label="檔案內容節錄">
+        <div className="resource-contexts" aria-label={m.resourceExcerpts}>
           {card.resource_context.map((resource) => (
             <ResourcePreview
               key={resource.resource_id}
@@ -921,7 +969,7 @@ function ResultCard({
       )}
       {missing_links.length > 0 && (
         <details>
-          <summary>此目錄未提供檔案連結</summary>
+          <summary>{m.missingFileLinks}</summary>
           <ul>
             {missing_links.map((name, index) => (
               <li key={index}>{name}</li>
@@ -929,18 +977,20 @@ function ResultCard({
           </ul>
         </details>
       )}
-      <div className="format-tags" aria-label="資料集資訊">
+      <div className="format-tags" aria-label={m.datasetInfo}>
         <span className="card-coverage">
-          {card.temporal_coverage.status !== "absent" && "資料涵蓋："}
+          {card.temporal_coverage.status !== "absent" && m.coveragePrefix}
           {coverageLabel(card.temporal_coverage)}
         </span>
         {filename_years.length > 0 && (
-          <span>檔名年份：{filename_years.join("、")}</span>
+          <span>{m.filenameYears(filename_years.join(m.listSeparator))}</span>
         )}
         {card.language?.length ? (
-          <span>{card.language.map(languageLabel).join("、")}</span>
+          <span>{card.language.map(languageLabel).join(m.listSeparator)}</span>
         ) : card.inferred_language ? (
-          <span>推測：{languageLabel(card.inferred_language)}</span>
+          <span>
+            {m.inferredLanguage(languageLabel(card.inferred_language))}
+          </span>
         ) : null}
         {card.resource_formats.map((format) => (
           <span key={format}>{format}</span>
@@ -963,6 +1013,7 @@ function WeakResults({
   count: number;
   children: ReactNode;
 }) {
+  const m = useMessages();
   const [open, setOpen] = useState(false);
   const region = useId();
   return (
@@ -974,9 +1025,9 @@ function WeakResults({
         aria-controls={region}
         onClick={() => setOpen(!open)}
       >
-        {`${open ? "收合" : "顯示"} ${count} 筆關聯較弱的結果`}
+        {m.weakToggle(count, open)}
       </button>
-      <div id={region} role="group" aria-label="關聯較弱的結果" hidden={!open}>
+      <div id={region} role="group" aria-label={m.weakResults} hidden={!open}>
         {children}
       </div>
     </div>
@@ -990,11 +1041,13 @@ function ExportControls({
   snapshot: ResultExportSnapshot | null;
   canExport?: (snapshot: ResultExportSnapshot) => boolean;
 }) {
+  const m = useMessages();
   const disclosure = useRef<HTMLDetailsElement>(null);
   const trigger = useRef<HTMLElement>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<
+    "exportUnavailable" | "exportTooLarge" | "exportFailed" | ""
+  >("");
   const available = snapshot !== null && canExport?.(snapshot) === true;
-  const unavailable = "本輪清單暫時無法下載。";
 
   function closeMenu() {
     trigger.current?.focus();
@@ -1003,7 +1056,7 @@ function ExportControls({
 
   function download(format: "csv" | "json") {
     if (!snapshot || !canExport?.(snapshot)) {
-      setError(unavailable);
+      setError("exportUnavailable");
       return;
     }
     let url: string | undefined;
@@ -1011,7 +1064,7 @@ function ExportControls({
     try {
       const file = serializeResultExport(snapshot, format);
       if (!canExport(snapshot)) {
-        setError(unavailable);
+        setError("exportUnavailable");
         return;
       }
       url = URL.createObjectURL(new Blob([file.content], { type: file.mime }));
@@ -1024,8 +1077,8 @@ function ExportControls({
     } catch (failure) {
       setError(
         failure instanceof ResultExportError && failure.message === "too_large"
-          ? "清單超過下載大小上限，未產生檔案。"
-          : "無法下載此輪清單，請稍後重試。",
+          ? "exportTooLarge"
+          : "exportFailed",
       );
     } finally {
       link?.remove();
@@ -1041,7 +1094,9 @@ function ExportControls({
       className="result-export"
       ref={disclosure}
       onToggle={(event) => {
-        setError(event.currentTarget.open && !available ? unavailable : "");
+        setError(
+          event.currentTarget.open && !available ? "exportUnavailable" : "",
+        );
       }}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget))
@@ -1055,21 +1110,21 @@ function ExportControls({
       }}
     >
       <summary ref={trigger}>
-        下載 <span aria-hidden="true">▾</span>
+        {m.download} <span aria-hidden="true">▾</span>
       </summary>
       <div className="export-actions">
         {(["csv", "json"] as const).map((format) => (
           <button
             key={format}
             type="button"
-            aria-label={`下載清單 ${format.toUpperCase()}`}
+            aria-label={m.downloadFormat(format.toUpperCase())}
             disabled={!available}
             onClick={() => download(format)}
           >
             {format.toUpperCase()}
           </button>
         ))}
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert">{m[error]}</p>}
       </div>
     </details>
   );
@@ -1105,9 +1160,10 @@ export function Results({
     tools: ConditionTools;
     disabled: boolean;
     notice?: ReactNode;
-    onEdit: (edit: ConditionEdit, label: string) => Promise<false | void>;
+    onEdit: SubmitEdit;
   };
 }) {
+  const m = useMessages();
   if (!result.search) return null;
   const { cards } = result.search;
   const sections = resultSections(
@@ -1163,7 +1219,7 @@ export function Results({
         index,
         duplicates.length > 0 && (
           <details>
-            <summary>另有 {duplicates.length} 筆相同資料</summary>
+            <summary>{m.duplicates(duplicates.length)}</summary>
             {duplicates.map((member) => renderCard(member))}
           </details>
         ),
@@ -1201,12 +1257,15 @@ export function Results({
             <span className="result-count">{primary.length}</span> {countLabel}
             {result.timing_ms.total !== undefined && (
               <span className="result-duration">
-                {(result.timing_ms.total / 1000).toFixed(1)} 秒
+                {m.resultDuration(result.timing_ms.total / 1000)}
               </span>
             )}
           </span>
           {topic && !conditionEditor && chips.length === 0 && (
-            <span className="search-topic">主題：{topic}</span>
+            <span className="search-topic">
+              {m.topicLabel}
+              {topic}
+            </span>
           )}
         </div>
         {exportSnapshot !== undefined && (
@@ -1223,10 +1282,10 @@ export function Results({
         />
       )}
       {!conditionEditor && chips.length > 0 && (
-        <div className="conditions" role="group" aria-label="本輪搜尋條件">
+        <div className="conditions" role="group" aria-label={m.appliedFilters}>
           {topic && (
             <span className="condition-chip search-topic">
-              <span className="sr-only">主題：</span>
+              <span className="sr-only">{m.topicLabel}</span>
               {topic}
             </span>
           )}
@@ -1234,9 +1293,9 @@ export function Results({
             <span
               className="condition-chip"
               key={group}
-              title={descriptions.join("；")}
+              title={descriptions.join(m.detailSeparator)}
             >
-              <span aria-hidden="true">{label}</span>
+              <span aria-hidden="true">{label()}</span>
               {descriptions.map((description) => (
                 <span className="applied-item sr-only" key={description}>
                   {description}
@@ -1257,26 +1316,28 @@ export function Results({
       )}
       {conditionEditor?.notice}
       {result.search.warnings.includes("vector_recall_unavailable") && (
-        <p className="result-context">本輪使用關鍵字搜尋，結果可能較不完整。</p>
+        <p className="result-context">{m.keywordSearchNotice}</p>
       )}
       <ResultNotices result={result} unconfirmed={unconfirmed} />
       {mapArea && (
         <p className="result-context">
-          本輪結果 ·{" "}
-          {applied?.place?.startsWith("bbox:") ? "框選範圍內" : "縣市範圍內"}{" "}
-          {locationCount} 筆 · 位置未知 {noLocation.length} 筆
+          {m.mapResultCounts(
+            Boolean(applied?.place?.startsWith("bbox:")),
+            locationCount,
+            noLocation.length,
+          )}
         </p>
       )}
       {primary}
       {pending.length > 0 && (
         <details className="unconfirmed-results">
-          <summary>查看 {pending.length} 筆條件待確認的結果</summary>
+          <summary>{m.showUnconfirmed(pending.length)}</summary>
           {pending}
         </details>
       )}
       {noLocation.length > 0 && (
         <details className="unconfirmed-results">
-          <summary>查看 {noLocation.length} 筆沒有位置資訊的結果</summary>
+          <summary>{m.showUnknownLocation(noLocation.length)}</summary>
           {noLocation}
         </details>
       )}
@@ -1289,10 +1350,13 @@ export function Results({
           className="show-more-results"
           disabled={conditionEditor.disabled}
           onClick={() =>
-            void conditionEditor.onEdit({ op: "repeat" }, "顯示更多結果")
+            void conditionEditor.onEdit(
+              { op: "repeat" },
+              (messages) => messages.showMoreResults,
+            )
           }
         >
-          顯示更多結果
+          {m.showMoreResults}
         </button>
       )}
       {overview?.state !== "ready" && overview?.state !== "loading" && (

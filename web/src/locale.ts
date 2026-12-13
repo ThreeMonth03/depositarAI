@@ -2,7 +2,8 @@ import { useSyncExternalStore } from "react";
 import zhTW from "./locale-zh-tw";
 import type { Messages } from "./locale-zh-tw";
 
-type Locale = "zh-TW" | "en";
+export type Locale = "zh-TW" | "en";
+const storageKey = "depositar.locale";
 const listeners = new Set<() => void>();
 let englishCatalog: Promise<Messages> | undefined;
 let locale: Locale = "zh-TW";
@@ -18,11 +19,25 @@ function loadEnglish() {
   return englishCatalog;
 }
 
-// Keep the partial English catalog behind an explicit fixture opt-in.
-if (new URLSearchParams(globalThis.location?.search).get("lang") === "en") {
+function preferredLocale(): Locale {
+  const requested = new URLSearchParams(globalThis.location?.search).get(
+    "lang",
+  );
+  if (requested === "en" || requested === "zh-TW") return requested;
   try {
-    // Resolve the initial language before the first React render.
-    await setLocale("en");
+    const stored = localStorage.getItem(storageKey);
+    if (stored === "en" || stored === "zh-TW") return stored;
+  } catch {
+    // Storage can be blocked by the browser.
+  }
+  const language = globalThis.navigator?.language;
+  return !language || /^zh(?:-|$)/i.test(language) ? "zh-TW" : "en";
+}
+
+if (preferredLocale() === "en") {
+  try {
+    messages = await loadEnglish();
+    locale = "en";
   } catch {
     // Fall back to the bundled catalog if the English chunk is unavailable.
   }
@@ -43,10 +58,15 @@ export function subscribeLocale(listener: () => void) {
   };
 }
 
-async function setLocale(next: Locale) {
+export async function setLocale(next: Locale) {
   if (locale === next) return;
   messages = next === "en" ? await loadEnglish() : zhTW;
   locale = next;
+  try {
+    localStorage.setItem(storageKey, next);
+  } catch {
+    // Keep the choice in memory for this visit.
+  }
   listeners.forEach((listener) => listener());
 }
 
@@ -56,4 +76,15 @@ export function useLocale() {
 
 export function useMessages() {
   return useSyncExternalStore(subscribeLocale, getMessages);
+}
+
+export type LocalizedText =
+  string | ((messages: Messages, locale: Locale) => string);
+
+export function localize(
+  text: LocalizedText,
+  messages = getMessages(),
+  currentLocale = getLocale(),
+): string {
+  return typeof text === "string" ? text : text(messages, currentLocale);
 }
