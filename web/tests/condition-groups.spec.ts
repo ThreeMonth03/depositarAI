@@ -296,7 +296,7 @@ test("says plainly when nothing can be confirmed, and why", async ({
     "比對的 20 筆資料都缺少足夠資訊。待確認：涵蓋 2035 年。原因：資料沒有標示涵蓋時間。",
   );
   await expect(latest(page).locator(".result-total")).toContainText(
-    "0 筆確認符合",
+    "0 筆高度相關",
   );
   await expect(
     latest(page).getByText("查看 2 筆條件待確認的結果"),
@@ -349,7 +349,7 @@ test("weaker and unconfirmed cards have separate counts and controls", async ({
   await expect(notice(page)).toHaveCount(0);
   // Only the relevant group is in view.
   await expect(latest(page).locator(".result-total")).toContainText(
-    "2 筆確認符合",
+    "1 筆高度相關",
   );
   await expect(
     latest(page).locator(".result-card:visible .card-rank"),
@@ -394,7 +394,7 @@ test("unconfirmed cards below the relevance band stay in the counted disclosure"
   await page.goto("/");
   await ask(page, "none");
   await expect(latest(page).locator(".result-total")).toContainText(
-    "0 筆確認符合",
+    "0 筆高度相關",
   );
   await expect(notice(page)).toHaveCount(1);
   const ranks = latest(page).locator(".result-card:visible .card-rank");

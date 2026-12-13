@@ -394,6 +394,7 @@ test("cards show sourced metadata and expand duplicates at their original ranks"
   const primary = make("archive-primary", "a".repeat(64));
   const duplicate = make("archive-duplicate", "a".repeat(64));
   const other = make("archive-other-edition", "b".repeat(64));
+  const verifiedDuplicate = make("archive-verified-duplicate", "a".repeat(64));
   await mockTurns(page, {
     [query]: {
       state: { topic: query, time: null, formats: null },
@@ -417,6 +418,7 @@ test("cards show sourced metadata and expand duplicates at their original ranks"
             },
           },
           { ...other, condition_status: "match" },
+          { ...verifiedDuplicate, condition_status: "match" },
         ],
       },
     },
@@ -425,6 +427,7 @@ test("cards show sourced metadata and expand duplicates at their original ranks"
   await ask(page, query);
   const cards = page.locator(".result-card");
   await expect(cards.filter({ visible: true })).toHaveCount(2);
+  await expect(page.locator(".result-total")).toContainText("2 筆確認符合");
   const first = cards.first();
   await expect(first.getByText("摘自檔案內容 日期、水位")).toBeVisible();
   await expect(first.getByText("發布者說明")).toBeVisible();
@@ -437,13 +440,14 @@ test("cards show sourced metadata and expand duplicates at their original ranks"
   await expect(first.getByRole("link", { name: "早期測站資料" })).toHaveCount(
     0,
   );
-  await first.getByText("另有 1 筆相同資料").click();
-  await expect(cards.filter({ visible: true })).toHaveCount(3);
+  await first.getByText("另有 2 筆相同資料").click();
+  await expect(cards.filter({ visible: true })).toHaveCount(4);
   await expect(first.locator(":scope > .card-byline .card-rank")).toHaveText(
     "02",
   );
-  await expect(cards.nth(1).locator(".card-rank")).toHaveText("01");
-  await expect(cards.nth(2).locator(".card-rank")).toHaveText("03");
+  await expect(cards.nth(1).locator(".card-rank")).toHaveText("04");
+  await expect(cards.nth(2).locator(".card-rank")).toHaveText("01");
+  await expect(cards.nth(3).locator(".card-rank")).toHaveText("03");
 });
 
 test("open-ended time and several formats keep their stated meaning", async ({

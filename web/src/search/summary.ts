@@ -4,13 +4,6 @@ import { isMapArea } from "../map-area";
 
 type Search = NonNullable<TurnResult["search"]>;
 
-// Index of the first weaker result, or null when every card is relevant or
-// the reranker did not score this search.
-export function weakFrom(search: Search): number | null {
-  const relevant = search.relevant_count;
-  return relevant !== null && relevant < search.cards.length ? relevant : null;
-}
-
 // Whether this search applied any committed condition.
 export function conditionsApplied(search: Search): boolean {
   const applied = search.applied_conditions;
@@ -22,16 +15,58 @@ export function conditionsApplied(search: Search): boolean {
   );
 }
 
-export function resultCount(search: Search) {
-  if (conditionsApplied(search) || isMapArea(search.applied_conditions?.place))
-    return {
-      count: search.cards.filter((card) => card.condition_status === "match")
-        .length,
-      label: "筆確認符合",
-    };
-  if (search.relevant_count !== null)
-    return { count: search.relevant_count, label: "筆高度相關" };
-  return { count: search.cards.length, label: "筆搜尋結果" };
+export function resultSections(search: Search, comparisonVisibleCount = 0) {
+  const { cards, relevant_count: relevant } = search;
+  const mapArea = isMapArea(search.applied_conditions?.place);
+  const conditioned = conditionsApplied(search) || mapArea;
+  const visibleCount = Math.max(
+    relevant ?? cards.length,
+    comparisonVisibleCount,
+  );
+  const primary: number[] = [];
+  const weaker: number[] = [];
+  const pending: number[] = [];
+  const noLocation: number[] = [];
+  for (const [index, card] of cards.entries()) {
+    if (mapArea && card.condition_parts.place === "unknown")
+      noLocation.push(index);
+    else if (conditioned && card.condition_status !== "match")
+      pending.push(index);
+    else if (index >= visibleCount) weaker.push(index);
+    else primary.push(index);
+  }
+  const duplicates = groupDuplicates(cards, [
+    ...primary,
+    ...weaker,
+    ...pending,
+    ...noLocation,
+  ]);
+  const representatives = (indexes: number[]) =>
+    indexes.filter((index) => duplicates.has(index));
+  const shown = representatives(primary);
+  const label =
+    relevant !== null
+      ? shown.some((index) => index >= relevant)
+        ? "筆搜尋結果"
+        : "筆高度相關"
+      : conditioned
+        ? "筆確認符合"
+        : "筆搜尋結果";
+  return {
+    primary: shown,
+    weaker: representatives(weaker),
+    pending: representatives(pending),
+    noLocation: representatives(noLocation),
+    duplicates,
+    label,
+    mapArea,
+    relevant,
+  };
+}
+
+export function resultCount(search: Search, comparisonVisibleCount?: number) {
+  const { primary, label } = resultSections(search, comparisonVisibleCount);
+  return { count: primary.length, label };
 }
 
 export function resultSummary(search: Search): string {

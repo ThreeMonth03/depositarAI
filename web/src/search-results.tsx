@@ -11,16 +11,11 @@ import {
   RelaxConditions,
 } from "./condition-tools";
 import type { ConditionChip } from "./condition-tools";
-import { areaLabel, isMapArea } from "./map-area";
+import { areaLabel } from "./map-area";
 import { ResultExportError, serializeResultExport } from "./search/export";
 import type { ResultExportSnapshot } from "./search/export";
 import type { OverviewView } from "./search/session";
-import {
-  conditionsApplied,
-  groupDuplicates,
-  resultCount,
-  weakFrom,
-} from "./search/summary";
+import { conditionsApplied, resultSections } from "./search/summary";
 import type {
   Card,
   ConditionField,
@@ -44,6 +39,13 @@ function dateLabel(value: string): string {
 
 function lastDay(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function timeBound(value: string | null, end: boolean): string | null {
+  if (value?.length === 4) return `${value}-${end ? "12-31" : "01-01"}`;
+  if (value?.length !== 7) return value;
+  const [year, month] = value.split("-").map(Number);
+  return `${value}-${end ? lastDay(year, month) : "01"}`;
 }
 
 // Write an interval in the coarsest whole unit it covers: 2035-01-01 to
@@ -95,41 +97,13 @@ function coverageLabel({
 }
 
 type AppliedConditions = SearchConditions | null | undefined;
-type AppliedChip = Pick<ConditionChip, "label" | "descriptions"> &
-  Partial<Pick<ConditionChip, "group">>;
+type SearchConditionChip = ConditionChip & { value: string };
 
-function appliedChips(conditions: SearchConditions) {
-  const { time, formats, extensions } = conditions;
-  const chips: AppliedChip[] = [];
-  if (time) {
-    const label = timeLabel(time);
-    const open = time.start === null || time.end === null;
-    const description =
-      time.start === null && time.end === null
-        ? "不限資料涵蓋時間"
-        : `資料涵蓋與 ${label}${open ? "的期間" : ""}重疊`;
-    chips.push({ label, descriptions: [description] });
-  }
-  if (formats)
-    chips.push({
-      label: formatChip(formats),
-      descriptions: formatParts(formats),
-    });
-  if (extensions)
-    chips.push({
-      label: extensionChip(extensions),
-      descriptions: extensionParts(extensions),
-    });
-  return [...chips, ...catalogChips(conditions)].filter(
-    ({ descriptions }) => descriptions.length > 0,
-  );
-}
-
-function markInferredLanguages<T extends AppliedChip>(
-  chips: T[],
+function markInferredLanguages(
+  chips: ConditionChip[],
   cards: Card[],
   language: SearchConditions["language"],
-): T[] {
+): ConditionChip[] {
   if (!language) return chips;
   const inferred = new Set<InferredLanguage>();
   for (const card of cards) {
@@ -218,25 +192,53 @@ function extensionChip({ mode, include, exclude }: ExtensionCondition): string {
   ].join(" · ");
 }
 
-function committedChips(state: SearchState): ConditionChip[] {
-  const chips: ConditionChip[] = [];
-  if (state.time && (state.time.start || state.time.end)) {
-    const time = {
-      ...state.time,
-      field: "data_coverage",
-      relation: "overlaps",
-      endpoints: "inclusive",
-    } as const;
-    const [chip] = appliedChips({
-      time,
-      formats: null,
-      extensions: null,
-      place: null,
+function placeConditionLabel(place: string): string | undefined {
+  const [kind, code] = place.split(":");
+  if (kind === "radius") {
+    const [longitude, latitude, distance] = code.split(",").map(Number);
+    return `座標 ${longitude}, ${latitude} 周圍 ${distance} 公里`;
+  }
+  const label = areaLabel(place);
+  return kind === "prefer" && label ? `${label}（優先排序）` : label;
+}
+
+function conditionChips(
+  conditions: Pick<
+    SearchState,
+    "time" | "formats" | "extensions" | (typeof catalogFields)[number]
+  > & { place?: string | null },
+) {
+  const chips: SearchConditionChip[] = [];
+  const { time } = conditions;
+  if (time) {
+    const label = timeLabel(time);
+    const open = time.start === null || time.end === null;
+    const description =
+      time.start === null && time.end === null
+        ? "不限資料涵蓋時間"
+        : `資料涵蓋與 ${label}${open ? "的期間" : ""}重疊`;
+    chips.push({
+      group: "time",
+      label,
+      descriptions: [description],
+      value: JSON.stringify([
+        timeBound(time.start, false),
+        timeBound(time.end, true),
+      ]),
     });
-    chips.push({ group: "time", ...chip });
+  }
+  if (conditions.place) {
+    const label = placeConditionLabel(conditions.place);
+    if (label)
+      chips.push({
+        group: "place",
+        label,
+        descriptions: [label],
+        value: conditions.place,
+      });
   }
   for (const group of ["formats", "extensions"] as const) {
-    const filter = state[group];
+    const filter = conditions[group];
     if (!filter) continue;
     const [parts, label] =
       group === "formats"
@@ -252,15 +254,19 @@ function committedChips(state: SearchState): ConditionChip[] {
         group: `${group}_${side}`,
         label: label(each),
         descriptions: parts(each),
+        value: JSON.stringify([
+          side === "include" ? each.mode : null,
+          ...[...each[side]].sort(),
+        ]),
       });
     }
   }
-  return [...chips, ...catalogChips(state)];
+  return [...chips, ...catalogChips(conditions)];
 }
 
 function catalogChips(
   state: Pick<SearchState, (typeof catalogFields)[number]>,
-): ConditionChip[] {
+): SearchConditionChip[] {
   return catalogFields.flatMap((field) =>
     (["include", "exclude"] as const).flatMap((side) => {
       const values = state[field]?.[side];
@@ -269,7 +275,14 @@ function catalogChips(
       const action = side === "include" ? name : `排除${name}`;
       const labels = field === "language" ? values.map(languageLabel) : values;
       const label = `${action} ${labels.join(" 或 ")}`;
-      return [{ group: `${field}_${side}`, label, descriptions: [label] }];
+      return [
+        {
+          group: `${field}_${side}`,
+          label,
+          descriptions: [label],
+          value: JSON.stringify([...values].sort()),
+        },
+      ];
     }),
   );
 }
@@ -1095,42 +1108,40 @@ export function Results({
 }) {
   if (!result.search) return null;
   const { cards } = result.search;
-  const { count, label: countLabel } = resultCount(result.search);
-  const weak = weakFrom(result.search);
-  const visibleCount = Math.max(
-    weak ?? cards.length,
-    result.comparison_visible_count ?? 0,
+  const sections = resultSections(
+    result.search,
+    result.comparison_visible_count,
   );
+  const { label: countLabel, mapArea, relevant } = sections;
   const applied = result.search.applied_conditions;
-  const mapArea = isMapArea(applied?.place);
-  const grouped = conditionsApplied(result.search) && applied ? applied : null;
-  const unconfirmed =
-    grouped !== null &&
-    cards.length > 0 &&
-    cards.every((item) => item.condition_status !== "match");
-  const chips = grouped ? appliedChips(grouped) : [];
-  const activeChips = conditionEditor
-    ? committedChips(conditionEditor.state).filter(
+  const filtered = conditionsApplied(result.search);
+  const hasConfirmed = cards.some((item) => item.condition_status === "match");
+  const unconfirmed = filtered && cards.length > 0 && !hasConfirmed;
+  const appliedChips = applied ? conditionChips(applied) : [];
+  const committed = conditionEditor
+    ? conditionChips(conditionEditor.state).filter(
         ({ group }) => conditionEditor.tools.ids[group],
       )
     : [];
-  const describe = (items: { descriptions: string[] }[]) =>
-    items.flatMap(({ descriptions }) => descriptions).join("；");
-  const hasAppliedChips = chips.length > 0;
-  const showAppliedChips =
-    hasAppliedChips &&
-    (!conditionEditor || describe(chips) !== describe(activeChips));
+  // A session edit ID belongs to the committed value, which may differ from
+  // the condition applied to the results still on screen.
+  const chips = markInferredLanguages(
+    (applied ? appliedChips : committed).map((chip) => ({
+      ...chip,
+      id: committed.some(
+        ({ group, value }) => group === chip.group && value === chip.value,
+      )
+        ? conditionEditor?.tools.ids[chip.group]
+        : undefined,
+    })),
+    cards,
+    applied?.language,
+  );
   const topic = result.status === "ok" ? result.state.topic : null;
-  const zeroConfirmed = count === 0 && !!(grouped || mapArea);
-  const place = areaLabel(applied?.place ?? undefined);
-  const relaxChips = showAppliedChips ? [] : activeChips;
-  const relaxChoices = [
-    ...relaxChips,
-    ...(mapArea && place ? [{ group: "place" as const, label: place }] : []),
-  ].flatMap(({ group, label }) => {
-    const id = conditionEditor?.tools.ids[group];
-    return id ? [{ group, label, id }] : [];
-  });
+  const zeroConfirmed = !hasConfirmed && (filtered || mapArea);
+  const relaxChoices = chips.flatMap(({ group, label, id }) =>
+    id ? [{ group, label, id }] : [],
+  );
   const renderCard = (index: number, duplicates?: ReactNode) => (
     <ResultCard
       key={cards[index].dataset_id}
@@ -1139,48 +1150,27 @@ export function Results({
       rank={index + 1}
       id={anchor && cardAnchor(anchor, index + 1)}
       applied={applied}
-      weak={weak !== null && index >= weak}
+      weak={relevant !== null && index >= relevant}
       duplicates={duplicates}
     />
   );
-  const primaryIndexes: number[] = [];
-  const weakerIndexes: number[] = [];
-  const pendingIndexes: number[] = [];
-  const noLocationIndexes: number[] = [];
-  for (const [index, item] of cards.entries()) {
-    if (mapArea && item.condition_parts.place === "unknown")
-      noLocationIndexes.push(index);
-    else if ((grouped || mapArea) && item.condition_status !== "match")
-      pendingIndexes.push(index);
-    else if (index >= visibleCount) weakerIndexes.push(index);
-    else primaryIndexes.push(index);
-  }
-  const groups = groupDuplicates(cards, [
-    ...primaryIndexes,
-    ...weakerIndexes,
-    ...pendingIndexes,
-    ...noLocationIndexes,
-  ]);
   const renderSection = (indexes: number[]) =>
-    indexes.flatMap((index) => {
-      const duplicates = groups.get(index);
-      if (!duplicates) return [];
-      return [
-        renderCard(
-          index,
-          duplicates.length > 0 && (
-            <details>
-              <summary>另有 {duplicates.length} 筆相同資料</summary>
-              {duplicates.map((member) => renderCard(member))}
-            </details>
-          ),
+    indexes.map((index) => {
+      const duplicates = sections.duplicates.get(index) ?? [];
+      return renderCard(
+        index,
+        duplicates.length > 0 && (
+          <details>
+            <summary>另有 {duplicates.length} 筆相同資料</summary>
+            {duplicates.map((member) => renderCard(member))}
+          </details>
         ),
-      ];
+      );
     });
-  const primary = renderSection(primaryIndexes);
-  const weaker = renderSection(weakerIndexes);
-  const pending = renderSection(pendingIndexes);
-  const noLocation = renderSection(noLocationIndexes);
+  const primary = renderSection(sections.primary);
+  const weaker = renderSection(sections.weaker);
+  const pending = renderSection(sections.pending);
+  const noLocation = renderSection(sections.noLocation);
   const locationCount = cards.filter(
     (item) => item.condition_parts.place === "match",
   ).length;
@@ -1206,14 +1196,14 @@ export function Results({
       <div className="result-note">
         <div className="result-overview">
           <span className="result-total">
-            <span className="result-count">{count}</span> {countLabel}
+            <span className="result-count">{primary.length}</span> {countLabel}
             {result.timing_ms.total !== undefined && (
               <span className="result-duration">
                 {(result.timing_ms.total / 1000).toFixed(1)} 秒
               </span>
             )}
           </span>
-          {topic && !conditionEditor && !showAppliedChips && (
+          {topic && !conditionEditor && chips.length === 0 && (
             <span className="search-topic">主題：{topic}</span>
           )}
         </div>
@@ -1230,44 +1220,37 @@ export function Results({
           editor={conditionEditor}
         />
       )}
-      {showAppliedChips && (
+      {!conditionEditor && chips.length > 0 && (
         <div className="conditions" role="group" aria-label="本輪搜尋條件">
-          {topic && !conditionEditor && (
+          {topic && (
             <span className="condition-chip search-topic">
               <span className="sr-only">主題：</span>
               {topic}
             </span>
           )}
-          {markInferredLanguages(chips, cards, grouped?.language).map(
-            ({ label, descriptions }) => (
-              <span
-                className="condition-chip"
-                key={label}
-                title={descriptions.join("；")}
-              >
-                <span aria-hidden="true">{label}</span>
-                {descriptions.map((description) => (
-                  <span className="applied-item sr-only" key={description}>
-                    {description}
-                  </span>
-                ))}
-              </span>
-            ),
-          )}
+          {chips.map(({ group, label, descriptions }) => (
+            <span
+              className="condition-chip"
+              key={group}
+              title={descriptions.join("；")}
+            >
+              <span aria-hidden="true">{label}</span>
+              {descriptions.map((description) => (
+                <span className="applied-item sr-only" key={description}>
+                  {description}
+                </span>
+              ))}
+            </span>
+          ))}
         </div>
       )}
       {conditionEditor && (
         <ConditionToolbar
           {...conditionEditor}
-          chips={
-            showAppliedChips
-              ? activeChips
-              : markInferredLanguages(activeChips, cards, grouped?.language)
-          }
+          chips={chips}
           facets={result.status === "ok" ? result.search.facets : undefined}
           topic={topic}
-          applied={hasAppliedChips && !showAppliedChips}
-          appliedCount={(showAppliedChips ? chips : activeChips).length}
+          appliedCount={appliedChips.length}
         />
       )}
       {conditionEditor?.notice}
