@@ -33,8 +33,15 @@ from search.web.origin import NATIVE_PUBLIC_VERSION, validate_origin
 
 
 OLLAMA_IMAGE = (
-    "ollama/ollama:0.32.14@sha256:"
-    "9d30908e41144b1f1da89b9d8e33c07e4aeb43ff41a8660241b1686e2cc330ad"
+    "ollama/ollama:0.40.22@sha256:"
+    "d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06"
+)
+# Ollama creates its v2 manifest directory alongside the legacy model files.
+# Give that directory temporary storage and retain the read-only model mount.
+OLLAMA_SERVE = (
+    "mkdir -p /tmp/ollama-models && "
+    "ln -snf /models/blobs /models/manifests /tmp/ollama-models && "
+    "exec ollama serve"
 )
 LOOPBACK_PORT = 18083
 GATEWAY_PROJECT = "depositar-ai-gateway"
@@ -373,12 +380,13 @@ def _inference(config, source_revision, uid, gid, *, inference_source_sha256):
             ),
             "cpu_shares": LIVE_INFERENCE_CPU_SHARES,
             "image": OLLAMA_IMAGE,
-            "command": ["serve"],
+            "entrypoint": ["/bin/sh", "-ec"],
+            "command": [OLLAMA_SERVE],
             "networks": ["inference"],
             "environment": {
                 "HOME": "/tmp/ollama-home",
                 "OLLAMA_HOST": "0.0.0.0:11434",
-                "OLLAMA_MODELS": "/models",
+                "OLLAMA_MODELS": "/tmp/ollama-models",
                 "OLLAMA_NO_CLOUD": "1",
                 "OLLAMA_NUM_PARALLEL": str(
                     config.ai_concurrency.ollama_parallel(name)
@@ -386,6 +394,7 @@ def _inference(config, source_revision, uid, gid, *, inference_source_sha256):
                 "OLLAMA_MAX_LOADED_MODELS": "1",
                 "OLLAMA_MAX_QUEUE": "1",
                 "OLLAMA_KEEP_ALIVE": "-1",
+                "OLLAMA_NOPRUNE": "1",
                 "NVIDIA_VISIBLE_DEVICES": ",".join(identifiers),
                 "NVIDIA_DRIVER_CAPABILITIES": "compute,utility",
             },

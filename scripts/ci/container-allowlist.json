@@ -105,8 +105,8 @@
   },
   {
     "images": ["filtered-embedding"],
-    "expires": "2026-12-27",
-    "reason": "The candidate embedding Ollama patch retains fixable findings. Reassess a patched digest with embedding parity checks in #756.",
+    "expires": "2027-01-27",
+    "reason": "Ollama 0.40.22 leaves the same two fixable findings. Keep the runtime that produced the catalog vectors until a patched runtime passes embedding parity for query vectors. Reassess in #761.",
     "packages": [
       {"type": "ubuntu", "name": "libc-bin", "version": "2.39-0ubuntu8.12", "advisories": [
         "CVE-2026-136270"
@@ -1009,59 +1009,14 @@
   },
   {
     "images": ["scope-model"],
-    "expires": "2026-12-27",
-    "reason": "A newer Ollama runtime needs model residency, response and rollback checks on the inference machines. Track that rollout in #756.",
+    "expires": "2027-01-27",
+    "reason": "Ollama 0.40.22 still ships the affected Ubuntu packages. Reassess a patched inference image with Pascal and response parity checks in #761.",
     "packages": [
-      {"type": "gobinary", "name": "github.com/buger/jsonparser", "version": "v1.1.1", "advisories": [
-        "CVE-2026-32285"
-      ]},
-      {"type": "gobinary", "name": "github.com/klauspost/compress", "version": "v1.18.3", "advisories": [
-        "CVE-2026-116591", "CVE-2026-63209"
-      ]},
-      {"type": "gobinary", "name": "golang.org/x/crypto", "version": "v0.43.0", "advisories": [
-        "CVE-2026-39828", "CVE-2026-39829", "CVE-2026-39830", "CVE-2026-39831",
-        "CVE-2026-39832", "CVE-2026-39835", "CVE-2026-42508", "CVE-2026-46595",
-        "CVE-2026-46597", "CVE-2026-56854"
-      ]},
-      {"type": "gobinary", "name": "golang.org/x/image", "version": "v0.22.0", "advisories": [
-        "CVE-2026-46603"
-      ]},
-      {"type": "gobinary", "name": "golang.org/x/mod", "version": "v0.30.0", "advisories": [
-        "CVE-2026-56864", "CVE-2026-56865"
-      ]},
-      {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.46.0", "advisories": [
-        "CVE-2026-25681", "CVE-2026-27136", "CVE-2026-33814", "CVE-2026-39821",
-        "CVE-2026-46600", "CVE-2026-78661", "CVE-2026-78669"
-      ]},
-      {"type": "gobinary", "name": "golang.org/x/text", "version": "v0.30.0", "advisories": [
-        "CVE-2026-56851", "CVE-2026-56852"
-      ]},
-      {"type": "gobinary", "name": "stdlib", "version": "v1.26.0", "advisories": [
-        "CVE-2026-111943", "CVE-2026-25679", "CVE-2026-27137", "CVE-2026-27145",
-        "CVE-2026-32280", "CVE-2026-32281", "CVE-2026-32283", "CVE-2026-33810",
-        "CVE-2026-33811", "CVE-2026-33814", "CVE-2026-33818", "CVE-2026-39820",
-        "CVE-2026-39821", "CVE-2026-39822", "CVE-2026-39836", "CVE-2026-42499",
-        "CVE-2026-42504", "CVE-2026-46600", "CVE-2026-56853", "CVE-2026-56858",
-        "CVE-2026-56859", "CVE-2026-56860", "CVE-2026-56862", "CVE-2026-78667",
-        "CVE-2026-78669", "CVE-2026-97031"
-      ]},
-      {"type": "ubuntu", "name": "apt", "version": "2.8.3", "advisories": [
-        "CVE-2026-109518"
-      ]},
-      {"type": "ubuntu", "name": "libapt-pkg6.0t64", "version": "2.8.3", "advisories": [
-        "CVE-2026-109518"
-      ]},
-      {"type": "ubuntu", "name": "libc-bin", "version": "2.39-0ubuntu8.8", "advisories": [
+      {"type": "ubuntu", "name": "libc-bin", "version": "2.39-0ubuntu8.12", "advisories": [
         "CVE-2026-136270"
       ]},
-      {"type": "ubuntu", "name": "libc6", "version": "2.39-0ubuntu8.8", "advisories": [
+      {"type": "ubuntu", "name": "libc6", "version": "2.39-0ubuntu8.12", "advisories": [
         "CVE-2026-136270"
-      ]},
-      {"type": "ubuntu", "name": "libssl3t64", "version": "3.0.13-0ubuntu3.12", "advisories": [
-        "CVE-2026-84782"
-      ]},
-      {"type": "ubuntu", "name": "openssl", "version": "3.0.13-0ubuntu3.12", "advisories": [
-        "CVE-2026-84782"
       ]}
     ]
   },
