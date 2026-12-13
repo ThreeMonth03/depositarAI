@@ -18,6 +18,10 @@ web/src/search/**
 !web/src/search/public-fields.json
 !web/src/search/summary.ts
 !web/src/search/verification.ts
+!web/src/privacy/
+web/src/privacy/**
+!web/src/privacy/page.tsx
+!web/src/privacy/policy.ts
 !web/src/assets/
 web/src/assets/**
 !web/src/assets/search-symbol.svg

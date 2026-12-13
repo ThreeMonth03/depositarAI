@@ -497,6 +497,70 @@ button:disabled {
   }
 }
 
+.privacy-page {
+  max-width: 54rem;
+}
+
+.privacy-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-block-end: var(--space-4);
+}
+
+.privacy-title-row h1 {
+  margin: 0;
+}
+
+.privacy-draft {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--warning-bg);
+  color: var(--warning-ink);
+  font-weight: 650;
+}
+
+.privacy-intro {
+  margin-block: var(--space-4) var(--space-5);
+  color: var(--muted);
+}
+
+.privacy-page .help-content section {
+  grid-area: auto;
+}
+
+.privacy-details {
+  display: grid;
+  gap: var(--space-2);
+  border-block-start: 1px solid var(--line);
+  margin: var(--space-4) 0 0;
+  padding-block-start: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.privacy-details > div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--space-4);
+}
+
+.privacy-details dt {
+  font-weight: 650;
+}
+
+.privacy-details dd {
+  margin: 0;
+}
+
+@media (max-width: 42rem) {
+  .privacy-details > div {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
 .trace-indicator {
   display: inline-flex;
   align-items: center;

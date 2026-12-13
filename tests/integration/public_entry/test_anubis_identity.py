@@ -582,7 +582,7 @@ class NativePublicKeepaliveTests(NativePublicGatewayFixture):
     def test_mtls_upstream_pool_expires_before_five_second_boundary(self):
         self.public_probe("mtls-keepalive")
 
-    def test_published_help_route_serves_the_search_app_shell(self):
+    def test_published_information_routes_serve_the_app_shell(self):
         authority = urlsplit(self.profile.public_origin).netloc
         with closing(
             HTTPConnection("127.0.0.1", self.profile.loopback_port, timeout=5)
@@ -591,13 +591,17 @@ class NativePublicKeepaliveTests(NativePublicGatewayFixture):
             with connection.getresponse() as response:
                 self.assertEqual(response.status, 200)
                 shell = response.read()
-            connection.request("GET", "/help", headers={"Host": authority})
-            with connection.getresponse() as response:
-                self.assertEqual(response.status, 200)
-                self.assertEqual(
-                    response.getheader("Cache-Control"), "no-store"
-                )
-                self.assertEqual(response.read(), shell)
+            for path in ("/help", "/privacy", "/privacy?lang=en"):
+                with self.subTest(path=path):
+                    connection.request(
+                        "GET", path, headers={"Host": authority}
+                    )
+                    with connection.getresponse() as response:
+                        self.assertEqual(response.status, 200)
+                        self.assertEqual(
+                            response.getheader("Cache-Control"), "no-store"
+                        )
+                        self.assertEqual(response.read(), shell)
 
     def test_published_loopback_serves_readiness_and_large_assets(self):
         authority = urlsplit(self.profile.public_origin).netloc
