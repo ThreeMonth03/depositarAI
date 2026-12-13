@@ -15,8 +15,8 @@ from unittest.mock import patch
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 APPROVED_OS_IMAGE = (
-    "ghcr.io/codelibs/fess-opensearch:3.8.0@sha256:"
-    "c59dd34da6d0c6e0117b8851ded0832f168de9b33e275e62cd3ef3139362d7fc"
+    "ghcr.io/codelibs/fess-opensearch:3.10.1@sha256:"
+    "d8475fc8e0169c7a266ecd2c8602cee853d44d4f0576a310ae57bd0c453e8a6f"
 )
 HASH_REVISION = "a" * 40
 HASH_IMAGE = "depositar-opensearch-search-hash:" + HASH_REVISION

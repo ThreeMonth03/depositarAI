@@ -7,7 +7,7 @@ services:
       context: ../docker/opensearch
       args:
         OPENSEARCH_BASE_IMAGE: ${SEARCH_OPENSEARCH_BASE_IMAGE:?SEARCH_OPENSEARCH_BASE_IMAGE is required}
-    image: ${SEARCH_OPENSEARCH_IMAGE:-depositar-opensearch-catalog:3.8.0-local}
+    image: ${SEARCH_OPENSEARCH_IMAGE:-depositar-opensearch-catalog:3.10.1-local}
     restart: unless-stopped
     init: true
     read_only: true
