@@ -23,14 +23,14 @@ CATALOG_VOLUME_NAME = re.compile(
 )
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 OPENSEARCH_BASE_IMAGE = (
-    "ghcr.io/codelibs/fess-opensearch:3.8.0@sha256:"
-    "c59dd34da6d0c6e0117b8851ded0832f168de9b33e275e62cd3ef3139362d7fc"
+    "ghcr.io/codelibs/fess-opensearch:3.10.1@sha256:"
+    "d8475fc8e0169c7a266ecd2c8602cee853d44d4f0576a310ae57bd0c453e8a6f"
 )
 OLLAMA_IMAGE = (
     "ollama/ollama:0.40.21@sha256:"
     "8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd"
 )
-OPENSEARCH_IMAGE = "depositar-opensearch-catalog:3.8.0-local"
+OPENSEARCH_IMAGE = "depositar-opensearch-catalog:3.10.1-local"
 PINNED_IMAGE = re.compile(r"^[^\s@]+@sha256:[0-9a-fA-F]{64}$")
 CREDENTIAL_WORD = re.compile(
     r"(?<![A-Za-z0-9])(?:api[_.-]?key|credential|passwd|password|secret|token)"

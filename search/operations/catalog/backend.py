@@ -32,8 +32,8 @@ REVISION = re.compile(r"[0-9a-f]{40}\Z")
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 HASH_IMAGE_PREFIX = "depositar-opensearch-search-hash:"
 APPROVED_OPENSEARCH_BASE = (
-    "ghcr.io/codelibs/fess-opensearch:3.8.0@sha256:"
-    "c59dd34da6d0c6e0117b8851ded0832f168de9b33e275e62cd3ef3139362d7fc"
+    "ghcr.io/codelibs/fess-opensearch:3.10.1@sha256:"
+    "d8475fc8e0169c7a266ecd2c8602cee853d44d4f0576a310ae57bd0c453e8a6f"
 )
 MAX_SLOTS = 16
 DICTIONARY_ROOT = "deploy/config/opensearch/dictionary/"

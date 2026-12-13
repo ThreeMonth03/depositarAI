@@ -1115,7 +1115,7 @@ class SearchComposePolicyTests(unittest.TestCase):
                     lambda c: c["services"]["opensearch-search"]["build"][
                         "args"
                     ].update(
-                        OPENSEARCH_BASE_IMAGE="ghcr.io/codelibs/fess-opensearch:3.8.0"
+                        OPENSEARCH_BASE_IMAGE="ghcr.io/codelibs/fess-opensearch:3.10.1"
                     ),
                 ),
                 (
