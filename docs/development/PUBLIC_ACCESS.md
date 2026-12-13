@@ -272,7 +272,7 @@ IPv6 取 /48，也就是一個機構或家庭通常分到的整段位址；IPv4-
 | 項目 | 內容 |
 |---|---|
 | 名稱 | `X-Depositar-Client-Network`，恰好一個 |
-| 值 | 正規 CIDR，只能是 IPv4 /24 或 IPv6 /48（6to4 改以 IPv4 /24 表示），例如 `203.0.113.0/24`、`2001:db8:abcd::/48`；與 Python `str(ipaddress.ip_network(value, strict=True))` 的結果相同，最多 64 字元 |
+| 值 | 正規 CIDR，只能是 IPv4 /24 或 IPv6 /48（6to4 改以 IPv4 /24 表示）。與 Python `str(ipaddress.ip_network(value, strict=True))` 的結果相同，最多 64 字元 |
 | 設定者 | 只有 APISIX 身分銜接程式，在清除瀏覽器標頭之後設定；含 `/api/access`、`/api/session`、`/api/turn`、`/api/overview` |
 | 可信條件 | 只在同一請求的入口金鑰驗證通過時採用；匿名模式缺少這個標頭、格式或前綴長度不符時，網站回 401 |
 
@@ -298,7 +298,7 @@ IPv6 取 /48，也就是一個機構或家庭通常分到的整段位址；IPv4-
 
 ### 1. 準備 HTTPS
 
-對外 HTTPS 代理必須將網站路徑轉送至 `http://127.0.0.1:18084`，保留訪客與瀏覽器驗證 cookie 與
+對外 HTTPS 代理將網站路徑轉送至入口設定的 IPv4 loopback HTTP 埠（預設 18084），保留訪客與瀏覽器驗證 cookie 與
 `Authorization`，以設定好的 host 轉送；覆寫 `X-Real-IP` 為實際訪客 IP，設定 HTTPS 的
 forwarded scheme／port，清除訪客提供的 Forwarded／X-Forwarded 身分資訊。
 `trusted_proxy_cidrs` 填入外層 Nginx（`public-edge`）實際看到的可信代理來源，
@@ -329,7 +329,7 @@ TLS 若由同主機的獨立代理終止，請在該代理套用與 VM 相同的
 ### 2. 建立私有設定與 secret files
 
 從 [public-entry.example.json](../../deploy/env/public-entry.example.json) 建立 Git 外的
-`/absolute/private/public.json`，填入真實 `public_origin`、secret file
+`public.json`，填入實際 `public_origin`、secret file
 路徑及 state root。所有路徑使用絕對路徑，不能使用 symlink 或與 repository 重疊；
 設定檔與 secret files 應為操作帳號擁有的普通檔案，權限 `0600`（亦接受 `0400`），
 其直接父目錄與 state directory 使用 `0700`。所有 secret file 路徑必須彼此不同。
@@ -351,23 +351,10 @@ TLS 若由同主機的獨立代理終止，請在該代理套用與 VM 相同的
 將 `access_mode` 設成 `anonymous`。以範例補齊訪客 secret、Anubis 與網路設定，
 再依本節準備入口。入口拓樸修改需要獨立維護窗口，保留現有封存與持久化資料。
 
-`network_subnets` 必須包含 `antibot-gateway`，讓外層 Nginx 使用固定位址，
-也讓 APISIX 辨認自己的容器網段。以下是範例：
-
-```json
-{
-  "network_subnets": {
-    "website": "10.253.250.0/28",
-    "quota": "10.253.250.16/28",
-    "outbound": "10.253.250.32/28",
-    "antibot-gateway": "10.253.250.48/28"
-  }
-}
-```
-
-使用前確認不與現有 Docker networks、主機路由及機構網段重疊；範例不是已保留的機構
-配額。設定支援 `/24` 至 `/28` 的私有 IPv4 網段，各網段不可互相重疊。
-這個方法不清除既有 networks、不修改 Docker daemon，也不搬動現役 catalog。
+`network_subnets` 的欄位為 `website`、`quota`、`outbound`、`antibot-gateway`。
+各填入獨立的私有 IPv4 網段，前綴為 `/24` 至 `/28`，並確認不與現有 Docker
+networks、主機路由及機構網段重疊。`antibot-gateway` 讓外層 Nginx 使用固定
+位址，也讓 APISIX 辨認自己的容器網段。
 
 ### Native gateway
 
@@ -380,25 +367,15 @@ gateway 的公開 listener 驗證 APISIX 的用戶端憑證。各段都驗證服
 發布私有網站。APISIX 與現役 BFF 讀取同一份 `edge_secret_file`。
 
 在產品設定加入 `native_public_entry`，值為同一份公眾入口設定檔的路徑。
-用該產品設定準備並啟用 native gateway，再執行以下公眾入口命令。
+依[首次啟用](../guide/operations.md#first-native-public-entry)準備入口與 gateway。
+變更公開路由時，依[重新產生公開入口](../guide/operations.md#rerender-native-public-entry)
+更新封存。辦公室 VM 的入口與專用 bridge 見
+[邊緣部署](../guide/operations.md#office-edge-tls)。
 
-```bash
-python3 scripts/depositarai.py prepare-public-entry --entry-config "$entry_config" --native-gateway
-python3 scripts/depositarai.py up-public-entry --entry-config "$entry_config" --native-gateway
-```
-
-前端與 BFF 映像隨 native release 建置。前端映像標籤
-`io.depositar.ai.native-public.version` 標示元件支援的入口契約。啟動公眾入口前，
-由 gateway 容器內的 loopback probe 驗證現役 BFF 的協定和入口金鑰。
-切換、回退與中斷後的恢復會在路由變更前驗證現役 APISIX 的金鑰摘要，
-並用同一把金鑰從目標 BFF 的 loopback 測試授權。切換及回退使用 `switch-gateway`，
-APISIX、Anubis 與 Redis 留在原入口。遇到需執行 `stop-gateway` 的停機維護時，先
-[停用入口並解除共用網路](../guide/operations.md#stop-native-public-entry)，待 gateway
-啟用後再[重啟入口、恢復 HTTPS 並驗收](../guide/operations.md#restore-native-public-entry)。
-首次啟用與資料遷移的順序見
-[操作指南](../guide/operations.md#first-native-public-entry)。
-有辦公室 VM 時，再依[邊緣部署步驟](../guide/operations.md#office-edge-tls)
-設定 `edge_tls_subnet` 與專用 bridge。
+前端與 BFF 映像隨 native release 建置。映像的
+`io.depositar.ai.native-public.version` 標籤標示入口契約。啟動及切換前，gateway
+驗證入口金鑰摘要，並以目標 BFF 的 loopback 檢查授權。相容版本的
+`switch-gateway` 會保留 APISIX、Anubis 與 Redis。
 
 ### 3. 為獨立網站建置同一版本的前端與 BFF
 
@@ -431,16 +408,18 @@ docker image inspect --format '{{.Id}}' "depositar-public-web-nginx:$revision"
 
 獨立候選使用該候選的 `compose.json`。入口設定獨立於產品 `--config`：
 
+將 `entry_config` 與 `release_compose` 指向該候選的入口設定與 Compose 封存。
+
 ```bash
 python3 scripts/depositarai.py prepare-public-entry \
-  --entry-config /absolute/private/public.json \
-  --release-compose /absolute/private/release/compose.json \
+  --entry-config "$entry_config" \
+  --release-compose "$release_compose" \
   --web-image sha256:YOUR_BFF_IMAGE_ID \
   --web-nginx-image sha256:YOUR_FRONTEND_IMAGE_ID
 
 python3 scripts/depositarai.py up-public-entry \
-  --entry-config /absolute/private/public.json \
-  --release-compose /absolute/private/release/compose.json \
+  --entry-config "$entry_config" \
+  --release-compose "$release_compose" \
   --web-image sha256:YOUR_BFF_IMAGE_ID \
   --web-nginx-image sha256:YOUR_FRONTEND_IMAGE_ID
 ```
@@ -468,13 +447,13 @@ BFF 記憶體，網站更新或回退後需要重新搜尋；入口保留訪客�
 
 ```bash
 python3 scripts/depositarai.py update-public-entry \
-  --entry-config /absolute/private/public.json \
-  --release-compose /absolute/private/release/compose.json \
+  --entry-config "$entry_config" \
+  --release-compose "$release_compose" \
   --web-image sha256:YOUR_NEW_BFF_IMAGE_ID \
   --web-nginx-image sha256:YOUR_NEW_FRONTEND_IMAGE_ID
 
 python3 scripts/depositarai.py rollback-public-entry \
-  --entry-config /absolute/private/public.json
+  --entry-config "$entry_config"
 ```
 
 更新僅允許網站映像與 revision 改變。配額、Redis、secret 或私有 backend
@@ -557,15 +536,15 @@ loopback HTTP 檢查不代替正式 HTTPS 與來源代理鏈驗收。開放流�
    遇逾時、上游結果不明、Redis 故障或 CPU／記憶體／GPU／頻寬達停止門檻，先暫停入口並調查，
    不靠重送請求判斷是否恢復。頻寬保護與告警聯絡須由對外代理／機構上游負責。
 
-需要人工暫停時，使用目前版本的 Compose：
+人工暫停獨立入口時，將 `active_entry_compose` 指向現役封存的 `compose.json`。
 
 ```bash
-docker compose -f /absolute/private/public-entry/versions/GENERATION/compose.json \
+docker compose -f "$active_entry_compose" \
   stop public-edge public-entry
 ```
 
 停止入口不刪除 Redis、Anubis 或版本資料。恢復之前先處理失敗原因；有 pending 版本時，
-優先執行人工 rollback。不要使用 `down -v`、清空 Redis 或重建空的資料目錄。
+依[獨立網站回退](#更新與人工回退)處理。不要使用 `down -v`、清空 Redis 或重建空的資料目錄。
 若接下來要執行 `stop-gateway`，依
 [native 入口停機流程](../guide/operations.md#stop-native-public-entry)移除入口容器，
 讓 APISIX 解除共用網路連線。
@@ -579,7 +558,7 @@ HTTP 逾時、取消、本地 slot 釋放或停止入口，都不證明遠端 GP
 - `public_entry/quota_refund.lua`：只為網站證明未開始的 `busy` 退回同一請求預留的計數。
 - `public_entry/antibot.py` 與模板：防爬服務與外層代理設定。
 - `search/web/identity.py`／`sessions.py`：BFF 信任邊界、對話 owner 與 busy 證明；不維護另一份額度。
-- `web/src/api.ts`／`search/session.ts`／`search-access.tsx`：型別化契約、身分切換與明確恢復操作。
+- `web/src/api.ts`／`web/src/search/session.ts`／`web/src/search-access.tsx`：型別化契約、身分切換與明確恢復操作。
 
 現有 CPU 測試可驗證真實 APISIX、Redis 與 Anubis；所有測試服務
 使用獨立 Compose project、私有網路、不發布主機 port、不載入模型。瀏覽器整合使用

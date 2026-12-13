@@ -140,12 +140,13 @@ semantic acceptance or change branch protection. `scripts/ci/contribution.py` ca
 also validate an Issue event locally. Forms and checks support the coordinator's
 acceptance decision.
 
-For a locally saved event containing `issue.body` and, when known, `issue.number`:
+Set `issue_event` to the path of a saved event containing `issue.body` and,
+when known, `issue.number`.
 
 ```sh
 python3 -I -S -B scripts/ci/contribution.py \
   --kind issue --repository ThreeMonth03/depositarAI \
-  --input /private/issue-event.json
+  --input "$issue_event"
 ```
 
 ## Finish and close

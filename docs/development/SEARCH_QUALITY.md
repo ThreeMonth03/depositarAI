@@ -17,10 +17,12 @@ metadata 或排序程式前，保存同一組查詢的可重跑基準。
 
 先檢查計畫，再將同一份計畫與實機擷取結果一起核對：
 
+將 `private_dir` 設為存放品質擷取、題組與報告的私有目錄。
+
 ```bash
 python3 scripts/check_search_quality.py --plan tests/fixtures/search-quality.json
 python3 scripts/check_search_quality.py \
-  --plan tests/fixtures/search-quality.json --input /private/search-capture.json
+  --plan tests/fixtures/search-quality.json --input "$private_dir/search-capture.json"
 ```
 
 第一個指令只驗證計畫格式，回報 `plan_valid` 與 `plan_sha256`；不代表模型通過。
@@ -38,7 +40,7 @@ python3 scripts/check_search_quality.py \
 也可以只核對一份自行擷取的回應：
 
 ```bash
-python3 scripts/check_search_quality.py --input /private/search-capture.json
+python3 scripts/check_search_quality.py --input "$private_dir/search-capture.json"
 ```
 
 JSON 報告寫到 stdout。退出碼 `0` 表示計畫格式有效或回應檢查通過，
@@ -54,10 +56,10 @@ JSON 報告寫到 stdout。退出碼 `0` 表示計畫格式有效或回應檢查
 
 ```bash
 python3 scripts/check_search_batches.py \
-  --plan /private/full-plan.json \
-  --batch /private/batch-a.json /private/capture-a \
-  --batch /private/batch-b.json /private/capture-b \
-  --output /private/quality-report.json
+  --plan "$private_dir/full-plan.json" \
+  --batch "$private_dir/batch-a.json" "$private_dir/capture-a" \
+  --batch "$private_dir/batch-b.json" "$private_dir/capture-b" \
+  --output "$private_dir/quality-report.json"
 ```
 
 輸入及輸出目錄須為目前使用者擁有的 `0700` 目錄，輸入檔須為 `0600`，路徑使用
@@ -66,7 +68,7 @@ digest；詳細報告含 case、卡片與來源身分，寫入指定的 `0600` �
 
 工具核對檔案 bytes／SHA256、實際 query／expected、outcomes 計數、來源／catalog／
 模型／policy 的完整身分，以及回應的 revision／manifest。預設採第一份身分已驗證
-的收據作為 baseline；也可用 `--baseline /private/identity.json` 明確指定完整身分。
+的收據作為 baseline；也可用 `--baseline "$private_dir/identity.json"` 明確指定完整身分。
 摘要與私有檔案權限無法證明收據作者身分；仍須由受控擷取流程保存證據。
 
 | 批次證據 | 評估方式 |

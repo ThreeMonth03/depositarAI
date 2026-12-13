@@ -17,15 +17,17 @@ v3 bundle 路徑與 manifest SHA256。整份計畫都使用這份原始 bundle�
 
 把 resource UUID 清單存成 Git 外的私有 JSON 檔。目錄使用 0700、檔案使用 0600：
 
+將 `private_dir` 設為操作帳號可寫的私有工作目錄。
+
 ```sh
-install -d -m 700 /absolute/private/resource-input
-cat > /absolute/private/resource-input/resource-ids.json <<'JSON'
+install -d -m 700 "$private_dir/resource-input"
+cat > "$private_dir/resource-input/resource-ids.json" <<'JSON'
 [
   "11111111-1111-4111-8111-111111111111",
   "22222222-2222-4222-8222-222222222222"
 ]
 JSON
-chmod 600 /absolute/private/resource-input/resource-ids.json
+chmod 600 "$private_dir/resource-input/resource-ids.json"
 ```
 
 一份計畫最多選取 30,000 個資源，每資料集最多三個。不存在、重複、無法唯一對應
@@ -52,15 +54,15 @@ UID／GID，以讀取其擁有的私有素材；不使用 `sudo` 執行。
 其父目錄須先存在。所有子命令都不使用產品 `--config`。
 
 ```sh
-catalog_bundle=/absolute/private/catalog/sha256-BUNDLE_ID
+catalog_bundle="$private_dir/catalog/sha256-BUNDLE_ID"
 catalog_manifest_sha256=填入封存的64碼SHA256
-profile_state=/absolute/private/resource-batches
+profile_state="$private_dir/resource-batches"
 
 python3 scripts/depositarai.py profile-resources prepare \
   --bundle "$catalog_bundle" \
   --expected-manifest-sha256 "$catalog_manifest_sha256" \
   --state-root "$profile_state" \
-  --resource-id-file /absolute/private/resource-input/resource-ids.json
+  --resource-id-file "$private_dir/resource-input/resource-ids.json"
 ```
 
 `prepare` 封存選取項目、原 metadata 身分、抽取政策與 helper 來源身分；
@@ -155,8 +157,7 @@ python3 scripts/depositarai.py profile-resources status \
 從 Fess 映像版遷移時，未完成計畫可由原版 checkout 使用原 helper 續跑。
 若要改用 Temurin 版，使用原始 metadata-only bundle、manifest SHA256、選取清單
 與解析政策，在新的 `state-root` 執行 `prepare` 和 `run`。`derive` 要求來源與目標
-使用相同的抽取器身分。`stage-catalog --carry-active-profiles` 仍可依既有來源核對
-沿用已封入現役 catalog 的舊 profiles，並保留原映像與來源 SHA256。
+使用相同的抽取器身分。[沿用現役摘要](../guide/operations.md#stage-catalog-for-release)時保留原抽取器映像與來源 SHA-256。
 
 素材、profiles 與進度記錄留在私有目錄。每個完整原檔最多 16 MiB；容量需涵蓋
 所選原檔、解析快取與 profiles。`run` 會先檢查剩餘空間，空間不足時停止。
@@ -171,8 +172,8 @@ metadata manifest 改變時，原 profiles 仍屬於原計畫，不能改寫 man
 ```sh
 timeout --signal=TERM --kill-after=30s 570s \
   python3 -I -S -B scripts/depositarai.py profile-resources derive \
-  --source-bundle /absolute/private/origin/sha256-SOURCE_BUNDLE_ID \
-  --source-state-root /absolute/private/origin-profiles \
+  --source-bundle "$private_dir/origin/sha256-SOURCE_BUNDLE_ID" \
+  --source-state-root "$private_dir/origin-profiles" \
   --expected-source-plan-sha256 "$source_plan_sha256" \
   --bundle "$catalog_bundle" \
   --state-root "$profile_state" \
@@ -215,10 +216,10 @@ origin 的 receipts、profiles 及素材不變；target 不複製原檔、取得
 明確交給 `sync`：
 
 ```sh
-profile_set=/absolute/private/resource-batches/profile-set-PROFILE_SET_SHA256.json
+profile_set="$private_dir/resource-batches/profile-set-PROFILE_SET_SHA256.json"
 
-python3 scripts/depositarai.py --config /absolute/private/product.json sync \
-  --snapshot /absolute/private/frozen-snapshot.jsonl.gz \
+python3 scripts/depositarai.py --config "$private_dir/product.json" sync \
+  --snapshot "$private_dir/frozen-snapshot.jsonl.gz" \
   --profile-set "$profile_set"
 ```
 
@@ -233,10 +234,10 @@ profile-set 可匯入超過 20 份摘要，整份集合最多 30,000 項；匯�
 bundle，可明確提供原始 bundle：
 
 ```sh
-python3 scripts/depositarai.py --config /absolute/private/product.json sync \
-  --snapshot /absolute/private/frozen-snapshot.jsonl.gz \
+python3 scripts/depositarai.py --config "$private_dir/product.json" sync \
+  --snapshot "$private_dir/frozen-snapshot.jsonl.gz" \
   --profile-set "$profile_set" \
-  --profile-baseline-bundle /absolute/private/captured-metadata/sha256-BUNDLE_ID
+  --profile-baseline-bundle "$private_dir/captured-metadata/sha256-BUNDLE_ID"
 ```
 
 此選項只能搭配 `--profile-set`，manifest SHA256 取自集合原有記錄。

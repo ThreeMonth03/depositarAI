@@ -9,9 +9,9 @@
 |---|---|---|
 | 搜尋頁面、呈現與文案 | `web/src/main.tsx`、結果與進度元件 | `web/tests/` 的 Playwright 案例 |
 | 瀏覽器存取確認、搜尋 session 與錯誤恢復 | `web/src/search/session.ts` | `web/tests/` 的 Playwright 案例 |
-| BFF session、身分與私有 API client | `search/web/` | `search/tests/test_search_web*.py` |
+| BFF session、身分與私有 API client | `search/web/` | `search/tests/` 的 BFF 案例 |
 | Django／DRF 設定、非同步 HTTP 與服務生命週期 | `search/http/` | `search/tests/test_http_application.py` |
-| 多輪搜尋、時間與曆法 | `search/api/conversation/`、`search/planning/` | `search/tests/test_conversation*.py` |
+| 多輪搜尋、時間與曆法 | `search/api/conversation/`、`search/planning/` | `search/tests/` 的對話案例 |
 | OpenSearch 條件檢索、Haystack RRF 與重排 | `search/api/retrieval/` | `search/tests/` 的 retrieval 案例 |
 | 離線品質計畫契約與回應核對 | `search/quality/` | `tests/unit/quality/` |
 | API 共用設定、admission 與 worker 邊界 | `search/api/shared/` | `search/tests/` 的 API／worker 案例 |
@@ -52,7 +52,7 @@ HTTP view 使用 Django REST Framework，透過 ADRF 呼叫非同步服務；共
 python3 -B -m unittest tests.unit.deployment.test_product_module_boundaries -v
 ```
 
-Python 使用四個空白、雙引號與 Ruff 的88字元目標。需要 formatter 時只格式化本次
+Python 使用四個空白、雙引號與 Ruff 的 79 字元行寬。需要 formatter 時只格式化本次
 修改的檔案；Ruff 版本以 `search/api/requirements-test.lock` 為準。已有對應依賴的
 開發環境可直接執行 `ruff check` 與 `ruff format --check`；完整 gate 使用固定依賴。
 
@@ -68,6 +68,7 @@ Docker 與操作文件，不能只憑靜態掃描結果自動刪除。
 cd web
 npm ci --ignore-scripts --no-audit --no-fund
 npm run format:check
+npm run lint
 npm run build
 cd ..
 ```
@@ -98,7 +99,7 @@ Builder 來源及 package 邊界也納入 manifest 與資料配方；改動這�
 ## CI 範圍判斷
 
 核心 CPU gate 每次都完整執行。只有 pull request 中，`scripts/ci/changed-scope.py`
-才能略過網站的專項步驟（四個 website job 與彙總 job 仍會執行並回報）。僅文件、
+才能略過網站的專項步驟（七個 website 檢查 job 與彙總 job 仍會執行並回報）。僅文件、
 `README.md`，或下列唯一的 core-host 測試檔，在整個 PR 沒有其他變動時可略過：
 
 - `tests/unit/deployment/test_product_module_boundaries.py`
@@ -114,6 +115,8 @@ Builder 來源及 package 邊界也納入 manifest 與資料配方；改動這�
 修改這個分類器本身會觸發完整 workflow，所以節省時間要由之後真正只改 fixture 的
 PR 量測。
 
+<a id="preview-handbook"></a>
+
 ## 編輯與預覽手冊
 
 這個手冊使用 MkDocs，來源僅限 `docs/guide/`。先建立獨立環境並安裝固定依賴：
@@ -121,10 +124,10 @@ PR 量測。
 ```sh
 python3 -m venv .venv-docs
 .venv-docs/bin/python -m pip install --require-hashes -r docs/requirements.lock
-.venv-docs/bin/python -m mkdocs serve --dev-addr 127.0.0.1:8000
+.venv-docs/bin/python -m mkdocs serve
 ```
 
-在瀏覽器開啟 `http://127.0.0.1:8000`；修改 Markdown 後會自動重新載入。
+在瀏覽器開啟命令顯示的本機預覽網址。修改 Markdown 後會自動重新載入。
 若透過 SSH 開發，請轉送遠端8000埠，保持預覽服務只綁定 loopback。
 
 完成後做嚴格建置，確認頁面、設定及連結沒有警告：

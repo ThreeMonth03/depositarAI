@@ -14,7 +14,7 @@ catalog，也讓資料準備不直接改動使用者入口。這頁說明元件�
 | Release 與 gateway | CPU：網站／session BFF、conversation API、query embedding、Nginx | 私有 release 提供查詢；獨立 singleton gateway 管理使用者入口 |
 
 Catalog、inference 與候選 release 均不發布 host ports。正常產品入口由 gateway
-綁定 `127.0.0.1:18083`；CPU release 不另啟一套 GPU 模型。服務的 CPU、RAM、PIDs、
+綁定 IPv4 loopback 的 18083 埠；CPU release 不另啟一套 GPU 模型。服務的 CPU、RAM、PIDs、
 mount 與 network 限制來自配置及 Compose，啟動和重用時仍核對實際 Docker 狀態。
 這些資源上限不代表實測用量或可承載流量。
 
@@ -164,10 +164,10 @@ network 與 exact peers、實際 loopback 搜尋及 reset，最後才發布 acti
 單改路由檔或取得一項健康結果不足以完成切換。
 
 已備妥主機、GPU、模型及產品設定時，`up-private` 串接 catalog 準備與首次私有啟用，
-正常入口為上述 `127.0.0.1:18083`；分段命令保留作診斷及明確的分段操作。
+正常入口使用 loopback 18083 埠；分段命令保留作診斷及明確的分段操作。
 它不接管既有啟用或已開始的應用準備流程，也不安裝主機軟體或下載模型。
 獨立 CPU 前端則使用 `scripts/search-web.sh`，連接既有 HTTPS Conversation API，
-入口為 `127.0.0.1:18081`；兩者的用途與設定見[網站服務設定](../SEARCH_WEBSITE.md#選擇執行入口)。
+入口使用 loopback 18081 埠；兩者的用途與設定見[網站服務設定](../SEARCH_WEBSITE.md#選擇執行入口)。
 
 完整產品的 `install`／`update`／`rollback` CLI 尚未提供。
 `package-product` 匯出交付素材；`restore-product` 核對素材及還原來源，

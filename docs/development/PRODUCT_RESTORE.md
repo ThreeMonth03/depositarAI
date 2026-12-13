@@ -2,7 +2,7 @@
 
 `restore-product` 是新主機安裝的前置步驟。它不需要 product config、Docker、GPU
 或已存在的模型目錄；可以先核對產品包，再還原可執行的固定來源。
-完整網站的 `install`／`update` 與 registry identity restore 仍須另行完成。
+來源還原後，依下方指引核對映像身分，再完成部署。
 
 產品素材包可能含非公開 metadata、模型與部署映像，應保存在 operator 的受保護位置。
 公開的 GitHub repository 與 [source package](SOURCE_PACKAGE.md) 只交付原始碼；
@@ -17,12 +17,14 @@
 
 將下列兩個 `EXPECTED_` 值替換為交付者提供的版本與 manifest SHA256：
 
+將 `package` 設為待驗證的產品包，`restored_source` 設為新的還原目標。
+
 ```bash
 python3 scripts/depositarai.py restore-product \
-  --package /absolute/private/packages/product-v1 \
+  --package "$package" \
   --expected-revision EXPECTED_REVISION \
   --expected-manifest-sha256 EXPECTED_MANIFEST_SHA256 \
-  --destination /absolute/private/restores/product-v1
+  --destination "$restored_source"
 ```
 
 此命令不使用 `--config`。其他既有產品命令仍要求私有 product config。

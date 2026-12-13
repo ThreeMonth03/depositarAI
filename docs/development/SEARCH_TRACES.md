@@ -63,15 +63,17 @@ BM25 和向量各保存每個查詢說法的原生候選與分數，用說法序
 在私有 `product.json` 加入選填的 `trace_directory`。省略欄位時預設關閉。
 下例路徑為合成範例：
 
+路徑欄位請填寫實際的私有目錄。
+
 ```json
 {
-  "trace_directory": "/absolute/private/search-traces"
+  "trace_directory": "<search-traces 的私有路徑>"
 }
 ```
 
 先建立一個部署帳號持有的 `0700` 目錄。使用專用目錄並與程式、產品狀態、模型、
 catalog、金鑰及備份目錄分開。native BFF 將既有目錄以可寫 bind 掛載到
-`/run/depositar/traces`，僅在私有 loopback 入口提供同意選項。公開入口一律回報
+native BFF 的 trace 掛載點，僅在私有 loopback 入口提供同意選項。公開入口一律回報
 擷取不可用。native release 使用下表的預設預算，沿用 `0600` 紀錄檔、TTL 與撤回流程。
 
 開啟或移除這個掛載會變更封存的 release 設定。依
@@ -84,7 +86,7 @@ catalog、金鑰及備份目錄分開。native BFF 將既有目錄以可寫 bind
 使用獨立前端的專用 env file，加入下列設定；路徑為合成範例：
 
 ```dotenv
-WEB_TRACE_DIRECTORY=/absolute/private/search-traces
+WEB_TRACE_DIRECTORY=<紀錄的私有目錄>
 ```
 
 目錄須事先存在，由 `WEB_UID` 對應帳號持有並使用 `0700`，紀錄檔為 `0600`。
@@ -93,14 +95,16 @@ WEB_TRACE_DIRECTORY=/absolute/private/search-traces
 
 先只驗證設定：
 
+設定 `trace_root` 為紀錄的私有目錄、`frontend_env` 為網站環境檔，`private_dir` 為私有輸入與輸出目錄。
+
 ```bash
-SEARCH_WEB_ENV_FILE=/absolute/private/frontend.env \
+SEARCH_WEB_ENV_FILE="$frontend_env" \
   bash scripts/search-web.sh config
 ```
 
 wrapper 只讀專用 env file 的設定，不採外層 shell 的 `WEB_TRACE_*` 覆寫。
 配置目錄時才加入 `compose.search-web.traces.yaml`，容器內固定掛載到
-`/var/lib/depositar/traces`。這是唯一新增的可寫 bind；容器根目錄、API key、選填 CA
+獨立 BFF 的 trace 掛載點。這是唯一新增的可寫 bind；容器根目錄、API key、選填 CA
 與其他輸入維持唯讀。移除 `WEB_TRACE_DIRECTORY` 即恢復關閉擷取的設定。
 設定驗證不啟停服務；更新開發映像使用[獨立開發前端](../SEARCH_WEBSITE.md#開發用獨立-cpu-前端)的 `up`。
 新來源合併不代表現役服務已啟用。
@@ -160,17 +164,17 @@ symlink。命令只輸出狀態、隨機測試 ID 與計數等有限中繼資訊
 明確指定的新私有輸出目錄。
 
 ```bash
-python3 scripts/search_traces.py inspect --root /private/search-traces
-python3 scripts/search_traces.py inspect --root /private/search-traces \
+python3 scripts/search_traces.py inspect --root "$trace_root"
+python3 scripts/search_traces.py inspect --root "$trace_root" \
   --session 00000000000000000000000000000000
-python3 scripts/search_traces.py export --root /private/search-traces \
-  --session 00000000000000000000000000000000 --output /private/raw-export
-python3 scripts/search_traces.py delete --root /private/search-traces \
+python3 scripts/search_traces.py export --root "$trace_root" \
+  --session 00000000000000000000000000000000 --output "$private_dir/raw-export"
+python3 scripts/search_traces.py delete --root "$trace_root" \
   --session 00000000000000000000000000000000
-python3 scripts/search_traces.py prune --root /private/search-traces
+python3 scripts/search_traces.py prune --root "$trace_root"
 ```
 
-若部署使用自訂預算，為各子命令加上 `--limits /private/trace-limits.json`，使用
+若部署使用自訂預算，為各子命令加上 `--limits "$private_dir/trace-limits.json"`，使用
 相容的讀取上限。此檔須位於 `0700` 目錄並使用 `0600`，內容只含 `TraceLimits`
 的數值欄位，例如 `{"max_total_bytes":209715200}`；欄位名稱為上表選項去除
 `WEB_TRACE_` 後的小寫名稱。未列欄位使用預設值，不把含秘密的完整 env file 當作
@@ -207,10 +211,10 @@ sealed bundle。adapter 從 bundle 的 `condition_metadata` 取條件證據，�
 詳見[搜尋品質指南](SEARCH_QUALITY.md)。
 
 ```bash
-python3 scripts/search_traces.py quality --root /private/search-traces \
-  --session 00000000000000000000000000000000 --output /private/quality-export \
-  --plan /private/independent-plan.json --case example-two-turns \
-  --bundle /private/sealed-bundle \
+python3 scripts/search_traces.py quality --root "$trace_root" \
+  --session 00000000000000000000000000000000 --output "$private_dir/quality-export" \
+  --plan "$private_dir/independent-plan.json" --case example-two-turns \
+  --bundle "$private_dir/sealed-bundle" \
   --manifest 0000000000000000000000000000000000000000000000000000000000000000
 ```
 

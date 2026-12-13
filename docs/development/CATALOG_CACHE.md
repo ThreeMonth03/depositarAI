@@ -11,10 +11,12 @@ with the [operations guide](../guide/operations.md).
 
 Use the same private product configuration and state root:
 
+Set `product_config` to the product settings and `catalog_snapshot` to the saved snapshot.
+
 ```bash
-python3 scripts/depositarai.py --config /private/product.json stage-catalog \
-  --snapshot /private/public-metadata.jsonl.gz
-python3 scripts/depositarai.py --config /private/product.json prepare-query
+python3 scripts/depositarai.py --config "$product_config" stage-catalog \
+  --snapshot "$catalog_snapshot"
+python3 scripts/depositarai.py --config "$product_config" prepare-query
 ```
 
 With identical metadata and compatible data-producing sources, preparation
@@ -165,12 +167,12 @@ from the packaged snapshot, choose the package's original catalog revision
 when preparing its fresh slot:
 
 ```bash
-python3 scripts/depositarai.py --config /private/product.json prepare-index \
+python3 scripts/depositarai.py --config "$product_config" prepare-index \
   --catalog-revision ORIGINAL_CATALOG_COMMIT
-python3 scripts/depositarai.py --config /private/product.json build-catalog-images
-python3 scripts/depositarai.py --config /private/product.json start-index
-python3 scripts/depositarai.py --config /private/product.json build-vectors
-python3 scripts/depositarai.py --config /private/product.json prepare-query
+python3 scripts/depositarai.py --config "$product_config" build-catalog-images
+python3 scripts/depositarai.py --config "$product_config" start-index
+python3 scripts/depositarai.py --config "$product_config" build-vectors
+python3 scripts/depositarai.py --config "$product_config" prepare-query
 ```
 
 `build-catalog-images` seals the two service image identities. The

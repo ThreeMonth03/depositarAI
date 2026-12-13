@@ -8,8 +8,9 @@
 另保留分段準備、啟動、loopback activation 與素材打包命令，供診斷與維護使用。
 容器或主機重新啟動後，以 `recover-runtime` 重新驗收原有容器，見
 [重新啟動後恢復 runtime](#重新啟動後恢復-runtime)。
-完整產品的 `install`、`update`、`rollback`、stop／retire 尚未提供；公眾入口有自己的
-網站成對更新與人工回退，不能用來更新整套模型、catalog 或私有 release。
+同主機產品的[旁啟、停機更新與回退](../guide/operations.md#release-upgrade-and-rollback)
+由 release、gateway 與 catalog 命令組合完成。獨立公眾入口的網站映像成對更新與回退
+見[公眾入口](PUBLIC_ACCESS.md#更新與人工回退)。
 
 ## 配置與 GPU 分工
 
@@ -29,7 +30,16 @@
 | `gpus.reranker` | 一個實體 GPU UUID，供候選重排 |
 | `cache_ttl_seconds` | 必填整數 `0`–`3600`；填 `0` 關閉 TTL 重用，不是排程間隔 |
 
-JSON 必須恰有上述欄位，不接受重複鍵、額外欄位或以字串代替數字。
+JSON 拒絕重複鍵、未知欄位與以字串代替數字。除上述基本配置外，支援下列選項。
+
+| 選項 | 契約 |
+|---|---|
+| `model_digests`、`model_volume` | 選用完整模型摘要。使用 volume 時，由 `model_volume` 取代三個模型根目錄，並必須提供 `model_digests`。依[模型 volume 流程](../guide/operations.md#local-model-volume)準備。 |
+| `session_project` | 同一 daemon 上的 session Redis 專案名，預設 `depositar-search-sessions`。見[第二套產品](../guide/operations.md#second-product-state)。 |
+| `native_public_entry` | 公眾入口設定檔的路徑。使用 native 公開入口時，產品與入口命令指向同一份設定。 |
+| `trace_directory` | 私有搜尋紀錄目錄。權限、同意與移除方式見[搜尋測試紀錄](SEARCH_TRACES.md#配置私有輸出)。 |
+| `heartbeat` | 外部心跳設定。既有部署用[專用設定副本](../guide/operations.md#external-heartbeat)。 |
+| `ai_concurrency` | API 與 Ollama 併發。預設全部為 1。欄位、範圍與切換方式見[AI 搜尋併發](../guide/operations.md#ai-concurrency)。 |
 四個 GPU UUID 必須互不重疊，且存在於硬體 inventory；容器內的 GPU 編號不能替代 UUID。
 設定不會替操作者取得 GPU 獨占權，啟動前仍須確認其他工作的 ownership。
 
@@ -66,10 +76,9 @@ metadata builder 未變時，原有 sealed metadata 仍可核對後沿用。舊 
 
 ## 現在可用的入口
 
-一般產品命令使用 `--config`；以下路徑是待替換範例：
+將 `product_config` 設為私有設定檔路徑。一般產品命令以 `--config` 指定它。
 
 ```sh
-product_config=/absolute/private/product.json
 python3 scripts/depositarai.py --config "$product_config" doctor --deep
 python3 scripts/depositarai.py --config "$product_config" status
 ```
@@ -111,30 +120,15 @@ gateway 一定停止。所有結果的 `runtime_verified` 都是 `false`，不�
 
 ### 首次私有啟用
 
-```sh
-python3 scripts/depositarai.py --config "$product_config" up-private
-```
+操作順序見[首次啟用私有網站](../guide/operations.md#first-private-activation)。
+`up-private` 使用同一 product lock、設定與 clean source revision。它只接受首次啟用或
+乾淨的 catalog staging／checkpoint。已有應用映像、API key、推論或 query 準備紀錄時，
+以分段 CLI 診斷及接續。
 
-`up-private` 持有同一 product lock、設定與固定 clean source revision，依序執行：
-`stage-catalog`、`build-images`、`prepare-secrets`、`start-inference`、
-`prepare-query`、`start-release`、`prepare-gateway`、`activate-gateway`。
-它呼叫既有控制器，不另建一套部署配方。成功結果保留 gateway 的實際驗收證據，
-並附上應用與 catalog revision 及步驟摘要。
-
-這個命令只處理首次啟用。既有 `active.json`、gateway 目錄、成功啟用歷史或
-不完整的操作紀錄都會在同步前拒絕；失敗停止後續步驟，不修復或切換現役服務。
-它可重用乾淨的 catalog staging／checkpoint，但不接管細項 CLI 已準備的應用映像、
-API key、推論、query 或 release；這些中途流程須以原細項命令診斷及完成。
-向量回傳 checkpoint 時，以退出碼2及 `staging_only=true` 結束，不進入應用映像
-建置、GPU 或網站階段；以相同來源、設定與 candidate 執行 `build-vectors` 可直接續跑。
-重新執行 `up-private` 或 `stage-catalog` 會先同步 metadata；如何固定輸入與繼續後續
-步驟，見[故障診斷與人工停用](#故障診斷與人工停用)。
-這不是從零安裝主機軟體／模型、完整產品 update／rollback 或公眾入口工具。
-
-參數與 `stage-catalog` 相同：`--snapshot`、`--force`、`--profile-file`、`--max-passes`、
-`--wall-seconds`、`--catalog-revision`。Snapshot 仍是離線建置 metadata 的輸入，
-不是跳過建置的 sealed bundle；預算只限制向量階段。以下分段命令仍保留原本的
-副作用、前置條件及失敗處理。
+可用 `--snapshot`、`--force`、`--max-passes`、`--wall-seconds`、
+`--catalog-revision` 及明確的 profile 選取選項。`--carry-active-profiles`
+專供已有現役 catalog 的 `stage-catalog` 使用。`--snapshot` 是建置 metadata 的
+離線輸入，向量預算只限制向量階段。
 
 ### metadata 與候選索引
 
@@ -147,7 +141,7 @@ API key、推論、query 或 release；這些中途流程須以原細項命令�
 | `build-vectors` | 在固定預算內建立向量或從乾淨 checkpoint 續跑 |
 | `stage-catalog` | 持有同一 product lock，串接 sync、prepare、catalog images、start、import、vectors |
 
-`sync`、`stage-catalog` 與 `up-private` 接受 `--snapshot /absolute/private/datasets.jsonl.gz`，
+`sync`、`stage-catalog` 與 `up-private` 接受 `--snapshot "$catalog_snapshot"`，
 亦可使用 JSONL；離線快照不發下載請求，也不使用 TTL cache。沒有 `--snapshot` 時，
 從固定公開來源匿名下載，依 CKAN ID 遞增且排除上一頁最後一筆，直到取得
 `count=0` 的空頁。空頁回報仍有剩餘資料時，該次下載以 `source_page_missing` 失敗。
@@ -156,7 +150,8 @@ API key、推論、query 或 release；這些中途流程須以原細項命令�
 不略過下載、資料或 digest 檢查。每日自動更新見[每日更新 catalog](#每日更新-catalog)。
 
 明確選取的 CSV 欄名／PDF 有界節錄，可用 `--profile-set` 或重複的 `--profile-file`
-封入同一份候選 catalog；每次同步都須提供選取清單，省略即只有 metadata。
+封入同一份候選 catalog。`stage-catalog` 也可[嚴格沿用現役摘要](../guide/operations.md#stage-catalog-for-release)。
+兩種選取方式都省略時，候選只包含 metadata。
 這三個命令只匯入既有摘要，不下載或解析資源原檔。原檔由離線的
 `profile-resources` 準備；選取、數量限制與來源核對見[資源摘要](RESOURCE_PROFILES.md)。
 
@@ -167,9 +162,11 @@ API key、推論、query 或 release；這些中途流程須以原細項命令�
 首次同步不需要基準；之後預設與前次 staged metadata 比較，該基準不是 active catalog。
 只有 `sync` 提供自訂基準，兩個參數必須一起使用：
 
+將 `baseline_bundle` 指向已核對的封存 bundle。
+
 ```sh
 python3 scripts/depositarai.py --config "$product_config" sync \
-  --baseline-bundle /absolute/private/baseline-bundle \
+  --baseline-bundle "$baseline_bundle" \
   --baseline-manifest-sha256 EXPECTED_BASELINE_MANIFEST_SHA256
 ```
 
@@ -484,7 +481,7 @@ GPU 部署身分由固定模型、GPU／執行設定及 reranker 的完整來源
 `inference_gpu_ownership_blocked`。這次檢查只決定拒絕碼，不授權啟動或認領容器。
 
 GPU ownership 快照仍會檢查執行中的 session Redis。它的啟動腳本與設定檔掛載到
-容器內的 `/run/session-store/`，適用與 `/run/secrets/` 相同的規則。實際掛載必須是
+容器內的 session store 掛載適用與憑證掛載相同的規則。實際掛載必須是
 唯讀 bind，來源仍須通過主機端路徑驗證。未允許的 `/run` 目的地，以及快照期間
 容器清單或掛載變動，仍會使檢查拒絕。
 
@@ -597,7 +594,7 @@ GPU residency，再檢查 API readiness、兩輪搜尋及 session reset；重用
 映像、模型檔案、GPU ownership 與查詢權限，再封存路由候選，不重跑暖機、搜尋或
 重建服務，也不切換 active pointer。缺少或不完整的 release 不會在此自動補建。
 `activate-gateway` 是首次啟用入口：先開啟只提供健康檢查的 loopback bootstrap，
-通過實際 runtime、`127.0.0.1:18083` 的 HTTP 搜尋／reset 檢查後才寫入 active authority。
+通過實際 runtime、loopback 18083 埠的 HTTP 搜尋／reset 檢查後才寫入 active authority。
 中斷或 partial activation 要求明確
 recovery。更新到另一版本時，新版本先在舊版本旁邊完成 `start-release`；此時
 `prepare-gateway` 把新版本的路由候選寫到 `gateway-standby/`，不改動正在路由的
@@ -977,77 +974,20 @@ slot 名稱是 `catalogs/` 下的目錄名（bundle 與配方 revision 各取前
 
 ### 每日更新 catalog
 
-```sh
-python3 scripts/depositarai.py --config "$product_config" refresh-catalog \
-  --max-missing 20 --max-changed 200
-```
-
-在路由中版本的 clean checkout 執行，持有同一 product lock 串接：`sync`（以路由中的
-bundle 為基準、略過 TTL）、`stage-catalog` 其餘步驟、`prepare-query`、`build-images`，
-然後：
-
-- 推論 slot 不變（`build-images` 的 `inference_slot.new_slot_required` 為 `false`）：
-  `start-release`（在舊 release 旁邊，使用新 catalog）、`prepare-gateway`、
-  `switch-gateway`，再以 `stop-release --end-rollback` 停止舊 release；網站只在
-  交換 gateway 時中斷；
-- 推論 slot 要換時預設暫停。人工維護可在開始更新時加上
-  `--inference-policy allow-outage`；
-  有可辨認的舊推論 slot 時，依序執行 `stop-gateway`、`stop-release`、
-  `stop-inference`、`start-inference`、`start-release`、`prepare-gateway`、
-  `activate-gateway`。已啟用 native 公開入口時，依
-  [停機維護規則](DATA_FRESHNESS.md#安全規則)在停機前解除入口的共用網路連線，
-  並在 gateway 啟用後恢復入口與 HTTPS、完成驗收。
-
-最後以 `stop-catalog` 停止舊 release 使用的 slot。既有步驟各自保留操作收據，
-`catalog_refresh` 摘要記錄失敗步驟與錯誤碼。排程、安全規則、最長延遲與故障處理見
-[資料新鮮度](DATA_FRESHNESS.md#每日更新-catalog)。
-
-| 參數 | 預設 | 含義 |
-|---|---|---|
-| `--max-missing` | `20` | 消失的資料集超過此數時暫停，範圍 0–100000 |
-| `--max-changed` | `200` | 修改的資料集超過此數時暫停，範圍同上 |
-| `--inference-policy` | `shared-only` | 沿用現役推論 slot；人工維護可指定 `allow-outage`，允許停站更換已知的舊推論 slot |
-| `--deadline-seconds` | 無 | 整次 refresh 的時間預算（正整數秒）；剩餘時間不足以切換與清理時，在啟動新 release 或停止舊 gateway 前暫停 |
-| `--profile-set`、`--profile-file`、`--profile-baseline-bundle` | 無 | 預設依來源身分沿用現役摘要。顯式匯入與 `sync` 相同，若既有文件的摘要有變則暫停 |
-| `--max-passes`、`--wall-seconds` | `16`、`7200` | 與 `stage-catalog` 相同，只限制向量階段 |
-
-- 同步前先確認收據容量，必要時退役已完成的收據。搜尋文件沒有變更或差異超過門檻時，
-  寫一份 `sync` 收據並保留 `candidate.json`。推論 slot 不相容、或時間不足以切換
-  的暫停發生在候選準備之後，候選已是新 bundle。
-- 輸出與 `state_root/catalog-refresh.json` 相同：`status`（`unchanged`、
-  `refreshed`、`skipped`、`paused`、`checkpoint`、`failed`、執行中為 `running`）、
-  `steps`、`diff`、`sync_run`、`path`（`switch` 或 `outage`）、`outage_started_at`、
-  `outage_seconds`，以及暫停的 `reason` 或失敗的 `failed_step`、`error_type`、
-  `error_code`、`site_offline`。切換時 `outage_started_at` 是 `switch-gateway`
-  開始的時間，`outage_seconds` 是它自己量到的 gateway 中斷時間。
-  上次失敗或中止的結果保留在 `last_failure`，直到某次結果為 `unchanged` 或
-  `refreshed`。`status` 以 `catalog_refresh` 回報它。
-- 旁啟的新 release 驗收失敗時，排程先寫入收據，再釋放 product lock 並執行與手動
-  `start-release` 相同的身分核對及退役。現役繼續路由，退役只移除失敗 release
-  及指向它的 release 候選紀錄。已備妥的新 catalog 和 query 候選可續用。
-- `skipped`、`unchanged`、`refreshed` 以 0 結束，`paused` 與 `failed` 以 1，
-  `checkpoint` 以 2。
-
-本命令自己的錯誤碼：
-
-| `error_code` | 含義 |
-|---|---|
-| `product_refresh_limits_invalid` | 門檻不是 0–100000 的整數；不取得 lock |
-| `product_refresh_deadline_invalid` | 時間預算不是正整數；不取得 lock |
-| `product_refresh_targets_invalid` | 候選的 index 紀錄沒有指向可辨認的 catalog slot |
+操作、排程安裝、預設值、退出狀態和故障處理見[資料新鮮度](DATA_FRESHNESS.md#每日更新-catalog)。
 
 ### timeout、readiness 與併發
 
 | 範圍 | 固定界限與含義 |
 |---|---|
-| metadata sync | 下載及重試共用 600 秒，並受更新剩餘時間限制。每個 HTTP 請求最多 30 秒，共用預算剩餘較少時取較短期限。DNS、連線、標頭與本文都計入 |
+| metadata sync | [同步時間預算與重試規則](DATA_FRESHNESS.md#安全規則)同時適用於手動同步與每日更新。 |
 | `prepare-query` OpenSearch 核對 | 單一請求上限 20 秒，若共用期限剩餘較少則取剩餘時間；初始向量核對、投影、權限與最後全量核對共用 600 秒。向量快取匯出另有 600 秒 HTTP 預算；每份回應上限 32 MiB。 |
 | app image build | workflow 4000 秒；單次 build 最多 900 秒，另有命令數與輸出上限 |
 | inference／private release | workflow 1800 秒，模型完整 hash 與 Docker 操作共用 deadline |
 | gateway prepare／activation | workflow 2400 秒，不是無限等待既有服務恢復 |
 | 私有模型暖機 | 共用 300 秒；scope 最多 120 秒、planner 最多 180 秒 |
-| conversation turn | `Slots(1)`，每個 API process 一次一個 turn；整輪最多 120 秒 |
-| backend readiness | `Slots(1)`，單次 probe 最多 25 秒；只快取成功結果 30 秒 |
+| conversation turn | 每個 API worker 預設同時一輪，整輪最多 120 秒。可用[併發設定](../guide/operations.md#ai-concurrency)調整執行位。 |
+| backend readiness | 單次後端探測最多 25 秒，只快取成功結果 30 秒。多輪時使用獨立 readiness 請求位。 |
 | reranker 排序 | GPU 一次一個排序；請求最多等 2 秒才回 busy，API 在一輪排序共用的 8 秒期限內重問，見[兩個 release 共用 reranker](#兩個-release-共用-reranker) |
 
 process health、backend readiness、GPU residency 與完整 HTTP 搜尋各檢查不同條件。
@@ -1068,12 +1008,12 @@ process health、backend readiness、GPU residency 與完整 HTTP 搜尋各檢�
 
 這些等待都在既有期限內，不延長搜尋 timeout，也不用來掩蓋冷啟動或 GPU ownership 問題。
 
-改動這些上限時，升級方式取決於程式所在的映像：
+改動這些上限時，升級方式取決於程式所在的映像。
 
 | 改動 | 所在映像 | 升級方式 |
 |---|---|---|
 | reranker 的等待（`search/reranker/server.py`）或 `search/reranker/contract.py` 的上限 | reranker，屬於推論 slot 的來源 | `build-images` 回報 `inference_slot.new_slot_required` 為 `true` 時，依[停機順序](../guide/operations.md#gateway-outage-order)更換 `to_stop` 所指的推論 slot，含 native 公開入口停用及恢復步驟；排程會暫停並保留現役網站 |
-| API 的重問（`search/api/worker.py`、`search/api/retrieval/engine.py`、`search/api/shared/backend.py`） | conversation API | 不換 slot：在舊 release 旁邊 `start-release`，再 `prepare-gateway`、`switch-gateway` |
+| API 的重問（`search/api/worker.py`、`search/api/retrieval/engine.py`、`search/api/shared/backend.py`） | conversation API | 不換推論 slot 時，使用[旁啟切換](../guide/operations.md#release-upgrade-and-rollback) |
 
 同一版本兩邊都改時，以 reranker 為準走停機順序。回到改動前的版本同樣要換回原本的
 slot。API 的重問次數、間隔與 `LOCK_WAIT_S`
@@ -1085,25 +1025,21 @@ slot。API 的重問次數、間隔與 `LOCK_WAIT_S`
 `prepare-public-entry`、`up-public-entry`、`update-public-entry` 使用
 `--entry-config`。同主機的產品另選 `--native-gateway`，
 同主機的獨立網站則提供 `--release-compose` 及兩個網站映像。
-`rollback-public-entry` 只接受 `--entry-config`，供獨立網站回退。
+`rollback-public-entry` 使用 `--entry-config`，供獨立網站回退。
 這些命令與 `restore-product` 都不使用產品 `--config`，混用時 CLI 會拒絕。
 
 同主機的公眾入口經 native gateway 的公開 listener 使用現役 BFF，入口自己的
 APISIX、Anubis 和 Redis 配額會跨 release 切換保留。請在產品設定填入
-`native_public_entry`，指向同一份入口設定；切換與回退使用 `switch-gateway`。
+`native_public_entry`，指向同一份入口設定；相容的版本用 `switch-gateway` 切換與回退；路由設定變更時，依
+[公開入口重新產生流程](../guide/operations.md#rerender-native-public-entry)處理。
 獨立網站以同一版本的 BFF／Nginx 映像成對更新，更新期間暫停入口並保留 Redis 配額。
 設定、HTTPS 與瀏覽器驗證前置條件、配額及更新用法見[公眾入口](PUBLIC_ACCESS.md)。
 
 ## 產品素材打包
 
 `package-product` 需要目前的 metadata candidate、prepared catalog plan，以及完成的
-app／catalog image 收據與本機映像。命令不下載新快照、不啟動 catalog 或網站：
-
-```sh
-python3 scripts/depositarai.py --config "$product_config" package-product \
-  --destination /absolute/private/packages/product-v1 \
-  --scanner /absolute/private/tools/gitleaks
-```
+app／catalog image 收據與本機映像。命令以現有快照與映像素材離線打包。操作見
+[打包交接與離線核對](../guide/operations.md#打包交接與離線核對)。
 
 `--destination` 必須是不含 `..` 的絕對路徑且尚未存在；不能與 repository、state 或
 模型目錄重疊。父目錄須已存在、由操作帳號擁有且為 `0700`。
@@ -1133,7 +1069,7 @@ history policy；來源先通過 exact Git／archive／CLI roundtrip，才匯出
 
 ```sh
 python3 scripts/depositarai.py --config "$product_config" start-index \
-  --prebuilt-images /absolute/private/packages/product-v1/catalog-images.json
+  --prebuilt-images "$package/catalog-images.json"
 ```
 
 該收據須為操作帳號擁有的 `0600` regular file，禁止 symlink／hardlink。
