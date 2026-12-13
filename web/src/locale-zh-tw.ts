@@ -236,10 +236,10 @@ const zhTW = {
       ? ""
       : `請約 ${value < 60 ? `${Math.ceil(value)} 秒` : value < 3600 ? `${Math.ceil(value / 60)} 分鐘` : `${Math.ceil(value / 3600)} 小時`}後再試。`,
   summarySources: {
-    remarks: "摘自資料集備註",
-    process_step: "摘自處理步驟",
-    resource_description: "摘自資源說明",
-    archived_extract: "摘自檔案內容",
+    remarks: "摘自資料集備註：",
+    process_step: "摘自處理步驟：",
+    resource_description: "摘自資源說明：",
+    archived_extract: "摘自檔案內容：",
   },
   traceRetention: (days: number) =>
     `紀錄最多保留 ${days} 天。內容包括提問原文、搜尋前後的條件、網站請你補充的問題、找到哪些資料集和排列順序，以及警告訊息和處理時間。`,

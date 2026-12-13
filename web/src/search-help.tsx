@@ -34,6 +34,8 @@ export function BrandMark({
 export function LocaleToggle() {
   const locale = useLocale();
   const messages = useMessages();
+  const targetLocale = locale === "zh-TW" ? "en" : "zh-TW";
+  const toChinese = targetLocale === "zh-TW";
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -42,7 +44,7 @@ export function LocaleToggle() {
     setBusy(true);
     setFailed(false);
     try {
-      await setLocale(locale === "zh-TW" ? "en" : "zh-TW");
+      await setLocale(targetLocale);
     } catch {
       setFailed(true);
     } finally {
@@ -55,7 +57,9 @@ export function LocaleToggle() {
       <button
         type="button"
         className="locale-toggle"
-        title={messages.languageSwitch}
+        lang={toChinese ? "zh-Hant" : "en"}
+        aria-label={toChinese ? messages.languageSwitch : undefined}
+        title={toChinese ? undefined : messages.languageSwitch}
         aria-busy={busy || undefined}
         onClick={() => void switchLanguage()}
       >

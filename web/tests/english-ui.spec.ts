@@ -125,6 +125,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
         const first = latest(page).locator(".result-card").first();
         await expect(first).toBeVisible();
         await expect(
+          first.getByRole("button", { name: "Mark as not relevant" }),
+        ).toHaveText("Not relevant");
+        await expect(
           latest(page).getByRole("region", { name: "AI summary" }),
         ).toContainText("The datasets track");
         await expect(latest(page).locator(".result-total")).toContainText(

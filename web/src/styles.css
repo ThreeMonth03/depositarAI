@@ -1038,6 +1038,10 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+.summary-source {
+  color: var(--muted);
+}
+
 .excerpt.clamped {
   display: -webkit-box;
   -webkit-line-clamp: 3;

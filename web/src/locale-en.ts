@@ -299,10 +299,10 @@ const en: Messages = {
   retryHint: (value?: number) =>
     value === undefined ? "" : ` Try again in about ${retryDuration(value)}.`,
   summarySources: {
-    remarks: "From dataset notes",
-    process_step: "From processing steps",
-    resource_description: "From the resource description",
-    archived_extract: "From file contents",
+    remarks: "From dataset notes:",
+    process_step: "From processing steps:",
+    resource_description: "From the resource description:",
+    archived_extract: "From file contents:",
   },
   traceRetention: (days: number) =>
     `The record is kept for up to ${days} ${days === 1 ? "day" : "days"}. It includes your original questions, filters before and after the search, requests for clarification, datasets and their order, warnings, and processing time.`,
@@ -337,10 +337,10 @@ const en: Messages = {
   traceSensitiveData:
     "The record excludes sign-in verification data and the AI’s internal reasoning. It can still contain sensitive information. Avoid entering passwords or other secrets. A random ID labels the record, but its contents may still identify you.",
   traceDeleteHelp:
-    "While the search is active, select Stop sharing and delete record to stop recording and request deletion. Keep the record ID. If the search expires or you reload the page, give the ID to the maintainers so they can help delete the record.",
+    "While the search is active, select Stop sharing and delete this record to stop recording and request deletion. Keep the record ID. If the search expires or you reload the page, give the ID to the maintainers so they can help delete the record.",
   traceDeleting: "Processing deletion request…",
   traceRetryWithdrawal: "Try again",
-  traceWithdraw: "Stop sharing and delete record",
+  traceWithdraw: "Stop sharing and delete this record",
   traceCheckDeletion: "Check deletion status",
   mapZoomIn: "Zoom in",
   mapZoomOut: "Zoom out",
@@ -390,7 +390,7 @@ const en: Messages = {
   helpDownload:
     "Select a dataset title to open its source page. Download saves the full result list as CSV or JSON, including collapsed results.",
   helpDates:
-    "Include dates and formats in your question. Try “Find river water quality data for Minguo year 111, CSV only.” You can also say “2022” or choose CSV in the Format filter.",
+    "Include dates and formats in your question. Try “Find river water quality data for ROC year 111 (2022), CSV only.” You can also say “2022” or choose CSV in the Format filter.",
   helpScope:
     "Dates refer to the period the data covers, such as when water quality was measured. Search uses the place names you enter. Nearby searches, distance filters, and questions about file contents are unavailable.",
   helpLunar:
@@ -408,7 +408,7 @@ const en: Messages = {
   helpOptIn:
     "If you see Help improve search, you can choose to share a separate test record before you start. It can help maintainers see why a search went wrong. Sharing is optional.",
   helpWithdraw:
-    "The panel explains what’s in the record and how long it’s kept. While the search is active, select Stop sharing and delete record. If the search has expired or you reloaded the page, give the record ID to the maintainers and ask them to delete it.",
+    "The panel explains what’s in the record and how long it’s kept. While the search is active, select Stop sharing and delete this record. If the search has expired or you reloaded the page, give the record ID to the maintainers and ask them to delete it.",
   guestAllowance: (turns: number, seconds: number) =>
     `Guests can search up to ${turns} times every ${duration(seconds)}.`,
   queryLength: (max: number) => `Use ${max} characters or fewer.`,
@@ -460,8 +460,8 @@ const en: Messages = {
   exploreNewTab: "Explore depositar (opens in a new tab)",
   conversationRegion: "Search conversation",
   searchExamplesRegion: "Search examples",
-  languageTarget: "Chinese",
-  languageSwitch: "Switch to Traditional Chinese",
+  languageTarget: "中文",
+  languageSwitch: "切換為中文 / Switch to Chinese",
   languageLoadFailed: "Couldn’t load Chinese. Try again.",
   siteDescription:
     "Explore depositar datasets by asking a question and following up.",
@@ -499,9 +499,9 @@ const en: Messages = {
   feedbackGroup: "Answer feedback",
   feedbackQuestion: "Were these results helpful?",
   feedbackThanks: "Thank you for your feedback",
-  feedbackReportIrrelevant: "Report this result as irrelevant",
+  feedbackReportIrrelevant: "Mark as not relevant",
   feedbackReported: "Reported",
-  feedbackIrrelevant: "Irrelevant",
+  feedbackIrrelevant: "Not relevant",
   mapBox: "Map selection",
   mapBoxLongitudeRange:
     "West and east longitudes must be between −180° and 180°.",

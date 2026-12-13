@@ -923,7 +923,10 @@ function ResultCard({
       </div>
       {summary && (
         <p className="excerpt">
-          <strong>{m.summarySources[summary.source]}</strong> {summary.text}
+          <strong className="summary-source">
+            {m.summarySources[summary.source]}
+          </strong>{" "}
+          {summary.text}
         </p>
       )}
       {card.snippet && (

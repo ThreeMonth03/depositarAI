@@ -2,7 +2,14 @@ import { expect, test } from "@playwright/test";
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
 import { privateAccess } from "./access-fixture";
-import { expectEnglish, fixture, reply } from "./english-fixture";
+import {
+  expectEnglish,
+  fixture,
+  reply,
+  results,
+  sampleCards,
+  switchToChinese,
+} from "./english-fixture";
 
 function catalogKeys(value: unknown): unknown {
   if (value !== null && typeof value === "object")
@@ -49,14 +56,16 @@ test.describe("a Chinese browser", () => {
     await expect(html).toHaveAttribute("lang", "zh-TW");
     expect(requestedCatalogs).toEqual([]);
     await search.fill(query);
-    await page
-      .getByRole("button", { name: "English", exact: true })
-      .press("Enter");
+    const english = page.getByRole("button", { name: "English", exact: true });
+    await expect(english).toHaveAttribute("lang", "en");
+    await english.press("Enter");
     const switchBack = page.getByRole("button", {
-      name: "Chinese",
+      name: switchToChinese,
       exact: true,
     });
     await expect(switchBack).toBeFocused();
+    await expect(switchBack).toHaveText("中文");
+    await expect(switchBack).toHaveAttribute("lang", "zh-Hant");
     await expect(html).toHaveAttribute("lang", "en");
     await expect(search).toHaveValue(query);
     const banner = page.getByRole("complementary", {
@@ -101,6 +110,48 @@ test("switching languages updates existing filter actions and result labels", as
   await expectEnglish(page, "an in-progress search after switching languages");
 });
 
+test("derived summary prefixes separate each source from its text in both languages", async ({
+  page,
+}) => {
+  const sources = [
+    ["remarks", "摘自資料集備註：", "From dataset notes:"],
+    ["process_step", "摘自處理步驟：", "From processing steps:"],
+    [
+      "resource_description",
+      "摘自資源說明：",
+      "From the resource description:",
+    ],
+    ["archived_extract", "摘自檔案內容：", "From file contents:"],
+  ] as const;
+  const text = "Includes station coordinates and dates.";
+  const cards = sampleCards(sources.length).map((card, index) => ({
+    ...card,
+    presentation: { summary: { source: sources[index][0], text } },
+  }));
+  await fixture(page, (route) =>
+    reply(route, results({ cards, relevant_count: cards.length })),
+  );
+  await page.goto("/");
+  const composer = page.getByRole("textbox");
+  await composer.fill("Find river monitoring data");
+  await composer.press("Enter");
+  for (const [, chinese] of sources) {
+    const label = page.getByText(chinese, { exact: true });
+    await expect(label).toBeVisible();
+    expect(
+      await label.evaluate((node) => node.parentElement!.textContent),
+    ).toBe(`${chinese} ${text}`);
+  }
+  await page.getByRole("button", { name: "English", exact: true }).click();
+  for (const [, , english] of sources) {
+    const label = page.getByText(english, { exact: true });
+    await expect(label).toBeVisible();
+    expect(
+      await label.evaluate((node) => node.parentElement!.textContent),
+    ).toBe(`${english} ${text}`);
+  }
+});
+
 test.describe("an English browser", () => {
   test.use({ locale: "en-US" });
   test.beforeEach(async ({ page }) => {
@@ -115,7 +166,9 @@ test.describe("an English browser", () => {
     await page.goto("/");
     const html = page.locator("html");
     await expect(html).toHaveAttribute("lang", "en");
-    await page.getByRole("button", { name: "Chinese", exact: true }).click();
+    await page
+      .getByRole("button", { name: switchToChinese, exact: true })
+      .click();
     await page.reload();
     await expect(html).toHaveAttribute("lang", "zh-TW");
     await expect(
@@ -133,7 +186,9 @@ test.describe("an English browser", () => {
     });
     await page.goto("/");
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
-    await page.getByRole("button", { name: "Chinese", exact: true }).click();
+    await page
+      .getByRole("button", { name: switchToChinese, exact: true })
+      .click();
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
   });
 

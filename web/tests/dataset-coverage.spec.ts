@@ -433,7 +433,7 @@ test("keyword fallback cards show sourced metadata and expand duplicates at thei
   await expect(cards.filter({ visible: true })).toHaveCount(2);
   await expect(page.locator(".result-total")).toContainText("2 筆確認符合");
   const first = cards.first();
-  await expect(first.getByText("摘自檔案內容 日期、水位")).toBeVisible();
+  await expect(first.getByText("摘自檔案內容： 日期、水位")).toBeVisible();
   await expect(first.getByText("發布者說明")).toBeVisible();
   await expect(
     first.getByText("資料集未填涵蓋日期").filter({ visible: true }),
