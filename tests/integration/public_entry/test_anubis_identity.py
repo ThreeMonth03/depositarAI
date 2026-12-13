@@ -40,7 +40,10 @@ from tests.integration.public_entry.office_edge_fixture import (
     loopback_forwarder,
     tls_upstream,
 )
-from tests.integration.public_entry.office_edge_probe import TLSConnection
+from tests.integration.public_entry.office_edge_probe import (
+    TLSConnection,
+    assert_response_policy,
+)
 from tests.integration.public_entry.gateway_switch_fixture import (
     GatewaySwitchFixture,
     _port,
@@ -48,6 +51,9 @@ from tests.integration.public_entry.gateway_switch_fixture import (
 
 
 PROBE_IMAGE = "mirror.gcr.io/library/python@" + PYTHON_BASE.split("@", 1)[1]
+HTML_ACCEPT = "text/html,application/xhtml+xml,*/*;q=0.8"
+BAD_GATEWAY = b'{"error":{"code":"bad_gateway"}}'
+GATEWAY_TIMEOUT = b'{"error":{"code":"gateway_timeout"}}'
 CLIENT_NETWORKS = ("client-a", "client-b")
 SHORT_LIFETIME_SECONDS = 8
 AUDIT_IPV6 = "2001:db8:abcd:12ff::73"
@@ -782,28 +788,89 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
             )["services"]["edge"]
             self.assertEqual(merged["network_mode"], "host")
             self.assertFalse(merged.get("ports"))
+            self.command(
+                [
+                    *vm,
+                    "run",
+                    "--rm",
+                    "--no-deps",
+                    "--pull",
+                    "never",
+                    "edge",
+                    "-t",
+                    "-c",
+                    "/run/edge-tls/nginx-rendered.conf",
+                ]
+            )
             self.command([*vm, "up", "--wait", "--pull", "never"])
             identity = self.command([*vm, "ps", "-q", "edge"]).stdout.strip()
             self.assertTrue(identity)
             self.assert_vm_ready()
             self.assert_vm_rejects_unlisted_peer()
             relay.stalled.set()
-            self.office.assert_vm_turn_failure(
-                self.public_port, 504, "gateway_timeout"
+            self.assert_vm_outage_html(504)
+            self.office.assert_vm_json_failure(
+                self.public_port,
+                "GET",
+                "/api/turn",
+                504,
+                GATEWAY_TIMEOUT,
+                accept=HTML_ACCEPT,
             )
             relay.stalled.clear()
             self.assert_upstream_failure(relay, status=None)
             self.assert_upstream_failure(relay, status=503)
+            self.assert_upstream_failure(relay, status=502)
 
-        self.office.assert_vm_turn_failure(
-            self.public_port, 502, "bad_gateway"
-        )
+        self.assert_vm_outage_html(502)
+        self.assert_vm_outage_html(502, method="HEAD")
+        self.assert_vm_non_navigation_json()
         with loopback_forwarder(
             self.office.origin_port, listen_port=forward_port
         ):
             self.assert_vm_ready()
             current = self.command([*vm, "ps", "-q", "edge"]).stdout.strip()
             self.assertEqual(current, identity)
+
+    def assert_vm_outage_html(self, status, *, method="GET"):
+        with self.office.vm_response(
+            self.public_port, method, "/", accept=HTML_ACCEPT
+        ) as response:
+            self.assertEqual(response.status, status)
+            assert_response_policy(response.headers, hsts=self.office.hsts)
+            self.assertEqual(
+                response.getheader("Content-Type"), "text/html; charset=utf-8"
+            )
+            self.assertEqual(response.getheader("Retry-After"), "60")
+            self.assertIsNone(response.getheader("X-DepositAR-Maintenance"))
+            body = response.read().decode()
+        if method == "HEAD":
+            self.assertEqual(body, "")
+            return
+        self.assertIn("服務暫時無法使用", body)
+        self.assertIn("請稍後再試。", body)
+        self.assertIn("Service temporarily unavailable", body)
+        self.assertIn("Please try again shortly.", body)
+        self.assertNotIn(ORIGIN_NAME, body)
+        self.assertNotIn(edge_tls_config.LOOPBACK, body)
+        self.assertNotIn('"error"', body)
+
+    def assert_vm_non_navigation_json(self):
+        for method, path, accept in (
+            ("GET", "/api/turn", HTML_ACCEPT),
+            ("POST", "/", HTML_ACCEPT),
+            ("GET", "/", "text/html;q=0, */*"),
+            ("GET", "/", None),
+        ):
+            with self.subTest(method=method, path=path, accept=accept):
+                self.office.assert_vm_json_failure(
+                    self.public_port,
+                    method,
+                    path,
+                    502,
+                    BAD_GATEWAY,
+                    accept=accept,
+                )
 
     def assert_vm_rejects_unlisted_peer(self):
         with create_connection(
@@ -818,7 +885,7 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
             self.assertEqual(received, b"")
 
     def assert_upstream_failure(self, relay, *, status):
-        body = b'{"error":{"code":"upstream_unavailable"}}'
+        body = b'{ "error": { "code": "upstream_unavailable" } }'
         with tls_upstream(
             self.office.certs / "origin", status=status, body=body
         ) as (
@@ -826,14 +893,14 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
             requested,
         ):
             relay.origin_port = port
-            if status is None:
-                self.office.assert_vm_turn_failure(
-                    self.public_port, 504, "gateway_timeout"
-                )
-            else:
-                self.office.assert_vm_turn_failure(
-                    self.public_port, status, "upstream_unavailable"
-                )
+            self.office.assert_vm_json_failure(
+                self.public_port,
+                "POST",
+                "/api/turn",
+                status if status is not None else 504,
+                body if status is not None else GATEWAY_TIMEOUT,
+                accept=HTML_ACCEPT,
+            )
             self.assertTrue(
                 requested.is_set(), "origin received no HTTP request"
             )
