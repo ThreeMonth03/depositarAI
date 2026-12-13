@@ -10,6 +10,7 @@ const {
   exitCode,
   localTempBase,
   parseOptions,
+  probeInteractionRoute,
 } = require("../scripts/office-smoke.cjs");
 
 const entry = new URL(`https://${randomUUID()}/`);
@@ -160,4 +161,70 @@ test("maps success, product failure and harness failure to exit codes", () => {
   assert.equal(exitCode(["product_failure", "ok"]), 1);
   assert.equal(exitCode(["ok", "harness_error"]), 2);
   assert.equal(exitCode(["product_failure", "harness_error"]), 2);
+});
+
+test("posts one interaction route probe and requires BFF validation", async (t) => {
+  const authorization = "Bearer fixture";
+  const requestId = "a".repeat(32);
+  const proof = "b".repeat(32);
+  const reply = {
+    request: () => ({
+      headerValue: async (name) => {
+        assert.equal(name, "authorization");
+        return authorization;
+      },
+    }),
+  };
+  const page = { evaluate: (send, args) => send(args) };
+  const turn = { version: 2, interaction: { answer: proof } };
+
+  for (const status of [422, 404, 405, 403, 204, 200]) {
+    await t.test(`HTTP ${status}`, async (t) => {
+      const fetch = t.mock.method(globalThis, "fetch", async () => {
+        if (status === 422) {
+          return Response.json(
+            { error: { code: "invalid_request" } },
+            { status, headers: { "x-request-id": requestId } },
+          );
+        }
+        return new Response(null, {
+          status,
+          headers: { "x-request-id": requestId },
+        });
+      });
+      const request = probeInteractionRoute(page, reply, turn);
+      if (status === 422) assert.equal(await request, requestId);
+      else
+        await assert.rejects(request, {
+          message: `interaction_http_${status}`,
+        });
+      assert.equal(fetch.mock.callCount(), 1);
+      const [url, options] = fetch.mock.calls[0].arguments;
+      assert.equal(url, "/api/interactions");
+      assert.equal(options.method, "POST");
+      assert.equal(options.credentials, "same-origin");
+      assert.deepEqual(options.headers, {
+        "Content-Type": "application/json",
+        Authorization: authorization,
+      });
+      assert.deepEqual(JSON.parse(options.body), {
+        action: "smoke_route_probe",
+        version: 2,
+        proof,
+      });
+    });
+  }
+  await t.test("HTTP 422 without the BFF validation error", async (t) => {
+    t.mock.method(
+      globalThis,
+      "fetch",
+      async () => new Response(null, { status: 422 }),
+    );
+    await assert.rejects(probeInteractionRoute(page, reply, turn), {
+      message: "interaction_validation_response_missing",
+    });
+  });
+  await assert.rejects(probeInteractionRoute(page, reply, { version: 2 }), {
+    message: "interaction_proof_missing",
+  });
 });

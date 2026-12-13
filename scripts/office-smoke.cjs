@@ -136,6 +136,55 @@ function matchesResponse(response, entry, method, pathname) {
   );
 }
 
+async function probeInteractionRoute(page, reply, turn) {
+  const { version, interaction } = turn;
+  const proof = interaction?.answer;
+  const authorization = await reply.request().headerValue("authorization");
+  if (
+    !Number.isInteger(version) ||
+    version < 1 ||
+    typeof proof !== "string" ||
+    !/^[a-f0-9]{32}$/.test(proof) ||
+    !authorization
+  ) {
+    throw new ProductFailure("interaction_proof_missing");
+  }
+  const response = await page.evaluate(
+    async ({ authorization, version, proof }) => {
+      const result = await fetch("/api/interactions", {
+        method: "POST",
+        credentials: "same-origin",
+        redirect: "error",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: authorization,
+        },
+        body: JSON.stringify({ action: "smoke_route_probe", version, proof }),
+        signal: AbortSignal.timeout(5_000),
+      }).catch(() => null);
+      return result
+        ? {
+            status: result.status,
+            requestId: result.headers.get("x-request-id"),
+            errorCode:
+              result.status === 422
+                ? (await result.json().catch(() => null))?.error?.code
+                : null,
+          }
+        : null;
+    },
+    { authorization, version, proof },
+  );
+  if (!response) throw new ProductFailure("interaction_request_failed");
+  if (response.status !== 422) {
+    throw new ProductFailure(`interaction_http_${response.status}`);
+  }
+  if (response.errorCode !== "invalid_request") {
+    throw new ProductFailure("interaction_validation_response_missing");
+  }
+  return /^[a-f0-9]{32}$/.test(response.requestId) ? response.requestId : null;
+}
+
 async function search(page, entry, query, report) {
   const home = await page.goto(entry.href, { waitUntil: "domcontentloaded" });
   if (!home || !home.ok()) {
@@ -168,7 +217,8 @@ async function search(page, entry, query, report) {
     submit.click(),
   ]);
   if (!reply.ok()) throw new ProductFailure(`search_http_${reply.status()}`);
-  const { result } = (await reply.json().catch(() => null)) ?? {};
+  const turn = (await reply.json().catch(() => null)) ?? {};
+  const { result } = turn;
   if (Array.isArray(result?.notices)) {
     report.notices.push(
       ...result.notices.filter((notice) => typeof notice === "string"),
@@ -184,6 +234,11 @@ async function search(page, entry, query, report) {
   const visibleCards = page.locator(".results article.result-card:visible");
   await visibleCards.first().waitFor({ timeout: evidenceTimeout });
   report.default_visible_count = await visibleCards.count();
+  report.interaction_request_id = await probeInteractionRoute(
+    page,
+    reply,
+    turn,
+  );
 }
 
 async function releaseSession(page, entry) {
@@ -394,4 +449,10 @@ if (require.main === module) {
   });
 }
 
-module.exports = { configuredEntry, exitCode, localTempBase, parseOptions };
+module.exports = {
+  configuredEntry,
+  exitCode,
+  localTempBase,
+  parseOptions,
+  probeInteractionRoute,
+};

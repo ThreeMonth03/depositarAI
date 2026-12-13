@@ -41,6 +41,28 @@ from search.web.site_notice import MOUNT as NOTICE_MOUNT
 EDGE_SERVICES = frozenset({"public-entry", "quota-redis"})
 SERVICES = EDGE_SERVICES | {"public-web", "public-frontend"}
 ANTIBOT_SERVICES = frozenset({"public-edge", "antibot"})
+ROUTE_ASSETS = ("apisix.yaml", "antibot-nginx.conf")
+
+# Run the target checkout's renderer even when the deploy CLI is from a
+# different checkout (for example, during rollback with --target-source).
+_RENDER_ROUTE_HASHES = """\
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path.cwd()))
+from search.operations.deployment.public_entry.profile import (
+    load_public_entry_config, render_public_entry,
+)
+
+config = load_public_entry_config(Path(sys.argv[1]))
+assets = render_public_entry(config)["assets"]
+print(json.dumps({
+    name: hashlib.sha256(assets[name].encode("utf-8")).hexdigest()
+    for name in sys.argv[2:] if name in assets
+}))
+"""
 
 
 def _native(profile):
@@ -66,6 +88,8 @@ ERROR_CODES = frozenset(
         "preparation_changed",
         "material_changed",
         "profile_changed",
+        "profile_stale",
+        "profile_render_failed",
         "no_previous_version",
         "pending_operation",
         "runtime_changed",
@@ -626,6 +650,52 @@ def _active(root):
         "snapshot_invalid",
     )
     return state, snapshot
+
+
+def _target_route_hashes(config_file, repo_root):
+    try:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                "-c",
+                _RENDER_ROUTE_HASHES,
+                str(config_file),
+                *ROUTE_ASSETS,
+            ],
+            cwd=repo_root,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=True,
+            timeout=30,
+        )
+        return strict_json(result.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise PublicEntryUpdateError(
+            "public_entry_profile_render_failed"
+        ) from None
+
+
+def verify_route_profile(entry, repo_root):
+    """Compare the target render with the active or freshly prepared seal."""
+    if not os.path.lexists(entry.state_root / "public-entry"):
+        # Initial gateway setup precedes the first public-entry preparation.
+        return
+    with _lock(entry.state_root) as root:
+        _require(
+            not os.path.lexists(root / "pending.json"), "pending_operation"
+        )
+        _, files = _base(root)
+        if os.path.lexists(root / "active.json"):
+            _, active = _active(root)
+            _require(files == active["asset_sha256"], "preparation_changed")
+        sealed = {name: files[name] for name in ROUTE_ASSETS if name in files}
+        _require(
+            _target_route_hashes(entry.config_file, repo_root) == sealed,
+            "profile_stale",
+        )
 
 
 def public_entry_mode(config_path, selection):
