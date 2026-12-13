@@ -1,0 +1,568 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+import type { Locator, Page, Route, TestInfo } from "@playwright/test";
+import { privateAccess } from "./access-fixture";
+
+test.use({ launchOptions: { args: ["--disable-gpu"] } });
+
+const query = (page: Page) => page.getByRole("textbox", { name: "搜尋或追問" });
+const findMap = (page: Page) =>
+  page.getByRole("region", { name: "地圖範圍", exact: true });
+const mapTrigger = (page: Page) =>
+  page.getByRole("button", { name: "地圖範圍", exact: true });
+const summary = (page: Page) => page.getByRole("region", { name: "AI 摘要" });
+const errorQuery = "找空氣品質資料";
+const clarificationQuery = "只要附近的資料";
+const offTopicQuery = "請用目前的主題幫我想一個咖啡店名";
+
+async function ask(page: Page, text: string) {
+  await expect(query(page)).toBeEnabled();
+  await query(page).fill(text);
+  await page.keyboard.press("Enter");
+}
+
+function holdResponse(page: Page, path: string) {
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const handler = async (route: Route) => {
+    await waiting;
+    await route.continue();
+  };
+  return {
+    install: () => page.route(path, handler),
+    remove: () => page.unroute(path, handler),
+    release,
+  };
+}
+
+async function audit(page: Page, state: string, info: TestInfo) {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags([
+      "wcag2a",
+      "wcag2aa",
+      "wcag21a",
+      "wcag21aa",
+      "wcag22a",
+      "wcag22aa",
+      "best-practice",
+    ])
+    .analyze();
+  const failures = violations.flatMap(({ id, nodes }) =>
+    nodes.map(({ target, failureSummary }) => ({ id, target, failureSummary })),
+  );
+  await info.attach(state, {
+    contentType: "application/json",
+    body: JSON.stringify(failures, null, 2),
+  });
+  expect.soft(failures, state).toEqual([]);
+}
+
+test.beforeEach(async ({ page, baseURL }) => {
+  const origin = new URL(baseURL!).origin;
+  await page.route(
+    (url) => url.origin !== origin,
+    (route) => route.abort(),
+  );
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: privateAccess }),
+  );
+  await page.route("**/api/turn", (route) => {
+    if (route.request().postDataJSON().query === errorQuery)
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: "public_entry_maintenance" } },
+      });
+    return route.fallback();
+  });
+});
+
+async function visitStates(
+  page: Page,
+  inspect: (state: string) => Promise<void>,
+) {
+  await page.goto("/");
+  await expect(query(page)).toBeEnabled();
+  await inspect("home");
+
+  await page.getByRole("link", { name: "說明", exact: true }).click();
+  await expect(page.getByRole("main", { name: "說明" })).toBeVisible();
+  await inspect("help");
+  await page.getByRole("link", { name: "返回搜尋" }).click();
+
+  const turn = holdResponse(page, "**/api/turn");
+  const overview = holdResponse(page, "**/api/overview");
+  await turn.install();
+  await overview.install();
+  try {
+    await ask(page, "颱風路徑");
+    await expect(page.getByText("正在處理你的搜尋")).toBeVisible();
+    await inspect("loading");
+    turn.release();
+    await turn.remove();
+    await expect(page.locator(".result-total")).toContainText("2 筆高度相關");
+    await inspect("results");
+
+    await page.getByRole("button", { name: "顯示 3 筆關聯較弱的結果" }).click();
+    await expect(
+      page.getByRole("group", { name: "關聯較弱的結果" }),
+    ).toBeVisible();
+    await inspect("weaker results expanded");
+
+    overview.release();
+    await expect(summary(page).getByRole("link")).toHaveCount(2);
+    await inspect("AI summary with citations");
+  } finally {
+    turn.release();
+    overview.release();
+  }
+  await page.locator(".result-export > summary").click();
+  await expect(
+    page.getByRole("button", { name: "下載清單 CSV" }),
+  ).toBeEnabled();
+  await inspect("export menu");
+  await page.keyboard.press("Escape");
+
+  await summary(page)
+    .getByRole("button", { name: "有幫助", exact: true })
+    .click();
+  await expect(summary(page).getByText("謝謝回饋")).toBeVisible();
+  await inspect("feedback");
+
+  await mapTrigger(page).click();
+  await findMap(page).getByLabel("選擇縣市").selectOption({ label: "臺北市" });
+  await findMap(page).getByRole("button", { name: "套用縣市" }).click();
+  await expect(findMap(page).locator(".map-selection")).toBeVisible();
+  await inspect("map open with an area selected");
+
+  await ask(page, clarificationQuery);
+  await expect(page.locator(".message.clarification").last()).toContainText(
+    "要用哪個地名搜尋",
+  );
+  await inspect("clarification");
+
+  await ask(page, offTopicQuery);
+  await expect(
+    page.getByText("請描述你想找的公開資料集。", { exact: true }),
+  ).toBeVisible();
+  await inspect("off-topic");
+
+  await ask(page, errorQuery);
+  await expect(
+    page.getByRole("button", { name: "重試這次搜尋" }),
+  ).toBeVisible();
+  await inspect("error");
+}
+
+function sizeFailures(page: Page) {
+  return page
+    .locator("a[href], button, input, textarea, select, summary")
+    .evaluateAll((controls) =>
+      controls.flatMap((control) => {
+        if (!control.checkVisibility({ visibilityProperty: true })) return [];
+        const target = control.matches(
+          "input[type=checkbox], input[type=radio]",
+        )
+          ? (control.closest("label") ?? control)
+          : control;
+        const { width, height } = target.getBoundingClientRect();
+        if (width >= 24 && height >= 24) return [];
+        return [
+          {
+            control:
+              control.getAttribute("aria-label") ||
+              control.textContent?.trim() ||
+              control.outerHTML.slice(0, 100),
+            width,
+            height,
+          },
+        ];
+      }),
+    );
+}
+
+async function checkStructure(page: Page, state: string) {
+  await expect.soft(page.getByRole("banner"), state).toHaveCount(1);
+  await expect.soft(page.getByRole("main"), state).toHaveCount(1);
+  const levels = await page
+    .getByRole("heading")
+    .evaluateAll((headings) =>
+      headings.map((heading) => Number(heading.tagName.slice(1))),
+    );
+  expect.soft(levels[0], state).toBe(1);
+  expect
+    .soft(
+      levels.filter((level) => level === 1),
+      state,
+    )
+    .toHaveLength(1);
+  expect
+    .soft(
+      levels.filter(
+        (level, index) => index > 0 && level > levels[index - 1] + 1,
+      ),
+      state,
+    )
+    .toEqual([]);
+}
+
+for (const colorScheme of ["light", "dark"] as const) {
+  for (const width of [1440, 390]) {
+    test(`axe audits search states at ${width}px in ${colorScheme} mode`, async ({
+      page,
+    }, info) => {
+      test.setTimeout(90_000);
+      await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+      await page.emulateMedia({ colorScheme });
+      await visitStates(page, async (state) => {
+        await audit(page, state, info);
+        await checkStructure(page, state);
+        expect.soft(await sizeFailures(page), state).toEqual([]);
+      });
+    });
+  }
+
+  test(`320px reflow and the 200% zoom viewport in ${colorScheme} mode`, async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 320, height: 780 });
+    // A 1440 x 900 CSS-pixel viewport at 200% browser zoom exposes 720 x 450.
+    await visitStates(page, async (state) => {
+      for (const width of [320, 720]) {
+        await page.setViewportSize({
+          width,
+          height: width === 720 ? 450 : 780,
+        });
+        const overflow = await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth,
+        );
+        expect.soft(overflow, `${state} at ${width}px`).toBe(0);
+        if (state === "help") {
+          const nav = page.getByRole("navigation", { name: "說明章節" });
+          expect
+            .soft(
+              await nav.evaluate(
+                (element) => element.scrollWidth - element.clientWidth,
+              ),
+            )
+            .toBe(0);
+        }
+      }
+      await page.setViewportSize({ width: 320, height: 780 });
+    });
+  });
+}
+
+async function tabTo(page: Page, target: Locator, reverse = false) {
+  for (let step = 0; step < 35; step++) {
+    await page.keyboard.press(reverse ? "Shift+Tab" : "Tab");
+    if (await target.evaluate((element) => element === document.activeElement))
+      return;
+  }
+  await expect(target).toBeFocused();
+}
+
+async function expectFocusMark(element: Locator) {
+  await expect(element).toBeFocused();
+  await expect(element).toHaveCSS("outline-style", "solid");
+  await expect(element).toHaveCSS("outline-width", "2px");
+  await expect(element).toBeInViewport();
+}
+
+test("keyboard order, focus, disclosures and citations at 390px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(query(page)).toBeEnabled();
+  await page.keyboard.press("Tab");
+  await expectFocusMark(page.getByRole("link", { name: /^探索 depositar/ }));
+  await page.keyboard.press("Tab");
+  const help = page.getByRole("link", { name: "說明", exact: true });
+  await expectFocusMark(help);
+  await page.keyboard.press("Enter");
+  await expectFocusMark(
+    page.getByRole("heading", { name: "說明", exact: true }),
+  );
+  await page.keyboard.press("Tab");
+  await expectFocusMark(page.getByRole("link", { name: "使用方式" }));
+  await tabTo(page, page.getByRole("link", { name: "返回搜尋" }), true);
+  await page.keyboard.press("Enter");
+  await expectFocusMark(help);
+
+  await tabTo(page, query(page));
+  await page.keyboard.insertText("颱風路徑");
+  await page.keyboard.press("Tab");
+  await expectFocusMark(page.getByRole("button", { name: "送出搜尋" }));
+  await page.keyboard.press("Enter");
+
+  const turn = page.getByRole("heading", { name: "搜尋結果", exact: true });
+  await expectFocusMark(turn);
+  await expect(summary(page).getByRole("link")).toHaveCount(2);
+  const citation = summary(page).getByRole("link").first();
+  await expect(citation).toHaveAccessibleName(/^來源：第 1 筆「.+」$/);
+  await page.keyboard.press("Tab");
+  await expectFocusMark(citation);
+  const cited = page.locator((await citation.getAttribute("href"))!);
+  await page.keyboard.press("Enter");
+  await expectFocusMark(cited);
+  await page.keyboard.press("Tab");
+  await expectFocusMark(cited.getByRole("heading").getByRole("link"));
+
+  const exportTrigger = page.locator(".result-export > summary");
+  await tabTo(page, exportTrigger, true);
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".result-export")).toHaveJSProperty("open", true);
+  await page.keyboard.press("Tab");
+  await expectFocusMark(page.getByRole("button", { name: "下載清單 CSV" }));
+  await page.keyboard.press("Escape");
+  await expectFocusMark(exportTrigger);
+  await expect(page.locator(".result-export")).toHaveJSProperty("open", false);
+
+  const more = page.getByRole("button", { name: /^更多篩選/ });
+  await tabTo(page, more);
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("Enter");
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  const format = page.getByRole("button", { name: "格式", exact: true });
+  await tabTo(page, format);
+  await page.keyboard.press("Enter");
+  await expect(format).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("combobox", { name: /^格式條件/ })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expectFocusMark(format);
+  await expect(format).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("Escape");
+  await expectFocusMark(more);
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+
+  const weaker = page.locator(".weak-toggle");
+  await tabTo(page, weaker);
+  await expect(weaker).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("Space");
+  await expect(weaker).toHaveAttribute("aria-expanded", "true");
+  await expectFocusMark(weaker);
+  await page.keyboard.press("Space");
+  await expect(weaker).toHaveAttribute("aria-expanded", "false");
+  await tabTo(page, mapTrigger(page));
+  await page.keyboard.press("Space");
+  await expect(mapTrigger(page)).toHaveAttribute("aria-expanded", "true");
+  await expect(findMap(page)).toBeVisible();
+  await tabTo(page, findMap(page).getByRole("combobox", { name: "選擇縣市" }));
+  await page.keyboard.press("End");
+  await page.keyboard.press("Tab");
+  await expectFocusMark(
+    findMap(page).getByRole("button", { name: "套用縣市" }),
+  );
+  await page.keyboard.press("Enter");
+  await expect(findMap(page).getByRole("status")).toContainText("已選取範圍：");
+  // Tab through the whole map and into normal page navigation.
+  const lastInput = findMap(page).getByRole("spinbutton", { name: "北界緯度" });
+  await tabTo(page, lastInput);
+  await page.keyboard.press("Tab");
+  await expectFocusMark(
+    findMap(page).getByRole("button", { name: "套用座標" }),
+  );
+  await page.keyboard.press("Tab");
+  await expect(findMap(page).locator(":focus")).toHaveCount(0);
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Escape");
+  await expectFocusMark(mapTrigger(page));
+  await expect(mapTrigger(page)).toHaveAttribute("aria-expanded", "false");
+});
+
+test("new results, clarification and errors update live semantics once per turn", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const readChanges = await page.evaluateHandle(() => {
+    const updates = { turns: [] as string[], alerts: [] as string[] };
+    const region = document.querySelector(".turn-announcement")!;
+    const remember = () => {
+      const turn = region.textContent?.trim();
+      if (turn) updates.turns.push(turn);
+    };
+    new MutationObserver(remember).observe(region, {
+      subtree: true,
+      characterData: true,
+      childList: true,
+    });
+    new MutationObserver((entries) => {
+      for (const entry of entries)
+        for (const node of entry.addedNodes)
+          if (node instanceof Element && node.getAttribute("role") === "alert")
+            updates.alerts.push(node.querySelector("p")?.textContent ?? "");
+    }).observe(document.body, { subtree: true, childList: true });
+    return updates;
+  });
+  await expect(page.locator(".turn-announcement")).toHaveAttribute(
+    "aria-live",
+    "polite",
+  );
+  await expect(page.locator(".turn-announcement")).toHaveAttribute(
+    "aria-atomic",
+    "true",
+  );
+
+  await ask(page, "颱風路徑");
+  await expect(
+    page.getByRole("heading", { name: "搜尋結果", exact: true }),
+  ).toBeFocused();
+  await expect(summary(page).getByRole("link")).toHaveCount(2);
+  await expect(summary(page)).not.toHaveAttribute("aria-live");
+  await summary(page)
+    .getByRole("button", { name: "有幫助", exact: true })
+    .click();
+  await expect(summary(page).getByRole("status")).toHaveText("謝謝回饋");
+  await ask(page, clarificationQuery);
+  await expect(
+    page.getByRole("heading", { name: "補充搜尋條件" }),
+  ).toBeFocused();
+  await ask(page, offTopicQuery);
+  await expect(page.getByRole("heading", { name: "搜尋回覆" })).toBeFocused();
+  await ask(page, errorQuery);
+  await expectFocusMark(page.getByRole("button", { name: "重試這次搜尋" }));
+
+  expect(await readChanges.jsonValue()).toEqual({
+    turns: [
+      "找到 2 筆高度相關。",
+      "你想找哪個地點附近的資料？請提供地名。 新條件尚未套用。",
+      "已有新的回覆。",
+    ],
+    alerts: ["搜尋服務維護中，請稍後再試。"],
+  });
+});
+
+function luminance(color: string) {
+  const channels = color
+    .match(/\d+/g)!
+    .slice(0, 3)
+    .map((channel) => {
+      const srgb = Number(channel) / 255;
+      return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+    });
+  return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+}
+
+function contrast(first: string, second: string) {
+  const light = luminance(first);
+  const dark = luminance(second);
+  return (Math.max(light, dark) + 0.05) / (Math.min(light, dark) + 0.05);
+}
+
+async function chipContrast(chip: Locator) {
+  await expect(chip).toBeVisible();
+  const { color, background } = await chip.evaluate((element) => ({
+    color: getComputedStyle(element).color,
+    background: getComputedStyle(element).backgroundColor,
+  }));
+  expect(contrast(color, background)).toBeGreaterThanOrEqual(4.5);
+}
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`weaker and applied condition chip contrast in ${colorScheme} mode`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.goto("/");
+    await ask(page, "颱風路徑");
+    await page.getByRole("button", { name: "顯示 3 筆關聯較弱的結果" }).click();
+    await chipContrast(page.locator(".weak-label").first());
+    await ask(page, "只要 CSV");
+    const control = page.getByRole("button", {
+      name: "修改條件：CSV",
+      exact: true,
+    });
+    await chipContrast(
+      page.locator(".condition-chip").filter({ has: control }),
+    );
+    await expect(control).toHaveAccessibleName("修改條件：CSV");
+
+    const format = page.getByRole("button", { name: "格式", exact: true });
+    const { border, canvas, tint } = await format.evaluate((element) => {
+      const style = getComputedStyle(element);
+      const root = getComputedStyle(document.documentElement);
+      // Resolve the actual RGB values, including when design tokens change.
+      const swatch = document.createElement("span");
+      swatch.style.background = root.getPropertyValue("--tint");
+      document.body.append(swatch);
+      const tint = getComputedStyle(swatch).backgroundColor;
+      swatch.remove();
+      return {
+        border: style.borderTopColor,
+        canvas: getComputedStyle(document.body).backgroundColor,
+        tint,
+      };
+    });
+    expect(contrast(border, canvas)).toBeGreaterThanOrEqual(3);
+    expect(contrast(border, tint)).toBeGreaterThanOrEqual(3);
+  });
+}
+
+test("reduced motion stops the loading pulse and map animation", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const turn = holdResponse(page, "**/api/turn");
+  await turn.install();
+  try {
+    await ask(page, "颱風路徑");
+    const pulse = page.locator(".progress .pulse");
+    await expect(pulse).toHaveCSS("animation-name", "none");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await expect(pulse).not.toHaveCSS("animation-name", "none");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+  } finally {
+    turn.release();
+  }
+  await expect(query(page)).toBeEnabled();
+  await mapTrigger(page).press("Enter");
+  const zoom = findMap(page).getByRole("button", { name: "放大地圖" });
+  const ready = findMap(page).getByRole("button", { name: "框選範圍" });
+  await expect(ready).toBeEnabled();
+  const map = findMap(page).getByRole("region", { name: "搜尋範圍地圖" });
+  const pane = map.locator(".leaflet-overlay-pane svg").first();
+  const path = pane.locator("path[d]:not([d='M0 0'])").first();
+  const before = await path.getAttribute("d");
+  await zoom.press("Space");
+  await expect.poll(() => path.getAttribute("d")).not.toBe(before);
+  await expect(map).not.toHaveClass(/leaflet-zoom-anim\b/);
+  const position = await pane.getAttribute("viewBox");
+  await map.press("ArrowRight");
+  await expect.poll(() => pane.getAttribute("viewBox")).not.toBe(position);
+  await expect(map).not.toHaveClass(/leaflet-pan-anim\b/);
+});
+
+test("recording disclosure returns focus on Escape", async ({ page }) => {
+  await page.route("**/api/access", (route) =>
+    route.fulfill({
+      json: {
+        ...privateAccess,
+        trace_policy: {
+          available: true,
+          notice_version: "search-trace-v3",
+          retention_days: 14,
+        },
+      },
+    }),
+  );
+  await page.goto("/");
+  const disclosure = page.locator(".trace-choice");
+  const trigger = disclosure.locator("summary");
+  await expect(trigger).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expectFocusMark(trigger);
+  await page.keyboard.press("Enter");
+  await expect(disclosure).toHaveJSProperty("open", true);
+  await page.keyboard.press("Tab");
+  await expect(disclosure.getByRole("checkbox")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(disclosure).toHaveJSProperty("open", false);
+  await expectFocusMark(trigger);
+});
