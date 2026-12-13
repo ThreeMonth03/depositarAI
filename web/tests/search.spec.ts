@@ -250,12 +250,12 @@ test("shows a supported format and the unavailable format notice", async ({
   page,
 }) => {
   await page.goto("/");
-  await ask(page, "找海岸底質調查，要有 CSV 及 GPX");
+  await ask(page, "找海岸底質調查，要有 CSV 及 WEBP");
   await expect(latest(page).locator(".result-card").first()).toBeVisible();
   await expect(
     applied(page).filter({ hasText: listsFormat("CSV") }),
   ).toBeVisible();
-  await expect(caption(page)).toContainText("GPX");
+  await expect(caption(page)).toContainText("WEBP");
 });
 
 test("search → format → year, reset; real website and private API HTTP", async ({

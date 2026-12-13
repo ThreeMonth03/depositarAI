@@ -13,6 +13,7 @@ from functools import partial
 import re
 from typing import Literal, get_args
 
+from search.catalog.formats import EXTENSION_FORMATS
 from search.catalog.policy import CATALOG_FIELDS
 from search.planning.predicates import (
     FORMATS as INDEX_FORMATS,
@@ -21,11 +22,12 @@ from search.planning.predicates import (
     _bbox_state,
     _catalog_filters,
     _catalog_state,
+    _checked_group,
     _comparison,
+    _extension_format,
     _extension_terms,
     _format_terms,
     _group_filters,
-    _checked_group,
     _group_state,
     _logic,
     _query_years,
@@ -37,12 +39,83 @@ from search.planning.predicates import (
 )
 
 
-# The v7 projection already indexes literal extensions. Keep its recipe
-# stable and supplement those terms with exact declarations from the bundle.
-AddedFormatName = Literal["PNG", "DOCX"]
+# Format names supported by the query-time capability over v8 indexes.
+# These are concrete formats declared in the verified catalog, including
+# registered media types. This vocabulary also drives planner and UI options.
+AddedFormatName = Literal[
+    "7Z",
+    "ASC",
+    "AVI",
+    "CPG",
+    "DOC",
+    "DOCX",
+    "GEOTIFF",
+    "GIF",
+    "GML",
+    "GPKG",
+    "GPX",
+    "GZ",
+    "HEIC",
+    "HTML",
+    "IPYNB",
+    "JGW",
+    "KML",
+    "KMZ",
+    "MAT",
+    "MD",
+    "MP3",
+    "MP4",
+    "NC",
+    "ODP",
+    "ODS",
+    "ODT",
+    "PNG",
+    "PPT",
+    "PPTX",
+    "PRJ",
+    "QGZ",
+    "RAR",
+    "RMD",
+    "RTF",
+    "SAV",
+    "SBN",
+    "SBX",
+    "SHX",
+    "SVG",
+    "TAR",
+    "TSV",
+    "TXT",
+    "WAV",
+    "XLS",
+    "XML",
+    "YAML",
+]
 FormatName = Literal[IndexFormatName, AddedFormatName]
 ADDED_FORMATS = get_args(AddedFormatName)
 FORMATS: tuple[FormatName, ...] = (*INDEX_FORMATS, *ADDED_FORMATS)
+
+FORMAT_SPELLINGS = {"GEOPACKAGE": "GPKG", "GEOTIF": "GEOTIFF"}
+MEDIA_TYPE_FORMATS = {
+    "APPLICATION/GEOPACKAGE+SQLITE3": "GPKG",
+    "APPLICATION/VND.RAR": "RAR",
+    "APPLICATION/X-7Z-COMPRESSED": "7Z",
+    "AUDIO/WAV": "WAV",
+    "AUDIO/X-WAV": "WAV",
+    "IMAGE/HEIC": "HEIC",
+    "TEXT/MARKDOWN": "MD",
+    "VIDEO/MP4": "MP4",
+    "VIDEO/X-MSVIDEO": "AVI",
+}
+_ADDED = frozenset(ADDED_FORMATS)
+
+
+def _declared_format(value):
+    token = value.strip().upper().removeprefix(".")
+    return (
+        MEDIA_TYPE_FORMATS.get(token)
+        or FORMAT_SPELLINGS.get(token)
+        or EXTENSION_FORMATS.get(token.lower(), token)
+    )
 
 
 MAX_BOX_DEGREES = 10
@@ -117,39 +190,41 @@ def validate_conditions(conditions):
     return validated
 
 
-def declared_added_formats(document):
-    """Read exact format declarations from verified per-resource metadata."""
-    return {
+def supplemental_formats(document):
+    """Read supplemental formats from verified per-resource evidence."""
+    if (evidence := document.get("resource_evidence")) is None:
+        declared = document.get("resource_declared_formats") or ()
+        return _ADDED.intersection(map(_declared_format, declared))
+    return _ADDED.intersection(
         value
-        for entry in document.get("resource_evidence", ())
-        if (value := entry["declared"].strip().upper().removeprefix("."))
-        in ADDED_FORMATS
-    }
+        for entry in evidence
+        for value in (
+            _declared_format(entry["declared"]),
+            _extension_format(entry["extensions"]),
+        )
+    )
 
 
 def _query_format_state(meta, name, declared):
-    if name not in ADDED_FORMATS:
+    if name not in _ADDED:
         return format_state(meta, name)
-    if name in declared or name.lower() in meta["extensions"]:
+    if name in declared:
         return "present"
     return "absent" if meta["formats_complete"] else "unknown"
 
 
-def _query_format_terms(name, declared_urls):
-    if name not in ADDED_FORMATS:
+def _query_format_terms(name, format_urls):
+    if name not in _ADDED:
         return _format_terms(name)
     c = _comparison
-    extensions = [name.lower()]
-    declared = declared_urls.get(name, [])
-    present = c("extensions", "in", extensions)
-    absent = [
+    urls = format_urls.get(name)
+    if not urls:
+        return c("record", "==", False), c("formats_complete", "==", True)
+    return c("url", "in", urls), _logic(
+        "AND",
         c("formats_complete", "==", True),
-        c("extensions", "not in", extensions),
-    ]
-    if declared:
-        present = _logic("OR", present, c("url", "in", declared))
-        absent.append(c("url", "not in", declared))
-    return present, _logic("AND", *absent)
+        c("url", "not in", urls),
+    )
 
 
 def _time_filters(low, high):
@@ -232,7 +307,7 @@ def _time_state(meta, low, high):
     return "unknown"
 
 
-def compile_filters(conditions, *, declared_urls=None):
+def compile_filters(conditions, *, format_urls=None):
     """Produce disjoint match/outside filters; unknown is their complement."""
     query = validate_conditions(conditions)
     parts = []
@@ -241,7 +316,7 @@ def compile_filters(conditions, *, declared_urls=None):
     if "bbox" in query:
         parts.append(_bbox_filters(query["bbox"]))
     if "formats" in query:
-        terms = partial(_query_format_terms, declared_urls=declared_urls or {})
+        terms = partial(_query_format_terms, format_urls=format_urls or {})
         parts.append(_group_filters(terms, *query["formats"]))
     if "extensions" in query:
         parts.append(_group_filters(_extension_terms, *query["extensions"]))

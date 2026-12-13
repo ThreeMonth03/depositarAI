@@ -64,12 +64,12 @@ def _translate(node):
     raise ValueError("unsupported internal comparison")
 
 
-def condition_filter(conditions, *, declared_urls=None):
+def condition_filter(conditions, *, format_urls=None):
     validate_conditions(conditions)
     if "bbox" in conditions:
         raise ValueError("geographic index filtering not enabled")
     outside = _translate(
-        compile_filters(conditions, declared_urls=declared_urls)["outside"]
+        compile_filters(conditions, format_urls=format_urls)["outside"]
     )
     # Retain matching and unknown observations; exclude only proven mismatches.
     # A missing/unmigrated projection is an error in the index, NOT an unknown
@@ -131,7 +131,7 @@ def retrieval_query(
     vector=None,
     withdrawn_urls=(),
     withdrawn_ids=(),
-    declared_urls=None,
+    format_urls=None,
     area_filter=None,
     in_area_only=False,
     unknown_area_only=False,
@@ -150,7 +150,7 @@ def retrieval_query(
         "bool": {
             "filter": [
                 catalog_filter(bundle_id),
-                condition_filter(conditions, declared_urls=declared_urls),
+                condition_filter(conditions, format_urls=format_urls),
             ]
         }
     }

@@ -38,7 +38,7 @@ from search.planning import index_filters as filters
 from search.planning.conditions import (
     ADDED_FORMATS,
     classify,
-    declared_added_formats,
+    supplemental_formats,
     is_area_preference,
     is_map_area,
     map_bounds,
@@ -89,7 +89,7 @@ def load_binding(path, bundle):
 
 
 class IndexClient:
-    declared_urls = None
+    format_urls = None
     area_ids = None
     area_filter = None
     map_area = False
@@ -252,7 +252,7 @@ class IndexClient:
             self.bundle.bundle_id,
             branch=branch,
             vector=vector,
-            declared_urls=self.declared_urls,
+            format_urls=self.format_urls,
             area_filter=self.area_filter,
             in_area_only=in_area_only,
             unknown_area_only=self.map_area and not in_area_only,
@@ -307,7 +307,7 @@ def _classified_hit(identifier, metadata, conditions, area_ids):
     status = classify(
         project(metadata),
         conditions,
-        declared=declared_added_formats(metadata),
+        declared=supplemental_formats(metadata),
         place_state=area_state,
     )
     trace = current_trace.get()
@@ -433,12 +433,12 @@ def alternate_queries(value, query):
 
 
 @lru_cache(maxsize=1)
-def _declared_format_urls(settings):
+def _supplemental_format_urls(settings):
     bundle = sealed_bundle(settings)
     result = {name: [] for name in ADDED_FORMATS}
     for row in bundle.documents:
         metadata = bundle.condition_metadata[row["dataset_id"]]
-        for name in declared_added_formats(metadata):
+        for name in supplemental_formats(metadata):
             result[name].append(row["url"])
     return result
 
@@ -540,7 +540,7 @@ def search(payload, settings):
         client.map_area = is_map_area(place)
         client.area_ids = area_members(settings, place)
     if added:
-        client.declared_urls = _declared_format_urls(settings)
+        client.format_urls = _supplemental_format_urls(settings)
     from .pipeline import retrieve_with_embedding
 
     fused, branches = retrieve_with_embedding(

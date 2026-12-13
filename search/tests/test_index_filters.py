@@ -17,7 +17,7 @@ from search.api.retrieval import query as compiler
 from search.planning.conditions import (
     classify,
     compile_filters,
-    declared_added_formats,
+    supplemental_formats,
 )
 from search.planning.predicates import project
 from search.tests.sealed_catalog_fixture import evaluate
@@ -57,18 +57,28 @@ class IndexFilterTests(unittest.TestCase):
         self.assertEqual(projected["extensions"], ["abc123"])
         self.assertIs(projected["extensions_complete"], True)
 
-    def test_added_formats_match_v7_suffixes_and_bundle_declarations(self):
+    def test_added_formats_match_verified_suffixes_and_declarations(self):
         url = "https://example.test/dataset/example"
-        for name in ("PNG", "DOCX"):
+        for name, label, suffix in (
+            ("PNG", "PNG", "png"),
+            ("DOCX", "DOCX", "docx"),
+            ("HEIC", "image/heic", "heic"),
+            ("WAV", "audio/x-wav", "wav"),
+            ("KML", " kml ", "kml"),
+            ("GEOTIFF", "GEOTIF", None),
+        ):
             for row, expected in (
-                (resource(upload(f"field.{name.lower()}")), "match"),
-                (resource(declared=name), "match"),
+                (
+                    resource(upload(f"field.{suffix or 'tiff'}")),
+                    "match" if suffix else "outside",
+                ),
+                (resource(declared=label), "match"),
                 (resource(upload("field.pdf")), "outside"),
                 (resource(), "unknown"),
             ):
                 with self.subTest(name=name, row=row):
                     document = evidence_document(row)
-                    declared = declared_added_formats(document)
+                    declared = supplemental_formats(document)
                     postings = {name: [url]} if name in declared else {}
                     flat = {
                         f"{index.FIELD}.{key}": value
@@ -90,12 +100,30 @@ class IndexFilterTests(unittest.TestCase):
                             project(document), conditions, declared=declared
                         )
                         query = compiler.condition_filter(
-                            conditions, declared_urls=postings
+                            conditions, format_urls=postings
                         )
                         self.assertEqual(state, actual)
                         self.assertEqual(
                             state != "outside", evaluate(query, flat)
                         )
+
+    def test_supplemental_formats_preserve_distinct_containers_and_types(self):
+        for label, filename, expected in (
+            ("JPEG", "photo.jpg", set()),
+            ("image/heic", "photo.heic", {"HEIC"}),
+            ("image/heif", "photo.heif", set()),
+            ("image/tiff", "detail.tiff", set()),
+            ("GPKG", "backup.sqlite", {"GPKG"}),
+            ("SQLITE", "backup.sqlite", set()),
+            ("CSV.GZ", "one.csv.gz", set()),
+            ("CSV", "one.csv.gz", set()),
+            ("TAR", "two.tar", {"TAR"}),
+            ("application/vnd.rar", "three.rar", {"RAR"}),
+            ("KML", "locations.kmz", {"KML", "KMZ"}),
+        ):
+            with self.subTest(label=label, filename=filename):
+                document = evidence_document(resource(upload(filename), label))
+                self.assertEqual(expected, supplemental_formats(document))
 
     def test_catalog_filters_run_before_each_branch_limit(self):
         fields = index.mapping()["properties"][index.FIELD]["properties"]

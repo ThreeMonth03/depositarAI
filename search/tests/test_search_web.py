@@ -796,7 +796,7 @@ class WebHTTPTests(unittest.TestCase):
         for value in (
             {"group": "time", "start_year": "2024", "end_year": 2024},
             {"group": "time", "start_year": 1899, "end_year": None},
-            {"group": "formats_exclude", "values": ["HTML"]},
+            {"group": "formats_exclude", "values": ["WEBP"]},
             {"group": "formats_exclude", "values": ["CSV"]},
             {"group": "extensions_exclude", "values": ["rar"]},
         ):
@@ -813,6 +813,29 @@ class WebHTTPTests(unittest.TestCase):
         )
         self.assertEqual(1, len(self.upstream.calls))
         self.assertEqual(1, self.store.get(self.token).version)
+
+    def test_format_tool_exposes_and_applies_catalog_heic(self):
+        self.use_conversation_engine()
+        first = self.turn(query="查水質影像")
+        self.assertEqual(200, first.status_code, first.text)
+        tools = json.loads(first.headers["X-Search-Condition-Tools"])
+        self.assertIn("HEIC", tools["formats"])
+        response = self.edit(
+            {
+                "op": "add",
+                "value": {
+                    "group": "formats_include",
+                    "mode": "any",
+                    "values": ["HEIC"],
+                },
+            }
+        )
+        self.assertEqual(200, response.status_code, response.text)
+        search = response.json()["result"]["search"]
+        self.assertEqual(
+            {"mode": "any", "include": ["HEIC"], "exclude": []},
+            search["applied_conditions"]["formats"],
+        )
 
     def test_bare_time_clarification_reaches_the_browser(self):
         backend = self.use_conversation_engine()

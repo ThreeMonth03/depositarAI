@@ -10,7 +10,7 @@ from search.api.retrieval.metadata import (
     card_coverage,
     validate_temporal_coverage,
 )
-from search.planning.conditions import classify_parts
+from search.planning.conditions import classify_parts, supplemental_formats
 from search.planning.predicates import combine, project
 from search.reranker.contract import (
     REPLAY_FIELDS,
@@ -70,7 +70,13 @@ def _source_evidence(source, expected):
     projected = project(source)
     coverage = card_coverage(source)
     validate_temporal_coverage(coverage)
-    parts = classify_parts(projected, expected) if expected else {}
+    parts = (
+        classify_parts(
+            projected, expected, declared=supplemental_formats(source)
+        )
+        if expected
+        else {}
+    )
     source_status = combine(parts.values()) if expected else "not_checked"
     return coverage, source_status, parts
 

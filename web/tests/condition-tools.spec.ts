@@ -803,8 +803,8 @@ test("catalog filters show exact counts and combine with time and format", async
 
   await byName(page, "格式").click();
   await expect(
-    toolbar(page).getByRole("checkbox", { name: /^(PNG|DOCX)$/ }),
-  ).toHaveCount(2);
+    toolbar(page).getByRole("checkbox", { name: /^(PNG|DOCX|HEIC)$/ }),
+  ).toHaveCount(3);
   await toolbar(page)
     .getByRole("checkbox", { name: "TIFF", exact: true })
     .check();
