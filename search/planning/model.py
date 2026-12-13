@@ -34,7 +34,9 @@ class LocalPlanner:
         ):
             raise ValueError("model digest mismatch")
 
-    def generate(self, prompt, query, schema, *, think="medium"):
+    def generate(
+        self, prompt, query, schema, *, think="medium", constrain_final=False
+    ):
         """Use the same pinned model, bounded
         transport and completion checks.
         """
@@ -50,6 +52,10 @@ class LocalPlanner:
             "options": OPTIONS,
             "keep_alive": "10m",
         }
+        if constrain_final:
+            # A whitespace-only assistant prefill opens GPT-OSS's final
+            # channel without consuming any of the JSON grammar.
+            body["messages"].append({"role": "assistant", "content": " "})
         tick = time.perf_counter()
         response = self.transport.send(
             HTTPRequest(

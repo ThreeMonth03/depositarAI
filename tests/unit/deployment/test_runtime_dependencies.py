@@ -230,9 +230,14 @@ class RuntimeDependencyTests(unittest.TestCase):
         results = "search/api/retrieval/results.py"
         for service in ("conversation-api", "web"):
             with self.subTest(service=service):
-                self.assertIn(
-                    metadata, source_bundle.RECIPES[service]["inputs"]
-                )
+                for shared in (
+                    metadata,
+                    "search/api/conversation/decisions.py",
+                    "search/api/shared/dates.py",
+                ):
+                    self.assertIn(
+                        shared, source_bundle.RECIPES[service]["inputs"]
+                    )
         self.assertIn(
             results, source_bundle.RECIPES["conversation-api"]["inputs"]
         )

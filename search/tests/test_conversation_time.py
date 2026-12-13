@@ -523,7 +523,7 @@ class RelativeGenerationTests(unittest.TestCase):
             self.assertEqual(result["time_op"], "set")
             self.assertEqual(
                 model.return_value.generate.call_args.args[2],
-                model_plan_schema(allow_refine=False),
+                model_plan_schema(allow_refine=False, state_fields=()),
             )
 
     def test_generation_quotes_only_exact_detected_spans(self):
@@ -616,5 +616,6 @@ class RelativeGenerationTests(unittest.TestCase):
                     allow_refine=False,
                     relative_only=True,
                     relative_texts=("最近三年",),
+                    state_fields=(),
                 ),
             )

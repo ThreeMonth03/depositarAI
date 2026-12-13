@@ -1098,6 +1098,40 @@ def _model_slot_policy(root, worker):
     }
 
 
+def _planner_chat(call, generate):
+    """Recognize the pinned planner's fixed final-channel framing."""
+    _require(len(call.func.value.args) == 1 and not call.func.value.keywords)
+    options = [(kw.arg, ast.literal_eval(kw.value)) for kw in call.keywords]
+    modes = {
+        argument.arg: default
+        for argument, default in zip(
+            generate.args.kwonlyargs, generate.args.kw_defaults
+        )
+    }
+    _require(options[:1] == [("think", "low")])
+    if "constrain_final" not in modes:
+        _require(len(options) == 1)
+        return
+    _require(
+        len(options) == 2
+        and options[1][0] == "constrain_final"
+        and options[1][1] is True
+        and ast.literal_eval(modes["constrain_final"]) is False
+    )
+    framing = _one(
+        node
+        for node in generate.body
+        if isinstance(node, ast.If)
+        and isinstance(node.test, ast.Name)
+        and node.test.id == "constrain_final"
+    )
+    expected = ast.parse(
+        "if constrain_final:\n"
+        '    body["messages"].append({"role": "assistant", "content": " "})'
+    ).body[0]
+    _require(ast.dump(framing) == ast.dump(expected))
+
+
 def _projection(root):
     root = Path(root)
     trees = {
@@ -1168,13 +1202,7 @@ def _projection(root):
         and node.func.value.func.id == "LocalPlanner"
     )
     call = _one(planner_calls)
-    _require(
-        len(call.func.value.args) == 1
-        and not call.func.value.keywords
-        and len(call.keywords) == 1
-        and call.keywords[0].arg == "think"
-        and ast.literal_eval(call.keywords[0].value) == "low"
-    )
+    _planner_chat(call, generate)
     planner["production_keep_alive"] = _transport(
         call.func.value.args[0], "answer"
     )

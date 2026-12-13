@@ -7,6 +7,7 @@ from search.catalog.regions import current_place_code, lookup_query_place
 from search.catalog import spatial
 from search.planning.conditions import FORMATS, is_area_preference
 from . import cues
+from .decisions import MAX_SHOWN_TITLE_CHARS, ShownPlace
 from .calendar import number
 from .contract import _file_exclusion_evidence, _mask_file_edits
 
@@ -506,3 +507,84 @@ def area_update_topic(query, previous, planned, update):
     if _WEB_VIEW.search(query) and "網頁" not in subject:
         subject += " 網頁"
     return f"{name} {subject}".strip()
+
+
+def supported_anchor(key):
+    """Validate a previously resolved administrative or coordinate anchor."""
+    if not key:
+        return None
+    kind, _, value = key.partition(":")
+    if kind == "radius":
+        try:
+            return (
+                key
+                if spatial.coordinate_area(*map(float, value.split(",")))
+                == key
+                else None
+            )
+        except (TypeError, ValueError):
+            return None
+    if kind == "region" and value in spatial.regions():
+        return key
+    if kind in {"near", "county", "prefer"} and value in spatial.areas():
+        return key
+    return None
+
+
+def named_area(text, role):
+    """Resolve a selected place span using the catalog's geographic index."""
+    area, omission, choices = _resolve_literal_area(text)
+    if choices:
+        return None, choices
+    if area and not is_area_preference(area) and role != "preference":
+        return supported_anchor(area), ()
+    if area and is_area_preference(area) and role == "preference":
+        return supported_anchor(area), ()
+    if omission and distance_evidence(text):
+        return None, ()
+    codes = _anchor_codes(text)
+    if len(codes) != 1:
+        return None, tuple(sorted(codes))
+    kind = "prefer" if role == "preference" else "county"
+    return supported_anchor(f"{kind}:{codes.pop()}"), ()
+
+
+def shown_places(identifiers, metadata):
+    return [
+        ShownPlace(position=pos, title=title[:MAX_SHOWN_TITLE_CHARS], key=key)
+        for pos, identifier in enumerate(identifiers, 1)
+        if (row := metadata.get(identifier))
+        and (title := row.get("title"))
+        and (key := _record_anchor(row))
+    ]
+
+
+def _record_anchor(row):
+    extent = row.get("extent", {})
+    codes = extent.get("codes", ())
+    if extent.get("provenance") != "geometry" or len(codes) != 1:
+        return None
+    return supported_anchor("near:" + codes[0])
+
+
+def area_includes(outer, inner):
+    """Check broadening for existing executable place representations."""
+    if not outer or not inner or outer == inner:
+        return True
+    if outer.startswith("bbox:") or inner.startswith("bbox:"):
+        return False
+    if outer.startswith("radius:") and inner.startswith("radius:"):
+        center, _, radius = outer.rpartition(",")
+        origin, _, previous = inner.rpartition(",")
+        return center == origin and float(radius) >= float(previous)
+    return _area_codes(inner) <= _area_codes(outer)
+
+
+def _area_codes(key):
+    kind, _, area = key.partition(":")
+    if kind == "county":
+        return set(spatial.townships((area,)))
+    if kind in {"near", "region"}:
+        return set(spatial.area_definition(key)[1])
+    # An unmatched radius or preference is not equivalent to an empty area.
+    return {key}

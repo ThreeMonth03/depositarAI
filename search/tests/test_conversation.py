@@ -548,7 +548,7 @@ class ContractTests(unittest.TestCase):
             branch["properties"]["action"]["enum"][0]
             for branch in schema["anyOf"]
         ]
-        self.assertEqual(actions, ["new_search", "clarify", "reject"])
+        self.assertEqual(set(actions), {"new_search", "clarify", "reject"})
 
     def test_bare_recent_is_not_a_model_guessed_date(self):
         for query in (
@@ -652,11 +652,13 @@ class ContractTests(unittest.TestCase):
     def test_generation_grammar_prevents_clarify_reason_none(self):
         schema = model_plan_schema()
         self.assertIn("Interval", schema["$defs"])
-        self.assertEqual(len(schema["anyOf"]), 4)
+        self.assertEqual(len(schema["anyOf"]), 5)
         for branch in schema["anyOf"]:
             fields = branch["properties"]
             action = fields["action"]["enum"][0]
             self.assertFalse(branch["additionalProperties"])
+            if "unsupported_condition" in fields["reason"]["enum"]:
+                self.assertNotIn("clarification", fields)
             if action in {"clarify", "reject"}:
                 self.assertNotIn("none", fields["reason"]["enum"])
                 self.assertEqual(fields["topic"], {"type": "null"})
@@ -1309,7 +1311,12 @@ class ConversationHTTPTests(unittest.TestCase):
 
     def test_catalog_text_with_conforming_model_replies_matches_main(self):
         snapshots = []
-        with self.mock_planner() as generate:
+        # Legacy captures have no condition decisions. Compare the
+        # established compiler when there is no budget for recovery.
+        with (
+            patch("search.api.conversation.engine.MIN_RETRY_S", float("inf")),
+            self.mock_planner() as generate,
+        ):
             for query in self.CATALOG_PHRASINGS:
                 with self.subTest(query=query):
                     plan = {
@@ -2906,7 +2913,7 @@ class ConversationHTTPTests(unittest.TestCase):
                 self.assert_research_retrieval(
                     self.send(query=RESEARCH_QUERY), topic
                 )
-                self.assertEqual(1, generate.call_count)
+                self.assertEqual(2, generate.call_count)
 
     def test_research_conditions_do_not_hide_an_omitted_subject(self):
         generate = self.enterContext(self.mock_planner())
@@ -2965,7 +2972,7 @@ class ConversationHTTPTests(unittest.TestCase):
                     topic,
                 )
                 self.assertEqual([], value["notices"])
-                self.assertEqual(1, generate.call_count)
+                self.assertEqual(2, generate.call_count)
 
     def test_research_topic_completion_requires_affirmative_subjects(self):
         generate = self.enterContext(self.mock_planner())
@@ -2982,7 +2989,7 @@ class ConversationHTTPTests(unittest.TestCase):
                 generate.reset_mock()
                 generate.return_value = research_output(topic)
                 self.assert_research_retrieval(self.send(query=query), topic)
-                self.assertEqual(1, generate.call_count)
+                self.assertEqual(2, generate.call_count)
 
     def test_liveness_does_not_run_backend_and_ready_requires_auth(self):
         self.assertEqual(200, self.client.get("/healthz").status_code)
@@ -3801,7 +3808,7 @@ class ConversationHTTPTests(unittest.TestCase):
                 "visible_output": json.dumps(output),
             }
             value = self.send(**turn).json()
-        return value, generate.call_args.args[:2]
+        return value, generate.call_args_list[0].args[:2]
 
     def test_the_reported_follow_up_reaches_the_planner_framed(self):
         query = DATA_QUESTIONS[2]
@@ -4064,7 +4071,7 @@ class ConversationHTTPTests(unittest.TestCase):
                 calls = {op: data for op, data, _ in self.backend.calls}
                 self.assertEqual({}, calls["retrieve"]["conditions"])
                 self.assertEqual(
-                    SearchState().model_dump(exclude=set(CATALOG_FIELDS)),
+                    previous.model_dump(exclude=set(CATALOG_FIELDS)),
                     calls["conversation_plan"]["state"],
                 )
 
@@ -7964,17 +7971,21 @@ class CalendarCommitTests(unittest.TestCase):
                     [{"start": "2021-01-01", "end": "2021-12-31"}], retrieval
                 )
 
-    def test_conservative_narrowing_guard_also_clarifies_affirmative_intent(
-        self,
-    ):
+    def test_unrelated_negation_keeps_affirmative_year_narrowing(self):
         for query in (
             "只要 2021 年的砂洲分布，不必附註",
             "只要 2021 年的砂洲分布，不需要其他年份",
         ):
             with self.subTest(query=query):
                 bounds = {"start": "2021", "end": "2021"}
-                result = self.turn(query, time_op="set", time=bounds)
-                self.assert_calendar_question(*result, "2021 年")
+                response, retrieval = self.turn(
+                    query, time_op="set", time=bounds
+                )
+                self.assertEqual("ok", response["status"], response)
+                self.assertEqual(bounds, response["state"]["time"])
+                self.assertEqual(
+                    [{"start": "2021-01-01", "end": "2021-12-31"}], retrieval
+                )
 
     def test_commit_blocks_other_closed_periods_when_time_checks_are_bypassed(
         self,
@@ -8149,7 +8160,7 @@ class WorkerTests(unittest.TestCase):
         transport.start()
         self.addCleanup(transport.stop)
 
-    def test_conversation_planner_uses_low_thinking(self):
+    def test_conversation_planner_constrains_the_final_channel(self):
         with patch("search.api.conversation.worker.LocalPlanner") as model:
             model.return_value.generate.return_value = {
                 "status": "ok",
@@ -8168,7 +8179,8 @@ class WorkerTests(unittest.TestCase):
             )
             self.assertEqual(result["reason"], "ambiguous_time")
             self.assertEqual(
-                model.return_value.generate.call_args.kwargs, {"think": "low"}
+                model.return_value.generate.call_args.kwargs,
+                {"think": "low", "constrain_final": True},
             )
 
     def test_same_local_date_sends_identical_model_inputs(self):

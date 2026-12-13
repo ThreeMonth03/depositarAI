@@ -10,6 +10,7 @@ import unicodedata
 
 from search.api.conversation.calendar import (
     BOOK_TITLE,
+    QUOTED_TITLE as _TITLE_OR_QUOTE,
     english_month_text,
     literal_interval,
     stated_record_counts,
@@ -294,11 +295,6 @@ _PLACE_CLAUSE = re.compile(
 )
 _PARENTHESIZED_PLACE_CLAUSE = re.compile(
     _PLACE_CLAUSE_PATTERN.format(place=_KNOWN_PLACE), re.IGNORECASE
-)
-# Single quotes can also be apostrophes in English words.
-_TITLE_OR_QUOTE = re.compile(
-    rf'({BOOK_TITLE.pattern}|「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*"'
-    r"|‘.*?’(?![a-zA-Z0-9])|(?<![a-zA-Z0-9])'.*?'(?![a-zA-Z0-9]))"
 )
 _DISTANCE_NUMBER = (
     r"[+−-]?\s*(?:\d*\.\d+|\d+|[零〇一二兩两三四五六七八九十百千]+)"
@@ -1161,19 +1157,26 @@ def condition_switch_target(query):
     return None
 
 
-def switches_topic(query, topic):
-    """Recognize explicit topic replacements without a carry-over request."""
+def topic_switch_target(query, topic):
+    """Return the explicit replacement topic apart from trailing conditions."""
     match = _TOPIC_SWITCH.match(query)
     if not match:
-        return False
+        return None
     target = query[match.end() :]
     unquoted = _without_quoted_text(target)
     if clause_break := _SWITCH_CLAUSE_BREAK.search(unquoted):
         if _RETAIN_CONDITIONS.search(unquoted, clause_break.end()):
-            return False
+            return None
         target = target[: clause_break.start()]
     rest = target.replace(topic, "", 1) if topic else target
-    return _condition_target(rest) is None and searchable_clue(rest)
+    if _condition_target(rest) is None and searchable_clue(rest):
+        return target.strip()
+    return None
+
+
+def switches_topic(query, topic):
+    """Recognize explicit topic replacements without a carry-over request."""
+    return topic_switch_target(query, topic) is not None
 
 
 def _subject_clause(query):

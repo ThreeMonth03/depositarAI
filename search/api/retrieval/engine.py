@@ -701,7 +701,7 @@ class RetrievalEngine:
             return limit
         return 2 * limit
 
-    async def retrieve_candidates(self, request, result, call):
+    async def retrieve_candidates(self, request, result, call, excluded):
         """Retrieve candidates that exclude withdrawn datasets at recall.
 
         Both index branches exclude the current withdrawal list, so
@@ -717,7 +717,7 @@ class RetrievalEngine:
             "query": normalize_query(request.query),
             "top_k": maximum,
             "conditions": conditions,
-            "withdrawn": sorted(withdrawals(self.settings).ids),
+            "withdrawn": sorted(withdrawals(self.settings).ids | excluded),
         }
         alternates = alternate_queries(request)
         if alternates:
@@ -1060,6 +1060,7 @@ class RetrievalEngine:
         request_deadline=float("inf"),
         literal_query=None,
         exclude_version=None,
+        omit_dataset=None,
     ):
         """Retrieve, check and rank candidates for verified conditions.
 
@@ -1135,11 +1136,12 @@ class RetrievalEngine:
         try:
             async with slots.claim():
                 with observe_stage("retrieval"):
+                    excluded = {omit_dataset} if omit_dataset else set()
                     found = await self.retrieve_candidates(
-                        request, result, call
+                        request, result, call, excluded
                     )
                     checked = withdrawals(self.settings)
-                    found = without_withdrawn(found, checked.ids)
+                    found = without_withdrawn(found, checked.ids | excluded)
                     found = without_excluded_versions(found, exclude_version)
         except Busy:
             raise

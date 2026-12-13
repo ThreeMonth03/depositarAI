@@ -428,6 +428,19 @@ def _render_resource(number, row, fields, lang):
     return " · ".join(parts)
 
 
+def render_period_answer(evidence, matches, english):
+    """Cite only resources verified for the requested period."""
+    document, summary, _, resources = evidence
+    lang = int(english)
+    selected = [(row, (field,)) for row, field in matches[:MAX_CITATIONS]]
+    message = (
+        "符合期別的目錄資源",
+        "Catalog resources for the requested period",
+    )[lang]
+    rows, links = _render_selection(selected, resources, lang)
+    return _record_text(document, summary, message, rows, lang), links
+
+
 def _labels(name):
     name = unicodedata.normalize("NFKC", name).casefold()
     label = _LEADING_LABEL.match(name)

@@ -111,6 +111,7 @@ export type TurnResult = {
   state: SearchState;
   timing_ms: { total?: number };
   notices?: string[];
+  applied_place_label?: string;
   followup_notice?: string;
   catalog_sources?: ResourceLink[];
   version_resource?: { name: string; date: string; url: string };
@@ -569,6 +570,8 @@ function result(value: unknown): boolean {
       (typeof value.timing_ms.total === "number" &&
         Number.isFinite(value.timing_ms.total))) &&
     (value.notices === undefined || strings(value.notices)) &&
+    (value.applied_place_label === undefined ||
+      typeof value.applied_place_label === "string") &&
     (value.followup_notice === undefined ||
       typeof value.followup_notice === "string") &&
     (value.catalog_sources === undefined ||

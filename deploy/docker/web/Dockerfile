@@ -13,11 +13,11 @@ COPY search/catalog/geo_data/areas.json /app/search/catalog/geo_data/
 COPY search/api/__init__.py /app/search/api/
 COPY search/api/conversation/__init__.py search/api/conversation/calendar.py \
     search/api/conversation/contract.py search/api/conversation/cues.py \
-    search/api/conversation/time.py /app/search/api/conversation/
+    search/api/conversation/decisions.py search/api/conversation/time.py /app/search/api/conversation/
 COPY search/api/retrieval/__init__.py search/api/retrieval/metadata.py \
     search/api/retrieval/schemas.py /app/search/api/retrieval/
 COPY search/api/shared/__init__.py search/api/shared/admission.py \
-    search/api/shared/schemas.py search/api/shared/stages.py \
+    search/api/shared/dates.py search/api/shared/schemas.py search/api/shared/stages.py \
     search/api/shared/stage_contract.py /app/search/api/shared/
 COPY search/planning/__init__.py search/planning/clock.py \
     search/planning/conditions.py search/planning/contract.py \

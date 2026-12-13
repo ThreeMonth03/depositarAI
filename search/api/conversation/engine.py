@@ -29,7 +29,15 @@ from search.planning.predicates import (
 from ..shared.admission import Busy, FairQueue, ScoreSession, Slots
 from ..shared.backend import BackendFailure, observe_stage
 from ..shared.catalog import sealed_bundle, withdrawals
-from . import catalog_answers, cues, places
+from . import catalog_answers, cues, periods, places
+from .decisions import (
+    ConditionDecisions,
+    PeriodSelection,
+    PeriodSide,
+    PlaceAnchor,
+    STATE_FIELD_IDS,
+    check_decision,
+)
 from search.catalog import spatial
 from .calendar import (
     calendar_text,
@@ -40,6 +48,7 @@ from .calendar import (
     coverage_cutoff,
     coverage_start,
     date_edit_text,
+    date_operand,
     exclusion_lower_bound,
     english_month_text,
     explicit_quantity_years,
@@ -50,14 +59,17 @@ from .calendar import (
     modified_date_scope,
     ordered_range,
     range_text,
+    references_period,
     reversed_range_message,
     series_followup,
     series_title_period,
     stated_civil_periods,
+    stated_coverage_dates,
     stated_date_literals,
     stated_month_ranges,
     stated_record_counts,
     stated_years,
+    time_qualifier,
     time_wording,
     without_quantities,
     without_titles,
@@ -85,7 +97,9 @@ from .contract import (
     ConditionChoice,
     ConditionEditRequest,
     FormatConflict,
+    FormatCondition,
     FormatEdit,
+    ExtensionCondition,
     IncludeEdit,
     InvalidCatalogCondition,
     SetCatalogCondition,
@@ -160,6 +174,7 @@ UNAVAILABLE = "搜尋暫時無法完成。請稍後重試，本輪條件未變�
 UNREADABLE_PLANS = ("planner_incomplete", "planner_invalid_output")
 TOPIC_RETRY = "planner_incomplete_topic"
 INITIAL_CONDITION_RETRY = "planner_initial_condition"
+DECISION_RETRY = "planner_condition_evidence"
 OPTIONAL_CONDITIONS = {
     "ambiguous_time",
     "unsupported_condition",
@@ -752,12 +767,12 @@ def _switches_topic(request):
 
 def _planner_context(request, calendar):
     if _switches_topic(request):
-        return {"state": {}, "pending": None}
+        return {"pending": None}
     return {"pending": corrected_pending(request.pending, calendar)}
 
 
 def _planning_inputs(
-    request, calendar, found, response, *, explicit_edit, limits
+    request, calendar, found, response, *, explicit_edit, limits, shown
 ):
     """Keep the guards before planning and the planner input together."""
     if found.result_contents:
@@ -819,6 +834,7 @@ def _planning_inputs(
                 }
             ),
             "query": calendar.query,
+            **shown,
             **_planner_context(request, calendar),
             # The scope gate read this question framed as a search; the
             # planner is told the same, outside the untrusted turn.
@@ -1178,6 +1194,172 @@ def _use_retried_topic(first, retried, subjects):
     return {**first, "topic": plan.topic, "topic_zh": None}
 
 
+def _ground_decisions(output, request, sources):
+    """Strip ungrounded fields while retaining their legacy operands."""
+    if (
+        not isinstance(output, dict)
+        or "decisions" not in output
+        or output.get("action") not in ("new_search", "refine")
+    ):
+        return output, ()
+    raw = ConditionDecisions.read(output["decisions"])
+    independent = output["action"] == "new_search" or cues.switches_topic(
+        sources[0], request.state.topic
+    )
+    subject = check_decision(
+        raw.subject,
+        "subject",
+        sources,
+        request.state,
+        independent=independent,
+    )
+    checked = {**output}
+    subject = _grounded_subject(checked, subject, request.state, independent)
+    independent = independent or (
+        subject is not None and subject.operation == "set"
+    )
+    fields = _ground_condition_fields(
+        raw, request, sources, subject, independent
+    )
+    fields["subject"] = subject
+    if not _valid_period(
+        checked.get("period_selection"), fields["time"], request, sources
+    ):
+        checked.pop("period_selection", None)
+        fields["time"] = None
+    fields["place"] = _ground_place(fields["place"], request, sources[0])
+    unsupported = [
+        text
+        for text in raw.unsupported
+        if text.strip() and any(text in query for query in sources)
+    ]
+    missing = tuple(name for name in STATE_FIELD_IDS if fields[name] is None)
+    if len(missing) == len(STATE_FIELD_IDS):
+        checked.pop("decisions")
+    else:
+        checked["decisions"] = ConditionDecisions(
+            **fields, unsupported=unsupported
+        ).model_dump(exclude_none=True)
+    return checked, missing
+
+
+def _ground_place(place, request, query):
+    if place is None:
+        return None
+    if place.reference == "record" and not _record_place_evidence(
+        place, request
+    ):
+        return None
+    if place.operation == "clear" and places.relative_location(query):
+        return None
+    return place
+
+
+def _ground_condition_fields(raw, request, sources, subject, independent):
+    year = _explicit_coverage_year(request)
+    if year == request.state.time:
+        year = None
+    fields = {}
+    for name in ("time", "format", "place"):
+        decision = check_decision(
+            getattr(raw, name),
+            name,
+            sources,
+            request.state,
+            independent=independent,
+        )
+        if _conflicting_keep(decision, name, subject, independent, year):
+            decision = None
+        fields[name] = decision
+    return fields
+
+
+def _conflicting_keep(decision, name, subject, independent, year):
+    if decision is None or decision.operation != "keep":
+        return False
+    return (name == "time" and year is not None) or (
+        independent and subject is not None and decision.text in subject.text
+    )
+
+
+def _explicit_coverage_year(request):
+    query = request.query
+    outside_titles = without_titles(query)
+    years = stated_years(outside_titles)
+    if (
+        request.pending
+        or len(years) != 1
+        or relative_literals(outside_titles)
+        or cues.before_final_time_clear(query)
+    ):
+        return None
+    ((match, _),) = years
+    if not match["year"] and date_edit_text(outside_titles) != match[0]:
+        return None
+    year = date_operand(query, query)
+    return year if year and year.precision == ("year", "year") else None
+
+
+def _grounded_subject(output, decision, previous, independent):
+    if decision is None:
+        return None
+    if decision.operation == "keep":
+        return decision if not independent and previous.topic else None
+    if decision.operation != "set":
+        return None
+    if not output.get("topic"):
+        if not cues.searchable_clue(decision.text):
+            return None
+        # A verified subject quotation can supply a missing legacy operand.
+        output["topic"] = decision.text
+    return decision
+
+
+def _valid_period(selection, decision, request, sources):
+    if selection is None:
+        return True
+    if decision is None or decision.operation != "set":
+        return False
+    positions = {row.position for row in request.shown_periods}
+    return any(selection["text"] in query for query in sources) and all(
+        side["position"] in positions for side in selection["sides"]
+    )
+
+
+_DECISION_OPERANDS = {
+    "subject": ("topic", "topic_zh"),
+    "time": (
+        "time_op",
+        "time",
+        "lunar_time",
+        "relative_time",
+        "time_clear_text",
+        "period_selection",
+    ),
+    "format": ("formats", "extensions"),
+    "place": (),
+}
+
+
+def _repair_decisions(first, retried, missing):
+    if not isinstance(retried, dict) or retried.get("action") != first.get(
+        "action"
+    ):
+        return first
+    decisions = {**first.get("decisions", {})}
+    repaired = {**first}
+    for name in missing:
+        if decision := retried.get("decisions", {}).get(name):
+            decisions[name] = decision
+            for operand in _DECISION_OPERANDS[name]:
+                repaired.pop(operand, None)
+                if operand in retried:
+                    repaired[operand] = retried[operand]
+    if decisions:
+        repaired["decisions"] = decisions
+    return repaired
+
+
 async def _planner_output(
     planning_request,
     found,
@@ -1185,15 +1367,19 @@ async def _planner_output(
     call,
     deadline,
     subjects,
+    sources,
     *,
     initial=None,
+    elapsed=0,
 ):
     """Ask the planner, with at most one retry within the turn's budget.
 
     Retry unreadable output or a missing research subject with its error code.
-    After a condition clarification, retry to remove an independent place
-    exclusion or recover a first-turn topic. Validate against the original.
+    Also retry a condition clarification or missing field evidence. An
+    evidence retry can repair individual fields of the first plan.
     """
+    clock = asyncio.get_running_loop().time
+    started = clock()
     output = (
         initial
         if initial is not None
@@ -1201,12 +1387,19 @@ async def _planner_output(
             "conversation_plan", planning_request.model_dump(), PLAN_TIMEOUT_S
         )
     )
-    budget = deadline - asyncio.get_running_loop().time() - PLAIN_RESERVE_S
+    elapsed += clock() - started
+    output, missing = _ground_decisions(output, planning_request, sources)
+    budget = deadline - clock() - PLAIN_RESERVE_S
     if budget < MIN_RETRY_S:
         return output, []
     payload = _retry_payload(output, planning_request, found, subjects)
     if payload is None:
-        return output, []
+        if not missing or budget < elapsed:
+            return output, []
+        payload = {
+            **planning_request.model_dump(),
+            "retry_after": DECISION_RETRY,
+        }
     LOGGER.warning(
         "conversation_plan_retry request_id=%s code=%s",
         request_id,
@@ -1221,6 +1414,10 @@ async def _planner_output(
         )
     except BackendFailure:
         return output, []
+    retried, _ = _ground_decisions(retried, planning_request, sources)
+    if payload["retry_after"] == DECISION_RETRY:
+        repaired = _repair_decisions(output, retried, missing)
+        return _ground_decisions(repaired, planning_request, sources)[0], []
     if payload["retry_after"] == TOPIC_RETRY:
         return _use_retried_topic(output, retried, subjects), []
     if (
@@ -1479,6 +1676,21 @@ def _topic_switch_plan(plan, request):
     return plan
 
 
+def _keep_decided_operands(original, legacy):
+    """Let a legacy subject repair change only undecided operands."""
+    if not original.decisions:
+        return legacy
+    fields = (
+        name
+        for field in ("time", "format")
+        if getattr(original.decisions, field)
+        for name in _DECISION_OPERANDS[field]
+    )
+    return legacy.model_copy(
+        update={name: getattr(original, name) for name in fields}
+    )
+
+
 def _model_plan(output, request, request_id, waived, response, calendar):
     """Validate the planner output, or return the reply it decides."""
     failed = _planner_error(output, request_id, response)
@@ -1488,8 +1700,9 @@ def _model_plan(output, request, request_id, waived, response, calendar):
     # The planner and turn schemas check lengths before normalizing text.
     plan = _catalogue_plan(request, TurnPlan.model_validate(output))
     plan = _recover_named_condition(plan, request, calendar)
-    plan = _topic_switch_plan(plan, request)
-    plan = _historical_plan(plan, request)
+    if not (plan.decisions and plan.decisions.subject):
+        legacy = _historical_plan(_topic_switch_plan(plan, request), request)
+        plan = _keep_decided_operands(plan, legacy)
     if plan.action in {"reject", "clarify"}:
         message_key = plan.reason
         if plan.reason == "unsupported_condition" and _UPDATE_DATE.search(
@@ -1533,8 +1746,13 @@ def _recover_named_condition(plan, request, calendar):
     ):
         if topic := _file_fallback_topic(request.query):
             return _literal_clue_plan(request, calendar, topic)
-    has_date = bool(calendar.exact or calendar.english_range) and (
-        english_month_text(request.query)[0] != request.query
+    has_date = plan.clarification != "month" and (
+        bool(calendar.english_range)
+        or bool(
+            not request.pending
+            and date_operand(request.query, request.query)
+            and not _UPDATE_DATE.search(request.query)
+        )
     )
     named_file = stated_format_edit(request.query) or omitted_file_formats(
         request.query
@@ -1551,13 +1769,21 @@ def _recover_named_condition(plan, request, calendar):
     ):
         return plan
     topic = None if request.state.topic else request.query
-    interval = _closed_replacement_period(request.query, calendar)
+    interval = date_operand(
+        request.query, request.query
+    ) or _closed_replacement_period(request.query, calendar)
+    written = stated_format_edit(request.query, include_standard=True)
+    formats = (
+        FormatEdit(include=IncludeEdit(**written), exclude="keep")
+        if written
+        else "keep"
+    )
     return TurnPlan(
         action="new_search" if topic else "refine",
         topic=topic,
         time_op="set" if interval else "keep",
         time=interval,
-        formats="keep",
+        formats=formats,
         reason="none",
     )
 
@@ -1675,8 +1901,10 @@ def _applied_state(plan, request, response, calendar=None):
         )
     if isinstance(request, ChoiceTurn) and not _matches_choice(request, state):
         return _choice_question(response)
-    if calendar is not None and (
-        question := _date_commit_question(request, state, calendar)
+    if (
+        calendar is not None
+        and not (plan.decisions and plan.decisions.time)
+        and (question := _date_commit_question(request, state, calendar))
     ):
         if _initial_topic(request):
             return _apply_first_turn_time(plan, request, calendar)
@@ -1728,19 +1956,13 @@ _KEPT_CONDITION = re.compile(
 
 
 def _negated_exclusivity(query):
-    # Pair markers across the full turn, including across modal wording and
-    # clause boundaries.
-    query = without_quantities(query)
-    if not stated_years(query):
-        # Keeping the year or a file format does not oppose a month edit.
-        query = " ".join(
-            clause
-            for clause in list(_split_clauses(query))[::2]
-            if not _KEPT_CONDITION.fullmatch(clause.strip())
-        )
-    return bool(
-        re.search(r"[不非別别勿沒没未無无]", query)
-        and re.search(r"[只僅仅限光]|唯一", query)
+    # A negated instruction about a file or note cannot broaden a date.
+    return any(
+        references_period(clause)
+        and re.search(r"[不非別别勿沒没未無无]", clause)
+        and re.search(r"[只僅仅限光]|唯一", clause)
+        for clause in list(_split_clauses(without_quantities(query)))[::2]
+        if not _KEPT_CONDITION.fullmatch(clause.strip())
     )
 
 
@@ -1840,6 +2062,7 @@ def _stated_condition_notice(
     named_clauses=(),
     *,
     span_years=(),
+    decisions=None,
 ):
     """List stated conditions omitted from retrieval."""
     unquoted = without_titles(query)
@@ -1856,9 +2079,11 @@ def _stated_condition_notice(
     formats = stated_format_conditions(query)
     if state.formats:
         formats.difference_update(state.formats.include, state.formats.exclude)
-    values = [f"{year} 年" for year in sorted(requested_years)] + sorted(
-        formats
-    )
+    values = []
+    if not (decisions and decisions.time):
+        values.extend(f"{year} 年" for year in sorted(requested_years))
+    if not (decisions and decisions.format):
+        values.extend(sorted(formats))
     values.extend(
         count
         for count in stated_record_counts(unquoted)
@@ -1922,7 +2147,7 @@ def _turn_area(request):
     return places.resolve_area(
         request.query,
         request.pending,
-        anchor=request.state.place,
+        anchor=_prior_anchor(request.state),
         topic=request.state.topic,
     )
 
@@ -1940,11 +2165,11 @@ def _area_state(request, state, response, supported):
     if area := _manual_area(request):
         if not supported:
             return response("unavailable", UNAVAILABLE)
-        return state.model_copy(update={"place": area}), None
+        return _place_result(state, area, None), None
     if not supported:
         return state, None
     if is_map_area(state.place):
-        return state.model_copy(update={"place": None}), None
+        return _place_result(state, None, None), None
     area, omitted, choices = _turn_area(request)
     if choices:
         names = "、".join(spatial.area_name(code) for code in choices)
@@ -1954,8 +2179,87 @@ def _area_state(request, state, response, supported):
             reason="ambiguous_place",
         )
     if area or omitted or cues.place_replacement(request.query):
-        state = state.model_copy(update={"place": area})
+        state = _place_result(state, area, None)
     return state, omitted
+
+
+def _prior_anchor(state):
+    stored = state.place_anchor
+    return places.supported_anchor(stored.key if stored else state.place)
+
+
+def _place_result(state, area, anchor):
+    return SearchState.model_validate(
+        {**state.model_dump(), "place": area, "place_anchor": anchor}
+    )
+
+
+def _decided_place(plan, request, state, response, supported):
+    decision = plan.decisions.place
+    previous = request.state
+    prior = _prior_anchor(previous)
+    saved = previous.place_anchor
+    if saved is None and prior:
+        saved = PlaceAnchor(key=prior, source="committed_area")
+    if _keeps_condition(plan, decision):
+        if not supported and previous.place:
+            return _place_result(state, None, saved), decision.text
+        return _place_result(state, previous.place, saved), None
+    if decision.operation in {"clear", "keep"}:
+        return _place_result(state, None, None), None
+    outcome = _set_decided_place(
+        decision, state, saved, plan.place_evidence, response, supported
+    )
+    if isinstance(outcome, TurnResponse) or decision.operation != "relax":
+        return outcome
+    candidate, omission = outcome
+    if places.area_includes(candidate.place, previous.place) and not omission:
+        return outcome
+    return _place_result(state, previous.place, saved), decision.text
+
+
+def _set_decided_place(decision, state, saved, record, response, supported):
+    area, choices = None, ()
+    if decision.reference == "previous" and saved:
+        area = saved.key
+        if area.startswith(("prefer:", "county:")) and decision.role == "area":
+            area = "near:" + area.split(":", 1)[1]
+    elif decision.reference == "record" and record:
+        area = record.key
+    elif decision.reference == "named":
+        area, choices = places.named_area(decision.text or "", decision.role)
+    if (
+        choices
+        or decision.reference == "unresolved"
+        or (not area and decision.reference in {"previous", "record"})
+    ):
+        names = "、".join(spatial.area_name(code) for code in choices)
+        return response(
+            "clarification_required",
+            f"請問你指的是哪個地區？{names}。" if names else _ASK_FOR_PLACE,
+            reason="ambiguous_place",
+        )
+    anchor = (saved if decision.reference == "previous" else record) or (
+        PlaceAnchor(key=area, source="turn") if area else None
+    )
+    applied = (
+        _applied_area(area, decision.role) if supported and area else None
+    )
+    omitted = (
+        decision.text if not applied and decision.role == "area" else None
+    )
+    return _place_result(state, applied, anchor), omitted
+
+
+def _applied_area(area, role):
+    if role == "anchor":
+        return None
+    if role == "preference":
+        kind, value = area.split(":", 1)
+        return (
+            f"prefer:{value}" if kind in {"county", "near", "prefer"} else None
+        )
+    return area
 
 
 def _committed_search(plan, request, response, calendar, supports_place):
@@ -1963,36 +2267,110 @@ def _committed_search(plan, request, response, calendar, supports_place):
     if isinstance(committed, TurnResponse):
         return committed
     plan, state, notices = committed
-    area_state = _area_state(request, state, response, supports_place)
+    if plan.decisions and plan.decisions.place and not request.map_area:
+        area_state = _decided_place(
+            plan, request, state, response, supports_place
+        )
+    else:
+        area_state = _area_state(request, state, response, supports_place)
     if isinstance(area_state, TurnResponse):
         return area_state
     state, area_omission = area_state
     return plan, state, notices, area_omission
 
 
-def _turn_notices(cue_notices, state, calendar, request, area_omission=None):
-    """Reserve a notice for any stated value omitted by the plan."""
+def _turn_notices(
+    cue_notices, state, calendar, request, area_omission=None, *, plan=None
+):
+    """Report the omissions from the decisions that ran."""
+    decisions = plan.decisions if plan else None
+    if decisions:
+        notices = _decision_notices(plan, state, request.state, area_omission)
+        if decisions.time and decisions.format and decisions.place:
+            return notices
+        cue_notices = (*cue_notices, *notices)
     notices = list(cue_notices)
     query = places.without_distance(request.query)
-    if area_omission and area_omission != DISTANCE_CONDITION:
-        notices.append(_omitted_notice([area_omission]))
+    if not (decisions and decisions.place):
+        _legacy_place_notices(notices, state, request, area_omission)
+    if not (decisions and decisions.time):
+        notices.extend(_legacy_time_notices(state, calendar))
+    if calendar is None:
+        return notices
+    query = calendar.condition_text or query
+    notices = list(dict.fromkeys(notices))
+    if not (decisions and decisions.format):
+        notices = _named_format_notices(notices, query)
+    if len(notices) > 4:
+        notices[3:] = ["".join(notices[3:])]
+    return _add_stated_notices(
+        notices, state, calendar, query, decisions=decisions
+    )
+
+
+def _legacy_place_notices(notices, state, request, omission):
+    if omission and omission != DISTANCE_CONDITION:
+        notices.append(_omitted_notice([omission]))
     elif not state.place and _distance_omitted(request):
         notices.append(_omitted_notice([DISTANCE_CONDITION]))
     if state.place:
         label = places.area_label(state.place)
         notices.insert(0, f"已套用地區：{label}。")
+
+
+def _legacy_time_notices(state, calendar):
     if state.unapplied_time:
+        return [MESSAGES["lunar_time_unapplied"]]
+    return calendar.notices if calendar else ()
+
+
+def _decision_notices(plan, state, previous, area_omission):
+    decisions = plan.decisions
+    missing = list(decisions.unsupported)
+    if (
+        decisions.time
+        and not plan.period_selection
+        and decisions.time.operation in {"set", "relax"}
+        and (
+            not state.time
+            or decisions.time.operation == "relax"
+            and state.time == previous.time
+        )
+    ):
+        missing.append(decisions.time.text)
+    if decisions.format and decisions.format.operation in {"set", "relax"}:
+        missing.extend(_unapplied_file_decision(plan, state, previous))
+    if decisions.place and area_omission:
+        missing.append(area_omission)
+    notices = []
+    if (
+        state.unapplied_time
+        and decisions.time
+        and decisions.time.text in missing
+    ):
+        missing.remove(decisions.time.text)
         notices.append(MESSAGES["lunar_time_unapplied"])
-    elif calendar is not None:
-        notices.extend(calendar.notices)
-    if calendar is None:
-        return notices
-    query = calendar.condition_text or query
-    notices = list(dict.fromkeys(notices))
-    notices = _named_format_notices(notices, query)
-    if len(notices) > 4:
-        notices[3:] = ["".join(notices[3:])]
-    return _add_stated_notices(notices, state, calendar, query)
+    labels = list(dict.fromkeys(value for value in missing if value))
+    if labels:
+        notices.append(_omitted_notice(labels))
+    return notices
+
+
+def _unapplied_file_decision(plan, state, previous):
+    decision = plan.decisions.format
+    text = decision.text or ""
+    if omitted := omitted_file_formats(text):
+        return omitted
+    if decision.operation == "relax":
+        before = previous.formats, previous.extensions
+        after = state.formats, state.extensions
+        return [text] if before == after else []
+    present = set()
+    if state.formats:
+        present.update(state.formats.include + state.formats.exclude)
+    if named := stated_formats(text):
+        return [text] if named - present else []
+    return [text] if plan.formats == plan.extensions == "keep" else []
 
 
 def _named_format_notices(notices, query):
@@ -2045,7 +2423,7 @@ def _cross_period_words(query):
     return [(query[start:end], years) for start, end, years in spans]
 
 
-def _add_stated_notices(notices, state, calendar, query):
+def _add_stated_notices(notices, state, calendar, query, *, decisions=None):
     clauses = [
         clause.strip()
         for clause in list(_split_clauses(query))[::2]
@@ -2053,7 +2431,11 @@ def _add_stated_notices(notices, state, calendar, query):
     ]
     lower = _satisfied_lower_bound(state, calendar, query)
     other = _other_clause_notice(clauses) if clauses else ""
-    periods = _cross_period_words(query) if state.time is None else []
+    periods = (
+        _cross_period_words(query)
+        if state.time is None and not (decisions and decisions.time)
+        else []
+    )
     span_years = set()
     if periods:
         generic = _omitted_notice([UNRESOLVED_PERIOD])
@@ -2063,7 +2445,12 @@ def _add_stated_notices(notices, state, calendar, query):
             span_years.update(years)
     omitted = (
         _stated_condition_notice(
-            query, state, lower, clauses, span_years=span_years
+            query,
+            state,
+            lower,
+            clauses,
+            span_years=span_years,
+            decisions=decisions,
         )
         or ""
     )
@@ -2252,6 +2639,17 @@ async def _catalog_evidence(settings, identifiers):
     }
 
 
+async def _shown_context(settings, request):
+    if not request.previous_search or not request.previous_dataset_ids:
+        return {}
+    ids = request.previous_dataset_ids
+    metadata = await _catalog_evidence(settings, ids)
+    return {
+        "shown_periods": periods.shown_periods(ids, metadata),
+        "shown_places": places.shown_places(ids, metadata),
+    }
+
+
 def _series_era(records):
     periods = set()
     series = set()
@@ -2418,6 +2816,169 @@ def _ground_named_formats(plan, request, sources):
     return plan.model_copy(update={"formats": edit})
 
 
+def _apply_grounded_subject_and_place(plan, planning_request):
+    if isinstance(plan, TurnResponse) or not plan.decisions:
+        return plan
+    patch = {}
+    if plan.decisions.subject:
+        if plan.decisions.subject.operation == "keep":
+            patch.update(action="refine", topic=None, topic_zh=None)
+        else:
+            patch.update(action="new_search")
+    place = plan.decisions.place
+    if place and place.reference == "record":
+        patch["place_evidence"] = _record_place_evidence(
+            place, planning_request
+        )
+    return plan.model_copy(update=patch)
+
+
+def _record_place_evidence(decision, request):
+    for place in request.shown_places:
+        if place.position == decision.position:
+            return PlaceAnchor(key=place.key, source="record")
+    return None
+
+
+def _keeps_condition(plan, decision):
+    return decision.operation == "keep" and (
+        plan.action == "refine" or decision.source == "turn"
+    )
+
+
+def _checked_decision_time(
+    plan, request, inputs, confirmed, response, notices
+):
+    decision = plan.decisions.time
+    if plan.period_selection is not None:
+        return without_time(plan), notices
+    if _keeps_condition(plan, decision):
+        return _carried_time(plan, request.state), notices
+    if decision.operation in {"keep", "clear"}:
+        return without_time(plan), notices
+    if plan.time and plan.time.role != "coverage":
+        return without_time(plan), notices
+    sources = (request.query, inputs[0].query)
+    if operand := _decided_date(sources, decision.text or ""):
+        candidate = _with_confirmed_time(plan, (operand.start, operand.end))
+        return _accepted_time_change(candidate, plan, request.state), notices
+    if time_qualifier(date_edit_text(decision.text)) and not _committed_year(
+        request.state.time
+    ):
+        return response(
+            "clarification_required",
+            MESSAGES["ambiguous_time"],
+            reason="ambiguous_time",
+        )
+    if plan.time_op == "keep":
+        return without_time(plan), notices
+    if plan.time_op == "set" and not _stated_time_operand(
+        sources, decision.text or ""
+    ):
+        return without_time(plan), notices
+    checked = _check_time(plan, request, inputs, confirmed, response)
+    if isinstance(checked, TurnResponse):
+        return checked
+    candidate, time_notices = checked
+    return (
+        _accepted_time_change(candidate, plan, request.state),
+        notices + time_notices,
+    )
+
+
+def _decided_date(sources, text):
+    return next(
+        (
+            operand
+            for query in sources
+            if (operand := date_operand(query, text))
+        ),
+        None,
+    )
+
+
+def _stated_time_operand(sources, text):
+    return any(
+        match[0] in text
+        for query in sources
+        for match, _ in stated_coverage_dates(query)
+    )
+
+
+def _accepted_time_change(candidate, plan, previous):
+    if plan.decisions.time.operation == "relax" and not _time_relaxes(
+        candidate, previous
+    ):
+        return _carried_time(plan, previous)
+    return candidate
+
+
+def _time_relaxes(plan, previous):
+    if plan.time is None or previous.time is None:
+        return True
+    low, high = plan.time.compile()
+    old_low, old_high = previous.time.compile()
+    return low <= old_low <= old_high <= high
+
+
+def _decision_format(plan, request):
+    decision = plan.decisions.format
+    if _keeps_condition(plan, decision) and plan.action == "refine":
+        patch = {"formats": "keep", "extensions": "keep"}
+    elif _keeps_condition(plan, decision):
+        patch = {
+            field: _format_replacement_patch(
+                None, getattr(request.state, field)
+            )
+            for field in ("formats", "extensions")
+        }
+    else:
+        patch = {"formats": "clear", "extensions": "clear"}
+    return TurnPlan.model_validate({**plan.model_dump(), **patch})
+
+
+def _file_filter_relaxes(before, after):
+    if after is None:
+        return True
+    if before is None or not set(after.exclude) <= set(before.exclude):
+        return False
+    if not after.include:
+        return True
+    if not before.include:
+        return False
+    old, new = set(before.include), set(after.include)
+    if before.mode == "all":
+        return new <= old if after.mode == "all" else not old.isdisjoint(new)
+    return old <= new if after.mode == "any" else len(old) == 1 and new <= old
+
+
+def _relaxed_files(plan, previous):
+    # Compare the proposed executable groups with the committed predicates.
+    base = previous if plan.action == "refine" else SearchState()
+    fields = {"formats": FormatCondition, "extensions": ExtensionCondition}
+    try:
+        relaxed = all(
+            _file_filter_relaxes(
+                getattr(previous, name),
+                apply_format_edit(
+                    getattr(base, name), getattr(plan, name), kind
+                ),
+            )
+            for name, kind in fields.items()
+        )
+    except FormatConflict:
+        return plan  # The normal atomic commit reports the conflict.
+    if relaxed:
+        return plan
+    patch = {
+        name: _format_replacement_patch(
+            getattr(base, name), getattr(previous, name)
+        )
+        for name in fields
+    }
+    return TurnPlan.model_validate({**plan.model_dump(), **patch})
+
+
 def _check_plan(
     plan, request, inputs, format_sources, confirmed, response, limits
 ):
@@ -2425,12 +2986,34 @@ def _check_plan(
         return plan
     if limits.formats:
         return limits.apply(plan, request.state), []
-    formats = _checked_formats(plan, request, format_sources, response)
+    if (
+        plan.decisions
+        and plan.decisions.format
+        and plan.decisions.format.operation in {"keep", "clear"}
+    ):
+        formats = _decision_format(plan, request), []
+    else:
+        formats = _checked_formats(plan, request, format_sources, response)
     if isinstance(formats, TurnResponse):
         return formats
     plan, notices = formats
     if limits.time:
         return limits.apply(plan, request.state), notices
+    if confirmed is None and plan.time_op == "keep":
+        if year := _explicit_coverage_year(inputs[0]):
+            return _with_confirmed_time(plan, (year.start, year.end)), notices
+    if plan.decisions and plan.decisions.time:
+        return _checked_decision_time(
+            plan, request, inputs, confirmed, response, notices
+        )
+    return _checked_legacy_time(
+        plan, request, inputs, confirmed, response, limits, notices
+    )
+
+
+def _checked_legacy_time(
+    plan, request, inputs, confirmed, response, limits, notices
+):
     if inputs[1].reason == "ambiguous_era" and _initial_topic(request):
         return without_time(plan), notices
     checked = _check_time(plan, request, inputs, confirmed, response)
@@ -2765,6 +3348,45 @@ def _unsupported_reply(output, request, response):
     )
 
 
+def _recover_retained_switch(output, request, scope_search):
+    """Ground an explicit topic switch when only known conditions follow it."""
+    if (
+        not scope_search
+        or request.pending
+        or not request.state.time
+        or isinstance(request, ChoiceTurn)
+        or not isinstance(output, dict)
+        or output.get("action") != "clarify"
+        or output.get("reason") != "unsupported_condition"
+        or output.get("clarification")
+        or output.get("error")
+    ):
+        return output
+    clauses = tuple(_query_clauses(request.query))
+    if len(clauses) < 2:
+        return output
+    subject, *conditions = clauses
+    keep = [carries_time(clause) for clause in conditions]
+    if not any(keep) or not all(
+        retained or clears_files(clause)
+        for clause, retained in zip(conditions, keep)
+    ):
+        return output
+    topic = cues.topic_switch_target(subject, request.state.topic)
+    if not topic:
+        return output
+    PlannerTurnPlan.model_validate(output)
+    return TurnPlan(
+        action="new_search",
+        topic=topic,
+        time_op="set",
+        time=request.state.time,
+        formats="clear",
+        extensions="clear",
+        reason="none",
+    ).model_dump()
+
+
 def _partial_condition_fallback(output, request, scope_search, response):
     if (
         not scope_search
@@ -2882,14 +3504,27 @@ async def _grounded_search(
     if isinstance(checked, TurnResponse):
         return checked
     plan, notices = checked
-    plan = _preserve_search_subject(request, plan)
+    if not (plan.decisions and plan.decisions.subject):
+        plan = _preserve_search_subject(request, plan)
     plan = _cue_plan(request, plan, found, response)
     if isinstance(plan, TurnResponse):
         return plan
-    extensions = _check_extensions(plan, request, sources, response)
+    extensions = (
+        (plan, [])
+        if plan.decisions
+        and plan.decisions.format
+        and plan.decisions.format.operation in {"keep", "clear"}
+        else _check_extensions(plan, request, sources, response)
+    )
     if isinstance(extensions, TurnResponse):
         return extensions
     plan, extension_notices = extensions
+    if (
+        plan.decisions
+        and plan.decisions.format
+        and plan.decisions.format.operation == "relax"
+    ):
+        plan = _relaxed_files(plan, request.state)
     plan, omitted = _complete_research_plan(plan, subjects)
     plan, english = await _translated_plan(request, plan, found, translate)
     return (
@@ -2913,6 +3548,32 @@ def _with_dataset_language(plan, code):
     )
 
 
+def _prepare_decided_plan(
+    plan, request, raw, original, planning_request, waived, response
+):
+    if isinstance(plan, TurnResponse):
+        return plan
+    if not (plan.decisions and plan.decisions.subject):
+        legacy = _keep_nearby_refinement(plan, request, raw)
+        plan = _keep_decided_operands(plan, legacy)
+    plan = _apply_grounded_subject_and_place(plan, planning_request)
+    if not (plan.decisions and plan.decisions.time):
+        plan = _checked_model_clear(plan, original, waived, response)
+    return plan
+
+
+async def _turn_planner_context(settings, request, plan, preplanned):
+    if preplanned is not None:
+        initial = preplanned[2]
+        return {
+            "shown_records": initial.shown_records,
+            "focused_record_rank": initial.focused_record_rank,
+            "shown_periods": initial.shown_periods,
+            "shown_places": initial.shown_places,
+        }
+    return await _shown_context(settings, request) if plan is None else {}
+
+
 async def _plan(
     request,
     request_id,
@@ -2921,6 +3582,7 @@ async def _plan(
     translate,
     deadline,
     limits,
+    settings,
     *,
     preplanned=None,
 ):
@@ -2965,6 +3627,7 @@ async def _plan(
         if unbounded_waiver or not waived
         else None
     )
+    shown = await _turn_planner_context(settings, request, plan, preplanned)
     inputs = _planning_inputs(
         request,
         calendar,
@@ -2972,6 +3635,7 @@ async def _plan(
         response,
         explicit_edit=plan is not None,
         limits=limits,
+        shown=shown,
     )
     if isinstance(inputs, TurnResponse):
         return inputs
@@ -2979,6 +3643,9 @@ async def _plan(
     subjects = cues.research_subjects(request.query, pending=request.pending)
     retry_notices, clue_notices = [], []
     if plan is None:
+        evidence = (raw_original.query,)
+        if confirmed is None and not waived:
+            evidence += (inputs[0].query,)
         output, retry_notices = await _planner_output(
             inputs[0],
             found,
@@ -2986,8 +3653,11 @@ async def _plan(
             call,
             deadline,
             subjects,
+            evidence,
             initial=preplanned[0] if preplanned is not None else None,
+            elapsed=preplanned[3] if preplanned is not None else 0,
         )
+        output = _recover_retained_switch(output, request, scope_search)
         if partial := _partial_condition_fallback(
             output, request, scope_search, response
         ):
@@ -3009,8 +3679,9 @@ async def _plan(
             calendar,
             scope_search,
         )
-        plan = _keep_nearby_refinement(plan, request, raw)
-        plan = _checked_model_clear(plan, original, waived, response)
+        plan = _prepare_decided_plan(
+            plan, request, raw, original, inputs[0], waived, response
+        )
     sources = _format_sources(
         original, inputs[0], answered=confirmed is not None or waived
     )
@@ -3157,6 +3828,46 @@ def _closed_search_edit(request):
             or _keeps_explicit_time_for_latest(request)
         )
     )
+
+
+def _is_shown_period_request(question, planning, output, decision):
+    if cues.requests_file_rows(question):
+        return False
+    return (
+        decision is not None
+        or isinstance(output, dict)
+        and output.get("period_selection") is not None
+        or periods.refers_to_shown(question, planning.shown_records)
+    )
+
+
+def _adjacent_search(
+    record, anchor, target, offset, comparison, request, english
+):
+    side = PeriodSide(position=record.rank, offset=offset)
+    sides = (
+        [PeriodSide(position=record.rank, offset=0), side]
+        if comparison
+        else [side]
+    )
+    selection = PeriodSelection(text=request.query[:256], sides=sides)
+    plan = TurnPlan(
+        action="new_search",
+        topic=periods.period_topic(record.title, anchor),
+        time_op="set",
+        time=target,
+        formats="clear",
+        extensions="clear",
+        reason="none",
+        period_selection=selection,
+    )
+    notice = (
+        "The displayed dataset has no resource for that period. "
+        "Other datasets were searched."
+        if english
+        else "目前顯示的資料集沒有該期資源，已搜尋其他資料集。"
+    )
+    return plan, (), None, (notice,), None
 
 
 def _catalog_file_contents(decision, response):
@@ -3409,11 +4120,33 @@ def _keeps_explicit_time_for_latest(request):
     )
 
 
+def _applied_place_label(plan, state, search):
+    if not (
+        isinstance(plan, TurnPlan)
+        and plan.decisions
+        and plan.decisions.place
+        and state
+        and state.place
+        and search
+    ):
+        return None
+    if search.applied_conditions and search.applied_conditions.place:
+        return places.area_label(state.place)
+    if (
+        is_area_preference(state.place)
+        and search.ranking != "catalog-selection"
+    ):
+        return places.area_label(state.place)
+    return None
+
+
 async def _search_answer(request, result, outside_preferred_area):
     """Expose limitations and apply a requested order to returned cards."""
     if result.status != "ok" or result.search is None:
         return result
     search = result.search
+    if search.ranking == "catalog-selection":
+        return result
     notices = list(result.notices)
     followup = result.followup_notice
     if cues.version_exclusion(getattr(request, "query", "")):
@@ -3685,6 +4418,17 @@ class ConversationEngine:
         admitted = await _scope_response(request, request, call, response)
         if admitted[0] is not None:
             return admitted[0]
+        shown = await _shown_context(self.settings, request)
+        if (
+            self.search.supports_place
+            and not shown.get("shown_places")
+            and _missing_place_anchor(request)
+        ):
+            return response(
+                "clarification_required",
+                _ASK_FOR_PLACE,
+                reason="ambiguous_place",
+            )
         records = await asyncio.to_thread(
             catalog_answers.shown_records, self.settings, request
         )
@@ -3705,19 +4449,122 @@ class ConversationEngine:
             shown_records=records,
             focused_record_rank=focused,
             record_question=request.record_question,
+            **shown,
         )
+        started = asyncio.get_running_loop().time()
         output = await call(
             "conversation_plan", planning.model_dump(), PLAN_TIMEOUT_S
         )
-        if isinstance(output, dict) and output.get("action") in {
-            "ask_about_identified_record",
-            "needs_file_contents",
-        }:
-            decision = CatalogTurnPlan.model_validate(output)
-            return await self._catalog_answer(
-                request, decision, records, call, response
+        return (
+            output,
+            admitted,
+            planning,
+            asyncio.get_running_loop().time() - started,
+        )
+
+    async def _route_shown_record(self, request, preplanned, call, response):
+        output, _, planning, _ = preplanned
+        action = output.get("action") if isinstance(output, dict) else None
+        decision = (
+            CatalogTurnPlan.model_validate(output)
+            if action in {"ask_about_identified_record", "needs_file_contents"}
+            else None
+        )
+        question = (
+            f"{request.record_question}\n{request.query}"
+            if request.record_question
+            and decision
+            and decision.continue_record_question
+            else request.query
+        )
+        if (
+            (adjacent := periods.adjacent_request(question))
+            and action != "reject"
+            and _is_shown_period_request(question, planning, output, decision)
+        ):
+            record = periods.adjacent_record(
+                question,
+                planning.shown_records,
+                planning.focused_record_rank,
+                decision.record_rank if decision else None,
+                request.state.topic,
             )
-        return output, admitted
+            if record is not None:
+                return await self._adjacent_record(
+                    request, record, question, adjacent, response
+                )
+            if planning.shown_records:
+                return _catalog_reference(
+                    request,
+                    CatalogTurnPlan(
+                        action="ask_about_identified_record", record_rank=None
+                    ),
+                    response,
+                )
+        if decision is not None:
+            return await self._catalog_answer(
+                request, decision, planning.shown_records, call, response
+            )
+        return None
+
+    async def _adjacent_record(
+        self, request, record, question, adjacent, response
+    ):
+        decision = CatalogTurnPlan(
+            action="ask_about_identified_record", record_rank=record.rank
+        )
+        try:
+            evidence = await asyncio.to_thread(
+                catalog_answers.evidence,
+                self.settings,
+                record.dataset_id,
+                question,
+            )
+            metadata = await _catalog_evidence(
+                self.settings, request.previous_dataset_ids
+            )
+        except (BundleError, EligibilityError, OSError):
+            evidence = None
+        if evidence is None or record.dataset_id not in metadata:
+            return _catalog_reference(request, decision, response)
+        _, _, _, resources = evidence
+        offset, unit, comparison = adjacent
+        anchor, target, matching = periods.adjacent_period(
+            question,
+            resources,
+            metadata[record.dataset_id],
+            metadata.values(),
+            offset,
+            unit,
+        )
+        if not catalog_answers.still_eligible(
+            self.settings, record.dataset_id
+        ):
+            return _catalog_reference(request, decision, response)
+        english = needs_translation(question)
+        if matching:
+            text, links = catalog_answers.render_period_answer(
+                evidence, matching, english
+            )
+            return response(
+                "ok",
+                text,
+                reason="catalog_metadata",
+                plan=decision,
+                catalog_record_id=record.dataset_id,
+                catalog_sources=links,
+            )
+        if target is None:
+            return response(
+                "clarification_required",
+                "Which period should I search for?"
+                if english
+                else "你想查哪一段期間？",
+                reason="ambiguous_time",
+            )
+        return _adjacent_search(
+            record, anchor, target, offset, comparison, request, english
+        )
 
     async def _prepare_turn(
         self, request, request_id, call, response, deadline, limits, session
@@ -3733,6 +4580,12 @@ class ConversationEngine:
             preplanned = await self._plan_shown_record(request, call, response)
             if isinstance(preplanned, TurnResponse):
                 return preplanned
+            if preplanned is not None:
+                routed = await self._route_shown_record(
+                    _resumable(request), preplanned, call, response
+                )
+                if routed is not None:
+                    return routed
             return await self._prepare_search(
                 request,
                 request_id,
@@ -3755,12 +4608,12 @@ class ConversationEngine:
         translate,
         preplanned,
     ):
-        if self.search.supports_place and _missing_place_anchor(request):
-            scoped = None
-            if preplanned is None:
-                scoped, _ = await _scope_response(
-                    request, request, call, response
-                )
+        if (
+            preplanned is None
+            and self.search.supports_place
+            and _missing_place_anchor(request)
+        ):
+            scoped, _ = await _scope_response(request, request, call, response)
             return scoped or response(
                 "clarification_required",
                 _ASK_FOR_PLACE,
@@ -3812,6 +4665,7 @@ class ConversationEngine:
             translate,
             deadline,
             limits,
+            self.settings,
             preplanned=preplanned,
         )
 
@@ -3832,6 +4686,72 @@ class ConversationEngine:
             "conversation_degraded request_id=%s cause=%s", request_id, busy
         )
         return await self.plain(request, request_id, arrived, deadline, key)
+
+    async def _search_periods(
+        self, plan, state, request, request_id, response, notices
+    ):
+        anchored = plan.time is not None and plan.action == "new_search"
+        if anchored and len(plan.period_selection.sides) == 1:
+            return None
+        bundle = await asyncio.to_thread(sealed_bundle, self.settings)
+        excluded = withdrawals(self.settings).ids
+        selected = await asyncio.to_thread(
+            periods.resolve_periods,
+            plan.period_selection.sides,
+            request.previous_dataset_ids,
+            bundle.condition_metadata,
+            excluded,
+        )
+        if anchored:
+            if not selected or selected[1][1].compile() != plan.time.compile():
+                return None
+            plan = without_time(plan)
+            state = state.model_copy(update={"time": None})
+        if not selected:
+            return response(
+                "clarification_required",
+                "要查哪一筆的哪一期？請提供資料集或期間。",
+                reason="ambiguous_time",
+            )
+        if len(selected) == 1:
+            key, period = selected[0]
+            stated = bundle.condition_metadata[key].get("temporal", {})
+            if stated.get("start") and stated.get("end"):
+                plan = _with_confirmed_time(plan, (period.start, period.end))
+            state = SearchState.model_validate(
+                {**state.model_dump(), "time": plan.time}
+            )
+        search = await asyncio.to_thread(
+            periods.selected_search,
+            self.settings,
+            bundle,
+            tuple(key for key, _ in selected),
+            state,
+            request_id,
+            normalize_context(request.context.model_dump())
+            if request.context
+            else None,
+        )
+        if search is None:
+            if anchored:
+                return None
+            return response(
+                "clarification_required",
+                "指定的期別無法與目前的篩選同時套用。要調整哪一項？",
+                reason="unsupported_condition",
+            )
+        return response(
+            "ok",
+            f"找到 {len(search.cards)} 筆指定期別的資料集。",
+            state,
+            search,
+            notices=notices,
+            plan=plan,
+            retrieval_text=_retrieval_text(request, state, plan, ()),
+            comparison_visible_count=len(selected)
+            if len(selected) > 1
+            else None,
+        )
 
     async def _search_turn(
         self,
@@ -3892,6 +4812,7 @@ class ConversationEngine:
                 followup_notice=None,
                 catalog_sources=None,
                 catalog_record_id=None,
+                comparison_visible_count=None,
             ):
                 show_choices = (
                     status == "ok"
@@ -3908,6 +4829,9 @@ class ConversationEngine:
                     timing_ms=timing,
                     revision=self.settings.revision,
                     notices=list(notices),
+                    applied_place_label=_applied_place_label(
+                        plan, state, search
+                    ),
                     plan=plan,
                     retrieval_text=retrieval_text,
                     followup_notice=followup_notice,
@@ -3915,6 +4839,7 @@ class ConversationEngine:
                     if catalog_sources is not None
                     else None,
                     catalog_record_id=catalog_record_id,
+                    comparison_visible_count=comparison_visible_count,
                     condition_choices=limits.choices if show_choices else [],
                     condition_warning=_condition_warning(limits)
                     if show_choices
@@ -3959,70 +4884,22 @@ class ConversationEngine:
                         calendar,
                         request,
                         area_omission,
-                    )
-                    retrieval_text = (
-                        request.previous_search
-                        if followup
-                        else _retrieval_text(request, state, plan, english)
-                    )
-                    query = RetrievalRequest(
-                        **retrieval_text.model_dump(),
-                        top_k=request.top_k,
-                        conditions=public_conditions(state.model_dump()),
+                        plan=plan,
                     )
                     stage = "retrieval_pipeline"
-                    result = await self.search.search(
-                        query,
+                    return await self._execute_search(
+                        request,
                         request_id,
                         session,
-                        capture_replay=capture_replay,
-                        request_deadline=request_deadline,
-                        literal_query=getattr(request, "query", None),
-                        exclude_version=cues.version_exclusion(
-                            getattr(request, "query", "")
-                        ),
-                    )
-                    result["context_used"] = normalize_context(
-                        request.context.model_dump()
-                        if request.context
-                        else None
-                    )
-                    replay = result.pop("rerank_replay", None)
-                    pinned = result.pop("_pinned_first", None)
-                    search = RetrievalResponse.model_validate(result)
-                    search._rerank_replay = replay
-                    search._pinned_first = pinned
-                    timing.update(
-                        {
-                            "search_" + k: v
-                            for k, v in result["timing_ms"].items()
-                        }
-                    )
-                    if result["status"] != "ok":
-                        LOGGER.warning(
-                            (
-                                "conversation_failed request_id=%s "
-                                "stage=retrieval_pipeline"
-                            ),
-                            request_id,
-                        )
-                        return response(
-                            "unavailable",
-                            UNAVAILABLE,
-                            plan=plan,
-                        )
-                    search = await self._link_resources(
-                        request, search, plan.resource_target, state
-                    )
-                    return response(
-                        "ok",
-                        f"找到 {len(search.cards)} 筆資料集。",
+                        plan,
                         state,
-                        search,
-                        notices=notices,
-                        plan=plan,
-                        retrieval_text=retrieval_text,
-                        followup_notice=followup,
+                        english,
+                        notices,
+                        followup,
+                        response,
+                        timing,
+                        request_deadline,
+                        capture_replay,
                     )
             except UnreadablePlan as unreadable:
                 LOGGER.warning(
@@ -4095,6 +4972,87 @@ class ConversationEngine:
                 for card in search.cards
             ]
         return search
+
+    async def _execute_search(
+        self,
+        request,
+        request_id,
+        session,
+        plan,
+        state,
+        english,
+        notices,
+        followup,
+        response,
+        timing,
+        request_deadline,
+        capture_replay,
+    ):
+        omit_dataset = None
+        if plan.period_selection:
+            selection = await self._search_periods(
+                plan, state, request, request_id, response, notices
+            )
+            if selection is not None:
+                return selection
+            position = plan.period_selection.sides[0].position
+            omit_dataset = request.previous_dataset_ids[position - 1]
+        retrieval_text = (
+            request.previous_search
+            if followup
+            else _retrieval_text(request, state, plan, english)
+        )
+        query = RetrievalRequest(
+            **retrieval_text.model_dump(),
+            top_k=request.top_k,
+            conditions=public_conditions(state.model_dump()),
+        )
+        result = await self.search.search(
+            query,
+            request_id,
+            session,
+            capture_replay=capture_replay,
+            request_deadline=request_deadline,
+            omit_dataset=omit_dataset,
+            literal_query=getattr(request, "query", None),
+            exclude_version=cues.version_exclusion(
+                getattr(request, "query", "")
+            ),
+        )
+        result["context_used"] = normalize_context(
+            request.context.model_dump() if request.context else None
+        )
+        replay = result.pop("rerank_replay", None)
+        pinned = result.pop("_pinned_first", None)
+        search = RetrievalResponse.model_validate(result)
+        search._rerank_replay = replay
+        search._pinned_first = pinned
+        timing.update(
+            {"search_" + k: v for k, v in result["timing_ms"].items()}
+        )
+        if result["status"] != "ok":
+            LOGGER.warning(
+                ("conversation_failed request_id=%s stage=retrieval_pipeline"),
+                request_id,
+            )
+            return response(
+                "unavailable",
+                UNAVAILABLE,
+                plan=plan,
+            )
+        search = await self._link_resources(
+            request, search, plan.resource_target, state
+        )
+        return response(
+            "ok",
+            f"找到 {len(search.cards)} 筆資料集。",
+            state,
+            search,
+            notices=notices,
+            plan=plan,
+            retrieval_text=retrieval_text,
+            followup_notice=followup,
+        )
 
     async def plain(self, request, request_id, arrived, deadline, key=None):
         """Search the latest text with no model, condition or state change.

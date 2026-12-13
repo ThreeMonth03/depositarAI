@@ -40,7 +40,6 @@ from search.planning.conditions import (
     FORMATS,
     FORMAT_SPELLINGS,
     FormatName,
-    validate_conditions,
 )
 from search.planning.predicates import (
     MAX_CATALOG_VALUES,
@@ -65,16 +64,16 @@ from .calendar import (
     stated_civil_periods,
 )
 from .time import RelativeTime, literal_spec, relative_literals
-
-
-class Interval(StrictModel):
-    start: str | None = Field(max_length=10)
-    end: str | None = Field(max_length=10)
-
-    @model_validator(mode="after")
-    def dates(self):
-        validate_conditions({"time": self.model_dump()})
-        return self
+from .decisions import (
+    ConditionDecisions,
+    PeriodSelection,
+    PlaceAnchor,
+    ShownPeriod,
+    ShownPlace,
+    decision_schema_definitions,
+    STATE_FIELD_IDS,
+)
+from ..shared.dates import Interval as Interval
 
 
 class LunarTime(StrictModel):
@@ -719,7 +718,7 @@ _KEEP_FILE_GROUP = (
 _CLEAR_FILE_GROUP = r"不限(?:制)?|取消|清除|移除|解除|\b(?:clear|remove)\b"
 _TIME_SCOPE = (
     r"(?:(?:涵[蓋盖])?(?:日[期子]|時間|时间|年份|年代|期間|期间)"
-    r"|\b(?:dates?|time)\b)"
+    r"|涵[蓋盖]年|\b(?:dates?|time)\b)"
 )
 _PREVIOUS_GROUP = r"(?:剛才|刚才|剛剛|刚刚|原本|原[來来]|先前|之前)的?"
 _FILE_GROUPS = ("include", "exclude")
@@ -870,6 +869,8 @@ def clears_files(query):
     if not text:
         return False
     clause = text.strip(" .!?。")
+    if re.fullmatch(r"[檔档]案(?:格式)?\s*(?:[隨随]意|不拘)", clause):
+        return True
     if any(pattern.fullmatch(clause) for pattern in _ANY_FILE.values()):
         return True
     target = _group_target(clause)
@@ -1474,6 +1475,9 @@ class SearchState(CatalogConditions):
     place: Annotated[str, Field(pattern=PLACE_KEY)] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    place_anchor: PlaceAnchor | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     time: Interval | None = None
     formats: FormatCondition | None = None
     extensions: ExtensionCondition | None = None
@@ -1481,6 +1485,8 @@ class SearchState(CatalogConditions):
 
     @model_validator(mode="after")
     def exclusive_time(self):
+        if self.time is not None and self.time.role != "coverage":
+            raise ValueError("only coverage can be applied as a time filter")
         if self.time is not None and self.unapplied_time is not None:
             raise ValueError(
                 "cannot apply civil and unresolved lunar time together"
@@ -1575,6 +1581,12 @@ class PlanRequest(TurnRequest):
     focused_record_rank: int | None = Field(
         default=None, ge=1, le=20, exclude_if=lambda value: value is None
     )
+    shown_places: list[ShownPlace] = Field(
+        default_factory=list, max_length=20, exclude_if=lambda value: not value
+    )
+    shown_periods: list[ShownPeriod] = Field(
+        default_factory=list, max_length=20, exclude_if=lambda value: not value
+    )
     value_question: bool = False
     retry_after: (
         Literal[
@@ -1582,6 +1594,7 @@ class PlanRequest(TurnRequest):
             "planner_invalid_output",
             "planner_incomplete_topic",
             "planner_initial_condition",
+            "planner_condition_evidence",
         ]
         | None
     ) = None
@@ -1866,6 +1879,15 @@ class TurnPlan(StrictModel):
     clarification: Clarification = Field(
         default=None, exclude_if=lambda detail: detail is None
     )
+    place_evidence: PlaceAnchor | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    period_selection: PeriodSelection | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    decisions: ConditionDecisions | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     time_clear_text: str | None = Field(
         default=None,
         max_length=128,
@@ -1911,6 +1933,9 @@ class TurnPlan(StrictModel):
             or self.formats != "keep"
             or self.extensions != "keep"
             or self.resource_target is not None
+            or self.decisions is not None
+            or self.period_selection is not None
+            or self.place_evidence is not None
         ):
             raise ValueError("non-search cannot change state")
         if self.action == "new_search" and not self.topic:
@@ -2277,9 +2302,13 @@ class ConditionEditRequest(StrictModel):
         if isinstance(edit, SetCondition) and isinstance(
             edit.value, SetMapArea
         ):
-            return state.model_copy(update={"place": edit.value.area})
+            return state.model_copy(
+                update={"place": edit.value.area, "place_anchor": None}
+            )
         if isinstance(edit, RemoveCondition) and edit.group == "place":
-            return state.model_copy(update={"place": None})
+            return state.model_copy(
+                update={"place": None, "place_anchor": None}
+            )
         return state
 
     def plan(self) -> TurnPlan:
@@ -2363,6 +2392,9 @@ class TurnResponse(StrictModel):
     timing_ms: dict[str, float] = Field(default_factory=dict)
     revision: str
     notices: list[str] = Field(default_factory=list, max_length=4)
+    applied_place_label: str | None = Field(
+        default=None, max_length=512, exclude_if=lambda value: value is None
+    )
     followup_notice: str | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -2551,6 +2583,8 @@ class ModelTurnPlan(StrictModel):
     )
     topic: str | None = Field(max_length=256)
     time: Literal["keep", "clear"] | Interval | LunarTime | RelativeTime
+    decisions: ConditionDecisions | None = None
+    period_selection: PeriodSelection | None = None
     time_clear_text: str | None = Field(
         default=None,
         max_length=128,
@@ -2585,6 +2619,8 @@ class ModelTurnPlan(StrictModel):
             {
                 "action": self.action,
                 "topic": self.topic,
+                "decisions": self.decisions,
+                "period_selection": self.period_selection,
                 "reason": self.reason,
                 "resource_target": self.resource_target,
                 "clarification": self.clarification,
@@ -2675,6 +2711,23 @@ def _ordered_model_time(value):
     return Interval.model_validate(ordered)
 
 
+def _read_search_decisions(value):
+    value = value.copy()
+    if "decisions" in value:
+        value["decisions"] = ConditionDecisions.read(value["decisions"])
+    if value.get("period_selection") is not None:
+        try:
+            value["period_selection"] = PeriodSelection.model_validate(
+                value["period_selection"]
+            )
+        except ValueError:
+            value.pop("period_selection")
+            decisions = value.get("decisions")
+            if decisions:
+                decisions.time = None
+    return value
+
+
 def compile_model_plan(value):
     """Validate one model output and compile it to a TurnPlan.
 
@@ -2690,6 +2743,11 @@ def compile_model_plan(value):
         "needs_file_contents",
     ):
         return CatalogTurnPlan.model_validate(value)
+    if isinstance(value, dict) and value.get("action") in (
+        "new_search",
+        "refine",
+    ):
+        value = _read_search_decisions(value)
     try:
         return ModelTurnPlan.model_validate(value).compile()
     except (ValueError, TypeError, KeyError) as error:
@@ -2704,7 +2762,13 @@ def compile_model_plan(value):
 
 
 def model_plan_schema(
-    *, allow_refine=True, relative_only=False, relative_texts=(), ranks=()
+    *,
+    allow_refine=True,
+    relative_only=False,
+    relative_texts=(),
+    period_positions=(),
+    state_fields=None,
+    ranks=(),
 ):
     """Constrain action/reason pairs in generation, not just after generation.
 
@@ -2714,6 +2778,11 @@ def model_plan_schema(
     """
     base = ModelTurnPlan.model_json_schema()
     definitions = base.pop("$defs", {})
+    if state_fields is None:
+        state_fields = {
+            field for ids in STATE_FIELD_IDS.values() for field in ids
+        }
+    definitions.update(decision_schema_definitions(definitions, state_fields))
     # Match runtime mode/value constraints in generation too, so arithmetic
     # intent mistakes become grounded clarifications, not malformed-plan 503s.
     relative = definitions["RelativeTime"]
@@ -2752,6 +2821,11 @@ def model_plan_schema(
         )
         alternatives.append(variant)
     definitions["RelativeTime"] = {"anyOf": alternatives}
+    if period_positions:
+        definitions["PeriodSide"]["properties"]["position"] = {
+            "type": "integer",
+            "enum": list(period_positions),
+        }
     branches = []
     for action, reasons in {
         "new_search": ["none"],
@@ -2759,14 +2833,23 @@ def model_plan_schema(
         "clarify": [
             "ambiguous_time",
             "missing_topic",
-            "unsupported_condition",
-            "location_not_supported",
         ],
         "reject": ["off_topic", "unsafe"],
     }.items():
         if action == "refine" and not allow_refine:
             continue
-        branches.append(_plan_branch(base, action, reasons, relative_only))
+        branch = _plan_branch(base, action, reasons, relative_only)
+        if action in {"new_search", "refine"}:
+            _decision_branch(branch, action, period_positions)
+        branches.append(branch)
+    unsupported = _plan_branch(
+        base,
+        "clarify",
+        ["unsupported_condition", "location_not_supported"],
+        relative_only,
+    )
+    del unsupported["properties"]["clarification"]
+    branches.insert(-1, unsupported)
     if ranks:
         branches.extend(_catalog_plan_branches(ranks))
     return {"$defs": definitions, "anyOf": branches}
@@ -2785,6 +2868,19 @@ def _catalog_plan_branches(ranks):
             ]
         }
         yield branch
+
+
+def _decision_branch(branch, action, period_positions):
+    fields = branch["properties"]
+    decisions = (
+        "NewSearchConditionDecisions"
+        if action == "new_search"
+        else "ConditionDecisions"
+    )
+    fields["decisions"] = {"$ref": f"#/$defs/{decisions}"}
+    branch["required"].append("decisions")
+    if not period_positions:
+        del fields["period_selection"]
 
 
 def _plan_branch(base, action, reasons, relative_only):
@@ -2811,6 +2907,8 @@ def _plan_branch(base, action, reasons, relative_only):
     # omitting the field; recorded plans without it still read as keep.
     branch["required"] = sorted({*branch["required"], "extensions"})
     if action in {"clarify", "reject"}:
+        del fields["decisions"]
+        del fields["period_selection"]
         del fields["time_clear_text"]
         del fields["resource_target"]
         fields["topic"] = {"type": "null"}
