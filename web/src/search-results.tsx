@@ -719,15 +719,17 @@ function OverviewPanel({
       ),
     );
   return (
-    <section
-      className="overview"
-      aria-label="AI 摘要"
-      aria-live="polite"
-      aria-busy={overview.state === "loading"}
-    >
-      <h2 className="overview-title">
+    <section className="overview" aria-label="AI 摘要">
+      <h3 className="overview-title">
         <span aria-hidden="true">✦</span> AI 摘要
-      </h2>
+      </h3>
+      <p className="sr-only" aria-live="polite" aria-atomic="true">
+        {overview.state === "ready"
+          ? "AI 摘要已就緒。"
+          : overview.state === "failed"
+            ? overview.message
+            : ""}
+      </p>
       {overview.state === "loading" && (
         <p className="overview-status">正在整理相關資料的重點…</p>
       )}
@@ -830,7 +832,7 @@ function ResultCard({
     void report?.({ action: "result_click", ...target }).catch(() => {});
   }
   return (
-    <article className="result-card" id={id}>
+    <article className="result-card" id={id} tabIndex={id ? -1 : undefined}>
       <h3 className="card-title">
         {url ? (
           <a
@@ -1271,7 +1273,7 @@ export function Results({
       {conditionEditor?.notice}
       <ResultNotices result={result} unconfirmed={unconfirmed} />
       {mapArea && (
-        <p className="result-context" role="status">
+        <p className="result-context">
           本輪結果 ·{" "}
           {applied?.place?.startsWith("bbox:") ? "框選範圍內" : "縣市範圍內"}{" "}
           {locationCount} 筆 · 位置未知 {noLocation.length} 筆

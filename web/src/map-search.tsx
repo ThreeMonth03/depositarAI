@@ -1,7 +1,14 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import MapCanvas from "./map-canvas";
-import { areas, boxIssue, boxKey, MAX_BOX_DEGREES, regions } from "./map-area";
+import {
+  areaLabel,
+  areas,
+  boxIssue,
+  boxKey,
+  MAX_BOX_DEGREES,
+  regions,
+} from "./map-area";
 import type { Bounds } from "./map-area";
 import "./map.css";
 
@@ -138,7 +145,7 @@ export default function MapSearch({
       <div className="map-feedback" role="status">
         {status === "loading" && "載入地圖…"}
         {status === "error" && "地圖無法載入。仍可選縣市或輸入座標。"}
-        {staged && "已選取範圍。確認搜尋文字後即可送出。"}
+        {staged && `已選取範圍：${areaLabel(area)}。確認搜尋文字後即可送出。`}
         {mode === "draw" && "在地圖上從一角拖曳至對角。"}
       </div>
       <MapCanvas

@@ -9,6 +9,13 @@ import type { Bounds } from "./map-area";
 
 const world = L.latLngBounds([-90, -180], [90, 180]);
 const taiwan = L.latLngBounds([21.8, 117.9], [26.4, 122.1]);
+const reducedMotion = "(prefers-reduced-motion: reduce)";
+const panOffsets: Record<string, [number, number]> = {
+  ArrowLeft: [-80, 0],
+  ArrowRight: [80, 0],
+  ArrowUp: [0, -80],
+  ArrowDown: [0, 80],
+};
 const highlight = {
   className: "map-selection",
   color: "#16644d",
@@ -93,6 +100,7 @@ export default function MapCanvas({
   const preview = useRef<L.Rectangle | null>(null);
 
   useEffect(() => {
+    const motion = window.matchMedia(reducedMotion);
     const instance = L.map(surface.current!, {
       crs: L.CRS.EPSG4326,
       attributionControl: false,
@@ -104,12 +112,21 @@ export default function MapCanvas({
       maxZoom: 12,
       scrollWheelZoom: false,
       boxZoom: false,
+      inertia: !motion.matches,
+      zoomAnimation: !motion.matches,
     });
     L.control
       .zoom({ zoomInTitle: "放大地圖", zoomOutTitle: "縮小地圖" })
       .addTo(instance);
     instance.fitBounds(taiwan, { animate: false });
-    const size = new ResizeObserver(() => instance.invalidateSize());
+    const updateMotion = () => {
+      instance.stop();
+      instance.options.inertia = !motion.matches;
+    };
+    motion.addEventListener("change", updateMotion);
+    const size = new ResizeObserver(() =>
+      instance.invalidateSize({ animate: false }),
+    );
     size.observe(surface.current!);
     map.current = instance;
     void loadBasemap().then(
@@ -143,6 +160,7 @@ export default function MapCanvas({
       },
     );
     return () => {
+      motion.removeEventListener("change", updateMotion);
       size.disconnect();
       map.current = null;
       instance.remove();
@@ -198,6 +216,12 @@ export default function MapCanvas({
     return map.current!.mouseEventToLatLng(event.nativeEvent);
   }
 
+  function fit(bounds: L.LatLngBounds) {
+    map.current?.fitBounds(bounds, {
+      animate: window.matchMedia(reducedMotion).matches ? false : undefined,
+    });
+  }
+
   return (
     <>
       <div
@@ -206,6 +230,28 @@ export default function MapCanvas({
         ref={surface}
         role="region"
         aria-label="搜尋範圍地圖"
+        onKeyDown={(event) => {
+          const target = event.target as HTMLElement;
+          if (event.key === " " && target.matches(".leaflet-control-zoom a")) {
+            event.preventDefault();
+            target.click();
+          }
+          if (
+            target !== event.currentTarget ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            !window.matchMedia(reducedMotion).matches
+          )
+            return;
+          const offset = panOffsets[event.key];
+          if (!offset || !map.current) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const step = L.point(offset).multiplyBy(event.shiftKey ? 3 : 1);
+          const next = map.current.project(map.current.getCenter()).add(step);
+          map.current.panTo(map.current.unproject(next), { animate: false });
+        }}
         onPointerDown={(event) => {
           if (
             !drawing ||
@@ -243,10 +289,10 @@ export default function MapCanvas({
         }}
       />
       <div className="map-attribution">
-        <button type="button" onClick={() => map.current?.fitBounds(world)}>
+        <button type="button" onClick={() => fit(world)}>
           世界
         </button>
-        <button type="button" onClick={() => map.current?.fitBounds(taiwan)}>
+        <button type="button" onClick={() => fit(taiwan)}>
           臺灣
         </button>
         <span>
