@@ -240,6 +240,7 @@ class CatalogBundleTests(unittest.TestCase):
         second = _dataset(UUID_2, "two")
         second["title"] = first["title"]
         second.pop("spatial")
+        second.pop("x_min")
         source = self.write_jsonl([first, second])
         info = builder.build_bundle(source, self.output)
         bundle = CatalogBundle.load(
@@ -259,6 +260,33 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertEqual(
             {"provenance": "inferred_region", "codes": ("10004120",)}, inferred
         )
+
+    def test_publisher_box_fallback_and_spatial_quality_flags(self):
+        package = _dataset()
+        package.update(x_min=121.28, x_max=121.31, y_min=24.55, y_max=24.59)
+        package["spatial"] = {"type": "Point", "coordinates": [999, 0]}
+        info = builder.build_bundle(self.write_jsonl([package]), self.output)
+        bundle = CatalogBundle.load(
+            info["bundle_path"],
+            expected_manifest_sha256=info["manifest_sha256"],
+        )
+        metadata = bundle.condition_metadata[UUID_1]
+        self.assertEqual(("invalid_geometry",), metadata["spatial_issues"])
+        extent = metadata["extent"]
+        self.assertEqual("bbox_derived", extent["provenance"])
+        self.assertEqual("Polygon", extent["shape"]["type"])
+        self.assertIn("10004120", extent["codes"])
+
+        package["spatial"] = {"type": "Point", "coordinates": [139, 35]}
+        extent, issues = spatial.catalog_extent(package, ())
+        self.assertEqual("geometry", extent["provenance"])
+        self.assertEqual(["disjoint_bbox"], issues)
+
+        package.pop("spatial")
+        package.update(x_min=-180, x_max=180, y_min=-90, y_max=90)
+        extent, issues = spatial.catalog_extent(package, ())
+        self.assertEqual(spatial.UNKNOWN, extent)
+        self.assertEqual(["invalid_bbox"], issues)
 
     def test_boundary_codes_cover_all_gazetteer_names(self):
         areas, _ = regions._gazetteer()
@@ -289,7 +317,7 @@ class CatalogBundleTests(unittest.TestCase):
         )
         for shape in shapes:
             with self.subTest(shape=shape):
-                source = {**_dataset(), "spatial": shape}
+                source = {**_dataset(), "spatial": shape, "x_min": None}
                 counters = {}
                 _, _, corpus = normalize.normalize_package(source, counters)
                 self.assertEqual({"provenance": "unknown"}, corpus["extent"])
@@ -298,6 +326,7 @@ class CatalogBundleTests(unittest.TestCase):
     def test_invalid_publisher_shape_does_not_use_inferred_region(self):
         source = _dataset()
         source["title"] = "司馬庫斯流量觀測"
+        source.pop("x_min")
         source["spatial"] = {
             "type": "Polygon",
             "coordinates": [[[1, 1], [4, 4], [1, 4], [4, 1], [1, 1]]],

@@ -21,7 +21,7 @@ from urllib.parse import quote
 
 from . import policy
 from search.catalog import formats, regions
-from search.catalog.spatial import dataset_extent
+from search.catalog.spatial import catalog_extent
 from search.catalog import resources as resource_contract
 from search.catalog.policy import InferredLanguage, inferred_region_text
 
@@ -664,12 +664,13 @@ def normalize_package(
 
 
 def _add_extent(package, corpus, counters):
-    extent, invalid = dataset_extent(
-        package.get("spatial"), corpus.get("inferred_regions", ())
+    extent, issues = catalog_extent(
+        package, corpus.get("inferred_regions", ())
     )
     corpus["extent"] = extent
+    corpus["spatial_issues"] = issues
     _increment(counters, "extent_" + extent["provenance"])
-    if invalid:
+    if "invalid_geometry" in issues:
         _increment(counters, "extent_invalid_geometry")
 
 

@@ -364,22 +364,100 @@ def region_codes(regions):
     )
 
 
+def _shaped_extent(provenance, shape, codes):
+    return {
+        "provenance": provenance,
+        "shape": shape,
+        "codes": intersecting_townships(shape) if codes is None else codes,
+    }
+
+
 def dataset_extent(raw_spatial, regions, *, publisher_codes=None):
-    """Return the extent and flag invalid publisher geometry."""
+    """Return the legacy extent and flag invalid publisher geometry."""
     if raw_spatial is not None and raw_spatial != "":
         shape = publisher_shape(raw_spatial)
         if shape is None:
             return UNKNOWN, True
-        return {
-            "provenance": "geometry",
-            "shape": shape,
-            "codes": intersecting_townships(shape)
-            if publisher_codes is None
-            else publisher_codes,
-        }, False
+        return _shaped_extent("geometry", shape, publisher_codes), False
     if codes := region_codes(regions):
         return {"provenance": "inferred_region", "codes": codes}, False
     return UNKNOWN, False
+
+
+def _bbox_coordinates(raw):
+    values = [raw.get(key) for key in ("x_min", "y_min", "x_max", "y_max")]
+    if any(value is None or value == "" for value in values):
+        return None
+    if any(isinstance(value, bool) for value in values):
+        raise ValueError("invalid publisher bbox")
+    west, south, east, north = map(float, values)
+    if (
+        not (-180 <= west <= east <= 180 and -90 <= south <= north <= 90)
+        or (west, south, east, north) in ((0, 0, 0, 0), (-180, -90, 180, 90))
+        or east - west > 180
+    ):
+        raise ValueError("invalid publisher bbox")
+    return west or 0.0, south or 0.0, east or 0.0, north or 0.0
+
+
+def _bbox_shape(box):
+    west, south, east, north = box
+    if west == east and south == north:
+        return {"type": "Point", "coordinates": [west, south]}
+    if west == east or south == north:
+        return {
+            "type": "LineString",
+            "coordinates": [[west, south], [east, north]],
+        }
+    return {
+        "type": "Polygon",
+        "coordinates": [
+            [
+                [west, south],
+                [east, south],
+                [east, north],
+                [west, north],
+                [west, south],
+            ]
+        ],
+    }
+
+
+def _shape_bounds(shape):
+    return _bounds(
+        [
+            point
+            for line, polygon in _parts(shape)
+            for point in (line or polygon[0])
+        ]
+    )
+
+
+def catalog_extent(source, regions, *, shape_codes=None):
+    """Use valid publisher geometry first, with a derived bbox fallback."""
+    raw = source.get("spatial")
+    shape = publisher_shape(raw) if raw is not None and raw != "" else None
+    issues = []
+    if shape is None and raw is not None and raw != "":
+        issues.append("invalid_geometry")
+    try:
+        box = _bbox_coordinates(source)
+    except (ValueError, TypeError, OverflowError):
+        issues.append("invalid_bbox")
+        box = None
+
+    if shape is not None:
+        if box is not None and not _boxes_overlap(
+            box, _shape_bounds(shape), tolerance=0.001
+        ):
+            issues.append("disjoint_bbox")
+        return _shaped_extent("geometry", shape, shape_codes), issues
+    if box is not None:
+        extent = _shaped_extent("bbox_derived", _bbox_shape(box), shape_codes)
+        return extent, issues
+    if "invalid_geometry" not in issues and (codes := region_codes(regions)):
+        return {"provenance": "inferred_region", "codes": codes}, issues
+    return UNKNOWN, issues
 
 
 @lru_cache(maxsize=1)
