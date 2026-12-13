@@ -124,15 +124,18 @@ class RuntimeModelPolicyTests(unittest.TestCase):
         resolve.assert_not_called()
 
     def test_production_scope_worker_explicitly_requests_residency(self):
-        with patch("search.api.worker.ModelTransport") as transport:
-            with patch(
-                "search.api.worker.OllamaScopeClassifier"
-            ) as classifier:
-                classifier.return_value.classify.return_value = "search"
-                self.assertEqual(
-                    run("scope", {"query": "降雨"}, None),
-                    {"decision": "search"},
-                )
+        with (
+            patch("search.api.worker.ModelTransport") as transport,
+            patch("search.api.worker.public_keys", return_value={}),
+            patch("search.api.worker.OllamaScopeClassifier") as classifier,
+        ):
+            classifier.return_value.assess.return_value = {
+                "decision": "search"
+            }
+            self.assertEqual(
+                run("scope", {"query": "降雨"}, None),
+                {"decision": "search"},
+            )
         transport.assert_called_once_with("scope", keep_alive=-1)
 
     def test_planner_requests_residency_and_keeps_default_adapters(

@@ -9,6 +9,7 @@ from search.catalog.codec import _json_wire_copy
 from search.catalog import embedding, spatial
 from search.catalog.errors import UnsafeQuery
 from search.catalog.index_name import CATALOG_INDEX_PREFIX, valid_catalog_index
+from search.api.shared.identifiers import MAX_PUBLIC_KEYS
 from search.catalog.query import MAX_ALTERNATES, normalize_query
 from search.catalog.resources import validate_resource_context
 
@@ -29,6 +30,7 @@ from .results import (
     MAX_RETRIEVED,
     METADATA_FIELDS,
     RANKING,
+    SEARCHERS,
     ValidatedSearch,
 )
 from .query import catalog_filter, retrieval_query
@@ -108,6 +110,7 @@ class IndexClient:
     area_ids = None
     area_filter = None
     map_area = False
+    exact_urls = ()
 
     def __init__(self, bundle, withdrawn):
         self.bundle = bundle
@@ -270,7 +273,10 @@ class IndexClient:
             format_urls=self.format_urls,
             area_filter=self.area_filter,
             in_area_only=in_area_only,
-            unknown_area_only=self.map_area and not in_area_only,
+            unknown_area_only=(
+                self.map_area and not in_area_only and branch != "exact"
+            ),
+            exact_urls=self.exact_urls,
             withdrawn_ids=withdrawn if direct else (),
             withdrawn_urls=() if direct else withdrawn,
         )
@@ -295,6 +301,13 @@ class IndexClient:
         )
         if in_area_only and any(key not in self.area_ids for key, _ in hits):
             raise ValueError("in-area hits disagree with the sealed catalog")
+        if branch == "exact":
+            if any(
+                self.by_id[key]["url"] not in self.exact_urls
+                for key, _ in hits
+            ):
+                raise ValueError("exact hits disagree with the verified keys")
+            return hits
         if (
             self.map_area
             and not in_area_only
@@ -304,6 +317,9 @@ class IndexClient:
                 "unknown-area hits disagree with the sealed catalog"
             )
         return hits
+
+    def exact_recall(self, query, conditions):
+        return self._recall(query, conditions, "exact", None)
 
 
 def place_state(identifier, metadata, area_ids):
@@ -458,6 +474,17 @@ def _supplemental_format_urls(settings):
     return result
 
 
+def _exact_urls(client, value):
+    if type(value) is not list or len(value) > MAX_PUBLIC_KEYS:
+        raise ValueError("invalid exact recall IDs")
+    ids = withdrawn_ids(value)
+    if not ids <= client.by_id.keys():
+        raise ValueError("exact recall IDs disagree with the sealed catalog")
+    return tuple(
+        sorted(client.by_id[key]["url"] for key in ids - client.withdrawn)
+    )
+
+
 @lru_cache(maxsize=32)
 def area_filter(key):
     if is_area_preference(key) or key.startswith("county:"):
@@ -538,11 +565,8 @@ def _result_rows(fused, branches, documents, conditions, display_metadata):
             rank_fusion_score=hit.score,
             searchers=[
                 label
-                for branch, label in (
-                    ("lexical", "opensearch-bm25"),
-                    ("vector", "opensearch-knn"),
-                )
-                if hit.id in branches[branch]
+                for branch, label in SEARCHERS.items()
+                if hit.id in branches.get(branch, ())
             ],
         )
         yield row
@@ -555,7 +579,10 @@ def search(payload, settings):
     translation, that both branches also search with (see
     RetrievalEngine.retrieve_candidates).
     """
-    if type(payload) is not dict or set(payload) - {"alternates"} != {
+    if type(payload) is not dict or set(payload) - {
+        "alternates",
+        "exact_ids",
+    } != {
         "query",
         "top_k",
         "conditions",
@@ -578,6 +605,8 @@ def search(payload, settings):
     _, include, exclude = checked.get("formats", (None, (), ()))
     added = set(ADDED_FORMATS).intersection((*include, *exclude))
     client = IndexClient(bundle, withdrawn)
+    if "exact_ids" in payload:
+        client.exact_urls = _exact_urls(client, payload["exact_ids"])
     if place := checked.get("place"):
         client.area_filter = area_filter(place)
         client.map_area = is_map_area(place)

@@ -25,6 +25,11 @@ from .metadata import (
 
 TOP_K = 5
 RANKING = "opensearch-haystack-rrf"
+SEARCHERS = {
+    "lexical": "opensearch-bm25",
+    "vector": "opensearch-knn",
+    "exact": "opensearch-exact",
+}
 # The most candidates one search retrieves for ranking: twice the cards it
 # can return, so the hits of both index branches can reach the reranker.
 MAX_RETRIEVED = 2 * MAX_TOP_K
@@ -196,7 +201,7 @@ def validate_result(row: Any) -> dict[str, Any]:
 
     for field in ("tags", "groups", "resource_formats", "searchers"):
         items = row.get(field)
-        maximum_items = _RESULT_ARRAY_LIMITS.get(field, 2)
+        maximum_items = _RESULT_ARRAY_LIMITS.get(field, len(SEARCHERS))
         if (
             type(items) is not list
             or len(items) > maximum_items
@@ -204,12 +209,10 @@ def validate_result(row: Any) -> dict[str, Any]:
             or len(items) != len(set(items))
         ):
             raise ResultError("invalid retrieval result array")
-    provenance = (
-        ["opensearch-bm25"],
-        ["opensearch-knn"],
-        ["opensearch-bm25", "opensearch-knn"],
-    )
-    if row["searchers"] not in provenance:
+    searchers = row["searchers"]
+    if not searchers or searchers != [
+        label for label in SEARCHERS.values() if label in searchers
+    ]:
         raise ResultError("invalid retrieval provenance")
 
     if not all(

@@ -3,6 +3,7 @@
 import json
 import time
 
+from search.api.shared.identifiers import verified_public_keys
 from search.scope import OllamaScopeClassifier
 from search.model_policy import (
     OLLAMA_BASE_URL,
@@ -32,7 +33,7 @@ from .shared.backend import (
     LocalBackend,
     current_deadline,
 )
-from .shared.catalog import sealed_bundle
+from .shared.catalog import public_keys, sealed_bundle, withdrawals
 from .shared.stages import current_trace, MAX_MODEL_CALLS
 from search.transport.http import HTTPRequest, UrllibTransport
 
@@ -76,14 +77,7 @@ def run(operation, payload, settings):
             value["_reranker_digests"] = digests
         return value
     if operation == "scope":
-        return {
-            "decision": OllamaScopeClassifier(
-                transport=ModelTransport("scope", keep_alive=-1)
-            ).classify(
-                payload["query"],
-                initial_turn=payload.get("initial_turn") is True,
-            )
-        }
+        return _scope(payload, settings)
     if operation == "retrieve":
         from .retrieval.index import search
 
@@ -91,6 +85,24 @@ def run(operation, payload, settings):
     if operation == "ready":
         return _ready(settings)
     raise ValueError("unknown worker operation")
+
+
+def _scope(payload, settings):
+    query = payload["query"]
+    literal = payload.get("literal_query", query)
+    if not query.endswith(literal):
+        raise ValueError("scope evidence must come from the scoped text")
+    keys = verified_public_keys(public_keys(settings), literal, ())
+    if keys:
+        withdrawn = withdrawals(settings).ids
+        keys = tuple(key for key in keys if key.dataset_id not in withdrawn)
+    return OllamaScopeClassifier(
+        transport=ModelTransport("scope", keep_alive=-1)
+    ).assess(
+        query,
+        initial_turn=payload.get("initial_turn") is True,
+        public_keys=keys,
+    )
 
 
 def _rerank_reply(response, url):

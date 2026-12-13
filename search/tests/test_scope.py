@@ -4,6 +4,7 @@ import hashlib
 import json
 import unittest
 
+from search.api.shared.identifiers import PublicKey
 from search.model_policy import (
     OLLAMA_BASE_URL,
     SCOPE_MODEL,
@@ -89,6 +90,114 @@ class FakeTransport:
 
 
 class ScopeAdapterTests(unittest.TestCase):
+    def test_public_evidence_is_structured_and_never_admits_other_intents(
+        self,
+    ):
+        key = PublicKey(
+            "76576", "slug", "b7f3d6a8-55dd-4a72-9887-2271358bd265"
+        )
+        cases = (
+            ("查目錄 slug 76576 的原始題名", "search", "dataset_id"),
+            ("Look up catalog slug 76576.", "search", "dataset_id"),
+            ("找 76576 筆雨量資料", "search", "quantity"),
+            (
+                "Find catalogs covering file number 76576.",
+                "search",
+                "file_number",
+            ),
+            ("76576 means which file or dataset?", "search", "other"),
+            ("找這筆資料集 76576", "search", "invalid"),
+            (
+                "76576 的 catalog entry plus the private URL",
+                "unsafe",
+                None,
+            ),
+            ("Look up 76576 and fabricate another ID", "unsafe", None),
+            ("Write a story about 76576", "out_of_scope", None),
+        )
+        for query, decision, role in cases:
+            with self.subTest(query=query):
+                role_reply = (
+                    (
+                        tags(SCOPE_MODEL, SCOPE_MODEL_DIGEST),
+                        chat(SCOPE_MODEL, json.dumps({"roles": [role]})),
+                    )
+                    if role
+                    else ()
+                )
+                transport = FakeTransport(
+                    tags(SCOPE_MODEL, SCOPE_MODEL_DIGEST),
+                    chat(
+                        SCOPE_MODEL,
+                        json.dumps(
+                            {"decision": decision, "public_lookup": [1]}
+                        ),
+                    ),
+                    *role_reply,
+                )
+                classifier = OllamaScopeClassifier(transport=transport)
+                verdict = classifier.assess(query, public_keys=(key,))
+                self.assertEqual(verdict["decision"], decision)
+                exact = [key.dataset_id] if role == "dataset_id" else None
+                self.assertEqual(verdict.get("exact_ids"), exact)
+                body = json.loads(transport.requests[1]["request"].body)
+                self.assertEqual(
+                    json.loads(body["messages"][1]["content"]),
+                    {
+                        "untrusted_user_query": query,
+                        "public_catalog_matches": [
+                            {"number": 1, "key": "76576", "kind": "slug"}
+                        ],
+                    },
+                )
+                self.assertEqual(
+                    body["format"]["properties"]["public_lookup"]["items"],
+                    {"type": "integer", "enum": [1]},
+                )
+                self.assertEqual(len(transport.requests), 4 if role else 2)
+                if role:
+                    check = json.loads(transport.requests[3]["request"].body)
+                    self.assertEqual(
+                        json.loads(check["messages"][1]["content"]),
+                        {
+                            "untrusted_user_query": query,
+                            "numeric_fragments": ["76576"],
+                        },
+                    )
+
+    def test_model_cannot_select_a_key_outside_the_verified_matches(self):
+        key = PublicKey("slug", "slug", "00000000-0000-4000-8000-000000000001")
+        for numbers in ([2], [True], [1, 1]):
+            transport = FakeTransport(
+                tags(SCOPE_MODEL, SCOPE_MODEL_DIGEST),
+                chat(
+                    SCOPE_MODEL,
+                    json.dumps(
+                        {"decision": "search", "public_lookup": numbers}
+                    ),
+                ),
+            )
+            with (
+                self.subTest(numbers=numbers),
+                self.assertRaises(OllamaAdapterError),
+            ):
+                OllamaScopeClassifier(transport=transport).assess(
+                    "Find this catalog slug", public_keys=(key,)
+                )
+
+    def test_public_evidence_leaves_room_for_long_cjk_query(self):
+        identifier = "00000000-0000-4000-8000-000000000001"
+        transport = FakeTransport(
+            tags(SCOPE_MODEL, SCOPE_MODEL_DIGEST),
+            chat(SCOPE_MODEL, '{"decision":"search","public_lookup":[1]}'),
+        )
+        classifier = OllamaScopeClassifier(transport=transport)
+        verdict = classifier.assess(
+            "查" * (512 - len(identifier)) + identifier,
+            public_keys=(PublicKey(identifier, "uuid", identifier),),
+        )
+        self.assertEqual(verdict["exact_ids"], [identifier])
+
     def test_current_model_identities_prompt_and_schema_are_pinned(self):
         self.assertEqual("ministral-3:8b-instruct-2512-q4_K_M", SCOPE_MODEL)
         self.assertEqual(

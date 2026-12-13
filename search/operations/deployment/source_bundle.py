@@ -136,8 +136,8 @@ API = (
     | _paths(
         "search/api/shared/",
         "__init__.py admission.py backend.py catalog.py config.py dates.py "
-        "middleware.py model_slots.py model_transport.py peers.py "
-        "readiness.py schemas.py stages.py stage_contract.py",
+        "identifiers.py middleware.py model_slots.py model_transport.py "
+        "peers.py readiness.py schemas.py stages.py stage_contract.py",
     )
 )
 PLANNING = _paths(

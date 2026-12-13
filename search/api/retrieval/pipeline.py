@@ -60,7 +60,9 @@ def _retrieve_with_embedding(client, queries, conditions, top_k, deadline):
         LOGGER.warning("retrieval_degraded stage=vector fallback=keyword")
         if (trace := current_trace.get()) is not None:
             trace.recall_failed("vector")
-    fused, found = _fuse_recall(client, queries, lexical, vector_hits, top_k)
+    fused, found = _fuse_recall(
+        client, queries, conditions, lexical, vector_hits, top_k
+    )
     return fused, found, vector_hits is None
 
 
@@ -157,26 +159,29 @@ def _retrieve_hits(client, query, conditions, branch, vector, form, count):
     return hits
 
 
-def _fuse(rankings, top_k, area_ids, *, reserve_unknown=False):
+def _fuse(rankings, top_k, area_ids, *, reserve_unknown=False, exact_ids=()):
+    preserve = area_ids or exact_ids
     fusion = DocumentJoiner(
-        join_mode="reciprocal_rank_fusion", top_k=None if area_ids else top_k
+        join_mode="reciprocal_rank_fusion", top_k=None if preserve else top_k
     )
     ranked = fusion.run(documents=rankings)["documents"]
-    if not area_ids:
+    if not preserve:
         return ranked
 
-    reserve = min(10, ceil(top_k / 4))
-    in_area = [hit.id for hit in ranked if hit.id in area_ids]
-    reserved = set(in_area[:reserve])
-    if reserve_unknown and top_k > 1:
-        unknown = [hit.id for hit in ranked if hit.id not in area_ids]
-        reserved.update(unknown[: max(1, reserve)])
+    reserved = set([hit.id for hit in ranked if hit.id in exact_ids][:top_k])
+    if area_ids:
+        reserve = min(10, ceil(top_k / 4))
+        inside = [hit.id for hit in ranked if hit.id in area_ids]
+        reserved.update(inside[: min(reserve, top_k - len(reserved))])
+        if reserve_unknown and top_k > 1:
+            outside = [hit.id for hit in ranked if hit.id not in area_ids]
+            reserved.update(outside[: min(reserve, top_k - len(reserved))])
     remaining = [hit.id for hit in ranked if hit.id not in reserved]
     selected = reserved.union(remaining[: top_k - len(reserved)])
     return [hit for hit in ranked if hit.id in selected]
 
 
-def _fuse_recall(client, queries, lexical, vector, top_k):
+def _fuse_recall(client, queries, conditions, lexical, vector, top_k):
     # Keep the same tie order when both branches succeed. Failed vector
     # recall contributes no partial rankings, including earlier query forms.
     rankings, found = [], {branch: [] for branch in BRANCHES}
@@ -192,12 +197,23 @@ def _fuse_recall(client, queries, lexical, vector, top_k):
                     for identifier, score in hits
                 ]
             )
+    if getattr(client, "exact_urls", ()):
+        exact = client.exact_recall(queries[0], conditions)
+        if exact:
+            found["exact"] = [identifier for identifier, _ in exact]
+            rankings.append(
+                [
+                    Document(id=identifier, score=score)
+                    for identifier, score in exact
+                ]
+            )
     with observe_stage("rrf"):
         fused = _fuse(
             rankings,
             top_k,
             getattr(client, "area_ids", None),
             reserve_unknown=getattr(client, "map_area", False),
+            exact_ids=found.get("exact", ()),
         )
     trace = current_trace.get()
     if trace is not None:
@@ -210,6 +226,7 @@ def retrieve(client, queries, conditions, vectors, top_k):
     return _fuse_recall(
         client,
         queries,
+        conditions,
         _lexical_recall(client, queries, conditions),
         _vector_recall(client, queries, conditions, vectors),
         top_k,

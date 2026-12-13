@@ -95,7 +95,8 @@ class TurnStages(StrictModel):
     )
     bm25: list[Recall] = Field(max_length=4)
     vector: list[Recall] = Field(max_length=4)
-    index_filter: dict[DatasetID, ConditionState] = Field(max_length=160)
+    # Four forms per lexical and vector branch, plus three exact lookups.
+    index_filter: dict[DatasetID, ConditionState] = Field(max_length=163)
     rrf: list[Candidate] = Field(max_length=40)
     conditions: list[ConditionCheck] = Field(max_length=40)
     rerank: list[Candidate] = Field(max_length=40)

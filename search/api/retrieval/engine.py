@@ -513,14 +513,19 @@ def _exact_slug(query, slug):
     ) or _bounded_identifier(query, "/dataset/" + slug)
 
 
-def _exact_candidate(rows, query):
+def _exact_identifier(row, query, exact_ids):
+    if exact_ids is not None:
+        return row["dataset_id"] in exact_ids
+    return _bounded_identifier(query, row["dataset_id"]) or _exact_slug(
+        query, _literal(row["name"])
+    )
+
+
+def _exact_candidate(rows, query, exact_ids):
     matches = []
     for row in rows:
-        slug = _literal(row["name"])
-        if (
-            _bounded_identifier(query, row["dataset_id"])
-            or _exact_slug(query, slug)
-            or _exact_title(query, _literal(row["title"]))
+        if _exact_identifier(row, query, exact_ids) or _exact_title(
+            query, _literal(row["title"])
         ):
             matches.append(row["dataset_id"])
     return matches[0] if len(matches) == 1 else None
@@ -560,12 +565,12 @@ def _verified_subject(request, result, first, rows, literal_query):
     return matches == [identifier]
 
 
-def _guard_ranked_first(request, result, rows, literal_query):
+def _guard_ranked_first(request, result, rows, literal_query, exact_ids):
     if result["rerank_status"] != "applied" or not rows:
         return
     query = _literal(request.query)
     literal = _literal(literal_query) if literal_query else None
-    pinned = _exact_candidate(rows, literal or query)
+    pinned = _exact_candidate(rows, literal or query, exact_ids)
     if pinned and not _verified_conditions(result, pinned):
         pinned = None
     relevant = result.get("_relevant")
@@ -701,7 +706,9 @@ class RetrievalEngine:
             return limit
         return 2 * limit
 
-    async def retrieve_candidates(self, request, result, call, excluded):
+    async def retrieve_candidates(
+        self, request, result, call, excluded, *, exact_ids=()
+    ):
         """Retrieve candidates that exclude withdrawn datasets at recall.
 
         Both index branches exclude the current withdrawal list, so
@@ -723,6 +730,8 @@ class RetrievalEngine:
         if alternates:
             # Omitted otherwise: a search without them sends what it did.
             payload["alternates"] = alternates
+        if exact_ids:
+            payload["exact_ids"] = list(exact_ids)
         envelope = await call("retrieve", payload, RETRIEVAL_TIMEOUT_S)
         found = ValidatedSearch.from_report(
             request.query,
@@ -1061,6 +1070,7 @@ class RetrievalEngine:
         literal_query=None,
         exclude_version=None,
         omit_dataset=None,
+        exact_ids=None,
     ):
         """Retrieve, check and rank candidates for verified conditions.
 
@@ -1138,7 +1148,7 @@ class RetrievalEngine:
                 with observe_stage("retrieval"):
                     excluded = {omit_dataset} if omit_dataset else set()
                     found = await self.retrieve_candidates(
-                        request, result, call, excluded
+                        request, result, call, excluded, exact_ids=exact_ids
                     )
                     checked = withdrawals(self.settings)
                     found = without_withdrawn(found, checked.ids | excluded)
@@ -1176,7 +1186,9 @@ class RetrievalEngine:
         except EligibilityError:
             eligibility_unavailable(result)
             return finish()
-        _guard_ranked_first(request, result, found.rows, literal_query)
+        _guard_ranked_first(
+            request, result, found.rows, literal_query, exact_ids
+        )
         found = self.kept_candidates(request, result, found)
         self.render_cards(
             request, result, found, keep_pin=literal_query is not None

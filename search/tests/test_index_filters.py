@@ -31,6 +31,24 @@ from search.tests.fixtures import (
 
 
 class IndexFilterTests(unittest.TestCase):
+    def test_exact_urls_use_the_same_public_and_condition_filters(self):
+        url = "https://data.depositar.io/dataset/76576"
+        conditions = {"formats": formats(["CSV"])}
+        options = {
+            "query": "river surveys",
+            "conditions": conditions,
+            "bundle_id": "a" * 64,
+            "withdrawn_urls": ["https://data.depositar.io/dataset/blocked"],
+        }
+        lexical = compiler.retrieval_query(branch="lexical", **options)[
+            "query"
+        ]
+        exact = compiler.retrieval_query(
+            branch="exact", exact_urls=[url], **options
+        )["query"]
+        self.assertEqual(lexical["bool"]["filter"], exact["bool"]["filter"])
+        self.assertEqual(exact["bool"]["must"], [{"terms": {"url": [url]}}])
+
     def test_mapping_and_projection_are_explicit_and_do_not_mutate(self):
         source = condition_document("2020", "2024-02", formats=["csv", "PDF"])
         before = deepcopy(source)

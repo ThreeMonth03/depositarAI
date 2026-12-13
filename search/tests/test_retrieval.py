@@ -383,6 +383,20 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 if expected == IDS[2]:
                     self.assertEqual([-18.0, 2.0], search.rerank_scores)
 
+    async def test_count_matching_a_slug_does_not_pin_an_ordinary_result(self):
+        query = "Find 76576 rainfall measurements"
+        self.backend.retrieval = report(query, count=2)
+        self.backend.retrieval["results"][1].update(
+            name="76576", url="https://data.depositar.io/dataset/76576"
+        )
+        self.backend.rerank = rank_scores([2.0, -15.0])
+        value = await self.engine.search(
+            RetrievalRequest(query=query, top_k=2), "test", exact_ids=()
+        )
+        search = RetrievalResponse.model_validate(value)
+        self.assertEqual(search.cards[0].dataset_id, IDS[0])
+        self.assertEqual(search.relevant_count, 1)
+
     async def test_first_band_uses_verified_subject_and_coverage(self):
         subject = "台灣海龜目擊紀錄"
         title = "海洋生物調查 - 台灣海龜目擊紀錄"

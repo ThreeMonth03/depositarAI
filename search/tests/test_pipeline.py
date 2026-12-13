@@ -17,6 +17,64 @@ from search.api.retrieval.pipeline import retrieve, retrieve_with_embedding
 
 
 class PipelineTests(unittest.TestCase):
+    def test_exact_only_hit_reaches_reranking_in_fused_order(self):
+        # Both ordinary branches agree on every hit, so an exact-only record
+        # would fall past the candidate cutoff even with its own RRF vote.
+        normal = [("first", 4.0), ("second", 3.0), ("third", 2.0)]
+        conditions = {"time": {"start": "2024", "end": "2024"}}
+
+        class Client:
+            exact_urls = ("https://data.depositar.io/dataset/76576",)
+
+            def retrieve(self, query, checked, branch, vector):
+                return normal
+
+            def exact_recall(self, query, checked):
+                self.exact_request = (query, checked)
+                return [("76576", 1.0)]
+
+        client = Client()
+        rows, found = retrieve(
+            client, ["rephrased topic"], conditions, [[1.0]], 2
+        )
+        self.assertEqual(client.exact_request, ("rephrased topic", conditions))
+        self.assertEqual(found["exact"], ["76576"])
+        self.assertEqual([row.id for row in rows], ["first", "76576"])
+        self.assertGreater(rows[0].score, rows[1].score)
+
+        client.exact_urls = ()
+        rows, found = retrieve(
+            client, ["rephrased topic"], conditions, [[1.0]], 2
+        )
+        self.assertNotIn("exact", found)
+        self.assertEqual([row.id for row in rows], ["first", "second"])
+
+    def test_verified_exact_recall_survives_query_embedding_failure(self):
+        conditions = {"time": {"start": "2024", "end": "2024"}}
+
+        class Client:
+            exact_urls = ("https://data.depositar.io/dataset/76576",)
+
+            def embed(self, queries):
+                raise BackendFailure("embedding unavailable")
+
+            def retrieve(self, query, checked, branch, vector):
+                return [("keyword", 2.0), ("another-keyword", 1.0)]
+
+            def exact_recall(self, query, checked):
+                self.exact_request = (query, checked)
+                return [("76576", 1.0)]
+
+        client = Client()
+        rows, found, fallback = retrieve_with_embedding(
+            client, ["rephrased topic"], conditions, 2
+        )
+        self.assertTrue(fallback)
+        self.assertEqual(client.exact_request, ("rephrased topic", conditions))
+        self.assertEqual(found["exact"], ["76576"])
+        self.assertEqual(found["vector"], [])
+        self.assertEqual([row.id for row in rows], ["keyword", "76576"])
+
     def test_trace_keeps_each_form_and_its_actual_fusion_without_extra_calls(
         self,
     ):
