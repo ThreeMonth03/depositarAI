@@ -1,0 +1,323 @@
+discovery.kubernetes "product" {
+  role = "pod"
+
+  namespaces {
+    names = [sys.env("POD_NAMESPACE")]
+  }
+
+  selectors {
+    role = "pod"
+    label = __PRODUCT_SELECTOR__
+  }
+}
+
+discovery.relabel "containers" {
+  targets = discovery.kubernetes.product.targets
+
+  rule {
+    source_labels = ["__meta_kubernetes_pod_container_name"]
+    regex = "web|conversation-api|public-edge|public-entry"
+    action = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_kubernetes_pod_container_name"]
+    target_label = "job"
+  }
+
+  rule {
+    source_labels = ["__meta_kubernetes_pod_name"]
+    target_label = "pod"
+  }
+}
+
+loki.source.kubernetes "product" {
+  targets = discovery.relabel.containers.output
+  forward_to = [
+    loki.process.qa.receiver,
+    loki.process.access.receiver,
+    loki.process.quality_metrics.receiver,
+  ]
+}
+
+loki.process "qa" {
+  forward_to = [loki.write.qa.receiver]
+
+  stage.match {
+    selector = "{job=~\".+\",job!~\"web|conversation-api\"}"
+    action = "drop"
+  }
+
+  stage.json {
+    expressions = {
+      event = "event",
+      schema = "schema_version",
+    }
+  }
+
+  stage.labels {
+    values = { event = "event", schema = "schema" }
+  }
+
+  stage.match {
+    selector = "{job=~\"web|conversation-api\",schema!=\"1\"}"
+    action = "drop"
+  }
+
+  stage.match {
+    selector = "{job=~\"web|conversation-api\",event!~\"turn|feedback|result_click\"}"
+    action = "drop"
+  }
+
+  stage.label_keep {
+    values = ["job", "pod", "event"]
+  }
+}
+
+loki.process "access" {
+  forward_to = [loki.write.access.receiver]
+
+  stage.match {
+    selector = "{job=~\".+\",job!~\"public-edge|public-entry\"}"
+    action = "drop"
+  }
+
+  stage.json {
+    expressions = {
+      event = "event",
+      ip = "client_ip",
+      route = "route",
+    }
+  }
+
+  stage.labels {
+    values = { event = "event", route = "route" }
+  }
+
+  // The first-hop edge's optional traffic record gives one country
+  // observation per kept request, including sampled limit decisions.
+  stage.match {
+    selector = "{job=\"public-edge\",event=\"edge_traffic\",route!=\"health\"}"
+
+    stage.geoip {
+      db = "/geoip/country.mmdb"
+      db_type = "country"
+      source = "ip"
+    }
+
+    stage.template {
+      source = "geoip_country_code"
+      template = "{{ if regexMatch \"^[A-Z]{2}$\" (default \"\" .Value) }}{{ .Value }}{{ else }}ZZ{{ end }}"
+    }
+
+    stage.labels {
+      values = { country = "geoip_country_code" }
+    }
+
+    stage.label_keep {
+      values = ["job", "event", "country"]
+    }
+
+    stage.metrics {
+      metric.counter {
+        name = "country_requests_total"
+        prefix = "depositar_"
+        description = "Public-edge request observations by country"
+        match_all = true
+        action = "inc"
+        max_idle_duration = "24h"
+      }
+    }
+  }
+
+  stage.match {
+    selector = "{job=\"public-edge\",event!~\"edge_traffic|abuse_block_started\"}"
+    action = "drop"
+  }
+
+  stage.match {
+    selector = "{job=\"public-entry\",event!~\"quota|rate_limit|challenge_failed|upstream_503|unavailable\"}"
+    action = "drop"
+  }
+
+  stage.match {
+    selector = "{job=\"public-edge\",route=\"health\"}"
+    action = "drop"
+  }
+
+  stage.label_keep {
+    values = ["job", "event", "country"]
+  }
+}
+
+loki.process "quality_metrics" {
+  forward_to = []
+
+  stage.match {
+    selector = "{job=~\".+\",job!~\"web|conversation-api\"}"
+    action = "drop"
+  }
+
+  stage.json {
+    expressions = {
+      event = "event",
+      schema = "schema_version",
+      source = "source",
+      input_kind = "input_kind",
+      status = "status",
+      reason = "reason || ''",
+      scope = "scope_outcome || ''",
+      map_area = "applied_conditions.place",
+      version = "turn_version",
+      relevant_count = "relevant_count == null && 'missing' || to_string(relevant_count)",
+      result_count = "length(dataset_ids || `[]`)",
+      duration_ms = "duration_ms",
+      dropped = "app_events_dropped_total",
+      action = "action",
+    }
+  }
+
+  stage.labels {
+    values = { event = "event", source = "source", schema = "schema" }
+  }
+
+  stage.match {
+    selector = "{job=~\"web|conversation-api\",schema!=\"1\"}"
+    action = "drop"
+  }
+
+  stage.match {
+    selector = "{job=~\"web|conversation-api\",source=~\"api|bff\",event=\"app_event_drops\"}"
+
+    stage.label_keep {
+      values = ["job", "pod", "source"]
+    }
+
+    stage.metrics {
+      metric.gauge {
+        name = "app_events_dropped"
+        prefix = "depositar_"
+        description = "Latest cumulative event drops since producer start"
+        source = "dropped"
+        action = "set"
+        max_idle_duration = "24h"
+      }
+    }
+  }
+
+  stage.match {
+    selector = "{job=\"web\",source=\"bff\",event=\"turn\"}"
+
+    stage.template {
+      source = "outcome"
+      template = "{{ if regexMatch \"^(ok|rejected|clarification_required|degraded|unavailable|cancelled|error)$\" .status }}{{ .status }}{{ else }}other{{ end }}"
+    }
+
+    stage.template {
+      source = "refusal"
+      template = "{{ if and (eq .outcome \"rejected\") (regexMatch \"^(unsafe|off_topic)$\" .reason) }}{{ .reason }}{{ else if eq .outcome \"rejected\" }}other{{ else }}none{{ end }}"
+    }
+
+    stage.template {
+      source = "quality"
+      template = "{{ if ne .scope \"search\" }}na{{ else if eq (int .result_count) 0 }}zero{{ else if and (ne .relevant_count \"missing\") (eq (int .relevant_count) 0) }}weak_only{{ else }}results{{ end }}"
+    }
+
+    stage.template {
+      source = "follow_up"
+      template = "{{ if and (eq .input_kind \"text\") (gt (int .version) 1) }}yes{{ else }}no{{ end }}"
+    }
+
+    stage.template {
+      source = "map_use"
+      template = "{{ if .map_area }}yes{{ else }}no{{ end }}"
+    }
+
+    stage.template {
+      source = "duration"
+      template = "{{ divf .duration_ms 1000 }}"
+    }
+
+    stage.labels {
+      values = {
+        outcome = "outcome",
+        refusal = "refusal",
+        quality = "quality",
+        follow_up = "follow_up",
+        map_use = "map_use",
+      }
+    }
+
+    stage.label_keep {
+      values = ["outcome", "refusal", "quality", "follow_up", "map_use"]
+    }
+
+    stage.metrics {
+      metric.counter {
+        name = "turns_total"
+        prefix = "depositar_"
+        description = "Public BFF turn outcomes by bounded dimensions"
+        match_all = true
+        action = "inc"
+        max_idle_duration = "24h"
+      }
+    }
+
+    stage.label_keep {
+      values = ["outcome"]
+    }
+
+    stage.metrics {
+      metric.histogram {
+        name = "turn_duration_seconds"
+        prefix = "depositar_"
+        description = "BFF turn duration"
+        source = "duration"
+        buckets = [0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 40, 60, 90, 130]
+        max_idle_duration = "24h"
+      }
+    }
+  }
+
+  stage.match {
+    selector = "{job=\"web\",source=\"bff\",event=~\"feedback|result_click\"}"
+
+    stage.labels {
+      values = { action = "action" }
+    }
+
+    stage.match {
+      selector = "{event=~\"feedback|result_click\",action!~\"helpful|not_helpful|not_relevant|result_click\"}"
+      action = "drop"
+    }
+
+    stage.label_keep {
+      values = ["action"]
+    }
+
+    stage.metrics {
+      metric.counter {
+        name = "interactions_total"
+        prefix = "depositar_"
+        description = "Feedback and result clicks"
+        match_all = true
+        action = "inc"
+        max_idle_duration = "24h"
+      }
+    }
+  }
+}
+
+loki.write "qa" {
+  endpoint {
+    url = "http://__OBS_NAME__-qa:3100/loki/api/v1/push"
+    max_backoff_retries = 4
+  }
+}
+
+loki.write "access" {
+  endpoint {
+    url = "http://__OBS_NAME__-access:3100/loki/api/v1/push"
+    max_backoff_retries = 4
+  }
+}

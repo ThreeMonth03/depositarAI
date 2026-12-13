@@ -1,0 +1,39 @@
+name: Observability offline
+
+on:
+  pull_request:
+    paths:
+      - 'deploy/charts/observability/**'
+      - 'tests/unit/deployment/observability/**'
+      - '.github/workflows/observability-offline.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  observability-offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the workflow source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Prepare verified schema validator
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download v0.7.0 -R yannh/kubeconform \
+            -p kubeconform-linux-amd64.tar.gz -D "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          printf '%s  %s\n' c31518ddd122663b3f3aa874cfe8178cb0988de944f29c74a0b9260920d115d3 \
+            kubeconform-linux-amd64.tar.gz | sha256sum -c -
+          tar -xzf kubeconform-linux-amd64.tar.gz kubeconform
+      - name: Validate with networking disabled
+        run: |
+          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" -- \
+            env "PATH=$RUNNER_TEMP:$PATH" nice -n 19 /usr/bin/python3 -B \
+            -m unittest -v tests.unit.deployment.observability.test_chart
