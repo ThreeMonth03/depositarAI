@@ -22,15 +22,15 @@ ADD --checksum=sha256:8149d9897ab504f7a3f3797d552cd8925ef58149b4de3fb470eb46d747
 ADD --checksum=sha256:b9a838291978069086efbcd1f62b81b9e4a6016e61dd2c68104ee9f4c2ff997b \
     https://repo.maven.apache.org/maven2/org/apache/pdfbox/pdfbox-io/3.0.7/pdfbox-io-3.0.7.jar /lib-jars/pdfbox-io-3.0.7.jar
 # PDFBox links these classes even when it rejects a certificate-encrypted PDF.
-ADD --checksum=sha256:64d6c5a6121fcd927152dd182cbed39afe0fda641a970d9bcc0c9cb1858b2731 \
-    https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk18on/1.84/bcprov-jdk18on-1.84.jar /lib-jars/bcprov-jdk18on-1.84.jar
-ADD --checksum=sha256:c87f16ed9e5ec61bc94151e9f3646ac44e50cd448121ce84367fa4b7ec7ec1bb \
-    https://repo.maven.apache.org/maven2/org/bouncycastle/bcpkix-jdk18on/1.84/bcpkix-jdk18on-1.84.jar /lib-jars/bcpkix-jdk18on-1.84.jar
+ADD --checksum=sha256:20af26bf6060bb8005cc2389916812c1e0e998dc48d2ced7131b89461b54cff7 \
+    https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk18on/1.85/bcprov-jdk18on-1.85.jar /lib-jars/bcprov-jdk18on-1.85.jar
+ADD --checksum=sha256:c9f82b2d4e99c4bbdfccf684e52cc06ea06a0b567bfd0d08f9c5a3f417055996 \
+    https://repo.maven.apache.org/maven2/org/bouncycastle/bcpkix-jdk18on/1.85/bcpkix-jdk18on-1.85.jar /lib-jars/bcpkix-jdk18on-1.85.jar
 # The crawler's PDF extractor inherits Jackson-backed password configuration.
-ADD --checksum=sha256:941ff029bcdb93e83d209ce516c1a7fb8bbac07d0a2fa122f5bf194b2cd7b4f4 \
-    https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-core/2.22.1/jackson-core-2.22.1.jar /lib-jars/jackson-core-2.22.1.jar
-ADD --checksum=sha256:7dcd7e53bec1f56c7ad278bd1ca0840bebcc595d61ce44d6a8439abb75b965b2 \
-    https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-databind/2.22.1/jackson-databind-2.22.1.jar /lib-jars/jackson-databind-2.22.1.jar
+ADD --checksum=sha256:8a501126a385b25841915d839508f8a66e2a0dbc8a6709d055ef3b3e852b094c \
+    https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-core/2.22.3/jackson-core-2.22.3.jar /lib-jars/jackson-core-2.22.3.jar
+ADD --checksum=sha256:556db5439e206114346043f68d200497dc96a0bca62a360a81784092ebd0e0a9 \
+    https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-databind/2.22.3/jackson-databind-2.22.3.jar /lib-jars/jackson-databind-2.22.3.jar
 ADD --checksum=sha256:21ddb598807d3a51a876704eb979d9296e1c6a6f47ab1826ff88c6d6a127a2d0 \
     https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-annotations/2.22/jackson-annotations-2.22.jar /lib-jars/jackson-annotations-2.22.jar
 ADD --checksum=sha256:57928d6e5a6edeb2abd3770a8f95ba44dce45f3b23b7a9dc2b309c581552a78b \
