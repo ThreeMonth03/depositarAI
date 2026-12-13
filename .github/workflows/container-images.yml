@@ -1,0 +1,140 @@
+name: Container image security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '31 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: container-images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      images: ${{ steps.inventory.outputs.images }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Validate scan policy and deployment inventory
+        id: inventory
+        run: |
+          /usr/bin/python3 -B -m unittest -v tests.unit.deployment.test_container_scan
+          printf 'images=%s\n' "$(/usr/bin/python3 -B -m scripts.ci.container_inventory)" >> "$GITHUB_OUTPUT"
+
+  scan:
+    name: Trivy / ${{ matrix.name }}
+    needs: inventory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.inventory.outputs.images) }}
+    env:
+      IMAGE_NAME: ${{ matrix.name }}
+      IMAGE_PIN: ${{ matrix.pin }}
+      DOCKERFILE: ${{ matrix.dockerfile }}
+      BUILD_CONTEXT: ${{ matrix.context }}
+      BUILD_TARGET: ${{ matrix.target }}
+      SOURCE_PATH: ${{ matrix.path }}
+      SOURCE_LINE: ${{ matrix.line }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Make space for the reranker build and layer archive
+        if: matrix.name == 'reranker' || matrix.name == 'reranker-base'
+        run: |
+          set -euo pipefail
+          available=$(df -B1 --output=avail "$RUNNER_TEMP" | tail -n 1)
+          if (( available < 24 * 1024 * 1024 * 1024 )); then
+            sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet
+          fi
+      - name: Install verified Trivy
+        run: bash scripts/ci/install-trivy.sh "$RUNNER_TEMP"
+      - name: Build the shipped runtime image
+        if: matrix.dockerfile != ''
+        run: |
+          set -euo pipefail
+          options=()
+          if [[ -n "$BUILD_TARGET" ]]; then
+            options+=(--target "$BUILD_TARGET")
+          fi
+          if [[ "$IMAGE_NAME" == resource-extractor ]]; then
+            options+=(--network none)
+          fi
+          python3 -B scripts/ci/registry.py build --platform linux/amd64 \
+            --iidfile "$RUNNER_TEMP/image.id" --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
+            "${options[@]}" -f "$DOCKERFILE" "$BUILD_CONTEXT"
+      - name: Scan installed packages and prepare evidence
+        id: report
+        run: |
+          set -euo pipefail
+          trivy="$RUNNER_TEMP/trivy"
+          report="$RUNNER_TEMP/scan/$IMAGE_NAME"
+          mkdir -p "$RUNNER_TEMP/scan"
+          source=remote
+          image="$IMAGE_PIN"
+          if [[ -n "$DOCKERFILE" ]]; then
+            source=docker
+            image=$(cat "$RUNNER_TEMP/image.id")
+            [[ "$image" =~ ^sha256:[0-9a-f]{64}$ ]]
+          fi
+          "$trivy" image --cache-dir "$RUNNER_TEMP/trivy-cache" \
+            --image-src "$source" --platform linux/amd64 --scanners vuln \
+            --no-progress --timeout 18m --ignorefile '' --list-all-pkgs=false \
+            --format json --output "$report.json" "$image"
+          "$trivy" convert --ignorefile '' --format sarif \
+            --output "$report.sarif" "$report.json"
+          /usr/bin/python3 -B -m scripts.ci.container_scan sarif \
+            "$IMAGE_NAME" "$SOURCE_PATH" "$SOURCE_LINE" "$report.sarif"
+      - name: Retain all findings
+        if: steps.report.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: container-scan-${{ matrix.name }}
+          path: ${{ runner.temp }}/scan/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Enforce the fixable HIGH and CRITICAL gate
+        run: |
+          /usr/bin/python3 -B -m scripts.ci.container_scan gate "$IMAGE_NAME" \
+            "$RUNNER_TEMP/scan/$IMAGE_NAME.json" >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish container SARIF
+    needs: [inventory, scan]
+    if: >-
+      !cancelled() && needs.inventory.result == 'success' &&
+      (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: container-scan-*
+          path: ${{ runner.temp }}/container-sarif
+          merge-multiple: true
+      - name: Keep only SARIF for code scanning
+        run: find "$RUNNER_TEMP/container-sarif" -maxdepth 1 -type f -name '*.json' -delete
+      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: ${{ runner.temp }}/container-sarif

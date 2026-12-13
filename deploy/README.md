@@ -44,3 +44,14 @@
 
 產品 runtime 由工具產生，不另維護單輪 API 或 local／filtered 網站組合。
 真實憑證、模型、索引與 runtime 資料保存在原始碼目錄之外。
+
+## 容器映像弱點掃描
+
+[Container image security](../.github/workflows/container-images.yml) 掃描 Linux amd64 的
+產品映像。CI 使用實際建置的 runtime image ID 與部署設定中的上游 digest。完整 Trivy
+JSON 附在各掃描工作，同一份結果也透過 SARIF 上傳 GitHub Code Scanning。
+
+有修正版本的 HIGH 或 CRITICAL 發現會阻擋 CI。
+[例外清單](../scripts/ci/container-allowlist.json) 逐一列出映像、套件類型、已安裝版本
+及公告 ID。每組共用一項理由和 UTC 到期日期，例外於該日期結束時失效。
+升級後請移除已解決的例外，並檢查新的固定 digest。
