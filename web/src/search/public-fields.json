@@ -84,6 +84,7 @@
       "timing_ms": { "total": true },
       "notices": [true],
       "followup_notice": true,
+      "catalog_sources": ["resourceLink"],
       "version_resource": { "name": true, "date": true, "url": true },
       "comparison_visible_count": true,
       "condition_warning": true,
@@ -123,6 +124,7 @@
     "temporal_coverage": "coverage",
     "language": [true],
     "inferred_language": true,
+    "matched_resources": ["resourceLink"],
     "resource_context": [
       {
         "resource_id": true,
@@ -136,6 +138,7 @@
     "condition_status": true,
     "condition_parts": "conditionParts"
   },
+  "resourceLink": { "name": true, "format": true, "url": true },
   "conditionParts": {
     "place": true,
     "time": true,

@@ -44,7 +44,7 @@ for (const [device, viewport] of Object.entries({
   mobile: { width: 390, height: 844 },
 })) {
   for (const colorScheme of ["light", "dark"] as const) {
-    test(`shows the resumed search notice on ${device} in ${colorScheme} mode`, async ({
+    test(`keeps the prior overview after an off-topic follow-up on ${device} in ${colorScheme} mode`, async ({
       page,
     }) => {
       await page.setViewportSize(viewport);
@@ -62,11 +62,9 @@ for (const [device, viewport] of Object.entries({
           : "請用目前的主題幫我想一個咖啡店名",
       );
       const notice = page.locator(".turn-notice");
-      await expect(notice).toHaveText(
-        english
-          ? "I can't answer this question directly. I searched the current topic again. You can open the datasets to check their contents and fields."
-          : "我沒辦法直接回答這個問題。已重新搜尋目前的主題，可開啟資料集查看內容與欄位。",
-      );
+      await expect(notice).toHaveText("本輪未套用新條件。");
+      await expect(page.getByText("請描述你想找的公開資料集。")).toBeVisible();
+      await expect(page.locator(".results")).toHaveCount(1);
       await expect(cards.locator("h3")).toHaveText(titles);
       await expect(overview(page)).toContainText("颱風路徑的觀測紀錄");
       await expect(page.getByText("可開啟資料集頁面查閱原始數值")).toHaveCount(

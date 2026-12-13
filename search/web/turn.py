@@ -7,6 +7,7 @@ from rest_framework.response import Response
 
 from search.api.conversation.contract import (
     MAX_OVERVIEW_DATASETS,
+    CatalogTurnPlan,
     ClarificationOptions,
     OverviewRequest,
     TRACE_ONLY,
@@ -24,9 +25,10 @@ from search.web.upstream import UpstreamError
 
 
 def _commit(session, result, query):
-    if result.reason == "catalog_metadata":
-        session.version += 1
+    if _is_catalog_turn(result):
+        _commit_catalog_turn(session, result, query)
         return
+    session.record_question = None
     if result.status == "ok":
         plan = result.plan
         if (
@@ -57,6 +59,7 @@ def _commit(session, result, query):
     session.overview_trace = None
     search = result.search
     if result.status in {"ok", "degraded"}:
+        session.focused_dataset_id = None
         session.previous_dataset_ids = (
             tuple(card.dataset_id for card in search.cards)
             if search is not None
@@ -69,6 +72,26 @@ def _commit(session, result, query):
     if result.status == "ok" and search is not None and search.relevant_count:
         session.overview = _overview_request(search, query)
         session.overview_version = session.version
+
+
+def _is_catalog_turn(result):
+    return isinstance(result.plan, CatalogTurnPlan) or result.reason in {
+        "catalog_metadata",
+        "catalog_reference",
+    }
+
+
+def _commit_catalog_turn(session, result, query):
+    if result.catalog_record_id in session.previous_dataset_ids:
+        session.focused_dataset_id = result.catalog_record_id
+    if result.reason == "catalog_reference":
+        if not session.record_question or not (
+            result.plan and result.plan.continue_record_question
+        ):
+            session.record_question = query
+    else:
+        session.record_question = None
+    session.version += 1
 
 
 def _overview_request(search, query):
@@ -165,7 +188,7 @@ async def admitted_turn(
             response = problem(503, "upstream_unavailable")
         else:
             _commit(session, result, data.get("query", turn.query))
-            if result.reason != "catalog_metadata":
+            if not _is_catalog_turn(result):
                 _link_overview(session, snapshot)
             response = Response(
                 {

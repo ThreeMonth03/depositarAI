@@ -43,7 +43,6 @@ from search.api.retrieval.metadata import MAX_TURN_LANGUAGE_BYTES
 from search.api.shared.backend import MAX_WORKER_BYTES, LocalBackend
 from search.api.shared.config import Settings
 from search.planning.contract import checked_query
-from search.reranker.contract import rank_scores
 from search.tests.fixtures import (
     PLAN,
     ConversationFixture,
@@ -433,14 +432,12 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(self.upstream.calls[0]["top_k"], 20)
         self.assertNotIn("messages", self.upstream.calls[-1])
 
-    def test_catalog_and_version_followups_use_previous_cards(self):
+    def test_catalog_followups_use_session_card_order_and_focus(self):
         backend = ConversationFixture()
-        engine = ConversationEngine(
-            Settings(
-                "a" * 40, "b" * 64, Path("/catalog"), Path("/unused"), True, 20
-            ),
-            backend,
+        settings = Settings(
+            "a" * 40, "b" * 64, Path("/catalog"), Path("/unused"), True, 20
         )
+        engine = ConversationEngine(settings, backend)
         calls = []
 
         async def run(payload, *_args, **_kwargs):
@@ -449,71 +446,72 @@ class WebHTTPTests(unittest.TestCase):
                 TurnRequest.model_validate(payload), "test"
             )
 
-        self.upstream.turn = run
-        backend.plan = {**PLAN, "topic": "河岸植物清冊"}
-        catalog_url = "https://data.depositar.io/dataset/dataset-1"
-        version = {
-            "date": "2025-12-06",
-            "name": "shore_v20251206",
-            "url": f"{catalog_url}/resource/{IDS[1]}",
-        }
-        metadata = {
-            IDS[0]: {
-                "dated_versions": (
-                    (
-                        datetime(2025, 12, 6).date(),
-                        "CSV",
-                        version["name"],
-                        version["url"],
-                    ),
-                )
-            }
-        }
-        original = backend.call
-
-        async def scored(operation, payload, timeout):
-            if operation == "rerank":
-                return rank_scores([4] + [-3] * (len(payload["passages"]) - 1))
-            return await original(operation, payload, timeout)
-
-        backend.call = scored
+        first_record = result(1, 1.0)
         second_record = result(2, 0.5)
+        bundle = SimpleNamespace(
+            documents=[first_record, second_record],
+            condition_metadata={
+                row["dataset_id"]: {"title": row["title"]}
+                for row in (first_record, second_record)
+            },
+        )
+        corpus = {
+            IDS[1]: (
+                {
+                    "id": IDS[2],
+                    "name": "Shore maps v2025-12",
+                    "format": "CSV",
+                    "description": "Maps of coastal test stations.",
+                    "size": 590,
+                    "created": "2025-12-04",
+                    "last_modified": "2025-12-06",
+                },
+            )
+        }
+        backend.catalog_answer = {
+            "status": "answer",
+            "order": "as_selected",
+            "citations": [
+                {"resource": 1, "fields": ["format", "version_date"]}
+            ],
+        }
         with (
-            patch("search.api.conversation.engine.sealed_bundle") as bundle,
+            patch.object(self.upstream, "turn", side_effect=run),
             patch(
                 "search.api.conversation.catalog_answers.sealed_bundle",
-                return_value=SimpleNamespace(
-                    documents=[second_record],
-                    condition_metadata={
-                        IDS[1]: {"resource_names": (("Shore maps", "CSV"),)}
-                    },
-                ),
+                return_value=bundle,
+            ),
+            patch(
+                "search.api.conversation.catalog_answers.catalog_resources",
+                return_value=corpus,
             ),
         ):
-            bundle.return_value.condition_metadata = metadata
             first = self.turn(query="河岸植物清冊")
             self.assertEqual(200, first.status_code)
             self.assertNotIn("previous_dataset_ids", calls[0])
+            backend.plan = {
+                "action": "ask_about_identified_record",
+                "record_rank": 2,
+            }
             second = self.turn(query="Is the second record CSV?", version=1)
+            reply = second.json()["result"]
             self.assertEqual(200, second.status_code, second.text)
             self.assertEqual(
                 list(IDS[:2]), calls[1]["previous_dataset_ids"][:2]
             )
-            self.assertIsNone(second.json()["result"]["search"])
-            self.assertIn(
-                "Shore maps (CSV)", second.json()["result"]["message"]
+            self.assertIsNone(reply["search"])
+            self.assertNotIn("plan", reply)
+            self.assertNotIn("catalog_record_id", reply)
+            self.assertNotIn("followup_notice", reply)
+            self.assertIn("Shore maps v2025-12", reply["message"])
+            self.assertEqual(
+                f"{second_record['url']}/resource/{IDS[2]}",
+                reply["catalog_sources"][0]["url"],
             )
-            for suffix, query in enumerate(
-                ("The latest CSV version?", "2025-12 的版本呢？"), start=2
-            ):
-                reply = self.turn(query=query, version=suffix)
-                self.assertEqual(200, reply.status_code, reply.text)
-                self.assertEqual(
-                    [IDS[0]], calls[suffix]["previous_dataset_ids"]
-                )
-                self.assertEqual(
-                    version, reply.json()["result"]["version_resource"]
-                )
+            third = self.turn(query="這份是幾月份的版本？", version=2)
+            self.assertEqual(200, third.status_code, third.text)
+            self.assertEqual(IDS[1], calls[2]["focused_dataset_id"])
+            self.assertIn("2025-12", third.json()["result"]["message"])
 
     def test_unsupported_notice_and_kept_conditions_reach_the_browser(self):
         backend = ConversationFixture()
@@ -577,20 +575,23 @@ class WebHTTPTests(unittest.TestCase):
             first = self.turn(query="找海流觀測資料").json()["result"]
             previous_search = self.store.get(self.token).retrieval_text
             backend.calls.clear()
+            backend.plan = {"action": "needs_file_contents", "record_rank": 1}
             second = self.turn(query="顯示這份 CSV 的 30 到 40 列", version=1)
         self.assertEqual(200, second.status_code, second.text)
         value = second.json()["result"]
         self.assertEqual(first["state"], value["state"])
         self.assertEqual(
-            MESSAGES["file_contents_unavailable"], value["followup_notice"]
+            MESSAGES["file_contents_unavailable"], value["message"]
         )
         self.assertIsNone(value["search"])
-        self.assertEqual(["scope"], [op for op, *_ in backend.calls])
+        self.assertEqual(
+            ["scope", "conversation_plan"], [op for op, *_ in backend.calls]
+        )
         session = self.store.get(self.token)
         self.assertTrue(session.has_previous_results)
         self.assertEqual(previous_search, session.retrieval_text)
 
-    def test_repeated_search_overview_uses_the_committed_topic(self):
+    def test_off_topic_after_search_does_not_repeat_the_cards(self):
         from search.tests.web_fixture import Backend
 
         engine = ConversationEngine(
@@ -617,11 +618,10 @@ class WebHTTPTests(unittest.TestCase):
         self.assertIn("previous_search", upstream.call_args_list[1].args[0])
         value = repeated.json()
         self.assertEqual(2, value["version"])
-        self.assertEqual(
-            MESSAGES["followup_not_answered"],
-            value["result"]["followup_notice"],
-        )
-        self.assertEqual("颱風路徑", self.store.get(self.token).overview.query)
+        self.assertEqual("rejected", value["result"]["status"])
+        self.assertIsNone(value["result"]["search"])
+        self.assertNotIn("followup_notice", value["result"])
+        self.assertEqual("颱風路徑", self.store.get(self.token).state.topic)
 
     def edit(self, edit, version=1, *, attempt=None, **extra):
         return self.client.post(

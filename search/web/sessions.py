@@ -48,6 +48,8 @@ class Session:
     retrieval_text: RetrievalText | None = None
     has_previous_results: bool = False
     previous_dataset_ids: tuple[str, ...] = ()
+    focused_dataset_id: str | None = None
+    record_question: str | None = None
     topic_generation: str | None = None
     version: int = 0
     busy: bool = False

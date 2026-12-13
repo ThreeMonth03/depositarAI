@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import type { ResourceContext } from "../src/api";
+import type { ResourceContext, ResourceLink } from "../src/api";
 import { privateAccess } from "./access-fixture";
 
 const csv: ResourceContext = {
@@ -24,6 +24,7 @@ async function mockSearch(
   page: Page,
   context: unknown,
   versionResource?: { name: string; date: string; url: string },
+  resource?: ResourceLink,
 ) {
   await page.route("**/api/**", (route) => {
     const request = route.request();
@@ -39,37 +40,51 @@ async function mockSearch(
           revision: "test",
         },
       });
+    const version = request.postDataJSON().version + 1;
+    const catalogAnswer = version > 1 && resource;
     return route.fulfill({
       json: {
-        version: request.postDataJSON().version + 1,
+        version,
         context_used: { reference_date: "2026-10-28", timezone: "Asia/Taipei" },
         result: {
           status: "ok",
-          message: "搜尋完成",
+          message: catalogAnswer
+            ? "[1] 河川水質.csv · 大小（位元組） — 183120"
+            : "搜尋完成",
+          catalog_sources: catalogAnswer ? [catalogAnswer] : undefined,
           state: { topic: "河川水質", time: null, formats: null },
           revision: "test",
           timing_ms: { total: 10 },
           version_resource: versionResource,
-          search: {
-            cards: [
-              {
-                dataset_id: "water",
-                title: "河川水質資料集",
-                url: "https://data.depositar.io/dataset/water",
-                snippet: "公開資料集說明",
-                organization_title: "測試機構",
-                resource_formats: ["CSV", "PDF"],
-                temporal_coverage: { start: null, end: null, status: "absent" },
-                condition_status: "unknown",
-                condition_parts: {},
-                ...(context === undefined ? {} : { resource_context: context }),
+          search: catalogAnswer
+            ? null
+            : {
+                cards: [
+                  {
+                    dataset_id: "water",
+                    title: "河川水質資料集",
+                    url: "https://data.depositar.io/dataset/water",
+                    snippet: "公開資料集說明",
+                    organization_title: "測試機構",
+                    resource_formats: ["CSV", "PDF"],
+                    temporal_coverage: {
+                      start: null,
+                      end: null,
+                      status: "absent",
+                    },
+                    condition_status: "unknown",
+                    condition_parts: {},
+                    matched_resources: resource ? [resource] : undefined,
+                    ...(context === undefined
+                      ? {}
+                      : { resource_context: context }),
+                  },
+                ],
+                filter_scope: "none",
+                relevant_count: null,
+                warnings: [],
+                catalog_manifest_sha256: "test-snapshot",
               },
-            ],
-            filter_scope: "none",
-            relevant_count: null,
-            warnings: [],
-            catalog_manifest_sha256: "test-snapshot",
-          },
         },
       },
     });
@@ -90,6 +105,28 @@ test("a selected version links to its resource without a content preview", async
     page.getByRole("link", { name: "水質樣本_v20260801.csv" }),
   ).toHaveAttribute("href", csv.url);
   await expect(page.getByLabel("檔案內容節錄")).toHaveCount(0);
+});
+
+test("catalog answers retain the earlier card and link to verified resources", async ({
+  page,
+}) => {
+  const { name, url, format } = csv;
+  await mockSearch(page, [], undefined, { name, url, format });
+  await ask(page);
+  const card = page.locator(".result-card");
+  await expect(
+    card.getByLabel("符合搜尋的資源").getByRole("link"),
+  ).toHaveAttribute("href", url);
+  const query = page.getByRole("textbox", { name: "搜尋或追問" });
+  await query.fill("這張卡的資料表是幾個位元組？");
+  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await expect(page.getByText(/183120/)).toBeVisible();
+  await expect(page.getByLabel("目錄來源").getByRole("link")).toHaveAttribute(
+    "href",
+    url,
+  );
+  await expect(page.locator(".result-card")).toHaveCount(1);
+  await expect(page.locator(".turn-notice")).toHaveCount(0);
 });
 
 async function ask(page: Page) {

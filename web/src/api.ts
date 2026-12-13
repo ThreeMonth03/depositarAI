@@ -44,6 +44,11 @@ export type TemporalCoverage = {
   // replies omit it and mean "metadata".
   source?: "metadata" | "title";
 };
+export type ResourceLink = {
+  name: string;
+  format: string;
+  url: string;
+};
 export type ResourceContext = {
   resource_id: string;
   name: string;
@@ -65,6 +70,7 @@ export type Card = {
   language?: string[];
   inferred_language?: InferredLanguage;
   resource_context: ResourceContext[];
+  matched_resources?: ResourceLink[];
   condition_status: "match" | "unknown" | "not_checked";
   // One label per checked condition; which one is still unconfirmed.
   condition_parts: Partial<Record<ConditionField, ConditionPart>>;
@@ -92,6 +98,7 @@ export type TurnResult = {
   timing_ms: { total?: number };
   notices?: string[];
   followup_notice?: string;
+  catalog_sources?: ResourceLink[];
   version_resource?: { name: string; date: string; url: string };
   comparison_visible_count?: number;
   condition_warning?: string;
@@ -453,6 +460,20 @@ function resourceContexts(value: unknown): boolean {
   );
 }
 
+function resourceLinks(value: unknown, limit: number): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length <= limit &&
+    value.every(
+      (entry) =>
+        record(entry) &&
+        typeof entry.name === "string" &&
+        typeof entry.format === "string" &&
+        typeof entry.url === "string",
+    )
+  );
+}
+
 function card(value: unknown): boolean {
   return (
     record(value) &&
@@ -466,6 +487,8 @@ function card(value: unknown): boolean {
       value.inferred_language === "zho" ||
       value.inferred_language === "eng") &&
     resourceContexts(value.resource_context) &&
+    (value.matched_resources === undefined ||
+      resourceLinks(value.matched_resources, 3)) &&
     ["match", "unknown", "not_checked"].includes(
       value.condition_status as string,
     ) &&
@@ -502,6 +525,8 @@ function result(value: unknown): boolean {
     (value.notices === undefined || strings(value.notices)) &&
     (value.followup_notice === undefined ||
       typeof value.followup_notice === "string") &&
+    (value.catalog_sources === undefined ||
+      resourceLinks(value.catalog_sources, 8)) &&
     (value.version_resource === undefined ||
       (record(value.version_resource) &&
         typeof value.version_resource.name === "string" &&

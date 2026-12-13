@@ -71,6 +71,15 @@ _DIRECTION_PLANS = dict.fromkeys(
 )
 
 
+_FIXTURE_PLANS = _DIRECTION_PLANS | dict.fromkeys(
+    [
+        "請列出這份 CSV 檔案第 20 列到第 35 列",
+        "裡面有寫到怎麼用 pandas 嗎?",
+    ],
+    {"action": "needs_file_contents", "record_rank": None},
+)
+
+
 def _conversation_plan(payload):
     query = payload["query"]
     if query in {
@@ -409,9 +418,9 @@ class Backend(ConversationFixture):
                 return {"decision": "out_of_scope"}
             return {"decision": "search"}
         if operation == "conversation_plan":
-            return _DIRECTION_PLANS.get(
-                payload["query"]
-            ) or _conversation_plan(payload)
+            return _FIXTURE_PLANS.get(payload["query"]) or _conversation_plan(
+                payload
+            )
         return await super().call(operation, payload, timeout)
 
     async def _rerank(self, payload, timeout):

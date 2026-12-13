@@ -9,6 +9,7 @@ from search.catalog.resources import (
     MAX_RESOURCE_NAME_CHARS,
     MAX_RESOURCES,
     MAX_URL_CHARS,
+    resource_url,
     validate_resource_context,
 )
 
@@ -316,6 +317,20 @@ def _expand_selected_option(option, labels):
     return {"value": labels[index], "count": option["count"]}
 
 
+class ResourceLink(StrictModel):
+    name: str = Field(min_length=1, max_length=MAX_RESOURCE_NAME_CHARS)
+    format: str = Field(max_length=40)
+    url: str = Field(max_length=MAX_URL_CHARS)
+
+    @field_validator("url")
+    @classmethod
+    def canonical_url(cls, value):
+        dataset, _, resource = value.rpartition("/resource/")
+        if not dataset or resource_url(dataset, resource) != value:
+            raise ValueError("invalid resource landing URL")
+        return value
+
+
 class Card(StrictModel):
     rank: int
     dataset_id: str
@@ -335,6 +350,9 @@ class Card(StrictModel):
         default=None, exclude_if=lambda value: value is None
     )
     resource_context: list[ResourceContext] = Field(max_length=MAX_RESOURCES)
+    matched_resources: list[ResourceLink] = Field(
+        default_factory=list, max_length=3, exclude_if=lambda value: not value
+    )
     condition_status: Literal["match", "unknown", "not_checked"]
     # Per applied condition; outside results never reach a card.
     condition_parts: dict[ConditionName, Literal["match", "unknown"]] = Field(
@@ -367,6 +385,11 @@ class Card(StrictModel):
             for entry in self.resource_context
         ):
             raise ValueError("resource context dataset mismatch")
+        if any(
+            entry.url.rpartition("/resource/")[0] != self.url
+            for entry in self.matched_resources
+        ):
+            raise ValueError("matched resource dataset mismatch")
         return self
 
 

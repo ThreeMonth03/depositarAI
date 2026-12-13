@@ -268,6 +268,12 @@ class _PreviousResults(StrictModel):
     version: int
     successful: bool
     dataset_ids: tuple[DatasetId, ...] = Field(max_length=20)
+    focused_dataset_id: DatasetId | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    record_question: str | None = Field(
+        default=None, max_length=512, exclude_if=lambda value: value is None
+    )
 
 
 def _previous_results(session, raw):
@@ -281,6 +287,8 @@ def _previous_results(session, raw):
         if previous.version == session.version:
             session.has_previous_results = previous.successful
             session.previous_dataset_ids = previous.dataset_ids
+            session.focused_dataset_id = previous.focused_dataset_id
+            session.record_question = previous.record_question
 
 
 def _encode_previous_results(session):
@@ -289,6 +297,8 @@ def _encode_previous_results(session):
             version=session.version,
             successful=session.has_previous_results,
             dataset_ids=session.previous_dataset_ids,
+            focused_dataset_id=session.focused_dataset_id,
+            record_question=session.record_question,
         ).model_dump_json()
     return str(session.version) if session.has_previous_results else ""
 
