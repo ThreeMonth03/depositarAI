@@ -288,11 +288,6 @@ def open_control(path, *, create=False):
         yield control
 
 
-def read_roles(control):
-    control.refresh()
-    return control.roles
-
-
 def read_provider(control):
     return control.read(
         "provider-" + control.provider_sha256 + ".json",

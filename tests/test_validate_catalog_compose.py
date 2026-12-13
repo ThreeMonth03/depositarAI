@@ -21,7 +21,6 @@ from validate_catalog_compose import (  # noqa: E402
 import validate_catalog_compose as compose_policy  # noqa: E402
 
 
-DIGEST_A = "a" * 64
 DIGEST_B = "b" * 64
 DIGEST_C = "c" * 64
 CATALOG_ROOT = "/srv/depositar/catalog"
@@ -488,12 +487,6 @@ class SearchComposePolicyTests(unittest.TestCase):
                 (
                     "extra network",
                     lambda c: c["networks"].update(public={}),
-                ),
-                (
-                    "fess extra network",
-                    lambda c: c["services"]["opensearch-search"][
-                        "networks"
-                    ].update(public=None),
                 ),
                 (
                     "opensearch extra network",
@@ -1118,20 +1111,6 @@ class SearchComposePolicyTests(unittest.TestCase):
         self.assert_mutations_fail(
             (
                 (
-                    "unpinned fess base",
-                    lambda c: c["services"]["opensearch-search"]["build"][
-                        "args"
-                    ].update(FESS_BASE_IMAGE="ghcr.io/codelibs/fess:latest"),
-                ),
-                (
-                    "different digest-pinned fess base",
-                    lambda c: c["services"]["opensearch-search"]["build"][
-                        "args"
-                    ].update(
-                        FESS_BASE_IMAGE="evil.invalid/fess@sha256:" + DIGEST_A
-                    ),
-                ),
-                (
                     "unpinned opensearch base",
                     lambda c: c["services"]["opensearch-search"]["build"][
                         "args"
@@ -1161,27 +1140,13 @@ class SearchComposePolicyTests(unittest.TestCase):
                     ),
                 ),
                 (
-                    "plugin checksum",
-                    lambda c: c["services"]["opensearch-search"]["build"][
-                        "args"
-                    ].update(FESS_OLLAMA_PLUGIN_SHA256=DIGEST_B),
-                ),
-                (
-                    "plugin URL",
-                    lambda c: c["services"]["opensearch-search"]["build"][
-                        "args"
-                    ].update(
-                        FESS_OLLAMA_PLUGIN_URL="https://evil.invalid/plugin.jar"
-                    ),
-                ),
-                (
                     "secret build arg",
                     lambda c: c["services"]["opensearch-search"]["build"][
                         "args"
                     ].update(ADMIN_PASSWORD="plaintext"),
                 ),
                 (
-                    "fess build context",
+                    "opensearch build context",
                     lambda c: c["services"]["opensearch-search"][
                         "build"
                     ].update(context="/tmp/evil"),
@@ -1191,12 +1156,6 @@ class SearchComposePolicyTests(unittest.TestCase):
                     lambda c: c["services"]["opensearch-search"][
                         "build"
                     ].update(dockerfile="Dockerfile.evil"),
-                ),
-                (
-                    "fess output image",
-                    lambda c: c["services"]["opensearch-search"].update(
-                        image="depositar-fess-catalog:unreviewed"
-                    ),
                 ),
                 (
                     "opensearch output image",

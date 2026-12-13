@@ -4,6 +4,7 @@ adapter.
 
 from __future__ import annotations
 
+import hashlib
 import unittest
 from unittest import mock
 
@@ -47,7 +48,9 @@ class ProductImageStagingTests(unittest.TestCase):
         self.assertFalse(result["services_started"])
         self.assertFalse(result["registry_published"])
         self.assertEqual(
-            image_build._digest(self.fixture.plan),
+            hashlib.sha256(
+                (self.fixture.slot / "manifest.json").read_bytes()
+            ).hexdigest(),
             result["source_manifest_sha256"],
         )
         self.assertEqual(
@@ -174,7 +177,9 @@ class ProductImageStagingTests(unittest.TestCase):
         )
         for phase in ("stage-started", "stage-complete"):
             changed = self.fixture.read(phase)
-            changed["source_manifest_sha256"] = image_build._digest(fake_plan)
+            changed["source_manifest_sha256"] = image_build.digest_record(
+                fake_plan
+            )
             changed["source_map_sha256"] = fake_plan["source_map_sha256"]
             self.fixture.change_record(phase, changed)
         self.fixture.docker.calls.clear()

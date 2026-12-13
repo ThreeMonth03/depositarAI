@@ -7,7 +7,6 @@ The caller retains its product lock and independently committed source plan.
 from __future__ import annotations
 
 from contextlib import ExitStack
-import hashlib
 import os
 
 from search.operations.deployment import source_bundle
@@ -15,10 +14,6 @@ from search.operations.deployment.runtime_docker import InferenceError
 from search.operations.shared import private_io
 from . import build
 from . import staging
-
-
-def _digest(value):
-    return hashlib.sha256(private_io.canonical(value)).hexdigest()
 
 
 def _equal(actual, expected, code):
@@ -89,7 +84,8 @@ def read_completed_images_at_revision(
             total > source_bundle.MAX_TOTAL_BYTES
             or type(origin.get("total_bytes")) is not int
             or origin["total_bytes"] != total
-            or origin.get("source_map_sha256") != _digest(origin["files"])
+            or origin.get("source_map_sha256")
+            != build.digest_record(origin["files"])
         ):
             raise InferenceError("inference_origin_source_invalid")
         expected = current["services"]["reranker"]
@@ -154,7 +150,7 @@ def _read_completed_images(config, store, source_plan, *, candidate_required):
         **identity,
         "status": "images_staged",
         "images": images,
-        "images_sha256": _digest(images),
+        "images_sha256": build.digest_record(images),
         "services_started": False,
         "registry_published": False,
         "active_changed": False,

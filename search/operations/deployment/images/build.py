@@ -50,7 +50,8 @@ class ImageBuildError(ValueError):
     """Fixed error codes; no source bytes, command output or Env values."""
 
 
-def _digest(value):
+def digest_record(value):
+    """Hash the canonical bytes of an image evidence record."""
     return hashlib.sha256(private_io.canonical(value)).hexdigest()
 
 
@@ -229,7 +230,7 @@ def _identity(plan, service):
         "schema_version": 1,
         "revision": plan["revision"],
         "service": service,
-        "manifest_sha256": _digest(plan),
+        "manifest_sha256": digest_record(plan),
         "source_sha256": plan["services"][service]["source_sha256"],
     }
 
@@ -507,7 +508,7 @@ def build_product_images(
             raise ImageBuildError("image_build_revision_changed")
         if (
             expected_manifest_sha256 is not None
-            and _digest(plan) != expected_manifest_sha256
+            and digest_record(plan) != expected_manifest_sha256
         ):
             raise ImageBuildError("image_build_expected_manifest_changed")
         context_fd = private_io.open_child_directory(root_fd, "context")

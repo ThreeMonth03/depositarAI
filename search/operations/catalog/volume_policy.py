@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import json
 import stat
 
 import search.operations.model_mount as model_mount
@@ -13,6 +12,8 @@ from search.operations.catalog.policy import (
     LABEL_PREFIX,
     RuntimeError,
 )
+
+from search.serialization import canonical_json
 
 ALIAS = "catalog-index"
 TARGET = "/usr/share/opensearch/data"
@@ -24,19 +25,6 @@ INSPECT_FORMAT = (
 )
 
 
-def _canonical(value):
-    return (
-        json.dumps(
-            value,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-            allow_nan=False,
-        )
-        + "\n"
-    ).encode("utf-8")
-
-
 def _validate_compose(compose, name, embedding_volume):
     declarations = compose.get("volumes") if type(compose) is dict else None
     services = compose.get("services") if type(compose) is dict else None
@@ -46,7 +34,7 @@ def _validate_compose(compose, name, embedding_volume):
     }
     if (
         type(declarations) is not dict
-        or _canonical(declarations) != _canonical(expected)
+        or canonical_json(declarations) != canonical_json(expected)
         or type(services) is not dict
     ):
         raise RuntimeError("catalog_volume_profile_changed")
@@ -70,9 +58,9 @@ def _validate_index_mount(service):
     if len(index_mounts) != 1:
         raise RuntimeError("catalog_volume_profile_changed")
     mount = index_mounts[0]
-    if mount.get("read_only", False) is not False or _canonical(
+    if mount.get("read_only", False) is not False or canonical_json(
         {key: value for key, value in mount.items() if key != "read_only"}
-    ) != _canonical(
+    ) != canonical_json(
         {
             "type": "volume",
             "source": ALIAS,
@@ -105,7 +93,7 @@ def identity(
         "uid": uid,
         "gid": gid,
         "roots_sha256": hashlib.sha256(
-            _canonical(
+            canonical_json(
                 {"work_root": str(work_root), "data_root": str(data_root)}
             )
         ).hexdigest(),
