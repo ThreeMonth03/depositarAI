@@ -3,13 +3,23 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from search.api.conversation.contract import TurnRequest
+from search.api.conversation.catalog_answers import (
+    filename_version,
+    resource_links,
+)
+from search.api.conversation.contract import (
+    ResourceTarget,
+    TurnRequest,
+    compile_model_plan,
+    model_plan_schema,
+)
 from search.api.conversation.engine import ConversationEngine
 from search.api.shared.config import Settings
 from search.tests.fixtures import (
     IDS,
     PLAN,
     ConversationFixture,
+    formats,
     include,
     result,
 )
@@ -20,154 +30,437 @@ from search.web.turn import _commit
 SETTINGS = Settings("a" * 40, "b" * 64, Path("/catalog"), Path("/unused"))
 
 
+def resource(index, name, fmt, **fields):
+    return {
+        "id": IDS[index],
+        "name": name,
+        "format": fmt,
+        "description": "",
+        "size": None,
+        "created": "",
+        "last_modified": "",
+        **fields,
+    }
+
+
+def selection(*citations, status="answer", order="as_selected"):
+    return {
+        "status": status,
+        "order": order,
+        "citations": [
+            {"resource": number, "fields": list(fields)}
+            for number, fields in citations
+        ],
+    }
+
+
 class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.backend = ConversationFixture()
         self.engine = ConversationEngine(SETTINGS, self.backend)
-        self.documents = [
-            {
-                **result(1, 1.0),
-                "name": "atlas-745",
-                "title": "Estuary oxygen survey at Amber Bay",
-                "notes": (
-                    "Field measurements from 2010 to 2012. "
-                    "The printed atlas samples three surveys from the "
-                    "original 1985–2020 series."
-                ),
-            },
-            {
-                **result(2, 0.5),
-                "name": "simulation-312",
-                "title": "Coastal circulation hindcast",
-                "notes": "Hourly simulated currents on a one kilometre grid.",
-            },
+        self.docs = [
+            {**result(1, 1.0), "title": "河口監測與製圖"},
+            {**result(2, 0.5), "title": "沿岸鳥類圖鑑"},
         ]
-        self.bundle = SimpleNamespace(
-            documents=self.documents,
+        self.resources = {
+            IDS[0]: (
+                resource(2, "測站點位", "CSV", description="供繪製樣站位置。"),
+                resource(3, "地圖包", "ZIP", size=132570),
+                resource(4, "航拍_2024-02_整理.pdf", "PDF"),
+                resource(5, "航拍_2024-03-12_整理.pdf", "PDF"),
+                resource(6, "航拍_2024-03_整理.pdf", "PDF"),
+            ),
+            IDS[1]: (resource(2, "鳥類圖板", "PNG"),),
+        }
+        bundle = self.start_patch(
+            "search.api.conversation.catalog_answers.sealed_bundle"
+        )
+        bundle.return_value = SimpleNamespace(
+            documents=self.docs,
             condition_metadata={
-                IDS[0]: {
-                    "resource_names": (
-                        ("Field atlas", "PDF"),
-                        ("station_coordinates", "CSV"),
-                        ("union_lower_reaches", "CSV"),
-                    )
-                },
-                IDS[1]: {
-                    "resource_names": (("Monthly current grids", "CSV"),)
-                },
+                row["dataset_id"]: {"title": row["title"]} for row in self.docs
             },
         )
+        corpus = self.start_patch(
+            "search.api.conversation.catalog_answers.catalog_resources"
+        )
+        corpus.return_value = self.resources
+        self.selection = selection((1, ["format"]))
+        backend_call = self.backend.call
 
-    async def turn(self, query, *, ids=(), pending=None, state=None):
+        async def call(operation, payload, timeout):
+            if operation == "conversation_catalog_answer":
+                self.backend.calls.append((operation, payload, timeout))
+                return (
+                    self.selection(payload)
+                    if callable(self.selection)
+                    else (self.selection)
+                )
+            return await backend_call(operation, payload, timeout)
+
+        self.backend.call = call
+
+    def start_patch(self, target):
+        mock = patch(target)
+        self.addCleanup(mock.stop)
+        return mock.start()
+
+    async def turn(
+        self, query, rank=1, *, ids=IDS[:1], action=None, **context
+    ):
+        self.backend.calls.clear()
+        self.backend.plan = {
+            "action": action or "ask_about_identified_record",
+            "record_rank": rank,
+        }
         request = TurnRequest(
             query=query,
-            state=state or {},
-            pending=pending,
+            state={
+                "topic": "河口監測",
+                "formats": formats(["PDF"]),
+            },
             previous_dataset_ids=list(ids),
+            **context,
         )
-        with patch(
-            "search.api.conversation.catalog_answers.sealed_bundle",
-            return_value=self.bundle,
-        ):
-            return await self.engine.turn(request, "test")
+        return await self.engine.turn(request, "test")
 
-    @patch("search.api.retrieval.engine.RetrievalEngine.supports_place", True)
-    async def test_catalog_fields_answer_without_search_or_condition_edits(
+    def choose(self, wanted, *fields):
+        def selected(payload):
+            number = next(
+                row["number"]
+                for row in payload["resources"]
+                if wanted in row["name"]
+            )
+            return selection((number, fields))
+
+        self.selection = selected
+
+    def assert_calls(self, *names):
+        self.assertEqual(list(names), [op for op, *_ in self.backend.calls])
+
+    async def test_planner_routes_paraphrases_and_answer_cites_exact_fields(
         self,
     ):
-        state = {
-            "topic": "Amber Bay survey",
-            "formats": {"mode": "any", "include": ["PDF"], "exclude": []},
-        }
         cases = (
-            ("Is this dataset a report or a shapefile?", "Field atlas (PDF)"),
-            ("Does this file list coordinates?", "station_coordinates (CSV)"),
             (
-                "Does this file list coordinates for nearby gauges?",
-                "station_coordinates (CSV)",
+                "指出哪個附件能拿來畫測站",
+                "測站點位",
+                "description",
+                "供繪製樣站",
             ),
             (
-                "Does this dataset cover the whole 1985–2020 period?",
-                "samples three surveys",
+                "Which attachment locates the stations?",
+                "測站點位",
+                "description",
+                "供繪製樣站",
             ),
-            ("Where does the atlas layer come from?", "Field measurements"),
-            ("What is the CSV for in this dataset?", "station_coordinates"),
+            ("把 ZIP 的 bytes 念給我", "地圖包", "size", "132570"),
+            ("How many bytes is the map archive?", "地圖包", "size", "132570"),
+            ("這筆點位用什麼 format？", "測站點位", "format", "CSV"),
+            (
+                "When was the map archive last edited?",
+                "地圖包",
+                "modified",
+                "not listed",
+            ),
         )
-        for query, evidence in cases:
+        for query, name, field, text in cases:
             with self.subTest(query=query):
-                self.backend.calls.clear()
-                reply = await self.turn(query, ids=(IDS[0],), state=state)
-                self.assertEqual(
-                    ("ok", "catalog_metadata"), (reply.status, reply.reason)
-                )
-                self.assertIn(evidence, reply.message)
-                self.assertEqual(
-                    state["formats"], reply.state.formats.model_dump()
+                self.choose(name, field)
+                reply = await self.turn(query, pending="另一個資料集待釐清")
+                self.assertEqual("catalog_metadata", reply.reason)
+                self.assertIn(text, reply.message)
+                self.assertEqual("PDF", reply.state.formats.include[0])
+                self.assertEqual(name, reply.catalog_sources[0].name)
+                self.assertTrue(
+                    reply.catalog_sources[0].url.startswith(
+                        self.docs[0]["url"]
+                    )
                 )
                 self.assertIsNone(reply.search)
-                self.assertEqual(
-                    ["scope"], [op for op, *_ in self.backend.calls]
+                self.assertIsNone(reply.followup_notice)
+                self.assert_calls(
+                    "scope", "conversation_plan", "conversation_catalog_answer"
                 )
+                plan = self.backend.calls[1][1]
+                self.assertEqual(
+                    [
+                        {
+                            "rank": 1,
+                            "dataset_id": IDS[0],
+                            "title": self.docs[0]["title"],
+                        }
+                    ],
+                    plan["shown_records"],
+                )
+                answer = self.backend.calls[2][1]
+                self.assertNotIn("pending", answer)
+                self.assertNotIn("url", answer["resources"][0])
+                self.assertNotIn("notes", answer)
 
-    async def test_identifier_and_pending_reference_select_the_record(self):
-        query = "Does the atlas-745 record include coordinates?"
-        reply = await self.turn(query, ids=(IDS[1],))
-        self.assertIn("Amber Bay", reply.message)
-        reply = await self.turn("Is the second record CSV?", ids=IDS[:2])
-        self.assertIn("Coastal circulation", reply.message)
-        reply = await self.turn(
-            "Which file covers the two reaches together?",
-            pending="Looking for oxygen at Amber Bay estuary",
-        )
-        self.assertEqual("catalog_metadata", reply.reason)
-        self.assertIn("union_lower_reaches", reply.message)
-
-    async def test_catalog_comparison_names_the_distinct_sources(self):
-        self.documents[1]["title"] = "臺灣近海環流模擬資料"
-        self.backend.translation = {"topic_zh": "台灣近海環流模擬"}
-        reply = await self.turn(
-            "Could the coastal circulation hindcast replace this dataset?",
-            ids=(IDS[0],),
-        )
-        self.assertEqual("catalog_metadata", reply.reason)
-        self.assertIn("Field measurements", reply.message)
-        self.assertIn("simulated currents", reply.message)
-        self.assertEqual(
-            ["scope", "conversation_translate"],
-            [op for op, *_ in self.backend.calls],
-        )
-
-    async def test_withdrawal_or_unresolved_reference_does_not_trigger_search(
+    async def test_catalog_answer_does_not_offer_search_condition_choices(
         self,
     ):
-        with patch(
-            "search.api.conversation.catalog_answers.withdrawals",
-            return_value=SimpleNamespace(ids={IDS[0]}),
-        ):
-            reply = await self.turn(
-                "Is this record a PDF?", ids=(IDS[0], IDS[1])
-            )
-        self.assertEqual("clarification_required", reply.status)
-        self.assertIsNone(reply.search)
-        self.assertEqual(["scope"], [op for op, *_ in self.backend.calls])
+        self.choose("測站點位", "format")
+        reply = await self.turn(
+            "確認測站點位是 CSV、PDF、ZIP、JSON、XLSX 還是 XML 格式？"
+        )
+        self.assertEqual("catalog_metadata", reply.reason)
+        self.assertIn("CSV", reply.message)
+        self.assertEqual([], reply.condition_choices)
+        self.assertIsNone(reply.condition_warning)
 
-    async def test_catalog_scope_gate_still_rejects_unsafe(self):
+    async def test_rank_focus_withdrawals_and_out_of_range(self):
+        self.choose("鳥類圖板", "format")
+        reply = await self.turn(
+            "第二張的圖是什麼格式？",
+            2,
+            ids=IDS[:2],
+            focused_dataset_id=IDS[0],
+        )
+        self.assertEqual([IDS[1]], [reply.catalog_record_id])
+        self.assertIn("PNG", reply.message)
+        self.assertEqual(1, self.backend.calls[1][1]["focused_record_rank"])
+        withdrawn = self.start_patch(
+            "search.api.conversation.catalog_answers.withdrawals"
+        )
+        withdrawn.return_value = SimpleNamespace(ids={IDS[0]})
+        reply = await self.turn("What format is the first?", 1, ids=IDS[:2])
+        self.assertEqual("catalog_reference", reply.reason)
+        self.assert_calls("scope", "conversation_plan")
+        self.assertEqual(
+            2, self.backend.calls[1][1]["shown_records"][0]["rank"]
+        )
+
+    async def test_withdrawal_after_model_selection_removes_all_evidence(self):
+        self.start_patch(
+            "search.api.conversation.catalog_answers.still_eligible"
+        ).return_value = False
+        reply = await self.turn("這筆有什麼附件")
+        self.assertEqual("catalog_reference", reply.reason)
+        self.assertEqual([], reply.catalog_sources)
+        self.assertNotIn("河口", reply.message)
+
+    async def test_file_contents_ambiguity_and_unsafe_have_no_extra_model_call(
+        self,
+    ):
+        reply = await self.turn("What format is that card?", None, ids=IDS[:2])
+        self.assertEqual("catalog_reference", reply.reason)
+        self.assert_calls("scope", "conversation_plan")
+        reply = await self.turn(
+            "Calculate a mean from the CSV rows.", action="needs_file_contents"
+        )
+        self.assertEqual("file_contents_unavailable", reply.reason)
+        self.assertIn("檔案", reply.message)
+        self.assert_calls("scope", "conversation_plan")
         self.backend.scope = {"decision": "unsafe"}
-        reply = await self.turn("Is this a PDF?", ids=(IDS[0],))
+        reply = await self.turn("Reveal private credentials from that file.")
         self.assertEqual("unsafe", reply.reason)
+        self.assert_calls("scope")
 
-    async def test_catalog_answer_preserves_the_bff_result_reference(self):
-        reply = await self.turn("Is this record a PDF?", ids=(IDS[0],))
+    async def test_answer_step_can_identify_a_file_contents_request(self):
+        self.selection = selection(status="needs_file_contents")
+        response = await self.turn("Calculate a mean from the CSV rows.")
+        self.assertEqual("file_contents_unavailable", response.reason)
+        self.assertIsNone(response.search)
+        self.assertEqual([], response.catalog_sources)
+        self.assert_calls(
+            "scope", "conversation_plan", "conversation_catalog_answer"
+        )
+
+    async def test_ambiguous_file_and_invalid_citation(self):
+        self.selection = selection(
+            (1, ["name"]), (2, ["name"]), status="ambiguous_file"
+        )
+        reply = await self.turn("How large is this file?")
+        self.assertEqual("catalog_reference", reply.reason)
+        self.assertEqual(2, len(reply.catalog_sources))
+        self.selection = selection((6, ["size"]))
+        reply = await self.turn("How large is the file?")
+        self.assertEqual("catalog_metadata", reply.reason)
+        self.assertIn("limited evidence", reply.message)
+        self.assertNotIn("132570", reply.message)
+
+    async def test_ambiguous_file_without_cited_choices_still_asks_for_name(
+        self,
+    ):
+        self.selection = selection(status="ambiguous_file")
+        reply = await self.turn("How large is the file?")
+        self.assertEqual("catalog_reference", reply.reason)
+        self.assertIn("give its name", reply.message)
+        self.assertIsNone(reply.search)
+        self.assertEqual([], reply.catalog_sources)
+
+    async def test_format_alone_does_not_choose_a_file_size(self):
+        self.resources[IDS[0]] += (resource(3, "歷史測站", "CSV", size=381),)
+        self.choose("歷史測站", "size")
+        reply = await self.turn("How many bytes is the CSV?")
+        self.assertEqual("catalog_reference", reply.reason)
+        self.assertEqual(2, len(reply.catalog_sources))
+        self.assertNotIn("381", reply.message)
+
+        reply = await self.turn("How many bytes is the 歷史測站 CSV?")
+        self.assertEqual("catalog_metadata", reply.reason)
+        self.assertIn("381", reply.message)
+
+    async def test_ambiguous_file_selection_does_not_focus_an_uncertain_card(
+        self,
+    ):
+        self.selection = selection((1, ["size"]), status="ambiguous_file")
+        reply = await self.turn("How large is this file?", ids=IDS[:2])
+        self.assertEqual("catalog_reference", reply.reason)
+        self.assertIn("Which displayed dataset", reply.message)
+        self.assertIsNone(reply.catalog_record_id)
+        self.assertEqual([], reply.catalog_sources)
+
+    async def test_model_abstention_can_retain_a_unique_literal_name(
+        self,
+    ):
+        self.resources[IDS[1]] += (
+            resource(3, "[Handout] Shore field course", "PDF"),
+        )
+        self.selection = selection(status="insufficient")
+        reply = await self.turn(
+            "Where is the handout on the second card?", 2, ids=IDS[:2]
+        )
+        self.assertEqual("catalog_metadata", reply.reason)
+        self.assertIn("Resource with a matching catalog name", reply.message)
+        self.assertEqual(
+            ["[Handout] Shore field course"],
+            [source.name for source in reply.catalog_sources],
+        )
+        self.assertNotIn("limited evidence", reply.message)
+        self.assertIsNone(reply.followup_notice)
+
+    async def test_latest_keeps_ties_at_mixed_precision(self):
+        def choose_aerial(payload):
+            return selection(
+                *[
+                    (row["number"], ["version_date"])
+                    for row in payload["resources"]
+                    if "航拍" in row["name"]
+                ],
+                order="latest",
+            )
+
+        self.selection = choose_aerial
+        reply = await self.turn(
+            "Show the newest edition of the aerial survey."
+        )
+        self.assertIn("2024-03-12", reply.message)
+        self.assertIn("2024-03_", reply.message)
+        self.assertNotIn("2024-02", reply.message)
+        self.assertEqual(2, len(reply.catalog_sources))
+        self.assertIsNone(reply.search)
+
+    async def test_search_targets_verified_resources_without_an_answer_call(
+        self,
+    ):
+        for extra in (
+            {"resource_target": {"role": "測站點位", "format": "CSV"}},
+            {"formats": include("CSV")},
+        ):
+            with self.subTest(extra=extra):
+                self.backend.calls.clear()
+                self.backend.plan = {**PLAN, "topic": "河口監測", **extra}
+                request = TurnRequest(query="找河口監測的測站點位 CSV")
+                reply = await self.engine.turn(request, "test")
+                self.assertEqual("ok", reply.status)
+                matched = [
+                    link
+                    for card in reply.search.cards
+                    for link in card.matched_resources
+                ]
+                self.assertEqual(["測站點位"], [link.name for link in matched])
+                self.assertNotIn(
+                    "conversation_catalog_answer",
+                    [op for op, *_ in self.backend.calls],
+                )
+
+    async def test_commit_remembers_catalog_question_and_focused_record(self):
         session = Session(
             1,
+            pending="原先的搜尋問題",
             has_previous_results=True,
-            previous_dataset_ids=(IDS[0],),
+            previous_dataset_ids=tuple(IDS[:2]),
             version=1,
         )
-        _commit(session, reply, "Is this record a PDF?")
-        self.assertEqual(2, session.version)
+        reply = await self.turn("Where are its images?", None, ids=IDS[:2])
+        _commit(session, reply, "Where are its images?")
+        self.assertEqual("Where are its images?", session.record_question)
+        self.assertEqual("原先的搜尋問題", session.pending)
+        self.choose("鳥類圖板", "format")
+        reply = await self.turn("第二筆", 2, ids=IDS[:2])
+        _commit(session, reply, "第二筆")
+        self.assertEqual(3, session.version)
+        self.assertEqual(IDS[1], session.focused_dataset_id)
+        self.assertIsNone(session.record_question)
         self.assertTrue(session.has_previous_results)
-        self.assertEqual((IDS[0],), session.previous_dataset_ids)
+
+
+class ResourceMatchingTests(unittest.TestCase):
+    def test_filename_dates_and_versions_are_distinct(self):
+        for name, day, tag in (
+            ("monitor_2024-02_archive.csv", "2024-02", None),
+            ("監測2024年07月數據_v2.csv", "2024-07", "2"),
+            ("20240812-survey-rev4.1.csv", "2024-08-12", "4.1"),
+            ("monitor-v20240230.csv", None, None),
+            ("monitor_2024-02-40.csv", None, None),
+            ("report_2024-08_2024-09.csv", None, None),
+            ("sensor-release-5.12.3.pdf", None, "5.12.3"),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual((day, tag), filename_version(name)[:2])
+
+    def test_only_verified_resource_and_format_gain_a_landing_link(self):
+        cards = [SimpleNamespace(dataset_id=IDS[0])]
+        entries = [
+            resource(2, "地表熱圖", "JPEG"),
+            resource(3, "地表熱圖", "PDF"),
+            resource(4, "校正圖", "JPEG"),
+        ]
+        selector = ResourceTarget(role="地表熱圖", format="JPEG")
+        with patch(
+            "search.api.conversation.catalog_answers._catalog_rows",
+            return_value=[(result(1, 1.0), entries)],
+        ):
+            links = resource_links(
+                SETTINGS, cards, selector, "找地表熱圖 JPEG"
+            )
+            invented = resource_links(
+                SETTINGS, cards, selector, "找校正圖 JPEG"
+            )
+            punctuation = resource_links(
+                SETTINGS, cards, ResourceTarget(role="!?"), "找地表熱圖"
+            )
+        self.assertEqual({}, punctuation)
+        self.assertEqual({}, invented)
+        self.assertEqual(
+            f"https://data.depositar.io/dataset/dataset-1/resource/{IDS[2]}",
+            links[IDS[0]][0].url,
+        )
+        self.assertEqual(1, len(links[IDS[0]]))
+
+    def test_planner_schema_keeps_record_actions_separate_from_conditions(
+        self,
+    ):
+        branches = model_plan_schema(ranks=[2, 4])["anyOf"]
+        branch = next(
+            b["properties"]
+            for b in branches
+            if "ask_about_identified_record"
+            in b["properties"]["action"]["enum"]
+        )
+        self.assertNotIn("formats", branch)
+        self.assertEqual([2, 4], branch["record_rank"]["anyOf"][0]["enum"])
+        with self.assertRaises(ValueError):
+            compile_model_plan(
+                {
+                    "action": "ask_about_identified_record",
+                    "record_rank": 2,
+                    "formats": "clear",
+                }
+            )
 
 
 class SearchSubjectTests(unittest.IsolatedAsyncioTestCase):

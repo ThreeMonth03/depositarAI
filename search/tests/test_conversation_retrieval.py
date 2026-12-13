@@ -583,7 +583,7 @@ class ColleagueSearchTests(unittest.TestCase):
         reply = self.turn("那113年8月的呢？", state=first["state"])
         self.assertEqual("ambiguous_era", reply["reason"])
 
-    def test_latest_and_monthly_versions_use_the_known_datasets_files(self):
+    def test_initial_search_can_link_a_unique_dated_version(self):
         topic = "沿岸植物清冊"
         self.backend.plan = {**PLAN, "topic": topic}
         self.score([4, -3, -4])
@@ -607,34 +607,6 @@ class ColleagueSearchTests(unittest.TestCase):
                 first["version_resource"]["url"],
             )
             self.assertFalse(first["search"]["cards"][0]["resource_context"])
-            for query in (
-                "上個月的 CSV 版本還有嗎？",
-                "The December 2025 CSV version?",
-            ):
-                with self.subTest(query=query):
-                    reply = self.turn(
-                        query,
-                        state=first["state"],
-                        previous_search=first["retrieval_text"],
-                        previous_dataset_ids=[IDS[0]],
-                        context={
-                            "reference_time": "2026-01-15T12:00:00+08:00",
-                            "timezone": "Asia/Taipei",
-                        },
-                    )
-                    self.assertEqual(
-                        "2025-12-03", reply["version_resource"]["date"]
-                    )
-                    self.assertEqual(first["state"], reply["state"])
-                    self.assertIsNone(reply["search"]["applied_conditions"])
-            unavailable = self.turn(
-                "2025-11 的 CSV 版本呢？",
-                state=first["state"],
-                previous_search=first["retrieval_text"],
-                previous_dataset_ids=[IDS[0]],
-            )
-            self.assertNotIn("version_resource", unavailable)
-            self.assertIn("未能確認", unavailable["followup_notice"])
             self.score([4, 3, -4])
             ambiguous = self.turn("沿岸植物清冊的最新版想拿 CSV 檔")
             self.assertNotIn("version_resource", ambiguous)

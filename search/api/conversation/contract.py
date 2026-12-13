@@ -52,6 +52,7 @@ from ..retrieval.schemas import (
     ExtensionCondition,
     FormatCondition,
     QueryContext,
+    ResourceLink,
     RetrievalResponse,
     RetrievalText,
 )
@@ -1517,6 +1518,15 @@ class TurnRequest(StrictModel):
     previous_dataset_ids: list[DatasetId] = Field(
         default_factory=list, max_length=20, exclude_if=lambda value: not value
     )
+    relevant_dataset_ids: list[DatasetId] = Field(
+        default_factory=list, max_length=20, exclude_if=lambda value: not value
+    )
+    focused_dataset_id: DatasetId | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    record_question: str | None = Field(
+        default=None, max_length=512, exclude_if=lambda value: value is None
+    )
     # Set by the BFF after it verifies the session-bound refusal.
     scope_override: bool = Field(
         default=False, exclude_if=lambda value: not value
@@ -1528,10 +1538,16 @@ class TurnRequest(StrictModel):
             raise ValueError("scope override requires an initial search")
         return self
 
-    @field_validator("query", "pending")
+    @field_validator("query", "pending", "record_question")
     @classmethod
     def query_text(cls, value):
         return checked_query(value) if value is not None else None
+
+
+class ShownRecord(StrictModel):
+    rank: int = Field(ge=1, le=20)
+    dataset_id: DatasetId
+    title: str = Field(max_length=250)
 
 
 class PlanRequest(TurnRequest):
@@ -1549,6 +1565,16 @@ class PlanRequest(TurnRequest):
         default_factory=list, max_length=0, exclude=True
     )
     scope_override: Literal[False] = Field(default=False, exclude=True)
+    relevant_dataset_ids: list[DatasetId] = Field(
+        default_factory=list, exclude=True
+    )
+    focused_dataset_id: None = Field(default=None, exclude=True)
+    shown_records: list[ShownRecord] = Field(
+        default_factory=list, max_length=20, exclude_if=lambda value: not value
+    )
+    focused_record_rank: int | None = Field(
+        default=None, ge=1, le=20, exclude_if=lambda value: value is None
+    )
     value_question: bool = False
     retry_after: (
         Literal[
@@ -1790,6 +1816,29 @@ Clarification = (
 )
 
 
+class ResourceTarget(StrictModel):
+    """A literal file role or format to highlight on search cards."""
+
+    role: str | None = Field(default=None, min_length=2, max_length=100)
+    format: str | None = Field(default=None, min_length=1, max_length=32)
+
+    @model_validator(mode="after")
+    def has_selector(self):
+        if not (self.role or self.format):
+            raise ValueError("resource target needs a selector")
+        return self
+
+
+class CatalogTurnPlan(StrictModel):
+    """A non-mutating decision with a reference into the displayed cards."""
+
+    action: Literal["ask_about_identified_record", "needs_file_contents"]
+    record_rank: int | None = Field(ge=1, le=20)
+    continue_record_question: bool = Field(
+        default=False, exclude_if=lambda value: not value
+    )
+
+
 class TurnPlan(StrictModel):
     action: Literal["new_search", "refine", "clarify", "reject"]
     topic: str | None = Field(max_length=512)
@@ -1821,6 +1870,10 @@ class TurnPlan(StrictModel):
         default=None,
         max_length=128,
         exclude_if=lambda value: value is None,
+    )
+
+    resource_target: ResourceTarget | None = Field(
+        default=None, exclude_if=lambda value: value is None
     )
 
     @model_validator(mode="after")
@@ -1857,6 +1910,7 @@ class TurnPlan(StrictModel):
             or self.time_op != "keep"
             or self.formats != "keep"
             or self.extensions != "keep"
+            or self.resource_target is not None
         ):
             raise ValueError("non-search cannot change state")
         if self.action == "new_search" and not self.topic:
@@ -1934,7 +1988,7 @@ class CatalogConditionPlan(TurnPlan):
         return SearchState.model_validate(state.model_dump())
 
 
-CommittedPlan = TurnPlan | CatalogConditionPlan
+CommittedPlan = TurnPlan | CatalogConditionPlan | CatalogTurnPlan
 
 
 CatalogGroup = Literal[
@@ -2312,6 +2366,12 @@ class TurnResponse(StrictModel):
     followup_notice: str | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    catalog_sources: list[ResourceLink] | None = Field(
+        default=None, max_length=8, exclude_if=lambda value: value is None
+    )
+    catalog_record_id: DatasetId | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     version_resource: VersionResource | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -2337,9 +2397,14 @@ class TurnResponse(StrictModel):
 
     @model_validator(mode="after")
     def search_has_its_plan(self):
-        if self.reason == "catalog_metadata":
-            if self.status != "ok" or self.search or self.plan:
-                raise ValueError("catalog metadata replies do not run search")
+        if isinstance(self.plan, CatalogTurnPlan) or self.reason in {
+            "catalog_metadata",
+            "catalog_reference",
+        }:
+            if self.search or self.followup_notice or self.notices:
+                raise ValueError("catalog replies do not run search")
+            if self.reason == "catalog_metadata" and self.status != "ok":
+                raise ValueError("catalog metadata reply needs ok status")
             return self
         if self.status == "ok" and (
             self.plan is None
@@ -2365,6 +2430,7 @@ class TurnResponse(StrictModel):
 # Private response fields the website removes before replying to the browser.
 TRACE_ONLY = {
     "plan": True,
+    "catalog_record_id": True,
     "search": {"rerank_scores": True},
     "condition_choices": True,
     "retrieval_text": True,
@@ -2382,6 +2448,7 @@ class BrowserTurnResponse(TurnResponse):
         search = value.get("search") if isinstance(value, dict) else None
         if isinstance(value, dict) and (
             "plan" in value
+            or "catalog_record_id" in value
             or "retrieval_text" in value
             or (isinstance(search, dict) and "rerank_scores" in search)
         ):
@@ -2511,12 +2578,15 @@ class ModelTurnPlan(StrictModel):
         ),
     )
 
+    resource_target: ResourceTarget | None = None
+
     def compile(self):
         return TurnPlan.model_validate(
             {
                 "action": self.action,
                 "topic": self.topic,
                 "reason": self.reason,
+                "resource_target": self.resource_target,
                 "clarification": self.clarification,
                 "time_clear_text": self.time_clear_text
                 if self.time == "clear"
@@ -2615,6 +2685,11 @@ def compile_model_plan(value):
     when only the interval order is, raise ReversedModelTime. The plan is
     never partly applied.
     """
+    if isinstance(value, dict) and value.get("action") in (
+        "ask_about_identified_record",
+        "needs_file_contents",
+    ):
+        return CatalogTurnPlan.model_validate(value)
     try:
         return ModelTurnPlan.model_validate(value).compile()
     except (ValueError, TypeError, KeyError) as error:
@@ -2629,7 +2704,7 @@ def compile_model_plan(value):
 
 
 def model_plan_schema(
-    *, allow_refine=True, relative_only=False, relative_texts=()
+    *, allow_refine=True, relative_only=False, relative_texts=(), ranks=()
 ):
     """Constrain action/reason pairs in generation, not just after generation.
 
@@ -2692,7 +2767,24 @@ def model_plan_schema(
         if action == "refine" and not allow_refine:
             continue
         branches.append(_plan_branch(base, action, reasons, relative_only))
+    if ranks:
+        branches.extend(_catalog_plan_branches(ranks))
     return {"$defs": definitions, "anyOf": branches}
+
+
+def _catalog_plan_branches(ranks):
+    schema = CatalogTurnPlan.model_json_schema()
+    for action in schema["properties"]["action"]["enum"]:
+        branch = copy.deepcopy(schema)
+        fields = branch["properties"]
+        fields["action"] = {"type": "string", "enum": [action]}
+        fields["record_rank"] = {
+            "anyOf": [
+                {"type": "integer", "enum": list(ranks)},
+                {"type": "null"},
+            ]
+        }
+        yield branch
 
 
 def _plan_branch(base, action, reasons, relative_only):
@@ -2720,6 +2812,7 @@ def _plan_branch(base, action, reasons, relative_only):
     branch["required"] = sorted({*branch["required"], "extensions"})
     if action in {"clarify", "reject"}:
         del fields["time_clear_text"]
+        del fields["resource_target"]
         fields["topic"] = {"type": "null"}
         for key in ("time", "formats", "extensions"):
             fields[key] = {"type": "string", "enum": ["keep"]}

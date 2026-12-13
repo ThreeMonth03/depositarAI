@@ -24,6 +24,7 @@ import type {
   FormatCondition,
   InferredLanguage,
   ResourceContext,
+  ResourceLink,
   SearchConditions,
   SearchState,
   TemporalCoverage,
@@ -570,6 +571,19 @@ export function TurnNotice({
   result: TurnResult;
   hasEarlierResults: boolean;
 }) {
+  if (result.catalog_sources) {
+    if (!result.catalog_sources.length) return null;
+    return (
+      <div className="resource-contexts" aria-label="目錄來源">
+        {result.catalog_sources.map((resource, index) => (
+          <div className="resource-name" key={resource.url}>
+            <span>[{index + 1}]</span>
+            <ResourceLanding resource={resource} />
+          </div>
+        ))}
+      </div>
+    );
+  }
   if (result.version_resource) {
     const { name, date, url } = result.version_resource;
     const href = safeDatasetUrl(url);
@@ -593,6 +607,30 @@ export function TurnNotice({
   if (result.status === "rejected" && hasEarlierResults)
     return <p className="turn-notice">本輪未套用新條件。</p>;
   return null;
+}
+
+function ResourceLanding({
+  resource,
+  onOpen,
+}: {
+  resource: ResourceLink;
+  onOpen?: () => void;
+}) {
+  const href = safeDatasetUrl(resource.url);
+  if (!href) return <span>{resource.name}</span>;
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={onOpen}
+      onAuxClick={(event) => {
+        if (event.button === 1) onOpen?.();
+      }}
+    >
+      {resource.name} <span aria-hidden="true">↗</span>
+    </a>
+  );
 }
 
 function ResourcePreview({
@@ -804,6 +842,16 @@ function ResultCard({
         >
           {expanded ? "收合描述" : "展開描述"}
         </button>
+      )}
+      {!!card.matched_resources?.length && (
+        <div className="resource-contexts" aria-label="符合搜尋的資源">
+          {card.matched_resources.map((resource) => (
+            <div className="resource-name" key={resource.url}>
+              {resource.format && <span>{resource.format}</span>}
+              <ResourceLanding resource={resource} onOpen={reportClick} />
+            </div>
+          ))}
+        </div>
       )}
       {card.resource_context.length > 0 && (
         <div className="resource-contexts" aria-label="檔案內容節錄">

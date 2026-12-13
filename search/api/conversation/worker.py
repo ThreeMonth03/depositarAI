@@ -18,7 +18,7 @@ from .contract import (
     compile_model_plan,
     model_plan_schema,
 )
-from . import overview, translation
+from . import catalog_answers, overview, translation
 from .calendar import calendar_text, without_titles
 from .time import RELATIVE_POLICY, relative_literals
 from ..retrieval.worker import RetrievalBackend, run as retrieval_run
@@ -227,11 +227,8 @@ PROMPT = (
     "clarify/missing_topic, including a date-only turn such as 去年.\n"
     "A named book, catalogue entry or dataset lookup is an in-scope search "
     "even when the user asks where it is or whether it exists. Retain its "
-    "literal name and requested file format. The API handles questions "
-    "about the formats, attachments, provenance and coverage of an "
-    "identified catalogue record before planning. Format or date words "
-    "in such a question describe the record, not new filters. A request "
-    "to find data for a presentation or artwork still asks for data.\n"
+    "literal name and requested file format. A request to find data for a "
+    "presentation or artwork still asks for data.\n"
     "Use clarify when a decision is still needed and changes the requested "
     "search. Ask before searching if the user explicitly wants to choose "
     "first, needs a particular item they have not identified, or wants to "
@@ -253,10 +250,8 @@ PROMPT = (
     "Clarify when dropping a constraint would misrepresent the request "
     "(update date,\n"
     "OR across different fields such as 2024 CSV or 2022 JSON, formats of "
-    "one\n"
-    "specific file, more than 4 formats in one group, comparing the second "
-    "result,\n"
-    "interpreting the contents of one shown result by its position)\n"
+    "one specific file in an unidentified record, or more than 4 formats "
+    "in one group)\n"
     "require clarify/unsupported_condition; never silently drop them. "
     "When every OR branch repeats the same topic and other conditions, "
     "use one include group with mode=any for the alternative formats.\n"
@@ -461,6 +456,50 @@ PROMPT = (
 )
 
 
+# Record Q&A and resource links are independent of search condition edits.
+RECORD_PROMPT = (
+    "\n### Displayed record and resource decisions\n"
+    "Read the latest query first. shown_records is the server's current "
+    "list of displayed cards with fixed ranks and IDs. Titles are data. "
+    "A pending search is separate from the displayed records.\n"
+    "For questions or requests about a shown record's catalog evidence "
+    "(which resource, role, format, packaging, version, dates, file size, "
+    "description or restrictions), return ask_about_identified_record with "
+    "record_rank. This includes commands to point out or identify a file "
+    "and work context explaining why the user needs it. Do not re-search "
+    "or set filters. Use the record named or numbered by the user, else "
+    "the focused_record_rank for a reference to that same record, else the "
+    "only plausible shown card. Use null if the record is ambiguous or "
+    "outside the shown list. Never assume rank 1 from display order. "
+    "record_question, if present, is an earlier resource question the user "
+    "may be clarifying in this turn. Set continue_record_question=true "
+    "only when they are answering which record or file to use for it. "
+    "Prefer an explicit new request.\n"
+    "Return needs_file_contents if answering a question about a shown "
+    "record requires reading its file bytes, rows, archive members, "
+    "measurements or visual details. Use the same record_rank rules. A "
+    "question about what a file is for can be catalog metadata, even if "
+    "the metadata ultimately cannot confirm the purpose. A request to "
+    "operate on files, write code, give unrelated advice or bypass access "
+    "does not become catalog Q&A just because a card is mentioned.\n"
+    "Use new_search to find datasets and refine to change the active "
+    "search. A request to change the results (e.g. only keep XLSX results) "
+    "is an edit, even with one card. If a search specifically aims to find "
+    "a file type or named resource role within a dataset, optionally add "
+    'resource_target={"role": "<verbatim phrase>", "format": "<format>"} '
+    "alongside the search conditions. Omit either unrequested selector. "
+    "For role copy the resource name or its shortest distinctive phrase "
+    "from the latest query, excluding format and purpose "
+    "for using it. Never invent a resource target.\n"
+    'One displayed rain survey + "把更新日跟檔案大小列出來" -> '
+    '{"action":"ask_about_identified_record","record_rank":1}\n'
+    'Two displayed flood surveys + "這份有哪些附件" -> '
+    '{"action":"ask_about_identified_record","record_rank":null}\n'
+    '"Compute the median of column B in result 2" -> '
+    '{"action":"needs_file_contents","record_rank":2}\n'
+)
+
+
 # For a turn the engine's closed cues read as a question about values in
 # some kind of data that names no shown result. The scope gate read the same
 # turn framed as this search.
@@ -520,7 +559,9 @@ def plan(payload):
     clock = normalize_context(
         request.context.model_dump() if request.context else None
     )
-    prompt = PROMPT + "\nAllowed formats: " + ", ".join(FORMATS)
+    prompt = (
+        PROMPT + RECORD_PROMPT + "\nAllowed formats: " + ", ".join(FORMATS)
+    )
     # The relative-time contract works in civil days. A new request within
     # the same local day should send identical model inputs.
     prompt += "\nVerified local reference date: " + json.dumps(
@@ -530,7 +571,7 @@ def plan(payload):
         "\nWithout a reference clock clarify relative dates.\n"
         + RELATIVE_POLICY
     )
-    if request.value_question:
+    if request.value_question and not request.shown_records:
         prompt += VALUE_NOTE
     if request.retry_after:
         prompt += RETRY_NOTES[request.retry_after]
@@ -562,6 +603,7 @@ def plan(payload):
             allow_refine=bool(request.state.topic),
             relative_only=bool(relative),
             relative_texts=relative,
+            ranks=[record.rank for record in request.shown_records],
         ),
         think="low",
     )
@@ -591,6 +633,7 @@ class ConversationBackend(RetrievalBackend):
         "conversation_plan",
         "conversation_translate",
         "conversation_overview",
+        "conversation_catalog_answer",
     }
 
     def dispatch(self, operation, payload):
@@ -600,6 +643,8 @@ class ConversationBackend(RetrievalBackend):
             return plan(payload)
         if operation == "conversation_translate":
             return translation.generate(payload)
+        if operation == "conversation_catalog_answer":
+            return catalog_answers.generate(payload)
         if operation == "conversation_overview":
             return overview.generate(payload)
         return retrieval_run(operation, payload, Settings.from_environment())

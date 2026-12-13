@@ -222,6 +222,11 @@ class ConversationFixture:
         self.fail = None
         self.retrieval = None
         self.translation = {"topic_zh": None}
+        self.catalog_answer = {
+            "status": "insufficient",
+            "citations": [],
+            "order": "as_selected",
+        }
         # The reply for a Chinese topic, which asks for English forms.
         self.english = {"topic_en": []}
         self.overview = {
@@ -238,6 +243,7 @@ class ConversationFixture:
         "conversation_plan": "plan",
         "conversation_translate": "translation",
         "conversation_overview": "overview",
+        "conversation_catalog_answer": "catalog_answer",
     }
 
     async def call(self, operation, payload, timeout):

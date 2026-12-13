@@ -84,7 +84,7 @@ class TurnEvent:
         if result.plan is not None:
             self.plan_action, self.plan_reason = (
                 result.plan.action,
-                result.plan.reason,
+                getattr(result.plan, "reason", "none"),
             )
         if result.search is not None:
             search = result.search

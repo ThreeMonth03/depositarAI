@@ -57,9 +57,8 @@ def _declared_languages(row):
     return tuple(code for code in languages if isinstance(code, str))
 
 
-@lru_cache(maxsize=1)
-def catalog_languages(path, manifest_sha256):
-    """Read the declared languages from an already validated bundle."""
+def _verified_corpus(path, manifest_sha256):
+    """Read corpus rows bound to the same verified manifest."""
     uid = os.geteuid()
     path_name = "corpus.v2.jsonl.gz"
     manifest = _read_manifest(path, uid, manifest_sha256)
@@ -74,10 +73,39 @@ def catalog_languages(path, manifest_sha256):
         max_expanded_bytes=MAX_ARTIFACT_EXPANDED_BYTES,
         collect=True,
     )
+    return map(strict_json, lines)
+
+
+@lru_cache(maxsize=1)
+def catalog_languages(path, manifest_sha256):
+    """Read the declared languages from an already validated bundle."""
     return MappingProxyType(
         {
             row["dataset_id"]: _declared_languages(row)
-            for row in map(strict_json, lines)
+            for row in _verified_corpus(path, manifest_sha256)
+        }
+    )
+
+
+@lru_cache(maxsize=1)
+def catalog_resources(path, manifest_sha256):
+    """Read file metadata without changing the sealed catalog recipe."""
+    fields = (
+        "id",
+        "name",
+        "format",
+        "description",
+        "created",
+        "last_modified",
+        "size",
+    )
+    return MappingProxyType(
+        {
+            row["dataset_id"]: tuple(
+                MappingProxyType({key: resource.get(key) for key in fields})
+                for resource in row["resources"]
+            )
+            for row in _verified_corpus(path, manifest_sha256)
         }
     )
 
@@ -109,5 +137,6 @@ def clear():
     with _bundle_lock:
         _cached.clear()
         catalog_languages.cache_clear()
+    catalog_resources.cache_clear()
     with _withdrawal_lock:
         _readers.clear()

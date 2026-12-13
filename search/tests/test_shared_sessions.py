@@ -43,6 +43,8 @@ from search.web.redis_sessions import (
     _decode,
     _encode,
     _encode_metadata,
+    _encode_previous_results,
+    _previous_results,
 )
 from search.web.session_limits import (
     MAX_SESSION_STATE_BYTES,
@@ -55,6 +57,28 @@ from search.web.upstream import UpstreamError
 
 
 class SessionSchemaTests(unittest.TestCase):
+    def test_focus_and_catalog_clarification_survive_the_session_round_trip(
+        self,
+    ):
+        first = "00000000-0000-0000-0000-000000000001"
+        second = "00000000-0000-0000-0000-000000000002"
+        saved = Session(
+            1,
+            version=3,
+            has_previous_results=True,
+            previous_dataset_ids=(first, second),
+            focused_dataset_id=second,
+            record_question="這份檔案有多大？",
+        )
+        restored = Session(1, version=3)
+        _previous_results(restored, _encode_previous_results(saved).encode())
+        self.assertEqual(
+            saved.previous_dataset_ids, restored.previous_dataset_ids
+        )
+        self.assertEqual(second, restored.focused_dataset_id)
+        self.assertEqual(saved.record_question, restored.record_question)
+        self.assertTrue(restored.has_previous_results)
+
     def test_compatible_records_keep_the_previous_schemas(self):
         choice = ClarificationOptions(options=["河川", "海岸"])
         for pending_choice, schema in ((None, 2), (choice, 3)):

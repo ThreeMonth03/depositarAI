@@ -11,7 +11,10 @@ from typing import Literal, get_args
 STAGE_TRACE_HEADER = "X-Search-Stages-V1"
 STAGE_METRICS_HEADER = "X-Search-Stage-Metrics-V1"
 ModelStage = Literal[
-    "conversation_plan", "conversation_translate", "conversation_overview"
+    "conversation_plan",
+    "conversation_translate",
+    "conversation_overview",
+    "conversation_catalog_answer",
 ]
 ModelMetric = Literal[
     "prompt_eval_count",

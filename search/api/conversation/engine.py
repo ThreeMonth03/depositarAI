@@ -77,6 +77,7 @@ from .translation import checked_forms, needs_translation
 from .contract import (
     MESSAGES,
     CatalogConditionPlan,
+    CatalogTurnPlan,
     CatalogEdit,
     CatalogInclude,
     ChoiceReply,
@@ -91,6 +92,7 @@ from .contract import (
     Interval,
     OverviewResponse,
     PlanRequest,
+    ResourceTarget,
     PlannerTurnPlan,
     SearchState,
     TurnPlan,
@@ -809,6 +811,9 @@ def _planning_inputs(
                     "state": set(CATALOG_FIELDS),
                     "previous_search": True,
                     "previous_dataset_ids": True,
+                    "relevant_dataset_ids": True,
+                    "focused_dataset_id": True,
+                    "record_question": True,
                     "scope_override": True,
                     "map_area": True,
                 }
@@ -1174,7 +1179,14 @@ def _use_retried_topic(first, retried, subjects):
 
 
 async def _planner_output(
-    planning_request, found, request_id, call, deadline, subjects
+    planning_request,
+    found,
+    request_id,
+    call,
+    deadline,
+    subjects,
+    *,
+    initial=None,
 ):
     """Ask the planner, with at most one retry within the turn's budget.
 
@@ -1182,8 +1194,12 @@ async def _planner_output(
     After a condition clarification, retry to remove an independent place
     exclusion or recover a first-turn topic. Validate against the original.
     """
-    output = await call(
-        "conversation_plan", planning_request.model_dump(), PLAN_TIMEOUT_S
+    output = (
+        initial
+        if initial is not None
+        else await call(
+            "conversation_plan", planning_request.model_dump(), PLAN_TIMEOUT_S
+        )
     )
     budget = deadline - asyncio.get_running_loop().time() - PLAIN_RESERVE_S
     if budget < MIN_RETRY_S:
@@ -2252,6 +2268,13 @@ def _series_era(records):
 
 
 async def _series_refinement(request, settings, response):
+    if (
+        not request.state.topic
+        or request.pending
+        or request.map_area
+        or isinstance(request, ChoiceTurn)
+    ):
+        return None
     if not (followup := series_followup(request.query)):
         return None
     text, fmt = followup
@@ -2260,7 +2283,7 @@ async def _series_refinement(request, settings, response):
     calendar = calendar_text(text)
     if calendar.reason != "ambiguous_era":
         return None
-    ids = request.previous_dataset_ids
+    ids = request.relevant_dataset_ids or request.previous_dataset_ids
     records = await _catalog_evidence(settings, ids) if len(ids) >= 2 else {}
     if request.previous_search and len(records) == len(ids):
         if era := _series_era(records.values()):
@@ -2487,6 +2510,8 @@ async def _override_rejected_search(
     ):
         return None
     if request.state.topic:
+        if request.previous_dataset_ids:
+            return None
         return _repeat_rejected_search(request)
     search = TurnPlan(
         action="new_search",
@@ -2889,7 +2914,15 @@ def _with_dataset_language(plan, code):
 
 
 async def _plan(
-    request, request_id, call, response, translate, deadline, limits
+    request,
+    request_id,
+    call,
+    response,
+    translate,
+    deadline,
+    limits,
+    *,
+    preplanned=None,
 ):
     """Plan while borrowing the turn's timed call, reply factory, topic
     translator and deadline.
@@ -2918,8 +2951,10 @@ async def _plan(
         request = request.model_copy(update={"query": ANY_TIME})
         calendar = calendar_text(ANY_TIME)
     else:
-        scoped, scope_search = await _scope_response(
-            raw, request, call, response
+        scoped, scope_search = (
+            preplanned[1]
+            if preplanned is not None
+            else await _scope_response(raw, request, call, response)
         )
         if scoped is not None:
             return scoped
@@ -2945,7 +2980,13 @@ async def _plan(
     retry_notices, clue_notices = [], []
     if plan is None:
         output, retry_notices = await _planner_output(
-            inputs[0], found, request_id, call, deadline, subjects
+            inputs[0],
+            found,
+            request_id,
+            call,
+            deadline,
+            subjects,
+            initial=preplanned[0] if preplanned is not None else None,
         )
         if partial := _partial_condition_fallback(
             output, request, scope_search, response
@@ -3104,10 +3145,50 @@ async def _clear_all_plan(request, command, call, response, translate):
     return plan, english, None, [notice], None
 
 
+def _closed_search_edit(request):
+    """Explicit UI and closed edits already have a search interpretation."""
+    return (
+        isinstance(request, ChoiceTurn)
+        or request.map_area is not None
+        or _CLEAR_ALL.fullmatch(request.query)
+        or not request.record_question
+        and (
+            _explicit_refinement(request, calendar_text(request.query))
+            or _keeps_explicit_time_for_latest(request)
+        )
+    )
+
+
+def _catalog_file_contents(decision, response):
+    return response(
+        "rejected",
+        MESSAGES["file_contents_unavailable"],
+        reason="file_contents_unavailable",
+        plan=decision,
+        catalog_sources=(),
+    )
+
+
+def _catalog_reference(request, decision, response):
+    text = (
+        "Which displayed dataset do you mean? Please give its number or name."
+        if needs_translation(request.query)
+        else "你指的是哪一筆已顯示的資料集？請提供卡片序號或名稱。"
+    )
+    return response(
+        "clarification_required",
+        text,
+        reason="catalog_reference",
+        plan=decision,
+        catalog_sources=(),
+    )
+
+
 def _with_file_contents_notice(request, result):
     if (
         not isinstance(request, TurnRequest)
         or not request.state.topic
+        or isinstance(result.plan, CatalogTurnPlan)
         or result.reason in {"unsafe", "catalog_metadata"}
         or cues.requests_code(request.query)
         or not cues.asks_file_contents(request.query)
@@ -3457,7 +3538,8 @@ class ConversationEngine:
         question = (
             None
             if isinstance(request, ConditionEditRequest)
-            or catalog_answers.intent(request)
+            or request.record_question
+            and unresolved_reference(request.query) == "option_reference"
             else _closed_question(request)
         )
         if question:
@@ -3510,23 +3592,139 @@ class ConversationEngine:
             raise BackendFailure("condition catalog unavailable") from None
         return bundle.condition_values
 
-    async def _catalog_answer(self, request, call, response, translate):
-        scoped, _ = await _scope_response(request, request, call, response)
-        if scoped is not None:
-            return scoped
-        documents, metadata = await asyncio.to_thread(
-            catalog_answers.catalog_records, self.settings
+    async def _catalog_answer(
+        self, request, decision, records, call, response
+    ):
+        if decision.action == "needs_file_contents":
+            return _catalog_file_contents(decision, response)
+        record = next(
+            (row for row in records if row.rank == decision.record_rank), None
         )
-        text = await catalog_answers.answer(
-            request, documents, metadata, translate
+        if record is None:
+            return _catalog_reference(request, decision, response)
+        question = (
+            f"{request.record_question}\n{request.query}"
+            if request.record_question and decision.continue_record_question
+            else request.query
         )
-        if text is None:
-            return response(
-                "clarification_required",
-                "請提供要查核的資料集名稱或識別碼。",
-                reason="missing_topic",
+        try:
+            evidence = await asyncio.to_thread(
+                catalog_answers.evidence,
+                self.settings,
+                record.dataset_id,
+                question,
             )
-        return response("ok", text, reason="catalog_metadata")
+        except (BundleError, EligibilityError, OSError):
+            evidence = None
+        if evidence is None:
+            return _catalog_reference(request, decision, response)
+        return await self._answer_from_resources(
+            request, decision, record, evidence, question, call, response
+        )
+
+    async def _answer_from_resources(
+        self, request, decision, record, evidence, question, call, response
+    ):
+        title, offered, resources = evidence
+        clock = normalize_context(
+            request.context.model_dump() if request.context else None
+        )
+        output = {}
+        if offered:
+            output = await call(
+                "conversation_catalog_answer",
+                catalog_answers.answer_payload(
+                    question,
+                    offered,
+                    len(resources),
+                    clock["reference_date"] if clock else None,
+                ),
+                PLAN_TIMEOUT_S,
+            )
+        if not catalog_answers.still_eligible(
+            self.settings, record.dataset_id
+        ):
+            return _catalog_reference(request, decision, response)
+        if not offered:
+            text = (
+                f"《{title}》 has no verifiable catalog resource entries."
+                if needs_translation(request.query)
+                else f"《{title}》的目錄沒有可核對的資源記錄。"
+            )
+            return response(
+                "ok",
+                text,
+                reason="catalog_metadata",
+                plan=decision,
+                catalog_record_id=record.dataset_id,
+                catalog_sources=(),
+            )
+        status, text, links = catalog_answers.render_answer(
+            output,
+            offered,
+            resources,
+            title,
+            question,
+            needs_translation(request.query),
+        )
+        if status == "needs_file_contents":
+            return _catalog_file_contents(decision, response)
+        ambiguous = status == "ambiguous_file"
+        if (
+            ambiguous
+            and len(request.previous_dataset_ids) > 1
+            and not request.focused_dataset_id
+        ):
+            return _catalog_reference(request, decision, response)
+        return response(
+            "clarification_required" if ambiguous else "ok",
+            text,
+            reason="catalog_reference" if ambiguous else "catalog_metadata",
+            plan=decision,
+            catalog_sources=links,
+            catalog_record_id=record.dataset_id,
+        )
+
+    async def _plan_shown_record(self, request, call, response):
+        if not request.previous_dataset_ids or _closed_search_edit(request):
+            return None
+        request = _resumable(request)
+        admitted = await _scope_response(request, request, call, response)
+        if admitted[0] is not None:
+            return admitted[0]
+        records = await asyncio.to_thread(
+            catalog_answers.shown_records, self.settings, request
+        )
+        focused = next(
+            (
+                row.rank
+                for row in records
+                if row.dataset_id == request.focused_dataset_id
+            ),
+            None,
+        )
+        planning = PlanRequest(
+            query=request.query,
+            state=request.state,
+            pending=request.pending,
+            context=request.context,
+            top_k=request.top_k,
+            shown_records=records,
+            focused_record_rank=focused,
+            record_question=request.record_question,
+        )
+        output = await call(
+            "conversation_plan", planning.model_dump(), PLAN_TIMEOUT_S
+        )
+        if isinstance(output, dict) and output.get("action") in {
+            "ask_about_identified_record",
+            "needs_file_contents",
+        }:
+            decision = CatalogTurnPlan.model_validate(output)
+            return await self._catalog_answer(
+                request, decision, records, call, response
+            )
+        return output, admitted
 
     async def _prepare_turn(
         self, request, request_id, call, response, deadline, limits, session
@@ -3539,98 +3737,90 @@ class ConversationEngine:
             return self.topic_forms(topic, call, request_id, session)
 
         with observe_stage("planning"):
-            if request.state.topic and cues.requests_file_rows(request.query):
-                return await _file_rows_reply(request, call, response)
-            if catalog_answers.intent(request):
-                return await self._catalog_answer(
-                    request, call, response, translate
-                )
-            if self.search.supports_place and _missing_place_anchor(request):
-                scoped, _ = await _scope_response(
-                    request, request, call, response
-                )
-                return scoped or response(
-                    "clarification_required",
-                    _ASK_FOR_PLACE,
-                    reason="ambiguous_place",
-                )
-            if self.search.supports_place and places.invalid_coordinate_radius(
-                request.query
-            ):
-                return response(
-                    "clarification_required",
-                    f"請指定至少 1 公尺的半徑，搜尋上限為 "
-                    f"{spatial.MAX_RADIUS_KM} 公里。",
-                    reason="invalid_radius",
-                )
-            if prepared := await self._prepare_version_followup(
-                request, call, response
-            ):
-                return prepared
-            if _keeps_explicit_time_for_latest(request):
-                plan = TurnPlan(
-                    action="refine",
-                    topic=None,
-                    time_op="keep",
-                    time=None,
-                    formats="keep",
-                    reason="none",
-                )
-                plan, english = await _translated_plan(
-                    request, plan, cues.read(request.query), translate
-                )
-                return plan, english, None, (), None
-            if not isinstance(request, ChoiceTurn) and (
-                command := _CLEAR_ALL.fullmatch(request.query)
-            ):
-                return await _clear_all_plan(
-                    request, command, call, response, translate
-                )
-            return await _plan(
+            preplanned = await self._plan_shown_record(request, call, response)
+            if isinstance(preplanned, TurnResponse):
+                return preplanned
+            return await self._prepare_search(
                 request,
                 request_id,
                 call,
                 response,
-                translate,
                 deadline,
                 limits,
+                translate,
+                preplanned,
             )
 
-    async def _prepare_version_followup(self, request, call, response):
-        if (
-            isinstance(request, ChoiceTurn)
-            or request.pending
-            or not request.state.topic
-            or request.map_area
+    async def _prepare_search(
+        self,
+        request,
+        request_id,
+        call,
+        response,
+        deadline,
+        limits,
+        translate,
+        preplanned,
+    ):
+        if self.search.supports_place and _missing_place_anchor(request):
+            scoped = None
+            if preplanned is None:
+                scoped, _ = await _scope_response(
+                    request, request, call, response
+                )
+            return scoped or response(
+                "clarification_required",
+                _ASK_FOR_PLACE,
+                reason="ambiguous_place",
+            )
+        if self.search.supports_place and places.invalid_coordinate_radius(
+            request.query
         ):
-            return None
-        operand = cues.resource_version_followup(request.query)
-        if not operand or not request.previous_search:
-            return await _series_refinement(request, self.settings, response)
-        scoped, _ = await _scope_response(request, request, call, response)
-        if scoped:
-            return scoped
-        if len(request.previous_dataset_ids) != 1:
             return response(
                 "clarification_required",
-                "要查哪一筆資料集的檔案版本？",
-                reason="missing_topic",
+                f"請指定至少 1 公尺的半徑，搜尋上限為 "
+                f"{spatial.MAX_RADIUS_KM} 公里。",
+                reason="invalid_radius",
             )
-        if operand != "latest" and not _resource_month(operand, request):
-            return response(
-                "clarification_required",
-                "要查哪年哪月的檔案版本？",
-                reason="ambiguous_time",
+        if (
+            preplanned is None
+            and request.state.topic
+            and cues.requests_file_rows(request.query)
+        ):
+            return await _file_rows_reply(request, call, response)
+        if prepared := await _series_refinement(
+            request, self.settings, response
+        ):
+            return prepared
+        if _keeps_explicit_time_for_latest(request):
+            plan = TurnPlan(
+                action="refine",
+                topic=None,
+                time_op="keep",
+                time=None,
+                formats="keep",
+                reason="none",
             )
-        plan = TurnPlan(
-            action="refine",
-            topic=None,
-            time_op="keep",
-            time=None,
-            formats="keep",
-            reason="none",
+            plan, english = await _translated_plan(
+                request, plan, cues.read(request.query), translate
+            )
+            return plan, english, None, (), None
+        if not isinstance(request, ChoiceTurn) and (
+            command := _CLEAR_ALL.fullmatch(request.query)
+        ):
+            return await _clear_all_plan(
+                request, command, call, response, translate
+            )
+        return await _plan(
+            request,
+            request_id,
+            call,
+            response,
+            translate,
+            deadline,
+            limits,
+            preplanned=preplanned,
         )
-        return plan, (), None, (), "沿用上一輪的資料集搜尋。"
 
     async def _plain_after_busy(
         self, request, request_id, arrived, deadline, key, busy
@@ -3642,7 +3832,6 @@ class ConversationEngine:
             or _manual_area(request)
             or (request.state.topic and cues.requests_code(request.query))
             or (request.state.topic and cues.requests_file_rows(request.query))
-            or catalog_answers.intent(request)
             or _CLEAR_ALL.fullmatch(request.query)
         ):
             raise busy
@@ -3708,7 +3897,14 @@ class ConversationEngine:
                 plan=None,
                 retrieval_text=None,
                 followup_notice=None,
+                catalog_sources=None,
+                catalog_record_id=None,
             ):
+                show_choices = (
+                    status == "ok"
+                    and search is not None
+                    and not followup_notice
+                )
                 timing["total"] = round((time.monotonic() - start) * 1000, 3)
                 return TurnResponse(
                     status=status,
@@ -3722,11 +3918,13 @@ class ConversationEngine:
                     plan=plan,
                     retrieval_text=retrieval_text,
                     followup_notice=followup_notice,
-                    condition_choices=limits.choices
-                    if status == "ok" and not followup_notice
-                    else [],
+                    catalog_sources=list(catalog_sources)
+                    if catalog_sources is not None
+                    else None,
+                    catalog_record_id=catalog_record_id,
+                    condition_choices=limits.choices if show_choices else [],
                     condition_warning=_condition_warning(limits)
-                    if status == "ok" and not followup_notice
+                    if show_choices
                     else None,
                 )
 
@@ -3820,6 +4018,9 @@ class ConversationEngine:
                             UNAVAILABLE,
                             plan=plan,
                         )
+                    search = await self._link_resources(
+                        request, search, plan.resource_target, state
+                    )
                     return response(
                         "ok",
                         f"找到 {len(search.cards)} 筆資料集。",
@@ -3844,6 +4045,7 @@ class ConversationEngine:
             except (
                 BackendFailure,
                 BundleError,
+                EligibilityError,
                 # Capacity lost after admission: the turn already ran, so it
                 # must not answer 429, which callers read as never admitted.
                 Busy,
@@ -3865,6 +4067,41 @@ class ConversationEngine:
                     UNAVAILABLE,
                     plan=applied,
                 )
+
+    async def _link_resources(self, request, search, target, state):
+        if not isinstance(request, TurnRequest) or not search.cards:
+            return search
+        if target is None and state.formats:
+            requested = stated_formats(request.query) & set(
+                state.formats.include
+            )
+            if len(requested) == 1:
+                target = ResourceTarget(format=next(iter(requested)))
+        if target is None:
+            return search
+        try:
+            matches = await asyncio.to_thread(
+                catalog_answers.resource_links,
+                self.settings,
+                search.cards,
+                target,
+                request.query,
+            )
+        except (BundleError, EligibilityError, OSError):
+            return search
+        if matches:
+            search.cards = [
+                type(card).model_validate(
+                    {
+                        **card.model_dump(),
+                        "matched_resources": matches[card.dataset_id],
+                    }
+                )
+                if card.dataset_id in matches
+                else card
+                for card in search.cards
+            ]
+        return search
 
     async def plain(self, request, request_id, arrived, deadline, key=None):
         """Search the latest text with no model, condition or state change.
