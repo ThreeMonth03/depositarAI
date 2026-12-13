@@ -73,7 +73,11 @@ for (const [device, viewport] of Object.entries({
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(viewport.width);
-      await notice.scrollIntoViewIfNeeded();
+      // Frame the follow-up and composer from the same page position.
+      await page.evaluate(() =>
+        window.scrollTo(0, document.documentElement.scrollHeight),
+      );
+      await expect(notice).toBeInViewport();
       await page.screenshot({
         path: `test-results/ui-preview/followup-notice-${device}-${colorScheme}.png`,
         animations: "disabled",

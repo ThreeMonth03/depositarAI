@@ -409,7 +409,11 @@ function SearchApp() {
                 {announcement}
               </p>
               <div
-                className="transcript"
+                className={
+                  isRunning && latest?.role !== "assistant"
+                    ? "transcript awaiting-answer"
+                    : "transcript"
+                }
                 role="group"
                 aria-label="本次搜尋對話"
               >
