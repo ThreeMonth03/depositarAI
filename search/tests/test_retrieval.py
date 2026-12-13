@@ -321,6 +321,41 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["cards"][0]["dataset_id"], IDS[2])
         self.assertEqual(len(result["cards"]), 1)
 
+    async def test_calibrated_band_checks_the_floor_and_the_top_score(self):
+        self.backend.retrieval = report("氣候", count=3)
+        for scores, expected in (
+            ([9.0, 1.0, 0.99], 2),
+            ([-9.0, -10.0, -10.01], 2),
+            ([-10.01, -11.0, -12.0], 0),
+        ):
+            with self.subTest(scores=scores):
+                self.backend.rerank = rank_scores(scores)
+                result = await self.engine.search(
+                    RetrievalRequest(query="氣候", top_k=3), "test"
+                )
+                response = RetrievalResponse.model_validate(result)
+                self.assertEqual(expected, response.relevant_count)
+                self.assertEqual(scores, response.rerank_scores)
+                self.assertNotIn(
+                    "rerank_relevance_cutoff", response.model_dump()
+                )
+
+        self.backend.rerank = rank_scores([9.0, 1.0, 0.99])
+        result = await self.engine.search(
+            RetrievalRequest(query="氣候", top_k=3), "test"
+        )
+        for update in (
+            {"relevant_count": 1},
+            {"rerank_scores": [9.0, 0.99, 1.0]},
+        ):
+            with (
+                self.subTest(update=update),
+                self.assertRaisesRegex(
+                    ValidationError, "rerank scores disagree with ranking"
+                ),
+            ):
+                RetrievalResponse.model_validate({**result, **update})
+
     async def test_unique_exact_lookup_survives_a_low_reranker_score(self):
         for query, duplicate, expected in (
             ("Can you locate dataset-3?", False, IDS[2]),
@@ -336,7 +371,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 rows[2]["title"] = "Coastal atlas"
                 if duplicate:
                     rows[1]["title"] = rows[2]["title"]
-                self.backend.rerank = rank_scores([2.0, -4.0, -18.0])
+                self.backend.rerank = rank_scores([2.0, -7.0, -18.0])
                 result = await self.engine.search(
                     RetrievalRequest(query=query, top_k=2), "test"
                 )
@@ -386,7 +421,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                     IDS[0]: {"time": "match", "formats": state},
                     IDS[1]: {"time": "match", "formats": "match"},
                 }
-                self.backend.rerank = rank_scores([-4.0, -7.0])
+                self.backend.rerank = rank_scores([-14.0, -17.0])
                 value = await self.engine.search(
                     RetrievalRequest(
                         query=subject, top_k=2, conditions=conditions
@@ -397,7 +432,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 value.pop("_pinned_first", None)
                 search = RetrievalResponse.model_validate(value)
                 self.assertEqual(int(qualifies), search.relevant_count)
-                self.assertEqual({-4.0, -7.0}, set(search.rerank_scores))
+                self.assertEqual({-14.0, -17.0}, set(search.rerank_scores))
 
     async def test_resource_evidence_requires_positive_verified_subject(self):
         for query, spoken, conditions, count in (
@@ -434,7 +469,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 first["title"] = "Soundscape of Cuc Phuong National Park"
                 second["title"] = "Soundscape of Ba Be National Park"
                 self.backend.states = dict.fromkeys(IDS[:2], "match")
-                self.backend.rerank = rank_scores([-5.0, -8.0])
+                self.backend.rerank = rank_scores([-15.0, -18.0])
                 value = await self.engine.search(
                     RetrievalRequest(
                         query=query, top_k=2, conditions=conditions
@@ -446,7 +481,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 search = RetrievalResponse.model_validate(value)
                 self.assertEqual(count, search.relevant_count)
                 self.assertEqual(IDS[:2], [c.dataset_id for c in search.cards])
-                self.assertEqual([-5.0, -8.0], search.rerank_scores)
+                self.assertEqual([-15.0, -18.0], search.rerank_scores)
 
     async def test_exact_title_with_unknown_hard_condition_stays_weak(self):
         query = "Soundscape of Cuc Phuong National Park"
@@ -454,7 +489,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.backend.retrieval = report(query, count=2, conditions=conditions)
         self.backend.retrieval["results"][0]["title"] = query
         self.backend.states = {IDS[0]: "unknown", IDS[1]: "match"}
-        self.backend.rerank = rank_scores([-5.0, 1.0])
+        self.backend.rerank = rank_scores([-15.0, 1.0])
         result = await self.engine.search(
             RetrievalRequest(query=query, top_k=2, conditions=conditions),
             "test",
@@ -462,7 +497,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         search = RetrievalResponse.model_validate(result)
         self.assertEqual(1, search.relevant_count)
         self.assertEqual(IDS[1::-1], [c.dataset_id for c in search.cards])
-        self.assertEqual([1.0, -5.0], search.rerank_scores)
+        self.assertEqual([1.0, -15.0], search.rerank_scores)
 
     def fused_pool(self, count, scores, query="氣候"):
         """Retrieve up to *count* rows in fused order, as many as asked.
@@ -676,7 +711,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(query=query):
                 self.engine = RetrievalEngine(self.backend, self.settings)
                 self.mixed_scripts(
-                    {query: [-1.0, -3.0], "珊瑚礁": [2.0, -5.0]}, query
+                    {query: [-1.0, -7.0], "珊瑚礁": [2.0, -8.0]}, query
                 )
                 result = await self.engine.search(
                     RetrievalRequest(query=query, query_zh="珊瑚礁"), "test"
@@ -693,7 +728,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                     [card["dataset_id"] for card in result["cards"]],
                 )
                 self.assertEqual(
-                    [2.0, -1.0, -3.0, -5.0], result["rerank_scores"]
+                    [2.0, -1.0, -7.0, -8.0], result["rerank_scores"]
                 )
                 self.assertEqual(2, result["relevant_count"])
                 self.assertEqual("applied", result["rerank_status"])
@@ -702,7 +737,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
     async def test_english_rows_of_a_chinese_query_rank_in_english(self):
         # The first English form ranks English rows; the others never rank.
         self.mixed_scripts(
-            {"coral reef": [2.0, -3.0], "珊瑚礁": [-1.0, -5.0]}, "珊瑚礁"
+            {"coral reef": [2.0, -7.0], "珊瑚礁": [-1.0, -8.0]}, "珊瑚礁"
         )
         result = await self.engine.search(
             RetrievalRequest(
@@ -718,7 +753,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             [IDS[0], IDS[2], IDS[1], IDS[3]],
             [card["dataset_id"] for card in result["cards"]],
         )
-        self.assertEqual([2.0, -1.0, -3.0, -5.0], result["rerank_scores"])
+        self.assertEqual([2.0, -1.0, -7.0, -8.0], result["rerank_scores"])
         self.assertEqual(2, result["relevant_count"])
 
     async def test_a_query_also_retrieves_with_its_other_language_forms(
@@ -988,7 +1023,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         result = await self.engine.search(request, "test", SESSION)
         self.assertEqual(["rerank_unavailable"], result["warnings"])
 
-        self.mixed_scripts({"coral reef": [2, 1], "珊瑚礁": [0, -3]})
+        self.mixed_scripts({"coral reef": [2, 1], "珊瑚礁": [0, -7]})
         result = await self.engine.search(request, "test", SESSION)
         self.assertEqual(
             [("coral reef", 2), ("珊瑚礁", 2)], self.rerank_calls()

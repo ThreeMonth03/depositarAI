@@ -3222,9 +3222,9 @@ class ConversationHTTPTests(unittest.TestCase):
             value = await original(operation, payload, timeout)
             if operation == "rerank":
                 return rank_scores(
-                    [2.0, -5.0]
+                    [2.0, -8.0]
                     if payload["query"] == chinese
-                    else [-1.0, -3.0]
+                    else [-1.0, -7.0]
                 )
             return value
 
@@ -3247,7 +3247,7 @@ class ConversationHTTPTests(unittest.TestCase):
             [IDS[2], IDS[0], IDS[1], IDS[3]],
             [card["dataset_id"] for card in search["cards"]],
         )
-        self.assertEqual([2.0, -1.0, -3.0, -5.0], search["rerank_scores"])
+        self.assertEqual([2.0, -1.0, -7.0, -8.0], search["rerank_scores"])
         self.assertEqual(2, search["relevant_count"])
         # The plan records the Chinese topic; the state does not keep it.
         self.assertEqual(chinese, value["plan"]["topic_zh"])

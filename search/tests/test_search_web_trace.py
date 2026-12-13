@@ -45,6 +45,7 @@ from search.tests.fixtures import (
     result,
 )
 from search.tests.fixtures import formats, include
+from search.api.retrieval.schemas import CALIBRATED_RELEVANCE_FLOOR
 from search.tests.test_search_web_identity import public_headers
 from search.tests.web_support import FakeUpstream, ORIGIN, SETTINGS
 from search.trace.contract import NOTICE_VERSION, TRACE_VERSION, validate_event
@@ -54,7 +55,6 @@ from search.reranker.contract import (
     MODEL_REVISION,
     MODEL_SHA256,
     PROMPT_SHA256,
-    RELEVANCE_FLOOR,
     rank_scores,
     rebuild_replay,
     validate_request,
@@ -583,7 +583,9 @@ class ConsentedWebsiteTests(unittest.TestCase):
             query, passages = validate_request(payload)
             return rank_scores(
                 [
-                    5.0 if query == "climate" else RELEVANCE_FLOOR - 1 - i
+                    5.0
+                    if query == "climate"
+                    else CALIBRATED_RELEVANCE_FLOOR - 1 - i
                     for i in range(len(passages))
                 ]
             )
@@ -633,7 +635,9 @@ class ConsentedWebsiteTests(unittest.TestCase):
         search = event["output"]["search"]
         scores = [card["rerank_score"] for card in search["cards"]]
         self.assertEqual(5.0, scores[0])
-        self.assertTrue(all(score < RELEVANCE_FLOOR for score in scores[1:]))
+        self.assertTrue(
+            all(score < CALIBRATED_RELEVANCE_FLOOR for score in scores[1:])
+        )
         self.assertEqual(1, search["relevant_count"])
         self.assertEqual("new_search", event["execution"]["plan"]["action"])
         self.assertNotIn("reranker_scores", event["unavailable_trace"])
