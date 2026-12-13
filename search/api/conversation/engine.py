@@ -3348,6 +3348,45 @@ def _unsupported_reply(output, request, response):
     )
 
 
+def _recover_retained_switch(output, request, scope_search):
+    """Ground an explicit topic switch when only known conditions follow it."""
+    if (
+        not scope_search
+        or request.pending
+        or not request.state.time
+        or isinstance(request, ChoiceTurn)
+        or not isinstance(output, dict)
+        or output.get("action") != "clarify"
+        or output.get("reason") != "unsupported_condition"
+        or output.get("clarification")
+        or output.get("error")
+    ):
+        return output
+    clauses = tuple(_query_clauses(request.query))
+    if len(clauses) < 2:
+        return output
+    subject, *conditions = clauses
+    keep = [carries_time(clause) for clause in conditions]
+    if not any(keep) or not all(
+        retained or clears_files(clause)
+        for clause, retained in zip(conditions, keep)
+    ):
+        return output
+    topic = cues.topic_switch_target(subject, request.state.topic)
+    if not topic:
+        return output
+    PlannerTurnPlan.model_validate(output)
+    return TurnPlan(
+        action="new_search",
+        topic=topic,
+        time_op="set",
+        time=request.state.time,
+        formats="clear",
+        extensions="clear",
+        reason="none",
+    ).model_dump()
+
+
 def _partial_condition_fallback(output, request, scope_search, response):
     if (
         not scope_search
@@ -3618,6 +3657,7 @@ async def _plan(
             initial=preplanned[0] if preplanned is not None else None,
             elapsed=preplanned[3] if preplanned is not None else 0,
         )
+        output = _recover_retained_switch(output, request, scope_search)
         if partial := _partial_condition_fallback(
             output, request, scope_search, response
         ):

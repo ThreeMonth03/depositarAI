@@ -436,6 +436,27 @@ class DecisionTests(unittest.TestCase):
                     result["state"]["time"],
                 )
 
+    def test_clear_switch_recovers_retained_coverage_after_clarify(self):
+        self.fixture.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "unsupported_condition",
+        }
+        old = {
+            "topic": "海岸鳥類調查",
+            "time": coverage("2020"),
+            "formats": {"mode": "any", "include": ["CSV"], "exclude": []},
+        }
+        result = self.fixture.turn(
+            query="換找河口淹水地圖。保留原來的涵蓋年，檔案不拘。",
+            state=old,
+        ).json()
+        self.assertEqual("ok", result["status"], result)
+        self.assertEqual("河口淹水地圖", result["state"]["topic"])
+        self.assertEqual(coverage("2020"), result["state"]["time"])
+        self.assertIsNone(result["state"]["formats"])
+
     def test_adjacent_comparison_reuses_both_verified_card_periods(self):
         bundle = scene_fixture()
         query = "把第一筆與上期的觀測一起對照。"

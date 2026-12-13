@@ -718,7 +718,7 @@ _KEEP_FILE_GROUP = (
 _CLEAR_FILE_GROUP = r"不限(?:制)?|取消|清除|移除|解除|\b(?:clear|remove)\b"
 _TIME_SCOPE = (
     r"(?:(?:涵[蓋盖])?(?:日[期子]|時間|时间|年份|年代|期間|期间)"
-    r"|\b(?:dates?|time)\b)"
+    r"|涵[蓋盖]年|\b(?:dates?|time)\b)"
 )
 _PREVIOUS_GROUP = r"(?:剛才|刚才|剛剛|刚刚|原本|原[來来]|先前|之前)的?"
 _FILE_GROUPS = ("include", "exclude")
@@ -869,6 +869,8 @@ def clears_files(query):
     if not text:
         return False
     clause = text.strip(" .!?。")
+    if re.fullmatch(r"[檔档]案(?:格式)?\s*(?:[隨随]意|不拘)", clause):
+        return True
     if any(pattern.fullmatch(clause) for pattern in _ANY_FILE.values()):
         return True
     target = _group_target(clause)
