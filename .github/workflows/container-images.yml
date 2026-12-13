@@ -70,9 +70,6 @@ jobs:
           if [[ -n "$BUILD_TARGET" ]]; then
             options+=(--target "$BUILD_TARGET")
           fi
-          if [[ "$IMAGE_NAME" == resource-extractor ]]; then
-            options+=(--network none)
-          fi
           python3 -B scripts/ci/registry.py build --platform linux/amd64 \
             --iidfile "$RUNNER_TEMP/image.id" --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
             "${options[@]}" -f "$DOCKERFILE" "$BUILD_CONTEXT"

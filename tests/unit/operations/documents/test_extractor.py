@@ -733,7 +733,7 @@ class BuildIdentityTests(unittest.TestCase):
             docker.build_context_files,
         )
         build = next(call[0] for call in docker.calls if call[0][5] == "build")
-        self.assertEqual("none", build[build.index("--network") + 1])
+        self.assertNotIn("--network", build)
         (self.directory / "Main.java").write_text("changed source")
         docker.exists = False
         changed = extractor.build_image(self.root, runner=docker)
