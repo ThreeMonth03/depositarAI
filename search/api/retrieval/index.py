@@ -1,6 +1,6 @@
 """Query one sealed OpenSearch catalog with shared lexical/vector filters."""
 
-from ..shared.catalog import sealed_bundle
+from ..shared.catalog import catalog_display_metadata, sealed_bundle
 from ..shared.admission import PLAIN_SEARCH_SLOTS, SEARCH_SLOTS
 from ..shared.backend import current_deadline
 from ..shared.model_slots import send_model
@@ -24,7 +24,7 @@ import ssl
 import stat
 import urllib.request
 
-from .metadata import card_coverage
+from .metadata import card_coverage, card_presentation
 from .results import (
     MAX_RETRIEVED,
     METADATA_FIELDS,
@@ -520,6 +520,34 @@ def code_area_members(metadata_by_id, clause):
     )
 
 
+def _result_rows(fused, branches, documents, conditions, display_metadata):
+    for hit in fused:
+        document = documents[hit.id]
+        row = {k: _json_wire_copy(document[k]) for k in METADATA_FIELDS}
+        metadata = conditions[hit.id]
+        coverage = card_coverage(metadata)
+        if display := display_metadata.get(hit.id):
+            if presentation := card_presentation(document, display, coverage):
+                row["presentation"] = presentation
+        if inferred := metadata.get("inferred_language"):
+            row["inferred_language"] = inferred
+        row.update(
+            language=list(metadata.get("language", ())),
+            resource_context=_json_wire_copy(document["resource_context"]),
+            temporal_coverage=coverage,
+            rank_fusion_score=hit.score,
+            searchers=[
+                label
+                for branch, label in (
+                    ("lexical", "opensearch-bm25"),
+                    ("vector", "opensearch-knn"),
+                )
+                if hit.id in branches[branch]
+            ],
+        )
+        yield row
+
+
 def search(payload, settings):
     """Retrieve fused candidates for one bounded request.
 
@@ -561,36 +589,27 @@ def search(payload, settings):
     fused, branches = retrieve_with_embedding(
         client, queries, conditions, payload["top_k"]
     )
-    by_id = client.by_id
-    results = []
-    for hit in fused:
-        row = {k: _json_wire_copy(by_id[hit.id][k]) for k in METADATA_FIELDS}
-        metadata = bundle.condition_metadata[hit.id]
-        if inferred := metadata.get("inferred_language"):
-            row["inferred_language"] = inferred
-        row.update(
-            language=list(metadata.get("language", ())),
-            resource_context=_json_wire_copy(
-                by_id[hit.id]["resource_context"]
-            ),
-            temporal_coverage=card_coverage(metadata),
-            rank_fusion_score=hit.score,
-            searchers=[
-                label
-                for branch, label in (
-                    ("lexical", "opensearch-bm25"),
-                    ("vector", "opensearch-knn"),
-                )
-                if hit.id in branches[branch]
-            ],
+    display_metadata = (
+        catalog_display_metadata(
+            settings.bundle_path, settings.manifest_sha256
         )
-        results.append(row)
+        if fused
+        else {}
+    )
     envelope = {
         "manifest_sha256": bundle.manifest_sha256,
         "query_sha256": hashlib.sha256(query.encode()).hexdigest(),
         "conditions": conditions,
         "ranking": RANKING,
-        "results": results,
+        "results": list(
+            _result_rows(
+                fused,
+                branches,
+                client.by_id,
+                bundle.condition_metadata,
+                display_metadata,
+            )
+        ),
     }
     ValidatedSearch.from_report(
         query,

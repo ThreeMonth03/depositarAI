@@ -24,7 +24,10 @@ from search.eligibility import EligibilityError
 from search.serialization import canonical_json
 
 from ..retrieval.engine import bounded_facets
-from ..retrieval.metadata import published_language_bytes
+from ..retrieval.metadata import (
+    card_presentation_bytes,
+    published_language_bytes,
+)
 from ..shared.config import CONVERSATION_CONTRACT_VERSION, Settings
 from ..shared.admission import (
     MAX_REPLAY_BYTES,
@@ -80,7 +83,9 @@ def error_response(status, request_id, retry_after=2):
 def _turn_response_limit(data):
     cards = (data.get("search") or {}).get("cards", ())
     return MAX_TURN_RESPONSE_BYTES + sum(
-        published_language_bytes(card.get("language", [])) for card in cards
+        published_language_bytes(card.get("language", []))
+        + card_presentation_bytes(card.get("presentation"))
+        for card in cards
     )
 
 

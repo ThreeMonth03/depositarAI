@@ -15,6 +15,7 @@ from search.catalog.resources import validate_resource_context
 
 from .metadata import (
     bounded_text,
+    validate_card_presentation,
     validate_published_languages,
     validate_temporal_coverage,
 )
@@ -163,6 +164,10 @@ def _copy_catalog_context(row):
         }
         if "language" in row:
             context["language"] = validate_published_languages(row["language"])
+        if "presentation" in row:
+            context["presentation"] = validate_card_presentation(
+                row["presentation"]
+            )
         return context
     except ValueError:
         raise ResultError("invalid catalog context") from None
@@ -180,7 +185,8 @@ def _inferred_language(row):
 def validate_result(row: Any) -> dict[str, Any]:
     if (
         type(row) is not dict
-        or set(row) - {"language", "inferred_language"} != _RESULT_FIELDS
+        or set(row) - {"language", "inferred_language", "presentation"}
+        != _RESULT_FIELDS
     ):
         raise ResultError("invalid retrieval result")
     _inferred_language(row)
@@ -295,6 +301,8 @@ def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:
     }
     if languages := row.get("language"):
         card["language"] = list(languages)
+    if presentation := row.get("presentation"):
+        card["presentation"] = validate_card_presentation(presentation)
     return card
 
 

@@ -382,6 +382,70 @@ test("applied conditions are separate from dataset coverage and unknown status",
   await expect(monthly).not.toContainText("已套用");
 });
 
+test("cards show sourced metadata and expand duplicates at their original ranks", async ({
+  page,
+}) => {
+  const query = "歷年河口資料";
+  const missing = { start: null, end: null, status: "absent" as const };
+  const make = (id: string, key: string) => ({
+    ...datasetCard(id, "河口資料", missing, ["CSV"], "not_checked"),
+    presentation: { duplicate_key: key },
+  });
+  const primary = make("archive-primary", "a".repeat(64));
+  const duplicate = make("archive-duplicate", "a".repeat(64));
+  const other = make("archive-other-edition", "b".repeat(64));
+  await mockTurns(page, {
+    [query]: {
+      state: { topic: query, time: null, formats: null },
+      search: {
+        applied_conditions: {
+          time: null,
+          place: null,
+          formats: { mode: "any", include: ["CSV"], exclude: [] },
+        },
+        cards: [
+          { ...duplicate, condition_status: "unknown" },
+          {
+            ...primary,
+            condition_status: "match",
+            snippet: "發布者說明",
+            presentation: {
+              ...primary.presentation,
+              summary: { source: "archived_extract", text: "日期、水位" },
+              filename_years: [2019, 2021],
+              missing_links: ["早期測站資料", "未命名資源"],
+            },
+          },
+          { ...other, condition_status: "match" },
+        ],
+      },
+    },
+  });
+  await page.goto("/");
+  await ask(page, query);
+  const cards = page.locator(".result-card");
+  await expect(cards.filter({ visible: true })).toHaveCount(2);
+  const first = cards.first();
+  await expect(first.getByText("摘自檔案內容 日期、水位")).toBeVisible();
+  await expect(first.getByText("發布者說明")).toBeVisible();
+  await expect(
+    first.getByText("資料集未填涵蓋日期").filter({ visible: true }),
+  ).toBeVisible();
+  await expect(first.getByText("檔名年份：2019、2021")).toBeVisible();
+  await first.getByText("此目錄未提供檔案連結").click();
+  await expect(first.getByText("早期測站資料")).toBeVisible();
+  await expect(first.getByRole("link", { name: "早期測站資料" })).toHaveCount(
+    0,
+  );
+  await first.getByText("另有 1 筆相同資料").click();
+  await expect(cards.filter({ visible: true })).toHaveCount(3);
+  await expect(first.locator(":scope > .card-byline .card-rank")).toHaveText(
+    "02",
+  );
+  await expect(cards.nth(1).locator(".card-rank")).toHaveText("01");
+  await expect(cards.nth(2).locator(".card-rank")).toHaveText("03");
+});
+
 test("open-ended time and several formats keep their stated meaning", async ({
   page,
 }) => {

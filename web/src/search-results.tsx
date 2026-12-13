@@ -1,6 +1,6 @@
 import { Fragment, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { catalogFields, safeDatasetUrl } from "./api";
+import { catalogFields, safeDatasetUrl, summaryLabels } from "./api";
 import type { ReportInteraction } from "./api";
 import { AnswerFeedback, CardFeedback } from "./search-feedback";
 import {
@@ -15,7 +15,12 @@ import { areaLabel, isMapArea } from "./map-area";
 import { ResultExportError, serializeResultExport } from "./search/export";
 import type { ResultExportSnapshot } from "./search/export";
 import type { OverviewView } from "./search/session";
-import { conditionsApplied, resultCount, weakFrom } from "./search/summary";
+import {
+  conditionsApplied,
+  groupDuplicates,
+  resultCount,
+  weakFrom,
+} from "./search/summary";
 import type {
   Card,
   ConditionField,
@@ -744,6 +749,19 @@ function OverviewPanel({
                           key={rank}
                           href={`#${cardAnchor(anchor, rank)}`}
                           aria-label={`來源：第 ${rank} 筆「${cards[rank - 1]?.title ?? ""}」`}
+                          onClick={() => {
+                            const target = document.getElementById(
+                              cardAnchor(anchor, rank),
+                            );
+                            for (
+                              let parent = target?.parentElement;
+                              parent;
+                              parent = parent.parentElement
+                            ) {
+                              if (parent instanceof HTMLDetailsElement)
+                                parent.open = true;
+                            }
+                          }}
                         >
                           {rank}
                         </a>
@@ -787,6 +805,7 @@ function ResultCard({
   applied,
   weak,
   report,
+  duplicates,
 }: {
   card: Card;
   rank: number;
@@ -794,11 +813,17 @@ function ResultCard({
   applied: AppliedConditions;
   weak: boolean;
   report?: ReportInteraction;
+  duplicates?: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
   const description = useId();
   const url = safeDatasetUrl(card.url);
   const title = card.title.trim();
+  const {
+    summary,
+    filename_years = [],
+    missing_links = [],
+  } = card.presentation ?? {};
   const collapsible = card.snippet.length > 120;
   const target = { dataset_id: card.dataset_id, rank };
   function reportClick() {
@@ -831,12 +856,19 @@ function ResultCard({
           <span className="card-rank">{String(rank).padStart(2, "0")}</span>
         </span>
       </div>
-      <p
-        id={collapsible ? description : undefined}
-        className={collapsible && !expanded ? "excerpt clamped" : "excerpt"}
-      >
-        {card.snippet}
-      </p>
+      {summary && (
+        <p className="excerpt">
+          <strong>{summaryLabels[summary.source]}</strong> {summary.text}
+        </p>
+      )}
+      {card.snippet && (
+        <p
+          id={collapsible ? description : undefined}
+          className={collapsible && !expanded ? "excerpt clamped" : "excerpt"}
+        >
+          {card.snippet}
+        </p>
+      )}
       {collapsible && (
         <button
           type="button"
@@ -870,11 +902,24 @@ function ResultCard({
           ))}
         </div>
       )}
+      {missing_links.length > 0 && (
+        <details>
+          <summary>此目錄未提供檔案連結</summary>
+          <ul>
+            {missing_links.map((name, index) => (
+              <li key={index}>{name}</li>
+            ))}
+          </ul>
+        </details>
+      )}
       <div className="format-tags" aria-label="資料集資訊">
         <span className="card-coverage">
           {card.temporal_coverage.status !== "absent" && "資料涵蓋："}
           {coverageLabel(card.temporal_coverage)}
         </span>
+        {filename_years.length > 0 && (
+          <span>檔名年份：{filename_years.join("、")}</span>
+        )}
         {card.language?.length ? (
           <span>{card.language.map(languageLabel).join("、")}</span>
         ) : card.inferred_language ? (
@@ -888,6 +933,7 @@ function ResultCard({
         )}
         <CardFeedback {...target} />
       </div>
+      {duplicates}
     </article>
   );
 }
@@ -1083,29 +1129,56 @@ export function Results({
     const id = conditionEditor?.tools.ids[group];
     return id ? [{ group, label, id }] : [];
   });
-  const card = (item: Card, index: number) => (
+  const renderCard = (index: number, duplicates?: ReactNode) => (
     <ResultCard
-      key={item.dataset_id}
-      card={item}
+      key={cards[index].dataset_id}
+      card={cards[index]}
       report={report}
       rank={index + 1}
       id={anchor && cardAnchor(anchor, index + 1)}
       applied={applied}
       weak={weak !== null && index >= weak}
+      duplicates={duplicates}
     />
   );
-  const primary: ReactNode[] = [];
-  const weaker: ReactNode[] = [];
-  const pending: ReactNode[] = [];
-  const noLocation: ReactNode[] = [];
+  const primaryIndexes: number[] = [];
+  const weakerIndexes: number[] = [];
+  const pendingIndexes: number[] = [];
+  const noLocationIndexes: number[] = [];
   for (const [index, item] of cards.entries()) {
     if (mapArea && item.condition_parts.place === "unknown")
-      noLocation.push(card(item, index));
+      noLocationIndexes.push(index);
     else if ((grouped || mapArea) && item.condition_status !== "match")
-      pending.push(card(item, index));
-    else if (index >= visibleCount) weaker.push(card(item, index));
-    else primary.push(card(item, index));
+      pendingIndexes.push(index);
+    else if (index >= visibleCount) weakerIndexes.push(index);
+    else primaryIndexes.push(index);
   }
+  const groups = groupDuplicates(cards, [
+    ...primaryIndexes,
+    ...weakerIndexes,
+    ...pendingIndexes,
+    ...noLocationIndexes,
+  ]);
+  const renderSection = (indexes: number[]) =>
+    indexes.flatMap((index) => {
+      const duplicates = groups.get(index);
+      if (!duplicates) return [];
+      return [
+        renderCard(
+          index,
+          duplicates.length > 0 && (
+            <details>
+              <summary>另有 {duplicates.length} 筆相同資料</summary>
+              {duplicates.map((member) => renderCard(member))}
+            </details>
+          ),
+        ),
+      ];
+    });
+  const primary = renderSection(primaryIndexes);
+  const weaker = renderSection(weakerIndexes);
+  const pending = renderSection(pendingIndexes);
+  const noLocation = renderSection(noLocationIndexes);
   const locationCount = cards.filter(
     (item) => item.condition_parts.place === "match",
   ).length;

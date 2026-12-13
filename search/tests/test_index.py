@@ -1209,6 +1209,9 @@ class IndexPipelineTests(unittest.TestCase):
             with (
                 self.subTest(conditions=conditions),
                 patch.object(index, "sealed_bundle", return_value=bundle),
+                patch.object(
+                    index, "catalog_display_metadata", return_value={}
+                ),
                 patch.object(index, "IndexClient", return_value=Client()),
             ):
                 result = index.search(
@@ -1293,6 +1296,7 @@ class IndexPipelineTests(unittest.TestCase):
         client.by_id = by_id
         with (
             patch.object(index, "sealed_bundle", return_value=bundle),
+            patch.object(index, "catalog_display_metadata", return_value={}),
             patch.object(index, "IndexClient", return_value=client),
         ):
             result = index.search(

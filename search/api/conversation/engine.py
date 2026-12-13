@@ -3379,11 +3379,20 @@ async def _version_answer(request, result, settings):
     metadata = await _catalog_evidence(settings, [identifier])
     versions = metadata.get(identifier, {}).get("dated_versions", ())
     version = _pick_version(versions, request, result.state, month)
-    notice = (
-        "已找到符合條件的檔案版本。"
-        if version
-        else "目錄未能確認符合條件的檔案版本。"
-    )
+    notice = "目錄未能確認符合條件的檔案版本。"
+    if version:
+        available = await asyncio.to_thread(
+            catalog_answers.version_file_available,
+            settings,
+            identifier,
+            version.url,
+        )
+        if available:
+            notice = "已找到符合條件的檔案版本。"
+        else:
+            if available is False:
+                notice = catalog_answers.unlinked_version_notice(version)
+            version = None
     return result.model_copy(
         update={"version_resource": version, "followup_notice": notice}
     )
@@ -3625,7 +3634,7 @@ class ConversationEngine:
     async def _answer_from_resources(
         self, request, decision, record, evidence, question, call, response
     ):
-        title, offered, resources = evidence
+        _, _, offered, resources = evidence
         clock = normalize_context(
             request.context.model_dump() if request.context else None
         )
@@ -3645,25 +3654,9 @@ class ConversationEngine:
             self.settings, record.dataset_id
         ):
             return _catalog_reference(request, decision, response)
-        if not offered:
-            text = (
-                f"《{title}》 has no verifiable catalog resource entries."
-                if needs_translation(request.query)
-                else f"《{title}》的目錄沒有可核對的資源記錄。"
-            )
-            return response(
-                "ok",
-                text,
-                reason="catalog_metadata",
-                plan=decision,
-                catalog_record_id=record.dataset_id,
-                catalog_sources=(),
-            )
         status, text, links = catalog_answers.render_answer(
             output,
-            offered,
-            resources,
-            title,
+            evidence,
             question,
             needs_translation(request.query),
         )

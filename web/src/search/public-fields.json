@@ -122,6 +122,12 @@
     "resource_formats": [true],
     "metadata_modified": true,
     "temporal_coverage": "coverage",
+    "presentation": {
+      "summary": { "source": true, "text": true },
+      "filename_years": [true],
+      "missing_links": [true],
+      "duplicate_key": true
+    },
     "language": [true],
     "inferred_language": true,
     "matched_resources": ["resourceLink"],

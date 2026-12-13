@@ -57,10 +57,9 @@ def _declared_languages(row):
     return tuple(code for code in languages if isinstance(code, str))
 
 
-def _verified_corpus(path, manifest_sha256):
-    """Read corpus rows bound to the same verified manifest."""
+def _verified_rows(path, manifest_sha256, path_name):
+    """Read metadata rows bound to the same verified manifest."""
     uid = os.geteuid()
-    path_name = "corpus.v2.jsonl.gz"
     manifest = _read_manifest(path, uid, manifest_sha256)
     artifact = manifest["artifacts"][path_name]
     lines = _secure_gzip_lines(
@@ -76,6 +75,10 @@ def _verified_corpus(path, manifest_sha256):
     return map(strict_json, lines)
 
 
+def _verified_corpus(path, manifest_sha256):
+    return _verified_rows(path, manifest_sha256, "corpus.v2.jsonl.gz")
+
+
 @lru_cache(maxsize=1)
 def catalog_languages(path, manifest_sha256):
     """Read the declared languages from an already validated bundle."""
@@ -87,25 +90,57 @@ def catalog_languages(path, manifest_sha256):
     )
 
 
-@lru_cache(maxsize=1)
-def catalog_resources(path, manifest_sha256):
-    """Read file metadata without changing the sealed catalog recipe."""
-    fields = (
-        "id",
-        "name",
-        "format",
-        "description",
-        "created",
-        "last_modified",
-        "size",
+def _resource_identity(resource):
+    return str(resource.get("id") or "").strip().casefold() or (
+        resource.get("name") or "",
+        resource.get("url") or "",
+    )
+
+
+def _display_resource(resource, raw):
+    return MappingProxyType(
+        {
+            **resource,
+            "file_name": raw.get("file_name"),
+            "edition": (raw.get("version"), raw.get("edition")),
+            "alternate_urls": tuple(
+                raw.get(field)
+                for field in ("original_url", "ckan_url", "cache_url")
+            ),
+        }
+    )
+
+
+def _display_row(row, source):
+    original = {
+        _resource_identity(resource): resource
+        for resource in source.get("resources") or ()
+    }
+    resources = tuple(
+        _display_resource(
+            resource, original.get(_resource_identity(resource), {})
+        )
+        for resource in row["resources"]
     )
     return MappingProxyType(
         {
-            row["dataset_id"]: tuple(
-                MappingProxyType({key: resource.get(key) for key in fields})
-                for resource in row["resources"]
-            )
-            for row in _verified_corpus(path, manifest_sha256)
+            "remarks": row["remarks"],
+            "process_step": row["process_step"],
+            "edition": (source.get("version"), source.get("edition")),
+            "resources": resources,
+        }
+    )
+
+
+@lru_cache(maxsize=1)
+def catalog_display_metadata(path, manifest_sha256):
+    """Read presentation evidence from the already validated bundle."""
+    source = _verified_rows(path, manifest_sha256, "source.jsonl.gz")
+    corpus = _verified_corpus(path, manifest_sha256)
+    return MappingProxyType(
+        {
+            row["dataset_id"]: _display_row(row, raw)
+            for row, raw in zip(corpus, source, strict=True)
         }
     )
 
@@ -137,6 +172,6 @@ def clear():
     with _bundle_lock:
         _cached.clear()
         catalog_languages.cache_clear()
-    catalog_resources.cache_clear()
+    catalog_display_metadata.cache_clear()
     with _withdrawal_lock:
         _readers.clear()

@@ -10,7 +10,7 @@ from typing import Literal
 from pydantic import Field, ValidationError
 
 from search.api.shared.catalog import (
-    catalog_resources,
+    catalog_display_metadata,
     sealed_bundle,
     withdrawals,
 )
@@ -24,6 +24,12 @@ from search.eligibility import EligibilityError
 from search.planning.model import LocalPlanner
 from search.serialization import strict_json
 
+from ..retrieval.metadata import (
+    MISSING_LINK,
+    SUMMARY_LABELS,
+    derived_summary,
+    file_urls,
+)
 from ..retrieval.schemas import ResourceLink
 from .contract import ShownRecord, stated_formats
 
@@ -68,7 +74,10 @@ DATA_FIELDS = {
 
 @dataclass(frozen=True)
 class Resource:
-    link: ResourceLink
+    name: str
+    format: str
+    link: ResourceLink | None
+    has_file_url: bool
     description: str
     created: str
     modified: str
@@ -79,8 +88,8 @@ class Resource:
 
     def fields(self):
         return {
-            "name": self.link.name,
-            "format": self.link.format,
+            "name": self.name,
+            "format": self.format,
             "description": self.description,
             "created": self.created,
             "modified": self.modified,
@@ -165,22 +174,27 @@ def filename_version(name, legacy_date=None):
 
 
 def _resource(dataset_url, entry, legacy):
-    name = _compact(entry["name"], MAX_RESOURCE_NAME_CHARS)
-    if not isinstance(entry["id"], str):
-        return None
-    try:
-        link = ResourceLink(
-            name=name or "目錄未標示名稱",
-            format=_compact(entry["format"], 40),
-            url=resource_url(dataset_url, entry["id"].lower()),
-        )
-    except ValueError:
-        return None
+    name = _compact(entry["name"], MAX_RESOURCE_NAME_CHARS) or "目錄未標示名稱"
+    fmt = _compact(entry["format"], 40)
+    has_file_url = bool(file_urls(entry))
+    link = None
+    if has_file_url and isinstance(entry["id"], str):
+        try:
+            link = ResourceLink(
+                name=name,
+                format=fmt,
+                url=resource_url(dataset_url, entry["id"].lower()),
+            )
+        except ValueError:
+            pass
     version, tag, family = filename_version(
-        entry["name"] or "", legacy.get(link.url)
+        entry["name"] or "", legacy.get(link.url) if link else None
     )
     return Resource(
+        name,
+        fmt,
         link,
+        has_file_url,
         _compact(entry["description"], 360),
         _compact(entry["created"], 48),
         _compact(entry["last_modified"], 48),
@@ -196,13 +210,13 @@ def _catalog_rows(settings, identifiers):
     eligible = set(identifiers) - withdrawals(settings).ids
     if not eligible:
         return
-    resources = catalog_resources(
+    metadata = catalog_display_metadata(
         settings.bundle_path, settings.manifest_sha256
     )
     for document in bundle.documents:
         identifier = document["dataset_id"]
         if identifier in eligible:
-            yield document, resources.get(identifier, ())
+            yield document, metadata[identifier]
 
 
 def _project(document, entries):
@@ -221,23 +235,22 @@ def _project(document, entries):
             ),
         )
     }
-    return tuple(
-        {
-            item.link.url: item
-            for row in entries
-            if (item := _resource(url, row, legacy))
-        }.values()
-    )
+    return tuple(_resource(url, row, legacy) for row in entries)
 
 
 def evidence(settings, identifier, question):
-    for document, entries in _catalog_rows(settings, (identifier,)):
-        rows = _project(document, entries)
+    for document, metadata in _catalog_rows(settings, (identifier,)):
+        rows = _project(document, metadata["resources"])
         terms = _terms(question)
         ordered = sorted(
             rows, key=lambda row: _relevance(row, terms), reverse=True
         )
-        return document["title"], ordered[:MAX_EVIDENCE], rows
+        return (
+            document,
+            derived_summary(document, metadata),
+            ordered[:MAX_EVIDENCE],
+            rows,
+        )
     return None
 
 
@@ -245,11 +258,30 @@ def still_eligible(settings, identifier):
     return identifier not in withdrawals(settings).ids
 
 
+def version_file_available(settings, identifier, url):
+    """Check the file behind a catalog version's resource landing page."""
+    try:
+        metadata = catalog_display_metadata(
+            settings.bundle_path, settings.manifest_sha256
+        )
+    except (BundleError, OSError):
+        return None
+    resource_id = url.rsplit("/", 1)[-1]
+    for entry in metadata.get(identifier, {}).get("resources", ()):
+        if str(entry["id"]).casefold() == resource_id:
+            return bool(file_urls(entry))
+    return None
+
+
+def unlinked_version_notice(version):
+    return f"檔案版本 {version.date} · {version.name}。{MISSING_LINK}。"
+
+
 def _relevance(row, terms):
     return (
-        3 * len(terms & _terms(row.link.name))
+        3 * len(terms & _terms(row.name))
         + len(terms & _terms(row.description))
-        + 3 * len(terms & _terms(row.link.format))
+        + 3 * len(terms & _terms(row.format))
         + 2 * len(terms & _terms(row.version_date or ""))
     )
 
@@ -348,7 +380,7 @@ def _version_order(selected, all_rows, latest):
     selected = [
         (row, fields)
         for row in all_rows
-        if row.family == first.family and row.link.format == first.link.format
+        if row.family == first.family and row.format == first.format
     ]
     key = (
         "version_date"
@@ -383,7 +415,9 @@ def _version_order(selected, all_rows, latest):
 
 def _render_resource(number, row, fields, lang):
     verified = row.fields()
-    parts = [f"[{number}] {row.link.name}"]
+    parts = [f"[{number}] {row.name}" if row.link else row.name]
+    if not row.has_file_url:
+        parts.append((MISSING_LINK, "The catalog provides no file link")[lang])
     for key in fields:
         if key == "name":
             continue
@@ -414,7 +448,7 @@ def _named_resource(question, resources):
             and re.search(
                 rf"(?<![a-z0-9]){re.escape(label)}(?![a-z0-9])", text
             )
-            for label in _labels(row.link.name)
+            for label in _labels(row.name)
         )
     ]
     return matches[0] if len(matches) == 1 else None
@@ -432,7 +466,7 @@ def _ambiguous_format(question, selection, selected, resources):
     if len(formats) != 1:
         return []
     candidates = [
-        row for row in resources if formats & stated_formats(row.link.format)
+        row for row in resources if formats & stated_formats(row.format)
     ]
     if len(candidates) < 2 or selected[0][0] not in candidates:
         return []
@@ -442,17 +476,15 @@ def _ambiguous_format(question, selection, selected, resources):
     named = [
         row
         for row in candidates
-        if terms & _terms(row.link.name + " " + (row.version_date or ""))
+        if terms & _terms(row.name + " " + (row.version_date or ""))
     ]
     return [] if named == [selected[0][0]] else candidates
 
 
-def render_answer(output, evidence_rows, all_rows, title, question, english):
-    """Render only verified values and server-generated resource citations."""
-    lang = int(english)
+def _select_resources(output, evidence_rows, all_rows, question, lang):
     selection, selected = _verified(output, evidence_rows)
     if selection and selection.status == "needs_file_contents":
-        return "needs_file_contents", "", []
+        return "needs_file_contents", "", ()
     status = (
         selection.status
         if selection and (selected or selection.status == "ambiguous_file")
@@ -498,24 +530,67 @@ def render_answer(output, evidence_rows, all_rows, title, question, english):
             selected = _version_order(
                 selected, all_rows, selection.order == "latest"
             )
-    selected = selected[:MAX_CITATIONS]
-    rows = [
-        _render_resource(number, row, fields, lang)
-        for number, (row, fields) in enumerate(selected, 1)
-    ]
-    return (
-        status,
-        "\n".join([f"《{title}》", message, *rows]),
-        [row.link for row, _ in selected],
+    return status, message, selected[:MAX_CITATIONS]
+
+
+def _record_text(document, summary, message, rows, lang):
+    lines = [f"《{document['title']}》"]
+    if notes := _compact(document["notes"], 320):
+        lines.append(
+            f"{('資料集描述', 'Dataset description')[lang]} — {notes}"
+        )
+    if summary:
+        label = SUMMARY_LABELS[summary["source"]][lang]
+        lines.append(f"{label} — {summary['text']}")
+    return "\n".join([*lines, message, *rows])
+
+
+def _render_selection(selected, all_rows, lang):
+    rows, links = [], []
+    for row, fields in selected:
+        if row.link:
+            links.append(row.link)
+        rows.append(_render_resource(len(links), row, fields, lang))
+    missing = sum(not row.has_file_url for row in all_rows)
+    if missing > sum(not row.has_file_url for row, _ in selected):
+        rows.append(
+            (
+                f"有 {missing} 筆資源：{MISSING_LINK}。",
+                f"The catalog provides no file link for {missing} resources.",
+            )[lang]
+        )
+    return rows, links
+
+
+def render_answer(output, evidence, question, english):
+    """Render verified record text and citations to resources with URLs."""
+    document, summary, offered, resources = evidence
+    lang = int(english)
+    if not offered:
+        message = (
+            "目錄沒有可核對的資源記錄。",
+            "The catalog has no verifiable resource entries.",
+        )[lang]
+        return (
+            "insufficient",
+            _record_text(document, summary, message, (), lang),
+            [],
+        )
+    status, message, selected = _select_resources(
+        output, offered, resources, question, lang
     )
+    if status == "needs_file_contents":
+        return status, "", []
+    rows, links = _render_selection(selected, resources, lang)
+    return status, _record_text(document, summary, message, rows, lang), links
 
 
 def _matches_target(row, role, fmt, canonical):
-    fields = row.link.name, row.description
+    fields = row.name, row.description
     return (not role or any(role in _key(field) for field in fields)) and (
         not fmt
-        or fmt == _key(row.link.format)
-        or bool(canonical & stated_formats(row.link.format))
+        or fmt == _key(row.format)
+        or bool(canonical & stated_formats(row.format))
     )
 
 
@@ -534,18 +609,18 @@ def resource_links(settings, cards, target, query):
         return {}
     matches = {}
     wanted = _terms(query)
-    for document, entries in _catalog_rows(
+    for document, metadata in _catalog_rows(
         settings, (card.dataset_id for card in cards)
     ):
         resources = sorted(
-            _project(document, entries),
+            _project(document, metadata["resources"]),
             key=lambda row: _relevance(row, wanted),
             reverse=True,
         )
         links = [
             row.link
             for row in resources
-            if _matches_target(row, role, fmt, canonical)
+            if row.link and _matches_target(row, role, fmt, canonical)
         ]
         if links:
             matches[document["dataset_id"]] = links[:3]
