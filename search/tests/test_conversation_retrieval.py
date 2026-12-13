@@ -125,12 +125,12 @@ class ColleagueSearchTests(unittest.TestCase):
         self.assertEqual(1, len(reply["notices"]))
         self.assertIn("DOCX", reply["notices"][0])
 
-    def test_geospatial_file_names_do_not_create_a_format_filter(self):
+    def test_geospatial_file_names_keep_their_own_format(self):
         for word, label, mistaken in (
             ("GeoPackage", "GPKG", "gpkg"),
             ("GPKG", "GPKG", "geopackage"),
-            ("GeoTIFF", "GeoTIFF", "tif"),
-            ("geotif", "GeoTIFF", "tiff"),
+            ("GeoTIFF", "GEOTIFF", "tif"),
+            ("geotif", "GEOTIFF", "tiff"),
         ):
             with self.subTest(word=word):
                 self.backend.plan = {
@@ -141,12 +141,36 @@ class ColleagueSearchTests(unittest.TestCase):
                 }
                 reply = self.turn(f"找河谷航測，需要 {word}，副檔名 CSV")
                 self.assertEqual("ok", reply["status"])
-                self.assertIsNone(reply["state"]["formats"])
+                self.assertEqual(formats([label]), reply["state"]["formats"])
                 self.assertEqual(
                     ["csv"], reply["state"]["extensions"]["include"]
                 )
-                self.assertEqual(1, len(reply["notices"]))
-                self.assertIn(label, reply["notices"][0])
+                self.assertEqual([], reply["notices"])
+
+    def test_verified_formats_are_applied_in_multiple_languages(self):
+        for query, subject, fmt in (
+            ("請篩出 HEIC 格式的水質照片", "水質照片", "HEIC"),
+            ("Find water quality photos, HEIC only.", "water quality", "HEIC"),
+            ("水質採樣的照片請限 HEIC files", "水質採樣", "HEIC"),
+            ("菊芳國家公園的環境錄音，限 WAV", "環境錄音", "WAV"),
+            ("WAV files from Cuc Phuong National Park", "soundscape", "WAV"),
+            ("Cuc Phuong 的 soundscape，改 WAV", "聲景", "WAV"),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": subject,
+                    "formats": include(fmt),
+                    "extensions": include(fmt.lower()),
+                }
+                reply = self.turn(query)
+                self.assertEqual("ok", reply["status"])
+                self.assertEqual(
+                    formats([fmt]),
+                    reply["search"]["applied_conditions"]["formats"],
+                )
+                self.assertIsNone(reply["state"]["extensions"])
+                self.assertEqual([], reply["notices"])
 
     def test_geotiff_clarification_keeps_new_subject_and_coverage(self):
         self.backend.plan = {
@@ -167,8 +191,7 @@ class ColleagueSearchTests(unittest.TestCase):
                 time = reply["search"]["applied_conditions"]["time"]
                 self.assertEqual("2018-01-01", time["start"])
                 self.assertEqual("2021-12-31", time["end"])
-                self.assertEqual(1, len(reply["notices"]))
-                self.assertIn("GeoTIFF", reply["notices"][0])
+                self.assertFalse(any("GeoTIFF" in n for n in reply["notices"]))
 
     def test_unsupported_file_word_gets_one_notice(self):
         for query, label, extension in (

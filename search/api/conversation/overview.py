@@ -24,6 +24,7 @@ import unicodedata
 from search.catalog.bundle import file_years
 from search.catalog.errors import BundleError
 from search.catalog.formats import EXTENSION_FORMATS
+from search.planning.conditions import FORMAT_SPELLINGS, MEDIA_TYPE_FORMATS
 from search.planning.model import LocalPlanner
 from search.planning.predicates import date_bounds
 from search.serialization import strict_json
@@ -196,16 +197,15 @@ _HAN = re.compile(r"[\u3400-\u9fff\U00020000-\U0003ffff]")
 # GeoJSON never reads as JSON. Match longer aliases first.
 _FORMAT_NAMES = {
     **EXTENSION_FORMATS,
+    **{
+        label.lower(): name
+        for label, name in (FORMAT_SPELLINGS | MEDIA_TYPE_FORMATS).items()
+    },
     "逗號分隔值": "CSV",
     "逗號分隔文字檔": "CSV",
     "comma-separated values": "CSV",
     "comma separated values": "CSV",
     "text/csv": "CSV",
-    "image/heic": "HEIC",
-    "application/vnd.rar": "RAR",
-    "application/x-7z-compressed": "7Z",
-    "video/mp4": "MP4",
-    "audio/x-wav": "WAV",
     "可攜式文件格式": "PDF",
     "portable document format": "PDF",
     "application/pdf": "PDF",

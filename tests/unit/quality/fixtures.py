@@ -7,7 +7,7 @@ import copy
 from search.api.retrieval.engine import public_conditions
 from search.api.retrieval.metadata import card_coverage
 from search.api.retrieval.results import ValidatedSearch
-from search.planning.conditions import classify_parts
+from search.planning.conditions import classify_parts, supplemental_formats
 from search.planning.predicates import combine, project
 from search.tests.fixtures import IDS, condition_document, report
 
@@ -29,7 +29,13 @@ def turn(time, *, version=1, formats=None, source=None, retain_topic=False):
         manifest_sha256="b" * 64,
     ).cards()[0]
     projected = project(source)
-    parts = classify_parts(projected, conditions) if conditions else {}
+    parts = (
+        classify_parts(
+            projected, conditions, declared=supplemental_formats(source)
+        )
+        if conditions
+        else {}
+    )
     label = combine(parts.values()) if conditions else "not_checked"
     card.update(
         temporal_coverage=card_coverage(source),

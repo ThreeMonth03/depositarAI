@@ -4,7 +4,7 @@ conversation state has been verified.
 
 from search.planning.conditions import (
     classify_parts,
-    declared_added_formats,
+    supplemental_formats,
     validate_conditions,
 )
 from search.planning.predicates import combine, project
@@ -50,7 +50,7 @@ def run(operation, payload, settings):
             k: classify_parts(
                 project(metadata),
                 conditions,
-                declared=declared_added_formats(metadata),
+                declared=supplemental_formats(metadata),
                 place_state=place_state(k, metadata, area)
                 if area is not None
                 else None,

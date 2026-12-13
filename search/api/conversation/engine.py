@@ -573,9 +573,9 @@ def _scope_queries(request):
     return queries
 
 
-def _new_temporal_request(request):
-    return not (request.state.topic or request.pending) and time_only(
-        request.query
+def _condition_without_subject(request):
+    return not (request.state.topic or request.pending) and (
+        time_only(request.query) or only_file_format(request.query)
     )
 
 
@@ -596,7 +596,7 @@ async def _scope_response(raw, request, call, response):
         if (
             verdict["decision"] != "unsafe"
             and request.query
-            and _new_temporal_request(request)
+            and _condition_without_subject(request)
         ):
             return response(
                 "clarification_required",
@@ -3025,7 +3025,7 @@ def _retrieval_text(request, state, plan, english):
 
 
 def _plain_question(request):
-    if _new_temporal_request(request):
+    if _condition_without_subject(request):
         return MESSAGES["missing_topic"], "missing_topic"
     if _unresolved_alternatives(request):
         return MESSAGES["condition_alternatives"], "unsupported_condition"

@@ -728,22 +728,7 @@ class ContractTests(unittest.TestCase):
                 ).compile()
 
     def test_format_vocabulary_has_one_ordered_source(self):
-        self.assertEqual(
-            FORMATS,
-            (
-                "CSV",
-                "PDF",
-                "XLSX",
-                "ZIP",
-                "JSON",
-                "GEOJSON",
-                "SHP",
-                "JPEG",
-                "TIFF",
-                "PNG",
-                "DOCX",
-            ),
-        )
+        self.assertTrue({"CSV", "PDF", "HEIC", "WAV", "KML"} <= set(FORMATS))
         self.assertEqual(FORMATS, get_args(FormatName))
         self.assertEqual(len(set(FORMATS)), len(FORMATS))
 
@@ -6198,7 +6183,7 @@ class ConversationHTTPTests(unittest.TestCase):
         }
         for query, name in (
             ("請找水文資料，格式要 Parquet", "PARQUET"),
-            ("請找海浪圖的SVG格式", "SVG"),
+            ("請找海浪圖的WEBP格式", "WEBP"),
         ):
             with self.subTest(query=query):
                 reply = self.assert_condition_search(query)
@@ -6218,10 +6203,10 @@ class ConversationHTTPTests(unittest.TestCase):
             "reason": "unsupported_condition",
         }
         result = self.assert_condition_search(
-            "找河岸植生調查，要有 CSV 及 GPX",
+            "找河岸植生調查，要有 CSV 及 WEBP",
             formats=format_state(["CSV"]),
         )
-        self.assertIn("未套用的條件：GPX。", "".join(result["notices"]))
+        self.assertIn("未套用的條件：WEBP。", "".join(result["notices"]))
 
     def test_unsupported_format_only_cannot_supply_a_search_topic(self):
         self.backend.plan = {
@@ -6233,12 +6218,25 @@ class ConversationHTTPTests(unittest.TestCase):
         for state in ({}, {"topic": "水文監測"}):
             with self.subTest(state=state):
                 self.backend.calls.clear()
-                result = self.send(query="改成 GPX", state=state).json()
+                result = self.send(query="改成 WEBP", state=state).json()
                 self.assertEqual("clarification_required", result["status"])
                 self.assertIsNone(result["search"])
                 self.assertFalse(
                     any(op == "retrieve" for op, _, _ in self.backend.calls)
                 )
+
+    def test_supported_format_only_requires_a_search_subject(self):
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "unsupported_condition",
+        }
+        for query in ("只要 HEIC", "改成 WAV", "Switch to KML."):
+            with self.subTest(query=query):
+                result = self.send(query=query, state={}).json()
+                self.assertEqual("clarification_required", result["status"])
+                self.assertIsNone(result["search"])
 
     def test_plural_format_in_a_dataset_request_is_grounded(self):
         self.backend.plan = {**PLAN, "formats": include("PDF")}
@@ -9361,7 +9359,7 @@ class ConditionEditHTTPTests(unittest.TestCase):
             },
             {
                 "op": "add",
-                "value": {"group": "formats_exclude", "values": ["HTML"]},
+                "value": {"group": "formats_exclude", "values": ["WEBP"]},
             },
             {
                 "op": "update",

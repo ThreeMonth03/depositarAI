@@ -35,7 +35,13 @@ from search.catalog.resources import (
     MAX_URL_CHARS,
     resource_url,
 )
-from search.planning.conditions import FORMATS, FormatName, validate_conditions
+from search.planning.conditions import (
+    ADDED_FORMATS,
+    FORMATS,
+    FORMAT_SPELLINGS,
+    FormatName,
+    validate_conditions,
+)
 from search.planning.predicates import (
     MAX_CATALOG_VALUES,
 )
@@ -235,15 +241,27 @@ def ungrounded_extensions(plan, state, texts):
     )
 
 
+def _format_tokens(names):
+    """Group the fixed format vocabulary by initial for repeated scans."""
+    groups = {}
+    for name in sorted(names, key=len, reverse=True):
+        groups.setdefault(name[0], []).append(name[1:])
+    alternatives = "|".join(
+        first + "(?:" + "|".join(suffixes) + ")"
+        for first, suffixes in groups.items()
+    )
+    return "(?=[" + "".join(groups) + "])(?:" + alternatives + ")"
+
+
 _FORMAT_NAME = (
-    r"(?<![a-z0-9])(?:"
-    + "|".join(sorted(FORMATS, key=len, reverse=True))
-    + r")(?![a-z0-9])"
+    rf"(?<![a-z0-9])(?:{_format_tokens((*FORMATS, *FORMAT_SPELLINGS))})"
+    r"(?![a-z0-9])"
 )
 _OR = re.compile(r"或(?:者是?|是)?(?![許许])|[還还]是|\bor\b", re.IGNORECASE)
 _DOTTED_SUFFIX = r"\.[a-z0-9]+(?:\.[a-z0-9]+)*"
 _STANDALONE_SUFFIX = re.compile(rf"(?<![a-z0-9.]){_DOTTED_SUFFIX}")
 _FORMAT_ALIASES = {
+    **FORMAT_SPELLINGS,
     "JPG": "JPEG",
     "TIF": "TIFF",
     "SHAPEFILE": "SHP",
@@ -273,7 +291,7 @@ _FORMAT_WORD = re.compile(
     re.IGNORECASE,
 )
 _FORMAT_PLURAL = re.compile(
-    r"(?<![a-z0-9.])(" + "|".join(FORMATS) + r")s(?![a-z0-9])",
+    rf"(?<![a-z0-9.])({_format_tokens(FORMATS)})s(?![a-z0-9])",
     re.IGNORECASE,
 )
 _FILE_CONDITION = re.compile(
@@ -603,7 +621,7 @@ def required_together(text):
     if text is None:
         return frozenset()
     return frozenset(
-        name.upper()
+        _FORMAT_ALIASES.get(name.upper(), name.upper())
         for match in _ALL_FORMATS.finditer(text)
         for name in re.findall(_FORMAT_NAME, match[0], re.IGNORECASE)
     )
@@ -1048,7 +1066,8 @@ def stated_format_conditions(query):
 
 
 _NEW_FILE_WORD = re.compile(
-    rf"(?<![a-z0-9.])(?:PNG|DOCX|TIFF?|SHAPEFILE|{_OFFICE_WORD})"
+    rf"(?<![a-z0-9.])(?:PNG|DOCX|TIFF?|GEOTIFF?|GPKG|GEOPACKAGE"
+    rf"|SHAPEFILE|{_OFFICE_WORD})"
     r"(?![a-z0-9])",
     re.I,
 )
@@ -1065,25 +1084,13 @@ _OTHER_FORMAT = re.compile(
     re.I,
 )
 _OTHER_KNOWN_FORMATS = {*EXTENSION_FORMATS.values(), "PARQUET"} - set(FORMATS)
-_OTHER_FORMAT_ALIASES = {
-    "GEOPACKAGE": "GPKG",
-    "GEOTIF": "GEOTIFF",
-}
 _NAMED_OTHER_FORMAT = re.compile(
-    r"(?<![a-z0-9.])(?:GEOPACKAGE|GPKG|GEOTIFF?|"
-    r"MATLAB(?=\s+(?:files?|formats?|data)\b|\s*[檔档格式])|"
+    r"(?<![a-z0-9.])(?:MATLAB(?=\s+(?:files?|formats?|data)\b|\s*[檔档格式])|"
     r"R\s+(?:(?:analysis\s+)?scripts?)\b|R\s*(?:腳本|指令碼))"
     r"(?![a-z0-9])",
     re.I,
 )
-_GEO_FORMATS = frozenset(("GPKG", "GEOTIFF"))
-_KNOWN_OTHER = "|".join(
-    sorted(
-        _OTHER_KNOWN_FORMATS | _OTHER_FORMAT_ALIASES.keys() | _GEO_FORMATS,
-        key=len,
-        reverse=True,
-    )
-)
+_KNOWN_OTHER = "|".join(sorted(_OTHER_KNOWN_FORMATS, key=len, reverse=True))
 _OTHER_FORMAT_CLAUSE = re.compile(
     rf"(?:(?:另|也|只|還|还|想|需|優先|优先)*要|限(?:定)?|(?:[改換换]成))"
     rf"\s*({_KNOWN_OTHER})(?:\s*(?:即可|就好|也可))?",
@@ -1103,27 +1110,19 @@ _ARCHIVE_FORMAT = re.compile(
 def _other_format_names(text):
     for match in _NAMED_OTHER_FORMAT.finditer(text):
         name = match[0].upper()
-        yield (
-            "R SCRIPT"
-            if name.startswith("R")
-            else _OTHER_FORMAT_ALIASES.get(name, name)
-        )
+        yield "R SCRIPT" if name.startswith("R") else name
     for match in _OTHER_FORMAT.finditer(text):
         value = match[match.lastgroup]
         name = value.upper()
-        if (
-            value.isupper()
-            or name in _OTHER_KNOWN_FORMATS | _OTHER_FORMAT_ALIASES.keys()
-        ):
-            yield _OTHER_FORMAT_ALIASES.get(name, name)
+        if value.isupper() or name in _OTHER_KNOWN_FORMATS:
+            yield name
     for match in _OTHER_ALONGSIDE_FORMAT.finditer(text):
-        yield _OTHER_FORMAT_ALIASES.get(match[1].upper(), match[1].upper())
+        yield match[1].upper()
     for match in _PLAIN_TEXT_FORMAT.finditer(text):
         yield match[1].upper()
     for clause in list(_split_clauses(text))[::2]:
         if match := _OTHER_FORMAT_CLAUSE.fullmatch(clause.strip()):
-            name = match[1].upper()
-            yield _OTHER_FORMAT_ALIASES.get(name, name)
+            yield match[1].upper()
 
 
 def unsupported_format_only(query):
@@ -1154,7 +1153,7 @@ def names_recoverable_file_format(query):
     text = _file_format_text(query)
     return bool(
         _OFFICE_FORMAT.search(_EXTENSION_LIST.sub(" ", text.casefold()))
-        or _GEO_FORMATS.intersection(omitted_file_formats(query))
+        or stated_formats(text).intersection(ADDED_FORMATS)
     )
 
 
@@ -1169,7 +1168,10 @@ _FILE_DESCRIPTION = re.compile(
 
 def only_file_format(query):
     """Recognize a file operand without a separate search subject."""
-    return not without_file_description(query)
+    return bool(
+        _required_format_replacement(query)
+        or not without_file_description(query)
+    )
 
 
 def without_file_description(query):
@@ -1206,11 +1208,13 @@ def stated_format_edit(query, *, include_standard=False):
 
 def _format_spellings(query):
     mentioned = set(omitted_file_formats(query))
+    stated = stated_formats(query)
+    mentioned.update(stated.intersection(ADDED_FORMATS))
     if _NEW_FILE_WORD.search(query):
-        mentioned.update(stated_formats(query))
+        mentioned.update(stated)
     aliases = {
         key.lower()
-        for key, name in (_FORMAT_ALIASES | _OTHER_FORMAT_ALIASES).items()
+        for key, name in _FORMAT_ALIASES.items()
         if name in mentioned
     }
     for name, spellings in (
