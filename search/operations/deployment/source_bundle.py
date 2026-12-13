@@ -55,8 +55,8 @@ PYTHON_BASE = (
     "adafcc17694d715c905b4c7bebd96907a1fd5cf183395f0ebc4d3428bd22d92d"
 )
 NODE_BASE = (
-    "node:24.14.0-bookworm-slim@sha256:"
-    "d8e448a56fc63242f70026718378bd4b00f8c82e78d20eefb199224a4d8e33d8"
+    "node:24.24.0-bookworm-slim@sha256:"
+    "115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8"
 )
 RERANKER_BASE = (
     "pytorch/pytorch:2.14.1-cuda12.6-cudnn9-runtime@sha256:"
@@ -267,8 +267,8 @@ RECIPES = {
     },
     "web-nginx": {
         "dockerfile": "deploy/docker/web-nginx/Dockerfile",
-        "dockerfile_sha256": "8b97f51ee19f30972f749ee4438c88455"
-        "a67c8cf51d64009e87d55d99601a3e8",
+        "dockerfile_sha256": "cf7bf688f6a74be487a2773fab304ca1"
+        "11e5a7a5994dee4673f71efa74fbec14",
         "dockerignore_sha256": "01721531f68d37bd0acce1488e8189a2"
         "71a795cecd476fa8d9e6aeac70d31e92",
         "bases": (NODE_BASE, NGINX_BASE),
