@@ -1,0 +1,433 @@
+"""Offline Helm render, strict Kubernetes validation and Compose parity."""
+
+from dataclasses import replace
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import yaml
+
+from search.operations.deployment import composition, k3s_assets, session_store
+from search.operations.deployment.public_entry import profile
+from search.web.origin import validate_origin
+from tests.unit.deployment.test_composition import (
+    catalog,
+    INFERENCE_SOURCE,
+    product,
+    REVISION,
+)
+
+
+ROOT = Path(__file__).resolve().parents[4]
+DEPLOY = ROOT / "deploy"
+CHART = DEPLOY / "k3s/chart"
+SCHEMAS = DEPLOY / "k3s/schemas"
+FIXTURE = Path(__file__).with_name("values.yaml")
+NAMESPACE = "depositarai-shadow"
+
+
+def helm(*args, namespace=NAMESPACE, fixture=True):
+    values = ["--values", str(FIXTURE)] if fixture else []
+    return subprocess.run(
+        [
+            "helm",
+            "template",
+            "shadow",
+            str(CHART),
+            "--namespace",
+            namespace,
+            "--kube-version",
+            "1.34.0",
+            *values,
+            *args,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+
+def validate(manifests):
+    return subprocess.run(
+        [
+            "kubeconform",
+            "-strict",
+            "-summary",
+            "-kubernetes-version",
+            "1.34.0",
+            "-schema-location",
+            str(SCHEMAS / "{{.ResourceKind}}{{.KindSuffix}}.json"),
+        ],
+        input=manifests,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+
+def private_plans(test):
+    tmp = tempfile.TemporaryDirectory()
+    test.addCleanup(tmp.cleanup)
+    root = Path(tmp.name)
+    tls_root = root / "tls"
+    tls_root.mkdir(mode=0o700)
+    for key in profile.tls.generation_files(*profile.tls.NATIVE_PEERS):
+        path = tls_root / key
+        path.write_text("fixture")
+        path.chmod(0o600)
+    raw = {
+        "schema_version": 1,
+        "state_root": str(root),
+        "public_origin": k3s_assets.ORIGIN,
+        "antibot_enabled": True,
+        "trusted_proxy_cidrs": ["10.253.249.5/32"],
+        "network_subnets": {
+            "website": "10.253.250.0/28",
+            "quota": "10.253.250.16/28",
+            "outbound": "10.253.250.32/28",
+            "antibot-gateway": "10.253.250.48/28",
+        },
+        "native_gateway_subnet": "10.253.250.80/29",
+        "native_gateway_tls": str(tls_root),
+    }
+    for n, key in enumerate(
+        (
+            "guest_session_secret_file",
+            "antibot_signing_key_file",
+            "edge_secret_file",
+            "redis_password_file",
+        ),
+        1,
+    ):
+        path = root / key
+        path.write_text(f"{n:064x}\n")
+        path.chmod(0o600)
+        raw[key] = str(path)
+    config = profile.validate_public_entry_config(raw)
+    return config
+
+
+def plan_services(config):
+    product_config = product()
+    catalog_plan = catalog(product_config)
+    render = composition.render_composition(
+        product_config,
+        catalog_plan,
+        composition.QueryBindingPaths.for_catalog(
+            product_config, catalog_plan
+        ),
+        REVISION,
+        uid=1000,
+        gid=1000,
+        inference_source_sha256=INFERENCE_SOURCE,
+    )
+    with patch.object(profile.tls, "certificate_serial", return_value="AA"):
+        entry = profile.render_public_entry(config)
+    catalog_services = yaml.safe_load(
+        (DEPLOY / "compose/compose.catalog.yaml").read_text()
+    )["services"]
+    env = dict(
+        line.split("=", 1)
+        for line in (DEPLOY / "env/catalog.env.example")
+        .read_text()
+        .splitlines()
+        if line.startswith("SEARCH_")
+    )
+    for role, key in {
+        "opensearch-search": "SEARCH_OPENSEARCH_IMAGE",
+        "ollama-embedding": "SEARCH_OLLAMA_IMAGE",
+    }.items():
+        original = catalog_services[role]
+        if not original["image"].startswith("${" + key + ":"):
+            raise AssertionError("catalog compose changed its image input")
+        original["image"] = env[key]
+    sessions = session_store.render(
+        product_config.state_root / "sessions",
+        1000,
+        1000,
+        project=product_config.session_project,
+    )
+    return {
+        **render["inference"]["services"],
+        **render["release"]["services"],
+        **render["gateway"]["services"],
+        **catalog_services,
+        **sessions["services"],
+        **entry["compose"]["services"],
+    }
+
+
+class AssetsTests(unittest.TestCase):
+    def test_native_assets_keep_tls_and_quota_policy(self):
+        config = private_plans(self)
+        with patch.object(
+            profile.tls, "certificate_serial", return_value="AA"
+        ):
+            compose = profile.render_public_entry(config)
+            data = k3s_assets.render(
+                config,
+                dns_service_ip="203.0.113.53",
+                internal_cidrs=["203.0.113.0/25"],
+            )
+        edge = data["entrySettings"]
+        updated = json.loads(edge["apisix.yaml"].removesuffix("#END\n"))
+        self.assertEqual(
+            [r["id"] for r in compose["apisix_routes"]["routes"]],
+            [r["id"] for r in updated["routes"]],
+        )
+        for before, after in zip(
+            compose["apisix_routes"]["routes"], updated["routes"], strict=True
+        ):
+            self.assertEqual({"web-nginx:8081": 1}, after["upstream"]["nodes"])
+            self.assertEqual("https", after["upstream"]["scheme"])
+            self.assertEqual(
+                {
+                    k: v
+                    for k, v in before["plugins"].items()
+                    if k != "serverless-post-function"
+                },
+                {
+                    k: v
+                    for k, v in after["plugins"].items()
+                    if k != "serverless-post-function"
+                },
+            )
+        self.assertIn("203.0.113.0/25", edge["apisix.yaml"])
+        self.assertNotIn("10.253.250.", edge["apisix.yaml"])
+        self.assertIn("proxy_ssl_verify on;", edge["antibot-nginx.conf"])
+        self.assertIn("ssl_verify_client on;", edge["config.yaml"])
+        self.assertIn("listen 127.0.0.1:9443 ssl;", edge["config.yaml"])
+        gateway = data["gatewaySettings"]["active.conf"]
+        self.assertIn("ssl_verify_client on;", gateway)
+        self.assertIn("if ($ssl_client_serial != AA)", gateway)
+        self.assertIn("server web:8000;", gateway)
+        self.assertEqual(
+            session_store.START, data["sessionsSettings"]["start.sh"]
+        )
+
+    def test_native_assets_require_private_route_inputs(self):
+        config = private_plans(self)
+        for candidate in (
+            replace(config, antibot_enabled=False),
+            replace(config, trusted_proxy_cidrs=()),
+            replace(config, native_gateway_subnet=None),
+        ):
+            with self.assertRaisesRegex(
+                ValueError, "k3s_native_shadow_profile"
+            ):
+                k3s_assets.render(
+                    candidate,
+                    dns_service_ip="203.0.113.53",
+                    internal_cidrs=["203.0.113.0/25"],
+                )
+
+
+class HelmTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        render = helm()
+        if render.returncode:
+            raise AssertionError(render.stderr)
+        cls.render = render.stdout
+        cls.objects = list(yaml.safe_load_all(render.stdout))
+        cls.pods = {
+            obj["metadata"]["name"]: obj["spec"]["template"]["spec"]
+            for obj in cls.objects
+            if obj["kind"] in {"Deployment", "StatefulSet"}
+        }
+        cls.containers = {
+            c["name"]: (pod, c)
+            for pod in cls.pods.values()
+            for c in pod["containers"]
+        }
+
+    def test_offline_schema_accepts_chart_and_rejects_unknown_fields(self):
+        result = validate(self.render)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        invalid = yaml.safe_load_all(self.render)
+        deployment = next(
+            obj for obj in invalid if obj["kind"] == "Deployment"
+        )
+        deployment["spec"]["unexpectedField"] = True
+        result = validate(yaml.safe_dump(deployment))
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("unexpectedField", result.stdout + result.stderr)
+
+    def test_services_images_devices_and_mounts_match_compose(self):
+        compose = plan_services(private_plans(self))
+        self.assertEqual(set(compose), set(self.containers))
+        fixture = yaml.safe_load(FIXTURE.read_text())
+        for role, (pod, container) in self.containers.items():
+            with self.subTest(role=role):
+                original = compose[role]
+                image = original["image"]
+                if role in fixture["images"]:
+                    override = fixture["images"][role]
+                    self.assertEqual(
+                        image.rsplit(":", 1)[0], override.split("@")[0]
+                    )
+                    image = override
+                self.assertEqual(image, container["image"])
+                self.assertEqual("Never", container["imagePullPolicy"])
+                reservations = original.get("deploy", {}).get("resources", {})
+                devices = reservations.get("reservations", {}).get(
+                    "devices", []
+                )
+                count = sum(len(device["device_ids"]) for device in devices)
+                for key in ("requests", "limits"):
+                    resources = container["resources"][key]
+                    self.assertEqual(count, resources.get("nvidia.com/gpu", 0))
+                self.assertEqual(bool(count), "runtimeClassName" in pod)
+                self.assertFalse(pod["automountServiceAccountToken"])
+                self.assertTrue(
+                    container["securityContext"]["readOnlyRootFilesystem"]
+                )
+                self.assertIn("readinessProbe", container)
+                self._assert_mounts(role, original, container)
+
+    def _assert_mounts(self, role, compose, container):
+        original = {
+            mount["target"]: mount.get("read_only", False)
+            for mount in compose["volumes"]
+        }
+        chart = {
+            mount["mountPath"]: mount.get("readOnly", False)
+            for mount in container["volumeMounts"]
+        }
+        if role == "web":
+            original["/run/secrets/public_edge_key"] = True
+        if role == "web-nginx":
+            del original["/etc/nginx/routes"]
+            original.update(
+                {"/etc/nginx/k3s": True, "/run/secrets/local-tls": True}
+            )
+        if role == "session-redis":
+            del original["/run/session-store/start.sh"]
+            del original["/run/session-store/redis.conf"]
+            original["/run/session-store"] = True
+        if role in {"public-edge", "public-entry"}:
+            original["/etc/depositar-public-entry-mode/current"] = True
+        for path, read_only in original.items():
+            if (
+                path.startswith("/run/secrets/local-tls/")
+                and "/run/secrets/local-tls" in chart
+            ):
+                path = "/run/secrets/local-tls"
+            with self.subTest(mount=path):
+                self.assertIn(path, chart)
+                self.assertEqual(read_only, chart[path])
+
+    def test_release_bindings_match_product_settings(self):
+        pod, web = self.containers["web"]
+        env = {item["name"]: item["value"] for item in web["env"]}
+        origin = validate_origin(env["WEB_ORIGIN"])
+        self.assertEqual("127.0.0.1", origin.hostname)
+        self.assertEqual(k3s_assets.ORIGIN, env["WEB_NATIVE_PUBLIC_ORIGIN"])
+        self.assertEqual("session-redis", env["WEB_SESSION_REDIS_HOST"])
+        self.assertNotIn("hostNetwork", pod)
+        volume = next(
+            v for v in pod["volumes"] if v["name"] == "entry-credentials"
+        )
+        self.assertEqual(
+            "test-entry-credentials", volume["secret"]["secretName"]
+        )
+        for role in (
+            "scope-model",
+            "answer-model",
+            "reranker",
+            "ollama-embedding",
+            "filtered-embedding",
+        ):
+            with self.subTest(role=role):
+                pod, container = self.containers[role]
+                mount = next(
+                    m
+                    for m in container["volumeMounts"]
+                    if m["name"] == "model-cache"
+                )
+                self.assertTrue(mount["readOnly"])
+                volume = next(
+                    v for v in pod["volumes"] if v["name"] == "model-cache"
+                )
+                self.assertTrue(volume["persistentVolumeClaim"]["readOnly"])
+
+    def test_route_is_opt_in_and_can_only_reach_admission(self):
+        routes = [obj for obj in self.objects if obj["kind"] == "Ingress"]
+        self.assertEqual(1, len(routes))
+        route = routes[0]
+        self.assertEqual(
+            "migration",
+            route["metadata"]["annotations"][
+                "traefik.ingress.kubernetes.io/router.entrypoints"
+            ],
+        )
+        (rule,) = route["spec"]["rules"]
+        self.assertEqual("depositarai.test", rule["host"])
+        (path,) = rule["http"]["paths"]
+        self.assertEqual("public-edge", path["backend"]["service"]["name"])
+        self.assertEqual("test-https", route["spec"]["tls"][0]["secretName"])
+        for obj in self.objects:
+            if obj["kind"] == "Service":
+                self.assertEqual(
+                    "ClusterIP", obj["spec"].get("type", "ClusterIP")
+                )
+        result = helm("--set", "route.enabled=false")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertNotIn("kind: Ingress", result.stdout)
+
+    def test_chart_refuses_unsafe_or_unprepared_inputs(self):
+        self.assertNotEqual(0, helm(fixture=False).returncode)
+        self.assertNotEqual(0, helm(namespace="default").returncode)
+        for option in ("prepared=false", "route.enabled=false"):
+            self.assertNotEqual(0, helm("--set-string", option).returncode)
+        for option in (
+            "images.web=web:mutable",
+            "inputs.entryCredentials=",
+            "route.tlsSecret=",
+            "placement.gpuNodeLabel=",
+        ):
+            with self.subTest(option=option):
+                self.assertNotEqual(0, helm("--set", option).returncode)
+
+    def test_external_office_boundary_and_legacy_website_coverage(self):
+        website = DEPLOY / "compose/compose.search-web.yaml"
+        standalone = yaml.safe_load(website.read_text())["services"]
+        self.assertLessEqual(set(standalone), set(self.containers))
+        external = DEPLOY / "edge-tls"
+        for name in (
+            "native.compose.json",
+            "vm.compose.json",
+            "vm.ssh-reverse.compose.yaml",
+        ):
+            # Compose-specific tags are irrelevant to the service inventory.
+            document = yaml.compose((external / name).read_text())
+            fields = {key.value: value for key, value in document.value}
+            self.assertEqual(
+                {"edge"}, {key.value for key, _ in fields["services"].value}
+            )
+            self.assertNotIn("edge", self.containers)
+
+    def test_stateful_claims_are_retained_and_peers_are_sidecars(self):
+        for obj in self.objects:
+            if obj["kind"] != "StatefulSet":
+                continue
+            spec = obj["spec"]
+            self.assertEqual(
+                {"whenDeleted": "Retain", "whenScaled": "Retain"},
+                spec["persistentVolumeClaimRetentionPolicy"],
+            )
+            (claim,) = spec["volumeClaimTemplates"]
+            self.assertEqual("local-path", claim["spec"]["storageClassName"])
+        self.assertEqual(
+            {"public-edge", "public-entry", "antibot"},
+            {c["name"] for c in self.pods["public-edge"]["containers"]},
+        )
+        self.assertEqual(
+            {"opensearch-search", "ollama-embedding"},
+            {c["name"] for c in self.pods["opensearch-search"]["containers"]},
+        )

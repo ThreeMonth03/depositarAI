@@ -1,0 +1,76 @@
+{{- $ports := dict "public-edge" 8080 "web-nginx" 8081 "web" 8000
+  "conversation-api" 8000 "session-redis" 6379 "quota-redis" 6379
+  "scope-model" 11434 "answer-model" 11434 "reranker" 8001
+  "filtered-embedding" 11434 "opensearch-search" 9200 }}
+{{- $peers := dict "public-edge" (list "web-nginx" "quota-redis")
+  "web-nginx" (list "web") "web" (list "conversation-api" "session-redis")
+  "conversation-api" (list "scope-model" "answer-model" "reranker"
+                           "filtered-embedding" "opensearch-search") }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: shadow-default-deny
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: shadow-dns
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: depositarai-shadow
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+{{- range $source, $targets := $peers }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $source }}-egress
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "shadow.selector" $source | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    {{- range $target := $targets }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "shadow.selector" $target | nindent 14 }}
+      ports:
+        - port: {{ get $ports $target }}
+    {{- end }}
+{{- range $target := $targets }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $source }}-to-{{ $target }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "shadow.selector" $target | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "shadow.selector" $source | nindent 14 }}
+      ports:
+        - port: {{ get $ports $target }}
+{{- end }}
+{{- end }}
