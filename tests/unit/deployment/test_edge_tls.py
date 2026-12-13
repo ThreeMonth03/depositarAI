@@ -207,6 +207,7 @@ class EdgeTransportTests(unittest.TestCase):
         state = self.root / edge_tls.STATE
         plan = edge_tls._load_plan(state, generation)
         self.assertEqual(plan["schema_version"], 2)
+        self.assertEqual(plan["image"], NGINX_BASE)
         self.assertNotIn("transport", plan)
         self.assertEqual(plan["bind"], "127.0.0.1")
         config = (state / generation / "nginx.conf").read_text()
@@ -221,7 +222,10 @@ class EdgeTransportTests(unittest.TestCase):
         self.assertIn(f'"{"a" * 64}" 1;', config)
 
     def test_historical_readers_verify_the_reverse_seal(self):
-        generation = self.prepare()
+        with patch.object(
+            edge_tls, "NGINX_BASE", edge_tls.PREVIOUS_ORIGIN_IMAGE
+        ):
+            generation = self.prepare()
         record_fixture_origin(self.root, generation)
         probe = """
 from pathlib import Path
@@ -262,6 +266,28 @@ assert not runner.actions, runner.actions
                     check=False,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_new_operator_can_restart_a_sealed_previous_origin(self):
+        image = edge_tls.PREVIOUS_ORIGIN_IMAGE
+        with patch.object(edge_tls, "NGINX_BASE", image):
+            generation = self.prepare()
+        runner = OriginRunner(self.root / edge_tls.STATE / generation)
+        runner.settings["ImageRef"] = image
+        runner.settings["Host"]["PortBindings"]["8443/tcp"][0]["HostIp"] = (
+            "127.0.0.1"
+        )
+        with patch.object(runner, "docker", wraps=runner.docker) as docker:
+            edge_tls.start(self.root, generation, docker)
+            docker.assert_any_call(
+                ["image", "inspect", "--format", "{{.Id}}", image]
+            )
+            (create,) = (
+                args.args[0]
+                for args in docker.call_args_list
+                if args.args[0][:2] == ["container", "create"]
+            )
+            self.assertIn(image, create)
+        self.assertEqual(runner.actions, ["create", "start", "exec"])
 
     def reverse_settings(self, **overrides):
         settings = {

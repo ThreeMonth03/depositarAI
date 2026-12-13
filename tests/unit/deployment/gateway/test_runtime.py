@@ -44,7 +44,7 @@ def evidence(values=None, *, gateway_id=GATEWAY_ID, ingress_id=INGRESS_ID):
     service.update(image="sha256:" + "d" * 64, labels=labels)
     environment = {
         "PATH": "/usr/local/sbin:/usr/bin",
-        "NGINX_VERSION": "1.30.4",
+        "NGINX_VERSION": "1.30.9",
     }
     image = {
         "Id": service["image"],

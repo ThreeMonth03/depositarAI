@@ -79,7 +79,7 @@ class AntibotTests(unittest.TestCase):
         self.assertEqual(ports[0]["published"], "18084")
         self.assertNotIn("ports", plan["services"]["antibot"])
         self.assertEqual(plan["services"]["antibot"]["image"], ANUBIS_IMAGE)
-        self.assertRegex(ANUBIS_IMAGE, r"v1\.28\.1@sha256:[0-9a-f]{64}$")
+        self.assertRegex(ANUBIS_IMAGE, r"v1\.29\.0@sha256:[0-9a-f]{64}$")
         for service in plan["services"].values():
             self.assertEqual(service["runtime"], "runc")
             self.assertEqual(
@@ -104,8 +104,7 @@ class AntibotTests(unittest.TestCase):
         self.assertEqual(env["COOKIE_SECURE"], "true")
         self.assertEqual(env["COOKIE_HTTP_ONLY"], "true")
         self.assertEqual(env["COOKIE_EXPIRATION_TIME"], "24h")
-        # v1.28.1's health CLI prepends http://localhost to this flag. The
-        # actual loopback listener is configured independently in the policy.
+        # The policy's loopback listener takes precedence over this fallback.
         self.assertEqual(env["METRICS_BIND"], ":9090")
         mounts = plan["services"]["antibot"]["volumes"]
         self.assertTrue(all(v["read_only"] for v in mounts))

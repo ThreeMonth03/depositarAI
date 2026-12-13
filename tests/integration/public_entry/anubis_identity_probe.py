@@ -160,7 +160,7 @@ def _redeem(
     assert cookie["secure"] and cookie["httponly"], "pass flags"
     assert cookie["samesite"].lower() == "lax", "pass SameSite"
     assert cookie["path"] == "/" and not cookie["domain"], "pass scope"
-    assert not cookie["max-age"], "Anubis pass uses Expires"
+    assert cookie["max-age"] == str(lifetime_seconds), "pass Max-Age"
     assert abs((expiry - issued).total_seconds() - lifetime_seconds) <= 2, (
         "pass lifetime"
     )

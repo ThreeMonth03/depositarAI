@@ -7,7 +7,7 @@ COPY web/src ./src
 COPY web/public ./public
 RUN npm run build
 
-FROM nginx:1.30.4-alpine@sha256:dc5069ad14f19660b141b21236140b91656bf89bbc3e2417c70ae650cd66104c
+FROM nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5
 COPY deploy/config/web-nginx/nginx.conf deploy/config/web-nginx/http.conf \
     deploy/config/web-nginx/website.conf deploy/config/web-nginx/website-private.conf \
     deploy/config/web-nginx/website-server.conf \

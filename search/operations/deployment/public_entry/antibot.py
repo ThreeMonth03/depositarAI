@@ -20,8 +20,8 @@ from .identity import CHALLENGE_HOURS
 
 
 ANUBIS_IMAGE = (
-    "ghcr.io/techarohq/anubis:v1.28.1@sha256:"
-    "1744c03a918160a28b0d2e8c1656de6585f4071b30b4c3b0d51d02282c9b7c25"
+    "ghcr.io/techarohq/anubis:v1.29.0@sha256:"
+    "cb7de96564da9b3f9de363af9f931ac7cb4cbc02243befc58387e31745b96e27"
 )
 ASSET_ROOT = (
     Path(__file__).resolve().parents[4] / "deploy/config/public-entry/antibot"

@@ -28,8 +28,8 @@ from search.web.session_limits import (
 
 
 REDIS_IMAGE = (
-    "redis:8.4.2-alpine@sha256:"
-    "e1b6db24cb4fdd89f4bc9be09f671ea3bec92fbd7042554f76c34aa2be9b59ad"
+    "redis:8.4.10-alpine@sha256:"
+    "0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45"
 )
 DIRECTORY = "sessions"
 PROJECT_COLLISION = "release_session_project_collision"

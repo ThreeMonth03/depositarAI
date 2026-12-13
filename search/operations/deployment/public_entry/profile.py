@@ -39,8 +39,8 @@ from .redis_disk import START_COMMAND, START_GUARD
 
 
 APISIX_IMAGE = (
-    "apache/apisix:3.19.0-debian@sha256:"
-    "9a7e45dc943fbf10ec916d1232bae4cda9302ae28a4696cfb83c2da01d261141"
+    "apache/apisix:3.21.0-debian@sha256:"
+    "1741a8e1186e5c39ea10e6b4fb3e682534d1705efb8328195de5b41ad0657380"
 )
 PROJECT = "depositar-ai-public-entry"
 MAX_CONFIG_BYTES = 16384

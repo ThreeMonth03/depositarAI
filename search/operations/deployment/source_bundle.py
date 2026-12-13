@@ -63,8 +63,8 @@ RERANKER_BASE = (
     "1262abc856a428933c0477b4be87079173a0b087b7691c47fcb396b7b5775c56"
 )
 NGINX_BASE = (
-    "nginx:1.30.4-alpine@sha256:"
-    "dc5069ad14f19660b141b21236140b91656bf89bbc3e2417c70ae650cd66104c"
+    "nginx:1.30.9-alpine@sha256:"
+    "f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5"
 )
 
 
@@ -274,8 +274,8 @@ RECIPES = {
     },
     "web-nginx": {
         "dockerfile": "deploy/docker/web-nginx/Dockerfile",
-        "dockerfile_sha256": "cf7bf688f6a74be487a2773fab304ca1"
-        "11e5a7a5994dee4673f71efa74fbec14",
+        "dockerfile_sha256": "2e1cc191f965cd4d528c8e478359d022"
+        "a936dd255adeb1c2c2ba58a40e3b0112",
         "dockerignore_sha256": "01721531f68d37bd0acce1488e8189a2"
         "71a795cecd476fa8d9e6aeac70d31e92",
         "bases": (NODE_BASE, NGINX_BASE),

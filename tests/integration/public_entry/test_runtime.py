@@ -26,13 +26,10 @@ from search.operations.deployment.public_entry.profile import (
     validate_public_entry_config,
     write_public_entry,
 )
+from search.operations.deployment.source_bundle import NGINX_BASE
 
 
 ROOT = Path(__file__).resolve().parents[3]
-NGINX_IMAGE = (
-    "nginx@sha256:dc5069ad14f19660b141b21236140b91656bf89bbc3e2417c70ae6"
-    "50cd66104c"
-)
 ORIGIN = "https://public.test:9443"
 DEFAULT_FIXTURE_SOURCE = "203.0.113.9"
 
@@ -263,7 +260,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
                 "DEPOSITAR_TEST_PUBLIC_FIXTURE_IMAGE",
                 "depositar-search-api:ci",
             ),
-            "nginx": cls.image("DEPOSITAR_TEST_PUBLIC_TLS_IMAGE", NGINX_IMAGE),
+            "nginx": cls.image("DEPOSITAR_TEST_PUBLIC_TLS_IMAGE", NGINX_BASE),
             "frontend": cls.image(
                 "DEPOSITAR_TEST_PUBLIC_FRONTEND_IMAGE",
                 "depositar-search-web-nginx:ci",

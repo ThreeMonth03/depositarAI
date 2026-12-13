@@ -155,7 +155,7 @@ web-nginx:
     gatewaySettings: /etc/nginx/k3s
     gatewayTLS: /run/secrets/local-tls
 session-redis:
-  image: &redis_image redis:8.4.2-alpine@sha256:e1b6db24cb4fdd89f4bc9be09f671ea3bec92fbd7042554f76c34aa2be9b59ad
+  image: &redis_image redis:8.4.10-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
   cpu: 500m
   memory: 192Mi
   port: 6379
@@ -189,7 +189,7 @@ quota-redis:
     entryCredentials:
       redis-password: /run/secrets/redis-password
 public-edge:
-  image: nginx:1.30.4-alpine@sha256:dc5069ad14f19660b141b21236140b91656bf89bbc3e2417c70ae650cd66104c
+  image: nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5
   cpu: 500m
   memory: 64Mi
   port: 8080
@@ -210,7 +210,7 @@ public-edge:
       public-edge.key: /run/secrets/local-tls/public-edge.key
     entryMode: /etc/depositar-public-entry-mode/current
 public-entry:
-  image: apache/apisix:3.19.0-debian@sha256:9a7e45dc943fbf10ec916d1232bae4cda9302ae28a4696cfb83c2da01d261141
+  image: apache/apisix:3.21.0-debian@sha256:1741a8e1186e5c39ea10e6b4fb3e682534d1705efb8328195de5b41ad0657380
   cpu: "1"
   memory: 512Mi
   tmp: 16Mi
@@ -246,7 +246,7 @@ public-entry:
       public-entry.key: /run/secrets/local-tls/public-entry.key
     entryMode: /etc/depositar-public-entry-mode/current
 antibot:
-  image: ghcr.io/techarohq/anubis:v1.28.1@sha256:1744c03a918160a28b0d2e8c1656de6585f4071b30b4c3b0d51d02282c9b7c25
+  image: ghcr.io/techarohq/anubis:v1.29.0@sha256:cb7de96564da9b3f9de363af9f931ac7cb4cbc02243befc58387e31745b96e27
   cpu: 500m
   memory: 128Mi
   tmp: 16Mi

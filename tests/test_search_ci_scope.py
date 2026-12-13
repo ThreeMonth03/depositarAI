@@ -1796,7 +1796,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         inspect, first, retry, info, compose, _ = commands
         self.assertEqual(inspect[4:6], ["image", "inspect"])
         self.assertEqual(first[4:], ["pull", inspect[-1]])
-        self.assertTrue(inspect[-1].startswith("redis:8.4.2-alpine@sha256:"))
+        self.assertTrue(inspect[-1].startswith("redis:8.4.10-alpine@sha256:"))
         self.assertEqual(first, retry)
         self.assertEqual(info[4:], ["info", "--format", "{{json .ID}}"])
         self.assertEqual(inspect[:4], compose[:4])
