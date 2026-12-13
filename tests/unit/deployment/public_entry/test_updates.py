@@ -700,6 +700,15 @@ class PublicEntryUpdatesTests(unittest.TestCase):
                 self.assertIn("prepare-public-entry", report["remediation"])
                 path.write_text(original)
 
+        policy = target / "deploy/config/public-entry/antibot/policy.json"
+        content = json.loads(policy.read_text())
+        content["thresholds"][-1]["challenge"]["difficulty"] = 2
+        policy.write_text(json.dumps(content))
+        with self.assertRaisesRegex(
+            updates.PublicEntryUpdateError, "^public_entry_profile_stale$"
+        ):
+            updates.verify_route_profile(entry, target)
+
     def test_live_same_host_public_web_blocks_before_preparation(self):
         self.use_native_profile()
         self.runner.legacy = {

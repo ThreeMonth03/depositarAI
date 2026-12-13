@@ -123,10 +123,24 @@ class AntibotTests(unittest.TestCase):
     def test_no_user_agent_or_api_allowlist_can_skip_required_challenge(self):
         plan = self.plan()
         policy = json.loads(plan["assets"]["antibot-policy.yaml"])
-        self.assertEqual(len(policy["bots"]), 1)
-        self.assertEqual(policy["bots"][0]["action"], "CHALLENGE")
-        self.assertEqual(policy["bots"][0]["path_regex"], ".*")
-        self.assertNotIn("user_agent_regex", policy["bots"][0])
+        self.assertEqual(
+            [bot["action"] for bot in policy["bots"]], ["WEIGH", "WEIGH"]
+        )
+        self.assertEqual(
+            [threshold["action"] for threshold in policy["thresholds"]],
+            ["CHALLENGE", "CHALLENGE"],
+        )
+        self.assertEqual(
+            [threshold["expression"] for threshold in policy["thresholds"]],
+            ["weight >= 1", "true"],
+        )
+        self.assertEqual(
+            [threshold["challenge"] for threshold in policy["thresholds"]],
+            [
+                {"algorithm": "fast", "difficulty": 5},
+                {"algorithm": "fast", "difficulty": 4},
+            ],
+        )
         nginx = plan["assets"]["antibot-nginx.conf"]
         self.assertIn("auth_request /_antibot_check;", nginx)
         self.assertIn(

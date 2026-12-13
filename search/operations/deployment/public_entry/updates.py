@@ -41,7 +41,7 @@ from search.web.site_notice import MOUNT as NOTICE_MOUNT
 EDGE_SERVICES = frozenset({"public-entry", "quota-redis"})
 SERVICES = EDGE_SERVICES | {"public-web", "public-frontend"}
 ANTIBOT_SERVICES = frozenset({"public-edge", "antibot"})
-ROUTE_ASSETS = ("apisix.yaml", "antibot-nginx.conf")
+ROUTE_ASSETS = ("apisix.yaml", "antibot-nginx.conf", "antibot-policy.yaml")
 
 # Run the target checkout's renderer even when the deploy CLI is from a
 # different checkout (for example, during rollback with --target-source).

@@ -24,6 +24,7 @@ from search.operations.deployment.public_entry.antibot import (
     render_antibot,
 )
 from search.operations.deployment.source_bundle import NGINX_BASE
+from search.tests.public_entry.fixture import BROWSER_HEADERS
 from tests.integration.public_entry import test_runtime as runtime_fixture
 from tests.integration.public_entry.test_anubis_identity import PROBE_IMAGE
 
@@ -68,7 +69,8 @@ PROBE = (
     "timeout=10):\n"
     "    h={'Host':'public.test:9443','Origin':'https://public.test:"
     "9443',\n"
-    "       'Accept-Encoding':'gzip','User-Agent':'runtime-probe'}\n"
+    "       'Accept-Encoding':'gzip'}\n"
+    f"    h.update({BROWSER_HEADERS!r})\n"
     "    h.update(headers or {})\n"
     "    selected=jar if cookies is None else cookies\n"
     "    if selected: h['Cookie']='; '.join(k+'='+v for k,v in selected."
@@ -449,7 +451,11 @@ class AntibotRuntimeTests(unittest.TestCase):
                     "HTTPConnection('public-edge',8080,timeout=10); "
                     "c.request('POST','/api/turn',body='{}',headers="
                     + repr(
-                        {"Host": "public.test:9443", "Cookie": cookie_header}
+                        {
+                            "Host": "public.test:9443",
+                            "Cookie": cookie_header,
+                            **BROWSER_HEADERS,
+                        }
                     )
                     + "); r=c.getresponse(); print(json."
                     "dumps({'status':r.status,'body':r.read()."

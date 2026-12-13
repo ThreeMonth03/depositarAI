@@ -229,6 +229,38 @@ class AnubisRuntimeFixture(runtime_fixture.PublicEntryRuntimeFixture):
 
 
 class RealAnubisIdentityTests(AnubisRuntimeFixture):
+    def test_adaptive_tiers_and_pass_continuity(self):
+        self.compose(
+            "exec",
+            "-T",
+            "probe",
+            "python",
+            "-B",
+            "/probe.py",
+            "adaptive-before-restart",
+        )
+        policy = self.profile.state_root / "public-entry/antibot-policy.yaml"
+        original = policy.read_text()
+        modified = json.loads(original)
+        modified["thresholds"][0]["challenge"]["difficulty"] = 4
+        try:
+            policy.write_text(json.dumps(modified))
+            self.compose("restart", "antibot", timeout=60)
+            self.start_entry()
+            self.compose(
+                "exec",
+                "-T",
+                "probe",
+                "python",
+                "-B",
+                "/probe.py",
+                "adaptive-after-restart",
+            )
+        finally:
+            policy.write_text(original)
+            self.compose("restart", "antibot", timeout=60)
+            self.start_entry()
+
     def test_real_pass_cookie_and_guest_binding(self):
         result = self.compose(
             "exec", "-T", "probe", "python", "-B", "/probe.py", "binding"
