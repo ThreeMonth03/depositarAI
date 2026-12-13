@@ -17,7 +17,7 @@ from search.catalog.policy import CATALOG_FIELDS
 from search.catalog.query import MAX_QUERY_CHARS
 from search.eligibility import EligibilityError
 from search.planning.clock import normalize_context
-from search.planning.conditions import FORMATS, is_area_preference, is_map_area
+from search.planning.conditions import FORMATS, is_area_preference
 from search.planning.predicates import (
     MAX_DAY,
     MIN_DAY,
@@ -2069,151 +2069,29 @@ def _distance_omitted(request):
     return places.distance_evidence(_cue_text(resumed, waived_time(resumed)))
 
 
-def _manual_area(request):
-    if request.map_area:
-        return request.map_area
-    if is_map_area(request.state.place) and not _CLEAR_ALL.fullmatch(
-        request.query
-    ):
-        return request.state.place
-    return None
-
-
-_ASK_FOR_PLACE = "你想找哪個地點附近的資料？請提供地名。"
-
-
-def _turn_area(request):
-    if request.state.topic and (update := places.area_update(request.query)):
-        return update[1], None, ()
-    return places.resolve_area(
-        request.query,
-        request.pending,
-        anchor=_prior_anchor(request.state),
-        topic=request.state.topic,
-    )
-
-
-def _missing_place_anchor(request):
-    if _manual_area(request) or not places.relative_location(request.query):
-        return False
-    area, _, choices = _turn_area(request)
-    return not (area or choices)
-
-
-def _area_state(request, state, response, supported):
-    if isinstance(request, ConditionEditRequest):
-        return request.apply_area(state), None
-    if area := _manual_area(request):
-        if not supported:
-            return response("unavailable", UNAVAILABLE)
-        return _place_result(state, area, None), None
-    if not supported:
-        return state, None
-    if is_map_area(state.place):
-        return _place_result(state, None, None), None
-    area, omitted, choices = _turn_area(request)
-    if choices:
-        names = "、".join(spatial.area_name(code) for code in choices)
-        return response(
-            "clarification_required",
-            f"請問你指的是哪個地區？{names}。",
-            reason="ambiguous_place",
-        )
-    if area or omitted or cues.place_replacement(request.query):
-        state = _place_result(state, area, None)
-    return state, omitted
-
-
-def _prior_anchor(state):
-    stored = state.place_anchor
-    return places.supported_anchor(stored.key if stored else state.place)
-
-
-def _place_result(state, area, anchor):
-    return SearchState.model_validate(
-        {**state.model_dump(), "place": area, "place_anchor": anchor}
-    )
-
-
-def _decided_place(plan, request, state, response, supported):
-    decision = plan.decisions.place
-    previous = request.state
-    prior = _prior_anchor(previous)
-    saved = previous.place_anchor
-    if saved is None and prior:
-        saved = PlaceAnchor(key=prior, source="committed_area")
-    if _keeps_condition(plan, decision):
-        if not supported and previous.place:
-            return _place_result(state, None, saved), decision.text
-        return _place_result(state, previous.place, saved), None
-    if decision.operation in {"clear", "keep"}:
-        return _place_result(state, None, None), None
-    outcome = _set_decided_place(
-        decision, state, saved, plan.place_evidence, response, supported
-    )
-    if isinstance(outcome, TurnResponse) or decision.operation != "relax":
-        return outcome
-    candidate, omission = outcome
-    if places.area_includes(candidate.place, previous.place) and not omission:
-        return outcome
-    return _place_result(state, previous.place, saved), decision.text
-
-
-def _set_decided_place(decision, state, saved, record, response, supported):
-    area, choices = None, ()
-    if decision.reference == "previous" and saved:
-        area = saved.key
-        if area.startswith(("prefer:", "county:")) and decision.role == "area":
-            area = "near:" + area.split(":", 1)[1]
-    elif decision.reference == "record" and record:
-        area = record.key
-    elif decision.reference == "named":
-        area, choices = places.named_area(decision.text or "", decision.role)
-    if (
-        choices
-        or decision.reference == "unresolved"
-        or (not area and decision.reference in {"previous", "record"})
-    ):
-        names = "、".join(spatial.area_name(code) for code in choices)
-        return response(
-            "clarification_required",
-            f"請問你指的是哪個地區？{names}。" if names else _ASK_FOR_PLACE,
-            reason="ambiguous_place",
-        )
-    anchor = (saved if decision.reference == "previous" else record) or (
-        PlaceAnchor(key=area, source="turn") if area else None
-    )
-    applied = (
-        _applied_area(area, decision.role) if supported and area else None
-    )
-    omitted = (
-        decision.text if not applied and decision.role == "area" else None
-    )
-    return _place_result(state, applied, anchor), omitted
-
-
-def _applied_area(area, role):
-    if role == "anchor":
-        return None
-    if role == "preference":
-        kind, value = area.split(":", 1)
-        return (
-            f"prefer:{value}" if kind in {"county", "near", "prefer"} else None
-        )
-    return area
-
-
 def _committed_search(plan, request, response, calendar, supports_place):
     committed = _applied_state(plan, request, response, calendar)
     if isinstance(committed, TurnResponse):
         return committed
     plan, state, notices = committed
     if plan.decisions and plan.decisions.place and not request.map_area:
-        area_state = _decided_place(
-            plan, request, state, response, supports_place
+        area_state = places.decided_place(
+            plan,
+            request,
+            state,
+            response,
+            supports_place,
+            keeps_condition=_keeps_condition,
         )
     else:
-        area_state = _area_state(request, state, response, supports_place)
+        area_state = places.legacy_place(
+            request,
+            state,
+            response,
+            supports_place,
+            clears_all=_CLEAR_ALL.fullmatch,
+            unavailable=UNAVAILABLE,
+        )
     if isinstance(area_state, TurnResponse):
         return area_state
     state, area_omission = area_state
@@ -4032,11 +3910,11 @@ class ConversationEngine:
         if (
             self.search.supports_place
             and not shown.get("shown_places")
-            and _missing_place_anchor(request)
+            and places.missing_place_anchor(request, _CLEAR_ALL.fullmatch)
         ):
             return response(
                 "clarification_required",
-                _ASK_FOR_PLACE,
+                places.ASK_FOR_PLACE,
                 reason="ambiguous_place",
             )
         records = await asyncio.to_thread(
@@ -4221,12 +4099,12 @@ class ConversationEngine:
         if (
             preplanned is None
             and self.search.supports_place
-            and _missing_place_anchor(request)
+            and places.missing_place_anchor(request, _CLEAR_ALL.fullmatch)
         ):
             scoped, _ = await _scope_response(request, request, call, response)
             return scoped or response(
                 "clarification_required",
-                _ASK_FOR_PLACE,
+                places.ASK_FOR_PLACE,
                 reason="ambiguous_place",
             )
         if self.search.supports_place and places.invalid_coordinate_radius(
@@ -4286,7 +4164,7 @@ class ConversationEngine:
         if (
             isinstance(request, (ConditionEditRequest, ChoiceTurn))
             or request.scope_override
-            or _manual_area(request)
+            or places.manual_area(request, _CLEAR_ALL.fullmatch)
             or (request.state.topic and cues.requests_code(request.query))
             or (request.state.topic and cues.requests_file_rows(request.query))
             or _CLEAR_ALL.fullmatch(request.query)
@@ -4718,7 +4596,7 @@ class ConversationEngine:
         """
         if isinstance(request, ChoiceTurn):
             return _choice_question(response)
-        if _manual_area(request):
+        if places.manual_area(request, _CLEAR_ALL.fullmatch):
             return response("unavailable", UNAVAILABLE)
         try:
             return await self._plain(
