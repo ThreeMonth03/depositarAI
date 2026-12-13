@@ -28,6 +28,8 @@ from search.planning.conditions import FORMAT_SPELLINGS, MEDIA_TYPE_FORMATS
 from search.planning.model import LocalPlanner
 from search.planning.predicates import date_bounds
 from search.serialization import strict_json
+from ..shared.admission import Slots
+from ..shared.backend import BackendFailure
 from ..shared.catalog import catalog_languages, sealed_bundle, withdrawals
 from ..shared.config import Settings
 from ..shared.stages import (
@@ -37,10 +39,59 @@ from ..shared.stages import (
 )
 from ..shared.model_transport import ModelTransport
 from . import cues
-from .contract import OverviewRequest
+from .contract import OverviewRequest, OverviewResponse
 
 # The API container routes this logger to its server log at INFO.
 LOGGER = logging.getLogger("uvicorn.error.overview")
+# Keep request failures in the conversation engine log category.
+_COORDINATION_LOGGER = logging.getLogger("search.api.conversation.engine")
+
+# One planner generation with a short prompt; well under the turn deadline.
+OVERVIEW_DEADLINE_S = 30
+
+
+class OverviewEngine:
+    """Run one bounded overview without holding a turn's admission slot."""
+
+    def __init__(self, settings, backend, *, slots=None):
+        self.settings, self.backend = settings, backend
+        self.slots = slots if slots is not None else Slots(1)
+
+    async def overview(self, request, request_id):
+        async with self.slots.claim():
+            start = time.monotonic()
+            try:
+                value = await self.backend.call(
+                    "conversation_overview",
+                    request.model_dump(),
+                    OVERVIEW_DEADLINE_S,
+                )
+                return OverviewResponse(
+                    status=value["status"],
+                    sentences=value["sentences"],
+                    revision=self.settings.revision,
+                    timing_ms={
+                        **value.get("timing_ms", {}),
+                        "overview_model": value["model_ms"],
+                        "total": round((time.monotonic() - start) * 1000, 3),
+                    },
+                )
+            except (BackendFailure, KeyError, TypeError, ValueError) as error:
+                # Model output and adapter diagnostics stay private.
+                _COORDINATION_LOGGER.warning(
+                    "overview_failed request_id=%s kind=%s",
+                    request_id,
+                    type(error).__name__,
+                )
+                return OverviewResponse(
+                    status="unavailable",
+                    sentences=[],
+                    revision=self.settings.revision,
+                    timing_ms={
+                        "total": round((time.monotonic() - start) * 1000, 3)
+                    },
+                )
+
 
 PROMPT = (
     "You write a short overview of dataset search results for depositar, a "

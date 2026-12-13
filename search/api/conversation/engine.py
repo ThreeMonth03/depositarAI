@@ -26,7 +26,7 @@ from search.planning.predicates import (
     date_bounds,
 )
 
-from ..shared.admission import Busy, FairQueue, ScoreSession, Slots
+from ..shared.admission import Busy, FairQueue, ScoreSession
 from ..shared.backend import BackendFailure, observe_stage
 from ..shared.catalog import sealed_bundle, withdrawals
 from . import catalog_answers, cues, periods, places
@@ -104,7 +104,6 @@ from .contract import (
     InvalidCatalogCondition,
     SetCatalogCondition,
     Interval,
-    OverviewResponse,
     PlanRequest,
     ResourceTarget,
     PlannerTurnPlan,
@@ -153,8 +152,6 @@ from ..retrieval.schemas import (
 LOGGER = logging.getLogger(__name__)
 # From arrival, including any wait for a slot; below the website's deadline.
 TURN_DEADLINE_S = 120
-# One planner generation with a short prompt; well under the turn deadline.
-OVERVIEW_DEADLINE_S = 30
 # One short generation, usually 2-5 s; a slower one searches without it.
 TRANSLATION_DEADLINE_S = 15
 # Bound the number of session-owned translations in this process.
@@ -5212,46 +5209,3 @@ class ConversationEngine:
                 label = "地區優先排序"
             message += _omitted_notice([omission or label])
         return response("degraded", message, search)
-
-
-class OverviewEngine:
-    """Run one bounded overview without holding a turn's admission slot."""
-
-    def __init__(self, settings, backend, *, slots=None):
-        self.settings, self.backend = settings, backend
-        self.slots = slots if slots is not None else Slots(1)
-
-    async def overview(self, request, request_id):
-        async with self.slots.claim():
-            start = time.monotonic()
-            try:
-                value = await self.backend.call(
-                    "conversation_overview",
-                    request.model_dump(),
-                    OVERVIEW_DEADLINE_S,
-                )
-                return OverviewResponse(
-                    status=value["status"],
-                    sentences=value["sentences"],
-                    revision=self.settings.revision,
-                    timing_ms={
-                        **value.get("timing_ms", {}),
-                        "overview_model": value["model_ms"],
-                        "total": round((time.monotonic() - start) * 1000, 3),
-                    },
-                )
-            except (BackendFailure, KeyError, TypeError, ValueError) as error:
-                # Model output and adapter diagnostics stay private.
-                LOGGER.warning(
-                    "overview_failed request_id=%s kind=%s",
-                    request_id,
-                    type(error).__name__,
-                )
-                return OverviewResponse(
-                    status="unavailable",
-                    sentences=[],
-                    revision=self.settings.revision,
-                    timing_ms={
-                        "total": round((time.monotonic() - start) * 1000, 3)
-                    },
-                )
