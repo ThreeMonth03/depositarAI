@@ -352,6 +352,8 @@ assert not runner.actions, runner.actions
         self.assertEqual(plan["bind"], options["bind_address"])
         config = (state / generation / "nginx.conf").read_text()
         self.assertIn("192.0.2.20/32 1;", config)
+        self.assertIn("client_header_timeout 5s;", config)
+        self.assertIn("client_body_timeout 5s;", config)
 
     def test_origin_keeps_local_bad_gateway_json(self):
         origin = edge.render_origin(
@@ -411,29 +413,27 @@ assert not runner.actions, runner.actions
         self.assertIn(
             "listen unix:/tmp/edge-https.sock ssl proxy_protocol;", direct
         )
-        self.assertIn("limit_conn vm_peer 24;", direct)
-        self.assertIn("limit_conn vm_total 48;", direct)
+        self.assertIn("limit_conn vm_peer 16;", direct)
+        self.assertIn("limit_conn vm_total 4096;", direct)
         self.assertIn(
             "proxy_set_header X-Real-IP $proxy_protocol_addr;", direct
         )
-        self.assertIn("client_header_timeout 5s;", direct)
+        self.assertIn("client_header_timeout 10s;", direct)
         self.assertIn("large_client_header_buffers 2 8k;", direct)
         self.assertIn("proxy_pass https://192.0.2.10:18443;", direct)
         self.assertIn(
-            'add_header Strict-Transport-Security "" always;', direct
-        )
-        hsts = subprocess.check_output(
-            [*cli, "--origin-address", "192.0.2.10", "--hsts"], text=True
-        )
-        self.assertIn(
             'add_header Strict-Transport-Security "max-age=86400" always;',
-            hsts,
+            direct,
         )
+        lab = subprocess.check_output(
+            [*cli, "--origin-address", "192.0.2.10", "--no-hsts"], text=True
+        )
+        self.assertIn('add_header Strict-Transport-Security "" always;', lab)
         self.assertIn(
-            "add_header Content-Security-Policy $edge_csp always;", hsts
+            "add_header Content-Security-Policy $edge_csp always;", direct
         )
-        self.assertIn("font-src 'self' data:", hsts)
-        self.assertIn("worker-src 'self' blob:", hsts)
+        self.assertIn("font-src 'self' data:", direct)
+        self.assertIn("worker-src 'self' blob:", direct)
         reverse = [
             *cli,
             "--transport",
@@ -492,17 +492,23 @@ assert not runner.actions, runner.actions
             )
             self.assertNotIn(b"deny all;", http)
             for directive in (
+                b"limit_conn vm_peer 16;",
+                b"limit_conn vm_total 4096;",
+                b"worker_connections 18432;",
+                b"client_header_timeout 10s;",
+                b"client_body_timeout 10s;",
+                b"client_max_body_size 4k;",
+                b"keepalive_time 2m;",
+                b"lingering_time 5s;",
+                b'add_header Strict-Transport-Security "max-age=86400"',
                 b"proxy_protocol on;",
                 b"listen unix:/tmp/edge-https.sock ssl proxy_protocol;",
                 b"set_real_ip_from unix:;",
                 b"real_ip_header proxy_protocol;",
                 b"limit_req_zone $binary_remote_addr"
                 b" zone=vm_http_rate:1m rate=30r/s;",
-                b"limit_conn_zone $binary_remote_addr zone=vm_http_peer:1m;",
                 b"limit_req zone=vm_http_rate burst=90 nodelay;",
                 b"limit_req_status 429;",
-                b"limit_conn vm_http_peer 18;",
-                b"limit_conn_status 429;",
             ):
                 self.assertIn(directive, config)
 
@@ -569,9 +575,9 @@ class NativeBudgetTests(unittest.TestCase):
         self.assertEqual(edge.GATEWAY_READ_SECONDS, int(read[1]))
         for flag, value in (
             ("--total-connections", str(concurrency - 1)),
-            ("--total-connections", "57"),
+            ("--total-connections", str(edge.FIRST_HOP_CONNECTIONS + 1)),
             ("--total-connections", "invalid"),
-            ("--peer-connections", "48"),
+            ("--peer-connections", str(edge.FIRST_HOP_CONNECTIONS)),
             ("--upstream-read-seconds", str(int(read[1]) - 1)),
             ("--idle-seconds", "30"),
         ):
@@ -597,13 +603,19 @@ class NativeBudgetTests(unittest.TestCase):
                 result.stdout.decode().strip(), edge_tls._sha(config.stdout)
             )
             for directive in (
-                b"limit_conn native_peer 12;",
-                b"limit_conn native_total 48;",
-                b"client_header_timeout 5s;",
-                b"client_body_timeout 5s;",
+                b"limit_conn native_peer 16;",
+                b"limit_conn native_total 4096;",
+                b"worker_connections 18432;",
+                b"proxy_connect_timeout 1s;",
+                b"client_header_timeout 10s;",
+                b"client_body_timeout 10s;",
+                b"client_max_body_size 4k;",
                 b"keepalive_timeout 5s;",
+                b"keepalive_time 2m;",
+                b"lingering_time 5s;",
                 b"large_client_header_buffers 2 8k;",
                 b"proxy_timeout 150s;",
+                b'add_header Strict-Transport-Security "max-age=86400"',
             ):
                 with self.subTest(directive=directive):
                     self.assertIn(directive, config.stdout)
@@ -611,6 +623,38 @@ class NativeBudgetTests(unittest.TestCase):
                     self.assert_budget_error(
                         self.cli("verify-native", *options)
                     )
+
+    def test_native_lab_opt_out_requires_matching_verification(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = self.cli("render-native", "--no-hsts")
+            self.assertEqual(config.returncode, 0, config.stderr)
+            self.assertIn(
+                b'add_header Strict-Transport-Security ""', config.stdout
+            )
+            path = Path(directory) / "nginx.conf"
+            path.touch(mode=0o600)
+            path.write_bytes(config.stdout)
+            options = ("--directory", directory)
+            self.assert_budget_error(self.cli("verify-native", *options))
+            verified = self.cli("verify-native", *options, "--no-hsts")
+            self.assertEqual(verified.returncode, 0, verified.stderr)
+
+    def test_first_hop_process_limits_accommodate_the_socket_budget(self):
+        budget = edge.ConnectionBudget()
+        self.assertGreaterEqual(
+            budget.worker_connections - 4 * budget.total, 2048
+        )
+        for profile in ("native", "vm"):
+            compose = json.loads(
+                (edge.ASSETS / f"{profile}.compose.json").read_bytes()
+            )
+            service = compose["services"]["edge"]
+            self.assertEqual(service["mem_limit"], "512m")
+            for limit in ("soft", "hard"):
+                self.assertGreater(
+                    service["ulimits"]["nofile"][limit],
+                    budget.worker_connections,
+                )
 
     def test_native_activation_refuses_overlapping_loopback_endpoints(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -36,7 +36,11 @@ ORIGIN_SETTINGS = b"# origin settings "
 # entry wait up to 130 seconds for an upstream response.
 GATEWAY_CONNECTIONS = 32
 GATEWAY_READ_SECONDS = 130
-VM_TCP_PEER_LIMIT = 24
+# The 512 MiB edge limit budgets 96 KiB per connection and leaves 128 MiB
+# for worker overhead and transient work. Four sockets per proxied visitor
+# still leave 2048 worker connections available.
+FIRST_HOP_CONNECTIONS = 4096
+FIRST_HOP_WORKER_CONNECTIONS = 18432
 
 
 class ConnectionBudgetError(ValueError):
@@ -62,16 +66,19 @@ class VMClientAllowlistError(ValueError):
 
 @dataclass(frozen=True)
 class ConnectionBudget:
-    peer: int | None = 12
-    total: int = 48
+    peer: int | None = 16
+    total: int = FIRST_HOP_CONNECTIONS
     idle: int = 150
     upstream_read: int = 140
 
+    @property
+    def worker_connections(self):
+        return 256 if self.peer is None else FIRST_HOP_WORKER_CONNECTIONS
+
     def verify(self):
+        total_limit = 56 if self.peer is None else FIRST_HOP_CONNECTIONS
         if not (
-            # Four descriptors per visitor and at least 32 spare positions
-            # under the shared 256 worker_connections setting.
-            GATEWAY_CONNECTIONS <= self.total <= 56
+            GATEWAY_CONNECTIONS <= self.total <= total_limit
             and (self.peer is None or 12 <= self.peer < self.total)
             and GATEWAY_READ_SECONDS <= self.upstream_read
             and self.upstream_read + 10 <= self.idle <= 300
@@ -214,8 +221,15 @@ def _render(
         "PUBLIC_PORT": str(port),
         "CLIENT_ADDRESS": client_address,
         "PROXY_REQUEST_ID": proxy_request_id,
+        "WORKER_CONNECTIONS": str(budget.worker_connections),
         "STREAM": _stream(template, listen, budget, client_access),
         "UPSTREAM_READ": str(budget.upstream_read),
+        "CLIENT_TIMEOUT": "5s" if template == "origin" else "10s",
+        "LIFETIME_LIMITS": (
+            ""
+            if template == "origin"
+            else "keepalive_time 2m;\nlingering_time 5s;\n"
+        ),
         "HSTS": "max-age=86400" if hsts else "",
         "ABUSE_SCRIPT": (
             f"{DIRECTORY}/{FINGERPRINT_SCRIPT}"
@@ -268,7 +282,7 @@ def render_origin(
             public_authority(public_origin),
             "$origin_client_address",
             str(PORT),
-            ConnectionBudget(peer=None),
+            ConnectionBudget(peer=None, total=48),
             VM_SOURCE=ipv4(vm_address) + "/32",
             APPROVED_FINGERPRINTS="\n        ".join(
                 f'"{value}" 1;' for value in fingerprints
@@ -294,7 +308,7 @@ def verify_origin_budget(config):
 
 
 def render_native(
-    public_origin, bind_address, entry_port, *, listen_port, budget, hsts=False
+    public_origin, bind_address, entry_port, *, listen_port, budget, hsts=True
 ):
     """Render the same-host HTTPS endpoint for native public ingress."""
     from search.operations.deployment.public_entry.profile import (
@@ -331,7 +345,7 @@ def render_vm(
     transport=DIRECT,
     vm_bind_address=None,
     client_cidrs=(),
-    hsts=False,
+    hsts=True,
 ):
     origin_address = transport_address(transport, origin_address)
     authority_parts = public_authority(public_origin)
@@ -347,7 +361,7 @@ def render_vm(
         authority_parts,
         "$proxy_protocol_addr",
         listen,
-        ConnectionBudget(peer=VM_TCP_PEER_LIMIT),
+        ConnectionBudget(),
         client_access=_vm_client_access(client_cidrs),
         hsts=hsts,
         VM_MAINTENANCE_PATH=f"{DIRECTORY}/{VM_MAINTENANCE_FILE}",

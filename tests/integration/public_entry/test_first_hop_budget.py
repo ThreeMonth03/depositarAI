@@ -252,7 +252,7 @@ class NativeFirstHopBudgetTests(unittest.TestCase):
 
     def assert_expired(self, transfers, started):
         for peer in transfers:
-            peer.settimeout(max(0.05, started + 7 - time.monotonic()))
+            peer.settimeout(max(0.05, started + 12 - time.monotonic()))
             try:
                 data = peer.recv(4096)
                 if data.startswith(b"HTTP/1.1 408 "):
@@ -266,7 +266,8 @@ class NativeFirstHopBudgetTests(unittest.TestCase):
             with self.subTest(kind=kind), ExitStack() as peers:
                 started = time.monotonic()
                 transfers = [
-                    self.open_incomplete(peers, kind, PEER) for _ in range(12)
+                    self.open_incomplete(peers, kind, PEER)
+                    for _ in range(edge.ConnectionBudget().peer)
                 ]
                 self.assert_rejected(PEER)
                 status, response = self.request(
@@ -282,18 +283,6 @@ class NativeFirstHopBudgetTests(unittest.TestCase):
                 self.assert_expired(transfers, started)
                 self.assertEqual(self.request(PEER)[0], 200)
 
-    def test_total_limit_is_shared_between_sources(self):
-        with ExitStack() as peers:
-            started = time.monotonic()
-            transfers = [
-                self.open_incomplete(peers, "handshake", f"127.0.0.{index}")
-                for index in range(1, 5)
-                for _ in range(12)
-            ]
-            self.assert_rejected("127.0.0.5")
-            self.assert_expired(transfers, started)
-            self.assertEqual(self.request("127.0.0.5")[0], 200)
-
     def test_header_size_preserves_room_for_both_cookies(self):
         cookies = "pass=" + "a" * 3000 + "; guest=" + "b" * 3000
         self.assertEqual(
@@ -301,6 +290,10 @@ class NativeFirstHopBudgetTests(unittest.TestCase):
         )
         status, _ = self.request(PEER, headers={"X-Fixture": "a" * 8192})
         self.assertEqual(status, 400)
+
+    def test_body_size_limit_is_applied_at_the_edge(self):
+        status, _ = self.request(PEER, body=b"x" * 4097)
+        self.assertEqual(status, 413)
 
     def audited_request_id(self, path, *, host=None, status=200, headers=None):
         with closing(self.client(PEER)) as connection:
@@ -311,6 +304,10 @@ class NativeFirstHopBudgetTests(unittest.TestCase):
             )
             with connection.getresponse() as response:
                 self.assertEqual(response.status, status)
+                self.assertEqual(
+                    response.getheader("Strict-Transport-Security"),
+                    "max-age=86400",
+                )
                 request_id = response.getheader("X-Request-ID")
                 response.read()
 
@@ -353,8 +350,11 @@ class NativeFirstHopBudgetTests(unittest.TestCase):
                 material.touch(mode=0o600)
                 material.write_bytes((self.directory / name).read_bytes())
             config = (self.directory / "nginx.conf").read_bytes()
+            directive = (
+                f"limit_conn native_total {edge.FIRST_HOP_CONNECTIONS};"
+            )
             (path / "nginx.conf").write_bytes(
-                config.replace(b"limit_conn native_total 48;", b"")
+                config.replace(directive.encode(), b"")
             )
             rejected = subprocess.run(
                 [

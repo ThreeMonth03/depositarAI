@@ -2244,13 +2244,13 @@ Uvicorn listener 容量。若是 native gateway 的 BFF 授權子請求遇到 50
 
 當訪客直接連到產品主機時，用固定映像的 Nginx 接收 HTTPS，轉送到防爬入口的
 loopback 埠（入口設定的 `loopback_port`，預設 18084）。按 TCP peer 位址分配
-每個來源 12 條 socket，全站 48 條，在 TLS 交握前計數。共用 NAT 位址的訪客
+每個來源預設 16 條連線，全站 4,096 條，在 TLS 交握前計數。共用 NAT 位址的訪客
 共用同一份額度。代理覆寫訪客送來的來源標頭，防爬入口的 `trusted_proxy_cidrs`
 只列其實際看到的可信代理位址。
 
-TLS 交握與完整 HTTP 標頭各有 5 秒時限。請求內容上限 4 KiB，讀取內容、發送回應
-及 HTTP keep-alive 的閒置時限皆為 5 秒。標頭使用 1 KiB 緩衝及兩塊 8 KiB
-的大緩衝，可攜帶 Anubis 通行證與訪客 cookie。上游讀取可等 140 秒，外層
+TLS 交握與完整 HTTP 標頭的時限為 10 秒。請求本文上限 4 KiB，兩次讀取之間
+可等 10 秒。發送回應與 HTTP keep-alive 的閒置時限為 5 秒。標頭使用 1 KiB 緩衝
+及兩塊 8 KiB 的大緩衝，可攜帶 Anubis 通行證與訪客 cookie。上游讀取可等 140 秒，外層
 TCP 閒置時限為 150 秒，供搜尋處理及轉送。逾時或斷線後，socket 額度可重新使用。
 
 `NATIVE_TLS_DIR` 指向產品操作帳號擁有的私有世代目錄（0700）。將該 HTTPS
@@ -2280,14 +2280,14 @@ docker compose -f deploy/edge-tls/native.compose.json up -d --pull never
 `verify-native` 會比對完整設定，容器核對私有暫存副本的 SHA-256 後從該副本啟動。
 HTTPS 監聽端點若與防爬入口的 loopback 端點重疊，兩個命令都回報
 `edge_tls_native_endpoint_conflict`。監聽所有 IPv4 位址時也涵蓋 loopback。
-調整預算時，對兩個命令傳入相同參數。`--total-connections` 接受 32 至 56，
-下限保留 gateway 併發容量，上限保留 Nginx worker 的 socket 餘裕。
-`--peer-connections` 至少為 12，並小於全站額度。`--upstream-read-seconds`
+調整預算時，對兩個命令傳入相同參數。`--total-connections` 預設 4,096，
+接受 32 至 4,096。下限保留 gateway 併發容量，上限保留 Nginx worker 的 socket 餘裕。
+`--peer-connections` 預設 16，至少為 12，並小於全站額度。`--upstream-read-seconds`
 至少為 130，`--idle-seconds` 須至少再多 10 秒，且最多 300 秒。
 額度不符、時限過短或設定缺漏時回報 `edge_tls_connection_budget_invalid`。
 修正參數後用新的私有世代重建設定再啟用。
-要啟用 HSTS，在符合[憑證續期條件](#office-edge-hsts)後，對兩個命令都加入
-`--hsts`。
+正式主機名預設使用 [HSTS](#office-edge-hsts)。僅限實驗室測試主機名，對兩個命令
+一併傳入 `--no-hsts`。
 
 啟用後從核准的訪客來源驗證 HTTPS `/healthz`、首頁、挑戰及搜尋。回退時恢復上一個
 已驗證的世代及 digest，再以同一 Compose 專案重建代理。
@@ -2547,9 +2547,22 @@ TLS 入口會統一套用安全標頭。防爬頁可從同源載入資產，並�
 `/robots.txt` 允許索引首頁，並排除 API、驗證與診斷路徑。版本化網站資產可快取
 一年，其他回應維持 `no-store`。
 
+辦公室 VM 與同主機 HTTPS 入口的第一跳預設允許 4,096 條連線，每個來源位址
+16 條。每條轉送連線最多使用四個 Nginx worker socket，因此 18,432 個
+worker 連線額度仍保留 2,048 個餘量。512 MiB 的代理記憶體上限以每條連線
+96 KiB 估算。首次套用此預算時，依部署流程重建代理，以套用新的記憶體及
+20,480 個檔案描述符額度。
+
+stream 到容器內 TLS listener 的連線時限為一秒。該 HTTP listener 使用
+`client_header_timeout` 將 TLS 交握與完整標頭的時限設為 10 秒。
+`client_body_timeout` 允許兩次讀取本文之間等待 10 秒。請求本文上限為 4 KiB，
+與網站 API 契約一致。HTTP keep-alive 閒置五秒後關閉，使用達兩分鐘的連線在
+請求處理後關閉。Nginx 的本文及 stream 計時器按 I/O 間隔運作。
+
 在第一次保留 listener 的停機更新前，先以這套部署資產更新正在使用的 VM 代理。
-`render-vm` 將雙語維護頁封入 Nginx 設定。遇到上游 502、503、504、連線失敗或
-計畫停機時，由 VM 回 `503` 和 `Retry-After`。有預計恢復時間時，頁面顯示 UTC 時間，
+`render-vm` 將雙語維護頁封入 Nginx 設定。計畫停機時，VM 回 `503` 和 `Retry-After`。
+VM 保留上游故障回應的 HTTP 狀態碼與錯誤代碼。代理自行產生的 502、504 使用
+[入口 JSON 錯誤格式](#office-edge-local-errors)。有預計恢復時間時，維護頁顯示 UTC 時間，
 已開啟的搜尋頁換算為瀏覽器當地時間。沒有估計值或估計時間已過時，頁面顯示稍後恢復，
 `Retry-After` 提示等待 60 秒。已開啟的搜尋頁會保留失敗的搜尋文字，供使用者手動重送。
 
@@ -2606,10 +2619,10 @@ container ID、HTTPS 搜尋及配額。
 
 <a id="office-edge-hsts"></a>
 
-#### 啟用或回退 HSTS
+#### 憑證續期與 HSTS
 
-確認正式主機名的憑證受瀏覽器信任，且續期與憑證重載已驗證。保留目前的
-`nginx.conf`，使用相同參數重新執行 `render-vm` 並加上 `--hsts`。
+確認正式主機名的憑證受瀏覽器信任，且續期與憑證重載已驗證。正式入口預設傳送
+一天時限的 HSTS，只涵蓋目前主機名。保留目前設定，使用相同參數重新渲染。
 先把輸出寫到世代目錄內的暫存檔，產生成功後再以它替換 `nginx.conf`。
 使用部署時相同的 Compose project、環境與設定檔。將 `edge_nginx_config` 設為
 VM Compose 的 `edge` 服務命令所使用的容器內 Nginx 設定路徑。SSH 反向轉送部署的下列兩個
@@ -2624,10 +2637,9 @@ curl --cacert "$office_ca" -fsS -D - "$public_origin/healthz"
 ```
 
 從外部 HTTPS 回應確認只有一行 `Strict-Transport-Security: max-age=86400`。
-政策限於目前主機名。若配置驗證失敗，恢復原本的設定檔。若要回退，恢復備份或以
-相同參數省略 `--hsts` 重新產生設定。重跑配置驗證、明確重載及 HTTPS 檢查，
-確認回應正常且沒有 `Strict-Transport-Security`。曾收到標頭的瀏覽器會在原期限內
-繼續要求 HTTPS，因此回退期間也要維持憑證有效。
+若配置驗證失敗，恢復原本的設定檔。僅對實驗室測試主機名
+使用 `--no-hsts`，重新渲染後驗證、重載並檢查 HTTPS 回應的標頭。曾收到標頭的
+瀏覽器會在原期限內繼續要求 HTTPS，因此回退期間也要維持憑證有效。
 
 <a id="office-edge-local-errors"></a>
 
@@ -2653,8 +2665,8 @@ curl --cacert "$office_ca" -fsS -D - "$public_origin/healthz"
 
 防爬入口將本地的 500、502、503、504 統一回成 503。VM 只在已宣告維護時
 顯示維護頁，並照原樣轉送 BFF 的 503。更新至具備此行為的版本時，依
-[部署 VM 入口](#deploy-office-edge-vm)重產 VM 代理設定。HTTP 速率與連線預算先於
-維護回應和防爬驗證，超額請求仍回 429。維護模式的網頁回 503 HTML，同樣套用
+[部署 VM 入口](#deploy-office-edge-vm)重產 VM 代理設定。HTTP 速率與 TCP 連線預算
+在維護回應和防爬驗證前套用。維護模式的網頁回 503 HTML，同樣套用
 安全標頭與 `no-store`。上述回應的 JSON 頂層只含
 `error`。防爬入口加上 `Content-Type: application/json`、`Cache-Control: no-store`、
 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`，在本地 429
@@ -2664,24 +2676,23 @@ curl --cacert "$office_ca" -fsS -D - "$public_origin/healthz"
 `Strict-Transport-Security`。回應可帶標準 HTTP 傳輸標頭
 `Date`、`Server`、`Content-Length` 和 `Connection`。
 
-VM 達到 HTTP 速率或併發上限時直接回 HTTP 429，該請求不送往主機。VM 保留主機
-回傳的 429 格式與 `Retry-After`。TLS 前的 TCP 上限會拒絕連線。
+VM 達到 HTTP 速率上限時直接回 HTTP 429。VM 保留主機回傳的 429 格式與
+`Retry-After`。TLS 前的 TCP 上限會拒絕連線。
 
 #### 入口連線預算
 
 | 位置 | 預算 | 理由 |
 | --- | --- | --- |
-| VM TCP 監聽 | 每來源 24 條、全站 48 條、待接受佇列 64 | 在 TLS 之前限制開啟的 socket。每來源多留 6 條給交握、閒置連線及能回 HTTP 429 的空間。48 條即使各佔 TCP 轉送、TLS 和上游的四個 socket，256 個 worker 位置仍有餘裕。 |
-| VM HTTP 入口 | 每來源每秒 30 個請求，突發額度 90 個且不排隊，並行上限 18 個請求 | 18 條可容納三組各約六條的瀏覽器請求。突發額度讓共用 NAT 的瀏覽器同時載入挑戰及資產，也涵蓋搜尋、追問、摘要和輪詢。 |
+| VM TCP 監聽 | 每來源 16 條、全站 4,096 條、待接受佇列 64 | 在 TLS 交握前按 TCP peer 計入訪客連線。 |
+| VM HTTP 入口 | 每來源每秒 30 個請求，突發額度 90 個且不排隊 | 突發額度涵蓋共用 NAT 的瀏覽器同時載入挑戰及資產。 |
 | 主機 origin TCP 監聽 | 全站 48 條、待接受佇列 64 | origin 在交握前計入總額度。直連時 TCP peer 是主機實際看到的 VM 出站位址，SSH 反向轉送時是主機 loopback 經專用 bridge 的閘道位址。VM 依實際訪客位址執行每來源額度，origin 對轉送連線適用總量與單連線時限。 |
 | 防爬 HTTP 入口 | 每來源 12 條、全站 16 條 | 讓共用來源的 12 條並行請求可進入既有請求與訪客配額檢查。全站上限為 BFF 32 條併發預算的一半，保留空間給私有流量。共用的 AI 排程仍依各自的准入規則運作。 |
 | HTTP 標頭 | 一般緩衝 1 KiB、兩塊各 8 KiB 的大緩衝 | TLS 代理、防爬代理、APISIX 與網站 Nginx 明確使用相同的解析緩衝。每個欄位須放進一塊緩衝，通行證與訪客 cookie 可以同時放進普通的 Cookie 標頭。 |
-| TLS 交握與 HTTP 標頭 | 5 秒 | 使用固定版 Nginx 的 HTTP TLS／讀標頭計時器，限制尚未送出完整標頭的連線。 |
-| 內容讀寫 | 4 KiB 請求內容，5 秒讀寫閒置時限 | 支援短 JSON 請求。網站發送回應可有 10 秒閒置等待，BFF 另有 JSON 請求內容的 5 秒整體時限。 |
+| TLS 交握與 HTTP 標頭 | VM 第一跳 10 秒、主機 origin 5 秒 | 使用 Nginx 的 HTTP TLS 與讀標頭計時器。 |
+| 內容讀寫 | 4 KiB 請求本文。VM 本文讀取閒置 10 秒，origin 本文讀取閒置 5 秒，兩者回應寫入閒置 5 秒 | BFF 另有 JSON 請求本文的 5 秒整體時限。 |
 | AI 回應等待 | 站內上游讀取 130 秒、TLS 代理 140 秒、VM 與 origin TCP 閒置 150 秒 | 保留約 130 秒的 AI 請求窗口。HTTP 與 TCP 計時器各多 10 秒吸收內部處理及轉送時間。內部 Unix socket 的連線等待為 1 秒。 |
 
-Nginx 用 5 秒的完整標頭期限和 64 個原始欄位的上限，在重建轉送標頭前拒絕
-超額或重複的單值欄位。內容讀寫的 5 秒閒置計時器適用於兩次操作的間隔。
+防爬入口在重建轉送標頭前檢查 64 個原始欄位的上限和重複的單值欄位。
 VM 的 HTTP 限流以 RealIP 從私有 Unix socket 上的 PROXY protocol 取回的
 TCP peer 位址計數，忽略訪客送來的轉送標頭。共用 NAT 的訪客共用 VM 額度。
 兩種辦公室傳輸都套用此上限，Anubis 與 APISIX 仍在主機做細部配額。
