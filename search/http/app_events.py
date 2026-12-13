@@ -149,9 +149,10 @@ class InteractionEvent:
     action: Literal["result_click", "not_relevant", "helpful", "not_helpful"]
     dataset_id: str | None
     rank: int | None
+    previous_action: str | None = None
 
     def fields(self, _keep_raw: bool):
-        return {
+        fields = {
             "event": (
                 "result_click" if self.action == "result_click" else "feedback"
             ),
@@ -162,6 +163,9 @@ class InteractionEvent:
             "dataset_id": self.dataset_id,
             "rank": self.rank,
         }
+        if self.previous_action is not None:
+            fields["previous_action"] = self.previous_action
+        return fields
 
 
 @dataclass(frozen=True)

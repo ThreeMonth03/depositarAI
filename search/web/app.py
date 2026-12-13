@@ -995,9 +995,13 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
             payload = interaction_request.validate_python(request.data)
             store = backend(request)
             state = request.scope["state"]
-            session = await store.read(_token(request), state["owner"])
-            record_interaction(
-                events, store, session, payload, state["request_id"]
+            await record_interaction(
+                events,
+                store,
+                _token(request),
+                state["owner"],
+                payload,
+                state["request_id"],
             )
             return Response(status=204)
 

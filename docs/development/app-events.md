@@ -25,7 +25,7 @@ Conversation API 與網站 BFF 將每筆事件寫成一行 UTF-8 JSON 到 stdout
 | --- | --- |
 | `turn` | `input_kind`（`text` 或 `condition_edit`）、`question_analysis`、設定啟用時的 `question_raw`、`scope_outcome`、`scope_override`、`plan_action`、`plan_reason`、`status`、`reason`、`http_status`、`applied_conditions`、`dataset_ids`、`relevant_count`、`timing_ms`、`duration_ms`、`turn_version` |
 | `result_click` | `turn_version`、`action`（`result_click`）、`dataset_id` 和 `rank` |
-| `feedback` | `turn_version`、`action`（`helpful`、`not_helpful` 或 `not_relevant`）、`dataset_id` 和 `rank`（回答回饋為 `null`） |
+| `feedback` | `turn_version`、`action`（`helpful`、`not_helpful` 或 `not_relevant`）、`dataset_id` 和 `rank`（回答回饋為 `null`）、替換回饋時的 `previous_action` |
 | `app_event_drops` | 自程序啟動累計的 `app_events_dropped_total`、`queue_drops_total`、`write_failures_total` |
 
 `scope_outcome` 記錄完成的搜尋（`search`）、資料集說明回答（`catalog_metadata`）
@@ -35,6 +35,10 @@ Conversation API 與網站 BFF 將每筆事件寫成一行 UTF-8 JSON 到 stdout
 `dataset_ids` 依回傳順序排列，互動的 `rank` 從 1 起算。
 `relevant_count` 為 `null` 表示該回應未作相關性分級，0 表示沒有達到相關性門檻的結果。
 `timing_ms` 保留引擎回應的階段計時。`duration_ms` 是該程序的測量時間。
+
+同一對話、回合和目標只保留一項回饋。重複送出相同選項不會輸出新紀錄。
+更改選項時，紀錄同時提供新選項和 `previous_action`，供統計加上新選項並扣除舊選項。
+彙整歷史紀錄時，以 `(session_id, turn_version, rank)` 為回饋識別鍵。
 
 以 `source=bff` 統計已取得搜尋對話的網頁請求，並以
 `(session_id, turn_version)` 將互動連到已提交的回答。失敗或取消的搜尋版本為

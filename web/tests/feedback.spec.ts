@@ -88,7 +88,18 @@ for (const [size, viewport] of Object.entries({
     await expect(selected).toHaveAttribute("aria-pressed", "true");
     await expect(feedback.getByRole("status")).toHaveText("謝謝回饋");
     await expect(selected).toBeDisabled();
-    await expect(other).toBeDisabled();
+    await selected.press("Space");
+    await expect(other).toBeEnabled();
+    const changedVote = interaction();
+    await other.press("Space");
+    expect((await changedVote).status()).toBe(204);
+    const replacement = action === "helpful" ? "not_helpful" : "helpful";
+    expect((await changedVote).request().postDataJSON()).toMatchObject({
+      version: 1,
+      action: replacement,
+    });
+    await expect(other).toHaveAttribute("aria-pressed", "true");
+    await expect(selected).toHaveAttribute("aria-pressed", "false");
     await other.press("Space");
 
     const flag = interaction();
@@ -119,7 +130,12 @@ for (const [size, viewport] of Object.entries({
       dataset_id: reply.result.search.cards[0].dataset_id,
       rank: 1,
     });
-    expect(actions).toEqual([action, "not_relevant", "result_click"]);
+    expect(actions).toEqual([
+      action,
+      replacement,
+      "not_relevant",
+      "result_click",
+    ]);
     expect(externalRequests).toEqual([]);
     await ask(page, "改用 CSV");
     const previous = page.locator(".message.assistant").first();

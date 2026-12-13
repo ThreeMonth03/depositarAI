@@ -27,7 +27,7 @@ from search.api.retrieval.schemas import (
     FormatCondition,
     RetrievalText,
 )
-from search.api.shared.schemas import StrictModel
+from search.api.shared.schemas import Feedback, StrictModel
 from search.catalog.policy import CATALOG_FIELDS
 from search.http.abuse import mark_event
 from search.planning.conditions import PLACE_KEY
@@ -226,13 +226,25 @@ if ARGV[2] == '1' and redis.call('GET', KEYS[2]) then return 2 end
 -- and an error advancing the generation must leave the token revoked.
 redis.call('DEL',
     KEYS[1], KEYS[2], KEYS[3], KEYS[5], KEYS[6], KEYS[7], KEYS[8], KEYS[9],
-    KEYS[10])
-for i = 11, #KEYS do
+    KEYS[10], KEYS[11])
+for i = 12, #KEYS do
     redis.call('ZREM', KEYS[i], KEYS[1])
 end
 local generation = redis.call('GET', KEYS[4]) or '0'
 redis.call('SET', KEYS[4], string.format('%.0f', tonumber(generation) + 1))
 return 1
+"""
+
+_SAVE_FEEDBACK = """
+local ttl = redis.call('PTTL', KEYS[1])
+if ttl <= 0 then return false end
+local choices = cjson.decode(redis.call('GET', KEYS[2]) or '{}')
+local previous = choices[ARGV[1]] or ''
+if previous ~= ARGV[2] then
+    choices[ARGV[1]] = ARGV[2]
+    redis.call('SET', KEYS[2], cjson.encode(choices), 'PX', ttl)
+end
+return previous
 """
 
 
@@ -622,6 +634,20 @@ class RedisSessions(Sessions):
         await self._load_catalog(key, raw, session, extra, generation)
         return session
 
+    async def save_feedback(self, token, _session, feedback: Feedback):
+        # Keep older session records readable. The script shares their expiry
+        # and serializes concurrent updates, retries and resets.
+        key = self._key(token)
+        previous = await self._script(
+            _SAVE_FEEDBACK,
+            [key, key + ":feedback"],
+            feedback.target,
+            feedback.action,
+        )
+        if previous is None:
+            raise SessionError(410, "session_expired")
+        return previous.decode("ascii") or None
+
     async def _load_catalog(self, key, raw, session, extra, generation):
         if extra is None or _restore_catalog(session, extra, generation):
             return
@@ -767,6 +793,7 @@ class RedisSessions(Sessions):
                     key + ":catalog-generation",
                     key + ":previous-results",
                     key + ":overview-sources",
+                    key + ":feedback",
                     *self._indexes(session),
                 ],
                 raw,
