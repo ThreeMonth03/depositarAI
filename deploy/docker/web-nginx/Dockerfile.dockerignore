@@ -6,6 +6,14 @@ web/**
 !web/index.html
 !web/tsconfig.json
 !web/vite.config.ts
+!web/public/
+web/public/**
+!web/public/robots.txt
+!web/public/404.html
+!web/public/social-preview.png
+!web/public/.well-known/
+web/public/.well-known/**
+!web/public/.well-known/security.txt
 !web/src/
 web/src/**
 !web/src/*.ts

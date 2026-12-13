@@ -179,6 +179,10 @@ ASSETS = (
     | _paths(
         "web/src/search/", "session.ts export.ts summary.ts verification.ts"
     )
+    | _paths(
+        "web/public/",
+        "robots.txt 404.html social-preview.png .well-known/security.txt",
+    )
     | _paths("web/src/privacy/", "page.tsx policy.ts")
     | {PUBLIC_FIELDS}
     | _paths(
@@ -263,10 +267,10 @@ RECIPES = {
     },
     "web-nginx": {
         "dockerfile": "deploy/docker/web-nginx/Dockerfile",
-        "dockerfile_sha256": "e3f1cb980a9a7063e1faee999619762f"
-        "e76f30a647a7ad94c443845d796dddd2",
-        "dockerignore_sha256": "121a39c4023aa2572e9777bf3f95e0be"
-        "d0ef99ad8e89f666ed79c6a45c8e7f9a",
+        "dockerfile_sha256": "8b97f51ee19f30972f749ee4438c88455"
+        "a67c8cf51d64009e87d55d99601a3e8",
+        "dockerignore_sha256": "01721531f68d37bd0acce1488e8189a2"
+        "71a795cecd476fa8d9e6aeac70d31e92",
         "bases": (NODE_BASE, NGINX_BASE),
         "inputs": ASSETS
         | _paths(

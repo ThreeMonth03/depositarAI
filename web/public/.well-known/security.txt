@@ -1,0 +1,4 @@
+Contact: https://github.com/ThreeMonth03/depositarAI/security/advisories/new
+Expires: 2027-12-12T00:00:00Z
+Preferred-Languages: zh-TW, en
+Canonical: https://depositarai.test/.well-known/security.txt

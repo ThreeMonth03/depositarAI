@@ -358,6 +358,47 @@ def _native_turn(source, expected):
             assert "X-BFF-Revision" not in turn.headers, "public source header"
 
 
+def _office_discovery_files():
+    for path in ("/robots.txt", "/.well-known/security.txt"):
+        with _request("GET", path) as response:
+            assert response.status == 200, (path, response.status)
+            assert response.headers.get_content_type() == "text/plain", path
+            assert response.headers.get_content_charset() == "utf-8", path
+            assert_response_policy(response.headers, hsts=True)
+            assert not _response_cookies(response), path
+            body = _read_document(response).decode()
+        with _request("HEAD", path) as response:
+            assert response.status == 200, (path, response.status)
+            assert not _response_cookies(response), path
+            assert response.read() == b""
+        if path == "/robots.txt":
+            assert body.startswith("User-agent: *\nAllow: /$\n")
+            assert "Disallow: /api/\n" in body
+            assert "User-agent: GPTBot\n" in body
+        else:
+            assert f"Canonical: {ORIGIN}{path}" in body
+            assert "Preferred-Languages: zh-TW, en" in body
+
+
+def _office_social_preview_and_not_found():
+    with _request("GET", "/") as home:
+        assert home.status == 200
+        image = f"{ORIGIN}/social-preview.png".encode()
+        assert image in _read_document(home)
+    with _request("GET", "/social-preview.png") as preview:
+        assert preview.status == 200
+        assert preview.headers.get_content_type() == "image/png"
+        assert not _response_cookies(preview)
+        assert preview.read(8) == b"\x89PNG\r\n\x1a\n"
+    with _request(
+        "GET", "/missing-page", extra={"Accept": "text/html"}
+    ) as missing:
+        assert missing.status == 404
+        assert missing.headers.get_content_type() == "text/html"
+        assert_response_policy(missing.headers, hsts=True)
+        assert b"Back to depositar AI" in _read_document(missing)
+
+
 def _office_policy():
     with _request("GET", "/") as home:
         assert home.status == 200
@@ -369,19 +410,8 @@ def _office_policy():
     # The preload and stylesheet link can refer to the same asset.
     for asset in dict.fromkeys(assets):
         _assert_asset_policy(asset.decode())
-    with _request("GET", "/robots.txt") as robots:
-        assert robots.status == 200
-        assert robots.headers.get_content_type() == "text/plain"
-        assert_response_policy(robots.headers, hsts=True)
-        assert set(robots.read().decode().splitlines()) == {
-            "User-agent: *",
-            "Allow: /",
-            "Disallow: /api",
-            "Disallow: /verify",
-            "Disallow: /.within.website/",
-            "Disallow: /healthz",
-            "Disallow: /_",
-        }
+    _office_discovery_files()
+    _office_social_preview_and_not_found()
     with _request("GET", "/verify") as challenge:
         assert challenge.status == 403
         assert challenge.headers.get_content_type() == "text/html"

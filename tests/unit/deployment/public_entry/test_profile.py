@@ -430,9 +430,25 @@ class PublicEntryTests(unittest.TestCase):
         )
         for route in api:
             self.assertIn("serverless-post-function", route["plugins"])
-        self.assertFalse(
-            any(route["uri"] in ("/*", "/api/*") for route in routes.values())
-        )
+        wildcard_routes = {
+            name
+            for name, route in routes.items()
+            if route["uri"] in ("/*", "/api/*")
+        }
+        self.assertEqual(wildcard_routes, {"public-not-found"})
+        fallback = routes["public-not-found"]
+        self.assertEqual(fallback["methods"], ["GET", "HEAD"])
+        self.assertLess(fallback["priority"], 0)
+        self.assertEqual(fallback["plugins"]["proxy-rewrite"], {"uri": "/404"})
+        path_rule = fallback["vars"][1][2]
+        for reserved in (
+            "/api",
+            "/api/turn",
+            "/v1/x",
+            "/.hidden",
+            "/_private",
+        ):
+            self.assertIsNone(re.match(path_rule, reserved))
 
     def test_origin_and_token_adapter_run_in_rewrite(self):
         turn = self.routes()["turn"]["plugins"]
@@ -651,6 +667,8 @@ class PublicEntryTests(unittest.TestCase):
             ("public-assets", "/assets/*", ["GET", "HEAD"]),
             ("public-favicon", "/favicon.ico", ["GET", "HEAD"]),
             ("public-robots", "/robots.txt", ["GET", "HEAD"]),
+            ("public-security", "/.well-known/security.txt", ["GET", "HEAD"]),
+            ("public-social-preview", "/social-preview.png", ["GET", "HEAD"]),
             ("public-health", "/healthz", ["GET"]),
             ("access", "/api/access", ["GET"]),
             ("session-create", "/api/session", ["POST"]),
@@ -660,6 +678,7 @@ class PublicEntryTests(unittest.TestCase):
             ("turn", "/api/turn", ["POST"]),
             ("overview", "/api/overview", ["POST"]),
             ("interactions", "/api/interactions", ["POST"]),
+            ("public-not-found", "/*", ["GET", "HEAD"]),
         ]
         plan = self.plan()
         routes = plan["apisix_routes"]["routes"]

@@ -936,6 +936,8 @@ def _render_apisix_routes(config):
     route("public-assets", "/assets/*", ["GET", "HEAD"], versioned_assets=True)
     route("public-favicon", "/favicon.ico", ["GET", "HEAD"])
     route("public-robots", "/robots.txt", ["GET", "HEAD"])
+    route("public-security", "/.well-known/security.txt", ["GET", "HEAD"])
+    route("public-social-preview", "/social-preview.png", ["GET", "HEAD"])
     route("public-health", "/healthz", ["GET"])
     route("access", "/api/access", ["GET"], api=True, authenticated=True)
     route(
@@ -976,6 +978,16 @@ def _render_apisix_routes(config):
         api=True,
         authenticated=True,
     )
+    # Preserve the gateway response for unknown API and infrastructure URLs.
+    # Browser navigations can only be forwarded to the fixed 404 handler.
+    route("public-not-found", "/*", ["GET", "HEAD"])
+    fallback = routes[-1]
+    fallback["priority"] = -1
+    fallback["vars"] = [
+        ["http_accept", "~~", "text/html"],
+        ["uri", "~~", r"^/(?!(?:api|v1)(?:/|$)|[._])"],
+    ]
+    fallback["plugins"]["proxy-rewrite"] = {"uri": "/404"}
     return routes
 
 
@@ -1230,6 +1242,7 @@ def render_public_entry(config, *, uid=None, gid=None, sealed_ingress=None):
             "depositar-quota-response",
             "depositar-quota-refund",
             "limit-req",
+            "proxy-rewrite",
             "response-rewrite",
         ],
         "nginx_config": {
