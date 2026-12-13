@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import suppress
+from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
@@ -751,7 +752,7 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
         key = Path(temporary.name) / "key"
         key.write_text(KEY + "\n")
         key.chmod(0o600)
-        settings = Settings(
+        self.settings = Settings(
             "a" * 40, "b" * 64, Path("/catalog"), key, True, 20
         )
         self.backend = ConversationFixture()
@@ -783,7 +784,7 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
             ),
             patch.object(conversation_app, "FairQueue", side_effect=line),
         ):
-            app = conversation_app.create_app(settings, self.backend)
+            app = conversation_app.create_app(self.settings, self.backend)
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://testserver",
@@ -799,6 +800,30 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
             json={"query": "找氣候資料"},
             headers={k: v for k, v in keys.items() if v is not None},
         )
+
+    async def test_pipelined_app_has_an_independent_readiness_request(self):
+        await self.client.aclose()
+        app = conversation_app.create_app(
+            replace(self.settings, turn_slots=2), self.backend
+        )
+        self.client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+            headers={"Authorization": "Bearer " + KEY},
+        )
+        self.addAsyncCleanup(self.client.aclose)
+        first = await self.hold_owner("scope")
+        second = self.queued("b" * 64)
+        async with asyncio.timeout(2):
+            while self.started.count("scope") != 2:
+                await asyncio.sleep(0.001)
+        readiness = await asyncio.wait_for(self.client.get("/readyz"), 2)
+        self.assertEqual(200, readiness.status_code)
+        self.assertFalse(first.done())
+        self.assertFalse(second.done())
+        self.release.set()
+        for result in await asyncio.wait_for(asyncio.gather(first, second), 2):
+            self.assertEqual(200, result.status_code)
 
     async def test_public_waiters_cannot_use_the_private_place(self):
         holder = await self.hold_owner("scope")

@@ -26,6 +26,7 @@ import hashlib
 from pathlib import PurePosixPath
 import re
 
+from search.transport.concurrency import AIConcurrency, CONCURRENCY_FIELD
 from search.catalog import embedding
 from search.catalog.index_name import CATALOG_INDEX_PREFIX, valid_catalog_index
 from search.operations import model_mount
@@ -511,7 +512,11 @@ def _service_plan(lease, compose):
         or set(expected["networks"]) != NETWORK_KEYS
     ):
         raise LeaseError("catalog_client_api_plan_invalid")
+    concurrency = AIConcurrency.parse(
+        compose["x-depositar-plan"].get(CONCURRENCY_FIELD, {})
+    )
     environment = {
+        **concurrency.api_environment(),
         "SEARCH_API_MANIFEST_SHA256": lease["manifest_sha256"],
         "SEARCH_API_BUNDLE_PATH": policy.catalog_bundle_target(
             lease["bundle_id"]

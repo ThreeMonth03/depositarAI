@@ -27,7 +27,7 @@ class SharedRequestPolicyTests(unittest.TestCase):
         self.baseline = Path(temporary.name) / "baseline"
         self.candidate = Path(temporary.name) / "candidate"
         for root in (self.baseline, self.candidate):
-            for relative in policy.SOURCE_FILES:
+            for relative in (*policy.SOURCE_FILES, policy.MODEL_SLOT_SOURCE):
                 destination = root / relative
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / relative, destination)
@@ -44,7 +44,7 @@ class SharedRequestPolicyTests(unittest.TestCase):
         path.write_text(source.replace(before, after, 1))
 
     def reset(self):
-        for relative in policy.SOURCE_FILES:
+        for relative in (*policy.SOURCE_FILES, policy.MODEL_SLOT_SOURCE):
             shutil.copyfile(
                 self.baseline / relative, self.candidate / relative
             )
@@ -125,6 +125,13 @@ class SharedRequestPolicyTests(unittest.TestCase):
         self.assertNotEqual(
             modified["reranker_deadline_sha256"],
             current["reranker_deadline_sha256"],
+        )
+        self.reject()
+
+    def test_model_completion_policy_is_bound(self):
+        self.assertIn("model_slots_sha256", self.invoke()["policy"])
+        self.change(
+            policy.MODEL_SLOT_SOURCE, "DRAIN_SECONDS = 5", "DRAIN_SECONDS = 0"
         )
         self.reject()
 

@@ -116,6 +116,34 @@ class ProductConfigTests(unittest.TestCase):
         self.save()
         self.assertEqual(self.load().to_dict(), self.value)
 
+    def test_optional_ai_concurrency_round_trips(self):
+        defaults = self.load()
+        self.assertEqual(defaults.ai_concurrency.max_inflight_turns, 1)
+        self.assertEqual(defaults.ai_concurrency.scope_slots, 1)
+        self.assertEqual(defaults.ai_concurrency.answer_slots, 1)
+        self.assertNotIn("ai_concurrency", defaults.to_dict())
+        self.value["ai_concurrency"] = {
+            "max_inflight_turns": 4,
+            "answer_ollama_parallel": 2,
+            "answer_slots": 2,
+        }
+        self.save()
+        self.assertEqual(self.load().to_dict(), self.value)
+
+    def test_invalid_ai_concurrency_is_rejected(self):
+        for raw in (
+            None,
+            {"max_inflight_turns": True},
+            {"max_inflight_turns": 0},
+            {"max_inflight_turns": 5},
+            {"scope_slots": 2},
+            {"answer_ollama_parallel": "2"},
+            {"answer_ollama_parallel": 3},
+            {"rerank_slots": 2},
+        ):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                self.validate({**self.value, "ai_concurrency": raw})
+
     def test_invalid_session_project_is_rejected(self):
         for raw in (None, "", "Upper", "bad/name", "x" * 64):
             with (

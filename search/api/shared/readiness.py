@@ -26,15 +26,16 @@ class BackendReadiness:
     Actual GPU isolation/residency and full HTTP acceptance remain deployment
     checks. Optional reranker failure is reported, not silently marked healthy.
 
-    An uncached check waits ahead of queued turns for the running one, so a
-    stream of searches cannot starve it; it runs at most once per cache
-    period, so it cannot starve searches either.
+    An uncached check has a priority request slot. Simultaneous callers
+    share the probe and its deadline. Cache hits reuse the verified value.
     """
 
     def __init__(self, backend, *, slots=None, clock=time.monotonic):
         self.backend, self.clock = backend, clock
         self.slots = slots if slots is not None else FairQueue()
         self._checked, self._value = None, None
+        self._flight = None
+        self._waiters = 0
 
     def _cached(self, tick):
         if not math.isfinite(tick):
@@ -51,12 +52,21 @@ class BackendReadiness:
         cached = self._cached(self.clock())
         if cached is not None:
             return cached
+        flight = self._flight
+        if flight is None or flight.done() or flight.cancelling():
+            flight = self._flight = asyncio.create_task(self._probe())
+        self._waiters += 1
+        try:
+            return dict(await asyncio.shield(flight))
+        finally:
+            self._waiters -= 1
+            if self._waiters == 0 and not flight.done():
+                flight.cancel()
+                await asyncio.gather(flight, return_exceptions=True)
+
+    async def _probe(self):
         async with self.slots.priority(WAIT_SECONDS):
             tick = self.clock()
-            # A check that held the slot meanwhile may have refreshed it.
-            cached = self._cached(tick)
-            if cached is not None:
-                return cached
             try:
                 value = await asyncio.wait_for(
                     self.backend.call("ready", {}, BACKEND_SECONDS),

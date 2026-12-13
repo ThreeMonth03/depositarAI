@@ -32,6 +32,7 @@ SOURCE_FILES = (
     "search/api/shared/peers.py",
     "search/serialization.py",
 )
+MODEL_SLOT_SOURCE = "search/api/shared/model_slots.py"
 MODEL_FIELDS = (
     "SCOPE_MODEL",
     "SCOPE_MODEL_DIGEST",
@@ -1063,16 +1064,45 @@ def _reranker_wire_policies(trees):
     }
 
 
+def _source_ast(path):
+    _require(not path.is_symlink())
+    with path.open("rb") as stream:
+        raw = stream.read(512 * 1024 + 1)
+    _require(len(raw) <= 512 * 1024)
+    return ast.parse(raw)
+
+
+def _model_slot_policy(root, worker):
+    if not any(
+        isinstance(node, ast.ImportFrom)
+        and node.module == "shared.model_slots"
+        and any(alias.name == "send_model" for alias in node.names)
+        for node in worker.body
+    ):
+        return {}
+    _require(
+        _wire_imports(worker, ("send_model",))
+        == [
+            {
+                "module": "shared.model_slots",
+                "level": 1,
+                "names": [("send_model", None)],
+            }
+        ]
+    )
+    _module_bindings(worker, (), ("send_model",), ())
+    return {
+        "model_slots_sha256": _ast_sha256(
+            [_source_ast(root / MODEL_SLOT_SOURCE)]
+        )
+    }
+
+
 def _projection(root):
     root = Path(root)
-    trees = {}
-    for relative in SOURCE_FILES:
-        path = root / relative
-        _require(not path.is_symlink())
-        with path.open("rb") as stream:
-            raw = stream.read(512 * 1024 + 1)
-        _require(len(raw) <= 512 * 1024)
-        trees[relative] = ast.parse(raw)
+    trees = {
+        relative: _source_ast(root / relative) for relative in SOURCE_FILES
+    }
     policy = trees[SOURCE_FILES[0]]
     constants = {
         name: ast.literal_eval(_assignment(policy.body, name))
@@ -1161,6 +1191,7 @@ def _projection(root):
         "reranker": _reranker(trees[SOURCE_FILES[6]].body),
         "transport_sha256": _ast_sha256(methods),
         **_reranker_wire_policies(trees),
+        **_model_slot_policy(root, trees["search/api/worker.py"]),
     }
 
 

@@ -12,6 +12,8 @@ import urllib.parse
 from search.model_policy import MAX_REQUEST_BYTES, OLLAMA_BASE_URL
 from search.serialization import strict_json
 from search.transport.http import HTTPResponse, UrllibTransport
+from .backend import current_deadline
+from .model_slots import send_model
 from .peers import service_address
 
 
@@ -29,6 +31,7 @@ class ModelTransport:
             raise ValueError("invalid model residency policy")
         # Readiness transports retain their original request bytes.
         # Only an explicit production factory opts into dedicated residency.
+        self.role = role
         self.keep_alive = keep_alive
         self.origin = service_address(role + "-model", 11434)
         self.transport = UrllibTransport()
@@ -62,9 +65,23 @@ class ModelTransport:
         upstream = dataclasses.replace(
             request, url=self.origin + parsed.path, body=body
         )
-        result = self.transport.send(
-            upstream, timeout=timeout, max_bytes=max_bytes
-        )
+        if request.method == "POST":
+            result = send_model(
+                self.role,
+                self.transport,
+                upstream,
+                timeout=timeout,
+                max_bytes=max_bytes,
+            )
+        else:
+            deadline = current_deadline.get()
+            transport = self.transport
+            if deadline is not None:
+                timeout = min(timeout, deadline.remaining())
+                transport = UrllibTransport(on_connect=deadline.bind_socket)
+            result = transport.send(
+                upstream, timeout=timeout, max_bytes=max_bytes
+            )
         if result.url != upstream.url:
             raise ValueError("model redirect refused")
         return HTTPResponse(

@@ -9,6 +9,7 @@ from pathlib import Path
 import unittest
 from unittest import mock
 
+from search.transport.concurrency import AIConcurrency
 from search.catalog import embedding
 from search.operations.config import (
     GPUConfig,
@@ -112,6 +113,42 @@ class CompositionTests(unittest.TestCase):
         self.assertEqual(2, self.config.to_dict()["schema_version"])
         self.assertEqual(
             "docker-volume", self.config.to_dict()["catalog_storage"]
+        )
+
+    def test_ai_concurrency_binds_api_and_ollama_independently(self):
+        original = self.render()
+        pipeline = self.render(
+            config=replace(
+                self.config, ai_concurrency=AIConcurrency(max_inflight_turns=4)
+            )
+        )
+        self.assertEqual(original["inference"], pipeline["inference"])
+        self.assertNotIn(
+            "ai_concurrency", original["release"]["x-depositar-plan"]
+        )
+        tuned = self.render(
+            config=replace(
+                self.config,
+                ai_concurrency=AIConcurrency(
+                    max_inflight_turns=4,
+                    answer_slots=2,
+                    answer_ollama_parallel=2,
+                ),
+            )
+        )
+        api = tuned["release"]["services"]["conversation-api"]["environment"]
+        self.assertEqual(api["SEARCH_API_TURN_SLOTS"], "4")
+        self.assertEqual(api["SEARCH_API_ANSWER_SLOTS"], "2")
+        self.assertNotIn("SEARCH_API_SCOPE_SLOTS", api)
+        services = tuned["inference"]["services"]
+        self.assertEqual(
+            services["scope-model"]["environment"]["OLLAMA_NUM_PARALLEL"], "1"
+        )
+        self.assertEqual(
+            services["answer-model"]["environment"]["OLLAMA_NUM_PARALLEL"], "2"
+        )
+        self.assertNotEqual(
+            original["inference"]["name"], tuned["inference"]["name"]
         )
 
     def test_c1_volume_pins_query_embedding_to_c1(self):

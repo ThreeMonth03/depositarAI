@@ -308,16 +308,22 @@ class Upstream:
             SESSION_EXPIRY_HEADER: str(session.expires_at_ms),
         }
 
-    async def overview(self, payload, *, capture_stages=False):
+    async def overview(
+        self, payload, *, capture_stages=False, client=None, network=None
+    ):
+        keys = {
+            CLIENT_HEADER: client,
+            NETWORK_HEADER: network,
+            STAGE_TRACE_HEADER: "1" if capture_stages else None,
+            STAGE_METRICS_HEADER: "1" if capture_stages else None,
+        }
         return await self._post(
             "/v1/overview",
             payload,
             OverviewResponse,
             MAX_OVERVIEW_RESPONSE_BYTES,
             35,
-            admission={STAGE_TRACE_HEADER: "1", STAGE_METRICS_HEADER: "1"}
-            if capture_stages
-            else None,
+            admission={k: v for k, v in keys.items() if v is not None},
         )
 
     async def _post(

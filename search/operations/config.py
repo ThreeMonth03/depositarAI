@@ -15,6 +15,7 @@ from pathlib import Path
 import re
 import stat
 
+from search.transport.concurrency import AIConcurrency, CONCURRENCY_FIELD
 from search.operations.shared import native_traces
 from search.operations.heartbeat import settings as heartbeat_settings
 from search.serialization import canonical_json
@@ -128,6 +129,7 @@ class ProductConfig:
     model_volume: str | None = None
     heartbeat: heartbeat_settings.Heartbeat | None = None
     session_project: str = DEFAULT_SESSION_PROJECT
+    ai_concurrency: AIConcurrency = AIConcurrency()
 
     def model_roots(self) -> dict[str, Path]:
         return (
@@ -158,6 +160,8 @@ class ProductConfig:
             },
             "cache_ttl_seconds": self.cache_ttl_seconds,
         }
+        if concurrency := self.ai_concurrency.plan():
+            value[CONCURRENCY_FIELD] = concurrency
         project = validate_session_project(self.session_project)
         if project != DEFAULT_SESSION_PROJECT:
             value["session_project"] = project
@@ -400,6 +404,7 @@ def _model_config(value):
         native_traces.FIELD,
         "heartbeat",
         "session_project",
+        CONCURRENCY_FIELD,
     }
     if value.keys() - optional != fields:
         raise ValueError("product_config_fields")
@@ -472,6 +477,7 @@ def validate_config(
         schema,
         **{**dict.fromkeys(MODEL_ROOT_KEYS), **roots},
         gpus=gpus,
+        ai_concurrency=AIConcurrency.parse(value.get(CONCURRENCY_FIELD, {})),
         cache_ttl_seconds=ttl,
         native_public_entry=entry,
         catalog_storage=catalog_storage,

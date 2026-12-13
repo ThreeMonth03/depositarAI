@@ -1,0 +1,312 @@
+"""Process-local admission and completion ownership for model exchanges."""
+
+from collections import deque
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from heapq import heappop, heappush
+import logging
+from socket import SHUT_RDWR, SHUT_WR
+from threading import Condition
+import time
+
+from search.serialization import strict_json
+from search.transport.http import UrllibTransport
+
+from .backend import BackendBusy, BackendTimeout, current_deadline
+
+
+LOGGER = logging.getLogger(__name__)
+# The caller still returns on its original deadline. This extra bounded read
+# lets the fixed worker receive a terminal response even after a timeout.
+DRAIN_SECONDS = 5
+# Allow for prompt processing or a non-generating exchange. Chat requests
+# add their full output allowance at one token per second.
+UNCONFIRMED_OVERHEAD_SECONDS = 30
+MIN_GENERATION_TOKENS_PER_SECOND = 1
+MAX_FIXED_OUTPUT_TOKENS = 2048
+READINESS_WAIT_SECONDS = 4
+MAX_WAITERS = 8
+model_network = ContextVar("model_network", default=None)
+_model_request_id = ContextVar("model_request_id", default=None)
+readiness_call = ContextVar("readiness_call", default=False)
+current_model_slots = ContextVar("current_model_slots", default=None)
+held_model = ContextVar("held_model", default=None)
+
+
+@contextmanager
+def model_caller(request_id, network=None):
+    network_token = model_network.set(network)
+    id_token = _model_request_id.set(request_id)
+    try:
+        yield
+    finally:
+        _model_request_id.reset(id_token)
+        model_network.reset(network_token)
+
+
+@dataclass(eq=False)
+class Waiter:
+    network: str | None
+    priority: bool
+
+
+@dataclass
+class ModelLease:
+    hold_seconds: float = 0
+
+
+class ModelSlot:
+    """Rotate source networks and alternate private and probe work."""
+
+    def __init__(self, capacity):
+        self.capacity = capacity
+        self._changed = Condition()
+        self._public = {}
+        self._private = deque()
+        self._priority = deque()
+        self._last_network = None
+        self._private_next = False
+        self._priority_next = True
+        self._active = 0
+        self._held_until = []
+
+    def _line(self, waiter):
+        if waiter.priority:
+            return self._priority
+        if waiter.network is None:
+            return self._private
+        return self._public.setdefault(waiter.network, deque())
+
+    def _waiting(self):
+        return len(self._private) + sum(map(len, self._public.values()))
+
+    def _next_public(self):
+        # Move a served network behind its peers. If a new network arrived
+        # after that turn, let it go ahead of the most recently served one.
+        keys = iter(self._public)
+        first = next(keys, None)
+        if first == self._last_network:
+            return next(keys, first)
+        return first
+
+    def _next(self):
+        if self._priority and (self._priority_next or not self._waiting()):
+            return self._priority[0]
+        if self._private and (self._private_next or not self._public):
+            return self._private[0]
+        network = self._next_public()
+        if network is not None:
+            return self._public[network][0]
+        return None
+
+    def _advance(self, waiter, line):
+        self._active += 1
+        self._priority_next = not waiter.priority
+        if waiter.priority:
+            return
+        self._private_next = waiter.network is not None
+        if waiter.network is not None:
+            self._last_network = waiter.network
+            del self._public[waiter.network]
+            self._public[waiter.network] = line
+
+    def _acquire(self, waiter, deadline, expires):
+        while True:
+            now = time.monotonic()
+            remaining = min(deadline.remaining(), expires - now)
+            if remaining <= 0:
+                raise BackendTimeout("model slot deadline exceeded")
+            while self._held_until and self._held_until[0] <= now:
+                heappop(self._held_until)
+            occupied = self._active + len(self._held_until)
+            if occupied < self.capacity and self._next() is waiter:
+                return
+            if self._held_until:
+                remaining = min(remaining, self._held_until[0] - now)
+            self._changed.wait(remaining)
+
+    def _wake_waiters(self):
+        with self._changed:
+            self._changed.notify_all()
+
+    @contextmanager
+    def claim(self, deadline, expires):
+        waiter = Waiter(model_network.get(), readiness_call.get())
+        with deadline.on_cancel(self._wake_waiters), self._changed:
+            if not waiter.priority and self._waiting() >= MAX_WAITERS:
+                raise BackendBusy("model queue full")
+            line = self._line(waiter)
+            if waiter.priority and line:
+                raise BackendBusy("model readiness already waiting")
+            line.append(waiter)
+            try:
+                self._acquire(waiter, deadline, expires)
+                self._advance(waiter, line)
+            finally:
+                line.remove(waiter)
+                if (
+                    not line
+                    and waiter.network is not None
+                    and not waiter.priority
+                ):
+                    del self._public[waiter.network]
+                self._changed.notify_all()
+        lease = ModelLease()
+        try:
+            yield lease
+        finally:
+            with self._changed:
+                self._active -= 1
+                if lease.hold_seconds:
+                    # Transfer exactly one active slot to a timed hold.
+                    heappush(
+                        self._held_until, time.monotonic() + lease.hold_seconds
+                    )
+                self._changed.notify_all()
+
+
+class ModelSlots:
+    def __init__(self, *, turns=1, scope=1, answer=1, observe=None):
+        self.observe = observe
+        self.drain_seconds = (
+            DRAIN_SECONDS if max(turns, scope, answer) > 1 else 0
+        )
+        self._slots = {
+            "scope": ModelSlot(scope),
+            "answer": ModelSlot(answer),
+            "rerank": ModelSlot(1),
+            "embedding": ModelSlot(1),
+        }
+
+    def exchange(self, role, request, *, timeout, max_bytes, deadline):
+        if held_model.get() is not None:
+            raise RuntimeError("nested model slot")
+        slot = self._slots[role]
+        arrived = time.monotonic()
+        expires = min(deadline.expires, arrived + timeout)
+        wait_until = (
+            min(expires, arrived + READINESS_WAIT_SECONDS)
+            if readiness_call.get()
+            else expires
+        )
+        with slot.claim(deadline, wait_until) as lease:
+            token = held_model.set(role)
+            started = time.monotonic()
+            try:
+                return _exchange(
+                    role,
+                    lease,
+                    request,
+                    max_bytes,
+                    deadline,
+                    expires,
+                    self.drain_seconds,
+                )
+            finally:
+                held_model.reset(token)
+                request_id = _model_request_id.get()
+                if self.observe is not None and request_id is not None:
+                    self.observe(
+                        request_id,
+                        role,
+                        round((started - arrived) * 1000, 3),
+                        round((time.monotonic() - started) * 1000, 3),
+                    )
+
+
+def _terminal(role, request, response):
+    if response.url != request.url:
+        return False
+    lengths = [
+        value
+        for key, value in response.headers
+        if key.lower() == "content-length"
+    ]
+    if lengths and lengths != [str(len(response.body))]:
+        return False
+    try:
+        value = strict_json(response.body)
+    except (ValueError, RecursionError):
+        return False
+    if type(value) is not dict:
+        return False
+    if response.status != 200:
+        # The ranker emits its JSON errors after relinquishing the batch.
+        # Ollama's rejected requests have no inference to drain.
+        return "error" in value and (
+            role == "rerank" or response.status in {400, 404, 503}
+        )
+    if role in {"scope", "answer"}:
+        return value.get("done") is True
+    return True  # Buffered embedding and rerank responses are terminal.
+
+
+def _unconfirmed_hold_seconds(role, body):
+    if role not in {"scope", "answer"}:
+        return UNCONFIRMED_OVERHEAD_SECONDS
+    try:
+        tokens = strict_json(body)["options"]["num_predict"]
+    except (KeyError, TypeError, ValueError, RecursionError):
+        tokens = MAX_FIXED_OUTPUT_TOKENS
+    if type(tokens) is not int or not 0 < tokens <= MAX_FIXED_OUTPUT_TOKENS:
+        tokens = MAX_FIXED_OUTPUT_TOKENS
+    return (
+        UNCONFIRMED_OVERHEAD_SECONDS
+        + tokens / MIN_GENERATION_TOKENS_PER_SECOND
+    )
+
+
+def _exchange(
+    role, lease, request, max_bytes, deadline, expires, drain_seconds
+):
+    committed = confirmed = False
+
+    def connected(socket):
+        nonlocal committed
+        deadline.remaining()
+        if time.monotonic() >= expires:
+            raise BackendTimeout("model exchange deadline exceeded")
+        # The ranker detects a half-close and replies after it leaves its
+        # current batch. Ollama needs the full connection for a final reply.
+        if not drain_seconds:
+            deadline.bind_socket(socket, shutdown=SHUT_RDWR)
+        elif role == "rerank":
+            deadline.bind_socket(socket, shutdown=SHUT_WR)
+        committed = True
+
+    try:
+        timeout = expires - time.monotonic()
+        if timeout <= 0:
+            raise BackendTimeout("model exchange deadline exceeded")
+        response = UrllibTransport(on_connect=connected).send(
+            request, timeout=timeout + drain_seconds, max_bytes=max_bytes
+        )
+        confirmed = _terminal(role, request, response)
+        deadline.remaining()
+        if time.monotonic() >= expires:
+            raise BackendTimeout("model exchange deadline exceeded")
+        return response
+    except TimeoutError:
+        raise BackendTimeout("model exchange deadline exceeded") from None
+    finally:
+        if committed and not confirmed:
+            if drain_seconds:
+                lease.hold_seconds = _unconfirmed_hold_seconds(
+                    role, request.body
+                )
+            LOGGER.warning(
+                "model_completion_unconfirmed role=%s hold_seconds=%g",
+                role,
+                lease.hold_seconds,
+            )
+
+
+def send_model(role, transport, request, *, timeout, max_bytes):
+    slots = current_model_slots.get()
+    deadline = current_deadline.get()
+    if slots is None or deadline is None:
+        return transport.send(request, timeout=timeout, max_bytes=max_bytes)
+    return slots.exchange(
+        role, request, timeout=timeout, max_bytes=max_bytes, deadline=deadline
+    )

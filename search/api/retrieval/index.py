@@ -3,6 +3,7 @@
 from ..shared.catalog import sealed_bundle
 from ..shared.admission import PLAIN_SEARCH_SLOTS, SEARCH_SLOTS
 from ..shared.backend import current_deadline
+from ..shared.model_slots import send_model
 from ..shared.stages import current_trace
 from search.catalog.codec import _json_wire_copy
 from search.catalog import embedding, spatial
@@ -88,6 +89,20 @@ def load_binding(path, bundle):
     return value
 
 
+class EmbeddingTransport:
+    def __init__(self, transport):
+        self.transport = transport
+
+    def send(self, request, *, timeout, max_bytes):
+        return send_model(
+            "embedding",
+            self.transport,
+            request,
+            timeout=timeout,
+            max_bytes=max_bytes,
+        )
+
+
 class IndexClient:
     format_urls = None
     area_ids = None
@@ -139,7 +154,7 @@ class IndexClient:
         # The original query can have several ranking forms with equal text.
         inputs = list(dict.fromkeys(prompts))
         data = self.json_request(
-            self.embedding_transport,
+            EmbeddingTransport(self.embedding_transport),
             self.embedding_origin + "/api/embed",
             {
                 **embedding.request_payload(inputs, truncate=False),
