@@ -30,10 +30,18 @@ class Observer(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        probe = self.headers.get("Accept-Language") == PROBE_LANGUAGE
-        if probe and not self.valid_headers():
-            self.send_error(400, "unexpected Anubis headers")
-            return
+        request_id = None
+        if self.headers.get("Accept-Language") == PROBE_LANGUAGE:
+            ids = self.headers.get_all("X-Request-ID", [])
+            candidate = ids[0] if len(ids) == 1 else ""
+            request_id = candidate.replace("\r", "").replace("\n", "")
+            if (
+                request_id != candidate
+                or re.fullmatch(r"[0-9a-f]{32}", request_id) is None
+                or not self.valid_headers()
+            ):
+                self.send_error(400, "unexpected Anubis headers")
+                return
         with closing(HTTPConnection("antibot", 8923, timeout=5)) as connection:
             connection.request("GET", self.path, headers=dict(self.headers))
             with connection.getresponse() as upstream:
@@ -47,20 +55,15 @@ class Observer(BaseHTTPRequestHandler):
                     }:
                         self.send_header(name, value)
         self.send_header("Content-Length", str(len(payload)))
-        if probe:
+        if request_id is not None:
             self.send_header("X-Fixture-Anubis-Headers", "checked")
-            self.send_header(
-                "X-Fixture-Anubis-Request-ID", self.headers["X-Request-ID"]
-            )
+            self.send_header("X-Fixture-Anubis-Request-ID", request_id)
         self.end_headers()
         self.wfile.write(payload)
 
     def valid_headers(self):
-        ids = self.headers.get_all("X-Request-ID", [])
         return (
             {name.lower() for name in self.headers} <= ALLOWED
-            and len(ids) == 1
-            and re.fullmatch(r"[0-9a-f]{32}", ids[0]) is not None
             and self.headers.get("X-Forwarded-Host") == "public.test:9443"
             and self.headers.get("X-Forwarded-Proto") == "https"
             and self.headers.get("X-Forwarded-Port") == "9443"

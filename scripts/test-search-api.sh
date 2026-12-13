@@ -4,6 +4,10 @@ project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$project_dir"
 python3 -B scripts/ci/registry.py build -f deploy/docker/api/Dockerfile -t depositar-search-conversation:ci .
 bash scripts/ci/runtime-imports.sh depositar-search-conversation:ci conversation
+docker run --rm --network none --read-only --cap-drop ALL \
+  --security-opt no-new-privileges \
+  --mount "type=bind,src=$project_dir/search/tests/test_runtime_tls_defaults.py,dst=/app/search/tests/test_runtime_tls_defaults.py,readonly" \
+  depositar-search-conversation:ci python -B -m unittest -v search.tests.test_runtime_tls_defaults
 python3 -B scripts/ci/registry.py build --target tests -f deploy/docker/api/Dockerfile -t depositar-search-api:ci .
 # Product roots cover new modules and tests without a parallel file list.
 lint_roots=(search scripts tests deploy/docker)
