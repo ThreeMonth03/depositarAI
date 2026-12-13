@@ -17,7 +17,6 @@ from search.catalog.policy import CATALOG_FIELDS
 from search.catalog.query import MAX_QUERY_CHARS
 from search.eligibility import EligibilityError
 from search.planning.clock import normalize_context
-from search.planning.contract import checked_query
 from search.planning.conditions import FORMATS, is_area_preference, is_map_area
 from search.planning.predicates import (
     MAX_DAY,
@@ -30,6 +29,7 @@ from ..shared.admission import Busy, FairQueue, ScoreSession
 from ..shared.backend import BackendFailure, observe_stage
 from ..shared.catalog import sealed_bundle, withdrawals
 from . import catalog_answers, cues, periods, places
+from . import notices as condition_notices
 from .decisions import (
     ConditionDecisions,
     PeriodSelection,
@@ -67,7 +67,6 @@ from .calendar import (
     stated_coverage_dates,
     stated_date_literals,
     stated_month_ranges,
-    stated_record_counts,
     stated_years,
     time_qualifier,
     time_wording,
@@ -159,10 +158,6 @@ VALUE_FRAME = "找可能含有所需數據的公開資料集，不直接回答�
 LOOKUP_FRAME = "查找公開資料目錄中的資料："
 # The planner reads a reply waiving a pending time question as this phrase.
 ANY_TIME = "不限時間"
-DISTANCE_CONDITION = "附近或距離篩選"
-UNRESOLVED_PERIOD = "未能確定的搜尋期間"
-UNAPPLIED_FORMAT = "無法套用的檔案格式"
-UNCONFIRMED_EXTENSION = "無法確認的副檔名"
 UNAVAILABLE = "搜尋暫時無法完成。請稍後重試，本輪條件未變更。"
 # Unreadable worker output allows a retry before plain search.
 UNREADABLE_PLANS = ("planner_incomplete", "planner_invalid_output")
@@ -705,8 +700,10 @@ def _time_omission(request):
     text = without_titles(request.query)
     phrases = relative_literals(text)
     if phrases and not has_bare_recent(text):
-        return _omitted_notice(phrases)
-    return _omitted_notice([UNRESOLVED_PERIOD])
+        return condition_notices.omitted_notice(phrases)
+    return condition_notices.omitted_notice(
+        [condition_notices.UNRESOLVED_PERIOD]
+    )
 
 
 def _initial_condition_notices(request, reason, plan=None):
@@ -721,14 +718,18 @@ def _initial_condition_notices(request, reason, plan=None):
         return [_time_omission(request)]
     if reason == "location_not_supported":
         return (
-            [_omitted_notice([DISTANCE_CONDITION])]
+            [
+                condition_notices.omitted_notice(
+                    [condition_notices.DISTANCE_CONDITION]
+                )
+            ]
             if _distance_omitted(request)
             else []
         )
     if _UPDATE_DATE.search(request.query):
-        return [_omitted_notice(["資料最後更新日期"])]
+        return [condition_notices.omitted_notice(["資料最後更新日期"])]
     if "上架" in request.query or "發布" in request.query:
-        return [_omitted_notice(["資料上架或發布日期"])]
+        return [condition_notices.omitted_notice(["資料上架或發布日期"])]
     clauses = [
         text
         for text in _query_clauses(request.query)
@@ -737,13 +738,17 @@ def _initial_condition_notices(request, reason, plan=None):
         and not only_file_format(text)
     ]
     if clauses:
-        return [_other_clause_notice(clauses)]
+        return [condition_notices.other_clause_notice(clauses)]
     if omitted_file_formats(request.query):
         return []
     if "格式" in request.query:
-        return [_omitted_notice(["無法確認的檔案格式"])]
-    if _cross_period_words(request.query):
-        return [_omitted_notice([UNRESOLVED_PERIOD])]
+        return [condition_notices.omitted_notice(["無法確認的檔案格式"])]
+    if condition_notices.cross_period_words(request.query):
+        return [
+            condition_notices.omitted_notice(
+                [condition_notices.UNRESOLVED_PERIOD]
+            )
+        ]
     return [f"未能完整套用「{request.query}」中的篩選條件。"]
 
 
@@ -819,7 +824,7 @@ def _planning_inputs(
         )
     if asked or uncertain:
         notice = (
-            _omitted_notice(["紀年未明的搜尋期間"])
+            condition_notices.omitted_notice(["紀年未明的搜尋期間"])
             if asked and asked[1] == "ambiguous_era"
             else _time_omission(request)
         )
@@ -1483,7 +1488,9 @@ def _cue_notices(found, waived):
         ),
     ):
         if values:
-            notices.append(_omitted_notice(values) + MESSAGES[key])
+            notices.append(
+                condition_notices.omitted_notice(values) + MESSAGES[key]
+            )
     return notices
 
 
@@ -1596,7 +1603,7 @@ def _complete_research_plan(plan, subjects):
         except ValidationError:
             pass
     missing = cues.missing_research_subjects(subjects, plan.topic)
-    return plan, [_omitted_notice(missing)] if missing else []
+    return plan, [condition_notices.omitted_notice(missing)] if missing else []
 
 
 def _cue_plan(request, plan, found, response):
@@ -1884,13 +1891,6 @@ def _with_topic_zh(plan, topic_zh):
     return TurnPlan.model_validate({**plan.model_dump(), "topic_zh": topic_zh})
 
 
-def _year_span(interval):
-    return (
-        int(interval.start[:4]) if interval.start else 1,
-        int(interval.end[:4]) if interval.end else 9999,
-    )
-
-
 def _applied_state(plan, request, response, calendar=None):
     if isinstance(request, ChoiceTurn):
         if (plan.topic or request.state.topic) != request.choice.topic:
@@ -2012,7 +2012,7 @@ def _date_commit_question(request, state, calendar):
     named = "、".join(dict.fromkeys(match[0] for match, _ in dates))
     if (
         dates
-        and not _satisfied_lower_bound(state, calendar, query)
+        and not condition_notices.satisfied_lower_bound(state, calendar, query)
         and (
             not time
             or not _literal_dates_covered(
@@ -2058,70 +2058,6 @@ def _matches_choice(request, state):
         and state.unapplied_time == expected.unapplied_time
         and state.extensions == expected.extensions
     )
-
-
-def _stated_condition_notice(
-    query,
-    state,
-    satisfied_lower_bound=None,
-    named_clauses=(),
-    *,
-    span_years=(),
-    decisions=None,
-):
-    """List stated conditions omitted from retrieval."""
-    unquoted = without_titles(query)
-    requested_years = _years_outside_title(unquoted, state.topic).difference(
-        span_years
-    )
-    if satisfied_lower_bound:
-        requested_years.discard(int(satisfied_lower_bound))
-    if state.time is not None:
-        first, last = _year_span(state.time)
-        requested_years = {
-            year for year in requested_years if not first <= year <= last
-        }
-    formats = stated_format_conditions(query)
-    if state.formats:
-        formats.difference_update(state.formats.include, state.formats.exclude)
-    values = []
-    if not (decisions and decisions.time):
-        values.extend(f"{year} 年" for year in sorted(requested_years))
-    if not (decisions and decisions.format):
-        values.extend(sorted(formats))
-    values.extend(
-        count
-        for count in stated_record_counts(unquoted)
-        if not any(count in clause for clause in named_clauses)
-    )
-    return _omitted_notice(values) if values else None
-
-
-def _years_outside_title(text, topic):
-    years = stated_years(text)
-    if not re.fullmatch(r"[0-9]{4}(?=\s*[\u3400-\u9fff]{2}).+", topic):
-        return {year for _, year in years}
-    explicit = {match.span() for match, _ in stated_date_literals(text)}
-    return {
-        year
-        for match, year in years
-        if match.span() in explicit
-        or not text.startswith(topic, match.start())
-    }
-
-
-def _omitted_notice(values):
-    return f"未套用的條件：{'、'.join(values)}。"
-
-
-def _satisfied_lower_bound(state, calendar, query):
-    lower = exclusion_lower_bound(calendar)
-    if lower and (
-        cues.before_final_time_clear(query) is not None
-        or (state.time and state.time.start and state.time.start[:4] >= lower)
-    ):
-        return lower
-    return None
 
 
 def _distance_omitted(request):
@@ -2282,189 +2218,6 @@ def _committed_search(plan, request, response, calendar, supports_place):
         return area_state
     state, area_omission = area_state
     return plan, state, notices, area_omission
-
-
-def _turn_notices(
-    cue_notices, state, calendar, request, area_omission=None, *, plan=None
-):
-    """Report the omissions from the decisions that ran."""
-    decisions = plan.decisions if plan else None
-    if decisions:
-        notices = _decision_notices(plan, state, request.state, area_omission)
-        if decisions.time and decisions.format and decisions.place:
-            return notices
-        cue_notices = (*cue_notices, *notices)
-    notices = list(cue_notices)
-    query = places.without_distance(request.query)
-    if not (decisions and decisions.place):
-        _legacy_place_notices(notices, state, request, area_omission)
-    if not (decisions and decisions.time):
-        notices.extend(_legacy_time_notices(state, calendar))
-    if calendar is None:
-        return notices
-    query = calendar.condition_text or query
-    notices = list(dict.fromkeys(notices))
-    if not (decisions and decisions.format):
-        notices = _named_format_notices(notices, query)
-    if len(notices) > 4:
-        notices[3:] = ["".join(notices[3:])]
-    return _add_stated_notices(
-        notices, state, calendar, query, decisions=decisions
-    )
-
-
-def _legacy_place_notices(notices, state, request, omission):
-    if omission and omission != DISTANCE_CONDITION:
-        notices.append(_omitted_notice([omission]))
-    elif not state.place and _distance_omitted(request):
-        notices.append(_omitted_notice([DISTANCE_CONDITION]))
-    if state.place:
-        label = places.area_label(state.place)
-        notices.insert(0, f"已套用地區：{label}。")
-
-
-def _legacy_time_notices(state, calendar):
-    if state.unapplied_time:
-        return [MESSAGES["lunar_time_unapplied"]]
-    return calendar.notices if calendar else ()
-
-
-def _decision_notices(plan, state, previous, area_omission):
-    decisions = plan.decisions
-    missing = list(decisions.unsupported)
-    if (
-        decisions.time
-        and not plan.period_selection
-        and decisions.time.operation in {"set", "relax"}
-        and (
-            not state.time
-            or decisions.time.operation == "relax"
-            and state.time == previous.time
-        )
-    ):
-        missing.append(decisions.time.text)
-    if decisions.format and decisions.format.operation in {"set", "relax"}:
-        missing.extend(_unapplied_file_decision(plan, state, previous))
-    if decisions.place and area_omission:
-        missing.append(area_omission)
-    notices = []
-    if (
-        state.unapplied_time
-        and decisions.time
-        and decisions.time.text in missing
-    ):
-        missing.remove(decisions.time.text)
-        notices.append(MESSAGES["lunar_time_unapplied"])
-    labels = list(dict.fromkeys(value for value in missing if value))
-    if labels:
-        notices.append(_omitted_notice(labels))
-    return notices
-
-
-def _unapplied_file_decision(plan, state, previous):
-    decision = plan.decisions.format
-    text = decision.text or ""
-    if omitted := omitted_file_formats(text):
-        return omitted
-    if decision.operation == "relax":
-        before = previous.formats, previous.extensions
-        after = state.formats, state.extensions
-        return [text] if before == after else []
-    present = set()
-    if state.formats:
-        present.update(state.formats.include + state.formats.exclude)
-    if named := stated_formats(text):
-        return [text] if named - present else []
-    return [text] if plan.formats == plan.extensions == "keep" else []
-
-
-def _named_format_notices(notices, query):
-    omitted = omitted_file_formats(query)
-    if not omitted:
-        return notices
-    vague = {
-        _omitted_notice([value])
-        for value in (
-            UNAPPLIED_FORMAT,
-            UNCONFIRMED_EXTENSION,
-            "無法確認的檔案格式",
-        )
-    }
-    labels = {"GPKG": "GeoPackage (GPKG)", "GEOTIFF": "GeoTIFF"}
-    return [
-        _omitted_notice([labels.get(name, name) for name in omitted])
-        + "這些格式目前無法篩選。",
-        *(notice for notice in notices if notice not in vague),
-    ]
-
-
-_SHORT_YEAR_END = re.compile(r"\s*[–—－~-]\s*\d{2}(?![\d-])")
-_PERIOD_JOIN = re.compile(
-    r"\s*(?:至|到|和|[與与及、]|[–—－~-]|and|to|through)\s*", re.I
-)
-
-
-def _cross_period_words(query):
-    text = without_quantities(without_titles(query))
-    dates = []
-    for match, year in stated_years(text):
-        ending = _SHORT_YEAR_END.match(text, match.end())
-        dates.append(
-            (match.start(), ending.end() if ending else match.end(), year)
-        )
-    spans = []
-    for (start, end, year), (next_start, next_end, next_year) in zip(
-        dates, dates[1:]
-    ):
-        if year == next_year or not _PERIOD_JOIN.fullmatch(
-            text, end, next_start
-        ):
-            continue
-        if spans and spans[-1][1] == end:
-            start, _, years = spans.pop()
-        else:
-            years = {year}
-        spans.append((start, next_end, years | {next_year}))
-    return [(query[start:end], years) for start, end, years in spans]
-
-
-def _add_stated_notices(notices, state, calendar, query, *, decisions=None):
-    clauses = [
-        clause.strip()
-        for clause in list(_split_clauses(query))[::2]
-        if compares_quantities(clause)
-    ]
-    lower = _satisfied_lower_bound(state, calendar, query)
-    other = _other_clause_notice(clauses) if clauses else ""
-    periods = (
-        _cross_period_words(query)
-        if state.time is None and not (decisions and decisions.time)
-        else []
-    )
-    span_years = set()
-    if periods:
-        generic = _omitted_notice([UNRESOLVED_PERIOD])
-        notices = [notice for notice in notices if notice != generic]
-        for period, years in periods:
-            other += _omitted_notice([period]) + "請在資料集頁面確認各期資料。"
-            span_years.update(years)
-    omitted = (
-        _stated_condition_notice(
-            query,
-            state,
-            lower,
-            clauses,
-            span_years=span_years,
-            decisions=decisions,
-        )
-        or ""
-    )
-    if other or omitted:
-        if len(notices) == 4:
-            notices[-1] += other + omitted
-        else:
-            notices.insert(0, other + omitted)
-    return notices
 
 
 def _resumable(request):
@@ -3043,7 +2796,9 @@ def _checked_formats(plan, request, sources, response):
         key = "format_limit"
     if _initial_topic(request):
         return plan.model_copy(update={"formats": "keep"}), [
-            _omitted_notice([UNAPPLIED_FORMAT])
+            condition_notices.omitted_notice(
+                [condition_notices.UNAPPLIED_FORMAT]
+            )
         ]
     return response(
         "clarification_required", MESSAGES[key], reason="unsupported_condition"
@@ -3057,7 +2812,11 @@ def _check_extensions(plan, request, sources, response):
         if ungrounded_extensions(plan, request.state, values):
             if _initial_topic(request):
                 cleared = plan.model_copy(update={"extensions": "keep"})
-                return cleared, [_omitted_notice([UNCONFIRMED_EXTENSION])]
+                return cleared, [
+                    condition_notices.omitted_notice(
+                        [condition_notices.UNCONFIRMED_EXTENSION]
+                    )
+                ]
             return response(
                 "clarification_required",
                 MESSAGES["extension_not_stated"],
@@ -3331,14 +3090,6 @@ def _format_replacement_patch(current, replacement):
     }
 
 
-def _other_clause_notice(clauses):
-    text = ", ".join(clauses)
-    excerpt = checked_query(text[:MAX_QUERY_CHARS])
-    if len(text) > MAX_QUERY_CHARS:
-        excerpt += "…"
-    return _omitted_notice([f"「{excerpt}」"]) + "目前無法依此篩選，未套用。"
-
-
 def _unsupported_reply(output, request, response):
     key = (
         "update_date_unsupported"
@@ -3441,7 +3192,13 @@ def _partial_condition_fallback(output, request, scope_search, response):
     english = (
         request.previous_search.query_en if request.previous_search else ()
     )
-    return plan, english, calendar, [_other_clause_notice(other)], None
+    return (
+        plan,
+        english,
+        calendar,
+        [condition_notices.other_clause_notice(other)],
+        None,
+    )
 
 
 def _era_only(request):
@@ -4742,13 +4499,14 @@ class ConversationEngine:
                         return committed
                     plan, state, state_notices, area_omission = committed
                     applied = plan
-                    notices = _turn_notices(
+                    notices = condition_notices.for_turn(
                         [*cue_notices, *state_notices],
                         state,
                         calendar,
                         request,
                         area_omission,
                         plan=plan,
+                        distance_omitted=lambda: _distance_omitted(request),
                     )
                     stage = "retrieval_pipeline"
                     return await self._execute_search(
@@ -5037,7 +4795,7 @@ class ConversationEngine:
         if search.status != "ok":
             return response("unavailable", UNAVAILABLE)
         message = MESSAGES["degraded" if reason == "none" else reason]
-        if omitted := _stated_condition_notice(
+        if omitted := condition_notices.stated_condition_notice(
             plain_request.query, SearchState()
         ):
             message += omitted
@@ -5047,10 +4805,10 @@ class ConversationEngine:
             or omission == "地區篩選"
             or places.distance_evidence(original)
         ):
-            label = DISTANCE_CONDITION
+            label = condition_notices.DISTANCE_CONDITION
             if area and area.startswith("region:"):
                 label = "地區篩選"
             if is_area_preference(area):
                 label = "地區優先排序"
-            message += _omitted_notice([omission or label])
+            message += condition_notices.omitted_notice([omission or label])
         return response("degraded", message, search)
