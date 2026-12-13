@@ -396,8 +396,6 @@ def build_image(source_root, *, runner=None):
                 prefix
                 + [
                     "build",
-                    "--network",
-                    "none",
                     "--progress",
                     "plain",
                     "--label",

@@ -38,6 +38,15 @@ def pinned(name, image, path, prefix):
     return {"name": name, "pin": image, "path": str(path), "line": line}
 
 
+def chart_pins(workloads):
+    # Use the first workload name for an image shared by multiple workloads.
+    names = {}
+    for name, workload in workloads.items():
+        if "image" in workload:
+            names.setdefault(workload["image"], name)
+    return {name: pin for pin, name in names.items()}
+
+
 def inventory():
     workloads = yaml.safe_load(CHART.read_text())
     builds = {
@@ -57,10 +66,10 @@ def inventory():
         raise ValueError("Chart workloads and built image recipes differ")
     builds["resource-extractor"] = built("resource-extractor", EXTRACTOR)
 
-    images = {}
-    for name, workload in workloads.items():
-        if "image" in workload and (image := workload["image"]) not in images:
-            images[image] = pinned(name, image, CHART, "  image:")
+    images = {
+        pin: pinned(name, pin, CHART, "  image:")
+        for name, pin in chart_pins(workloads).items()
+    }
     for name, image, path, prefix in (
         ("opensearch-base", APPROVED_OPENSEARCH_BASE, OPENSEARCH, "ARG "),
         (

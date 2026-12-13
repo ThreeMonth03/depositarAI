@@ -117,6 +117,22 @@ Builder 來源及 package 邊界也納入 manifest 與資料配方；改動這�
 修改這個分類器本身會觸發完整 workflow，所以節省時間要由之後真正只改 fixture 的
 PR 量測。
 
+### 容器映像掃描
+
+PR 的 Trivy workflow 比較 GitHub 合併預覽與 PR base。只建置或掃描輸入有變動的映像，
+包括 Dockerfile、有效的 Docker build context、依賴 lock 或部署 chart 中各映像的 digest。
+例如，修改打包進網站的前端資產會重建 `web-nginx`，只改網站測試或手冊則無需建置映像。
+如果改動掃描 workflow、掃描工具、分類規則或例外檔，或無法取得可信的差異，則掃描所有
+映像。
+
+推送到 `main`、每晚 05:31 UTC 與手動執行都掃描完整的 14 個映像，以持續偵測新公告。
+同一儲存庫的 PR 會為略過的 Trivy 分類上傳空的 SARIF，沿用原有的分類 ID，包括
+reranker 的分片。這些空報告只代表 PR 略過建置或掃描。每次完整掃描會發布實際結果。
+[GitHub SARIF 分類說明](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/integrate-with-existing-tools/upload-sarif-file#uploading-more-than-one-sarif-file-for-a-commit)
+
+Extractor 在建置的下載階段重試 Maven 的連線錯誤與內容校驗失敗。每個 JAR 必須符合
+Dockerfile 中固定的 SHA-256 才能進入 classpath。編譯與執行階段的建置指令維持離線。
+
 <a id="preview-handbook"></a>
 
 ## 編輯與預覽手冊

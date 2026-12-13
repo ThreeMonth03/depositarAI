@@ -159,23 +159,43 @@ def compact_sarif_rules(shard):
         result["ruleIndex"] = indexed[result["ruleIndex"]]
 
 
+def sarif_categories(image):
+    return [
+        f"trivy/{image}-{number}/"
+        for number in range(SARIF_SHARDS.get(image, 1))
+    ]
+
+
+def skipped_sarif(path, images):
+    """Emit empty PR results under the same categories as actual scans."""
+    runs = [
+        {
+            "tool": {"driver": {"name": "Trivy"}},
+            "automationDetails": {"id": category},
+            "results": [],
+        }
+        for image in images
+        for category in sarif_categories(image)
+    ]
+    path.write_text(json.dumps({"version": "2.1.0", "runs": runs}) + "\n")
+
+
 def anchor_sarif(image, source, line, path):
     """Anchor Trivy alerts to deployment files and respect GitHub's cap."""
     report = json.loads(path.read_text())
     (run,) = report["runs"]
-    count = SARIF_SHARDS.get(image, 1)
     shards = [
         {
             **run,
-            "automationDetails": {"id": f"trivy/{image}-{number}/"},
+            "automationDetails": {"id": category},
             "results": [],
         }
-        for number in range(count)
+        for category in sarif_categories(image)
     ]
     for digest, findings in sarif_findings(image, run.get("results") or ()):
         for result in findings:
             anchor_result(result, source, line, digest)
-        shards[int(digest[:8], 16) % count]["results"].extend(findings)
+        shards[int(digest[:8], 16) % len(shards)]["results"].extend(findings)
     if any(len(shard["results"]) > 5_000 for shard in shards):
         raise ValueError("Split this image into more code scanning categories")
     for shard in shards:
@@ -199,6 +219,9 @@ def main():
     sarif.add_argument("source")
     sarif.add_argument("line", type=int)
     sarif.add_argument("report", type=Path)
+    skipped = commands.add_parser("skipped")
+    skipped.add_argument("report", type=Path)
+    skipped.add_argument("images", type=json.loads)
     for command in (check, report_filter):
         command.add_argument("--date", type=date.fromisoformat)
     options = parser.parse_args()
@@ -206,6 +229,9 @@ def main():
         anchor_sarif(
             options.image, options.source, options.line, options.report
         )
+        return 0
+    if options.command == "skipped":
+        skipped_sarif(options.report, options.images)
         return 0
     today = options.date or datetime.now(UTC).date()
     if options.command == "gate":
