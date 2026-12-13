@@ -150,7 +150,9 @@ class ProductImageBuildTests(unittest.TestCase):
     def test_independent_expected_manifest_digest_binds_source_before_docker(
         self,
     ):
-        expected = build._digest(self.plan)
+        expected = hashlib.sha256(
+            (self.root / "manifest.json").read_bytes()
+        ).hexdigest()
         first = self.invoke(expected_manifest_sha256=expected)
         self.docker.calls.clear()
         self.assertEqual(first, self.invoke(expected_manifest_sha256=expected))

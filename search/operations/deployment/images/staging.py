@@ -8,7 +8,6 @@ source intent requires operator investigation; it is never removed or retried.
 
 from __future__ import annotations
 
-import hashlib
 import os
 from pathlib import Path
 import re
@@ -58,10 +57,6 @@ class ImageStagingError(ValueError):
     """
 
 
-def _digest(value):
-    return hashlib.sha256(private_io.canonical(value)).hexdigest()
-
-
 def _equal(actual, expected, error):
     try:
         same = private_io.canonical(actual) == private_io.canonical(expected)
@@ -81,7 +76,7 @@ def _identity(plan, slot):
         "schema_version": 1,
         "revision": plan["revision"],
         "staged_root": str(slot),
-        "source_manifest_sha256": _digest(plan),
+        "source_manifest_sha256": build.digest_record(plan),
         "source_map_sha256": plan["source_map_sha256"],
     }
 
@@ -301,7 +296,7 @@ def stage_product_images(
             **identity,
             "status": "images_staged",
             "images": images,
-            "images_sha256": _digest(images),
+            "images_sha256": build.digest_record(images),
             "services_started": False,
             "registry_published": False,
             "active_changed": False,

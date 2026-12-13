@@ -313,10 +313,10 @@ class CatalogVolumeTests(unittest.TestCase):
                 "__future__",
                 "copy",
                 "hashlib",
-                "json",
                 "stat",
                 "search.operations.catalog.policy",
                 "search.operations.model_mount",
+                "search.serialization",
             },
         )
 
