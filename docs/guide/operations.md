@@ -1780,6 +1780,35 @@ slot 退役及錯誤處理都由下方的排程參考說明。
 可安裝成每日一次的 systemd user timer；安裝、驗證排程、最長延遲、停用與故障處理見
 [資料新鮮度與撤下](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md#每日更新-catalog)。
 
+<a id="catalog-cpu-budget"></a>
+
+## 線上推論與 catalog 批次的 CPU 預算
+
+正式 release 的查詢 embedding 和共享的 scope、answer、reranker 容器設定
+`cpu_shares: 8192`，各自保有 8 CPU 的用量上限。在 Docker 的 CPU 控制群組
+內發生競爭時，推論比使用預設權重的批次容器優先取得 CPU。
+首次套用 CPU 權重會更換共享推論 slot，請依[停機更新版本](#release-downtime-upgrade)接手。
+查詢 embedding 使用 `keep_alive=-1`，readiness 會驗證模型並實際執行向量查詢。
+每個運作中的 release 都要預留常駐模型的記憶體。270M 參數的 Q8 權重約
+0.3 GB，另有推論緩衝區與程序開銷。用容器的記憶體用量核對容量，容器上限為
+8 GiB，旁啟 release 時需同時容納兩份。
+
+每日 refresh 的 systemd 範本以 `Nice=19`、`CPUQuota=400%` 執行。
+已安裝的 unit 加上這兩個設定後執行 `systemctl --user daemon-reload`。
+人工值班時，用同一個 CPU 預算啟動 `stage-catalog`、`build-vectors` 或
+手動 `refresh-catalog`。若拆成個別建置步驟，每個步驟都從同樣的 scope 執行。
+
+```sh
+systemd-run --user --scope -p CPUQuota=400% nice -n 19 \
+  python3 scripts/depositarai.py --config "$product_config" stage-catalog
+```
+
+Docker daemon 啟動的容器另有自己的上限。Catalog 的 OpenSearch 與建置
+embedding 容器各限 4 CPU，密碼雜湊和磁碟輔助容器各有自己的上限。維持這些
+預設值，同一台主機一次只跑一組 catalog 建置或 refresh，並把其他高 CPU 批次工作
+排到不同時段。操作前確認 systemd 配額有套用，並核對 catalog 容器的 CPU 上限。
+重新設定既有排程時，確認正在執行的 refresh 結束後再變更其 unit。
+
 <a id="ai-concurrency"></a>
 
 ## AI 搜尋併發

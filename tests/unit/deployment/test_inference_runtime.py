@@ -87,6 +87,7 @@ def snapshot(compose, images):
                 "IpcMode": "private",
                 "UTSMode": "",
                 "UsernsMode": "",
+                "CpuShares": expected.get("cpu_shares", 0),
                 "NanoCpus": expected["cpus"] * 10**9,
                 "Memory": expected["mem_limit"],
                 "MemorySwap": expected["memswap_limit"],

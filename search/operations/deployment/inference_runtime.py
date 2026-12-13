@@ -94,6 +94,7 @@ def _resources(row, service):
         )
         or type(host.get("NanoCpus")) is not int
         or host["NanoCpus"] != int(service["cpus"] * 10**9)
+        or host.get("CpuShares", 0) != service.get("cpu_shares", 0)
         or type(host.get("Memory")) is not int
         or host["Memory"] != service["mem_limit"]
         or type(host.get("MemorySwap")) is not int

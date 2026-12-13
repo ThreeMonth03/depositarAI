@@ -128,6 +128,7 @@ def evidence(*, cpu_ids=("4" * 64, "5" * 64), **release):
             },
         )
         row["HostConfig"].update(
+            CpuShares=service.get("cpu_shares", 0),
             NanoCpus=service["cpus"] * 10**9,
             Memory=service["mem_limit"],
             MemorySwap=service["memswap_limit"],

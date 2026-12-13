@@ -3,6 +3,8 @@ Description=Replace the depositar AI catalog when public metadata changed
 
 [Service]
 Type=oneshot
+Nice=19
+CPUQuota=400%
 # The clean checkout of the routed release; other revisions pause.
 WorkingDirectory=/absolute/pinned/operator-source
 # A different inference slot pauses for manual maintenance.

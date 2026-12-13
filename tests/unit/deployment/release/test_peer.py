@@ -409,7 +409,7 @@ class LoadPeerTests(unittest.TestCase):
         self.config = replace(self.config, native_public_entry=entry)
         self.identity["revision"] = BASELINE
         with mock.patch.object(tls, "certificate_serial", return_value="A1"):
-            self.plans = self.use_native_plans(composition)
+            current = self.use_native_plans(composition)
             # The historical renderer imports its model pins at render time.
             from search.operations.catalog.reuse import (
                 LEGACY_MANIFEST,
@@ -423,7 +423,16 @@ class LoadPeerTests(unittest.TestCase):
                 ),
             ):
                 self.seal_native_peer(self.use_native_plans(historical))
+            # A new inference recipe requires a cutover. The two releases
+            # can only overlap when they share the same inference networks.
+            self.plans = current
+            self.reject("profile_incompatible")
+            with mock.patch.object(
+                composition, "_inference", historical._inference
+            ):
+                self.plans = self.use_native_plans(composition)
         self.assertEqual(self.peer.compose, self.load().compose)
+        self.plans = current
         self.seal_native_peer(self.use_native_plans_with_receipt())
         historical_peer = historical_module(
             "search/operations/deployment/release/peer.py"

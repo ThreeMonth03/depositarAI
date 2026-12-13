@@ -245,19 +245,22 @@ def _legacy_embedding(compose):
 
 
 def preserve_legacy_embedding(compose, sealed):
-    """Render the embedding fields of a previously sealed Granite release."""
+    """Reproduce a previously sealed release's embedding profile."""
+    service = compose["services"]["filtered-embedding"]
+    if "cpu_shares" not in sealed["services"]["filtered-embedding"]:
+        service.pop("cpu_shares", None)
     if _legacy_embedding(sealed):
         compose["x-depositar-plan"]["embedding"] = sealed["x-depositar-plan"][
             "embedding"
         ]
-        compose["services"]["filtered-embedding"]["environment"].pop(
-            "OLLAMA_NOPRUNE", None
-        )
+        service["environment"].pop("OLLAMA_NOPRUNE", None)
 
 
 def _embedding_plan(embedding, definitions=None, *, legacy=False):
     if (
-        embedding["networks"] != ["website"]
+        embedding.get("cpu_shares", composition.LIVE_INFERENCE_CPU_SHARES)
+        != composition.LIVE_INFERENCE_CPU_SHARES
+        or embedding["networks"] != ["website"]
         or embedding["command"] != ["serve"]
         or embedding["environment"]
         != {
@@ -311,10 +314,12 @@ def _plan(compose, lease):
         client_lease.API_FIELDS,
         "release_runtime_web_plan_invalid",
     )
-    embedding = _closed(
-        compose["services"]["filtered-embedding"],
-        client_lease.API_FIELDS - {"labels"} | {"command"},
-        "release_runtime_embedding_plan_invalid",
+    embedding = compose["services"]["filtered-embedding"]
+    embedding_fields = client_lease.API_FIELDS - {"labels"} | {"command"}
+    if type(embedding) is dict and "cpu_shares" in embedding:
+        embedding_fields |= {"cpu_shares"}
+    _closed(
+        embedding, embedding_fields, "release_runtime_embedding_plan_invalid"
     )
     _service_limits(api, web, embedding)
     _web_plan(compose, lease, web, api)
@@ -394,6 +399,7 @@ def _runtime_resources(row, service, profile):
         or host.get("SecurityOpt") != ["no-new-privileges:true"]
         or host.get("CgroupnsMode", "") not in {"", "private"}
         or not _integer(host.get("NanoCpus"), cpus * 10**9)
+        or not _integer(host.get("CpuShares", 0), service.get("cpu_shares", 0))
         or policy._memory_bytes(host.get("Memory")) != memory
         or policy._memory_bytes(host.get("MemorySwap")) != memory
         or not _integer(host.get("PidsLimit"), pids)
