@@ -367,6 +367,20 @@ assert not runner.actions, runner.actions
             b"""return 502 '{"error":{"code":"bad_gateway"}}';""", origin
         )
 
+    def test_vm_keeps_transient_statuses_out_of_maintenance(self):
+        rendered = edge.render_vm(
+            self.entry.public_origin,
+            "origin.example.test",
+            "192.0.2.20",
+            8443,
+            client_cidrs=("192.0.2.0/24",),
+        )
+        self.assertIn(b"proxy_intercept_errors off;", rendered)
+        self.assertIn(
+            b'if ($vm_maintenance_state != "") { return 418; }', rendered
+        )
+        self.assertIn(b"error_page 418 = @maintenance;", rendered)
+
     def test_render_vm_cli_keeps_mtls_and_uses_only_reverse_loopback(self):
         cli = [
             sys.executable,

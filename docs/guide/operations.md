@@ -2647,11 +2647,13 @@ curl --cacert "$office_ca" -fsS -D - "$public_origin/healthz"
 | 防爬入口 | 503 | `service_unavailable` | 無 |
 | 防爬入口維護模式的 API | 503 | `public_entry_maintenance` | 無 |
 | origin | 403 | `forbidden` | 無 |
-| origin | 502 | `bad_gateway` | 無 |
-| origin | 504 | `gateway_timeout` | 無 |
+| origin、VM | 502 | `bad_gateway` | 無 |
+| origin、VM | 504 | `gateway_timeout` | 無 |
 | VM 維護 API | 503 | `public_entry_maintenance` | 無 |
 
-防爬入口將本地的 500、502、503、504 統一回成 503。HTTP 速率與連線預算先於
+防爬入口將本地的 500、502、503、504 統一回成 503。VM 只在已宣告維護時
+顯示維護頁，並照原樣轉送 BFF 的 503。更新至具備此行為的版本時，依
+[部署 VM 入口](#deploy-office-edge-vm)重產 VM 代理設定。HTTP 速率與連線預算先於
 維護回應和防爬驗證，超額請求仍回 429。維護模式的網頁回 503 HTML，同樣套用
 安全標頭與 `no-store`。上述回應的 JSON 頂層只含
 `error`。防爬入口加上 `Content-Type: application/json`、`Cache-Control: no-store`、

@@ -730,7 +730,11 @@ class WebHTTPTests(unittest.TestCase):
             initial.headers["X-Search-Turn-Status"], "not_admitted"
         )
         self.upstream.error = UpstreamError(503)
-        self.assertEqual(self.turn().status_code, 503)
+        transient = self.turn()
+        self.assertEqual(transient.status_code, 503)
+        self.assertEqual(
+            "upstream_unavailable", transient.json()["error"]["code"]
+        )
         failed = self.client.get("/api/session", headers=self.headers)
         self.assertEqual(failed.status_code, 200)
         self.assertEqual(failed.json()["status"], "failed")

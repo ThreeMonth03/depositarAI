@@ -74,7 +74,7 @@ def loopback_forwarder(origin_port, *, listen_port=0):
 
 
 @contextmanager
-def tls_upstream(certs, *, status=None):
+def tls_upstream(certs, *, status=None, body=b""):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(certs / "server.crt", certs / "server.key")
     context.load_verify_locations(certs / "vm-ca.crt")
@@ -95,9 +95,11 @@ def tls_upstream(certs, *, status=None):
                     else:
                         response = (
                             f"HTTP/1.1 {status} Upstream\r\n"
-                            "Content-Length: 0\r\nConnection: close\r\n\r\n"
+                            f"Content-Length: {len(body)}\r\n"
+                            "Content-Type: application/json\r\n"
+                            "Connection: close\r\n\r\n"
                         )
-                        tls.sendall(response.encode("ascii"))
+                        tls.sendall(response.encode("ascii") + body)
 
     with LoopbackServer(("127.0.0.1", 0), StalledResponse) as server:
         worker = Thread(target=server.serve_forever)
@@ -339,6 +341,27 @@ class OfficeEdgeFixture:
                 assert_maintenance(
                     response, hsts=self.hsts, api=api, **expected
                 )
+        finally:
+            connection.close()
+
+    def assert_vm_turn_failure(self, port, status, code):
+        authority = urlsplit(self.public_origin).netloc
+        connection = TLSConnection(
+            "127.0.0.1",
+            port,
+            name=urlsplit(self.public_origin).hostname,
+            context=self._office_context(),
+            timeout=8,
+        )
+        try:
+            connection.request(
+                "POST", "/api/turn", headers={"Host": authority}
+            )
+            with connection.getresponse() as response:
+                assert response.status == status, response.status
+                assert_response_policy(response.headers, hsts=self.hsts)
+                assert response.getheader("X-DepositAR-Maintenance") is None
+                assert json.load(response) == {"error": {"code": code}}
         finally:
             connection.close()
 
