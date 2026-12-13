@@ -8,6 +8,109 @@
 文件描述來源提供的操作；GitHub `main` 不代表正在服務的版本。確認網站能力時，
 須核對實際 release 與所綁定的 catalog；候選程式、資料或測試完成，都不會自動切換線上服務。
 
+## k3s 測試站的離線準備
+
+#710 的試運行依賴 k3s 就緒與 #683 在測試站通過驗收。這之前可以讀取
+Compose 規劃、產出 Helm manifests，並以 fixtures 核對。辦公室入口繼續轉送
+Docker。實機並行、還原驗收與入口切換另行安排，避開每日 **20:05–20:45 UTC**
+的 refresh 時段。
+
+### Helm 與隔離資源
+
+`deploy/k3s/chart` 使用 `depositarai-shadow` namespace。Web、API 與推論
+使用 Deployment。OpenSearch 與建索引用的 CPU embedding 在同一個 Pod。
+入口保留 public-edge、Anubis、APISIX、web-nginx，以及各自保留狀態的額度與
+session Redis。StatefulSet 會保留本地 claims；管理者仍須設定 PV 保留策略，
+並確保 Docker 和 k3s 的實體儲存、寫入權責與備份分開。辦公室入口與既有
+heartbeat 在 chart 之外，由各自的管理者維護。候選 catalog staging、
+vector build 與 refresh 的 Kubernetes 執行流程屬於後續驗收。
+
+使用以下程序準備私人輸入：
+
+- 以獨立的本機 PVC 提供 model cache（`api`、`embedding`、`reranker` 三個
+  子目錄）、catalog bundle 及 OpenSearch 字典。以單一封存記錄對應目前的
+  catalog bundle、manifest、embedding digest、唯讀查詢 binding 與映像
+  digest。內建映像使用 Compose 釘選的 digest。產品建置映像以核可的 digest
+  匯入容器執行環境，所有 Pod 只使用本機映像。資料與 GPU 的節點 label
+  指向同一個具有 model cache PVC 的節點。第一次啟動前，依 StatefulSet
+  名稱與 claim template 名稱預備並還原各資料 claim，確認 PV 可保留。
+- 以 ConfigMap 提供 OpenSearch 設定、唯讀 query binding、eligibility 與
+  站台公告。以個別的 Secret 提供查詢憑證、TLS、session 和入口憑證。
+  選定同一個執行 UID 與 GID，確認備妥的狀態與快取可由該身分存取。
+  用 `workloads.yaml` 核對各物件需提供的檔名與唯讀掛載。
+- 以 `search.operations.deployment.k3s_assets.render` 讀取經驗證的獨立
+  native entry profile，並帶入叢集 DNS Service 位址及內部網段。該函式產出
+  entry、gateway、sessions 三組 ConfigMap 的 data，沿用現有入口的
+  mTLS、挑戰、額度與退款設定。入口 profile 的 trusted proxy 範圍需對應
+  受限的 Traefik 來源。以獨立的 entry mode ConfigMap 提供模式檔。
+  啟用 mode policy 時，該 ConfigMap 的 `open` key 對應既有模式檔，
+  缺少 key 時進入維護模式。以私有方式保存設定與憑證。
+- 先保留 `route.enabled=false`。開啟隔離入口前，確認 Traefik 的
+  `migration` entrypoint 只供驗收端使用，TLS Secret 綁定
+  `depositarai.test`，網路政策只允許指定 Traefik 到 public-edge。
+  驗證服務 DNS、Pod 流量限制、憑證與身分標頭，並保留既有 office upstream。
+  以實際 Pod 資訊核對裝置外掛分配的 GPU UUID，再驗證模型暖機與私有入口。
+
+### 在複製或停機前執行預檢
+
+在本機儲存節點，以受限目錄保存兩分鐘內的容量、配額與資源清單。每次資料
+複製、GPU 交接、停機或路由變更前，於相同的維運鎖與資源保留條件下重新
+盤點並執行。非零退出即中止該次操作，維持目前的路由與服務。
+
+```sh
+python3 -m search.operations.deployment.k3s_preflight   "$K3S_EVIDENCE" --private-refusal "$K3S_REFUSAL"
+```
+
+- 輸入是 mode 0600 JSON，證據與拒絕報告的父目錄使用 mode 0700。報告檔名
+  每次使用新名稱。標準輸出只有固定狀態、代碼及容量數字；受限的拒絕報告
+  列出相關的 workload、team、裝置與實際掛載來源。
+- 頂層 `version` 為 1。`gpus` 列出外掛在核可節點上可能分配的全部 GPU
+  UUID，`roots` 列出受保護的實體掛載根目錄，包含 model cache、候選資料及
+  寫入狀態。盤點時先解析 PVC、Docker volume、bind mount 與 host mount
+  的別名至同一實體來源。唯讀與 CPU-only 掛載仍要盤點。
+- `inventory` 需要 `kubernetes`、`docker`、`host` 三份觀測，每份含
+  `observed_at`（UTC epoch 秒）、`complete` 與 `workloads`。每個 workload
+  包含穩定的 `id`、名稱 `workload`、`team`、`gpu_uuids`、`mounts`。
+  清查所有 namespace 的現有及待分配 Pod、相關 PV/PVC 與實際裝置分配，
+  所有相關 Docker daemon 與容器，以及宿主行程、裝置持有者與 mount
+  namespaces。只有查完權限與覆蓋範圍後，才可將一份清單標成完整；
+  空清單表示已確認沒有持有者。GPU 或掛載範圍相交即拒絕。
+- `cache` 需要目標 `root` 的 `device` 和 `inode`（stat 的裝置號
+  及 inode 號）、`writer_uid`、`writer_gid`、其他位置保留的
+  `other_bytes`、`copies` 及 `quota`。每種新增副本的 `copies`
+  項目含 `bytes`、`inodes`、`count`。含同時存在的已發布、部分寫入、
+  轉存、備援及待回復副本，並估入磁碟區塊與目錄配置。CLI 會讀取本機
+  目標目前的用量、可用磁碟及可用 inode。
+- `quota` 需要 `observed_at` 和 `user`、`group`、`project` 三組
+  配額觀測。各組的 `bytes`、`inodes` 分別提供 `used`、`soft`、
+  `hard`；確認無限制才以 null 表示該上限。用實際檔案系統的 read-only
+  quota 查詢取得寫入身分及目標 project 的用量和上限，統一換算為 bytes
+  與 inode 數。拒絕超過 64 GiB 的快取峰值，也拒絕超過 95% 的維運上限。
+  超過 80% 時會告警。實際可用磁碟至少保留 1 GiB。
+- 這項預檢是讀取當下的資料。鎖定 catalog、模型搬移與入口操作，並確認其他管理者
+  同步保留目標資源。預檢通過後才可以依核可流程複製。清單不完整、過期、
+  掛載身分改變或有效配額未知時，維持拒絕。
+
+### 需要管理者的步驟
+
+1. 主機管理者核可並配置 k3s 版本與離線元件，確認 cgroup v2、systemd、
+   核心及 namespace 設定。若評估 rootless，先驗證 user unit 的 cgroup
+   delegation、subuid/subgid、硬體存取與入站轉送限制。
+2. 主機與叢集管理者配置 NVIDIA runtime、RuntimeClass 和 device plugin。
+   保留候選使用的整張 GPU，驗證實際分配和 Docker 共存的硬體隔離。
+3. 儲存管理者配置本地磁碟、配額、節點 affinity 與 PV 保留策略。為模型、
+   現役與待命 catalog、Redis、挑戰資料、收據和瀏覽器暫存保留空間。
+   在隔離磁碟或 claims 演練備份還原，核對 catalog、模型 digest、Redis AOF
+   與挑戰狀態，並保留私人驗收紀錄。
+4. 網路、PKI 與叢集管理者配置防火牆與專用監聽埠、Traefik、來源驗證及
+   憑證。驗證測試入口與 office upstream 獨立，限制 Anubis 原始日誌存取，
+   並確認私有與辦公室 heartbeat 的設定與驗收權責。
+5. 叢集管理者建立專用 namespace、Pod 安全限制、命名空間 RBAC、叢集
+   inventory 的唯讀權限和本機映像來源。核對網路政策會生效，並維護私有
+   的元件來源及 digest 清單。
+6. 協調者在 #683 通過後批准實機並行、writer 與 GPU 交接、測試與回復時段。
+   辦公室入口管理者執行後續核准的正向及反向切換；Docker 退役由維護者另行核准。
+
 ## 先準備主機與設定
 
 - 準備 Docker、Compose 及 NVIDIA container runtime，操作帳號須能使用 Docker。
