@@ -376,6 +376,7 @@ class HeartbeatDeliveryTests(HeartbeatFixtures):
             timeout=10,
         )
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(cert, key)
         self.sink = self.start_server(context)
         self.url = f"https://127.0.0.1:{self.sink.server_port}/{HOST_ID}"

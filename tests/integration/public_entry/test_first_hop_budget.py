@@ -57,11 +57,14 @@ class SearchFixture(BaseHTTPRequestHandler):
         self.reply({"query": query["query"], "version": 1})
 
     def reply(self, result, *, request_id=UPSTREAM_REQUEST_ID):
+        header_value = request_id.replace("\r", "").replace("\n", "")
+        if header_value != request_id:
+            raise ValueError("invalid fixture request ID header")
         body = json.dumps(result).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("X-Request-ID", request_id)
+        self.send_header("X-Request-ID", header_value)
         self.end_headers()
         self.wfile.write(body)
 
