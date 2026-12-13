@@ -23,7 +23,11 @@ from . import policy
 from search.catalog import formats, regions
 from search.catalog.spatial import catalog_extent
 from search.catalog import resources as resource_contract
-from search.catalog.policy import InferredLanguage, inferred_region_text
+from search.catalog.policy import (
+    InferredLanguage,
+    derived_coverage,
+    inferred_region_text,
+)
 
 
 _BIDI_CODEPOINTS = frozenset(
@@ -660,7 +664,13 @@ def normalize_package(
     ):
         corpus["inferred_regions"] = inferred_regions
     _add_extent(package, corpus, counters)
+    _add_derived_coverage(corpus)
     return dataset_id, dataset_url, corpus
+
+
+def _add_derived_coverage(corpus):
+    if period := derived_coverage(corpus):
+        corpus["derived_coverage"] = period
 
 
 def _add_extent(package, corpus, counters):

@@ -1050,6 +1050,65 @@ class CatalogBundleTests(unittest.TestCase):
         with self.assertRaises(BundleError):
             file_years([None], "2025-06-01")
 
+    def test_derived_coverage_records_precision_without_driving_time_filters(
+        self,
+    ):
+        package = _dataset()
+        package.update(
+            start_time=None,
+            end_time=None,
+            title="River measurements (2019–2021)",
+            notes="觀測期間：2019年5月1日至2021年6月。",
+            metadata_modified="2022-07-01",
+        )
+        info = builder.build_bundle(self.write_jsonl([package]), self.output)
+        bundle = CatalogBundle.load(
+            info["bundle_path"],
+            expected_manifest_sha256=info["manifest_sha256"],
+        )
+        metadata = bundle.condition_metadata[UUID_1]
+        self.assertEqual(
+            {
+                "start": "2019-05-01",
+                "end": "2021-06",
+                "source": "description",
+                "start_precision": "day",
+                "end_precision": "month",
+            },
+            metadata["derived_coverage"],
+        )
+        self.assertIsNone(metadata["temporal"]["start"])
+        self.assertEqual("absent", project(metadata)["time_status"])
+
+        package["notes"] = "Released in 2022."
+        _, _, corpus = normalize.normalize_package(package, {})
+        self.assertEqual(
+            {
+                "start": "2019",
+                "end": "2021",
+                "source": "title",
+                "start_precision": "year",
+                "end_precision": "year",
+            },
+            corpus["derived_coverage"],
+        )
+
+        for change in (
+            {"start_time": "2019"},
+            {"title": "2019–2021 and 2022 river measurements"},
+            {"notes": "Observation period: 2020–2022."},
+            {
+                "title": "River measurements (2019-05 to 2021-06)",
+                "notes": "Observation period: 2019-04 to 2021-06.",
+            },
+            {"notes": "觀測期間：2019年2月30日至2021年6月。"},
+        ):
+            with self.subTest(change=change):
+                _, _, corpus = normalize.normalize_package(
+                    {**package, **change}, {}
+                )
+                self.assertNotIn("derived_coverage", corpus)
+
     def test_title_roc_period_stands_in_only_for_absent_coverage(self):
         packages = []
         for number, (start, end) in enumerate(

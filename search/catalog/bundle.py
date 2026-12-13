@@ -45,6 +45,7 @@ from .policy import (
     _BIDI_CONTROLS,
     catalog_label,
     effective_languages,
+    derived_coverage,
     inferred_region_text,
 )
 
@@ -887,7 +888,13 @@ def _validate_source_and_corpus(
         or source.get("type") != "dataset"
         or not isinstance(corpus, Mapping)
         or set(corpus)
-        - {"inferred_language", "inferred_regions", "extent", "spatial_issues"}
+        - {
+            "inferred_language",
+            "inferred_regions",
+            "extent",
+            "spatial_issues",
+            "derived_coverage",
+        }
         != _CORPUS_KEYS
         or not _exact_int(corpus.get("schema_version"), minimum=2, maximum=2)
         or corpus.get("visibility") != "public"
@@ -1064,6 +1071,16 @@ def _validate_extent(source, corpus, verify_membership):
     raise BundleError("catalog extent disagrees with the sealed source")
 
 
+def _validate_derived_coverage(corpus):
+    if "derived_coverage" not in corpus:
+        return
+    period = corpus["derived_coverage"]
+    if not isinstance(period, dict) or not _exact_json_equal(
+        period, derived_coverage(corpus)
+    ):
+        raise BundleError("catalog derived coverage disagrees with metadata")
+
+
 def _bound_row(
     source_line: bytes,
     corpus_line: bytes,
@@ -1081,6 +1098,7 @@ def _bound_row(
     _validate_dataset_identity(source_id, corpus, document)
     _validate_region_projection(corpus, document)
     _validate_extent(source, corpus, verify_membership)
+    _validate_derived_coverage(corpus)
     enrichment, contexts = _validated_enrichment(context_row, document)
     _validate_context_resources(
         document["url"], contexts, corpus, source_resources
@@ -1388,6 +1406,15 @@ def _condition_entry(
                 else {}
             ),
             "spatial_issues": tuple(corpus.get("spatial_issues", ())),
+            **(
+                {
+                    "derived_coverage": MappingProxyType(
+                        corpus["derived_coverage"]
+                    )
+                }
+                if "derived_coverage" in corpus
+                else {}
+            ),
             "resource_formats": tuple(corpus["resource_formats"]),
             "publisher": _condition_publisher(source, publisher),
             "data_type": _condition_labels(corpus, source, "data_type"),
