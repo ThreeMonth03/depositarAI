@@ -75,6 +75,7 @@ EXPECTED_BUILDER_SOURCES = {
     "search/__init__.py",
     "search/catalog/__init__.py",
     "search/catalog/policy.py",
+    "search/catalog/formats.py",
     "search/catalog/resources.py",
     "search/catalog/build/__init__.py",
     "search/catalog/build/__main__.py",
@@ -908,6 +909,58 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertFalse(projected["formats_complete"])
         self.assertTrue(projected["format_ZIP"] and projected["format_SHP"])
         self.assertEqual(projected["schema"], index_filters.VERSION)
+
+    def test_format_labels_and_conflicts_leave_embedding_text_as_declared(
+        self,
+    ):
+        package = _dataset()
+        package["resources"] = [
+            {
+                "id": "a",
+                "format": "image/jpeg",
+                "url": "https://example.test/image.jpg",
+            },
+            {
+                "id": "b",
+                "format": "TIFF",
+                "mimetype": "application/pdf",
+                "url": "https://example.test/paper.pdf",
+            },
+            {"id": "c", "url": "https://example.test/table.csv"},
+            {
+                "id": "d",
+                "format": "SHP",
+                "mimetype": "application/zip",
+                "url": "https://example.test/shape.zip",
+            },
+            {
+                "id": "e",
+                "format": "GeoTIFF",
+                "url": "https://example.test/uncorroborated.pdf",
+            },
+        ]
+        source = self.write_jsonl([package])
+        result = builder.build_bundle(source, self.output)
+        bundle = CatalogBundle.load(
+            Path(result["bundle_path"]),
+            expected_manifest_sha256=result["manifest_sha256"],
+        )
+        doc = bundle.documents[0]
+        self.assertEqual(
+            ("CSV", "GEOTIFF", "JPEG", "PDF", "SHP"), doc["resource_formats"]
+        )
+        self.assertIn("image/jpeg", doc["content"])
+        self.assertIn("GeoTIFF", doc["content"])
+        metadata = bundle.condition_metadata[UUID_1]
+        evidence = metadata["resource_evidence"]
+        self.assertEqual("TIFF", evidence[1]["declared"])
+        self.assertTrue(evidence[1]["conflict"])
+        self.assertNotIn("conflict", evidence[3])
+        self.assertNotIn("conflict", evidence[4])
+        self.assertTrue(project(metadata)["format_TIFF"])
+        projected = project({**metadata, "resource_evidence": evidence[:4]})
+        self.assertTrue(projected["format_PDF"])
+        self.assertFalse(projected["format_TIFF"])
 
     def test_file_years_come_only_from_resource_names(self):
         package = _dataset()

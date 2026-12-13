@@ -13,7 +13,7 @@ from functools import partial
 import re
 from typing import Literal, get_args
 
-from search.catalog.formats import EXTENSION_FORMATS
+from search.catalog.formats import canonical_format, extension_format
 from search.catalog.policy import CATALOG_FIELDS
 from search.planning.predicates import (
     FORMATS as INDEX_FORMATS,
@@ -24,7 +24,6 @@ from search.planning.predicates import (
     _catalog_state,
     _checked_group,
     _comparison,
-    _extension_format,
     _extension_terms,
     _format_terms,
     _group_filters,
@@ -111,11 +110,7 @@ _ADDED = frozenset(ADDED_FORMATS)
 
 def _declared_format(value):
     token = value.strip().upper().removeprefix(".")
-    return (
-        MEDIA_TYPE_FORMATS.get(token)
-        or FORMAT_SPELLINGS.get(token)
-        or EXTENSION_FORMATS.get(token.lower(), token)
-    )
+    return canonical_format(value) or token
 
 
 MAX_BOX_DEGREES = 10
@@ -199,8 +194,10 @@ def supplemental_formats(document):
         value
         for entry in evidence
         for value in (
-            _declared_format(entry["declared"]),
-            _extension_format(entry["extensions"]),
+            None
+            if entry.get("conflict")
+            else _declared_format(entry["declared"]),
+            extension_format(entry["extensions"]),
         )
     )
 

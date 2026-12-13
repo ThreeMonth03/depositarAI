@@ -15,9 +15,10 @@ from typing import Literal, get_args
 
 from search.catalog.formats import (
     EVIDENCE_SOURCES,
-    EXTENSION_FORMATS,
     LINK_KINDS,
     MAX_EXTENSION_PARTS,
+    canonical_format,
+    extension_format,
     literal_extension,
 )
 
@@ -35,7 +36,6 @@ TEXT_FORMATS: tuple[TextFormatName, ...] = get_args(TextFormatName)
 FORMATS: tuple[FormatName, ...] = get_args(FormatName)
 MAX_CATALOG_VALUES = 4
 MIN_DAY, MAX_DAY = date.min.toordinal(), date.max.toordinal()
-_FORMAT_ALIASES = {"JPG": "JPEG", "SHAPEFILE": "SHP", "TIF": "TIFF"}
 _FORMAT_TOKEN = re.compile(r"[A-Z][A-Z0-9]{0,11}")
 # Declared values that name a link or nothing, not one concrete file format.
 _UNRESOLVED_FORMATS = frozenset(
@@ -44,22 +44,21 @@ _UNRESOLVED_FORMATS = frozenset(
         *("LINK", "OTHER", "TEXT", "URL"),
     }
 )
-# A compressed pair (csv.gz) names neither format alone, like a declared
-# CSV.GZ; an archive container (shp.zip) is that archive.
-_STREAM_COMPRESSION = frozenset({"br", "bz2", "gz", "lz", "lzma", "xz", "z"})
 
 
 def _declared(value):
     """Map one CKAN-declared format to (allowed name or None, proves format).
 
     A declaration proves its resource's format only when it is one clear
-    token. Lists, MIME types, compressed pairs (CSV.GZ) and link markers stay
+    token or a whitelisted alias. Lists, compressed pairs and link markers stay
     unresolved, so they cannot prove that an allowed format is absent.
     """
     if not isinstance(value, str):
         raise ValueError("declared format must be text")
     token = value.strip().upper().removeprefix(".")
-    token = _FORMAT_ALIASES.get(token, token)
+    token = canonical_format(value) or token
+    if token == "GEOTIFF":
+        token = "TIFF"
     if token in FORMATS:
         return token, True
     proves = bool(_FORMAT_TOKEN.fullmatch(token)) and (
@@ -221,7 +220,11 @@ def _years_outside_coverage(result, years):
 
 def _checked_evidence(value):
     """Validate one resource's per-source evidence from a bundle or capture."""
-    if not isinstance(value, Mapping) or set(value) != set(EVIDENCE_SOURCES):
+    if (
+        not isinstance(value, Mapping)
+        or set(value) - {"conflict"} != set(EVIDENCE_SOURCES)
+        or ("conflict" in value and value["conflict"] is not True)
+    ):
         raise ValueError("resource evidence shape")
     extensions, link = value["extensions"], value["link"]
     if not isinstance(value["declared"], str) or (
@@ -261,24 +264,16 @@ def _resource_evidence(document):
     ]
 
 
-def _extension_format(values):
-    """The format one resource's literal extensions name, or None."""
-    if not values:
-        return None
-    inner = values[1].split(".")[0] if len(values) > 1 else None
-    if values[0] in _STREAM_COMPRESSION and inner in EXTENSION_FORMATS:
-        return None
-    return EXTENSION_FORMATS.get(values[0])
-
-
 def _resource_formats(entry):
     """Formats one resource shows by any source, and whether it is resolved.
 
-    Sources are combined, never ranked: a declared SHP in a .zip file is
-    both. A recognized web page resolves its resource without a file format.
+    A corroborated conflict removes the declaration as positive evidence.
+    Container and content evidence remain independent.
     """
     name, proves = _declared(entry["declared"])
-    extension = _extension_format(entry["extensions"])
+    extension = extension_format(entry["extensions"])
+    if entry.get("conflict"):
+        name = None
     names = {name, extension, entry["content"]} - {None}
     resolved = (
         proves
