@@ -202,3 +202,67 @@ test("website ingress rejects the direct BFF diagnostics route", async ({
   expect(response.status()).toBe(404);
   expect(await response.text()).not.toMatch(/revision|token/);
 });
+
+test("social preview metadata and image are available without JavaScript", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({
+    baseURL,
+    javaScriptEnabled: false,
+  });
+  try {
+    const page = await context.newPage();
+    const requested: string[] = [];
+    page.on("request", (request) => requested.push(request.url()));
+    const response = await page.goto("/");
+    expect(response?.status()).toBe(200);
+    const metadata = {
+      "og:title": "depositar AI",
+      "og:description": "從一句話開始，透過搜尋與追問探索資料集。",
+      "og:locale": "zh_TW",
+      "og:locale:alternate": "en_US",
+      "og:type": "website",
+      "og:image:width": "1200",
+      "og:image:height": "630",
+    };
+    for (const [property, value] of Object.entries(metadata)) {
+      await expect(
+        page.locator(`meta[property="${property}"]`),
+      ).toHaveAttribute("content", value);
+    }
+    await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute(
+      "content",
+      "summary_large_image",
+    );
+    const imageURL = new URL(
+      (await page
+        .locator('meta[property="og:image"]')
+        .getAttribute("content"))!,
+    );
+    expect(imageURL.protocol).toBe("https:");
+    expect(imageURL.host).toBe(new URL(baseURL!).host);
+    expect(imageURL.pathname).toBe("/social-preview.png");
+    expect(requested.some((url) => url.endsWith(imageURL.pathname))).toBe(
+      false,
+    );
+    const image = await page.request.get(imageURL.pathname);
+    expect(image.status()).toBe(200);
+    expect(image.headers()["content-type"]).toBe("image/png");
+    const png = await image.body();
+    expect(png.readUInt32BE(16)).toBe(1200);
+    expect(png.readUInt32BE(20)).toBe(630);
+  } finally {
+    await context.close();
+  }
+});
+
+test("an unknown page returns a 404 with a way back home", async ({ page }) => {
+  const response = await page.goto("/missing-page");
+  expect(response?.status()).toBe(404);
+  expectSecurityHeaders(response!.headers());
+  await expect(page.getByRole("heading")).toHaveText("找不到頁面");
+  await expect(
+    page.getByRole("link", { name: "Back to depositar AI" }),
+  ).toHaveAttribute("href", "/");
+});

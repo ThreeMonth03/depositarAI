@@ -23,6 +23,12 @@ class SearchImageHardeningTests(unittest.TestCase):
                 "!web/index.html",
                 "!web/tsconfig.json",
                 "!web/vite.config.ts",
+                "!web/public/",
+                "!web/public/robots.txt",
+                "!web/public/404.html",
+                "!web/public/social-preview.png",
+                "!web/public/.well-known/",
+                "!web/public/.well-known/security.txt",
                 "!web/src/",
                 "!web/src/*.ts",
                 "!web/src/*.tsx",
@@ -69,6 +75,21 @@ class SearchImageHardeningTests(unittest.TestCase):
                     if pattern.startswith("!") and pattern.endswith("/")
                 }
                 self.assertEqual(allowed | directory_resets, lines)
+
+    def test_nginx_discovery_files_use_exact_static_locations(self) -> None:
+        config = ROOT / "deploy/config/web-nginx"
+        locations = (config / "website-static.conf").read_text()
+        audit = (config / "http.conf").read_text()
+        for path in ("/robots.txt", "/.well-known/security.txt"):
+            with self.subTest(path=path):
+                block = locations.split(f"location = {path} {{", 1)[1]
+                block = block.split("\n}", 1)[0]
+                self.assertIn("^(GET|HEAD)$", block)
+                self.assertIn("default_type text/plain;", block)
+                self.assertIn("charset utf-8;", block)
+                self.assertIn("try_files $uri =404;", block)
+                self.assertIn(f"    {path} static;", audit)
+                self.assertTrue((ROOT / "web/public" / path[1:]).is_file())
 
     def test_opensearch_keystore_is_baked_for_read_only_runtime(self) -> None:
         dockerfile = (ROOT / "deploy/docker/opensearch/Dockerfile").read_text(

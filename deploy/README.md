@@ -55,3 +55,19 @@ JSON 附在各掃描工作，同一份結果也透過 SARIF 上傳 GitHub Code S
 [例外清單](../scripts/ci/container-allowlist.json) 逐一列出映像、套件類型、已安裝版本
 及公告 ID。每組共用一項理由和 UTC 到期日期，例外於該日期結束時失效。
 升級後請移除已解決的例外，並檢查新的固定 digest。
+
+## 公開網站的中繼資料
+
+公開入口把設定的 HTTPS authority 傳給 nginx。nginx 在服務首頁與
+`/.well-known/security.txt` 時，用該 authority 取代來源檔內的
+`depositarai.test`，讓 Open Graph 圖片網址及 security.txt 的 Canonical
+與公開網址一致。更新安全聯絡資料時，也請檢查 `Expires` 日期。
+
+公開入口直接把 `/robots.txt`、`/.well-known/security.txt` 與
+`/social-preview.png` 交給網站 gateway。Anubis v1.28.1 與 v1.29.0 的
+`SERVE_ROBOTS_TXT` 預設關閉，這三條路由也不執行 Anubis 驗證。請隨網站
+映像更新重新產生公開入口路由。
+
+若品牌圖示或名稱變更，安裝 librsvg 的 `rsvg-convert` 和 DejaVu Sans，
+從 repository 根目錄執行 `python3 scripts/generate_social_preview.py`，
+再提交重新產生的 `web/public/social-preview.png`。

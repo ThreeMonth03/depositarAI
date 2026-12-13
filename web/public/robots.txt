@@ -1,0 +1,17 @@
+User-agent: *
+Allow: /$
+Allow: /help$
+Allow: /privacy$
+Disallow: /api$
+Disallow: /api/
+Disallow: /verify
+Disallow: /.within.website/
+Disallow: /healthz
+Disallow: /_
+
+User-agent: GPTBot
+User-agent: CCBot
+User-agent: Google-Extended
+User-agent: ClaudeBot
+User-agent: Bytespider
+Disallow: /
