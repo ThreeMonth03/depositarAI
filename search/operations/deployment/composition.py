@@ -17,6 +17,7 @@ import re
 
 from search import eligibility
 from search.operations import model_mount
+from search.transport.concurrency import CONCURRENCY_FIELD
 from search.operations.config import (
     GPU_UUID,
     GPUConfig,
@@ -375,7 +376,9 @@ def _inference(config, source_revision, uid, gid, *, inference_source_sha256):
                 "OLLAMA_HOST": "0.0.0.0:11434",
                 "OLLAMA_MODELS": "/models",
                 "OLLAMA_NO_CLOUD": "1",
-                "OLLAMA_NUM_PARALLEL": "1",
+                "OLLAMA_NUM_PARALLEL": str(
+                    config.ai_concurrency.ollama_parallel(name)
+                ),
                 "OLLAMA_MAX_LOADED_MODELS": "1",
                 "OLLAMA_MAX_QUEUE": "1",
                 "OLLAMA_KEEP_ALIVE": "-1",
@@ -748,6 +751,7 @@ def render_composition(
                 "SEARCH_API_RERANK_CANDIDATES": "20",
                 "NVIDIA_VISIBLE_DEVICES": "void",
                 **embedding.api_environment(embedding_manifest),
+                **config.ai_concurrency.api_environment(),
             },
             "volumes": [
                 _mount(catalog_plan["bundle_path"], bundle_target),
@@ -829,6 +833,8 @@ def render_composition(
             },
         ),
     }
+    if concurrency := config.ai_concurrency.plan():
+        release["x-depositar-plan"][CONCURRENCY_FIELD] = concurrency
     if shared_sessions:
         web = services["web"]
         web["networks"]["sessions"] = {}

@@ -164,6 +164,23 @@ class InteractionEvent:
         }
 
 
+@dataclass(frozen=True)
+class ModelExchangeEvent:
+    request_id: str
+    role: str
+    queue_ms: float
+    service_ms: float
+
+    def fields(self, _keep_raw: bool):
+        return {
+            "event": "model_exchange",
+            "request_id": self.request_id,
+            "role": self.role,
+            "queue_ms": self.queue_ms,
+            "service_ms": self.service_ms,
+        }
+
+
 @contextmanager
 def observe_turn(
     sink,
@@ -205,7 +222,7 @@ class AppEventSink:
         self.dropped = 0
         self.write_failures = 0
 
-    def submit(self, event: TurnEvent | InteractionEvent):
+    def submit(self, event: TurnEvent | InteractionEvent | ModelExchangeEvent):
         try:
             self.queue.put_nowait((time.time(), event))
         except (Full, ShutDown):

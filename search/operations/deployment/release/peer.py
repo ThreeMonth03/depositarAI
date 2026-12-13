@@ -24,6 +24,7 @@ import hashlib
 import os
 import re
 
+from search.transport.concurrency import AIConcurrency, CONCURRENCY_FIELD
 from search.operations.catalog import client_lease, execution, query
 from search.operations.deployment import composition
 from search.operations.deployment.gateway import bindings
@@ -488,6 +489,19 @@ def _inspect(docker, image_id, config_sha256=None):
     return image
 
 
+def _preserve_peer_concurrency(compose, sealed):
+    plan = compose["x-depositar-plan"]
+    concurrency = AIConcurrency.parse(plan.pop(CONCURRENCY_FIELD, {}))
+    sealed_plan = sealed["x-depositar-plan"]
+    previous = AIConcurrency.parse(sealed_plan.get(CONCURRENCY_FIELD, {}))
+    env = compose["services"]["conversation-api"]["environment"]
+    for name in concurrency.api_environment():
+        env.pop(name)
+    env.update(previous.api_environment())
+    if CONCURRENCY_FIELD in sealed_plan:
+        plan[CONCURRENCY_FIELD] = previous.plan()
+
+
 def _require_profile(config, peer, plans, authority, complete):
     """A's sealed compose files must be what B's renderer makes for A.
 
@@ -498,6 +512,7 @@ def _require_profile(config, peer, plans, authority, complete):
     compose = copy.deepcopy(plans["release"])
     release_runtime.preserve_legacy_embedding(compose, peer.compose)
     plan = compose["x-depositar-plan"]
+    _preserve_peer_concurrency(compose, peer.compose)
     # Preserve the sealed layout of releases created before the notice mount.
     if "site_notice" not in peer.compose["x-depositar-plan"] and plan.pop(
         "site_notice", False

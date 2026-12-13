@@ -11,8 +11,6 @@ import time
 from typing import Callable
 
 
-# Turns one API process runs at once. The GPU models are the bottleneck, so
-# raise this only after measuring the host at the new concurrency.
 SEARCH_SLOTS = 1
 # Turns that may wait for a slot, at most one per client.
 SEARCH_WAITING = 4
@@ -99,7 +97,8 @@ class FairQueue:
     keep the slot. A network key, when given, holds at most one waiting
     place for all its clients, so the line also alternates between source
     networks: many identities from one network still wait in one place.
-    A priority claim (readiness) waits ahead of every client, one at a time.
+    A priority claim (readiness) gets the next slot, alternating with
+    waiting clients under sustained contention.
     With a private reserve, public traffic can fill only the unreserved
     waiting places. When both queues have waiters, start with the oldest
     public claim and alternate between queues in each queue's arrival order.
@@ -125,6 +124,7 @@ class FairQueue:
         self._line, self._private, self._first = [], [], []
         self.private_reserve = private_reserve
         self._private_next = False
+        self._priority_next = True
         self._clients = set()
         # Each network key's one waiting turn; a handed-off turn is done.
         self._networks = {}
@@ -229,15 +229,23 @@ class FairQueue:
 
     def _release(self):
         self.used -= 1
-        if self._handoff(self._first):
+        if self._priority_next and self._handoff(self._first):
+            self._priority_next = False
             return
+        if self._handoff_regular():
+            self._priority_next = True
+        elif self._handoff(self._first):
+            self._priority_next = False
+
+    def _handoff_regular(self):
         if self._private_next and self._handoff(self._private):
             self._private_next = False
-        elif self._handoff(self._line):
+            return True
+        if self._handoff(self._line):
             self._private_next = any(not turn.done() for turn in self._private)
-        else:
-            self._private_next = False
-            self._handoff(self._private)
+            return True
+        self._private_next = False
+        return self._handoff(self._private)
 
     def _handoff(self, line):
         while line:

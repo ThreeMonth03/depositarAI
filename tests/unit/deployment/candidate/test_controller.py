@@ -218,7 +218,10 @@ class SharedBackendTests(unittest.TestCase):
         self.production = self.root / "production-source"
         self.source = self.root / "candidate-source"
         for source in (self.production, self.source):
-            for relative in request_policy.SOURCE_FILES:
+            for relative in (
+                *request_policy.SOURCE_FILES,
+                request_policy.MODEL_SLOT_SOURCE,
+            ):
                 target = source / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / relative, target)

@@ -1696,6 +1696,52 @@ release，再切換 gateway（網站只在交換 gateway 時中斷，摘要記�
 可安裝成每日一次的 systemd user timer；安裝、驗證排程、最長延遲、停用與故障處理見
 [資料新鮮度與撤下](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md#每日更新-catalog)。
 
+## AI 搜尋併發
+
+私有產品 JSON 可加入 `ai_concurrency`。省略整個區塊或個別欄位時，採用下表的
+預設值。前兩階段都可用同一份產品設定產生的 release 與 inference 計畫。
+
+| `ai_concurrency` 欄位 | 預設 | 允許值與作用 |
+| --- | --- | --- |
+| `max_inflight_turns` | 1 | 1–4。單一 API worker 可同時處理的 AI 搜尋輪次，由 `SEARCH_API_TURN_SLOTS` 傳入。 |
+| `scope_slots` | 1 | 1–2。範圍判定的 API 槽數，由 `SEARCH_API_SCOPE_SLOTS` 傳入。 |
+| `answer_slots` | 1 | 1–2。規劃、重試、翻譯與摘要共用的 API 槽數，由 `SEARCH_API_ANSWER_SLOTS` 傳入。 |
+| `scope_ollama_parallel` | 1 | 1–2。scope 容器的 `OLLAMA_NUM_PARALLEL`。 |
+| `answer_ollama_parallel` | 1 | 1–2。answer 容器的 `OLLAMA_NUM_PARALLEL`。 |
+
+每個模型的 API 槽數須小於或等於對應的 Ollama 平行度。重排與 CPU embedding 各有
+固定一個模型槽。單一網路最多可等待一輪，全域最多四輪，其中一個等待位保留給私有請求。
+同一客戶端同時只能有一輪執行或等待。入口等待最多 30 秒，計入輪次的 120 秒總期限。
+可降級的忙碌請求依既有規則走純搜尋，純搜尋全域最多同時執行兩輪，公開請求最多佔一輪。
+其餘忙碌請求回 429 與 `Retry-After`。入口與 session 的配額沿用既有政策。
+BFF 最多並行送出 10 筆上游輪次，足以容納四個執行位與四個等待位，API 保持單 worker
+及 16 條 HTTP 併發上限。摘要保持一輪一次並使用既有短等待隊列。
+
+模型每次交換各自取槽。競爭時，來源網路輪轉，網路內依到達順序，私有請求也有服務機會。
+Readiness 成功快取維持 30 秒，並行檢查共用一次後端探測，後端期限 25 秒。
+單輪設定沿用原本的入場優先位。開啟多輪後 readiness 有獨立請求位，等候共用的
+embedding 槽最多四秒。連續探測會與已等待的請求交替。
+提高任一 API 併發值後，API 事件紀錄會以 `model_exchange` 分別記下模型槽的
+`queue_ms` 與 `service_ms`。用 `request_id` 對應既有輪次事件的端到端時間。
+
+取消時會移除等待者。API 槽數均使用預設值時，交換逾時即釋放模型槽，下一輪仍可
+入場，並可能在 Ollama 內等待。提高任一 API 併發值後，已送出的交換會保留模型槽，
+最多多讀五秒以取得終止回覆。重排會發出取消訊號並繼續讀取回覆；Ollama 使用非串流
+回覆確認完成。
+
+若終止回覆仍未確認，只有該次交換的槽維持佔用，期滿後等候者自動取得空出的容量。
+範圍判定與回答依該請求的 `num_predict`，以每秒一個 token 加上 30 秒前置處理時間
+估算保留上限。例如 64 tokens 保留 94 秒，2,048 tokens 保留 2,078 秒。重排與
+embedding 保留 30 秒。API 記錄 `model_completion_unconfirmed`、`role` 與
+`hold_seconds`，預設單槽設定的 `hold_seconds` 為 0。
+
+調校從單槽開始。等 [#715](https://github.com/ThreeMonth03/depositarAI/issues/715)
+驗收完成，在核准的測試站維護時段先逐步提高 `max_inflight_turns`，保留每模型一槽，
+量測管線交錯的效益。再依 VRAM、模型常駐和延遲驗收，逐一調整各 runner 的 Ollama
+平行度及對應 API 槽。在 release 切換期間，讓多輪設定只服務一個有效 API；
+程序內的槽數無法跨 worker 或 replica 統計。調回單槽時先降低 API 模型槽數，
+再降低 Ollama 平行度與在途輪次。全部回到 1 可省略整個 `ai_concurrency` 區塊。
+
 ## 管理共用模型的後端權責
 
 準備共用模型的開發候選前，先登記已驗證的模型服務與現役 API。

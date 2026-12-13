@@ -14,7 +14,6 @@ from ..shared.backend import (
     BackendBusy,
     BackendTimeout,
     CallDeadline,
-    LocalBackend,
     current_deadline,
     observe_stage,
 )
@@ -27,6 +26,9 @@ BRANCHES = ("lexical", "vector")
 _overlap_slot = Lock()
 _embedding_worker = ThreadPoolExecutor(
     max_workers=1, thread_name_prefix="search-embed"
+)
+_lexical_worker = ThreadPoolExecutor(
+    max_workers=1, thread_name_prefix="search-lexical"
 )
 
 
@@ -90,7 +92,7 @@ def _overlapped_recall(client, queries, conditions, deadline, slot):
         except Exception as error:
             with failure_lock:
                 failures.append(error)
-                deadline.stopped.set()
+                deadline.cancel()
             raise
 
     try:
@@ -100,10 +102,10 @@ def _overlapped_recall(client, queries, conditions, deadline, slot):
                 copy_context().run, branch, _embed, client, queries
             )
         )
-        # Only embedding adds a worker. Keyword work uses the existing pool
-        # so the adapter can return the first failure while either drains.
+        # The caller itself occupies a worker. The lexical branch must
+        # progress even when every adapter worker is waiting for a model.
         futures.append(
-            LocalBackend._executor.submit(
+            _lexical_worker.submit(
                 copy_context().run,
                 branch,
                 _lexical_recall,
@@ -124,7 +126,7 @@ def _overlapped_recall(client, queries, conditions, deadline, slot):
         deadline.remaining()
         return tuple(future.result() for future in futures)
     except Exception:
-        deadline.stopped.set()
+        deadline.cancel()
         raise
     finally:
         _finish_overlap(futures, slot)

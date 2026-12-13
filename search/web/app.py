@@ -224,6 +224,7 @@ class UserOverview(StrictModel):
 # The API's waiting line is the only queue. This cap only keeps open turn
 # requests well below the API server's 16 connections; with room for every
 # admitted turn, excess requests still reach the API and get its wait hint.
+# The same cap also fits four in-flight turns, four waiters and a plain turn.
 UPSTREAM_TURNS = 2 * (SEARCH_SLOTS + SEARCH_WAITING)
 TURN_ATTEMPT = re.compile(r"(v2:)?(0|[1-9]|1[0-9]):([0-9a-f]{32})")
 MAX_LOOKUP_ATTEMPTS = 4
@@ -898,8 +899,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
         return sessions
 
     slots = Slots(UPSTREAM_TURNS, private_reserve=1)
-    # Overviews queue at the model server behind turns, never take a turn's
-    # slot, and stay one per session turn.
+    # Overviews share the API answer runner and stay one per session turn.
     overview_line = FairQueue(
         1,
         waiting=OVERVIEW_WAITING,

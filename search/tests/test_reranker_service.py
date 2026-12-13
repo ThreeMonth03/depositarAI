@@ -825,6 +825,51 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(*tasks, return_exceptions=True)
         self.assertEqual(["active", "healthy"], batches)
 
+    async def test_managed_slot_drains_cancelled_ranker_before_next_exchange(
+        self,
+    ):
+        backend = RerankingBackend(turn_slots=2, scope_slots=1, answer_slots=1)
+        entered, release = threading.Event(), threading.Event()
+        batches = []
+
+        def score(query, documents, _deadline):
+            batches.append(query)
+            if query == "active":
+                entered.set()
+                release.wait(2)
+            return [1] * len(documents)
+
+        def submit(query, passages):
+            return asyncio.create_task(
+                backend.call(
+                    "rerank", {"query": query, "passages": passages}, 5
+                )
+            )
+
+        self.ranker._score_batch.side_effect = score
+        active = submit("active", ["p"] * 8)
+        tasks = [active]
+        try:
+            self.assertTrue(await asyncio.to_thread(entered.wait, 1))
+            active.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await active
+            healthy = submit("healthy", ["p"])
+            tasks.append(healthy)
+            slot = backend.model_slots._slots["rerank"]
+            async with asyncio.timeout(1):
+                while not slot._waiting():
+                    await asyncio.sleep(0.001)
+            self.assertEqual(batches, ["active"])
+            release.set()
+            self.assertEqual(
+                [0], (await asyncio.wait_for(healthy, 2))["order"]
+            )
+            self.assertEqual(batches, ["active", "healthy"])
+        finally:
+            release.set()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
     async def test_reranker_failure_is_not_reported_as_busy(self):
         self.ranker._score_batch.side_effect = RuntimeError("PRIVATE")
         with self.assertRaises(BackendFailure) as caught:

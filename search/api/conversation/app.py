@@ -15,6 +15,7 @@ from search.http.application import application
 from search.http.app_events import (
     EVENT_SESSION_HEADER,
     EVENT_SESSION_PATTERN,
+    ModelExchangeEvent,
     configured_events,
     observe_turn,
 )
@@ -44,6 +45,7 @@ from ..shared.admission import (
 )
 from ..shared.backend import BackendFailure
 from ..shared.catalog import withdrawals
+from ..shared.model_slots import model_caller
 from ..shared.readiness import BackendReadiness
 from ..shared.stage_contract import OverviewStage, TurnStages
 from ..shared.stages import (
@@ -232,9 +234,10 @@ class Ready(PrivateView):
 
     async def get(self, request):
         try:
-            report, _ = await asyncio.gather(
-                self.readiness.check(), self.retrieval.preload_facets()
-            )
+            with model_caller(request.scope["state"]["request_id"]):
+                report, _ = await asyncio.gather(
+                    self.readiness.check(), self.retrieval.preload_facets()
+                )
             return Response(report)
         except (BackendFailure, Busy):
             return error_response(503, request.scope["state"]["request_id"])
@@ -297,10 +300,13 @@ class SlotSearch(PrivateView):
 
     async def execute(self, request, payload, request_id, keys, event):
         value = None
-        with capture_stages(
-            request.headers.get(STAGE_TRACE_HEADER) == "1",
-            metrics=request.headers.get(STAGE_METRICS_HEADER) == "1",
-        ) as trace:
+        with (
+            capture_stages(
+                request.headers.get(STAGE_TRACE_HEADER) == "1",
+                metrics=request.headers.get(STAGE_METRICS_HEADER) == "1",
+            ) as trace,
+            model_caller(request_id, keys[1]),
+        ):
             try:
                 value = await self.run(payload, request_id, keys)
             except Busy as busy:
@@ -415,21 +421,39 @@ async def missing_endpoint(request):
     return JsonResponse(data, status=404, headers=headers)
 
 
+def _model_backend(settings, events):
+    def observe(*values):
+        events.submit(ModelExchangeEvent(*values))
+
+    tuned = max(
+        settings.turn_slots, settings.scope_slots, settings.answer_slots
+    )
+    return ConversationBackend(
+        turn_slots=settings.turn_slots,
+        scope_slots=settings.scope_slots,
+        answer_slots=settings.answer_slots,
+        observe_model=observe if tuned > 1 and events is not None else None,
+    )
+
+
 def create_app(settings=None, backend=None, queue=None):
     settings = settings or Settings.from_environment()
-    backend = backend or ConversationBackend()
-    # Turns and uncached readiness share the turn slots and waiting line.
+    events = configured_events("api")
+    backend = backend or _model_backend(settings, events)
     slots = (
         queue
         if queue is not None
-        else FairQueue(private_reserve=1, observe=mark_event)
+        else FairQueue(
+            settings.turn_slots, private_reserve=1, observe=mark_event
+        )
     )
     engine = ConversationEngine(settings, backend, slots=slots)
-    # Overviews share the planner model but never take a turn's slot; the
-    # model server queues the two.
+    # Keep legacy readiness placement at one turn. With pipelining, readiness
+    # has its own request slot and priority at the contended embedding runner.
     overviews = OverviewEngine(settings, backend, slots=Slots(1))
-    readiness = BackendReadiness(backend, slots=slots)
-    events = configured_events("api")
+    readiness = BackendReadiness(
+        backend, slots=slots if settings.turn_slots == 1 else FairQueue()
+    )
 
     @asynccontextmanager
     async def lifespan(_app):

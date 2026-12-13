@@ -213,7 +213,7 @@ class OverviewUpstream(FakeUpstream):
         self.calls.append(payload)
         return self.result
 
-    async def overview(self, payload):
+    async def overview(self, payload, **_options):
         self.overviews.append(payload)
         if self.gate is not None:
             await self.gate.wait()

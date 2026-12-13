@@ -75,7 +75,7 @@ def _paths(prefix, names):
 COMMON = _paths(
     "search/",
     "__init__.py serialization.py secrets.py transport/__init__.py "
-    "transport/http.py transport/version.py "
+    "transport/http.py transport/version.py transport/concurrency.py "
     "model_policy.py scope.py eligibility.py",
 )
 HTTP = _paths(
@@ -135,8 +135,8 @@ API = (
     | _paths(
         "search/api/shared/",
         "__init__.py admission.py backend.py catalog.py config.py "
-        "middleware.py model_transport.py peers.py readiness.py schemas.py "
-        "stages.py stage_contract.py",
+        "middleware.py model_slots.py model_transport.py peers.py "
+        "readiness.py schemas.py stages.py stage_contract.py",
     )
 )
 PLANNING = _paths(

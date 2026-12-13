@@ -265,6 +265,10 @@ async def admitted_overview(
                 if link is not None and session.capture_enabled
                 else {}
             )
+            if client is not None:
+                options["client"] = client
+            if network is not None:
+                options["network"] = network
             result = await upstream.overview(request.model_dump(), **options)
     except Busy as busy:
         _restore_overview(session, version, request)

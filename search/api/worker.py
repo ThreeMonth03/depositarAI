@@ -21,6 +21,7 @@ from search.reranker.contract import (
     validate_order,
     validate_request,
 )
+from .shared.model_slots import send_model
 from .shared.model_transport import ModelTransport
 from .shared.peers import service_address
 from search.serialization import strict_json
@@ -47,7 +48,9 @@ def run(operation, payload, settings):
         deadline = current_deadline.get() or CallDeadline(REQUEST_DEADLINE_S)
         tick = time.perf_counter()
         try:
-            response = UrllibTransport(on_connect=deadline.bind_socket).send(
+            response = send_model(
+                "rerank",
+                UrllibTransport(on_connect=deadline.bind_socket),
                 HTTPRequest(
                     "POST",
                     url,

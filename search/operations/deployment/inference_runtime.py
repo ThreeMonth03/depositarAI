@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 
+from search.transport.concurrency import AIConcurrency, CONCURRENCY_FIELD
 from search.operations import model_mount
 from search.operations.catalog import client_lease, policy
 from search.operations.deployment import process_identity
@@ -448,6 +449,9 @@ def _client_model_networks(compose, release_compose):
     project = release_compose["networks"]["existing-inference"][
         "name"
     ].removesuffix("_inference")
+    concurrency = AIConcurrency.parse(
+        release_compose["x-depositar-plan"].get(CONCURRENCY_FIELD, {})
+    )
     if compose.get("name") != project or any(
         compose["networks"][key]["name"] != project + "_" + key
         or compose["networks"][key]["name"]
@@ -460,6 +464,11 @@ def _client_model_networks(compose, release_compose):
         raise InferenceRuntimeError(
             "inference_client_source_or_network_changed"
         )
+    for role in ("scope-model", "answer-model"):
+        if compose["services"][role]["environment"][
+            "OLLAMA_NUM_PARALLEL"
+        ] != str(concurrency.ollama_parallel(role)):
+            raise InferenceRuntimeError("inference_client_parallel_changed")
 
 
 def validate_shared_runtime(compose, images, containers, networks, clients):

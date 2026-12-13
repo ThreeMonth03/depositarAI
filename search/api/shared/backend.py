@@ -80,6 +80,7 @@ class CallDeadline:
         self.stopped = Event()
         self._socket_lock = Lock()
         self._socket = None
+        self._cancel_hooks = set()
 
     def seconds_left(self):
         return self.expires - time.monotonic()
@@ -98,19 +99,34 @@ class CallDeadline:
         finally:
             current_deadline.reset(token)
 
-    def bind_socket(self, connection):
-        """Make cancellation interrupt the adapter's HTTP exchange."""
+    def bind_socket(self, connection, *, shutdown=SHUT_RDWR):
+        """Signal cancellation on the socket; a caller may keep reading."""
         with self._socket_lock:
             self.remaining()
-            self._socket = connection
+            self._socket = (connection, shutdown)
+
+    @contextmanager
+    def on_cancel(self, notify):
+        with self._socket_lock:
+            self.remaining()
+            self._cancel_hooks.add(notify)
+        try:
+            yield
+        finally:
+            with self._socket_lock:
+                self._cancel_hooks.discard(notify)
 
     def cancel(self):
         with self._socket_lock:
             self.stopped.set()
-            connection, self._socket = self._socket, None
-        if connection is not None:
+            socket, self._socket = self._socket, None
+            hooks = tuple(self._cancel_hooks)
+        for notify in hooks:
+            notify()
+        if socket is not None:
+            connection, shutdown = socket
             try:
-                connection.shutdown(SHUT_RDWR)
+                connection.shutdown(shutdown)
             except OSError:
                 pass  # The exchange may already have closed its socket.
 
@@ -127,6 +143,30 @@ class LocalBackend:
     _executor = ThreadPoolExecutor(
         max_workers=MAX_WORKER_THREADS, thread_name_prefix="api-adapter"
     )
+
+    _readiness_executor = ThreadPoolExecutor(
+        max_workers=1, thread_name_prefix="api-readiness"
+    )
+
+    def __init__(
+        self,
+        *,
+        turn_slots=1,
+        scope_slots=None,
+        answer_slots=None,
+        observe_model=None,
+    ):
+        # Offline callers and adapter tests can use the raw worker. The API
+        # factory provides its process-wide scheduling limits explicitly.
+        if scope_slots is not None and answer_slots is not None:
+            from .model_slots import ModelSlots
+
+            self.model_slots = ModelSlots(
+                turns=turn_slots,
+                scope=scope_slots,
+                answer=answer_slots,
+                observe=observe_model,
+            )
 
     def dispatch(self, operation, payload):
         from search.api.worker import run
@@ -153,10 +193,22 @@ class LocalBackend:
             encoded = _bounded(payload)
         except (TypeError, ValueError):
             raise BackendFailure("invalid backend request") from None
+        from .model_slots import current_model_slots, readiness_call
+
         loop = asyncio.get_running_loop()
+        context = copy_context()
+        context.run(
+            current_model_slots.set, getattr(self, "model_slots", None)
+        )
+        context.run(readiness_call.set, operation == "ready")
+        executor = (
+            self._readiness_executor
+            if operation == "ready"
+            else self._executor
+        )
         future = loop.run_in_executor(
-            self._executor,
-            copy_context().run,
+            executor,
+            context.run,
             deadline.run,
             self._exchange,
             operation,

@@ -599,8 +599,14 @@ def _ordered_rows(rows, result):
 class RetrievalEngine:
     def __init__(self, backend, settings):
         self.backend, self.settings = backend, settings
-        self.retrieval_slots = Slots(2)
-        self.rerank_slots = Slots(1)
+        self.retrieval_slots = Slots(
+            max(2, getattr(settings, "turn_slots", 1))
+        )
+        # Injected adapters may still need a local group limit. Production
+        # claims the shared runner at the actual HTTP exchange.
+        self.rerank_slots = (
+            None if getattr(backend, "model_slots", None) else Slots(1)
+        )
         self.score_cache = OrderedDict()
         self.score_revocations = OrderedDict()
         self.score_revoked_until = 0
@@ -921,7 +927,11 @@ class RetrievalEngine:
         stage_status("rerank", "unmeasured")
         result["rerank_status"] = "fallback"
         try:
-            async with self.rerank_slots.claim():
+            async with (
+                self.rerank_slots.claim()
+                if self.rerank_slots
+                else nullcontext()
+            ):
                 identity = self._score_cache_identity(session)
                 clock = time.monotonic()
                 ranking_deadline = min(clock + REQUEST_DEADLINE_S, deadline)

@@ -1,0 +1,392 @@
+"""CPU-only simulation of API admission and model HTTP exchanges."""
+
+import asyncio
+from threading import Event
+import unittest
+from unittest.mock import patch
+
+from search.api.shared.admission import FairQueue
+from search.api.shared.backend import BackendFailure
+from search.api.shared.backend import BackendTimeout, LocalBackend
+from search.api.shared.model_slots import held_model, model_caller
+from search.api.shared.model_slots import send_model
+from search.transport.http import HTTPRequest, HTTPResponse
+
+
+ROLES = {
+    "scope": "scope",
+    "conversation_plan": "answer",
+    "conversation_translate": "answer",
+    "conversation_overview": "answer",
+    "rerank": "rerank",
+    "retrieve": "embedding",
+    "ready": "embedding",
+}
+
+
+class FakeRunnerBackend(LocalBackend):
+    operations = frozenset(ROLES)
+
+    def dispatch(self, operation, payload):
+        caller = payload["caller"]
+        role = ROLES[operation]
+        url = f"http://{role}.test/{operation}/{caller}"
+        reply = send_model(
+            role,
+            None,
+            HTTPRequest("POST", url, (), b'{"options":{"num_predict":2048}}'),
+            timeout=5,
+            max_bytes=4096,
+        )
+        if reply.status != 200:
+            raise ValueError("runner error")
+        return {"done": True}
+
+
+class FakeRunners:
+    def __init__(self):
+        self.loop = asyncio.get_running_loop()
+        self.starts = asyncio.Queue()
+        self.gates = {}
+        self.errors = set()
+        self.lost = set()
+        self.cancelled = Event()
+
+    def add(self, *calls):
+        self.gates.update({call: Event() for call in calls})
+
+    def transport(self, *, on_connect):
+        return FakeTransport(self, on_connect)
+
+    async def started(self, operation, caller):
+        actual = await asyncio.wait_for(self.starts.get(), 2)
+        if actual != (operation, caller):
+            raise AssertionError(f"unexpected model exchange {actual!r}")
+
+    def finish(self, operation, caller):
+        self.gates[(operation, caller)].set()
+
+    def finish_all(self):
+        for gate in self.gates.values():
+            gate.set()
+
+    def shutdown(self, _mode):
+        self.cancelled.set()
+
+
+class FakeTransport:
+    def __init__(self, runners, on_connect):
+        self.runners = runners
+        self.on_connect = on_connect
+
+    def send(self, request, *, timeout, max_bytes):
+        runners = self.runners
+        self.on_connect(runners)
+        _, operation, caller = request.url.rsplit("/", 2)
+        call = operation, caller
+        runners.loop.call_soon_threadsafe(runners.starts.put_nowait, call)
+        if not runners.gates[call].wait(min(timeout, 3)):
+            raise TimeoutError
+        if call in runners.lost:
+            raise OSError("simulated disconnect")
+        if call in runners.errors:
+            return HTTPResponse(503, (), b'{"error":"busy"}', request.url)
+        return HTTPResponse(200, (), b'{"done":true}', request.url)
+
+
+class ModelSlotsTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.backend = FakeRunnerBackend(scope_slots=1, answer_slots=1)
+        self.runners = FakeRunners()
+        self.requests = []
+        self.addAsyncCleanup(self.drain)
+        self.enterContext(
+            patch(
+                "search.api.shared.model_slots.UrllibTransport",
+                self.runners.transport,
+            )
+        )
+
+    async def drain(self):
+        self.runners.finish_all()
+        await asyncio.gather(*self.requests, return_exceptions=True)
+
+    def launch(self, operation, caller, network="net-a", timeout=4):
+        self.runners.add((operation, caller))
+
+        async def run():
+            with model_caller(caller, network):
+                return await self.backend.call(
+                    operation, {"caller": caller}, timeout
+                )
+
+        task = asyncio.create_task(run())
+        self.requests.append(task)
+        return task
+
+    @staticmethod
+    async def until(predicate):
+        async with asyncio.timeout(2):
+            while not predicate():
+                await asyncio.sleep(0.001)
+
+    async def waiters(self, role, count, *, priority=False):
+        slot = self.backend.model_slots._slots[role]
+        await self.until(
+            lambda: (len(slot._priority) if priority else slot._waiting())
+            == count
+        )
+
+    async def test_stage_overlap_respects_turn_capacity(self):
+        for capacity in (1, 4):
+            with self.subTest(capacity=capacity):
+                await self.simulate(capacity)
+
+    async def simulate(self, capacity):
+        self.backend = FakeRunnerBackend(
+            turn_slots=capacity, scope_slots=1, answer_slots=1
+        )
+        line = FairQueue(capacity, private_reserve=1)
+        operations = ("scope", "conversation_plan", "rerank")
+        for operation in operations:
+            self.runners.add((operation, "a"), (operation, "b"))
+
+        async def turn(caller):
+            with model_caller(caller, caller):
+                async with line.claim(caller, caller):
+                    for operation in operations:
+                        await self.backend.call(
+                            operation, {"caller": caller}, 4
+                        )
+
+        # Queue B only after A owns the answer runner.
+        a = asyncio.create_task(turn("a"))
+        self.requests.append(a)
+        await self.runners.started("scope", "a")
+        self.runners.finish("scope", "a")
+        await self.runners.started("conversation_plan", "a")
+        b = asyncio.create_task(turn("b"))
+        self.requests.append(b)
+        if capacity == 1:
+            await self.until(lambda: len(line._line) == 1)
+            self.assertTrue(self.runners.starts.empty())
+            self.runners.finish("conversation_plan", "a")
+            await self.runners.started("rerank", "a")
+            self.assertTrue(self.runners.starts.empty())
+            self.runners.finish("rerank", "a")
+            await self.runners.started("scope", "b")
+            self.runners.finish("scope", "b")
+            await self.runners.started("conversation_plan", "b")
+        else:
+            await self.runners.started("scope", "b")
+            self.runners.finish("scope", "b")
+            await self.waiters("answer", 1)
+            self.runners.finish("conversation_plan", "a")
+            # Either independent runner may start first.
+            actual = {
+                await asyncio.wait_for(self.runners.starts.get(), 2)
+                for _ in range(2)
+            }
+            self.assertEqual(
+                {("conversation_plan", "b"), ("rerank", "a")}, actual
+            )
+            self.runners.finish("rerank", "a")
+        self.runners.finish("conversation_plan", "b")
+        await self.runners.started("rerank", "b")
+        self.runners.finish("rerank", "b")
+        await asyncio.wait_for(asyncio.gather(a, b), 2)
+        self.assertEqual(0, line.used)
+
+    async def test_answer_queue_rotates_networks_and_serves_old_waiters(self):
+        tasks = [self.launch("conversation_plan", "active")]
+        await self.runners.started("conversation_plan", "active")
+        waiting = (
+            ("conversation_plan", "same-first", "net-a"),
+            ("conversation_plan", "same-later", "net-a"),
+            ("conversation_overview", "summary", "net-b"),
+            ("conversation_translate", "private", None),
+            ("conversation_translate", "third-net", "net-c"),
+        )
+        for count, (operation, caller, network) in enumerate(waiting, 1):
+            tasks.append(self.launch(operation, caller, network))
+            await self.waiters("answer", count)
+        self.runners.finish("conversation_plan", "active")
+        for operation, caller in (
+            ("conversation_translate", "private"),
+            ("conversation_overview", "summary"),
+            ("conversation_plan", "same-first"),
+            ("conversation_translate", "third-net"),
+            ("conversation_plan", "same-later"),
+        ):
+            await self.runners.started(operation, caller)
+            self.runners.finish(operation, caller)
+        await asyncio.wait_for(asyncio.gather(*tasks), 2)
+
+    async def test_readiness_priority_alternates_when_probes_keep_arriving(
+        self,
+    ):
+        active = self.launch("retrieve", "active")
+        await self.runners.started("retrieve", "active")
+        user = self.launch("retrieve", "user")
+        await self.waiters("embedding", 1)
+        probe = self.launch("ready", "priority")
+        await self.waiters("embedding", 1, priority=True)
+        self.runners.finish("retrieve", "active")
+        await self.runners.started("ready", "priority")
+        another = self.launch("ready", "another")
+        self.runners.finish("ready", "priority")
+        await self.runners.started("retrieve", "user")
+        self.runners.finish("retrieve", "user")
+        await self.runners.started("ready", "another")
+        self.runners.finish("ready", "another")
+        await asyncio.wait_for(asyncio.gather(active, probe, user, another), 2)
+
+    async def test_cancel_waiter_and_hold_running_slot_through_completion(
+        self,
+    ):
+        self.backend = FakeRunnerBackend(
+            turn_slots=2, scope_slots=1, answer_slots=1
+        )
+        active = self.launch("rerank", "active")
+        await self.runners.started("rerank", "active")
+        leaving = self.launch("rerank", "leaving")
+        await self.waiters("rerank", 1)
+        leaving.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await leaving
+        await self.waiters("rerank", 0)
+        active.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await active
+        self.assertTrue(self.runners.cancelled.is_set())
+        following = self.launch("rerank", "next")
+        await self.waiters("rerank", 1)
+        self.assertTrue(self.runners.starts.empty())
+        self.runners.finish("rerank", "active")
+        await self.runners.started("rerank", "next")
+        self.runners.finish("rerank", "next")
+        await following
+
+    async def test_timeout_does_not_release_until_reply_and_error_releases(
+        self,
+    ):
+        self.backend = FakeRunnerBackend(
+            turn_slots=2, scope_slots=1, answer_slots=1
+        )
+        active = self.launch("conversation_plan", "late", timeout=0.2)
+        await self.runners.started("conversation_plan", "late")
+        with self.assertRaises(BackendTimeout):
+            await active
+        queued_timeout = self.launch(
+            "conversation_overview", "queued-timeout", timeout=0.1
+        )
+        with self.assertRaises(BackendTimeout):
+            await queued_timeout
+        failure = self.launch("conversation_translate", "error")
+        self.runners.errors.add(("conversation_translate", "error"))
+        await self.waiters("answer", 1)
+        self.assertTrue(self.runners.starts.empty())
+        self.runners.finish("conversation_plan", "late")
+        await self.runners.started("conversation_translate", "error")
+        self.runners.finish("conversation_translate", "error")
+        with self.assertRaises(BackendFailure):
+            await failure
+        success = self.launch("conversation_overview", "success")
+        await self.runners.started("conversation_overview", "success")
+        self.runners.finish("conversation_overview", "success")
+        await success
+
+    async def test_two_answer_slots_share_capacity_across_operations(self):
+        records = []
+        self.backend = FakeRunnerBackend(
+            scope_slots=1,
+            answer_slots=2,
+            observe_model=lambda *record: records.append(record),
+        )
+        plan = self.launch("conversation_plan", "plan")
+        await self.runners.started("conversation_plan", "plan")
+        overview = self.launch("conversation_overview", "summary")
+        await self.runners.started("conversation_overview", "summary")
+        retry = self.launch("conversation_plan", "retry")
+        await self.waiters("answer", 1)
+        self.assertTrue(self.runners.starts.empty())
+        self.runners.finish("conversation_plan", "plan")
+        await self.runners.started("conversation_plan", "retry")
+        self.runners.finish_all()
+        await asyncio.wait_for(asyncio.gather(plan, overview, retry), 2)
+        self.assertEqual(
+            {("plan", "answer"), ("summary", "answer"), ("retry", "answer")},
+            {(caller, role) for caller, role, _, _ in records},
+        )
+        self.assertTrue(all(q >= 0 and s >= 0 for _, _, q, s in records))
+
+    async def test_an_adapter_cannot_wait_for_a_second_model_while_holding_one(
+        self,
+    ):
+        token = held_model.set("answer")
+        try:
+            with self.assertRaises(BackendFailure):
+                await self.launch("scope", "nested")
+        finally:
+            held_model.reset(token)
+        self.assertTrue(self.runners.starts.empty())
+
+    async def test_default_turn_is_admitted_after_unconfirmed_timeout(self):
+        turns = FairQueue(private_reserve=1)
+        with self.assertLogs(
+            "search.api.shared.model_slots", level="WARNING"
+        ) as events:
+            async with turns.claim("first", "net-a"):
+                active = self.launch(
+                    "conversation_overview", "timed-out", timeout=0.2
+                )
+                await self.runners.started(
+                    "conversation_overview", "timed-out"
+                )
+                with self.assertRaises(BackendTimeout):
+                    await active
+            async with turns.claim("second", "net-b"):
+                following = self.launch("conversation_plan", "next", "net-b")
+                await self.runners.started("conversation_plan", "next")
+                self.runners.finish("conversation_plan", "next")
+                self.assertEqual({"done": True}, await following)
+        self.assertIn(
+            "model_completion_unconfirmed role=answer hold_seconds=0",
+            events.records[0].getMessage(),
+        )
+
+    async def test_unconfirmed_exchange_holds_one_slot_until_expiry(self):
+        self.backend = FakeRunnerBackend(scope_slots=1, answer_slots=2)
+        self.enterContext(
+            patch(
+                "search.api.shared.model_slots.UNCONFIRMED_OVERHEAD_SECONDS", 0
+            )
+        )
+        self.enterContext(
+            patch(
+                "search.api.shared.model_slots.MIN_GENERATION_TOKENS_PER_SECOND",
+                2048,
+            )
+        )
+        failed = self.launch("conversation_overview", "lost")
+        await self.runners.started("conversation_overview", "lost")
+        self.runners.lost.add(("conversation_overview", "lost"))
+        with self.assertLogs(
+            "search.api.shared.model_slots", level="WARNING"
+        ) as events:
+            self.runners.finish("conversation_overview", "lost")
+            with self.assertRaises(BackendFailure):
+                await failed
+        available = self.launch("conversation_plan", "available")
+        await self.runners.started("conversation_plan", "available")
+        following = self.launch("conversation_translate", "waiting")
+        await self.waiters("answer", 1)
+        self.assertTrue(self.runners.starts.empty())
+        # The other request remains active when the held slot expires.
+        await self.runners.started("conversation_translate", "waiting")
+        self.runners.finish_all()
+        await asyncio.gather(available, following)
+        self.assertIn(
+            "model_completion_unconfirmed role=answer hold_seconds=1",
+            events.records[0].getMessage(),
+        )

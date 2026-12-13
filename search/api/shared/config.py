@@ -22,7 +22,18 @@ class Settings:
     # The mounted withdrawal list; None only outside a release.
     eligibility_root: Optional[Path] = None
 
+    turn_slots: int = 1
+    scope_slots: int = 1
+    answer_slots: int = 1
+
     def __post_init__(self):
+        from search.transport.concurrency import turn_capacity
+
+        turn_capacity(self.turn_slots)
+        for slots in (self.scope_slots, self.answer_slots):
+            if type(slots) is not int or not 1 <= slots <= 2:
+                raise ValueError("invalid AI model slots")
+
         if (
             type(self.rerank_enabled) is not bool
             or type(self.rerank_candidates) is not int
@@ -34,6 +45,7 @@ class Settings:
     def from_environment(cls):
         # Imported here so the contract version needs only light modules.
         from search.eligibility import CONTAINER_ROOT
+        from search.transport.concurrency import configured_turn_capacity
 
         revision = os.environ.get("SOURCE_REVISION", "development")
         if (
@@ -60,4 +72,7 @@ class Settings:
             enabled == "1",
             int(candidates),
             CONTAINER_ROOT,
+            turn_slots=configured_turn_capacity(),
+            scope_slots=int(os.environ.get("SEARCH_API_SCOPE_SLOTS", "1")),
+            answer_slots=int(os.environ.get("SEARCH_API_ANSWER_SLOTS", "1")),
         )
