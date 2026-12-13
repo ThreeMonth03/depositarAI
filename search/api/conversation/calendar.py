@@ -8,6 +8,7 @@ planner. Ambiguity is a normal clarification, never a backend exception.
 
 from dataclasses import dataclass, replace
 from datetime import date
+from functools import lru_cache
 import re
 
 from search.planning.contract import checked_query
@@ -413,9 +414,23 @@ def without_titles(query):
     return BOOK_TITLE.sub(lambda title: " " * len(title[0]), query)
 
 
+@lru_cache(maxsize=32)
+def _quantity_spans(query):
+    return tuple(match.span() for match in _QUANTITY.finditer(query))
+
+
 def without_quantities(query):
     """Mask recognized amounts and their limits without shifting date spans."""
-    return _QUANTITY.sub(lambda quantity: " " * len(quantity[0]), query)
+    spans = _quantity_spans(query)
+    if not spans:
+        return query
+    parts = []
+    previous = 0
+    for start, end in spans:
+        parts.extend((query[previous:start], " " * (end - start)))
+        previous = end
+    parts.append(query[previous:])
+    return "".join(parts)
 
 
 @dataclass(frozen=True)
@@ -457,9 +472,11 @@ def _duration(query, match):
     )
 
 
+@lru_cache(maxsize=32)
 def _date_matches(query):
     # Keep the original matches and offsets for date scopes and corrections.
-    quantities = [quantity.span() for quantity in _QUANTITY.finditer(query)]
+    quantities = _quantity_spans(query)
+    matches = []
     for match in _DATE.finditer(query):
         if (
             match["iso"]
@@ -470,7 +487,8 @@ def _date_matches(query):
             )
         ):
             continue
-        yield match
+        matches.append(match)
+    return tuple(matches)
 
 
 def _civil_matches(query, inferred=()):
@@ -1098,7 +1116,7 @@ def _range_pairs(query):
 
 
 def _linked_date_pairs(query, connector):
-    matches = list(_date_matches(query))
+    matches = _date_matches(query)
     for first, second in zip(matches, matches[1:]):
         if connector.fullmatch(query, first.end(), second.start()):
             yield first, second
@@ -1194,7 +1212,7 @@ def literal_interval(text):
         return None
     if calendar.literal and calendar.exact:
         return calendar.exact, calendar.exact
-    matches = list(_date_matches(text))
+    matches = _date_matches(text)
     if (
         len(matches) != 2
         or matches[0].start() != 0
@@ -1346,6 +1364,7 @@ def _english_month_value(month, year):
     return f"{year}-{_ENGLISH_MONTHS[month.lower()]:02d}"
 
 
+@lru_cache(maxsize=32)
 def english_month_text(query):
     """Give explicit month names the same date tokens as numeric months."""
     unquoted = _ENGLISH_DATE_QUOTES.sub(

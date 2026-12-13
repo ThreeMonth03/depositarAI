@@ -3,12 +3,14 @@ safety.
 """
 
 import asyncio
+from collections import Counter
 from datetime import date
 from pathlib import Path
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch as mock_patch
 
 from search.api.shared.config import Settings
+from search.api.conversation import calendar
 from search.api.conversation.calendar import (
     CalendarText,
     calendar_text,
@@ -1078,6 +1080,29 @@ class CalendarEngineTests(unittest.TestCase):
                 TurnRequest(query=query, **kwargs), "calendar-test"
             )
         )
+
+    def test_turn_scans_dates_and_quantities_once_per_text(self):
+        for scan in (calendar._date_matches, calendar._quantity_spans):
+            scan.cache_clear()
+            self.addCleanup(scan.cache_clear)
+        query = "潮位觀測資料 2020年6月、2020年7月,至少 1500 筆"
+        with (
+            mock_patch.object(
+                calendar, "_DATE", wraps=calendar._DATE
+            ) as dates,
+            mock_patch.object(
+                calendar, "_QUANTITY", wraps=calendar._QUANTITY
+            ) as quantities,
+        ):
+            result = self.turn(query)
+
+        self.assertEqual("ok", result.status)
+        for pattern in (dates, quantities):
+            scans = Counter(
+                call.args[0] for call in pattern.finditer.call_args_list
+            )
+            self.assertIn(query, scans)
+            self.assertTrue(all(count == 1 for count in scans.values()), scans)
 
     def test_initial_topic_searches_without_guessing_the_era(self):
         self.backend.plan = {
