@@ -72,8 +72,8 @@ def _replace(text, old, new):
     return text.replace(old, new)
 
 
-def render_fixture():
-    """Return the edge configuration and the rendered gateway routes."""
+def render_plan(**settings):
+    """Render a disposable, isolated public-entry profile."""
     with tempfile.TemporaryDirectory(prefix="depositar-edge-") as directory:
         root = Path(directory)
         (root / "state").mkdir(mode=0o700)
@@ -101,8 +101,23 @@ def render_fixture():
             path.write_text("e" * 64 + "\n")
             path.chmod(0o600)
             raw[name] = str(path)
-        plan = render_public_entry(validate_public_entry_config(raw))
+        raw.update(settings)
+        return render_public_entry(validate_public_entry_config(raw))
+
+
+def render_fixture():
+    """Return the edge configuration and the rendered gateway routes."""
+    plan = render_plan()
     edge = plan["assets"]["antibot-nginx.conf"]
+    start = edge.index("    # Decision policy SHA-256")
+    finish = edge.index("    server_tokens off;", start)
+    edge = edge[:start] + "    access_log /dev/stdout abuse;\n" + edge[finish:]
+    edge = _replace(
+        edge, "            if ($abuse_retry != 0) { return 418; }\n", ""
+    )
+    start = edge.index("        location @abuse_blocked {")
+    finish = edge.index("        location @rate_limited {", start)
+    edge = edge[:start] + edge[finish:]
     for old, new in (
         # OpenResty runs the APISIX Lua contracts in this fixture. The
         # pinned Nginx ingress fixture exercises the njs header guard.

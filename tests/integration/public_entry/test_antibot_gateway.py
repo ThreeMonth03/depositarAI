@@ -96,6 +96,33 @@ class AntibotGatewayTests(runtime_fixture.PublicEntryRuntimeFixture):
                 )
             raise AssertionError(diagnostic) from None
 
+    def test_unverified_retries_block_only_the_abusive_source(self):
+        visitor = "source-7-abuse-fixture"
+        for _ in range(12):
+            self.assertEqual(self.probe("session", visitor)["status"], 403)
+            time.sleep(0.55)
+        blocked = self.probe("session", visitor)
+        self.assertEqual(blocked["status"], 429)
+        delay = blocked["value"]["error"]["retry_after_seconds"]
+        self.assertGreater(delay, 550)
+        self.assertLessEqual(delay, 600)
+        self.assertEqual(
+            self.probe("session", "source-6-neighbor")["status"], 403
+        )
+        self.assertEqual(self.probe("health", visitor)["status"], 200)
+        lines = self.compose(
+            "logs", "--no-log-prefix", "--no-color", "public-edge"
+        ).stdout.splitlines()
+        records = [json.loads(line) for line in lines if line.startswith("{")]
+        self.assertEqual(
+            [
+                row["rule"]
+                for row in records
+                if row["event"] == "abuse_block_started"
+            ],
+            ["challenge"],
+        )
+
     def test_guest_challenges_preserve_durable_quotas(
         self,
     ):

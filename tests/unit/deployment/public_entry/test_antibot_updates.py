@@ -17,6 +17,7 @@ ANTIBOT_ASSETS = frozenset(
         "antibot-errors.conf",
         "antibot-policy.yaml",
         "antibot-request.js",
+        "abuse.js",
     }
 )
 

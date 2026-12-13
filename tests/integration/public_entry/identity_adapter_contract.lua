@@ -265,6 +265,7 @@ ngx.status, ngx.var, ngx.header = 429, {}, {
     ["X-Global-RateLimit-Reset"] = 12.2,
 }
 admission.header_filter(nil, peer)
+assert(ngx.var.depositar_audit_sample == "1")
 response.header_filter({translate = false}, peer)
 assert(ngx.header["Retry-After"] == "13")
 

@@ -19,6 +19,8 @@ from search.http.responses import asgi_response
 
 REQUEST_ID_HEADER = "X-Request-ID"
 _REQUEST_ID = b"x-request-id"
+_OBSERVE_TURN = b"x-depositar-observe-turn"
+_TURN_SIGNAL = b"x-depositar-turn-signal"
 _EVENTS = frozenset(
     {
         "challenge",
@@ -103,7 +105,7 @@ class SourcePseudonyms:
             self._timer.cancel()
             self._timer = None
 
-    def digest(self, network: str) -> str:
+    def digest(self, value: str | bytes) -> str:
         loop = asyncio.get_running_loop()
         now = loop.time()
         if self._key is None or now >= self._expires:
@@ -111,9 +113,8 @@ class SourcePseudonyms:
             self._key = secrets.token_bytes(32)
             self._expires = now + _KEY_LIFETIME_SECONDS
             self._timer = loop.call_at(self._expires, self.clear)
-        return hmac.digest(self._key, network.encode("ascii"), "sha256")[
-            :16
-        ].hex()
+        data = value.encode("ascii") if isinstance(value, str) else value
+        return hmac.digest(self._key, data, "sha256")[:16].hex()
 
 
 @dataclass
@@ -125,6 +126,8 @@ class _Request:
     status: int | None = None
     source: str | None = None
     complete: bool = False
+    observe_turn: bool = False
+    turn_signal: str | None = None
 
     async def send(self, send, message):
         kind = message["type"]
@@ -132,12 +135,14 @@ class _Request:
             headers = [
                 (key, value)
                 for key, value in message.get("headers", [])
-                if key.lower() != _REQUEST_ID
+                if key.lower() not in {_REQUEST_ID, _TURN_SIGNAL}
             ]
-            message = {
-                **message,
-                "headers": headers + [(_REQUEST_ID, self.id.encode())],
-            }
+            headers.append((_REQUEST_ID, self.id.encode("ascii")))
+            if message["status"] == 200 and self.turn_signal:
+                headers.append(
+                    (_TURN_SIGNAL, self.turn_signal.encode("ascii"))
+                )
+            message = {**message, "headers": headers}
         try:
             await send(message)
         except OSError:
@@ -179,8 +184,31 @@ def adopt_authenticated_id(scope) -> None:
     """Reuse a validated ID after authenticating the forwarding hop."""
     incoming = _forwarded_id(scope["headers"])
     if incoming is not None:
-        _current.get().id = incoming
+        request = _current.get()
+        request.id = incoming
+        request.observe_turn = [
+            value for key, value in scope["headers"] if key == _OBSERVE_TURN
+        ] == [b"1"]
         scope["state"]["request_id"] = incoming
+
+
+def mark_turn_signal(question, *, unsafe):
+    """Expose a minimal outcome to the authenticated edge for this turn."""
+    request = _current.get()
+    if request is None or not request.observe_turn:
+        return
+    if unsafe:
+        request.turn_signal = "unsafe"
+    elif question and (normalized := " ".join(question.casefold().split())):
+        request.turn_signal = _turn_fingerprint(normalized)
+
+
+def _turn_fingerprint(question):
+    # Rotate with the process-local audit key; it is never written out.
+    return _turn_pseudonyms.digest(question.encode("utf-8"))
+
+
+_turn_pseudonyms = SourcePseudonyms()
 
 
 def log_unhandled(error) -> None:

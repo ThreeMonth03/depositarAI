@@ -1182,6 +1182,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "test_real_challenge_gate_keeps_json_and_post_boundaries_across_restart",
             "public_entry.test_antibot_gateway.AntibotGatewayTests."
             "test_guest_challenges_preserve_durable_quotas",
+            "public_entry.test_antibot_gateway.AntibotGatewayTests."
+            "test_unverified_retries_block_only_the_abusive_source",
             "public_entry.test_antibot_gateway.AntibotSessionManagementTests."
             "test_session_management_keeps_identity_and_quota_boundaries",
             "public_entry.test_storage_failures.PublicEntryStorageFailureTests."
@@ -1267,7 +1269,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         self.assertEqual(expected, set(selected["oss"]))
         self.assertEqual(policy, set(selected["oss-policy"]))
         self.assertEqual(expected - policy, set(selected["oss-gateway"]))
-        self.assertEqual(10, len(selected["oss-gateway"]))
+        self.assertEqual(11, len(selected["oss-gateway"]))
         self.assertFalse(
             set(selected["oss-policy"]) & set(selected["oss-gateway"])
         )
@@ -1275,7 +1277,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             expected,
             set(selected["oss-policy"]) | set(selected["oss-gateway"]),
         )
-        self.assertEqual(6, len(selected["oss-gateway-a"]))
+        self.assertEqual(7, len(selected["oss-gateway-a"]))
         self.assertEqual(4, len(selected["oss-gateway-b"]))
         self.assertEqual(
             Counter(selected["oss-gateway"]),

@@ -51,8 +51,11 @@ http {
     log_format abuse_check escape=json
         '{"event":"$audit_check_event","request_id":"$audit_id","route":"$audit_route",'
         '"source":"$audit_source","status":$entry_challenge_status,"duration_ms":$audit_duration_ms}';
-    access_log /dev/stdout abuse;
-    access_log /dev/stdout abuse_check if=$audit_check_event;
+@@ABUSE_CONTROL@@
+    access_log /dev/stdout abuse_sampled if=$abuse_keep;
+    access_log /dev/stdout abuse_check if=$abuse_keep_check;
+    access_log /dev/stdout abuse_block if=$abuse_rule;
+@@ACCESS_LOG@@
     server_tokens off;
     client_max_body_size 4k;
     client_header_buffer_size 1k;
@@ -154,6 +157,10 @@ http {
         listen 8080;
         server_name @@HOST@@;
         set $entry_anubis_call 0;
+        set $abuse_rejected 0;
+        error_page 418 = @abuse_blocked;
+        proxy_hide_header X-Depositar-Turn-Signal;
+        proxy_hide_header X-Depositar-Admission;
         set $entry_open '@@MODE_OPEN@@';
         if ($http_host != '@@AUTHORITY@@') {
             return 421 '{"error":{"code":"misdirected_request"}}';
@@ -231,6 +238,7 @@ http {
         }
         location = /healthz { proxy_pass $gateway; }
         location / {
+            if ($abuse_retry != 0) { return 418; }
             # Evaluate the selector in precontent, after HTTP admission.
             # A named location preserves the original URI, method and body.
             root /;
@@ -289,6 +297,11 @@ http {
         location @gateway { proxy_pass $gateway; }
         location @challenge_required {
             return 403 '{"error":{"code":"challenge_required","verification_path":"/verify"}}';
+        }
+        location @abuse_blocked {
+            set $abuse_rejected 1;
+            set $entry_retry_after $abuse_retry;
+            return 429 '{"error":{"code":"rate_limited","retry_after_seconds":$entry_retry_after}}';
         }
         location @rate_limited {
             set $entry_retry_after 5;

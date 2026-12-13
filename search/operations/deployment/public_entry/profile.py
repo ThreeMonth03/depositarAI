@@ -83,6 +83,8 @@ OPTIONAL_FIELDS = frozenset(
         "guest_session_secret_file",
         "antibot_enabled",
         "antibot_signing_key_file",
+        "abuse_allowlist",
+        "observability_access",
     }
 )
 RETIRED_FIELDS = frozenset(
@@ -195,6 +197,9 @@ class PublicEntryConfig:
     native_gateway_tls: Path | None = None
     edge_tls_subnet: str | None = None
 
+    abuse_allowlist: tuple[str, ...] | None = None
+    observability_access: bool | None = None
+
     def publishing_subnet(self) -> ipaddress.IPv4Network:
         """Reserve the deterministic publishing subnet for a new profile."""
         peers = (
@@ -224,6 +229,8 @@ class PublicEntryConfig:
             if isinstance(value, Path):
                 result[key] = str(value)
         result["trusted_proxy_cidrs"] = list(self.trusted_proxy_cidrs)
+        if self.abuse_allowlist is not None:
+            result["abuse_allowlist"] = list(self.abuse_allowlist)
         # Unset optional fields stay absent, so earlier configurations keep
         # the same canonical form.
         return {
@@ -548,6 +555,31 @@ def _normalize_trusted_proxy_cidrs(cidrs, *, narrow=False):
     return tuple(normalized)
 
 
+def _parse_abuse_settings(value, parsed):
+    if "observability_access" in value:
+        _require(
+            type(value["observability_access"]) is bool,
+            "observability_access_invalid",
+        )
+    if "abuse_allowlist" not in value:
+        return
+    entries = value["abuse_allowlist"]
+    _require(type(entries) is list and len(entries) <= 32, "abuse_allowlist")
+    networks = []
+    for entry in entries:
+        _require(type(entry) is str, "abuse_allowlist")
+        network = ipaddress.ip_network(entry, strict=True)
+        _require(
+            network.prefixlen >= (24 if network.version == 4 else 64)
+            and not network.is_multicast
+            and not network.is_unspecified,
+            "abuse_allowlist",
+        )
+        networks.append(str(network))
+    _require(len(set(networks)) == len(networks), "abuse_allowlist")
+    parsed["abuse_allowlist"] = tuple(networks)
+
+
 def _native_config(value, parsed, repo_root, uid, inspect_tls):
     if "native_gateway_subnet" not in value:
         _require("native_gateway_tls" not in value, "native_tls_unexpected")
@@ -616,6 +648,7 @@ def validate_public_entry_config(
             "state_root_unsafe",
         )
         _validate_access(value)
+        _parse_abuse_settings(value, parsed)
         validate_public_origin(value["public_origin"])
         _native_config(value, parsed, repo_root, uid, inspect_tls)
         _read_secrets(value, parsed, repo_root=repo_root, uid=uid)
@@ -678,7 +711,9 @@ def _json(value):
     )
 
 
-def _sanitize(config, *, api=False, mutating=False, cookie_auth=False):
+def _sanitize(
+    config, *, api=False, mutating=False, cookie_auth=False, turn=False
+):
     """Validate boundary inputs and stash the search-session bearer."""
     authority = urlsplit(config.public_origin).netloc
     return (
@@ -716,7 +751,7 @@ def _sanitize(config, *, api=False, mutating=False, cookie_auth=False):
  core.request.set_header(ctx, 'X-Forwarded-Proto', 'https')
  core.request.set_header(ctx, 'X-Forwarded-Host', %s)
  core.request.set_header(ctx, 'X-Forwarded-Port', %s)
- %s%s
+ %s%s%s
 end"""
     ) % (
         json.dumps(authority),
@@ -743,6 +778,12 @@ end"""
             "\n core.request.set_header(ctx, 'X-Depositar-Edge-Key', "
             "os.getenv('DEPOSITAR_EDGE_KEY'))"
             if config.native_gateway_subnet and not cookie_auth
+            else ""
+        ),
+        (
+            "\n ctx.depositar_observe_turn = true"
+            "\n core.request.set_header(ctx, 'X-Depositar-Observe-Turn', '1')"
+            if turn
             else ""
         ),
     )
@@ -874,6 +915,7 @@ def _render_apisix_routes(config):
                         api=api,
                         mutating=api and methods != ["GET"],
                         cookie_auth=authenticated,
+                        turn=turn,
                     )
                 ],
             },
@@ -1038,6 +1080,12 @@ APISIX_GENERATION_REQUEST = (
 
 APISIX_AUDIT_HTTP = r"""
 lua_shared_dict depositar_audit_keys 32k;
+lua_shared_dict depositar_audit_samples 1m;
+lua_shared_dict depositar_audit_budget 32k;
+map $depositar_audit_sample $audit_keep {
+    0 0;
+    default 1;
+}
 map $depositar_audit_id $audit_id {
     default $depositar_audit_id;
     "" $request_id;
@@ -1079,13 +1127,15 @@ log_format depositar_abuse escape=json
     '{"event":"$audit_event","request_id":"$audit_id",'
     '"route":"$audit_route","source":"$depositar_audit_source",'
     '"status":$audit_status,"duration_ms":$audit_duration_ms,'
-    '"upstream_request_id":"$audit_upstream_id"}';
+    '"upstream_request_id":"$audit_upstream_id",'
+    '"sample_count":"$depositar_audit_sample"}';
 """
 APISIX_AUDIT_SERVER = """
 set $depositar_audit_id "";
 set $depositar_audit_event "";
 set $depositar_audit_source "";
-access_log /dev/stdout depositar_abuse;
+set $depositar_audit_sample "";
+access_log /dev/stdout depositar_abuse if=$audit_keep;
 """
 
 
@@ -1121,6 +1171,7 @@ server {{
     ssl_certificate_key {mount}/public-entry.key;
     ssl_client_certificate {mount}/ca.pem;
     ssl_verify_client on;
+    set $depositar_audit_sample "";
     access_log /dev/stdout depositar_abuse if=$audit_tls_rejection;
     if ($audit_native_edge = 0) {{ return 403; }}
     if ($ssl_client_serial != {serial}) {{ return 403; }}

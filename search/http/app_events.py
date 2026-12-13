@@ -16,6 +16,8 @@ import unicodedata
 
 from pydantic import BaseModel
 
+from search.http.abuse import mark_turn_signal
+
 SCHEMA_VERSION = 1
 QUEUE_CAPACITY = 256
 EVENT_SESSION_HEADER = "X-Depositar-Event-Session"
@@ -206,6 +208,11 @@ def observe_turn(
         event.status, event.http_status = "cancelled", None
         raise
     finally:
+        if require_session and event.session_id and event.http_status == 200:
+            mark_turn_signal(
+                event.question,
+                unsafe=event.status == "rejected" and event.reason == "unsafe",
+            )
         if not require_session or event.session_id is not None:
             event.duration_ms = round((time.monotonic() - started) * 1000, 3)
             sink.submit(event)

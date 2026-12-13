@@ -34,6 +34,7 @@ NGINX_IMAGE = (
     "50cd66104c"
 )
 ORIGIN = "https://public.test:9443"
+DEFAULT_FIXTURE_SOURCE = "203.0.113.9"
 
 
 def _install_counter_reader(root):
@@ -326,6 +327,12 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
             "network_subnets": subnets,
             "trusted_proxy_cidrs": [cls.tls_front_address + "/32"],
         }
+        if cls.burst_fixture:
+            # These cases isolate the existing visitor and network quotas.
+            # The default test source generates deliberately abusive load.
+            cls.entry_settings["abuse_allowlist"] = [
+                f"{DEFAULT_FIXTURE_SOURCE}/32"
+            ]
         config = validate_public_entry_config(cls.entry_settings)
         composition = write_public_entry(config, uid=uid, gid=gid)["compose"]
         composition["name"] = cls.project
@@ -491,7 +498,7 @@ http {
  access_log off;
  resolver 127.0.0.11 valid=1s;
  map $http_x_fixture_source $fixture_address {
-  default 203.0.113.9;
+  default @DEFAULT_FIXTURE_SOURCE@;
   1 198.51.100.9;
   2 192.0.2.9;
   3 198.18.0.9;
@@ -520,7 +527,7 @@ http {
   }
  }
 }
-"""
+""".replace("@DEFAULT_FIXTURE_SOURCE@", DEFAULT_FIXTURE_SOURCE)
         (root / "nginx.conf").write_text(nginx)
         (root / "nginx.conf").chmod(0o600)
         services["tls-front"] = {

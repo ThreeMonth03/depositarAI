@@ -6,7 +6,10 @@ from pathlib import Path
 import subprocess
 import unittest
 
-from search.operations.deployment.public_entry.profile import APISIX_IMAGE
+from search.operations.deployment.public_entry.profile import (
+    APISIX_AUDIT_HTTP,
+    APISIX_IMAGE,
+)
 from search.tests.public_entry.networks import CLIENT_NETWORKS
 
 
@@ -19,6 +22,11 @@ ROOT = Path(__file__).resolve().parents[3]
 )
 class IdentityAdapterRuntimeTests(unittest.TestCase):
     def test_real_lua_identity_and_bounded_quota_response(self):
+        audit_dicts = "\n".join(
+            line
+            for line in APISIX_AUDIT_HTTP.splitlines()
+            if line.startswith("lua_shared_dict ")
+        )
         result = subprocess.run(
             [
                 "docker",
@@ -58,6 +66,8 @@ class IdentityAdapterRuntimeTests(unittest.TestCase):
                 "--entrypoint",
                 "/usr/local/openresty/bin/resty",
                 APISIX_IMAGE,
+                "--http-conf",
+                audit_dicts,
                 "-I",
                 "/usr/local/apisix",
                 "-I",

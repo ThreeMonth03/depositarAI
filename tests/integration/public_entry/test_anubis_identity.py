@@ -1749,6 +1749,14 @@ class OfficeAbuseTests(OfficeAuditFixture):
         optional = {"source"} if name != "native" else set()
         if name in {"native", "public-entry"}:
             optional.add("upstream_request_id")
+        if name == "public-edge" and event != "challenge_failed":
+            fields.update({"sample_count", "blocked"})
+            self.assertIs(type(record["sample_count"]), int)
+            self.assertGreaterEqual(record["sample_count"], 1)
+            self.assertIn(record["blocked"], {"0", "1"})
+        if name == "public-entry":
+            fields.add("sample_count")
+            self.assertRegex(record["sample_count"], r"^(?:[1-9][0-9]*)?$")
         self.assertLessEqual(fields, record.keys())
         self.assertLessEqual(record.keys(), fields | optional)
         self.assertIs(type(record["status"]), int)

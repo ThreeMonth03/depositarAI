@@ -2989,6 +2989,24 @@ Anubis 的 fast 挑戰對一般瀏覽器使用難度 4。非瀏覽器 User-Agent
 套用新封存，並保留既有簽章金鑰及挑戰資料庫。從固定難度切換至新策略時，訪客可能需要
 重新完成挑戰以更新通行證。
 
+入口會針對單一來源暫停新請求 10 分鐘。觸發條件包含短時間反覆被限流、
+Anubis 驗證失敗、持續打到訪客或來源網段的額度、短時間重複提問，以及多次收到
+`unsafe` 拒絕。同一來源每次封鎖只記錄一筆 `abuse_block_started`，包含規則、
+請求 ID、短期來源代碼及到期秒數。封鎖期間回傳 HTTP 429 及剩餘的
+`Retry-After`。入口重啟會清除暫時封鎖；Redis 的訪客額度照常保留。
+
+在私人入口設定的 `abuse_allowlist` 填入辦公室驗收及自有探測所用的來源 CIDR，
+以入口完成可信代理位址轉換後看到的來源為準。健康端點可直接探測。
+免除暫時封鎖的來源仍需通過 Anubis、限流及訪客額度。入口對限流和封鎖紀錄
+維護計數與抽樣，避免流量湧入時淹沒輪替日誌。站台總額度已用完時，不列為個別
+來源的額度濫用。若應用程式事件停用，重複提問與 `unsafe` 判斷也停用。
+
+Grafana 從 `deploy/config/public-entry/abuse-alerts.yaml` 載入同一份警示規則。
+資料來源 UID 是 `observability-access`，以 `job="public-edge"` 接收入口的
+決策記錄，按規則產生警示。請先在私有 Grafana 設定通知接收端。
+`observability_access` 預設關閉。啟用後，最外層產品入口會另外寫入來源位址與
+User-Agent。只在資料保存政策核准、接收與存取限制就緒後啟用。
+
 在準備入口前，維護者在私人入口設定核准正常與收緊兩組額度。正常組使用既有的
 頂層設定。收緊組在 `tightened_quotas` 內填寫 `quota_per_guest`、
 `quota_per_network`、`quota_global`、`session_limit`、`session_per_network`

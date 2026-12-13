@@ -1,0 +1,36 @@
+    # Decision policy SHA-256 @@POLICY_DIGEST@@
+    js_shared_dict_zone zone=abuse_counts:2m type=number timeout=3m evict;
+    js_shared_dict_zone zone=abuse_blocks:256k type=number timeout=10m;
+    js_shared_dict_zone zone=abuse_samples:1m type=number timeout=2m evict;
+    js_shared_dict_zone zone=abuse_log_budget:32k type=number timeout=2m;
+    js_set $abuse_retry abuse.blocked;
+    js_set $abuse_rule abuse.record;
+    js_set $abuse_sample abuse.sampled;
+    js_set $abuse_subject abuse.subject;
+    geo $remote_addr $abuse_exempt {
+        default 0;
+@@ABUSE_ALLOWLIST@@
+    }
+    map $http_origin $abuse_same_origin {
+        default 0;
+        "@@PUBLIC_ORIGIN@@" 1;
+    }
+    map $abuse_sample $abuse_keep {
+        0 0;
+        default 1;
+    }
+    map "$abuse_keep:$audit_check_event" $abuse_keep_check {
+        default 0;
+        ~^1:. 1;
+    }
+    log_format abuse_block escape=json
+        '{"event":"abuse_block_started","rule":"$abuse_rule","request_id":"$audit_id",'
+        '"subject":"$abuse_subject","ttl_seconds":600}';
+    log_format abuse_traffic escape=json
+        '{"event":"edge_traffic","route":"$audit_route","status":$audit_status,'
+        '"request_id":"$audit_id","client_ip":"$remote_addr","user_agent":"$http_user_agent",'
+        '"outcome":"$audit_event","challenge":"$audit_check_event","sample_count":$abuse_sample}';
+    log_format abuse_sampled escape=json
+        '{"event":"$audit_event","request_id":"$audit_id","route":"$audit_route",'
+        '"source":"$audit_log_source","status":$audit_status,"duration_ms":$audit_duration_ms,'
+        '"sample_count":$abuse_sample,"blocked":"$abuse_rejected"}';
