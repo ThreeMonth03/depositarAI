@@ -59,8 +59,8 @@ NODE_BASE = (
     "d8e448a56fc63242f70026718378bd4b00f8c82e78d20eefb199224a4d8e33d8"
 )
 RERANKER_BASE = (
-    "quay.io/jupyter/pytorch-notebook@sha256:"
-    "d6084f229d9287b49a82558767ec55b68f9ccfd247bc42590d3f0c580f73182c"
+    "pytorch/pytorch:2.14.1-cuda12.6-cudnn9-runtime@sha256:"
+    "1262abc856a428933c0477b4be87079173a0b087b7691c47fcb396b7b5775c56"
 )
 NGINX_BASE = (
     "nginx:1.30.4-alpine@sha256:"
@@ -241,8 +241,8 @@ RECIPES = {
     },
     "reranker": {
         "dockerfile": "deploy/docker/reranker/Dockerfile",
-        "dockerfile_sha256": "383799ba2ddfddc59b21df091cb800ce"
-        "70625bdecb328387e7e351f6315ade7a",
+        "dockerfile_sha256": "695e82d1f8d3c1afb834c4e870046bd2"
+        "d3f6790f7f8df148c31e9b6fb7c155fe",
         "dockerignore_sha256": "e4df1b2f5daa54a9afffe57c615a7870"
         "4701a3312d6dc4cc3ea3642a9212fda4",
         "bases": (RERANKER_BASE,),
