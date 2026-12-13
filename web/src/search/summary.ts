@@ -1,5 +1,6 @@
 import { catalogFields } from "../api";
 import type { TurnResult } from "../api";
+import { isMapArea } from "../map-area";
 
 type Search = NonNullable<TurnResult["search"]>;
 
@@ -21,12 +22,22 @@ export function conditionsApplied(search: Search): boolean {
   );
 }
 
+export function resultCount(search: Search) {
+  if (conditionsApplied(search) || isMapArea(search.applied_conditions?.place))
+    return {
+      count: search.cards.filter((card) => card.condition_status === "match")
+        .length,
+      label: "筆確認符合",
+    };
+  if (search.relevant_count !== null)
+    return { count: search.relevant_count, label: "筆高度相關" };
+  return { count: search.cards.length, label: "筆搜尋結果" };
+}
+
 export function resultSummary(search: Search): string {
   if (search.cards.length === 0)
     return conditionsApplied(search)
       ? "這組條件沒有找到資料。可以放寬條件再試。"
       : "沒有找到資料。可以換個關鍵字再試。";
-  if (search.relevant_count === 0)
-    return "沒有完全符合的資料，以下是最接近的結果。";
   return "";
 }

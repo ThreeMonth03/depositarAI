@@ -94,3 +94,12 @@
 .map-search button:hover:not(:disabled) {
   background: var(--tint);
 }
+.map-coordinates .coordinate-error {
+  grid-column: 1 / -1;
+  margin-block: 0;
+  color: var(--error-ink);
+}
+
+.map-coordinates input[aria-invalid="true"] {
+  border-color: var(--error-ink);
+}

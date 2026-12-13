@@ -1,25 +1,33 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { TurnWait } from "./api";
 
-function hint(seconds: number, waiting: TurnWait | null): string {
+function hint(waiting: TurnWait | null): string | undefined {
   if (waiting?.kind === "reconnect") return "正在確認這輪搜尋，請稍候。";
   if (waiting?.kind === "busy")
     return (
-      `目前搜尋的人較多，約 ${waiting.seconds} 秒後自動重試` +
+      `約 ${waiting.seconds} 秒後自動重試` +
       `（第 ${waiting.retry}／${waiting.attempts} 次），不需要重新送出。`
     );
-  if (seconds >= 30) return "這次需要多一點時間，請再稍候。";
-  if (seconds >= 10)
-    return "同時搜尋的人較多時會依序處理，請稍候，不需要重新送出。";
-  return "理解需求、尋找資料，再整理成適合探索的結果。";
 }
 
-/**
- * Real elapsed time only: the JSON API does not yet emit stage events, and a
- * search waiting in the service's line looks the same as one running.
- */
-export function SearchProgress({ waiting }: { waiting: TurnWait | null }) {
+export function SearchProgress({
+  visible,
+  waiting,
+  onStop,
+}: {
+  visible: boolean;
+  waiting: TurnWait | null;
+  onStop: () => void;
+}) {
   const [seconds, setSeconds] = useState(0);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!visible) return;
+    const frame = requestAnimationFrame(() => {
+      panel.current?.scrollIntoView({ block: "end" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [visible]);
   useEffect(() => {
     const start = performance.now();
     const timer = setInterval(
@@ -29,21 +37,24 @@ export function SearchProgress({ waiting }: { waiting: TurnWait | null }) {
     return () => clearInterval(timer);
   }, []);
   return (
-    <div className="search-progress">
+    <div className="search-progress" ref={panel}>
       <div className="progress" role="status">
         <span className="pulse" aria-hidden="true" />
         <span>
           {waiting?.kind === "reconnect"
             ? "連線中斷，正在重新連線…"
             : waiting?.kind === "busy"
-              ? "正在等候搜尋名額"
+              ? "搜尋服務忙碌"
               : "正在處理你的搜尋"}
         </span>
         <span className="elapsed" aria-hidden="true">
           已等候 {seconds} 秒
         </span>
       </div>
-      <p className="progress-hint">{hint(seconds, waiting)}</p>
+      {waiting && <p className="progress-hint">{hint(waiting)}</p>}
+      <button type="button" className="show-more-results" onClick={onStop}>
+        停止等待
+      </button>
       <div className="skeleton" aria-hidden="true">
         <span />
         <span />
