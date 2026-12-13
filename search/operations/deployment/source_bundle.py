@@ -169,10 +169,11 @@ ASSETS = (
     )
     | _paths(
         "web/src/",
-        "api.ts condition-tools.tsx env.d.ts main.tsx search-access.tsx "
-        "search-feedback.tsx search-help.tsx search-progress.tsx "
-        "search-results.tsx styles.css "
-        "trace-choice.tsx map-search.tsx map-canvas.tsx map-area.ts map.css",
+        "api.ts bootstrap.ts condition-tools.tsx env.d.ts main.tsx "
+        "locale.ts locale-en.ts locale-zh-tw.ts "
+        "search-access.tsx search-feedback.tsx search-help.tsx "
+        "search-progress.tsx search-results.tsx styles.css trace-choice.tsx "
+        "map-search.tsx map-canvas.tsx map-area.ts map.css",
     )
     | _paths(
         "web/src/search/", "session.ts export.ts summary.ts verification.ts"

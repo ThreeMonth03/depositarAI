@@ -1,14 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { TurnWait } from "./api";
 
-function hint(waiting: TurnWait | null): string | undefined {
-  if (waiting?.kind === "reconnect") return "正在確認這輪搜尋，請稍候。";
-  if (waiting?.kind === "busy")
-    return (
-      `約 ${waiting.seconds} 秒後自動重試` +
-      `（第 ${waiting.retry}／${waiting.attempts} 次），不需要重新送出。`
-    );
-}
+import { useMessages } from "./locale";
 
 export function SearchProgress({
   visible,
@@ -19,6 +12,7 @@ export function SearchProgress({
   waiting: TurnWait | null;
   onStop: () => void;
 }) {
+  const messages = useMessages();
   const [seconds, setSeconds] = useState(0);
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -42,18 +36,28 @@ export function SearchProgress({
         <span className="pulse" aria-hidden="true" />
         <span>
           {waiting?.kind === "reconnect"
-            ? "連線中斷，正在重新連線…"
+            ? messages.progressReconnect
             : waiting?.kind === "busy"
-              ? "搜尋服務忙碌"
-              : "正在處理你的搜尋"}
+              ? messages.progressBusy
+              : messages.progressSearching}
         </span>
         <span className="elapsed" aria-hidden="true">
-          已等候 {seconds} 秒
+          {messages.progressElapsed(seconds)}
         </span>
       </div>
-      {waiting && <p className="progress-hint">{hint(waiting)}</p>}
+      {waiting && (
+        <p className="progress-hint">
+          {waiting.kind === "reconnect"
+            ? messages.reconnectHint
+            : messages.busyHint(
+                waiting.seconds,
+                waiting.retry,
+                waiting.attempts,
+              )}
+        </p>
+      )}
       <button type="button" className="show-more-results" onClick={onStop}>
-        停止等待
+        {messages.progressStop}
       </button>
       <div className="skeleton" aria-hidden="true">
         <span />
@@ -70,6 +74,7 @@ function secondsUntil(time: number): number {
 
 /** Count down a busy refusal's hint before the user sends the search again. */
 export function RetryCountdown({ until }: { until: number }) {
+  const messages = useMessages();
   const [left, setLeft] = useState(() => secondsUntil(until));
   useEffect(() => {
     const timer = setInterval(() => {
@@ -82,9 +87,7 @@ export function RetryCountdown({ until }: { until: number }) {
   // The alert announces the refusal once; the ticking number stays quiet.
   return (
     <p className="retry-countdown" aria-live="off">
-      {left > 0
-        ? `約 ${left} 秒後再按「重試這次搜尋」。`
-        : "現在可以按「重試這次搜尋」。"}
+      {left > 0 ? messages.retryLater(left) : messages.retryNow}
     </p>
   );
 }

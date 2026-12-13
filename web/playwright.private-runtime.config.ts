@@ -47,6 +47,7 @@ export default defineConfig({
     // Reach the VM's loopback through SSH. Never target the native 18083 trial.
     baseURL: "http://127.0.0.1:18081",
     browserName: "chromium",
+    locale: "zh-TW",
     viewport: { width: 1440, height: 900 },
     navigationTimeout: 15_000,
     actionTimeout: 10_000,
