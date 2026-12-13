@@ -228,6 +228,9 @@ class SwitchRecoveryTests(unittest.TestCase):
                 self.old_plan, self.old_images = plan, authority
             else:
                 self.proof = authority["images"]["web-nginx"]
+                self.inference_source_sha256 = plan["services"]["reranker"][
+                    "source_sha256"
+                ]
         self.docker.inspect.side_effect = lambda ref: inspections.get(
             ref, self.values["gateway_image"]
         )
@@ -345,9 +348,8 @@ class SwitchRecoveryTests(unittest.TestCase):
             A_REVISION,
             uid=os.geteuid(),
             gid=os.getegid(),
-            inference_source_sha256=self.old_plan["services"]["reranker"][
-                "source_sha256"
-            ],
+            # The catalog switch fixture shares one inference slot.
+            inference_source_sha256=self.inference_source_sha256,
         )
         compose, gateway = plans["release"], plans["gateway"]
         mock.patch(__name__ + ".A_RELEASE", compose["name"]).start()
