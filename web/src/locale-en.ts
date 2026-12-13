@@ -405,6 +405,7 @@ const en: Messages = {
   helpPrivacyDetails:
     "See Privacy and data for the search, feedback, and connection records the site keeps, how long it keeps them, and who can access them.",
   privacyTitle: "Privacy and data",
+  privacyBackToHelp: "Back to help",
   helpOptIn:
     "If you see Help improve search, you can choose to share a separate test record before you start. It can help maintainers see why a search went wrong. Sharing is optional.",
   helpWithdraw:

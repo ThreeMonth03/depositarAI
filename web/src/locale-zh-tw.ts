@@ -336,6 +336,7 @@ const zhTW = {
   helpPrivacyDetails:
     "「隱私與資料」說明網站保存哪些搜尋、回饋和連線紀錄，以及保存期限和存取權限。",
   privacyTitle: "隱私與資料",
+  privacyBackToHelp: "返回說明",
   helpOptIn:
     "如果搜尋頁有「協助改進搜尋」，你可以在開始前勾選，同意維護者另外保存這次搜尋的測試紀錄。例如網站找錯河川時，維護者可以用測試紀錄查原因。不勾選也能照常搜尋。",
   helpWithdraw:

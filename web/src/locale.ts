@@ -67,6 +67,15 @@ export async function setLocale(next: Locale) {
   } catch {
     // Keep the choice in memory for this visit.
   }
+  try {
+    const url = new URL(location.href);
+    if (url.searchParams.has("lang")) {
+      url.searchParams.set("lang", next);
+      history.replaceState(history.state, "", url);
+    }
+  } catch {
+    // A blocked history update must not prevent changing the language.
+  }
   listeners.forEach((listener) => listener());
 }
 

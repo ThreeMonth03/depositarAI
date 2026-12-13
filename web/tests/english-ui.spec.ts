@@ -378,13 +378,12 @@ for (const [device, viewport] of Object.entries(viewports)) {
           cards[0].condition_parts.place = "match";
           cards[1].condition_parts.place = "match";
           cards[2].condition_parts.place = "unknown";
-          return reply(
-            route,
-            results({
-              cards,
-              applied_conditions: { ...conditions, place: map_area },
-            }),
-          );
+          const result = results({
+            cards,
+            applied_conditions: { ...conditions, place: map_area },
+          });
+          result.applied_place_label = "地圖框選";
+          return reply(route, result);
         });
         await page.goto("/");
         await expect(
@@ -417,6 +416,11 @@ for (const [device, viewport] of Object.entries(viewports)) {
           .click();
         await expect(page.getByText(/Area selected:/)).toBeVisible();
         await search(page);
+        await expect(
+          latest(page).getByText("Applied area: Map selection.", {
+            exact: true,
+          }),
+        ).toBeVisible();
         await expect(
           latest(page).getByText(/with unknown locations/),
         ).toBeVisible();

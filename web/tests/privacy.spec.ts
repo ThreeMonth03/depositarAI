@@ -2,8 +2,9 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { privacyPolicy, retention } from "../src/privacy/policy";
 import type { Retention } from "../src/privacy/policy";
+import { expectEnglish, switchToChinese } from "./english-fixture";
 
-test("the privacy chapter in Help links to the privacy page", async ({
+test("Search, Help and Privacy share the selected language", async ({
   page,
 }) => {
   await page.goto("/help#privacy");
@@ -12,13 +13,38 @@ test("the privacy chapter in Help links to the privacy page", async ({
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "隱私與資料",
   );
-  await page.getByRole("link", { name: "English" }).click();
-  await expect(page).toHaveURL("/privacy?lang=en");
+  await page
+    .getByRole("button", { name: "English", exact: true })
+    .press("Enter");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Privacy and data",
   );
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await page.getByRole("link", { name: "Back to help" }).click();
   await expect(page).toHaveURL("/help#privacy");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Help");
+  await expect(
+    page.getByRole("link", { name: "Privacy and data", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Back to search" }).click();
+  await expect(page).toHaveURL("/");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+});
+
+test("the direct privacy language link honors later explicit choices", async ({
+  page,
+}) => {
+  await page.goto("/privacy?lang=en");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await page
+    .getByRole("button", { name: switchToChinese, exact: true })
+    .press("Enter");
+  await expect(page).toHaveURL("/privacy?lang=zh-TW");
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "隱私與資料",
+  );
 });
 
 const sizes = {
@@ -106,6 +132,7 @@ for (const [device, viewport] of Object.entries(sizes)) {
       ).toBe(viewport.width);
       const audit = await new AxeBuilder({ page }).analyze();
       expect(audit.violations.map(({ id }) => id)).toEqual([]);
+      if (locale === "en") await expectEnglish(page, "Privacy and data");
       await page.screenshot({
         path: `test-results/ui-preview/privacy-${device}-${locale}.png`,
         fullPage: true,
