@@ -1,0 +1,315 @@
+{
+  "uid": "depositarai-product",
+  "title": "Search quality and use",
+  "schemaVersion": 41,
+  "timezone": "utc",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Searches and all turns",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "observability-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(depositar_turns_total{quality!=\"na\"}[1h]))",
+          "legendFormat": "Searches per hour",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "sum(increase(depositar_turns_total[1h]))",
+          "legendFormat": "BFF turns per hour",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Refusals by reason",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "observability-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (refusal) (increase(depositar_turns_total{outcome=\"rejected\"}[1h]))",
+          "legendFormat": "{{refusal}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Clarification and error rates",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "observability-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum(rate(depositar_turns_total{outcome=\"clarification_required\"}[5m])) or vector(0)) / sum(rate(depositar_turns_total[5m]))",
+          "legendFormat": "Clarifications",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "(sum(rate(depositar_turns_total{outcome=~\"error|degraded|unavailable\"}[5m])) or vector(0)) / sum(rate(depositar_turns_total[5m]))",
+          "legendFormat": "Errors or degraded",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Search result quality",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "observability-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum(rate(depositar_turns_total{quality=\"zero\"}[5m])) or vector(0)) / sum(rate(depositar_turns_total{quality!=\"na\"}[5m]))",
+          "legendFormat": "Zero results",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "(sum(rate(depositar_turns_total{quality=\"weak_only\"}[5m])) or vector(0)) / sum(rate(depositar_turns_total{quality!=\"na\"}[5m]))",
+          "legendFormat": "Weak results only",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Follow-ups and geographic filters",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "observability-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum(rate(depositar_turns_total{follow_up=\"yes\"}[5m])) or vector(0)) / sum(rate(depositar_turns_total[5m]))",
+          "legendFormat": "Text follow-up",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "(sum(rate(depositar_turns_total{map_use=\"yes\"}[5m])) or vector(0)) / sum(rate(depositar_turns_total[5m]))",
+          "legendFormat": "Applied geographic filter",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        }
+      ],
+      "description": "Geo usage counts turns with an applied place. Follow-up counts text turns above the first committed version."
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Turn latency",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "observability-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(depositar_turn_duration_seconds_bucket[5m])))",
+          "legendFormat": "p50",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(depositar_turn_duration_seconds_bucket[5m])))",
+          "legendFormat": "p95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Result clicks and feedback",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "observability-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (action) (increase(depositar_interactions_total[1h]))",
+          "legendFormat": "{{action}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "App event drops",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "observability-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (source) (depositar_app_events_dropped)",
+          "legendFormat": "{{source}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        }
+      ],
+      "description": "Most recent cumulative drops per observed producer process, reset on producer restart."
+    }
+  ]
+}

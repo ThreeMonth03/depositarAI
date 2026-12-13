@@ -1,0 +1,181 @@
+{{- $name := include "observability.name" . -}}
+{{- $observer := include "observability.selector" .Release.Name -}}
+{{- $security := include "observability.security" . -}}
+{{- $ports := dict "alloy" 12345 "metrics" 9090 "qa" 3100 "access" 3100 "grafana" 3000 -}}
+{{- $health := dict "alloy" "/-/ready" "metrics" "/-/ready" "qa" "/ready" "access" "/ready" "grafana" "/api/health" -}}
+{{- range $component := list "alloy" "metrics" "qa" "access" "grafana" }}
+{{- $volume := get $.Values $component }}
+{{- $loki := has $component (list "qa" "access") }}
+{{- $port := get $ports $component }}
+{{- $id := printf "%s-%s" $name $component }}
+{{- $image := get $.Values.images (ternary "loki" (ternary "prometheus" $component (eq $component "metrics")) $loki) }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $id }}
+spec:
+  selector:
+    {{- $observer | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+  ports:
+    - {name: http, port: {{ $port }}}
+---
+apiVersion: apps/v1
+kind: {{ ternary "StatefulSet" "Deployment" (not (empty $volume)) }}
+metadata:
+  name: {{ $id }}
+spec:
+  replicas: 1
+  {{- if $volume }}
+  serviceName: {{ $id }}
+  persistentVolumeClaimRetentionPolicy: {whenDeleted: Retain, whenScaled: Retain}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: {{ required "a bounded volume class is required" $.Values.storageClassName | quote }}
+        resources:
+          requests: {storage: {{ $volume.quotaGiB }}Gi}
+  {{- else }}
+  strategy: {type: Recreate}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- $observer | nindent 6 }}
+      app.kubernetes.io/component: {{ $component }}
+  template:
+    metadata:
+      labels:
+        {{- $observer | nindent 8 }}
+        app.kubernetes.io/component: {{ $component }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") $ | sha256sum }}
+        checksum/geoip: {{ $.Values.geoip.sha256 }}
+    spec:
+      automountServiceAccountToken: {{ eq $component "alloy" }}
+      {{- if eq $component "alloy" }}
+      serviceAccountName: {{ $name }}-collector
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: verify-input
+          image: {{ $.Values.images.python | quote }}
+          imagePullPolicy: Never
+          securityContext:
+            {{- $security | nindent 12 }}
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+          command: [python3, -B, /etc/obs/disk.py]
+          {{- if $volume }}
+          args: [init, /data, {{ $volume.quotaGiB | quote }}{{ if $loki }}, {{ $volume.retentionDays | quote }}{{ end }}]
+          {{- else }}
+          args: [geoip, /geoip/country.mmdb, {{ $.Values.geoip.sha256 | quote }}]
+          {{- end }}
+          volumeMounts:
+            - {name: config, mountPath: /etc/obs, readOnly: true}
+            {{- if $volume }}
+            - {name: data, mountPath: /data}
+            {{- else }}
+            - {name: geoip, mountPath: /geoip, readOnly: true}
+            {{- end }}
+      containers:
+        - name: {{ $component }}
+          image: {{ required (printf "image for %s is required" $component) $image | quote }}
+          imagePullPolicy: Never
+          securityContext:
+            {{- $security | nindent 12 }}
+          resources:
+            requests: {cpu: 100m, memory: {{ ternary "384Mi" "128Mi" $loki }}}
+            limits: {cpu: 1, memory: {{ ternary "1Gi" "768Mi" $loki }}, ephemeral-storage: 192Mi}
+          ports:
+            - {name: http, containerPort: {{ $port }}}
+          readinessProbe:
+            httpGet: {path: {{ get $health $component }}, port: http}
+            periodSeconds: 10
+          {{- if $loki }}
+          args: [-config.file=/etc/obs/{{ $component }}.yaml]
+          {{- else if eq $component "metrics" }}
+          args:
+            - --config.file=/etc/obs/prometheus.yaml
+            - --storage.tsdb.path=/data
+            - --storage.tsdb.retention.time={{ $.Values.metrics.retentionDays }}d
+            - --storage.tsdb.retention.size={{ div (mul $.Values.metrics.quotaGiB 1024 85) 100 }}MB
+          {{- else if eq $component "alloy" }}
+          args: [run, --disable-reporting, "--server.http.listen-addr=:12345", --storage.path=/data, /etc/obs/config.alloy]
+          env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef: {fieldPath: metadata.namespace}
+          {{- else }}
+          env:
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: {{ $.Values.grafana.credentialsSecret | quote }}, key: admin-password}
+            - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "false"}
+            - {name: GF_USERS_ALLOW_SIGN_UP, value: "false"}
+            - {name: GF_SECURITY_DISABLE_GRAVATAR, value: "true"}
+            - {name: GF_ANALYTICS_REPORTING_ENABLED, value: "false"}
+            - {name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false"}
+            - {name: GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES, value: "false"}
+            - {name: GF_PLUGINS_PREINSTALL_DISABLED, value: "true"}
+            - {name: GF_PLUGINS_PUBLIC_KEY_RETRIEVAL_DISABLED, value: "true"}
+            - {name: GF_NEWS_NEWS_FEED_ENABLED, value: "false"}
+          {{- end }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            {{- if eq $component "grafana" }}
+            - {name: data, mountPath: /var/lib/grafana}
+            - {name: config, mountPath: /etc/grafana/provisioning/datasources/datasources.yaml, subPath: datasources.yaml, readOnly: true}
+            - {name: config, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml, subPath: dashboards.yaml, readOnly: true}
+            - {name: config, mountPath: /opt/dashboards/product.json, subPath: product.json, readOnly: true}
+            - {name: config, mountPath: /opt/dashboards/country.json, subPath: country.json, readOnly: true}
+            {{- if $.Values.grafana.alertRulesConfigMap }}
+            - {name: alerts, mountPath: /etc/grafana/provisioning/alerting, readOnly: true}
+            {{- end }}
+            {{- else }}
+            - {name: config, mountPath: /etc/obs, readOnly: true}
+            - {name: data, mountPath: /data}
+            {{- end }}
+            {{- if eq $component "alloy" }}
+            - {name: geoip, mountPath: /geoip, readOnly: true}
+            {{- end }}
+        {{- if $loki }}
+        - name: retention-pressure
+          image: {{ $.Values.images.python | quote }}
+          imagePullPolicy: Never
+          command: [python3, -B, /etc/obs/disk.py]
+          args: [watch, /data, {{ $volume.quotaGiB | quote }}, {{ $volume.retentionDays | quote }}]
+          securityContext:
+            {{- $security | nindent 12 }}
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/obs, readOnly: true}
+            - {name: data, mountPath: /data}
+        {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+        - name: config
+          configMap: {name: {{ $name }}-config}
+        {{- if eq $component "alloy" }}
+        - name: data
+          emptyDir: {sizeLimit: 128Mi}
+        - name: geoip
+          persistentVolumeClaim:
+            claimName: {{ $.Values.geoip.claimName | quote }}
+            readOnly: true
+        {{- end }}
+        {{- if and (eq $component "grafana") $.Values.grafana.alertRulesConfigMap }}
+        - name: alerts
+          configMap: {name: {{ $.Values.grafana.alertRulesConfigMap | quote }}}
+        {{- end }}
+{{- end }}

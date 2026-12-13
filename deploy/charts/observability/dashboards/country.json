@@ -1,0 +1,78 @@
+{
+  "uid": "depositarai-country",
+  "title": "Public traffic by country",
+  "schemaVersion": 41,
+  "timezone": "utc",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Requests observed by country",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "observability-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (country) (increase(depositar_country_requests_total[1h]))",
+          "legendFormat": "{{country}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        }
+      ],
+      "description": "Geolocation data by DB-IP, CC BY 4.0. ZZ means unknown. Repeated throttled or blocked requests are sampled at the edge."
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Most observed countries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "observability-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "topk(10, sum by (country) (increase(depositar_country_requests_total[24h])))",
+          "legendFormat": "{{country}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        }
+      ],
+      "description": "Rolling 24-hour observations. Dashboard data contains country totals only."
+    }
+  ]
+}

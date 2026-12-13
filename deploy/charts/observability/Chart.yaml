@@ -1,0 +1,6 @@
+apiVersion: v2
+name: observability
+description: On-premises product metrics and restricted event storage
+type: application
+version: 0.1.0
+kubeVersion: ">=1.34.0-0 <1.35.0-0"
