@@ -257,7 +257,9 @@ class AntibotRuntimeTests(unittest.TestCase):
                 "--name",
                 container,
                 "--pull",
-                "missing",
+                os.getenv(
+                    "DEPOSITAR_TEST_ANUBIS_BROWSER_PULL_POLICY", "missing"
+                ),
                 "--network",
                 f"{self.project}_{NETWORK}",
                 "--user",

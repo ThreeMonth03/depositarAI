@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-usage='Usage: test-search-web.sh [--suite {all|oss|oss-policy|oss-policy-common|oss-policy-anubis|oss-policy-native|oss-policy-runtime|oss-gateway|oss-gateway-a|oss-gateway-b|browser}]'
+usage='Usage: test-search-web.sh [--suite {all|oss|oss-policy|oss-policy-common|oss-policy-anubis|oss-policy-native|oss-policy-runtime|oss-policy-guest-burst|oss-gateway|oss-gateway-a|oss-gateway-b|browser}]'
 suite=all
 if [[ "$#" != 0 ]]; then
   if [[ "$#" != 2 || "$1" != --suite ]]; then
@@ -10,7 +10,7 @@ if [[ "$#" != 0 ]]; then
   suite="$2"
 fi
 case "$suite" in
-  all|oss|oss-policy|oss-policy-common|oss-policy-anubis|oss-policy-native|oss-policy-runtime|oss-gateway|oss-gateway-a|oss-gateway-b|browser) ;;
+  all|oss|oss-policy|oss-policy-common|oss-policy-anubis|oss-policy-native|oss-policy-runtime|oss-policy-guest-burst|oss-gateway|oss-gateway-a|oss-gateway-b|browser) ;;
   *)
     echo "$usage" >&2
     exit 64
@@ -39,6 +39,8 @@ oss_policy_anubis_targets=(
   "$anubis_module.OfficeRollbackAuditTests"
   "$anubis_module.RealAnubisIdentityTests"
   "$anubis_module.SSHReverseOfficeEdgeTests"
+  tests.integration.public_entry.test_first_hop_budget
+  tests.integration.public_entry.test_antibot_runtime
 )
 oss_gateway_a_modules=(
   tests.integration.public_entry.test_antibot_gateway
@@ -53,7 +55,20 @@ case "$suite" in
   oss-policy) oss_modules=("${oss_policy_modules[@]}") ;;
   oss-policy-anubis) oss_modules=("${oss_policy_anubis_targets[@]}") ;;
   oss-policy-native) oss_modules=("$anubis_module.NativePublicGatewayTests") ;;
-  oss-policy-runtime) oss_modules=("${oss_policy_edge_modules[@]}" "${oss_policy_quota_modules[@]}") ;;
+  oss-policy-runtime)
+    oss_modules=(
+      tests.integration.public_entry.test_identity_adapter
+      tests.integration.public_entry.test_challenge_edge
+      tests.integration.public_entry.test_quota_refund
+      tests.integration.public_entry.test_runtime
+      tests.integration.test_gpu_local_volume
+      "$anubis_module.NativePublicGatewaySwitchTests"
+    )
+    ;;
+  oss-policy-guest-burst)
+    guest_burst=tests.integration.public_entry.test_runtime.PublicEntryConcurrencyTests
+    oss_modules=("$guest_burst.test_guest_bursts_keep_individual_network_and_session_caps")
+    ;;
   oss-gateway) oss_modules=("${oss_gateway_modules[@]}") ;;
   oss-gateway-a) oss_modules=("${oss_gateway_a_modules[@]}") ;;
   oss-gateway-b) oss_modules=("${oss_gateway_b_modules[@]}") ;;
@@ -69,7 +84,7 @@ session_fixture=''
 phase_name=contracts
 run_common=1
 case "$suite" in
-  oss-policy-anubis|oss-policy-native|oss-policy-runtime)
+  oss-policy-anubis|oss-policy-native|oss-policy-runtime|oss-policy-guest-burst)
     run_common=0
     phase_name=public-entry-images
     ;;
@@ -194,7 +209,7 @@ if (( run_common )); then
   docker run --rm --pull never --user "$(id -u):$(id -g)" -e npm_config_cache=/tmp/npm \
     --mount "type=bind,src=$npm_cache_dir,dst=/tmp/npm" \
     --mount "type=bind,src=$project_dir/web,dst=/web" --workdir /web "$node_image" \
-    npm ci --ignore-scripts --no-audit --no-fund
+    npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
   docker run --rm --network none --pull never --user "$(id -u):$(id -g)" \
     --mount "type=bind,src=$project_dir/web,dst=/web,readonly" --workdir /web "$node_image" \
     npm run format:check
@@ -233,6 +248,10 @@ from search.operations.deployment.public_entry.antibot import ANUBIS_IMAGE
 from tests.integration.public_entry.test_anubis_identity import PROBE_IMAGE
 raise SystemExit(pull_images((APISIX_IMAGE, REDIS_IMAGE, NGINX_BASE, ANUBIS_IMAGE, PROBE_IMAGE)))
 PY
+  if [[ "${DEPOSITAR_TEST_ANUBIS_BROWSER_PULL_POLICY:-}" == never ]]; then
+    # Fetch the verified browser image outside the Chromium fixture budget.
+    python3 -B scripts/ci/registry.py pull "$browser_image"
+  fi
   begin_phase public-entry-runtime
   DEPOSITAR_TEST_ANUBIS_BROWSER_IMAGE="$browser_image" \
   DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME=1 DEPOSITAR_TEST_ANTIBOT_RUNTIME=1 DEPOSITAR_TEST_GPU_LOCAL_VOLUME_RUNTIME=1 \
@@ -343,7 +362,7 @@ SESSION_FIXTURE
       -e NVIDIA_VISIBLE_DEVICES=void -e npm_config_cache=/tmp/npm \
       --mount "type=bind,src=$npm_cache_dir,dst=/tmp/npm" \
       --mount "type=bind,src=$browser_baseline/web,dst=/web" --workdir /web \
-      "$node_image" bash -ec 'npm ci --ignore-scripts --no-audit --no-fund && npm run build'
+      "$node_image" bash -ec 'npm ci --ignore-scripts --no-audit --no-fund --prefer-offline && npm run build'
     visual_baseline=(
       --mount "type=bind,src=$browser_baseline/web/dist,dst=/visual-base,readonly"
       -e DEPOSITAR_VISUAL_BASE_DIST=/visual-base
@@ -355,6 +374,7 @@ SESSION_FIXTURE
     --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
     --cpus 2 --memory 2g --pids-limit 256 -e HOME=/tmp/browser-home \
     -e DEPOSITAR_TEST_TRACE_RUNTIME=1 -e NVIDIA_VISIBLE_DEVICES=void \
+    -e CI_WEB_BROWSER_WORKERS \
     "${visual_baseline[@]}" \
     --mount "type=bind,src=$project_dir/web,dst=/web" --workdir /web \
     "$browser_image" npm test

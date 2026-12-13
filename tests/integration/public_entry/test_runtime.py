@@ -1169,6 +1169,23 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
         self.assert_site_cap_across_source_networks()
 
 
+def load_tests(loader, standard_tests, _pattern):
+    if os.environ.get("CI_QUARANTINE_GUEST_BURST") != "1":
+        return standard_tests
+    # Issue #751. The workflow runs this exact test separately. Preserve any
+    # other cases added to this class and keep the local suite blocking.
+    quarantined = (
+        PublicEntryConcurrencyTests.__name__
+        + ".test_guest_bursts_keep_individual_network_and_session_caps"
+    )
+    selected = loader.suiteClass()
+    for suite in standard_tests:
+        for test in suite:
+            if not test.id().endswith("." + quarantined):
+                selected.addTest(test)
+    return selected
+
+
 class PublicEntryTracePolicyTests(PublicEntryRuntimeFixture):
     web_environment = {"WEB_TRACE_ROOT": "/tmp/public-trace-fixture"}
 

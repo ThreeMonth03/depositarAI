@@ -891,6 +891,10 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
 
 
 class OfficeGatewayFixture(NativePublicGatewayFixture):
+    counter_snapshot = (
+        runtime_fixture.PublicEntrySessionManagementTests.counter_snapshot
+    )
+
     @classmethod
     def profile_overrides(cls, root):
         native = super().profile_overrides(root)
@@ -920,12 +924,20 @@ class OfficeGatewayFixture(NativePublicGatewayFixture):
             cls.profile, services, CLIENT_NETWORKS, cls.gateway.root
         )
 
+    def assert_private_turn(self):
+        status, session = self.private_json("POST", "/api/session", payload={})
+        self.assertEqual(status, 200)
+        status, result = self.private_json(
+            "POST",
+            "/api/turn",
+            payload={"query": "氣候", "version": 0},
+            headers={"Authorization": "Bearer " + session["token"]},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(result["version"], 1)
+
 
 class NativePublicGatewayTests(OfficeGatewayFixture):
-    counter_snapshot = (
-        runtime_fixture.PublicEntrySessionManagementTests.counter_snapshot
-    )
-
     def test_origin_requires_source_and_approved_certificate(self):
         vm = self.compose("ps", "-q", "vm-proxy").stdout.strip()
         for network, client, expected in (
@@ -1111,6 +1123,8 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
             marker.unlink()
         self.assertTrue(self.office.published_health(port))
 
+
+class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
     @contextmanager
     def monitor_office_edge(self):
         ready, stop = Event(), Event()
@@ -1374,18 +1388,6 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
                 return
             time.sleep(0.5)
         self.fail("public search did not reach its fixture delay")
-
-    def assert_private_turn(self):
-        status, session = self.private_json("POST", "/api/session", payload={})
-        self.assertEqual(status, 200)
-        status, result = self.private_json(
-            "POST",
-            "/api/turn",
-            payload={"query": "氣候", "version": 0},
-            headers={"Authorization": "Bearer " + session["token"]},
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(result["version"], 1)
 
     def assert_disabled_public_mode_reports_upgrade_required(self):
         web = self.composition["services"]["release-a"]

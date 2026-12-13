@@ -516,7 +516,19 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         self,
     ):
         candidate = "tests/unit/deployment/test_product_module_boundaries.py"
-        self.assertEqual(frozenset({candidate}), self.scope.CORE_ONLY_TESTS)
+        lint_only = {
+            "tests/test_complexity.py",
+            "tests/unit/deployment/test_python_lint_gate.py",
+        }
+        self.assertEqual({candidate, *lint_only}, self.scope.CORE_ONLY_TESTS)
+        for path in lint_only:
+            with self.subTest(path=path):
+                self.assertEqual(
+                    set(), self.scope.required_jobs([path], frozenset({path}))
+                )
+                self.assertEqual(
+                    self.scope.JOBS, self.scope.required_jobs([path])
+                )
         verified = frozenset({candidate})
         website = {"private-website"}
         for paths, edits, expected in (
@@ -757,7 +769,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             "LINT_RESULT: ${{ needs.lint.result }}", jobs["validate"]
         )
         self.assertIn('test "$LINT_RESULT" = success', jobs["validate"])
-        self.assertIn("needs: [lint]", jobs["core-source"])
+        self.assertNotIn("needs:", jobs["core-source"])
         self.assertIn("scripts/ci/source-package.sh", jobs["core-source"])
         for name, phase in (
             ("core-host", "host-core"),
@@ -766,9 +778,13 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         ):
             job = jobs[name]
             self.assertIn("needs: [core-source]", job)
-            self.assertIn(
-                "run: bash scripts/search-ci.sh --phase " + phase, job
-            )
+            self.assertIn("bash scripts/search-ci.sh --phase " + phase, job)
+        self.assertIn(
+            "run: |\n"
+            "          bash scripts/search-ci.sh --phase host-contracts"
+            "\n          bash scripts/search-ci.sh --phase host-runtime",
+            jobs["core-host-contracts"],
+        )
         for name in sorted(website_jobs):
             gate = "private-website"
             self.assertIn("runs-on: ubuntu-24.04", jobs[name])
@@ -865,7 +881,16 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             self.assertIn(
                 "success() && steps.scope.outputs.run != 'false'", job
             )
-        self.assertEqual(8, source.count("continue-on-error: true"))
+        self.assertEqual(
+            1,
+            jobs["private-website-oss-policy-runtime"].count(
+                "continue-on-error: true"
+            ),
+        )
+        self.assertIn(
+            "Run quarantined guest burst test (#751)",
+            jobs["private-website-oss-policy-runtime"],
+        )
         self.assertNotIn("path: web/node_modules", source)
         self.assertNotRegex(
             source, r"if:.*cache-hit.*\n.*run: bash scripts/test-search-web"
@@ -929,8 +954,15 @@ class WebsiteNpmCacheInvocationTests(unittest.TestCase):
         self.assertIn(f"type=bind,src={expected_cache},dst=/tmp/npm", install)
         self.assertIn("npm_config_cache=/tmp/npm", install)
         self.assertEqual(
-            ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
-            install[-5:],
+            [
+                "npm",
+                "ci",
+                "--ignore-scripts",
+                "--no-audit",
+                "--no-fund",
+                "--prefer-offline",
+            ],
+            install[-6:],
         )
 
     def test_invalid_cache_paths_fail_before_any_docker_call(self):
@@ -1121,7 +1153,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "test_origin_published_port_reaches_apisix",
             "public_entry.test_anubis_identity.NativePublicGatewayTests."
             "test_origin_requires_source_and_approved_certificate",
-            "public_entry.test_anubis_identity.NativePublicGatewayTests."
+            "public_entry.test_anubis_identity.NativePublicGatewaySwitchTests."
             "test_public_route_and_counters_follow_switch_and_rollback",
             "public_entry.test_anubis_identity.NativePublicKeepaliveTests."
             "test_mtls_upstream_pool_expires_before_five_second_boundary",
@@ -1269,7 +1301,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         )
 
     def test_oss_policy_shards_partition_runtime_ids_and_common_checks(self):
-        expected_sizes = {"anubis": 13, "native": 10, "runtime": 20}
+        expected_sizes = {"anubis": 22, "native": 9, "runtime": 12}
         full, full_calls, _ = self.run_website_gate("cold", suite="oss-policy")
         self.assertEqual(0, full.returncode, full.stderr)
         selected = Counter()
@@ -1287,6 +1319,37 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         self.assertEqual(
             Counter(self.invoked_runtime_ids(full_calls)), selected
         )
+
+    def test_office_gateway_shards_share_fixture_assertions(self):
+        from tests.integration.public_entry.test_anubis_identity import (
+            NativePublicGatewaySwitchTests,
+            NativePublicGatewayTests,
+        )
+
+        for helper in ("assert_private_turn", "counter_snapshot"):
+            self.assertIs(
+                getattr(NativePublicGatewayTests, helper),
+                getattr(NativePublicGatewaySwitchTests, helper),
+            )
+
+    def test_guest_burst_quarantine_targets_only_the_tracked_test(self):
+        module = "tests.integration.public_entry.test_runtime"
+        with patch.dict(os.environ, CI_QUARANTINE_GUEST_BURST="0"):
+            full = set(self.runtime_ids([module]))
+        with patch.dict(os.environ, CI_QUARANTINE_GUEST_BURST="1"):
+            gated = set(self.runtime_ids([module]))
+        result, calls, _ = self.run_website_gate(
+            "cold", suite="oss-policy-guest-burst"
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(
+            {
+                module + ".PublicEntryConcurrencyTests."
+                "test_guest_bursts_keep_individual_network_and_session_caps"
+            },
+            full - gated,
+        )
+        self.assertEqual(full - gated, set(self.invoked_runtime_ids(calls)))
 
     def invoked_runtime_ids(self, calls):
         names = [
@@ -1955,13 +2018,14 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 self.assertEqual(
                     1,
                     sum(
-                        args[-5:]
+                        args[-6:]
                         == [
                             "npm",
                             "ci",
                             "--ignore-scripts",
                             "--no-audit",
                             "--no-fund",
+                            "--prefer-offline",
                         ]
                         for args in docker
                     ),
@@ -2390,7 +2454,7 @@ raise SystemExit(0)
 
     def test_hosted_host_partition_preserves_the_local_module_inventory(self):
         invocations = {}
-        for phase in ("host", "host-core", "host-contracts"):
+        for phase in ("host", "host-core", "host-contracts", "host-runtime"):
             result, rows = self.invoke(("--phase", phase))
             self.assertEqual(0, result.returncode, result.stderr)
             args = [
@@ -2419,14 +2483,13 @@ raise SystemExit(0)
         )
         self.assertEqual(
             invocations["host"],
-            invocations["host-core"] + invocations["host-contracts"],
-        )
-        self.assertFalse(
-            invocations["host-core"] & invocations["host-contracts"]
+            invocations["host-core"]
+            + invocations["host-contracts"]
+            + invocations["host-runtime"],
         )
 
     def test_split_host_failures_keep_their_unittest_exit_status(self):
-        for phase in ("host-core", "host-contracts"):
+        for phase in ("host-core", "host-contracts", "host-runtime"):
             with self.subTest(phase=phase):
                 result, _ = self.invoke(("--phase", phase), failure="host")
                 self.assertEqual(17, result.returncode, result.stderr)

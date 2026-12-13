@@ -99,12 +99,14 @@ Builder 來源及 package 邊界也納入 manifest 與資料配方；改動這�
 ## CI 範圍判斷
 
 核心 CPU gate 每次都完整執行。只有 pull request 中，`scripts/ci/changed-scope.py`
-才能略過網站的專項步驟（七個 website 檢查 job 與彙總 job 仍會執行並回報）。僅文件、
-`README.md`，或下列唯一的 core-host 測試檔，在整個 PR 沒有其他變動時可略過：
+才能略過網站的專項步驟（各 website job 與彙總 job 仍會執行並回報）。僅文件、
+`README.md`，或下列核心測試檔，在整個 PR 沒有其他變動時可略過。
 
+- `tests/test_complexity.py`
+- `tests/unit/deployment/test_python_lint_gate.py`
 - `tests/unit/deployment/test_product_module_boundaries.py`
 
-這個檔案只由核心 host 測試執行，網站 runner 不執行也不 import 它。
+前兩個檔案由 lint job 執行，第三個由核心 host 測試執行。
 `release/test_host` 會經由 `gateway.test_activation` 被網站 runner import，因此
 不在名單內。新增名單項目前，先確認網站 runner、Dockerfile 與 production 程式都
 沒有引用該檔，並使用精確路徑，不用目錄或 glob。
