@@ -53,6 +53,63 @@ EXTENSION_FORMATS = {
         )
     },
 }
+_OFFICE_MIME = "APPLICATION/VND.OPENXMLFORMATS-OFFICEDOCUMENT."
+_ALIASES = {
+    _OFFICE_MIME + "SPREADSHEETML.SHEET": "XLSX",
+    _OFFICE_MIME + "WORDPROCESSINGML.DOCUMENT": "DOCX",
+    _OFFICE_MIME + "PRESENTATIONML.PRESENTATION": "PPTX",
+    "SHAPEFILE": "SHP",
+    "EXCEL 2007": "XLSX",
+    "ESRI SHAPEFILE": "SHP",
+    "GEOTIFF": "GEOTIFF",
+    "GEOTIF": "GEOTIFF",
+    "GEOPACKAGE": "GPKG",
+    "GEOPDF": "PDF",
+    "DBASE": "DBF",
+    "MARKDOWN": "MD",
+    "APPLICATION/VND.RAR": "RAR",
+    "APPLICATION/X-RAR-COMPRESSED": "RAR",
+    "APPLICATION/X-7Z-COMPRESSED": "7Z",
+    "AUDIO/X-WAV": "WAV",
+    "AUDIO/WAV": "WAV",
+    "AUDIO/MPEG": "MP3",
+    "VIDEO/MP4": "MP4",
+    "VIDEO/X-MSVIDEO": "AVI",
+    "IMAGE/HEIC": "HEIC",
+    "NETCDF": "NC",
+    "PLAIN TEXT": "TXT",
+    "TEXT/PLAIN": "TXT",
+    "TEXT/CSV": "CSV",
+    "APPLICATION/CSV": "CSV",
+    "APPLICATION/PDF": "PDF",
+    "APPLICATION/JSON": "JSON",
+    "APPLICATION/GEO+JSON": "GEOJSON",
+    "APPLICATION/GEOJSON": "GEOJSON",
+    "APPLICATION/ZIP": "ZIP",
+    "APPLICATION/X-ZIP-COMPRESSED": "ZIP",
+    "APPLICATION/GZIP": "GZ",
+    "APPLICATION/X-GZIP": "GZ",
+    "APPLICATION/X-TAR": "TAR",
+    "APPLICATION/GEOPACKAGE+SQLITE3": "GPKG",
+    "APPLICATION/MSWORD": "DOC",
+    "APPLICATION/VND.MS-EXCEL": "XLS",
+    "IMAGE/JPEG": "JPEG",
+    "IMAGE/JPG": "JPEG",
+    "IMAGE/PNG": "PNG",
+    "IMAGE/TIFF": "TIFF",
+    "IMAGE/GEOTIFF": "GEOTIFF",
+    "TEXT/HTML": "HTML",
+    "TEXT/MARKDOWN": "MD",
+    "TEXT/TAB-SEPARATED-VALUES": "TSV",
+    "TEXT/XML": "XML",
+    "APPLICATION/XML": "XML",
+}
+_CONTAINERS = frozenset(
+    {"ZIP", "7Z", "RAR", "TAR", "TGZ", "KMZ", "GZ", "BZ2", "XZ"}
+)
+_STREAM_COMPRESSION = frozenset({"br", "bz2", "gz", "lz", "lzma", "xz", "z"})
+_GENERIC_MIME = frozenset({"TEXT/PLAIN"})
+
 # Identifier resolvers and web archives: the path names a record or another
 # URL, never the file this host sends.
 _RESOLVER_HOSTS = frozenset(
@@ -237,6 +294,48 @@ def link_kind(url):
     return None
 
 
+def canonical_format(declared):
+    """Resolve a concrete format from the alias and extension whitelist."""
+    token = declared.strip().upper().removeprefix(".")
+    if "/" in token:
+        token = token.partition(";")[0].strip()
+    return _ALIASES.get(token) or EXTENSION_FORMATS.get(token.lower())
+
+
+def extension_format(values):
+    """Name a file's outer format, leaving compressed pairs unresolved."""
+    if not values:
+        return None
+    inner = values[1].split(".")[0] if len(values) > 1 else None
+    if values[0] in _STREAM_COMPRESSION and inner in EXTENSION_FORMATS:
+        return None
+    return EXTENSION_FORMATS.get(values[0])
+
+
+def _format_conflict(declared, extension, mimetype, content):
+    if not declared or not extension or declared == extension:
+        return False
+    if {declared, extension} <= {"TIFF", "GEOTIFF"}:
+        return False
+    if (declared in _CONTAINERS) != (extension in _CONTAINERS):
+        return False
+    mime = mimetype.partition(";")[0].strip().upper()
+    mime_format = canonical_format(mime)
+    if mime_format == "GEOTIFF":
+        mime_format = "TIFF"
+    return extension == content or (
+        mime not in _GENERIC_MIME and extension == mime_format
+    )
+
+
+def display_format(evidence):
+    """Choose a card label while retaining the original evidence separately."""
+    declared = evidence["declared"].strip()
+    if evidence.get("conflict") or not declared:
+        return extension_format(evidence["extensions"])
+    return canonical_format(declared) or declared
+
+
 def format_evidence(resource, content_format=None):
     """Return one resource's format evidence, one entry per source.
 
@@ -247,16 +346,26 @@ def format_evidence(resource, content_format=None):
     :return: ``declared`` CKAN text, ``extensions`` (None without a trusted
         file name), ``link`` kind or None, and ``content`` or None.
     """
+    mimetype = resource.get("mimetype", "")
     if (
         not isinstance(resource.get("format"), str)
+        or not isinstance(mimetype, str)
         or not isinstance(resource.get("url"), str)
         or content_format not in (None, "CSV", "PDF")
     ):
         raise ValueError("invalid resource format evidence input")
     extensions = file_extensions(resource["url"])
-    return {
+    result = {
         "declared": resource["format"],
         "extensions": None if extensions is None else list(extensions),
         "link": link_kind(resource["url"]),
         "content": content_format,
     }
+    if _format_conflict(
+        canonical_format(result["declared"]),
+        extension_format(extensions),
+        mimetype,
+        content_format,
+    ):
+        result["conflict"] = True
+    return result

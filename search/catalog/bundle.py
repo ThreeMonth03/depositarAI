@@ -45,6 +45,7 @@ from .policy import (
     _BIDI_CONTROLS,
     catalog_label,
     effective_languages,
+    derived_coverage,
     inferred_region_text,
 )
 
@@ -271,6 +272,7 @@ _NORMALIZATION_COUNTERS = frozenset(
         "bbox_invalid",
         "bbox_complete",
         "extent_geometry",
+        "extent_bbox_derived",
         "extent_inferred_region",
         "extent_unknown",
         "extent_invalid_geometry",
@@ -751,10 +753,10 @@ def _manifest_counters_valid(manifest: Mapping[str, Any]) -> bool:
 def _extent_totals_valid(counters, count):
     totals = [
         counters.get("extent_" + key, 0)
-        for key in ("geometry", "inferred_region", "unknown")
+        for key in ("geometry", "inferred_region", "unknown", "bbox_derived")
     ]
     return sum(totals) in (0, count) and (
-        counters.get("extent_invalid_geometry", 0) <= totals[2]
+        counters.get("extent_invalid_geometry", 0) <= totals[2] + totals[3]
     )
 
 
@@ -885,7 +887,14 @@ def _validate_source_and_corpus(
         or source.get("state") != "active"
         or source.get("type") != "dataset"
         or not isinstance(corpus, Mapping)
-        or set(corpus) - {"inferred_language", "inferred_regions", "extent"}
+        or set(corpus)
+        - {
+            "inferred_language",
+            "inferred_regions",
+            "extent",
+            "spatial_issues",
+            "derived_coverage",
+        }
         != _CORPUS_KEYS
         or not _exact_int(corpus.get("schema_version"), minimum=2, maximum=2)
         or corpus.get("visibility") != "public"
@@ -1032,28 +1041,44 @@ def _validate_region_projection(corpus, document):
 
 
 def _validate_extent(source, corpus, verify_membership):
-    if "extent" not in corpus:
+    if "extent" not in corpus and "spatial_issues" not in corpus:
         return
-    extent = corpus["extent"]
+    extent = corpus.get("extent")
+    regions = corpus.get("inferred_regions", ())
     # The API can use memberships authenticated by the release manifest.
     try:
         codes = (
             spatial.checked_codes(extent.get("codes"))
             if not verify_membership
             and isinstance(extent, dict)
-            and extent.get("provenance") == "geometry"
+            and extent.get("provenance") in ("geometry", "bbox_derived")
             else None
         )
-        expected, _ = spatial.dataset_extent(
-            source.get("spatial"),
-            corpus.get("inferred_regions", ()),
-            publisher_codes=codes,
-        )
+        if "spatial_issues" in corpus:
+            expected, issues = spatial.catalog_extent(
+                source, regions, shape_codes=codes
+            )
+            if not _exact_json_equal(corpus["spatial_issues"], issues):
+                raise ValueError("invalid catalog spatial issues")
+        else:
+            expected, _ = spatial.dataset_extent(
+                source.get("spatial"), regions, publisher_codes=codes
+            )
         if _exact_json_equal(extent, expected):
             return
     except ValueError:
         pass
     raise BundleError("catalog extent disagrees with the sealed source")
+
+
+def _validate_derived_coverage(corpus):
+    if "derived_coverage" not in corpus:
+        return
+    period = corpus["derived_coverage"]
+    if not isinstance(period, dict) or not _exact_json_equal(
+        period, derived_coverage(corpus)
+    ):
+        raise BundleError("catalog derived coverage disagrees with metadata")
 
 
 def _bound_row(
@@ -1073,6 +1098,7 @@ def _bound_row(
     _validate_dataset_identity(source_id, corpus, document)
     _validate_region_projection(corpus, document)
     _validate_extent(source, corpus, verify_membership)
+    _validate_derived_coverage(corpus)
     enrichment, contexts = _validated_enrichment(context_row, document)
     _validate_context_resources(
         document["url"], contexts, corpus, source_resources
@@ -1377,6 +1403,16 @@ def _condition_entry(
             **(
                 {"extent": spatial.freeze_extent(corpus["extent"])}
                 if "extent" in corpus
+                else {}
+            ),
+            "spatial_issues": tuple(corpus.get("spatial_issues", ())),
+            **(
+                {
+                    "derived_coverage": MappingProxyType(
+                        corpus["derived_coverage"]
+                    )
+                }
+                if "derived_coverage" in corpus
                 else {}
             ),
             "resource_formats": tuple(corpus["resource_formats"]),

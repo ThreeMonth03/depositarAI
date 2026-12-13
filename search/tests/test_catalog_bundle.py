@@ -75,6 +75,7 @@ EXPECTED_BUILDER_SOURCES = {
     "search/__init__.py",
     "search/catalog/__init__.py",
     "search/catalog/policy.py",
+    "search/catalog/formats.py",
     "search/catalog/resources.py",
     "search/catalog/build/__init__.py",
     "search/catalog/build/__main__.py",
@@ -239,6 +240,7 @@ class CatalogBundleTests(unittest.TestCase):
         second = _dataset(UUID_2, "two")
         second["title"] = first["title"]
         second.pop("spatial")
+        second.pop("x_min")
         source = self.write_jsonl([first, second])
         info = builder.build_bundle(source, self.output)
         bundle = CatalogBundle.load(
@@ -258,6 +260,33 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertEqual(
             {"provenance": "inferred_region", "codes": ("10004120",)}, inferred
         )
+
+    def test_publisher_box_fallback_and_spatial_quality_flags(self):
+        package = _dataset()
+        package.update(x_min=121.28, x_max=121.31, y_min=24.55, y_max=24.59)
+        package["spatial"] = {"type": "Point", "coordinates": [999, 0]}
+        info = builder.build_bundle(self.write_jsonl([package]), self.output)
+        bundle = CatalogBundle.load(
+            info["bundle_path"],
+            expected_manifest_sha256=info["manifest_sha256"],
+        )
+        metadata = bundle.condition_metadata[UUID_1]
+        self.assertEqual(("invalid_geometry",), metadata["spatial_issues"])
+        extent = metadata["extent"]
+        self.assertEqual("bbox_derived", extent["provenance"])
+        self.assertEqual("Polygon", extent["shape"]["type"])
+        self.assertIn("10004120", extent["codes"])
+
+        package["spatial"] = {"type": "Point", "coordinates": [139, 35]}
+        extent, issues = spatial.catalog_extent(package, ())
+        self.assertEqual("geometry", extent["provenance"])
+        self.assertEqual(["disjoint_bbox"], issues)
+
+        package.pop("spatial")
+        package.update(x_min=-180, x_max=180, y_min=-90, y_max=90)
+        extent, issues = spatial.catalog_extent(package, ())
+        self.assertEqual(spatial.UNKNOWN, extent)
+        self.assertEqual(["invalid_bbox"], issues)
 
     def test_boundary_codes_cover_all_gazetteer_names(self):
         areas, _ = regions._gazetteer()
@@ -288,7 +317,7 @@ class CatalogBundleTests(unittest.TestCase):
         )
         for shape in shapes:
             with self.subTest(shape=shape):
-                source = {**_dataset(), "spatial": shape}
+                source = {**_dataset(), "spatial": shape, "x_min": None}
                 counters = {}
                 _, _, corpus = normalize.normalize_package(source, counters)
                 self.assertEqual({"provenance": "unknown"}, corpus["extent"])
@@ -297,6 +326,7 @@ class CatalogBundleTests(unittest.TestCase):
     def test_invalid_publisher_shape_does_not_use_inferred_region(self):
         source = _dataset()
         source["title"] = "司馬庫斯流量觀測"
+        source.pop("x_min")
         source["spatial"] = {
             "type": "Polygon",
             "coordinates": [[[1, 1], [4, 4], [1, 4], [4, 1], [1, 1]]],
@@ -710,6 +740,23 @@ class CatalogBundleTests(unittest.TestCase):
             0,
         )
 
+    def test_placeholder_tags_are_removed_only_from_search_text(self):
+        package = _dataset()
+        package["tags"] = ["DATA", "82", "2022", "rain", "PM2.5", "資料"]
+        _, _, corpus = normalize.normalize_package(package, {})
+        document = normalize.fess_document(corpus, {})
+        self.assertEqual(
+            {"DATA", "82", "2022", "rain", "PM2.5", "資料"},
+            set(document["tags"]),
+        )
+        self.assertEqual(set(corpus["tags"]), set(document["tags"]))
+        for key in ("content", "important_content"):
+            text = document[key].split()
+            self.assertIn("2022", text)
+            self.assertIn("PM2.5", text)
+            for placeholder in ("DATA", "82", "資料"):
+                self.assertNotIn(placeholder, text)
+
     def test_suppressed_html_cannot_be_reopened_by_a_mismatched_close_tag(
         self,
     ):
@@ -909,6 +956,58 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertTrue(projected["format_ZIP"] and projected["format_SHP"])
         self.assertEqual(projected["schema"], index_filters.VERSION)
 
+    def test_format_labels_and_conflicts_leave_embedding_text_as_declared(
+        self,
+    ):
+        package = _dataset()
+        package["resources"] = [
+            {
+                "id": "a",
+                "format": "image/jpeg",
+                "url": "https://example.test/image.jpg",
+            },
+            {
+                "id": "b",
+                "format": "TIFF",
+                "mimetype": "application/pdf",
+                "url": "https://example.test/paper.pdf",
+            },
+            {"id": "c", "url": "https://example.test/table.csv"},
+            {
+                "id": "d",
+                "format": "SHP",
+                "mimetype": "application/zip",
+                "url": "https://example.test/shape.zip",
+            },
+            {
+                "id": "e",
+                "format": "GeoTIFF",
+                "url": "https://example.test/uncorroborated.pdf",
+            },
+        ]
+        source = self.write_jsonl([package])
+        result = builder.build_bundle(source, self.output)
+        bundle = CatalogBundle.load(
+            Path(result["bundle_path"]),
+            expected_manifest_sha256=result["manifest_sha256"],
+        )
+        doc = bundle.documents[0]
+        self.assertEqual(
+            ("CSV", "GEOTIFF", "JPEG", "PDF", "SHP"), doc["resource_formats"]
+        )
+        self.assertIn("image/jpeg", doc["content"])
+        self.assertIn("GeoTIFF", doc["content"])
+        metadata = bundle.condition_metadata[UUID_1]
+        evidence = metadata["resource_evidence"]
+        self.assertEqual("TIFF", evidence[1]["declared"])
+        self.assertTrue(evidence[1]["conflict"])
+        self.assertNotIn("conflict", evidence[3])
+        self.assertNotIn("conflict", evidence[4])
+        self.assertTrue(project(metadata)["format_TIFF"])
+        projected = project({**metadata, "resource_evidence": evidence[:4]})
+        self.assertTrue(projected["format_PDF"])
+        self.assertFalse(projected["format_TIFF"])
+
     def test_file_years_come_only_from_resource_names(self):
         package = _dataset()
         package["metadata_modified"] = "2025-06-01T00:00:00"
@@ -967,6 +1066,65 @@ class CatalogBundleTests(unittest.TestCase):
                 self.assertEqual(file_years(names, modified), ())
         with self.assertRaises(BundleError):
             file_years([None], "2025-06-01")
+
+    def test_derived_coverage_records_precision_without_driving_time_filters(
+        self,
+    ):
+        package = _dataset()
+        package.update(
+            start_time=None,
+            end_time=None,
+            title="River measurements (2019–2021)",
+            notes="觀測期間：2019年5月1日至2021年6月。",
+            metadata_modified="2022-07-01",
+        )
+        info = builder.build_bundle(self.write_jsonl([package]), self.output)
+        bundle = CatalogBundle.load(
+            info["bundle_path"],
+            expected_manifest_sha256=info["manifest_sha256"],
+        )
+        metadata = bundle.condition_metadata[UUID_1]
+        self.assertEqual(
+            {
+                "start": "2019-05-01",
+                "end": "2021-06",
+                "source": "description",
+                "start_precision": "day",
+                "end_precision": "month",
+            },
+            metadata["derived_coverage"],
+        )
+        self.assertIsNone(metadata["temporal"]["start"])
+        self.assertEqual("absent", project(metadata)["time_status"])
+
+        package["notes"] = "Released in 2022."
+        _, _, corpus = normalize.normalize_package(package, {})
+        self.assertEqual(
+            {
+                "start": "2019",
+                "end": "2021",
+                "source": "title",
+                "start_precision": "year",
+                "end_precision": "year",
+            },
+            corpus["derived_coverage"],
+        )
+
+        for change in (
+            {"start_time": "2019"},
+            {"title": "2019–2021 and 2022 river measurements"},
+            {"notes": "Observation period: 2020–2022."},
+            {
+                "title": "River measurements (2019-05 to 2021-06)",
+                "notes": "Observation period: 2019-04 to 2021-06.",
+            },
+            {"notes": "觀測期間：2019年2月30日至2021年6月。"},
+        ):
+            with self.subTest(change=change):
+                _, _, corpus = normalize.normalize_package(
+                    {**package, **change}, {}
+                )
+                self.assertNotIn("derived_coverage", corpus)
 
     def test_title_roc_period_stands_in_only_for_absent_coverage(self):
         packages = []

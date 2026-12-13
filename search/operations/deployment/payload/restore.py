@@ -108,7 +108,7 @@ def _restore_source(package, revision, destination):
 # this process's already-loaded controller modules. Only Git is invoked here.
 SOURCE_PROOF = (
     "\n"
-    "import hashlib, json, os, subprocess, sys\n"
+    "import ast, hashlib, json, os, subprocess, sys\n"
     "from pathlib import Path\n"
     "root, payload = map(Path, sys.argv[1:3])\n"
     "expected_manifest = sys.argv[3]\n"
@@ -227,6 +227,16 @@ SOURCE_PROOF = (
     'areas = "search/catalog/geo_data/areas.json"\n'
     "if areas in tree:\n"
     "    metadata_builder_files += (areas,)\n"
+    "# Older builders shipped formats.py without importing it.\n"
+    'normalizer = "search/catalog/build/normalize.py"\n'
+    'normalizer_raw = git.raw(["git", "-C", str(root), "show",\n'
+    '    origin + ":" + normalizer],\n'
+    "    max_bytes=source_bundle.MAX_FILE_BYTES)\n"
+    "if any(isinstance(node, ast.ImportFrom)\n"
+    '        and node.module == "search.catalog"\n'
+    '        and any(alias.name == "formats" for alias in node.names)\n'
+    "        for node in ast.parse(normalizer_raw).body):\n"
+    '    metadata_builder_files += ("search/catalog/formats.py",)\n'
     'if "catalog-admin" in catalog_roles:\n'
     "    from search.operations.catalog import administration\n"
     "    names = set(administration.ADMIN_FILES)\n"

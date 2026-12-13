@@ -20,10 +20,14 @@ from typing import (
 from urllib.parse import quote
 
 from . import policy
-from search.catalog import regions
-from search.catalog.spatial import dataset_extent
+from search.catalog import formats, regions
+from search.catalog.spatial import catalog_extent
 from search.catalog import resources as resource_contract
-from search.catalog.policy import InferredLanguage, inferred_region_text
+from search.catalog.policy import (
+    InferredLanguage,
+    derived_coverage,
+    inferred_region_text,
+)
 
 
 _BIDI_CODEPOINTS = frozenset(
@@ -660,16 +664,23 @@ def normalize_package(
     ):
         corpus["inferred_regions"] = inferred_regions
     _add_extent(package, corpus, counters)
+    _add_derived_coverage(corpus)
     return dataset_id, dataset_url, corpus
 
 
+def _add_derived_coverage(corpus):
+    if period := derived_coverage(corpus):
+        corpus["derived_coverage"] = period
+
+
 def _add_extent(package, corpus, counters):
-    extent, invalid = dataset_extent(
-        package.get("spatial"), corpus.get("inferred_regions", ())
+    extent, issues = catalog_extent(
+        package, corpus.get("inferred_regions", ())
     )
     corpus["extent"] = extent
+    corpus["spatial_issues"] = issues
     _increment(counters, "extent_" + extent["provenance"])
-    if invalid:
+    if "invalid_geometry" in issues:
         _increment(counters, "extent_invalid_geometry")
 
 
@@ -895,6 +906,43 @@ def resource_enrichment(
     return validated
 
 
+def _display_formats(resources, enrichment):
+    profiled = {
+        entry["context"]["resource_id"]: entry["context"]["format"]
+        for entry in enrichment
+    }
+    return sorted(
+        {
+            label
+            for resource in resources
+            if (
+                label := formats.display_format(
+                    formats.format_evidence(
+                        resource, profiled.get(resource["id"])
+                    )
+                )
+            )
+        },
+        key=lambda label: (label.casefold(), label),
+    )
+
+
+_PLACEHOLDER_TAGS = frozenset(
+    {"data", "dataset", "n/a", "none", "null", "unknown", "資料", "未分類"}
+)
+_SHORT_NUMERIC_TAG = re.compile(r"[0-9]{1,3}")
+
+
+def search_tags(tags):
+    """Keep searchable tags without changing publisher metadata."""
+    return [
+        tag
+        for tag in tags
+        if tag.casefold() not in _PLACEHOLDER_TAGS
+        and not _SHORT_NUMERIC_TAG.fullmatch(tag)
+    ]
+
+
 def fess_document(
     corpus: Mapping[str, Any],
     counters: MutableMapping[str, Any],
@@ -911,7 +959,7 @@ def fess_document(
         organization["title"],
         organization["name"],
         corpus["license_title"],
-        " ".join(corpus["tags"]),
+        " ".join(search_tags(corpus["tags"])),
         " ".join(corpus["keywords"]),
         " ".join(corpus["language"]),
         " ".join(corpus["data_type"]),
@@ -1014,7 +1062,9 @@ def fess_document(
         ),
         "tags": safe_list(corpus["tags"]),
         "groups": safe_list(corpus["groups"]),
-        "resource_formats": safe_list(corpus["resource_formats"]),
+        "resource_formats": safe_list(
+            _display_formats(resources, resource_context)
+        ),
         "license_id": _redacted_fess_text(
             corpus["license_id"], "license", counters
         ),

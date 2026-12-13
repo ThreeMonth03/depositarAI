@@ -167,6 +167,7 @@ class _PageConnection(AbortableConnection, http.client.HTTPConnection):
         if self.secure:
             with raw:
                 context = ssl.create_default_context()
+                context.minimum_version = ssl.TLSVersion.TLSv1_2
                 channel = context.wrap_socket(
                     raw,
                     server_hostname=self.host,
