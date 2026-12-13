@@ -663,14 +663,10 @@ button:disabled {
   color: var(--muted);
 }
 
-.composer button,
-.verification-link {
+.composer button {
   border: 0;
   background: var(--action);
   color: var(--on-action);
-}
-
-.composer button {
   flex: none;
   display: grid;
   place-items: center;
@@ -687,8 +683,7 @@ button:disabled {
   color: var(--muted);
 }
 
-.composer button:hover:not(:disabled),
-.verification-link:hover {
+.composer button:hover:not(:disabled) {
   background: var(--action-hover);
 }
 

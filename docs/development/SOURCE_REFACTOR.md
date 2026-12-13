@@ -9,7 +9,7 @@
 | 責任 | 來源 |
 |---|---|
 | 瀏覽器存取確認、搜尋 session、訊息與錯誤恢復 | `web/src/search/session.ts` 的 `useSearchSession` |
-| 搜尋畫面與 assistant-ui 訊息轉換 | `web/src/main.tsx`；結果與進度由各自元件呈現 |
+| 搜尋畫面與對話訊息呈現 | `web/src/main.tsx`；結果與進度由各自元件呈現 |
 | 瀏覽器 HTTP 型別、傳輸與錯誤分類 | `web/src/api.ts` |
 | 產品 CLI 參數、dispatch、診斷與退出碼 | `search.operations.cli`；執行入口為 `scripts/depositarai.py` |
 | 對話與條件狀態 | `search.api.conversation` |
@@ -40,8 +40,8 @@ HTTP 介面直接匯入 `search.transport.http`，配置直接匯入
 
 ## 依賴方向
 
-- 前端畫面 → `useSearchSession` → HTTP client。搜尋狀態不依賴 assistant-ui；
-  畫面將 `SearchMessage` 轉成套件型別，不複製 session 版本或錯誤恢復邏輯。
+- 前端畫面 → `useSearchSession` → HTTP client。搜尋狀態由 `useSearchSession` 管理，
+  畫面直接呈現 `SearchMessage`。
 - Browser → BFF → conversation → retrieval → workers／adapters。HTTP 請求不載入
   deployment 或 catalog orchestration。
 - Retrieval 對 OpenSearch 執行相同條件的文字與向量查詢，再使用 Haystack RRF
