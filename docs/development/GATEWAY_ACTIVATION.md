@@ -1,8 +1,8 @@
 # Gateway 首次啟用
 
 `prepare-gateway` 準備候選 Nginx 路由；`activate-gateway` 在核對私有 CPU release
-與 runtime 後，首次開啟 `127.0.0.1:18083`。命令及前置條件見
-[產品 CLI](PRODUCT_LIFECYCLE.md)，日常啟動流程見[部署指南](../guide/operations.md)。
+與 runtime 後，在 loopback 的 18083 埠啟用私有路由。命令及前置條件見
+[產品 CLI](PRODUCT_LIFECYCLE.md)，操作見[首次啟用](../guide/operations.md#first-private-activation)。
 
 先執行 `start-release` 完成私有模型暖機、readiness、搜尋與 reset 驗收。
 `prepare-gateway` 核對已完成的 release、實際容器與網路、映像、模型檔案、
@@ -46,10 +46,9 @@ intent、created／routed／complete 紀錄、路由及實際容器，不能只�
 判斷是否停服。任何 activation partial 狀態或既有 pointer 都會拒絕再次啟用；
 人工停用與目前支援的恢復邊界見[故障診斷與人工停用](PRODUCT_LIFECYCLE.md#故障診斷與人工停用)。
 
-`activate-gateway` 只處理首次同主機私有 gateway 啟用。更新與回退由
-`switch-gateway` 處理：它重用上述 bootstrap、路由與 HTTP 驗收步驟，網站中斷只在
-舊 gateway 停止到新路由載入之間；中斷的切換以 `--resume` 或 `--abort` 處理，見
-[切換 gateway](PRODUCT_LIFECYCLE.md#切換-gateway)。
+`activate-gateway` 用於首次啟用與拆除 gateway 後的重新啟用。`switch-gateway`
+重用上述 bootstrap、路由與 HTTP 驗收步驟。部署及回退順序見
+[更新到新版本與回退](../guide/operations.md#release-upgrade-and-rollback)。
 兩者都不提供零停機保證。[辦公室 HTTPS](../guide/operations.md#office-edge-tls)透過 native 公開入口使用現役 gateway。
 同主機獨立候選使用[獨立網站更新及人工回退](PUBLIC_ACCESS.md#更新與人工回退)。
 

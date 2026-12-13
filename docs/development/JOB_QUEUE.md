@@ -61,20 +61,22 @@ bits 對應 ACL mask，因此 group-write 關閉也限制 named-user／group 的
 細節見 [ACL](https://man7.org/linux/man-pages/man5/acl.5.html) 與
 [sticky rename 規則](https://man7.org/linux/man-pages/man2/rename.2.html)。
 
+JSON 內的路徑請換成操作帳號可用的實際私有路徑。
+
 ```json
 {
   "schema_version": 1,
-  "root": "/absolute/private/job-queue",
-  "runtime_root": "/absolute/local/private/job-runtime",
-  "pueue": "/absolute/private/tools/pueue",
-  "operator_source": "/absolute/private/frozen-operator",
+  "root": "<job-queue 的私有路徑>",
+  "runtime_root": "<job-runtime 的私有路徑>",
+  "pueue": "<pueue 的私有路徑>",
+  "operator_source": "<frozen-operator 的私有路徑>",
   "operator_revision": "OPERATOR_COMMIT_40_HEX",
   "machine_id_sha256": "THIS_HOST_MACHINE_ID_SHA256_64_HEX",
   "profiles": {
     "catalog-profiles": {
       "type": "resource-pass",
-      "bundle": "/absolute/private/catalog/sha256-BUNDLE_ID",
-      "state_root": "/absolute/private/prepared-resource-state",
+      "bundle": "<sha256-BUNDLE_ID 的私有路徑>",
+      "state_root": "<prepared-resource-state 的私有路徑>",
       "plan_sha256": "PREPARED_PLAN_SHA256_64_HEX",
       "manifest_sha256": "CATALOG_MANIFEST_SHA256_64_HEX"
     }
@@ -83,7 +85,7 @@ bits 對應 ACL mask，因此 group-write 關閉也限制 named-user／group 的
 ```
 
 `operator_source` 是維護者保存的乾淨 committed source，且 HEAD 必須等於
-`operator_revision`。`machine_id_sha256` 綁定本機 `/etc/machine-id` 的 SHA256，
+`operator_revision`。`machine_id_sha256` 綁定本機 systemd machine ID 檔案的 SHA-256，
 避免同一份共享家目錄的設定被帶到另一台主機使用。不要把 registry、machine ID、
 原始 metadata、私有結果或實際主機路徑提交 Git。
 
@@ -100,10 +102,10 @@ bits 對應 ACL mask，因此 group-write 關閉也限制 named-user／group 的
 
 Pueue 使用 queue root 下的 `pueue.yml`，內容必須符合程式產生的固定模板：
 Unix socket 位於 `runtime_root/depositarai-heavy.socket`，資料與紀錄位於
-queue root 下，shell 固定為 `/bin/sh -c`，不設 callback 或環境 hook，並啟用
+queue root 下，shell 使用系統的 POSIX sh 及其 `-c`，不設 callback 或環境 hook，並啟用
 `pause_group_on_failure`；aliases 固定為空，避免沿用帳號其他 Pueue 別名。
 Client 會將已驗證的執行檔與設定 bytes 複製到封印的記憶體檔案，透過 Linux
-`/proc/self/fd` 傳給子程序，避免執行時重新取用來源路徑。主機必須允許 memfd
+procfs 的檔案描述符傳給子程序，避免執行時重新取用來源路徑。主機必須允許 memfd
 執行及 FD 傳遞；不支援時拒絕操作，不會退回來源路徑。
 
 送件先保持 `Stashed`，清除額外環境變數後，重新核對 daemon 記錄的完整 launcher、
@@ -133,13 +135,15 @@ finally:
 檔案，直接父目錄也使用 0700。選定的 daemon 必須是同一固定版本，以同一份
 config 在獨立終端啟動，再建立 `heavy` group：
 
+準備私有工作目錄，將 `private_dir` 設為該路徑。將 `trusted_system_path` 設為系統執行檔的可信搜尋路徑。
+
 ```sh
-env -i PATH=/usr/bin:/bin LANG=C.UTF-8 /absolute/private/tools/pueued \
-  --config /absolute/private/job-queue/pueue.yml
+env -i PATH="$trusted_system_path" LANG=C.UTF-8 "$private_dir/tools/pueued" \
+  --config "$private_dir/job-queue/pueue.yml"
 
 # 另一個終端；同一份明確指定的 config。
-env -i PATH=/usr/bin:/bin LANG=C.UTF-8 /absolute/private/tools/pueue \
-  --config /absolute/private/job-queue/pueue.yml group add heavy --parallel 1
+env -i PATH="$trusted_system_path" LANG=C.UTF-8 "$private_dir/tools/pueue" \
+  --config "$private_dir/job-queue/pueue.yml" group add heavy --parallel 1
 ```
 
 維護者負責受控啟動：先核對 daemon 的固定官方 digest、可信任的路徑、上述
@@ -173,9 +177,9 @@ force-start 或 restart 送產品工作。入口只放行固定 profile；送件
 先在授權的硬體時段，用將來的送件來源查取完整 runtime identity 的摘要：
 
 ```sh
-git -C /absolute/private/native-source rev-parse HEAD
-python3 -I -S -B /absolute/private/native-source/scripts/share_search_backend.py \
-  --config /absolute/private/candidate.json status --batch-identity
+git -C "$private_dir/native-source" rev-parse HEAD
+python3 -I -S -B "$private_dir/native-source/scripts/share_search_backend.py" \
+  --config "$private_dir/candidate.json" status --batch-identity
 ```
 
 將上面的 Git SHA 記為 `source_revision`，回傳的 `revision` 記為
@@ -186,11 +190,11 @@ status 輸出沒有獨立的 operator SHA 欄位；完整摘要包含執行來�
 ```json
 {
   "type": "quality-batch",
-  "config": "/absolute/private/candidate.json",
+  "config": "<candidate.json 的私有路徑>",
   "config_sha256": "RAW_CONFIG_BYTES_SHA256",
   "source_revision": "EXECUTING_SOURCE_COMMIT_40_HEX",
   "candidate_revision": "RUNNING_CANDIDATE_COMMIT_40_HEX",
-  "cases": "/absolute/private/quality/subplan.json",
+  "cases": "<subplan.json 的私有路徑>",
   "cases_sha256": "RAW_CASE_FILE_BYTES_SHA256",
   "plan_sha256": "QUALITY_CONTRACT_PLAN_SHA256",
   "expected_identity_sha256": "FULL_BATCH_IDENTITY_SHA256"
@@ -207,14 +211,14 @@ status 輸出沒有獨立的 operator SHA 欄位；完整摘要包含執行來�
 同樣從將來的送件來源取得原生輸入摘要：
 
 ```sh
-python3 -I -S -B /absolute/private/native-source/scripts/depositarai.py \
-  --config /absolute/private/product.json vector-inputs
+python3 -I -S -B "$private_dir/native-source/scripts/depositarai.py" \
+  --config "$private_dir/product.json" vector-inputs
 ```
 
 ```json
 {
   "type": "vector-pass",
-  "config": "/absolute/private/product.json",
+  "config": "<product.json 的私有路徑>",
   "config_sha256": "RAW_CONFIG_BYTES_SHA256",
   "source_revision": "EXECUTING_SOURCE_COMMIT_40_HEX",
   "catalog_revision": "SEALED_CATALOG_COMMIT_40_HEX",
@@ -247,7 +251,7 @@ Issue number 只作追蹤，不會讀取或執行 Issue 文字。
   "schema_version": 1,
   "issue": 123,
   "profile": "catalog-profiles",
-  "source": "/absolute/private/agent-checkout",
+  "source": "<agent-checkout 的私有路徑>",
   "revision": "SOURCE_COMMIT_40_HEX"
 }
 ```
@@ -256,7 +260,7 @@ Issue number 只作追蹤，不會讀取或執行 Issue 文字。
 
 ```sh
 python3 -I -S -B scripts/search_jobs.py submit \
-  --request /absolute/private/resource-job.json
+  --request "$private_dir/resource-job.json"
 ```
 
 保存回傳的 32 碼十六進位 job ID，即可查詢及取回摘要，不需由使用者傳話：

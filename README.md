@@ -26,27 +26,9 @@
 | 修改程式或文件 | [參與開發](docs/guide/development.md)、[Issue 與 PR 協作](CONTRIBUTING.md) |
 
 網站與搜尋後端可分開部署；後端經由受限的私有連線提供 API。試用網址由維運者
-提供。自行部署使用單一[產品設定範本](deploy/env/product.example.json)，
-主機備妥 Docker、GPU 與固定模型後，以同一設定首次啟用私有網站：
-
-```sh
-python3 scripts/depositarai.py --config /absolute/private/product.json up-private
-```
-
-主機條件、向量 checkpoint 續跑與遠端連線方式見部署指南。
-
-## 本機預覽文件
-
-在專案根目錄執行：
-
-```sh
-python3 -m venv .venv-docs
-.venv-docs/bin/python -m pip install --require-hashes -r docs/requirements.lock
-.venv-docs/bin/python -m mkdocs serve --dev-addr 127.0.0.1:8000
-```
-
-開啟 <http://127.0.0.1:8000>。文件站的來源放在 `docs/guide/`；
-也可以直接在 GitHub 閱讀 [文件入口](docs/README.md)。
+提供。自行部署請從[主機與產品設定](docs/guide/operations.md#prepare-product-host)
+開始，再依[首次私有啟用](docs/guide/operations.md#first-private-activation)操作。
+文件預覽與檢查見[開發指南](docs/guide/development.md#preview-handbook)。
 
 ## 原始碼
 

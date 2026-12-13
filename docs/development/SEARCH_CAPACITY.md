@@ -5,7 +5,7 @@
 
 ## 容量模型
 
-GPU 上的規劃模型與 reranker 是瓶頸。每個 API process 一次只執行一輪搜尋。
+GPU 上的規劃模型與 reranker 是瓶頸。每個 API worker 預設同時執行一輪 AI 搜尋。
 API 保留一個等待位置給私有搜尋。公私請求各自依到達順序執行，兩邊都在等待時，
 先接手最早排隊的公開請求，再交替服務。隊伍收不下或等太久的搜尋改做一般搜尋
 （`degraded`），只用 CPU 上的關鍵字與向量檢索。
@@ -14,13 +14,13 @@ API 保留一個等待位置給私有搜尋。公私請求各自依到達順序�
 flowchart LR
     B[瀏覽器] -->|搜尋 429 busy：自動重試，公眾入口退回額度| W[網站 BFF]
     W -->|X-Depositar-Client／Client-Network| Q[API 等待隊伍]
-    Q -->|一次一輪| G[GPU 模型與 reranker]
+    Q -->|預設一次一輪| G[GPU 模型與 reranker]
     Q -->|收不下或等太久| P[一般搜尋：BM25 與向量，CPU]
 ```
 
 | 項目 | 預設 | 行為 |
 |---|---|---|
-| 同時執行 | 1 輪 | 由 `SEARCH_SLOTS` 決定，未經量測不調高。 |
+| 同時執行 | 1 輪 | 由產品的 `ai_concurrency.max_inflight_turns` 決定。 |
 | 等待位置 | 4 個 | 公開搜尋最多占 3 個等待位置。每個 client 最多占一個位置（排隊或執行中）；入口回報來源網段時，同一網段也只占一個等待位置。 |
 | 等待上限 | 30 秒 | 計入原本 120 秒的搜尋總期限；BFF 125 秒、代理 130 秒、瀏覽器 135 秒的期限不變。 |
 | 超過上限 | 一般搜尋 | 隊伍已滿、同一 client 已有搜尋在排隊／執行、同一網段已有搜尋在排隊，或等待逾時時，立即改做一般搜尋，回 200 與 `status: "degraded"`。 |
@@ -36,9 +36,10 @@ flowchart LR
 只有一個 client 持續送搜尋時，另一個 client 通常只需等它目前那一輪，
 約一輪搜尋的時間後開始。
 
-未快取的 `/readyz` 排在所有等待中的搜尋之前，最多等 4 秒讓執行中的那一輪結束；
+單輪設定下，未快取的 `/readyz` 排在等待中的搜尋之前，最多等 4 秒讓執行中的那一輪結束；
 等不到就回 503（`Retry-After: 2`），不會因搜尋持續湧入而永遠排不到。readiness 成功後快取
-30 秒，所以最多每 30 秒占用一次名額。容量造成的 503 不應觸發自動重啟或 GPU 修復。
+30 秒。多輪設定下 readiness 使用獨立請求位，等候共用 embedding 槽最多四秒。
+容量造成的 503 不應觸發自動重啟或 GPU 修復。
 
 AI 摘要另有一個名額，由網站的公平隊伍分配：最多 4 個等待、每個 owner 與每個來源網段各
 一個位置、最多等 15 秒，所以同一網段的許多身分輪流時只占一個位置。每輪搜尋最多一次摘要，
@@ -54,7 +55,7 @@ AI 摘要另有一個名額，由網站的公平隊伍分配：最多 4 個等�
 - API 看不到 subject 或 session token；BFF 重啟後產生的鍵與先前無關。
 
 公眾入口另以 `X-Depositar-Client-Network` 告訴 BFF 來源網段，值是標準寫法的 IPv4 /24
-或 IPv6 /48，例如 `203.0.113.0/24` 或 `2001:db8:abcd::/48`。BFF 只在入口金鑰驗證通過時採用它，
+或 IPv6 /48。BFF 只在入口金鑰驗證通過時採用它，
 格式或前綴長度不符、重複，或匿名模式缺少它，就拒絕這個請求（401）；再以同一把亂數金鑰把網段算成 HMAC，用同名 header
 送給 API，所以 API 看不到位址。同一網段的多個 owner 只占一個等待位置。私有模式不讀這個
 header，行為與先前相同。
@@ -88,12 +89,13 @@ reranker，排序以有上限的等待與重問排隊，見
 
 ## 調整
 
-這些是原始碼常數，修改後須建立新的 release；API 與網站各自採用自己版本的值。
+AI 輪次、scope 與 answer 模型槽的設定和調整順序見[AI 搜尋併發](../guide/operations.md#ai-concurrency)。
+下列等待與期限是原始碼常數，修改後須建立新 release。
 
 | 常數 | 位置 | 注意 |
 |---|---|---|
-| `SEARCH_SLOTS` | `search/api/shared/admission.py` | 調高前先在測試站量測 GPU 記憶體、延遲與錯誤率。 |
-| `SEARCH_WAITING` | 同上 | 位置數 × 一輪秒數應約等於等待上限，否則後段位置常會逾時。 |
+
+| `SEARCH_WAITING` | `search/api/shared/admission.py` | 位置數 × 一輪秒數應約等於等待上限，否則後段位置常會逾時。 |
 | `SEARCH_WAIT_SECONDS` | 同上 | 必須明顯小於 `TURN_DEADLINE_S`，保留足夠的執行時間。 |
 | `PLAIN_SEARCH_SLOTS` | 同上 | 一般搜尋同時執行的上限，用來限制 OpenSearch 與 CPU embedding 的負載。 |
 | `TURN_DEADLINE_S` | `search/api/conversation/engine.py` | 從抵達 API 起算；要低於 BFF 的 125 秒上游期限。 |
@@ -103,13 +105,13 @@ reranker，排序以有上限的等待與重問排隊，見
 | `BUSY_RETRY_*` | `web/src/api.ts` | 搜尋與 AI 摘要在所有模式自動重試的次數、單次等待與總時間。 |
 
 增加 API worker 不會擴大同一條隊伍，而是另開一條互不知道的隊伍，並可能讓 GPU 同時處理
-多輪搜尋；容量要靠量測後調整上述常數，不靠增加 worker。
+多輪搜尋。請維持單 worker，使用產品設定調整容量。
 
 ## 每輪延遲
 
 API 的 `timing_ms` 先以 `queue` 記錄入列到開始執行的等待時間，`total` 為取得名額後
 到產生回覆的時間。進入模型流程的回合依序通過 `scope`、`conversation_plan`，確認主題後才視需要
-執行 `conversation_translate`。兩者共用一個生成槽，另有一個排隊名額。
+執行 `conversation_translate`。這兩項與 AI 摘要共用 answer 槽，預設同時執行一項。
 檢索用最終主題及已驗證的跨語言詞召回候選（`search_retrieve`）。同一批查詢文字的
 CPU embedding 可與 OpenSearch 關鍵詞檢索重疊。每個 API process 只為一個檢索使用額外
 的執行緒。兩路共用檢索期限，任一路失敗或逾時就停止安排後續請求，重疊名額保留到
@@ -136,12 +138,8 @@ GPU forward 無法安全搶占。估計偏低時，允許已開始的 forward �
 一個 micro-batch。若推論卡住，由 watchdog 回收程序。
 驗收時用相同題組核對排序，並在雙 release 負載下量測最長批次的 GPU 顯存峰值。
 
-這個變更會替換 reranker 映像及推論 slot，升級與回退都依
-[維運指南的停機順序](../guide/operations.md#gateway-outage-order)。先用目標版本執行
-`build-images`，以輸出的 `inference_slot.to_stop` 辨識要停止的推論 slot。
-只有啟用 native 公開入口時，先[停用入口並解除共用網路](../guide/operations.md#stop-native-public-entry)，
-再停止 gateway；目標 gateway 啟用後，
-[重啟入口、恢復 HTTPS 並驗收](../guide/operations.md#restore-native-public-entry)。
+調整 reranker 映像須更換推論 slot，依[維運指南的停機順序](../guide/operations.md#gateway-outage-order)
+升級或回退。
 
 沿用舊映像時，API 並送排序請求仍由同一把 GPU 鎖串行處理。沿用同 session 的分數
 快取可省去重複推論，收益主要在同主題的追問。縮小冷查候選池可減少推論，但會降低
@@ -168,12 +166,15 @@ GPU forward 無法安全搶占。估計偏低時，允許已開始的 forward �
 模擬 1、2、4、8 個不停搜尋的 client，以及「一個 client 持續灌搜尋、另一個每隔幾秒搜尋」
 的情境。一般網站回應只有整輪時間。階段統計須用私有診斷回應量測。
 只在可以施加負載的測試站、事先約定的時段執行，期間不安排其他 GPU 工作。
+將 `test_origin` 設為測試站 origin。
+
+將 `capacity_report` 指向尚未存在的私有輸出檔。
 
 ```sh
 python3 scripts/measure_search_capacity.py \
-  --origin https://search.example.test \
+  --origin "$test_origin" \
   --levels 1,2,4,8 --duration 60 --overview \
-  --output /absolute/private/capacity.json
+  --output "$capacity_report"
 ```
 
 - `--origin` 必須與網站設定的 origin 相同；實際連線位址不同時另加 `--url`。

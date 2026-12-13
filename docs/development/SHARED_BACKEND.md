@@ -32,10 +32,12 @@ model networks 使用完整快照，peers 必須恰好是其服務與已註冊 A
 以 [control 設定範本](../../deploy/env/provider-control.example.json) 建立 Git 外的
 私有設定，指定新的 control state：
 
+JSON 內的路徑請換成操作帳號可用的實際私有路徑。
+
 ```json
 {
   "schema_version": 1,
-  "state_root": "/absolute/private/backend-control"
+  "state_root": "<backend-control 的私有路徑>"
 }
 ```
 
@@ -47,9 +49,9 @@ model networks 使用完整快照，peers 必須恰好是其服務與已註冊 A
   "schema_version": 1,
   "profile": {
     "schema_version": 1,
-    "state_root": "/absolute/private/stopped-candidate-state",
-    "production_config": "/absolute/private/product.json",
-    "production_source": "/absolute/frozen/provider-source"
+    "state_root": "<stopped-candidate-state 的私有路徑>",
+    "production_config": "<product.json 的私有路徑>",
+    "production_source": "<provider-source 的私有路徑>"
   },
   "expected_revision": "EXPECTED_40_HEX_PROVIDER_REVISION",
   "release_receipt_sha256": "EXPECTED_64_HEX_RELEASE_RECEIPT_SHA256",
@@ -80,10 +82,10 @@ pending null。它不啟動模型、切換入口或重寫原生完成收據。�
 ```json
 {
   "schema_version": 2,
-  "state_root": "/absolute/private/shared-backend-state",
-  "control_config": "/absolute/private/provider-control.json",
-  "catalog_config": "/absolute/private/catalog/product.json",
-  "catalog_source": "/absolute/frozen/catalog-source"
+  "state_root": "<shared-backend-state 的私有路徑>",
+  "control_config": "<provider-control.json 的私有路徑>",
+  "catalog_config": "<product.json 的私有路徑>",
+  "catalog_source": "<catalog-source 的私有路徑>"
 }
 ```
 
@@ -104,14 +106,16 @@ Active／rollback 的 container、network、source、build 與共享依賴受到
 
 候選來源必須是乾淨、已提交的 Git checkout。從包含此 operator 的已審查版本執行：
 
+將 `shared_config`、`candidate_source`、`query_file` 分別設為候選設定、來源 checkout 及查詢檔。
+
 ```bash
-python3 scripts/share_search_backend.py --config /absolute/private/shared-backend.json \
-  prepare --source /absolute/clean-candidate-source
-python3 scripts/share_search_backend.py --config /absolute/private/shared-backend.json start
-python3 scripts/share_search_backend.py --config /absolute/private/shared-backend.json status
-python3 scripts/share_search_backend.py --config /absolute/private/shared-backend.json \
-  query --stdin < /absolute/private/query.txt
-python3 scripts/share_search_backend.py --config /absolute/private/shared-backend.json stop
+python3 scripts/share_search_backend.py --config "$shared_config" \
+  prepare --source "$candidate_source"
+python3 scripts/share_search_backend.py --config "$shared_config" start
+python3 scripts/share_search_backend.py --config "$shared_config" status
+python3 scripts/share_search_backend.py --config "$shared_config" \
+  query --stdin < "$query_file"
+python3 scripts/share_search_backend.py --config "$shared_config" stop
 ```
 
 `prepare` 在 `state_root/sources/<revision>` 封存候選來源，於
@@ -197,8 +201,8 @@ mtime/ctime、父目錄及保留的 file descriptor/path 身分；操作結束�
 不補送 POST、chat、load、warmup 或 stop。
 
 `query(docker, bff_container_id, text, revision)` 在候選 BFF namespace 連線至
-`127.0.0.1:8000`，固定使用 `Host: 127.0.0.1:18083` 與
-`Origin: http://127.0.0.1:18083`。18083 是 BFF 的同源契約值，不是新增的 host port。
+IPv4 loopback 的 8000 埠。程式固定以 IPv4 loopback 的 18083 埠作為 `Host`
+及 HTTP `Origin` 的同源檢查值，無須另外發布該埠。
 它建立 RAM session，先核對 BFF revision，再發送一個 `/api/turn`，核對回覆與
 search revision，並在 `finally` 以 DELETE 重設 session。沒有第二次搜尋或自動重試。
 

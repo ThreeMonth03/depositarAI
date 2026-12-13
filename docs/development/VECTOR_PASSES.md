@@ -76,12 +76,13 @@ python3 "$SCORER/evaluate_dev.py" --questions "$DEV_QUESTIONS" \
 保留集由協調者按 #499 的封存流程執行一次。
 
 在相同硬體、封存輸入、映像及冷暖條件下，分別量測舊版與新版的空快取
-及 cache-hit 建置。各次保留 `stage-catalog` JSON 與時間報告。建置結束
+及 cache-hit 建置。將 `gnu_time` 設為 GNU time 的執行檔路徑。各次保留
+`stage-catalog` JSON 與時間報告。建置結束
 後，在 cgroup v2 的每個 catalog 容器採集記憶體峰值，等待就緒後採集
 閒置值。舊版另記錄額外的建置服務。
 
 ```sh
-/usr/bin/time -v -o "$TIME_REPORT" python3 scripts/depositarai.py \
+"$gnu_time" -v -o "$TIME_REPORT" python3 scripts/depositarai.py \
   --config "$CONFIG" stage-catalog --snapshot "$SNAPSHOT" > "$BUILD_REPORT"
 docker exec "$CONTAINER_ID" cat /sys/fs/cgroup/memory.peak
 docker exec "$CONTAINER_ID" cat /sys/fs/cgroup/memory.current

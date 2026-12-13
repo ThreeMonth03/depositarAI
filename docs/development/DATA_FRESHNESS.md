@@ -26,6 +26,22 @@ catalog，以及已知的撤下如何不必重建 catalog 就生效。命令細�
 命令與收據。更新步驟共用一把 product lock。旁啟驗收失敗後，排程先寫入失敗收據，
 釋放 lock，再以 `stop-release` 獨立取得 lock 並核對失敗 release 的啟動身分。
 
+手動執行與排程都使用路由中版本的 clean checkout。將 `product_config` 設為該版
+私有設定。使用下列命令前，先依[安裝前的檢查](#安裝與停用)確認資源及回退窗口。
+
+```sh
+python3 scripts/depositarai.py --config "$product_config" refresh-catalog \
+  --max-missing 20 --max-changed 200
+```
+
+| 選項 | 用途 |
+| --- | --- |
+| `--max-missing`、`--max-changed` | 預設 20、200，兩者範圍均為 0–100000。超過任一門檻即暫停。 |
+| `--inference-policy` | 預設 `shared-only`。人工操作可用 `allow-outage` 允許停站更換已知的舊推論 slot。 |
+| `--deadline-seconds` | 無預設值，指定整次更新的時間預算（正整數秒）。 |
+| `--profile-set`、`--profile-file`、`--profile-baseline-bundle` | 顯式匯入同 `sync`，基準 bundle 只與 `--profile-set` 搭配。 |
+| `--max-passes`、`--wall-seconds` | 預設 16、7200，只限制向量階段。 |
+
 ### 換上新 catalog 的順序
 
 資料改變就是新的 bundle，而 `stage-catalog` 依 bundle 開新的 catalog slot（slot
@@ -121,7 +137,8 @@ product lock 被占用而跳過。見 [systemd.timer](https://www.freedesktop.or
 
 使用 systemd user timer，與[自動撤下](#安裝排程)共用操作帳號與管理方式。systemd
 管理服務的時間上限、退出狀態與 journal，並提供 `list-timers` 查看下次執行時間。
-以產品操作帳號安裝 `deploy/systemd/depositarai-catalog-refresh.{service,timer}.example`。
+以產品操作帳號安裝[服務](../../deploy/systemd/depositarai-catalog-refresh.service.example)
+與[排程](../../deploy/systemd/depositarai-catalog-refresh.timer.example)範本。
 安裝前確認：
 
 - `status` 是 `active_recorded`，`standby_release` 為 `null`（先以
@@ -164,6 +181,22 @@ systemctl --user list-timers --all depositarai-catalog-refresh.timer
 `started` 收據，`status` 回報 `recovery_required`，之後的排程都會暫停，
 `retire-receipts`、`recover-runtime` 等命令也會拒絕，須依
 [故障診斷](PRODUCT_LIFECYCLE.md#故障診斷與人工停用)處理。
+
+### 切換版本後更新單元
+
+每次切換或回退的路由驗收成功後，以排程的操作帳號編輯
+`depositarai-catalog-refresh.service`。將 `WorkingDirectory` 和 `ExecStart`
+中的 `scripts/depositarai.py` 絕對路徑指向已路由的 checkout，把
+`ExecStart` 中的 `--config` 絕對路徑指向該版產品設定。保留原排程參數。
+回退時將這三處指回已驗收的原版本與設定。重新載入後核對實際值與下次排程。
+
+```sh
+systemctl --user daemon-reload
+systemctl --user show depositarai-catalog-refresh.service -p WorkingDirectory -p ExecStart
+systemctl --user list-timers --all depositarai-catalog-refresh.timer
+```
+
+仍指向已停止的 state 時，refresh 會回報 `refresh_not_routed`。
 
 ### 驗證排程
 
@@ -267,7 +300,7 @@ journal。`steps` 列出每步的結果（含失敗）與秒數，`diff` 是新�
 | `refresh_catalog_retirement_pending` | 退役 intent 尚未完成。依[退役規則](../guide/operations.md#retire-catalog-slots)在原 daemon 接續，再確認狀態 |
 | `refresh_receipts_full` | 自動退役後仍沒有同步和換版所需的容量。由操作人員檢查仍須保留的收據及 `status`，處理容量後再執行 |
 | `refresh_missing_limit`、`refresh_changed_limit` | 先看 `sync_run` 的差異並確認來源正常。接受時手動執行一次並將相關門檻提高到核准的筆數，例如 `refresh-catalog --max-missing 25`；它會重新同步、重新判斷，timer 的門檻維持原值 |
-| `refresh_count_anomaly`、`refresh_baseline_missing` | 確認來源及現役基準後，以 `stage-catalog` 與[換上新 catalog 的順序](#換上新-catalog-的順序)手動更新 |
+| `refresh_count_anomaly`、`refresh_baseline_missing` | 確認來源及現役基準後，依[準備候選 catalog](../guide/operations.md#stage-catalog-for-release)手動更新 |
 | `refresh_profiles_changed` | 人工顯式匯入的摘要改變了既有搜尋文件的 `resource_context`；確認差異後，以相同的顯式選取手動 staging |
 | `refresh_inference_slot_changed` | 比對現役與計畫中的推論設定。若確定要換，在核准的維護窗口依[停機順序](../guide/operations.md#更新到新版本與回退)接續，沿用這次已準備的候選 |
 | `refresh_cutover_deadline` | 現役 release 仍在服務。確認剩餘步驟能在維護窗口內完成後，沿用這次的候選，從 `start-release` 依[換版順序](#換上新-catalog-的順序)接續；若需要換推論 slot，依[停機順序](../guide/operations.md#更新到新版本與回退)接續 |
@@ -456,21 +489,25 @@ python3 -I -S -B scripts/depositarai.py --config "$product_config" \
 
 ## 安裝排程
 
-範例在 `deploy/systemd/depositarai-visibility-check.{service,timer}.example`，
-使用固定的 operator source 與私有設定路徑安裝 user timer：
+將 `source_checkout` 設為固定的 operator checkout。複製
+[服務](../../deploy/systemd/depositarai-visibility-check.service.example)與
+[排程](../../deploy/systemd/depositarai-visibility-check.timer.example)範本，
+然後編輯服務單元的 `WorkingDirectory`、`ExecStart`，填入 checkout、Python 與
+私有產品設定的路徑，再重新載入並啟用 timer。
 
 ```sh
 install -d -m 700 "$HOME/.config/systemd/user"
 for unit in service timer; do
   install -m 600 \
-    "/absolute/pinned/operator-source/deploy/systemd/depositarai-visibility-check.$unit.example" \
+    "$source_checkout/deploy/systemd/depositarai-visibility-check.$unit.example" \
     "$HOME/.config/systemd/user/depositarai-visibility-check.$unit"
 done
+${EDITOR:-vi} "$HOME/.config/systemd/user/depositarai-visibility-check.service"
 systemctl --user daemon-reload
 systemctl --user enable --now depositarai-visibility-check.timer
 ```
 
-複製後把範例中的 `/absolute/...` 改成實際路徑。停止排程用
+停止排程用
 `systemctl --user disable --now depositarai-visibility-check.timer`；已撤下的資料
 仍維持撤下，需要時以 `restore-dataset` 個別恢復。
 

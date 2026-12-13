@@ -75,12 +75,14 @@ JSON 的縮排與 key 順序不影響計畫摘要，查詢字串本身的變更�
 `--capture` 指向**尚不存在**的新私有目錄；不要使用 repository、共享候選 state、
 production/control state、模型或來源目錄及其子目錄。
 
+將 `private_dir` 設為存放候選設定、題組和原始擷取的私有目錄。
+
 ```bash
 python3 scripts/share_search_backend.py \
-  --config /absolute/private/shared-backend.json \
+  --config "$private_dir/shared-backend.json" \
   batch \
-  --cases /absolute/private/quality/cases.json \
-  --capture /absolute/private/quality/run-001 \
+  --cases "$private_dir/quality/cases.json" \
+  --capture "$private_dir/quality/run-001" \
   --expected-revision FULL_40_HEX_CANDIDATE_COMMIT
 ```
 
@@ -101,7 +103,7 @@ compact UTF-8 JSON、保留全部欄位，末尾包含一個 LF，再計算 SHA2
 
 ```bash
 python3 scripts/share_search_backend.py \
-  --config /absolute/private/shared-backend.json status --batch-identity
+  --config "$private_dir/shared-backend.json" status --batch-identity
 ```
 
 這個選項重用 status 原有的一次完整查核，不執行搜尋或新增查核，僅在原摘要加上
@@ -201,8 +203,8 @@ checkpoint。回應內原有 `timing_ms` 保留原值，描述 API 提供的階�
 
 ```bash
 python3 scripts/check_search_quality.py \
-  --plan /absolute/private/quality/cases.json \
-  --input /absolute/private/quality/run-001/capture.json
+  --plan "$private_dir/quality/cases.json" \
+  --input "$private_dir/quality/run-001/capture.json"
 ```
 
 這裡的 `--plan` 是該批凍結的子計畫，避免改寫預期或漏掉輪次後仍被當成完整。

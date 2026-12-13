@@ -29,7 +29,7 @@ metadata 原始資料和索引應留在 repository 外；範例只放可公開�
 
 ```text
 同一個 commit
-  ├─ validate：search/API、operator unit、Compose、image import、lint
+  ├─ validate：搜尋 API、operator unit、Compose、image import、lint
   └─ private-website：backend、TypeScript、build、OSS runtime、HTTP browser tests
                  ↓ 兩者成功
 固定 binary 秘密掃描 → source archive／Git bundle → source restore → source artifact
@@ -82,17 +82,20 @@ artifact 名稱為 `depositar-ai-source-<40字commit>`，只保留 **7 天**：
 需要 Python 3、Git、Bash；打包另需已驗證的 Gitleaks binary，不需要 Docker／GPU。
 來源必須是 clean checkout、完整非 shallow history，以及精確 expected commit。
 tracked docs／tests 的未提交修改也拒絕打包，未追蹤 CI helpers 不能冒充該 commit。
+以交付紀錄中的 40 字元 revision 設定 `expected_revision`。
+
+設定尚未存在的 `source_package`、`restore_checkout` 及已核對的 `gitleaks_bin`。
 
 ```bash
 bash scripts/ci/source-package.sh \
-  /absolute/private/new-source-package \
-  <trusted-40-character-source-commit> \
-  /absolute/private/verified-gitleaks
+  "$source_package" \
+  "$expected_revision" \
+  "$gitleaks_bin"
 
 bash scripts/ci/source-restore.sh \
-  /absolute/private/new-source-package \
-  <trusted-40-character-source-commit> \
-  /absolute/private/new-checkout
+  "$source_package" \
+  "$expected_revision" \
+  "$restore_checkout"
 ```
 
 輸出路徑須尚未存在，parent 由 operator 擁有且不可 group/world 寫入，不得與
