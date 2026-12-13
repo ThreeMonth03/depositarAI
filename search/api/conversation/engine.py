@@ -3953,74 +3953,6 @@ def _comparison_visible_count(query, search):
     return None
 
 
-def _date_rank(card):
-    coverage = card.temporal_coverage
-    updated = card.metadata_modified[:10]
-    for text in (coverage.end, coverage.start, updated):
-        if text:
-            try:
-                return date_bounds(text)[1]
-            except ValueError:
-                continue
-    return 0
-
-
-def _order_by_recency(search):
-    """Keep the relevance prefix and sort both bands stably by date."""
-    count = search.relevant_count
-    split = len(search.cards) if count is None else count
-    first = range(split)
-    rest = range(split, len(search.cards))
-
-    def date_rank(index):
-        card = search.cards[index]
-        return (
-            card.dataset_id == search._pinned_first,
-            card.condition_parts.get("place") != "unknown",
-            _date_rank(card),
-        )
-
-    order = sorted(first, key=date_rank, reverse=True) + sorted(
-        rest, key=date_rank, reverse=True
-    )
-    return _reorder_cards(search, order)
-
-
-def _reorder_cards(search, order):
-    cards = [
-        search.cards[index].model_copy(update={"rank": rank})
-        for rank, index in enumerate(order, 1)
-    ]
-    scores = search.rerank_scores
-    count = search.relevant_count
-    # The response can describe relevance only as a prefix of the cards.
-    if count is not None and any(source >= count for source in order[:count]):
-        count = scores = None
-    return search.model_copy(
-        update={
-            "cards": cards,
-            "relevant_count": count,
-            "rerank_scores": None
-            if scores is None
-            else [scores[i] for i in order],
-        }
-    )
-
-
-def _order_by_area(search, outside):
-    pinned = getattr(search, "_pinned_first", None)
-    count = search.relevant_count
-    order = sorted(
-        range(len(search.cards)),
-        key=lambda index: (
-            pinned is not None and search.cards[index].dataset_id != pinned,
-            pinned is not None and count is not None and index >= count,
-            search.cards[index].dataset_id in outside,
-        ),
-    )
-    return _reorder_cards(search, order)
-
-
 def _latest_preference(request, state):
     return (
         cues.prefers_latest(request.query)
@@ -4172,14 +4104,14 @@ async def _search_answer(request, result, outside_preferred_area):
         and not (followup and cues.resource_version(request.query))
         and _latest_preference(request, result.state)
     ):
-        search = _order_by_recency(search)
+        search = catalog_answers.order_by_recency(search)
         followup = MESSAGES["recency_order"]
         notices = [n for n in notices if n != MESSAGES["time_unapplied"]]
     if is_area_preference(result.state.place) and search.cards:
         outside = await outside_preferred_area(
             result.state.place, (card.dataset_id for card in search.cards)
         )
-        search = _order_by_area(search, outside)
+        search = catalog_answers.order_by_area(search, outside)
     return result.model_copy(
         update={
             "search": search,

@@ -22,6 +22,7 @@ from search.catalog.errors import BundleError
 from search.catalog.resources import MAX_RESOURCE_NAME_CHARS, resource_url
 from search.eligibility import EligibilityError
 from search.planning.model import LocalPlanner
+from search.planning.predicates import date_bounds
 from search.serialization import strict_json
 
 from ..retrieval.metadata import (
@@ -641,3 +642,71 @@ def resource_links(settings, cards, target, query):
     return {
         key: links for key, links in matches.items() if key not in excluded
     }
+
+
+def _date_rank(card):
+    coverage = card.temporal_coverage
+    updated = card.metadata_modified[:10]
+    for text in (coverage.end, coverage.start, updated):
+        if text:
+            try:
+                return date_bounds(text)[1]
+            except ValueError:
+                continue
+    return 0
+
+
+def order_by_recency(search):
+    """Keep the relevance prefix and sort both bands stably by date."""
+    count = search.relevant_count
+    split = len(search.cards) if count is None else count
+    first = range(split)
+    rest = range(split, len(search.cards))
+
+    def date_rank(index):
+        card = search.cards[index]
+        return (
+            card.dataset_id == search._pinned_first,
+            card.condition_parts.get("place") != "unknown",
+            _date_rank(card),
+        )
+
+    order = sorted(first, key=date_rank, reverse=True) + sorted(
+        rest, key=date_rank, reverse=True
+    )
+    return _reorder_cards(search, order)
+
+
+def _reorder_cards(search, order):
+    cards = [
+        search.cards[index].model_copy(update={"rank": rank})
+        for rank, index in enumerate(order, 1)
+    ]
+    scores = search.rerank_scores
+    count = search.relevant_count
+    # The response can describe relevance only as a prefix of the cards.
+    if count is not None and any(source >= count for source in order[:count]):
+        count = scores = None
+    return search.model_copy(
+        update={
+            "cards": cards,
+            "relevant_count": count,
+            "rerank_scores": None
+            if scores is None
+            else [scores[i] for i in order],
+        }
+    )
+
+
+def order_by_area(search, outside):
+    pinned = getattr(search, "_pinned_first", None)
+    count = search.relevant_count
+    order = sorted(
+        range(len(search.cards)),
+        key=lambda index: (
+            pinned is not None and search.cards[index].dataset_id != pinned,
+            pinned is not None and count is not None and index >= count,
+            search.cards[index].dataset_id in outside,
+        ),
+    )
+    return _reorder_cards(search, order)
