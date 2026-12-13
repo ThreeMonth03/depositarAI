@@ -13,6 +13,8 @@ COPY search/reranker /app/search/reranker/
 COPY search/catalog/__init__.py search/catalog/resources.py /app/search/catalog/
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
+# Use eager CUDA kernels for Pascal without compiling on the read-only root.
+ENV TORCH_DISABLE_NATIVE_JIT=1
 ENV SOURCE_REVISION=$SOURCE_REVISION HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
     HF_HUB_DISABLE_TELEMETRY=1 USE_TF=0 USE_FLAX=0 TOKENIZERS_PARALLELISM=false \
     HF_HOME=/tmp/hf PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
