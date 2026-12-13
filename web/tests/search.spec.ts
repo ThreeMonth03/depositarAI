@@ -102,7 +102,7 @@ test("composer keeps multiline and composing input until plain Enter", async ({
   await input.press("Enter");
   expect((await turn).postDataJSON().query).toBe(query);
   await expect(input).toHaveValue("");
-  await expect(input).toBeFocused();
+  await expect(page.getByRole("heading", { name: "搜尋結果" })).toBeFocused();
 });
 
 test("offers a keyboard-accessible search after a first off-topic refusal", async ({

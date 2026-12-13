@@ -59,7 +59,7 @@ function SearchComposer({
   control: RefObject<Composer | null>;
   disabled: boolean;
   placeholder: string;
-  onSubmit: (text: string, fromInput: boolean) => void;
+  onSubmit: (text: string) => void;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState("");
@@ -84,6 +84,8 @@ function SearchComposer({
       )}
       <form
         className="composer"
+        role="search"
+        aria-label="資料集搜尋"
         onMouseDown={(event) => {
           if (event.button === 0 && event.target === event.currentTarget) {
             event.preventDefault();
@@ -94,7 +96,7 @@ function SearchComposer({
           event.preventDefault();
           if (!canSubmit) return;
           setText("");
-          onSubmit(query, document.activeElement === input.current);
+          onSubmit(query);
         }}
       >
         <TextareaAutosize
@@ -130,6 +132,19 @@ function SearchComposer({
 function shortQuery(text: string): string {
   const characters = [...text];
   return characters.length > 24 ? `${characters.slice(0, 24).join("")}…` : text;
+}
+
+function TurnHeading({ label, current }: { label: string; current: boolean }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (current && document.activeElement === document.body)
+      heading.current?.focus();
+  }, [current]);
+  return (
+    <h2 className="message-label turn-heading" tabIndex={-1} ref={heading}>
+      {label}
+    </h2>
+  );
 }
 
 function SearchApp() {
@@ -189,46 +204,15 @@ function SearchApp() {
     retryOverview,
   } = useSearchSession(showHelp);
 
-  // The input is disabled during a turn, which drops keyboard focus to <body>.
-  // Return it only if the user submitted from the input and nothing else took it.
   const composer = useRef<Composer>(null);
-  const submittedFromInput = useRef(false);
-  const restoreFocus = useRef(false);
+  const turnPending = useRef(false);
+  const retryTurn = useRef<HTMLButtonElement>(null);
   const restoreConditions = useRef(false);
   const stoppedFocus = useRef(false);
   const restartStopped = useRef<HTMLButtonElement>(null);
   const restartFocus = useRef(false);
   const mapTrigger = useRef<HTMLButtonElement>(null);
   const restoreMapFocus = useRef(false);
-
-  useEffect(() => {
-    if (isRunning) {
-      restoreFocus.current = submittedFromInput.current;
-      submittedFromInput.current = false;
-    } else if (restoreFocus.current) {
-      restoreFocus.current = false;
-      if (document.activeElement === document.body) composer.current?.focus();
-    }
-    if (!isRunning && restoreMapFocus.current) {
-      restoreMapFocus.current = false;
-      if (document.activeElement === document.body) mapTrigger.current?.focus();
-    }
-    if (!isRunning && restoreConditions.current) {
-      restoreConditions.current = false;
-      if (document.activeElement === document.body)
-        document.querySelector<HTMLElement>(".condition-tools")?.focus();
-    }
-  }, [isRunning]);
-
-  useEffect(() => {
-    if (!showHelp && !isRunning && stoppedFocus.current) {
-      stoppedFocus.current = false;
-      (canRestartStoppedTurn
-        ? restartStopped.current
-        : composer.current
-      )?.focus();
-    }
-  }, [canRestartStoppedTurn, isRunning, showHelp]);
 
   useEffect(() => {
     if (!restartFocus.current) return;
@@ -263,13 +247,15 @@ function SearchApp() {
   const resetButton = (
     <button
       className="reset"
-      onClick={reset}
+      onClick={() => {
+        restartFocus.current = true;
+        void reset();
+      }}
       disabled={isRunning || isTraceBusy || isResetting}
     >
       ＋ 新搜尋
     </button>
   );
-  // Announce the clarification and its condition status together.
   const latest = messages[messages.length - 1];
   const conditionTurn = newestFirst.find(
     (message) => message.role === "assistant",
@@ -293,7 +279,7 @@ function SearchApp() {
     if (draftArea) {
       setDraftArea(undefined);
       setMapDisclosure({ epoch, area: place, open: mapOpen });
-      if (!mapOpen) mapTrigger.current?.focus();
+      mapTrigger.current?.focus();
     } else if (placeId) {
       restoreMapFocus.current = true;
       void editConditions({ op: "remove", id: placeId }, "清除地區");
@@ -305,11 +291,55 @@ function SearchApp() {
     composer.current?.focus();
   }
 
-  const announcement =
-    latest?.role === "assistant" &&
-    latest.result?.status === "clarification_required"
-      ? `${latest.text} 新條件尚未套用。`
-      : "";
+  useEffect(() => {
+    if (isRunning) {
+      turnPending.current = true;
+      return;
+    }
+    if (!turnPending.current) return;
+    turnPending.current = false;
+    const fallback = restoreMapFocus.current
+      ? mapTrigger.current
+      : restoreConditions.current
+        ? document.querySelector<HTMLElement>(".condition-tools")
+        : composer.current;
+    restoreMapFocus.current = false;
+    restoreConditions.current = false;
+    // A completed reply moves focus when its heading is rendered.
+    if (
+      !showHelp &&
+      latest?.role !== "assistant" &&
+      !stoppedFocus.current &&
+      document.activeElement === document.body
+    ) {
+      (retryTurn.current ?? fallback)?.focus();
+    }
+  }, [isRunning, latest?.role, showHelp]);
+
+  useEffect(() => {
+    if (!showHelp && !isRunning && stoppedFocus.current) {
+      stoppedFocus.current = false;
+      (canRestartStoppedTurn
+        ? restartStopped.current
+        : composer.current
+      )?.focus();
+    }
+  }, [canRestartStoppedTurn, isRunning, showHelp]);
+
+  let announcement = "";
+  if (!isRunning && latest?.role === "assistant") {
+    const search = latest.result?.search;
+    if (search) {
+      const { count, label } = resultCount(search);
+      announcement = latest.text
+        ? `搜尋已完成。${latest.text}`
+        : `找到 ${count} ${label}。`;
+    } else if (latest.result?.status === "clarification_required") {
+      announcement = `${latest.text} 新條件尚未套用。`;
+    } else {
+      announcement = "已有新的回覆。";
+    }
+  }
   const showConditionAccess =
     verification?.condition && latestResultId && conditionTurn?.conditionTools;
   const siteNotice = accessInfo?.site_notice;
@@ -405,7 +435,11 @@ function SearchApp() {
                   </p>
                 </div>
               )}
-              <p className="sr-only" aria-live="polite" aria-atomic="true">
+              <p
+                className="sr-only turn-announcement"
+                aria-live="polite"
+                aria-atomic="true"
+              >
                 {announcement}
               </p>
               <div
@@ -447,13 +481,20 @@ function SearchApp() {
                         {source.expandedResults && (
                           <p className="transcript-action">已顯示更多結果</p>
                         )}
-                        {source.text && (
-                          <div className="message-label">
-                            {source.role === "user"
-                              ? "你的搜尋"
-                              : "depositar AI"}
-                          </div>
-                        )}
+                        {source.role === "assistant" ? (
+                          <TurnHeading
+                            current={source === latest}
+                            label={
+                              count
+                                ? "搜尋結果"
+                                : needsInput
+                                  ? "補充搜尋條件"
+                                  : "搜尋回覆"
+                            }
+                          />
+                        ) : source.text ? (
+                          <div className="message-label">你的搜尋</div>
+                        ) : null}
                         {source.text && (
                           <p className="message-text">{source.text}</p>
                         )}
@@ -599,6 +640,7 @@ function SearchApp() {
                     )}
                     {canRetry && (
                       <button
+                        ref={retryTurn}
                         onClick={() => {
                           if (
                             (composer.current?.getText() ?? "") ===
@@ -620,15 +662,25 @@ function SearchApp() {
                   </div>
                 </div>
               )}
-              <div className="composer-area">
+              <div
+                className="composer-area"
+                onKeyDown={(event) => {
+                  if (
+                    event.key !== "Escape" ||
+                    !mapOpen ||
+                    event.defaultPrevented
+                  )
+                    return;
+                  event.preventDefault();
+                  mapTrigger.current?.focus();
+                  setMapDisclosure({ epoch, area: selectedArea, open: false });
+                }}
+              >
                 <SearchComposer
                   control={composer}
                   disabled={composerDisabled}
                   placeholder={hasConversation ? "繼續追問…" : "想研究什麼？"}
-                  onSubmit={(text, fromInput) => {
-                    submittedFromInput.current = fromInput;
-                    void submit(text);
-                  }}
+                  onSubmit={(text) => void submit(text)}
                 />
                 <div className="map-controls">
                   <button
@@ -636,6 +688,7 @@ function SearchApp() {
                     ref={mapTrigger}
                     className="map-trigger show-more-results"
                     aria-expanded={mapOpen}
+                    aria-controls="search-map-panel"
                     disabled={access !== "ready"}
                     onClick={() =>
                       setMapDisclosure({
@@ -667,17 +720,19 @@ function SearchApp() {
                     </span>
                   )}
                 </div>
-                {mapOpen && (
-                  <Suspense fallback={<p role="status">載入地圖…</p>}>
-                    <MapSearch
-                      area={selectedArea}
-                      staged={!!draftArea}
-                      disabled={composerDisabled}
-                      onSelect={selectArea}
-                      onClear={draftArea || placeId ? clearArea : undefined}
-                    />
-                  </Suspense>
-                )}
+                <div id="search-map-panel" hidden={!mapOpen}>
+                  {mapOpen && (
+                    <Suspense fallback={<p role="status">載入地圖…</p>}>
+                      <MapSearch
+                        area={selectedArea}
+                        staged={!!draftArea}
+                        disabled={composerDisabled}
+                        onSelect={selectArea}
+                        onClear={draftArea || placeId ? clearArea : undefined}
+                      />
+                    </Suspense>
+                  )}
+                </div>
               </div>
               {!hasConversation && (
                 <section className="examples" aria-label="搜尋主題">

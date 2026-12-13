@@ -69,6 +69,12 @@ export function TraceChoice({
       className="trace-choice header-disclosure"
       name="search-header"
       key={trace?.test_session_id ?? undefined}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !event.currentTarget.open) return;
+        event.preventDefault();
+        event.currentTarget.open = false;
+        event.currentTarget.querySelector("summary")?.focus();
+      }}
     >
       <summary>
         <span

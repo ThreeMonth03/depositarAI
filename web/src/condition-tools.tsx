@@ -363,6 +363,7 @@ export function ConditionToolbar({
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
   const filtersId = useId();
+  const filtersTrigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const input =
@@ -415,6 +416,20 @@ export function ConditionToolbar({
       role="group"
       aria-label="調整搜尋條件"
       tabIndex={-1}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        if (editor) {
+          event.preventDefault();
+          close();
+        } else if (
+          filtersOpen &&
+          filtersTrigger.current?.getClientRects().length
+        ) {
+          event.preventDefault();
+          setFiltersOpen(false);
+          filtersTrigger.current.focus();
+        }
+      }}
     >
       <div
         className="conditions"
@@ -452,7 +467,12 @@ export function ConditionToolbar({
                       editor.id === key &&
                       editor.label === `修改條件：${label}`
                     }
-                    aria-controls={editor ? id : undefined}
+                    aria-controls={
+                      editor?.id === key &&
+                      editor.label === `修改條件：${label}`
+                        ? id
+                        : undefined
+                    }
                     disabled={disabled}
                     onClick={(event) =>
                       open(event.currentTarget, {
@@ -490,6 +510,7 @@ export function ConditionToolbar({
       </div>
       <button
         type="button"
+        ref={filtersTrigger}
         className="condition-action filter-disclosure"
         aria-expanded={filtersOpen}
         aria-controls={filtersId}
@@ -507,7 +528,7 @@ export function ConditionToolbar({
           type="button"
           className="condition-action"
           aria-expanded={editor?.label === timeEditor.label}
-          aria-controls={editor ? id : undefined}
+          aria-controls={editor?.label === timeEditor.label ? id : undefined}
           disabled={disabled}
           onClick={(event) => open(event.currentTarget, timeEditor)}
         >
@@ -517,7 +538,7 @@ export function ConditionToolbar({
           type="button"
           className="condition-action"
           aria-expanded={editor?.label === "新增格式條件"}
-          aria-controls={editor ? id : undefined}
+          aria-controls={editor?.label === "新增格式條件" ? id : undefined}
           disabled={disabled}
           onClick={(event) =>
             open(event.currentTarget, {
@@ -538,7 +559,7 @@ export function ConditionToolbar({
                 type="button"
                 className="condition-action"
                 aria-expanded={editor?.label === label}
-                aria-controls={editor ? id : undefined}
+                aria-controls={editor?.label === label ? id : undefined}
                 disabled={disabled}
                 onClick={(event) =>
                   open(event.currentTarget, {
@@ -560,9 +581,6 @@ export function ConditionToolbar({
           className="condition-editor"
           aria-label={editor.label}
           onSubmit={apply}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") close();
-          }}
         >
           {editor.group === "time" ? (
             <YearEditor

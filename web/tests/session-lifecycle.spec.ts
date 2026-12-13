@@ -566,7 +566,7 @@ test("a clarification is answered from the same input at 320 CSS px without a po
   await page.goto("/");
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
   await expect(input).toBeEnabled();
-  const announcementSelector = 'p[aria-live="polite"][aria-atomic="true"]';
+  const announcementSelector = ".turn-announcement";
   const announcement = page.locator(announcementSelector);
   // Record what the single polite region would announce.
   await page.evaluate((selector) => {
@@ -590,7 +590,8 @@ test("a clarification is answered from the same input at 320 CSS px without a po
   await page.keyboard.press("Enter");
   await expect(page.locator(".result-card:visible")).toHaveCount(1);
   await expect(input).toBeEnabled();
-  await expect(input).toBeFocused();
+  await expect(page.getByRole("heading", { name: "搜尋結果" })).toBeFocused();
+  await input.focus();
   await page.keyboard.type("改成最近，只要 PDF");
   await page.keyboard.press("Enter");
   const notice = page.locator(".turn-notice").last();
@@ -608,8 +609,10 @@ test("a clarification is answered from the same input at 320 CSS px without a po
   await expect(page.locator("[aria-live], [role='status']")).toHaveCount(1);
   await expect(page.getByRole("status")).toHaveCount(0);
 
-  // The note and live region never take focus: typing continues in the input.
-  await expect(input).toBeFocused();
+  await expect(
+    page.getByRole("heading", { name: "補充搜尋條件" }),
+  ).toBeFocused();
+  await input.focus();
   await page.keyboard.type("最近一年");
   await page.keyboard.press("Enter");
   await expect(page.locator(".result-card:visible")).toHaveCount(1);
@@ -619,8 +622,12 @@ test("a clarification is answered from the same input at 320 CSS px without a po
   await expect(latest).toContainText(
     "資料涵蓋與 2025 年 12 月 4 日～2026 年 12 月 4 日重疊",
   );
-  await expect(announcement).toHaveText("");
-  expect(await spoken()).toEqual(["「最近」指多久？ 新條件尚未套用。"]);
+  await expect(announcement).toHaveText("找到 1 筆確認符合。");
+  expect(await spoken()).toEqual([
+    "找到 1 筆確認符合。",
+    "「最近」指多久？ 新條件尚未套用。",
+    "找到 1 筆確認符合。",
+  ]);
   expect(turns.map(({ query }) => query)).toEqual([
     RIVER,
     "改成最近，只要 PDF",
