@@ -18,61 +18,37 @@
   {
     "images": ["conversation-api", "web"],
     "expires": "2026-12-27",
-    "reason": "Newer Bookworm Python base candidates add fixable vendored-package advisories. Review a patched replacement with the API and BFF runtime suites in #756.",
+    "reason": "Python 3.13.18 still inherits these fixable Bookworm findings. The deployment coordinator will review the remaining Debian fixes in #761 before expiry.",
     "packages": [
-      {"type": "debian", "name": "apt", "version": "2.6.1", "advisories": [
-        "CVE-2026-109518"
-      ]},
       {"type": "debian", "name": "bsdutils", "version": "1:2.38.1-5+deb12u3", "advisories": [
         "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "gpgv", "version": "2.2.40-1.1+deb12u1", "advisories": [
-        "CVE-2025-68973"
-      ]},
-      {"type": "debian", "name": "libapt-pkg6.0", "version": "2.6.1", "advisories": [
-        "CVE-2026-109518"
       ]},
       {"type": "debian", "name": "libblkid1", "version": "2.38.1-5+deb12u3", "advisories": [
         "CVE-2026-53613"
       ]},
-      {"type": "debian", "name": "libc-bin", "version": "2.36-9+deb12u13", "advisories": [
+      {"type": "debian", "name": "libc-bin", "version": "2.36-9+deb12u14", "advisories": [
         "CVE-2026-136270"
       ]},
-      {"type": "debian", "name": "libc6", "version": "2.36-9+deb12u13", "advisories": [
+      {"type": "debian", "name": "libc6", "version": "2.36-9+deb12u14", "advisories": [
         "CVE-2026-136270"
-      ]},
-      {"type": "debian", "name": "libcap2", "version": "1:2.66-4+deb12u2", "advisories": [
-        "CVE-2026-4878"
-      ]},
-      {"type": "debian", "name": "libgnutls30", "version": "3.7.9-2+deb12u5", "advisories": [
-        "CVE-2026-33845", "CVE-2026-33846", "CVE-2026-3833", "CVE-2026-42009",
-        "CVE-2026-42010"
       ]},
       {"type": "debian", "name": "libmount1", "version": "2.38.1-5+deb12u3", "advisories": [
         "CVE-2026-53613"
       ]},
-      {"type": "debian", "name": "libpam-modules", "version": "1.5.2-6+deb12u1", "advisories": [
+      {"type": "debian", "name": "libpam-modules", "version": "1.5.2-6+deb12u2", "advisories": [
         "CVE-2025-6020"
       ]},
-      {"type": "debian", "name": "libpam-modules-bin", "version": "1.5.2-6+deb12u1", "advisories": [
+      {"type": "debian", "name": "libpam-modules-bin", "version": "1.5.2-6+deb12u2", "advisories": [
         "CVE-2025-6020"
       ]},
-      {"type": "debian", "name": "libpam-runtime", "version": "1.5.2-6+deb12u1", "advisories": [
+      {"type": "debian", "name": "libpam-runtime", "version": "1.5.2-6+deb12u2", "advisories": [
         "CVE-2025-6020"
       ]},
-      {"type": "debian", "name": "libpam0g", "version": "1.5.2-6+deb12u1", "advisories": [
+      {"type": "debian", "name": "libpam0g", "version": "1.5.2-6+deb12u2", "advisories": [
         "CVE-2025-6020"
-      ]},
-      {"type": "debian", "name": "libpcre2-8-0", "version": "10.42-1", "advisories": [
-        "CVE-2026-103111", "CVE-2026-86145", "CVE-2026-89157", "CVE-2026-89161"
       ]},
       {"type": "debian", "name": "libsmartcols1", "version": "2.38.1-5+deb12u3", "advisories": [
         "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "libssl3", "version": "3.0.17-1~deb12u2", "advisories": [
-        "CVE-2025-15467", "CVE-2025-69421", "CVE-2026-28387", "CVE-2026-28388",
-        "CVE-2026-28389", "CVE-2026-28390", "CVE-2026-31789", "CVE-2026-45447",
-        "CVE-2026-84782"
       ]},
       {"type": "debian", "name": "libuuid1", "version": "2.38.1-5+deb12u3", "advisories": [
         "CVE-2026-53613"
@@ -83,15 +59,6 @@
       {"type": "debian", "name": "mount", "version": "2.38.1-5+deb12u3", "advisories": [
         "CVE-2026-53613"
       ]},
-      {"type": "debian", "name": "openssl", "version": "3.0.17-1~deb12u2", "advisories": [
-        "CVE-2025-15467", "CVE-2025-69421", "CVE-2026-28387", "CVE-2026-28388",
-        "CVE-2026-28389", "CVE-2026-28390", "CVE-2026-31789", "CVE-2026-45447",
-        "CVE-2026-84782"
-      ]},
-      {"type": "debian", "name": "perl-base", "version": "5.36.0-7+deb12u3", "advisories": [
-        "CVE-2026-13221", "CVE-2026-42496", "CVE-2026-42497", "CVE-2026-48962",
-        "CVE-2026-57432", "CVE-2026-57433", "CVE-2026-8376"
-      ]},
       {"type": "debian", "name": "util-linux", "version": "2.38.1-5+deb12u3", "advisories": [
         "CVE-2026-53613"
       ]},
@@ -100,6 +67,22 @@
       ]},
       {"type": "debian", "name": "zlib1g", "version": "1:1.2.13.dfsg-1", "advisories": [
         "CVE-2026-85091"
+      ]}
+    ]
+  },
+  {
+    "images": ["conversation-api", "web"],
+    "expires": "2026-12-27",
+    "reason": "These exact pip-vendored versions are used for package installation. The API and web startup traces and runtime import review did not load them. Recheck with the deployment coordinator in #761 before expiry.",
+    "packages": [
+      {"type": "python-pkg", "name": "msgpack", "version": "1.1.2", "advisories": [
+        "CVE-2026-114613", "GHSA-6v7p-g79w-8964"
+      ]},
+      {"type": "python-pkg", "name": "setuptools", "version": "70.3.0", "advisories": [
+        "CVE-2025-47273"
+      ]},
+      {"type": "python-pkg", "name": "urllib3", "version": "2.7.0", "advisories": [
+        "CVE-2026-97687", "CVE-2026-97689"
       ]}
     ]
   },
