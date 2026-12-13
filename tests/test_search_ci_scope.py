@@ -1160,7 +1160,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "public_entry.test_anubis_identity.NativePublicKeepaliveTests."
             "test_only_edge_is_on_ingress_and_publishes_loopback",
             "public_entry.test_anubis_identity.NativePublicKeepaliveTests."
-            "test_published_help_route_serves_the_search_app_shell",
+            "test_published_information_routes_serve_the_app_shell",
             "public_entry.test_anubis_identity.NativePublicKeepaliveTests."
             "test_published_loopback_serves_readiness_and_large_assets",
             "public_entry.test_anubis_identity.NativePublicTraceTests."

@@ -27,6 +27,7 @@ import { areaLabel } from "./map-area";
 import "./styles.css";
 
 const MapSearch = lazy(() => import("./map-search"));
+const PrivacyPage = lazy(() => import("./privacy/page"));
 
 const examples = [
   {
@@ -768,4 +769,12 @@ function SearchApp() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<SearchApp />);
+createRoot(document.getElementById("root")!).render(
+  location.pathname === "/privacy" ? (
+    <Suspense fallback={null}>
+      <PrivacyPage />
+    </Suspense>
+  ) : (
+    <SearchApp />
+  ),
+);
