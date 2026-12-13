@@ -177,7 +177,8 @@ if (( run_common )); then
       --mount "type=bind,src=$project_dir/search,dst=/app/search,readonly" \
       depositar-search-api:ci ruff "$action" "${options[@]}" search/web search/trace search/api/conversation/app.py \
         search/api/conversation/contract.py search/api/conversation/engine.py search/api/conversation/worker.py \
-        search/api/conversation/condition_state.py search/api/conversation/notices.py \
+        search/api/conversation/condition_state.py search/api/conversation/decision_evidence.py \
+        search/api/conversation/notices.py \
         search/api/conversation/calendar.py search/tests/test_conversation_calendar.py \
         search/api/conversation/time.py search/tests/test_conversation_time.py \
         search/operations/deployment/frontend/access.py \

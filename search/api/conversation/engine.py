@@ -27,7 +27,7 @@ from search.planning.predicates import (
 from ..shared.admission import Busy, FairQueue, ScoreSession
 from ..shared.backend import BackendFailure, observe_stage
 from ..shared.catalog import sealed_bundle, withdrawals
-from . import catalog_answers, cues, periods, places
+from . import catalog_answers, cues, decision_evidence, periods, places
 from . import notices as condition_notices
 from .condition_state import (
     ChoiceTurn,
@@ -44,12 +44,8 @@ from .condition_state import (
     without_time,
 )
 from .decisions import (
-    ConditionDecisions,
     PeriodSelection,
     PeriodSide,
-    PlaceAnchor,
-    STATE_FIELD_IDS,
-    check_decision,
 )
 from search.catalog import spatial
 from .calendar import (
@@ -1201,172 +1197,6 @@ def _use_retried_topic(first, retried, subjects):
     return {**first, "topic": plan.topic, "topic_zh": None}
 
 
-def _ground_decisions(output, request, sources):
-    """Strip ungrounded fields while retaining their legacy operands."""
-    if (
-        not isinstance(output, dict)
-        or "decisions" not in output
-        or output.get("action") not in ("new_search", "refine")
-    ):
-        return output, ()
-    raw = ConditionDecisions.read(output["decisions"])
-    independent = output["action"] == "new_search" or cues.switches_topic(
-        sources[0], request.state.topic
-    )
-    subject = check_decision(
-        raw.subject,
-        "subject",
-        sources,
-        request.state,
-        independent=independent,
-    )
-    checked = {**output}
-    subject = _grounded_subject(checked, subject, request.state, independent)
-    independent = independent or (
-        subject is not None and subject.operation == "set"
-    )
-    fields = _ground_condition_fields(
-        raw, request, sources, subject, independent
-    )
-    fields["subject"] = subject
-    if not _valid_period(
-        checked.get("period_selection"), fields["time"], request, sources
-    ):
-        checked.pop("period_selection", None)
-        fields["time"] = None
-    fields["place"] = _ground_place(fields["place"], request, sources[0])
-    unsupported = [
-        text
-        for text in raw.unsupported
-        if text.strip() and any(text in query for query in sources)
-    ]
-    missing = tuple(name for name in STATE_FIELD_IDS if fields[name] is None)
-    if len(missing) == len(STATE_FIELD_IDS):
-        checked.pop("decisions")
-    else:
-        checked["decisions"] = ConditionDecisions(
-            **fields, unsupported=unsupported
-        ).model_dump(exclude_none=True)
-    return checked, missing
-
-
-def _ground_place(place, request, query):
-    if place is None:
-        return None
-    if place.reference == "record" and not _record_place_evidence(
-        place, request
-    ):
-        return None
-    if place.operation == "clear" and places.relative_location(query):
-        return None
-    return place
-
-
-def _ground_condition_fields(raw, request, sources, subject, independent):
-    year = _explicit_coverage_year(request)
-    if year == request.state.time:
-        year = None
-    fields = {}
-    for name in ("time", "format", "place"):
-        decision = check_decision(
-            getattr(raw, name),
-            name,
-            sources,
-            request.state,
-            independent=independent,
-        )
-        if _conflicting_keep(decision, name, subject, independent, year):
-            decision = None
-        fields[name] = decision
-    return fields
-
-
-def _conflicting_keep(decision, name, subject, independent, year):
-    if decision is None or decision.operation != "keep":
-        return False
-    return (name == "time" and year is not None) or (
-        independent and subject is not None and decision.text in subject.text
-    )
-
-
-def _explicit_coverage_year(request):
-    query = request.query
-    outside_titles = without_titles(query)
-    years = stated_years(outside_titles)
-    if (
-        request.pending
-        or len(years) != 1
-        or relative_literals(outside_titles)
-        or cues.before_final_time_clear(query)
-    ):
-        return None
-    ((match, _),) = years
-    if not match["year"] and date_edit_text(outside_titles) != match[0]:
-        return None
-    year = date_operand(query, query)
-    return year if year and year.precision == ("year", "year") else None
-
-
-def _grounded_subject(output, decision, previous, independent):
-    if decision is None:
-        return None
-    if decision.operation == "keep":
-        return decision if not independent and previous.topic else None
-    if decision.operation != "set":
-        return None
-    if not output.get("topic"):
-        if not cues.searchable_clue(decision.text):
-            return None
-        # A verified subject quotation can supply a missing legacy operand.
-        output["topic"] = decision.text
-    return decision
-
-
-def _valid_period(selection, decision, request, sources):
-    if selection is None:
-        return True
-    if decision is None or decision.operation != "set":
-        return False
-    positions = {row.position for row in request.shown_periods}
-    return any(selection["text"] in query for query in sources) and all(
-        side["position"] in positions for side in selection["sides"]
-    )
-
-
-_DECISION_OPERANDS = {
-    "subject": ("topic", "topic_zh"),
-    "time": (
-        "time_op",
-        "time",
-        "lunar_time",
-        "relative_time",
-        "time_clear_text",
-        "period_selection",
-    ),
-    "format": ("formats", "extensions"),
-    "place": (),
-}
-
-
-def _repair_decisions(first, retried, missing):
-    if not isinstance(retried, dict) or retried.get("action") != first.get(
-        "action"
-    ):
-        return first
-    decisions = {**first.get("decisions", {})}
-    repaired = {**first}
-    for name in missing:
-        if decision := retried.get("decisions", {}).get(name):
-            decisions[name] = decision
-            for operand in _DECISION_OPERANDS[name]:
-                repaired.pop(operand, None)
-                if operand in retried:
-                    repaired[operand] = retried[operand]
-    if decisions:
-        repaired["decisions"] = decisions
-    return repaired
-
-
 async def _planner_output(
     planning_request,
     found,
@@ -1395,7 +1225,9 @@ async def _planner_output(
         )
     )
     elapsed += clock() - started
-    output, missing = _ground_decisions(output, planning_request, sources)
+    output, missing = decision_evidence.ground_decisions(
+        output, planning_request, sources
+    )
     budget = deadline - clock() - PLAIN_RESERVE_S
     if budget < MIN_RETRY_S:
         return output, []
@@ -1421,10 +1253,14 @@ async def _planner_output(
         )
     except BackendFailure:
         return output, []
-    retried, _ = _ground_decisions(retried, planning_request, sources)
+    retried, _ = decision_evidence.ground_decisions(
+        retried, planning_request, sources
+    )
     if payload["retry_after"] == DECISION_RETRY:
-        repaired = _repair_decisions(output, retried, missing)
-        return _ground_decisions(repaired, planning_request, sources)[0], []
+        repaired = decision_evidence.repair_decisions(output, retried, missing)
+        return decision_evidence.ground_decisions(
+            repaired, planning_request, sources
+        )[0], []
     if payload["retry_after"] == TOPIC_RETRY:
         return _use_retried_topic(output, retried, subjects), []
     if (
@@ -1670,7 +1506,7 @@ def _keep_decided_operands(original, legacy):
         name
         for field in ("time", "format")
         if getattr(original.decisions, field)
-        for name in _DECISION_OPERANDS[field]
+        for name in decision_evidence.DECISION_OPERANDS[field]
     )
     return legacy.model_copy(
         update={name: getattr(original, name) for name in fields}
@@ -2210,17 +2046,10 @@ def _apply_grounded_subject_and_place(plan, planning_request):
             patch.update(action="new_search")
     place = plan.decisions.place
     if place and place.reference == "record":
-        patch["place_evidence"] = _record_place_evidence(
+        patch["place_evidence"] = decision_evidence.record_place_evidence(
             place, planning_request
         )
     return plan.model_copy(update=patch)
-
-
-def _record_place_evidence(decision, request):
-    for place in request.shown_places:
-        if place.position == decision.position:
-            return PlaceAnchor(key=place.key, source="record")
-    return None
 
 
 def _checked_decision_time(
@@ -2377,7 +2206,7 @@ def _check_plan(
     if limits.time:
         return limits.apply(plan, request.state), notices
     if confirmed is None and plan.time_op == "keep":
-        if year := _explicit_coverage_year(inputs[0]):
+        if year := decision_evidence.explicit_coverage_year(inputs[0]):
             return with_confirmed_time(plan, (year.start, year.end)), notices
     if plan.decisions and plan.decisions.time:
         return _checked_decision_time(
