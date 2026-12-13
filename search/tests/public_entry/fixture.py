@@ -244,10 +244,14 @@ def _redeem_challenge(jar, fetch, query):
         ORIGIN + "/.within.website/x/cmd/anubis/api/pass-challenge?" + query
     ) as response:
         response.read(128 * 1024)
-        status = response.status
-        request_id = response.headers.get("X-Request-ID")
+        result = {
+            "status": response.status,
+            "request_id": response.headers.get("X-Request-ID"),
+        }
+        if response.status in (429, 503):
+            result["retry_after"] = response.headers.get_all("Retry-After", [])
     jar.save(ignore_discard=True, ignore_expires=True)
-    print(json.dumps({"status": status, "request_id": request_id}))
+    print(json.dumps(result))
 
 
 def _probe_request(action, account, payload, headers, data, method):
@@ -323,6 +327,7 @@ def _probe_result(action, account, jar, response, raw):
                 "status": response.status,
                 "value": value,
                 "cookies": cookie_flags,
+                "retry_after": response.headers.get_all("Retry-After", []),
             }
         )
     )

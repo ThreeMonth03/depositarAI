@@ -881,15 +881,8 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             self.assertIn(
                 "success() && steps.scope.outputs.run != 'false'", job
             )
-        self.assertEqual(
-            1,
-            jobs["private-website-oss-policy-runtime"].count(
-                "continue-on-error: true"
-            ),
-        )
-        self.assertIn(
-            "Run quarantined guest burst test (#751)",
-            jobs["private-website-oss-policy-runtime"],
+        self.assertNotIn(
+            "continue-on-error", jobs["private-website-oss-policy-runtime"]
         )
         self.assertNotIn("path: web/node_modules", source)
         self.assertNotRegex(
@@ -1331,25 +1324,6 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 getattr(NativePublicGatewayTests, helper),
                 getattr(NativePublicGatewaySwitchTests, helper),
             )
-
-    def test_guest_burst_quarantine_targets_only_the_tracked_test(self):
-        module = "tests.integration.public_entry.test_runtime"
-        with patch.dict(os.environ, CI_QUARANTINE_GUEST_BURST="0"):
-            full = set(self.runtime_ids([module]))
-        with patch.dict(os.environ, CI_QUARANTINE_GUEST_BURST="1"):
-            gated = set(self.runtime_ids([module]))
-        result, calls, _ = self.run_website_gate(
-            "cold", suite="oss-policy-guest-burst"
-        )
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(
-            {
-                module + ".PublicEntryConcurrencyTests."
-                "test_guest_bursts_keep_individual_network_and_session_caps"
-            },
-            full - gated,
-        )
-        self.assertEqual(full - gated, set(self.invoked_runtime_ids(calls)))
 
     def invoked_runtime_ids(self, calls):
         names = [

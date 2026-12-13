@@ -18,6 +18,7 @@ package.preload["apisix.core"] = function()
             header = function(_, name) return headers[string.lower(name)] end,
             set_header = function(_, name, value) headers[string.lower(name)] = value end,
         },
+        response = {exit = function(status, body) return status, body end},
         schema = {check = function() return true end},
     }
 end
@@ -47,6 +48,8 @@ _G.ngx = setmetatable({
     header = {}, arg = {}, status = 200,
 }, {__index = real_ngx})
 local identity = dofile("/source/search/operations/deployment/public_entry/identity.lua")
+package.loaded["depositar_identity"] = identity
+local admission = dofile("/source/deploy/config/public-entry/abuse.lua")
 local response = dofile("/source/search/operations/deployment/public_entry/quota_response.lua")
 -- The guest-only mode: a new identity only from a challenge the edge verified.
 local anonymous = {
@@ -227,4 +230,51 @@ response.header_filter({translate = true}, {})
 assert(ngx.header["X-Global-RateLimit-Remaining"] == nil)
 assert(ngx.header["X-Network-RateLimit-Remaining"] == nil)
 assert(ngx.header["X-Individual-RateLimit-Remaining"] == 3)
+
+-- The Redis command for one session can be waiting while a peer reaches the
+-- same limiter. A timeout must exit without retrying or changing the quota
+-- result or shared configuration seen by that peer.
+local timeout_calls = 0
+local limiter = {
+    name = "limit-count",
+    access = function(_, ctx)
+        if ctx.wait_for_redis then
+            timeout_calls = timeout_calls + 1
+            coroutine.yield()
+            return 500, {error_msg = "timeout"}
+        end
+        return 429
+    end,
+}
+local config = {_meta = {error_response = assert(json.decode(native))}}
+local function limit(ctx)
+    ctx.plugins = {limiter, config}
+    admission.access(nil, ctx)
+    return ctx.plugins[1].access(ctx.plugins[2], ctx)
+end
+
+local late = {wait_for_redis = true, var = {remote_addr = "unix:"}}
+local pending = coroutine.create(function() return limit(late) end)
+assert(coroutine.resume(pending) and coroutine.status(pending) == "suspended")
+
+local peer = {var = {remote_addr = "unix:"}}
+assert(limit(peer) == 429 and peer.depositar_admission_rejection == "quota")
+ngx.status, ngx.var, ngx.header = 429, {}, {
+    ["X-Individual-RateLimit-Remaining"] = 0,
+    ["X-Global-RateLimit-Remaining"] = 0,
+    ["X-Global-RateLimit-Reset"] = 12.2,
+}
+admission.header_filter(nil, peer)
+response.header_filter({translate = false}, peer)
+assert(ngx.header["Retry-After"] == "13")
+
+ngx.var, ngx.header = {}, {}
+local resumed, status, body = coroutine.resume(pending)
+assert(resumed and status == 503 and body.error.code == "service_unavailable")
+assert(timeout_calls == 1 and late.depositar_admission_rejection == nil)
+assert(config._meta.error_response.error.code == "quota_exceeded")
+ngx.status = status
+admission.header_filter(nil, late)
+assert(ngx.header["Retry-After"] == "2")
+assert(ngx.header["Content-Type"] == "application/json")
 print("identity and quota response Lua contracts passed")

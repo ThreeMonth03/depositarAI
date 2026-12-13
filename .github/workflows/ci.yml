@@ -620,13 +620,7 @@ jobs:
       - name: OSS policy runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
-        env:
-          CI_QUARANTINE_GUEST_BURST: '1'
         run: bash scripts/test-search-web.sh --suite oss-policy-runtime
-      - name: Run quarantined guest burst test (#751)
-        if: steps.website.outcome == 'success'
-        continue-on-error: true
-        run: bash scripts/test-search-web.sh --suite oss-policy-guest-burst
       - name: Report unaffected gate
         if: steps.scope.outputs.run == 'false'
         run: echo 'No website dependency changed; the full validate gate still runs.'

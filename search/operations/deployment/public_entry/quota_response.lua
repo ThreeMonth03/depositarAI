@@ -21,27 +21,41 @@ function _M.check_schema(conf)
     return core.schema.check(_M.schema, conf)
 end
 
-local function translate(ctx)
+local function rejected_counter()
     for _, prefix in ipairs({"Global", "Network", "Individual"}) do
         local remaining = ngx.header["X-" .. prefix .. "-RateLimit-Remaining"]
         if remaining ~= nil then
             -- Later rules have no headers when an earlier counter rejects.
             if tonumber(remaining) ~= 0 then return end
-            ctx.depositar_quota_response = {
-                prefix = prefix,
-                kind = core.request.header(ctx, "X-Depositar-Principal-Kind"),
-                reset = tonumber(ngx.header["X-" .. prefix .. "-RateLimit-Reset"]),
-                chunks = {}, size = 0,
-            }
-            -- Body length may change only after we verify the native JSON below.
-            ngx.header["Content-Length"] = nil
-            return
+            return prefix, tonumber(ngx.header["X-" .. prefix .. "-RateLimit-Reset"])
         end
     end
 end
 
+local function retry_seconds(reset)
+    if reset and reset >= 0 and reset <= 604800 then
+        return math.max(1, math.ceil(reset))
+    end
+end
+
 function _M.header_filter(conf, ctx)
-    if ngx.status == 429 and conf.translate ~= false then translate(ctx) end
+    if ngx.status == 429 then
+        local prefix, reset = rejected_counter()
+        local retry = retry_seconds(reset)
+        if retry and ctx.depositar_admission_rejection == "quota" then
+            ngx.header["Retry-After"] = tostring(retry)
+        end
+        if prefix and conf.translate ~= false then
+            ctx.depositar_quota_response = {
+                prefix = prefix,
+                kind = core.request.header(ctx, "X-Depositar-Principal-Kind"),
+                retry = retry,
+                chunks = {}, size = 0,
+            }
+            -- Body length may change only after we verify the native JSON below.
+            ngx.header["Content-Length"] = nil
+        end
+    end
     for _, prefix in ipairs(SHARED) do
         ngx.header["X-" .. prefix .. "-RateLimit-Remaining"] = nil
     end
@@ -82,9 +96,7 @@ function _M.body_filter(_, ctx)
             code = "pool_quota_exceeded"
         else code = "guest_quota_exceeded" end
         value.error.code = code
-        if state.reset and state.reset >= 0 and state.reset <= 604800 then
-            value.error.retry_after_seconds = math.max(1, math.ceil(state.reset))
-        end
+        value.error.retry_after_seconds = state.retry
         ngx.arg[1] = core.json.encode(value)
     else ngx.arg[1] = original end
     ctx.depositar_quota_response = nil

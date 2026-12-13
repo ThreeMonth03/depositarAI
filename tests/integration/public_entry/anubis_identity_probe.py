@@ -619,6 +619,7 @@ def _office_unavailable(path, status, code):
             {"code": code},
             hsts=True,
             challenge=path == "/verify",
+            retry_after_seconds=2 if code == "service_unavailable" else None,
         )
 
 

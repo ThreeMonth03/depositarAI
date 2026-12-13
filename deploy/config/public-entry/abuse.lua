@@ -34,6 +34,13 @@ local function observe_admission(plugin, outcome)
     return setmetatable({
         access = function(conf, ctx)
             local status, body = plugin.access(conf, ctx)
+            if status == 500 then
+                -- A Redis timeout can arrive after a quota write. Fail closed
+                -- without replaying it. Exit here so the limiter's configured
+                -- 429 body cannot mask this as an exhausted quota.
+                ngx.header["Content-Type"] = "application/json"
+                return core.response.exit(503, {error = {code = "service_unavailable"}})
+            end
             if status == 429 then ctx.depositar_admission_rejection = outcome end
             return status, body
         end,
@@ -82,6 +89,9 @@ local function event(ctx)
 end
 
 function _M.header_filter(_, ctx)
+    if (ngx.status == 429 or ngx.status == 503) and not ngx.header["Retry-After"] then
+        ngx.header["Retry-After"] = "2"
+    end
     local outcome = event(ctx)
     ngx.var.depositar_audit_event = outcome
     if outcome ~= "request" then
