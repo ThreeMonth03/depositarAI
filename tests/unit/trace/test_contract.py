@@ -222,13 +222,28 @@ class ReplayTests(unittest.TestCase):
 
 
 class ScoreTests(unittest.TestCase):
+    def test_serialized_relevance_requires_a_separable_score_prefix(self):
+        value = event_v3(1, score=4.0)
+        search = value["output"]["search"]
+        search["cards"].extend(
+            (
+                {**search["cards"][0], "rank": 2, "rerank_score": 0.0},
+                {**search["cards"][0], "rank": 3, "rerank_score": -3.0},
+            )
+        )
+        search["relevant_count"] = 2
+        validate_event(value)
+        search["cards"][2]["rerank_score"] = 0.0
+        with self.assertRaisesRegex(ValueError, "trace_scores_invalid"):
+            validate_event(value)
+
     def test_relevance_allows_a_single_leading_exception(self):
-        value = event_v3(1, score=-8.0)
+        value = event_v3(1, score=-18.0)
         search = value["output"]["search"]
         search["relevant_count"] = 1
         validate_event(value)
         search["cards"].append(
-            {**search["cards"][0], "rank": 2, "rerank_score": -3.0}
+            {**search["cards"][0], "rank": 2, "rerank_score": -13.0}
         )
         search["relevant_count"] = 2
         with self.assertRaisesRegex(ValueError, "trace_scores_invalid"):

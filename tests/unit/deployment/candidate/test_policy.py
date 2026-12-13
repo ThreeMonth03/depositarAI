@@ -386,7 +386,7 @@ class SharedRequestPolicyTests(unittest.TestCase):
                 "range(0, len(group), 2 * MAX_CANDIDATES)",
             ),
             ("(-scores[i], i)", "(scores[i], i)"),
-            ("score >= RELEVANCE_FLOOR", "score >= RELEVANCE_FLOOR - 5"),
+            ("score >= cutoff", "score > cutoff"),
             (
                 "tuple(found.rows[i] for i in order)",
                 "tuple(found.rows[i] for i in reversed(order))",

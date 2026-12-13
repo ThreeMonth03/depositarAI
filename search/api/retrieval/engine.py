@@ -417,6 +417,7 @@ def without_excluded_versions(found, excludes):
 
 def eligibility_unavailable(result):
     result.update(status="unavailable", warnings=["eligibility_unavailable"])
+    result.pop("rerank_relevance_cutoff", None)
 
 
 def _replay_evidence(result, settings):
@@ -916,9 +917,9 @@ class RetrievalEngine:
         """Rerank verified candidates, retaining their order on failure.
 
         Rows ranked with different query texts (see ranking_queries) are
-        merged by score. When the reranker reports scores, the IDs reaching
-        the relevance floor are kept for ordering; an older reranker leaves
-        them unknown. All calls share one request deadline, within which a
+        merged by score. The relevance band uses the best score across all
+        groups before truncation. An older reranker leaves relevance
+        unknown. All calls share one request deadline, within which a
         reranker busy with another client is asked again (see
         rank_when_free).
         """
@@ -971,6 +972,10 @@ class RetrievalEngine:
                 order, scores = merged_ranking(parts, len(found.rows))
                 self._remember_scores(session, learned)
             if scores is not None:
+                # Host tools also import retrieval helpers without Pydantic.
+                from .schemas import relevance_cutoff
+
+                cutoff = relevance_cutoff(max(scores), RELEVANCE_FLOOR)
                 result["_scores"] = {
                     found.rows[i]["dataset_id"]: score
                     for i, score in enumerate(scores)
@@ -978,8 +983,9 @@ class RetrievalEngine:
                 result["_relevant"] = {
                     found.rows[i]["dataset_id"]
                     for i, score in enumerate(scores)
-                    if score >= RELEVANCE_FLOOR
+                    if score >= cutoff
                 }
+                result["rerank_relevance_cutoff"] = cutoff
             found = ValidatedSearch(
                 tuple(found.rows[i] for i in order), found.query_sha256
             )

@@ -53,13 +53,48 @@ from search.catalog.query import MAX_ALTERNATES
 from ..shared.schemas import StrictModel
 
 
-def valid_relevance_prefix(scores, count):
+# Calibrated 2026-12-13 for reranker revision 828765652b05 on 98 frozen #499
+# development pools with human judgments. Fit an absolute floor and a margin
+# from the pool's best logit on a half-point grid. Assign pools round robin
+# in SHA-256 pool-ID order. On each training split, minimize grade 1/2 misses
+# plus grade-0 promotions subject to the baseline grade-0 rate, visible
+# anchor coverage and notice constraints. Refit on all development pools
+# for serving. A different model revision needs its own calibration.
+RELEVANCE_FLOOR_OFFSET = -8.0
+RELEVANCE_MARGIN = 8.0
+CALIBRATED_RELEVANCE_FLOOR = RELEVANCE_FLOOR + RELEVANCE_FLOOR_OFFSET
+
+
+def relevance_cutoff(best_score, provisional_floor):
+    """Return the calibrated cutoff for the full scored candidate pool."""
+    return max(
+        provisional_floor + RELEVANCE_FLOOR_OFFSET,
+        best_score - RELEVANCE_MARGIN,
+    )
+
+
+def _matches_cutoff(relevant, weaker, cutoff):
+    return all(score >= cutoff for score in relevant) and all(
+        score < cutoff for score in weaker
+    )
+
+
+def valid_relevance_prefix(scores, count, cutoff=None):
     """Check the score bands, allowing one evidence-backed first card."""
-    return (
-        count is not None
-        and 0 <= count <= len(scores)
-        and all(score >= RELEVANCE_FLOOR for score in scores[1:count])
-        and all(score < RELEVANCE_FLOOR for score in scores[count:])
+    if count is None or not 0 <= count <= len(scores):
+        return False
+    relevant, weaker = scores[1:count], scores[count:]
+    if cutoff is not None:
+        return _matches_cutoff(relevant, weaker, cutoff)
+    if _matches_cutoff(relevant, weaker, RELEVANCE_FLOOR):
+        return True
+    if count == 0:
+        return False
+    # Archived and serialized cards can omit the pool's best score. Check
+    # the lowest possible cutoff and that one cutoff could separate the bands.
+    lowest = relevance_cutoff(max(scores), RELEVANCE_FLOOR)
+    return all(score >= lowest for score in relevant) and (
+        not relevant or not weaker or max(weaker) < min(relevant)
     )
 
 
@@ -424,6 +459,13 @@ class RetrievalResponse(StrictModel):
     rerank_scores: (
         list[Annotated[float, Field(allow_inf_nan=False)]] | None
     ) = Field(default=None, max_length=20)
+    # Check the full-pool cutoff before serialization.
+    rerank_relevance_cutoff: (
+        Annotated[
+            float, Field(ge=CALIBRATED_RELEVANCE_FLOOR, allow_inf_nan=False)
+        ]
+        | None
+    ) = Field(default=None, exclude=True, repr=False)
     # Private HTTP header metadata lives outside the JSON schemas.
     _rerank_replay: dict | None = PrivateAttr(default=None)
     _pinned_first: str | None = PrivateAttr(default=None)
@@ -469,9 +511,12 @@ class RetrievalResponse(StrictModel):
         ):
             raise ValueError("relevant count disagrees with ranking")
         scores = self.rerank_scores
+        cutoff = self.rerank_relevance_cutoff
+        if cutoff is not None and scores is None:
+            raise ValueError("rerank cutoff requires scores")
         if scores is not None and (
             len(scores) != len(self.cards)
-            or not valid_relevance_prefix(scores, self.relevant_count)
+            or not valid_relevance_prefix(scores, self.relevant_count, cutoff)
         ):
             raise ValueError("rerank scores disagree with ranking")
         return self

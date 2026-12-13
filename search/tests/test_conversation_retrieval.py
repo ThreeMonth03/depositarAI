@@ -35,14 +35,16 @@ from search.api.shared.config import Settings
 from search.catalog.bundle import dated_versions
 from search.planning.conditions import classify_parts
 from search.planning.predicates import combine, project
-from search.api.retrieval.schemas import RetrievalResponse
+from search.api.retrieval.schemas import (
+    CALIBRATED_RELEVANCE_FLOOR,
+    RetrievalResponse,
+)
 from search.reranker import model
 from search.reranker.contract import (
     INFERENCE_BUDGET_S,
     MAX_CANDIDATES,
     MODEL_REVISION,
     PROMPT_SHA256,
-    RELEVANCE_FLOOR,
     REQUEST_DEADLINE_S,
     passage,
     prompt,
@@ -353,7 +355,7 @@ class ColleagueSearchTests(unittest.TestCase):
                 "BLUE CREEK water quality",
             ),
         )
-        self.score([3, -3, -4])
+        self.score([3, -13, -14])
         for query, topic, missing, first_title, second_title in cases:
             with self.subTest(query=query):
                 self.backend.calls.clear()
@@ -410,7 +412,7 @@ class ColleagueSearchTests(unittest.TestCase):
                 "Betamax",
             ),
         )
-        self.score([3, -3, -4])
+        self.score([3, -13, -14])
         for query, topic, first_title, second_title in cases:
             with self.subTest(query=query):
                 self.backend.plan = {**PLAN, "topic": topic}
@@ -468,7 +470,7 @@ class ColleagueSearchTests(unittest.TestCase):
                 "status": "complete" if end else "absent",
             }
             row["metadata_modified"] = updated
-        self.score([4, 3, 2, -3, -4])
+        self.score([4, 3, 2, -13, -14])
         first = self.turn("找近期的海流監測資料", top_k=5)
         reply = self.turn(
             "給我最新的資料就好",
@@ -485,7 +487,7 @@ class ColleagueSearchTests(unittest.TestCase):
             [IDS[i] for i in (2, 1, 0, 4, 3)],
             [card["dataset_id"] for card in search["cards"]],
         )
-        self.assertEqual([2, 3, 4, -4, -3], search["rerank_scores"])
+        self.assertEqual([2, 3, 4, -14, -13], search["rerank_scores"])
         self.assertEqual(
             list(range(1, 6)), [c["rank"] for c in search["cards"]]
         )
@@ -504,7 +506,7 @@ class ColleagueSearchTests(unittest.TestCase):
             row["temporal_coverage"] = dict(
                 start=f"2026-{month}", end=f"2026-{month}", status="complete"
             )
-        self.score([4, 2, -3, -4])
+        self.score([4, 2, -13, -14])
         for query in (
             "潮間帶調查的最新一期在哪裡？",
             "Where is the latest issue of the intertidal survey?",
@@ -524,7 +526,7 @@ class ColleagueSearchTests(unittest.TestCase):
     def test_short_year_follows_verified_series_era(self):
         topic = "潮位監測季報"
         self.backend.plan = {**PLAN, "topic": topic}
-        self.score([4, 3, 2, -3, -4])
+        self.score([4, 3, 2, -13, -14])
         first = self.turn(topic, top_k=5)
         ids = [card["dataset_id"] for card in first["search"]["cards"][:3]]
         metadata = {}
@@ -586,7 +588,7 @@ class ColleagueSearchTests(unittest.TestCase):
     def test_initial_search_can_link_a_unique_dated_version(self):
         topic = "沿岸植物清冊"
         self.backend.plan = {**PLAN, "topic": topic}
-        self.score([4, -3, -4])
+        self.score([4, -13, -14])
         self.backend.retrieval = report(topic, count=3)
         dataset = self.backend.retrieval["results"][0]
         resources = [
@@ -607,7 +609,7 @@ class ColleagueSearchTests(unittest.TestCase):
                 first["version_resource"]["url"],
             )
             self.assertFalse(first["search"]["cards"][0]["resource_context"])
-            self.score([4, 3, -4])
+            self.score([4, 3, -14])
             ambiguous = self.turn("沿岸植物清冊的最新版想拿 CSV 檔")
             self.assertNotIn("version_resource", ambiguous)
 
@@ -626,14 +628,14 @@ class ColleagueSearchTests(unittest.TestCase):
             self.backend.retrieval["results"], titles, strict=True
         ):
             row["title"] = title
-        self.score([-6, 4, -3])
+        self.score([-6, 4, -13])
         reply = self.turn("Find Nova 5.0 translations. Exclude 4.x builds.")
         self.assertEqual(
             [IDS[i] for i in (0, 2, 4)],
             [card["dataset_id"] for card in reply["search"]["cards"]],
         )
         self.assertEqual(2, reply["search"]["relevant_count"])
-        self.assertEqual([-6, 4, -3], reply["search"]["rerank_scores"])
+        self.assertEqual([-6, 4, -13], reply["search"]["rerank_scores"])
         exact = cues.version_exclusion("Find Nova 5.0 docs, not 4.2 builds")
         self.assertTrue(exact(titles[1]))
         self.assertFalse(exact(titles[3]))
@@ -754,7 +756,7 @@ class ColleagueSearchTests(unittest.TestCase):
             ("Find the latest weather data", "weather data", True),
             ("Look for the most recent weather data", "weather data", True),
         )
-        self.score([3, 2, -3])
+        self.score([3, 2, -13])
         with patch.object(RetrievalEngine, "supports_place", True):
             for query, topic, latest in cases:
                 for clarify in (False, True):
@@ -869,7 +871,7 @@ class ColleagueSearchTests(unittest.TestCase):
             self.fixture = ConversationHTTPFixture(self, self.backend)
         self.backend.plan = {**PLAN, "topic": "河川水質"}
         self.backend.retrieval = report("河川水質", count=4)
-        self.score([4, 3, 2, -3])
+        self.score([4, 3, 2, -13])
         reply = self.turn("找花蓮縣的河川水質監測資料", top_k=4)
         self.assertEqual("ok", reply["status"])
         self.assertEqual("prefer:10015", reply["state"]["place"])
@@ -903,7 +905,7 @@ class ColleagueSearchTests(unittest.TestCase):
 
         async def call(operation, payload, timeout):
             if operation == "rerank":
-                return rank_scores([3.0, -3.0, -4.0])
+                return rank_scores([3.0, -13.0, -14.0])
             return await original(operation, payload, timeout)
 
         with (
@@ -1161,7 +1163,7 @@ class ColleagueSearchTests(unittest.TestCase):
                 self.assertNotIn("followup_notice", reply)
 
     def test_comparison_keeps_both_mixed_script_names(self):
-        self.score([3, -3, -4])
+        self.score([3, -13, -14])
         self.assert_comparison(
             "比較Alpha站和Beta站的水位",
             "Alpha站水位",
@@ -1420,7 +1422,7 @@ class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("ok", after.status)
         self.assertEqual("applied", after.search.rerank_status)
         self.assertEqual(20, after.search.candidate_count)
-        self.assertEqual(14, after.search.relevant_count)
+        self.assertEqual(18, after.search.relevant_count)
         self.assertAlmostEqual(14900, before.timing_ms["total"], places=1)
         self.assertAlmostEqual(11855, after.timing_ms["total"], places=1)
         self.assertGreaterEqual(
@@ -1474,7 +1476,7 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
         rows = report("氣候", count=7)["results"]
         scores = {}
         for i, (row, score) in enumerate(
-            zip(rows, [1, 1, -3, -2, 3, -4, 2], strict=True)
+            zip(rows, [1, 1, -13, -2, 3, -14, 2], strict=True)
         ):
             text = "氣候"
             if i % 2 == 0:
@@ -2037,7 +2039,9 @@ class ConversationRetrievalTests(unittest.TestCase):
                 # Every third passage falls below the relevance floor.
                 return rank_scores(
                     [
-                        RELEVANCE_FLOOR - 1 - i if i % 3 == 2 else 5.0 - i
+                        CALIBRATED_RELEVANCE_FLOOR - 1 - i
+                        if i % 3 == 2
+                        else 5.0 - i
                         for i in range(len(payload["passages"]))
                     ]
                 )
@@ -2070,14 +2074,14 @@ class ConversationRetrievalTests(unittest.TestCase):
         self.assertEqual("applied", search["rerank_status"])
         # Each card keeps the score the reranker gave its passage.
         expected = {
-            key: RELEVANCE_FLOOR - 1 - i if i % 3 == 2 else 5.0 - i
+            key: CALIBRATED_RELEVANCE_FLOOR - 1 - i if i % 3 == 2 else 5.0 - i
             for i, key in enumerate(order)
         }
         self.assertEqual([expected[i] for i in ids], search["rerank_scores"])
         valid = RetrievalResponse.model_validate(search).model_dump()
         for change in (
             {"rerank_scores": search["rerank_scores"][:-1]},
-            {"relevant_count": count - 1},
+            {"relevant_count": 0},
             {"rerank_scores": [float("nan")] * len(ids)},
             {"rerank_scores": [float("inf")] * len(ids)},
         ):

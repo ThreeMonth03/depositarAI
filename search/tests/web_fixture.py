@@ -165,7 +165,7 @@ def _fixture_topic(query):
 
 SHOW_MORE_TOPIC = "氣候觀測樣本"
 RELEVANCE_TOPICS = {
-    "火星探測影像": lambda i: -10.0 - i,
+    "火星探測影像": lambda i: -11.0 - i,
     "颱風路徑": lambda i: 5.0 - i if i < 2 else -5.0 - i,
     SHOW_MORE_TOPIC: lambda i: 5.0 if i < 8 else -5.0,
 }
