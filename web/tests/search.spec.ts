@@ -91,6 +91,15 @@ test("offers a keyboard-accessible search after a first off-topic refusal", asyn
   });
   await expect(searchAnyway).toBeVisible();
   await expect(searchAnyway).toHaveJSProperty("tabIndex", 0);
+  const input = page.getByRole("textbox", { name: "搜尋或追問" });
+  const primary = page.getByRole("button", { name: "輸入資料集主題" });
+  await primary.focus();
+  await page.keyboard.press("Tab");
+  await expect(searchAnyway).toBeFocused();
+  await primary.press("Enter");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("找河川水質觀測資料");
+  await expect(page.locator(".message.user")).toHaveCount(1);
   await page.screenshot({
     path: "test-results/ui-preview/search-anyway-off-topic.png",
     animations: "disabled",
@@ -115,6 +124,9 @@ test("offers a keyboard-accessible search after a first off-topic refusal", asyn
     "颱風路徑的觀測紀錄",
   );
   await expect(page.getByRole("button", { name: /^仍要搜尋/ })).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "輸入資料集主題" }),
+  ).toHaveCount(0);
 });
 
 test("keeps an unsafe refusal without a search action", async ({ page }) => {
@@ -306,6 +318,8 @@ test("search → format → year, reset; real website and private API HTTP", asy
   ).toHaveCount(1);
   await expect(page.locator(".results").last()).toContainText("CSV");
   await expect(page.locator(".previous-results")).toHaveCount(2);
+  await expect(page.locator(".result-card:visible")).toHaveCount(4);
+  await latest(page).getByText("查看 1 筆條件待確認的結果").press("Enter");
   await expect(page.locator(".result-card:visible")).toHaveCount(5);
   await page.screenshot({
     path: "test-results/desktop-results.png",
@@ -337,6 +351,7 @@ test("depositar AI branding, quieter defaults and discoverable search limitation
   await expect(page.getByText("私有試用", { exact: true })).toHaveCount(0);
   await expect(page.getByText(/搜尋紀錄的保存期限/)).toBeHidden();
   await ask(page, "找 2025 年的氣候資料");
+  await page.locator(".unconfirmed-results > summary").click();
   await expect(page.locator(".unknown").first()).toBeVisible();
   const sourceScope =
     /depositar 上公開的資料集說明.*CSV 欄位.*PDF 文字.*不會搜尋其他網站/;
@@ -473,6 +488,8 @@ test("long descriptions expand as text, older result groups remain accessible", 
   await expect(card.locator(".excerpt")).not.toHaveClass(/clamped/);
   await expect(card.locator(".excerpt")).toContainText("完整內容結尾");
   await ask(page, "只要 CSV");
+  await expect(page.locator(".result-card:visible")).toHaveCount(4);
+  await latest(page).getByText("查看 1 筆條件待確認的結果").press("Enter");
   await expect(page.locator(".result-card:visible")).toHaveCount(5);
   await page.locator(".previous-results summary").first().click();
   await expect(page.locator(".result-card:visible")).toHaveCount(10);

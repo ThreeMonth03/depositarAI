@@ -159,7 +159,7 @@ test("shows one disclosure for omitted conditions and none for applied filters",
   await page.goto("/");
   await ask(page, "applied");
   await expect(notice(page)).toHaveCount(0);
-  await expect(latest(page).locator(".result-group")).toHaveCount(0);
+  await expect(latest(page).locator(".unconfirmed-results")).toHaveCount(0);
   await expect(latest(page).locator(".condition-chip").first()).toBeVisible();
   await expect(latest(page).locator(".calendar-note")).toBeHidden();
   await latest(page).locator(".diagnostics summary").click();
@@ -231,17 +231,19 @@ test("mixed results are grouped, and the summary separates the filters", async (
     "至少列有 CSV",
   ]);
   await expect(notice(page)).toHaveCount(0);
-  await expect(latest(page).getByRole("heading", { level: 3 })).toHaveText([
-    "符合條件 1 筆",
-    "條件待確認 2 筆",
-  ]);
-  // Groups keep the ranked order, and each card is a level below its group.
+  await expect(latest(page).locator(".result-total")).toContainText(
+    "1 筆確認符合",
+  );
+  const candidates = latest(page).getByText("查看 2 筆條件待確認的結果");
+  await expect(latest(page).locator(".result-card:visible")).toHaveCount(1);
+  await candidates.click();
+  // Each candidate keeps its original rank after expansion.
   await expect(latest(page).locator(".card-rank")).toHaveText([
     "01",
     "02",
     "03",
   ]);
-  await expect(latest(page).getByRole("heading", { level: 4 })).toHaveCount(3);
+  await expect(latest(page).getByRole("heading", { level: 3 })).toHaveCount(3);
   const [confirmed, format, time] = await latest(page)
     .locator(".result-card")
     .all();
@@ -293,20 +295,23 @@ test("says plainly when nothing can be confirmed, and why", async ({
   await expect(reason(page)).toContainText(
     "比對的 20 筆資料都缺少足夠資訊。待確認：涵蓋 2035 年。原因：資料沒有標示涵蓋時間。",
   );
-  await expect(latest(page).getByRole("heading", { level: 3 })).toHaveText([
-    "條件待確認 2 筆",
-  ]);
+  await expect(latest(page).locator(".result-total")).toContainText(
+    "0 筆確認符合",
+  );
+  await expect(
+    latest(page).getByText("查看 2 筆條件待確認的結果"),
+  ).toBeVisible();
   // The notice comes before the results it explains.
   const order = await latest(page)
-    .locator(".condition-notice, .result-group")
+    .locator(".condition-notice, .unconfirmed-results")
     .evaluateAll((items) =>
       items.map((item) =>
         item.classList.contains("condition-notice")
           ? "condition-notice"
-          : "result-group",
+          : "unconfirmed-results",
       ),
     );
-  expect(order).toEqual(["condition-notice", "result-group"]);
+  expect(order).toEqual(["condition-notice", "unconfirmed-results"]);
 
   await ask(page, "shown");
   await expect(notice(page).locator(".condition-caption")).toContainText(
@@ -319,7 +324,7 @@ test("says plainly when nothing can be confirmed, and why", async ({
   await expect(reason(page)).not.toContainText("比對的");
 });
 
-test("weaker groups collapse after the relevant ones and keep their headings", async ({
+test("weaker and unconfirmed cards have separate counts and controls", async ({
   page,
 }) => {
   const match = { time: "match" as const };
@@ -343,35 +348,33 @@ test("weaker groups collapse after the relevant ones and keep their headings", a
   ]);
   await expect(notice(page)).toHaveCount(0);
   // Only the relevant group is in view.
-  await expect(latest(page).getByRole("heading", { level: 3 })).toHaveText([
-    "符合條件 1 筆",
-  ]);
+  await expect(latest(page).locator(".result-total")).toContainText(
+    "2 筆確認符合",
+  );
+  await expect(
+    latest(page).locator(".result-card:visible .card-rank"),
+  ).toHaveText(["01"]);
   const toggle = latest(page).getByRole("button", {
-    name: "顯示 2 筆關聯較弱的結果",
+    name: "顯示 1 筆關聯較弱的結果",
   });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await toggle.click();
   await expect(
-    latest(page).getByRole("button", { name: "收合 2 筆關聯較弱的結果" }),
+    latest(page).getByRole("button", { name: "收合 1 筆關聯較弱的結果" }),
   ).toHaveAttribute("aria-expanded", "true");
-  // Expanded, the weaker cards keep their condition groups, counts and ranks.
   const weak = latest(page).getByRole("group", { name: "關聯較弱的結果" });
-  await expect(weak.getByRole("heading", { level: 3 })).toHaveText([
-    "符合條件 1 筆",
-    "條件待確認 1 筆",
-  ]);
-  await expect(weak.locator(".card-rank")).toHaveText(["02", "03"]);
-  await expect(weak.locator(".weak-label")).toHaveCount(2);
-  await weak.getByText("時間待確認", { exact: true }).click();
-  await expect(weak.locator(".unknown p")).toHaveText(
+  await expect(weak.locator(".card-rank")).toHaveText(["02"]);
+  await expect(weak.locator(".weak-label")).toHaveCount(1);
+  await latest(page).getByText("查看 1 筆條件待確認的結果").click();
+  const pending = latest(page).locator(".unconfirmed-results");
+  await expect(pending.locator(".card-rank")).toHaveText(["03"]);
+  await pending.getByText("時間待確認", { exact: true }).click();
+  await expect(pending.locator(".unknown p")).toHaveText(
     "資料沒有標示涵蓋時間，不能確定是否涵蓋 2024 年 3 月。",
   );
-  await expect(
-    latest(page).locator(".result-group").first().locator(".weak-label"),
-  ).toHaveCount(0);
 });
 
-test("keeps condition groups and ranks when the weaker cards cross the fold", async ({
+test("unconfirmed cards below the relevance band stay in the counted disclosure", async ({
   page,
 }) => {
   const unknown = { time: "unknown" as const, formats: "match" as const };
@@ -390,19 +393,15 @@ test("keeps condition groups and ranks when the weaker cards cross the fold", as
   });
   await page.goto("/");
   await ask(page, "none");
-  await expect(answer(page).locator(".message-text")).toHaveText(
-    "沒有完全符合的資料，以下是最接近的結果。",
+  await expect(latest(page).locator(".result-total")).toContainText(
+    "0 筆確認符合",
   );
   await expect(notice(page)).toHaveCount(1);
-  const headings = latest(page).getByRole("heading", { level: 3 });
   const ranks = latest(page).locator(".result-card:visible .card-rank");
-  await expect(headings).toHaveText(["條件待確認 3 筆"]);
-  await expect(ranks).toHaveText(["01", "02", "03"]);
-  await latest(page)
-    .getByRole("button", { name: "顯示 1 筆關聯較弱的結果" })
-    .click();
-  await expect(headings).toHaveText(["條件待確認 3 筆", "條件待確認 1 筆"]);
+  await expect(ranks).toHaveCount(0);
+  await latest(page).getByText("查看 4 筆條件待確認的結果").click();
   await expect(ranks).toHaveText(["01", "02", "03", "04"]);
+  await expect(latest(page).locator(".weak-label:visible")).toHaveCount(4);
 });
 
 test("unscored results are visible without weaker labels", async ({ page }) => {
@@ -416,7 +415,7 @@ test("unscored results are visible without weaker labels", async ({ page }) => {
   await page.goto("/");
   await ask(page, "plain");
   await expect(latest(page).locator(".result-count")).toHaveText("2");
-  await expect(latest(page).locator(".result-group")).toHaveCount(0);
+  await expect(latest(page).locator(".unconfirmed-results")).toHaveCount(0);
   await expect(latest(page).locator(".weak-label, .weak-toggle")).toHaveCount(
     0,
   );
@@ -469,7 +468,7 @@ test("a plain search under load keeps the conditions but groups nothing", async 
   await page.goto("/");
   await ask(page, "filtered");
   await expect(notice(page)).toHaveCount(1);
-  await expect(latest(page).locator(".result-group")).toHaveCount(1);
+  await expect(latest(page).locator(".unconfirmed-results")).toHaveCount(1);
 
   await ask(page, "busy");
   await expect(notice(page)).toHaveCount(1);
@@ -481,7 +480,7 @@ test("a plain search under load keeps the conditions but groups nothing", async 
     "下次搜尋沿用：河川水質 · 2022 年 · CSV",
   );
   await expect(latest(page).locator(".applied-item")).toHaveCount(0);
-  await expect(latest(page).locator(".result-group")).toHaveCount(0);
+  await expect(latest(page).locator(".unconfirmed-results")).toHaveCount(0);
   await expect(latest(page).locator(".unknown")).toHaveCount(0);
   await expect(latest(page).getByRole("heading", { level: 3 })).toHaveText([
     "資料集 l1↗",

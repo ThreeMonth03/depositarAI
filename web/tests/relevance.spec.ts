@@ -21,31 +21,22 @@ const weakRegion = (page: Page) =>
     includeHidden: true,
   });
 
-test("shows the three closest results when all scores are below the band", async ({
+test("shows a zero relevance count and folds all weaker candidates", async ({
   page,
 }) => {
   await page.goto("/");
   await ask(page, "火星探測影像");
-  const reason = lastAnswer(page).locator(".message-text");
-  await expect(reason).toHaveText("沒有完全符合的資料，以下是最接近的結果。");
+  await expect(results(page).locator(".result-total")).toContainText(
+    "0 筆高度相關",
+  );
   await expect(results(page).locator(".result-card")).toHaveCount(5);
   const visible = results(page).locator(".result-card:visible");
-  await expect(visible.locator(".card-rank")).toHaveText(["01", "02", "03"]);
-  await expect(visible.locator(".weak-label")).toHaveText([
-    "關聯較弱",
-    "關聯較弱",
-    "關聯較弱",
-  ]);
+  await expect(visible).toHaveCount(0);
   const toggle = results(page).getByRole("button", {
-    name: "顯示 2 筆關聯較弱的結果",
+    name: "顯示 5 筆關聯較弱的結果",
   });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(weakRegion(page)).toBeHidden();
-  expect(
-    await lastAnswer(page)
-      .locator(".message-text, .weak-toggle")
-      .evaluateAll((items) => items.map((item) => item.className)),
-  ).toEqual(["message-text", "weak-toggle"]);
   await lastAnswer(page).screenshot({
     path: "test-results/ui-preview/weaker-matches.png",
   });
@@ -64,6 +55,9 @@ test("collapses weaker results after the relevant ones and labels them when show
   await page.goto("/");
   await ask(page, "颱風路徑");
   await expect(lastAnswer(page).locator(".message-text")).toHaveCount(0);
+  await expect(results(page).locator(".result-total")).toContainText(
+    "2 筆高度相關",
+  );
   const visible = results(page).locator(".result-card:visible");
   await expect(visible).toHaveCount(2);
   await expect(visible.locator(".card-rank")).toHaveText(["01", "02"]);
