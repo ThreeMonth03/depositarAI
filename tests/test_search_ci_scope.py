@@ -1118,6 +1118,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "public_entry.test_challenge_edge.ChallengeEdgeRuntimeTests."
             "test_guest_identity_needs_a_verified_pass_and_a_trusted_network",
             "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
+            "test_body_size_limit_is_applied_at_the_edge",
+            "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
             "test_client_request_id_is_replaced_before_proxying",
             "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
             "test_container_refuses_config_changed_after_verification",
@@ -1131,8 +1133,6 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "test_long_search_completes_while_other_source_remains_usable",
             "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
             "test_response_and_log_use_upstream_request_id_when_present",
-            "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
-            "test_total_limit_is_shared_between_sources",
             "public_entry.test_anubis_identity.RealAnubisIdentityTests."
             "test_real_pass_cookie_and_guest_binding",
             "public_entry.test_anubis_identity.NativePublicGatewayTests."

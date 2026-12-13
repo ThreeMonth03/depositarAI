@@ -620,6 +620,15 @@ def stop(state_root, command):
             os.fsync(fd)
 
 
+def _hsts_argument(command):
+    command.add_argument(
+        "--hsts",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="one-day HSTS by default; use --no-hsts for lab-only names",
+    )
+
+
 def _native_arguments(commands):
     defaults = tls.ConnectionBudget()
     for action in ("render-native", "verify-native"):
@@ -628,7 +637,7 @@ def _native_arguments(commands):
         native.add_argument("--bind-address", required=True)
         native.add_argument("--listen-port", type=int)
         native.add_argument("--entry-port", type=int, default=18084)
-        native.add_argument("--hsts", action="store_true")
+        _hsts_argument(native)
         native.add_argument("--peer-connections", default=defaults.peer)
         native.add_argument("--total-connections", default=defaults.total)
         native.add_argument("--idle-seconds", default=defaults.idle)
@@ -702,11 +711,7 @@ def main():
         required=True,
         help="approved client IPv4 CIDR, repeat for each range",
     )
-    vm.add_argument(
-        "--hsts",
-        action="store_true",
-        help="enable one-day HSTS with an approved certificate renewal policy",
-    )
+    _hsts_argument(vm)
     vm.add_argument("--origin-name", required=True)
     vm.add_argument("--origin-address", required=True)
     vm.add_argument("--origin-port", type=int, required=True)

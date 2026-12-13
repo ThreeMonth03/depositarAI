@@ -118,7 +118,7 @@ class OfficeEdgeFixture:
         self.root = directory
         self.subnet = subnet
         self.public_origin = public_origin
-        self.hsts = False
+        self.hsts = True
         self.link = fixture.project + "-edge-link"
         self.name = fixture.project + "-tls-origin"
         for module, field, value in (
@@ -214,14 +214,12 @@ class OfficeEdgeFixture:
             profile, state_root, transport=edge_tls_config.DIRECT
         )
         vm = self.certs / "vm"
-        self.hsts = True
         config = edge_tls_config.render_vm(
             self.public_origin,
             ORIGIN_NAME,
             str(self.subnet[2]),
             edge_tls_config.PORT,
             client_cidrs=(str(self.subnet.supernet(new_prefix=16)),),
-            hsts=self.hsts,
         )
         # Serve a bounded fixture at the outer HTTPS writer. The production
         # socket admission and timeout directives still apply to this path.
