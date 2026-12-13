@@ -250,6 +250,7 @@
       "id": 7,
       "type": "timeseries",
       "title": "Result clicks and feedback",
+      "description": "Result clicks and net feedback changes by action over the prior hour.",
       "datasource": {
         "type": "prometheus",
         "uid": "observability-metrics"
@@ -269,7 +270,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (action) (increase(depositar_interactions_total[1h]))",
+          "expr": "(sum by (action) (increase(depositar_interactions_total[1h])) - (sum by (action) (increase(depositar_feedback_replaced_total[1h])) or 0 * sum by (action) (increase(depositar_interactions_total[1h])))) or -sum by (action) (increase(depositar_feedback_replaced_total[1h]))",
           "legendFormat": "{{action}}",
           "datasource": {
             "type": "prometheus",

@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from search.api.shared.schemas import StrictModel
+from search.api.shared.schemas import Feedback, StrictModel
 from search.http.app_events import InteractionEvent
 from search.web.sessions import SessionError
 
@@ -61,7 +61,8 @@ def interaction_proofs(session, result):
     }
 
 
-def record_interaction(sink, store, session, payload, request_id):
+async def record_interaction(sink, store, token, owner, payload, request_id):
+    session = await store.read(token, owner)
     dataset_id, rank = (
         (payload.dataset_id, payload.rank)
         if isinstance(payload, CardInteraction)
@@ -71,14 +72,23 @@ def record_interaction(sink, store, session, payload, request_id):
         payload.proof, _proof(session, payload.version, rank, dataset_id)
     ):
         raise SessionError(422, "invalid_request")
-    if sink is not None:
-        sink.submit(
-            InteractionEvent(
-                request_id,
-                store.event_session_id(session),
-                payload.version,
-                payload.action,
-                dataset_id,
-                rank,
-            )
+    if sink is None:
+        return
+    previous = None
+    if payload.action != "result_click":
+        previous = await store.save_feedback(
+            token, session, Feedback(payload.version, rank, payload.action)
         )
+        if previous == payload.action:
+            return
+    sink.submit(
+        InteractionEvent(
+            request_id,
+            store.event_session_id(session),
+            payload.version,
+            payload.action,
+            dataset_id,
+            rank,
+            previous,
+        )
+    )

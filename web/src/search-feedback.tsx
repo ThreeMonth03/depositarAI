@@ -7,7 +7,10 @@ type CardTarget = { dataset_id: string; rank: number };
 type FeedbackAction =
   | { action: "helpful" | "not_helpful" }
   | ({ action: "not_relevant" } & CardTarget);
-type FeedbackState = FeedbackAction["action"] | "pending" | "failed";
+type FeedbackState = {
+  action?: FeedbackAction["action"];
+  status: "pending" | "saved" | "failed";
+};
 type FeedbackTarget = "answer" | number;
 
 const FeedbackContext = createContext<{
@@ -25,25 +28,26 @@ export function FeedbackProvider({
   const [states, setStates] = useState<
     Partial<Record<FeedbackTarget, FeedbackState>>
   >({});
-  const submitted = useRef(new Set<FeedbackTarget>());
+  const submitted = useRef(new Map<FeedbackTarget, FeedbackState>());
   if (!report) return children;
 
   function update(target: FeedbackTarget, state: FeedbackState) {
+    submitted.current.set(target, state);
     setStates((previous) => ({ ...previous, [target]: state }));
   }
 
   const send = report;
   async function submit(item: FeedbackAction) {
     const target = item.action === "not_relevant" ? item.rank : "answer";
-    if (submitted.current.has(target)) return;
-    submitted.current.add(target);
-    update(target, "pending");
+    const previous = submitted.current.get(target);
+    if (previous?.status === "pending" || previous?.action === item.action)
+      return;
+    update(target, { action: previous?.action, status: "pending" });
     try {
       await send(item);
-      update(target, item.action);
+      update(target, { action: item.action, status: "saved" });
     } catch {
-      submitted.current.delete(target);
-      update(target, "failed");
+      update(target, { action: previous?.action, status: "failed" });
     }
   }
 
@@ -59,7 +63,6 @@ export function AnswerFeedback() {
   const feedback = useContext(FeedbackContext);
   if (!feedback) return null;
   const state = feedback.states.answer;
-  const sent = state === "helpful" || state === "not_helpful";
 
   return (
     <div
@@ -72,8 +75,10 @@ export function AnswerFeedback() {
         <button
           key={action}
           type="button"
-          aria-pressed={state === action}
-          aria-disabled={sent || state === "pending"}
+          aria-pressed={state?.action === action}
+          aria-disabled={
+            state?.action === action || state?.status === "pending"
+          }
           onClick={() => void feedback.submit({ action })}
         >
           {action === "helpful"
@@ -82,9 +87,9 @@ export function AnswerFeedback() {
         </button>
       ))}
       <span role="status">
-        {sent
+        {state?.status === "saved"
           ? messages.feedbackThanks
-          : state === "failed"
+          : state?.status === "failed"
             ? messages.feedbackRetry
             : ""}
       </span>
@@ -97,24 +102,27 @@ export function CardFeedback({ dataset_id, rank }: CardTarget) {
   const feedback = useContext(FeedbackContext);
   if (!feedback) return null;
   const state = feedback.states[rank];
-  const sent = state === "not_relevant";
+  const sent = state?.action === "not_relevant";
 
   return (
     <div className="card-feedback">
       <button
         type="button"
         aria-label={sent ? undefined : messages.feedbackReportIrrelevant}
-        aria-disabled={sent || state === "pending"}
+        aria-disabled={sent || state?.status === "pending"}
         onClick={() =>
           void feedback.submit({ action: "not_relevant", dataset_id, rank })
         }
       >
         {sent ? messages.feedbackReported : messages.feedbackIrrelevant}
       </button>
-      <div role="status" className={state === "failed" ? undefined : "sr-only"}>
+      <div
+        role="status"
+        className={state?.status === "failed" ? undefined : "sr-only"}
+      >
         {sent
           ? messages.feedbackReported
-          : state === "failed"
+          : state?.status === "failed"
             ? messages.feedbackRetry
             : ""}
       </div>

@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from search.api.retrieval.schemas import CatalogCondition, Conditions
+from search.api.shared.schemas import Feedback
 from search.http.abuse import correlation_headers
 from search.http.app_events import (
     AppEventSink,
@@ -50,6 +51,26 @@ class BlockedStream(StringIO):
 
 
 class AppEventTests(unittest.TestCase):
+    def test_feedback_upsert_is_scoped_to_the_turn_and_target(self):
+        choices = {}
+        helpful = Feedback(1, None, "helpful")
+        self.assertIsNone(helpful.upsert(choices))
+        self.assertEqual(helpful.upsert(choices), "helpful")
+        self.assertIsNone(Feedback(2, None, "helpful").upsert(choices))
+        self.assertIsNone(Feedback(1, 1, "not_relevant").upsert(choices))
+        self.assertIsNone(Feedback(1, 2, "not_relevant").upsert(choices))
+        changed = Feedback(1, None, "not_helpful")
+        self.assertEqual(changed.upsert(choices), "helpful")
+        self.assertEqual(
+            choices,
+            {
+                "1:0": "not_helpful",
+                "2:0": "helpful",
+                "1:1": "not_relevant",
+                "1:2": "not_relevant",
+            },
+        )
+
     def test_catalogue_answer_has_its_own_scope_outcome(self):
         event = TurnEvent(
             REQUEST_ID,
@@ -267,26 +288,32 @@ class EventHTTPTests(unittest.TestCase):
             headers=headers,
         ).raise_for_status()
 
-        click = send("result_click", card)
-        self.assertEqual(click.status_code, 204)
-        self.assertEqual(click.content, b"")
-        self.assertEqual(send("not_relevant", card).status_code, 204)
-        self.assertEqual(
-            send("result_click", {**card, "rank": 2}).status_code, 422
-        )
-        self.assertEqual(
-            send(
-                "helpful", {"proof": reply["interaction"]["answer"]}
-            ).status_code,
-            204,
-        )
-        self.assertEqual(
-            send("not_helpful", {"proof": card["proof"]}).status_code, 422
-        )
+        self.check_feedback(send, card, reply["interaction"]["answer"])
         return (
             first.headers["X-Request-ID"],
             probe.headers["X-Request-ID"],
             session_token,
+        )
+
+    def check_feedback(self, send, card, proof):
+        click = send("result_click", card)
+        self.assertEqual(click.status_code, 204)
+        self.assertEqual(click.content, b"")
+        self.assertEqual(
+            send("result_click", {**card, "rank": 2}).status_code, 422
+        )
+        for action, target in (
+            ("not_relevant", card),
+            ("not_relevant", card),
+            ("helpful", {"proof": proof}),
+            ("helpful", {"proof": proof}),
+            ("not_helpful", {"proof": proof}),
+            ("not_helpful", {"proof": proof}),
+            ("result_click", card),
+        ):
+            self.assertEqual(send(action, target).status_code, 204)
+        self.assertEqual(
+            send("not_helpful", {"proof": card["proof"]}).status_code, 422
         )
 
     def test_bff_turns_and_interactions_join_the_private_api(self):
@@ -306,18 +333,26 @@ class EventHTTPTests(unittest.TestCase):
         interactions = [row for row in rows if row["event"] != "turn"]
         self.assertEqual(
             [row["action"] for row in interactions],
-            ["result_click", "not_relevant", "helpful"],
+            [
+                "result_click",
+                "not_relevant",
+                "helpful",
+                "not_helpful",
+                "result_click",
+            ],
         )
         for row in interactions:
             self.assertEqual(row["source"], "bff")
             self.assertEqual(row["session_id"], bff["session_id"])
             self.assertEqual(row["turn_version"], 1)
             self.assertNotEqual(row["request_id"], request_id)
-        click, _, answer = interactions
+        click, _, answer, replacement, _ = interactions
         self.assertEqual(click["dataset_id"], bff["dataset_ids"][0])
         self.assertEqual(click["rank"], 1)
         self.assertIsNone(answer["dataset_id"])
         self.assertIsNone(answer["rank"])
+        self.assertNotIn("previous_action", answer)
+        self.assertEqual(replacement["previous_action"], "helpful")
 
     def test_events_disabled_still_accepts_search_and_feedback(self):
         rows, _, _ = self.exercise("0")

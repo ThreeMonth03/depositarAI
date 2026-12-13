@@ -16,7 +16,7 @@ from search.api.conversation.contract import (
 )
 from search.api.retrieval.schemas import RetrievalText
 from search.api.shared.admission import SESSION_TTL_SECONDS, ScoreSession
-from search.api.shared.schemas import StrictModel
+from search.api.shared.schemas import Feedback, FeedbackAction, StrictModel
 from search.web.session_limits import MAX_TURN_ATTEMPTS, SESSION_CAPACITY
 
 
@@ -76,6 +76,7 @@ class Session:
     # Opaque key of the source network a capped session counts under.
     network: str | None = None
     expires_at_ms: int = 0
+    feedback: dict[str, FeedbackAction] = field(default_factory=dict)
 
     def reconcile(self, version, attempts, *, busy, admitted_attempts):
         if self.version == version:
@@ -283,6 +284,9 @@ class Sessions:
 
     async def read(self, token, owner):
         return self.get(token, owner)
+
+    async def save_feedback(self, token, session, feedback: Feedback):
+        return feedback.upsert(self.get(token, session.owner).feedback)
 
     async def reconcile(self, token, owner, version, attempts):
         session = self.get(token, owner)

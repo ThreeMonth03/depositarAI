@@ -985,6 +985,36 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         )
         self.problem(mismatch, 409, "session_changed")
 
+    async def test_feedback_is_replaced_across_bffs(self):
+        token = await self.start(self.a)
+        first = (await self.turn(self.a, token, 0)).raise_for_status().json()
+        key = self.store_a._key(token) + ":feedback"
+
+        async def vote(client, action):
+            response = await client.post(
+                "/api/interactions",
+                json={
+                    "version": first["version"],
+                    "action": action,
+                    "proof": first["interaction"]["answer"],
+                },
+                headers=self.bearer(token),
+            )
+            self.assertEqual(response.status_code, 204, response.text)
+
+        await asyncio.gather(vote(self.a, "helpful"), vote(self.b, "helpful"))
+        self.assertEqual(
+            json.loads(await self.store_a.redis.get(key)), {"1:0": "helpful"}
+        )
+        await vote(self.b, "not_helpful")
+        await vote(self.a, "not_helpful")
+        self.assertEqual(
+            json.loads(await self.store_b.redis.get(key)),
+            {"1:0": "not_helpful"},
+        )
+        await self.store_a.clear(token, None, bool)
+        self.assertIsNone(await self.store_b.redis.get(key))
+
     async def test_failed_attempts_are_fenced_across_bffs(self):
         token = await self.start(self.a)
         first, second, fresh = (digit * 32 for digit in "abc")
