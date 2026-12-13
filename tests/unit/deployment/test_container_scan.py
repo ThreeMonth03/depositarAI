@@ -91,6 +91,39 @@ class PolicyTests(unittest.TestCase):
         )
         self.assertEqual(len(other_image), 2)
 
+        # Code Scanning uses the same exact key and expiry as the gate, but
+        # still receives findings outside the gate's severity and fix scope.
+        active_report = container_scan.actionable_report(
+            "web", report, {accepted: expiry}, expiry
+        )
+        self.assertEqual(
+            active_report["Results"][0]["Vulnerabilities"],
+            report["Results"][0]["Vulnerabilities"][2:],
+        )
+        self.assertEqual(len(report["Results"][0]["Vulnerabilities"]), 5)
+        self.assertEqual(
+            container_scan.actionable_report(
+                "web", report, {accepted: expiry}, date(2026, 12, 16)
+            ),
+            report,
+        )
+        self.assertEqual(
+            container_scan.actionable_report(
+                "other-image", report, {accepted: expiry}, expiry
+            ),
+            report,
+        )
+        other_type = {**report["Results"][0], "Type": "ubuntu"}
+        self.assertEqual(
+            container_scan.actionable_report(
+                "web",
+                {**report, "Results": [other_type]},
+                {accepted: expiry},
+                expiry,
+            )["Results"],
+            [other_type],
+        )
+
     def test_exception_requires_expiry_and_justification(self):
         waiver = {
             "images": ["web"],
@@ -133,9 +166,22 @@ class PolicyTests(unittest.TestCase):
             path = Path(tmp) / "report.sarif"
             rules = [{"id": "unused"}, {"id": entry["ruleId"]}]
             run = {"tool": {"driver": {"rules": rules}}, "results": [entry]}
-            path.write_text(json.dumps({"runs": [run]}))
+            raw = json.dumps({"runs": [run]})
+            path.write_text(raw)
             container_scan.anchor_sarif("reranker", "Dockerfile", 2, path)
             runs = json.loads(path.read_text())["runs"]
+            upgraded = {
+                **entry,
+                "message": {"text": "Package: lib\nInstalled Version: 2.0"},
+            }
+            run["results"] = [upgraded]
+            path.write_text(json.dumps({"runs": [run]}))
+            container_scan.anchor_sarif("reranker", "Dockerfile", 2, path)
+            upgraded_runs = json.loads(path.read_text())["runs"]
+            run["results"] = [upgraded, entry]
+            path.write_text(json.dumps({"runs": [run]}))
+            container_scan.anchor_sarif("reranker", "Dockerfile", 2, path)
+            concurrent_runs = json.loads(path.read_text())["runs"]
         self.assertEqual(len(runs), 4)
         self.assertEqual(
             {run["automationDetails"]["id"] for run in runs},
@@ -145,6 +191,20 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(result["ruleId"], entry["ruleId"])
         self.assertEqual(result["ruleIndex"], 0)
         self.assertIn("primaryLocationLineHash", result["partialFingerprints"])
+        for run, upgraded_run in zip(runs, upgraded_runs, strict=True):
+            self.assertEqual(len(run["results"]), len(upgraded_run["results"]))
+            if upgraded_run["results"]:
+                self.assertEqual(
+                    upgraded_run["results"][0]["partialFingerprints"],
+                    result["partialFingerprints"],
+                )
+        fingerprints = [
+            finding["partialFingerprints"]["primaryLocationLineHash"]
+            for run in concurrent_runs
+            for finding in run["results"]
+        ]
+        self.assertEqual(len(fingerprints), 2)
+        self.assertEqual(len(set(fingerprints)), 2)
         location = result["locations"][0]["physicalLocation"]
         self.assertEqual(location["artifactLocation"]["uri"], "Dockerfile")
         self.assertEqual(location["region"]["startLine"], 2)
