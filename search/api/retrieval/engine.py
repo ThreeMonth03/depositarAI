@@ -76,10 +76,7 @@ _PLAIN = contextvars.ContextVar("plain_search", default=False)
 # Han ideographs; Latin words, kana and Hangul mark other languages.
 _HAN = re.compile("[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 _OTHER = re.compile("[A-Za-z]+|[\u3040-\u30ff\uac00-\ud7af]")
-_YEAR = re.compile(r"(?<![0-9])[12][0-9]{3}(?![0-9])")
 _DATE_IDENTIFIER = re.compile(r"[12][0-9]{3}(?:-[0-9]{2,4}){0,2}")
-_TITLE_TERMS = re.compile(r"(?=([\u3400-\u9fff]{2}))|([a-z]{3,})")
-_RESOURCE_ALIASES = {"SAV": ("spss",), "XLSX": ("excel",)}
 
 # Pauses before asking the shared reranker again after it answered busy.
 RERANK_BUSY_PAUSES_S = (0.25, 0.5, 1.0)
@@ -528,65 +525,53 @@ def _exact_candidate(rows, query):
     return matches[0] if len(matches) == 1 else None
 
 
-def _title_terms(text):
-    return {han or latin for han, latin in _TITLE_TERMS.findall(text)} - {
-        "資料",
-        "報告",
-        "調查",
-        "data",
-        "dataset",
-        "the",
-        "and",
-        "for",
-    }
+def _verified_conditions(result, identifier):
+    states = result.get("_condition_states")
+    return states is None or states.get(identifier) == "match"
 
 
-def _supports_period(query, title, conditions):
-    time = conditions.time
-    if time:
-        if not (time.start and time.end):
-            return False
-        years = {time.start[:4], time.end[:4]}
-    else:
-        years = set(_YEAR.findall(query))
-    return bool(years) and years <= set(_YEAR.findall(title))
-
-
-def _supports_resource(query, row, conditions):
-    formats = {value.upper() for value in row["resource_formats"]}
-    requested = conditions.formats
-    if requested and requested.include:
-        matches = formats.intersection(requested.include)
-        return bool(matches) and (
-            requested.mode != "all" or matches == set(requested.include)
+def _verified_subject(request, result, first, rows, literal_query):
+    """Qualify a unique literal subject with independently matched evidence."""
+    identifier = first["dataset_id"]
+    parts = result.get("_condition_parts", {}).get(identifier, {})
+    if not _verified_conditions(result, identifier):
+        return False
+    if not (
+        parts.get("time") == "match"
+        or any(
+            parts.get(field) == "match"
+            and (group := getattr(request.conditions, field))
+            and group.include
+            for field in ("formats", "extensions")
         )
-    return any(
-        _bounded_identifier(query, name)
-        for fmt in formats
-        for name in (fmt.lower(), *_RESOURCE_ALIASES.get(fmt, ()))
-        if re.fullmatch(r"[a-z0-9]{2,12}", name)
-    )
-
-
-def _catalog_evidence(request, row, query):
-    title = _literal(row["title"])
-    return (
-        len(_title_terms(title) & _title_terms(query)) >= 3
-        and _supports_period(query, title, request.conditions)
-        and row["resource_count"] > 0
-        and _supports_resource(query, row, request.conditions)
-    )
+    ):
+        return False
+    subject = _literal(request.query)
+    # The planned subject must be present in the user's wording. A translated
+    # or narrowed topic alone cannot establish this kind of exact match.
+    if literal_query and not _exact_title(literal_query, subject):
+        return False
+    matches = [
+        row["dataset_id"]
+        for row in rows
+        if _exact_title(_literal(row["title"]), subject)
+    ]
+    return matches == [identifier]
 
 
 def _guard_ranked_first(request, result, rows, literal_query):
     if result["rerank_status"] != "applied" or not rows:
         return
     query = _literal(request.query)
-    pinned = _exact_candidate(rows, _literal(literal_query or query))
+    literal = _literal(literal_query) if literal_query else None
+    pinned = _exact_candidate(rows, literal or query)
+    if pinned and not _verified_conditions(result, pinned):
+        pinned = None
     relevant = result.get("_relevant")
     if relevant is not None and not relevant and not pinned:
-        if _catalog_evidence(request, rows[0], query):
-            pinned = rows[0]["dataset_id"]
+        first = _ordered_rows(rows, result)[0]
+        if _verified_subject(request, result, first, rows, literal):
+            pinned = first["dataset_id"]
     if pinned:
         result["_pinned_first"] = pinned
         if relevant is not None:

@@ -348,50 +348,121 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 if expected == IDS[2]:
                     self.assertEqual([-18.0, 2.0], search.rerank_scores)
 
-    async def test_first_weak_card_requires_title_period_and_resource(self):
-        for query, title, fmt, count in (
+    async def test_first_band_uses_verified_subject_and_coverage(self):
+        subject = "台灣海龜目擊紀錄"
+        title = "海洋生物調查 - 台灣海龜目擊紀錄"
+        cases = (
+            (title, "海蛙目擊紀錄", "match", True),
+            ("海洋生物調查 - 日本海龜目擊紀錄", title, "match", False),
+            ("海洋生物調查 - 台灣海豚目擊紀錄", title, "match", False),
+            (title, "台灣海龜目擊紀錄摘要", "match", False),
+            (title, "海蛙目擊紀錄", "unknown", False),
+        )
+        for first_title, second_title, state, qualifies in cases:
+            with self.subTest(
+                first=first_title, second=second_title, state=state
+            ):
+                conditions = {
+                    "time": {"start": "2018", "end": "2018"},
+                    "formats": formats(["CSV"]),
+                }
+                self.backend.retrieval = report(
+                    subject, count=2, conditions=conditions
+                )
+                first, second = self.backend.retrieval["results"]
+                first.update(
+                    title=first_title,
+                    temporal_coverage={
+                        "start": "2010-03-23",
+                        "end": "2021-12-29",
+                        "status": "complete",
+                        "source": "metadata",
+                    },
+                    resource_formats=["CSV"] if state == "match" else [],
+                )
+                second.update(title=second_title, resource_formats=["CSV"])
+                self.backend.states = {IDS[0]: state, IDS[1]: "match"}
+                self.backend.parts = {
+                    IDS[0]: {"time": "match", "formats": state},
+                    IDS[1]: {"time": "match", "formats": "match"},
+                }
+                self.backend.rerank = rank_scores([-4.0, -7.0])
+                value = await self.engine.search(
+                    RetrievalRequest(
+                        query=subject, top_k=2, conditions=conditions
+                    ),
+                    "test",
+                    literal_query="請找 2018 年台灣海龜目擊紀錄的 CSV",
+                )
+                value.pop("_pinned_first", None)
+                search = RetrievalResponse.model_validate(value)
+                self.assertEqual(int(qualifies), search.relevant_count)
+                self.assertEqual({-4.0, -7.0}, set(search.rerank_scores))
+
+    async def test_resource_evidence_requires_positive_verified_subject(self):
+        for query, spoken, conditions, count in (
             (
-                "2018 年岸線侵蝕觀測能用 Excel 嗎",
-                "2018 岸線侵蝕調查",
-                "XLSX",
+                "Cuc Phuong National Park",
+                "Only WAV recordings from Cuc Phuong National Park.",
+                {"formats": formats(["WAV"])},
                 1,
             ),
             (
-                "2018 年岸線侵蝕觀測能用 Excel 嗎",
-                "2019 岸線侵蝕調查",
-                "XLSX",
+                "Cuc Phuong National Park",
+                "Find WAV recordings from Ba Be National Park.",
+                {"formats": formats(["WAV"])},
                 0,
             ),
             (
-                "2018 年岸線侵蝕觀測能用 Excel 嗎",
-                "2018 空氣品質調查",
-                "XLSX",
+                "Cuc Phuong National Park",
+                "Cuc Phuong National Park 聲景",
+                {},
                 0,
             ),
             (
-                "2018 年岸線侵蝕觀測能用 Excel 嗎",
-                "2018 岸線侵蝕調查",
-                "PDF",
+                "Cuc Phuong National Park",
+                "Cuc Phuong National Park 聲景，不要 WAV",
+                {"formats": formats(exclude=["WAV"])},
                 0,
             ),
-            ("岸線侵蝕觀測檔能用 Excel 嗎", "2018 岸線侵蝕調查", "XLSX", 0),
         ):
-            with self.subTest(query=query, title=title, format=fmt):
-                self.backend.retrieval = report(query, count=2)
+            with self.subTest(spoken=spoken):
+                self.backend.retrieval = report(
+                    query, count=2, conditions=conditions
+                )
                 first, second = self.backend.retrieval["results"]
-                first.update(title=title, resource_formats=[fmt])
-                second.update(
-                    title="2018 岸線侵蝕報告", resource_formats=["XLSX"]
+                first["title"] = "Soundscape of Cuc Phuong National Park"
+                second["title"] = "Soundscape of Ba Be National Park"
+                self.backend.states = dict.fromkeys(IDS[:2], "match")
+                self.backend.rerank = rank_scores([-5.0, -8.0])
+                value = await self.engine.search(
+                    RetrievalRequest(
+                        query=query, top_k=2, conditions=conditions
+                    ),
+                    "test",
+                    literal_query=spoken,
                 )
-                self.backend.rerank = rank_scores([-4.0, -7.0])
-                result = await self.engine.search(
-                    RetrievalRequest(query=query, top_k=2), "test"
-                )
-                search = RetrievalResponse.model_validate(result)
+                value.pop("_pinned_first", None)
+                search = RetrievalResponse.model_validate(value)
                 self.assertEqual(count, search.relevant_count)
                 self.assertEqual(IDS[:2], [c.dataset_id for c in search.cards])
-                self.assertEqual([-4.0, -7.0], search.rerank_scores)
-        self.assertEqual(result["rerank_status"], "applied")
+                self.assertEqual([-5.0, -8.0], search.rerank_scores)
+
+    async def test_exact_title_with_unknown_hard_condition_stays_weak(self):
+        query = "Soundscape of Cuc Phuong National Park"
+        conditions = {"formats": formats(["HEIC"])}
+        self.backend.retrieval = report(query, count=2, conditions=conditions)
+        self.backend.retrieval["results"][0]["title"] = query
+        self.backend.states = {IDS[0]: "unknown", IDS[1]: "match"}
+        self.backend.rerank = rank_scores([-5.0, 1.0])
+        result = await self.engine.search(
+            RetrievalRequest(query=query, top_k=2, conditions=conditions),
+            "test",
+        )
+        search = RetrievalResponse.model_validate(result)
+        self.assertEqual(1, search.relevant_count)
+        self.assertEqual(IDS[1::-1], [c.dataset_id for c in search.cards])
+        self.assertEqual([1.0, -5.0], search.rerank_scores)
 
     def fused_pool(self, count, scores, query="氣候"):
         """Retrieve up to *count* rows in fused order, as many as asked.
