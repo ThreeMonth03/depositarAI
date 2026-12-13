@@ -8,13 +8,14 @@ import {
   ConditionGuidance,
   ConditionToolbar,
   languageLabel,
+  RelaxConditions,
 } from "./condition-tools";
 import type { ConditionChip } from "./condition-tools";
-import { isMapArea } from "./map-area";
+import { areaLabel, isMapArea } from "./map-area";
 import { ResultExportError, serializeResultExport } from "./search/export";
 import type { ResultExportSnapshot } from "./search/export";
 import type { OverviewView } from "./search/session";
-import { conditionsApplied, weakFrom } from "./search/summary";
+import { conditionsApplied, resultCount, weakFrom } from "./search/summary";
 import type {
   Card,
   ConditionField,
@@ -80,7 +81,7 @@ function coverageLabel({
   status,
   source,
 }: TemporalCoverage): string {
-  if (status === "absent") return "未提供";
+  if (status === "absent") return "資料集未填涵蓋日期";
   if (status === "invalid") return "日期資訊無法判讀";
   if (status === "partial")
     return `${start === null ? "起始未提供" : dateLabel(start)}～${end === null ? "結束未提供" : dateLabel(end)}`;
@@ -705,6 +706,13 @@ function OverviewPanel({
   showNote: boolean;
 }) {
   if (overview.state === "none") return null;
+  const missingCoverage =
+    overview.state === "ready" &&
+    overview.sentences.some(({ sources }) =>
+      sources.some(
+        (rank) => cards[rank - 1]?.temporal_coverage.status === "absent",
+      ),
+    );
   return (
     <section
       className="overview"
@@ -749,6 +757,7 @@ function OverviewPanel({
           {showNote && (
             <p className="overview-note">
               AI 依資料集描述整理，詳情請看原始資料。
+              {missingCoverage && "描述提到的年份可能未填在涵蓋日期欄位。"}
             </p>
           )}
           <AnswerFeedback />
@@ -778,7 +787,6 @@ function ResultCard({
   applied,
   weak,
   report,
-  level = 3,
 }: {
   card: Card;
   rank: number;
@@ -786,11 +794,9 @@ function ResultCard({
   applied: AppliedConditions;
   weak: boolean;
   report?: ReportInteraction;
-  level?: 3 | 4;
 }) {
   const [expanded, setExpanded] = useState(false);
   const description = useId();
-  const Title = level === 4 ? "h4" : "h3";
   const url = safeDatasetUrl(card.url);
   const title = card.title.trim();
   const collapsible = card.snippet.length > 120;
@@ -800,7 +806,7 @@ function ResultCard({
   }
   return (
     <article className="result-card" id={id}>
-      <Title className="card-title">
+      <h3 className="card-title">
         {url ? (
           <a
             href={url}
@@ -817,7 +823,7 @@ function ResultCard({
         ) : (
           title || "未命名資料集"
         )}
-      </Title>
+      </h3>
       <div className="card-byline">
         <span>{card.organization_title || "depositar"}</span>
         <span className="card-marks">
@@ -837,7 +843,7 @@ function ResultCard({
           className="description-toggle"
           aria-expanded={expanded}
           aria-controls={description}
-          aria-label={`${expanded ? "收合" : "展開"}「${card.title}」的描述`}
+          aria-label={`${expanded ? "收合描述" : "展開描述"}：${title || "未命名資料集"}`}
           onClick={() => setExpanded(!expanded)}
         >
           {expanded ? "收合描述" : "展開描述"}
@@ -866,7 +872,8 @@ function ResultCard({
       )}
       <div className="format-tags" aria-label="資料集資訊">
         <span className="card-coverage">
-          資料涵蓋：{coverageLabel(card.temporal_coverage)}
+          {card.temporal_coverage.status !== "absent" && "資料涵蓋："}
+          {coverageLabel(card.temporal_coverage)}
         </span>
         {card.language?.length ? (
           <span>{card.language.map(languageLabel).join("、")}</span>
@@ -883,21 +890,6 @@ function ResultCard({
       </div>
     </article>
   );
-}
-
-type Run = { start: number; cards: Card[]; confirmed: boolean };
-
-// Group consecutive cards within one visible or folded section, keeping
-// each card's original rank.
-function conditionRuns(cards: Card[], start: number): Run[] {
-  const runs: Run[] = [];
-  cards.forEach((card, index) => {
-    const confirmed = card.condition_status === "match";
-    const last = runs[runs.length - 1];
-    if (last && last.confirmed === confirmed) last.cards.push(card);
-    else runs.push({ start: start + index, cards: [card], confirmed });
-  });
-  return runs;
 }
 
 // Weaker results stay in the page, ranked and labelled, behind one button.
@@ -1031,6 +1023,8 @@ export function Results({
   showOverviewNote = false,
   showMore = false,
   conditionEditor,
+  onRelax,
+  disabled,
 }: {
   result: TurnResult;
   report?: ReportInteraction;
@@ -1041,6 +1035,8 @@ export function Results({
   onRetryOverview?: () => void;
   showOverviewNote?: boolean;
   showMore?: boolean;
+  onRelax?: () => void;
+  disabled?: boolean;
   conditionEditor?: {
     state: SearchState;
     tools: ConditionTools;
@@ -1051,12 +1047,14 @@ export function Results({
 }) {
   if (!result.search) return null;
   const { cards } = result.search;
+  const { count, label: countLabel } = resultCount(result.search);
   const weak = weakFrom(result.search);
   const visibleCount = Math.max(
-    weak === 0 ? Math.min(3, cards.length) : (weak ?? cards.length),
+    weak ?? cards.length,
     result.comparison_visible_count ?? 0,
   );
   const applied = result.search.applied_conditions;
+  const mapArea = isMapArea(applied?.place);
   const grouped = conditionsApplied(result.search) && applied ? applied : null;
   const unconfirmed =
     grouped !== null &&
@@ -1075,7 +1073,17 @@ export function Results({
     hasAppliedChips &&
     (!conditionEditor || describe(chips) !== describe(activeChips));
   const topic = result.status === "ok" ? result.state.topic : null;
-  const card = (item: Card, index: number, level?: 4) => (
+  const zeroConfirmed = count === 0 && !!(grouped || mapArea);
+  const place = areaLabel(applied?.place ?? undefined);
+  const relaxChips = showAppliedChips ? [] : activeChips;
+  const relaxChoices = [
+    ...relaxChips,
+    ...(mapArea && place ? [{ group: "place" as const, label: place }] : []),
+  ].flatMap(({ group, label }) => {
+    const id = conditionEditor?.tools.ids[group];
+    return id ? [{ group, label, id }] : [];
+  });
+  const card = (item: Card, index: number) => (
     <ResultCard
       key={item.dataset_id}
       card={item}
@@ -1084,51 +1092,33 @@ export function Results({
       id={anchor && cardAnchor(anchor, index + 1)}
       applied={applied}
       weak={weak !== null && index >= weak}
-      level={level}
     />
   );
-  const group = (run: Run) => (
-    <div className="result-group" key={run.start}>
-      <h3 className="result-group-title">
-        {run.confirmed ? "符合條件" : "條件待確認"}{" "}
-        <span className="result-group-count">{run.cards.length} 筆</span>
-      </h3>
-      {run.cards.map((item, offset) => card(item, run.start + offset, 4))}
-    </div>
-  );
-  const showGroups =
-    grouped && cards.some((item) => item.condition_status !== "match");
-  const section = (from: number, to: number) => {
-    const items = cards.slice(from, to);
-    return showGroups
-      ? conditionRuns(items, from).map(group)
-      : items.map((item, offset) => card(item, from + offset));
-  };
-  const mapArea = isMapArea(applied?.place);
-  const located = cards.flatMap((item, index) =>
-    item.condition_parts.place === "match" ? [card(item, index)] : [],
-  );
-  const noLocation = cards.flatMap((item, index) =>
-    item.condition_parts.place === "unknown" ? [card(item, index)] : [],
-  );
-  const mapResults = (
-    <>
-      <p className="result-context" role="status">
-        本輪結果 ·{" "}
-        {applied?.place?.startsWith("bbox:") ? "框選範圍內" : "縣市範圍內"}{" "}
-        {located.length} 筆 · 位置未知 {noLocation.length} 筆
-      </p>
-      {located}
-      {noLocation.length > 0 && (
-        <details className="previous-results">
-          <summary>查看 {noLocation.length} 筆沒有位置資訊的結果</summary>
-          {noLocation}
-        </details>
-      )}
-    </>
-  );
+  const primary: ReactNode[] = [];
+  const weaker: ReactNode[] = [];
+  const pending: ReactNode[] = [];
+  const noLocation: ReactNode[] = [];
+  for (const [index, item] of cards.entries()) {
+    if (mapArea && item.condition_parts.place === "unknown")
+      noLocation.push(card(item, index));
+    else if ((grouped || mapArea) && item.condition_status !== "match")
+      pending.push(card(item, index));
+    else if (index >= visibleCount) weaker.push(card(item, index));
+    else primary.push(card(item, index));
+  }
+  const locationCount = cards.filter(
+    (item) => item.condition_parts.place === "match",
+  ).length;
   return (
     <div className="results">
+      {zeroConfirmed && (
+        <RelaxConditions
+          choices={relaxChoices}
+          disabled={conditionEditor?.disabled ?? disabled}
+          onEdit={conditionEditor?.onEdit}
+          onRelax={onRelax}
+        />
+      )}
       {overview && anchor && (
         <OverviewPanel
           overview={overview}
@@ -1141,8 +1131,7 @@ export function Results({
       <div className="result-note">
         <div className="result-overview">
           <span className="result-total">
-            資料集{" "}
-            <span className="result-count">{result.search.cards.length}</span>
+            <span className="result-count">{count}</span> {countLabel}
             {result.timing_ms.total !== undefined && (
               <span className="result-duration">
                 {(result.timing_ms.total / 1000).toFixed(1)} 秒
@@ -1203,27 +1192,33 @@ export function Results({
           facets={result.status === "ok" ? result.search.facets : undefined}
           topic={topic}
           applied={hasAppliedChips && !showAppliedChips}
-          suggest={
-            result.status === "ok" &&
-            cards.length === 0 &&
-            hasAppliedChips &&
-            !showAppliedChips
-          }
+          appliedCount={(showAppliedChips ? chips : activeChips).length}
         />
       )}
       {conditionEditor?.notice}
       <ResultNotices result={result} unconfirmed={unconfirmed} />
-      {mapArea ? (
-        mapResults
-      ) : (
-        <>
-          {section(0, visibleCount)}
-          {visibleCount < cards.length && (
-            <WeakResults count={cards.length - visibleCount}>
-              {section(visibleCount, cards.length)}
-            </WeakResults>
-          )}
-        </>
+      {mapArea && (
+        <p className="result-context" role="status">
+          本輪結果 ·{" "}
+          {applied?.place?.startsWith("bbox:") ? "框選範圍內" : "縣市範圍內"}{" "}
+          {locationCount} 筆 · 位置未知 {noLocation.length} 筆
+        </p>
+      )}
+      {primary}
+      {pending.length > 0 && (
+        <details className="unconfirmed-results">
+          <summary>查看 {pending.length} 筆條件待確認的結果</summary>
+          {pending}
+        </details>
+      )}
+      {noLocation.length > 0 && (
+        <details className="unconfirmed-results">
+          <summary>查看 {noLocation.length} 筆沒有位置資訊的結果</summary>
+          {noLocation}
+        </details>
+      )}
+      {weaker.length > 0 && (
+        <WeakResults count={weaker.length}>{weaker}</WeakResults>
       )}
       {showMore && conditionEditor && (
         <button

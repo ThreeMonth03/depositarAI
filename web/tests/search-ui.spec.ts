@@ -7,7 +7,7 @@ import type { Overview, Reply } from "../src/api";
 import { privateAccess } from "./access-fixture";
 
 const viewports = {
-  desktop: { width: 1280, height: 900 },
+  desktop: { width: 1440, height: 900 },
   mobile: { width: 390, height: 844 },
 };
 const schemes = ["light", "dark"] as const;
@@ -55,8 +55,9 @@ async function syntheticResults(route: Route, query: string) {
     "歷年颱風的觀測日期、路徑與登陸地點，附資料來源與欄位說明。";
   reply.result.timing_ms.total = 860;
   if (query === descriptionQuery) {
+    for (const card of reply.result.search!.cards)
+      card.snippet = longDescription;
     paths.title = descriptionTitle;
-    paths.snippet = longDescription;
   }
   if (query === detailsQuery) {
     const time = { start: "2020-01-01", end: "2025-12-31" };
@@ -153,6 +154,126 @@ async function captureBrandHeader(page: Page, prefix: string, state: string) {
   await page.getByRole("banner").screenshot({
     path: `${output}/${prefix}-${state}-header.png`,
     animations: "disabled",
+  });
+}
+
+for (const [device, viewport] of Object.entries(viewports)) {
+  test(`first-impression results have matching description labels on ${device}`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.setViewportSize(viewport);
+    const external: string[] = [];
+    await page.route(
+      (url) => url.origin !== new URL(baseURL!).origin,
+      (route) => {
+        external.push(route.request().url());
+        return route.abort();
+      },
+    );
+    await previewFixture(page);
+    await page.goto("/");
+    await search(page, descriptionQuery);
+    await expect(page.locator(".result-total")).toContainText("2 筆高度相關");
+    await page.getByRole("button", { name: "顯示 3 筆關聯較弱的結果" }).click();
+    const toggles = page.getByRole("button", { name: /^展開描述：/ });
+    await expect(toggles).toHaveCount(5);
+    await toggles.first().press("Enter");
+    await expect(
+      page.getByRole("button", { name: `收合描述：${descriptionTitle}` }),
+    ).toBeFocused();
+    const axe = await new AxeBuilder({ page })
+      .include(".results")
+      .withRules(["label-content-name-mismatch"])
+      .analyze();
+    expect(axe.violations).toEqual([]);
+    expect(
+      axe.passes.find(({ id }) => id === "label-content-name-mismatch")?.nodes
+        .length,
+    ).toBeGreaterThanOrEqual(5);
+    expect(external).toEqual([]);
+    await capture(page, `ux735-${device}`, "candidate-descriptions");
+  });
+
+  test(`a follow-up scrolls into view and can stop waiting on ${device}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.clock.install();
+    await page.goto("/");
+    await search(page, "颱風路徑");
+    await page.getByRole("button", { name: "顯示 3 筆關聯較弱的結果" }).click();
+    const followUp = "改找水庫水位 CSV 資料";
+    let release = () => {};
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const sent = page.waitForRequest("**/api/turn");
+    const aborted = page.waitForEvent("requestfailed", {
+      predicate: (request) => request.url().endsWith("/api/turn"),
+    });
+    await page.route("**/api/turn", async (route) => {
+      await hold;
+      await route.abort().catch(() => {});
+    });
+    try {
+      await textbox(page).fill(followUp);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await textbox(page).press("Enter");
+      expect((await sent).postDataJSON().query).toBe(followUp);
+      const progress = page.locator(".search-progress");
+      await expect(page.getByText(followUp, { exact: true })).toBeInViewport({
+        ratio: 1,
+      });
+      await expect(progress).toBeInViewport({ ratio: 1 });
+      await page.clock.fastForward(11_000);
+      await expect(progress).toContainText(/已等候 (1[1-9]|[2-9]\d|\d{3,}) 秒/);
+      await expect(progress).not.toContainText(/排隊|依序處理/);
+      await page.screenshot({
+        path: `${output}/ux735-${device}-follow-up-wait.png`,
+        animations: "disabled",
+      });
+      await progress.getByRole("button", { name: "停止等待" }).press("Enter");
+      await expect(progress).toHaveCount(0);
+      await expect(textbox(page)).toHaveValue(followUp);
+      expect((await aborted).failure()?.errorText).toContain("ABORTED");
+    } finally {
+      release();
+    }
+    await page.unroute("**/api/turn");
+    const restart = page.getByRole("button", { name: "開始新搜尋並保留問題" });
+    await expect(restart).toBeFocused();
+    await restart.press("Enter");
+    await expect(textbox(page)).toBeFocused();
+    await expect(textbox(page)).toHaveValue(followUp);
+    const newTurn = page.waitForRequest("**/api/turn");
+    await textbox(page).press("Enter");
+    expect((await newTurn).postDataJSON()).toMatchObject({
+      query: followUp,
+      version: 0,
+    });
+    await expect(textbox(page)).toBeEnabled();
+  });
+
+  test(`examples can be reviewed before submitting on ${device}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.goto("/");
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path === "/api/session" || path === "/api/turn") requests.push(path);
+    });
+    await page
+      .getByRole("button", { name: /^氣候變遷（2020～2025 年）/ })
+      .click();
+    await expect(textbox(page)).toBeFocused();
+    await expect(textbox(page)).toHaveValue("找 2020 到 2025 年的氣候資料");
+    await page.getByRole("button", { name: /^土地利用（CSV）/ }).press("Enter");
+    await expect(textbox(page)).toHaveValue("找土地利用的 CSV 資料");
+    expect(requests).toEqual([]);
+    await capture(page, `ux735-${device}`, "example-draft");
   });
 }
 
@@ -771,7 +892,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
       });
 
       await more.click();
-      await expect(page.locator(".result-count").last()).toHaveText("20");
+      await expect(page.locator(".result-total").last()).toContainText(
+        "8 筆高度相關",
+      );
       await expect(
         page.getByText("已顯示更多結果", { exact: true }),
       ).toBeVisible();
@@ -796,7 +919,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
 
       const heading = page.getByRole("heading", { name: descriptionTitle });
       const card = page.getByRole("article").filter({ has: heading });
-      const button = card.getByRole("button", { name: /的描述$/ });
+      const button = card.getByRole("button", { name: /^(展開|收合)描述：/ });
       const excerpt = card.getByText(longDescription, { exact: true });
       const weak = page.getByRole("button", {
         name: "顯示 3 筆關聯較弱的結果",
@@ -817,6 +940,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
       }
       await expect(button).toHaveAttribute("aria-expanded", "false");
       await expect(button).toHaveText("展開描述");
+      await expect(button).toHaveAccessibleName(
+        `展開描述：${descriptionTitle}`,
+      );
       const descriptionId = await button.getAttribute("aria-controls");
       expect(descriptionId).toBeTruthy();
       await expect(excerpt).toHaveAttribute("id", descriptionId!);
@@ -839,6 +965,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await page.keyboard.press("Enter");
       await expect(button).toHaveAttribute("aria-expanded", "true");
       await expect(button).toHaveText("收合描述");
+      await expect(button).toHaveAccessibleName(
+        `收合描述：${descriptionTitle}`,
+      );
       await expect(button).toBeFocused();
       expect(await clipped()).toBe(false);
       await verifyDescriptionContrast(button, background);

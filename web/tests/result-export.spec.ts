@@ -606,7 +606,7 @@ test("zero-result browser files retain metadata and malformed export fields only
   await ask(page, "再搜尋");
   await expect(exportOption(page, "JSON")).toBeDisabled();
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
-  await expect(page.locator(".results").last()).toContainText("資料集 0");
+  await expect(page.locator(".results").last()).toContainText("0 筆確認符合");
   const unavailable = page.getByText("本輪清單暫時無法下載。");
   await expect(unavailable).toHaveCount(0);
   await exportMenu(page).click();
@@ -864,9 +864,13 @@ test("real BFF reply, displayed cards and both downloaded files agree without ex
     reference_date: actual.context_used.reference_date,
     timezone: actual.context_used.timezone,
   });
-  expect(json.items).toHaveLength(
-    await page.locator(".result-card:visible").count(),
+  const candidates = page.getByText("查看 1 筆條件待確認的結果");
+  await expect(page.locator(".result-card:visible")).toHaveCount(4);
+  await candidates.press("Enter");
+  await expect(page.locator(".result-card:visible")).toHaveCount(
+    json.items.length,
   );
+  expect(requests).toEqual(before);
   expect(requests.filter((entry) => entry === "POST /api/turn")).toHaveLength(
     1,
   );

@@ -18,11 +18,13 @@ import {
   useSearchSession,
 } from "./search/session";
 import type { SearchMessage } from "./search/session";
+import { resultCount } from "./search/summary";
 import { Results, TurnNotice } from "./search-results";
 import { RetryCountdown, SearchProgress } from "./search-progress";
 import { SearchAccess, SiteNoticeBanner } from "./search-access";
 import { BrandMark, SearchHelp, useHelpNavigation } from "./search-help";
 import { TraceChoice } from "./trace-choice";
+import { areaLabel } from "./map-area";
 import "./styles.css";
 
 const MapSearch = lazy(() => import("./map-search"));
@@ -38,11 +40,11 @@ const examples = [
     query: "找河川水質觀測資料",
   },
   {
-    label: "氣候變遷",
+    label: "氣候變遷（2020～2025 年）",
     query: "找 2020 到 2025 年的氣候資料",
   },
   {
-    label: "土地利用",
+    label: "土地利用（CSV）",
     query: "找土地利用的 CSV 資料",
   },
   { label: "颱風路徑", query: "找颱風路徑資料" },
@@ -118,6 +120,8 @@ function SearchApp() {
     messages,
     canExportSnapshot,
     isRunning,
+    stopWaiting,
+    canRestartStoppedTurn,
     waiting,
     isResetting,
     captureChoice,
@@ -160,6 +164,9 @@ function SearchApp() {
   const submittedFromInput = useRef(false);
   const restoreFocus = useRef(false);
   const restoreConditions = useRef(false);
+  const stoppedFocus = useRef(false);
+  const restartStopped = useRef<HTMLButtonElement>(null);
+  const restartFocus = useRef(false);
   const mapTrigger = useRef<HTMLButtonElement>(null);
   const restoreMapFocus = useRef(false);
 
@@ -191,6 +198,22 @@ function SearchApp() {
         document.querySelector<HTMLElement>(".condition-tools")?.focus();
     }
   }, [isRunning]);
+
+  useEffect(() => {
+    if (!showHelp && !isRunning && stoppedFocus.current) {
+      stoppedFocus.current = false;
+      (canRestartStoppedTurn
+        ? restartStopped.current
+        : composer.current
+      )?.focus();
+    }
+  }, [canRestartStoppedTurn, isRunning, showHelp]);
+
+  useEffect(() => {
+    if (!restartFocus.current) return;
+    restartFocus.current = false;
+    composer.current?.focus();
+  }, [epoch]);
 
   const runtime = useExternalStoreRuntime({
     messages,
@@ -243,32 +266,28 @@ function SearchApp() {
       ? mapDisclosure.open
       : !!selectedArea;
   const placeId = conditionTurn?.conditionTools?.ids.place;
+  const selectedAreaLabel = areaLabel(selectedArea);
 
   function selectArea(area: string) {
-    const input = runtime.thread.composer;
-    const text = input.getState().text.trim();
-    if (text && !queryTooLong(text)) {
-      input.setText("");
-      setDraftArea(area);
-      void submit(text, undefined, undefined, false, undefined, area);
-    } else if (conditionTurn?.result?.state.topic && !text) {
-      restoreMapFocus.current = true;
-      void editConditions(
-        { op: "add", value: { group: "place", area } },
-        "套用地圖範圍",
-      );
-    } else {
-      setDraftArea(area);
-      composer.current?.focus();
-    }
+    setDraftArea(area);
+    setMapDisclosure({ epoch, area, open: true });
+    composer.current?.focus();
   }
 
   function clearArea() {
-    if (draftArea) setDraftArea(undefined);
-    else if (placeId) {
+    if (draftArea) {
+      setDraftArea(undefined);
+      setMapDisclosure({ epoch, area: place, open: mapOpen });
+      if (!mapOpen) mapTrigger.current?.focus();
+    } else if (placeId) {
       restoreMapFocus.current = true;
       void editConditions({ op: "remove", id: placeId }, "清除地區");
     }
+  }
+
+  function fillQuery(query: string) {
+    runtime.thread.composer.setText(query);
+    composer.current?.focus();
   }
 
   const announcement =
@@ -292,6 +311,16 @@ function SearchApp() {
       confirmVerification={confirmVerification}
       cancelVerification={cancelVerification}
       recheck={recheckAccess}
+    />
+  );
+  const progress = isRunning && (
+    <SearchProgress
+      visible={!showHelp}
+      waiting={waiting}
+      onStop={() => {
+        stoppedFocus.current = true;
+        stopWaiting(runtime.thread.composer.getState().text);
+      }}
     />
   );
   return (
@@ -380,6 +409,10 @@ function SearchApp() {
                       source === latest && previous?.role === "user"
                         ? source.result?.search_anyway
                         : undefined;
+                    const offTopic =
+                      source === latest &&
+                      source?.result?.status === "rejected" &&
+                      source.text === "請描述你想找的公開資料集。";
                     const hasEarlierResults = messages
                       .slice(0, position)
                       .some((m) => m.result?.search);
@@ -388,123 +421,154 @@ function SearchApp() {
                       .find((m) => m.result?.search);
                     const needsInput =
                       source?.result?.status === "clarification_required";
+                    const count = source?.result?.search
+                      ? resultCount(source.result.search)
+                      : null;
                     return (
-                      <MessagePrimitive.Root
-                        className={`message ${message.role}${needsInput ? " state-notice clarification" : ""}`}
-                      >
-                        {source?.expandedResults && (
-                          <p className="transcript-action">已顯示更多結果</p>
-                        )}
-                        {source?.text && (
-                          <div className="message-label">
-                            {message.role === "user"
-                              ? "你的搜尋"
-                              : "depositar AI"}
-                          </div>
-                        )}
-                        <MessagePrimitive.Parts
-                          components={{
-                            Text: ({ text }) =>
-                              text ? (
-                                <p className="message-text">{text}</p>
-                              ) : null,
-                          }}
-                        />
-                        {source?.result && (
-                          <TurnNotice
-                            result={source.result}
-                            hasEarlierResults={hasEarlierResults}
+                      <>
+                        <MessagePrimitive.Root
+                          className={`message ${message.role}${needsInput ? " state-notice clarification" : ""}`}
+                        >
+                          {source?.expandedResults && (
+                            <p className="transcript-action">已顯示更多結果</p>
+                          )}
+                          {source?.text && (
+                            <div className="message-label">
+                              {message.role === "user"
+                                ? "你的搜尋"
+                                : "depositar AI"}
+                            </div>
+                          )}
+                          <MessagePrimitive.Parts
+                            components={{
+                              Text: ({ text }) =>
+                                text ? (
+                                  <p className="message-text">{text}</p>
+                                ) : null,
+                            }}
                           />
-                        )}
-                        {override && (
-                          <div className="notice-actions">
-                            <button
-                              type="button"
-                              className="search-anyway"
-                              disabled={composerDisabled || isTraceBusy}
-                              onClick={() =>
-                                void searchAnyway(previous.text, override)
-                              }
-                            >
-                              仍要搜尋「{shortQuery(previous.text)}」
-                            </button>
-                          </div>
-                        )}
-                        <FeedbackProvider report={source?.reportInteraction}>
-                          {source?.result?.search &&
-                          source.id !== latestResultId &&
-                          !nextResult?.expandedResults ? (
-                            <details
-                              className="previous-results"
-                              onToggle={(event) => {
-                                const { open } = event.currentTarget;
-                                setOpenResults((previous) => {
-                                  const next = new Set(previous);
-                                  if (open) next.add(source.id);
-                                  else next.delete(source.id);
-                                  return next;
-                                });
-                              }}
-                            >
-                              <summary>
-                                查看這次的 {source.result.search.cards.length}{" "}
-                                筆結果
-                              </summary>
+                          {source?.stopped && (
+                            <p className="transcript-action">已停止等待</p>
+                          )}
+                          {source?.result && (
+                            <TurnNotice
+                              result={source.result}
+                              hasEarlierResults={hasEarlierResults}
+                            />
+                          )}
+                          {(offTopic || override) && (
+                            <div className="notice-actions">
+                              {offTopic && (
+                                <button
+                                  type="button"
+                                  className="primary-action"
+                                  disabled={composerDisabled}
+                                  onClick={() => fillQuery(examples[0].query)}
+                                >
+                                  輸入資料集主題
+                                </button>
+                              )}
+                              {override && (
+                                <button
+                                  type="button"
+                                  className="search-anyway"
+                                  disabled={composerDisabled || isTraceBusy}
+                                  onClick={() =>
+                                    void searchAnyway(previous.text, override)
+                                  }
+                                >
+                                  仍要搜尋「{shortQuery(previous.text)}」
+                                </button>
+                              )}
+                            </div>
+                          )}
+                          <FeedbackProvider report={source?.reportInteraction}>
+                            {source?.result?.search &&
+                            source.id !== latestResultId &&
+                            !nextResult?.expandedResults ? (
+                              <details
+                                className="previous-results"
+                                onToggle={(event) => {
+                                  const { open } = event.currentTarget;
+                                  setOpenResults((previous) => {
+                                    const next = new Set(previous);
+                                    if (open) next.add(source.id);
+                                    else next.delete(source.id);
+                                    return next;
+                                  });
+                                }}
+                              >
+                                <summary>
+                                  查看這次的結果（{count?.count} {count?.label}
+                                  ）
+                                </summary>
+                                <Results
+                                  result={source.result}
+                                  report={source.reportInteraction}
+                                  anchor={source.id}
+                                  overview={source.overview}
+                                  showOverviewNote={
+                                    source.id === latestOverviewId
+                                  }
+                                />
+                              </details>
+                            ) : source?.result &&
+                              source.id === latestResultId ? (
                               <Results
                                 result={source.result}
                                 report={source.reportInteraction}
+                                exportSnapshot={source.exportSnapshot ?? null}
+                                canExportSnapshot={canExportSnapshot}
                                 anchor={source.id}
                                 overview={source.overview}
                                 showOverviewNote={
                                   source.id === latestOverviewId
                                 }
+                                disabled={composerDisabled}
+                                onRelax={() =>
+                                  fillQuery(source.result!.state.topic)
+                                }
+                                onRetryOverview={() => retryOverview(source.id)}
+                                conditionEditor={
+                                  conditionTurn?.conditionTools &&
+                                  conditionTurn.result
+                                    ? {
+                                        state: conditionTurn.result.state,
+                                        tools: conditionTurn.conditionTools,
+                                        disabled: composerDisabled,
+                                        notice: showConditionAccess
+                                          ? accessNotice
+                                          : undefined,
+                                        onEdit: (edit, label) => {
+                                          restoreConditions.current = true;
+                                          return editConditions(edit, label);
+                                        },
+                                      }
+                                    : undefined
+                                }
+                                showMore={
+                                  source.id === conditionTurn?.id &&
+                                  source.result.status === "ok" &&
+                                  source.requestedTopK ===
+                                    DEFAULT_RESULT_LIMIT &&
+                                  source.result.search?.cards.length ===
+                                    DEFAULT_RESULT_LIMIT
+                                }
                               />
-                            </details>
-                          ) : source?.result && source.id === latestResultId ? (
-                            <Results
-                              result={source.result}
-                              report={source.reportInteraction}
-                              exportSnapshot={source.exportSnapshot ?? null}
-                              canExportSnapshot={canExportSnapshot}
-                              anchor={source.id}
-                              overview={source.overview}
-                              showOverviewNote={source.id === latestOverviewId}
-                              onRetryOverview={() => retryOverview(source.id)}
-                              conditionEditor={
-                                conditionTurn?.conditionTools &&
-                                conditionTurn.result
-                                  ? {
-                                      state: conditionTurn.result.state,
-                                      tools: conditionTurn.conditionTools,
-                                      disabled: composerDisabled,
-                                      notice: showConditionAccess
-                                        ? accessNotice
-                                        : undefined,
-                                      onEdit: (edit, label) => {
-                                        restoreConditions.current = true;
-                                        return editConditions(edit, label);
-                                      },
-                                    }
-                                  : undefined
-                              }
-                              showMore={
-                                source.id === conditionTurn?.id &&
-                                source.result.status === "ok" &&
-                                source.requestedTopK === DEFAULT_RESULT_LIMIT &&
-                                source.result.search?.cards.length ===
-                                  DEFAULT_RESULT_LIMIT
-                              }
-                            />
-                          ) : (
-                            <AnswerFeedback />
-                          )}
-                        </FeedbackProvider>
-                      </MessagePrimitive.Root>
+                            ) : (
+                              <AnswerFeedback />
+                            )}
+                          </FeedbackProvider>
+                        </MessagePrimitive.Root>
+                        {source === latest &&
+                          message.role === "user" &&
+                          progress}
+                      </>
                     );
                   }}
                 </ThreadPrimitive.Messages>
+                {latest?.role !== "user" && progress}
               </div>
-              {isRunning && <SearchProgress waiting={waiting} />}
               {!showHelp && !showConditionAccess && accessNotice}
               {!hasConversation &&
                 verification &&
@@ -519,6 +583,18 @@ function SearchApp() {
                   )}
                   <div className="notice-actions">
                     {!hasConversation && mustReset && resetButton}
+                    {canRestartStoppedTurn && (
+                      <button
+                        ref={restartStopped}
+                        disabled={isResetting}
+                        onClick={() => {
+                          restartFocus.current = true;
+                          void reset();
+                        }}
+                      >
+                        開始新搜尋並保留問題
+                      </button>
+                    )}
                     {canRetry && (
                       <button
                         onClick={() => {
@@ -548,22 +624,43 @@ function SearchApp() {
                   disabled={composerDisabled}
                   placeholder={hasConversation ? "繼續追問…" : "想研究什麼？"}
                 />
-                <button
-                  type="button"
-                  ref={mapTrigger}
-                  className="map-trigger show-more-results"
-                  aria-expanded={mapOpen}
-                  disabled={access !== "ready"}
-                  onClick={() =>
-                    setMapDisclosure({
-                      epoch,
-                      area: selectedArea,
-                      open: !mapOpen,
-                    })
-                  }
-                >
-                  地圖範圍
-                </button>
+                <div className="map-controls">
+                  <button
+                    type="button"
+                    ref={mapTrigger}
+                    className="map-trigger show-more-results"
+                    aria-expanded={mapOpen}
+                    disabled={access !== "ready"}
+                    onClick={() =>
+                      setMapDisclosure({
+                        epoch,
+                        area: selectedArea,
+                        open: !mapOpen,
+                      })
+                    }
+                  >
+                    地圖範圍
+                  </button>
+                  {!mapOpen && selectedAreaLabel && (
+                    <span className="condition-chip condition-control selected-area">
+                      <span>
+                        {draftArea ? "下次搜尋地區" : "地區"}：
+                        {selectedAreaLabel}
+                      </span>
+                      {(draftArea || placeId) && (
+                        <button
+                          type="button"
+                          className="condition-remove"
+                          aria-label={`清除地區：${selectedAreaLabel}`}
+                          disabled={composerDisabled}
+                          onClick={clearArea}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </span>
+                  )}
+                </div>
                 {mapOpen && (
                   <Suspense fallback={<p role="status">載入地圖…</p>}>
                     <MapSearch
@@ -579,15 +676,15 @@ function SearchApp() {
               {!hasConversation && (
                 <section className="examples" aria-label="搜尋主題">
                   {examples.map((example) => (
-                    <ThreadPrimitive.Suggestion
+                    <button
                       key={example.query}
-                      prompt={example.query}
-                      send
+                      type="button"
                       disabled={composerDisabled}
-                      aria-label={`${example.label}：${example.query}`}
+                      aria-label={`${example.label}：填入搜尋範例`}
+                      onClick={() => fillQuery(example.query)}
                     >
                       {example.label}
-                    </ThreadPrimitive.Suggestion>
+                    </button>
                   ))}
                 </section>
               )}

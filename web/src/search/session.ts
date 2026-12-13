@@ -86,6 +86,7 @@ export type SearchMessage = {
   exportSnapshot?: ResultExportSnapshot | null;
   overview?: OverviewView;
   reportInteraction?: ReportInteraction;
+  stopped?: boolean;
 };
 
 type OverviewTarget = { session: Session; version: number; cited: number };
@@ -106,6 +107,7 @@ type Verification = {
   mapArea?: string;
 };
 type SearchNotice = { message: string; tone: "error" | "info" };
+type StoppedDraft = { text: string; mapArea?: string };
 
 export function useSearchSession(showHelp: boolean) {
   const [messages, setMessages] = useState<SearchMessage[]>([]);
@@ -144,6 +146,13 @@ export function useSearchSession(showHelp: boolean) {
   const nextMessageId = useRef(0);
   const generation = useRef(0);
   const busy = useRef(false);
+  const pendingTurn = useRef<{
+    controller: AbortController;
+    id: string | null;
+    draft?: StoppedDraft;
+    sent: boolean;
+  } | null>(null);
+  const stoppedDraft = useRef<StoppedDraft | null>(null);
   const traceBusy = useRef(false);
   const resetting = useRef(false);
   const traceGeneration = useRef(0);
@@ -155,6 +164,7 @@ export function useSearchSession(showHelp: boolean) {
   useEffect(
     () => () => {
       if (expiry.current) clearTimeout(expiry.current);
+      pendingTurn.current?.controller.abort();
       generation.current++;
       traceGeneration.current++;
       activeExport.current = null;
@@ -352,6 +362,7 @@ export function useSearchSession(showHelp: boolean) {
 
   function clearSession(traceStatus: TraceStatus | null = null) {
     generation.current++;
+    stoppedDraft.current = null;
     traceGeneration.current++;
     setHasSession(false);
     setCaptureChoice(false);
@@ -454,7 +465,12 @@ export function useSearchSession(showHelp: boolean) {
       }
       if (generation.current !== ownerGeneration || session.current !== current)
         return;
+      const retained = stoppedDraft.current;
       clearSession(clearedTrace);
+      if (retained) {
+        setDraft(retained.text);
+        setDraftArea(retained.mapArea);
+      }
       if (access === "verify") recheckAccess();
       setNotice(null);
       setMustReset(false);
@@ -524,6 +540,34 @@ export function useSearchSession(showHelp: boolean) {
     }
   }
 
+  function stopWaiting(currentDraft: string) {
+    const pending = pendingTurn.current;
+    if (!pending || pending.controller.signal.aborted) return;
+    pending.controller.abort();
+    const retained = pending.draft ?? {
+      text: currentDraft,
+      mapArea: draftArea,
+    };
+    setDraft(retained.text);
+    if (pending.id)
+      setMessages((prev) =>
+        prev.map((message) =>
+          message.id === pending.id ? { ...message, stopped: true } : message,
+        ),
+      );
+    if (pending.sent) {
+      stoppedDraft.current = retained;
+      // A disconnected turn can still commit against this session.
+      setMustReset(true);
+    }
+    setNotice({
+      tone: "info",
+      message: pending.sent
+        ? "已停止等待。這輪可能已送達，請開始新搜尋後再送出。"
+        : "已停止等待。",
+    });
+  }
+
   async function submit(
     text: string,
     retry?: RetryQuery,
@@ -561,6 +605,15 @@ export function useSearchSession(showHelp: boolean) {
       edit?.op === "repeat" || (retry && !retry.freshSession)
         ? null
         : String(++nextMessageId.current);
+    const controller = new AbortController();
+    const { signal } = controller;
+    const pending = {
+      controller,
+      id: attemptId,
+      draft: edit ? undefined : { text, mapArea },
+      sent: false,
+    };
+    pendingTurn.current = pending;
     if (attemptId) {
       setMessages((prev) => [...prev, { id: attemptId, role: "user", text }]);
     }
@@ -595,9 +648,13 @@ export function useSearchSession(showHelp: boolean) {
                     "search-trace-v2",
                 }
               : {},
+            undefined,
+            undefined,
+            undefined,
+            signal,
           ),
         );
-        if (generation.current !== ownerGeneration) return;
+        if (signal.aborted || generation.current !== ownerGeneration) return;
         session.current = current;
         setHasSession(true);
         setTrace(current.trace ?? null);
@@ -607,11 +664,22 @@ export function useSearchSession(showHelp: boolean) {
           throw new Error("unexpected_capture");
         expiry.current = setTimeout(() => {
           const pending = maintenanceDraft.current;
+          const retained = stoppedDraft.current;
           clearSession();
           if (pending) {
             maintenanceDraft.current = pending;
             setDraft(pending.text);
             setRetryQuery(pending);
+            return;
+          }
+          if (retained) {
+            setDraft(retained.text);
+            setDraftArea(retained.mapArea);
+            setMustReset(false);
+            setNotice({
+              message: "先前的搜尋已到期，可以重新送出保留的問題。",
+              tone: "info",
+            });
             return;
           }
           setMustReset(true);
@@ -635,17 +703,22 @@ export function useSearchSession(showHelp: boolean) {
         attempt:
           previousAccess.current?.mode === "private" ? newTurnAttempt() : null,
       };
+      pending.sent = true;
       const sent = await sendTurn(
         submission,
         active.token,
         () =>
-          generation.current === ownerGeneration && session.current === active,
+          !signal.aborted &&
+          generation.current === ownerGeneration &&
+          session.current === active,
         setWaiting,
         recoveryAttempts,
         replay ? 0 : undefined,
+        signal,
       );
       if (
         sent === null ||
+        signal.aborted ||
         generation.current !== ownerGeneration ||
         session.current !== current
       )
@@ -742,7 +815,11 @@ export function useSearchSession(showHelp: boolean) {
       checkTurnLimit(current);
     } catch (err) {
       // Expiry invalidates failed replies as well as successful ones.
-      if (generation.current !== ownerGeneration || session.current !== current)
+      if (
+        signal.aborted ||
+        generation.current !== ownerGeneration ||
+        session.current !== current
+      )
         return;
       const cause = err instanceof Error ? err.cause : undefined;
       const traceSource = err instanceof ApiError ? err : cause;
@@ -796,6 +873,7 @@ export function useSearchSession(showHelp: boolean) {
         tone: maintenance ? "info" : "error",
       });
     } finally {
+      pendingTurn.current = null;
       busy.current = false;
       setWaiting(null);
       setRunning(false);
@@ -871,6 +949,8 @@ export function useSearchSession(showHelp: boolean) {
     canExportSnapshot: (snapshot: ResultExportSnapshot) =>
       session.current !== null && activeExport.current === snapshot,
     isRunning,
+    stopWaiting,
+    canRestartStoppedTurn: stoppedDraft.current !== null,
     waiting,
     isResetting,
     captureChoice,

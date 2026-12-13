@@ -48,6 +48,19 @@ test("shows the text area, searches its adjusted box and keeps both result group
     { steps: 10 },
   );
   await page.mouse.up();
+  const trigger = page.getByRole("button", { name: "地圖範圍", exact: true });
+  await trigger.click();
+  await expect(page.getByText("下次搜尋地區：地圖框選")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "清除地區：地圖框選" }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: "test-results/ui-preview/ux735-desktop-collapsed-map.png",
+    fullPage: true,
+    animations: "disabled",
+  });
+  await trigger.click();
+  await query(page, "請繼續搜尋");
   await expect(
     latest(page).getByText(/框選範圍內 1 筆 · 位置未知 1 筆/),
   ).toBeVisible();
@@ -86,10 +99,17 @@ test("accepts keyboard coordinates worldwide and can switch to a county", async 
   await expect(trigger).toBeEnabled();
   await trigger.press("Enter");
   await expect(boxButton(page)).toBeEnabled();
+  const draft = "地圖土壤樣本";
+  await input(page).fill(draft);
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/session" || path === "/api/turn") requests.push(path);
+  });
   for (const [name, value] of Object.entries({
     西界經度: "139.5",
-    南界緯度: "35.5",
-    東界經度: "140",
+    南界緯度: "36.5",
+    東界經度: "139",
     北界緯度: "36",
   })) {
     await page.getByRole("spinbutton", { name }).fill(value);
@@ -97,10 +117,27 @@ test("accepts keyboard coordinates worldwide and can switch to a county", async 
   await page.getByRole("spinbutton", { name: "北界緯度" }).press("Tab");
   await expect(page.getByRole("button", { name: "套用座標" })).toBeFocused();
   await page.keyboard.press("Enter");
+  const west = page.getByRole("spinbutton", { name: "西界經度" });
+  const south = page.getByRole("spinbutton", { name: "南界緯度" });
+  await expect(west).toBeFocused();
+  await expect(west).toHaveAccessibleDescription(/西界經度須小於東界經度/);
+  await expect(west).toHaveAttribute("aria-invalid", "true");
+  await page.getByRole("spinbutton", { name: "東界經度" }).fill("140");
+  await page.getByRole("button", { name: "套用座標" }).press("Enter");
+  await expect(south).toBeFocused();
+  await expect(south).toHaveAccessibleDescription("南界緯度須小於北界緯度。");
+  await page.screenshot({
+    path: "test-results/ui-preview/ux735-mobile-coordinate-error.png",
+    animations: "disabled",
+  });
+  await south.fill("35.5");
+  await page.getByRole("button", { name: "套用座標" }).press("Enter");
   await expect(
     page.getByRole("status").filter({ hasText: "已選取範圍" }),
   ).toBeVisible();
-  await query(page, "地圖土壤樣本");
+  await expect(input(page)).toHaveValue(draft);
+  expect(requests).toEqual([]);
+  await input(page).press("Enter");
   await expect(
     latest(page).getByRole("link", { name: "東京土壤樣本" }),
   ).toBeVisible();
@@ -112,6 +149,21 @@ test("accepts keyboard coordinates worldwide and can switch to a county", async 
   await county.press("Tab");
   await expect(page.getByRole("button", { name: "套用縣市" })).toBeFocused();
   await page.keyboard.press("Enter");
+  await trigger.press("Enter");
+  await expect(page.getByText("下次搜尋地區：臺北市")).toBeVisible();
+  const clear = page.getByRole("button", { name: "清除地區：臺北市" });
+  await expect(clear).toBeVisible();
+  await page.screenshot({
+    path: "test-results/ui-preview/ux735-mobile-collapsed-map.png",
+    fullPage: true,
+    animations: "disabled",
+  });
+  await clear.press("Enter");
+  await expect(page.getByText("下次搜尋地區：臺北市")).toHaveCount(0);
+  await trigger.press("Enter");
+  await county.selectOption({ label: "臺北市" });
+  await page.getByRole("button", { name: "套用縣市" }).press("Enter");
+  await query(page, "請繼續搜尋");
   await expect(
     latest(page).getByRole("link", { name: "臺北土壤樣本" }),
   ).toBeVisible();
@@ -127,7 +179,8 @@ test("accepts keyboard coordinates worldwide and can switch to a county", async 
     fullPage: true,
     animations: "disabled",
   });
-  await page.getByRole("button", { name: "清除地區" }).press("Enter");
+  await trigger.press("Enter");
+  await clear.press("Enter");
   await expect(
     latest(page).getByRole("link", { name: "東京土壤樣本" }),
   ).toBeVisible();

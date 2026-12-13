@@ -10,7 +10,13 @@ const toolbar = (page: Page) =>
 const relax = (page: Page) => page.getByRole("group", { name: "放寬條件" });
 const byName = (page: Page, name: string) =>
   toolbar(page).getByRole("button", { name, exact: true });
+const filterToggle = (page: Page) =>
+  toolbar(page).getByRole("button", { name: /^更多篩選/ });
 const output = "test-results/ui-preview";
+
+async function revealFilters(page: Page) {
+  if (await filterToggle(page).isVisible()) await filterToggle(page).click();
+}
 
 async function turn(page: Page, action: () => Promise<void>): Promise<Reply> {
   const pending = page.waitForResponse(
@@ -116,6 +122,8 @@ for (const { name, width, height } of languageViewports) {
       card("湖泊水質採樣紀錄").getByText("中文", { exact: true }),
     ).toBeVisible();
     await expect(card("海岸水質觀測紀錄")).toHaveCount(0);
+    await expect(card("Station 42")).toBeHidden();
+    await page.locator(".unconfirmed-results > summary").click();
     await expect(card("Station 42").getByText("語言待確認")).toBeVisible();
     await page.screenshot({
       path: `${output}/applied-language-${name}.png`,
@@ -231,7 +239,7 @@ for (const { name, width, height } of languageViewports) {
     expect(unknown).not.toHaveProperty("language");
     expect(unknown).not.toHaveProperty("inferred_language");
     await expect(tags("Station 42").locator("span")).toHaveText([
-      /^資料涵蓋：/,
+      "資料集未填涵蓋日期",
       ...unknown!.resource_formats,
     ]);
     await page.screenshot({
@@ -309,7 +317,7 @@ test("show more submits one structured search and exports the expanded list", as
   await followUp(page, "只要 CSV");
   expect((await nextRequest).postDataJSON().top_k).toBe(10);
   await expect(page.locator(".previous-results > summary")).toHaveText([
-    "查看這次的 20 筆結果",
+    `查看這次的結果（${expanded.result.search!.relevant_count} 筆高度相關）`,
   ]);
   await followUp(page, "顯示更多結果");
   await expect(page.locator(".message.user").last()).toHaveText(
@@ -320,12 +328,13 @@ test("show more submits one structured search and exports the expanded list", as
 test("a different follow-up keeps the earlier search results available", async ({
   page,
 }) => {
-  await firstSearch(page, "氣候觀測樣本");
+  const first = await firstSearch(page, "氣候觀測樣本");
   await followUp(page, "只要 CSV");
 
   const earlier = page.locator(".previous-results");
   const summary = earlier.locator("summary");
-  await expect(summary).toHaveText("查看這次的 10 筆結果");
+  const caption = `查看這次的結果（${first.result.search!.relevant_count} 筆高度相關）`;
+  await expect(summary).toHaveText(caption);
   const cards = earlier.locator(".result-card");
   await expect(cards.first()).toBeHidden();
   await summary.click();
@@ -334,7 +343,7 @@ test("a different follow-up keeps the earlier search results available", async (
 
   await page.getByRole("button", { name: "顯示更多結果" }).click();
   await expect(page.getByText("已顯示更多結果")).toBeVisible();
-  await expect(summary).toHaveText("查看這次的 10 筆結果");
+  await expect(summary).toHaveText(caption);
   await expect(cards.first()).toBeVisible();
 });
 
@@ -364,8 +373,10 @@ test("show more is offered once when an expanded search still returns ten", asyn
     reply.result.search!.cards = reply.result.search!.cards.slice(0, 10);
     await route.fulfill({ response, json: reply });
   });
-  await turn(page, () => more.click());
-  await expect(page.locator(".result-count").last()).toHaveText("10");
+  const expanded = await turn(page, () => more.click());
+  await expect(page.locator(".result-count").last()).toHaveText(
+    String(expanded.result.search!.relevant_count),
+  );
   await expect(more).toHaveCount(0);
 });
 
@@ -441,7 +452,7 @@ test("condition tools edit and rerun the committed search through both HTTP APIs
       removal = request.postDataJSON().edit;
   });
   const relaxed = await turn(page, () =>
-    byName(page, "不限年份").press("Enter"),
+    relax(page).getByRole("button", { name: "不限年份" }).press("Enter"),
   );
   expect(removal).toEqual({
     op: "remove",
@@ -717,7 +728,26 @@ for (const [device, viewport] of Object.entries({
     }) => {
       await page.setViewportSize(viewport);
       await page.emulateMedia({ colorScheme });
+      if (device === "mobile") {
+        await page.route("**/api/turn", async (route) => {
+          const response = await route.fetch();
+          const reply: Reply = await response.json();
+          reply.result.state.topic = "臺灣各測站氣候變遷歷年觀測資料";
+          await route.fulfill({ response, json: reply });
+        });
+      }
       await firstSearch(page);
+      const showFilters = async () => {
+        if (device === "mobile") {
+          await expect(byName(page, "格式")).toBeHidden();
+          await revealFilters(page);
+          await expect(filterToggle(page)).toHaveAttribute(
+            "aria-expanded",
+            "true",
+          );
+        }
+      };
+      await showFilters();
       await byName(page, "格式").click();
       await toolbar(page)
         .getByRole("checkbox", { name: "CSV", exact: true })
@@ -726,30 +756,46 @@ for (const [device, viewport] of Object.entries({
       await expect(byName(page, "移除條件：CSV")).toBeVisible();
       const prefix = `${device}-${colorScheme}`;
       await capture(page, `${prefix}-results`, page.locator(".results").last());
+      await showFilters();
       await byName(page, "時間").press("Enter");
       await setYears(page, "2090");
-      await expect(relax(page)).toContainText("沒有找到符合的資料，可以試試：");
+      await expect(
+        page.locator(".results").last().locator(".result-total"),
+      ).toContainText("0 筆確認符合");
+      await expect(relax(page)).toContainText("放寬條件再試");
       await expect(relax(page).getByRole("button")).toHaveText([
         "不限年份",
         "移除 CSV 條件",
       ]);
-      const [time, format] = await Promise.all([
-        byName(page, "時間").boundingBox(),
-        byName(page, "格式").boundingBox(),
-      ]);
-      expect(format?.y).toBe(time?.y);
-      const chipMetrics = await toolbar(page)
-        .locator(".condition-chip")
-        .evaluateAll((chips) =>
-          chips.map((chip) => [
-            getComputedStyle(chip).fontSize,
-            chip.getBoundingClientRect().height,
-          ]),
-        );
-      expect(chipMetrics).toHaveLength(3);
-      expect(new Set(chipMetrics.map((metric) => metric.join("/"))).size).toBe(
-        1,
-      );
+      if (device === "mobile") {
+        await expect(filterToggle(page)).toContainText("已套用 2 項");
+        const metrics = await toolbar(page)
+          .locator(".conditions")
+          .evaluate((row) => ({
+            scrollWidth: row.scrollWidth,
+            clientWidth: row.clientWidth,
+            wrapped: Array.from(
+              row.querySelectorAll(".condition-control"),
+            ).some(
+              (chip) =>
+                chip.getBoundingClientRect().top >=
+                row.querySelector(".search-topic")!.getBoundingClientRect()
+                  .bottom,
+            ),
+            removeTargets: Array.from(
+              row.querySelectorAll(".condition-remove"),
+              (button) => {
+                const { width, height } = button.getBoundingClientRect();
+                return Math.min(width, height);
+              },
+            ),
+          }));
+        expect(metrics.scrollWidth).toBe(metrics.clientWidth);
+        expect(metrics.wrapped).toBe(true);
+        expect(metrics.removeTargets).toHaveLength(2);
+        expect(metrics.removeTargets.every((size) => size >= 44)).toBe(true);
+        await capture(page, `${prefix}-wrapped`, toolbar(page));
+      }
       await byName(page, "修改條件：2090 年").press("Enter");
       const editor = toolbar(page).getByRole("form");
       const start = editor.getByLabel("起始年份");
@@ -773,10 +819,6 @@ for (const [device, viewport] of Object.entries({
         .analyze();
       expect(audit.violations).toEqual([]);
       await capture(page, `${prefix}-empty`, page.locator(".results").last());
-      if (device === "mobile") {
-        await byName(page, "格式").scrollIntoViewIfNeeded();
-        await capture(page, `${prefix}-scroll`, toolbar(page));
-      }
     });
   }
 }
@@ -960,6 +1002,7 @@ for (const [device, viewport] of Object.entries({
       await route.fulfill({ response, json: reply });
     });
     await firstSearch(page, "樣本觀測");
+    await revealFilters(page);
     await byName(page, "發布者").click();
     const menu = toolbar(page).getByRole("group", { name: "要包含的發布者" });
     const rows = menu.locator("label");
@@ -1005,6 +1048,7 @@ for (const [device, viewport] of Object.entries({
       await page.setViewportSize(viewport);
       await page.emulateMedia({ colorScheme });
       await firstSearch(page, "長標籤樣本");
+      await revealFilters(page);
       await byName(page, "發布者").press("Enter");
       const editor = toolbar(page).getByRole("form");
       const status = editor.getByRole("status");
@@ -1046,6 +1090,7 @@ for (const [device, viewport] of Object.entries({
         label(4, "x"),
       ]);
 
+      await revealFilters(page);
       await byName(page, "語言").click();
       await expect(status).toHaveText("");
       await editor.getByRole("checkbox", { name: "英文 4 筆" }).check();
@@ -1059,6 +1104,7 @@ for (const [device, viewport] of Object.entries({
       await page.setViewportSize(viewport);
       await page.emulateMedia({ colorScheme });
       await firstSearch(page, "樣本觀測");
+      await revealFilters(page);
       for (const [field, name] of [
         ["publisher", "發布者"],
         ["type", "資料類型"],

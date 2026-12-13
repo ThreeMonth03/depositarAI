@@ -346,21 +346,23 @@ export function ConditionToolbar({
   facets,
   chips,
   topic,
-  suggest,
   applied,
+  appliedCount,
   onEdit,
 }: ToolProps & {
   chips: ConditionChip[];
   topic?: string | null;
-  suggest: boolean;
   applied: boolean;
+  appliedCount: number;
   onEdit: SubmitEdit;
 }) {
   const [editor, setEditor] = useState<Editor | null>(null);
   const [value, setValue] = useState<ConditionValue | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
+  const filtersId = useId();
 
   useEffect(() => {
     const input =
@@ -485,6 +487,22 @@ export function ConditionToolbar({
             </Fragment>
           );
         })}
+      </div>
+      <button
+        type="button"
+        className="condition-action filter-disclosure"
+        aria-expanded={filtersOpen}
+        aria-controls={filtersId}
+        onClick={() => {
+          if (filtersOpen && trigger.current?.closest(".filter-actions"))
+            setEditor(null);
+          setFiltersOpen(!filtersOpen);
+        }}
+      >
+        更多篩選
+        {appliedCount > 0 && <span>已套用 {appliedCount} 項</span>}
+      </button>
+      <div className="filter-actions" id={filtersId}>
         <button
           type="button"
           className="condition-action"
@@ -582,23 +600,45 @@ export function ConditionToolbar({
           </div>
         </form>
       )}
-      {suggest && chips.some(({ group }) => tools.ids[group]) && (
-        <div className="relax-conditions" role="group" aria-label="放寬條件">
-          <p>沒有找到符合的資料，可以試試：</p>
-          {chips.map(({ group, label }) =>
-            tools.ids[group] ? (
-              <button
-                className="condition-action"
-                type="button"
-                key={group}
-                disabled={disabled}
-                onClick={() => remove(group, label)}
-              >
-                {group === "time" ? "不限年份" : `移除 ${label} 條件`}
-              </button>
-            ) : null,
-          )}
-        </div>
+    </div>
+  );
+}
+
+export function RelaxConditions({
+  choices,
+  disabled,
+  onEdit,
+  onRelax,
+}: {
+  choices: { id: string; label: string; group: ConditionGroup }[];
+  disabled?: boolean;
+  onEdit?: SubmitEdit;
+  onRelax?: () => void;
+}) {
+  if (!choices.length && !onRelax) return null;
+  return (
+    <div className="relax-conditions" role="group" aria-label="放寬條件">
+      <p>放寬條件再試：</p>
+      {choices.map(({ id, label, group }) => (
+        <button
+          className="condition-action"
+          type="button"
+          key={id}
+          disabled={disabled}
+          onClick={() => onEdit?.({ op: "remove", id }, `移除條件：${label}`)}
+        >
+          {group === "time" ? "不限年份" : `移除 ${label} 條件`}
+        </button>
+      ))}
+      {!choices.length && onRelax && (
+        <button
+          className="condition-action"
+          type="button"
+          disabled={disabled}
+          onClick={onRelax}
+        >
+          調整搜尋文字
+        </button>
       )}
     </div>
   );

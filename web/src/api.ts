@@ -1018,8 +1018,19 @@ function withJitter(delayMs: number, maxExtraMs = Infinity): number {
   );
 }
 
-function wait(delayMs: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, delayMs));
+function wait(delayMs: number, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", abort);
+      resolve();
+    }, delayMs);
+    function abort() {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    }
+    signal?.addEventListener("abort", abort, { once: true });
+  });
 }
 
 /** Whole seconds a `busy` refusal suggests waiting, or null for others. */
@@ -1049,6 +1060,7 @@ export async function retryWhileBusy<T>(
   onWait: (wait: BusyWait | null) => void = () => {},
   budgetMs = BUSY_RETRY_BUDGET_MS,
   getRetryAfter = busyRetryAfter,
+  signal?: AbortSignal,
 ): Promise<T | null> {
   const deadline = performance.now() + budgetMs;
   for (let retries = 0; ; retries++) {
@@ -1068,7 +1080,7 @@ export async function retryWhileBusy<T>(
         retry: retries + 1,
         attempts,
       });
-      await wait(delayMs);
+      await wait(delayMs, signal);
       onWait(null);
       if (!isCurrent()) return null;
       if (performance.now() >= deadline) throw error;
@@ -1113,7 +1125,9 @@ async function fetchApi(
   method: string,
   timeoutMs: number,
   headers?: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<Response> {
+  const timeout = AbortSignal.timeout(timeoutMs);
   const response = await fetch(path, {
     method,
     credentials: "same-origin",
@@ -1125,7 +1139,7 @@ async function fetchApi(
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
   if (!response.ok) {
     const value = await response.json().catch(() => null);
@@ -1156,8 +1170,17 @@ export async function request<T>(
   token?: string,
   method = "POST",
   timeoutMs = 135_000,
+  signal?: AbortSignal,
 ): Promise<T> {
-  const response = await fetchApi(path, body, token, method, timeoutMs);
+  const response = await fetchApi(
+    path,
+    body,
+    token,
+    method,
+    timeoutMs,
+    undefined,
+    signal,
+  );
   if (response.status === 204) return null as T;
   return response.json() as Promise<T>;
 }
@@ -1277,6 +1300,7 @@ async function reconcileWhileBusy(
   onWait: (wait: TurnWait | null) => void,
   turnFailure?: unknown,
   pending = false,
+  signal?: AbortSignal,
 ): Promise<TurnReconciliation | null> {
   // A disconnected worker can still hold the 150-second Redis write lease.
   try {
@@ -1291,6 +1315,7 @@ async function reconcileWhileBusy(
         if (hint !== null) pending = true;
         return hint ?? (pending && isLookupInterruption(error) ? 2 : null);
       },
+      signal,
     );
   } catch (error) {
     throw new Error("turn_reconciliation_failed", { cause: error });
@@ -1303,6 +1328,7 @@ async function retryInterruptedTurn(
   isCurrent: () => boolean,
   onWait: (wait: TurnWait | null) => void,
   failure: unknown,
+  signal?: AbortSignal,
 ): Promise<TurnReconciliation | null> {
   let deadline = performance.now() + SWITCH_RETRY_BUDGET_MS;
   const remaining = () => Math.max(0, Math.ceil(deadline - performance.now()));
@@ -1315,7 +1341,10 @@ async function retryInterruptedTurn(
     const delayMs = withJitter(Math.max(backoffMs, hint * 1000));
     const canResend = resend !== null && delayMs < remaining();
     // Keep time for a final read if the next backoff would use the budget.
-    await wait(canResend ? delayMs : Math.min(delayMs, remaining() / 2));
+    await wait(
+      canResend ? delayMs : Math.min(delayMs, remaining() / 2),
+      signal,
+    );
     if (!isCurrent() || remaining() === 0) break;
     backoffMs = Math.min(backoffMs * 2, SWITCH_RETRY_MAX_MS);
 
@@ -1351,7 +1380,14 @@ async function retryInterruptedTurn(
       if (!isCurrent()) return null;
       if (!isSwitchFailure(error) && busyRetryAfter(error) === null) {
         if (rejectsAttemptProtocol(error) || mayHaveCommitted(error))
-          return reconcileWhileBusy(reconcile, isCurrent, onWait, error);
+          return reconcileWhileBusy(
+            reconcile,
+            isCurrent,
+            onWait,
+            error,
+            false,
+            signal,
+          );
         throw error;
       }
       // The search uses its normal timeout. Charge only reconnection time.
@@ -1363,7 +1399,14 @@ async function retryInterruptedTurn(
   if (!isCurrent()) return null;
   if (pending) {
     onWait(null);
-    return reconcileWhileBusy(reconcile, isCurrent, onWait, undefined, pending);
+    return reconcileWhileBusy(
+      reconcile,
+      isCurrent,
+      onWait,
+      undefined,
+      pending,
+      signal,
+    );
   }
   if (
     failure instanceof ApiError &&
@@ -1380,6 +1423,7 @@ export async function sendTurn(
   onWait: (wait: TurnWait | null) => void,
   recoveryAttempts: readonly string[] = [],
   busyRetries = BUSY_RETRY_ATTEMPTS,
+  signal?: AbortSignal,
 ): Promise<TurnReconciliation | null> {
   const { attempt: firstAttempt, ...body } = submission;
   let attempt = firstAttempt;
@@ -1397,6 +1441,7 @@ export async function sendTurn(
         "POST",
         TURN_TIMEOUT_MS,
         headers(attempt, protect),
+        signal,
       ),
     );
   const sendLegacy = () => {
@@ -1418,6 +1463,7 @@ export async function sendTurn(
                 .map((id) => `${body.version}:${id}`)
                 .join(","),
             },
+        signal,
       ),
       body.version,
       ids[0],
@@ -1479,6 +1525,9 @@ export async function sendTurn(
       isCurrent,
       busyRetries,
       onWait,
+      undefined,
+      undefined,
+      signal,
     ).catch((error) => {
       if (
         !protectedAttempt ||
@@ -1502,13 +1551,21 @@ export async function sendTurn(
           isCurrent,
           onWait,
           error,
+          signal,
         );
       } finally {
         onWait(null);
       }
     }
     if (!mayHaveCommitted(error)) throw error;
-    return reconcileWhileBusy(reconcile, isCurrent, onWait, error);
+    return reconcileWhileBusy(
+      reconcile,
+      isCurrent,
+      onWait,
+      error,
+      false,
+      signal,
+    );
   }
 }
 

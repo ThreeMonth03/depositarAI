@@ -1,16 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import MapCanvas from "./map-canvas";
-import { boxKey, MAX_BOX_DEGREES } from "./map-area";
+import { areas, boxIssue, boxKey, MAX_BOX_DEGREES, regions } from "./map-area";
 import type { Bounds } from "./map-area";
-import areaData from "./assets/map-areas.json";
 import "./map.css";
 
-const areas = areaData.areas as Record<
-  string,
-  { name: string; neighbors: string[] }
->;
-const regions = areaData.regions as Record<string, string[]>;
 const counties = Object.entries(areas).filter(([code]) => code.length === 5);
 const coordinates = ["西界經度", "南界緯度", "東界經度", "北界緯度"] as const;
 
@@ -31,13 +25,23 @@ function CoordinateForm({
   disabled: boolean;
   onDraw: (bounds: Bounds) => void;
 }) {
+  const [issue, setIssue] = useState<ReturnType<typeof boxIssue>>();
+  const inputs = useRef<(HTMLInputElement | null)[]>([]);
+  const errorId = useId();
+  useEffect(() => {
+    if (issue) inputs.current[issue.fields[0]]?.focus();
+  }, [issue]);
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    onDraw(coordinates.map((name) => Number(data.get(name))) as Bounds);
+    const next = coordinates.map((name) => Number(data.get(name))) as Bounds;
+    const problem = boxIssue(next);
+    setIssue(problem);
+    if (!problem) onDraw(next);
   }
   return (
-    <form onSubmit={submit}>
+    <form onSubmit={submit} onChange={() => setIssue(undefined)}>
       <fieldset className="map-coordinates" disabled={disabled}>
         <legend>輸入框選座標（十進位度）</legend>
         {coordinates.map((name, index) => (
@@ -49,12 +53,24 @@ function CoordinateForm({
               min={index % 2 ? -90 : -180}
               max={index % 2 ? 90 : 180}
               name={name}
+              ref={(input) => {
+                inputs.current[index] = input;
+              }}
+              aria-invalid={issue?.fields.includes(index) || undefined}
+              aria-describedby={
+                issue?.fields.includes(index) ? errorId : undefined
+              }
               defaultValue={bounds ? Number(bounds[index].toFixed(7)) : ""}
               required
             />
           </label>
         ))}
         <button type="submit">套用座標</button>
+        {issue && (
+          <p className="coordinate-error" id={errorId} role="alert">
+            {issue.text}
+          </p>
+        )}
       </fieldset>
     </form>
   );
@@ -122,7 +138,7 @@ export default function MapSearch({
       <div className="map-feedback" role="status">
         {status === "loading" && "載入地圖…"}
         {status === "error" && "地圖無法載入。仍可選縣市或輸入座標。"}
-        {staged && "已選取範圍。輸入搜尋主題以查詢這個地區。"}
+        {staged && "已選取範圍。確認搜尋文字後即可送出。"}
         {mode === "draw" && "在地圖上從一角拖曳至對角。"}
       </div>
       <MapCanvas
