@@ -37,6 +37,10 @@ export function areaLabel(area?: string): string | undefined {
   const [kind, code] = area?.split(":") ?? [];
   const messages = getMessages();
   if (kind === "bbox") return messages.mapBox;
+  if (kind === "radius") {
+    const [longitude, latitude, distance] = code.split(",").map(Number);
+    return messages.radiusLabel(longitude, latitude, distance);
+  }
   if (kind === "region") {
     return Object.hasOwn(regionKeys, code)
       ? messages[regionKeys[code as keyof typeof regionKeys]]

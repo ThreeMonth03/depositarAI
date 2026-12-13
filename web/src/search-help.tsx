@@ -57,7 +57,7 @@ export function LocaleToggle() {
       <button
         type="button"
         className="locale-toggle"
-        lang={toChinese ? "zh-Hant" : "en"}
+        lang="en"
         aria-label={toChinese ? messages.languageSwitch : undefined}
         title={toChinese ? undefined : messages.languageSwitch}
         aria-busy={busy || undefined}

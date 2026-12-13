@@ -1,19 +1,9 @@
-.map-search {
-  margin: var(--space-2) 0 var(--space-4);
-  padding: var(--space-3);
-  text-align: start;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface);
+.map-toolbar .condition-fields {
+  align-items: end;
 }
 
-.map-actions,
-.map-county,
-.map-attribution {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: var(--space-2);
+.map-actions .condition-action[aria-pressed="true"] {
+  background: var(--tint);
 }
 
 .map-search .map-canvas {
@@ -30,7 +20,7 @@
 
 .map-attribution {
   padding-top: var(--space-1);
-  align-items: center;
+  text-align: end;
   color: var(--muted);
   font-size: var(--text-xs);
 }
@@ -47,68 +37,37 @@
   min-height: var(--space-6);
 }
 
-.map-attribution span {
-  margin-inline-start: auto;
-}
-
-.map-feedback:not(:empty),
-.map-county,
-.map-coordinates {
-  margin-top: var(--space-2);
-}
-
-.map-feedback,
 .map-feedback:not(:empty) {
-  margin-bottom: var(--space-1);
+  margin-block: var(--space-2);
 }
 
 .map-coordinates {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
-  align-items: end;
-  gap: var(--space-2);
-  min-width: 0;
+  min-inline-size: 0;
+  margin: var(--space-2) 0;
   padding: 0;
   border: 0;
 }
 
-.map-search label {
-  color: var(--muted);
+.map-coordinates legend {
+  margin-block-end: var(--space-1);
   font-size: var(--text-sm);
 }
 
-.map-search :is(input, select) {
-  display: block;
+.map-coordinates label {
+  flex: 1 0 7rem;
+}
+
+.map-coordinates input {
   width: 100%;
-  min-height: 2.5rem;
-  color: var(--ink);
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
   font: inherit;
-  padding-inline: var(--space-2);
 }
 
 .map-search [role="alert"] {
   color: var(--error-ink);
 }
 
-.map-search button {
-  min-width: var(--space-6);
-  min-height: 2.5rem;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  padding-inline: var(--space-2);
-  color: var(--ink);
-  background: var(--surface);
-}
-
-.map-search button[aria-pressed="true"],
-.map-search button:hover:not(:disabled) {
-  background: var(--tint);
-}
 .map-coordinates .coordinate-error {
-  grid-column: 1 / -1;
+  flex-basis: 100%;
   margin-block: 0;
   color: var(--error-ink);
 }

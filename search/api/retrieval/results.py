@@ -9,6 +9,7 @@ import re
 from typing import Any, Mapping, Optional, Tuple
 import urllib.parse
 
+from search.catalog import spatial
 from search.catalog.policy import INFERRED_LANGUAGES
 from search.catalog.query import MAX_TOP_K, normalize_query
 from search.catalog.resources import validate_resource_context
@@ -308,6 +309,15 @@ def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:
     return card
 
 
+def add_card_area(card, metadata):
+    """Expose county identifiers from the verified catalog extent."""
+    extent = metadata.get("extent", spatial.UNKNOWN)
+    if extent["provenance"] != "unknown":
+        card["coverage_counties"] = sorted(
+            {code[:5] for code in extent["codes"]}
+        )
+
+
 def catalog_card(document, metadata, rank):
     """Render a directly selected sealed record in the normal card shape."""
     row = {
@@ -318,7 +328,9 @@ def catalog_card(document, metadata, rank):
     }
     if inferred := metadata.get("inferred_language"):
         row["inferred_language"] = inferred
-    return _card(row, rank)
+    card = _card(row, rank)
+    add_card_area(card, metadata)
+    return card
 
 
 @dataclass(frozen=True)

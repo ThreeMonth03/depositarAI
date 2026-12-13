@@ -1,5 +1,4 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type { FormEvent } from "react";
 import { localize, useMessages } from "./locale";
 import MapCanvas from "./map-canvas";
 import {
@@ -34,6 +33,15 @@ function CoordinateForm({
   onDraw: (bounds: Bounds) => void;
 }) {
   const m = useMessages();
+  const initialValues = () =>
+    coordinates.map((_, index) =>
+      bounds ? String(Number(bounds[index].toFixed(7))) : "",
+    );
+  const [fields, setFields] = useState(() => ({
+    bounds,
+    values: initialValues(),
+  }));
+  if (fields.bounds !== bounds) setFields({ bounds, values: initialValues() });
   const [issue, setIssue] = useState<ReturnType<typeof boxIssue>>();
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const errorId = useId();
@@ -41,71 +49,77 @@ function CoordinateForm({
     if (issue) inputs.current[issue.fields[0]]?.focus();
   }, [issue]);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const next = coordinates.map((name) => Number(data.get(name))) as Bounds;
+  function preview() {
+    if (!inputs.current.every((input) => input?.reportValidity())) return;
+    const next = inputs.current.map((input) => input!.valueAsNumber) as Bounds;
     const problem = boxIssue(next);
     setIssue(problem);
     if (!problem) onDraw(next);
   }
   return (
-    <form onSubmit={submit} onChange={() => setIssue(undefined)}>
-      <fieldset className="map-coordinates" disabled={disabled}>
-        <legend>{m.mapCoordinateLegend}</legend>
-        {coordinates.map((name, index) => (
-          <label key={name}>
-            {m.mapCoordinates[name]}
-            <input
-              type="number"
-              step="any"
-              min={index % 2 ? -90 : -180}
-              max={index % 2 ? 90 : 180}
-              name={name}
-              ref={(input) => {
-                inputs.current[index] = input;
-              }}
-              aria-invalid={issue?.fields.includes(index) || undefined}
-              aria-describedby={
-                issue?.fields.includes(index) ? errorId : undefined
-              }
-              defaultValue={bounds ? Number(bounds[index].toFixed(7)) : ""}
-              required
-            />
-          </label>
-        ))}
-        <button type="submit">{m.applyCoordinates}</button>
-        {issue && (
-          <p className="coordinate-error" id={errorId} role="alert">
-            {localize(issue.text, m)}
-          </p>
-        )}
-      </fieldset>
-    </form>
+    <fieldset
+      className="condition-fields map-coordinates"
+      disabled={disabled}
+      onChange={() => setIssue(undefined)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
+          event.preventDefault();
+          preview();
+        }
+      }}
+    >
+      <legend>{m.mapCoordinateLegend}</legend>
+      {coordinates.map((name, index) => (
+        <label key={name}>
+          {m.mapCoordinates[name]}
+          <input
+            type="number"
+            step="any"
+            min={index % 2 ? -90 : -180}
+            max={index % 2 ? 90 : 180}
+            name={name}
+            ref={(input) => {
+              inputs.current[index] = input;
+            }}
+            aria-invalid={issue?.fields.includes(index) || undefined}
+            aria-describedby={
+              issue?.fields.includes(index) ? errorId : undefined
+            }
+            defaultValue={bounds ? Number(bounds[index].toFixed(7)) : ""}
+            required
+          />
+        </label>
+      ))}
+      <button type="button" className="condition-action" onClick={preview}>
+        {m.applyCoordinates}
+      </button>
+      {issue && (
+        <p className="coordinate-error" id={errorId} role="alert">
+          {localize(issue.text, m)}
+        </p>
+      )}
+    </fieldset>
   );
 }
 
 export default function MapSearch({
-  area,
-  staged,
+  current,
   disabled,
   onSelect,
-  onClear,
 }: {
-  area?: string;
-  staged: boolean;
+  current?: string;
   disabled: boolean;
-  onSelect: (area: string) => void;
-  onClear?: () => void;
+  onSelect: (area: string | undefined) => void;
 }) {
   const m = useMessages();
+  const [area, setArea] = useState(current);
+  const [view, setView] = useState<{ area: "world" | "taiwan" }>();
   const codes = useMemo(() => areaCodes(area), [area]);
   const [mode, setMode] = useState<"pan" | "draw">("pan");
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
   const [error, setError] = useState(false);
-  const [county, setCounty] = useState("");
   const [fittedBounds, setFittedBounds] = useState<Bounds>();
   const [boundsFor, setBoundsFor] = useState(area);
   if (boundsFor !== area) {
@@ -113,9 +127,10 @@ export default function MapSearch({
     setFittedBounds(undefined);
   }
 
-  function select(key: string) {
+  function select(key?: string) {
     setError(false);
     setMode("pan");
+    setArea(key);
     onSelect(key);
   }
 
@@ -126,69 +141,83 @@ export default function MapSearch({
   }
 
   return (
-    <section className="map-search" aria-label={m.mapArea}>
-      <div className="map-actions">
-        <button
-          type="button"
-          aria-pressed={mode === "draw"}
-          onClick={() => setMode(mode === "draw" ? "pan" : "draw")}
-          disabled={disabled || status !== "ready"}
-        >
-          {mode === "draw" ? m.mapCancelDraw : m.mapDraw}
-        </button>
-        {onClear && (
-          <button type="button" onClick={onClear} disabled={disabled}>
+    <div className="map-search">
+      <div className="map-toolbar">
+        <div className="condition-fields map-actions">
+          <button
+            type="button"
+            className="condition-action"
+            aria-pressed={mode === "draw"}
+            onClick={() => setMode(mode === "draw" ? "pan" : "draw")}
+            disabled={disabled || status !== "ready"}
+          >
+            {mode === "draw" ? m.mapCancelDraw : m.mapDraw}
+          </button>
+          <button
+            type="button"
+            className="condition-action"
+            disabled={status !== "ready"}
+            onClick={() => setView({ area: "world" })}
+          >
+            {m.mapWorld}
+          </button>
+          <button
+            type="button"
+            className="condition-action"
+            disabled={status !== "ready"}
+            onClick={() => setView({ area: "taiwan" })}
+          >
+            {m.mapTaiwan}
+          </button>
+          <label>
+            {m.chooseCounty}
+            <select
+              value={area?.startsWith("county:") ? area.slice(7) : ""}
+              onChange={(event) => {
+                if (event.target.value) select(`county:${event.target.value}`);
+                else select();
+              }}
+              disabled={disabled}
+            >
+              <option value="">{m.chooseOption}</option>
+              {counties.map(([code]) => (
+                <option key={code} value={code}>
+                  {areaLabel(`county:${code}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="condition-action"
+            onClick={() => select()}
+            disabled={disabled || !area}
+          >
             {m.selectMapAreaClear}
           </button>
-        )}
+        </div>
+        <CoordinateForm
+          bounds={fittedBounds}
+          disabled={disabled}
+          onDraw={draw}
+        />
       </div>
       <div className="map-feedback" role="status">
         {status === "loading" && m.mapLoading}
         {status === "error" && m.mapUnavailable}
-        {staged && m.mapSelected(areaLabel(area) ?? "")}
-        {mode === "draw" && m.mapDrawHint}
+        {area && m.mapSelected(areaLabel(area) ?? "")}
+        {mode === "draw" && <> {m.mapDrawHint}</>}
       </div>
+      {error && <p role="alert">{m.mapInvalidArea(MAX_BOX_DEGREES)}</p>}
       <MapCanvas
         area={area}
         codes={codes}
         drawing={!disabled && mode === "draw"}
+        view={view}
         onDraw={draw}
         onBounds={setFittedBounds}
         onReady={setStatus}
       />
-      <form
-        className="map-county"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (county) select(`county:${county}`);
-        }}
-      >
-        <label>
-          {m.chooseCounty}
-          <select
-            value={county}
-            onChange={(event) => setCounty(event.target.value)}
-            disabled={disabled}
-          >
-            <option value="">{m.chooseOption}</option>
-            {counties.map(([code]) => (
-              <option key={code} value={code}>
-                {areaLabel(`county:${code}`)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button type="submit" disabled={disabled || !county}>
-          {m.applyCounty}
-        </button>
-      </form>
-      <CoordinateForm
-        key={fittedBounds?.join(",") ?? area ?? ""}
-        bounds={fittedBounds}
-        disabled={disabled}
-        onDraw={draw}
-      />
-      {error && <p role="alert">{m.mapInvalidArea(MAX_BOX_DEGREES)}</p>}
-    </section>
+    </div>
   );
 }

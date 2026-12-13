@@ -1,5 +1,7 @@
 import {
   Fragment,
+  lazy,
+  Suspense,
   useEffect,
   useId,
   useLayoutEffect,
@@ -19,6 +21,8 @@ import type {
   ConditionValue,
   SearchState,
 } from "./api";
+
+const MapSearch = lazy(() => import("./map-search"));
 
 const languageNames = new Map<string, Intl.DisplayNames>();
 
@@ -352,7 +356,7 @@ export function ConditionToolbar({
 }) {
   const m = useMessages();
   const [editor, setEditor] = useState<Editor | null>(null);
-  const [value, setValue] = useState<ConditionValue | null>(null);
+  const [value, setValue] = useState<ConditionValue | "remove" | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -361,6 +365,10 @@ export function ConditionToolbar({
   const filtersTrigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    if (editor?.group === "place") {
+      form.current?.focus();
+      return;
+    }
     const input =
       form.current?.querySelector<HTMLElement>("input[type=search]");
     (
@@ -387,10 +395,16 @@ export function ConditionToolbar({
     event.preventDefault();
     if (!editor || !value || disabled) return;
     const submittedForm = form.current;
-    const applied = await onEdit(
-      editor.id ? { op: "update", id: editor.id, value } : { op: "add", value },
-      editorLabel(editor),
-    );
+    const edit: ConditionEdit | undefined =
+      value === "remove"
+        ? editor.id
+          ? { op: "remove", id: editor.id }
+          : undefined
+        : editor.id
+          ? { op: "update", id: editor.id, value }
+          : { op: "add", value };
+    if (!edit) return;
+    const applied = await onEdit(edit, editorLabel(editor));
     if (applied !== false && form.current === submittedForm) close();
   }
 
@@ -401,6 +415,7 @@ export function ConditionToolbar({
       )?.label;
       if (label) return (messages) => messages.modifyCondition(label());
     }
+    if (target.group === "place") return (messages) => messages.areaFilter;
     if (target.group === "time")
       return (messages) => (target.id ? messages.editTime : messages.addTime);
     const field = catalogField(target.group);
@@ -547,6 +562,22 @@ export function ConditionToolbar({
         <button
           type="button"
           className="condition-action"
+          aria-expanded={editor?.group === "place"}
+          aria-controls={editor?.group === "place" ? id : undefined}
+          disabled={disabled}
+          onClick={(event) =>
+            open(event.currentTarget, {
+              group: "place",
+              id: tools.ids.place,
+              source: "filter",
+            })
+          }
+        >
+          {m.areaFilter} <span aria-hidden="true">▾</span>
+        </button>
+        <button
+          type="button"
+          className="condition-action"
           aria-expanded={
             editor?.source === "filter" && editor.group === "formats_include"
           }
@@ -600,11 +631,33 @@ export function ConditionToolbar({
           key={`${editor.source}:${editor.group}:${editor.id ?? ""}`}
           id={id}
           ref={form}
-          className="condition-editor"
+          className={
+            editor.group === "place"
+              ? "condition-editor area-editor"
+              : "condition-editor"
+          }
+          tabIndex={editor.group === "place" ? -1 : undefined}
+          noValidate={editor.group === "place"}
           aria-label={localize(editorLabel(editor), m)}
           onSubmit={apply}
         >
-          {editor.group === "time" ? (
+          {editor.group === "place" ? (
+            <Suspense fallback={<p role="status">{m.mapLoading}</p>}>
+              <MapSearch
+                current={state.place ?? undefined}
+                disabled={disabled}
+                onSelect={(area) =>
+                  setValue(
+                    area
+                      ? { group: "place", area }
+                      : editor.id
+                        ? "remove"
+                        : null,
+                  )
+                }
+              />
+            </Suspense>
+          ) : editor.group === "time" ? (
             <YearEditor
               state={state}
               tools={tools}

@@ -98,17 +98,15 @@ type RetryQuery = {
   submission?: TurnSubmission;
   recoveryAttempts?: readonly string[];
   freshSession?: boolean;
-  mapArea?: string;
 };
 type Verification = {
   phase: "automatic" | "required" | "storage-unavailable" | "leaving";
   interrupted: boolean;
   condition: boolean;
   query?: string;
-  mapArea?: string;
 };
 type SearchNotice = { message: LocalizedText; tone: "error" | "info" };
-type StoppedDraft = { text: string; mapArea?: string };
+type StoppedDraft = { text: string };
 
 export function useSearchSession(showHelp: boolean) {
   const [messages, setMessages] = useState<SearchMessage[]>([]);
@@ -134,7 +132,6 @@ export function useSearchSession(showHelp: boolean) {
   const [accessInfo, setAccessInfo] = useState<Access | null>(null);
   const [verification, setVerification] = useState<Verification | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
-  const [draftArea, setDraftArea] = useState<string>();
   const [arrivedAt] = useState(Date.now);
   const verificationTimer = useRef<number | null>(null);
   const [retryQuery, setRetryQuery] = useState<RetryQuery | null>(null);
@@ -188,11 +185,9 @@ export function useSearchSession(showHelp: boolean) {
   const verifyAccess = useEffectEvent(() => {
     requireVerification(messages.length > 0);
   });
-  const replayVerifiedQuery = useEffectEvent(
-    (query: string, mapArea?: string) => {
-      void submit(query, undefined, undefined, true, undefined, mapArea);
-    },
-  );
+  const replayVerifiedQuery = useEffectEvent((query: string) => {
+    void submit(query, undefined, undefined, true);
+  });
 
   useEffect(() => {
     let active = true;
@@ -265,9 +260,8 @@ export function useSearchSession(showHelp: boolean) {
     const pending = takeVerificationText();
     if (!pending || accessInfo?.mode === "private") return;
     const redirected = returnedFromVerification();
-    const restoreDraft = (query: string, mapArea?: string) => {
+    const restoreDraft = (query: string) => {
       setDraft(query);
-      setDraftArea(mapArea);
       if (access === "verify" || !redirected)
         setVerification({
           phase: "required",
@@ -285,16 +279,15 @@ export function useSearchSession(showHelp: boolean) {
       !redirected ||
       !canReplay(pending, arrivedAt)
     ) {
-      restoreDraft(pending.query, pending.mapArea);
+      restoreDraft(pending.query);
       return;
     }
     const ownerGeneration = generation.current;
     void claimReplay(pending).then((claimed) => {
       if (generation.current !== ownerGeneration) return;
       if (claimed && location.pathname === "/") {
-        setDraftArea(pending.mapArea);
-        replayVerifiedQuery(pending.query, pending.mapArea);
-      } else restoreDraft(pending.query, pending.mapArea);
+        replayVerifiedQuery(pending.query);
+      } else restoreDraft(pending.query);
     });
   }, [access, accessInfo?.mode, arrivedAt, showHelp]);
 
@@ -303,7 +296,6 @@ export function useSearchSession(showHelp: boolean) {
     query?: string,
     condition = false,
     allowAutomatic = true,
-    mapArea?: string,
   ) {
     setAccess("verify");
     setVerification({
@@ -314,7 +306,6 @@ export function useSearchSession(showHelp: boolean) {
       interrupted,
       condition,
       query,
-      mapArea,
     });
     if (!interrupted && query) setDraft(query);
   }
@@ -325,7 +316,7 @@ export function useSearchSession(showHelp: boolean) {
     draft?: string,
   ) {
     const text = attempt.query
-      ? { query: attempt.query, mapArea: attempt.mapArea }
+      ? { query: attempt.query }
       : draft
         ? { draft }
         : undefined;
@@ -381,7 +372,6 @@ export function useSearchSession(showHelp: boolean) {
     clearVerificationText();
     setVerification(null);
     setDraft("");
-    setDraftArea(undefined);
     setMessages([]);
     setClock("");
     setRetryQuery(null);
@@ -472,7 +462,6 @@ export function useSearchSession(showHelp: boolean) {
       clearSession(clearedTrace);
       if (retained) {
         setDraft(retained.text);
-        setDraftArea(retained.mapArea);
       }
       if (access === "verify") recheckAccess();
       setNotice(null);
@@ -549,7 +538,6 @@ export function useSearchSession(showHelp: boolean) {
     pending.controller.abort();
     const retained = pending.draft ?? {
       text: currentDraft,
-      mapArea: draftArea,
     };
     setDraft(retained.text);
     if (pending.id)
@@ -575,7 +563,6 @@ export function useSearchSession(showHelp: boolean) {
     edit = retry?.edit,
     replay = false,
     searchAnyway?: string,
-    mapArea = retry?.mapArea ?? draftArea,
   ) {
     const text = localize(query);
     if (
@@ -612,7 +599,7 @@ export function useSearchSession(showHelp: boolean) {
     const pending = {
       controller,
       id: attemptId,
-      draft: edit ? undefined : { text, mapArea },
+      draft: edit ? undefined : { text },
       sent: false,
     };
     pendingTurn.current = pending;
@@ -634,7 +621,6 @@ export function useSearchSession(showHelp: boolean) {
       .reverse()
       .find((message) => message.result)?.result?.state.place;
     const mapSearch =
-      !!mapArea ||
       isMapArea(committedArea) ||
       (edit && "value" in edit && edit.value.group === "place");
     const requestedTopK =
@@ -684,7 +670,6 @@ export function useSearchSession(showHelp: boolean) {
           }
           if (retained) {
             setDraft(retained.text);
-            setDraftArea(retained.mapArea);
             setMustReset(false);
             setNotice({
               message: (m) => m.previousSearchExpired,
@@ -704,7 +689,6 @@ export function useSearchSession(showHelp: boolean) {
             : {
                 query: text,
                 search_anyway: searchAnyway,
-                map_area: mapArea,
               }),
           top_k: requestedTopK,
           timezone,
@@ -771,7 +755,6 @@ export function useSearchSession(showHelp: boolean) {
       }
       const reply = decodeReply(sent.reply, current);
       const proofs = reply.interaction;
-      if (reply.result.status === "ok") setDraftArea(undefined);
       const exportSnapshot = createResultExport(
         reply,
         submission.top_k,
@@ -847,7 +830,6 @@ export function useSearchSession(showHelp: boolean) {
           edit ? undefined : text,
           !!edit,
           !replay,
-          mapArea,
         );
         return false;
       }
@@ -858,7 +840,6 @@ export function useSearchSession(showHelp: boolean) {
           text,
           topK: requestedTopK,
           freshSession: true,
-          mapArea,
         };
         setDraft(text);
       }
@@ -979,8 +960,6 @@ export function useSearchSession(showHelp: boolean) {
     accessInfo,
     verification,
     draft,
-    draftArea,
-    setDraftArea,
     retryVerification,
     confirmVerification,
     cancelVerification,

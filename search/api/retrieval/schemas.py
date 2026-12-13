@@ -377,6 +377,14 @@ class Card(StrictModel):
     resource_formats: list[str]
     metadata_modified: str
     temporal_coverage: TemporalCoverage
+    # Empty means a mapped extent with no Taiwanese county names.
+    coverage_counties: (
+        list[Annotated[str, Field(pattern=r"^[0-9]{5}$")]] | None
+    ) = Field(
+        default=None,
+        max_length=22,
+        exclude_if=lambda value: value is None,
+    )
     presentation: dict | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

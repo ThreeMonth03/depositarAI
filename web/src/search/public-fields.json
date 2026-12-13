@@ -124,6 +124,7 @@
     "resource_formats": [true],
     "metadata_modified": true,
     "temporal_coverage": "coverage",
+    "coverage_counties": [true],
     "presentation": {
       "summary": { "source": true, "text": true },
       "filename_years": [true],

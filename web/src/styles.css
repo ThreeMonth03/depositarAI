@@ -677,20 +677,6 @@ button:disabled {
   margin-block-start: var(--space-4);
 }
 
-.map-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  margin-block-start: var(--space-2);
-}
-
-.selected-area {
-  display: inline-flex;
-  align-items: center;
-  padding-block: 0;
-}
-
 .home .composer-area {
   margin-block-start: 0;
 }
@@ -703,7 +689,7 @@ button:disabled {
 }
 
 .composer,
-.condition-fields select {
+.condition-fields :is(select, input) {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -1016,6 +1002,7 @@ button:disabled {
 }
 
 .weak-label,
+.dataset-chip,
 .format-tags > span {
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
@@ -1210,9 +1197,17 @@ button:disabled {
   margin-block-start: var(--space-4);
 }
 
-.format-tags > .card-coverage {
-  padding-inline-start: 0;
-  background: transparent;
+.unknown-area {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.unknown-area > summary {
+  width: fit-content;
+}
+
+.unknown-area p {
+  margin: var(--space-1) 0 0;
 }
 
 .unknown {
@@ -1231,6 +1226,16 @@ button:disabled {
   color: var(--ink);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
+}
+
+.result-notices:not(:empty) {
+  display: grid;
+  gap: var(--space-2);
+  margin-block-end: var(--space-3);
+}
+
+.result-notices > .result-context {
+  margin: 0;
 }
 
 .condition-notice:not(:has(.diagnostics[open])) {
@@ -1662,7 +1667,7 @@ button:disabled {
 
 .condition-control button,
 .condition-action,
-.condition-fields select {
+.condition-fields :is(select, input) {
   min-height: var(--space-8);
   color: inherit;
   font-size: var(--text-sm);
@@ -1721,7 +1726,7 @@ button:disabled {
   border-color: transparent;
 }
 
-.condition-fields select {
+.condition-fields :is(select, input) {
   max-width: 100%;
   padding: var(--space-1) var(--space-2);
   color: var(--ink);
@@ -1762,6 +1767,10 @@ button:disabled {
 
 .condition-fields label {
   gap: var(--space-2);
+}
+
+.area-editor {
+  width: 100%;
 }
 
 .condition-editor-actions,
