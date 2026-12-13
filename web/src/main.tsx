@@ -470,7 +470,10 @@ function SearchApp() {
                   const needsInput =
                     source.result?.status === "clarification_required";
                   const count = source.result?.search
-                    ? resultCount(source.result.search)
+                    ? resultCount(
+                        source.result.search,
+                        source.result.comparison_visible_count,
+                      )
                     : null;
                   return (
                     <Fragment key={source.id}>

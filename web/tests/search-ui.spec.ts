@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page, Response, Route } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Overview, Reply } from "../src/api";
+import type { ConditionTools, Overview, Reply } from "../src/api";
 import { privateAccess } from "./access-fixture";
 
 const viewports = {
@@ -43,6 +43,8 @@ const brandLink = (scope: Page | Locator) =>
 
 async function syntheticResults(route: Route, query: string) {
   const response = await route.fetch();
+  const headers = response.headers();
+  delete headers["content-length"];
   const reply: Reply = await response.json();
   const [paths, archive] = reply.result.search!.cards;
   paths.title = title;
@@ -73,16 +75,19 @@ async function syntheticResults(route: Route, query: string) {
       formats,
       place: null,
     };
-    for (const card of [paths, archive]) {
+    for (const card of reply.result.search!.cards) {
       card.condition_status = "match";
       card.condition_parts = { time: "match", formats: "match" };
     }
+    const tools: ConditionTools = JSON.parse(
+      headers["x-search-condition-tools"],
+    );
+    tools.ids.formats_include = "f".repeat(64);
+    headers["x-search-condition-tools"] = JSON.stringify(tools);
     reply.result.notices = [
       "未套用的條件：語言。目前不支援依語言篩選，結果可能包含其他語言。",
     ];
   }
-  const headers = response.headers();
-  delete headers["content-length"];
   await route.fulfill({ response, headers, json: reply });
 }
 
@@ -992,11 +997,25 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await search(page, detailsQuery);
       const results = page.locator(".results").last();
       await expect(overview(page).getByRole("link")).toHaveText(["1", "2"]);
+      await expect(results.locator(".result-total")).toContainText(
+        "2 筆高度相關",
+      );
+      await expect(results.locator(".result-card:visible")).toHaveCount(2);
       await expect(
-        results.locator(
-          ".result-note + .conditions .condition-chip > [aria-hidden]",
-        ),
-      ).toHaveText(["2020～2025 年", "CSV"]);
+        results.getByRole("button", { name: "顯示 3 筆關聯較弱的結果" }),
+      ).toBeVisible();
+      await expect(results.locator(".conditions")).toHaveCount(1);
+      const applied = results.getByRole("group", { name: "本輪搜尋條件" });
+      await expect(applied.locator(".applied-item")).toHaveText([
+        "資料涵蓋與 2020～2025 年重疊",
+        "至少列有 CSV",
+      ]);
+      for (const label of ["2020～2025 年", "CSV"]) {
+        await expect(applied.getByText(label, { exact: true })).toHaveCount(1);
+        await expect(
+          applied.getByRole("button", { name: `移除條件：${label}` }),
+        ).toBeVisible();
+      }
       await expect(results.locator(".condition-caption")).toHaveText(
         "未套用：語言",
       );

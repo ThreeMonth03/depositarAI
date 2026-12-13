@@ -113,6 +113,9 @@ test("shows a comparison match below the band with its weaker label", async ({
   );
   const visible = results(page).locator(".result-card:visible");
   await expect(visible.locator(".card-rank")).toHaveText(["01", "02", "03"]);
+  await expect(results(page).locator(".result-total")).toContainText(
+    "3 筆搜尋結果",
+  );
   await expect(visible.locator(".weak-label")).toHaveText(["關聯較弱"]);
   await expect(weakRegion(page)).toBeHidden();
 });

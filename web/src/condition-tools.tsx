@@ -84,6 +84,7 @@ export type ConditionChip = {
   group: ConditionGroup;
   label: string;
   descriptions: string[];
+  id?: string;
 };
 
 type Editor = {
@@ -346,13 +347,11 @@ export function ConditionToolbar({
   facets,
   chips,
   topic,
-  applied,
   appliedCount,
   onEdit,
 }: ToolProps & {
   chips: ConditionChip[];
   topic?: string | null;
-  applied: boolean;
   appliedCount: number;
   onEdit: SubmitEdit;
 }) {
@@ -399,11 +398,6 @@ export function ConditionToolbar({
     if (applied !== false && form.current === submittedForm) close();
   }
 
-  function remove(group: ConditionGroup, label: string) {
-    const id = tools.ids[group];
-    if (id) onEdit({ op: "remove", id }, `移除條件：${label}`);
-  }
-
   const timeEditor: Editor = {
     group: "time",
     id: tools.ids.time,
@@ -433,8 +427,8 @@ export function ConditionToolbar({
     >
       <div
         className="conditions"
-        role={applied ? "group" : undefined}
-        aria-label={applied ? "本輪搜尋條件" : undefined}
+        role={appliedCount > 0 ? "group" : undefined}
+        aria-label={appliedCount > 0 ? "本輪搜尋條件" : undefined}
       >
         {topic && (
           <span className="condition-chip search-topic">
@@ -442,8 +436,7 @@ export function ConditionToolbar({
             {topic}
           </span>
         )}
-        {chips.map(({ group, label, descriptions }) => {
-          const key = tools.ids[group];
+        {chips.map(({ group, label, descriptions, id: key }, index) => {
           const editable =
             key &&
             (group === "time" ||
@@ -451,9 +444,7 @@ export function ConditionToolbar({
               catalogField(group));
           return (
             <Fragment key={group}>
-              {chips[0]?.group !== group && (
-                <span className="condition-join">且</span>
-              )}
+              {index > 0 && <span className="condition-join">且</span>}
               <span
                 className="condition-chip condition-control"
                 title={descriptions.join("；")}
@@ -498,7 +489,12 @@ export function ConditionToolbar({
                     type="button"
                     aria-label={`移除條件：${label}`}
                     disabled={disabled}
-                    onClick={() => remove(group, label)}
+                    onClick={() =>
+                      void onEdit(
+                        { op: "remove", id: key },
+                        `移除條件：${label}`,
+                      )
+                    }
                   >
                     ×
                   </button>

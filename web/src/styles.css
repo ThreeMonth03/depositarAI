@@ -1749,6 +1749,14 @@ button:disabled {
 }
 
 @media (max-width: 40rem) {
+  .condition-tools .conditions {
+    column-gap: var(--space-1);
+  }
+
+  .condition-tools .condition-control {
+    padding-inline: var(--space-1);
+  }
+
   .condition-control .condition-remove {
     min-width: var(--target);
     min-height: var(--target);
