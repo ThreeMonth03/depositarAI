@@ -47,6 +47,7 @@ from search.api.retrieval.metadata import (
 from search.api.shared.backend import MAX_WORKER_BYTES, LocalBackend
 from search.api.shared.config import Settings
 from search.planning.contract import checked_query
+from search.reranker.contract import rank_scores
 from search.tests.fixtures import (
     PLAN,
     ConversationFixture,
@@ -4075,6 +4076,100 @@ class TransportTests(unittest.TestCase):
             with self.subTest(rank=old.rank):
                 self.assertEqual(old, new)
 
+    def test_embedding_failure_returns_keyword_cards_with_relevance_bands(
+        self,
+    ):
+        rows = report("氣候", count=2)["results"]
+        for row in rows:
+            row.update(
+                title="氣候觀測", organization_title="測試機構", notes=""
+            )
+        documents = {row["dataset_id"]: row for row in rows}
+        display = {
+            "remarks": "以每月觀測值彙整",
+            "resources": [
+                {
+                    "name": "climate-2021.csv",
+                    "description": "",
+                    "url": "https://archive.example.test/climate-2021.csv",
+                },
+                {"name": "原始觀測紀錄", "description": ""},
+            ],
+        }
+        bundle = SimpleNamespace(
+            manifest_sha256="b" * 64,
+            condition_metadata={
+                key: condition_document() for key in documents
+            },
+        )
+
+        class KeywordIndex(retrieval_index.IndexClient):
+            by_id = documents
+
+            def __init__(self):
+                pass
+
+            def retrieve(self, _query, _conditions, branch, _vector):
+                if branch != "lexical":
+                    raise AssertionError(
+                        "vector lookup after embedding failure"
+                    )
+                return [(key, 1.0) for key in documents]
+
+        class Worker(LocalBackend):
+            def dispatch(self, operation, payload):
+                return retrieval_index.search(payload, fixture.settings)
+
+        class Backend(ConversationFixture):
+            async def call(self, operation, payload, timeout):
+                if operation == "retrieve":
+                    return await Worker().call(operation, payload, timeout)
+                if operation == "rerank":
+                    return rank_scores([2.0, -8.0])
+                return await super().call(operation, payload, timeout)
+
+        with (
+            patch.object(
+                retrieval_index, "sealed_bundle", return_value=bundle
+            ),
+            patch.object(
+                retrieval_index,
+                "catalog_display_metadata",
+                return_value=dict.fromkeys(documents, display),
+            ),
+            patch.object(
+                retrieval_index, "IndexClient", return_value=KeywordIndex()
+            ),
+            patch.object(
+                retrieval_index,
+                "service_address",
+                side_effect=OSError("embedding unavailable"),
+            ) as resolve,
+        ):
+            fixture = ConversationHTTPFixture(self, Backend())
+            response = fixture.turn(top_k=2)
+        resolve.assert_called_once_with("filtered-embedding", 11434)
+        self.assertEqual(200, response.status_code, response.text)
+        search = self.browser_budget_response(fixture, response)["search"]
+        self.assertEqual(["vector_recall_unavailable"], search["warnings"])
+        self.assertEqual("applied", response.json()["search"]["rerank_status"])
+        self.assertEqual(1, search["relevant_count"])
+        self.assertEqual(
+            list(documents), [c["dataset_id"] for c in search["cards"]]
+        )
+        first, second = (card["presentation"] for card in search["cards"])
+        self.assertRegex(first["duplicate_key"], r"^[0-9a-f]{64}$")
+        self.assertEqual(
+            {
+                "summary": {"source": "remarks", "text": "以每月觀測值彙整"},
+                "filename_years": [2021],
+                "missing_links": ["原始觀測紀錄"],
+                "duplicate_key": first["duplicate_key"],
+            },
+            first,
+        )
+        self.assertEqual(first, second)
+
     def test_maximum_catalog_labels_fit_worker_api_and_bff(self):
         template = report("氣候", count=1)["results"][0]
         rows = [self.extreme_facet_row(template, i) for i in range(20)]
@@ -4130,7 +4225,7 @@ class TransportTests(unittest.TestCase):
             ),
             patch(
                 "search.api.retrieval.pipeline.retrieve_with_embedding",
-                return_value=(hits, branches),
+                return_value=(hits, branches, False),
             ),
             patch(
                 "search.api.shared.catalog.read_facet_metadata",

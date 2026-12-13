@@ -156,7 +156,7 @@ def _ready(settings):
     bundle = sealed_bundle(settings)
     # Both requests use the same query-only index and catalog authority.
     for conditions in ({}, {"time": {"start": "2025", "end": "2025"}}):
-        search(
+        report = search(
             {
                 "query": "氣候",
                 "top_k": 1,
@@ -165,6 +165,8 @@ def _ready(settings):
             },
             settings,
         )
+        if report.get("vector_fallback"):
+            raise ValueError("required vector recall unavailable")
     for role, model_name, model_digest in (
         (
             "scope",

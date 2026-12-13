@@ -76,7 +76,11 @@ def language_report(built, payload):
                     SimpleNamespace(id=identifier, score=1 / (1 + len(hits)))
                 )
         hits = hits[:top_k]
-        return hits, {"lexical": {hit.id for hit in hits}, "vector": set()}
+        return (
+            hits,
+            {"lexical": {hit.id for hit in hits}, "vector": set()},
+            False,
+        )
 
     pipeline = SimpleNamespace(retrieve_with_embedding=recall)
     settings = SimpleNamespace(

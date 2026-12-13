@@ -30,6 +30,7 @@ from tests.unit.catalog.test_projection import make_bundle
 
 VECTOR = [1.0] + [0.0] * 767
 SHARDS = {"total": 1, "successful": 1, "failed": 0}
+EMBEDDING_ORIGIN = "http://depositarai.test"
 
 
 class Index:
@@ -539,11 +540,16 @@ class ContractTests(unittest.TestCase):
         )
 
         client = IndexClient.__new__(IndexClient)
-        client.embedding_origin = "http://embedding.example.test"
+        self.enterContext(
+            patch(
+                "search.api.retrieval.index.service_address",
+                return_value=EMBEDDING_ORIGIN,
+            )
+        )
         client.embedding_transport = object()
 
         def send(_transport, url, payload=None):
-            return respond(url.removeprefix(client.embedding_origin), payload)
+            return respond(url.removeprefix(EMBEDDING_ORIGIN), payload)
 
         with patch.object(client, "json_request", side_effect=send):
             self.assertEqual([vector], client.embed(["水質"]))
@@ -579,7 +585,12 @@ class ContractTests(unittest.TestCase):
             execution.digest_record(a), execution.digest_record(c1)
         )
         client = IndexClient.__new__(IndexClient)
-        client.embedding_origin = "http://embedding.example.test"
+        self.enterContext(
+            patch(
+                "search.api.retrieval.index.service_address",
+                return_value=EMBEDDING_ORIGIN,
+            )
+        )
         client.embedding_transport = object()
         for expected, mismatched in ((a, c1), (c1, a)):
             self.assertFalse(reuse._compatible_profile(expected, mismatched))
