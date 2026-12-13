@@ -3,8 +3,8 @@ set -euo pipefail
 
 phase=all
 if [[ $# != 0 ]]; then
-  if [[ $# != 2 || "$1" != --phase || ! "$2" =~ ^(all|host|host-core|host-contracts|api)$ ]]; then
-    echo 'Usage: search-ci.sh [--phase {all|host|host-core|host-contracts|api}]' >&2
+  if [[ $# != 2 || "$1" != --phase || ! "$2" =~ ^(all|host|host-core|host-contracts|host-runtime|api)$ ]]; then
+    echo 'Usage: search-ci.sh [--phase {all|host|host-core|host-contracts|host-runtime|api}]' >&2
     exit 64
   fi
   phase="$2"
@@ -63,6 +63,48 @@ fi
 
 configure_unittest_timing
 
+# Keep the Docker and deployment runtime modules in one hosted partition.
+host_runtime_modules=(
+  tests.unit.deployment.release.test_runtime
+  tests.unit.deployment.gateway.test_runtime
+  tests.unit.deployment.gateway.test_preparation
+  tests.unit.deployment.gateway.test_activation
+  tests.unit.deployment.gateway.test_switch
+  tests.unit.deployment.gateway.test_recovery
+  tests.unit.deployment.restart.test_epoch
+  tests.unit.deployment.restart.test_successors
+  tests.unit.deployment.restart.test_recovery
+  tests.unit.deployment.release.test_host
+  tests.unit.deployment.release.test_peer
+  tests.unit.deployment.release.test_controller
+  tests.unit.deployment.release.test_probe
+  tests.unit.deployment.gateway.test_probe_script
+  tests.unit.deployment.gateway.test_probe_runtime
+  tests.unit.deployment.payload.test_package
+  tests.unit.deployment.payload.test_restore
+  tests.unit.deployment.payload.test_admission
+  tests.unit.deployment.public_entry.test_profile
+  tests.unit.deployment.public_entry.test_identity_adapter
+  tests.unit.deployment.public_entry.test_antibot
+  tests.unit.deployment.public_entry.test_fixture
+  tests.unit.deployment.public_entry.test_antibot_updates
+  tests.unit.deployment.public_entry.test_host
+  tests.unit.deployment.public_entry.test_preflight
+  tests.unit.deployment.public_entry.test_updates
+  tests.unit.deployment.payload.test_collect
+  tests.unit.operations.test_bounded_http
+  tests.integration.test_product_compose
+  tests.integration.test_product_network_pool
+  tests.integration.test_model_cache
+  tests.integration.test_model_volume
+)
+if [[ "$phase" == host-runtime ]]; then
+  phase_started=$SECONDS
+  python3 -m unittest -v "${unittest_timing[@]}" "${host_runtime_modules[@]}"
+  printf 'CI_PHASE phase=host-runtime seconds=%s exit=0\n' "$((SECONDS - phase_started))"
+  exit
+fi
+
 shell_files=(
   scripts/search-ci.sh
   scripts/ci/install-compose.sh
@@ -91,6 +133,7 @@ docker run --rm --pull never --network none \
 if [[ "$phase" == host-core ]]; then
   ci_contract_modules=()
   candidate_contract_modules=()
+  host_runtime_modules=()
 fi
 phase_started=$SECONDS
 python3 -m unittest -v "${unittest_timing[@]}" \
@@ -243,38 +286,7 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   tests.unit.deployment.test_runtime_docker \
   tests.unit.deployment.test_inference_runtime \
   tests.unit.deployment.test_process_identity \
-  tests.unit.deployment.release.test_runtime \
-  tests.unit.deployment.gateway.test_runtime \
-  tests.unit.deployment.gateway.test_preparation \
-  tests.unit.deployment.gateway.test_activation \
-  tests.unit.deployment.gateway.test_switch \
-  tests.unit.deployment.gateway.test_recovery \
-  tests.unit.deployment.restart.test_epoch \
-  tests.unit.deployment.restart.test_successors \
-  tests.unit.deployment.restart.test_recovery \
-  tests.unit.deployment.release.test_host \
-  tests.unit.deployment.release.test_peer \
-  tests.unit.deployment.release.test_controller \
-  tests.unit.deployment.release.test_probe \
-  tests.unit.deployment.gateway.test_probe_script \
-  tests.unit.deployment.gateway.test_probe_runtime \
-  tests.unit.deployment.payload.test_package \
-  tests.unit.deployment.payload.test_restore \
-  tests.unit.deployment.payload.test_admission \
-  tests.unit.deployment.public_entry.test_profile \
-  tests.unit.deployment.public_entry.test_identity_adapter \
-  tests.unit.deployment.public_entry.test_antibot \
-  tests.unit.deployment.public_entry.test_fixture \
-  tests.unit.deployment.public_entry.test_antibot_updates \
-  tests.unit.deployment.public_entry.test_host \
-  tests.unit.deployment.public_entry.test_preflight \
-  tests.unit.deployment.public_entry.test_updates \
-  tests.unit.deployment.payload.test_collect \
-  tests.unit.operations.test_bounded_http \
-  tests.integration.test_product_compose \
-  tests.integration.test_product_network_pool \
-  tests.integration.test_model_cache \
-  tests.integration.test_model_volume \
+  "${host_runtime_modules[@]}" \
   tests.unit.operations.test_runtime_model_policy \
   tests.unit.operations.test_runtime_probe \
   tests.test_search_dictionary_permissions \

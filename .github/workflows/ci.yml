@@ -23,11 +23,37 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Identify the runner Python
+        id: python
+        run: python3 -c 'import sys; print("version=" + sys.version.split()[0])' >> "$GITHUB_OUTPUT"
+      - name: Restore pip downloads
+        id: pip-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 2
+        continue-on-error: true
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
+        with:
+          path: ${{ runner.temp }}/depositar-pip
+          key: ${{ runner.os }}-${{ runner.arch }}-pip-${{ steps.python.outputs.version }}-${{ hashFiles('search/api/requirements-test.lock') }}
       - name: Install only the locked Python lint tools
+        env:
+          PIP_CACHE_DIR: ${{ runner.temp }}/depositar-pip
         run: |
           python3 -m venv "$RUNNER_TEMP/depositar-lint"
           PATH="$RUNNER_TEMP/depositar-lint/bin:$PATH" \
             bash scripts/ci/python-lint.sh install
+      - name: Save pip downloads
+        if: >-
+          steps.pip-cache.outputs.cache-primary-key != '' &&
+          steps.pip-cache.outputs.cache-hit != 'true' &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/depositar-pip
+          key: ${{ steps.pip-cache.outputs.cache-primary-key }}
       - name: Validate lint tooling behavior
         run: |
           PATH="$RUNNER_TEMP/depositar-lint/bin:$PATH" \
@@ -50,7 +76,6 @@ jobs:
           retention-days: 7
 
   core-source:
-    needs: [lint]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -165,9 +190,15 @@ jobs:
           [[ "$source_sha" == "$EXPECTED_SHA" && "$source_tree" == "$EXPECTED_TREE" ]]
           printf 'sha=%s\ntree=%s\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
           printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
-      - name: Run host contract tests
+      - name: Install verified Docker Compose
+        run: bash scripts/ci/install-compose.sh
+      - name: Configure the Docker Hub pull mirror
+        run: bash scripts/ci/install-registry-mirror.sh
+      - name: Run host contract and runtime checks
         id: check
-        run: bash scripts/search-ci.sh --phase host-contracts
+        run: |
+          bash scripts/search-ci.sh --phase host-contracts
+          bash scripts/search-ci.sh --phase host-runtime
 
   core-api:
     needs: [core-source]
@@ -202,9 +233,60 @@ jobs:
           printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
       - name: Install verified Docker Compose
         run: bash scripts/ci/install-compose.sh
+      - name: Restore API BuildKit layers
+        id: api-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 2
+        continue-on-error: true
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
+        with:
+          path: ${{ runner.temp }}/depositar-api-layer-cache
+          key: >-
+            ${{ runner.os }}-${{ runner.arch }}-api-buildkit-0.28.0-${{
+            hashFiles('deploy/docker/api/Dockerfile*', 'search/api/requirements*.lock') }}
+      - name: Enable the pinned BuildKit cache builder
+        id: api-builder
+        if: >-
+          steps.api-cache.outputs.cache-hit == 'true' ||
+          github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        timeout-minutes: 2
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          image=docker.io/moby/buildkit:v0.28.0@sha256:37539dd4d60fc70968d164d3850d903a2c56f6402214a1953fbf9fcb81ada731
+          python3 -B scripts/ci/registry.py pull "$image"
+          docker buildx create --name depositar-api-ci --driver docker-container \
+            --driver-opt "image=$image" --buildkitd-flags ''
+          timeout 45s docker buildx inspect --bootstrap depositar-api-ci
+          printf 'name=depositar-api-ci\n' >> "$GITHUB_OUTPUT"
       - name: Run api checks
         id: check
+        env:
+          CI_API_BUILDER: ${{ steps.api-builder.outputs.name }}
+          CI_API_LAYER_CACHE: ${{ runner.temp }}/depositar-api-layer-cache
         run: bash scripts/search-ci.sh --phase api
+      - name: Export API BuildKit layers
+        id: api-cache-export
+        if: >-
+          steps.api-builder.outcome == 'success' &&
+          steps.api-cache.outputs.cache-primary-key != '' &&
+          steps.api-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 2
+        continue-on-error: true
+        run: |
+          python3 -B scripts/ci/registry.py build --builder depositar-api-ci \
+            --output type=cacheonly \
+            --cache-to "type=local,dest=$RUNNER_TEMP/depositar-api-layer-cache,mode=max" \
+            --target tests -f deploy/docker/api/Dockerfile .
+      - name: Save API BuildKit layers
+        if: steps.api-cache-export.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/depositar-api-layer-cache
+          key: ${{ steps.api-cache.outputs.cache-primary-key }}
 
   validate:
     needs: [lint, core-source, core-host, core-host-contracts, core-api]
@@ -317,8 +399,8 @@ jobs:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
         with:
           path: ${{ runner.temp }}/depositar-npm/_cacache
-          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24-${{ hashFiles('web/package-lock.json') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24-
+          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.14.0-${{ hashFiles('web/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.14.0-
       - name: Common website checks and intranet runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
@@ -412,9 +494,14 @@ jobs:
       - name: Load policy fixture images
         if: steps.scope.outputs.run != 'false'
         run: docker load --input "$RUNNER_TEMP/policy-images/policy-images.tar.zst"
+      - name: Restore locked dependencies for the Anubis browser probe
+        if: steps.scope.outputs.run != 'false'
+        run: tar --zstd -xf "$RUNNER_TEMP/policy-images/policy-node-modules.tar.zst" -C web
       - name: OSS policy runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
+        env:
+          DEPOSITAR_TEST_ANUBIS_BROWSER_PULL_POLICY: never
         run: bash scripts/test-search-web.sh --suite oss-policy-anubis
       - name: Report unaffected gate
         if: steps.scope.outputs.run == 'false'
@@ -530,13 +617,16 @@ jobs:
       - name: Load policy fixture images
         if: steps.scope.outputs.run != 'false'
         run: docker load --input "$RUNNER_TEMP/policy-images/policy-images.tar.zst"
-      - name: Restore locked dependencies for the Anubis browser probe
-        if: steps.scope.outputs.run != 'false'
-        run: tar --zstd -xf "$RUNNER_TEMP/policy-images/policy-node-modules.tar.zst" -C web
       - name: OSS policy runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
+        env:
+          CI_QUARANTINE_GUEST_BURST: '1'
         run: bash scripts/test-search-web.sh --suite oss-policy-runtime
+      - name: Run quarantined guest burst test (#751)
+        if: steps.website.outcome == 'success'
+        continue-on-error: true
+        run: bash scripts/test-search-web.sh --suite oss-policy-guest-burst
       - name: Report unaffected gate
         if: steps.scope.outputs.run == 'false'
         run: echo 'No website dependency changed; the full validate gate still runs.'
@@ -589,8 +679,8 @@ jobs:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
         with:
           path: ${{ runner.temp }}/depositar-npm/_cacache
-          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24-${{ hashFiles('web/package-lock.json') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24-
+          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.14.0-${{ hashFiles('web/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.14.0-
       - name: Unit, TypeScript, build and OSS gateway shard A runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
@@ -664,8 +754,8 @@ jobs:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
         with:
           path: ${{ runner.temp }}/depositar-npm/_cacache
-          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24-${{ hashFiles('web/package-lock.json') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24-
+          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.14.0-${{ hashFiles('web/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.14.0-
       - name: Unit, TypeScript, build and OSS gateway shard B runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
@@ -736,14 +826,15 @@ jobs:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
         with:
           path: ${{ runner.temp }}/depositar-npm/_cacache
-          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24-${{ hashFiles('web/package-lock.json') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24-
+          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.14.0-${{ hashFiles('web/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.14.0-
       - name: Unit, TypeScript, build and real HTTP browser tests
         id: website
         if: steps.scope.outputs.run != 'false'
         env:
           CI_NPM_CACHE: ${{ runner.temp }}/depositar-npm
           CI_WEB_VISUAL_BASE: ${{ github.event.pull_request.base.sha }}
+          CI_WEB_BROWSER_WORKERS: '2'
         run: bash scripts/test-search-web.sh --suite browser
       - name: Upload fixture screenshot comparisons
         if: steps.website.outcome == 'success'

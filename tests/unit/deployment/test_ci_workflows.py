@@ -245,7 +245,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
             encoding="utf-8"
         )
         installer = "run: bash scripts/ci/install-compose.sh"
-        self.assertEqual(9, ci.count(installer))
+        self.assertEqual(10, ci.count(installer))
         self.assertIn(
             installer,
             SourcePackageWorkflowTests.jobs(ci)[
@@ -444,7 +444,7 @@ class SourcePackageWorkflowTests(unittest.TestCase):
         ci_jobs = self.jobs(self.ci)
         for name, phase in CORE_PHASES:
             self.assertIn(
-                "run: bash scripts/search-ci.sh --phase " + phase,
+                "bash scripts/search-ci.sh --phase " + phase,
                 ci_jobs[name],
             )
         for suite, _ in WEBSITE_SUITES:
@@ -670,6 +670,16 @@ class WebsiteAggregateTests(unittest.TestCase):
                 self.assertLess(
                     block.index("docker load"), block.index("id: website")
                 )
+
+    def test_anubis_fixture_gets_locked_browser_dependencies(self):
+        block = self.jobs["private-website-oss-policy"]
+        self.assertLess(
+            block.index("policy-node-modules.tar.zst"),
+            block.index("id: website"),
+        )
+        self.assertIn(
+            "DEPOSITAR_TEST_ANUBIS_BROWSER_PULL_POLICY: never", block
+        )
 
     def test_affected_and_unaffected_cases_have_distinct_reports(
         self,
@@ -1034,7 +1044,7 @@ class CoreAggregateTests(unittest.TestCase):
             validate.index('test "$LINT_RESULT"'), validate.index("uses:")
         )
         source = self.jobs["core-source"]
-        self.assertIn("needs: [lint]", source)
+        self.assertNotIn("needs:", source)
         self.assertIn("fetch-depth: 0", source)
         self.assertIn("run: bash scripts/ci/install-gitleaks.sh", source)
         self.assertIn("bash scripts/ci/source-package.sh", source)
@@ -1064,13 +1074,16 @@ class CoreAggregateTests(unittest.TestCase):
         for name, phase in CORE_PHASES:
             block = self.jobs[name]
             self.assertIn("needs: [core-source]", block)
-            self.assertNotIn("if:", block)
+            self.assertNotRegex(block, r"(?m)^    if:")
             self.assertIn("gate_outcome: ${{ steps.check.outcome }}", block)
-            self.assertIn(
-                "id: check\n        run: bash scripts/search-ci.sh --phase "
-                + phase,
-                block,
+            check = next(
+                step
+                for step in block.split("      - name:")
+                if "id: check" in step
             )
+            self.assertNotIn("if:", check)
+            self.assertNotIn("continue-on-error:", check)
+            self.assertIn("bash scripts/search-ci.sh --phase " + phase, check)
             self.assertLess(
                 block.index("SOURCE_GATE_OUTCOME"), block.index("--phase")
             )
