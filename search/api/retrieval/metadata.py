@@ -1,7 +1,10 @@
 """Pure metadata validation shared by retrieval results and wire schemas."""
 
+import hashlib
+import re
 from typing import Any, Mapping
 import unicodedata
+from urllib.parse import unquote, urlsplit
 
 from search.catalog.policy import MAX_CATALOG_LABEL, catalog_label
 from search.catalog.query import MAX_TOP_K
@@ -11,6 +14,46 @@ from search.serialization import canonical_json
 COVERAGE_KEYS = frozenset({"start", "end", "status"})
 COVERAGE_SOURCES = ("metadata", "title")
 MAX_CARD_LANGUAGES = 32
+MAX_SUMMARY_CHARS = 320
+# A sealed dataset can carry 256 resource rows.
+MAX_MISSING_LINKS = 256
+MAX_MISSING_NAME_CHARS = 80
+MAX_FILENAME_YEARS = 150
+MAX_MISSING_NAMES_CHARS = 1600
+MAX_CARD_PRESENTATION_BYTES = 10 * 1024
+MAX_TURN_PRESENTATION_BYTES = MAX_TOP_K * MAX_CARD_PRESENTATION_BYTES
+MISSING_LINK = "此目錄未提供檔案連結"
+SUMMARY_LABELS = {
+    "remarks": ("摘自資料集備註", "From dataset remarks"),
+    "process_step": ("摘自處理步驟", "From processing steps"),
+    "resource_description": ("摘自資源說明", "From resource descriptions"),
+    "archived_extract": ("摘自檔案內容", "From archived file contents"),
+}
+_LINK_OR_EMAIL = re.compile(
+    r"(?i)(?:[a-z][a-z0-9+.-]*://|www\.)\S+|[^\s@]+@[^\s@]+"
+)
+_BOILERPLATE = frozenset(
+    (
+        "無",
+        "無說明",
+        "暫無說明",
+        "未提供",
+        "無資料",
+        "na",
+        "none",
+        "null",
+        "nodata",
+        "nodescription",
+        "notavailable",
+        "tbd",
+    )
+)
+_EDITION = re.compile(
+    r"(?<![a-z0-9])(?:v(?:er(?:sion)?)?|rev(?:ision)?|ed(?:ition)?|release)"
+    r"[-_. ]*\d+(?:\.\d+)*[a-z]?(?![a-z0-9])|"
+    r"(?:第\s*)?[0-9一二三四五六七八九十]+(?:\.\d+)*(?:版|輯|期)|"
+    r"(?:版本|版次)\s*[:：]?\s*\d+(?:\.\d+)*"
+)
 _LANGUAGE_FIELD = b',"language":'
 MAX_TURN_LANGUAGE_BYTES = MAX_TOP_K * (
     len(_LANGUAGE_FIELD)
@@ -38,6 +81,13 @@ def published_language_bytes(labels: list[str]) -> int:
     return len(_LANGUAGE_FIELD) + len(canonical_json(labels)) - 1
 
 
+def card_presentation_bytes(value):
+    """Count the optional presentation object in compact turn JSON."""
+    if not value:
+        return 0
+    return len(b',"presentation":') + len(canonical_json(value)) - 1
+
+
 def bounded_text(value: Any, maximum: int) -> bool:
     if type(value) is not str or len(value) > maximum:
         return False
@@ -53,6 +103,252 @@ def bounded_text(value: Any, maximum: int) -> bool:
             for character in value
         )
     )
+
+
+def _valid_summary(value):
+    return (
+        type(value) is dict
+        and set(value) == {"source", "text"}
+        and type(value["source"]) is str
+        and value["source"] in SUMMARY_LABELS
+        and bool(value["text"])
+        and bounded_text(value["text"], MAX_SUMMARY_CHARS)
+    )
+
+
+def _valid_years(value):
+    return (
+        type(value) is list
+        and 1 <= len(value) <= MAX_FILENAME_YEARS
+        and all(type(year) is int and 1950 <= year <= 2099 for year in value)
+        and value == sorted(set(value))
+    )
+
+
+def _valid_missing_links(value):
+    return (
+        type(value) is list
+        and 1 <= len(value) <= MAX_MISSING_LINKS
+        and all(
+            name and bounded_text(name, MAX_MISSING_NAME_CHARS)
+            for name in value
+        )
+        and sum(map(len, value)) <= MAX_MISSING_NAMES_CHARS
+    )
+
+
+def _valid_duplicate_key(value):
+    return type(value) is str and re.fullmatch(r"[0-9a-f]{64}", value)
+
+
+_PRESENTATION_FIELDS = {
+    "summary": (_valid_summary, dict),
+    "filename_years": (_valid_years, list),
+    "missing_links": (_valid_missing_links, list),
+    "duplicate_key": (_valid_duplicate_key, str),
+}
+
+
+def validate_card_presentation(value):
+    """Check and copy the optional data carried by a result card."""
+    if type(value) is not dict or value.keys() - _PRESENTATION_FIELDS.keys():
+        raise ValueError("invalid card presentation")
+    copy = {}
+    for key, item in value.items():
+        validate, constructor = _PRESENTATION_FIELDS[key]
+        if not validate(item):
+            raise ValueError("invalid card presentation")
+        copy[key] = constructor(item)
+    if card_presentation_bytes(copy) > MAX_CARD_PRESENTATION_BYTES:
+        raise ValueError("card presentation exceeds its byte budget")
+    return copy
+
+
+def _display_text(value):
+    if not isinstance(value, str):
+        return ""
+    text = _LINK_OR_EMAIL.sub(" ", unicodedata.normalize("NFKC", value))
+    return " ".join(
+        "".join(
+            " " if unicodedata.category(char).startswith("C") else char
+            for char in text
+        ).split()
+    )
+
+
+def _comparison_text(value):
+    return "".join(
+        char
+        for char in unicodedata.normalize("NFKC", value).casefold()
+        if char.isalnum()
+    )
+
+
+def _independent_text(value, *labels, minimum=1):
+    text = _display_text(value)
+    key = _comparison_text(text)
+    if (
+        len(key) < minimum
+        or key in _BOILERPLATE
+        or any(key == _comparison_text(label) for label in labels)
+    ):
+        return ""
+    return text
+
+
+def _ellipsize(text, limit):
+    return text if len(text) <= limit else text[: limit - 3].rstrip() + "..."
+
+
+def _summary_candidates(document, metadata):
+    title = document["title"]
+    for field in ("remarks", "process_step"):
+        yield field, _independent_text(metadata.get(field), title)
+    for resource in metadata.get("resources", ()):
+        yield (
+            "resource_description",
+            _independent_text(
+                resource["description"], title, resource["name"], minimum=18
+            ),
+        )
+    contexts = document["resource_context"]
+    for entry in contexts:
+        yield "archived_extract", _display_text("、".join(entry["columns"]))
+    for entry in contexts:
+        yield "archived_extract", _display_text(entry["excerpt"])
+
+
+def derived_summary(document, metadata):
+    """Use the first independent text in the catalog fallback order."""
+    if _independent_text(document["notes"], document["title"]):
+        return None
+    return next(
+        (
+            {"source": source, "text": _ellipsize(text, MAX_SUMMARY_CHARS)}
+            for source, text in _summary_candidates(document, metadata)
+            if text
+        ),
+        None,
+    )
+
+
+def file_urls(resource):
+    """Read actual file URLs, excluding a generated resource landing page."""
+    return tuple(
+        url.strip()
+        for url in (resource.get("url"), *resource.get("alternate_urls", ()))
+        if isinstance(url, str) and url.strip()
+    )
+
+
+def _basename(url):
+    try:
+        path = urlsplit(url).path
+    except ValueError:
+        return ""
+    return unquote(path.rsplit("/", 1)[-1])
+
+
+def _filenames(resources, urls=()):
+    return [
+        unicodedata.normalize("NFKC", name)
+        for name in (
+            *(resource["name"] for resource in resources),
+            *(resource.get("file_name") for resource in resources),
+            *map(_basename, urls),
+        )
+        if isinstance(name, str) and name
+    ]
+
+
+def _filename_years(names, modified):
+    # The website uses this module's validators without a bundle reader.
+    from search.catalog.bundle import file_years, title_coverage
+
+    modified = modified or "2098"
+    years = set(file_years(names, modified))
+    for name in names:
+        if period := title_coverage(name, modified):
+            # A file name supplies only the years that it actually names.
+            years.update(int(period[end][:4]) for end in ("start", "end"))
+    return sorted(year for year in years if year <= 2099)
+
+
+def _edition_labels(values):
+    return sorted(
+        {
+            unicodedata.normalize("NFKC", str(value)).casefold().strip()
+            for value in values
+            if type(value) in (str, int) and str(value).strip()
+        }
+    )
+
+
+def _editions(document, metadata, resources, names):
+    title = unicodedata.normalize("NFKC", document["title"])
+    markers = (
+        match.group()
+        for text in (title, *names)
+        for match in _EDITION.finditer(text.casefold())
+    )
+    return _edition_labels(
+        (
+            *metadata.get("edition", ()),
+            *(item for row in resources for item in row.get("edition", ())),
+            *markers,
+        )
+    )
+
+
+def _duplicate_key(document, metadata, coverage, urls, names, years):
+    title = _comparison_text(document["title"])
+    publisher = _comparison_text(
+        document["organization_title"]
+        or document["organization_name"]
+        or document["organization_id"]
+    )
+    if not urls or not title or not publisher:
+        return None
+    editions = _editions(document, metadata, metadata["resources"], names)
+    identity = (
+        title,
+        publisher,
+        urls,
+        coverage["start"],
+        coverage["end"],
+        years,
+        editions,
+    )
+    return hashlib.sha256(canonical_json(identity)).hexdigest()
+
+
+def card_presentation(document, metadata, coverage):
+    """Project display evidence without changing published or ranked fields."""
+    resources = metadata["resources"]
+    urls = sorted(
+        {url for resource in resources for url in file_urls(resource)}
+    )
+    names = _filenames(resources, urls)
+    years = _filename_years(names, document["metadata_modified"])
+    missing = [resource for resource in resources if not file_urls(resource)]
+    # Keep one list entry per resource, including unnamed entries. Bound the
+    # list's text budget independently of a dataset's resource count.
+    name_limit = min(
+        MAX_MISSING_NAME_CHARS, MAX_MISSING_NAMES_CHARS // max(1, len(missing))
+    )
+    missing_links = [
+        _ellipsize(_display_text(row["name"]), name_limit) or "未命名資源"
+        for row in missing
+    ]
+    fields = {
+        "summary": derived_summary(document, metadata),
+        "filename_years": years if coverage["status"] == "absent" else [],
+        "missing_links": missing_links,
+        "duplicate_key": _duplicate_key(
+            document, metadata, coverage, urls, names, years
+        ),
+    }
+    return {key: item for key, item in fields.items() if item}
 
 
 def coverage_status(start: Any, end: Any) -> str:

@@ -45,6 +45,7 @@ from search.planning.predicates import (
 )
 from search.reranker.contract import RELEVANCE_FLOOR
 from .metadata import (
+    validate_card_presentation,
     MAX_CARD_LANGUAGES,
     validate_published_languages,
     validate_temporal_coverage,
@@ -376,6 +377,9 @@ class Card(StrictModel):
     resource_formats: list[str]
     metadata_modified: str
     temporal_coverage: TemporalCoverage
+    presentation: dict | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     language: list[CatalogLabel] = Field(
         default_factory=list,
         max_length=MAX_CARD_LANGUAGES,
@@ -393,6 +397,11 @@ class Card(StrictModel):
     condition_parts: dict[ConditionName, Literal["match", "unknown"]] = Field(
         default_factory=dict
     )
+
+    @field_validator("presentation", mode="before")
+    @classmethod
+    def valid_presentation(cls, value):
+        return validate_card_presentation(value) if value is not None else None
 
     @field_validator("language")
     @classmethod

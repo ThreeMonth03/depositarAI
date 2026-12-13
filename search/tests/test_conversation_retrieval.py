@@ -598,7 +598,22 @@ class ColleagueSearchTests(unittest.TestCase):
             {"id": IDS[3], "format": "CSV", "name": "shore_v20260230"},
         ]
         versions = dated_versions(dataset["url"], resources)
-        with patch("search.api.conversation.engine.sealed_bundle") as bundle:
+        with (
+            patch("search.api.conversation.engine.sealed_bundle") as bundle,
+            patch(
+                "search.api.conversation.catalog_answers.catalog_display_metadata",
+                return_value={
+                    IDS[0]: {
+                        "resources": [
+                            {
+                                **resources[0],
+                                "url": "https://example.test/shore.csv",
+                            }
+                        ]
+                    }
+                },
+            ) as display,
+        ):
             bundle.return_value.condition_metadata = {
                 IDS[0]: {"dated_versions": versions}
             }
@@ -609,6 +624,11 @@ class ColleagueSearchTests(unittest.TestCase):
                 first["version_resource"]["url"],
             )
             self.assertFalse(first["search"]["cards"][0]["resource_context"])
+            display.return_value[IDS[0]]["resources"] = resources
+            missing = self.turn("沿岸植物清冊的最新版想拿 CSV 檔")
+            self.assertNotIn("version_resource", missing)
+            self.assertIn("shore_v20260108", missing["followup_notice"])
+            self.assertIn("此目錄未提供檔案連結", missing["followup_notice"])
             self.score([4, 3, -14])
             ambiguous = self.turn("沿岸植物清冊的最新版想拿 CSV 檔")
             self.assertNotIn("version_resource", ambiguous)
@@ -1686,6 +1706,7 @@ class ConversationRetrievalOverlapTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(pipeline, "_overlap_slot", slot, create=True),
             patch.object(index, "sealed_bundle", return_value=bundle),
+            patch.object(index, "catalog_display_metadata", return_value={}),
             patch.object(index, "IndexClient", side_effect=client),
             patch("search.api.conversation.engine.time", fake_time),
             patch("search.api.retrieval.engine.time", fake_time),

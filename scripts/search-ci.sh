@@ -107,6 +107,7 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   search.tests.test_temporal_spatial \
   search.tests.test_index_filters \
   search.tests.test_index \
+  search.tests.test_catalog_presentation \
   search.tests.test_time_context \
   search.tests.test_reranker_service \
   tests.test_prepare_search_models \

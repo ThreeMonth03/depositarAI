@@ -39,7 +39,11 @@ from search.api.conversation.contract import (
 from search.api.conversation.engine import ConversationEngine
 from search.api.retrieval import index as retrieval_index
 from search.api.shared.admission import Busy, FairQueue, ScoreSession
-from search.api.retrieval.metadata import MAX_TURN_LANGUAGE_BYTES
+from search.api.retrieval.metadata import (
+    MAX_TURN_LANGUAGE_BYTES,
+    MAX_TURN_PRESENTATION_BYTES,
+    card_presentation_bytes,
+)
 from search.api.shared.backend import MAX_WORKER_BYTES, LocalBackend
 from search.api.shared.config import Settings
 from search.planning.contract import checked_query
@@ -462,6 +466,7 @@ class WebHTTPTests(unittest.TestCase):
                     "name": "Shore maps v2025-12",
                     "format": "CSV",
                     "description": "Maps of coastal test stations.",
+                    "url": "https://example.test/shore-maps.csv",
                     "size": 590,
                     "created": "2025-12-04",
                     "last_modified": "2025-12-06",
@@ -482,8 +487,10 @@ class WebHTTPTests(unittest.TestCase):
                 return_value=bundle,
             ),
             patch(
-                "search.api.conversation.catalog_answers.catalog_resources",
-                return_value=corpus,
+                "search.api.conversation.catalog_answers.catalog_display_metadata",
+                return_value={
+                    key: {"resources": value} for key, value in corpus.items()
+                },
             ),
         ):
             first = self.turn(query="河岸植物清冊")
@@ -4087,6 +4094,12 @@ class TransportTests(unittest.TestCase):
             for key, row in documents.items()
         ]
         branches = {name: documents for name in ("lexical", "vector")}
+        display = {
+            key: {
+                "resources": [{"name": "無連結來源", "description": ""}] * 256
+            }
+            for key in documents
+        }
         envelopes = []
 
         class Worker(LocalBackend):
@@ -4104,6 +4117,11 @@ class TransportTests(unittest.TestCase):
         with (
             patch.object(
                 retrieval_index, "sealed_bundle", return_value=bundle
+            ),
+            patch.object(
+                retrieval_index,
+                "catalog_display_metadata",
+                return_value=display,
             ),
             patch.object(
                 retrieval_index,
@@ -4136,7 +4154,12 @@ class TransportTests(unittest.TestCase):
         self.assertGreater(len(response.content), MAX_TURN_RESPONSE_BYTES)
         self.assertLessEqual(
             len(response.content),
-            MAX_TURN_RESPONSE_BYTES + MAX_TURN_LANGUAGE_BYTES,
+            MAX_TURN_RESPONSE_BYTES
+            + MAX_TURN_LANGUAGE_BYTES
+            + sum(
+                card_presentation_bytes(row["presentation"])
+                for row in envelope["results"]
+            ),
         )
         result = self.browser_budget_response(fixture, response)
         self.assertEqual("ok", result["status"])
@@ -4151,6 +4174,13 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(
             [metadata[key]["language"] for key in documents],
             [card["language"] for card in result["search"]["cards"]],
+        )
+        self.assertEqual(
+            [["無連結來源"] * 256] * 20,
+            [
+                card["presentation"]["missing_links"]
+                for card in result["search"]["cards"]
+            ],
         )
 
     def browser_budget_response(self, fixture, response):
@@ -4178,7 +4208,9 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(200, reply.status_code, reply.text[:500])
         self.assertLessEqual(
             len(reply.content),
-            MAX_TURN_RESPONSE_BYTES + MAX_TURN_LANGUAGE_BYTES,
+            MAX_TURN_RESPONSE_BYTES
+            + MAX_TURN_LANGUAGE_BYTES
+            + MAX_TURN_PRESENTATION_BYTES,
         )
         return reply.json()["result"]
 
