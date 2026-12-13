@@ -23,7 +23,14 @@ class GatewayScriptTests(unittest.TestCase):
         self.contract.setUp()
         self.contract.token, self.contract.replacement = "T" * 43, "R" * 43
 
-    def verify(self, responses=None, *, transport=None, clock=lambda: 1.0):
+    def verify(
+        self,
+        responses=None,
+        *,
+        transport=None,
+        clock=lambda: 1.0,
+        has_interaction=True,
+    ):
         fixture = (
             private.ScriptFixture(
                 self.contract.responses(include_assets=True)
@@ -36,6 +43,10 @@ class GatewayScriptTests(unittest.TestCase):
         errors = io.StringIO()
         with (
             mock.patch.object(probe.time, "monotonic", side_effect=clock),
+            mock.patch(
+                "importlib.util.find_spec",
+                return_value=True if has_interaction else None,
+            ),
             redirect_stderr(errors),
         ):
             report = private.execute(
@@ -55,6 +66,14 @@ class GatewayScriptTests(unittest.TestCase):
             report, private.REVISION, private.BUNDLE, private.MANIFEST
         )
         return report, fixture
+
+    def test_pre_feedback_image_uses_its_original_turn_contract(self):
+        responses = self.contract.responses(include_assets=True)
+        for path, status, value in responses:
+            if path == "/api/turn" and status == 200:
+                del value["interaction"]
+        report, _ = self.verify(responses, has_interaction=False)
+        self.assertEqual(report["code"], "ready")
 
     def test_refinement_and_reset_use_fixed_gateway_without_ops_import(
         self,

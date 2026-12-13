@@ -16,6 +16,7 @@ import subprocess
 from search.planning.contract import checked_query
 from search.serialization import strict_json
 from search.operations.shared.bounded_process import MAX_INPUT_BYTES
+from search.operations.deployment.turn_contract import INTERACTION_CHECK_SCRIPT
 from ..runtime_docker import InferenceError
 
 
@@ -114,8 +115,9 @@ print(json.dumps(report, sort_keys=True, allow_nan=False), flush=True)
 
 
 _QUERY_SCRIPT = (
-    r"""
+    INTERACTION_CHECK_SCRIPT + r"""
 import http.client
+from importlib.util import find_spec
 import json
 import os
 import re
@@ -246,12 +248,20 @@ try:
     value = request("POST", "/api/turn", token=token,
                     payload={"query": text, "version": 0, "top_k": """
     r"""5, "timezone": "Asia/Taipei"})
-    if (not response_fields(value, {"version", "result", "context_used"})
+    fields = {"version", "result", "context_used"}
+    # A shared BFF image can predate feedback.
+    if find_spec("search.web.interactions") is not None:
+        fields.add("interaction")
+    if (not response_fields(value, fields)
         or type(value["version"]) is not int or value["version"] != 1
         or type(value["result"]) is not dict or """
     r"""type(value["context_used"]) is not dict):
         raise ProbeError("shared_backend_query_failed")
     result, context = value["result"], value["context_used"]
+    if "interaction" in fields and not interaction_matches_result(
+        value["interaction"], result
+    ):
+        raise ProbeError("shared_backend_query_failed")
     if (result.get("revision") != revision
         or (result.get("search") is not None
             and (type(result["search"]) is not dict or """

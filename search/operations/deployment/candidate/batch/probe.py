@@ -16,6 +16,9 @@ import socket
 import threading
 import time
 
+from search.operations.deployment.turn_contract import (
+    interaction_matches_result,
+)
 from search.operations.shared.bounded_http import AbortableConnection
 from search.planning.clock import normalize_context
 from search.planning.contract import checked_query
@@ -254,10 +257,14 @@ def _cleared(value, has_trace, *, failed):
     )
 
 
-def _turn(value, version, revision, manifest, token, has_trace):
+def _turn(
+    value, version, revision, manifest, token, has_trace, has_interaction
+):
     fields = {"version", "result", "context_used"}
     if has_trace:
         fields.add("trace")
+    if has_interaction:
+        fields.add("interaction")
     _require(
         set(value) == fields
         and type(value["version"]) is int
@@ -301,6 +308,11 @@ def _turn(value, version, revision, manifest, token, has_trace):
             and search.get("context_used") == value["context_used"],
             "response_invalid",
         )
+    _require(
+        not has_interaction
+        or interaction_matches_result(value["interaction"], result),
+        "response_invalid",
+    )
     # A malformed reviewed service must not turn a session secret into
     # metadata.
     encoded = json.dumps(
@@ -366,6 +378,7 @@ def _capture_turn(
     manifest_sha256,
     token,
     has_trace,
+    has_interaction,
     checkpoint,
     work_end,
     started,
@@ -401,7 +414,17 @@ def _capture_turn(
             turn["request_seconds"] = round(
                 max(0.0, time.monotonic() - requested), 3
             )
-        _turn(value, version + 1, revision, manifest_sha256, token, has_trace)
+        _turn(
+            value,
+            version + 1,
+            revision,
+            manifest_sha256,
+            token,
+            has_trace,
+            has_interaction,
+        )
+        # Feedback proofs are scoped to this session and serve no evaluation.
+        value.pop("interaction", None)
         turn.update(status="ok", response=value)
     except _Failure as error:
         turn["error"] = str(error)
@@ -423,6 +446,7 @@ def conversation(
     manifest_sha256,
     *,
     bff_app_sha256,
+    has_interaction,
     checkpoint=None,
     deadline=None,
 ):
@@ -431,6 +455,7 @@ def conversation(
 
     ``endpoint`` is a previously authenticated RFC1918 IPv4, never a URL.
     ``bff_app_sha256`` comes from the web image's verified source plan.
+    ``has_interaction`` identifies feedback support in the same plan.
     ``checkpoint()`` runs before every turn and must enforce its own IO budget;
     its time counts toward this case and the turn's wall_seconds.
     request_seconds measures only the turn HTTP request, not the checkpoint or
@@ -448,7 +473,9 @@ def conversation(
     case_end = None
     try:
         _require(
-            type(bff_app_sha256) is str and HEX64.fullmatch(bff_app_sha256),
+            type(bff_app_sha256) is str
+            and HEX64.fullmatch(bff_app_sha256)
+            and type(has_interaction) is bool,
             "input_invalid",
         )
         has_trace = bff_app_sha256 != LEGACY_BFF_APP_SHA256
@@ -493,6 +520,7 @@ def conversation(
                 manifest_sha256=manifest_sha256,
                 token=token,
                 has_trace=has_trace,
+                has_interaction=has_interaction,
                 checkpoint=checkpoint,
                 work_end=work_end,
                 started=started,

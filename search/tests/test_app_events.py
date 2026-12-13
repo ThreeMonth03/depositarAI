@@ -259,7 +259,9 @@ class EventHTTPTests(unittest.TestCase):
                 headers=headers,
             )
 
-        self.assertEqual(send("result_click", card).status_code, 204)
+        click = send("result_click", card)
+        self.assertEqual(click.status_code, 204)
+        self.assertEqual(click.content, b"")
         self.assertEqual(send("not_relevant", card).status_code, 204)
         self.assertEqual(
             send("result_click", {**card, "rank": 2}).status_code, 422

@@ -140,7 +140,9 @@ class BatchTests(unittest.TestCase):
             docker=SimpleNamespace(deadline=time.monotonic() + 1800),
             candidate_endpoint="172.20.0.4",
             candidate=SimpleNamespace(
-                image_binding=SimpleNamespace(web_app_sha256="c" * 64)
+                image_binding=SimpleNamespace(
+                    web_app_sha256="c" * 64, web_has_interaction=True
+                )
             ),
             attach_record=lambda _record: None,
         )
@@ -243,11 +245,13 @@ class BatchTests(unittest.TestCase):
         manifest,
         *,
         bff_app_sha256,
+        has_interaction,
         checkpoint,
         deadline,
     ):
         self.probe_calls += 1
         self.assertEqual(bff_app_sha256, "c" * 64)
+        self.assertIs(has_interaction, True)
         self.assertEqual(revision, REVISION)
         self.assertEqual(
             manifest, self.session.query_context["plan"]["manifest_sha256"]

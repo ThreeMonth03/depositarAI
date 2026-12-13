@@ -68,6 +68,13 @@ class _ImageBinding:
             "search/web/app.py"
         ]["sha256"]
 
+    @property
+    def web_has_interaction(self):
+        return (
+            "search/web/interactions.py"
+            in self._plan["services"]["web"]["source_map"]
+        )
+
     def _identity(self):
         return {
             "source": self._source,

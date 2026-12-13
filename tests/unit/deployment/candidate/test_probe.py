@@ -115,7 +115,7 @@ class FakeHTTP:
         return Connection()
 
 
-def run_script(script, payload, http, *, timers=None):
+def run_script(script, payload, http, *, timers=None, has_interaction=False):
     output = io.StringIO()
     raw = payload if type(payload) is bytes else json.dumps(payload).encode()
     input_stream = io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8")
@@ -130,6 +130,10 @@ def run_script(script, payload, http, *, timers=None):
             http_client, "HTTPConnection", side_effect=http.connection
         ),
         patch("threading.Timer", side_effect=timer),
+        patch(
+            "importlib.util.find_spec",
+            return_value=True if has_interaction else None,
+        ),
         patch.object(sys, "argv", ["namespace-probe"]),
         patch("sys.stdin", input_stream),
         patch("sys.stdout", output),
@@ -251,14 +255,47 @@ class ResidencyScriptTests(unittest.TestCase):
 
 
 class QueryScriptTests(unittest.TestCase):
-    def run_query(self, responses):
+    def run_query(self, responses, **options):
         http = FakeHTTP(responses)
         result, output = run_script(
             probe._QUERY_SCRIPT,
             {"revision": REVISION, "query": "找 CSV 資料"},
             http,
+            **options,
         )
         return result, output, http
+
+    def test_feedback_image_checks_proofs_and_keeps_them_out_of_output(self):
+        turn = {"version": 1, "result": RESULT, "context_used": CONTEXT}
+        proofs = {"answer": "a" * 32, "cards": ["b" * 32]}
+        cases = (
+            (
+                {"interaction": proofs},
+                {"result": RESULT, "context_used": CONTEXT},
+            ),
+            ({}, {"error": "shared_backend_query_failed"}),
+            (
+                {"interaction": {**proofs, "cards": []}},
+                {"error": "shared_backend_query_failed"},
+            ),
+            (
+                {"interaction": proofs, "unexpected": True},
+                {"error": "shared_backend_query_failed"},
+            ),
+        )
+        for fields, expected in cases:
+            with self.subTest(fields=fields):
+                result, output, http = self.run_query(
+                    [
+                        (200, session()),
+                        (200, {**turn, **fields}),
+                        (200, {"status": "cleared"}),
+                    ],
+                    has_interaction=True,
+                )
+                self.assertEqual(result, expected)
+                self.assertNotIn(proofs["answer"], output)
+                self.assertEqual(http.calls[-1][3], "DELETE")
 
     def test_invalid_stdin_never_creates_a_session_or_echoes_input(self):
         for raw in (

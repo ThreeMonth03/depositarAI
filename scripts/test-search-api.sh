@@ -17,7 +17,8 @@ done
 docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /source \
   --mount "type=bind,src=$project_dir,dst=/source,readonly" \
   depositar-search-api:ci python -m unittest -v --durations 25 \
-    tests.unit.deployment.test_python_unused_gate
+    tests.unit.deployment.test_python_unused_gate \
+    tests.unit.deployment.release.test_browser_contract
 docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /source \
   --mount "type=bind,src=$project_dir,dst=/source,readonly" \
   depositar-search-api:ci bash scripts/ci/python-unused.sh

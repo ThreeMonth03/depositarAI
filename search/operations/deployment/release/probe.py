@@ -17,6 +17,7 @@ import time
 
 from search.operations.shared import release_diagnostics as diagnostics
 from search.operations.deployment.runtime_docker import InferenceError
+from search.operations.deployment.turn_contract import INTERACTION_CHECK_SCRIPT
 from search.operations.shared import phase_timer
 
 from search.model_policy import (
@@ -422,7 +423,7 @@ def check_assets():
 )
 
 _WEB_ACCEPTANCE_SCRIPT = (
-    r"""
+    INTERACTION_CHECK_SCRIPT + r"""
 import re
 from urllib.parse import urlsplit
 from search.api.conversation.contract import (
@@ -503,6 +504,9 @@ def turn(token, query, version, filtered):
     # turn budget; the accepted turn must still be ranked.
     tick = time.monotonic()
     busy_until, retries = tick + BUSY_SECONDS, CAPACITY_RETRIES
+    fields = {"version", "result", "context_used", "trace"}
+    if REQUIRE_INTERACTION:
+        fields.add("interaction")
     while True:
         observations.pop("rerank_fallback", None)
         value = request(
@@ -512,14 +516,17 @@ def turn(token, query, version, filtered):
             timeout=130, busy=True,
         )
         if (
-            type(value) is not dict or set(value) != {"version", """
-    r""""result", "context_used", "trace"}
+            type(value) is not dict or set(value) != fields
             or not no_capture(value["trace"])
             or type(value["version"]) is not int or value["version"] != """
     r"""version + 1
         ):
             raise ValueError("turn")
         result = BrowserTurnResponse.model_validate(value["result"])
+        if REQUIRE_INTERACTION and not interaction_matches_result(
+            value["interaction"], value["result"],
+        ):
+            raise ValueError("turn")
         search = getattr(result, "search", None)
         if search is not None and search.rerank_status == "fallback":
             observations["rerank_fallback"] = next(
@@ -700,6 +707,7 @@ except ImportError:
     # Rollback targets can predate the private BFF route.
     OPERATOR_PREFIX = ""
 WEB_PROBE_PREFIX = OPERATOR_PREFIX
+REQUIRE_INTERACTION = True
 DEADLINE = started + 280
 ORIGIN = "http://127.0.0.1:18083"
 

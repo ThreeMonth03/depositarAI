@@ -608,10 +608,10 @@ class ScriptFixture:
         return HTTPResponse(status, (), raw, request.url)
 
 
-def execute(script, fixture, *, modules=None):
+def execute(script, fixture, *, modules=None, manifest=MANIFEST):
     output = io.StringIO()
     with (
-        mock.patch.object(sys, "argv", ["probe", REVISION, BUNDLE, MANIFEST]),
+        mock.patch.object(sys, "argv", ["probe", REVISION, BUNDLE, manifest]),
         mock.patch(
             "search.transport.http.UrllibTransport", return_value=fixture
         ),
@@ -1077,27 +1077,9 @@ class WebControlFlowTests(unittest.TestCase):
             )
         return checks + [
             ("/api/session", 200, {**session, "token": self.token}),
-            (
-                "/api/turn",
-                200,
-                {
-                    "version": 1,
-                    "result": {},
-                    "context_used": {},
-                    "trace": TRACE_OFF,
-                },
-            ),
+            self.turn_reply(1),
             ("/api/overview", 200, overview_body([1])),
-            (
-                "/api/turn",
-                200,
-                {
-                    "version": 2,
-                    "result": {},
-                    "context_used": {},
-                    "trace": TRACE_OFF,
-                },
-            ),
+            self.turn_reply(2),
             ("/api/session", 200, CLEARED),
             ("/api/turn", 410, {"error": {"code": "session_expired"}}),
             ("/api/session", 200, {**session, "token": self.replacement}),
@@ -1178,6 +1160,7 @@ class WebControlFlowTests(unittest.TestCase):
                 "result": {},
                 "context_used": {},
                 "trace": TRACE_OFF,
+                "interaction": {"answer": "a" * 32, "cards": []},
             },
         )
 

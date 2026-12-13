@@ -172,6 +172,7 @@ class FakeHTTP:
                 bff_app_sha256=options.pop(
                     "bff_app_sha256", probe.LEGACY_BFF_APP_SHA256
                 ),
+                has_interaction=options.pop("has_interaction", False),
                 **options,
             )
         assert output.getvalue() == "" and errors.getvalue() == ""
@@ -553,6 +554,37 @@ class ConversationTests(unittest.TestCase):
         self.assertEqual(report["turns"][0]["response"], turn)
         self.assertEqual(json.loads(http.calls[0]["body"]), {})
 
+    def test_feedback_bff_checks_proofs_and_omits_them_from_capture(self):
+        turn = {**response(), "trace": TRACE_OFF}
+        proofs = {"answer": "a" * 32, "cards": ["b" * 32]}
+        for fields, status in (
+            ({"interaction": proofs}, "complete"),
+            ({}, "failed"),
+            ({"interaction": {**proofs, "cards": [True]}}, "failed"),
+            ({"interaction": proofs, "unexpected": True}, "failed"),
+        ):
+            with self.subTest(fields=fields):
+                http = FakeHTTP(
+                    [
+                        (200, {**session(), "trace": TRACE_OFF}),
+                        (200, {**turn, **fields}),
+                        (200, {"status": "cleared", "trace": TRACE_OFF}),
+                    ]
+                )
+                report = http.run(
+                    ["問題"],
+                    bff_app_sha256=CURRENT_BFF,
+                    has_interaction=True,
+                )
+                self.assertEqual(report["status"], status)
+                self.assertTrue(report["session_reset"])
+                if status == "complete":
+                    self.assertEqual(report["turns"][0]["response"], turn)
+                else:
+                    self.assertEqual(
+                        report["error"], "shared_batch_response_invalid"
+                    )
+
     def test_enabled_session_trace_is_reset_before_any_turn(self):
         http = FakeHTTP(
             [
@@ -913,6 +945,7 @@ class ConversationTests(unittest.TestCase):
                         REVISION,
                         MANIFEST,
                         bff_app_sha256=CURRENT_BFF,
+                        has_interaction=False,
                         deadline=time.monotonic() + 5.5,
                     )
             finally:
