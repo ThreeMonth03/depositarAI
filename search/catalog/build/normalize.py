@@ -927,6 +927,22 @@ def _display_formats(resources, enrichment):
     )
 
 
+_PLACEHOLDER_TAGS = frozenset(
+    {"data", "dataset", "n/a", "none", "null", "unknown", "資料", "未分類"}
+)
+_SHORT_NUMERIC_TAG = re.compile(r"[0-9]{1,3}")
+
+
+def search_tags(tags):
+    """Keep searchable tags without changing publisher metadata."""
+    return [
+        tag
+        for tag in tags
+        if tag.casefold() not in _PLACEHOLDER_TAGS
+        and not _SHORT_NUMERIC_TAG.fullmatch(tag)
+    ]
+
+
 def fess_document(
     corpus: Mapping[str, Any],
     counters: MutableMapping[str, Any],
@@ -943,7 +959,7 @@ def fess_document(
         organization["title"],
         organization["name"],
         corpus["license_title"],
-        " ".join(corpus["tags"]),
+        " ".join(search_tags(corpus["tags"])),
         " ".join(corpus["keywords"]),
         " ".join(corpus["language"]),
         " ".join(corpus["data_type"]),

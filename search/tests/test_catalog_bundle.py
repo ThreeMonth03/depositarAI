@@ -740,6 +740,23 @@ class CatalogBundleTests(unittest.TestCase):
             0,
         )
 
+    def test_placeholder_tags_are_removed_only_from_search_text(self):
+        package = _dataset()
+        package["tags"] = ["DATA", "82", "2022", "rain", "PM2.5", "資料"]
+        _, _, corpus = normalize.normalize_package(package, {})
+        document = normalize.fess_document(corpus, {})
+        self.assertEqual(
+            {"DATA", "82", "2022", "rain", "PM2.5", "資料"},
+            set(document["tags"]),
+        )
+        self.assertEqual(set(corpus["tags"]), set(document["tags"]))
+        for key in ("content", "important_content"):
+            text = document[key].split()
+            self.assertIn("2022", text)
+            self.assertIn("PM2.5", text)
+            for placeholder in ("DATA", "82", "資料"):
+                self.assertNotIn(placeholder, text)
+
     def test_suppressed_html_cannot_be_reopened_by_a_mismatched_close_tag(
         self,
     ):
