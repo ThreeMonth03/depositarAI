@@ -1,3 +1,4 @@
+// Exercise the web-nginx image scope in CI.
 import {
   Fragment,
   lazy,
