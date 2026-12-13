@@ -241,8 +241,8 @@ RECIPES = {
     },
     "reranker": {
         "dockerfile": "deploy/docker/reranker/Dockerfile",
-        "dockerfile_sha256": "695e82d1f8d3c1afb834c4e870046bd2"
-        "d3f6790f7f8df148c31e9b6fb7c155fe",
+        "dockerfile_sha256": "a66b3b5db09779f8b2aae355fcb33091"
+        "0555cb577b691d05c492ef6aedd5a8f7",
         "dockerignore_sha256": "e4df1b2f5daa54a9afffe57c615a7870"
         "4701a3312d6dc4cc3ea3642a9212fda4",
         "bases": (RERANKER_BASE,),
