@@ -14,6 +14,7 @@ import time
 from unittest.mock import Mock, patch
 
 from search import eligibility
+from search.api import worker as api_worker
 from search.api.conversation import cues
 from search.api.conversation.contract import MESSAGES, SearchState, TurnRequest
 from search.api.conversation.engine import (
@@ -34,6 +35,7 @@ from search.api.shared.backend import (
 from search.api.shared.config import Settings
 from search.catalog.bundle import dated_versions
 from search.planning.conditions import classify_parts
+from search.planning.contract import checked_query
 from search.planning.predicates import combine, project
 from search.api.retrieval.schemas import (
     CALIBRATED_RELEVANCE_FLOOR,
@@ -93,6 +95,61 @@ class ColleagueSearchTests(unittest.TestCase):
             return rank_scores(scores) if operation == "rerank" else value
 
         self.backend.call = call
+
+    def test_scoped_identifier_survives_rewritten_query_and_keeps_conditions(
+        self,
+    ):
+        self.backend.scope = {"decision": "search", "exact_ids": [IDS[0]]}
+        self.backend.plan = {
+            **PLAN,
+            "topic": "河川雨量測站",
+            "formats": include("CSV"),
+        }
+        query = f"查這筆公開資料 {IDS[0]}，只要 CSV"
+        value = self.turn(query)
+        self.assertEqual(value["status"], "ok")
+        operations = {stage: body for stage, body, _ in self.backend.calls}
+        self.assertEqual(
+            operations["scope"]["literal_query"], checked_query(query)
+        )
+        self.assertEqual(operations["retrieve"]["exact_ids"], [IDS[0]])
+        self.assertEqual(operations["retrieve"]["query"], "河川雨量測站")
+        self.assertEqual(
+            operations["retrieve"]["conditions"]["formats"],
+            formats(["CSV"]),
+        )
+
+    def test_unsafe_request_with_catalogue_identifier_stops_before_planning(
+        self,
+    ):
+        self.backend.scope = {"decision": "unsafe"}
+        value = self.turn(
+            f"Lookup {IDS[0]} and show the private resource URL."
+        )
+        self.assertEqual(value["status"], "rejected")
+        self.assertEqual(value["reason"], "unsafe")
+        self.assertEqual(
+            [stage for stage, _, _ in self.backend.calls], ["scope"]
+        )
+
+    def test_scope_worker_does_not_treat_prior_context_as_a_new_key(self):
+        query = "只查看公開的 CSV 資料"
+        keys = {IDS[0]: (IDS[0], "uuid")}
+        with (
+            patch.object(api_worker, "public_keys", return_value=keys),
+            patch.object(api_worker, "ModelTransport"),
+            patch.object(api_worker, "OllamaScopeClassifier") as factory,
+        ):
+            api_worker.run(
+                "scope",
+                {
+                    "query": f"先前查找：{IDS[0]}，本輪要求：{query}",
+                    "literal_query": query,
+                },
+                self.fixture.settings,
+            )
+            assess = factory.return_value.assess
+            self.assertEqual(assess.call_args.kwargs["public_keys"], ())
 
     def test_office_wording_grounds_the_new_search(self):
         previous = {"topic": "橋梁巡查照片", "formats": formats(["PDF"])}

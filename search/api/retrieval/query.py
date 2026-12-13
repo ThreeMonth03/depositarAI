@@ -121,6 +121,51 @@ def withdrawn_filter(urls):
     return {"terms": {"url": sorted(set(urls))}}
 
 
+def _ranked_query(branch, literal, vector, filt, exact_urls):
+    if branch == "exact":
+        ranked = {"terms": {"url": list(exact_urls)}}
+    elif branch == "lexical":
+        ranked = {
+            "multi_match": {
+                "query": literal,
+                "fields": ["title^2", "content", "important_content^2"],
+                "type": "best_fields",
+                "operator": "or",
+            }
+        }
+    elif branch == "vector":
+        if (
+            not isinstance(vector, list)
+            or len(vector) != DIMENSIONS
+            or any(
+                type(v) not in (int, float) or not math.isfinite(v)
+                for v in vector
+            )
+            or not any(vector)
+        ):
+            raise ValueError(
+                "expected finite nonzero Granite 768D query vector"
+            )
+        ranked = {
+            "nested": {
+                "path": VECTOR_PATH,
+                "score_mode": "max",
+                "query": {
+                    "knn": {
+                        VECTOR_FIELD: {
+                            "vector": list(vector),
+                            "k": 100,
+                            "filter": deepcopy(filt),
+                        }
+                    }
+                },
+            }
+        }
+    else:
+        raise ValueError("unsupported retrieval branch")
+    return ranked
+
+
 def retrieval_query(
     query,
     conditions,
@@ -135,6 +180,7 @@ def retrieval_query(
     area_filter=None,
     in_area_only=False,
     unknown_area_only=False,
+    exact_urls=(),
 ):
     """Both lexical and nested ANN paths enforce the SAME bounded filter.
 
@@ -188,45 +234,7 @@ def retrieval_query(
         filt["bool"]["must_not"] = [
             {"ids": {"values": sorted(set(withdrawn_ids))}}
         ]
-    if branch == "lexical":
-        ranked = {
-            "multi_match": {
-                "query": literal,
-                "fields": ["title^2", "content", "important_content^2"],
-                "type": "best_fields",
-                "operator": "or",
-            }
-        }
-    elif branch == "vector":
-        if (
-            not isinstance(vector, list)
-            or len(vector) != DIMENSIONS
-            or any(
-                type(v) not in (int, float) or not math.isfinite(v)
-                for v in vector
-            )
-            or not any(vector)
-        ):
-            raise ValueError(
-                "expected finite nonzero Granite 768D query vector"
-            )
-        ranked = {
-            "nested": {
-                "path": VECTOR_PATH,
-                "score_mode": "max",
-                "query": {
-                    "knn": {
-                        VECTOR_FIELD: {
-                            "vector": list(vector),
-                            "k": 100,
-                            "filter": deepcopy(filt),
-                        }
-                    }
-                },
-            }
-        }
-    else:
-        raise ValueError("unsupported retrieval branch")
+    ranked = _ranked_query(branch, literal, vector, filt, exact_urls)
     return {
         "size": top_k,
         "timeout": "10s",

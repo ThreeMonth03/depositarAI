@@ -17,7 +17,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from search.api.shared.catalog import catalog_languages
+from search.api.shared.catalog import catalog_languages, clear, public_keys
+from search.api.shared.config import Settings
 from search.catalog import regions, spatial
 from search.catalog.build import (
     builder,
@@ -34,6 +35,7 @@ from search.catalog.bundle import (
     title_coverage,
 )
 from search.catalog.errors import BundleError
+from search.api.shared.identifiers import verified_public_keys
 from search.planning import index_filters
 from search.planning.predicates import project
 
@@ -796,6 +798,53 @@ class CatalogBundleTests(unittest.TestCase):
             metadata["temporal"]["start"] = "2099"
         with self.assertRaises(TypeError):
             bundle.condition_metadata[UUID_1] = {}
+
+    def test_public_keys_are_bounded_and_unique_across_the_verified_bundle(
+        self,
+    ):
+        first = {
+            **_dataset(UUID_1, "raingauge-east"),
+            "url": "https://doi.org/10.5555/east-gauges",
+            "ark": "ark:37281/shared",
+        }
+        second = {
+            **_dataset(UUID_2, "2025"),
+            "ark": "ark:37281/shared",
+            "doi": "10.5555/another-gauge(2)",
+        }
+        source = self.write_jsonl([first, second])
+        receipt = builder.build_bundle(source, self.output)
+        path = Path(receipt["bundle_path"])
+        digest = hashlib.sha256(
+            (path / "bundle-manifest.json").read_bytes()
+        ).hexdigest()
+        self.addCleanup(clear)
+        keys = public_keys(Settings("a" * 40, digest, path, path / "unused"))
+        cases = (
+            (f"請核對{UUID_1}的公開欄位", (), (UUID_1,)),
+            ("Look up raingauge-east.", (), (UUID_1,)),
+            ("目錄 slug＝raingauge-east。", (), (UUID_1,)),
+            ("DOI 10.5555/east-gauges 的資料集是什麼？", (), (UUID_1,)),
+            ("Find doi:10.5555/ANOTHER-gauge(2)", (), (UUID_2,)),
+            ("Look up the catalog link /dataset/2025.", (), (UUID_2,)),
+            ("Find monitoring files from 2025.", (), ()),
+            ("Find archive-raingauge-east.csv in the inventory.", (), ()),
+            ("Find the code caféraingauge-east.", (), ()),
+            ("Find the code raingauge-easté.", (), ()),
+            ("查raingauge-eas這筆公開記錄", (), ()),
+            (f"Find a record containing only {UUID_1[:-1]}", (), ()),
+            ("Look up 10.5555/east-gauges-appendix.", (), ()),
+            ("Look up 10.5555/east-gauges(2).", (), ()),
+            ("Locate the record for ark:37281/shared", (), ()),
+            ("Locate ark:37281/shared", (UUID_2,), ()),
+            ("查raingauge-east的公開記錄", (UUID_1,), ()),
+        )
+        for query, withdrawn, expected in cases:
+            with self.subTest(query=query):
+                actual = verified_public_keys(keys, query, withdrawn)
+                self.assertEqual(
+                    tuple(key.dataset_id for key in actual), expected
+                )
 
     def test_overview_reads_languages_from_the_manifest_bound_corpus(self):
         source = self.write_jsonl([_dataset()])

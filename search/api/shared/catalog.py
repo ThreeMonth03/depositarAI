@@ -17,10 +17,12 @@ from search.catalog.bundle import (
     _read_manifest,
     _secure_gzip_lines,
 )
+from search.api.shared.identifiers import public_key_index
 from search.serialization import strict_json
 
 _bundle_lock = threading.Lock()
 _withdrawal_lock = threading.Lock()
+_public_key_lock = threading.Lock()
 _cached = {}
 _readers = {}
 
@@ -145,6 +147,21 @@ def catalog_display_metadata(path, manifest_sha256):
     )
 
 
+@lru_cache(maxsize=1)
+def _public_keys(settings):
+    bundle = sealed_bundle(settings)
+    rows = _verified_rows(
+        settings.bundle_path, bundle.manifest_sha256, "source.jsonl.gz"
+    )
+    return public_key_index(bundle.documents, rows)
+
+
+def public_keys(settings):
+    """Index verified catalog identifiers once per release binding."""
+    with _public_key_lock:
+        return _public_keys(settings)
+
+
 def withdrawals(settings):
     """Return the current withdrawal list for this process's binding.
 
@@ -173,5 +190,7 @@ def clear():
         _cached.clear()
         catalog_languages.cache_clear()
     catalog_display_metadata.cache_clear()
+    with _public_key_lock:
+        _public_keys.cache_clear()
     with _withdrawal_lock:
         _readers.clear()

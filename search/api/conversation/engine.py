@@ -578,16 +578,23 @@ def _scope_queries(request):
     ):
         # The order question came before the gate, so the gate reads that
         # pending text whole, even before a literal reply.
-        queries.append((_scope_text(request.pending), False))
+        queries.append((_scope_text(request.pending), request.pending, False))
     if not literal_refinement(request):
         context = request.state.topic or request.pending or ""
         queries.append(
             (
                 _scope_text(request.query, context),
+                request.query,
                 bool(cues.titled_lookup(request.query)),
             )
         )
     return queries
+
+
+def _scope_exact_ids(operation, payload, reply, query, previous):
+    if operation != "scope" or payload["literal_query"] != query:
+        return previous
+    return reply.get("exact_ids", ()) if isinstance(reply, dict) else ()
 
 
 def _condition_without_subject(request):
@@ -600,14 +607,18 @@ async def _scope_response(raw, request, call, response):
     """Return an admission reply and whether scope approved this query."""
     decision = None
     initial_turn = not (raw.state.topic or raw.pending)
-    for query, catalogue_lookup in _scope_queries(raw):
-        verdict = await call(
-            "scope", {"query": query, "initial_turn": initial_turn}, 20
-        )
+    for query, literal, catalogue_lookup in _scope_queries(raw):
+        payload = {
+            "query": query,
+            "literal_query": literal,
+            "initial_turn": initial_turn,
+        }
+        verdict = await call("scope", payload, 20)
         if (
             type(verdict) is not dict
-            or set(verdict) != {"decision"}
+            or set(verdict) - {"exact_ids"} != {"decision"}
             or verdict["decision"] not in {"search", "unsafe", "out_of_scope"}
+            or ("exact_ids" in verdict and verdict["decision"] != "search")
         ):
             raise ValueError("invalid scope verdict")
         if (
@@ -4784,6 +4795,7 @@ class ConversationEngine:
             start = time.monotonic()
             timing = {"queue": round((start - arrived) * 1000, 3)}
             stage = "scope"
+            exact_ids = None
             limits = (
                 _condition_limits(places.without_distance(request.query))
                 if isinstance(request, TurnRequest)
@@ -4792,11 +4804,21 @@ class ConversationEngine:
 
             async def call(operation, payload, timeout, timed=None):
                 # timed names a repeated call's own timing and stage.
-                nonlocal stage
+                nonlocal stage, exact_ids
                 stage = key = timed or operation
                 tick = time.monotonic()
                 try:
-                    return await self.backend.call(operation, payload, timeout)
+                    reply = await self.backend.call(
+                        operation, payload, timeout
+                    )
+                    exact_ids = _scope_exact_ids(
+                        operation,
+                        payload,
+                        reply,
+                        getattr(request, "query", None),
+                        exact_ids,
+                    )
+                    return reply
                 finally:
                     timing[key] = round((time.monotonic() - tick) * 1000, 3)
 
@@ -4900,6 +4922,7 @@ class ConversationEngine:
                         timing,
                         request_deadline,
                         capture_replay,
+                        exact_ids,
                     )
             except UnreadablePlan as unreadable:
                 LOGGER.warning(
@@ -4987,6 +5010,7 @@ class ConversationEngine:
         timing,
         request_deadline,
         capture_replay,
+        exact_ids,
     ):
         omit_dataset = None
         if plan.period_selection:
@@ -5015,6 +5039,7 @@ class ConversationEngine:
             request_deadline=request_deadline,
             omit_dataset=omit_dataset,
             literal_query=getattr(request, "query", None),
+            exact_ids=exact_ids,
             exclude_version=cues.version_exclusion(
                 getattr(request, "query", "")
             ),
