@@ -295,7 +295,8 @@ def _validated_container_index(compose, images, containers):
         if (
             row["Config"].get("Cmd")
             != service.get("command", image.get("Cmd"))
-            or row["Config"].get("Entrypoint") != image.get("Entrypoint")
+            or row["Config"].get("Entrypoint")
+            != service.get("entrypoint", image.get("Entrypoint"))
             or row["Config"].get("WorkingDir", "")
             != image.get("WorkingDir", "")
             or row["Config"].get("StopSignal", "")
