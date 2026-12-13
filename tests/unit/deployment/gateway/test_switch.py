@@ -660,6 +660,7 @@ class GatewaySwitchTests(unittest.TestCase):
             ),
             ("release", ("services", "filtered-embedding", "volumes"), []),
             ("release", ("volumes",), {"models": {"external": True}}),
+            ("release", ("networks", "ranking", "name"), "new-ranking"),
         )
         for owner, path, value in cases:
             with self.subTest(path=path):
