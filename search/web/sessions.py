@@ -23,6 +23,7 @@ from search.web.session_limits import MAX_TURN_ATTEMPTS, SESSION_CAPACITY
 ROLLBACK_FORMATS = frozenset(
     {"CSV", "PDF", "XLSX", "ZIP", "JSON", "GEOJSON", "SHP", "JPEG"}
 )
+TRACE_VISITOR_WINDOW = 24 * 60 * 60
 
 
 class SessionError(Exception):
@@ -118,6 +119,7 @@ class Sessions:
         self.owner_capacity = owner_capacity
         self.network_capacity = network_capacity
         self.items = {}
+        self._trace_visitors: dict[str, float] = {}
         self._client_secret = secrets.token_bytes(32)
         # New sessions take the current generation. A reset retires its
         # record and advances the allocator without changing live peers.
@@ -125,12 +127,32 @@ class Sessions:
 
     def reap(self):
         now = self.clock()
+        self._reap_trace_visitors(now)
         for token in list(self.items):
             session = self.items[token]
             if session.expires <= now and not (
                 session.owner is not None and session.busy
             ):
                 del self.items[token]
+
+    def _reap_trace_visitors(self, now):
+        while self._trace_visitors:
+            key, expiry = next(iter(self._trace_visitors.items()))
+            if expiry > now:
+                break
+            del self._trace_visitors[key]
+
+    async def claim_trace_slot(self, network: str) -> bool:
+        """Reserve one public opt-in per source network per 24 hours."""
+        now = self.clock()
+        self._reap_trace_visitors(now)
+        key = self._digest("trace-visitor:" + network)
+        if key in self._trace_visitors or len(self._trace_visitors) >= (
+            SESSION_CAPACITY
+        ):
+            return False
+        self._trace_visitors[key] = now + TRACE_VISITOR_WINDOW
+        return True
 
     def create(
         self, owner=None, *, network=None, capture=False, consented_at=None

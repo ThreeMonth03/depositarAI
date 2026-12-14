@@ -133,7 +133,7 @@ class SearchTrace:
     def retention_days(self):
         return self.settings.trace_limits.ttl_seconds / 86400
 
-    def status(self, session):
+    def status(self, session, *, start_limit=None):
         if session.test_session_id is not None:
             try:
                 value = self.sink.status(session.test_session_id)
@@ -156,10 +156,10 @@ class SearchTrace:
             "enabled": session.capture_enabled,
             "test_session_id": session.test_session_id,
             "notice_version": NOTICE_VERSION
-            if session.test_session_id is not None
+            if session.test_session_id is not None or start_limit is not None
             else LEGACY_NOTICE_VERSION,
             "retention_days": self.retention_days,
-            "capture_status": session.capture_status,
+            "capture_status": start_limit or session.capture_status,
             "deletion_status": session.deletion_status,
         }
 

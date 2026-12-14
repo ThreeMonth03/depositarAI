@@ -46,6 +46,7 @@ CaptureStatus = Literal[
     "oversize",
     "queue_full",
     "session_limit",
+    "visitor_limit",
     "total_limit",
     "unavailable",
     "revoked",

@@ -257,6 +257,9 @@ const zhTW = {
   traceDisabled: "這次搜尋沒有提供紀錄。",
   traceRevoked: "後續提問不再記錄。",
   traceSaveFailed: "有些紀錄沒能保存。搜尋結果不受影響。",
+  traceVisitorLimit:
+    "此網段已達 24 小時的測試紀錄上限。搜尋會繼續，測試紀錄未開啟。",
+  traceNotStarted: "目前無法提供測試紀錄。搜尋會繼續，測試紀錄未開啟。",
   traceDeletionComplete: "後續提問不再記錄。已保存的紀錄已刪除。",
   traceDeletionPending: "後續提問不再記錄。紀錄還在等候刪除，可稍後查看進度。",
   traceDeletionPendingContact:

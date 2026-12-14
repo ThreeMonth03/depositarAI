@@ -268,6 +268,11 @@ def _probe_request(action, account, payload, headers, data, method):
         url = "http://conversation-api:8000/__calls"
     elif action in ("access", "health"):
         url = ORIGIN + ("/api/access" if action == "access" else "/healthz")
+        if action == "access":
+            headers = {
+                **headers,
+                "Accept": "application/json; depositar-access=3",
+            }
     elif action in ("session-status", "session-withdraw", "session-delete"):
         (url, method, data, headers) = _session_management_request(
             action, account, payload

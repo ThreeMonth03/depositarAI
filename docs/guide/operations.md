@@ -1156,8 +1156,11 @@ session 可繼續追問。
 ### 私有搜尋測試紀錄
 
 如需擷取同意式搜尋紀錄，在私有產品設定加入 `trace_directory`，依下方停機順序
-啟用或移除掛載。只有私有 loopback 入口可選擇擷取。已同意的搜尋須在同一個 BFF
-內完成。目錄權限、保存期限與匯出步驟見
+啟用或移除掛載。配置後，公開入口與私有 loopback 入口都可在新搜尋前選擇擷取，
+並共用私有目錄、預設七天的保存期限與全站預算。公開入口每個經驗證的來源網段
+每 24 小時可開啟一個同意擷取的對話，由共用 session Redis 維護額度。
+達到公開額度或全站紀錄預算時，搜尋照常回傳。已同意的搜尋須在同一個 BFF
+內完成。目錄權限、撤回刪除與匯出步驟見
 [自願搜尋測試紀錄](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SEARCH_TRACES.md#native-release)。
 
 <a id="gateway-outage-order"></a>

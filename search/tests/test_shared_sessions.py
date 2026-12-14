@@ -36,6 +36,7 @@ from search.trace.contract import NOTICE_VERSION
 from search.web.app import create_app
 from search.web.redis_sessions import (
     KEY_PREFIX,
+    TRACE_VISITORS,
     RedisSessions,
     _READ_TURN,
     _TurnMetadata,
@@ -412,6 +413,19 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         token = response.json()["token"]
         self.addAsyncCleanup(self.store_a.clear, token, None, bool)
         return token
+
+    async def test_public_trace_allowance_is_atomic_across_releases(self):
+        network = "2001:db8:ce00::/48"
+        key = self.store_a._digest("trace-visitor:" + network)
+        self.addAsyncCleanup(self.store_a._call, "ZREM", TRACE_VISITORS, key)
+        claims = await asyncio.gather(
+            self.store_a.claim_trace_slot(network),
+            self.store_b.claim_trace_slot(network),
+        )
+        self.assertEqual(sorted(claims), [False, True])
+        # Expire the synthetic member without waiting for the actual window.
+        await self.store_a._call("ZADD", TRACE_VISITORS, "XX", 0, key)
+        self.assertTrue(await self.store_b.claim_trace_slot(network))
 
     async def test_trace_consent_stays_local_and_ordinary_sessions_use_redis(
         self,

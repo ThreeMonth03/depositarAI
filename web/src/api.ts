@@ -167,6 +167,7 @@ export const CAPTURE_STATUSES = [
   "oversize",
   "queue_full",
   "session_limit",
+  "visitor_limit",
   "total_limit",
   "unavailable",
   "revoked",
@@ -1250,7 +1251,10 @@ export async function requestAccess(): Promise<Access> {
     undefined,
     "GET",
     10_000,
-    { "X-Depositar-Access-Version": "3" },
+    {
+      Accept: "application/json; depositar-access=3",
+      "X-Depositar-Access-Version": "3",
+    },
   );
   return decodeAccess(await response.json());
 }

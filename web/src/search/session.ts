@@ -654,8 +654,17 @@ export function useSearchSession(showHelp: boolean) {
         session.current = current;
         setHasSession(true);
         setTrace(current.trace ?? null);
-        if (captureChoice && !current.trace?.enabled)
-          throw new Error("capture_not_confirmed");
+        if (captureChoice && !current.trace?.enabled) {
+          const status = current.trace?.capture_status;
+          if (status === "visitor_limit") {
+            setNotice({ message: (m) => m.traceVisitorLimit, tone: "info" });
+          } else if (status === "session_limit" || status === "unavailable") {
+            setNotice({ message: (m) => m.traceNotStarted, tone: "info" });
+          } else {
+            throw new Error("capture_not_confirmed");
+          }
+          setCaptureChoice(false);
+        }
         if (!captureChoice && current.trace?.enabled)
           throw new Error("unexpected_capture");
         expiry.current = setTimeout(() => {

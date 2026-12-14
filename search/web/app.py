@@ -51,7 +51,12 @@ from search.planning.clock import normalize_context
 from search.planning.contract import checked_query
 from search.planning.conditions import FORMATS
 from search.planning.predicates import MAX_CATALOG_VALUES
-from .identity import QUOTA_REFUND, EdgeIdentity, private_edge_peer
+from .identity import (
+    QUOTA_REFUND,
+    AccessIdentity,
+    EdgeIdentity,
+    private_edge_peer,
+)
 from .interactions import (
     BrowserInteraction,
     interaction_proofs,
@@ -768,22 +773,53 @@ async def _reset_session(request, sessions, trace):
     return Response({"status": "cleared", "trace": value})
 
 
-def _trace_available(request, settings):
-    return (
-        settings.trace_root is not None
-        and settings.access_mode in {"private", "intranet-http"}
-        and request.scope["state"]["access"].mode == "private"
-    )
-
-
-def _capture_problem(request, settings, choice):
+def _capture_problem(settings, choice):
     if not choice.capture:
         return None
-    if not _trace_available(request, settings):
+    if settings.trace_root is None:
         return problem(503, "capture_unavailable")
     if choice.notice_version != NOTICE_VERSION:
         return problem(422, "invalid_request")
     return None
+
+
+def _access_version(request):
+    # The public ingress removes browser-supplied X-Depositar headers.
+    if request.headers.get("Accept") == "application/json; depositar-access=3":
+        return "3"
+    return request.headers.get("X-Depositar-Access-Version")
+
+
+async def _public_capture_limit(sessions, network):
+    try:
+        admitted = await sessions.claim_trace_slot(network)
+    except SessionError:
+        return "unavailable"
+    return None if admitted else "visitor_limit"
+
+
+async def _open_website_session(
+    sessions, captured, access: AccessIdentity, capture: bool
+):
+    network = access.network
+    owner = access.principal.owner
+    limit = None
+    if capture and network is not None:
+        limit = await _public_capture_limit(sessions, network)
+    if capture and limit is None:
+        try:
+            token, session = await captured.open(
+                owner, network=network, capture=True, consented_at=utc_now()
+            )
+        except SessionError as error:
+            if network is None or error.code != "session_capacity":
+                raise
+            limit = "session_limit"
+        else:
+            return token, session, captured, None
+    # The source network also bounds simultaneous anonymous sessions.
+    token, session = await sessions.open(owner, network=network)
+    return token, session, sessions, limit
 
 
 def _session_view(sessions, captured, backend, trace, settings):
@@ -801,21 +837,18 @@ def _session_view(sessions, captured, backend, trace, settings):
 
         async def post(self, request):
             choice = CaptureChoice.model_validate(request.data)
-            capture_error = _capture_problem(request, settings, choice)
+            capture_error = _capture_problem(settings, choice)
             if capture_error is not None:
                 return capture_error
             access = request.scope["state"]["access"]
-            store = captured if choice.capture else sessions
             try:
-                token, session = await store.open(
-                    request.scope["state"]["owner"],
-                    # Challenge identities are cheap, so their sessions are
-                    # also bounded by source network.
-                    network=access.network
-                    if access.mode == "anonymous"
-                    else None,
-                    capture=choice.capture,
-                    consented_at=utc_now(),
+                (
+                    token,
+                    session,
+                    store,
+                    capture_limit,
+                ) = await _open_website_session(
+                    sessions, captured, access, choice.capture
                 )
             except SessionError as error:
                 response = problem(error.status, error.code)
@@ -831,7 +864,7 @@ def _session_view(sessions, captured, backend, trace, settings):
                 "version": 0,
                 "expires_in": store.ttl,
                 "max_turns": store.max_turns,
-                "trace": trace.status(session),
+                "trace": trace.status(session, start_limit=capture_limit),
             }
             if request.scope["state"].get("operator"):
                 reply["revision"] = settings.revision
@@ -890,11 +923,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
     stores = (sessions,) if captured is sessions else (captured, sessions)
 
     def backend(request):
-        if (
-            captured is not sessions
-            and _trace_available(request, settings)
-            and _token(request) in captured.items
-        ):
+        if captured is not sessions and _token(request) in captured.items:
             return captured
         return sessions
 
@@ -925,7 +954,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
         public_reply = {"GET": "access"}
 
         async def get(self, request):
-            version = request.headers.get("X-Depositar-Access-Version")
+            version = _access_version(request)
             access = request.scope["state"]["access"]
             notice = await asyncio.to_thread(
                 public_notice, settings.notice_root
@@ -936,7 +965,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                     **({"site_notice": notice} if notice is not None else {}),
                     "trace_policy": trace.policy(
                         replay_consent=version == "3",
-                        available=_trace_available(request, settings),
+                        available=settings.trace_root is not None,
                     ),
                 }
             )

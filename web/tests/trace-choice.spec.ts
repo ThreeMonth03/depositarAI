@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import type { TracePolicy, TraceStatus } from "../src/api";
-import { privateAccess } from "./access-fixture";
+import { anonymousAccess, privateAccess } from "./access-fixture";
 
 const noticeVersion = "search-trace-v3";
 
@@ -21,6 +21,7 @@ async function installAPI(
   policyVersion: TracePolicy["notice_version"] = noticeVersion,
 ) {
   const state = {
+    access: privateAccess,
     available: true,
     expires: 1800,
     trace: status(),
@@ -28,6 +29,7 @@ async function installAPI(
     failDelete: false,
     failWithdraw: false,
     failTurn: false,
+    limitCapture: false,
     holdTurn: null as Promise<void> | null,
     holdDelete: null as Promise<void> | null,
     holdGet: null as Promise<void> | null,
@@ -45,7 +47,7 @@ async function installAPI(
     if (path === "/api/access")
       return route.fulfill({
         json: {
-          ...privateAccess,
+          ...state.access,
           trace_policy: {
             available: state.available,
             notice_version: policyVersion,
@@ -56,7 +58,7 @@ async function installAPI(
     if (path === "/api/session" && request.method() === "POST") {
       const body = request.postDataJSON();
       state.sessionBodies.push(body);
-      state.trace = status(body.capture === true);
+      state.trace = status(body.capture === true && !state.limitCapture);
       return route.fulfill({
         json: {
           token: `synthetic-session-${state.sessionBodies.length}`,
@@ -64,7 +66,10 @@ async function installAPI(
           expires_in: state.expires,
           max_turns: 20,
           revision: "fixture",
-          trace: state.trace,
+          trace:
+            body.capture === true && state.limitCapture
+              ? { ...state.trace, capture_status: "visitor_limit" }
+              : state.trace,
         },
       });
     }
@@ -168,6 +173,33 @@ const choice = (page: Page) =>
   page.getByRole("checkbox", { name: "我已了解，並同意提供這次搜尋的紀錄" });
 
 const traceDisclosure = (page: Page) => page.locator(".trace-choice > summary");
+
+test("public opt-in continues the search when the recording allowance is used", async ({
+  page,
+}) => {
+  const state = await installAPI(page);
+  state.access = anonymousAccess;
+  state.limitCapture = true;
+  const access = page.waitForRequest("**/api/access");
+  await page.goto("/");
+  expect((await access).headers().accept).toBe(
+    "application/json; depositar-access=3",
+  );
+  await traceDisclosure(page).click();
+  await expect(choice(page)).not.toBeChecked();
+  await choice(page).check();
+  await submit(page, "尋找海岸潮位觀測資料");
+  await expect(completedReplies(page)).toHaveCount(1);
+  await expect(
+    page.getByText("此網段已達 24 小時", { exact: false }),
+  ).toBeVisible();
+  expect(state.sessionBodies).toEqual([
+    { capture: true, notice_version: noticeVersion },
+  ]);
+  expect(state.turns).toEqual([{ query: "尋找海岸潮位觀測資料", version: 0 }]);
+  await expect(page.locator(".trace-id")).toHaveCount(0);
+});
+
 const openTrace = (page: Page) =>
   page.locator(".trace-choice:not([open]) > summary").click();
 

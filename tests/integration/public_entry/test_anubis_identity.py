@@ -537,10 +537,22 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
             str(cls.trace_root), web["environment"], web["volumes"]
         )
 
-    def test_only_private_listener_can_capture_a_consented_turn(self):
-        self.public_probe("native-trace-denied")
-        self.assertEqual(list(self.trace_root.glob("*/turn-*.json")), [])
+    def test_both_listeners_capture_consented_turns(self):
+        self.check_public_capture()
+        self.check_private_capture()
 
+    def check_public_capture(self):
+        query = "尋找沿岸潮位觀測"
+        identifier = self.public_probe("native-trace", query).stdout.strip()
+        self.assertRegex(identifier, r"^[0-9a-f]{32}$")
+        event = self.read_captured_turn(identifier)
+        self.assertEqual(event["input"]["query"], query)
+        self.assertEqual(event["test_session_id"], identifier)
+        self.assertEqual(
+            event["identities"]["bff_revision"], self.revisions[0]
+        )
+
+    def check_private_capture(self):
         status, access = self.private_json(
             "GET", "/api/access", headers={"X-Depositar-Access-Version": "3"}
         )
@@ -560,7 +572,7 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
         self.assertNotIn("revision", session)
         self.assertIs(session["trace"]["enabled"], True)
 
-        query = "氣候資料"
+        query = "尋找河口潮汐資料"
         status, turn = self.private_json(
             "POST",
             "/api/turn",

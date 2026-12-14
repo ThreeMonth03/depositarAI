@@ -320,6 +320,10 @@ const en: Messages = {
   traceRevoked: "Future questions won’t be recorded.",
   traceSaveFailed:
     "Some records couldn’t be saved. Your search results are unaffected.",
+  traceVisitorLimit:
+    "This network has reached the 24-hour test record limit. Your search continues with recording off.",
+  traceNotStarted:
+    "Test recording is unavailable. Your search continues with recording off.",
   traceDeletionComplete: "Sharing stopped and the saved record was deleted.",
   traceDeletionPending:
     "Sharing stopped. Deletion is pending. Check again later.",

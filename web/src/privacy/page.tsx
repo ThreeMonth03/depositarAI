@@ -181,8 +181,10 @@ const zhTW: PrivacyCopy = {
       id: "test-records",
       heading: "自願提供的搜尋測試紀錄",
       description:
-        "若畫面有「協助改進搜尋」，你可以在搜尋前勾選，同意另外保存這次搜尋的測試紀錄。維護人員用其中的提問原文、搜尋條件、候選資料集與排序、回覆、處理時間和經過部分遮蔽的摘要內容查找問題。",
-      storage: `測試紀錄放在伺服器的私有目錄，預設最多保存 ${privacyPolicy.traceSessionCap} 段。你可以在對話到期前用面板撤回並刪除。之後可提供紀錄編號請維護人員協助刪除這份測試紀錄。`,
+        "維護人員設定私有儲存目錄後，公開入口與私有入口都會提供「協助改進搜尋」。勾選只適用於接下來的新搜尋。" +
+        "紀錄包括未遮蔽的提問、查詢說法與譯文、搜尋時間與時區、搜尋條件與執行計畫、澄清文字、搜尋回覆訊息與狀態、候選及回傳的資料集、卡片標題、格式與涵蓋日期、排序與分數、階段與處理時間、來源版本及用於重播的資料雜湊。" +
+        "摘要只保存引用序號、判定結果和哪些資料集出現在最終引文。紀錄不含摘要全文、IP 位址、Cookie、存取權杖、認證資料或模型的隱藏推理。",
+      storage: `伺服器在私有目錄保存紀錄，預設最多 ${privacyPolicy.traceSessionCap} 段，從第一筆寫入起算。公開入口每個來源網段每 24 小時最多開啟一段紀錄。額度使用網段代碼，與紀錄分開保存。你可在對話有效時按「撤回並刪除紀錄」。到期或重新整理後，請以私下聯絡方式向維護人員提供面板所示的紀錄編號並要求刪除。`,
       access: "獲准查看測試紀錄的維護人員。",
       periods: [{ label: "測試紀錄保存上限", key: "optInTrace" }],
     },
@@ -307,8 +309,10 @@ const en: PrivacyCopy = {
       id: "test-records",
       heading: "Optional search test records",
       description:
-        "If you see the option to help improve search, you can opt in before searching. Maintainers use this separate record to investigate problems. It includes your unmasked questions, search filters, candidate datasets and rankings, replies, processing times, and partially masked summary text.",
-      storage: `The records live in a private directory on the server, with room for up to ${privacyPolicy.traceSessionCap} sessions by default. You can withdraw and delete your test record using the panel before the session expires. Afterwards, you can give the record ID to the maintainers and ask them to delete it.`,
+        "When maintainers configure private storage, both the public and private entrances offer Help improve search. Your choice applies to the next new search. " +
+        "The record includes unmasked questions, search wording and translations, time and time zone, filters and the executed plan, clarification text, search messages and outcomes, candidate and returned datasets, card titles, formats and date coverage, rankings and scores, processing stages and timings, source versions, and replay hashes. " +
+        "For summaries, it keeps citation positions, validation decisions and which datasets were cited. It excludes full summary text, IP addresses, cookies, access tokens, credentials and hidden model reasoning.",
+      storage: `The server keeps records in a private directory, with room for up to ${privacyPolicy.traceSessionCap} sessions by default. Retention starts at the first write. The public entrance allows one recorded session per source network every 24 hours. It keeps the coded network allowance separately from the record. While your session is active, select Stop sharing and delete this record. After the session expires or you reload, contact the maintainers privately with the record ID shown in the panel and request deletion.`,
       access: "Maintainers with permission to view test records.",
       periods: [{ label: "Test record retention limit", key: "optInTrace" }],
     },

@@ -232,9 +232,15 @@ Playwright 清理目錄之前拒絕舊輸出，保留原有證據。驗收核對
 | `POST /api/overview` | 帶臨時 Bearer token 與 `{"version":N}`，N 必須是最近一輪回傳的 `version`；回傳該輪相關結果的 AI 摘要。每輪只能要求一次；沒有相關結果、已要求過或版本不是最新時回 `409 overview_unavailable`，忙碌時回 `429 busy` 並可重試。不改變搜尋 session。 |
 | `DELETE /api/session` | 帶臨時 Bearer token，清除本次搜尋；不需 JSON body。 |
 
-透過受支援公眾 profile 部署時，擷取預設停用，設定與 host binding 未提供 trace
-根目錄或 output mount。符合 JSON 契約的 `capture=true` 要求會在配置 session 前回覆
-`503 capture_unavailable`；GET／PATCH 沿用這個界線。
+維護者配置[私有 trace 目錄](development/SEARCH_TRACES.md#配置私有輸出)後，
+帶 `Accept: application/json; depositar-access=3` 的存取查詢會回報可選擇擷取。
+私有入口也可使用原有的 `X-Depositar-Access-Version: 3`。
+公開或私有入口均可
+在建立新 session 時提交 `{"capture":true,"notice_version":"search-trace-v3"}`。
+未配置目錄時，擷取要求在建立 session 前回 `503 capture_unavailable`。
+若已達公開來源額度，建立一般 session，並以 `trace.capture_status` 回報
+`visitor_limit`。若擷取 session 已滿或額度儲存不可用，分別回報
+`session_limit` 或 `unavailable`；搜尋仍可使用回傳的 session。
 
 ```json
 {"query":"河川水質觀測資料","version":0,"top_k":5,"timezone":"Asia/Taipei"}
