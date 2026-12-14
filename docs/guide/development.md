@@ -117,6 +117,17 @@ Builder 來源及 package 邊界也納入 manifest 與資料配方；改動這�
 修改這個分類器本身會觸發完整 workflow，所以節省時間要由之後真正只改 fixture 的
 PR 量測。
 
+### 依賴漏洞更新
+
+Dependabot 只開**安全更新**：套件有已知漏洞、而且已有修正版時，才自動開 PR 升級。
+它目前讀得到 `web/package-lock.json`（npm）和 workflow 裡的 GitHub Actions；
+Python 的 `.lock` 檔含雜湊，它不解析；容器映像也沒有 Dependabot 公告。這兩類改由下面的
+Trivy 映像掃描涵蓋，修正時手動更新 lock 或映像 digest。
+
+版本更新維持關閉：7 個 lock 檔加十多個映像會每週產生大量 PR，每個都要完整 CI
+與審查，多半只換小版本。Dependabot 的 PR 怎麼處理，見 [AGENTS.md](https://github.com/ThreeMonth03/depositarAI/blob/main/AGENTS.md)；
+追蹤 Issue 是 [#811](https://github.com/ThreeMonth03/depositarAI/issues/811)。
+
 ### 容器映像掃描
 
 PR 的 Trivy workflow 比較 GitHub 合併預覽與 PR base。只建置或掃描輸入有變動的映像，
