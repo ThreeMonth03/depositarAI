@@ -55,14 +55,15 @@ vector build 與 refresh 的 Kubernetes 執行流程屬於後續驗收。
   驗證服務 DNS、Pod 流量限制、憑證與身分標頭，並保留既有 office upstream。
   以實際 Pod 資訊核對裝置外掛分配的 GPU UUID，再驗證模型暖機與私有入口。
 
-先用 repository 隨附的 values 離線渲染。此命令只輸出 manifests。
+先用支援 Kubernetes 1.36 的 Helm 與 repository 隨附的 values 離線渲染。
+此命令只輸出 manifests。
 準備私有 values 時，以 `deploy/k3s/chart/values.yaml` 為欄位依據，用
 實際輸入填妥 `placement`、`identity`、`images` 與 `inputs`，確認儲存規格後
 設 `prepared: true`。替換下方 `--values` 的路徑即可在本機渲染私有設定。
 
 ```sh
 helm template shadow deploy/k3s/chart --namespace depositarai-shadow \
-  --kube-version 1.34.0 --values tests/unit/deployment/k3s/values.yaml \
+  --kube-version 1.36.0 --values tests/unit/deployment/k3s/values.yaml \
   --set route.enabled=false
 ```
 
@@ -109,9 +110,8 @@ python3 -m search.operations.deployment.k3s_preflight \
 
 ### 需要管理者的步驟
 
-1. 主機管理者核可並配置 k3s 版本與離線元件，確認 cgroup v2、systemd、
-   核心及 namespace 設定。若評估 rootless，先驗證 user unit 的 cgroup
-   delegation、subuid/subgid、硬體存取與入站轉送限制。
+1. 已完成。主機管理者已安裝單節點 k3s `v1.36.7+k3s1`，主機與叢集設定記錄於
+   [#710](https://github.com/ThreeMonth03/depositarAI/issues/710#issuecomment-7686543082)。
 2. 主機與叢集管理者配置 NVIDIA runtime、RuntimeClass 和 device plugin。
    保留候選使用的整張 GPU，驗證實際分配和 Docker 共存的硬體隔離。
 3. 儲存管理者配置本地磁碟、配額、節點 affinity 與 PV 保留策略。為模型、

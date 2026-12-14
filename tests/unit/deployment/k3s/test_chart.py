@@ -1,6 +1,7 @@
 """Offline Helm render, strict Kubernetes validation and Compose parity."""
 
 from dataclasses import replace
+from hashlib import sha256
 import json
 from pathlib import Path
 import subprocess
@@ -27,9 +28,12 @@ CHART = DEPLOY / "k3s/chart"
 SCHEMAS = DEPLOY / "k3s/schemas"
 FIXTURE = Path(__file__).with_name("values.yaml")
 NAMESPACE = "depositarai-shadow"
+KUBERNETES_VERSION = "1.36.0"
 
 
-def helm(*args, namespace=NAMESPACE, fixture=True):
+def helm(
+    *args, namespace=NAMESPACE, fixture=True, kube_version=KUBERNETES_VERSION
+):
     values = ["--values", str(FIXTURE)] if fixture else []
     return subprocess.run(
         [
@@ -40,7 +44,7 @@ def helm(*args, namespace=NAMESPACE, fixture=True):
             "--namespace",
             namespace,
             "--kube-version",
-            "1.34.0",
+            kube_version,
             *values,
             *args,
         ],
@@ -58,7 +62,7 @@ def validate(manifests):
             "-strict",
             "-summary",
             "-kubernetes-version",
-            "1.34.0",
+            KUBERNETES_VERSION,
             "-schema-location",
             str(SCHEMAS / "{{.ResourceKind}}{{.KindSuffix}}.json"),
         ],
@@ -246,17 +250,63 @@ class HelmTests(unittest.TestCase):
             for c in pod["containers"]
         }
 
-    def test_offline_schema_accepts_chart_and_rejects_unknown_fields(self):
-        result = validate(self.render)
-        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        invalid = yaml.safe_load_all(self.render)
-        deployment = next(
-            obj for obj in invalid if obj["kind"] == "Deployment"
+    def test_offline_validation_uses_pinned_schemas(self):
+        schema_dir = DEPLOY / "k3s/schemas"
+        with patch.object(subprocess, "run", wraps=subprocess.run) as run:
+            result = validate(self.render)
+        run.assert_called_once()
+        self.assertEqual(
+            [
+                "kubeconform",
+                "-strict",
+                "-summary",
+                "-kubernetes-version",
+                "1.36.0",
+                "-schema-location",
+                str(schema_dir / "{{.ResourceKind}}{{.KindSuffix}}.json"),
+            ],
+            run.call_args.args[0],
         )
-        deployment["spec"]["unexpectedField"] = True
-        result = validate(yaml.safe_dump(deployment))
-        self.assertNotEqual(0, result.returncode)
-        self.assertIn("unexpectedField", result.stdout + result.stderr)
+        schemas = sorted(schema_dir.glob("*.json"))
+        bundle = sha256(b"".join(path.read_bytes() for path in schemas))
+        self.assertEqual(
+            "35293b792acee18cc86f043c2cd33f1ec48dd0b5ffd34ec8254e96e2b62418f6",
+            bundle.hexdigest(),
+            "Kubernetes 1.36.0 schema bundle changed",
+        )
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+    def test_offline_validation_rejects_unknown_fields_for_every_kind(self):
+        examples = {obj["kind"]: obj for obj in self.objects}
+        for kind, obj in examples.items():
+            with self.subTest(kind=kind):
+                invalid = {
+                    **obj,
+                    "spec": {**obj["spec"], "unexpectedField": True},
+                }
+                result = validate(yaml.safe_dump(invalid))
+                output = result.stdout + result.stderr
+                self.assertNotEqual(0, result.returncode, output)
+                self.assertIn(
+                    "at '/spec': additional properties "
+                    "'unexpectedField' not allowed",
+                    output,
+                )
+
+    def test_chart_accepts_k3s_1_36(self):
+        result = helm(kube_version="v1.36.7+k3s1")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertTrue(result.stdout.strip())
+
+    def test_chart_rejects_adjacent_kubernetes_minors(self):
+        for version in ("1.35.0", "1.37.0"):
+            with self.subTest(version=version):
+                result = helm(kube_version=version)
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn("chart requires kubeVersion", result.stderr)
+                self.assertIn(
+                    f"incompatible with Kubernetes v{version}", result.stderr
+                )
 
     def test_services_images_devices_and_mounts_match_compose(self):
         compose = plan_services(private_plans(self))
