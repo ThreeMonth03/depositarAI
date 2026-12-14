@@ -2,6 +2,8 @@
 
 from contextlib import closing, contextmanager, suppress
 from hashlib import sha256
+from http.client import parse_headers
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -323,11 +325,13 @@ class OfficeEdgeFixture:
         )
 
     @contextmanager
-    def vm_response(self, port, method, path, *, accept=None):
+    def _vm_request(self, port, method, path, *, accept, close=False):
         origin = urlsplit(self.public_origin)
         headers = {"Host": origin.netloc}
         if accept is not None:
             headers["Accept"] = accept
+        if close:
+            headers["Connection"] = "close"
         with closing(
             TLSConnection(
                 "127.0.0.1",
@@ -338,13 +342,35 @@ class OfficeEdgeFixture:
             )
         ) as connection:
             connection.request(method, path, headers=headers)
-            with connection.getresponse() as response:
-                yield response
+            yield connection
 
-    def assert_vm_maintenance(self, port, *, path="/", **expected):
+    @contextmanager
+    def vm_response(self, port, method, path, *, accept=None):
+        with (
+            self._vm_request(port, method, path, accept=accept) as connection,
+            connection.getresponse() as response,
+        ):
+            yield response
+
+    def vm_head_response(self, port, path, *, accept):
+        with self._vm_request(
+            port, "HEAD", path, accept=accept, close=True
+        ) as connection:
+            # HTTPResponse.read() hides any bytes sent after HEAD headers.
+            with connection.sock.makefile("rb") as wire:
+                raw = wire.read()
+        head, terminator, body = raw.partition(b"\r\n\r\n")
+        assert terminator, "missing HTTP header terminator"
+        with BytesIO(head + terminator) as fields:
+            _, status, _ = fields.readline().split(b" ", 2)
+            return int(status), parse_headers(fields), body
+
+    def assert_vm_maintenance(
+        self, port, *, path="/", accept=None, **expected
+    ):
         api = path.startswith("/api/")
         with self.vm_response(
-            port, "POST" if api else "GET", path
+            port, "POST" if api else "GET", path, accept=accept
         ) as response:
             assert_maintenance(response, hsts=self.hsts, api=api, **expected)
 
