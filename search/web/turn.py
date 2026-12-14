@@ -32,7 +32,7 @@ def _commit(session, result, query, *, latest_message=None):
     if _is_catalog_turn(result):
         _commit_catalog_turn(session, result, query)
         return
-    followup = session.state.has_search or session.pending is not None
+    previous_state, pending = session.state, session.pending
     if latest_message is None:
         latest_message = query
     session.record_question = None
@@ -62,8 +62,6 @@ def _commit(session, result, query, *, latest_message=None):
         session.pending_choice = None
     session.condition_choices = result.condition_choices
     session.version += 1
-    session.overview, session.overview_version = None, None
-    session.overview_trace = None
     search = result.search
     if result.status in {"ok", "degraded"}:
         session.focused_dataset_id = None
@@ -76,7 +74,9 @@ def _commit(session, result, query, *, latest_message=None):
         session.has_previous_results = (
             result.status == "ok" and search is not None and bool(search.cards)
         )
-    _commit_overview(session, result, query, latest_message, followup)
+    _commit_overview(
+        session, result, query, latest_message, previous_state, pending
+    )
 
 
 def _is_catalog_turn(result):
@@ -99,22 +99,41 @@ def _commit_catalog_turn(session, result, query):
     session.version += 1
 
 
-def _commit_overview(session, result, query, latest_message, followup):
+def _commit_overview(
+    session, result, query, latest_message, previous, pending
+):
     search = result.search
+    if result.reason == "file_contents_unavailable" and search is None:
+        return
+    session.overview, session.overview_version = None, None
+    session.overview_trace = None
     if result.status != "ok" or search is None or not search.relevant_count:
         return
     effective_request = None
-    if (
-        followup
-        and result.followup_notice != MESSAGES["file_contents_unavailable"]
-        and not asks_file_contents(latest_message)
+    topic = result.state.topic
+    same_topic = previous.topic == topic
+    if (previous.has_search or pending) and (
+        not same_topic or not _file_followup(result, latest_message)
     ):
-        effective_request = EffectiveOverviewRequest.from_search(
-            result.state.topic, latest_message, search.applied_conditions
+        refinement = (
+            previous.has_search
+            and same_topic
+            and (result.plan is None or result.plan.action == "refine")
         )
-        query = latest_message or result.state.topic or query
+        effective_request = EffectiveOverviewRequest.from_search(
+            topic,
+            latest_message if refinement else None,
+            search.applied_conditions,
+        )
+        query = topic or "Browse datasets"
     session.overview = _overview_request(search, query, effective_request)
     session.overview_version = session.version
+
+
+def _file_followup(result, latest_message):
+    return result.followup_notice == MESSAGES[
+        "file_contents_unavailable"
+    ] or asks_file_contents(latest_message)
 
 
 def _overview_request(search, query, effective_request):
@@ -245,7 +264,11 @@ async def admitted_turn(
 
 
 def _link_overview(session, snapshot):
-    if session.overview is not None and snapshot is not None:
+    if (
+        session.overview is not None
+        and session.overview_version == session.version
+        and snapshot is not None
+    ):
         session.overview_trace = (
             snapshot["turn"],
             snapshot["epoch"],

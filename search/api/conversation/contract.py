@@ -2682,7 +2682,6 @@ class BrowserTurnResponse(TurnResponse):
 
 MAX_OVERVIEW_DATASETS = 5
 _MAX_OVERVIEW_REQUEST_CHARS = 512
-_OVERVIEW_TEXT_RESERVE = 64
 
 
 def _json_text_prefix(text, budget):
@@ -2698,8 +2697,14 @@ class EffectiveOverviewRequest(StrictModel):
     """The current search intent, bounded as compact JSON."""
 
     topic: str = Field(max_length=_MAX_OVERVIEW_REQUEST_CHARS)
-    latest_message: str = Field(max_length=_MAX_OVERVIEW_REQUEST_CHARS)
-    conditions: Conditions | None = None
+    latest_message: str | None = Field(
+        default=None,
+        max_length=_MAX_OVERVIEW_REQUEST_CHARS,
+        exclude_if=lambda value: value is None,
+    )
+    conditions: Conditions | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @field_validator("topic", "latest_message")
     @classmethod
@@ -2713,50 +2718,53 @@ class EffectiveOverviewRequest(StrictModel):
         return self
 
     def json_size(self):
-        return len(self.model_dump_json(exclude_none=True))
+        # Include nested nulls because the BFF sends them in the HTTP body.
+        return len(self.model_dump_json())
 
     @classmethod
     def from_search(cls, topic, latest_message, conditions):
-        """Keep applied operands whole and reserve space for both texts."""
-        request = cls(
-            topic=_json_text_prefix(topic, _OVERVIEW_TEXT_RESERVE),
-            latest_message=_json_text_prefix(
-                latest_message, _OVERVIEW_TEXT_RESERVE
-            ),
-        )
-        if conditions is not None:
-            applied = {}
+        """Fit applied conditions and the latest message around the topic."""
+        topic = checked_query(topic) if topic else ""
+        request = cls.model_construct(topic=topic)
+        if request.json_size() > _MAX_OVERVIEW_REQUEST_CHARS:
+            return None
+        groups = {
+            name: value
             for name in (
                 "time",
                 "formats",
                 "extensions",
                 "place",
                 *CATALOG_FIELDS,
-            ):
-                if (value := getattr(conditions, name)) is None:
-                    continue
-                candidate = request.model_copy(
-                    update={
-                        "conditions": Conditions(**{**applied, name: value})
-                    }
-                )
-                if candidate.json_size() <= _MAX_OVERVIEW_REQUEST_CHARS:
-                    request = candidate
-                    applied[name] = value
-        budget = _MAX_OVERVIEW_REQUEST_CHARS - request.json_size()
-        latest_message = _json_text_prefix(
-            latest_message,
-            budget
-            + len(json.dumps(request.latest_message, ensure_ascii=False))
-            - 2,
+            )
+            if conditions is not None
+            and (value := getattr(conditions, name)) is not None
+        }
+        with_conditions = request.model_copy(
+            update={"conditions": conditions if groups else None}
         )
-        request = request.model_copy(update={"latest_message": latest_message})
-        budget = _MAX_OVERVIEW_REQUEST_CHARS - request.json_size()
-        topic = _json_text_prefix(
-            topic,
-            budget + len(json.dumps(request.topic, ensure_ascii=False)) - 2,
-        )
-        return request.model_copy(update={"topic": topic})
+        if with_conditions.json_size() <= _MAX_OVERVIEW_REQUEST_CHARS:
+            return with_conditions._with_latest_message(latest_message)
+        return request._with_condition_groups(groups)
+
+    def _with_latest_message(self, latest_message):
+        if not latest_message:
+            return self
+        empty = self.model_copy(update={"latest_message": ""})
+        budget = _MAX_OVERVIEW_REQUEST_CHARS - empty.json_size()
+        message = _json_text_prefix(checked_query(latest_message), budget)
+        return self.model_copy(update={"latest_message": message or None})
+
+    def _with_condition_groups(self, groups):
+        kept = {}
+        request = self
+        for name, value in groups.items():
+            conditions = Conditions(**kept, **{name: value})
+            candidate = self.model_copy(update={"conditions": conditions})
+            if candidate.json_size() <= _MAX_OVERVIEW_REQUEST_CHARS:
+                kept[name] = value
+                request = candidate
+        return request
 
 
 class OverviewRequest(StrictModel):

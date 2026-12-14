@@ -15,11 +15,18 @@ from search.api.conversation import overview
 from search.api.conversation.app import create_app as create_api
 from search.api.conversation.contract import (
     MESSAGES,
+    EffectiveOverviewRequest,
     OverviewRequest,
     OverviewResponse,
     TurnResponse,
 )
-from search.api.retrieval.schemas import Conditions, FormatCondition, TimeRange
+from search.api.retrieval.schemas import (
+    CatalogCondition,
+    Conditions,
+    ExtensionCondition,
+    FormatCondition,
+    TimeRange,
+)
 from search.api.shared.admission import FairQueue
 from search.api.shared.config import Settings
 from search.reranker.contract import rank_scores
@@ -312,7 +319,14 @@ class WebOverviewTests(unittest.TestCase):
             update={"applied_conditions": conditions}
         )
         self.upstream.result = self.result.model_copy(
-            update={"state": state, "search": search, **changes}
+            update={
+                "state": state,
+                "search": search,
+                "plan": self.result.plan.model_copy(
+                    update={"action": "refine", "topic": None}
+                ),
+                **changes,
+            }
         )
 
     def test_refinement_and_correction_use_the_applied_conditions(self):
@@ -353,34 +367,134 @@ class WebOverviewTests(unittest.TestCase):
         self.assertEqual(200, self.turn(1, "第二個").status_code)
         self.assertEqual(200, self.overview(2).status_code)
         payload = self.upstream.overviews[-1]
-        self.assertEqual("第二個", payload["query"])
+        self.assertEqual("河川底泥", payload["query"])
         self.assertEqual(
             {
                 "topic": "河川底泥",
                 "latest_message": "第二個",
-                "conditions": None,
             },
             payload["effective_request"],
         )
 
-    def test_topic_switch_uses_only_the_new_topic_and_conditions(self):
-        self.set_result(
-            "河川底泥", Conditions(formats=FormatCondition(include=["CSV"]))
+    def test_switch_and_withdrawal_only_forward_the_new_topic_and_conditions(
+        self,
+    ):
+        formats = FormatCondition(include=["CSV"])
+        self.set_result("moth census")
+        self.assertEqual(
+            200, self.turn(query="Find the moth census").status_code
         )
-        self.assertEqual(200, self.turn(query="找河川底泥").status_code)
-        self.set_result("珊瑚礁")
-        self.assertEqual(200, self.turn(1, "改找珊瑚礁").status_code)
+        for version, message, topic, withdrawn in (
+            (
+                1,
+                "Drop the moth census, give me bird banding CSV",
+                "bird banding",
+                "moth census",
+            ),
+            (2, "改找候鳥環誌", "候鳥環誌", "bird banding"),
+            (
+                3,
+                "候鳥環誌不用了，改找珊瑚礁。檔案有幾筆資料？",
+                "珊瑚礁",
+                "候鳥環誌",
+            ),
+        ):
+            with self.subTest(message=message):
+                self.set_result(topic, Conditions(formats=formats))
+                self.assertEqual(200, self.turn(version, message).status_code)
+                self.assertEqual(200, self.overview(version + 1).status_code)
+                payload = self.upstream.overviews[-1]
+                self.assertEqual(topic, payload["query"])
+                self.assertEqual(
+                    {
+                        "topic": topic,
+                        "conditions": Conditions(formats=formats).model_dump(),
+                    },
+                    payload["effective_request"],
+                )
+                self.assertNotIn(withdrawn, str(payload))
+
+    def test_exact_serialized_budget_with_six_condition_groups(self):
+        applied = Conditions(
+            publisher=CatalogCondition(include=["海洋"]),
+            data_type=CatalogCondition(include=["觀測"]),
+            language=CatalogCondition(include=["中文"]),
+            time=TimeRange(start="2024-01-01", end=None),
+            formats=FormatCondition(include=["CSV"]),
+            extensions=ExtensionCondition(include=["csv.gz"]),
+        )
+        topic = '底泥"\\' * 8
+        self.set_result(topic, applied)
+        self.assertEqual(200, self.turn().status_code)
+        payloads = []
+
+        def capture(request):
+            payloads.append(request.content.decode())
+            return httpx.Response(
+                200, json=self.upstream.sentences.model_dump()
+            )
+
+        with tempfile.TemporaryDirectory() as directory:
+            key = Path(directory) / "key"
+            key.write_text(KEY + "\n")
+            key.chmod(0o600)
+            upstream = Upstream(replace(SETTINGS, key_file=key))
+            client = httpx.AsyncClient
+            transport = httpx.MockTransport(capture)
+            with (
+                patch.object(self.upstream, "overview", upstream.overview),
+                patch(
+                    "search.web.upstream.httpx.AsyncClient",
+                    side_effect=lambda **options: client(
+                        transport=transport, **options
+                    ),
+                ),
+            ):
+                self.assert_overview_wire_sizes(topic, applied, payloads)
+
+    def assert_overview_wire_sizes(self, topic, applied, payloads):
+        intent = {
+            "topic": topic,
+            "latest_message": "",
+            "conditions": applied.model_dump(),
+        }
+        base_size = len(
+            json.dumps(intent, ensure_ascii=False, separators=(",", ":"))
+        )
+        for version, size in enumerate((511, 512, 513), 1):
+            with self.subTest(size=size):
+                message = "更" * (size - base_size)
+                self.assertTrue(message)
+                self.assertEqual(200, self.turn(version, message).status_code)
+                reply = self.overview(version + 1)
+                self.assertEqual(200, reply.status_code, reply.text)
+                raw = payloads[-1].split('"effective_request":', 1)[1]
+                _, end = json.JSONDecoder().raw_decode(raw)
+                self.assertEqual(min(size, 512), end)
+                bounded = EffectiveOverviewRequest.model_validate_json(
+                    raw[:end]
+                )
+                self.assertEqual(topic, bounded.topic)
+                self.assertEqual(applied, bounded.conditions)
+                self.assertEqual(
+                    message if size < 513 else message[:-1],
+                    bounded.latest_message,
+                )
+        intent["latest_message"] = message
+        with self.assertRaisesRegex(ValueError, "exceeds 512 chars"):
+            EffectiveOverviewRequest.model_validate(intent)
+
+    def test_topic_too_long_for_structured_request_uses_full_legacy_query(
+        self,
+    ):
+        topic = '水質"' * 165
+        self.set_result(topic)
+        self.assertEqual(200, self.turn().status_code)
+        self.assertEqual(200, self.turn(1, "CSV only").status_code)
         self.assertEqual(200, self.overview(2).status_code)
         payload = self.upstream.overviews[-1]
-        self.assertEqual(
-            {
-                "topic": "珊瑚礁",
-                "latest_message": "改找珊瑚礁",
-                "conditions": None,
-            },
-            payload["effective_request"],
-        )
-        self.assertNotIn("河川底泥", str(payload))
+        self.assertEqual(topic, payload["query"])
+        self.assertNotIn("effective_request", payload)
 
     def test_record_followup_preserves_the_previous_overview(self):
         self.set_result("河川底泥")

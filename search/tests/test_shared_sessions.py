@@ -25,6 +25,7 @@ from search.api.conversation.contract import (
     OverviewRequest,
     OverviewResponse,
     SearchState,
+    TurnResponse,
 )
 from search.api.retrieval.schemas import Card, RetrievalResponse, RetrievalText
 from search.catalog.formats import MAX_EXTENSION_CHARS
@@ -1674,58 +1675,101 @@ return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
             ],
         )
 
-    async def test_overview_context_follows_the_turn_across_workers(
-        self,
-    ):
-        token = await self.start(self.a)
-        key = self.store_a._key(token)
-        legacy_request = OverviewRequest(
-            query="河川水質 CSV",
+    def structured_overview(self):
+        return OverviewRequest(
+            query="河川水質",
             catalog_manifest_sha256="b" * 64,
             dataset_ids=["00000000-0000-4000-8000-000000000001"],
+            confirmed_sources=[1],
+            effective_request=EffectiveOverviewRequest(
+                topic="河川水質",
+                latest_message="改從 2024 年開始",
+                conditions={"time": {"start": "2024-01-01", "end": None}},
+            ),
         )
-        request = legacy_request.model_copy(
-            update={
-                "confirmed_sources": [],
-                "effective_request": EffectiveOverviewRequest.model_validate(
-                    {
-                        "topic": "河川水質",
-                        "latest_message": "改從 2024 年開始",
-                        "conditions": {
-                            "time": {"start": "2024-01-01", "end": None}
-                        },
-                    }
-                ),
-            }
-        )
+
+    async def save_overview(self, token, request):
         async with self.store_a.turn(token, 0, None) as session:
             session.version = session.overview_version = 1
             session.overview = request
 
-        raw = await self.store_a.redis.get(key)
-        self.assertEqual(
-            legacy_request.model_dump(), json.loads(raw)["overview"]
-        )
-        async with self.store_b.overview(token, None, 1) as session:
-            self.assertEqual(request, session.overview)
-        async with self.store_a.overview(token, None, 1) as session:
-            self.assertEqual(request, session.overview)
-            session.overview = None
+    async def test_record_and_file_followups_keep_overview_on_another_worker(
+        self,
+    ):
+        request = self.structured_overview()
+        token = await self.start(self.a)
+        await self.save_overview(token, request)
 
-        self.store_class = Contract14Store
-        legacy_store = self.backend()
-        async with legacy_store.turn(token, 1, None) as session:
-            session.version = session.overview_version = 2
-            session.overview = legacy_request
-        self.assertIsNotNone(
-            await self.store_a.redis.get(key + ":overview-sources")
+        for version, reason, status, query in (
+            (1, "catalog_metadata", "ok", "第一筆的格式是什麼？"),
+            (2, "file_contents_unavailable", "rejected", "檔案有幾筆資料？"),
+        ):
+            with self.subTest(reason=reason):
+                reply = TurnResponse(
+                    status=status,
+                    reason=reason,
+                    message="測試訊息",
+                    state=SearchState(topic="河川水質"),
+                    revision="b" * 40,
+                )
+                with mock.patch.object(
+                    self.upstream_b, "turn", return_value=reply
+                ):
+                    turn = await self.turn(self.b, token, version, query)
+                self.assertEqual(200, turn.status_code, turn.text)
+                self.assertEqual(version + 1, turn.json()["version"])
+
+        response = await self.a.post(
+            "/api/overview", json={"version": 1}, headers=self.bearer(token)
         )
-        context_key = key + ":overview-request"
-        self.assertIsNotNone(await self.store_a.redis.get(context_key))
-        async with self.store_b.overview(token, None, 2) as session:
-            self.assertEqual(legacy_request, session.overview)
-        await self.store_b.clear(token, None, lambda _: None)
-        self.assertIsNone(await self.store_a.redis.get(context_key))
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual([request.model_dump()], self.upstream_a.overviews)
+
+    async def test_record_followup_keeps_a_consumed_overview_unavailable(self):
+        token = await self.start(self.a)
+        request = self.structured_overview()
+        await self.save_overview(token, request)
+
+        async with self.store_b.turn(token, 1, None) as session:
+            self.assertEqual(request, session.overview)
+            async with self.store_a.overview(token, None, 1) as consumed:
+                consumed.overview = None
+            session.version += 1
+
+        response = await self.a.post(
+            "/api/overview", json={"version": 1}, headers=self.bearer(token)
+        )
+        self.problem(response, 409, "overview_unavailable")
+
+    async def test_reset_deletes_overview_text_with_main_session_keys(self):
+        request = self.structured_overview()
+        token = await self.start(self.a)
+        await self.save_overview(token, request)
+        key = self.store_a._key(token)
+        redis = self.store_a.redis
+        raw = await redis.get(key)
+        self.assertEqual(
+            request.effective_request.model_dump(),
+            json.loads(raw)["overview"]["effective_request"],
+        )
+        self.assertGreater(await redis.pttl(key), 0)
+        self.assertIsNone(await redis.get(key + ":overview-request"))
+
+        # The rollback reader may reject a newer record. The reset path
+        # on main reads only its stable owner and network envelope.
+        self.store_class = Contract14Store
+        legacy = self.backend()
+        reset = mock.patch.object(
+            legacy,
+            "_load",
+            side_effect=AssertionError("decoded session state"),
+        )
+        with reset:
+            self.assertTrue(await legacy.clear(token, None, bool))
+        self.assertIsNone(await redis.get(key))
+        self.assertIsNone(await redis.get(key + ":overview-sources"))
+        self.assertIsNone(await redis.get(key + ":overview-request"))
+        self.problem(await self.turn(self.b, token, 1), 410, "session_expired")
 
     async def test_unknown_schema_and_store_failure_never_fall_back_to_ram(
         self,

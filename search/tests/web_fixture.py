@@ -206,9 +206,12 @@ ORDER_FALLBACK_TOPIC = "排序逾時測試"
 
 def _overview(payload):
     """A checked overview for "颱風路徑"; "摘要失敗" makes the model fail."""
-    if "摘要失敗" in payload["query"]:
+    intent = payload.get("effective_request")
+    topic = intent["topic"] if intent else payload["query"]
+    latest = intent.get("latest_message") if intent else None
+    if any("摘要失敗" in text for text in (topic, latest) if text):
         raise BackendFailure("overview fixture failure")
-    if not payload["query"].startswith("颱風路徑"):
+    if not topic.startswith("颱風路徑"):
         return {"status": "none", "sentences": [], "model_ms": 1.0}
     return {
         "status": "ok",

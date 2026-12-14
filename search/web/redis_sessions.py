@@ -158,11 +158,18 @@ if KEYS[3] then
             redis.call('SET', KEYS[6], ARGV[6], 'PX', ttl)
         end
     end
-    for i = 7, #KEYS do
-        if ARGV[i] == '' then
-            redis.call('DEL', KEYS[i])
+    if KEYS[7] then
+        if ARGV[7] == '' then
+            redis.call('DEL', KEYS[7])
         else
-            redis.call('SET', KEYS[i], ARGV[i], 'PX', ttl)
+            redis.call('SET', KEYS[7], ARGV[7], 'PX', ttl)
+        end
+    end
+    if KEYS[8] then
+        if ARGV[8] == '' then
+            redis.call('DEL', KEYS[8])
+        else
+            redis.call('SET', KEYS[8], ARGV[8], 'PX', ttl)
         end
     end
 end
@@ -196,16 +203,13 @@ return {
     redis.call('GET', KEYS[4]),
     KEYS[5] and redis.call('GET', KEYS[5]) or false,
     KEYS[6] and redis.call('GET', KEYS[6]) or false,
-    KEYS[7] and redis.call('GET', KEYS[7]) or false
+    KEYS[7] and redis.call('GET', KEYS[7]) or false,
+    KEYS[8] and redis.call('GET', KEYS[8]) or false
 }
 """
 
 _READ_OVERVIEW = """
-return {
-    redis.call('GET', KEYS[1]),
-    redis.call('GET', KEYS[2]),
-    redis.call('GET', KEYS[3])
-}
+return {redis.call('GET', KEYS[1]), redis.call('GET', KEYS[2])}
 """
 
 
@@ -245,8 +249,8 @@ if ARGV[2] == '1' and redis.call('GET', KEYS[2]) then return 2 end
 -- and an error advancing the generation must leave the token revoked.
 redis.call('DEL',
     KEYS[1], KEYS[2], KEYS[3], KEYS[5], KEYS[6], KEYS[7], KEYS[8], KEYS[9],
-    KEYS[10], KEYS[11], KEYS[12])
-for i = 13, #KEYS do
+    KEYS[10], KEYS[11])
+for i = 12, #KEYS do
     redis.call('ZREM', KEYS[i], KEYS[1])
 end
 local generation = redis.call('GET', KEYS[4]) or '0'
@@ -481,28 +485,22 @@ def _legacy_state(state):
     )
 
 
-def _encode_overview_field(session, field):
-    if session.overview is None:
+def _encode_overview_sources(session):
+    overview = session.overview
+    if overview is None or overview.confirmed_sources is None:
         return b""
-    value = session.overview.model_dump().get(field)
-    return (
-        canonical_json([session.overview_version, value])
-        if value is not None
-        else b""
+    return canonical_json(
+        [session.overview_version, overview.confirmed_sources]
     )
 
 
-def _restore_overview_fields(session, **values):
-    additions = {}
-    for field, raw in values.items():
-        if raw is None:
-            continue
-        version, value = strict_json(raw)
-        if version == session.overview_version:
-            additions[field] = value
-    if additions:
+def _restore_overview_sources(session, raw):
+    if raw is None or session.overview is None:
+        return
+    version, sources = strict_json(raw)
+    if version == session.overview_version:
         session.overview = OverviewRequest.model_validate(
-            {**session.overview.model_dump(), **additions}
+            {**session.overview.model_dump(), "confirmed_sources": sources}
         )
 
 
@@ -532,10 +530,8 @@ def _encode(session, *, preserve_schema_4=False):
             last_attempt=session.last_attempt,
             snapshot_id=session.snapshot_id,
         )
-        # Older BFFs can still read the record during a gateway rollback.
-        .model_dump_json(
-            exclude={"overview": {"confirmed_sources", "effective_request"}}
-        )
+        # Keep the structured request in the record every BFF reset deletes.
+        .model_dump_json(exclude={"overview": {"confirmed_sources"}})
         .encode()
     )
     if len(value) > MAX_SESSION_STATE_BYTES:
@@ -750,12 +746,23 @@ class RedisSessions(Sessions):
                 key + ":catalog",
                 key + ":catalog-generation",
                 key + ":previous-results",
+                key + ":overview-sources",
             ],
         )
-        raw, claim, metadata, attempts, extra, generation, previous = record
+        (
+            raw,
+            claim,
+            metadata,
+            attempts,
+            extra,
+            generation,
+            previous,
+            sources,
+        ) = record
         session = self._owned(raw, owner)
         _restore_metadata(session, metadata)
         _previous_results(session, previous)
+        _restore_overview_sources(session, sources)
         await self._load_catalog(key, raw, session, extra, generation)
         return raw, session, claim, attempts
 
@@ -868,7 +875,6 @@ class RedisSessions(Sessions):
                     key + ":previous-results",
                     key + ":overview-sources",
                     key + ":feedback",
-                    key + ":overview-request",
                     *self._indexes(session),
                 ],
                 raw,
@@ -940,12 +946,7 @@ class RedisSessions(Sessions):
             # Bind to the committed version so an older writer can advance
             # the session without either consuming or refreshing this proof.
             previous = _encode_previous_results(value)
-            overview_sources = _encode_overview_field(
-                value, "confirmed_sources"
-            )
-            overview_request = _encode_overview_field(
-                value, "effective_request"
-            )
+            overview_sources = _encode_overview_sources(value)
             if (
                 len(record)
                 + len(metadata)
@@ -953,7 +954,6 @@ class RedisSessions(Sessions):
                 + len(generation)
                 + len(previous)
                 + len(overview_sources)
-                + len(overview_request)
                 > MAX_SESSION_STATE_BYTES
             ):
                 raise ValueError("session state exceeds its reserved size")
@@ -965,7 +965,6 @@ class RedisSessions(Sessions):
                     key + ":catalog-generation",
                     key + ":previous-results",
                     key + ":overview-sources",
-                    key + ":overview-request",
                 ]
             )
             args.extend(
@@ -975,7 +974,6 @@ class RedisSessions(Sessions):
                     generation,
                     previous,
                     overview_sources,
-                    overview_request,
                 ]
             )
         return await self._script(_UPDATE, keys, *args)
@@ -985,7 +983,15 @@ class RedisSessions(Sessions):
             raw, latest = await self._load(key, owner)
             if latest.version != version:
                 break
-            status = await self._update(key, raw, session, claim)
+            value = session
+            if (
+                session.overview_version == latest.overview_version
+                and latest.overview is None
+                and session.overview is not None
+            ):
+                # An overview can be consumed while a follow-up is running.
+                value = replace(session, overview=None)
+            status = await self._update(key, raw, value, claim)
             if status == -1:
                 break
             if status == 1:
@@ -1025,16 +1031,13 @@ class RedisSessions(Sessions):
 
     async def _take_overview(self, key, owner, version):
         for _ in range(CAS_ATTEMPTS):
-            raw, sources, intent = await self._script(
-                _READ_OVERVIEW,
-                [key, key + ":overview-sources", key + ":overview-request"],
+            raw, sources = await self._script(
+                _READ_OVERVIEW, [key, key + ":overview-sources"]
             )
             session = self._owned(raw, owner)
             if session.overview_version != version or session.overview is None:
                 break
-            _restore_overview_fields(
-                session, confirmed_sources=sources, effective_request=intent
-            )
+            _restore_overview_sources(session, sources)
             if await self._update(key, raw, replace(session, overview=None)):
                 return session
         raise SessionError(409, "overview_unavailable")

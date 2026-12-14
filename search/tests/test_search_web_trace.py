@@ -1217,7 +1217,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertFalse(thread.is_alive())
         self.assertEqual(429, replies[0].status_code)
         self.assertEqual(200, overview(2).status_code)
-        self.assertEqual("氣候 CSV", bridge.last[2]["query"])
+        self.assertEqual("氣候", bridge.last[2]["effective_request"]["topic"])
 
     def test_real_writer_round_trip_keeps_default_payload_absent(self):
         with tempfile.TemporaryDirectory() as temporary:

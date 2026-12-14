@@ -187,9 +187,9 @@ const zhTW: PrivacyCopy = {
       id: "sessions",
       heading: "搜尋對話",
       description:
-        "為了讓你追問或在連線中斷後取回剛完成的回覆，網站暫存搜尋條件、對話狀態、結果識別碼、最近一次回覆，以及用於管理對話的識別碼和同意狀態。追問個別資料集時，也可能暫存相關提問文字。",
+        "為了讓你追問或在連線中斷後取回剛完成的回覆，網站暫存搜尋條件、對話狀態、結果識別碼、最近一次回覆，以及用於管理對話的識別碼和同意狀態。追問個別資料集時，也可能暫存相關提問文字。AI 概覽請求會暫存搜尋主題、套用的條件及結果識別碼。細化同一主題時，也可能暫存本輪提問。",
       storage:
-        "受管理的部署把對話放在私有的 Redis 儲存服務，獨立網站也可在伺服器記憶體暫存。對話自建立起計時，取回回覆用的暫存也會隨對話到期。Redis 的磁碟寫入紀錄會在重寫後清除過期資料。",
+        "受管理的部署把對話放在私有的 Redis 儲存服務，獨立網站也可在伺服器記憶體暫存。對話自建立起計時，AI 概覽請求和取回回覆用的暫存最晚會隨對話到期。重設對話會刪除儲存的概覽請求。Redis 的磁碟寫入紀錄會在重寫後清除已刪除或過期的資料。",
       access:
         "你的瀏覽器可取用自己的有效對話。網站服務及有權管理儲存的維護人員可存取伺服器資料。",
       periods: [
@@ -315,9 +315,9 @@ const en: PrivacyCopy = {
       id: "sessions",
       heading: "Search sessions",
       description:
-        "The site temporarily keeps search filters, conversation state, result IDs, the latest reply, and session and consent information. This lets you ask follow-up questions or recover a completed reply after a connection drops. A follow-up about a specific dataset can also keep the related question text temporarily.",
+        "The site temporarily keeps search filters, conversation state, result IDs, the latest reply, and session and consent information. This lets you ask follow-up questions or recover a completed reply after a connection drops. A follow-up about a specific dataset can also keep the related question text temporarily. The site stores the search topic, applied filters and result IDs for the AI overview request. It may also store your latest message when you refine the same topic.",
       storage:
-        "Managed deployments hold sessions in a private Redis store. A standalone deployment can hold them in server memory. Expiry runs from session creation, and saved replies expire by the end of the session. Expired data is removed from the Redis disk log when Redis rewrites it.",
+        "Managed deployments hold sessions in a private Redis store. A standalone deployment can hold them in server memory. The session lifetime starts when you open it. Saved replies and overview requests expire by the end of the session. Resetting the session deletes the saved overview request. Redis removes deleted and expired entries from its disk log when it rewrites the log.",
       access:
         "Your browser can access your own active session. The web service and maintainers with storage access can access the server data.",
       periods: [

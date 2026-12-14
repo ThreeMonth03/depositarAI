@@ -1484,7 +1484,7 @@ class GenerateTests(unittest.TestCase):
         self.assertNotIn("2041", str(result["sentences"]))
         self.assertEqual("ok", result["status"])
 
-    def test_effective_request_keeps_the_checked_selection(self):
+    def test_effective_request_keeps_main_metadata_fallback(self):
         chosen = sentence("綠島溪流水質涵蓋 2023 年。", 2)
         planner = FakePlanner({"sentences": [chosen]})
         result = overview.generate(
@@ -1498,12 +1498,16 @@ class GenerateTests(unittest.TestCase):
             planner,
             self.settings,
         )
-        self.assertEqual([chosen], result["sentences"])
+        baseline = overview.generate(
+            self.payload(confirmed_sources=[1, 2]), planner, self.settings
+        )
+        self.assertEqual(baseline["sentences"], result["sentences"])
+        self.assertEqual(
+            [[2], [1]], [item["sources"] for item in result["sentences"]]
+        )
 
-    def test_effective_request_budget_counts_json_and_keeps_whole_conditions(
-        self,
-    ):
-        topic = '底泥"' * 100
+    def test_effective_request_drops_message_before_condition_groups(self):
+        topic = '底泥"' * 70
         latest = '更正"\\' * 100
         time = TimeRange(start="2024-01-01", end=None)
         conditions = Conditions(
@@ -1516,26 +1520,10 @@ class GenerateTests(unittest.TestCase):
             topic, latest, conditions
         )
         self.assertLessEqual(request.json_size(), 512)
-        self.assertTrue(request.topic and topic.startswith(request.topic))
-        self.assertTrue(
-            request.latest_message
-            and latest.startswith(request.latest_message)
-        )
+        self.assertEqual(topic, request.topic)
+        self.assertIsNone(request.latest_message)
         self.assertEqual(time, request.conditions.time)
         self.assertIsNone(request.conditions.publisher)
-        self.assertEqual(
-            request,
-            EffectiveOverviewRequest.model_validate(request.model_dump()),
-        )
-        with self.assertRaisesRegex(ValueError, "exceeds 512 chars"):
-            OverviewRequest.model_validate(
-                self.payload(
-                    effective_request={
-                        "topic": topic,
-                        "latest_message": latest,
-                    }
-                )
-            )
 
     def test_measurement_answers_are_rejected_even_with_matching_metadata(
         self,

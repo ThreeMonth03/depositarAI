@@ -1553,7 +1553,6 @@ def checked_sentences(
     question=False,
     catalog_conditions=None,
     fill_from_metadata=False,
-    fallback_only_if_needed=False,
     load_dataset_languages=None,
     confirmed_sources=None,
 ):
@@ -1571,8 +1570,6 @@ def checked_sentences(
         when available. Older captured inputs have only the model fields.
     :param fill_from_metadata: after checking drafts, cite other datasets
         using their catalog titles and recorded file formats.
-    :param fallback_only_if_needed: fill only when no checked sentence
-        cites an eligible source.
     :param load_dataset_languages: optional reader of language codes by
         source number, called only when a metadata sentence can be added.
     :param confirmed_sources: ordered source numbers eligible for metadata
@@ -1623,10 +1620,7 @@ def checked_sentences(
             separators=(",", ":"),
         ),
     )
-    if fill_from_metadata and (
-        not fallback_only_if_needed
-        or not _has_eligible_citation(sentences, confirmed_sources)
-    ):
+    if fill_from_metadata:
         _fill_from_metadata(
             sentences,
             datasets,
@@ -1682,17 +1676,11 @@ def _overview_languages(settings, dataset_ids):
     }
 
 
-def _has_eligible_citation(sentences, confirmed_sources):
-    return any(
-        confirmed_sources is None or source in confirmed_sources
+def _require_confirmed_citation(sentences, confirmed_sources):
+    if confirmed_sources is None or any(
+        source in confirmed_sources
         for sentence in sentences
         for source in sentence["sources"]
-    )
-
-
-def _require_confirmed_citation(sentences, confirmed_sources):
-    if confirmed_sources is None or _has_eligible_citation(
-        sentences, confirmed_sources
     ):
         return sentences
     if (trace := current_trace.get()) is not None:
@@ -1745,7 +1733,6 @@ def generate(payload, planner=None, settings=None):
             question=question,
             catalog_conditions=catalog_conditions,
             fill_from_metadata=True,
-            fallback_only_if_needed=request.effective_request is not None,
             load_dataset_languages=partial(
                 _overview_languages, settings, request.dataset_ids
             ),
