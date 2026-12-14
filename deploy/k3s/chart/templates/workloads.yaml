@@ -22,6 +22,7 @@
 {{- $cpuLimits := dict "web" "150m" "opensearch-search" "1"
   "web-nginx" "100m" "session-redis" "100m" "quota-redis" "100m"
   "public-edge" "100m" "public-entry" "200m" "antibot" "100m" }}
+{{- $cpuAuthority := "depositarai.test:30443" }}
 {{- range $group, $containers := $groups }}
 {{- $primary := get $contracts $group }}
 {{- $claim := get $storage $group }}
@@ -84,13 +85,14 @@ spec:
         {{- else if eq $name "antibot" }}
         {{- /* The pinned Anubis uses slog; request records include raw headers. */}}
         {{- $_ := set $contract.env "SLOG_LEVEL" "ERROR+1" }}
+        {{- $_ := set $contract.env "REDIRECT_DOMAINS" $cpuAuthority }}
         {{- else if eq $name "web" }}
         {{- $_ := set $contract.env "DEPOSITAR_APP_EVENTS" "0" }}
-        {{- $_ := set $contract.env "WEB_NATIVE_PUBLIC_ORIGIN" "https://depositarai.test:30443" }}
+        {{- $_ := set $contract.env "WEB_NATIVE_PUBLIC_ORIGIN" (printf "https://%s" $cpuAuthority) }}
         {{- else if eq $name "public-edge" }}
-        {{- $_ := set $contract "probeHost" "depositarai.test:30443" }}
+        {{- $_ := set $contract "probeHost" $cpuAuthority }}
         {{- else if eq $name "public-entry" }}
-        {{- $_ := set $contract.env "SHADOW_AUTHORITY" "depositarai.test:30443" }}
+        {{- $_ := set $contract.env "SHADOW_AUTHORITY" $cpuAuthority }}
         {{- end }}
         {{- end }}
         {{- include "shadow.container" (dict "root" $ "name" $name "contract" $contract) | nindent 8 }}

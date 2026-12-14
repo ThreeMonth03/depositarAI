@@ -12,6 +12,9 @@
 {{- fail "indexOnly requires the CPU rehearsal with its route disabled" -}}
 {{- end -}}
 {{- range $key, $value := .Values.identity -}}
+  {{- if eq $key "embeddingManifest" -}}
+    {{- continue -}}
+  {{- end -}}
   {{- if has $key (list "uid" "gid") -}}
     {{- if or (not (regexMatch "^[1-9][0-9]{0,9}$" (toString $value))) (gt (int64 $value) 2147483647) -}}
       {{- fail "the workload UID and GID must be nonzero integers" -}}
@@ -19,6 +22,9 @@
   {{- else if not (regexMatch "^[a-f0-9]{64}$" (toString $value)) -}}
     {{- fail (printf "a SHA-256 is required for identity.%s" $key) -}}
   {{- end -}}
+{{- end -}}
+{{- if and (not .Values.cpuOnly) (not (regexMatch "^[a-f0-9]{64}$" (toString .Values.identity.embeddingManifest))) -}}
+{{- fail "a SHA-256 is required for identity.embeddingManifest" -}}
 {{- end -}}
 {{- end -}}
 

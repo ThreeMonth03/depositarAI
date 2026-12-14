@@ -526,6 +526,28 @@ class HelmTests(unittest.TestCase):
 
 
 class CPUShadowTests(unittest.TestCase):
+    def test_cpu_rehearsal_renders_without_an_embedding_manifest(self):
+        values = yaml.safe_load(FIXTURE.read_text())
+        del values["identity"]["embeddingManifest"]
+        with tempfile.TemporaryDirectory() as tmp:
+            rehearsal = Path(tmp) / "values.yaml"
+            rehearsal.write_text(yaml.safe_dump(values))
+            for options in ((), ("--set", "indexOnly=true")):
+                with self.subTest(options=options):
+                    result = helm(
+                        "-f",
+                        str(rehearsal),
+                        "-f",
+                        str(CPU_VALUES),
+                        *options,
+                        fixture=False,
+                    )
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertEqual(0, validate(result.stdout).returncode)
+            full = helm("-f", str(rehearsal), fixture=False)
+            self.assertNotEqual(0, full.returncode)
+            self.assertIn("identity.embeddingManifest", full.stderr)
+
     def test_cpu_rehearsal_has_no_model_clients_and_keeps_index_isolated(self):
         result = helm("-f", str(CPU_VALUES))
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -657,6 +679,21 @@ class CPUShadowTests(unittest.TestCase):
             "websecure",
         )
         self.assertTrue(ingress["spec"]["tls"])
+        (edge,) = (
+            item
+            for item in objects
+            if item["kind"] == "StatefulSet"
+            and item["metadata"]["name"] == "public-edge"
+        )
+        (antibot,) = (
+            container
+            for container in edge["spec"]["template"]["spec"]["containers"]
+            if container["name"] == "antibot"
+        )
+        self.assertIn(
+            {"name": "REDIRECT_DOMAINS", "value": "depositarai.test:30443"},
+            antibot["env"],
+        )
         self.assertTrue(
             all(
                 item["spec"].get("type", "ClusterIP") == "ClusterIP"
