@@ -229,7 +229,9 @@ def date_commit_question(request, state, calendar):
     query = calendar.condition_text or places.without_distance(request.query)
     if state.time is None and cues.before_final_time_clear(query) is not None:
         return None
-    if calendar.lunar_date and state.unapplied_time:
+    if calendar.lunar_date and (
+        state.unapplied_time or calendar.lunar_fallback_query
+    ):
         return None
     text = without_titles(english_month_text(query)[0])
     if calendar.edit_range:

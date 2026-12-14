@@ -357,6 +357,20 @@ _LUNAR_DAY = (
     rf"(?:初[一二三四五六七八九十]|(?:二十|三十|十|廿)[一二三四五六七八九]?|{_NUMBER})"
     r"(?:[日號号])?"
 )
+_LUNAR_ENDPOINT = (
+    rf"(?:{_NUMERIC_DATE}|(?:{_YEAR_TEXT}\s*)?{_LUNAR_MONTH}"
+    rf"(?:\s*{_LUNAR_DAY})?|{_YEAR_TEXT})"
+)
+_LUNAR_RANGE_LINK = rf"(?:{_RANGE_LINK.pattern}|\s+to\s+)"
+_LUNAR_RANGE_END = rf"(?:{_LUNAR_ENDPOINT}|{_LUNAR_DAY})"
+_LUNAR_RANGE = re.compile(
+    rf"(?:{_YEAR_TEXT}\s*)?{_LUNAR}\s*(?:的\s*)?"
+    rf"{_LUNAR_ENDPOINT}{_LUNAR_RANGE_LINK}"
+    rf"(?:{_LUNAR}\s*)?{_LUNAR_RANGE_END}"
+    rf"|{_LUNAR_ENDPOINT}{_LUNAR_RANGE_LINK}{_LUNAR_RANGE_END}\s*"
+    rf"(?:[（(]\s*{_LUNAR}\s*[）)]|{_LUNAR}(?=\s|$))",
+    re.IGNORECASE,
+)
 _LUNAR_SPAN = re.compile(
     rf"(?:{_YEAR_TEXT}\s*)?{_LUNAR}\s*(?:{_YEAR_TEXT}\s*)?"
     rf"{_LUNAR_MONTH}(?:\s*{_LUNAR_DAY})?"
@@ -443,6 +457,7 @@ class CalendarText:
     exact_context: tuple[str, str] | None = None
     literal: bool = False
     lunar_date: bool = False
+    lunar_fallback_query: str | None = None
     english_range: tuple[str, str] | None = None
     edit_range: tuple[str, str] | None = None
     condition_text: str | None = None
@@ -1510,13 +1525,25 @@ def closed_range_edit(query, year):
     return _season_edit(text, year)
 
 
+def lunar_date_text(query):
+    """Read literal lunar wording without converting it to a civil date."""
+    spans = BOOK_TITLE.split(query)
+    for pattern in (_LUNAR_RANGE, _LUNAR_SPAN, _LUNAR_DATE):
+        for span in spans:
+            if match := pattern.search(span):
+                return match[0]
+    return None
+
+
 def calendar_text(query, *, series_era=None):
     query, english_range = english_month_text(checked_query(query))
     unquoted = without_titles(query)
     # A calendar name may be the subject. Never block it or apply Gregorian
     # arithmetic to its numbers; the planner separates topic from literal time.
     lunar_mentioned = bool(re.search(_LUNAR, unquoted, re.IGNORECASE))
-    if lunar_mentioned and _LUNAR_DATE.search(unquoted):
+    if lunar_mentioned and (
+        _LUNAR_DATE.search(unquoted) or _LUNAR_RANGE.search(unquoted)
+    ):
         return CalendarText(query, lunar_date=True)
     if _MALFORMED_ERA_YEAR.search(unquoted):
         return CalendarText(query, "invalid_date", _INVALID_ERA_DATE)

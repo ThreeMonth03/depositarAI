@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, patch
 from search.api.conversation import decision_evidence, engine
 from search.api.conversation.calendar import date_operand
 from search.api.conversation.contract import (
+    MESSAGES,
     PlanRequest,
     SearchState,
     model_plan_schema,
@@ -16,6 +17,7 @@ from search.api.retrieval.engine import RetrievalEngine, public_conditions
 from search.api.retrieval.index import area_filter
 from search.api.shared.dates import Interval
 from search.catalog import spatial
+from search.catalog.query import normalize_query
 from search.tests.fixtures import (
     PLAN,
     ConversationHTTPFixture,
@@ -312,6 +314,57 @@ class DecisionTests(unittest.TestCase):
                 )
                 self.assertEqual("ok", result["status"])
                 self.assertEqual(key, result["state"]["place"])
+
+    def test_lunar_guess_keeps_the_other_grounded_conditions(self):
+        lunar = "農曆2026年六月"
+        result = self.run_turn(
+            f"想查{lunar}的港口船舶紀錄，僅限 CSV。",
+            subject="港口船舶紀錄",
+            time=decision("set", lunar),
+            file=decision("set", "僅限 CSV"),
+            plan={
+                "time_op": "set",
+                "time": coverage("2026-06"),
+                "formats": include("CSV"),
+            },
+        )
+        self.assertEqual("ok", result["status"])
+        self.assertIsNone(result["state"]["time"])
+        self.assertEqual(
+            {"calendar": "lunar", "text": lunar},
+            result["state"]["unapplied_time"],
+        )
+        self.assertIn(MESSAGES["lunar_time_unapplied"], result["notices"])
+        retrieval = next(
+            payload
+            for op, payload, _ in self.fixture.backend.calls
+            if op == "retrieve"
+        )
+        self.assertIn(lunar, retrieval["query"])
+        self.assertNotIn("time", retrieval["conditions"])
+        self.assertEqual(formats(["CSV"]), retrieval["conditions"]["formats"])
+
+    def test_lunar_guess_with_a_masked_title_searches_original_wording(self):
+        lunar = "農曆《地方誌》七月"
+        query = f"想查{lunar}的港口船舶紀錄"
+        result = self.run_turn(
+            query,
+            subject="港口船舶紀錄",
+            time=decision("set", lunar),
+            plan={"time_op": "set", "time": coverage("2026-07")},
+        )
+        self.assertEqual("ok", result["status"])
+        self.assertIsNone(result["state"]["time"])
+        self.assertIsNone(result["state"]["unapplied_time"])
+        self.assertIn(MESSAGES["lunar_time_unapplied"], result["notices"])
+        retrieval = next(
+            payload
+            for op, payload, _ in self.fixture.backend.calls
+            if op == "retrieve"
+        )
+        self.assertEqual(query, result["retrieval_text"]["query"])
+        self.assertEqual(normalize_query(query), retrieval["query"])
+        self.assertNotIn("time", retrieval["conditions"])
 
     def test_place_anchor_is_kept_replaced_or_cleared(self):
         named = "臺南市安平區"
