@@ -335,13 +335,6 @@ function SearchApp() {
         className={`app-shell ${hasConversation ? "has-conversation" : "home"}`}
         hidden={showHelp}
       >
-        {siteNotice && (
-          <SiteNoticeBanner
-            key={JSON.stringify(siteNotice)}
-            notice={siteNotice}
-            onDismiss={() => composer.current?.focus()}
-          />
-        )}
         <header className="site-header">
           {hasConversation && <BrandMark />}
           <div className="header-actions">
@@ -383,6 +376,15 @@ function SearchApp() {
             {hasConversation && resetButton}
           </div>
         </header>
+        <div className="site-notice-slot">
+          {siteNotice && (
+            <SiteNoticeBanner
+              key={JSON.stringify(siteNotice)}
+              notice={siteNotice}
+              onDismiss={() => composer.current?.focus()}
+            />
+          )}
+        </div>
         <main>
           <div className="thread" key={epoch}>
             <div className="viewport">

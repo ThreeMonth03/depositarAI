@@ -406,6 +406,8 @@ const zhTW = {
   siteNotice: "站台公告",
   noticeScheduled: "預定維護",
   noticeDegraded: "服務降級",
+  noticeMore: "更多",
+  noticeLess: "收合",
   noticeDismiss: "關閉公告",
   reconnectHint: "正在確認這輪搜尋，請稍候。",
   busyHint: (seconds: number, retry: number, attempts: number) =>
