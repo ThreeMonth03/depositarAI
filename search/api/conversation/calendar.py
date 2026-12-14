@@ -1345,10 +1345,10 @@ _RANGE_TAIL_JOIN = re.compile(
 )
 _RANGE_EXCLUSION_PREFIX = re.compile(
     r"\b(?:exclud(?:e|es|ing)|except|omit(?:ting)?|skip(?:ping)?|without|"
-    r"(?:leave|leaving|filter|filtering)\s+out|remove|drop|avoid|outside|"
+    r"(?:leave|leaving|filter|filtering|rule)\s+out|remove|drop|avoid|outside|"
     r"(?:do not|don['’]t|not)(?!\s+only\b))\b"
     r"|排除|剔除|略過|跳過|排掉|避開|不要(?!只)|"
-    r"不(?:含|包括|包含|納入|收錄|列入|需要)",
+    r"不(?:含|包括|包含|納入|收錄|列入|需要|用|必)|[無无毋][需須须]",
     re.I,
 )
 _RANGE_EXCLUSION_SUFFIX = re.compile(
@@ -1375,6 +1375,39 @@ def _excluded_range(before, after):
         _RANGE_EXCLUSION_PREFIX.search(before)
         or _RANGE_EXCLUSION_SUFFIX.search(after)
     )
+
+
+def stated_range_parts(query):
+    """Yield each literal civil range with the wording before and after it."""
+    text, _ = english_month_text(query)
+    masked = without_titles(text)
+    for first, last in _linked_date_pairs(masked, _STATED_RANGE_LINK):
+        before, after = text[: first.start()], text[last.end() :]
+        connector = masked[first.end() : last.start()]
+        if connector.strip().casefold() == "and" and not re.search(
+            r"\bbetween\s*$", before, re.I
+        ):
+            continue
+        yield before, after, _stated_range_bounds(masked, first, last)
+
+
+_STATED_RANGE_LINK = re.compile(
+    rf"{_RANGE_LINK.pattern}|\s+and\s+|\s*(?:往回到|回溯至)\s*", re.I
+)
+
+
+def _bare_range_year(match):
+    text = match[0]
+    return text if re.fullmatch(r"[12][0-9]{3}", text) else None
+
+
+def _stated_range_bounds(text, first, last):
+    try:
+        low = _range_endpoint(text, first, last) or _bare_range_year(first)
+        high = _range_endpoint(text, last, first) or _bare_range_year(last)
+    except ValueError:
+        return None
+    return (low, high) if low and high else None
 
 
 def _adjacent_date_modifier(query, match):
@@ -1751,11 +1784,17 @@ def calendar_text(query, *, series_era=None, coverage_years=None):
 def search_calendar(query, coverage_years):
     """Resolve the safe readings of a search period and describe any change."""
     calendar = calendar_text(query)
+    if not calendar.lunar_date:
+        for before, after, bounds in stated_range_parts(calendar.query):
+            if bounds and _excluded_range(before, after):
+                return replace(
+                    calendar,
+                    reason=calendar.reason or "ambiguous_time",
+                    excluded_range=tuple(sorted(bounds, key=date_bounds)),
+                )
     if calendar.reason == "reversed_time" and (
         ordered := ordered_range(query)
     ):
-        if _excluded_range(ordered.before, ordered.after):
-            return replace(calendar, excluded_range=ordered.bounds)
         return replace(
             calendar_text(ordered.query),
             condition_text=ordered.query,

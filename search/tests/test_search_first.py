@@ -11,6 +11,7 @@ from search.tests.fixtures import (
     ConversationHTTPFixture,
     browse_bundle,
     include,
+    ranked_with_digests,
 )
 
 
@@ -19,6 +20,9 @@ class SearchFirstHTTPTests(unittest.TestCase):
         self.fixture = ConversationHTTPFixture(self)
         self.backend = self.fixture.backend
         self.bundle = browse_bundle()
+        self.enterContext(
+            patch.object(engine, "sealed_bundle", return_value=self.bundle)
+        )
         self.enterContext(
             patch.object(
                 engine.periods, "sealed_bundle", return_value=self.bundle
@@ -189,6 +193,9 @@ class SearchFirstHTTPTests(unittest.TestCase):
                 )
 
     def test_suffix_requests_browse_and_keep_a_topic_when_present(self):
+        self.bundle.documents[0]["tags"].extend(
+            ["wetland surveys", "海岸淤積"]
+        )
         self.backend.plan = {
             **PLAN,
             "action": "clarify",
@@ -227,6 +234,17 @@ class SearchFirstHTTPTests(unittest.TestCase):
                     )
 
     def test_file_request_searches_only_the_remaining_topic(self):
+        self.bundle.documents[0]["tags"].extend(
+            [
+                "coastal erosion",
+                "river sediment",
+                "wetland surveys",
+                "河口淤積",
+                "潮位觀測",
+                "有機農業",
+                "資料治理",
+            ]
+        )
         for query, topic in (
             (
                 "Do you have any PDF coastal erosion records?",
@@ -244,6 +262,97 @@ class SearchFirstHTTPTests(unittest.TestCase):
                 value = self.search(query)
                 self.assertEqual(topic, value["retrieval_text"]["query"])
                 self.assertEqual(["PDF"], value["state"]["formats"]["include"])
+
+    def test_planner_without_topic_browses_conversational_file_requests(self):
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "missing_topic",
+        }
+        for query in (
+            "I was wondering whether you could pull up the PDFs?",
+            "What's on offer in PDF format?",
+            "Could you point me toward whatever is published as PDF?",
+            "手邊有 PDF 的話，勞駕讓我瞧瞧。",
+            "不曉得目前有哪些可取用的 PDF？",
+            "凡是 PDF 的部分能讓我先過目嗎？",
+        ):
+            with self.subTest(query=query):
+                self.assert_browses_pdf(query, "formats", "PDF")
+
+    def test_catalog_distinguishes_request_wording_from_a_topic(self):
+        original = self.backend.call
+
+        async def low_relevance(operation, payload, timeout):
+            if operation == "rerank":
+                return ranked_with_digests([-30.0] * len(payload["passages"]))
+            return await original(operation, payload, timeout)
+
+        self.backend.call = low_relevance
+        for dataset_id in (IDS[0], IDS[1], IDS[3]):
+            self.bundle.condition_metadata[dataset_id]["resource_evidence"] = [
+                {
+                    "declared": "PDF",
+                    "extensions": ["pdf"],
+                    "link": None,
+                    "content": None,
+                }
+            ]
+        for query, group, operand in (
+            ("Pull up whatever comes in .pdf", "extensions", "pdf"),
+            ("PDF is the one I'd be interested in", "formats", "PDF"),
+            ("What could I get hold of in PDF?", "formats", "PDF"),
+            ("副檔名 .pdf 的部分能先讓我瞧瞧嗎？", "extensions", "pdf"),
+            ("我比較中意 PDF 的那一類。", "formats", "PDF"),
+            ("只要能以 PDF 取得的就行，勞駕。", "formats", "PDF"),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {**PLAN, "topic": query}
+                self.assert_browses_pdf(query, group, operand)
+
+    def assert_browses_pdf(self, query, group, operand):
+        value = self.search(query, top_k=3)
+        self.assertTrue(value["state"].get("browse"))
+        self.assertEqual("", value["state"]["topic"])
+        self.assertEqual([], value["notices"])
+        self.assertIsNone(value.get("followup_notice"))
+        search = value["search"]
+        self.assertEqual(
+            [operand], search["applied_conditions"][group]["include"]
+        )
+        self.assertEqual(
+            [IDS[3], IDS[1], IDS[0]],
+            [card["dataset_id"] for card in search["cards"]],
+        )
+
+    def test_extracted_topic_keeps_grounded_format_when_planner_keeps_it(self):
+        for query, topic, group, operand in (
+            (
+                "I wonder if PDF copies exist for dune migration",
+                "dune migration",
+                "formats",
+                "PDF",
+            ),
+            (
+                "能否找些有 .pdf 的黑面琵鷺棲地紀錄？",
+                "黑面琵鷺棲地",
+                "extensions",
+                "pdf",
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {**PLAN, "topic": topic}
+                value = self.search(query)
+                self.assertEqual(topic, value["retrieval_text"]["query"])
+                self.assertEqual([operand], value["state"][group]["include"])
+        self.backend.plan = {
+            **PLAN,
+            "topic": "dune migration",
+            "formats": include("ZIP"),
+        }
+        value = self.search("I wonder if PDF copies exist for dune migration")
+        self.assertEqual(["PDF"], value["state"]["formats"]["include"])
 
     def test_filter_edits_and_place_and_year_have_no_topic_hint(self):
         first = self.search("2020年，臺南")
@@ -431,6 +540,116 @@ class SearchFirstHTTPTests(unittest.TestCase):
                 self.assertEqual(
                     ["未套用的條件：排除 2019 年～2024 年 9 月。"],
                     value["notices"],
+                )
+
+    def test_negated_coverage_does_not_apply_either_date_order(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "碼頭噪音",
+            "time_op": "set",
+            "time": {"start": "2016", "end": "2022-04"},
+            "formats": include("CSV"),
+        }
+        for clause in (
+            "rule out the stretch from April 2022 back to 2016",
+            "I don't want observations from 2016 through April 2022",
+            "records between 2016 and April 2022 should be omitted",
+            "不用採計2022年4月往回到2016年的樣本",
+            "2016年到2022年4月的觀測值不納入",
+            "無須涵蓋2016年至2022年4月這段時間",
+        ):
+            with self.subTest(clause=clause):
+                value = self.search(f"找碼頭噪音，CSV，{clause}")
+                applied = value["search"]["applied_conditions"]
+                self.assertEqual(["CSV"], applied["formats"]["include"])
+                self.assertIsNone(applied["time"])
+                self.assertIsNone(value["state"]["time"])
+                self.assertEqual(
+                    ["未套用的條件：排除 2016 年～2022 年 4 月。"],
+                    value["notices"],
+                )
+
+    def test_mixed_suffix_and_coverage_edits_keep_the_committed_search(self):
+        state = {
+            "topic": "港灣溶氧",
+            "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]},
+            "extensions": {
+                "mode": "any",
+                "include": ["txt"],
+                "exclude": ["gz"],
+            },
+            "time": {"start": "2011", "end": "2012"},
+        }
+        self.backend.plan = {**PLAN, "topic": "樓價", "formats": "clear"}
+        for query, kept in (
+            (
+                "Set the period to April 2024 back to 2018 and keep .tab "
+                "and exclude .pdf; less than 2 MB",
+                ["tab"],
+            ),
+            (
+                "Coverage from 2018 through April 2024, add .tab, "
+                "without .pdf; less than 2 MB",
+                ["txt", "tab"],
+            ),
+            (
+                "Exclude .pdf and set the date range to 2018 through April "
+                "2024; keep .tab; less than 2 MB",
+                ["tab"],
+            ),
+            (
+                "把日期改成2024年4月到2018年、只要 .tab、排除 .pdf；"
+                "檔案小於 2 MB",
+                ["tab"],
+            ),
+            (
+                "涵蓋期間改為2018年到2024年4月並加上 .tab 且不要 .pdf；"
+                "檔案小於 2 MB",
+                ["txt", "tab"],
+            ),
+            (
+                "排除 .pdf；時間改為2018年至2024年4月；保留 .tab；"
+                "檔案小於 2 MB",
+                ["tab"],
+            ),
+        ):
+            with self.subTest(query=query):
+                value = self.search(query, state=state)
+                self.assertEqual(
+                    state["topic"], value["retrieval_text"]["query"]
+                )
+                applied = value["search"]["applied_conditions"]
+                self.assertEqual(state["formats"], applied["formats"])
+                self.assertEqual(kept, applied["extensions"]["include"])
+                self.assertEqual(
+                    ["gz", "pdf"], applied["extensions"]["exclude"]
+                )
+                self.assertEqual("2018-01-01", applied["time"]["start"])
+                self.assertEqual("2024-04-30", applied["time"]["end"])
+                self.assertTrue(any("2 MB" in n for n in value["notices"]))
+
+    def test_single_coverage_edit_keeps_the_topic_and_reports_invalid_dates(
+        self,
+    ):
+        state = {
+            "topic": "潮間帶影像",
+            "time": {"start": "2021", "end": "2021"},
+        }
+        self.backend.plan = {**PLAN, "topic": "停車位"}
+        for query, year, omitted in (
+            ("Set coverage to 2023 and retain .tif", "2023", False),
+            ("時間改成2021年2月29日到2023年，保留 .tif", "2021", True),
+        ):
+            with self.subTest(query=query):
+                value = self.search(query, state=state)
+                self.assertEqual(
+                    state["topic"], value["retrieval_text"]["query"]
+                )
+                applied = value["search"]["applied_conditions"]
+                self.assertEqual(["tif"], applied["extensions"]["include"])
+                self.assertEqual(f"{year}-01-01", applied["time"]["start"])
+                self.assertEqual(
+                    omitted, any("日期無效" in n for n in value["notices"])
                 )
 
     def test_file_exclusion_keeps_corrected_coverage(self):

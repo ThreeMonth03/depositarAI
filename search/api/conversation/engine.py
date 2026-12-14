@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, replace
 import logging
 import re
 import time
+import unicodedata
 
 from pydantic import ValidationError
 
@@ -75,6 +76,7 @@ from .calendar import (
     stated_civil_periods,
     stated_coverage_dates,
     stated_month_ranges,
+    stated_range_parts,
     stated_years,
     time_qualifier,
     time_wording,
@@ -661,7 +663,7 @@ def _browse_plan(request):
                 intervals.append((text, period, calendar.notices))
             else:
                 notices.append(_date_omission(calendar, text))
-        elif operand := request_extension_operand(clause):
+        elif operand := request_extension_operand(clause, with_topic=True):
             values, negated = operand
             extensions[int(negated)].extend(values)
         else:
@@ -728,6 +730,84 @@ def _browse_extensions(plan, includes, excludes):
         )
         return plan, [condition_notices.omitted_notice([f"副檔名 {values}"])]
     return plan.model_copy(update={"extensions": edit}), []
+
+
+def _catalog_subject(settings, phrases, *, partial=False):
+    """Check for literal subject evidence in eligible titles, slugs or tags."""
+    try:
+        bundle = sealed_bundle(settings)
+        withdrawn = withdrawals(settings).ids
+    except (BundleError, EligibilityError, OSError):
+        # Without evidence, preserve the ordinary relevance path.
+        return None
+    # One whole Latin word of at least four characters, or two adjacent Han
+    # characters, is enough to keep relevance. Check short phrases whole.
+    terms = set(phrases)
+    if partial:
+        for phrase in phrases:
+            terms.update(re.findall(r"[a-z0-9]{4,}", phrase))
+            for run in re.findall(r"[\u3400-\u9fff]+", phrase):
+                terms.update(run[i : i + 2] for i in range(len(run) - 1))
+    pattern = re.compile(
+        r"(?<![a-z0-9])(?:"
+        + "|".join(map(re.escape, sorted(terms)))
+        + r")(?![a-z0-9])"
+    )
+    return any(
+        pattern.search(unicodedata.normalize("NFKC", name).casefold())
+        for row in bundle.documents
+        if row["dataset_id"] not in withdrawn
+        for name in (row["title"], row["name"], *row["tags"])
+    )
+
+
+def _file_browse_candidate(request, topic, found):
+    if (
+        request.pending
+        or request.state.topic
+        or found.value_question
+        or found.places
+        or cues.titled_lookup(request.query)
+        or cues.defers_search(request.query)
+        or time_wording(request.query)
+        or relative_literals(request.query)
+        or not format_parse_within_budget(request.query)
+        or file_request_residual(request.query) is None
+    ):
+        return None
+    # A separate subject clause remains a search even if absent from the
+    # catalog. For a file request, consider the residual and any topic the
+    # planner could extract literally from it.
+    subjects, _ = _fallback_clauses(request)
+    first = next(_filter_clauses(request.query), "")
+    if not subjects or (
+        first in subjects and file_request_residual(first) is None
+    ):
+        return None
+    candidate = _browse_plan(request)
+    if candidate.plan.formats == candidate.plan.extensions == "keep":
+        return None
+    residual = " ".join(subjects).casefold()
+    topic = (
+        file_request_residual(topic) or file_request_words(topic)
+    ).casefold()
+    if topic and topic != residual and topic in residual:
+        # The planner separated a subject from the request wrapper.
+        return None
+    return candidate, (residual, *map(str.casefold, subjects))
+
+
+async def _planner_file_browse(request, output, settings, found):
+    if output.get("reason") != "missing_topic" and not (
+        output.get("action") == "refine" and not output.get("topic")
+    ):
+        return None
+    if match := _file_browse_candidate(request, "", found):
+        candidate, subjects = match
+        if not await asyncio.to_thread(_catalog_subject, settings, subjects):
+            PlannerTurnPlan.model_validate(output)
+            return candidate
+    return None
 
 
 def _closed_filter_scope(raw, request):
@@ -1983,6 +2063,141 @@ _COVERAGE_TAIL_JOIN = re.compile(
     r"(?:(?:\b(?:and|but|plus|also)\b|[並并]且|[且並并和與与]|以及)\s*)?",
     re.I,
 )
+_COVERAGE_EDIT_INTRO = re.compile(
+    r"^(?:please\s+)?(?:(?:change|switch|set|use|limit)\s+(?:the\s+)?)?"
+    r"(?:(?:date range|time range|coverage(?: period)?|period|dates?|it)\s+)?"
+    r"(?:(?:to|from|between)\s*)?$"
+    r"|^(?:請\s*)?(?:把|將|将)?\s*"
+    r"(?:[時时]間|日期|[資资]料)?(?:涵[蓋盖]|覆[蓋盖]|期間|期间|範圍|范围)*"
+    r"\s*(?:[改換换][為为成]|[調调]整[成為为到]|[縮缩]到|[從从])?\s*$",
+    re.I,
+)
+_COVERAGE_EDIT_SPLIT = re.compile(
+    r"\s*(?:[;；]|[,，、](?!\s*\.)|"
+    r"(?:(?:\band\b|\bbut\b|\bplus\b|\balso\b|[並并]且?|且|以及)\s*)"
+    r"(?=(?:keep|retain|only|exclude|excluding|without|except|drop|omit|"
+    r"do not|don['’]t|add|include|change|switch|set)\b"
+    r"|只要|保留|排除|剔除|不要|不含|加上|加入|增列|[改換换]|[將将]時間|把時間))\s*",
+    re.I,
+)
+_ADD_SUFFIX = re.compile(r"^(?:add\b|加上|加入|增列)\s*", re.I)
+
+
+def _single_coverage_edit(request):
+    clauses = _COVERAGE_EDIT_SPLIT.split(request.query)
+    reads = []
+    for index, clause in enumerate(clauses):
+        text = _COVERAGE_RANGE_PREFIX.sub("", date_edit_text(clause))
+        calendar = _calendar_for_search(text)
+        if time_only(calendar.query):
+            reads.append((index, text, calendar))
+    if len(reads) != 1:
+        return None
+    index, text, calendar = reads[0]
+    if any(
+        not (names_extension(c) or file_format_filter(c))
+        for c in clauses[:index]
+    ):
+        return None
+    clauses.pop(index)
+    if not any(map(names_extension, clauses)):
+        return None
+    period = _literal_search_time(text, request, calendar)
+    bounds = (
+        (period.start, period.end)
+        if period and period.start and period.end
+        else None
+    )
+    return bounds, clauses
+
+
+def _coverage_edit_clauses(request, calendar):
+    if request.pending or calendar.lunar_date or not request.state.has_search:
+        return None
+    if not names_extension(request.query):
+        return None
+    ranges = tuple(stated_range_parts(request.query))
+    if not ranges:
+        return _single_coverage_edit(request)
+    if len(ranges) != 1:
+        return None
+    before, after, bounds = ranges[0]
+    *leading, intro = _COVERAGE_EDIT_SPLIT.split(before.strip())
+    if any(not (names_extension(c) or file_format_filter(c)) for c in leading):
+        return None
+    intro = date_edit_text(intro.strip().rstrip(":："))
+    if not _COVERAGE_EDIT_INTRO.fullmatch(intro):
+        return None
+    after = _COVERAGE_TAIL_JOIN.sub("", after.strip(), count=1)
+    clauses = [c for c in (*leading, *_COVERAGE_EDIT_SPLIT.split(after)) if c]
+    if any(map(names_extension, clauses)):
+        return bounds, clauses
+    return None
+
+
+def _edit_coverage_files(plan, state, clauses):
+    includes, excludes, formats, omitted = [], [], [], []
+    additions = False
+    for clause in clauses:
+        add = _ADD_SUFFIX.match(clause)
+        text = clause[add.end() :] if add else clause
+        if operand := extension_filter_operand(text):
+            values, negated = operand
+            (excludes if negated else includes).extend(values)
+            additions |= bool(add and not negated)
+        elif file_format_filter(clause):
+            formats.append(clause)
+        else:
+            omitted.append(
+                f"副檔名 {clause}" if names_extension(clause) else clause
+            )
+    previous = state.extensions
+    if previous and additions:
+        includes = [*previous.include, *includes]
+    if previous and excludes:
+        excludes = [*previous.exclude, *excludes]
+    plan, notices = _browse_extensions(plan, includes, excludes)
+    if formats:
+        plan, unread = _browse_formats(", ".join(formats), state, plan)
+        notices.extend(unread)
+    if omitted:
+        notices.append(condition_notices.other_clause_notice(omitted))
+    return plan, notices
+
+
+def _mixed_coverage_edit(request, calendar):
+    if not (edit := _coverage_edit_clauses(request, calendar)):
+        return None
+    written, clauses = edit
+    bounds = tuple(sorted(written, key=date_bounds)) if written else None
+    interval = None
+    if bounds and not calendar.reason:
+        interval = Interval(start=bounds[0], end=bounds[1])
+    else:
+        calendar = replace(
+            calendar, reason=calendar.reason or "ambiguous_time"
+        )
+    previous = request.previous_search
+    plan = TurnPlan(
+        action="refine",
+        topic=None,
+        topic_zh=previous.query_zh if previous else None,
+        time_op="set" if interval else "keep",
+        time=interval,
+        formats="keep",
+        reason="none",
+    )
+    plan, notices = _edit_coverage_files(plan, request.state, clauses)
+    if calendar.reason:
+        notices.append(_date_omission(calendar, request.query))
+    elif written != bounds and not calendar.assumed_range:
+        notices.append(f"已改為 {range_text(*bounds)}。")
+    return PreparedTurn(
+        plan=plan,
+        english=previous.query_en if previous else (),
+        calendar=replace(calendar, edit_range=bounds if interval else None),
+        notices=notices,
+    )
 
 
 def _coverage_file_clauses(calendar):
@@ -2267,13 +2482,13 @@ def _required_format_operand(query, state):
 
 def _ground_named_formats(plan, request, sources):
     omitted = omitted_file_formats(sources[0])
+    wrong = ungrounded_formats(plan, request.state, sources)
     written = stated_format_edit(
         sources[0],
         include_standard=bool(omitted)
         or (
-            plan.formats == "keep"
-            and plan.topic == request.query
-            and bool(file_request_residual(sources[0]))
+            (plan.formats == "keep" or wrong)
+            and file_request_residual(sources[0]) is not None
         ),
     )
     if not written:
@@ -2292,7 +2507,6 @@ def _ground_named_formats(plan, request, sources):
     ):
         return plan
     current = plan.formats
-    wrong = ungrounded_formats(plan, request.state, sources)
     if not written:
         return plan.model_copy(update={"formats": "keep"}) if wrong else plan
     include = current.include if isinstance(current, FormatEdit) else current
@@ -2616,6 +2830,15 @@ def _check_extensions(plan, request, sources):
         if ungrounded_extensions(plan, request.state, values):
             cleared = plan.model_copy(update={"extensions": "keep"})
             return cleared, _extension_omission(values)
+    if (
+        not (request.state.has_search or request.pending)
+        and plan.extensions == "keep"
+        and (operand := request_extension_operand(sources[0], with_topic=True))
+    ):
+        suffixes, excluded = operand
+        return _browse_extensions(
+            plan, [] if excluded else suffixes, suffixes if excluded else []
+        )
     return checked_file_groups(plan, request.state, sources, "extensions"), []
 
 
@@ -3166,6 +3389,8 @@ def _lunar_fallback(calendar, notices, query):
 
 
 def _before_planning(request, calendar, waived, response):
+    if not waived and (edit := _mixed_coverage_edit(request, calendar)):
+        return edit
     if (not request.state.topic or request.state.browse) and _filter_only(
         request
     ):
@@ -3287,6 +3512,12 @@ async def _plan(
             output, request, scope_search
         ):
             return partial
+        if browse := await _planner_file_browse(
+            request, output, settings, found
+        ):
+            return replace(
+                browse, plan=_with_dataset_language(browse.plan, language)
+            )
         plan = _limit_plan(
             _model_plan(
                 output, request, request_id, waived, response, calendar
@@ -4644,6 +4875,41 @@ class ConversationEngine:
             plan=plan,
         )
 
+    async def _browse_below_relevance(
+        self, request, request_id, plan, search, state, notices, response
+    ):
+        # Use the normal calibrated ranker on the residual. Without scores
+        # or with any above-band match, keep the original relevance search.
+        if (
+            search.relevant_count != 0
+            or not isinstance(request, TurnRequest)
+            or plan.resource_target
+            or plan.period_selection
+            or state.place
+            or state.time
+            or state.unapplied_time
+            or isinstance(plan, CatalogConditionPlan)
+        ):
+            return None
+        if match := _file_browse_candidate(
+            request, state.topic, cues.read(request.query)
+        ):
+            candidate, subjects = match
+            if not await asyncio.to_thread(
+                _catalog_subject, self.settings, subjects, partial=True
+            ):
+                result = await self._browse_results(
+                    request,
+                    request_id,
+                    candidate.plan,
+                    candidate.plan.apply(request.state),
+                    [*notices, *candidate.notices],
+                    response,
+                )
+                if result.status == "ok":
+                    return result
+        return None
+
     async def _execute_search(
         self,
         request,
@@ -4729,6 +4995,10 @@ class ConversationEngine:
                 UNAVAILABLE,
                 plan=plan,
             )
+        if browse := await self._browse_below_relevance(
+            request, request_id, plan, search, state, notices, response
+        ):
+            return browse
         search = await self._link_resources(
             request, search, plan.resource_target, state
         )
