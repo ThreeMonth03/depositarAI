@@ -1285,16 +1285,18 @@ class CalendarEngineTests(unittest.TestCase):
             "農曆七月初一至十五",
             "2026年農曆七月初一至十五",
             "2026-07-01 至 2026-07-15（農曆）",
+            "農曆初二到初六",
+            "初三至初八（農曆）",
         ):
             with self.subTest(lunar=lunar):
                 self.backend.calls.clear()
                 result = self.turn(f"想查渡輪班次 {lunar}")
                 self.assertEqual("ok", result.status)
                 self.assertIsNone(result.state.time)
+                self.assertIn(MESSAGES["lunar_time_unapplied"], result.notices)
                 self.assertEqual(
                     checked_query(lunar), result.state.unapplied_time.text
                 )
-                self.assertIn(MESSAGES["lunar_time_unapplied"], result.notices)
                 retrieval = next(
                     p for op, p, _ in self.backend.calls if op == "retrieve"
                 )

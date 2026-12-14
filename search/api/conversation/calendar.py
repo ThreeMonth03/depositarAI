@@ -359,15 +359,14 @@ _LUNAR_DAY = (
 )
 _LUNAR_ENDPOINT = (
     rf"(?:{_NUMERIC_DATE}|(?:{_YEAR_TEXT}\s*)?{_LUNAR_MONTH}"
-    rf"(?:\s*{_LUNAR_DAY})?|{_YEAR_TEXT})"
+    rf"(?:\s*{_LUNAR_DAY})?|{_YEAR_TEXT}|{_LUNAR_DAY})"
 )
 _LUNAR_RANGE_LINK = rf"(?:{_RANGE_LINK.pattern}|\s+to\s+)"
-_LUNAR_RANGE_END = rf"(?:{_LUNAR_ENDPOINT}|{_LUNAR_DAY})"
 _LUNAR_RANGE = re.compile(
     rf"(?:{_YEAR_TEXT}\s*)?{_LUNAR}\s*(?:的\s*)?"
     rf"{_LUNAR_ENDPOINT}{_LUNAR_RANGE_LINK}"
-    rf"(?:{_LUNAR}\s*)?{_LUNAR_RANGE_END}"
-    rf"|{_LUNAR_ENDPOINT}{_LUNAR_RANGE_LINK}{_LUNAR_RANGE_END}\s*"
+    rf"(?:{_LUNAR}\s*)?{_LUNAR_ENDPOINT}"
+    rf"|{_LUNAR_ENDPOINT}{_LUNAR_RANGE_LINK}{_LUNAR_ENDPOINT}\s*"
     rf"(?:[（(]\s*{_LUNAR}\s*[）)]|{_LUNAR}(?=\s|$))",
     re.IGNORECASE,
 )
