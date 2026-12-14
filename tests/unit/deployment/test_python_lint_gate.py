@@ -41,7 +41,7 @@ class PythonLintGateTests(unittest.TestCase):
             shutil.copyfile(ROOT / relative, destination)
         (self.root / "deploy/docker").mkdir(parents=True)
         signatures = {
-            "search/catalog/build/normalize.py": "attrs",
+            "search/catalog/metadata.py": "attrs",
             "search/operations/metadata/source.py": (
                 "req, fp, code, msg, newurl"
             ),
@@ -73,7 +73,7 @@ class PythonLintGateTests(unittest.TestCase):
         self.write("tests/unit/catalog/test_client_lease.py", "")
         self.write("search/catalog/session.py", "")
         self.write("search/catalog/build/builder.py", "")
-        self.write("search/catalog/build/normalize.py", "")
+        self.write("search/catalog/metadata.py", "")
         self.write("search/catalog/build/codec.py", "")
         self.write("search/catalog/build/snapshot.py", "")
         self.write("search/catalog/build/storage.py", "")

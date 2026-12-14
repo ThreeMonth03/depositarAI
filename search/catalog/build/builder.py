@@ -17,6 +17,7 @@ from . import normalize
 from . import policy
 from . import snapshot
 from . import storage
+from search.catalog import metadata
 from search.catalog import policy as catalog_policy
 
 
@@ -78,7 +79,7 @@ def _normalize_records(
     seen_ids = set()
     seen_urls = set()
     for raw_record in raw_records:
-        dataset_id, dataset_url, corpus = normalize.normalize_package(
+        dataset_id, dataset_url, corpus = metadata.normalize_package(
             raw_record, counters
         )
         if dataset_id in seen_ids:

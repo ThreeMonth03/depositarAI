@@ -21,7 +21,7 @@ from search.api.retrieval.results import ValidatedSearch
 from search.catalog import embedding, spatial
 from search.catalog.build import builder
 from search.catalog.bundle import CatalogBundle
-from search.catalog.build.normalize import normalize_package
+from search.catalog.metadata import normalize_package
 from search.catalog.index_name import catalog_index
 from search.transport.http import HTTPResponse
 from search.catalog.policy import (
@@ -136,6 +136,48 @@ class IndexBoundaryTests(unittest.TestCase):
         )
         self.assertEqual("Polygon", shape["shape"]["type"])
         self.assertEqual({"place": key}, validate_conditions({"place": key}))
+
+    def test_county_evidence_only_supports_county_selection(self):
+        key = IDS[0]
+        metadata = {"extent": spatial.UNKNOWN, "inferred_county": "63000"}
+        flat = {
+            spatial.PROVENANCE: "unknown",
+            spatial.INFERRED_COUNTY: "63000",
+        }
+        cases = (
+            ("county:63000", "match", True),
+            ("county:65000", "outside", False),
+            ("county:63000050", "unknown", False),
+            ("near:63000050", "unknown", False),
+            ("region:北部", "unknown", False),
+        )
+        for place, state, match in cases:
+            with self.subTest(place=place):
+                clause = index.area_filter(place)
+                members = index.code_area_members({key: metadata}, place)
+                self.assertEqual(match, evaluate(clause, flat))
+                self.assertEqual(
+                    state, index.place_state(key, metadata, members, place)
+                )
+                query = retrieval_query(
+                    "資料",
+                    {"place": place},
+                    "a" * 64,
+                    branch="lexical",
+                    area_filter=clause,
+                    unknown_area_only=True,
+                )
+                unknown = query["query"]["bool"]["filter"][0]["bool"][
+                    "filter"
+                ][-1]
+                self.assertEqual(state == "unknown", evaluate(unknown, flat))
+        box = "bbox:121.5000000,25.0000000,121.6000000,25.1000000"
+        self.assertNotIn(
+            spatial.INFERRED_COUNTY, json.dumps(index.area_filter(box))
+        )
+        self.assertEqual(
+            "unknown", index.place_state(key, metadata, set(), box)
+        )
 
     def test_map_box_rejects_bad_bounds_and_crossing_the_antimeridian(self):
         values = (

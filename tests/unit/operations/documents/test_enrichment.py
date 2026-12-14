@@ -14,6 +14,7 @@ import unittest
 from unittest.mock import patch
 
 from search.catalog.bundle import CatalogBundle, RESOURCE_CONTEXT_NAME
+from search.catalog import metadata
 from search.catalog.build import identity, normalize
 from search.catalog.errors import BundleError
 from search.operations import lifecycle, local_status, state
@@ -220,7 +221,9 @@ class ResourceEnrichmentTests(unittest.TestCase):
         self.rows[0]["title"] = "臺灣河川水質觀測資料"
         other = self.add_other_dataset()
         with (
-            patch.object(normalize, "_infer_language", return_value=None),
+            patch.object(
+                metadata, "_add_inferred_conditions", return_value=None
+            ),
             patch.object(identity, "source_digest", return_value="a" * 64),
         ):
             self.base = self.sync()
@@ -1068,8 +1071,9 @@ class ResourceEnrichmentTests(unittest.TestCase):
 
     def test_carry_forward_repairs_a_legacy_sealed_pdf_profile(self):
         profile = self.pdf_profile_with_line_breaks()
-        with patch.object(
-            normalize, "join_cjk_file_text", side_effect=lambda text: text
+        with (
+            patch.object(metadata, "join_cjk_file_text", side_effect=str),
+            patch.object(normalize, "join_cjk_file_text", side_effect=str),
         ):
             legacy = self.sync(profile_files=[profile])
         old_document, old_entry = self.sealed_profile(legacy)

@@ -25,6 +25,18 @@ from search.planning.index_filters import (
 from search.planning.conditions import compile_filters, validate_conditions
 
 
+def _unknown_area(key):
+    unknown = {"term": {spatial.PROVENANCE: "unknown"}}
+    if spatial.county_selection(key):
+        return {
+            "bool": {
+                "filter": [unknown],
+                "must_not": [{"exists": {"field": spatial.INFERRED_COUNTY}}],
+            }
+        }
+    return unknown
+
+
 def _translate(node):
     """Translate only the AST produced locally by compile_filters()."""
     if "conditions" in node:
@@ -202,7 +214,7 @@ def retrieval_query(
     }
     if unknown_area_only:
         filt["bool"]["filter"].append(
-            {"term": {spatial.PROVENANCE: "unknown"}}
+            _unknown_area(conditions.get("place", ""))
         )
     elif area_filter is not None:
         filt["bool"]["filter"].append(
@@ -212,7 +224,7 @@ def retrieval_query(
                 "bool": {
                     "should": [
                         area_filter,
-                        {"term": {spatial.PROVENANCE: "unknown"}},
+                        _unknown_area(conditions.get("place", "")),
                     ],
                     "minimum_should_match": 1,
                 }

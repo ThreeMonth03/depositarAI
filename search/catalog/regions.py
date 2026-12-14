@@ -1,6 +1,7 @@
 """Infer administrative areas from evidence in public catalog text."""
 
 from functools import lru_cache
+from itertools import chain, takewhile
 from pathlib import Path
 import re
 
@@ -9,8 +10,11 @@ from search.catalog.policy import MAX_INFERRED_REGIONS
 
 _TABLE = Path(__file__).with_name("region_data") / "places.tsv"
 _SENTENCE = re.compile(r"[。!?！？;；\n]+")
+_CONTACT_DETAILS = re.compile(
+    r"地址|住址|郵遞區號|聯絡(?:人|方式|電話|資訊)|聯繫|電話"
+)
 _CONTACT = re.compile(
-    r"地址|住址|郵遞區號|聯絡(?:人|方式|電話|資訊)|聯繫|電話|"
+    _CONTACT_DETAILS.pattern + r"|"
     r"(?:委託|委辦|承辦|承攬|執行|主辦|協辦|施工|設計|監造|出版)單位|"
     r"承包商|(?:承包|得標|施工|受託)廠商|(?:委託|主管)機關|"
     r"資料提供(?:者|單位)|縣政府|市政府|[區鄉鎮市]公所|"
@@ -23,6 +27,37 @@ _CUE = re.compile(
     r"|(?:^|(?<=[,，、]))\s*(?:位於|地點\s*[:：]))[\s:：「(（]*"
 )
 _LOCATION_END = re.compile(r"[,，、]")
+_COUNTY_CUE = re.compile(
+    r"(?:(?:位置|地點|資料範圍|地理範圍|空間範圍|涵蓋區域)\s*[:：]"
+    r"|位於|位在|座落於|坐落於|分布於|分佈於|涵蓋地區[:：]?)"
+    r"[\s:：「(（]*(?:臺灣[\s,，、]*)?"
+)
+_COUNTY_ATTRIBUTION = re.compile(
+    r"(?:資料來源|來源單位|出版(?:者|單位)?|發行(?:者|單位)?|"
+    r"發布(?:者|單位)?|(?:委託|承辦|主辦|執行)(?:機關|單位)|"
+    r"機關|署名|publisher)\s*[:：]",
+    re.IGNORECASE,
+)
+_COUNTY_ASIDE_TOKEN = re.compile(
+    rf"(?P<aside>[(（]\s*{_COUNTY_ATTRIBUTION.pattern})|[()（）]",
+    re.IGNORECASE,
+)
+_COUNTY_CONTACT_LABEL = re.compile(
+    r"(?:^|[\s,，、(（])\s*(?:聯絡(?:窗口|單位|人|方式|電話|資訊|地址)?|"
+    r"通訊(?:處|地址)|地址|住址|郵遞區號|聯繫|電話)\s*[:：]"
+)
+_COUNTY_COVERAGE_CLAUSE = re.compile(
+    r"[,，、]\s*(?=(?:資料範圍|地理範圍|空間範圍|涵蓋區域|涵蓋地區)\s*[:：])"
+)
+_COUNTY_ORGANIZATION = re.compile(
+    r"農會|漁會|"
+    r"(?:縣|市)(?:府|議會|警察局|消防局|教育局|文化局|水利局|環保局|"
+    r"環境保護局|工務局|衛生局|地政局|民政局|社會局|農業局|交通局|"
+    r"觀光局|都市發展局)|"
+    r"委員會|研究院|研究所|研究中心|大學|學院|學校|基金會|"
+    r"協會|公司|農田水利會",
+    re.IGNORECASE,
+)
 _GENERIC_TOWNS = frozenset(
     "新社區 新市區 大社區 山上區 中區 東區 西區 北區 南區".split()
 )
@@ -182,6 +217,110 @@ def infer_regions(title, notes):
     if len(derived) > MAX_INFERRED_REGIONS or len(counties) > 1:
         return []
     return [derived[code] for code in sorted(derived)]
+
+
+@lru_cache(maxsize=1)
+def _county_names():
+    from .spatial import areas
+
+    gazetteer, _ = _gazetteer()
+    current = areas()
+    names = {
+        name: code
+        for code, name, _, _ in gazetteer.values()
+        if code in current and current[code][0] == name
+    }
+    alternatives = "|".join(map(re.escape, sorted(names)))
+    agency = re.compile(
+        rf"(?:{alternatives})"
+        rf"(?:(?!{alternatives}|[及與和在於各]|涵蓋)[㐀-鿿]){{0,8}}?"
+        r"(?:政府|局|處(?!理)|署|所(?!有|屬)|中心)"
+    )
+    return names, re.compile(alternatives), agency
+
+
+def _county_location_clause(clause):
+    return not (_CONTACT.search(clause) or _COUNTY_ORGANIZATION.search(clause))
+
+
+def _without_county_attribution_asides(text):
+    parts = []
+    start = depth = 0
+    for match in _COUNTY_ASIDE_TOKEN.finditer(text):
+        if not depth and not match["aside"]:
+            continue
+        if match[0][0] in "(（":
+            if not depth:
+                parts.append(text[start : match.start()])
+                start = match.start()
+            depth += 1
+        else:
+            depth -= 1
+            if not depth:
+                start = match.end()
+    return " ".join((*parts, text[start:]))
+
+
+def _county_locations(text):
+    # A labeled aside can interrupt a list without ending its coverage.
+    text = _without_county_attribution_asides(text)
+    for sentence in _SENTENCE.split(text):
+        location = _COUNTY_ATTRIBUTION.split(sentence, maxsplit=1)[0]
+        # Contact values can span comma-separated fragments.
+        location = _COUNTY_CONTACT_LABEL.split(location, maxsplit=1)[0]
+        if _CONTACT_DETAILS.search(location):
+            continue
+        # A clause after an agency mention can still describe that agency.
+        clauses = (
+            ",".join(
+                takewhile(_county_location_clause, _LOCATION_END.split(s))
+            )
+            for s in _COUNTY_COVERAGE_CLAUSE.split(location)
+        )
+        yield location, ",".join(clauses)
+
+
+def _county_evidence(text, pattern, agency):
+    mentions = set()
+    explicit = set()
+    conflicts = set()
+    for sentence, location in _county_locations(text):
+        location = agency.sub(" ", location)
+        counties = set(pattern.findall(location))
+        if not counties:
+            continue
+        mentions.update(counties)
+        # Keep the rest of a potential coverage list when checking ambiguity.
+        conflicts.update(pattern.findall(agency.sub(" ", sentence)))
+        explicit.update(
+            match[0]
+            for cue in chain(
+                _CUE.finditer(location), _COUNTY_CUE.finditer(location)
+            )
+            if (match := pattern.match(location, cue.end()))
+        )
+    return mentions, explicit, conflicts
+
+
+def infer_county(title, notes, labels):
+    """Use corroborated exact county labels or explicit locations."""
+    names, pattern, agency = _county_names()
+    tagged = {label.replace("台", "臺") for label in labels} & names.keys()
+    title_mentions, title_cues, title_counties = _county_evidence(
+        title.replace("台", "臺"), pattern, agency
+    )
+    notes = notes.replace("台", "臺")
+    notes_mentions, notes_cues, notes_counties = _county_evidence(
+        notes, pattern, agency
+    )
+    # A county in the title and tag can both refer to the agency named in
+    # the description. An independent location cue still supplies coverage.
+    attribution_only = set(pattern.findall(notes)) - notes_mentions
+    corroborated = (title_mentions - attribution_only) | notes_mentions
+    supported = (tagged & corroborated) | title_cues | notes_cues
+    if len(supported) == len(title_counties | notes_counties | tagged) == 1:
+        return names[supported.pop()]
+    return None
 
 
 @lru_cache(maxsize=1)

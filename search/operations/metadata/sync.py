@@ -22,10 +22,9 @@ import time
 import urllib.error
 import uuid
 
-from search.catalog import spatial
+from search.catalog import metadata, spatial
 from search.catalog.build import (
     builder,
-    normalize,
     policy,
     snapshot as snapshots,
     storage as build_storage,
@@ -242,10 +241,16 @@ def _changed_fields(before, after, identifier, a, b):
         if key not in {"depositar_bundle_id", "depositar_document_sha256"}
         and a.get(key) != b.get(key)
     }
-    old_extent, new_extent = (
-        bundle.condition_metadata[identifier].get("extent", spatial.UNKNOWN)
-        for bundle in (before, after)
+    old, new = (
+        bundle.condition_metadata[identifier] for bundle in (before, after)
     )
+    fields.update(
+        field
+        for field in ("inferred_county", "inferred_language")
+        if old.get(field) != new.get(field)
+    )
+    old_extent = old.get("extent", spatial.UNKNOWN)
+    new_extent = new.get("extent", spatial.UNKNOWN)
     if old_extent != new_extent and _extent_key(old_extent) != _extent_key(
         new_extent
     ):
@@ -708,7 +713,7 @@ def _stage_snapshot(
     _check_deadline(deadline)
     _verify_cache_directories(root, root_fd, folders, run_id, run_fd)
     ordered = sorted(
-        ((normalize.normalize_package(item, {})[0], item) for item in records),
+        ((metadata.normalize_package(item, {})[0], item) for item in records),
         key=lambda pair: pair[0],
     )
     if len({identifier for identifier, _ in ordered}) != len(ordered):

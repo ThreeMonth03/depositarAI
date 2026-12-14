@@ -19,6 +19,7 @@ CATALOG_VIRTUAL_HOST = "depositar_catalog"
 
 
 BUNDLE_BUILDER_NAME = "search.catalog.build"
+INFERRED_CONDITION_ROWS = "inferred_condition_rows"
 
 
 CatalogField = Literal["publisher", "data_type", "language"]

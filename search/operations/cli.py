@@ -320,6 +320,7 @@ _CATALOG_PROJECTION_CODES = frozenset(
         "catalog_projection_capture_invalid",
         "catalog_projection_chunk_content_invalid",
         "catalog_projection_document_changed",
+        "catalog_projection_county_changed",
         "catalog_projection_resource_context_changed",
         "catalog_projection_document_invalid",
         "catalog_projection_index_changed",

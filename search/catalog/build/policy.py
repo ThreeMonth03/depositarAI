@@ -1,6 +1,14 @@
 """Metadata builder limits, output fields and fixed validation policy."""
 
 from search.catalog import resources
+from search.catalog.metadata import (
+    ARRAY_LIMITS,
+    MAX_RESOURCES,
+    MetadataError,
+    STRING_LIMITS,
+)
+
+BundleError = MetadataError
 
 MAX_COMPRESSED_BYTES = 64 * 1024 * 1024
 
@@ -14,9 +22,6 @@ MAX_LINE_BYTES = 1024 * 1024
 MAX_ROWS = 10_000
 
 
-MAX_RESOURCES = 256
-
-
 MAX_NESTING = 32
 
 
@@ -27,9 +32,6 @@ MAX_ARTIFACT_EXPANDED_BYTES = 128 * 1024 * 1024
 
 
 MAX_ARTIFACT_LINE_BYTES = 2 * 1024 * 1024
-
-
-DATASET_URL_PREFIX = "https://data.depositar.io/dataset/"
 
 
 FIXED_LABEL = "depositar-public-dataset"
@@ -53,41 +55,6 @@ MANIFEST_NAME = "bundle-manifest.json"
 
 
 LOCK_NAME = ".catalog-bundle.lock"
-
-
-STRING_LIMITS = {
-    "slug": 256,
-    "title": 512,
-    "notes": 32_768,
-    "remarks": 32_768,
-    "process_step": 32_768,
-    "person": 512,
-    "organization": 512,
-    "license": 512,
-    "date": 128,
-    "resource_id": 128,
-    "resource_name": 512,
-    "resource_description": 16_384,
-    "resource_format": 128,
-    "resource_mimetype": 256,
-    "resource_url": 2_048,
-    "list_item": 512,
-    "fess_important_content": 16_384,
-    "fess_content": 50_000,
-    "resource_context_name": resources.MAX_RESOURCE_NAME_CHARS,
-    "resource_context_column": resources.MAX_COLUMN_CHARS,
-    "resource_context_index_text": resources.MAX_INDEX_TEXT_CHARS,
-}
-
-
-ARRAY_LIMITS = {
-    "keywords": 128,
-    "tags": 128,
-    "language": 32,
-    "data_type": 64,
-    "groups": 64,
-    "resources": MAX_RESOURCES,
-}
 
 
 FESS_FIELD_ALLOWLIST = frozenset(
@@ -181,7 +148,3 @@ POLICY = {
         "lowercase UUIDs sorted, one UTF-8 ID plus LF per record"
     ),
 }
-
-
-class BundleError(ValueError):
-    """The input or destination violates a bundle safety invariant."""

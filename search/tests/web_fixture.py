@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from search.catalog import spatial
 from search.catalog.bundle import CatalogBundle
-from search.api.retrieval.index import area_filter
+from search.api.retrieval.index import code_area_members
 from search.planning.conditions import classify_parts, map_bounds
 from search.planning.predicates import combine, project
 from search.api.shared.admission import FairQueue
@@ -397,10 +397,7 @@ def _map_place(key, place):
         lon, lat = point
         matches = west <= lon <= east and south <= lat <= north
     else:
-        clause = area_filter(place)
-        matches = set(clause["terms"][spatial.TOWNSHIPS]).intersection(
-            _MAP_METADATA[key]["extent"]["codes"]
-        )
+        matches = key in code_area_members(_MAP_METADATA, place)
     return "match" if matches else "outside"
 
 

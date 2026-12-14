@@ -30,6 +30,12 @@ import urllib.request
 from .codec import _canonical_json, _exact_int, _exact_json_equal, _strict_json
 from .errors import BundleError, ProtocolError
 from . import formats as format_contract
+from .metadata import (
+    ARRAY_LIMITS,
+    STRING_LIMITS,
+    MetadataError,
+    normalize_package,
+)
 from . import resources as resource_contract
 from . import spatial
 from .policy import (
@@ -38,7 +44,7 @@ from .policy import (
     CATALOG_LABEL,
     CATALOG_SEARCH_ROLE,
     CATALOG_VIRTUAL_HOST,
-    INFERRED_LANGUAGES,
+    INFERRED_CONDITION_ROWS,
     MAX_DOCUMENTS,
     MAX_INFERRED_REGIONS,
     SHA256_RE,
@@ -158,41 +164,6 @@ _DOCUMENT_FIELDS = frozenset(
 )
 
 
-_CATALOG_STRING_LIMITS = {
-    "slug": 256,
-    "title": 512,
-    "notes": 32_768,
-    "remarks": 32_768,
-    "process_step": 32_768,
-    "person": 512,
-    "organization": 512,
-    "license": 512,
-    "date": 128,
-    "resource_id": 128,
-    "resource_name": 512,
-    "resource_description": 16_384,
-    "resource_format": 128,
-    "resource_mimetype": 256,
-    "resource_url": 2_048,
-    "list_item": 512,
-    "fess_important_content": 16_384,
-    "fess_content": 50_000,
-    "resource_context_name": resource_contract.MAX_RESOURCE_NAME_CHARS,
-    "resource_context_column": resource_contract.MAX_COLUMN_CHARS,
-    "resource_context_index_text": resource_contract.MAX_INDEX_TEXT_CHARS,
-}
-
-
-_CATALOG_ARRAY_LIMITS = {
-    "keywords": 128,
-    "tags": 128,
-    "language": 32,
-    "data_type": 64,
-    "groups": 64,
-    "resources": 256,
-}
-
-
 CATALOG_MANIFEST_POLICY = {
     "input": {
         "compressed_bytes_max": 64 * 1024 * 1024,
@@ -224,8 +195,8 @@ CATALOG_MANIFEST_POLICY = {
         "unicode": "NFKC",
         "html": "text-only; script/style/noscript removed",
         "controls": "Unicode Cc/Cf removed",
-        "string_character_limits": _CATALOG_STRING_LIMITS,
-        "array_item_limits": _CATALOG_ARRAY_LIMITS,
+        "string_character_limits": STRING_LIMITS,
+        "array_item_limits": ARRAY_LIMITS,
     },
     "fess": {
         "field_allowlist": sorted(_DOCUMENT_FIELDS),
@@ -279,6 +250,7 @@ _NORMALIZATION_COUNTERS = frozenset(
         "temporal_absent",
         "temporal_partial",
         "temporal_complete",
+        INFERRED_CONDITION_ROWS,
     }
 )
 
@@ -747,6 +719,8 @@ def _manifest_counters_valid(manifest: Mapping[str, Any]) -> bool:
         )
         == manifest.get("dataset_count")
         and _extent_totals_valid(counters, manifest["dataset_count"])
+        and counters.get(INFERRED_CONDITION_ROWS, manifest["dataset_count"])
+        == manifest["dataset_count"]
     )
 
 
@@ -890,6 +864,7 @@ def _validate_source_and_corpus(
         or set(corpus)
         - {
             "inferred_language",
+            "inferred_county",
             "inferred_regions",
             "extent",
             "spatial_issues",
@@ -1071,6 +1046,28 @@ def _validate_extent(source, corpus, verify_membership):
     raise BundleError("catalog extent disagrees with the sealed source")
 
 
+def _validate_inferred_conditions(source, corpus, *, required):
+    fields = ("inferred_county", "inferred_language")
+    if not required and not any(field in corpus for field in fields):
+        return
+    # Membership is checked separately. Provenance controls county fallback
+    # even for legacy rows without spatial issues.
+    try:
+        _, _, expected = normalize_package(source, {}, shape_codes=())
+    except MetadataError as exc:
+        raise BundleError("sealed source metadata is invalid") from exc
+    for field in fields:
+        if (required or field in corpus) and (
+            corpus.get(field) != expected.get(field)
+            or (field in corpus) != (field in expected)
+        ):
+            raise BundleError(
+                field.replace("_", " ") + " disagrees with source"
+            )
+    if "inferred_county" in corpus and corpus.get("extent") != spatial.UNKNOWN:
+        raise BundleError("inferred county disagrees with catalog metadata")
+
+
 def _validate_derived_coverage(corpus):
     if "derived_coverage" not in corpus:
         return
@@ -1088,6 +1085,7 @@ def _bound_row(
     context_line: bytes,
     *,
     verify_membership: bool,
+    require_inferred_conditions: bool,
 ) -> Tuple[
     Dict[str, Any], List[Dict[str, Any]], Mapping[str, Any], Mapping[str, Any]
 ]:
@@ -1098,6 +1096,9 @@ def _bound_row(
     _validate_dataset_identity(source_id, corpus, document)
     _validate_region_projection(corpus, document)
     _validate_extent(source, corpus, verify_membership)
+    _validate_inferred_conditions(
+        source, corpus, required=require_inferred_conditions
+    )
     _validate_derived_coverage(corpus)
     enrichment, contexts = _validated_enrichment(context_row, document)
     _validate_context_resources(
@@ -1361,8 +1362,8 @@ def _source_condition_labels(values):
 def _condition_labels(corpus, source, field):
     values = _safe_string_list(
         corpus[field],
-        maximum_items=_CATALOG_ARRAY_LIMITS[field],
-        maximum_chars=_CATALOG_STRING_LIMITS["list_item"],
+        maximum_items=ARRAY_LIMITS[field],
+        maximum_chars=STRING_LIMITS["list_item"],
     )
     if not all(values):
         raise BundleError("empty catalog condition label")
@@ -1391,10 +1392,6 @@ def _condition_entry(
     ):
         raise BundleError("condition metadata shape is invalid")
     inferred = corpus.get("inferred_language")
-    if "inferred_language" in corpus and (
-        inferred not in INFERRED_LANGUAGES or source.get("language")
-    ):
-        raise BundleError("inferred language is invalid")
     return MappingProxyType(
         {
             "temporal": MappingProxyType(dict(corpus["temporal"])),
@@ -1406,6 +1403,11 @@ def _condition_entry(
                 else {}
             ),
             "spatial_issues": tuple(corpus.get("spatial_issues", ())),
+            **(
+                {"inferred_county": code}
+                if (code := corpus.get("inferred_county"))
+                else {}
+            ),
             **(
                 {
                     "derived_coverage": MappingProxyType(
@@ -1458,6 +1460,11 @@ def _load_documents(
     dataset_ids = set()
     dataset_id_digest = hashlib.sha256()
     summed_resource_count = 0
+    # Earlier bundles may predate these derivations. Check every stored label
+    # and also require completeness for bundles built with this recipe.
+    require_inferred_conditions = (
+        INFERRED_CONDITION_ROWS in manifest["normalization_counters"]
+    )
     for row_lines in zip(
         artifact_lines["source.jsonl.gz"],
         artifact_lines["corpus.v2.jsonl.gz"],
@@ -1465,7 +1472,9 @@ def _load_documents(
         artifact_lines[RESOURCE_CONTEXT_NAME],
     ):
         document, contexts, corpus, source = _bound_row(
-            *row_lines, verify_membership=verify_membership
+            *row_lines,
+            verify_membership=verify_membership,
+            require_inferred_conditions=require_inferred_conditions,
         )
         url = document["url"]
         dataset_id = document["dataset_id"]

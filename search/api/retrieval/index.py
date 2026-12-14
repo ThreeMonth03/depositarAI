@@ -322,16 +322,20 @@ class IndexClient:
         return self._recall(query, conditions, "exact", None)
 
 
-def place_state(identifier, metadata, area_ids):
+def place_state(identifier, metadata, area_ids, key):
     extent = metadata.get("extent", spatial.UNKNOWN)
-    if extent["provenance"] == "unknown":
+    if extent["provenance"] == "unknown" and not (
+        spatial.county_selection(key) and metadata.get("inferred_county")
+    ):
         return "unknown"
     return "match" if identifier in area_ids else "outside"
 
 
 def _classified_hit(identifier, metadata, conditions, area_ids):
     area_state = (
-        place_state(identifier, metadata, area_ids)
+        place_state(
+            identifier, metadata, area_ids, conditions.get("place", "")
+        )
         if area_ids is not None
         else None
     )
@@ -487,12 +491,21 @@ def _exact_urls(client, value):
 
 @lru_cache(maxsize=32)
 def area_filter(key):
-    if is_area_preference(key) or key.startswith("county:"):
-        code = key.split(":", 1)[1]
-        if code not in spatial.areas():
-            raise ValueError("unknown preferred area")
-        area = spatial.townships((code,))
-    elif key.startswith("bbox:"):
+    if not key.startswith(("radius:", "bbox:")):
+        code, towns = _code_area(key)
+        townships = {"terms": {spatial.TOWNSHIPS: towns}}
+        if code is None:
+            return townships
+        return {
+            "bool": {
+                "should": [
+                    townships,
+                    {"term": {spatial.INFERRED_COUNTY: code}},
+                ],
+                "minimum_should_match": 1,
+            }
+        }
+    if key.startswith("bbox:"):
         west, south, east, north = map_bounds(key)
         area = {
             "type": "Polygon",
@@ -508,8 +521,6 @@ def area_filter(key):
         }
     else:
         _, area = spatial.area_definition(key)
-    if isinstance(area, list):
-        return {"terms": {spatial.TOWNSHIPS: area}}
     shape = {
         "geo_shape": {spatial.FIELD: {"shape": area, "relation": "intersects"}}
     }
@@ -529,19 +540,29 @@ def area_filter(key):
 
 @lru_cache(maxsize=32)
 def area_members(settings, key):
-    clause = area_filter(key)
     bundle = sealed_bundle(settings)
     if key.startswith(("radius:", "bbox:")):
-        return IndexClient(bundle, ()).area_members(clause)
-    return code_area_members(bundle.condition_metadata, clause)
+        return IndexClient(bundle, ()).area_members(area_filter(key))
+    return code_area_members(bundle.condition_metadata, key)
 
 
-def code_area_members(metadata_by_id, clause):
-    codes = set(clause["terms"][spatial.TOWNSHIPS])
+def _code_area(key):
+    if key.startswith("county:") or is_area_preference(key):
+        code = key.split(":", 1)[1]
+        if code not in spatial.areas():
+            raise ValueError("unknown preferred area")
+        return spatial.county_selection(key), spatial.townships((code,))
+    return None, spatial.area_definition(key)[1]
+
+
+def code_area_members(metadata_by_id, key):
+    county, towns = _code_area(key)
+    codes = set(towns)
     return frozenset(
         key
         for key, metadata in metadata_by_id.items()
-        if not codes.isdisjoint(
+        if (county and county == metadata.get("inferred_county"))
+        or not codes.isdisjoint(
             metadata.get("extent", spatial.UNKNOWN).get("codes", ())
         )
     )

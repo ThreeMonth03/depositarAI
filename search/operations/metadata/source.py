@@ -16,7 +16,8 @@ import time
 import urllib.parse
 import urllib.request
 
-from search.catalog.build import codec, normalize, policy
+from search.catalog import metadata
+from search.catalog.build import codec, policy
 from search.operations.shared.bounded_http import AbortableConnection
 
 
@@ -323,7 +324,7 @@ def _record_id(item):
             "invalid CKAN record", code="source_record_invalid"
         )
     try:
-        identifier, _, _ = normalize.normalize_package(item, {})
+        identifier, _, _ = metadata.normalize_package(item, {})
     except policy.BundleError:
         raise MetadataSourceError(
             "invalid CKAN record", code="source_record_invalid"

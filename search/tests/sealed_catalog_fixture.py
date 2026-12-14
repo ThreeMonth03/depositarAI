@@ -25,6 +25,8 @@ def evaluate(query, flat):
     actual = flat.get(field)
     if kind == "ids":
         return flat["_id"] in expected
+    if kind == "exists":
+        return expected in flat and flat[expected] is not None
     if kind == "term":
         return (
             expected in actual

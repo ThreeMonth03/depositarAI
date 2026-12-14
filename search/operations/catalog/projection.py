@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 
+from search.catalog import spatial
 from search.catalog.bundle import CatalogBundle
 from search.catalog.codec import _json_wire_copy
 from search.catalog.index_name import CATALOG_INDEX_PREFIX, valid_catalog_index
@@ -36,6 +37,7 @@ SOURCE_FIELDS = (
     "content_chunk_status",
     "content",
     "resource_context",
+    spatial.INFERRED_COUNTY,
     filters.VECTOR_PATH,
     filters.FIELD,
 )
@@ -236,6 +238,18 @@ def _inventory_page(client, index, start, count, *, full_source=False):
     return rows
 
 
+def _check_conditions(source, metadata, bundle_id, *, required):
+    if source.get(spatial.INFERRED_COUNTY) != metadata.get("inferred_county"):
+        raise ProjectionError("catalog_projection_county_changed")
+    expected = filters.metadata(metadata, bundle_id)
+    actual = source.get(filters.FIELD)
+    if (actual is not None and not same_json(actual, expected)) or (
+        required and actual is None
+    ):
+        raise ProjectionError("catalog_projection_document_changed")
+    return expected, actual is not None
+
+
 def _inventory(
     client, bundle, index, *, projected, capture=None, verify_payload=None
 ):
@@ -287,14 +301,12 @@ def _inventory(
                 )
             ):
                 raise ProjectionError("catalog_projection_inventory_changed")
-            projection = filters.metadata(
-                bundle.condition_metadata[identifier], bundle.bundle_id
+            projection, has_conditions = _check_conditions(
+                source,
+                bundle.condition_metadata[identifier],
+                bundle.bundle_id,
+                required=projected,
             )
-            actual = source.get(filters.FIELD)
-            if (actual is not None and not same_json(actual, projection)) or (
-                projected and actual is None
-            ):
-                raise ProjectionError("catalog_projection_document_changed")
             context = _json_wire_copy(document["resource_context"])
             has_context = "resource_context" in source
             if (
@@ -323,7 +335,7 @@ def _inventory(
                 "id": native_id,
                 "seq_no": row["_seq_no"],
                 "primary_term": row["_primary_term"],
-                "projected": actual is not None and has_context,
+                "projected": has_conditions and has_context,
                 **({"reused": reused} if direct else {}),
                 "projection": projection,
                 "resource_context": context,

@@ -182,6 +182,18 @@ systemctl --user list-timers --all depositarai-catalog-refresh.timer
 `retire-receipts`、`recover-runtime` 等命令也會拒絕，須依
 [故障診斷](PRODUCT_LIFECYCLE.md#故障診斷與人工停用)處理。
 
+### Deploy order
+
+Catalog 配方變更需要完整重建與 stage 新的 catalog slot。#740 的縣市與語言批次
+依可沿用的向量預估需重算 588 個向量。維護時以該次向量收據記錄實際重算數。
+
+1. 發布新的 `candidate.json` 前，停用 refresh timer，等已開始的 refresh service
+   自行結束。舊 release 的 refresh 會先載入候選，再判斷是否已有候選等待切換。
+2. 使用與新配方相符的 release 執行 `stage-catalog`，驗證新 catalog，完成切換。
+   切換若仍在等待，讓 timer 在 20:10 UTC 維持停用，直到完成路由驗收。
+3. 按[切換後的設定方式](#切換版本後更新單元)更新 refresh service 的路徑與設定，
+   重新載入單元後再啟用 timer。
+
 ### 切換版本後更新單元
 
 每次切換或回退的路由驗收成功後，以排程的操作帳號編輯

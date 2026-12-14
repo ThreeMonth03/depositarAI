@@ -20,6 +20,7 @@ search/catalog/**
 !search/catalog/index_name.py
 !search/catalog/spatial.py
 !search/catalog/regions.py
+!search/catalog/metadata.py
 !search/catalog/region_data/
 search/catalog/region_data/**
 !search/catalog/region_data/places.tsv

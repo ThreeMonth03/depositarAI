@@ -16,6 +16,7 @@ COPY search/catalog/__init__.py search/catalog/bundle.py search/catalog/codec.py
     /app/search/catalog/
 COPY search/catalog/spatial.py /app/search/catalog/
 COPY search/catalog/regions.py /app/search/catalog/
+COPY search/catalog/metadata.py /app/search/catalog/
 COPY search/catalog/region_data/places.tsv /app/search/catalog/region_data/
 COPY search/catalog/geo_data/boundaries-0.json.gz.b85 search/catalog/geo_data/areas.json search/catalog/geo_data/regions.json /app/search/catalog/geo_data/
 COPY search/api/*.py /app/search/api/

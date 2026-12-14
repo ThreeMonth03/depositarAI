@@ -131,6 +131,7 @@ def index_definition():
     properties[spatial.FIELD] = {"type": "geo_shape"}
     properties[spatial.PROVENANCE] = {"type": "keyword"}
     properties[spatial.TOWNSHIPS] = {"type": "keyword"}
+    properties[spatial.INFERRED_COUNTY] = {"type": "keyword"}
     properties.update(
         resource_context={"type": "object", "enabled": False},
         depositar_embedding_reused={"type": "boolean", "index": False},

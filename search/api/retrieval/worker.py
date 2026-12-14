@@ -51,7 +51,7 @@ def run(operation, payload, settings):
                 project(metadata),
                 conditions,
                 declared=supplemental_formats(metadata),
-                place_state=place_state(k, metadata, area)
+                place_state=place_state(k, metadata, area, conditions["place"])
                 if area is not None
                 else None,
             )

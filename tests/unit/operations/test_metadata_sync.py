@@ -1152,6 +1152,17 @@ class CatalogSyncTests(unittest.TestCase):
         self.assertEqual(1, diff["unchanged_count"])
         self.assertFalse(report["promotion_allowed"])
 
+    def test_resource_remarks_only_language_change_requires_review(self):
+        row = self.rows[0]
+        row.update(title="流量", notes="", resources=[{"name": "CSV"}])
+        first = self.sync()
+        row["resources"][0]["remarks"] = "河川測站逐月水位及流量觀測紀錄"
+        diff = self.sync(baseline=self.baseline(first))["diff"]
+        self.assertEqual("review_required", diff["status"])
+        [changed] = diff["changed"]
+        self.assertEqual(["inferred_language"], changed["fields"])
+        self.assertEqual(changed["before_sha256"], changed["after_sha256"])
+
     def test_missing_metadata_remains_review_not_confirmed_withdrawal(self):
         first = self.sync()
         self.rows.pop()
