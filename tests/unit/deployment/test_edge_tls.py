@@ -406,6 +406,12 @@ assert not runner.actions, runner.actions
         self.assertNotIn("origin.example.test", page)
         self.assertNotIn("192.0.2.20", page)
         self.assertNotIn("data-public-entry-mode", page)
+        self.assertIn("map $uri $vm_maintenance_response {", rendered)
+        self.assertIn("~^/api(?:/|$) json;", rendered)
+        self.assertIn(
+            "js_set $vm_outage_navigation maintenance.outageNavigation;",
+            rendered,
+        )
 
         for status, code in ((502, "bad_gateway"), (504, "gateway_timeout")):
             with self.subTest(status=status):
