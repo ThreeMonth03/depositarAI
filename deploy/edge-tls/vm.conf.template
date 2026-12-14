@@ -21,6 +21,10 @@ http {
         ~^/api(?:/|$) json;
         default html;
     }
+    js_set $vm_outage_navigation maintenance.outageNavigation;
+    map $vm_outage_status $vm_outage_page {
+        default '@VM_OUTAGE_HTML@';
+    }
     @HTTP@
     proxy_hide_header @VM_MAINTENANCE_HEADER@;
     server {
@@ -40,10 +44,18 @@ http {
         error_page 418 = @maintenance;
         error_page 504 = @gateway_timeout;
         location @bad_gateway {
-            return 502 '{"error":{"code":"bad_gateway"}}';
+            if ($vm_outage_navigation = 0) {
+                return 502 '{"error":{"code":"bad_gateway"}}';
+            }
+            set $vm_outage_status 502;
+            js_content maintenance.outage;
         }
         location @gateway_timeout {
-            return 504 '{"error":{"code":"gateway_timeout"}}';
+            if ($vm_outage_navigation = 0) {
+                return 504 '{"error":{"code":"gateway_timeout"}}';
+            }
+            set $vm_outage_status 504;
+            js_content maintenance.outage;
         }
         location @maintenance {
             set $vm_maintenance_page '@VM_MAINTENANCE_HTML@';
