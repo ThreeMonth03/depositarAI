@@ -1,5 +1,6 @@
 """Resolve catalog questions from bounded, snapshot-bound resource evidence."""
 
+import asyncio
 from dataclasses import dataclass
 from datetime import date
 import json
@@ -22,6 +23,7 @@ from search.catalog.errors import BundleError
 from search.catalog.resources import MAX_RESOURCE_NAME_CHARS, resource_url
 from search.eligibility import EligibilityError
 from search.planning.model import LocalPlanner
+from search.planning.predicates import date_bounds
 from search.serialization import strict_json
 
 from ..retrieval.metadata import (
@@ -31,7 +33,15 @@ from ..retrieval.metadata import (
     file_urls,
 )
 from ..retrieval.schemas import ResourceLink
-from .contract import ShownRecord, stated_formats
+from . import cues
+from .calendar import calendar_text
+from .contract import ShownRecord, TurnRequest, VersionResource, stated_formats
+from .time import (
+    RelativeTime,
+    literal_spec,
+    relative_literals,
+    resolve_relative,
+)
 
 MAX_EVIDENCE = 12
 MAX_CITATIONS = 8
@@ -641,3 +651,157 @@ def resource_links(settings, cards, target, query):
     return {
         key: links for key, links in matches.items() if key not in excluded
     }
+
+
+def _date_rank(card):
+    coverage = card.temporal_coverage
+    updated = card.metadata_modified[:10]
+    for text in (coverage.end, coverage.start, updated):
+        if text:
+            try:
+                return date_bounds(text)[1]
+            except ValueError:
+                continue
+    return 0
+
+
+def order_by_recency(search):
+    """Keep the relevance prefix and sort both bands stably by date."""
+    count = search.relevant_count
+    split = len(search.cards) if count is None else count
+    first = range(split)
+    rest = range(split, len(search.cards))
+
+    def date_rank(index):
+        card = search.cards[index]
+        return (
+            card.dataset_id == search._pinned_first,
+            card.condition_parts.get("place") != "unknown",
+            _date_rank(card),
+        )
+
+    order = sorted(first, key=date_rank, reverse=True) + sorted(
+        rest, key=date_rank, reverse=True
+    )
+    return _reorder_cards(search, order)
+
+
+def _reorder_cards(search, order):
+    cards = [
+        search.cards[index].model_copy(update={"rank": rank})
+        for rank, index in enumerate(order, 1)
+    ]
+    scores = search.rerank_scores
+    count = search.relevant_count
+    # The response can describe relevance only as a prefix of the cards.
+    if count is not None and any(source >= count for source in order[:count]):
+        count = scores = None
+    return search.model_copy(
+        update={
+            "cards": cards,
+            "relevant_count": count,
+            "rerank_scores": None
+            if scores is None
+            else [scores[i] for i in order],
+        }
+    )
+
+
+def order_by_area(search, outside):
+    pinned = getattr(search, "_pinned_first", None)
+    count = search.relevant_count
+    order = sorted(
+        range(len(search.cards)),
+        key=lambda index: (
+            pinned is not None and search.cards[index].dataset_id != pinned,
+            pinned is not None and count is not None and index >= count,
+            search.cards[index].dataset_id in outside,
+        ),
+    )
+    return _reorder_cards(search, order)
+
+
+def _resource_month(text, request):
+    try:
+        if text in relative_literals(text):
+            mode, unit, value = literal_spec(text)
+            spec = RelativeTime(
+                kind="relative", mode=mode, unit=unit, value=value, text=text
+            )
+            context = request.context.model_dump() if request.context else None
+            return resolve_relative(spec, context, text)["start"][:7]
+        return calendar_text(text).exact
+    except ValueError:
+        return None
+
+
+def _known_version_dataset(request, result, operand):
+    search = result.search
+    if request.previous_search and cues.resource_version_followup(
+        request.query
+    ):
+        if len(request.previous_dataset_ids) != 1:
+            return None
+        identifier = request.previous_dataset_ids[0]
+        if any(card.dataset_id == identifier for card in search.cards):
+            return identifier
+        return None
+    if operand == "latest" and search.relevant_count == 1:
+        return search.cards[0].dataset_id
+    return None
+
+
+def _pick_version(versions, request, state, month):
+    explicit = stated_formats(request.query)
+    group = state.formats
+    allowed = explicit or (set(group.include) if group else set())
+    excluded = set(group.exclude) if group else set()
+    matches = {
+        (day, fmt, name, url)
+        for day, fmt, name, url in versions
+        if fmt
+        and (not allowed or fmt in allowed)
+        and fmt not in excluded
+        and (month is None or day.isoformat()[:7] == month)
+    }
+    if len({entry[1] for entry in matches}) != 1:
+        return None
+    newest = max(entry[0] for entry in matches)
+    newest_matches = [entry for entry in matches if entry[0] == newest]
+    if len(newest_matches) != 1:
+        return None
+    day, _, name, url = newest_matches[0]
+    return VersionResource(name=name, date=day.isoformat(), url=url)
+
+
+async def version_answer(request, result, settings, catalog_evidence):
+    if not isinstance(request, TurnRequest) or result.status != "ok":
+        return result
+    operand = cues.resource_version(request.query)
+    if not operand or not (
+        identifier := _known_version_dataset(request, result, operand)
+    ):
+        return result
+    month = None if operand == "latest" else _resource_month(operand, request)
+    if operand != "latest" and not month:
+        return result
+    metadata = await catalog_evidence(settings, [identifier])
+    versions = metadata.get(identifier, {}).get("dated_versions", ())
+    version = _pick_version(versions, request, result.state, month)
+    notice = "目錄未能確認符合條件的檔案版本。"
+    if version:
+        available = await asyncio.to_thread(
+            version_file_available,
+            settings,
+            identifier,
+            version.url,
+        )
+        if available:
+            notice = "已找到符合條件的檔案版本。"
+        else:
+            if available is False:
+                notice = unlinked_version_notice(version)
+            version = None
+    return result.model_copy(
+        update={"version_resource": version, "followup_notice": notice}
+    )

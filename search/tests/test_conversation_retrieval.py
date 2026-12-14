@@ -20,8 +20,8 @@ from search.api.conversation.contract import MESSAGES, SearchState, TurnRequest
 from search.api.conversation.engine import (
     ANY_TIME,
     ConversationEngine,
-    _stated_condition_notice,
 )
+from search.api.conversation.notices import stated_condition_notice
 from search.api.conversation.places import resolve_area, without_distance
 from search.api.retrieval import index
 from search.api.retrieval.engine import RetrievalEngine
@@ -290,9 +290,9 @@ class ColleagueSearchTests(unittest.TestCase):
         self.assertEqual([], reply["notices"])
         state = SearchState(topic="1932海關平面圖")
         query = "查1932海關平面圖，年份限1932年"
-        self.assertIn("1932 年", _stated_condition_notice(query, state))
+        self.assertIn("1932 年", stated_condition_notice(query, state))
         state = SearchState(topic="海關平面圖")
-        self.assertIn("1932 年", _stated_condition_notice(query, state))
+        self.assertIn("1932 年", stated_condition_notice(query, state))
 
     def test_cross_period_request_gets_one_notice(self):
         for period in ("2003–04 and 2021", "2003 and 2021"):

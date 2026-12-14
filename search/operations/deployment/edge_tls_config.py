@@ -336,6 +336,21 @@ def render_native(
     )
 
 
+def _vm_status_page(
+    source, *, zh_title, en_title, zh_message, en_message, marker=""
+):
+    fields = {
+        "ZH_TITLE": zh_title,
+        "EN_TITLE": en_title,
+        "ZH_MESSAGE": zh_message,
+        "EN_MESSAGE": en_message,
+        "MAIN_ATTRIBUTES": f" {marker}" if marker else "",
+    }
+    return re.sub(r"@([A-Z_]+)@", lambda m: fields[m[1]], source).replace(
+        "'", "\\'"
+    )
+
+
 def render_vm(
     public_origin,
     origin_name,
@@ -356,6 +371,7 @@ def render_vm(
         if vm_bind_address is not None:
             raise ValueError("edge_tls_vm_bind_requires_ssh_reverse")
         listen = str(PORT)
+    page = (ASSETS / "maintenance.html").read_text(encoding="utf-8").rstrip()
     return _render(
         "vm",
         authority_parts,
@@ -367,12 +383,20 @@ def render_vm(
         VM_MAINTENANCE_PATH=f"{DIRECTORY}/{VM_MAINTENANCE_FILE}",
         VM_MAINTENANCE_HEADER=VM_MAINTENANCE_HEADER,
         VM_MAINTENANCE_CODE=modes.MAINTENANCE_CODE,
-        VM_MAINTENANCE_HTML=(
-            (ASSETS / "maintenance.html")
-            .read_text(encoding="utf-8")
-            .rstrip()
-            .replace("@MARKER@", modes.MAINTENANCE_MARKER.decode("ascii"))
-            .replace("'", "\\'")
+        VM_MAINTENANCE_HTML=_vm_status_page(
+            page,
+            zh_title="服務維護中",
+            en_title="Service maintenance",
+            zh_message="$vm_maintenance_zh",
+            en_message="$vm_maintenance_en",
+            marker=modes.MAINTENANCE_MARKER.decode("ascii"),
+        ),
+        VM_OUTAGE_HTML=_vm_status_page(
+            page,
+            zh_title="服務暫時無法使用",
+            en_title="Service temporarily unavailable",
+            zh_message="請稍後再試。",
+            en_message="Please try again shortly.",
         ),
         ORIGIN_NAME=dns_name(origin_name),
         ORIGIN=f"{origin_address}:{port_number(origin_port)}",
