@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from search.api.conversation import engine
+from search.api.conversation import decision_evidence, engine
 from search.api.conversation.calendar import date_operand
 from search.api.conversation.contract import (
     PlanRequest,
@@ -576,7 +576,7 @@ class DecisionTests(unittest.TestCase):
                 "place": decision("keep", "place", source="previous"),
             },
         }
-        grounded, missing = engine._ground_decisions(
+        grounded, missing = decision_evidence.ground_decisions(
             plan, request, ("Show the same weather observations",)
         )
         self.assertEqual(("time", "format", "place"), missing)
@@ -617,7 +617,9 @@ class DecisionTests(unittest.TestCase):
                 "time": decision("set", "2024"),
             },
         }
-        repaired = engine._repair_decisions(first, retried, ("time",))
+        repaired = decision_evidence.repair_decisions(
+            first, retried, ("time",)
+        )
         self.assertEqual(BUS, repaired["topic"])
         self.assertEqual(
             decision("set", BUS), repaired["decisions"]["subject"]
