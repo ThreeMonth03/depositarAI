@@ -156,7 +156,7 @@ test("places answer feedback after the results when there is no overview", async
   await ask(page, "火星探測影像");
   const results = page.locator(".message.assistant .results");
   await results
-    .getByRole("button", { name: "顯示 5 筆關聯較弱的結果" })
+    .getByRole("button", { name: "查看其他 5 筆可能相關的結果" })
     .press("Enter");
   await expect(results.locator(".result-card").first()).toBeVisible();
   await expect(results.getByRole("region", { name: "AI 摘要" })).toHaveCount(0);

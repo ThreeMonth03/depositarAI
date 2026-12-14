@@ -104,10 +104,10 @@ async function visitStates(
     await expect(page.locator(".result-total")).toContainText("2 筆高度相關");
     await inspect("results");
 
-    await page.getByRole("button", { name: "顯示 3 筆關聯較弱的結果" }).click();
-    await expect(
-      page.getByRole("group", { name: "關聯較弱的結果" }),
-    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "查看其他 3 筆可能相關的結果" })
+      .click();
+    await expect(page.getByRole("region", { name: "關聯較弱" })).toBeVisible();
     await inspect("weaker results expanded");
 
     overview.release();
@@ -343,7 +343,7 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   await expectFocusMark(more);
   await expect(more).toHaveAttribute("aria-expanded", "false");
 
-  const weaker = page.locator(".weak-toggle");
+  const weaker = page.locator(".more-results-toggle");
   await tabTo(page, weaker);
   await expect(weaker).toHaveAttribute("aria-expanded", "false");
   await page.keyboard.press("Space");
@@ -467,7 +467,9 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     await page.goto("/");
     await ask(page, "颱風路徑");
-    await page.getByRole("button", { name: "顯示 3 筆關聯較弱的結果" }).click();
+    await page
+      .getByRole("button", { name: "查看其他 3 筆可能相關的結果" })
+      .click();
     await chipContrast(page.locator(".weak-label").first());
     await ask(page, "只要 CSV");
     const control = page.getByRole("button", {

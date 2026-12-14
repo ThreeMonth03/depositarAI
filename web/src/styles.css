@@ -1037,7 +1037,7 @@ button:disabled {
 }
 
 .description-toggle,
-.weak-toggle {
+.more-results-toggle {
   display: block;
   min-height: var(--target);
   padding-inline: var(--space-2);
@@ -1048,7 +1048,7 @@ button:disabled {
 }
 
 .description-toggle:hover,
-.weak-toggle:hover {
+.more-results-toggle:hover {
   color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 0.18em;
@@ -1058,8 +1058,23 @@ button:disabled {
   margin-block-start: var(--space-2);
 }
 
-.weak-toggle {
+.more-results-toggle {
   margin-inline: auto;
+}
+
+.more-results-section {
+  margin-block-start: var(--space-3);
+}
+
+.more-results-section > h3 {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.more-results-section > p {
+  margin: var(--space-1) 0 var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 
 .answer-feedback {
@@ -1337,22 +1352,19 @@ button:disabled {
 
 .overview-note,
 .previous-results > summary,
-.unconfirmed-results > summary,
 .condition-caption,
 .diagnostics > summary {
   color: var(--muted);
 }
 
-.previous-results,
-.unconfirmed-results {
+.previous-results {
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 
 .diagnostics summary,
 .resource-context summary,
-.previous-results > summary,
-.unconfirmed-results > summary {
+.previous-results > summary {
   min-height: var(--space-6);
   padding-block: var(--space-2);
 }

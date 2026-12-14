@@ -864,7 +864,7 @@ test("real BFF reply, displayed cards and both downloaded files agree without ex
     reference_date: actual.context_used.reference_date,
     timezone: actual.context_used.timezone,
   });
-  const candidates = page.getByText("查看 1 筆條件待確認的結果");
+  const candidates = page.getByText("查看其他 1 筆可能相關的結果");
   await expect(page.locator(".result-card:visible")).toHaveCount(4);
   await candidates.press("Enter");
   await expect(page.locator(".result-card:visible")).toHaveCount(

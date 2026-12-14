@@ -2,9 +2,9 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page, Response, Route } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import type { ConditionTools, Overview, Reply } from "../src/api";
 import { privateAccess } from "./access-fixture";
+import { serveBaseline } from "./visual-baseline";
 
 const viewports = {
   desktop: { width: 1440, height: 900 },
@@ -114,20 +114,6 @@ async function previewFixture(
   });
 }
 
-async function serveBaseline(page: Page, baseURL: string, bundle: string) {
-  const origin = new URL(baseURL).origin;
-  await page.route(origin + "/", (route) =>
-    route.fulfill({ path: join(bundle, "index.html") }),
-  );
-  await page.route(
-    (url) => url.origin === origin && /^\/assets\/[\w.-]+$/.test(url.pathname),
-    (route) =>
-      route.fulfill({
-        path: join(bundle, new URL(route.request().url()).pathname),
-      }),
-  );
-}
-
 async function citationFixture(page: Page) {
   await page.route("**/api/overview", async (route) => {
     const response = await route.fetch();
@@ -180,7 +166,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
     await page.goto("/");
     await search(page, descriptionQuery);
     await expect(page.locator(".result-total")).toContainText("2 筆高度相關");
-    await page.getByRole("button", { name: "顯示 3 筆關聯較弱的結果" }).click();
+    await page
+      .getByRole("button", { name: "查看其他 3 筆可能相關的結果" })
+      .click();
     const toggles = page.getByRole("button", { name: /^展開描述：/ });
     await expect(toggles).toHaveCount(5);
     await toggles.first().press("Enter");
@@ -207,7 +195,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
     await page.clock.install();
     await page.goto("/");
     await search(page, "颱風路徑");
-    await page.getByRole("button", { name: "顯示 3 筆關聯較弱的結果" }).click();
+    await page
+      .getByRole("button", { name: "查看其他 3 筆可能相關的結果" })
+      .click();
     const followUp = "改找水庫水位 CSV 資料";
     let release = () => {};
     const hold = new Promise<void>((resolve) => {
@@ -807,7 +797,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         ),
       ).toBeLessThan(6);
       const weak = results.getByRole("button", {
-        name: "顯示 3 筆關聯較弱的結果",
+        name: "查看其他 3 筆可能相關的結果",
       });
       const weakBox = (await weak.boundingBox())!;
       const resultsBox = (await results.boundingBox())!;
@@ -928,7 +918,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await page.goto("/");
       await search(page, "氣候觀測樣本");
       const more = page.getByRole("button", { name: "顯示更多結果" });
-      const weak = page.getByRole("button", { name: /顯示.*筆關聯較弱的結果/ });
+      const weak = page.getByRole("button", {
+        name: /查看其他 .* 筆可能相關的結果/,
+      });
       await expect(more).toBeVisible();
       await verifyLayout(page, viewport.width);
       expect((await weak.boundingBox())!.y).toBeLessThan(
@@ -972,7 +964,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       const button = card.getByRole("button", { name: /^(展開|收合)描述：/ });
       const excerpt = card.getByText(longDescription, { exact: true });
       const weak = page.getByRole("button", {
-        name: "顯示 3 筆關聯較弱的結果",
+        name: "查看其他 3 筆可能相關的結果",
       });
       const clipped = () =>
         excerpt.evaluate(
@@ -1047,7 +1039,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       );
       await expect(results.locator(".result-card:visible")).toHaveCount(2);
       await expect(
-        results.getByRole("button", { name: "顯示 3 筆關聯較弱的結果" }),
+        results.getByRole("button", { name: "查看其他 3 筆可能相關的結果" }),
       ).toBeVisible();
       await expect(results.locator(".conditions")).toHaveCount(1);
       const applied = results.getByRole("group", { name: "本輪搜尋條件" });
