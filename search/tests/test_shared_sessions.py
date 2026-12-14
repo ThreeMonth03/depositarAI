@@ -11,8 +11,9 @@ from unittest import mock
 
 import httpx
 from redis.exceptions import (
-    ConnectionError as RedisConnectionError,
     OutOfMemoryError,
+    ResponseError,
+    TimeoutError as RedisTimeoutError,
 )
 
 from search.api.conversation.contract import (
@@ -430,7 +431,7 @@ class PublicTraceStoreTests(unittest.IsolatedAsyncioTestCase):
             with mock.patch.object(
                 store.redis,
                 "execute_command",
-                side_effect=RedisConnectionError,
+                side_effect=RedisTimeoutError,
             ) as redis:
                 async with httpx.AsyncClient(
                     transport=transport, base_url=ORIGIN, headers=headers
@@ -448,13 +449,26 @@ class PublicTraceStoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             {"code": "session_store_unavailable"}, plain.json()["error"]
         )
-        self.assertEqual(plain.json()["error"], opted.json()["error"])
-        trace = opted.json()["trace"]
-        self.assertEqual("unavailable", trace["capture_status"])
-        self.assertFalse(trace["enabled"])
-        self.assertIsNone(trace["test_session_id"])
-        self.assertEqual(redis.call_count, 3)
+        self.assertEqual(redis.call_count, 2)
+        self.assertEqual(plain.json(), opted.json())
+        self.assertEqual(
+            plain.headers["Retry-After"], opted.headers["Retry-After"]
+        )
         self.assertEqual(upstream.calls, [])
+
+    async def test_redis_allowance_command_rejection_is_capture_specific(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = self.settings(Path(directory))
+            store = _session_store(settings)
+            self.addAsyncCleanup(store.close)
+            with mock.patch.object(
+                store.redis, "execute_command", side_effect=ResponseError
+            ):
+                with self.assertRaises(SessionError) as rejected:
+                    await store.claim_trace_slot("192.0.2.0/24")
+                self.assertEqual(
+                    "capture_unavailable", rejected.exception.code
+                )
 
 
 @unittest.skipUnless(

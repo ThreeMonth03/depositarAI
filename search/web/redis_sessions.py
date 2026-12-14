@@ -11,7 +11,7 @@ import zlib
 from pydantic import Field
 from redis.asyncio import Redis
 from redis.backoff import NoBackoff
-from redis.exceptions import RedisError
+from redis.exceptions import RedisError, ResponseError
 from redis.retry import Retry
 
 from search.api.conversation.decisions import PlaceAnchor
@@ -576,14 +576,28 @@ class RedisSessions(Sessions):
             max_connections=32,
         )
 
-    async def _call(self, *command):
+    async def _call(self, *command, rejected_code="session_store_unavailable"):
         try:
             return await self.redis.execute_command(*command)
-        except RedisError:
-            raise SessionError(503, "session_store_unavailable") from None
+        except RedisError as error:
+            code = (
+                rejected_code
+                if isinstance(error, ResponseError)
+                else "session_store_unavailable"
+            )
+            raise SessionError(503, code) from None
 
-    async def _script(self, script, keys, *args):
-        return await self._call("EVAL", script, len(keys), *keys, *args)
+    async def _script(
+        self, script, keys, *args, rejected_code="session_store_unavailable"
+    ):
+        return await self._call(
+            "EVAL",
+            script,
+            len(keys),
+            *keys,
+            *args,
+            rejected_code=rejected_code,
+        )
 
     @staticmethod
     def _key(token):
@@ -630,6 +644,7 @@ class RedisSessions(Sessions):
                 self._trace_digest("trace-visitor:" + network),
                 TRACE_VISITOR_WINDOW * 1000,
                 SESSION_CAPACITY,
+                rejected_code="capture_unavailable",
             )
             == 1
         )

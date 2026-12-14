@@ -60,6 +60,7 @@ from search.reranker.contract import (
     validate_request,
 )
 from search.trace.store import TraceStore
+from search.trace.worker import TraceSink
 from search.serialization import canonical_json
 from search.web.app import create_app
 from search.web.sessions import SessionError, TRACE_VISITOR_WINDOW, Sessions
@@ -80,6 +81,7 @@ PRIVATE_DRAFT_VALUES = (
 class MemorySink:
     def __init__(self):
         self.events, self.gaps, self.revoked = [], [], {}
+        self.reservations = set()
         self.failure = None
         self.deletion = "complete"
 
@@ -88,6 +90,13 @@ class MemorySink:
 
     def close(self, timeout):
         self.timeout = timeout
+
+    def reserve(self, test_id, _expires):
+        self.reservations.add(test_id)
+        return "ready"
+
+    def release_reservation(self, test_id):
+        self.reservations.discard(test_id)
 
     def enqueue(self, event):
         if self.failure:
@@ -533,10 +542,11 @@ class ConsentedWebsiteTests(unittest.TestCase):
             json={"capture": True, "notice_version": NOTICE_VERSION},
             headers=self.headers,
         )
-        self.assertEqual(response.status_code, 200)
-        trace = response.json()["trace"]
-        self.assertFalse(trace["enabled"])
-        self.assertEqual("unavailable", trace["capture_status"])
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            "capture_unavailable", response.json()["error"]["code"]
+        )
+        self.assertEqual(self.sessions.items, {})
         self.assertEqual(self.sink.events, [])
 
     def test_two_turns_replay_from_their_executed_plans(self):
@@ -1506,9 +1516,9 @@ class ConsentedWebsiteTests(unittest.TestCase):
             (
                 store,
                 "claim_trace_slot",
-                SessionError(503, "session_store_unavailable"),
+                SessionError(503, "capture_unavailable"),
             ),
-            (self.sink, "status", OSError("fixture setup failed")),
+            (self.sink, "reserve", OSError("fixture setup failed")),
         ):
             with (
                 self.subTest(method=method),
@@ -1528,8 +1538,44 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 )
         self.assertEqual({}, store.claims)
         self.assertEqual([], self.sink.events)
+        self.assertEqual(set(), self.sink.reservations)
         accepted, _ = self.session(client, headers=public_headers())
         self.assertTrue(accepted["trace"]["enabled"])
+
+    def test_intranet_opt_in_requires_a_trace_directory(self):
+        settings = replace(
+            self.settings,
+            origin="http://192.168.10.20:18081",
+            access_mode="intranet-http",
+            trace_root=None,
+        )
+        client = self.start(settings=settings)
+        reply = client.post(
+            "/api/session",
+            json={"capture": True, "notice_version": NOTICE_VERSION},
+            headers={"Origin": settings.origin},
+        )
+        self.assertEqual(503, reply.status_code, reply.text)
+        self.assertEqual(
+            {"code": "capture_unavailable"}, reply.json()["error"]
+        )
+
+    def test_intranet_keeps_consent_when_its_writer_is_unavailable(self):
+        settings = replace(
+            self.settings,
+            origin="http://192.168.10.20:18081",
+            access_mode="intranet-http",
+        )
+        client = self.start(settings=settings)
+        with patch.object(self.sink, "status", side_effect=OSError):
+            value, headers = self.session(
+                client, headers={"Origin": settings.origin}
+            )
+            trace = value["trace"]
+            self.assertTrue(trace["enabled"])
+            self.assertEqual("unavailable", trace["capture_status"])
+            status = client.get("/api/session", headers=headers).json()
+            self.assertEqual(trace, status["trace"])
 
     def test_public_capture_requires_persistent_allowance_store(self):
         self.assert_public_capture_off(
@@ -1589,6 +1635,51 @@ class ConsentedWebsiteTests(unittest.TestCase):
         )
         accepted, _ = self.session(client, headers=second_network)
         self.assertTrue(accepted["trace"]["enabled"])
+
+    def test_full_writer_does_not_spend_network_allowance(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        limits = TraceLimits(max_sessions=1)
+        store = AllowanceStoreFixture()
+        sink = TraceSink(Path(temporary.name) / "traces", limits)
+        client, _ = self.public_client(limits=limits, store=store, sink=sink)
+        _, first_headers = self.session(client, headers=public_headers())
+        self.assertEqual(200, self.turn(client, first_headers).status_code)
+        self._wait_trace_status(
+            client, first_headers, "capture_status", "captured"
+        )
+        client.request(
+            "PATCH",
+            "/api/session",
+            headers=first_headers,
+            json={"capture": False},
+        ).raise_for_status()
+        self._wait_trace_status(
+            client, first_headers, "deletion_status", "complete"
+        )
+        client.delete("/api/session", headers=first_headers).raise_for_status()
+
+        network = "2001:db8:abcd::/48"
+        visitor = {
+            **public_headers(subject=BOB),
+            "X-Depositar-Client-Network": network,
+        }
+        refused, headers = self.session(client, headers=visitor)
+        self.assertFalse(refused["trace"]["enabled"])
+        self.assertEqual("session_limit", refused["trace"]["capture_status"])
+        self.assertNotIn(network, store.claims)
+        self.assertEqual(200, self.turn(client, headers).status_code)
+
+        later = time.monotonic() + limits.ttl_seconds + 1
+        with patch(
+            "search.trace.worker.time",
+            SimpleNamespace(monotonic=lambda: later),
+        ):
+            sink._reap()
+        accepted, headers = self.session(client, headers=visitor)
+        self.assertTrue(accepted["trace"]["enabled"])
+        self.assertEqual(200, self.turn(client, headers).status_code)
+        self._wait_trace_status(client, headers, "capture_status", "captured")
 
     def test_public_notice_and_trace_require_consent(self):
         client, root = self.public_client()

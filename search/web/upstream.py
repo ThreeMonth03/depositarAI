@@ -54,6 +54,9 @@ from search.web.origin import validate_origin
 from search.web.site_notice import MOUNT
 
 
+TURN_TIMEOUT = 125
+
+
 def _validate_stages(raw, model):
     if raw is None:
         return None
@@ -298,7 +301,7 @@ class Upstream:
             MAX_TURN_RESPONSE_BYTES
             + MAX_TURN_LANGUAGE_BYTES
             + MAX_TURN_PRESENTATION_BYTES,
-            125,
+            TURN_TIMEOUT,
             admission={
                 **{k: v for k, v in keys.items() if v is not None},
                 **self._score_headers(session),

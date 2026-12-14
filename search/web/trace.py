@@ -9,6 +9,7 @@ import time
 from search.operations.shared import private_io
 from search.secrets import read_secret
 from search.web.site_notice import ALLOWANCE_KEY_FILE, DELETION_CONTACT_FILE
+from search.web.upstream import TURN_TIMEOUT
 from search.trace.contract import (
     TRACE_VERSION,
     NOTICE_VERSION,
@@ -191,6 +192,19 @@ class SearchTrace:
     def retention_days(self):
         return self.settings.trace_limits.ttl_seconds / 86400
 
+    def reserve(self, session):
+        try:
+            # The last admitted turn can finish after the session expires.
+            status = self.sink.reserve(
+                session.test_session_id, session.expires + TURN_TIMEOUT
+            )
+        except Exception:
+            return "unavailable"
+        return None if status == "ready" else status
+
+    def release_reservation(self, session):
+        self.sink.release_reservation(session.test_session_id)
+
     def status(self, session=None, *, start_limit=None):
         if session is not None and session.test_session_id is not None:
             try:
@@ -224,7 +238,10 @@ class SearchTrace:
         }
 
     def withdraw(self, session):
-        if session.test_session_id is None:
+        if (
+            session.test_session_id is None
+            or session.deletion_status == "complete"
+        ):
             return self.status(session)
         # The event-loop fence is set before any sink operation. In-flight
         # upstream results cannot enqueue a snapshot from the previous epoch.

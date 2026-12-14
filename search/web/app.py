@@ -791,13 +791,9 @@ def _access_version(request):
     return request.headers.get("X-Depositar-Access-Version")
 
 
-async def _capture_session(
-    sessions, captured, access: AccessIdentity, trace, *, public
-):
+async def _capture_session(sessions, captured, access: AccessIdentity, trace):
     network, owner = access.network, access.principal.owner
-    if (public and network is None) or trace.unavailable_reason(
-        sessions, public=public
-    ):
+    if network is None or trace.unavailable_reason(sessions, public=True):
         return None, "unavailable"
     try:
         token, session = await captured.open(
@@ -814,21 +810,22 @@ async def _capture_session(
 
     admitted = False
     try:
-        if trace.status(session)["capture_status"] in {
-            "unavailable",
-            "disabled",
-        }:
-            return None, "unavailable"
-        admitted = network is None or await sessions.claim_trace_slot(network)
+        limit = trace.reserve(session)
+        if limit is not None:
+            return None, limit
+        admitted = await sessions.claim_trace_slot(network)
         if not admitted:
             return None, "visitor_limit"
         return (token, session), None
-    except SessionError:
+    except SessionError as error:
+        if error.code == "session_store_unavailable":
+            raise
         mark_event("redis_health")
         return None, "unavailable"
     finally:
         if not admitted:
             # The provisional token was never returned and has no turns.
+            trace.release_reservation(session)
             captured.delete(token, owner)
 
 
@@ -842,6 +839,16 @@ def _session_open_error(request, error, trace, capture_limit):
         if proof is not None:
             response[QUOTA_REFUND] = proof
     return response
+
+
+def _capture_problem(choice, settings, *, public):
+    if not choice.capture:
+        return None
+    if not public and settings.trace_root is None:
+        return problem(503, "capture_unavailable")
+    if choice.notice_version != NOTICE_VERSION:
+        return problem(422, "invalid_request")
+    return None
 
 
 def _session_view(sessions, captured, backend, trace, settings):
@@ -859,29 +866,34 @@ def _session_view(sessions, captured, backend, trace, settings):
 
         async def post(self, request):
             choice = CaptureChoice.model_validate(request.data)
-            if choice.capture and choice.notice_version != NOTICE_VERSION:
-                return problem(422, "invalid_request")
+            public = request.scope["state"]["public_entry"]
+            capture_error = _capture_problem(choice, settings, public=public)
+            if capture_error is not None:
+                return capture_error
             access = request.scope["state"]["access"]
-            opened, capture_limit = None, None
-            if choice.capture:
-                opened, capture_limit = await _capture_session(
-                    sessions,
-                    captured,
-                    access,
-                    trace,
-                    public=request.scope["state"]["public_entry"],
+            store = captured if choice.capture else sessions
+            capture_limit = None
+            try:
+                if choice.capture and public:
+                    opened, capture_limit = await _capture_session(
+                        sessions, captured, access, trace
+                    )
+                    if opened is None:
+                        store = sessions
+                        opened = await sessions.open(
+                            access.principal.owner, network=access.network
+                        )
+                else:
+                    opened = await store.open(
+                        access.principal.owner,
+                        network=access.network,
+                        capture=choice.capture,
+                        consented_at=utc_now(),
+                    )
+            except SessionError as error:
+                return _session_open_error(
+                    request, error, trace, capture_limit
                 )
-            store = captured
-            if opened is None:
-                store = sessions
-                try:
-                    opened = await sessions.open(
-                        access.principal.owner, network=access.network
-                    )
-                except SessionError as error:
-                    return _session_open_error(
-                        request, error, trace, capture_limit
-                    )
             token, session = opened
             reply = {
                 "token": token,
