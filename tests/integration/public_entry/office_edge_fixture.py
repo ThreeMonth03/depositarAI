@@ -1,6 +1,6 @@
 """Run the shipped TLS origin and VM proxy on an isolated public entry."""
 
-from contextlib import contextmanager, suppress
+from contextlib import closing, contextmanager, suppress
 from hashlib import sha256
 import json
 import os
@@ -281,6 +281,7 @@ class OfficeEdgeFixture:
             vm_bind_address="127.0.0.1",
             client_cidrs=(f"{edge_tls_config.LOOPBACK}/32",),
         )
+        (vm_dir / "nginx-rendered.conf").write_bytes(config)
         (vm_dir / "nginx.conf").write_bytes(
             config.replace(
                 b"proxy_read_timeout 140s;", b"proxy_read_timeout 2s;"
@@ -321,47 +322,44 @@ class OfficeEdgeFixture:
             timeout=timeout,
         )
 
-    def assert_vm_maintenance(self, port, *, path="/", **expected):
-        authority = urlsplit(self.public_origin).netloc
-        connection = TLSConnection(
-            "127.0.0.1",
-            port,
-            name=urlsplit(self.public_origin).hostname,
-            context=self._office_context(),
-            timeout=8,
-        )
-        api = path.startswith("/api/")
-        try:
-            connection.request(
-                "POST" if api else "GET", path, headers={"Host": authority}
+    @contextmanager
+    def vm_response(self, port, method, path, *, accept=None):
+        origin = urlsplit(self.public_origin)
+        headers = {"Host": origin.netloc}
+        if accept is not None:
+            headers["Accept"] = accept
+        with closing(
+            TLSConnection(
+                "127.0.0.1",
+                port,
+                name=origin.hostname,
+                context=self._office_context(),
+                timeout=8,
             )
+        ) as connection:
+            connection.request(method, path, headers=headers)
             with connection.getresponse() as response:
-                assert_maintenance(
-                    response, hsts=self.hsts, api=api, **expected
-                )
-        finally:
-            connection.close()
+                yield response
 
-    def assert_vm_turn_failure(self, port, status, code):
-        authority = urlsplit(self.public_origin).netloc
-        connection = TLSConnection(
-            "127.0.0.1",
-            port,
-            name=urlsplit(self.public_origin).hostname,
-            context=self._office_context(),
-            timeout=8,
-        )
-        try:
-            connection.request(
-                "POST", "/api/turn", headers={"Host": authority}
-            )
-            with connection.getresponse() as response:
-                assert response.status == status, response.status
-                assert_response_policy(response.headers, hsts=self.hsts)
-                assert response.getheader("X-DepositAR-Maintenance") is None
-                assert json.load(response) == {"error": {"code": code}}
-        finally:
-            connection.close()
+    def assert_vm_maintenance(self, port, *, path="/", **expected):
+        api = path.startswith("/api/")
+        with self.vm_response(
+            port, "POST" if api else "GET", path
+        ) as response:
+            assert_maintenance(response, hsts=self.hsts, api=api, **expected)
+
+    def assert_vm_json_failure(
+        self, port, method, path, status, body, *, accept
+    ):
+        with self.vm_response(port, method, path, accept=accept) as response:
+            assert response.status == status, response.status
+            assert_response_policy(response.headers, hsts=self.hsts)
+            assert response.headers.get_all("Content-Type") == [
+                "application/json"
+            ]
+            assert response.getheader("Retry-After") is None
+            assert response.getheader("X-DepositAR-Maintenance") is None
+            assert response.read() == body
 
     def _office_context(self):
         return ssl.create_default_context(
