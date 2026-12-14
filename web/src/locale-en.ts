@@ -478,6 +478,8 @@ const en: Messages = {
   siteNotice: "Site announcement",
   noticeScheduled: "Scheduled maintenance",
   noticeDegraded: "Reduced service",
+  noticeMore: "More",
+  noticeLess: "Less",
   noticeDismiss: "Dismiss announcement",
   reconnectHint: "Checking the status of your search. Please wait.",
   busyHint: (delay, retry, attempts) =>

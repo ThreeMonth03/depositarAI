@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { SiteNotice } from "./api";
 import { useLocale, useMessages } from "./locale";
 
@@ -88,6 +88,10 @@ export function SiteNoticeBanner({
   const locale = useLocale();
   const end = Date.parse(notice.end);
   const id = JSON.stringify(notice);
+  const textId = useId();
+  const textRef = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [clipped, setClipped] = useState(false);
   const [hidden, setHidden] = useState(() => {
     if (end <= Date.now()) return true;
     try {
@@ -110,6 +114,16 @@ export function SiteNoticeBanner({
     return () => clearTimeout(timeout);
   }, [end, hidden]);
 
+  useEffect(() => {
+    const text = textRef.current;
+    if (!text || expanded) return;
+    const observer = new ResizeObserver(() => {
+      if (text.clientHeight) setClipped(text.scrollHeight > text.clientHeight);
+    });
+    observer.observe(text);
+    return () => observer.disconnect();
+  }, [expanded, hidden]);
+
   if (hidden) return null;
   const noticeTime = new Intl.DateTimeFormat(locale, {
     dateStyle: "medium",
@@ -121,36 +135,52 @@ export function SiteNoticeBanner({
       className="state-notice site-notice"
       aria-label={messages.siteNotice}
     >
-      <div role="status">
-        <strong>
-          {notice.kind === "scheduled"
-            ? messages.noticeScheduled
-            : messages.noticeDegraded}
-        </strong>
-        <div>
-          <time dateTime={notice.start}>
-            {noticeTime.format(new Date(notice.start))}
-          </time>
-          {" – "}
-          <time dateTime={notice.end}>{noticeTime.format(end)}</time>
+      <div className="site-notice-content" role="status">
+        <div className="site-notice-meta">
+          <strong>
+            {notice.kind === "scheduled"
+              ? messages.noticeScheduled
+              : messages.noticeDegraded}
+          </strong>
+          <span>
+            {noticeTime.formatRange(new Date(notice.start), new Date(end))}
+          </span>
         </div>
-        <div>{notice.text}</div>
+        <div
+          id={textId}
+          ref={textRef}
+          className={expanded ? undefined : "site-notice-clamped"}
+        >
+          {notice.text}
+        </div>
       </div>
-      <button
-        type="button"
-        aria-label={messages.noticeDismiss}
-        onClick={() => {
-          try {
-            sessionStorage.setItem(noticeStorageKey, id);
-          } catch {
-            // Keep the dismissal in this page when storage is unavailable.
-          }
-          setHidden(true);
-          onDismiss();
-        }}
-      >
-        ×
-      </button>
+      <div className="site-notice-actions">
+        {clipped && (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={textId}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? messages.noticeLess : messages.noticeMore}
+          </button>
+        )}
+        <button
+          type="button"
+          aria-label={messages.noticeDismiss}
+          onClick={() => {
+            try {
+              sessionStorage.setItem(noticeStorageKey, id);
+            } catch {
+              // Keep the dismissal in this page when storage is unavailable.
+            }
+            setHidden(true);
+            onDismiss();
+          }}
+        >
+          ×
+        </button>
+      </div>
     </aside>
   );
 }
