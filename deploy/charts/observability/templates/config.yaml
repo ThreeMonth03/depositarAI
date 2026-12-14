@@ -7,33 +7,51 @@ metadata:
 data:
   disk.py: |
     {{- .Files.Get "files/disk.py" | nindent 4 }}
+  {{- if .Values.collectLogs }}
   config.alloy: |
     {{- .Files.Get "files/collector.alloy" | replace "__OBS_NAME__" $name | replace "__PRODUCT_SELECTOR__" (toJson .Values.productPodSelector) | nindent 4 }}
+  {{- end }}
   prometheus.yaml: |
     global:
       scrape_interval: 15s
       evaluation_interval: 30s
     scrape_configs:
+      {{- if not .Values.collectLogs }}
+      - job_name: prometheus
+        static_configs:
+          - targets: [{{ $name }}-metrics:9090]
+      - job_name: grafana
+        static_configs:
+          - targets: [{{ $name }}-grafana:3000]
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: '(go|process)_.+'
+            action: keep
+      {{- else }}
       - job_name: observability-collector
         static_configs:
           - targets: [{{ $name }}-alloy:12345]
       - job_name: observability-storage
         static_configs:
           - targets: [{{ $name }}-qa:3100, {{ $name }}-access:3100]
+      {{- end }}
+  {{- if .Values.collectLogs }}
   {{- range $key := list "qa" "access" }}
   {{ $key }}.yaml: |
     {{- tpl ($.Files.Get "files/loki.yaml") (dict "layer" (get $.Values $key) "Template" $.Template) | nindent 4 }}
   {{- end }}
+  {{- end }}
   datasources.yaml: |
     apiVersion: 1
     datasources:
-      - name: Product metrics
+      - name: {{ ternary "Product metrics" "Stack metrics" .Values.collectLogs }}
         uid: observability-metrics
         type: prometheus
         url: http://{{ $name }}-metrics:9090
         access: proxy
         isDefault: true
         editable: false
+      {{- if .Values.collectLogs }}
       - name: Questions and feedback
         uid: observability-qa
         type: loki
@@ -46,6 +64,8 @@ data:
         url: http://{{ $name }}-access:3100
         access: proxy
         editable: false
+      {{- end }}
+  {{- if .Values.collectLogs }}
   dashboards.yaml: |
     apiVersion: 1
     providers:
@@ -60,3 +80,4 @@ data:
   {{ base $path }}: |
     {{- $content | toString | nindent 4 }}
   {{- end }}
+{{- end }}

@@ -3,7 +3,8 @@
 {{- $security := include "observability.security" . -}}
 {{- $ports := dict "alloy" 12345 "metrics" 9090 "qa" 3100 "access" 3100 "grafana" 3000 -}}
 {{- $health := dict "alloy" "/-/ready" "metrics" "/-/ready" "qa" "/ready" "access" "/ready" "grafana" "/api/health" -}}
-{{- range $component := list "alloy" "metrics" "qa" "access" "grafana" }}
+{{- $components := ternary (list "alloy" "metrics" "qa" "access" "grafana") (list "metrics" "grafana") .Values.collectLogs -}}
+{{- range $component := $components }}
 {{- $volume := get $.Values $component }}
 {{- $loki := has $component (list "qa" "access") }}
 {{- $port := get $ports $component }}
@@ -51,7 +52,9 @@ spec:
         app.kubernetes.io/component: {{ $component }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/config.yaml") $ | sha256sum }}
+        {{- if eq $component "alloy" }}
         checksum/geoip: {{ $.Values.geoip.sha256 }}
+        {{- end }}
     spec:
       automountServiceAccountToken: {{ eq $component "alloy" }}
       {{- if eq $component "alloy" }}
@@ -133,9 +136,11 @@ spec:
             {{- if eq $component "grafana" }}
             - {name: data, mountPath: /var/lib/grafana}
             - {name: config, mountPath: /etc/grafana/provisioning/datasources/datasources.yaml, subPath: datasources.yaml, readOnly: true}
+            {{- if $.Values.collectLogs }}
             - {name: config, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml, subPath: dashboards.yaml, readOnly: true}
             - {name: config, mountPath: /opt/dashboards/product.json, subPath: product.json, readOnly: true}
             - {name: config, mountPath: /opt/dashboards/country.json, subPath: country.json, readOnly: true}
+            {{- end }}
             {{- if $.Values.grafana.alertRulesConfigMap }}
             - {name: alerts, mountPath: /etc/grafana/provisioning/alerting, readOnly: true}
             {{- end }}

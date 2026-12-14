@@ -15,7 +15,9 @@ from unittest.mock import patch
 import yaml
 
 
-CHART = Path(__file__).resolve().parents[4] / "deploy/charts/observability"
+ROOT = Path(__file__).resolve().parents[4]
+CHART = ROOT / "deploy/charts/observability"
+METRICS_VALUES = ROOT / "deploy/k3s/values-metrics.yaml"
 HELM = shutil.which("helm")
 KUBECONFORM = shutil.which("kubeconform")
 spec = importlib.util.spec_from_file_location(
@@ -31,16 +33,16 @@ def command(*argv, **kwargs):
     )
 
 
-def render(*options):
+def render(*options, kube_version="1.34.0", namespace="depositarai-shadow"):
     return command(
         HELM,
         "template",
         "fixture",
         str(CHART),
         "--kube-version",
-        "1.34.0",
+        kube_version,
         "--namespace",
-        "depositarai-shadow",
+        namespace,
         *options,
     )
 
@@ -203,3 +205,98 @@ class DiskTests(unittest.TestCase):
                 value["overrides"]["fake"]["retention_period"], "4380h"
             )
             self.assertEqual(disk.current_policy(file, 2160), 2160)
+
+
+@unittest.skipUnless(HELM and KUBECONFORM, "offline Helm tools required")
+class MetricsOnlyTests(unittest.TestCase):
+    def render_metrics(self, *args):
+        return render(
+            "-f",
+            str(METRICS_VALUES),
+            *args,
+            kube_version="v1.36.7+k3s1",
+            namespace="depositarai-metrics",
+        )
+
+    def test_requires_external_grafana_secret_and_rejects_log_alerts(self):
+        for option in (
+            "grafana.credentialsSecret=",
+            "grafana.alertRulesConfigMap=fixture",
+        ):
+            with self.subTest(option=option):
+                self.assertNotEqual(
+                    self.render_metrics("--set", option).returncode, 0
+                )
+
+    def test_only_metrics_and_grafana_are_rendered(self):
+        result = self.render_metrics()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        schema = CHART / "schemas/{{.ResourceKind}}{{.KindSuffix}}.json"
+        checked = command(
+            KUBECONFORM,
+            "-strict",
+            "-schema-location",
+            str(schema),
+            input=result.stdout,
+        )
+        self.assertEqual(
+            checked.returncode, 0, checked.stdout + checked.stderr
+        )
+        objects = list(yaml.safe_load_all(result.stdout))
+        self.assertEqual(
+            {obj["kind"] for obj in objects},
+            {"ConfigMap", "Service", "StatefulSet", "NetworkPolicy"},
+        )
+        states = {
+            obj["metadata"]["name"]: obj["spec"]
+            for obj in objects
+            if obj["kind"] == "StatefulSet"
+        }
+        expected = {"fixture-obs-metrics": "4Gi", "fixture-obs-grafana": "2Gi"}
+        self.assertEqual(states.keys(), expected.keys())
+        for name, state in states.items():
+            (claim,) = state["volumeClaimTemplates"]
+            self.assertEqual(
+                claim["spec"]["storageClassName"], "observability-quota"
+            )
+            self.assertEqual(
+                claim["spec"]["resources"]["requests"]["storage"],
+                expected[name],
+            )
+            pod = state["template"]["spec"]
+            self.assertFalse(pod["automountServiceAccountToken"])
+            for container in pod["containers"] + pod["initContainers"]:
+                self.assertRegex(container["image"], "@sha256:[a-f0-9]{64}$")
+                self.assertEqual(container["imagePullPolicy"], "Never")
+        self.assertIn("--storage.tsdb.retention.time=7d", result.stdout)
+        self.assertIn("--storage.tsdb.retention.size=3481MB", result.stdout)
+        self.assertIn(
+            'secretKeyRef: {name: "depositarai-metrics-grafana", '
+            "key: admin-password}",
+            result.stdout,
+        )
+
+    def test_no_log_inputs_or_targets(self):
+        result = self.render_metrics()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (files,) = (
+            obj["data"]
+            for obj in yaml.safe_load_all(result.stdout)
+            if obj["kind"] == "ConfigMap"
+        )
+        self.assertEqual(
+            set(files), {"disk.py", "prometheus.yaml", "datasources.yaml"}
+        )
+        self.assertEqual(
+            {
+                job["job_name"]
+                for job in yaml.safe_load(files["prometheus.yaml"])[
+                    "scrape_configs"
+                ]
+            },
+            {"prometheus", "grafana"},
+        )
+        datasources = yaml.safe_load(files["datasources.yaml"])["datasources"]
+        self.assertEqual(
+            [source["type"] for source in datasources], ["prometheus"]
+        )
