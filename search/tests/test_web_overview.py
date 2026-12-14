@@ -14,10 +14,12 @@ import httpx
 from search.api.conversation import overview
 from search.api.conversation.app import create_app as create_api
 from search.api.conversation.contract import (
+    MESSAGES,
     OverviewRequest,
     OverviewResponse,
     TurnResponse,
 )
+from search.api.retrieval.schemas import Conditions, FormatCondition, TimeRange
 from search.api.shared.admission import FairQueue
 from search.api.shared.config import Settings
 from search.reranker.contract import rank_scores
@@ -158,6 +160,13 @@ class OverviewRoundTripTests(unittest.TestCase):
                             for card in cards[:2]
                         ],
                     )
+                    backend.plan.update(action="refine", topic=None)
+                    followup = client.post(
+                        "/api/turn",
+                        json={"query": "只要 CSV", "version": 1},
+                        headers=headers,
+                    )
+                    self.assertEqual(200, followup.status_code, followup.text)
                     with (
                         patch.object(
                             overview,
@@ -171,7 +180,7 @@ class OverviewRoundTripTests(unittest.TestCase):
                     ):
                         reply = client.post(
                             "/api/overview",
-                            json={"version": 1},
+                            json={"version": 2},
                             headers=headers,
                         )
         self.assertEqual(200, reply.status_code, reply.text)
@@ -196,6 +205,13 @@ class OverviewRoundTripTests(unittest.TestCase):
         self.assertEqual("conversation_overview", operation)
         self.assertEqual(IDS[:2], payload["dataset_ids"])
         self.assertEqual([1], payload["confirmed_sources"])
+        intent = json.loads(backend.planner.generate.call_args.args[1])[
+            "request"
+        ]
+        self.assertEqual("土地利用", intent["topic"])
+        self.assertEqual("只要 CSV", intent["latest_message"])
+        self.assertEqual(["CSV"], intent["conditions"]["formats"]["include"])
+        backend.planner.generate.assert_called_once()
 
 
 class OverviewUpstream(FakeUpstream):
@@ -289,6 +305,110 @@ class WebOverviewTests(unittest.TestCase):
         self.assertEqual("overview_unavailable", again.json()["error"]["code"])
         self.assertEqual(1, len(self.upstream.overviews))
         self.assertEqual(1, self.store.get(self.token).version)
+
+    def set_result(self, topic, conditions=None, **changes):
+        state = self.result.state.model_copy(update={"topic": topic})
+        search = self.result.search.model_copy(
+            update={"applied_conditions": conditions}
+        )
+        self.upstream.result = self.result.model_copy(
+            update={"state": state, "search": search, **changes}
+        )
+
+    def test_refinement_and_correction_use_the_applied_conditions(self):
+        self.set_result("河川底泥")
+        self.assertEqual(
+            200, self.turn(query="找河川底泥，前一輪私人備註").status_code
+        )
+        formats = FormatCondition(include=["CSV"])
+        for version, query, year in (
+            (1, "只要 CSV,從 2020 年開始", "2020"),
+            (2, "更正,改成 2024 年開始", "2024"),
+        ):
+            with self.subTest(query=query):
+                time = TimeRange(start=f"{year}-01-01", end=None)
+                self.set_result(
+                    "河川底泥", Conditions(time=time, formats=formats)
+                )
+                self.assertEqual(200, self.turn(version, query).status_code)
+                self.assertEqual(200, self.overview(version + 1).status_code)
+                self.assertEqual(
+                    {
+                        "topic": "河川底泥",
+                        "latest_message": query,
+                        "conditions": {
+                            "time": time.model_dump(),
+                            "formats": formats.model_dump(),
+                            "place": None,
+                            "extensions": None,
+                        },
+                    },
+                    self.upstream.overviews[-1]["effective_request"],
+                )
+
+    def test_clarification_uses_the_latest_message_and_committed_topic(self):
+        self.set_result("河川底泥")
+        self.assertEqual(200, self.turn().status_code)
+        self.set_result("河川底泥", followup_notice="仍顯示目前的搜尋結果。")
+        self.assertEqual(200, self.turn(1, "第二個").status_code)
+        self.assertEqual(200, self.overview(2).status_code)
+        payload = self.upstream.overviews[-1]
+        self.assertEqual("第二個", payload["query"])
+        self.assertEqual(
+            {
+                "topic": "河川底泥",
+                "latest_message": "第二個",
+                "conditions": None,
+            },
+            payload["effective_request"],
+        )
+
+    def test_topic_switch_uses_only_the_new_topic_and_conditions(self):
+        self.set_result(
+            "河川底泥", Conditions(formats=FormatCondition(include=["CSV"]))
+        )
+        self.assertEqual(200, self.turn(query="找河川底泥").status_code)
+        self.set_result("珊瑚礁")
+        self.assertEqual(200, self.turn(1, "改找珊瑚礁").status_code)
+        self.assertEqual(200, self.overview(2).status_code)
+        payload = self.upstream.overviews[-1]
+        self.assertEqual(
+            {
+                "topic": "珊瑚礁",
+                "latest_message": "改找珊瑚礁",
+                "conditions": None,
+            },
+            payload["effective_request"],
+        )
+        self.assertNotIn("河川底泥", str(payload))
+
+    def test_record_followup_preserves_the_previous_overview(self):
+        self.set_result("河川底泥")
+        self.assertEqual(200, self.turn(query="找河川底泥").status_code)
+        self.set_result(
+            "河川底泥",
+            reason="catalog_metadata",
+            plan=None,
+            search=None,
+        )
+        self.assertEqual(200, self.turn(1, "第一筆的格式是什麼？").status_code)
+        self.assertEqual(409, self.overview(2).status_code)
+        self.assertEqual(200, self.overview(1).status_code)
+        payload = self.upstream.overviews[-1]
+        self.assertEqual("找河川底泥", payload["query"])
+        self.assertNotIn("effective_request", payload)
+
+    def test_file_followup_preserves_the_original_overview_input(self):
+        self.set_result("河川底泥")
+        self.assertEqual(200, self.turn(query="找河川底泥").status_code)
+        self.set_result(
+            "河川底泥", followup_notice=MESSAGES["file_contents_unavailable"]
+        )
+        self.assertEqual(200, self.turn(1, "檔案有幾筆資料？").status_code)
+        self.assertEqual(200, self.overview(2).status_code)
+        payload = self.upstream.overviews[-1]
+        self.assertEqual("河川底泥", payload["query"])
+        self.assertNotIn("effective_request", payload)
 
     def test_only_the_latest_turn_version_can_be_summarized(self):
         self.turn()

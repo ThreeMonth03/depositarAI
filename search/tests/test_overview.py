@@ -10,6 +10,15 @@ import unicodedata
 
 from search import eligibility
 from search.api.conversation import overview
+from search.api.conversation.contract import (
+    EffectiveOverviewRequest,
+    OverviewRequest,
+)
+from search.api.retrieval.schemas import (
+    CatalogCondition,
+    Conditions,
+    TimeRange,
+)
 from search.api.shared import catalog
 from search.api.shared.stages import (
     MAX_DRAFT_SOURCES,
@@ -1442,6 +1451,91 @@ class GenerateTests(unittest.TestCase):
             "dataset_ids": [IDS[1], IDS[0]],
             **values,
         }
+
+    def test_effective_request_guides_selection_but_is_not_evidence(self):
+        intent = {
+            "topic": "綠島水質",
+            "latest_message": "更正，只要 2041 年的 CSV",
+            "conditions": {
+                "time": {"start": "2041-01-01", "end": "2041-12-31"},
+                "formats": {"include": ["CSV"]},
+            },
+        }
+        planner = FakePlanner(
+            {"sentences": [sentence("綠島溪流水質涵蓋 2041 年。", 2)]}
+        )
+        result = overview.generate(
+            self.payload(
+                query="earlier uncommitted words", effective_request=intent
+            ),
+            planner,
+            self.settings,
+        )
+        self.assertEqual(1, len(planner.calls))
+        prompt, model_input, _, _ = planner.calls[0]
+        self.assertIn("best matches the topic and the correction", prompt)
+        self.assertNotIn("earlier uncommitted words", str(model_input))
+        expected = OverviewRequest.model_validate(
+            self.payload(effective_request=intent)
+        ).effective_request
+        self.assertEqual(
+            expected.model_dump(exclude_none=True), model_input["request"]
+        )
+        self.assertNotIn("2041", str(result["sentences"]))
+        self.assertEqual("ok", result["status"])
+
+    def test_effective_request_keeps_the_checked_selection(self):
+        chosen = sentence("綠島溪流水質涵蓋 2023 年。", 2)
+        planner = FakePlanner({"sentences": [chosen]})
+        result = overview.generate(
+            self.payload(
+                effective_request={
+                    "topic": "綠島溪流水質",
+                    "latest_message": "只要 CSV",
+                },
+                confirmed_sources=[1, 2],
+            ),
+            planner,
+            self.settings,
+        )
+        self.assertEqual([chosen], result["sentences"])
+
+    def test_effective_request_budget_counts_json_and_keeps_whole_conditions(
+        self,
+    ):
+        topic = '底泥"' * 100
+        latest = '更正"\\' * 100
+        time = TimeRange(start="2024-01-01", end=None)
+        conditions = Conditions(
+            time=time,
+            publisher=CatalogCondition(
+                include=[char * 180 for char in "甲乙丙"]
+            ),
+        )
+        request = EffectiveOverviewRequest.from_search(
+            topic, latest, conditions
+        )
+        self.assertLessEqual(request.json_size(), 512)
+        self.assertTrue(request.topic and topic.startswith(request.topic))
+        self.assertTrue(
+            request.latest_message
+            and latest.startswith(request.latest_message)
+        )
+        self.assertEqual(time, request.conditions.time)
+        self.assertIsNone(request.conditions.publisher)
+        self.assertEqual(
+            request,
+            EffectiveOverviewRequest.model_validate(request.model_dump()),
+        )
+        with self.assertRaisesRegex(ValueError, "exceeds 512 chars"):
+            OverviewRequest.model_validate(
+                self.payload(
+                    effective_request={
+                        "topic": topic,
+                        "latest_message": latest,
+                    }
+                )
+            )
 
     def test_measurement_answers_are_rejected_even_with_matching_metadata(
         self,

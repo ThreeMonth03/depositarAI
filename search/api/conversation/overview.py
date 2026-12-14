@@ -138,6 +138,16 @@ PROMPT = (
     "describes. The\ndatasets were already judged relevant to the request, "
     "so write at least one\nsentence."
 )
+_EFFECTIVE_REQUEST_PROMPT = (
+    "\nThe structured request gives the committed topic, applied conditions, "
+    "and latest message. Focus on the dataset that best matches the topic "
+    "and the correction. Keep the part of its original title that "
+    "distinguishes the requested place, series, or stage. Describe "
+    "requested details when the cited metadata records them. One strong "
+    "match is enough. Omit weaker results that share only a format, a "
+    "period, or a broad subject. Request fields guide selection. Cite "
+    "dataset metadata for every factual statement."
+)
 MAX_SENTENCES = 3
 MAX_FALLBACK_SENTENCES = 2
 MAX_FILE_YEARS = 12
@@ -1543,6 +1553,7 @@ def checked_sentences(
     question=False,
     catalog_conditions=None,
     fill_from_metadata=False,
+    fallback_only_if_needed=False,
     load_dataset_languages=None,
     confirmed_sources=None,
 ):
@@ -1560,6 +1571,8 @@ def checked_sentences(
         when available. Older captured inputs have only the model fields.
     :param fill_from_metadata: after checking drafts, cite other datasets
         using their catalog titles and recorded file formats.
+    :param fallback_only_if_needed: fill only when no checked sentence
+        cites an eligible source.
     :param load_dataset_languages: optional reader of language codes by
         source number, called only when a metadata sentence can be added.
     :param confirmed_sources: ordered source numbers eligible for metadata
@@ -1610,7 +1623,10 @@ def checked_sentences(
             separators=(",", ":"),
         ),
     )
-    if fill_from_metadata:
+    if fill_from_metadata and (
+        not fallback_only_if_needed
+        or not _has_eligible_citation(sentences, confirmed_sources)
+    ):
         _fill_from_metadata(
             sentences,
             datasets,
@@ -1666,11 +1682,17 @@ def _overview_languages(settings, dataset_ids):
     }
 
 
-def _require_confirmed_citation(sentences, confirmed_sources):
-    if confirmed_sources is None or any(
-        source in confirmed_sources
+def _has_eligible_citation(sentences, confirmed_sources):
+    return any(
+        confirmed_sources is None or source in confirmed_sources
         for sentence in sentences
         for source in sentence["sources"]
+    )
+
+
+def _require_confirmed_citation(sentences, confirmed_sources):
+    if confirmed_sources is None or _has_eligible_citation(
+        sentences, confirmed_sources
     ):
         return sentences
     if (trace := current_trace.get()) is not None:
@@ -1687,16 +1709,21 @@ def generate(payload, planner=None, settings=None):
     metadata_ms = (time.perf_counter() - tick) * 1000
     timing = {"overview_metadata": round(metadata_ms, 3)}
     planner = planner or LocalPlanner(ModelTransport("answer", keep_alive=-1))
+    intent, prompt = request.query, PROMPT
+    if request.effective_request is not None:
+        intent = request.effective_request.model_dump(exclude_none=True)
+        prompt += _EFFECTIVE_REQUEST_PROMPT
     result = measure_model_call(
         "conversation_overview",
         planner.generate,
-        PROMPT,
+        prompt,
         json.dumps(
             {
-                "request": request.query,
+                "request": intent,
                 "datasets": [_model_dataset(item) for item in datasets],
             },
             ensure_ascii=False,
+            separators=(",", ":") if request.effective_request else None,
         ),
         schema(len(datasets)),
         think="low",
@@ -1718,6 +1745,7 @@ def generate(payload, planner=None, settings=None):
             question=question,
             catalog_conditions=catalog_conditions,
             fill_from_metadata=True,
+            fallback_only_if_needed=request.effective_request is not None,
             load_dataset_languages=partial(
                 _overview_languages, settings, request.dataset_ids
             ),

@@ -6,10 +6,13 @@ import time
 from rest_framework.response import Response
 
 from search.api.conversation.calendar import ordered_range
+from search.api.conversation.cues import asks_file_contents
 from search.api.conversation.contract import (
     MAX_OVERVIEW_DATASETS,
+    MESSAGES,
     CatalogTurnPlan,
     ClarificationOptions,
+    EffectiveOverviewRequest,
     OverviewRequest,
     TRACE_ONLY,
     cross_field_alternatives,
@@ -25,10 +28,13 @@ from search.planning.clock import normalize_context
 from search.web.upstream import UpstreamError
 
 
-def _commit(session, result, query):
+def _commit(session, result, query, *, latest_message=None):
     if _is_catalog_turn(result):
         _commit_catalog_turn(session, result, query)
         return
+    followup = session.state.has_search or session.pending is not None
+    if latest_message is None:
+        latest_message = query
     session.record_question = None
     if result.status == "ok":
         plan = result.plan
@@ -70,9 +76,7 @@ def _commit(session, result, query):
         session.has_previous_results = (
             result.status == "ok" and search is not None and bool(search.cards)
         )
-    if result.status == "ok" and search is not None and search.relevant_count:
-        session.overview = _overview_request(search, query)
-        session.overview_version = session.version
+    _commit_overview(session, result, query, latest_message, followup)
 
 
 def _is_catalog_turn(result):
@@ -95,7 +99,25 @@ def _commit_catalog_turn(session, result, query):
     session.version += 1
 
 
-def _overview_request(search, query):
+def _commit_overview(session, result, query, latest_message, followup):
+    search = result.search
+    if result.status != "ok" or search is None or not search.relevant_count:
+        return
+    effective_request = None
+    if (
+        followup
+        and result.followup_notice != MESSAGES["file_contents_unavailable"]
+        and not asks_file_contents(latest_message)
+    ):
+        effective_request = EffectiveOverviewRequest.from_search(
+            result.state.topic, latest_message, search.applied_conditions
+        )
+        query = latest_message or result.state.topic or query
+    session.overview = _overview_request(search, query, effective_request)
+    session.overview_version = session.version
+
+
+def _overview_request(search, query, effective_request):
     cards = search.cards[: min(search.relevant_count, MAX_OVERVIEW_DATASETS)]
     confirmed = None
     # A retrieval reply labels every card for the same applied conditions.
@@ -107,6 +129,7 @@ def _overview_request(search, query):
         ]
     return OverviewRequest(
         query=query,
+        effective_request=effective_request,
         catalog_manifest_sha256=search.catalog_manifest_sha256,
         dataset_ids=[card.dataset_id for card in cards],
         confirmed_sources=confirmed,
@@ -193,7 +216,12 @@ async def admitted_turn(
             reason = "result_unavailable"
             response = problem(503, "upstream_unavailable")
         else:
-            _commit(session, result, data.get("query", turn.query))
+            _commit(
+                session,
+                result,
+                data.get("query", turn.query),
+                latest_message=turn.query if "query" in data else "",
+            )
             if not _is_catalog_turn(result):
                 _link_overview(session, snapshot)
             response = Response(

@@ -5,6 +5,7 @@ never a transcript or a model summary.
 import copy
 from dataclasses import dataclass
 from datetime import date
+import json
 import re
 import unicodedata
 from typing import Annotated, Literal
@@ -48,6 +49,7 @@ from ..retrieval.schemas import (
     CatalogCondition,
     CatalogConditions,
     CatalogLabel,
+    Conditions,
     ExtensionCondition,
     FormatCondition,
     QueryContext,
@@ -2679,6 +2681,82 @@ class BrowserTurnResponse(TurnResponse):
 
 
 MAX_OVERVIEW_DATASETS = 5
+_MAX_OVERVIEW_REQUEST_CHARS = 512
+_OVERVIEW_TEXT_RESERVE = 64
+
+
+def _json_text_prefix(text, budget):
+    size = 0
+    for index, char in enumerate(text):
+        size += len(json.dumps(char, ensure_ascii=False)) - 2
+        if size > budget:
+            return text[:index].rstrip()
+    return text
+
+
+class EffectiveOverviewRequest(StrictModel):
+    """The current search intent, bounded as compact JSON."""
+
+    topic: str = Field(max_length=_MAX_OVERVIEW_REQUEST_CHARS)
+    latest_message: str = Field(max_length=_MAX_OVERVIEW_REQUEST_CHARS)
+    conditions: Conditions | None = None
+
+    @field_validator("topic", "latest_message")
+    @classmethod
+    def query_text(cls, value):
+        return checked_query(value) if value else value
+
+    @model_validator(mode="after")
+    def within_budget(self):
+        if self.json_size() > _MAX_OVERVIEW_REQUEST_CHARS:
+            raise ValueError("effective overview request exceeds 512 chars")
+        return self
+
+    def json_size(self):
+        return len(self.model_dump_json(exclude_none=True))
+
+    @classmethod
+    def from_search(cls, topic, latest_message, conditions):
+        """Keep applied operands whole and reserve space for both texts."""
+        request = cls(
+            topic=_json_text_prefix(topic, _OVERVIEW_TEXT_RESERVE),
+            latest_message=_json_text_prefix(
+                latest_message, _OVERVIEW_TEXT_RESERVE
+            ),
+        )
+        if conditions is not None:
+            applied = {}
+            for name in (
+                "time",
+                "formats",
+                "extensions",
+                "place",
+                *CATALOG_FIELDS,
+            ):
+                if (value := getattr(conditions, name)) is None:
+                    continue
+                candidate = request.model_copy(
+                    update={
+                        "conditions": Conditions(**{**applied, name: value})
+                    }
+                )
+                if candidate.json_size() <= _MAX_OVERVIEW_REQUEST_CHARS:
+                    request = candidate
+                    applied[name] = value
+        budget = _MAX_OVERVIEW_REQUEST_CHARS - request.json_size()
+        latest_message = _json_text_prefix(
+            latest_message,
+            budget
+            + len(json.dumps(request.latest_message, ensure_ascii=False))
+            - 2,
+        )
+        request = request.model_copy(update={"latest_message": latest_message})
+        budget = _MAX_OVERVIEW_REQUEST_CHARS - request.json_size()
+        topic = _json_text_prefix(
+            topic,
+            budget + len(json.dumps(request.topic, ensure_ascii=False)) - 2,
+        )
+        return request.model_copy(update={"topic": topic})
 
 
 class OverviewRequest(StrictModel):
@@ -2693,6 +2771,9 @@ class OverviewRequest(StrictModel):
     catalog_manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     dataset_ids: list[DatasetId] = Field(
         min_length=1, max_length=MAX_OVERVIEW_DATASETS
+    )
+    effective_request: EffectiveOverviewRequest | None = Field(
+        default=None, exclude_if=lambda value: value is None
     )
     # None covers requests without conditions and older callers. An empty
     # list means conditions were applied but none of these cards matched.

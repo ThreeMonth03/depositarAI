@@ -21,6 +21,7 @@ from search.api.conversation.contract import (
     ClarificationOptions,
     ConditionChoice,
     ConditionEditRequest,
+    EffectiveOverviewRequest,
     OverviewRequest,
     OverviewResponse,
     SearchState,
@@ -1673,7 +1674,7 @@ return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
             ],
         )
 
-    async def test_overview_sources_follow_the_turn_across_workers(
+    async def test_overview_context_follows_the_turn_across_workers(
         self,
     ):
         token = await self.start(self.a)
@@ -1683,7 +1684,20 @@ return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
             catalog_manifest_sha256="b" * 64,
             dataset_ids=["00000000-0000-4000-8000-000000000001"],
         )
-        request = legacy_request.model_copy(update={"confirmed_sources": []})
+        request = legacy_request.model_copy(
+            update={
+                "confirmed_sources": [],
+                "effective_request": EffectiveOverviewRequest.model_validate(
+                    {
+                        "topic": "河川水質",
+                        "latest_message": "改從 2024 年開始",
+                        "conditions": {
+                            "time": {"start": "2024-01-01", "end": None}
+                        },
+                    }
+                ),
+            }
+        )
         async with self.store_a.turn(token, 0, None) as session:
             session.version = session.overview_version = 1
             session.overview = request
@@ -1693,6 +1707,8 @@ return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
             legacy_request.model_dump(), json.loads(raw)["overview"]
         )
         async with self.store_b.overview(token, None, 1) as session:
+            self.assertEqual(request, session.overview)
+        async with self.store_a.overview(token, None, 1) as session:
             self.assertEqual(request, session.overview)
             session.overview = None
 
@@ -1704,8 +1720,12 @@ return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
         self.assertIsNotNone(
             await self.store_a.redis.get(key + ":overview-sources")
         )
+        context_key = key + ":overview-request"
+        self.assertIsNotNone(await self.store_a.redis.get(context_key))
         async with self.store_b.overview(token, None, 2) as session:
             self.assertEqual(legacy_request, session.overview)
+        await self.store_b.clear(token, None, lambda _: None)
+        self.assertIsNone(await self.store_a.redis.get(context_key))
 
     async def test_unknown_schema_and_store_failure_never_fall_back_to_ram(
         self,
