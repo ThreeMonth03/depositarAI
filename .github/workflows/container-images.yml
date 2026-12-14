@@ -68,6 +68,17 @@ jobs:
           fi
       - name: Install verified Trivy
         run: bash scripts/ci/install-trivy.sh "$RUNNER_TEMP"
+      - name: Restore extractor JARs
+        if: matrix.name == 'resource-extractor'
+        id: extractor-jar-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 2
+        continue-on-error: true
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
+        with:
+          path: ${{ runner.temp }}/extractor-jar-cache
+          key: ${{ runner.os }}-${{ runner.arch }}-extractor-jars-v1-${{ hashFiles('deploy/docker/extractor/Dockerfile') }}
       - name: Build the shipped runtime image
         if: matrix.dockerfile != ''
         run: |
@@ -76,9 +87,40 @@ jobs:
           if [[ -n "$BUILD_TARGET" ]]; then
             options+=(--target "$BUILD_TARGET")
           fi
+          if [[ "$IMAGE_NAME" == resource-extractor ]]; then
+            jar_cache="$RUNNER_TEMP/extractor-jar-cache"
+            mkdir -p "$jar_cache"
+            options+=(--build-context "extractor-jar-cache=$jar_cache")
+          fi
           python3 -B scripts/ci/registry.py build --platform linux/amd64 \
             --iidfile "$RUNNER_TEMP/image.id" --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
             "${options[@]}" -f "$DOCKERFILE" "$BUILD_CONTEXT"
+      - name: Collect shipped extractor JARs and report their digests
+        if: matrix.name == 'resource-extractor'
+        id: extractor-jars
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          jar_cache="$RUNNER_TEMP/extractor-jar-cache"
+          rm -rf -- "$jar_cache"
+          mkdir -p "$jar_cache"
+          container=$(docker create "$(cat "$RUNNER_TEMP/image.id")")
+          trap 'docker rm "$container" >/dev/null' EXIT
+          docker cp "$container:/opt/depositarai-extractor/lib/." "$jar_cache/"
+          cd "$jar_cache"
+          LC_ALL=C sha256sum -- *.jar
+      - name: Save extractor JARs
+        if: >-
+          steps.extractor-jars.outcome == 'success' &&
+          steps.extractor-jar-cache.outputs.cache-primary-key != '' &&
+          steps.extractor-jar-cache.outputs.cache-hit != 'true' &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/extractor-jar-cache
+          key: ${{ steps.extractor-jar-cache.outputs.cache-primary-key }}
       - name: Scan installed packages and prepare evidence
         id: report
         run: |
