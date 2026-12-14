@@ -118,7 +118,7 @@ test("drawing applies to the current result and keeps the two result groups", as
     name: "未標示位置的土壤樣本",
   });
   await expect(unknown).toBeHidden();
-  await latest(page).getByText("查看 1 筆沒有位置資訊的結果").press("Enter");
+  await latest(page).getByText("查看其他 1 筆可能相關的結果").press("Enter");
   await expect(unknown).toBeVisible();
   await query(page, "請繼續搜尋");
   await expect(

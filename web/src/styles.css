@@ -649,7 +649,7 @@ button:disabled {
 }
 
 .home .viewport {
-  padding-block: clamp(var(--space-8), 13dvh, 14rem) var(--space-8);
+  padding-block-end: var(--space-8);
 }
 
 .has-conversation .viewport {
@@ -826,19 +826,60 @@ button:disabled {
   background: var(--tint);
 }
 
+.site-notice-slot {
+  display: grid;
+  align-content: start;
+}
+
+/* Share the home hero's existing top spacing with the announcement. */
+.home .site-notice-slot {
+  min-height: clamp(var(--space-8), 13dvh, 14rem);
+}
+
 .site-notice {
   display: flex;
   align-items: start;
   justify-content: space-between;
   gap: var(--space-2);
-  margin-block-start: var(--space-3);
-  padding: var(--space-3);
+  margin-block-start: var(--space-1);
+  padding: var(--space-2);
   overflow-wrap: anywhere;
   color: var(--ink);
+  font-size: var(--text-sm);
+  line-height: 1.35;
+}
+
+.has-conversation .site-notice {
+  margin-block-start: var(--space-3);
+}
+
+.site-notice-content {
+  min-width: 0;
+}
+
+.site-notice-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+  margin-block-end: var(--space-1);
+  font-size: var(--text-xs);
+}
+
+.site-notice-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.site-notice-actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
 }
 
 .site-notice button {
-  flex: none;
   min-width: var(--target);
   min-height: var(--target);
   border: 1px solid var(--line-strong);
@@ -1037,7 +1078,7 @@ button:disabled {
 }
 
 .description-toggle,
-.weak-toggle {
+.more-results-toggle {
   display: block;
   min-height: var(--target);
   padding-inline: var(--space-2);
@@ -1048,7 +1089,7 @@ button:disabled {
 }
 
 .description-toggle:hover,
-.weak-toggle:hover {
+.more-results-toggle:hover {
   color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 0.18em;
@@ -1058,8 +1099,23 @@ button:disabled {
   margin-block-start: var(--space-2);
 }
 
-.weak-toggle {
+.more-results-toggle {
   margin-inline: auto;
+}
+
+.more-results-section {
+  margin-block-start: var(--space-3);
+}
+
+.more-results-section > h3 {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.more-results-section > p {
+  margin: var(--space-1) 0 var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 
 .answer-feedback {
@@ -1337,22 +1393,19 @@ button:disabled {
 
 .overview-note,
 .previous-results > summary,
-.unconfirmed-results > summary,
 .condition-caption,
 .diagnostics > summary {
   color: var(--muted);
 }
 
-.previous-results,
-.unconfirmed-results {
+.previous-results {
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 
 .diagnostics summary,
 .resource-context summary,
-.previous-results > summary,
-.unconfirmed-results > summary {
+.previous-results > summary {
   min-height: var(--space-6);
   padding-block: var(--space-2);
 }
@@ -1563,8 +1616,17 @@ button:disabled {
     display: none;
   }
 
-  .home .viewport {
-    padding-block-start: clamp(var(--space-8), 11.5dvh, 14rem);
+  .home .site-notice-slot {
+    min-height: clamp(var(--space-8), 11.5dvh, 14rem);
+  }
+
+  .site-notice {
+    padding-block: var(--space-1);
+    line-height: 1.25;
+  }
+
+  .site-notice-meta {
+    line-height: 1.2;
   }
 
   .has-conversation .viewport {
