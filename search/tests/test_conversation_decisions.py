@@ -233,6 +233,22 @@ class DecisionTests(unittest.TestCase):
                     result["search"]["applied_conditions"]["formats"],
                 )
 
+    def test_unsupported_directional_place_is_reported_with_decisions(self):
+        topic = "加拿大東部的潮間帶"
+        for operation in ("keep", "clear", "set"):
+            with self.subTest(operation=operation):
+                result = self.run_turn(
+                    f"找{topic}調查資料",
+                    subject=topic,
+                    place=decision(operation, "加拿大東部"),
+                )
+                self.assertEqual("ok", result["status"], result)
+                self.assertEqual(topic, result["state"]["topic"])
+                self.assertNotIn("place", result["state"])
+                self.assertEqual(
+                    ["未套用的條件：地區篩選。"], result["notices"]
+                )
+
     def test_format_noun_before_date_remains_a_format_condition(self):
         date = "民國105年9月3日"
         day = "2016-09-03"
@@ -255,6 +271,20 @@ class DecisionTests(unittest.TestCase):
                     formats([fmt]),
                     result["search"]["applied_conditions"]["formats"],
                 )
+
+    def test_direction_in_subject_does_not_override_grounded_area(self):
+        topic = "加拿大東部移民"
+        key = "county:10002"
+        result = self.run_turn(
+            f"找宜蘭縣的資料，主題是{topic}",
+            subject=topic,
+            place=decision("set", "宜蘭縣", reference="named", role="area"),
+        )
+        self.assertEqual("ok", result["status"], result)
+        self.assertEqual(topic, result["state"]["topic"])
+        self.assertEqual(key, result["state"].get("place"))
+        self.assertEqual(key, result["state"]["place_anchor"]["key"])
+        self.assertEqual(key, result["search"]["applied_conditions"]["place"])
 
     def test_new_subject_carries_only_explicitly_kept_fields(self):
         old = SearchState(
