@@ -9,6 +9,7 @@ from . import cues, places
 from .calendar import (
     compares_quantities,
     exclusion_lower_bound,
+    quantity_only_evidence,
     stated_date_literals,
     stated_record_counts,
     stated_years,
@@ -117,7 +118,7 @@ def for_turn(
         notices = _decision_notices(
             plan,
             state,
-            request.state,
+            request,
             area_omission,
             lunar_fallback=bool(calendar and calendar.lunar_fallback_query),
         )
@@ -159,36 +160,49 @@ def _legacy_time_notices(state, calendar):
     return calendar.notices if calendar else ()
 
 
-def _decision_notices(plan, state, previous, area_omission, *, lunar_fallback):
+def _decision_notices(plan, state, request, area_omission, *, lunar_fallback):
     decisions = plan.decisions
-    missing = list(decisions.unsupported)
-    if (
-        decisions.time
-        and not plan.period_selection
-        and decisions.time.operation in {"set", "relax"}
-        and (
-            not state.time
-            or decisions.time.operation == "relax"
-            and state.time == previous.time
-        )
-    ):
-        missing.append(decisions.time.text)
+    previous = request.state
+    missing, notices = _decision_time_notices(
+        plan, state, request, lunar_fallback=lunar_fallback
+    )
     if decisions.format and decisions.format.operation in {"set", "relax"}:
         missing.extend(_unapplied_file_decision(plan, state, previous))
     if decisions.place and area_omission:
         missing.append(area_omission)
-    notices = []
-    if (
-        (state.unapplied_time or lunar_fallback)
-        and decisions.time
-        and decisions.time.text in missing
-    ):
-        missing.remove(decisions.time.text)
-        notices.append(MESSAGES["lunar_time_unapplied"])
     labels = list(dict.fromkeys(value for value in missing if value))
     if labels:
         notices.append(omitted_notice(labels))
     return notices
+
+
+def _decision_time_notices(plan, state, request, *, lunar_fallback):
+    decision = plan.decisions.time
+    missing = list(plan.decisions.unsupported)
+    if decision is None:
+        return missing, []
+    lunar = state.unapplied_time if plan.time_op == "lunar" else None
+    if lunar or lunar_fallback:
+        labels = {lunar.text} if lunar else set()
+        # An amount misread as a date can still be an explicit numeric limit.
+        if not quantity_only_evidence(request.query, decision.text):
+            labels.add(decision.text)
+        missing = [label for label in missing if label not in labels]
+        return missing, [MESSAGES["lunar_time_unapplied"]]
+    if (
+        not plan.period_selection
+        and decision.operation in {"set", "relax"}
+        and not quantity_only_evidence(
+            request.query, decision.text, incidental_only=True
+        )
+        and (
+            not state.time
+            or decision.operation == "relax"
+            and state.time == request.state.time
+        )
+    ):
+        missing.append(decision.text)
+    return missing, []
 
 
 def _unapplied_file_decision(plan, state, previous):

@@ -21,6 +21,7 @@ ASK_FOR_PLACE = "你想找哪個地點附近的資料？請提供地名。"
 
 
 REGION = r"北部|中部|南部|東部|东部|離島|离岛|西部"
+DIRECTION_CONDITION = "地區篩選"
 _DIRECTIONS = re.compile(REGION)
 _ADJACENT = r"附近|[鄰邻]近|周[邊边]|周遭"
 _NEAR = rf"{_ADJACENT}|一[帶带]"
@@ -472,7 +473,7 @@ def _resolve_literal_area(text):
         if choices or not broad:
             return None, "附近或距離篩選", choices
     if broad is not None:
-        return (broad, None, ()) if broad else (None, "地區篩選", ())
+        return (broad, None, ()) if broad else (None, DIRECTION_CONDITION, ())
     return _preferred_area(text), None, ()
 
 
@@ -636,11 +637,11 @@ def legacy_place(
         if not supported:
             return response("unavailable", unavailable)
         return _place_result(state, area, None), None
+    area, omitted, choices = _turn_area(request)
     if not supported:
-        return state, None
+        return state, omitted if omitted == DIRECTION_CONDITION else None
     if is_map_area(state.place):
         return _place_result(state, None, None), None
-    area, omitted, choices = _turn_area(request)
     if choices:
         names = "、".join(spatial.area_name(code) for code in choices)
         return response(
@@ -666,6 +667,22 @@ def _place_result(state, area, anchor):
 
 def decided_place(
     plan, request, state, response, supported, *, keeps_condition
+):
+    outcome = _apply_place_decision(
+        plan, request, state, response, supported, keeps_condition
+    )
+    if isinstance(outcome, TurnResponse) or is_map_area(request.state.place):
+        return outcome
+    candidate, _ = outcome
+    if not (candidate.place or candidate.place_anchor):
+        _, omitted, _ = _turn_area(request)
+        if omitted == DIRECTION_CONDITION:
+            return candidate, omitted
+    return outcome
+
+
+def _apply_place_decision(
+    plan, request, state, response, supported, keeps_condition
 ):
     decision = plan.decisions.place
     previous = request.state

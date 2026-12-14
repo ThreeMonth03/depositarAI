@@ -2,8 +2,10 @@
 
 from . import cues, places
 from .calendar import (
+    compares_quantities,
     date_edit_text,
     date_operand,
+    quantity_only_evidence,
     stated_years,
     without_titles,
 )
@@ -50,11 +52,7 @@ def ground_decisions(output, request, sources):
         checked.pop("period_selection", None)
         fields["time"] = None
     fields["place"] = _ground_place(fields["place"], request, sources[0])
-    unsupported = [
-        text
-        for text in raw.unsupported
-        if text.strip() and any(text in query for query in sources)
-    ]
+    unsupported = _grounded_omissions(raw.unsupported, request, sources)
     missing = tuple(name for name in STATE_FIELD_IDS if fields[name] is None)
     if len(missing) == len(STATE_FIELD_IDS):
         checked.pop("decisions")
@@ -63,6 +61,29 @@ def ground_decisions(output, request, sources):
             **fields, unsupported=unsupported
         ).model_dump(exclude_none=True)
     return checked, missing
+
+
+def _grounded_omissions(labels, request, sources):
+    if not labels:
+        return []
+    year = explicit_coverage_year(request)
+    omissions = []
+    for label in labels:
+        evidence = [query for query in sources if label in query]
+        if not label.strip() or not evidence:
+            continue
+        if year and "".join(label.split()).removesuffix("年") == year.start:
+            if not any(
+                compares_quantities(query, evidence=label)
+                for query in evidence
+            ):
+                continue
+        if not all(
+            quantity_only_evidence(query, label, incidental_only=True)
+            for query in evidence
+        ):
+            omissions.append(label)
+    return omissions
 
 
 def _ground_place(place, request, query):

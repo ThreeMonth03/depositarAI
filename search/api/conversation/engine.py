@@ -52,6 +52,7 @@ from .calendar import (
     CalendarText,
     calendar_text,
     civil_day_edit,
+    closed_date_range,
     closed_range_edit,
     compares_quantities,
     corrected_pending,
@@ -67,6 +68,7 @@ from .calendar import (
     literal_interval,
     lunar_date_text,
     ordered_range,
+    quantity_only_evidence,
     range_text,
     reversed_range_message,
     series_followup,
@@ -142,6 +144,7 @@ from .contract import (
     ungrounded_formats,
     unsupported_format_only,
     without_file_description,
+    without_format_phrase_words,
 )
 from ..retrieval.engine import RetrievalEngine, public_conditions
 from ..retrieval.schemas import (
@@ -386,7 +389,7 @@ def _compound_addition_question(request):
 
 
 def confirmed_range(request):
-    """Return the scoped request and the accepted date bounds, if any.
+    """Return the scoped request, accepted bounds and coverage-only flag.
 
     The offer is either a reversed range in order or the range covering
     the current time and an added period. The pending query with its
@@ -396,12 +399,19 @@ def confirmed_range(request):
     are authorized by a bare confirmation.
     """
     if not (request.pending and _AFFIRMATIVE.fullmatch(request.query)):
-        return request, None
-    offer = ordered_range(request.pending) or covering_offer(request)
-    if offer is None:
-        return request, None
-    query, bounds = offer
-    return request.model_copy(update={"query": query, "pending": None}), bounds
+        return request, None, False
+    correction = ordered_range(request.pending)
+    if correction:
+        query, bounds = correction.query, correction.bounds
+    elif offer := covering_offer(request):
+        query, bounds = offer
+    else:
+        return request, None, False
+    return (
+        request.model_copy(update={"query": query, "pending": None}),
+        bounds,
+        bool(request.state.topic and correction and correction.coverage_only),
+    )
 
 
 def waived_time(request):
@@ -454,7 +464,7 @@ def plain_text(request):
     waiver reads the pending text it answers, so none searches the
     answer's own words. Any other reply is read as written.
     """
-    confirmed, bounds = confirmed_range(request)
+    confirmed, bounds, _ = confirmed_range(request)
     if bounds is not None:
         if ordered_range(request.pending) is None:
             return request.state.topic or request.query
@@ -596,7 +606,9 @@ def _condition_without_subject(request):
     )
 
 
-async def _scope_response(raw, request, call, response):
+async def _scope_response(
+    raw, request, call, response, *, confirmed_edit=False
+):
     """Return an admission reply and whether scope approved this query."""
     decision = None
     initial_turn = not (raw.state.topic or raw.pending)
@@ -626,8 +638,14 @@ async def _scope_response(raw, request, call, response):
             ), False
         decision = verdict["decision"]
         if decision == "out_of_scope":
-            if raw.scope_override or (
-                initial_turn and cues.catalog_use_subject(raw.query)
+            if (
+                raw.scope_override
+                or (initial_turn and cues.catalog_use_subject(raw.query))
+                or (
+                    raw.state.topic
+                    and literal == raw.query
+                    and (confirmed_edit or closed_date_range(literal))
+                )
             ):
                 decision = "search"
             elif catalogue_lookup:
@@ -1543,7 +1561,11 @@ def _model_plan(output, request, request_id, waived, response, calendar):
         return failed
     PlannerTurnPlan.model_validate(output)
     # The planner and turn schemas check lengths before normalizing text.
-    plan = _catalogue_plan(request, TurnPlan.model_validate(output))
+    plan = TurnPlan.model_validate(output)
+    if plan.action != "reject":
+        if repaired := _date_and_format_search(request, plan, calendar):
+            return repaired
+    plan = _catalogue_plan(request, plan)
     plan = _recover_named_condition(plan, request, calendar)
     if not (plan.decisions and plan.decisions.subject):
         legacy = _historical_plan(_topic_switch_plan(plan, request), request)
@@ -1578,6 +1600,69 @@ def _model_plan(output, request, request_id, waived, response, calendar):
     # kept, set or chose from the pending text.
     plan = without_time(plan) if waived else plan
     return plan
+
+
+_COVERAGE_DATE_INTRO = re.compile(
+    r"(?:涵[蓋盖]|覆[蓋盖]|\b(?:covers?|covering|coverage(?:\s+on)?))"
+    r"\s*[:：]?\s*$",
+    re.I,
+)
+
+
+def _date_and_format_search(request, plan, calendar):
+    if request.state.topic or request.pending or not calendar.exact_context:
+        return None
+    head, tail = calendar.exact_context
+    if any(
+        cues.searchable_clue(without_format_phrase_words(text))
+        for text in (
+            _COVERAGE_DATE_INTRO.sub("", head),
+            tail,
+            plan.topic or "",
+        )
+    ):
+        return None
+    if not date_operand(request.query, request.query):
+        return None
+    if not (
+        stated := stated_format_edit(request.query, include_standard=True)
+    ):
+        return None
+    # Retrieval takes a nonempty query. Use the generic dataset noun when
+    # the request supplies filters and leaves the subject open.
+    interval = closed_replacement_period(request.query, calendar)
+    exclude = (
+        plan.formats.exclude
+        if isinstance(plan.formats, FormatEdit)
+        else "keep"
+    )
+    decisions = plan.decisions
+    if decisions:
+        # The literals supersede these decisions. Preserve the independently
+        # grounded extension edit for the normal grounding check.
+        decisions = decisions.model_copy(
+            update={"subject": None, "time": None, "format": None}
+        )
+    return TurnPlan.model_validate(
+        {
+            **plan.model_dump(),
+            "action": "new_search",
+            "topic": "資料",
+            "topic_zh": None,
+            "time_op": "set" if interval else "keep",
+            "time": interval,
+            "lunar_time": None,
+            "relative_time": None,
+            "period_selection": None,
+            "time_clear_text": None,
+            "formats": FormatEdit(
+                include=IncludeEdit(**stated), exclude=exclude
+            ),
+            "decisions": decisions,
+            "reason": "none",
+            "clarification": None,
+        }
+    )
 
 
 def _recover_named_condition(plan, request, calendar):
@@ -1729,7 +1814,7 @@ def _distance_omitted(request):
         return True
     if not isinstance(request, TurnRequest) or not request.pending:
         return False
-    resumed, _ = confirmed_range(_resumable(request))
+    resumed, _, _ = confirmed_range(_resumable(request))
     return places.distance_evidence(_cue_text(resumed, waived_time(resumed)))
 
 
@@ -1838,7 +1923,9 @@ def _explicit_refinement(request, calendar):
     )
 
 
-def _followup_calendar(request, calendar):
+def _followup_calendar(request, calendar, *, confirmed_edit=None):
+    if confirmed_edit:
+        return replace(calendar, edit_range=confirmed_edit)
     if calendar.reason or request.pending:
         return calendar
     target = cues.condition_switch_target(request.query)
@@ -2238,9 +2325,10 @@ def _check_plan(
     plan, notices = formats
     if limits.time:
         return limits.apply(plan, request.state), notices
-    if confirmed is None and plan.time_op == "keep":
-        if year := decision_evidence.explicit_coverage_year(inputs[0]):
-            return with_confirmed_time(plan, (year.start, year.end)), notices
+    if confirmed:
+        return with_confirmed_time(plan, confirmed), notices
+    if year := _recover_coverage_year(plan, request, *inputs[:2]):
+        return with_confirmed_time(plan, (year.start, year.end)), notices
     if plan.decisions and plan.decisions.time:
         return _checked_decision_time(
             plan, request, inputs, confirmed, response, notices
@@ -2248,6 +2336,29 @@ def _check_plan(
     return _checked_legacy_time(
         plan, request, inputs, confirmed, response, limits, notices
     )
+
+
+def _recover_coverage_year(plan, request, planning_request, calendar):
+    if calendar.edit_range or plan.period_selection:
+        return None
+    year = decision_evidence.explicit_coverage_year(planning_request)
+    if year is None or plan.time_op == "keep":
+        return year
+    decision = plan.decisions.time if plan.decisions else None
+    if decision and decision.operation == "relax":
+        return None
+    if (
+        plan.time
+        and plan.time.role == "coverage"
+        and (
+            plan.time.compile() == year.compile()
+            or _ungrounded_time(plan.time, request)
+            or decision
+            and quantity_only_evidence(request.query, decision.text)
+        )
+    ):
+        return year
+    return None
 
 
 def _checked_legacy_time(
@@ -2850,7 +2961,7 @@ async def _plan(
     """
     raw_original = _resumable(request)
     # A yes takes the offered order before any gate reads the turn.
-    raw, confirmed = confirmed_range(raw_original)
+    raw, confirmed, confirmed_edit = confirmed_range(raw_original)
     request = _distance_free_request(raw)
     topic_query, language = cues.dataset_language(request.query)
     request = request.model_copy(update={"query": topic_query})
@@ -2873,11 +2984,17 @@ async def _plan(
         scoped, scope_search = (
             preplanned[1]
             if preplanned is not None
-            else await _scope_response(raw, request, call, response)
+            else await _scope_response(
+                raw, request, call, response, confirmed_edit=confirmed_edit
+            )
         )
         if scoped is not None:
             return scoped
-        calendar = _followup_calendar(request, calendar)
+        calendar = _followup_calendar(
+            request,
+            calendar,
+            confirmed_edit=confirmed if confirmed_edit else None,
+        )
     found = cues.read(_cue_text(request, waived))
     plan = (
         _explicit_refinement(request, calendar)
@@ -3073,15 +3190,17 @@ async def _clear_all_plan(request, command, call, response, translate):
     return PreparedTurn(plan=plan, english=english, notices=[notice])
 
 
-def _closed_search_edit(request):
+def _closed_search_edit(request, calendar):
     """Explicit UI and closed edits already have a search interpretation."""
+    _, _, confirmed_edit = confirmed_range(request)
     return (
         isinstance(request, ChoiceTurn)
         or request.map_area is not None
         or _CLEAR_ALL.fullmatch(request.query)
+        or confirmed_edit
         or not request.record_question
         and (
-            _explicit_refinement(request, calendar_text(request.query))
+            _explicit_refinement(request, calendar)
             or _keeps_explicit_time_for_latest(request)
         )
     )
@@ -3517,7 +3636,16 @@ class ConversationEngine:
         )
 
     async def _plan_shown_record(self, request, call, response):
-        if not request.previous_dataset_ids or _closed_search_edit(request):
+        if not request.previous_dataset_ids:
+            return None
+        calendar = calendar_text(request.query)
+        if calendar.reason == "reversed_time":
+            return response(
+                "clarification_required",
+                calendar.message,
+                reason=calendar.reason,
+            )
+        if _closed_search_edit(request, calendar):
             return None
         request = _resumable(request)
         admitted = await _scope_response(request, request, call, response)
