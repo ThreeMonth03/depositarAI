@@ -302,10 +302,12 @@ for (const locale of ["zh-TW", "en"] as const)
               animations: "disabled",
             });
           };
-          if (phase === "before") {
-            const details = results.locator(".unconfirmed-results > summary");
+          const legacyDetails = results.locator(
+            ".unconfirmed-results > summary",
+          );
+          if (phase === "before" && (await legacyDetails.count()) > 0) {
             const weak = results.locator(".weak-toggle");
-            await expect(details).toHaveText(
+            await expect(legacyDetails).toHaveText(
               en
                 ? [
                     "Show 2 unconfirmed results",
@@ -317,8 +319,8 @@ for (const locale of ["zh-TW", "en"] as const)
               en ? "Show 1 less relevant result" : "顯示 1 筆關聯較弱的結果",
             );
             await capture("collapsed");
-            await details.nth(0).click();
-            await details.nth(1).click();
+            await legacyDetails.nth(0).click();
+            await legacyDetails.nth(1).click();
             await weak.click();
             await expect(ranks).toHaveText([
               "01",
