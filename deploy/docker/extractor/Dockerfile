@@ -1,13 +1,24 @@
 FROM eclipse-temurin:21-jdk-jammy@sha256:4e61d0b3471137e239397789661f6adeaf8db9adcfae45916b22f628c8a32dc0 AS temurin
 
+# Hosted builds can override this empty context with previously shipped JARs.
+FROM scratch AS extractor-jar-cache
+
 FROM temurin AS downloads
 # Retry HTTP failures and successful responses with incorrect bytes.
 # Install a JAR only after it matches the reviewed Maven checksum.
-RUN <<'SH'
+RUN --mount=type=bind,from=extractor-jar-cache,target=/jar-cache <<'SH'
 set -eu
 mkdir /lib-jars
 while read -r checksum url; do
     jar="/lib-jars/${url##*/}"
+    cached="/jar-cache/${url##*/}"
+    if [ -f "$cached" ] && [ ! -L "$cached" ] &&
+        printf '%s  %s\n' "$checksum" "$cached" | sha256sum --check --status; then
+        cp "$cached" "$jar"
+        echo "Using cached JAR: ${jar##*/}"
+        continue
+    fi
+    echo "Downloading pinned JAR: ${jar##*/}"
     for delay in 1 2 4 8 16 0; do
         curl --fail --silent --show-error --location \
             --proto '=https' --proto-redir '=https' --header 'Cache-Control: no-cache' \
