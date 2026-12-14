@@ -648,7 +648,9 @@ class ColleagueSearchTests(unittest.TestCase):
         topic = "沿岸植物清冊"
         self.backend.plan = {**PLAN, "topic": topic}
         self.score([4, -13, -14])
-        self.backend.retrieval = report(topic, count=3)
+        self.backend.retrieval = report(
+            topic, count=3, conditions={"formats": formats(["CSV"])}
+        )
         dataset = self.backend.retrieval["results"][0]
         resources = [
             {"id": IDS[0], "format": "CSV", "name": "shore_v20260108"},

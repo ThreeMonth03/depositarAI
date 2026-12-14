@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, replace
 import logging
 import re
 import time
+import unicodedata
 
 from pydantic import ValidationError
 
@@ -661,7 +662,7 @@ def _browse_plan(request):
                 intervals.append((text, period, calendar.notices))
             else:
                 notices.append(_date_omission(calendar, text))
-        elif operand := request_extension_operand(clause):
+        elif operand := request_extension_operand(clause, with_topic=True):
             values, negated = operand
             extensions[int(negated)].extend(values)
         else:
@@ -728,6 +729,84 @@ def _browse_extensions(plan, includes, excludes):
         )
         return plan, [condition_notices.omitted_notice([f"副檔名 {values}"])]
     return plan.model_copy(update={"extensions": edit}), []
+
+
+def _catalog_subject(settings, phrases, *, partial=False):
+    """Check for literal subject evidence in eligible titles, slugs or tags."""
+    try:
+        bundle = sealed_bundle(settings)
+        withdrawn = withdrawals(settings).ids
+    except (BundleError, EligibilityError, OSError):
+        # Without evidence, preserve the ordinary relevance path.
+        return None
+    # One whole Latin word of at least four characters, or two adjacent Han
+    # characters, is enough to keep relevance. Check short phrases whole.
+    terms = set(phrases)
+    if partial:
+        for phrase in phrases:
+            terms.update(re.findall(r"[a-z0-9]{4,}", phrase))
+            for run in re.findall(r"[\u3400-\u9fff]+", phrase):
+                terms.update(run[i : i + 2] for i in range(len(run) - 1))
+    pattern = re.compile(
+        r"(?<![a-z0-9])(?:"
+        + "|".join(map(re.escape, sorted(terms)))
+        + r")(?![a-z0-9])"
+    )
+    return any(
+        pattern.search(unicodedata.normalize("NFKC", name).casefold())
+        for row in bundle.documents
+        if row["dataset_id"] not in withdrawn
+        for name in (row["title"], row["name"], *row["tags"])
+    )
+
+
+def _file_browse_candidate(request, topic, found):
+    if (
+        request.pending
+        or request.state.topic
+        or found.value_question
+        or found.places
+        or cues.titled_lookup(request.query)
+        or cues.defers_search(request.query)
+        or time_wording(request.query)
+        or relative_literals(request.query)
+        or not format_parse_within_budget(request.query)
+        or file_request_residual(request.query) is None
+    ):
+        return None
+    # A separate subject clause remains a search even if absent from the
+    # catalog. For a file request, consider the residual and any topic the
+    # planner could extract literally from it.
+    subjects, _ = _fallback_clauses(request)
+    first = next(_filter_clauses(request.query), "")
+    if not subjects or (
+        first in subjects and file_request_residual(first) is None
+    ):
+        return None
+    candidate = _browse_plan(request)
+    if candidate.plan.formats == candidate.plan.extensions == "keep":
+        return None
+    residual = " ".join(subjects).casefold()
+    topic = (
+        file_request_residual(topic) or file_request_words(topic)
+    ).casefold()
+    if topic and topic != residual and topic in residual:
+        # The planner separated a subject from the request wrapper.
+        return None
+    return candidate, (residual, *map(str.casefold, subjects))
+
+
+async def _planner_file_browse(request, output, settings, found):
+    if output.get("reason") != "missing_topic" and not (
+        output.get("action") == "refine" and not output.get("topic")
+    ):
+        return None
+    if match := _file_browse_candidate(request, "", found):
+        candidate, subjects = match
+        if not await asyncio.to_thread(_catalog_subject, settings, subjects):
+            PlannerTurnPlan.model_validate(output)
+            return candidate
+    return None
 
 
 def _closed_filter_scope(raw, request):
@@ -2267,13 +2346,13 @@ def _required_format_operand(query, state):
 
 def _ground_named_formats(plan, request, sources):
     omitted = omitted_file_formats(sources[0])
+    wrong = ungrounded_formats(plan, request.state, sources)
     written = stated_format_edit(
         sources[0],
         include_standard=bool(omitted)
         or (
-            plan.formats == "keep"
-            and plan.topic == request.query
-            and bool(file_request_residual(sources[0]))
+            (plan.formats == "keep" or wrong)
+            and file_request_residual(sources[0]) is not None
         ),
     )
     if not written:
@@ -2292,7 +2371,6 @@ def _ground_named_formats(plan, request, sources):
     ):
         return plan
     current = plan.formats
-    wrong = ungrounded_formats(plan, request.state, sources)
     if not written:
         return plan.model_copy(update={"formats": "keep"}) if wrong else plan
     include = current.include if isinstance(current, FormatEdit) else current
@@ -2616,6 +2694,15 @@ def _check_extensions(plan, request, sources):
         if ungrounded_extensions(plan, request.state, values):
             cleared = plan.model_copy(update={"extensions": "keep"})
             return cleared, _extension_omission(values)
+    if (
+        not (request.state.has_search or request.pending)
+        and plan.extensions == "keep"
+        and (operand := request_extension_operand(sources[0], with_topic=True))
+    ):
+        suffixes, excluded = operand
+        return _browse_extensions(
+            plan, [] if excluded else suffixes, suffixes if excluded else []
+        )
     return checked_file_groups(plan, request.state, sources, "extensions"), []
 
 
@@ -3287,6 +3374,12 @@ async def _plan(
             output, request, scope_search
         ):
             return partial
+        if browse := await _planner_file_browse(
+            request, output, settings, found
+        ):
+            return replace(
+                browse, plan=_with_dataset_language(browse.plan, language)
+            )
         plan = _limit_plan(
             _model_plan(
                 output, request, request_id, waived, response, calendar
@@ -4644,6 +4737,41 @@ class ConversationEngine:
             plan=plan,
         )
 
+    async def _browse_below_relevance(
+        self, request, request_id, plan, search, state, notices, response
+    ):
+        # Use the normal calibrated ranker on the residual. Without scores
+        # or with any above-band match, keep the original relevance search.
+        if (
+            search.relevant_count != 0
+            or not isinstance(request, TurnRequest)
+            or plan.resource_target
+            or plan.period_selection
+            or state.place
+            or state.time
+            or state.unapplied_time
+            or isinstance(plan, CatalogConditionPlan)
+        ):
+            return None
+        if match := _file_browse_candidate(
+            request, state.topic, cues.read(request.query)
+        ):
+            candidate, subjects = match
+            if not await asyncio.to_thread(
+                _catalog_subject, self.settings, subjects, partial=True
+            ):
+                result = await self._browse_results(
+                    request,
+                    request_id,
+                    candidate.plan,
+                    candidate.plan.apply(request.state),
+                    [*notices, *candidate.notices],
+                    response,
+                )
+                if result.status == "ok":
+                    return result
+        return None
+
     async def _execute_search(
         self,
         request,
@@ -4729,6 +4857,10 @@ class ConversationEngine:
                 UNAVAILABLE,
                 plan=plan,
             )
+        if browse := await self._browse_below_relevance(
+            request, request_id, plan, search, state, notices, response
+        ):
+            return browse
         search = await self._link_resources(
             request, search, plan.resource_target, state
         )
