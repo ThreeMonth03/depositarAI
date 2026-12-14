@@ -1337,21 +1337,40 @@ def ordered_range(query: str) -> RangeCorrection | None:
     )
 
 
-_RANGE_EXCLUSION_PREFIX = re.compile(
-    r"\b(?:exclud(?:e|ing)|except(?: for)?|omit|skip|without|leave out|"
-    r"(?:do not|don't) include|not(?: in| from)?)\s+"
-    r"(?:(?:the\s+)?(?:(?:coverage|time|date)\s+)?"
-    r"(?:years?|months?|dates?|period|range)\s+)?(?:from\s+)?$"
-    r"|(?:排除|剔除|不要|不含|不包括|不包含)\s*(?:從|从)?\s*$",
-    re.IGNORECASE,
+_RANGE_CLAUSE_BREAK = re.compile(
+    r"[,，、;；。!?！？]|\.(?=\s)|\bbut\b|但是?", re.I
 )
-_RANGE_EXCLUSION_SUFFIX = re.compile(r"^\s*(?:以外|之外|皆?不(?:要|含))")
+_RANGE_EXCLUSION_PREFIX = re.compile(
+    r"\b(?:exclud(?:e|es|ing)|except|omit(?:ting)?|skip(?:ping)?|without|"
+    r"(?:leave|leaving|filter|filtering)\s+out|remove|drop|avoid|outside|"
+    r"(?:do not|don['’]t|not)(?!\s+only\b))\b"
+    r"|排除|剔除|略過|跳過|排掉|避開|不要(?!只)|"
+    r"不(?:含|包括|包含|納入|收錄|列入|需要)",
+    re.I,
+)
+_RANGE_EXCLUSION_SUFFIX = re.compile(
+    r"\b(?:excluded|omitted|skipped|(?:left|filtered)\s+out|"
+    r"not\s+(?:be\s+)?(?:included|counted|needed|wanted))\b"
+    r"|以外|之外|除外|排除|剔除|略過|跳過|避開|不要(?!只)|"
+    r"不(?:含|包括|包含|納入|收錄|列入)",
+    re.I,
+)
 
 
 def _excluded_range(before, after):
+    # Negation may govern the records or coverage named around the dates.
+    # A separate clause can exclude a file format while keeping the dates.
+    before = _RANGE_CLAUSE_BREAK.split(without_titles(before))[-1]
+    after = _RANGE_CLAUSE_BREAK.split(without_titles(after), maxsplit=1)[0]
+    before = re.split(
+        r"\band\s+(?=(?:use|set|keep|include|limit|change|show|find|list)\b)",
+        before,
+        flags=re.I,
+    )[-1]
+    after = re.split(r"\band\b|並且", after, maxsplit=1, flags=re.I)[0]
     return bool(
         _RANGE_EXCLUSION_PREFIX.search(before)
-        or _RANGE_EXCLUSION_SUFFIX.match(after)
+        or _RANGE_EXCLUSION_SUFFIX.search(after)
     )
 
 
@@ -1517,12 +1536,14 @@ def _english_mixed_edits(text):
     open_period = _OPEN_ENGLISH_MONTH.search(text)
     for match in _ENGLISH_MIXED_RANGE.finditer(text):
         first, last = match.groups()
-        if len(first.split()) == len(last.split()):
-            continue
         low, high = map(_english_mixed_endpoint, (first, last))
-        if not open_period or (
-            low[:4] > high[:4]
-            and _excluded_range(text[: match.start()], text[match.end() :])
+        mixed = first.isdigit() != last.isdigit()
+        if mixed and not open_period:
+            yield (*match.span(), f"{low} 到 {high}")
+        elif (
+            (mixed or first.isdigit())
+            and low[:4] > high[:4]
+            and (_excluded_range(text[: match.start()], text[match.end() :]))
         ):
             yield (*match.span(), f"{low} 到 {high}")
 

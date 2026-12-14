@@ -318,11 +318,15 @@ def _add_stated_notices(notices, state, calendar, query, *, decisions=None):
         else []
     )
     span_years = set()
+    excluded = {int(value[:4]) for value in calendar.excluded_range or ()}
     if periods:
         generic = omitted_notice([UNRESOLVED_PERIOD])
         notices = [notice for notice in notices if notice != generic]
         for period, years in periods:
-            other += omitted_notice([period]) + "請在資料集頁面確認各期資料。"
+            if years != excluded:
+                other += (
+                    omitted_notice([period]) + "請在資料集頁面確認各期資料。"
+                )
             span_years.update(years)
     omitted = (
         stated_condition_notice(
@@ -330,7 +334,7 @@ def _add_stated_notices(notices, state, calendar, query, *, decisions=None):
             state,
             lower,
             clauses,
-            span_years=span_years,
+            span_years=span_years | excluded,
             decisions=decisions,
         )
         or ""

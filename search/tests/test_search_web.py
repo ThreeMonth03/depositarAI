@@ -926,6 +926,46 @@ class WebHTTPTests(unittest.TestCase):
             ["PDF"],
         )
 
+    def test_shown_range_edit_applies_suffix_without_replacing_search(self):
+        backend = self.use_conversation_engine()
+        for tail, includes, excludes in (
+            ("keep .tsv", ["tsv"], []),
+            ("exclude .pdf", [], ["pdf"]),
+        ):
+            with self.subTest(tail=tail):
+                original = self.start_reference_session(backend, "CSV")
+                backend.plan = {
+                    **PLAN,
+                    "topic": "山坡地崩塌",
+                    "formats": "clear",
+                }
+                backend.calls.clear()
+                reply = self.reference_turn(
+                    f"Change the date range to October 2024 through 2017 "
+                    f"and {tail}",
+                    1,
+                )
+                self.assertEqual(original.topic, reply.state.topic)
+                self.assertEqual(original.formats, reply.state.formats)
+                expected = formats(includes, exclude=excludes)
+                self.assertIsNotNone(reply.state.extensions)
+                self.assertEqual(expected, reply.state.extensions.model_dump())
+                self.assertEqual(
+                    ["已改為 2017 年～2024 年 10 月。"], reply.notices
+                )
+                (payload,) = [
+                    p for op, p, _ in backend.calls if op == "retrieve"
+                ]
+                self.assertEqual(original.topic, payload["query"])
+                self.assertEqual(
+                    {
+                        "time": {"start": "2017-01-01", "end": "2024-10-31"},
+                        "formats": original.formats.model_dump(),
+                        "extensions": expected,
+                    },
+                    payload["conditions"],
+                )
+
     def assert_shown_coverage_edit(self, backend, query, original, excluded):
         result = self.reference_turn(query, 1)
         self.assertTrue(self.upstream.calls[-1]["previous_dataset_ids"])

@@ -269,7 +269,8 @@ _OR = re.compile(r"或(?:者是?|是)?(?![許许])|[還还]是|\bor\b", re.IGNOR
 _DOTTED_SUFFIX = r"\.[a-z0-9]+(?:\.[a-z0-9]+)*"
 _STANDALONE_SUFFIX = re.compile(rf"(?<![a-z0-9.]){_DOTTED_SUFFIX}")
 _SUFFIX_FILTER = re.compile(
-    r"(?:(?P<verb>只要|要|不含|不要|排除|only\b|exclude\b|without\b)\s*)?"
+    r"(?:(?P<verb>只要|保留|要|不含|不要|排除|only\b|keep\b|"
+    r"exclude\b|without\b)\s*)?"
     rf"(?:{_EXTENSION_WORD}(?P<link>{_EXTENSION_LINK})"
     rf"(?P<listed>{_EXTENSION_VALUES})|"
     rf"(?P<dotted>{_DOTTED_SUFFIX}(?:{_LIST_SEPARATOR}{_DOTTED_SUFFIX})*))"

@@ -710,15 +710,21 @@ def legacy_place(
             return response("unavailable", unavailable)
         return _place_result(state, area, None), None
     if state.browse:
-        for clause in re.split(r"[,，、;；]", request.query):
-            if area := filter_operand(clause.strip()):
-                return _place_result(state, area, None), None
+        if area := _standalone_area_filter(request.query):
+            return _place_result(state, area, None), None
     area, omitted, choices = _turn_area(request)
     if not supported:
         return state, omitted if omitted == DIRECTION_CONDITION else None
     if is_map_area(state.place):
         return _place_result(state, None, None), None
     return _literal_place_result(request, state, area, omitted, choices)
+
+
+def _standalone_area_filter(query):
+    for clause in re.split(r"[,，、;；]", query):
+        if area := filter_operand(clause.strip()):
+            return area
+    return None
 
 
 def _literal_place_result(request, state, area, omitted, choices):
@@ -728,7 +734,9 @@ def _literal_place_result(request, state, area, omitted, choices):
         )
     keyword, notice = _ambiguous_turn_keyword(request.query, choices, area)
     if choices or (keyword and not area):
-        return with_keyword(_place_result(state, None, None), keyword), notice
+        state = with_keyword(state, keyword)
+        area = _standalone_area_filter(request.query)
+        return _place_result(state, area, None), notice
     if area or omitted or cues.place_replacement(request.query):
         state = _place_result(state, area, None)
     return state, omitted

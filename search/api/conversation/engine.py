@@ -385,7 +385,17 @@ def confirmed_range(request):
     """
     if not (request.pending and _AFFIRMATIVE.fullmatch(request.query)):
         return request, None, False
-    correction = ordered_range(request.pending)
+    pending = _calendar_for_search(request.pending)
+    if pending.excluded_range:
+        # Older sessions may still hold an exclusion as a pending range.
+        return (
+            request.model_copy(
+                update={"query": request.pending, "pending": None}
+            ),
+            None,
+            False,
+        )
+    correction = pending.range_correction
     if correction:
         query, bounds = correction.query, correction.bounds
     elif offer := covering_offer(request):
@@ -965,6 +975,13 @@ class ConditionLimits:
 
 
 def _condition_limits(query):
+    limits = _literal_condition_limits(query)
+    if limits.active and _calendar_for_search(query).reason == "reversed_time":
+        return ConditionLimits()
+    return limits
+
+
+def _literal_condition_limits(query):
     text = without_titles(query)
     if _UPDATE_DATE.search(text):
         return ConditionLimits()
@@ -1973,6 +1990,19 @@ def _coverage_file_clauses(calendar):
     return None
 
 
+def _coverage_extensions(plan, request, calendar):
+    if not request.state.has_search or request.pending:
+        return plan, []
+    includes, excludes = [], []
+    for clause in _coverage_file_clauses(calendar) or ():
+        if operand := extension_filter_operand(clause):
+            values, negated = operand
+            (excludes if negated else includes).extend(values)
+    if excludes and request.state.extensions:
+        excludes = [*request.state.extensions.exclude, *excludes]
+    return _browse_extensions(plan, includes, excludes)
+
+
 def _closed_edit_bounds(request, calendar):
     query = date_edit_text(request.query)
     if _coverage_file_clauses(calendar) is not None:
@@ -2418,8 +2448,15 @@ def _check_plan(
     if isinstance(formats, TurnResponse):
         return formats
     plan, notices = formats
+    plan, suffix_notices = _coverage_extensions(plan, request, inputs[1])
     return _checked_time(
-        plan, request, inputs, confirmed, response, limits, notices
+        plan,
+        request,
+        inputs,
+        confirmed,
+        response,
+        limits,
+        notices + suffix_notices,
     )
 
 

@@ -280,6 +280,52 @@ class SearchFirstHTTPTests(unittest.TestCase):
                 )
                 self.assertNotIn("已改為", "".join(value["notices"]))
 
+    def test_range_exclusion_with_intervening_words_omits_time(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "沿岸沙洲變動",
+            "formats": include("CSV"),
+            "time_op": "set",
+            "time": {"start": "2019", "end": "2024-09"},
+        }
+        for clause in (
+            "CSV only, exclude records and logs collected "
+            "from September 2024 through 2019",
+            "CSV only; please leave out any records collected "
+            "from September 2024 through 2019",
+            "CSV only; records from September 2024 through 2019 "
+            "should be left out",
+            "只要 CSV；不要收錄從2024年9月到2019年間採集的紀錄",
+            "只要 CSV；2024年9月到2019年間的紀錄請剔除",
+        ):
+            with self.subTest(clause=clause):
+                value = self.search(f"查沿岸沙洲變動，{clause}")
+                applied = value["search"]["applied_conditions"]
+                self.assertEqual(["CSV"], applied["formats"]["include"])
+                self.assertIsNone(applied["time"])
+                self.assertIsNone(value["state"]["time"])
+                self.assertEqual(
+                    ["未套用的條件：排除 2019 年～2024 年 9 月。"],
+                    value["notices"],
+                )
+
+    def test_legacy_pending_negated_year_range_does_not_commit_on_yes(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "沿岸沙洲變動",
+            "formats": include("CSV"),
+            "time_op": "set",
+            "time": {"start": "2019", "end": "2024"},
+        }
+        value = self.search(
+            "yes",
+            pending="查沿岸沙洲變動，CSV only, skip records from 2024 to 2019",
+        )
+        self.assertIsNone(value["state"]["time"])
+        self.assertEqual(
+            ["未套用的條件：排除 2019～2024 年。"], value["notices"]
+        )
+
     def test_conflicting_browse_intervals_report_omission_without_a_swap(self):
         value = self.search("2024年到2018年、2022年、CSV")
         applied = value["search"]["applied_conditions"]
@@ -321,6 +367,21 @@ class SearchFirstHTTPTests(unittest.TestCase):
                 self.assertIn("4 處", notice)
                 for city in ("臺南市", "臺中市", "新竹市", "嘉義市"):
                     self.assertEqual(1, notice.count(city))
+
+    def test_ambiguous_district_keeps_separate_township_filter(self):
+        value = self.search("只要 CSV；中正區、臺南市安平區")
+        self.assertEqual("中正區", value["retrieval_text"]["query"])
+        self.assertEqual("county:67000360", value["state"].get("place"))
+        applied = value["search"]["applied_conditions"]
+        self.assertEqual(["CSV"], applied["formats"]["include"])
+        (payload,) = [p for op, p, _ in self.backend.calls if op == "retrieve"]
+        self.assertEqual("county:67000360", payload["conditions"]["place"])
+        self.assertTrue(
+            any(
+                notice.startswith("中正區有臺北市和基隆市")
+                for notice in value["notices"]
+            )
+        )
 
     def test_ambiguous_alias_reports_its_distinct_district_names(self):
         value = self.search("北區")
