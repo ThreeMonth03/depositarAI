@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager
 from dataclasses import replace
 import hashlib
+import hmac
 import secrets
 from typing import Annotated
 import zlib
@@ -555,11 +556,14 @@ class RedisSessions(Sessions):
     fence late workers, including after expiry, reset or lease loss.
     """
 
-    def __init__(self, host, password, *, port=6379, **limits):
+    def __init__(
+        self, host, password, *, port=6379, trace_allowance_key=None, **limits
+    ):
         super().__init__(**limits)
         if self.capacity > SESSION_CAPACITY:
             raise ValueError("session capacity exceeds the Redis reservation")
         self._client_secret = password.encode("ascii")
+        self._trace_allowance_key = trace_allowance_key
         self.redis = Redis(
             host=host,
             port=port,
@@ -601,12 +605,29 @@ class RedisSessions(Sessions):
             )
         return indexes
 
+    @property
+    def has_persistent_trace_allowances(self):
+        return self._trace_allowance_key is not None
+
+    def _trace_digest(self, value):
+        return hmac.digest(
+            self._trace_allowance_key, value.encode("ascii"), "sha256"
+        ).hex()
+
+    @property
+    def trace_allowance_index(self):
+        # Rotation starts an empty window, even when the old index was full.
+        return TRACE_VISITORS + ":" + self._trace_digest("allowance-index")
+
     async def claim_trace_slot(self, network: str) -> bool:
+        """Claim one public recording per source network per 24 hours."""
+        if not self.has_persistent_trace_allowances:
+            raise SessionError(503, "capture_unavailable")
         return (
             await self._script(
                 _CLAIM_TRACE_SLOT,
-                [TRACE_VISITORS],
-                self._digest("trace-visitor:" + network),
+                [self.trace_allowance_index],
+                self._trace_digest("trace-visitor:" + network),
                 TRACE_VISITOR_WINDOW * 1000,
                 SESSION_CAPACITY,
             )

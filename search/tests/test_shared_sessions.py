@@ -10,7 +10,10 @@ import unittest
 from unittest import mock
 
 import httpx
-from redis.exceptions import OutOfMemoryError
+from redis.exceptions import (
+    ConnectionError as RedisConnectionError,
+    OutOfMemoryError,
+)
 
 from search.api.conversation.contract import (
     MAX_OVERVIEW_DATASETS,
@@ -33,10 +36,9 @@ from search.tests.web_support import (
     plain_search,
 )
 from search.trace.contract import NOTICE_VERSION
-from search.web.app import create_app
+from search.web.app import _session_store, create_app
 from search.web.redis_sessions import (
     KEY_PREFIX,
-    TRACE_VISITORS,
     RedisSessions,
     _READ_TURN,
     _TurnMetadata,
@@ -359,6 +361,102 @@ def _full_results():
     )
 
 
+class PublicTraceStoreTests(unittest.IsolatedAsyncioTestCase):
+    def settings(self, root):
+        key = root / "edge-key"
+        key.write_text("d" * 64)
+        key.chmod(0o600)
+        password = root / "password"
+        password.write_text("f" * 64)
+        password.chmod(0o600)
+        for filename, value in (
+            ("trace-allowance-key", "a" * 64),
+            ("trace-deletion-contact", "trace-requests@example.test"),
+        ):
+            path = root / filename
+            path.write_text(value + "\n")
+            path.chmod(0o600)
+        return replace(
+            SETTINGS,
+            notice_root=root,
+            edge_secret_file=key,
+            trace_root=root / "traces",
+            session_redis_host="redis.invalid",
+            session_redis_password_file=password,
+        )
+
+    async def test_allowance_uses_operator_key_separate_from_redis_password(
+        self,
+    ):
+        async def claim(settings):
+            store = _session_store(settings)
+            try:
+                with mock.patch.object(
+                    store, "_script", return_value=1
+                ) as write:
+                    await store.claim_trace_slot("192.0.2.0/24")
+                return write.call_args.args[1:3]
+            finally:
+                await store.close()
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = self.settings(root)
+            original = await claim(settings)
+            settings.session_redis_password_file.write_text("e" * 64)
+            self.assertEqual(original, await claim(settings))
+            (root / "trace-allowance-key").write_text("b" * 64)
+            self.assertNotEqual(original, await claim(settings))
+
+    async def test_public_session_store_outage_keeps_ordinary_failure(self):
+        upstream = FakeUpstream()
+        headers = {
+            "Origin": ORIGIN,
+            "X-Depositar-Edge-Key": "d" * 64,
+            "X-Depositar-Subject": "a" * 64,
+            "X-Depositar-Principal-Kind": "guest",
+            "X-Depositar-Access-Mode": "anonymous",
+            "X-Depositar-Turn-Limit": "10",
+            "X-Depositar-Window-Seconds": "86400",
+            "X-Depositar-Client-Network": "192.0.2.0/24",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            settings = self.settings(Path(directory))
+            store = _session_store(settings)
+            self.addAsyncCleanup(store.close)
+            transport = httpx.ASGITransport(
+                app=create_app(settings, upstream, store)
+            )
+            with mock.patch.object(
+                store.redis,
+                "execute_command",
+                side_effect=RedisConnectionError,
+            ) as redis:
+                async with httpx.AsyncClient(
+                    transport=transport, base_url=ORIGIN, headers=headers
+                ) as client:
+                    plain = await client.post("/api/session", json={})
+                    opted = await client.post(
+                        "/api/session",
+                        json={
+                            "capture": True,
+                            "notice_version": NOTICE_VERSION,
+                        },
+                    )
+        self.assertEqual(503, plain.status_code, plain.text)
+        self.assertEqual(plain.status_code, opted.status_code, opted.text)
+        self.assertEqual(
+            {"code": "session_store_unavailable"}, plain.json()["error"]
+        )
+        self.assertEqual(plain.json()["error"], opted.json()["error"])
+        trace = opted.json()["trace"]
+        self.assertEqual("unavailable", trace["capture_status"])
+        self.assertFalse(trace["enabled"])
+        self.assertIsNone(trace["test_session_id"])
+        self.assertEqual(redis.call_count, 3)
+        self.assertEqual(upstream.calls, [])
+
+
 @unittest.skipUnless(
     os.getenv("DEPOSITAR_TEST_SESSION_REDIS_HOST"), "requires disposable Redis"
 )
@@ -376,11 +474,14 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         self.a, self.upstream_a, self.store_a = self.website("a")
         self.b, self.upstream_b, self.store_b = self.website("b")
 
-    def backend(self, *, password=None, **limits):
+    def backend(
+        self, *, password=None, trace_allowance_key=b"t" * 32, **limits
+    ):
         store = self.store_class(
             os.environ["DEPOSITAR_TEST_SESSION_REDIS_HOST"],
             password if password is not None else self.password,
             port=int(os.getenv("DEPOSITAR_TEST_SESSION_REDIS_PORT", "6379")),
+            trace_allowance_key=trace_allowance_key,
             **limits,
         )
         self.addAsyncCleanup(store.close)
@@ -416,16 +517,37 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_public_trace_allowance_is_atomic_across_releases(self):
         network = "2001:db8:ce00::/48"
-        key = self.store_a._digest("trace-visitor:" + network)
-        self.addAsyncCleanup(self.store_a._call, "ZREM", TRACE_VISITORS, key)
+        store = self.store_a
+        index = store.trace_allowance_index
+        key = store._trace_digest("trace-visitor:" + network)
+        self.addAsyncCleanup(store._call, "ZREM", index, key)
         claims = await asyncio.gather(
-            self.store_a.claim_trace_slot(network),
+            store.claim_trace_slot(network),
             self.store_b.claim_trace_slot(network),
         )
         self.assertEqual(sorted(claims), [False, True])
         # Expire the synthetic member without waiting for the actual window.
-        await self.store_a._call("ZADD", TRACE_VISITORS, "XX", 0, key)
+        await store._call("ZADD", index, "XX", 0, key)
         self.assertTrue(await self.store_b.claim_trace_slot(network))
+
+    async def test_public_allowance_survives_session_password_rotation(self):
+        network = "2001:db8:ce01::/48"
+        original = self.store_a
+        new_password = self.backend(password="e" * 64)
+        new_key = self.backend(trace_allowance_key=b"r" * 32)
+        for store in (original, new_key):
+            self.addAsyncCleanup(
+                store._call,
+                "ZREM",
+                store.trace_allowance_index,
+                store._trace_digest("trace-visitor:" + network),
+            )
+        self.assertTrue(await original.claim_trace_slot(network))
+        # Both BFFs reach the same Redis data even though they have different
+        # session password settings. Authentication is outside this assertion.
+        with mock.patch.object(new_password, "_script", original._script):
+            self.assertFalse(await new_password.claim_trace_slot(network))
+        self.assertTrue(await new_key.claim_trace_slot(network))
 
     async def test_trace_consent_stays_local_and_ordinary_sessions_use_redis(
         self,

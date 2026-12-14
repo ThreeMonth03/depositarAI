@@ -16,6 +16,8 @@ from search.serialization import strict_json
 DIRECTORY = "site-notice"
 MOUNT = Path("/site-notice")
 FILENAME = "notice.json"
+ALLOWANCE_KEY_FILE = "trace-allowance-key"
+DELETION_CONTACT_FILE = "trace-deletion-contact"
 MAX_BYTES = 1024
 MAX_AHEAD = timedelta(days=30)
 KINDS = ("scheduled", "degraded")

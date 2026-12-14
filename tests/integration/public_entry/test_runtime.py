@@ -1180,32 +1180,31 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
 class PublicEntryTracePolicyTests(PublicEntryRuntimeFixture):
     web_environment = {"WEB_TRACE_ROOT": "/tmp/public-trace-fixture"}
 
-    def test_public_gateway_offers_opt_in_and_enforces_network_limit(self):
-        first = self.opt_in("trace-guest")
-        self.assertTrue(first["enabled"])
-        self.assertRegex(first["test_session_id"], r"^[0-9a-f]{32}$")
-        second = self.opt_in("second-guest")
-        self.assertFalse(second["enabled"])
-        self.assertEqual(second["capture_status"], "visitor_limit")
-        response = self.probe(
-            "turn", "second-guest", {"query": "尋找海岸潮位觀測", "version": 0}
-        )
-        self.assertEqual(response["status"], 200, response)
-        self.assertEqual(response["value"]["version"], 1)
-
-    def opt_in(self, account):
+    def test_public_gateway_without_persistent_capture_keeps_search(self):
+        account = "trace-guest"
         self.assertEqual(self.probe("verify", account)["status"], 200)
         access = self.probe("access", account)
         self.assertEqual(access["status"], 200, access)
         policy = access["value"]["trace_policy"]
-        self.assertTrue(policy["available"])
-        response = self.probe(
+        self.assertFalse(policy["available"])
+        self.assertEqual(
+            "deletion_contact_missing", policy["unavailable_reason"]
+        )
+        opened = self.probe(
             "session",
             account,
             {"capture": True, "notice_version": policy["notice_version"]},
         )
+        self.assertEqual(opened["status"], 200, opened)
+        trace = opened["value"]["trace"]
+        self.assertFalse(trace["enabled"])
+        self.assertIsNone(trace["test_session_id"])
+        self.assertEqual("unavailable", trace["capture_status"])
+        response = self.probe(
+            "turn", account, {"query": "尋找海岸潮位觀測", "version": 0}
+        )
         self.assertEqual(response["status"], 200, response)
-        return response["value"]["trace"]
+        self.assertEqual(response["value"]["version"], 1)
 
 
 class PublicEntryGuestAccessTests(PublicEntryRuntimeFixture):

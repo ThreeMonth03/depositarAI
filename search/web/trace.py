@@ -1,10 +1,14 @@
 """Project consented website turns without exposing request credentials."""
 
 from datetime import datetime, timezone
+import os
 import re
 import secrets
 import time
 
+from search.operations.shared import private_io
+from search.secrets import read_secret
+from search.web.site_notice import ALLOWANCE_KEY_FILE, DELETION_CONTACT_FILE
 from search.trace.contract import (
     TRACE_VERSION,
     NOTICE_VERSION,
@@ -114,27 +118,81 @@ def _unavailable_stages(stages):
     return [name for name in missing if not fields.get(name, False)]
 
 
+_EMAIL = re.compile(
+    r"[A-Za-z0-9_+-]+(?:\.[A-Za-z0-9_+-]+)*@"
+    r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+"
+    r"[A-Za-z]{2,63}"
+)
+
+
+def allowance_key(directory):
+    """Load the operator's dedicated key, or leave public capture off."""
+    try:
+        return bytes.fromhex(read_secret(directory / ALLOWANCE_KEY_FILE))
+    except (OSError, ValueError):
+        return None
+
+
+def _deletion_contact(directory):
+    try:
+        fd = private_io.open_directory(directory)
+        try:
+            value = (
+                private_io.read_file(
+                    fd, DELETION_CONTACT_FILE, mode=0o600, max_bytes=255
+                )
+                .decode("ascii")
+                .removesuffix("\n")
+            )
+        finally:
+            os.close(fd)
+    except (OSError, ValueError):
+        return None
+    return value if _EMAIL.fullmatch(value) else None
+
+
 class SearchTrace:
     """Keep consent fencing on the event loop and all disk IO in the sink."""
 
     def __init__(self, settings, sink):
         self.settings, self.sink = settings, sink
+        self.deletion_contact = _deletion_contact(settings.notice_root)
 
-    def policy(self, *, replay_consent, available):
+    def unavailable_reason(self, store, *, public):
+        if public and self.deletion_contact is None:
+            return "deletion_contact_missing"
+        if self.settings.trace_root is None or (
+            public and not store.has_persistent_trace_allowances
+        ):
+            return "unavailable"
+        return None
+
+    def policy(self, store, *, replay_consent, public):
+        reason = self.unavailable_reason(store, public=public)
         return {
-            "available": replay_consent and available,
+            "available": replay_consent and reason is None,
             "notice_version": NOTICE_VERSION
             if replay_consent
             else LEGACY_NOTICE_VERSION,
             "retention_days": self.retention_days,
+            **(
+                {"deletion_contact": self.deletion_contact}
+                if self.deletion_contact is not None
+                else {}
+            ),
+            **(
+                {"unavailable_reason": reason}
+                if replay_consent and public and reason is not None
+                else {}
+            ),
         }
 
     @property
     def retention_days(self):
         return self.settings.trace_limits.ttl_seconds / 86400
 
-    def status(self, session, *, start_limit=None):
-        if session.test_session_id is not None:
+    def status(self, session=None, *, start_limit=None):
+        if session is not None and session.test_session_id is not None:
             try:
                 value = self.sink.status(session.test_session_id)
                 if (
@@ -152,15 +210,17 @@ class SearchTrace:
                     session.deletion_status = value["deletion_status"]
             except Exception:
                 session.capture_status = "unavailable"
+        identifier = session.test_session_id if session else None
         return {
-            "enabled": session.capture_enabled,
-            "test_session_id": session.test_session_id,
+            "enabled": session.capture_enabled if session else False,
+            "test_session_id": identifier,
             "notice_version": NOTICE_VERSION
-            if session.test_session_id is not None or start_limit is not None
+            if identifier is not None or start_limit is not None
             else LEGACY_NOTICE_VERSION,
             "retention_days": self.retention_days,
-            "capture_status": start_limit or session.capture_status,
-            "deletion_status": session.deletion_status,
+            "capture_status": start_limit
+            or (session.capture_status if session else "disabled"),
+            "deletion_status": session.deletion_status if session else "none",
         }
 
     def withdraw(self, session):

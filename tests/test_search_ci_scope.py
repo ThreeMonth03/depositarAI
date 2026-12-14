@@ -1203,7 +1203,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "public_entry.test_runtime.PublicEntrySessionManagementTests."
             "test_session_management_keeps_identity_and_quota_boundaries",
             "public_entry.test_runtime.PublicEntryTracePolicyTests."
-            "test_public_gateway_offers_opt_in_and_enforces_network_limit",
+            "test_public_gateway_without_persistent_capture_keeps_search",
             "public_entry.test_identity_gateway.IdentityGatewayTests."
             "test_tampered_guest_cookie_and_fresh_challenge_keep_session_ownership",
             "public_entry.test_identity_gateway.GuestSessionManagementTests."
