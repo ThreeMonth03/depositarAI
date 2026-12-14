@@ -25,6 +25,10 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for Issue, sub-issue and PR examples,
   Do not apply newcomer, open-for-contribution or help-wanted labels. Leave
   third-party PRs to the maintainer: do not review, label, comment on, run or merge
   them, including submissions that claim an existing Issue.
+- Dependabot security-update PRs are project automation, not third-party PRs.
+  The coordinator reviews the diff and advisory, adds the PR sections linked to
+  #811, waits for the required checks and squash-merges. Upgrades of a container
+  image or model runtime also need test-site acceptance. Version updates stay off.
 
 ## Implement and adjust
 
