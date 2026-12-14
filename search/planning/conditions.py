@@ -115,7 +115,10 @@ def _declared_format(value):
 
 MAX_BOX_DEGREES = 10
 _BOX_COORD = r"-?[0-9]{1,3}\.[0-9]{7}"
-MAP_AREA = rf"(?:county:[0-9]{{5}}|bbox:{_BOX_COORD}(?:,{_BOX_COORD}){{3}})"
+MAP_AREA = (
+    r"(?:county:[0-9]{5}(?:[0-9]{3})?"
+    rf"|bbox:{_BOX_COORD}(?:,{_BOX_COORD}){{3}})"
+)
 PLACE_KEY = (
     r"^(?:region:(?:北部|中部|南部|東部|離島)"
     r"|(?:near|prefer):[0-9]{5}(?:[0-9]{3})?"
@@ -129,7 +132,7 @@ def is_area_preference(key):
 
 
 def is_map_area(key):
-    return key is not None and key.startswith(("bbox:", "county:"))
+    return key is not None and re.fullmatch(MAP_AREA, key) is not None
 
 
 def map_bounds(key):
@@ -155,7 +158,7 @@ def checked_map_area(key):
     from search.catalog.spatial import areas
 
     if key.removeprefix("county:") not in areas():
-        raise ValueError("unknown county")
+        raise ValueError("unknown administrative area")
     return key
 
 

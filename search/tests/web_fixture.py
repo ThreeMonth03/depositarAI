@@ -78,6 +78,18 @@ _FIXTURE_PLANS = _DIRECTION_PLANS | dict.fromkeys(
     ],
     {"action": "needs_file_contents", "record_rank": None},
 )
+_FIXTURE_PLANS["臺北市大安區的地圖土壤樣本"] = {
+    **PLAN,
+    "topic": "地圖土壤樣本",
+    "decisions": {
+        "place": {
+            "operation": "set",
+            "source": "turn",
+            "text": "臺北市大安區",
+            "role": "area",
+        },
+    },
+}
 
 
 def _conversation_plan(payload):

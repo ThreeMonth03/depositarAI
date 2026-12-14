@@ -127,6 +127,38 @@ test("drawing applies to the current result and keeps the two result groups", as
   await expect(map(page)).toHaveCount(0);
 });
 
+test("commits a township and lets the area control replace it with its county", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(input(page)).toBeEnabled();
+  const township = page.waitForResponse("**/api/turn");
+  await query(page, "臺北市大安區的地圖土壤樣本");
+  expect(await (await township).json()).toMatchObject({
+    result: {
+      state: { place: "county:63000030" },
+      search: { applied_conditions: { place: "county:63000030" } },
+    },
+  });
+  await expect(
+    latest(page).getByText("已套用地區：臺北市大安區。"),
+  ).toBeVisible();
+  await showFilters(page);
+  await area(page).click();
+  const county = panel(page).getByRole("combobox", { name: "選擇縣市" });
+  await expect(county).toHaveValue("63000030");
+  await expect(panel(page).getByRole("status")).toContainText("大安區");
+  await county.selectOption("63000");
+  const edit = page.waitForRequest("**/api/turn");
+  await apply(page).click();
+  expect((await edit).postDataJSON()).toMatchObject({
+    edit: { op: "update", value: { group: "place", area: "county:63000" } },
+  });
+  await expect(
+    latest(page).getByRole("button", { name: "移除條件：臺北市" }),
+  ).toBeVisible();
+});
+
 test("keyboard previews coordinates, cancels changes, applies a county and clears it", async ({
   page,
 }) => {

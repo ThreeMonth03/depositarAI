@@ -13,7 +13,9 @@ from search.api.conversation.contract import (
     model_plan_schema,
 )
 from search.api.retrieval.engine import RetrievalEngine, public_conditions
+from search.api.retrieval.index import area_filter
 from search.api.shared.dates import Interval
+from search.catalog import spatial
 from search.tests.fixtures import (
     PLAN,
     ConversationHTTPFixture,
@@ -271,6 +273,45 @@ class DecisionTests(unittest.TestCase):
             },
         )
         self.assertEqual("clarification_required", result["status"], result)
+
+    def test_named_area_commits_an_exact_administrative_filter(self):
+        for name, code in (("臺南市安平區", "67000360"), ("臺南市", "67000")):
+            with self.subTest(name=name):
+                self.fixture.backend.calls.clear()
+                result = self.run_turn(
+                    f"請查{name}的雨量觀測資料。",
+                    subject="雨量觀測",
+                    place=decision("set", name, role="area"),
+                )
+                key = f"county:{code}"
+                self.assertEqual("ok", result["status"])
+                self.assertEqual(key, result["state"]["place"])
+                self.assertEqual(name, result["applied_place_label"])
+                self.assertEqual(
+                    key, result["search"]["applied_conditions"]["place"]
+                )
+                retrieval = next(
+                    payload
+                    for op, payload, _ in self.fixture.backend.calls
+                    if op == "retrieve"
+                )
+                self.assertEqual(key, retrieval["conditions"]["place"])
+                codes = area_filter(key)["terms"][spatial.TOWNSHIPS]
+                expected = (
+                    [code] if len(code) == 8 else spatial.townships([code])
+                )
+                self.assertEqual(expected, codes)
+
+    def test_manual_area_accepts_county_and_township_keys(self):
+        for key in ("county:67000360", "county:67000"):
+            with self.subTest(key=key):
+                result = self.run_turn(
+                    "請查雨量觀測資料",
+                    subject="雨量觀測",
+                    map_area=key,
+                )
+                self.assertEqual("ok", result["status"])
+                self.assertEqual(key, result["state"]["place"])
 
     def test_place_anchor_is_kept_replaced_or_cleared(self):
         named = "臺南市安平區"
