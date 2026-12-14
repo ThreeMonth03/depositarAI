@@ -114,7 +114,13 @@ def for_turn(
     """Report the omissions from the decisions that ran."""
     decisions = plan.decisions if plan else None
     if decisions:
-        notices = _decision_notices(plan, state, request.state, area_omission)
+        notices = _decision_notices(
+            plan,
+            state,
+            request.state,
+            area_omission,
+            lunar_fallback=bool(calendar and calendar.lunar_fallback_query),
+        )
         if decisions.time and decisions.format and decisions.place:
             return notices
         cue_notices = (*cue_notices, *notices)
@@ -148,12 +154,12 @@ def _legacy_place_notices(notices, state, omission, distance_omitted):
 
 
 def _legacy_time_notices(state, calendar):
-    if state.unapplied_time:
+    if state.unapplied_time or (calendar and calendar.lunar_fallback_query):
         return [MESSAGES["lunar_time_unapplied"]]
     return calendar.notices if calendar else ()
 
 
-def _decision_notices(plan, state, previous, area_omission):
+def _decision_notices(plan, state, previous, area_omission, *, lunar_fallback):
     decisions = plan.decisions
     missing = list(decisions.unsupported)
     if (
@@ -173,7 +179,7 @@ def _decision_notices(plan, state, previous, area_omission):
         missing.append(area_omission)
     notices = []
     if (
-        state.unapplied_time
+        (state.unapplied_time or lunar_fallback)
         and decisions.time
         and decisions.time.text in missing
     ):
