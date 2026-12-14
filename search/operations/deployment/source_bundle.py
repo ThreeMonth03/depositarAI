@@ -233,8 +233,8 @@ RECIPES = {
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
-        "dockerfile_sha256": "34fb3c319f096300ece2a2eb10ce7e9f"
-        "b916e1832905735a9da7e315c8c1326b",
+        "dockerfile_sha256": "d89235e098e8b9e2790a26c11a004088"
+        "9329a029b34b91cc70d1f048ca24af40",
         "dockerignore_sha256": "7e00e8aa95c2cd958f4b17b2c91daa37"
         "9b0fddaae43cc58fe22eb3d045b8cdf5",
         "bases": (PYTHON_BASE,),

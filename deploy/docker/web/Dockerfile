@@ -4,6 +4,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY search/api/requirements.lock /tmp/api.lock
 COPY search/web/requirements.lock /tmp/web.lock
 RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/api.lock -r /tmp/web.lock
+# The web entrypoint uses neither SQLite nor Python's curses extensions.
+RUN dpkg --purge libsqlite3-0 libncursesw6 \
+    && rm /usr/local/lib/python3.13/lib-dynload/_sqlite3.*.so \
+          /usr/local/lib/python3.13/lib-dynload/_curses.*.so \
+          /usr/local/lib/python3.13/lib-dynload/_curses_panel.*.so
 COPY search/__init__.py search/serialization.py search/secrets.py /app/search/
 COPY search/transport/__init__.py search/transport/http.py /app/search/transport/
 COPY search/catalog/__init__.py search/catalog/errors.py search/catalog/formats.py \
