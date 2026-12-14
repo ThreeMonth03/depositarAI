@@ -265,8 +265,8 @@ cgroup 的 CPU time 增量計入現有工作與 k3s 宿主行程，60 秒平均�
    本地節點並使用 `Retain`。用 `realpath`、`findmnt -T` 和 `stat` 記錄
    device、filesystem root 和 inode，將 bind mount 或同一底層檔案系統的別名
    解析為相同的實體來源，再確認無重用、相交、動態 fallback、空間／inode
-   或有效配額不足。用已驗證的封存副本還原 index 和字典。確認渲染所需映像
-   已依 digest 在本機 registry 或匯入媒體備妥，私有設定也需通過審查。
+   或有效配額不足。確認渲染所需映像已依 digest 在本機 registry 或匯入媒體備妥，
+   私有設定也需通過審查。
 
    執行 CPU 專用儲存 gate。沿用[預檢的盤點格式](#k3s-preflight)與
    私人輸入檔權限，只提供 `version`、`roots`、`inventory`。roots 包含
@@ -274,13 +274,18 @@ cgroup 的 CPU time 增量計入現有工作與 k3s 宿主行程，60 秒平均�
    宿主 workload 的所有掛載（含唯讀）。各 workload 的 `gpu_uuids` 可填
    空陣列。沒有 GPU UUID 或 model-cache 欄位的輸入也可執行；拒絕或盤點不全
    時停止。該檢查比較掛載歸屬，PV 容量、配額及節點身分由儲存管理者前置核對。
-   通過後才建立專用 namespace、預綁儲存與私有設定，並標記資料節點。
    依管理者流程匯入映像，匯入前也先跑 `phase2_window`。所有 claims 必須與
    預先核對的 PV 綁定，其他新增或不明的綁定一律停止。
 
    ```bash
    python3 -m search.operations.deployment.k3s_preflight --cpu-storage \
      "$SHADOW_STORAGE_EVIDENCE" --private-refusal "$SHADOW_STORAGE_REFUSAL"
+   ```
+
+   儲存 gate 通過後，才用已驗證的封存副本還原 index 和字典，只寫入剛通過預檢的來源。
+   核對還原結果後再建立專用 namespace、預綁儲存與私有設定，並標記資料節點。
+
+   ```bash
    mutate kubectl create namespace depositarai-shadow
    mutate kubectl -n depositarai-shadow apply -f "$SHADOW_OBJECTS"
    kubectl -n depositarai-shadow get pvc -o wide
