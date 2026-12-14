@@ -809,6 +809,7 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
             self.assert_vm_rejects_unlisted_peer()
             relay.stalled.set()
             self.assert_vm_outage_html(504)
+            self.assert_vm_outage_html(504, method="HEAD")
             self.office.assert_vm_json_failure(
                 self.public_port,
                 "GET",
@@ -818,13 +819,17 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
                 accept=HTML_ACCEPT,
             )
             relay.stalled.clear()
-            self.assert_upstream_failure(relay, status=None)
-            self.assert_upstream_failure(relay, status=503)
-            self.assert_upstream_failure(relay, status=502)
+            for status in (None, 503, 502, 504):
+                with self.subTest(upstream_status=status):
+                    self.assert_upstream_failure(relay, status=status)
 
         self.assert_vm_outage_html(502)
         self.assert_vm_outage_html(502, method="HEAD")
+        self.assert_vm_outage_html(
+            502, path="/apiary?next=/api/turn", accept="Text/HTML;q=0.5"
+        )
         self.assert_vm_non_navigation_json()
+        self.assert_vm_maintenance_during_outage()
         with loopback_forwarder(
             self.office.origin_port, listen_port=forward_port
         ):
@@ -832,21 +837,31 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
             current = self.command([*vm, "ps", "-q", "edge"]).stdout.strip()
             self.assertEqual(current, identity)
 
-    def assert_vm_outage_html(self, status, *, method="GET"):
-        with self.office.vm_response(
-            self.public_port, method, "/", accept=HTML_ACCEPT
-        ) as response:
-            self.assertEqual(response.status, status)
-            assert_response_policy(response.headers, hsts=self.office.hsts)
-            self.assertEqual(
-                response.getheader("Content-Type"), "text/html; charset=utf-8"
-            )
-            self.assertEqual(response.getheader("Retry-After"), "60")
-            self.assertIsNone(response.getheader("X-DepositAR-Maintenance"))
-            body = response.read().decode()
+    def assert_vm_outage_html(
+        self, status, *, method="GET", path="/", accept=HTML_ACCEPT
+    ):
         if method == "HEAD":
-            self.assertEqual(body, "")
+            actual_status, headers, raw_body = self.office.vm_head_response(
+                self.public_port, path, accept=accept
+            )
+        else:
+            with self.office.vm_response(
+                self.public_port, method, path, accept=accept
+            ) as response:
+                actual_status = response.status
+                headers = response.headers
+                raw_body = response.read()
+        self.assertEqual(actual_status, status)
+        assert_response_policy(headers, hsts=self.office.hsts)
+        self.assertEqual(
+            headers.get_all("Content-Type"), ["text/html; charset=utf-8"]
+        )
+        self.assertEqual(headers.get_all("Retry-After"), ["60"])
+        self.assertIsNone(headers.get("X-DepositAR-Maintenance"))
+        if method == "HEAD":
+            self.assertEqual(len(raw_body), 0, "unexpected HEAD body bytes")
             return
+        body = raw_body.decode()
         self.assertIn("服務暫時無法使用", body)
         self.assertIn("請稍後再試。", body)
         self.assertIn("Service temporarily unavailable", body)
@@ -854,11 +869,14 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
         self.assertNotIn(ORIGIN_NAME, body)
         self.assertNotIn(edge_tls_config.LOOPBACK, body)
         self.assertNotIn('"error"', body)
+        self.assertNotIn("Traceback", body)
 
     def assert_vm_non_navigation_json(self):
         for method, path, accept in (
+            ("GET", "/api", HTML_ACCEPT),
             ("GET", "/api/turn", HTML_ACCEPT),
             ("POST", "/", HTML_ACCEPT),
+            ("GET", "/", "application/json"),
             ("GET", "/", "text/html;q=0, */*"),
             ("GET", "/", None),
         ):
@@ -871,6 +889,22 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
                     BAD_GATEWAY,
                     accept=accept,
                 )
+
+    def assert_vm_maintenance_during_outage(self):
+        marker = self.office.certs / "vm" / edge_tls_config.VM_MAINTENANCE_FILE
+        marker.write_text("2000-01-01T00:00:00Z\n")
+        try:
+            for path in ("/", "/api/turn"):
+                with self.subTest(maintenance_path=path):
+                    self.office.assert_vm_maintenance(
+                        self.public_port,
+                        path=path,
+                        accept=HTML_ACCEPT,
+                        planned=True,
+                    )
+        finally:
+            marker.unlink()
+        self.assert_vm_outage_html(502)
 
     def assert_vm_rejects_unlisted_peer(self):
         with create_connection(
