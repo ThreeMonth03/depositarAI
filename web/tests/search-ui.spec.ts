@@ -567,9 +567,13 @@ async function captureHeaderPanel(page: Page, prefix: string, width?: number) {
   await page.goto("/");
   const toggle = page.locator(".trace-choice > summary");
   const panel = page.locator(".header-panel");
+  if (width === undefined) {
+    await expect(textbox(page)).toBeEnabled();
+    if (!(await toggle.isVisible())) return;
+  }
   await toggle.press("Enter");
-  await expect(panel.getByRole("checkbox")).toBeVisible();
   if (width !== undefined) {
+    await expect(panel.getByRole("checkbox")).toBeVisible();
     const ink = await page
       .locator("body")
       .evaluate((element) => getComputedStyle(element).color);
@@ -1077,12 +1081,17 @@ for (const [device, viewport] of Object.entries(viewports)) {
         const prefix = `before-${device}-${scheme}`;
         await capture(page, prefix, "home");
         await search(page, "颱風路徑");
-        await expect(overview(page).getByRole("link")).toHaveText(["1", "2"]);
         await expect(page.getByRole("heading", { name: title })).toBeVisible();
         await capture(page, prefix, "results");
         await captureBrandHeader(page, prefix, "results");
-        await page.getByRole("link", { name: "說明", exact: true }).click();
-        await captureBrandHeader(page, prefix, "help");
+        const help = page.getByRole("banner").getByRole("link", {
+          name: "說明",
+          exact: true,
+        });
+        if (await help.isVisible()) {
+          await help.click();
+          await captureBrandHeader(page, prefix, "help");
+        }
         await captureHeaderPanel(page, prefix);
       });
     }

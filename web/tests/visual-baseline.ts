@@ -1,6 +1,8 @@
 import type { Page } from "@playwright/test";
 import { join } from "node:path";
 
+// The PR base advances as changes land. Screenshot tests wait for the fixture
+// to render and reserve feature-specific assertions for the head bundle.
 export async function serveBaseline(
   page: Page,
   baseURL: string,
