@@ -341,7 +341,7 @@ const en: Messages = {
   tracePurpose:
     "If you opt in, the maintainers privately save your questions and how the site processed them to find problems and improve search. You can search without sharing.",
   traceSensitiveData:
-    "The record saves your questions verbatim, including any addresses or credentials you type. Do not enter passwords or other secrets. A random ID labels the record, and the contents may still identify you.",
+    "The site normalizes Unicode and whitespace in your questions and saves them without redaction, including any addresses or credentials you type. Do not enter passwords or other secrets. A random ID labels the record, and the contents may still identify you.",
   traceDeleteHelp:
     "While the search is active, select Stop sharing and delete this record to stop recording and request deletion.",
   traceDeletionViaPrivacy:

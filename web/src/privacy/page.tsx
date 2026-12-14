@@ -229,7 +229,7 @@ const zhTW: PrivacyCopy = {
       id: "test-records",
       heading: "自願提供的搜尋測試紀錄",
       description:
-        "可提供測試紀錄時，「協助改進搜尋」的勾選只適用於接下來的新搜尋。紀錄會逐字保存提問，包括你輸入的任何地址或認證資料。請勿輸入密碼或其他秘密。" +
+        "可提供測試紀錄時，「協助改進搜尋」的勾選只適用於接下來的新搜尋。網站會正規化 Unicode 與空白後保存提問，不會遮蔽內容，包括你輸入的任何地址或認證資料。請勿輸入密碼或其他秘密。" +
         "其他內容包括查詢說法與譯文、搜尋時間與時區、搜尋條件與執行計畫、澄清文字、搜尋回覆訊息與狀態、候選及回傳的資料集、卡片標題、格式與涵蓋日期、排序與分數、階段與處理時間、來源版本及用於重播的資料雜湊。" +
         "總覽紀錄保存引用資料與驗證資訊，包括哪些資料集被引用。網站不會另外把連線 IP 位址、Cookie、存取權杖或模型的隱藏推理寫入測試紀錄。",
       storage: `伺服器在私有目錄保存紀錄，預設最多 ${privacyPolicy.traceSessionCap} 段，從第一筆寫入起算。公開入口每個來源網段每 24 小時最多開啟一段紀錄。額度使用網段代碼，與紀錄分開保存。你可在對話有效時按「撤回並刪除紀錄」。`,
@@ -361,7 +361,7 @@ const en: PrivacyCopy = {
       id: "test-records",
       heading: "Optional search test records",
       description:
-        "When test recording is available, your choice in Help improve search applies to the next new search. The record saves your questions verbatim, including any addresses or credentials you type. Do not enter passwords or other secrets. " +
+        "When test recording is available, your choice in Help improve search applies to the next new search. The site normalizes Unicode and whitespace in your questions and saves them without redaction, including any addresses or credentials you type. Do not enter passwords or other secrets. " +
         "It also includes search wording and translations, time and time zone, filters and the executed plan, clarification text, search messages and outcomes, candidate and returned datasets, card titles, formats and date coverage, rankings and scores, processing stages and timings, source versions, and replay hashes. " +
         "For overviews, it keeps citations and validation metadata, including which datasets were cited. The site does not separately add the connection IP address, cookies, access tokens or hidden model reasoning to the test record.",
       storage: `The server keeps records in a private directory, with room for up to ${privacyPolicy.traceSessionCap} sessions by default. Retention starts at the first write. The public entrance allows one recorded session per source network every 24 hours. It keeps the coded network allowance separately from the record. While your session is active, select Stop sharing and delete this record.`,

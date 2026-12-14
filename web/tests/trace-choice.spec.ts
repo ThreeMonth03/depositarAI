@@ -268,7 +268,7 @@ test("notice precedes the default-off choice and an ordinary session cannot opt 
   );
   await expect(panel.locator("p").first()).toContainText("不勾選也能照常搜尋");
   await expect(panel).toContainText("最多保留 3 天");
-  await expect(panel).toContainText("逐字保存提問");
+  await expect(panel).toContainText("正規化 Unicode 與空白");
   await expect(panel).toContainText("你輸入的任何地址或認證資料");
   await expect(panel).toContainText("內容仍可能讓人認出你");
   await expect(panel).toContainText("搜尋到期或重新整理後");

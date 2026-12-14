@@ -160,7 +160,10 @@ for (const [device, viewport] of Object.entries(sizes)) {
 for (const locale of ["en", "zh-TW"] as const) {
   const en = locale === "en";
   const disclosure = {
-    question: en ? "saves your questions verbatim" : "逐字保存提問",
+    normalization: en
+      ? "normalizes Unicode and whitespace"
+      : "正規化 Unicode 與空白",
+    redaction: en ? "without redaction" : "不會遮蔽內容",
     examples: en
       ? "addresses or credentials you type"
       : "你輸入的任何地址或認證資料",
@@ -170,7 +173,7 @@ for (const locale of ["en", "zh-TW"] as const) {
     overview: en ? "citations and validation metadata" : "引用資料與驗證資訊",
   };
 
-  test(`both ${locale} disclosures describe verbatim questions and overview metadata`, async ({
+  test(`both ${locale} disclosures describe normalized, unredacted questions and overview metadata`, async ({
     page,
   }) => {
     const policy = {
