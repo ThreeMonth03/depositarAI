@@ -51,8 +51,8 @@ ENVIRONMENT_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}\Z")
 COMMAND_TIMEOUT_SECONDS = 15
 TOTAL_BUDGET_SECONDS = 180
 PYTHON_BASE = (
-    "python:3.13.7-slim-bookworm@sha256:"
-    "adafcc17694d715c905b4c7bebd96907a1fd5cf183395f0ebc4d3428bd22d92d"
+    "python:3.13.18-slim-bookworm@sha256:"
+    "f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3"
 )
 NODE_BASE = (
     "node:24.14.0-bookworm-slim@sha256:"
@@ -124,9 +124,10 @@ API = (
     )
     | _paths(
         "search/api/conversation/",
-        "__init__.py app.py calendar.py catalog_answers.py contract.py "
-        "cues.py decisions.py engine.py notices.py overview.py periods.py "
-        "places.py time.py translation.py worker.py",
+        "__init__.py app.py calendar.py catalog_answers.py condition_state.py "
+        "contract.py cues.py decision_evidence.py decisions.py engine.py "
+        "notices.py overview.py periods.py places.py time.py translation.py "
+        "worker.py",
     )
     | _paths(
         "search/api/retrieval/",
@@ -206,8 +207,8 @@ API_PATTERNS = (
 RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
-        "dockerfile_sha256": "e753244611760214311e9d2dc78f45aaff"
-        "e28169ba48dfe31415697a96cafeb4",
+        "dockerfile_sha256": "cfa1b6e775f6d06d16875f01a47cd884ed"
+        "78db6405f5f52fc687b093e4fd341e",
         "dockerignore_sha256": "9a1c74e0dae4b275303fff7d89f4358f97"
         "7832c36df60b72bb5b6ff2bc84ac7c",
         "bases": (PYTHON_BASE,),
@@ -231,8 +232,8 @@ RECIPES = {
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
-        "dockerfile_sha256": "fa78b5df4c3e1316e504b6a33a2c37bd"
-        "38ea6bf49f2e1d26c8f63616ae2c995a",
+        "dockerfile_sha256": "34fb3c319f096300ece2a2eb10ce7e9f"
+        "b916e1832905735a9da7e315c8c1326b",
         "dockerignore_sha256": "7e00e8aa95c2cd958f4b17b2c91daa37"
         "9b0fddaae43cc58fe22eb3d045b8cdf5",
         "bases": (PYTHON_BASE,),
