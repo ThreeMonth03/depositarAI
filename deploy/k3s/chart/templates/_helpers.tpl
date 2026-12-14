@@ -8,6 +8,9 @@
 {{- if not (kindIs "bool" .Values.route.enabled) -}}
 {{- fail "route.enabled must be a boolean" -}}
 {{- end -}}
+{{- if or (not (kindIs "bool" .Values.indexOnly)) (and .Values.indexOnly (or (not .Values.cpuOnly) .Values.route.enabled)) -}}
+{{- fail "indexOnly requires the CPU rehearsal with its route disabled" -}}
+{{- end -}}
 {{- range $key, $value := .Values.identity -}}
   {{- if has $key (list "uid" "gid") -}}
     {{- if or (not (regexMatch "^[1-9][0-9]{0,9}$" (toString $value))) (gt (int64 $value) 2147483647) -}}
@@ -33,10 +36,10 @@ exec:
 httpGet:
   path: {{ $c.http }}
   port: {{ $c.port }}
-  {{- if eq $c.http "/_edge_healthz" }}
+  {{- with $c.probeHost }}
   httpHeaders:
     - name: Host
-      value: depositarai.test
+      value: {{ . | quote }}
   {{- end }}
 {{- end }}
 periodSeconds: 10

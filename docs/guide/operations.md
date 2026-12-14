@@ -43,8 +43,9 @@ vector build 與 refresh 的 Kubernetes 執行流程屬於後續驗收。
   選定同一個執行 UID 與 GID，確認備妥的狀態與快取可由該身分存取。
   用 `deploy/k3s/chart/workloads.yaml` 核對檔名、物件種類與唯讀掛載。
 - 以 `search.operations.deployment.k3s_assets.render` 讀取驗證過的獨立 native
-  entry profile。`public_origin` 固定使用 `https://depositarai.test`，須啟用
-  Anubis 並設定 `native_gateway_subnet`、`trusted_proxy_cidrs`，省略
+  entry profile。`public_origin` 使用 `https://depositarai.test`，CPU 演練使用
+  `https://depositarai.test:30443`。須啟用 Anubis 並設定
+  `native_gateway_subnet`、`trusted_proxy_cidrs`，省略
   `edge_tls_subnet`。帶入叢集 IPv4 DNS Service 位址及內部 CIDR。該函式產出
   entry、gateway、sessions 三組 ConfigMap 的 data，沿用現有入口的
   mTLS、挑戰、額度與退款設定。入口 profile 的 trusted proxy 範圍需對應
@@ -68,6 +69,8 @@ helm template shadow deploy/k3s/chart --namespace depositarai-shadow \
   --kube-version 1.36.0 --values tests/unit/deployment/k3s/values.yaml \
   --set route.enabled=false
 ```
+
+<a id="k3s-preflight"></a>
 
 ### 在複製或停機前執行預檢
 
@@ -133,192 +136,350 @@ python3 -m search.operations.deployment.k3s_preflight \
 
 ### k3s 第二階段並行驗收
 
-維護窗口自 **2026-12-15 04:30 UTC** 開始，由協調者確認可執行；避開每日
-**20:05–20:45 UTC** 更新窗口。使用已審查的來源與私人操作紀錄。既有 Docker
-服務保有辦公室入口、GPU 與 catalog writer。每一步完成檢查後才繼續。任一步失敗，
-先撤回該步，再按反序撤回需要撤回的先前步驟。
+維護窗口自 **2026-12-15 04:30 UTC** 開始，由協調者確認可執行。每日
+**20:05–20:45 UTC** 為現役更新窗口。Docker 在演練期間服務辦公室入口並獨占
+GPU 和 catalog writer。使用已審查的來源，將 inventory、憑證和結果留在私人紀錄。
 
-1. **記錄現役基線與可用資源。** 由主機管理者確認 k3s 及容器的有效 CPU affinity
-   為 16–31，並記錄現役 embedding 的延遲、失敗率、CPU 和 I/O 壓力。保留兩個
-   現役健康探測及 release、catalog、推論／GPU ownership 的 `status` 私有紀錄。
-   確認節點 Ready、Traefik 的 TLS Service port 使用既有 NodePort 30443，
-   只有核可測試端可以連線。此步為唯讀，失敗時停止。
+在 Bash 操作 shell 定義以下函式。每一項叢集、儲存、存取規則和 GPU 變更
+（含回復、server dry-run 和管理 API 寫入）前都要重查窗口。手動操作也先執行
+`phase2_window`。預留操作及回復時間，Helm 預留 15 分鐘。窗口關閉後停止變更，
+等下一個可執行時段。以下命令中止時，先釐清當前狀態再依各步驟回復。
 
-   ```sh
-   test "$(date -u +%s)" -ge "$(date -u -d '2026-12-15 04:30 UTC' +%s)" || exit 1
-   export KUBECONFIG="$HOME/.kube/config"
-   kubectl get nodes
-   kubectl get runtimeclass nvidia -o jsonpath='{.handler}{"\n"}'
-   kubectl -n kube-system get svc traefik
-   taskset -pc "$(systemctl show --property=MainPID --value k3s)"
-   python3 "$LIVE_SOURCE/scripts/depositarai.py" --config "$LIVE_CONFIG" status
+```bash
+set -euo pipefail
+export KUBECONFIG="$HOME/.kube/config"
+umask 077
+phase2_window() {
+  local now opens clock
+  now=$(date -u +%s) || return 1
+  opens=$(date -ud '2026-12-15 04:30 UTC' +%s) || return 1
+  (( now >= opens )) || return 1
+  clock=$(date -ud "@$now" +%H%M) || return 1
+  [[ $clock < 2005 || $clock > 2045 ]] || return 1
+  clock=$(date -ud "@$((now + ${1:-0}))" +%H%M) || return 1
+  [[ $clock < 2005 || $clock > 2045 ]]
+}
+mutate() {
+  phase2_window "${PHASE2_MUTATION_SECONDS:-0}" || return 1
+  "$@"
+}
+```
+
+#### 各步驟的資源與停止條件
+
+步驟 1 前記錄現役的固定基線。每一步開始前、操作中和結束後，比對兩個
+現役健康探測、release/catalog/GPU `status`、相同現役 embedding 探測的
+最近五分鐘 p95 和失敗率、宿主 `/proc/pressure/cpu` 的 `some avg60`。
+以 `python3 "$LIVE_SOURCE/scripts/depositarai.py" --config "$LIVE_CONFIG" status`
+取回現役身分及 ownership 證據。
+使用相同探測流量和樣本規則，每窗至少 20 筆 embedding 請求，失敗及逾時都
+納入分母。觀測不足、健康探測失敗、現役身分改變、延遲超過基線 125% 或
+增加超過 250 ms、失敗率達 1% 或高出基線 1 個百分點、CPU 壓力達 5% 或
+高出基線 2 個百分點時停止。達到任一條件就取消後續步驟，從最近變更開始
+按反序回復，再用相同探測確認現役恢復到門檻內。
+
+影子 requests/limits 各 1.85 核，metrics 穩態 requests 0.20 核、limits
+2 核（每 Pod init 與應用取較大值）。合計新增 2.05 核 requests、3.85 核
+limits，GPU 外掛保持零 Pod。**現有 k3s 服務、影子及 metrics 合計最多 3
+核 requests，總 CPU 硬上限為 16 核（CPU 16–31），實際用量停止線為 6
+核。** 已有系統 Pod 可能沒有容器 CPU limit，因此逐步加總全叢集非終止 Pod
+requests（含 init、overhead），以實測的 CPU 遮罩核對合計硬上限。
+逐一核對 k3s、containerd、shim 和所有執行中的系統／影子／metrics
+容器 host PID 的有效 CPU affinity 都在 16–31。可用
+`systemctl show --property=MainPID --value k3s` 和 `k3s crictl inspect`
+取得 PID，使用 `taskset -apc "$PID"` 檢查全部 threads。以各互不重複
+cgroup 的 CPU time 增量計入現有工作與 k3s 宿主行程，60 秒平均達 6 核、
+超出 requests 預算或有未確認的 CPU 遮罩時停止。CPU placement 只限制
+可執行範圍，現役探測仍須每步通過。
+
+1. **先裝叢集 GPU admission gate。** 預檢所有 namespace 的待排程與現存 Pod，
+   無 NVIDIA runtime、privileged、宿主裝置或 hostPath Pod 才繼續。確認只有
+   一個已註冊且 Ready 的節點，無交接 label，GPU capacity 和 allocatable
+   為空或零。政策只審核新的 admission，現存 Pod 必須另行盤點。第一個叢集變更為以下政策及
+   binding，並等待政策 status 回報無 CEL type-check warnings。server dry-run
+   要確認正常 Pod 可通過，且三個探測均被此政策拒絕。其他拒絕原因也應停止。
+
+   ```bash
+   test "$(kubectl get nodes -o json | jq -er '.items | length')" -eq 1
+   mutate kubectl apply -f deploy/k3s/gpu/admission.yaml
+   kubectl get validatingadmissionpolicy depositarai-gpu-handoff -o yaml
+   kubectl get validatingadmissionpolicybinding depositarai-gpu-handoff
+   mutate kubectl -n default run phase2-admission-probe --image=registry.k8s.io/pause:3.10 \
+     --restart=Never --dry-run=server -o name
+   for spec in \
+     '{"runtimeClassName":"nvidia"}' \
+     '{"containers":[{"name":"probe","image":"registry.k8s.io/pause:3.10","securityContext":{"privileged":true}}]}' \
+     '{"volumes":[{"name":"devices","hostPath":{"path":"/dev"}}]}'
+   do
+     if refusal=$(mutate kubectl -n default run phase2-admission-probe \
+       --image=registry.k8s.io/pause:3.10 --restart=Never --dry-run=server \
+       --overrides="{\"spec\":$spec}" 2>&1)
+     then
+       exit 1
+     fi
+     printf '%s\n' "$refusal" | grep -F 'ValidatingAdmissionPolicy' |
+       grep -F 'depositarai-gpu-handoff' |
+       grep -Fq 'GPU and host access require the plugin namespace and the approved handoff node.'
+   done
    ```
 
-2. **安裝受節點 label 保護的 GPU 外掛。** 確認標記清單為空，並核對所有節點
-   的 `nvidia.com/gpu` capacity 與 allocatable 均為空或零。建立專用
-   RuntimeClass 與 DaemonSet。DaemonSet 的 desired、current 和 ready
-   應全為零，外掛 Pod 清單為空。重新檢查 GPU 資源與現役 `status`。
-   要撤回時刪除這兩份 manifests，保留 k3s 內建的 RuntimeClasses。
+   若此步無法驗證，停止。這是 Docker 獨占 GPU 的防線，後續回復時保留。
+   經協調者批准撤回時，先確認第 2 步已撤回，再以 `mutate kubectl delete`
+   依序移除本次建立的 binding 與 policy。
 
-   ```sh
-   gated_nodes=$(kubectl get nodes -l depositarai-gpu-handoff -o name) || exit 1
-   test -z "$gated_nodes" || exit 1
+2. **安裝休眠 GPU 外掛。** 建立專用 namespace，限制該 namespace 的 Pod、
+   workload、ConfigMap 和 ServiceAccount 寫入權限給叢集管理者。Pod binding
+   權限只交給預設 scheduler，節點標記與 RuntimeClass 也由叢集管理者控制。
+   核對節點沒有交接 label，GPU capacity／allocatable 仍空或零，再裝外掛。
+   此窗口不建立交接 ConfigMap，不標記 GPU 節點。DaemonSet 的 desired、
+   current、ready 應全為零，Pod 清單應為空。撤回時用 `mutate kubectl delete`
+   移除此步的 DaemonSet、RuntimeClass 和空 namespace。
+
+   ```bash
+   gated_nodes=$(kubectl get nodes -l depositarai-gpu-handoff -o name)
+   test -z "$gated_nodes"
+   mutate kubectl create namespace depositarai-gpu-plugin
+   mutate kubectl apply -f deploy/k3s/gpu/runtime-class.yaml -f deploy/k3s/gpu/device-plugin.yaml
+   kubectl -n depositarai-gpu-plugin get daemonset,pods
    kubectl get nodes -o 'custom-columns=CAPACITY:.status.capacity.nvidia\.com/gpu,ALLOCATABLE:.status.allocatable.nvidia\.com/gpu'
-   kubectl apply -f deploy/k3s/gpu/runtime-class.yaml -f deploy/k3s/gpu/device-plugin.yaml
-   kubectl -n kube-system get daemonset depositarai-nvidia-device-plugin
-   kubectl -n kube-system get pods -l app.kubernetes.io/name=depositarai-nvidia-device-plugin
-   kubectl get nodes -o 'custom-columns=CAPACITY:.status.capacity.nvidia\.com/gpu,ALLOCATABLE:.status.allocatable.nvidia\.com/gpu'
    ```
 
-3. **準備隔離資料及映像。** 在 `depositarai-shadow` 預備獨立的本地 PVC、
-   ConfigMaps 和 Secrets。使用[Helm 與隔離資源](#k3s-helm-inputs)所述的
-   輸入格式，將查詢 embedding 模型與 catalog bundle 從已驗證的封存副本還原，
-   以唯讀 PVC 掛載。預綁 `data-index-opensearch-search-0` 至已還原的獨立
-   OpenSearch 資料，PV 採 `Retain`。OpenSearch 自己的資料目錄需要可寫以維護
-   引擎狀態，還原後須封鎖已封存的實體 catalog index 寫入。只在影子環境配置
-   查詢帳號及唯讀角色，並獨立配置 session、quota、挑戰、TLS 和資格清單。
-   映像管理者按 digest 將已核可映像載入 k3s。影子 values 和 Kubernetes
-   物件留在 Git 之外。連同 GPU、Docker 掛載、Pod 與 PVC 盤點資源，解析實際
-   掛載來源並確認空間、inode、配額與備份復原。既有 GPU 切換預檢要求完整的
-   四張以上 GPU 範圍，影子階段逐項核對只使用自己的 PVC、GPU 可分配數量
-   為零以及 Docker 獨占 GPU。
+3. **先渲染並核對實體儲存。** 以 [Helm 與隔離資源](#k3s-helm-inputs)
+   的輸入格式準備只供演練使用的 values、PVC/PV、Secrets 和 ConfigMaps。
+   使用 `https://depositarai.test:30443` 的 private native profile 產出
+   entry、gateway 和 sessions 設定。先渲染以下兩個階段，保留私人 manifests
+   供核對，並確認全程都無 Ingress、模型或 refresh workload。
 
-   ```sh
-   kubectl create namespace depositarai-shadow
-   kubectl -n depositarai-shadow apply -f "$SHADOW_OBJECTS"
-   kubectl label node "$SHADOW_NODE" "depositarai-data=$SHADOW_DATA_LABEL"
-   kubectl -n depositarai-shadow get pvc
-   helm lint --strict deploy/k3s/chart --namespace depositarai-shadow \
-     --kube-version 1.36.0 -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml
-   helm template shadow deploy/k3s/chart --namespace depositarai-shadow \
-     --kube-version 1.36.0 -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml
+   ```bash
+   shadow() {
+     helm "$@" deploy/k3s/chart --namespace depositarai-shadow \
+       --kube-version 1.36.0 -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml
+   }
+   shadow template shadow --set indexOnly=true > "$PRIVATE_INDEX_RENDER"
+   shadow template shadow > "$PRIVATE_CLIENT_RENDER"
    ```
 
-   確認所有綁定的實體儲存都是影子專用、秘密皆為影子身分、沒有 GPU Pod 和
-   排程。若未啟動 Helm，撤回時還原此前的 `depositarai-data` label，移除本次
-   建立的非儲存輸入，保留已驗證的 PVC 與復原證據。撤回先前的 GPU 步驟時依第 2 步。
+   依渲染結果列出全部 claims（含 StatefulSet 的 `data-<名稱>-<工作負載>-0`
+   和唯讀字典 claim）。在任何 apply 或節點標記前，從待套用的 PVC volumeName、
+   PV claimRef、node affinity 和實際掛載路徑逐一對照。PV 都需預綁到同一核可
+   本地節點並使用 `Retain`。用 `realpath`、`findmnt -T` 和 `stat` 記錄
+   device、filesystem root 和 inode，將 bind mount 或同一底層檔案系統的別名
+   解析為相同的實體來源，再確認無重用、相交、動態 fallback、空間／inode
+   或有效配額不足。用已驗證的封存副本還原 index 和字典。確認渲染所需映像
+   已依 digest 在本機 registry 或匯入媒體備妥，私有設定也需通過審查。
 
-4. **啟動無路由的 CPU 影子。** 用私有 values 填妥 `prepared`、digest 與引用欄位，
-   以 CPU overlay 作為最後一份 values。影子 CPU requests 和 limits 各合計
-   2.85 核，查詢 embedding 上限為 750m。沒有建索 embedding sidecar、GPU 推論
-   Pod 或 refresh Job。先等所有 Pod Ready，再核對容器 affinity、資料綁定、
-   選定實體索引的 `index.blocks.write=true` 和查詢角色。可進行搜尋與介面
-   驗收，模型生成與 rerank 需在後續驗收。若現役探測或資源基線惡化，
-   立即卸載影子 Helm release 並確認 claims 保留。
+   執行 CPU 專用儲存 gate。沿用[預檢的盤點格式](#k3s-preflight)與
+   私人輸入檔權限，只提供 `version`、`roots`、`inventory`。roots 包含
+   所有上一段確認的隔離實體來源，inventory 涵蓋既有 Kubernetes、Docker 和
+   宿主 workload 的所有掛載（含唯讀）。各 workload 的 `gpu_uuids` 可填
+   空陣列。沒有 GPU UUID 或 model-cache 欄位的輸入也可執行；拒絕或盤點不全
+   時停止。該檢查比較掛載歸屬，PV 容量、配額及節點身分由儲存管理者前置核對。
+   通過後才建立專用 namespace、預綁儲存與私有設定，並標記資料節點。
+   依管理者流程匯入映像，匯入前也先跑 `phase2_window`。所有 claims 必須與
+   預先核對的 PV 綁定，其他新增或不明的綁定一律停止。
 
-   ```sh
-   helm upgrade --install shadow deploy/k3s/chart --namespace depositarai-shadow \
-     -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
+   ```bash
+   python3 -m search.operations.deployment.k3s_preflight --cpu-storage \
+     "$SHADOW_STORAGE_EVIDENCE" --private-refusal "$SHADOW_STORAGE_REFUSAL"
+   mutate kubectl create namespace depositarai-shadow
+   mutate kubectl -n depositarai-shadow apply -f "$SHADOW_OBJECTS"
+   kubectl -n depositarai-shadow get pvc -o wide
+   mutate kubectl label node "$SHADOW_NODE" "depositarai-data=$SHADOW_DATA_LABEL"
+   ```
+
+   撤回時還原此步變更前的資料節點 label，移除本次非儲存輸入並保留已核對的
+   PVC、PV 與復原證據。
+
+4. **只啟動索引，通過唯讀驗收後再啟動 UI。** 以同一 Helm release 先啟動
+   OpenSearch，確認 Pod 的 data 和 dictionary volume 仍綁定正確的實體來源。
+   使用授權的本機 port-forward 和私有 CA 連線，核對實體 index 名稱、文件
+   清單和封存相符。若 write block 尚未設定，先驗證隔離身分，再用
+   `mutate curl` 對該副本執行 `PUT /<index>/_block/write`。重讀
+   `GET /<index>/_settings?flat_settings=true`，要求 `index.blocks.write=true`。
+   核對查詢使用者、角色與 mapping。角色只能對這個實體 index 執行
+   `indices:data/read/search*`，且無 cluster/tenant 權限或其他角色。
+   關閉索引 slow log 與原始 request audit。任何確認失敗都留在索引階段並回復。
+
+   ```bash
+   PHASE2_MUTATION_SECONDS=900 mutate helm upgrade --install shadow deploy/k3s/chart \
+     --namespace depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
+     --set indexOnly=true --wait --timeout 5m --atomic
+   kubectl -n depositarai-shadow get pods,pvc,ingress
+   kubectl -n depositarai-shadow port-forward svc/opensearch-search :9200
+   ```
+
+   在已定義窗口函式的另一個操作 shell 使用查詢憑證執行 `POST /<index>/_search`。把查詢
+   存在私人檔案，指定封存中已知文件的 ID，使用 `size: 1`、
+   `_source: false` 和 `ids` 查詢。URL 必須經 loopback port-forward
+   連到剛驗證的副本，使用 `--connect-to` 保留憑證中的服務 DNS 名稱。
+   read-only curl config 只提供 TLS 和查詢認證。用 jq 驗證真的命中預期文件、
+   實體 index 正確、無逾時或 shard 失敗。空結果、只回健康碼或只回文件計數
+   都不能開路由。
+
+   ```bash
+   curl --fail --silent --show-error --config "$SHADOW_QUERY_CURL_CONFIG" \
+     --header 'Content-Type: application/json' --data-binary @"$SHADOW_KNOWN_QUERY" \
+     "$SHADOW_INDEX_SEARCH_URL" |
+     jq -e --arg index "$SHADOW_INDEX" --arg id "$SHADOW_EXPECTED_ID" \
+       '.timed_out == false and ._shards.failed == 0 and
+        any(.hits.hits[]; ._index == $index and ._id == $id)' >/dev/null
+   PHASE2_MUTATION_SECONDS=900 mutate helm upgrade shadow deploy/k3s/chart \
+     --namespace depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
      --wait --timeout 5m --atomic
-   kubectl -n depositarai-shadow get deployments,statefulsets,services,ingress,cronjobs
-   kubectl -n depositarai-shadow top pods --containers
-   kubectl -n depositarai-shadow exec deploy/conversation-api -- \
-     python3 -c 'import os; assert os.sched_getaffinity(0) == set(range(16, 32))'
+   kubectl -n depositarai-shadow get pods,services,ingress,cronjobs
    ```
 
-   由管理者從私有管理連線讀取影子實體索引的
-   `GET /<index>/_settings?flat_settings=true`，確認 write block，並比對
-   角色與 mapping。應用的帳號只具該實體索引的 `indices:data/read/search*`
-   權限。用此帳號查詢影子索引並比對文件總數、bundle、manifest 和 embedding
-   digest。若需先啟用 write block，管理者在隔離副本上用
-   `PUT /<index>/_block/write`，再重讀設定及權限。
+   核對 UI、session 和入口 Pods Ready，OpenSearch 仍為同一索引與 write block，
+   全部 Pod 的 CPU placement 與預算通過，模型、conversation API、外網 egress
+   和 Ingress 都不存在。Anubis 使用高於 ERROR 的 slog 門檻，BFF 停用品質
+   事件。以合成請求核對 proxy 與 Anubis 日誌僅有安全欄位或沒有請求紀錄，
+   並確認 Traefik 未開啟原始 access log。撤回時停止 port-forward，
+   `PHASE2_MUTATION_SECONDS=900 mutate helm uninstall shadow --namespace depositarai-shadow --wait --timeout 5m`，
+   核對 Pod 離開且 claims 仍保留。
 
-5. **開啟隔離的 NodePort 路由。** 先確認 TLS Secret、核可測試端連線限制，
-   以及 Traefik 到 public-edge 的 NetworkPolicy；測試使用私有 URL 及 CA。
-   只開啟既有 Traefik 的 TLS NodePort。由核可測試端驗證 HTTPS、挑戰與一筆
-   合成搜尋，並從未核可網路驗證入口不可達。重新檢查兩個現役探測與 embedding
-   基線。要關閉影子路由，將同一 Helm 指令的 `route.enabled` 設為 `false`，
-   驗證 Ingress 消失、影子 URL 停止服務。要停止影子 Pod，執行
-   `helm uninstall shadow --namespace depositarai-shadow`。
+5. **雙來源驗證後才掛 NodePort 路由。** 先確認私有 TLS Secret、Traefik 到
+   public-edge 的 NetworkPolicy 及第 4 步命中證據。網路管理者在可涵蓋 NodePort
+   所有節點位址、介面及 IPv4/IPv6 路徑的既有存取管控處，核對 TCP 30443
+   只允許核可來源。如需暫時加規則，先以 `phase2_window` 檢查並記下規則
+   ID、規則前狀態、同一管理介面的移除命令和失效時間。只變更 TCP 30443 的
+   流量規則。使用既有網路控制，全程不重新載入 firewalld。
 
-   ```sh
-   helm upgrade shadow deploy/k3s/chart --namespace depositarai-shadow \
-     -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
+   Ingress 尚未佈署時，從核可端對 30443 執行
+   `nc -z -w 3 "$SHADOW_NODE_ADDRESS" 30443`，預期 TCP 連線成功；
+   從未核可網路對相同可達的位址與埠執行同一測試，預期連線被拒絕或逾時。
+   由管理者比對實際來源與 ACL 規則命中，排除 DNS、路由或服務故障。
+   覆蓋所有可達位址及 IP family；有任一測試不成立就保留 route disabled。
+   測試結果及第 4 步命中證據通過後才掛路由。
+
+   ```bash
+   PHASE2_MUTATION_SECONDS=900 mutate helm upgrade shadow deploy/k3s/chart \
+     --namespace depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
      --set route.enabled=true --wait --timeout 5m --atomic
    kubectl -n depositarai-shadow get ingress
-   curl --fail --silent --show-error --output /dev/null \
-     --cacert "$SHADOW_CA_FILE" "$SHADOW_HEALTH_URL"
    ```
 
-6. **啟動僅採集指標的監控。** 使用獨立的 `depositarai-metrics` namespace。
-   由儲存管理者提供 `observability-quota` 類別與各自的有效硬上限。
-   Prometheus 最多 4 GiB，保留七天並在 3481 MB 開始依容量淘汰；
-   Grafana 最多 2 GiB。PV 設為 `Retain`，確認檔案系統回報配額。
-   由管理者手動從 mode 0600 的私人密碼檔建立 Secret，密碼及 Secret
-   YAML 留在 Git 之外。此模式採集 Prometheus 與 Grafana 自身的指標。
-   日誌保存期限、Loki、Alloy、產品日誌與地理資料收集留待後續核准。
-   Kubernetes 服務使用 ClusterIP，Grafana 透過授權的 port-forward 存取。
+   從核可端用私有 CA 驗證 TLS 及 browser challenge，確認 UI 主畫面、
+   JS/CSS 載入且沒有 challenge 或 maintenance 頁遮住 UI。瀏覽器只載入畫面，
+   不送搜尋或摘要操作。重做未核可端 TCP 測試和現役探測。撤回時，以
+   `mutate` 重新執行此 Helm 命令並使用 `--set route.enabled=false`，
+   核對 Ingress 和影子 URL 已失效。若有暫時 ACL，先用 `phase2_window`
+   確認窗口，再用記下的 ID 只移除本次規則，測回原先的 TCP 行為。
+   若管理者無法有效隔離 30443，路由演練延後。
 
-   ```sh
+6. **儲存與映像先通過，再安裝 metrics。** 先離線渲染，確認只有 Prometheus、
+   Grafana、自我採集配置和 ClusterIP 服務。儲存管理者先建立專用 namespace，
+   提供 `observability-quota` 類別並靜態預綁 `data-phase2-obs-metrics-0`
+   （4 GiB）與 `data-phase2-obs-grafana-0`（2 GiB）。任何資源變更前檢查
+   窗口。確認兩個 PVC Bound，各 PV 的 claimRef、node affinity、實體掛載
+   和 `persistentVolumeReclaimPolicy: Retain`，以及 StorageClass 的
+   `Retain`。既有 `local-path` 的 Delete 規則不能作為替代。
+   掛載必須獨立，且具有所需可用 bytes、inode 和硬上限。用容器相同的
+   `disk.py` 在 backing mount 量測檔案系統容量，PVC 規格中的容量不能
+   取代此檢查。用渲染中的 Prometheus、Grafana 與 Python 三個完整映像
+   引用執行 `k3s crictl inspecti` 確認在目標節點可依 digest 解析。
+   用現有管理權限執行唯讀檢查。所有前置條件通過後，才從 mode 0600 的
+   私人檔建立手動 Secret 並安裝。若儲存管理者尚未備妥 retained volumes，
+   本步延後。
+
+   ```bash
+   helm template phase2 deploy/charts/observability \
+     --namespace depositarai-metrics -f deploy/k3s/values-metrics.yaml > "$PRIVATE_METRICS_RENDER"
    kubectl get storageclass observability-quota
-   kubectl create namespace depositarai-metrics
-   kubectl -n depositarai-metrics create secret generic depositarai-metrics-grafana \
+   kubectl -n depositarai-metrics get pvc -o wide
+   kubectl get pv "$PROMETHEUS_PV" "$GRAFANA_PV" -o yaml
+   python3 -B deploy/charts/observability/files/disk.py init "$PROMETHEUS_VOLUME_ROOT" 4
+   python3 -B deploy/charts/observability/files/disk.py init "$GRAFANA_VOLUME_ROOT" 2
+   grep -E '^[[:space:]]*image:' "$PRIVATE_METRICS_RENDER" |
+     awk -F '"' '{print $2}' | sort -u > "$PRIVATE_METRICS_IMAGES"
+   test "$(wc -l < "$PRIVATE_METRICS_IMAGES")" -eq 3
+   while IFS= read -r image; do
+     k3s crictl inspecti "$image" >/dev/null
+   done < "$PRIVATE_METRICS_IMAGES"
+   mutate kubectl -n depositarai-metrics create secret generic depositarai-metrics-grafana \
      --from-file=admin-password="$GRAFANA_PASSWORD_FILE"
-   helm upgrade --install phase2 deploy/charts/observability \
+   PHASE2_MUTATION_SECONDS=900 mutate helm upgrade --install phase2 deploy/charts/observability \
      --namespace depositarai-metrics -f deploy/k3s/values-metrics.yaml \
      --wait --timeout 5m --atomic
    kubectl -n depositarai-metrics get pods,pvc,svc,ingress
    kubectl -n depositarai-metrics port-forward svc/phase2-obs-grafana :3000
    ```
 
-   登入 Grafana，執行 `up`，確認 Prometheus 與 Grafana targets 均為 1。
-   核對 Pod 與 PVC 只有這兩項元件，並重跑現役探測。撤回時停止 port-forward，
-   執行 `helm uninstall phase2 --namespace depositarai-metrics`，再按現場
-   權限撤回本次建立的 Secret。保留 PVC，連同人工配額配置一併登記。
+   登入 Grafana 執行 `up`，確認 Prometheus、Grafana targets 均為 1，
+   並重跑現役探測與 CPU 核對。Prometheus 保留七天並於 3481 MB 開始依容量
+   淘汰。撤回或部分安裝失敗時，停止 port-forward，先用 `helm status`
+   查 release。若仍存在，用
+   `PHASE2_MUTATION_SECONDS=900 mutate helm uninstall phase2 --namespace depositarai-metrics --wait --timeout 5m`。
+   確認本次的 Pods 全離開、服務與 ConfigMaps 均撤回，即使 `--atomic`
+   已撤回 release 也要查殘留。依私人渲染清單移除本次殘留的非儲存物件與
+   手動 Secret（`mutate kubectl -n depositarai-metrics delete secret depositarai-metrics-grafana`）。
+   保留 namespace、PVC、PV 和配置紀錄，供儲存管理者處理。
 
-#### GPU 交接與歸還
+#### 延後項目
 
-`client_lease.py` 與推論 runtime 檢查鎖定已封存的 Docker container、裝置
-請求、模型掛載與 network peers。將額外 client 掛入受保護的 Docker network、
-共用受保護的模型實體掛載，或改變上述證據，都會使相應檢查拒絕。
-[共用後端契約](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SHARED_BACKEND.md)及
-[模型與復原](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md)說明原有身分與復原邊界。
+完整搜尋、語義比較與 GPU 交接待跨 runtime ownership、模型身份及 Docker
+復原演練通過後再另開窗口。第二階段只驗收 UI、私有索引查詢與測試路由。
+Loki、Alloy 與其他日誌收集待個資保留規則核准。辦公室入口切換與 catalog
+writer 交接分別依 #710 後續階段執行。
 
-k3s 偵測 NVIDIA handler 只會配置其 containerd。RuntimeClass 本身不分配
-裝置，也不會更改 Docker/Compose 證據。已啟動的 device plugin 使用 NVML
-盤點並把可見 UUID 註冊給 kubelet，通常不會建立 CUDA compute context。
-它的裝置存取與已廣告 UUID 仍須計入跨 runtime inventory。Docker GPU proof
-以宿主 compute UUID/PID 比對 Docker 的封存容器，k3s CUDA 工作會因外來 PID
-觸發 `gpu_ownership_unknown_compute_pid`。缺少完備 inventory 或相交的
-GPU、掛載來源同樣會使 k3s 預檢拒絕。修改 NVIDIA Toolkit 共用設定可能改變
-Docker 的裝置注入、cgroups 或 runtime 行為。第二階段使用 k3s 偵測的 handler，
-保留 Toolkit、Docker 設定及預設 runtime。
+#### 後續 GPU 交接與歸還
 
-以下交接只用於另獲協調者批准的維護窗口。先核對 k3s 的容器執行設定已載入
-NVIDIA handler，再完成可接受 k3s 持有者的跨 runtime 驗證與 Docker 復原演練。每次僅交接一個完整 UUID。先由 Docker 操作者解除該 GPU
-的容器裝置配置及其 compute 持有，清點另外兩種 runtime 的使用與模型掛載，
-保留私有證據。以叢集管理權限管控 GPU workload 的建立，盤點目前及待排程的所有
-namespace，暫停 GPU 消費者。建立必要的 ConfigMap，最後才以 label 開啟外掛。
+[共用後端契約](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SHARED_BACKEND.md)
+與[模型與復原](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md)
+說明 Docker lease、封存裝置與掛載的限制。k3s 偵測 NVIDIA handler 只配置其
+containerd，RuntimeClass 本身不分配裝置。外掛使用 NVML，裝置可能已開啟但沒有
+CUDA compute PID。Docker `status` 用宿主 compute UUID/PID 比對封存容器，故
+k3s CUDA 工作會觸發 `gpu_ownership_unknown_compute_pid`；它無法證明 NVML
+持有者已離開。使用既有 k3s handler，保留共享 NVIDIA Toolkit、Docker 與
+containerd 配置。
 
-```sh
-kubectl -n kube-system create configmap depositarai-gpu-handoff --from-literal="uuid=$GPU_UUID"
-kubectl label node "$SHADOW_NODE" depositarai-gpu-handoff=approved
-kubectl -n kube-system rollout status daemonset/depositarai-nvidia-device-plugin --timeout=90s
-kubectl -n kube-system exec daemonset/depositarai-nvidia-device-plugin -- \
+另獲協調者批准和證明跨 runtime ownership 後，Docker 操作者透過已核准
+的封存釋出流程解除**一張**完整 GPU 的裝置配置。對照受保護的 Docker
+釋出紀錄和 k3s 要接收的 UUID，盤點所有 Docker daemon、宿主與 Kubernetes
+裝置持有者（含非 compute），並確認 GPU 現在無分配。通過後才允許建立
+ConfigMap 和開 label。以下 `RELEASED_GPU_UUID` 取自核准的釋出紀錄，
+`GPU_UUID` 為候選值，兩者都要等於讀回的完整硬體 UUID。
+
+```bash
+[[ $GPU_UUID =~ ^GPU-[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$ ]]
+test "$GPU_UUID" = "$RELEASED_GPU_UUID"
+host_uuid=$(nvidia-smi --id="$GPU_UUID" --query-gpu=uuid --format=csv,noheader)
+test "$host_uuid" = "$GPU_UUID"
+kubectl -n depositarai-gpu-plugin create configmap depositarai-gpu-handoff \
+  --from-literal="uuid=$GPU_UUID" --dry-run=client -o json |
+  jq '.immutable = true' | mutate kubectl create -f -
+mutate kubectl label node "$SHADOW_NODE" depositarai-gpu-handoff=approved
+kubectl -n depositarai-gpu-plugin rollout status daemonset/depositarai-nvidia-device-plugin --timeout=90s
+kubectl -n depositarai-gpu-plugin exec daemonset/depositarai-nvidia-device-plugin -- \
   nvidia-smi --query-gpu=uuid --format=csv,noheader
-kubectl get node "$SHADOW_NODE" -o 'jsonpath={.status.allocatable.nvidia\.com/gpu}{"\n"}'
 ```
 
-外掛在註冊前驗證 NVML 看見的 UUID 完全等於交接值。管理者仍須比對實際
-container 可見的 UUID、node capacity 和 allocatable 均為 1，以及 kubelet
-對核可測試 Pod 分配的裝置 ID 與交接相符。測試 Pod 請求一個
-`nvidia.com/gpu`，使用 `depositarai-nvidia`，檢查 UUID 後先退出，再開放核准
-的 GPU workload。任何數量、身分或權限檢查失敗，都保持 GPU workloads 停止並撤回。
+外掛註冊前驗證可見 UUID。另核對實際 container 的 UUID 和 node capacity、
+allocatable 都等於一張。只允許專用 namespace 在已標記節點上使用 GPU，
+由管理者核對 kubelet PodResources API 的 `List` 分配 ID，再進行另行核准的
+單 GPU 測試。任何數量、身分或權限檢查失敗，維持 GPU consumers 停止並撤回。
 
-歸還時先停掉且禁止重建 GPU workload，查清所有 namespace 沒有持有或等候該
-裝置的 Pod，也沒有 k3s compute 行程。解除 label，再刪除 ConfigMap。
+歸還時先停止且封鎖所有 GPU workload 的重建，記錄 Pods 已退出，且沒有待排程
+消費者，再解除 label。等外掛 Pod 刪除，且 CRI 也沒有任何外掛容器存活。
+從外掛最後退出時起至少等 **五分鐘**，涵蓋 kubelet device-plugin endpoint
+的 grace period，之後重新查 kubelet PodResources `List`、device-manager
+checkpoint、node capacity 及 allocatable，確認該 UUID 無任何分配且 GPU
+capacity 與 allocatable 為零或已消失。缺少觀測或 grace period 到期後仍
+有 allocation 時停止，保留 Docker GPU 停用狀態。
 
-```sh
-kubectl label node "$SHADOW_NODE" depositarai-gpu-handoff-
-kubectl -n kube-system delete configmap depositarai-gpu-handoff
-kubectl -n kube-system get daemonset depositarai-nvidia-device-plugin
-kubectl get node "$SHADOW_NODE" -o 'jsonpath={.status.allocatable.nvidia\.com/gpu}{"\n"}'
+```bash
+mutate kubectl label node "$SHADOW_NODE" depositarai-gpu-handoff-
+kubectl -n depositarai-gpu-plugin wait --for=delete pod \
+  -l app.kubernetes.io/name=depositarai-nvidia-device-plugin --timeout=120s
+kubectl -n depositarai-gpu-plugin get daemonset,pods
 ```
 
-只有在外掛 Pod 數為零、裝置不再可分配、kubelet 裝置分配已清除，且所有競爭
-持有者已退出時，才由 Docker 操作者恢復原封存配置。若 kubelet 仍公布裝置，
-維持停用並交由叢集管理者處理。最後重新核對 runtime、GPU ownership、模型暖機
-與現役探測。
+由具完整宿主 PID 可見性的主機管理者，以 `nvidia-smi` 比對 UUID 和 device
+minor，核對 CUDA compute PID 與對應字元裝置的開啟檔案（例如用 `lsof` 或
+`fuser`，涵蓋外掛、代理程式及其他裝置持有者）。任一持有者未清除、命令失敗
+或觀測範圍不足都要停止。以上檢查通過後才刪除 ConfigMap（使用
+`mutate kubectl -n depositarai-gpu-plugin delete configmap depositarai-gpu-handoff`）。
+Docker 操作者在恢復配置前執行 `phase2_window` 並重查 allocation 和
+device holders，回復後重新核對 runtime、GPU ownership、模型暖機與現役探測。
 
 <a id="prepare-product-host"></a>
 

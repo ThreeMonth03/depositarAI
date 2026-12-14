@@ -7,7 +7,11 @@
   "conversation-api" (list "scope-model" "answer-model" "reranker"
                            "filtered-embedding" "opensearch-search") }}
 {{- if .Values.cpuOnly }}
-{{- $_ := set $peers "conversation-api" (list "filtered-embedding" "opensearch-search") }}
+{{- $_ := unset $peers "conversation-api" }}
+{{- $_ := set $peers "web" (list "session-redis") }}
+{{- end }}
+{{- if .Values.indexOnly }}
+{{- $peers = dict }}
 {{- end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

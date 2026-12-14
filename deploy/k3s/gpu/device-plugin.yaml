@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   name: depositarai-nvidia-device-plugin
-  namespace: kube-system
+  namespace: depositarai-gpu-plugin
 spec:
   selector:
     matchLabels:

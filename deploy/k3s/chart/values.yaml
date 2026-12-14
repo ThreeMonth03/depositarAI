@@ -1,5 +1,6 @@
 prepared: false
 cpuOnly: false
+indexOnly: false
 placement:
   dataNodeLabel: ""
   gpuNodeLabel: ""

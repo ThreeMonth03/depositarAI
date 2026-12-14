@@ -11,13 +11,15 @@
 {{- $storage := dict "public-edge" "challenge" "opensearch-search" "index"
                       "session-redis" "sessions" "quota-redis" "quota" }}
 {{- if .Values.cpuOnly }}
-{{- range $name := list "scope-model" "answer-model" "reranker" }}
+{{- range $name := list "conversation-api" "filtered-embedding" "scope-model" "answer-model" "reranker" }}
 {{- $_ := unset $groups $name }}
 {{- end }}
 {{- $_ := set $groups "opensearch-search" (list "opensearch-search") }}
 {{- end }}
-{{- $cpuLimits := dict "web" "150m" "conversation-api" "250m"
-  "filtered-embedding" "750m" "opensearch-search" "1"
+{{- if .Values.indexOnly }}
+{{- $groups = pick $groups "opensearch-search" }}
+{{- end }}
+{{- $cpuLimits := dict "web" "150m" "opensearch-search" "1"
   "web-nginx" "100m" "session-redis" "100m" "quota-redis" "100m"
   "public-edge" "100m" "public-entry" "200m" "antibot" "100m" }}
 {{- range $group, $containers := $groups }}
@@ -77,10 +79,18 @@ spec:
         {{- $contract := deepCopy (get $contracts $name) }}
         {{- if $.Values.cpuOnly }}
         {{- $_ := set $contract "cpu" (required "CPU-only container limit required" (get $cpuLimits $name)) }}
-        {{- if eq $name "conversation-api" }}
-        {{- $_ := set $contract.env "SEARCH_API_RERANK_ENABLED" "0" }}
-        {{- else if eq $name "opensearch-search" }}
+        {{- if eq $name "opensearch-search" }}
         {{- $_ := set $contract.env "action.auto_create_index" "false" }}
+        {{- else if eq $name "antibot" }}
+        {{- /* The pinned Anubis uses slog; request records include raw headers. */}}
+        {{- $_ := set $contract.env "SLOG_LEVEL" "ERROR+1" }}
+        {{- else if eq $name "web" }}
+        {{- $_ := set $contract.env "DEPOSITAR_APP_EVENTS" "0" }}
+        {{- $_ := set $contract.env "WEB_NATIVE_PUBLIC_ORIGIN" "https://depositarai.test:30443" }}
+        {{- else if eq $name "public-edge" }}
+        {{- $_ := set $contract "probeHost" "depositarai.test:30443" }}
+        {{- else if eq $name "public-entry" }}
+        {{- $_ := set $contract.env "SHADOW_AUTHORITY" "depositarai.test:30443" }}
         {{- end }}
         {{- end }}
         {{- include "shadow.container" (dict "root" $ "name" $name "contract" $contract) | nindent 8 }}

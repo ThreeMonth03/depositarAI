@@ -234,12 +234,51 @@ class PreflightTests(unittest.TestCase):
             json.loads(output.getvalue())["code"],
         )
 
-    def _run_cli(self):
+    def test_cpu_storage_admits_disjoint_roots_without_gpu_evidence(self):
+        evidence = {
+            key: self.evidence[key]
+            for key in ("version", "roots", "inventory")
+        }
+        evidence["roots"].append(str(self.cache.with_name("index")))
+        evidence["inventory"]["docker"]["workloads"] = [
+            workload("live", mounts=[self.cache.with_name("live")])
+        ]
+        self.evidence_path.write_text(json.dumps(evidence))
+        self.evidence_path.chmod(0o600)
+        output = StringIO()
+        with (
+            patch.object(preflight.time, "time", return_value=NOW),
+            redirect_stdout(output),
+        ):
+            self.assertEqual(0, self._run_cli("--cpu-storage"))
+        self.assertEqual(
+            {"status": "ready", "code": "ok"}, json.loads(output.getvalue())
+        )
+        self.assertFalse(self.refusal_path.exists())
+
+    def test_cpu_storage_rejects_foreign_mounts_and_nested_roots(self):
+        evidence = {
+            key: self.evidence[key]
+            for key in ("version", "roots", "inventory")
+        }
+        evidence["inventory"]["host"]["workloads"] = [
+            workload("foreign", mounts=[self.cache / "active"])
+        ]
+        report, owners = preflight.evaluate_cpu_storage(evidence, now=NOW)
+        self.assertEqual("resource_owner_conflict", report["code"])
+        self.assertEqual([str(self.cache / "active")], owners[0]["mounts"])
+        evidence["roots"].append(str(self.cache / "index"))
+        report, owners = preflight.evaluate_cpu_storage(evidence, now=NOW)
+        self.assertEqual("preflight_evidence_incomplete", report["code"])
+        self.assertEqual([], owners)
+
+    def _run_cli(self, *args):
         return preflight.main(
             [
                 str(self.evidence_path),
                 "--private-refusal",
                 str(self.refusal_path),
+                *args,
             ]
         )
 

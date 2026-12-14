@@ -32,6 +32,12 @@ NAMESPACE = "depositarai-shadow"
 KUBERNETES_VERSION = "1.36.0"
 
 
+def cpu_millicores(quantity):
+    return (
+        int(quantity[:-1]) if quantity.endswith("m") else 1000 * int(quantity)
+    )
+
+
 def helm(
     *args, namespace=NAMESPACE, fixture=True, kube_version=KUBERNETES_VERSION
 ):
@@ -211,9 +217,30 @@ class AssetsTests(unittest.TestCase):
         self.assertIn("ssl_verify_client on;", gateway)
         self.assertIn("if ($ssl_client_serial != AA)", gateway)
         self.assertIn("server web:8000;", gateway)
+        self.assertIn("listen 127.0.0.1:8080;", gateway)
+        self.assertIn("location = /healthz { return 200; }", gateway)
         self.assertEqual(
             session_store.START, data["sessionsSettings"]["start.sh"]
         )
+
+    def test_cpu_assets_use_the_nodeport_authority(self):
+        config = replace(
+            private_plans(self), public_origin=k3s_assets.CPU_ORIGIN
+        )
+        with patch.object(
+            profile.tls, "certificate_serial", return_value="AA"
+        ):
+            data = k3s_assets.render(
+                config,
+                dns_service_ip="203.0.113.53",
+                internal_cidrs=["203.0.113.0/25"],
+            )
+        edge = data["entrySettings"]
+        self.assertIn("'depositarai.test:30443'", edge["antibot-nginx.conf"])
+        self.assertIn(
+            "127.0.0.1:9443 $http_authorization;", edge["antibot-nginx.conf"]
+        )
+        self.assertIn("depositarai.test:30443", edge["apisix.yaml"])
 
     def test_native_assets_require_private_route_inputs(self):
         config = private_plans(self)
@@ -499,7 +526,7 @@ class HelmTests(unittest.TestCase):
 
 
 class CPUShadowTests(unittest.TestCase):
-    def test_cpu_shadow_budget_and_read_only_catalog_client(self):
+    def test_cpu_rehearsal_has_no_model_clients_and_keeps_index_isolated(self):
         result = helm("-f", str(CPU_VALUES))
         self.assertEqual(result.returncode, 0, result.stderr)
         validated = validate(result.stdout)
@@ -526,27 +553,97 @@ class CPUShadowTests(unittest.TestCase):
                     {"name": "NVIDIA_VISIBLE_DEVICES", "value": "void"},
                     container["env"],
                 )
-        self.assertFalse(
-            {"scope-model", "answer-model", "reranker", "ollama-embedding"}
-            & containers.keys()
+        self.assertEqual(
+            {
+                "web",
+                "web-nginx",
+                "session-redis",
+                "quota-redis",
+                "public-edge",
+                "public-entry",
+                "antibot",
+                "opensearch-search",
+            },
+            containers.keys(),
         )
-        limits = [c["resources"]["limits"]["cpu"] for c in containers.values()]
-        self.assertLessEqual(
+        self.assertEqual(
+            1850,
             sum(
-                int(limit[:-1]) if limit.endswith("m") else 1000 * int(limit)
-                for limit in limits
+                cpu_millicores(c["resources"]["limits"]["cpu"])
+                for c in containers.values()
             ),
-            2850,
         )
-        api = containers["conversation-api"]
+        self.assertTrue(
+            all(
+                c["resources"]["limits"]["cpu"]
+                == c["resources"]["requests"]["cpu"]
+                for c in containers.values()
+            )
+        )
+        self.assertNotIn("model-cache", result.stdout)
+        self.assertNotIn(
+            "app.kubernetes.io/component: conversation-api", result.stdout
+        )
         self.assertIn(
-            {"name": "SEARCH_API_RERANK_ENABLED", "value": "0"}, api["env"]
+            {"name": "DEPOSITAR_APP_EVENTS", "value": "0"},
+            containers["web"]["env"],
         )
-        self.assertTrue(all(m["readOnly"] for m in api["volumeMounts"][1:]))
+        self.assertIn(
+            {"name": "SLOG_LEVEL", "value": "ERROR+1"},
+            containers["antibot"]["env"],
+        )
+        self.assertEqual(
+            ["/ko-app/anubis", "-healthcheck", "-metrics-bind", ":9090"],
+            containers["antibot"]["readinessProbe"]["exec"]["command"],
+        )
+        self.assertIn(
+            {
+                "name": "WEB_NATIVE_PUBLIC_ORIGIN",
+                "value": k3s_assets.CPU_ORIGIN,
+            },
+            containers["web"]["env"],
+        )
+        self.assertEqual(
+            [{"name": "Host", "value": "depositarai.test:30443"}],
+            containers["public-edge"]["readinessProbe"]["httpGet"][
+                "httpHeaders"
+            ],
+        )
+        self.assertIn(
+            {"name": "SHADOW_AUTHORITY", "value": "depositarai.test:30443"},
+            containers["public-entry"]["env"],
+        )
         self.assertIn(
             {"name": "action.auto_create_index", "value": "false"},
             containers["opensearch-search"]["env"],
         )
+
+    def test_index_only_stage_keeps_clients_and_routes_offline(self):
+        result = helm("-f", str(CPU_VALUES), "--set", "indexOnly=true")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(0, validate(result.stdout).returncode)
+        objects = list(yaml.safe_load_all(result.stdout))
+        self.assertEqual(
+            {item["metadata"]["name"] for item in objects},
+            {
+                "opensearch-search",
+                "opensearch-search-peer",
+                "shadow-default-deny",
+                "shadow-dns",
+            },
+        )
+        (statefulset,) = (
+            item for item in objects if item["kind"] == "StatefulSet"
+        )
+        (container,) = statefulset["spec"]["template"]["spec"]["containers"]
+        self.assertEqual("opensearch-search", container["name"])
+        for options in (
+            (),
+            ("-f", str(CPU_VALUES), "--set", "route.enabled=true"),
+        ):
+            invalid = helm(*options, "--set", "indexOnly=true")
+            self.assertNotEqual(0, invalid.returncode)
+            self.assertIn("indexOnly requires", invalid.stderr)
 
     def test_cpu_shadow_uses_only_the_existing_tls_nodeport(self):
         result = helm("-f", str(CPU_VALUES), "--set", "route.enabled=true")
@@ -572,10 +669,42 @@ class CPUShadowTests(unittest.TestCase):
 
 
 class GPUPluginTests(unittest.TestCase):
+    def test_gpu_admission_keeps_the_unlabeled_node_in_scope(self):
+        manifest = DEPLOY / "k3s/gpu/admission.yaml"
+        policy, binding = yaml.safe_load_all(manifest.read_text())
+        self.assertEqual("ValidatingAdmissionPolicy", policy["kind"])
+        self.assertEqual("ValidatingAdmissionPolicyBinding", binding["kind"])
+        spec = policy["spec"]
+        self.assertEqual("Fail", spec["failurePolicy"])
+        self.assertEqual(
+            {"apiVersion": "v1", "kind": "Node"}, spec["paramKind"]
+        )
+        constraints = spec["matchConstraints"]
+        self.assertNotIn("namespaceSelector", constraints)
+        (rule,) = constraints["resourceRules"]
+        self.assertEqual({"CREATE", "UPDATE"}, set(rule["operations"]))
+        self.assertIn("pods", rule["resources"])
+        self.assertIn("pods/ephemeralcontainers", rule["resources"])
+        self.assertNotIn("matchResources", binding["spec"])
+        self.assertEqual(
+            policy["metadata"]["name"], binding["spec"]["policyName"]
+        )
+        self.assertEqual(["Deny"], binding["spec"]["validationActions"])
+        self.assertEqual(
+            {
+                "selector": {},
+                "parameterNotFoundAction": "Deny",
+            },
+            binding["spec"]["paramRef"],
+        )
+
     def test_plugin_needs_the_label_and_explicit_uuid(self):
         root = DEPLOY / "k3s/gpu"
         runtime = yaml.safe_load((root / "runtime-class.yaml").read_text())
         daemon = yaml.safe_load((root / "device-plugin.yaml").read_text())
+        self.assertEqual(
+            "depositarai-gpu-plugin", daemon["metadata"]["namespace"]
+        )
         pod = daemon["spec"]["template"]["spec"]
         self.assertEqual(runtime["metadata"]["name"], pod["runtimeClassName"])
         self.assertEqual(runtime["handler"], "nvidia")

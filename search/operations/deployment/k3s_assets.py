@@ -13,6 +13,7 @@ from search.operations.deployment.public_entry.antibot import (
 
 
 ORIGIN = "https://depositarai.test"
+CPU_ORIGIN = f"{ORIGIN}:30443"
 LOOPBACK = "127.0.0.1"
 
 
@@ -46,10 +47,15 @@ def _edge_assets(config, plan, internal_cidrs, dns):
         f"resolver {dns} ",
     )
     # Keep the authenticated TLS hop inside the entry pod.
-    assets["antibot-nginx.conf"] = _replace(
+    edge_nginx = _replace(
         edge_nginx,
         f"https://public-entry:{profile.APISIX_TLS_PORT};",
         f"https://{LOOPBACK}:{profile.APISIX_TLS_PORT};",
+    )
+    assets["antibot-nginx.conf"] = _replace(
+        edge_nginx,
+        f"public-entry:{profile.APISIX_TLS_PORT} $http_authorization;",
+        f"{LOOPBACK}:{profile.APISIX_TLS_PORT} $http_authorization;",
     )
     # Supply the actual cluster networks to the fail-closed identity adapter.
     # The native profile still supplies its TLS and quota settings.
@@ -84,13 +90,24 @@ def _gateway_settings(config):
         "",
     )
     active = _replace(active, "server web:8000 resolve;", "server web:8000;")
+    active = _replace(
+        active,
+        "    server {\n        listen 8081 ssl;",
+        "    server {\n"
+        "        listen 127.0.0.1:8080;\n"
+        "        access_log off;\n"
+        "        location = /healthz { return 200; }\n"
+        "        location / { return 404; }\n"
+        "    }\n"
+        "    server {\n        listen 8081 ssl;",
+    )
     return {"active.conf": active}
 
 
 def render(config, *, dns_service_ip, internal_cidrs):
     """Return data for the three ConfigMaps. TLS and secrets stay separate."""
     if (
-        config.public_origin != ORIGIN
+        config.public_origin not in (ORIGIN, CPU_ORIGIN)
         or not config.native_gateway_subnet
         or config.edge_tls_subnet
         or not config.antibot_enabled
