@@ -21,7 +21,12 @@ from office_edge_probe import (
     assert_local_error,
     assert_response_policy,
 )
-from public_entry_fixture import ORIGIN, _challenge_proof, _read_challenge
+from public_entry_fixture import (
+    BROWSER_HEADERS,
+    ORIGIN,
+    _challenge_proof,
+    _read_challenge,
+)
 
 
 PASS_NAME = re.compile(r"techaro\.lol-anubis-auth-[0-9a-f]{8}\Z")
@@ -29,7 +34,7 @@ GUEST_NAME = "__Host-depositar-guest"
 OFFICE_TLS = False
 SPOOFED_ID = "0123456789abcdef" * 2
 AUDIT_QUERY = "synthetic_audit_query"
-AUDIT_AGENT = "synthetic-audit-agent"
+AUDIT_AGENT = BROWSER_HEADERS["User-Agent"] + " synthetic-audit-agent"
 AUDIT_PATH = "/synthetic-audit-path"
 AUDIT_IP = "192.0.2.73"
 AUDIT_COOKIE = "synthetic-audit-cookie"
@@ -56,7 +61,9 @@ def _request(
         "Host": urlsplit(ORIGIN).netloc,
         "Origin": ORIGIN,
         "Accept-Encoding": "gzip",
-        "User-Agent": "public-entry-contract-fixture",
+        **BROWSER_HEADERS,
+        "User-Agent": BROWSER_HEADERS["User-Agent"]
+        + " public-entry-contract-fixture",
         "Connection": "close",
     }
     if cookie:
@@ -123,6 +130,14 @@ def _issue_challenge(source, extra=None):
 
 def _solve(lifetime_seconds, *, source="client-a", extra=None):
     query, challenge_cookie = _issue_challenge(source, extra)
+    return _redeem(
+        query, challenge_cookie, lifetime_seconds, source=source, extra=extra
+    )
+
+
+def _redeem(
+    query, challenge_cookie, lifetime_seconds, *, source="client-a", extra=None
+):
     with _request(
         "GET",
         PASS_PATH + query,
@@ -187,6 +202,46 @@ def _denied(label, cookie, *, routes=API_ROUTES, source="client-a"):
             }, (label, method, path)
             assert GUEST_NAME not in _response_cookies(response), (label, path)
             assert "X-Fixture-Subject" not in response.headers, (label, path)
+
+
+def _verify_difficulty(extra, expected, *, source="client-a"):
+    _, difficulty = _read_challenge(
+        lambda _url: _request("GET", "/verify", extra=extra, source=source),
+        max_difficulty=5,
+    )
+    assert difficulty == expected, ("challenge tier", difficulty)
+
+
+def _adaptive_before_restart():
+    _verify_difficulty(None, 4)
+    _verify_difficulty(None, 4, source="client-b")
+    _verify_difficulty({"User-Agent": "curl/8.0.0", "Accept-Language": ""}, 5)
+    _verify_difficulty({"User-Agent": "curl/8.0.0"}, 5)
+    _verify_difficulty({"Accept-Language": ""}, 5)
+    _verify_difficulty({"Accept": ""}, 5)
+
+    cookie, _ = _solve(24 * 3600)
+    header = _cookie_header(cookie)
+    subject, _ = _admitted("GET", "/api/access", header)
+    pending = _issue_challenge("client-a")
+    Path("/tmp/adaptive-pass.json").write_text(
+        json.dumps([header, subject, pending])
+    )
+
+
+def _adaptive_after_restart():
+    _verify_difficulty({"User-Agent": "curl/8.0.0"}, 4)
+    with _request("GET", "/healthz", source="client-b") as response:
+        assert response.status == 200, "health probe still allowed"
+        response.read()
+
+    state = Path("/tmp/adaptive-pass.json")
+    cookie, subject, pending = json.loads(state.read_text())
+    state.unlink()
+    retained, _ = _admitted("GET", "/api/access", cookie)
+    assert retained == subject, "ordinary pass survives the policy restart"
+    renewed, _ = _redeem(*pending, 24 * 3600)
+    _admitted("GET", "/api/access", _cookie_header(renewed))
 
 
 def _binding():
@@ -759,6 +814,10 @@ if __name__ == "__main__":
     if sys.argv[1] == "binding":
         _binding()
         print("cookie and binding passed")
+    elif sys.argv[1] == "adaptive-before-restart":
+        _adaptive_before_restart()
+    elif sys.argv[1] == "adaptive-after-restart":
+        _adaptive_after_restart()
     elif sys.argv[1] in {"native", "office"}:
         OFFICE_TLS = sys.argv[1] == "office"
         _native_turn(sys.argv[2], int(sys.argv[3]))

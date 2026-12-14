@@ -278,8 +278,9 @@ IPv6 取 /48，也就是一個機構或家庭通常分到的整段位址；IPv4-
 
 ### 剩下的風險
 
-- **解挑戰很便宜。** 目前 Anubis 難度為 2，一般電腦不到一秒就能解完。每解一次就有新的
-  訪客身分，所以個人額度不是安全邊界；真正的上限是網段與全站額度。
+- **重解挑戰可取得新訪客身分。** Anubis 的 fast 挑戰對一般瀏覽器使用難度 4。
+  非瀏覽器 User-Agent 或缺少 `Accept`、`Accept-Language` 任一標頭的請求使用難度 5。
+  網段與全站額度限制反覆解題後仍可使用的容量。
 - **網段不等於一個人。** 同一學校、公司或行動網路 NAT 後的人共用 60 次；擁有大量 /24
   或多個 IPv6 /48 的攻擊者能繞過網段額度，只受全站額度限制。外層 Nginx 以單一位址限速，
   同一個 /48 內輪換位址可以避開那一層，但避不開網段額度與 APISIX 的網段限速。
@@ -459,9 +460,14 @@ python3 scripts/depositarai.py rollback-public-entry \
 更新僅允許網站映像與 revision 改變。配額、Redis、secret 或私有 backend
 設定若有變更，先安排獨立維護；不要把它混成網站更新。以相同版本執行
 `update-public-entry` 只核對設定、私有 backend 與 HTTP，不重建網站服務。
-若原入口封存早於公告掛載，依[保留狀態流程](../guide/operations.md#retire-legacy-public-entry)
-預檢、停掉並封存原入口。沿用同一份入口設定，以本節的獨立候選選項重新準備，
-複製回 Redis 與 Anubis 資料，再以相同候選選項加上 `--reuse-stopped-state` 啟動。
+
+<a id="standalone-public-entry-reseal"></a>
+
+若出現 `public_entry_profile_stale` 或原入口封存早於公告掛載，依
+[保留狀態流程](../guide/operations.md#retire-legacy-public-entry)
+預檢、停掉並封存原入口。從目標 checkout 沿用同一份入口設定與本節的獨立候選選項，
+執行 `prepare-public-entry`。複製回 Redis 與 Anubis 資料，加上 `--reuse-stopped-state`
+執行 `up-public-entry`。
 首次部署後重跑 `up-public-entry` 仍可能暫停入口並重新執行同一組 Compose，保留 Redis；
 不要將它當成無變更的狀態查詢。回退選擇先前保存的整組映像，不允許只換回其中一個。
 

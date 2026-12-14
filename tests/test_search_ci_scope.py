@@ -1127,6 +1127,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
             "test_response_and_log_use_upstream_request_id_when_present",
             "public_entry.test_anubis_identity.RealAnubisIdentityTests."
+            "test_adaptive_tiers_and_pass_continuity",
+            "public_entry.test_anubis_identity.RealAnubisIdentityTests."
             "test_real_pass_cookie_and_guest_binding",
             "public_entry.test_anubis_identity.NativePublicGatewayTests."
             "test_office_https_response_policy_and_cache",
@@ -1294,7 +1296,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         )
 
     def test_oss_policy_shards_partition_runtime_ids_and_common_checks(self):
-        expected_sizes = {"anubis": 22, "native": 9, "runtime": 12}
+        expected_sizes = {"anubis": 23, "native": 9, "runtime": 12}
         full, full_calls, _ = self.run_website_gate("cold", suite="oss-policy")
         self.assertEqual(0, full.returncode, full.stderr)
         selected = Counter()

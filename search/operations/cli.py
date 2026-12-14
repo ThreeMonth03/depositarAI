@@ -2184,8 +2184,11 @@ def _public_entry_diagnostic(error, error_code):
     if error_code == "public_entry_profile_stale":
         return {
             "remediation": (
-                "prepare-public-entry --entry-config ENTRY_CONFIG "
-                "--native-gateway"
+                "Reseal with prepare-public-entry from the target checkout "
+                "and restart. See "
+                "docs/guide/operations.md#rerender-native-public-entry "
+                "for native gateway or docs/development/PUBLIC_ACCESS.md"
+                "#standalone-public-entry-reseal for standalone entry."
             )
         }
     if error_code == "public_entry_access_mode_retired":

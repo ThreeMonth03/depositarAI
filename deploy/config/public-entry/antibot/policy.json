@@ -1,10 +1,35 @@
 {
   "bots": [
     {
-      "name": "browser-access",
-      "path_regex": ".*",
+      "name": "non-browser-user-agent",
+      "expression": "!userAgent.matches(\"(?i)^Mozilla/5[.]0 [(][^)]*[)] (AppleWebKit/|Gecko/)\")",
+      "action": "WEIGH",
+      "weight": {"adjust": 1}
+    },
+    {
+      "name": "missing-browser-headers",
+      "expression": {
+        "any": [
+          "missingHeader(headers, \"Accept\")",
+          "missingHeader(headers, \"Accept-Language\")"
+        ]
+      },
+      "action": "WEIGH",
+      "weight": {"adjust": 1}
+    }
+  ],
+  "thresholds": [
+    {
+      "name": "suspicious",
+      "expression": "weight >= 1",
       "action": "CHALLENGE",
-      "challenge": {"algorithm": "fast", "difficulty": 2}
+      "challenge": {"algorithm": "fast", "difficulty": 5}
+    },
+    {
+      "name": "ordinary",
+      "expression": "true",
+      "action": "CHALLENGE",
+      "challenge": {"algorithm": "fast", "difficulty": 4}
     }
   ],
   "dnsbl": false,

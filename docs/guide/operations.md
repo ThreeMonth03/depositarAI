@@ -1960,7 +1960,7 @@ gateway 的共用網路連線。保留入口設定、Compose 封存、憑證、�
 
 #### 重新產生公開入口
 
-升級或回退改變公開路由時，在部署中用目標 checkout 重新產生入口封存。
+升級或回退改變公開路由或 Anubis 策略時，在部署中用目標 checkout 重新產生入口封存。
 先通過 [入口儲存預檢](#public-entry-storage-preflight) 並進入維護，停止入口容器並
 解除共用網路。將停止後的 `public-entry/` 移到私有保留位置。在目標 checkout
 執行下列命令，並依[保留狀態流程](#retire-legacy-public-entry)將 Redis 和 Anubis
@@ -1971,8 +1971,9 @@ python3 scripts/depositarai.py prepare-public-entry --entry-config "$entry_confi
 ```
 
 在執行 `prepare-gateway` 前完成上述準備。`prepare-gateway` 會比對目標來源
-產生的 APISIX 路由及 Anubis nginx 設定與現役封存。已重新準備且尚未啟用時，
-則比對新封存。公開路由變更需安排上述維護流程。
+產生的 APISIX 路由、Anubis nginx 設定及 Anubis 策略與現役封存。已重新準備且尚未啟用時，
+則比對新封存。`up-public-entry` 也會在啟動前比對封存的 Anubis 策略。公開路由或策略變更時，
+用上述流程重新封存，再依[恢復入口與 HTTPS](#restore-native-public-entry)啟動。
 
 | `prepare-gateway` 拒絕碼 | 處理方式 |
 | --- | --- |
@@ -2113,6 +2114,12 @@ python3 scripts/depositarai.py --config "$product_config" notice clear
 <a id="public-entry-modes"></a>
 
 ### 公開入口遇到異常流量
+
+Anubis 的 fast 挑戰對一般瀏覽器使用難度 4。非瀏覽器 User-Agent 或缺少 `Accept`、
+`Accept-Language` 任一標頭的請求使用難度 5。健康探測及公開網站檔案沿用既有入口路由。
+策略變更需重啟 Anubis 才會生效。依[重新產生入口流程](#rerender-native-public-entry)
+套用新封存，並保留既有簽章金鑰及挑戰資料庫。從固定難度切換至新策略時，訪客可能需要
+重新完成挑戰以更新通行證。
 
 在準備入口前，維護者在私人入口設定核准正常與收緊兩組額度。正常組使用既有的
 頂層設定。收緊組在 `tightened_quotas` 內填寫 `quota_per_guest`、

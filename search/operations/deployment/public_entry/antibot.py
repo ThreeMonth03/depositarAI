@@ -7,6 +7,7 @@ POST.
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import os
 from pathlib import Path
@@ -137,6 +138,11 @@ def render_antibot(config, *, uid=None, gid=None):
         "MAINTENANCE_MARKER": modes.MAINTENANCE_MARKER.decode("ascii"),
     }.items():
         template = template.replace("@@" + key + "@@", value)
+    policy = (ASSET_ROOT / "policy.json").read_text(encoding="utf-8")
+    # Older operators compare the rendered nginx config during prepare-gateway.
+    # Bind the policy to that asset so they also detect policy-only changes.
+    policy_hash = hashlib.sha256(policy.encode("utf-8")).hexdigest()
+    template = f"# Anubis policy SHA-256: {policy_hash}\n{template}"
     root = config.state_root / "public-entry"
     edge_address = pinned_edge(config.network_subnets[NETWORK])[1]
     runtime = {
@@ -162,9 +168,7 @@ def render_antibot(config, *, uid=None, gid=None):
             "antibot-request.js": (ASSET_ROOT / "request.js").read_text(
                 encoding="utf-8"
             ),
-            "antibot-policy.yaml": (ASSET_ROOT / "policy.json").read_text(
-                encoding="utf-8"
-            ),
+            "antibot-policy.yaml": policy,
             "abuse.js": (
                 edge_tls_config.ASSETS / edge_tls_config.ABUSE_SCRIPT
             ).read_text(encoding="utf-8"),

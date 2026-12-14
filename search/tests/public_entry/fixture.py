@@ -25,6 +25,14 @@ from urllib.request import (
 
 ORIGIN = "https://public.test:9443"
 API_KEY = "c" * 64
+BROWSER_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36"
+    ),
+    "Accept": "*/*",
+    "Accept-Language": "en-US,en;q=0.9",
+}
 
 
 def _backend_get(handler, path, root, version_requests, counter, counter_lock):
@@ -128,6 +136,7 @@ def _burst_request(item, browsers, action, context, barrier):
     opener = build_opener(
         HTTPCookieProcessor(jar), HTTPSHandler(context=context)
     )
+    opener.addheaders = list(BROWSER_HEADERS.items())
     headers = {
         "Origin": ORIGIN,
         "Content-Type": "application/json",
@@ -158,7 +167,7 @@ def _burst_request(item, browsers, action, context, barrier):
     return {"account": account, "status": status, "code": code}
 
 
-def _read_challenge(fetch):
+def _read_challenge(fetch, *, max_difficulty=4):
     with fetch(ORIGIN + "/verify") as response:
         if response.status != 403:
             raise ValueError("fixture expected fresh Anubis challenge")
@@ -182,7 +191,7 @@ def _read_challenge(fetch):
         challenge["challenge"],
         challenge["rules"].get("difficulty"),
     )
-    if type(difficulty) is not int or not 1 <= difficulty <= 4:
+    if type(difficulty) is not int or not 1 <= difficulty <= max_difficulty:
         raise ValueError("fixture challenge difficulty exceeded")
     return (data, difficulty)
 
@@ -484,6 +493,7 @@ def probe(action, account, directory, payload=None):
     opener = build_opener(
         HTTPCookieProcessor(jar), HTTPSHandler(context=context)
     )
+    opener.addheaders = list(BROWSER_HEADERS.items())
     headers = {}
     data = None
     method = "GET"
