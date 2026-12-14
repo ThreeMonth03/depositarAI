@@ -40,6 +40,14 @@ jobs:
               kubeconform-linux-amd64.tar.gz | sha256sum -c -
             tar -xzf kubeconform-linux-amd64.tar.gz kubeconform
           )
+      - name: Lint the k3s chart
+        run: |
+          values=tests/unit/deployment/k3s/values.yaml
+          "$RUNNER_TEMP/helm" lint --strict deploy/k3s/chart \
+            --namespace depositarai-shadow --kube-version 1.36.0 -f "$values"
+          "$RUNNER_TEMP/helm" lint --strict deploy/k3s/chart \
+            --namespace depositarai-shadow --kube-version 1.36.0 -f "$values" \
+            -f deploy/k3s/values-shadow-cpu.yaml
       - name: Run fixtures with networking disabled
         run: |
           sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" -- \

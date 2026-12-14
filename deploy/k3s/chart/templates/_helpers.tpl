@@ -2,6 +2,9 @@
 {{- if or (not (kindIs "bool" .Values.prepared)) (not .Values.prepared) (ne .Release.Namespace "depositarai-shadow") -}}
 {{- fail "the prepared release requires its dedicated shadow namespace" -}}
 {{- end -}}
+{{- if not (kindIs "bool" .Values.cpuOnly) -}}
+{{- fail "cpuOnly must be a boolean" -}}
+{{- end -}}
 {{- if not (kindIs "bool" .Values.route.enabled) -}}
 {{- fail "route.enabled must be a boolean" -}}
 {{- end -}}

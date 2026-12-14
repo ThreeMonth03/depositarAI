@@ -27,6 +27,7 @@ DEPLOY = ROOT / "deploy"
 CHART = DEPLOY / "k3s/chart"
 SCHEMAS = DEPLOY / "k3s/schemas"
 FIXTURE = Path(__file__).with_name("values.yaml")
+CPU_VALUES = DEPLOY / "k3s/values-shadow-cpu.yaml"
 NAMESPACE = "depositarai-shadow"
 KUBERNETES_VERSION = "1.36.0"
 
@@ -495,3 +496,132 @@ class HelmTests(unittest.TestCase):
             {"opensearch-search", "ollama-embedding"},
             {c["name"] for c in self.pods["opensearch-search"]["containers"]},
         )
+
+
+class CPUShadowTests(unittest.TestCase):
+    def test_cpu_shadow_budget_and_read_only_catalog_client(self):
+        result = helm("-f", str(CPU_VALUES))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        validated = validate(result.stdout)
+        self.assertEqual(validated.returncode, 0, validated.stdout)
+        objects = list(yaml.safe_load_all(result.stdout))
+        self.assertEqual(
+            {item["kind"] for item in objects},
+            {"StatefulSet", "Deployment", "Service", "NetworkPolicy"},
+        )
+        pods = {
+            item["metadata"]["name"]: item["spec"]["template"]["spec"]
+            for item in objects
+            if item["kind"] in {"StatefulSet", "Deployment"}
+        }
+        containers = {}
+        for pod in pods.values():
+            self.assertNotIn("runtimeClassName", pod)
+            for container in pod["containers"]:
+                containers[container["name"]] = container
+                self.assertNotIn(
+                    "nvidia.com/gpu", container["resources"]["limits"]
+                )
+                self.assertIn(
+                    {"name": "NVIDIA_VISIBLE_DEVICES", "value": "void"},
+                    container["env"],
+                )
+        self.assertFalse(
+            {"scope-model", "answer-model", "reranker", "ollama-embedding"}
+            & containers.keys()
+        )
+        limits = [c["resources"]["limits"]["cpu"] for c in containers.values()]
+        self.assertLessEqual(
+            sum(
+                int(limit[:-1]) if limit.endswith("m") else 1000 * int(limit)
+                for limit in limits
+            ),
+            2850,
+        )
+        api = containers["conversation-api"]
+        self.assertIn(
+            {"name": "SEARCH_API_RERANK_ENABLED", "value": "0"}, api["env"]
+        )
+        self.assertTrue(all(m["readOnly"] for m in api["volumeMounts"][1:]))
+        self.assertIn(
+            {"name": "action.auto_create_index", "value": "false"},
+            containers["opensearch-search"]["env"],
+        )
+
+    def test_cpu_shadow_uses_only_the_existing_tls_nodeport(self):
+        result = helm("-f", str(CPU_VALUES), "--set", "route.enabled=true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        objects = list(yaml.safe_load_all(result.stdout))
+        (ingress,) = (item for item in objects if item["kind"] == "Ingress")
+        self.assertEqual(
+            ingress["metadata"]["annotations"][
+                "traefik.ingress.kubernetes.io/router.entrypoints"
+            ],
+            "websecure",
+        )
+        self.assertTrue(ingress["spec"]["tls"])
+        self.assertTrue(
+            all(
+                item["spec"].get("type", "ClusterIP") == "ClusterIP"
+                for item in objects
+                if item["kind"] == "Service"
+            )
+        )
+        other_namespace = helm("-f", str(CPU_VALUES), namespace="default")
+        self.assertNotEqual(0, other_namespace.returncode)
+
+
+class GPUPluginTests(unittest.TestCase):
+    def test_plugin_needs_the_label_and_explicit_uuid(self):
+        root = DEPLOY / "k3s/gpu"
+        runtime = yaml.safe_load((root / "runtime-class.yaml").read_text())
+        daemon = yaml.safe_load((root / "device-plugin.yaml").read_text())
+        pod = daemon["spec"]["template"]["spec"]
+        self.assertEqual(runtime["metadata"]["name"], pod["runtimeClassName"])
+        self.assertEqual(runtime["handler"], "nvidia")
+        self.assertEqual(
+            runtime["scheduling"]["nodeSelector"], pod["nodeSelector"]
+        )
+        self.assertEqual(
+            pod["nodeSelector"], {"depositarai-gpu-handoff": "approved"}
+        )
+        (plugin,) = pod["containers"]
+        self.assertRegex(plugin["image"], r"@sha256:[a-f0-9]{64}$")
+        self.assertEqual(plugin["imagePullPolicy"], "Never")
+        self.assertFalse(plugin["securityContext"]["privileged"])
+        (visible,) = (
+            var
+            for var in plugin["env"]
+            if var["name"] == "NVIDIA_VISIBLE_DEVICES"
+        )
+        key = visible["valueFrom"]["configMapKeyRef"]
+        self.assertEqual(
+            key, {"name": "depositarai-gpu-handoff", "key": "uuid"}
+        )
+
+    def test_plugin_refuses_to_register_an_unapproved_visible_set(self):
+        root = DEPLOY / "k3s/gpu/device-plugin.yaml"
+        daemon = yaml.safe_load(root.read_text())
+        (plugin,) = daemon["spec"]["template"]["spec"]["containers"]
+        shell, flag, start = plugin["command"]
+        probe = 'fixture_smi() { printf "%s\\n" "$SEEN"; }\n'
+        script = probe + start.replace("nvidia-smi ", "fixture_smi ").replace(
+            "exec /usr/bin/nvidia-device-plugin", "exit 0"
+        )
+        uuid = "GPU-12345678-1234-1234-1234-123456789abc"
+        for allowed, seen, expected in (
+            ("all", uuid, 1),
+            ("", "", 1),
+            (uuid, "", 1),
+            (uuid, f"{uuid}\nGPU-foreign", 1),
+            (uuid, uuid, 0),
+        ):
+            with self.subTest(allowed=allowed, seen=seen):
+                result = subprocess.run(
+                    [shell, flag, script],
+                    env={"NVIDIA_VISIBLE_DEVICES": allowed, "SEEN": seen},
+                    capture_output=True,
+                    timeout=5,
+                    check=False,
+                )
+                self.assertEqual(expected, result.returncode, result.stderr)

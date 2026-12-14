@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: depositarai-nvidia-device-plugin
+  namespace: kube-system
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: depositarai-nvidia-device-plugin
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: depositarai-nvidia-device-plugin
+    spec:
+      nodeSelector:
+        depositarai-gpu-handoff: approved
+      runtimeClassName: depositarai-nvidia
+      automountServiceAccountToken: false
+      containers:
+        - name: device-plugin
+          image: nvcr.io/nvidia/k8s-device-plugin:v0.20.2@sha256:7673383d44a84bece724d9ca8feeadf4eee69cd46475fdff614cbbca6732d463
+          imagePullPolicy: Never
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              if [ "${#NVIDIA_VISIBLE_DEVICES}" -ne 40 ] || ! printf '%s\n' "$NVIDIA_VISIBLE_DEVICES" |
+                grep -Eq '^GPU-[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$'; then
+                echo "A single approved GPU UUID is required" >&2
+                exit 1
+              fi
+              if ! visible=$(nvidia-smi --query-gpu=uuid --format=csv,noheader) ||
+                [ "$visible" != "$NVIDIA_VISIBLE_DEVICES" ]; then
+                echo "Visible GPUs differ from the approved handoff" >&2
+                exit 1
+              fi
+              exec /usr/bin/nvidia-device-plugin
+          env:
+            - name: NVIDIA_VISIBLE_DEVICES
+              valueFrom:
+                configMapKeyRef:
+                  name: depositarai-gpu-handoff
+                  key: uuid
+            - {name: NVIDIA_DRIVER_CAPABILITIES, value: utility}
+            - {name: DEVICE_DISCOVERY_STRATEGY, value: nvml}
+            - {name: DEVICE_LIST_STRATEGY, value: envvar}
+            - {name: DEVICE_ID_STRATEGY, value: uuid}
+            - {name: MIG_STRATEGY, value: none}
+            - {name: FAIL_ON_INIT_ERROR, value: "true"}
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 128Mi}
+          volumeMounts:
+            - {name: kubelet-device-plugins, mountPath: /var/lib/kubelet/device-plugins}
+      volumes:
+        - name: kubelet-device-plugins
+          hostPath:
+            path: /var/lib/kubelet/device-plugins
+            type: Directory

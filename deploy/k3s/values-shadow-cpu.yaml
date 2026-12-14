@@ -1,0 +1,4 @@
+# Supply verified shadow-only image and input references in a private overlay.
+cpuOnly: true
+route:
+  enabled: false
