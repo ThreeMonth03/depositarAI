@@ -140,27 +140,48 @@ python3 -m search.operations.deployment.k3s_preflight \
 **20:05–20:45 UTC** 為現役更新窗口。Docker 在演練期間服務辦公室入口並獨占
 GPU 和 catalog writer。使用已審查的來源，將 inventory、憑證和結果留在私人紀錄。
 
-在 Bash 操作 shell 定義以下函式。每一項叢集、儲存、存取規則和 GPU 變更
-（含回復、server dry-run 和管理 API 寫入）前都要重查窗口。手動操作也先執行
-`phase2_window`。預留操作及回復時間，Helm 預留 15 分鐘。窗口關閉後停止變更，
-等下一個可執行時段。以下命令中止時，先釐清當前狀態再依各步驟回復。
+在 Bash 操作 shell 定義以下函式。每一項正向變更及 server dry-run 前，依序傳入
+操作、驗證及回復的秒數，再執行 `mutate`。手動操作前用相同三項預算執行
+`phase2_window`。預算涵蓋該次變更後的全部檢查和回復命令。範例的秒數是預留值，
+依封存大小、節點及探測速度增加預算。無法估計上限時延後。三項合計必須嚴格早於
+下一次 20:05 UTC，20:05 至 20:45 的整個區間暫停正向變更。
+操作或驗證用完各自預算、失敗或中斷時，停止後續步驟，確認當前狀態後立即直接執行
+該步回復命令。回復在任何時刻皆可執行。
 
 ```bash
 set -euo pipefail
 export KUBECONFIG="$HOME/.kube/config"
 umask 077
 phase2_window() {
-  local now opens clock
+  local now opens clock reserve=0 seconds
+  local day=86400 refresh_start=$((20 * 3600 + 5 * 60))
+  local refresh_end=$((20 * 3600 + 46 * 60))
+  if (( $# != 3 )); then
+    printf '%s\n' 'Provide rollout, verification and rollback seconds.' >&2
+    return 1
+  fi
+  for seconds in "$@"; do
+    if [[ ! $seconds =~ ^[1-9][0-9]{0,4}$ ]]; then
+      printf '%s\n' 'Each phase needs a positive budget in seconds.' >&2
+      return 1
+    fi
+    reserve=$((reserve + seconds))
+  done
   now=$(date -u +%s) || return 1
   opens=$(date -ud '2026-12-15 04:30 UTC' +%s) || return 1
-  (( now >= opens )) || return 1
-  clock=$(date -ud "@$now" +%H%M) || return 1
-  [[ $clock < 2005 || $clock > 2045 ]] || return 1
-  clock=$(date -ud "@$((now + ${1:-0}))" +%H%M) || return 1
-  [[ $clock < 2005 || $clock > 2045 ]]
+  clock=$((now % day))
+  if (( now < opens || (clock >= refresh_start && clock < refresh_end) )); then
+    printf '%s\n' 'The maintenance window is closed.' >&2
+    return 1
+  fi
+  if (( reserve >= (refresh_start - clock + day) % day )); then
+    printf '%s\n' 'Rollout, verification and rollback must finish before 20:05 UTC.' >&2
+    return 1
+  fi
 }
 mutate() {
-  phase2_window "${PHASE2_MUTATION_SECONDS:-0}" || return 1
+  phase2_window "${@:1:3}" || return 1
+  shift 3
   "$@"
 }
 ```
@@ -201,17 +222,17 @@ cgroup 的 CPU time 增量計入現有工作與 k3s 宿主行程，60 秒平均�
 
    ```bash
    test "$(kubectl get nodes -o json | jq -er '.items | length')" -eq 1
-   mutate kubectl apply -f deploy/k3s/gpu/admission.yaml
+   mutate 60 360 300 kubectl apply -f deploy/k3s/gpu/admission.yaml
    kubectl get validatingadmissionpolicy depositarai-gpu-handoff -o yaml
    kubectl get validatingadmissionpolicybinding depositarai-gpu-handoff
-   mutate kubectl -n default run phase2-admission-probe --image=registry.k8s.io/pause:3.10 \
+   mutate 60 360 300 kubectl -n default run phase2-admission-probe --image=registry.k8s.io/pause:3.10 \
      --restart=Never --dry-run=server -o name
    for spec in \
      '{"runtimeClassName":"nvidia"}' \
      '{"containers":[{"name":"probe","image":"registry.k8s.io/pause:3.10","securityContext":{"privileged":true}}]}' \
      '{"volumes":[{"name":"devices","hostPath":{"path":"/dev"}}]}'
    do
-     if refusal=$(mutate kubectl -n default run phase2-admission-probe \
+     if refusal=$(mutate 60 360 300 kubectl -n default run phase2-admission-probe \
        --image=registry.k8s.io/pause:3.10 --restart=Never --dry-run=server \
        --overrides="{\"spec\":$spec}" 2>&1)
      then
@@ -224,7 +245,7 @@ cgroup 的 CPU time 增量計入現有工作與 k3s 宿主行程，60 秒平均�
    ```
 
    若此步無法驗證，停止。這是 Docker 獨占 GPU 的防線，後續回復時保留。
-   經協調者批准撤回時，先確認第 2 步已撤回，再以 `mutate kubectl delete`
+   經協調者批准撤回時，先確認第 2 步已撤回，再以 `kubectl delete`
    依序移除本次建立的 binding 與 policy。
 
 2. **安裝休眠 GPU 外掛。** 建立專用 namespace，限制該 namespace 的 Pod、
@@ -232,14 +253,14 @@ cgroup 的 CPU time 增量計入現有工作與 k3s 宿主行程，60 秒平均�
    權限只交給預設 scheduler，節點標記與 RuntimeClass 也由叢集管理者控制。
    核對節點沒有交接 label，GPU capacity／allocatable 仍空或零，再裝外掛。
    此窗口不建立交接 ConfigMap，不標記 GPU 節點。DaemonSet 的 desired、
-   current、ready 應全為零，Pod 清單應為空。撤回時用 `mutate kubectl delete`
+   current、ready 應全為零，Pod 清單應為空。撤回時用 `kubectl delete`
    移除此步的 DaemonSet、RuntimeClass 和空 namespace。
 
    ```bash
    gated_nodes=$(kubectl get nodes -l depositarai-gpu-handoff -o name)
    test -z "$gated_nodes"
-   mutate kubectl create namespace depositarai-gpu-plugin
-   mutate kubectl apply -f deploy/k3s/gpu/runtime-class.yaml -f deploy/k3s/gpu/device-plugin.yaml
+   mutate 60 420 360 kubectl create namespace depositarai-gpu-plugin
+   mutate 60 360 300 kubectl apply -f deploy/k3s/gpu/runtime-class.yaml -f deploy/k3s/gpu/device-plugin.yaml
    kubectl -n depositarai-gpu-plugin get daemonset,pods
    kubectl get nodes -o 'custom-columns=CAPACITY:.status.capacity.nvidia\.com/gpu,ALLOCATABLE:.status.allocatable.nvidia\.com/gpu'
    ```
@@ -274,22 +295,25 @@ cgroup 的 CPU time 增量計入現有工作與 k3s 宿主行程，60 秒平均�
    宿主 workload 的所有掛載（含唯讀）。各 workload 的 `gpu_uuids` 可填
    空陣列。沒有 GPU UUID 或 model-cache 欄位的輸入也可執行；拒絕或盤點不全
    時停止。該檢查比較掛載歸屬，PV 容量、配額及節點身分由儲存管理者前置核對。
-   依管理者流程匯入映像，匯入前也先跑 `phase2_window`。所有 claims 必須與
-   預先核對的 PV 綁定，其他新增或不明的綁定一律停止。
+   依封存大小和實測速度估算還原、核對 index 與字典和回復各需多少秒，依序填入
+   下列三個預算變數。在同一個已啟用 `set -e` 的操作 shell 執行以下檢查。
 
    ```bash
    python3 -m search.operations.deployment.k3s_preflight --cpu-storage \
      "$SHADOW_STORAGE_EVIDENCE" --private-refusal "$SHADOW_STORAGE_REFUSAL"
+   phase2_window "$SHADOW_RESTORE_SECONDS" "$SHADOW_RESTORE_VERIFY_SECONDS" "$SHADOW_RESTORE_ROLLBACK_SECONDS"
    ```
 
-   儲存 gate 通過後，才用已驗證的封存副本還原 index 和字典，只寫入剛通過預檢的來源。
-   核對還原結果後再建立專用 namespace、預綁儲存與私有設定，並標記資料節點。
+   兩項檢查通過後，才用已驗證的封存副本還原 index 和字典，只寫入剛通過預檢的來源。
+   核對還原結果後才建立專用 namespace、預綁儲存與私有設定，
+   並標記資料節點。依管理者流程匯入映像，匯入前也先用三項預算執行 `phase2_window`。
+   所有 claims 必須與預先核對的 PV 綁定，其他新增或不明的綁定一律停止。
 
    ```bash
-   mutate kubectl create namespace depositarai-shadow
-   mutate kubectl -n depositarai-shadow apply -f "$SHADOW_OBJECTS"
+   mutate 60 480 360 kubectl create namespace depositarai-shadow
+   mutate 60 420 360 kubectl -n depositarai-shadow apply -f "$SHADOW_OBJECTS"
    kubectl -n depositarai-shadow get pvc -o wide
-   mutate kubectl label node "$SHADOW_NODE" "depositarai-data=$SHADOW_DATA_LABEL"
+   mutate 60 360 300 kubectl label node "$SHADOW_NODE" "depositarai-data=$SHADOW_DATA_LABEL"
    ```
 
    撤回時還原此步變更前的資料節點 label，移除本次非儲存輸入並保留已核對的
@@ -299,14 +323,14 @@ cgroup 的 CPU time 增量計入現有工作與 k3s 宿主行程，60 秒平均�
    OpenSearch，確認 Pod 的 data 和 dictionary volume 仍綁定正確的實體來源。
    使用授權的本機 port-forward 和私有 CA 連線，核對實體 index 名稱、文件
    清單和封存相符。若 write block 尚未設定，先驗證隔離身分，再用
-   `mutate curl` 對該副本執行 `PUT /<index>/_block/write`。重讀
+   `mutate 60 360 660 curl` 對該副本執行 `PUT /<index>/_block/write`。重讀
    `GET /<index>/_settings?flat_settings=true`，要求 `index.blocks.write=true`。
    核對查詢使用者、角色與 mapping。角色只能對這個實體 index 執行
    `indices:data/read/search*`，且無 cluster/tenant 權限或其他角色。
    關閉索引 slow log 與原始 request audit。任何確認失敗都留在索引階段並回復。
 
    ```bash
-   PHASE2_MUTATION_SECONDS=900 mutate helm upgrade --install shadow deploy/k3s/chart \
+   mutate 360 600 660 helm upgrade --install shadow deploy/k3s/chart \
      --namespace depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
      --set indexOnly=true --wait --timeout 5m --atomic
    kubectl -n depositarai-shadow get pods,pvc,ingress
@@ -328,7 +352,7 @@ cgroup 的 CPU time 增量計入現有工作與 k3s 宿主行程，60 秒平均�
      jq -e --arg index "$SHADOW_INDEX" --arg id "$SHADOW_EXPECTED_ID" \
        '.timed_out == false and ._shards.failed == 0 and
         any(.hits.hits[]; ._index == $index and ._id == $id)' >/dev/null
-   PHASE2_MUTATION_SECONDS=900 mutate helm upgrade shadow deploy/k3s/chart \
+   mutate 360 600 660 helm upgrade shadow deploy/k3s/chart \
      --namespace depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
      --wait --timeout 5m --atomic
    kubectl -n depositarai-shadow get pods,services,ingress,cronjobs
@@ -339,13 +363,14 @@ cgroup 的 CPU time 增量計入現有工作與 k3s 宿主行程，60 秒平均�
    和 Ingress 都不存在。Anubis 使用高於 ERROR 的 slog 門檻，BFF 停用品質
    事件。以合成請求核對 proxy 與 Anubis 日誌僅有安全欄位或沒有請求紀錄，
    並確認 Traefik 未開啟原始 access log。撤回時停止 port-forward，
-   `PHASE2_MUTATION_SECONDS=900 mutate helm uninstall shadow --namespace depositarai-shadow --wait --timeout 5m`，
+   `helm uninstall shadow --namespace depositarai-shadow --wait --timeout 5m`，
    核對 Pod 離開且 claims 仍保留。
 
 5. **雙來源驗證後才掛 NodePort 路由。** 先確認私有 TLS Secret、Traefik 到
    public-edge 的 NetworkPolicy 及第 4 步命中證據。網路管理者在可涵蓋 NodePort
    所有節點位址、介面及 IPv4/IPv6 路徑的既有存取管控處，核對 TCP 30443
-   只允許核可來源。如需暫時加規則，先以 `phase2_window` 檢查並記下規則
+   只允許核可來源。如需暫時加規則，先以 `phase2_window` 檢查，預算涵蓋 ACL
+   新增、Helm rollout、雙來源和瀏覽器驗證，以及路由和 ACL 回復。記下規則
    ID、規則前狀態、同一管理介面的移除命令和失效時間。只變更 TCP 30443 的
    流量規則。使用既有網路控制，全程不重新載入 firewalld。
 
@@ -357,7 +382,7 @@ cgroup 的 CPU time 增量計入現有工作與 k3s 宿主行程，60 秒平均�
    測試結果及第 4 步命中證據通過後才掛路由。
 
    ```bash
-   PHASE2_MUTATION_SECONDS=900 mutate helm upgrade shadow deploy/k3s/chart \
+   mutate 360 600 720 helm upgrade shadow deploy/k3s/chart \
      --namespace depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
      --set route.enabled=true --wait --timeout 5m --atomic
    kubectl -n depositarai-shadow get ingress
@@ -365,18 +390,24 @@ cgroup 的 CPU time 增量計入現有工作與 k3s 宿主行程，60 秒平均�
 
    從核可端用私有 CA 驗證 TLS 及 browser challenge，確認 UI 主畫面、
    JS/CSS 載入且沒有 challenge 或 maintenance 頁遮住 UI。瀏覽器只載入畫面，
-   不送搜尋或摘要操作。重做未核可端 TCP 測試和現役探測。撤回時，以
-   `mutate` 重新執行此 Helm 命令並使用 `--set route.enabled=false`，
-   核對 Ingress 和影子 URL 已失效。若有暫時 ACL，先用 `phase2_window`
-   確認窗口，再用記下的 ID 只移除本次規則，測回原先的 TCP 行為。
+   不送搜尋或摘要操作。重做未核可端 TCP 測試和現役探測。撤回時直接關閉路由。
+
+   ```bash
+   helm upgrade shadow deploy/k3s/chart \
+     --namespace depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
+     --set route.enabled=false --wait --timeout 5m
+   ```
+
+   核對 Ingress 和影子 URL 已失效。若有暫時 ACL，用記下的 ID 只移除本次規則，
+   測回原先的 TCP 行為。
    若管理者無法有效隔離 30443，路由演練延後。
 
 6. **儲存與映像先通過，再安裝 metrics。** 先離線渲染，確認只有 Prometheus、
    Grafana、自我採集配置和 ClusterIP 服務。儲存管理者先建立專用 namespace，
    提供 `observability-quota` 類別並靜態預綁 `data-phase2-obs-metrics-0`
-   （4 GiB）與 `data-phase2-obs-grafana-0`（2 GiB）。任何資源變更前檢查
-   窗口。確認兩個 PVC Bound，各 PV 的 claimRef、node affinity、實體掛載
-   和 `persistentVolumeReclaimPolicy: Retain`，以及 StorageClass 的
+   （4 GiB）與 `data-phase2-obs-grafana-0`（2 GiB）。每次資源變更前用三項
+   預算執行 `phase2_window`。確認兩個 PVC Bound，各 PV 的 claimRef、node affinity、
+   實體掛載和 `persistentVolumeReclaimPolicy: Retain`，以及 StorageClass 的
    `Retain`。既有 `local-path` 的 Delete 規則不能作為替代。
    掛載必須獨立，且具有所需可用 bytes、inode 和硬上限。用容器相同的
    `disk.py` 在 backing mount 量測檔案系統容量，PVC 規格中的容量不能
@@ -400,9 +431,9 @@ cgroup 的 CPU time 增量計入現有工作與 k3s 宿主行程，60 秒平均�
    while IFS= read -r image; do
      k3s crictl inspecti "$image" >/dev/null
    done < "$PRIVATE_METRICS_IMAGES"
-   mutate kubectl -n depositarai-metrics create secret generic depositarai-metrics-grafana \
+   mutate 60 960 720 kubectl -n depositarai-metrics create secret generic depositarai-metrics-grafana \
      --from-file=admin-password="$GRAFANA_PASSWORD_FILE"
-   PHASE2_MUTATION_SECONDS=900 mutate helm upgrade --install phase2 deploy/charts/observability \
+   mutate 360 600 720 helm upgrade --install phase2 deploy/charts/observability \
      --namespace depositarai-metrics -f deploy/k3s/values-metrics.yaml \
      --wait --timeout 5m --atomic
    kubectl -n depositarai-metrics get pods,pvc,svc,ingress
@@ -413,10 +444,10 @@ cgroup 的 CPU time 增量計入現有工作與 k3s 宿主行程，60 秒平均�
    並重跑現役探測與 CPU 核對。Prometheus 保留七天並於 3481 MB 開始依容量
    淘汰。撤回或部分安裝失敗時，停止 port-forward，先用 `helm status`
    查 release。若仍存在，用
-   `PHASE2_MUTATION_SECONDS=900 mutate helm uninstall phase2 --namespace depositarai-metrics --wait --timeout 5m`。
+   `helm uninstall phase2 --namespace depositarai-metrics --wait --timeout 5m`。
    確認本次的 Pods 全離開、服務與 ConfigMaps 均撤回，即使 `--atomic`
    已撤回 release 也要查殘留。依私人渲染清單移除本次殘留的非儲存物件與
-   手動 Secret（`mutate kubectl -n depositarai-metrics delete secret depositarai-metrics-grafana`）。
+   手動 Secret（`kubectl -n depositarai-metrics delete secret depositarai-metrics-grafana`）。
    保留 namespace、PVC、PV 和配置紀錄，供儲存管理者處理。
 
 #### 延後項目
@@ -440,8 +471,10 @@ containerd 配置。
 另獲協調者批准和證明跨 runtime ownership 後，Docker 操作者透過已核准
 的封存釋出流程解除**一張**完整 GPU 的裝置配置。對照受保護的 Docker
 釋出紀錄和 k3s 要接收的 UUID，盤點所有 Docker daemon、宿主與 Kubernetes
-裝置持有者（含非 compute），並確認 GPU 現在無分配。通過後才允許建立
-ConfigMap 和開 label。以下 `RELEASED_GPU_UUID` 取自核准的釋出紀錄，
+裝置持有者（含非 compute），並確認 GPU 現在無分配。釋出 Docker 配置前，先用
+`phase2_window` 預留端到端交接、驗證與歸還時間，納入外掛退出、kubelet 等候期及
+Docker 暖機。將 k3s 剩餘交接、驗證及完整歸還的預算依序填入下列三個 `GPU_*_SECONDS`
+變數。通過檢查後才允許建立 ConfigMap 和開 label。以下 `RELEASED_GPU_UUID` 取自核准的釋出紀錄，
 `GPU_UUID` 為候選值，兩者都要等於讀回的完整硬體 UUID。
 
 ```bash
@@ -451,8 +484,11 @@ host_uuid=$(nvidia-smi --id="$GPU_UUID" --query-gpu=uuid --format=csv,noheader)
 test "$host_uuid" = "$GPU_UUID"
 kubectl -n depositarai-gpu-plugin create configmap depositarai-gpu-handoff \
   --from-literal="uuid=$GPU_UUID" --dry-run=client -o json |
-  jq '.immutable = true' | mutate kubectl create -f -
-mutate kubectl label node "$SHADOW_NODE" depositarai-gpu-handoff=approved
+  jq '.immutable = true' |
+  mutate "$GPU_HANDOFF_ROLLOUT_SECONDS" "$GPU_HANDOFF_VERIFY_SECONDS" "$GPU_RETURN_SECONDS" \
+    kubectl create -f -
+mutate 60 "$GPU_HANDOFF_VERIFY_SECONDS" "$GPU_RETURN_SECONDS" \
+  kubectl label node "$SHADOW_NODE" depositarai-gpu-handoff=approved
 kubectl -n depositarai-gpu-plugin rollout status daemonset/depositarai-nvidia-device-plugin --timeout=90s
 kubectl -n depositarai-gpu-plugin exec daemonset/depositarai-nvidia-device-plugin -- \
   nvidia-smi --query-gpu=uuid --format=csv,noheader
@@ -472,7 +508,7 @@ capacity 與 allocatable 為零或已消失。缺少觀測或 grace period 到�
 有 allocation 時停止，保留 Docker GPU 停用狀態。
 
 ```bash
-mutate kubectl label node "$SHADOW_NODE" depositarai-gpu-handoff-
+kubectl label node "$SHADOW_NODE" depositarai-gpu-handoff-
 kubectl -n depositarai-gpu-plugin wait --for=delete pod \
   -l app.kubernetes.io/name=depositarai-nvidia-device-plugin --timeout=120s
 kubectl -n depositarai-gpu-plugin get daemonset,pods
@@ -482,8 +518,8 @@ kubectl -n depositarai-gpu-plugin get daemonset,pods
 minor，核對 CUDA compute PID 與對應字元裝置的開啟檔案（例如用 `lsof` 或
 `fuser`，涵蓋外掛、代理程式及其他裝置持有者）。任一持有者未清除、命令失敗
 或觀測範圍不足都要停止。以上檢查通過後才刪除 ConfigMap（使用
-`mutate kubectl -n depositarai-gpu-plugin delete configmap depositarai-gpu-handoff`）。
-Docker 操作者在恢復配置前執行 `phase2_window` 並重查 allocation 和
+`kubectl -n depositarai-gpu-plugin delete configmap depositarai-gpu-handoff`）。
+Docker 操作者在恢復配置前重查 allocation 和
 device holders，回復後重新核對 runtime、GPU ownership、模型暖機與現役探測。
 
 <a id="prepare-product-host"></a>

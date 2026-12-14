@@ -53,4 +53,5 @@ jobs:
           sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" -- \
             env "PATH=$RUNNER_TEMP:$PATH" /usr/bin/python3 -B -m unittest -v \
               tests.unit.deployment.k3s.test_preflight \
-              tests.unit.deployment.k3s.test_chart
+              tests.unit.deployment.k3s.test_chart \
+              tests.unit.deployment.k3s.test_runbook
