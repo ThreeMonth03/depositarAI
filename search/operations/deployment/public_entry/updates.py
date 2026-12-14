@@ -41,7 +41,8 @@ from search.web.site_notice import MOUNT as NOTICE_MOUNT
 EDGE_SERVICES = frozenset({"public-entry", "quota-redis"})
 SERVICES = EDGE_SERVICES | {"public-web", "public-frontend"}
 ANTIBOT_SERVICES = frozenset({"public-edge", "antibot"})
-ROUTE_ASSETS = ("apisix.yaml", "antibot-nginx.conf", "antibot-policy.yaml")
+POLICY_ASSETS = ("antibot-policy.yaml",)
+ROUTE_ASSETS = ("apisix.yaml", "antibot-nginx.conf", *POLICY_ASSETS)
 
 # Run the target checkout's renderer even when the deploy CLI is from a
 # different checkout (for example, during rollback with --target-source).
@@ -652,7 +653,7 @@ def _active(root):
     return state, snapshot
 
 
-def _target_route_hashes(config_file, repo_root):
+def _target_route_hashes(config_file, repo_root, assets):
     try:
         result = subprocess.run(
             [
@@ -662,7 +663,7 @@ def _target_route_hashes(config_file, repo_root):
                 "-c",
                 _RENDER_ROUTE_HASHES,
                 str(config_file),
-                *ROUTE_ASSETS,
+                *assets,
             ],
             cwd=repo_root,
             stdin=subprocess.DEVNULL,
@@ -678,6 +679,14 @@ def _target_route_hashes(config_file, repo_root):
         ) from None
 
 
+def _verify_route_hashes(config_file, repo_root, files, assets):
+    sealed = {name: files[name] for name in assets if name in files}
+    _require(
+        _target_route_hashes(config_file, repo_root, assets) == sealed,
+        "profile_stale",
+    )
+
+
 def verify_route_profile(entry, repo_root):
     """Compare the target render with the active or freshly prepared seal."""
     if not os.path.lexists(entry.state_root / "public-entry"):
@@ -691,11 +700,7 @@ def verify_route_profile(entry, repo_root):
         if os.path.lexists(root / "active.json"):
             _, active = _active(root)
             _require(files == active["asset_sha256"], "preparation_changed")
-        sealed = {name: files[name] for name in ROUTE_ASSETS if name in files}
-        _require(
-            _target_route_hashes(entry.config_file, repo_root) == sealed,
-            "profile_stale",
-        )
+        _verify_route_hashes(entry.config_file, repo_root, files, ROUTE_ASSETS)
 
 
 def public_entry_mode(config_path, selection):
@@ -1057,6 +1062,13 @@ def bootstrap_public_entry(
 ):
     config = public_entry.load_public_entry_config(Path(config_path))
     with _lock(config.state_root) as root:
+        prepared = (
+            _base(root) if os.path.lexists(root / "prepared.json") else None
+        )
+        if prepared is not None:
+            _verify_route_hashes(
+                config_path, public_entry.ROOT, prepared[1], POLICY_ASSETS
+            )
         if config.native_gateway_subnet is not None:
             preflight.refuse_legacy_entry(runner)
         if (root / "pending.json").exists():
@@ -1127,8 +1139,8 @@ def bootstrap_public_entry(
             _run_smoke(config, current, runner, smoke_probe)
             return _report("public_entry_unchanged", state)
         sealed_ingress = (
-            _verify_publishing_bridge(config, _base(root)[0])
-            if (root / "prepared.json").exists()
+            _verify_publishing_bridge(config, prepared[0])
+            if prepared is not None
             else None
         )
         host.prepare_public_entry(
@@ -1196,6 +1208,9 @@ def update_public_entry(
         state, old = _active(root)
         _verify(config, root, old, image_inspector)
         profile, files = _base(root)
+        _verify_route_hashes(
+            config_path, public_entry.ROOT, files, POLICY_ASSETS
+        )
         candidate = _candidate(
             config,
             release_compose,

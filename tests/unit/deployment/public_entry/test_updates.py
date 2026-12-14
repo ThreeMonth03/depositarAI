@@ -2,7 +2,7 @@
 quotas/backend.
 """
 
-from contextlib import redirect_stderr
+from contextlib import nullcontext, redirect_stderr
 import errno
 import fcntl
 import hashlib
@@ -20,10 +20,11 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from search.operations import cli
+from search.operations import cli, config as product_config, lifecycle
 from search.operations.deployment import tls
 from search.operations.deployment.frontend import health
 from search.operations.deployment.public_entry import (
+    antibot,
     diagnostics,
     host,
     modes,
@@ -634,6 +635,63 @@ class PublicEntryUpdatesTests(unittest.TestCase):
             **options,
         )
 
+    def seal_difficulty_two(self, start):
+        assets = self.root / "old-antibot"
+        shutil.copytree(antibot.ASSET_ROOT, assets)
+        policy = assets / "policy.json"
+        policy.write_text(
+            json.dumps(
+                {
+                    "bots": [
+                        {
+                            "name": "browser-access",
+                            "path_regex": ".*",
+                            "action": "CHALLENGE",
+                            "challenge": {
+                                "algorithm": "fast",
+                                "difficulty": 2,
+                            },
+                        }
+                    ],
+                }
+            )
+        )
+        with patch.object(antibot, "ASSET_ROOT", assets):
+            start()
+
+    def assert_stale_policy_refused(self, command, start):
+        before = self.active()
+        count = len(self.runner.commands)
+        with self.assertRaisesRegex(
+            updates.PublicEntryUpdateError, "^public_entry_profile_stale$"
+        ) as caught:
+            start()
+        report = cli._failure_report(caught.exception, command)
+        self.assertEqual(report["error_code"], "public_entry_profile_stale")
+        self.assertIn("prepare-public-entry", report["remediation"])
+        self.assertIn("restart", report["remediation"])
+        self.assertEqual(self.runner.commands[count:], [])
+        self.assertEqual(self.active(), before)
+        self.assertFalse((self.base / "pending.json").exists())
+
+    def test_standalone_update_refuses_a_sealed_difficulty_two(self):
+        self.seal_difficulty_two(
+            lambda: self.invoke(updates.bootstrap_public_entry)
+        )
+        self.assert_stale_policy_refused(
+            "update-public-entry",
+            lambda: self.invoke(updates.update_public_entry, NEW, NEW_FRONT),
+        )
+        self.assert_stale_policy_refused(
+            "update-public-entry",
+            lambda: self.invoke(updates.update_public_entry),
+        )
+
+    def test_native_start_refuses_a_sealed_difficulty_two(self):
+        self.use_native_profile()
+        self.seal_difficulty_two(self.start_native)
+        self.assert_stale_policy_refused("up-public-entry", self.start_native)
+
     def test_gateway_route_check_accepts_matching_active_and_prepared_seals(
         self,
     ):
@@ -708,6 +766,43 @@ class PublicEntryUpdatesTests(unittest.TestCase):
             updates.PublicEntryUpdateError, "^public_entry_profile_stale$"
         ):
             updates.verify_route_profile(entry, target)
+        self.assert_older_cli_refuses_target_policy(entry, target)
+
+    def assert_older_cli_refuses_target_policy(self, entry, target):
+        errors = StringIO()
+        with (
+            patch.object(
+                updates, "ROUTE_ASSETS", ("apisix.yaml", "antibot-nginx.conf")
+            ),
+            patch.object(
+                product_config,
+                "load_config",
+                return_value=SimpleNamespace(native_public_entry=entry),
+            ),
+            patch.object(lifecycle, "revision"),
+            patch.object(
+                lifecycle, "_runtime_state", return_value=nullcontext()
+            ),
+            patch.object(
+                lifecycle,
+                "_track_source_step",
+                side_effect=AssertionError("stale seal reached preparation"),
+            ),
+            redirect_stderr(errors),
+        ):
+            status = cli.main(
+                [
+                    "--config",
+                    str(self.root / "product.json"),
+                    "prepare-gateway",
+                    "--target-source",
+                    str(target),
+                ]
+            )
+        self.assertEqual(status, 1)
+        report = json.loads(errors.getvalue())
+        self.assertEqual(report["error_code"], "public_entry_profile_stale")
+        self.assertIn("prepare-public-entry", report["remediation"])
 
     def test_live_same_host_public_web_blocks_before_preparation(self):
         self.use_native_profile()

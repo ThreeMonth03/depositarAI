@@ -1972,7 +1972,8 @@ python3 scripts/depositarai.py prepare-public-entry --entry-config "$entry_confi
 
 在執行 `prepare-gateway` 前完成上述準備。`prepare-gateway` 會比對目標來源
 產生的 APISIX 路由、Anubis nginx 設定及 Anubis 策略與現役封存。已重新準備且尚未啟用時，
-則比對新封存。公開路由或 Anubis 策略變更需安排上述維護流程。
+則比對新封存。`up-public-entry` 也會在啟動前比對封存的 Anubis 策略。公開路由或策略變更時，
+用上述流程重新封存，再依[恢復入口與 HTTPS](#restore-native-public-entry)啟動。
 
 | `prepare-gateway` 拒絕碼 | 處理方式 |
 | --- | --- |
