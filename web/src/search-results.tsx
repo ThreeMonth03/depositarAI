@@ -509,11 +509,7 @@ function ResultNotices({
   );
   const standaloneNotice = (notice: string) =>
     notice === summary || CONDITION_CHANGE_NOTICE.test(notice);
-  const visibleNotices = notices.flatMap((notice) =>
-    standaloneNotice(notice)
-      ? [notice]
-      : (notice.match(/(?:^|(?<=。))未套用的條件：[^。]+。?/g) ?? []),
-  );
+  const visibleNotices = notices.filter(standaloneNotice);
 
   return (
     <div className="result-notices">

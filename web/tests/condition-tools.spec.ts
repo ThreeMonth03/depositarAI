@@ -1180,7 +1180,7 @@ test("dropped conditions appear beside editable filters before opening diagnosti
 }) => {
   await firstSearch(page, "氣候觀測");
   for (const [query, pattern] of [
-    ["找氣候觀測，只要 CSV，檔案不可超過 7 MB", /未套用的條件：.*7 MB/],
+    ["找氣候觀測，只要 CSV，檔案大小不得超過 9 MB", /未套用.*9 MB/],
     ["找座標(24,120)半徑0公尺的氣候觀測，只要 CSV", /半徑超出範圍/],
   ] as const) {
     const reply = await followUp(page, query);
@@ -1190,8 +1190,8 @@ test("dropped conditions appear beside editable filters before opening diagnosti
     );
     const results = page.locator(".results").last();
     await expect(
-      results.locator(".turn-notice").filter({ hasText: pattern }),
-    ).toBeVisible();
+      results.getByText(pattern).filter({ visible: true }),
+    ).toHaveCount(1);
     await expect(
       results.getByRole("group", { name: "調整搜尋條件" }),
     ).toBeVisible();
