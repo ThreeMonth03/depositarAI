@@ -1,7 +1,8 @@
 """Bind relative selections to a public record and its verified period."""
 
 from calendar import monthrange
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
+from heapq import nlargest
 import re
 import unicodedata
 
@@ -12,7 +13,7 @@ from ..retrieval.engine import executable_conditions, public_conditions
 from ..retrieval.index import area_members, place_state
 from ..retrieval.results import catalog_card
 from ..retrieval.schemas import RetrievalResponse
-from ..shared.catalog import withdrawals
+from ..shared.catalog import sealed_bundle, withdrawals
 from .calendar import number, series_title_period, stated_civil_periods
 from .contract import NUMBER_WORD
 from . import catalog_answers
@@ -483,6 +484,53 @@ def _condition_parts(key, row, conditions, area_ids):
         place_state=place_state(key, row, area_ids, conditions["place"])
         if area_ids is not None
         else None,
+    )
+
+
+def _updated_at(row):
+    try:
+        stamp = datetime.fromisoformat(row["metadata_modified"])
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        return stamp
+    except ValueError:
+        return datetime.min.replace(tzinfo=timezone.utc)
+
+
+def browse_search(settings, request, state, request_id, context):
+    """Select the newest catalog matches before applying the card limit."""
+    bundle = sealed_bundle(settings)
+    conditions = executable_conditions(public_conditions(state.model_dump()))
+    place = conditions.get("place")
+    area_ids = area_members(settings, place) if place else None
+    excluded = withdrawals(settings).ids
+    metadata = bundle.condition_metadata
+    candidates = (
+        row
+        for row in bundle.documents
+        if (key := row["dataset_id"]) not in excluded
+        and (
+            not conditions
+            or combine(
+                _condition_parts(
+                    key, metadata[key], conditions, area_ids
+                ).values()
+            )
+            == "match"
+        )
+    )
+    newest = nlargest(
+        request.top_k,
+        candidates,
+        key=lambda row: (_updated_at(row), row["dataset_id"]),
+    )
+    return selected_search(
+        settings,
+        bundle,
+        [row["dataset_id"] for row in newest],
+        state,
+        request_id,
+        context,
     )
 
 

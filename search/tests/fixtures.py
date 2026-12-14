@@ -93,6 +93,29 @@ def report(query: str, count: int = TOP_K, *, conditions=None) -> dict:
     }
 
 
+def browse_bundle():
+    documents, metadata = [], {}
+    rows = (
+        (1, "2023-10-01T00:00:00Z", "PDF", "67000310"),
+        (2, "2025-01-01T00:00:00Z", "PDF", "63000010"),
+        (3, "2026-01-01T00:00:00Z", "CSV", "67000310"),
+        (4, "2026-01-02T00:00:00Z", "PDF", "67000310"),
+        (5, "", "PDF", "67000310"),
+    )
+    for index, updated, fmt, place in rows:
+        row = result(index, 1.0)
+        row.update(metadata_modified=updated, resource_formats=[fmt])
+        documents.append(row)
+        meta = condition_document("2020", "2020", formats=[fmt])
+        meta["extent"] = {"provenance": "inferred_region", "codes": [place]}
+        metadata[row["dataset_id"]] = meta
+    return SimpleNamespace(
+        documents=documents,
+        condition_metadata=metadata,
+        manifest_sha256="b" * 64,
+    )
+
+
 def formats(include=(), mode="any", exclude=()):
     """One dataset-level format or extension group (conditions-v1 shape)."""
     return {"mode": mode, "include": list(include), "exclude": list(exclude)}

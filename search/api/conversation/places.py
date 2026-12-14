@@ -1,7 +1,10 @@
 """Extract spatial intent from the user's words and resolve pinned areas."""
 
+from dataclasses import dataclass
+import os
 import re
 
+from search.catalog.query import MAX_QUERY_CHARS
 from search.catalog.formats import EXTENSION_FORMATS
 from search.catalog.regions import current_place_code, lookup_query_place
 from search.catalog import spatial
@@ -12,12 +15,14 @@ from .calendar import number
 from .contract import (
     ConditionEditRequest,
     SearchState,
-    TurnResponse,
     _file_exclusion_evidence,
     _mask_file_edits,
 )
 
-ASK_FOR_PLACE = "你想找哪個地點附近的資料？請提供地名。"
+
+@dataclass(frozen=True)
+class PlaceNotice:
+    text: str
 
 
 REGION = r"北部|中部|南部|東部|东部|離島|离岛|西部"
@@ -368,6 +373,62 @@ def _preferred_area(text):
     return None
 
 
+def filter_operand(text):
+    """Read a whole administrative place as a filter, without a subject."""
+    text = text.rstrip(" .!?。")
+    if text in spatial.regions():
+        return f"region:{text}"
+    codes, tail = _administrative_prefix(text)
+    if len(codes) == 1 and not tail.strip():
+        return f"county:{codes[0]}"
+    return None
+
+
+def ambiguous_area_operand(text):
+    """Whether the whole operand is a shared administrative place name."""
+    codes, tail = _administrative_prefix(text.rstrip(" .!?。"))
+    return len(codes) > 1 and not tail.strip()
+
+
+def ambiguous_keyword(query, choices=()):
+    codes = choices or _administrative_prefix(query)[0]
+    if len(codes) < 2:
+        return "", PlaceNotice("未套用的條件：附近地區。")
+    labels = [spatial.area_name(code) for code in codes]
+    if all(len(code) == 8 for code in codes):
+        names = {label[3:] for label in labels}
+        if len(names) == 1:
+            name = names.pop()
+            labels = [
+                spatial.area_name(code)
+                for code in sorted({code[:5] for code in codes}, reverse=True)
+            ]
+            return name, PlaceNotice(
+                f"{name}有{'和'.join(labels)}兩處，可在地區選單指定"
+            )
+    name = os.path.commonprefix(labels)
+    if name:
+        return name, PlaceNotice(
+            f"{name}可指{'或'.join(labels)}，可在地區選單指定。"
+        )
+    return "", PlaceNotice("未套用的條件：地區篩選。")
+
+
+def with_keyword(state, keyword):
+    if not keyword or keyword in state.topic:
+        return state
+    return _place_result(
+        state.model_copy(
+            update={
+                "topic": f"{keyword} {state.topic}"[:MAX_QUERY_CHARS].rstrip(),
+                "browse": False,
+            }
+        ),
+        None,
+        None,
+    )
+
+
 def relative_location(text):
     text = cues._TITLE_OR_QUOTE.sub(" ", text)
     if _RELATIVE_LOCATION.search(text):
@@ -637,18 +698,26 @@ def legacy_place(
         if not supported:
             return response("unavailable", unavailable)
         return _place_result(state, area, None), None
+    if state.browse:
+        for clause in re.split(r"[,，、;；]", request.query):
+            if area := filter_operand(clause.strip()):
+                return _place_result(state, area, None), None
     area, omitted, choices = _turn_area(request)
     if not supported:
         return state, omitted if omitted == DIRECTION_CONDITION else None
     if is_map_area(state.place):
         return _place_result(state, None, None), None
-    if choices:
-        names = "、".join(spatial.area_name(code) for code in choices)
-        return response(
-            "clarification_required",
-            f"請問你指的是哪個地區？{names}。",
-            reason="ambiguous_place",
+    return _literal_place_result(request, state, area, omitted, choices)
+
+
+def _literal_place_result(request, state, area, omitted, choices):
+    if invalid_coordinate_radius(request.query):
+        return _place_result(state, None, None), PlaceNotice(
+            "半徑超出範圍，未套用距離條件。"
         )
+    keyword, notice = ambiguous_keyword(request.query, choices)
+    if choices or (keyword and not area):
+        return with_keyword(_place_result(state, None, None), keyword), notice
     if area or omitted or cues.place_replacement(request.query):
         state = _place_result(state, area, None)
     return state, omitted
@@ -665,13 +734,11 @@ def _place_result(state, area, anchor):
     )
 
 
-def decided_place(
-    plan, request, state, response, supported, *, keeps_condition
-):
+def decided_place(plan, request, state, supported, *, keeps_condition):
     outcome = _apply_place_decision(
-        plan, request, state, response, supported, keeps_condition
+        plan, request, state, supported, keeps_condition
     )
-    if isinstance(outcome, TurnResponse) or is_map_area(request.state.place):
+    if is_map_area(request.state.place):
         return outcome
     candidate, _ = outcome
     if not (candidate.place or candidate.place_anchor):
@@ -681,9 +748,7 @@ def decided_place(
     return outcome
 
 
-def _apply_place_decision(
-    plan, request, state, response, supported, keeps_condition
-):
+def _apply_place_decision(plan, request, state, supported, keeps_condition):
     decision = plan.decisions.place
     previous = request.state
     prior = _prior_anchor(previous)
@@ -697,17 +762,19 @@ def _apply_place_decision(
     if decision.operation in {"clear", "keep"}:
         return _place_result(state, None, None), None
     outcome = _set_decided_place(
-        decision, state, saved, plan.place_evidence, response, supported
+        decision, state, saved, plan.place_evidence, supported
     )
-    if isinstance(outcome, TurnResponse) or decision.operation != "relax":
+    if decision.operation != "relax":
         return outcome
     candidate, omission = outcome
-    if area_includes(candidate.place, previous.place) and not omission:
+    if isinstance(omission, PlaceNotice) or (
+        area_includes(candidate.place, previous.place) and not omission
+    ):
         return outcome
     return _place_result(state, previous.place, saved), decision.text
 
 
-def _set_decided_place(decision, state, saved, record, response, supported):
+def _set_decided_place(decision, state, saved, record, supported):
     area, choices = None, ()
     if decision.reference == "previous" and saved:
         area = saved.key
@@ -722,12 +789,8 @@ def _set_decided_place(decision, state, saved, record, response, supported):
         or decision.reference == "unresolved"
         or (not area and decision.reference in {"previous", "record"})
     ):
-        names = "、".join(spatial.area_name(code) for code in choices)
-        return response(
-            "clarification_required",
-            f"請問你指的是哪個地區？{names}。" if names else ASK_FOR_PLACE,
-            reason="ambiguous_place",
-        )
+        keyword, notice = ambiguous_keyword(decision.text or "", choices)
+        return with_keyword(_place_result(state, None, None), keyword), notice
     anchor = (saved if decision.reference == "previous" else record) or (
         PlaceAnchor(key=area, source="turn") if area else None
     )

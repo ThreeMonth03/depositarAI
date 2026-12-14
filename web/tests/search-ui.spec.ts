@@ -589,7 +589,7 @@ async function captureHeaderPanel(page: Page, prefix: string, width?: number) {
   await capture(page, prefix, "header-panel");
 }
 
-test("a search after clarification and its retry request ten results", async ({
+test("a search after an omitted condition and its retry request ten results", async ({
   page,
 }) => {
   await page.setViewportSize(viewports.mobile);
@@ -607,10 +607,10 @@ test("a search after clarification and its retry request ten results", async ({
   await page.goto("/");
   await expect(page.getByLabel("結果數")).toHaveCount(0);
   await search(page, "只要附近的資料");
-  await expect(page.locator(".clarification")).toContainText(
-    "新條件尚未套用。",
+  await expect(page.locator(".results .result-notices")).toContainText(
+    "未套用的條件：附近",
   );
-  await expect(page.locator(".results")).toHaveCount(0);
+  await expect(page.locator(".results")).toHaveCount(1);
 
   await expect(page.getByLabel("結果數")).toHaveCount(0);
   await verifyLayout(page, viewports.mobile.width);
@@ -623,7 +623,7 @@ test("a search after clarification and its retry request ten results", async ({
   ]);
 
   await alert.getByRole("button", { name: "重試這次搜尋" }).click();
-  await expect(page.locator(".results")).toBeVisible();
+  await expect(page.locator(".results")).toHaveCount(2);
   expect(turns).toHaveLength(3);
   expect(turns[2]).toEqual(turns[1]);
   await expect(page.getByLabel("結果數")).toHaveCount(0);
@@ -843,10 +843,11 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(page.getByRole("heading", { name: title })).toBeVisible();
 
       await search(page, "只要附近的資料");
-      const clarification = page.locator(".clarification");
-      await expect(clarification).toContainText("新條件尚未套用。");
+      await expect(
+        page.locator(".results .result-notices").last(),
+      ).toContainText("未套用的條件：附近");
       await verifyLayout(page, viewport.width);
-      await capture(page, prefix, "clarification");
+      await capture(page, prefix, "condition-omission");
 
       const reset = page.getByRole("button", { name: "新搜尋" });
       await reset.click();

@@ -66,6 +66,7 @@ from search.api.retrieval.engine import RetrievalEngine
 from search.catalog.query import normalize_query
 from search.catalog.policy import CATALOG_FIELDS
 from search.planning.conditions import FORMATS, FormatName, validate_conditions
+from search.planning.contract import checked_query
 from search.api.shared.admission import (
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,
@@ -82,6 +83,7 @@ from search.api.conversation.worker import plan as worker_plan
 from search.tests.fixtures import (
     ConversationFixture as ConversationFixture,
     ConversationHTTPFixture,
+    browse_bundle,
     PLAN as PLAN,
     KEY,
     IDS,
@@ -1275,6 +1277,12 @@ class ConversationHTTPTests(unittest.TestCase):
             create_app(self.settings, self.backend), raise_app_exceptions=False
         )
         self.addCleanup(self.client.close)
+        self.enterContext(
+            patch(
+                "search.api.conversation.periods.sealed_bundle",
+                return_value=browse_bundle(),
+            )
+        )
 
     def send(self, *, clarification=False, **kwargs):
         headers = {"Authorization": "Bearer " + KEY}
@@ -1475,17 +1483,11 @@ class ConversationHTTPTests(unittest.TestCase):
         )
         self.assertEqual(200, response.status_code, response.text)
         value = response.json()
-        self.assertEqual("clarification_required", value["status"])
-        self.assertEqual("missing_topic", value["reason"])
-        self.assertEqual({"options": options}, value["plan"]["clarification"])
-        self.assertEqual(
-            f"要先查哪一項？請選擇「{options[0]}」、「{options[1]}」。",
-            value["message"],
-        )
+        self.assertEqual("ok", value["status"])
         self.assertEqual(state, value["state"])
+        self.assertIsNotNone(value["search"])
         self.assertEqual(
-            ["scope", "conversation_plan"],
-            [op for op, _, _ in self.backend.calls],
+            options, [checked_query(first), checked_query(second)]
         )
 
     def test_conforming_refinement_keeps_existing_catalog_conditions(self):
@@ -1522,10 +1524,16 @@ class ConversationHTTPTests(unittest.TestCase):
         query = "列出河川資料。" + "PDF。" * 33
         self.backend.plan = {**PLAN, "action": "refine", "topic": None}
         value = self.send(query=query, state=state).json()
-        self.assertEqual("clarification_required", value["status"])
-        self.assertEqual("unsupported_condition", value["reason"])
+        self.assertEqual("ok", value["status"])
         self.assertEqual(state, value["state"])
-        self.assertEqual([], self.backend.calls)
+        self.assertIn("檔案格式條件過多，未套用。", value["notices"])
+        self.assertEqual(
+            ["JSON"],
+            value["search"]["applied_conditions"]["formats"]["include"],
+        )
+        self.assertFalse(
+            any(op == "conversation_plan" for op, _, _ in self.backend.calls)
+        )
 
     def test_over_budget_pending_text_does_not_block_a_new_query(self):
         self.backend.plan = {
@@ -1665,12 +1673,11 @@ class ConversationHTTPTests(unittest.TestCase):
         self.backend.calls.clear()
         invalid = self.send(query="平成三十三年", state=value["state"]).json()
         self.assertEqual(
-            (invalid["status"], invalid["reason"]),
-            ("clarification_required", "invalid_date"),
+            ("ok", "none"), (invalid["status"], invalid["reason"])
         )
-        self.assertIn("日本年號", invalid["message"])
-        self.assertEqual(invalid["state"], value["state"])
-        self.assertEqual([], self.backend.calls)
+        self.assertIn("日期無效，未套用「平成三十三年」。", invalid["notices"])
+        self.assertEqual(value["state"], invalid["state"])
+        self.assertIsNotNone(invalid["search"])
 
     def test_japanese_era_applies_before_an_adjacent_topic(self):
         self.backend.plan = {**PLAN, "topic": "季節性工資"}
@@ -1760,7 +1767,6 @@ class ConversationHTTPTests(unittest.TestCase):
     def test_missing_subject_and_user_choice_still_ask(self):
         for query, detail, expected in (
             ("幫我找資料", None, MESSAGES["missing_topic"]),
-            ("2023 年", None, MESSAGES["missing_topic"]),
             (
                 "堤防裂縫或渠道水深，等我選好再查",
                 "identifying_detail",
@@ -1928,6 +1934,14 @@ class ConversationHTTPTests(unittest.TestCase):
                 model.update(reason=reason, clarification=detail)
                 output["visible_output"] = json.dumps(model)
                 value = self.send(query=query, state=previous).json()
+                if detail == "identifying_detail":
+                    self.assertEqual("ok", value["status"])
+                    self.assertEqual(previous["time"], value["state"]["time"])
+                    self.assertEqual(
+                        previous["formats"], value["state"]["formats"]
+                    )
+                    self.assertIsNotNone(value["search"])
+                    continue
                 self.assertEqual(
                     ("clarification_required", reason, previous, None),
                     (
@@ -1951,7 +1965,7 @@ class ConversationHTTPTests(unittest.TestCase):
             reason="missing_topic",
             clarification=options,
         )
-        query = "找滯洪池容量或涵洞流量，等我選"
+        query = "找滯洪池容量或涵洞流量，等我選好再查"
         legacy = self.send(query=query)
         capable = self.send(query=query, clarification=True)
         self.assertEqual((200, 200), (legacy.status_code, capable.status_code))
@@ -2000,9 +2014,15 @@ class ConversationHTTPTests(unittest.TestCase):
             self.assertNotIn("time_clear_text", value["plan"])
             self.assertNotIn("time", retrieved[0]["conditions"])
         else:
-            self.assertEqual("clarification_required", value["status"])
+            self.assertEqual("ok", value["status"])
             self.assertEqual(previous["time"], value["state"]["time"])
-            self.assertEqual([], retrieved)
+            self.assertEqual(1, len(retrieved))
+            self.assertEqual(
+                validate_conditions({"time": previous["time"]}),
+                validate_conditions(
+                    {"time": retrieved[0]["conditions"]["time"]}
+                ),
+            )
 
     def test_carried_file_values_do_not_ground_the_opposite_group(self):
         for field, wanted, unwanted, new_value, written, label in (
@@ -2030,9 +2050,12 @@ class ConversationHTTPTests(unittest.TestCase):
                     )
                     value = reply.json()
                     self.assertEqual(200, reply.status_code, reply.text)
-                    self.assertEqual("clarification_required", value["status"])
-                    self.assertEqual(previous[field], value["state"][field])
-                    self.assertFalse(
+                    self.assertEqual("ok", value["status"])
+                    applied = value["state"][field] or format_state()
+                    self.assertNotIn(unwanted, applied["include"])
+                    self.assertNotIn(wanted, applied["exclude"])
+                    self.assertNotIn(new_value, applied["exclude"])
+                    self.assertTrue(
                         any(op == "retrieve" for op, *_ in self.backend.calls)
                     )
 
@@ -2214,12 +2237,12 @@ class ConversationHTTPTests(unittest.TestCase):
                 reply = self.send(
                     query="查潮位觀測，日期和格式跟前次一致", state=previous
                 ).json()
-                self.assertEqual("clarification_required", reply["status"])
+                self.assertEqual("ok", reply["status"])
                 self.assertEqual(previous["time"], reply["state"]["time"])
                 self.assertEqual(
                     previous["formats"], reply["state"]["formats"]
                 )
-                self.assertNotIn(
+                self.assertIn(
                     "retrieve", [op for op, _, _ in self.backend.calls]
                 )
 
@@ -2292,7 +2315,14 @@ class ConversationHTTPTests(unittest.TestCase):
                 reply = self.send(
                     query=query, state={"topic": "木材密度"}
                 ).json()
-                self.assertEqual(expected, reply["status"], reply)
+                self.assertEqual("ok", reply["status"], reply)
+                applied = reply["state"][field] or format_state()
+                if expected == "clarification_required":
+                    self.assertFalse(applied["include"])
+                    if "書目" in query:
+                        self.assertFalse(applied["exclude"])
+                else:
+                    self.assertEqual(edit["exclude"], applied["exclude"])
 
     def test_main_grammar_regressions(self):
         for case, request, plan, expected in grammar_regressions():
@@ -2362,12 +2392,23 @@ class ConversationHTTPTests(unittest.TestCase):
         reply = response.json()
         retrieval = [p for op, p, _ in self.backend.calls if op == "retrieve"]
         if expected is None:
-            self.assertEqual("clarification_required", reply["status"])
+            self.assertEqual("ok", reply["status"])
+            self.assertEqual(1, len(retrieval))
             self.assertEqual(
-                SearchState.model_validate(request["state"]).model_dump(),
-                reply["state"],
+                plan["topic"] or request["state"]["topic"],
+                reply["state"]["topic"],
             )
-            self.assertEqual([], retrieval)
+            query = request["query"]
+            for field in ("formats", "extensions"):
+                condition = reply["state"][field]
+                if condition is not None:
+                    self.assertTrue(
+                        all(
+                            value.casefold() in query.casefold()
+                            for value in condition["include"]
+                            + condition["exclude"]
+                        )
+                    )
             return
         self.assertEqual("ok", reply["status"])
         self.assertEqual(1, len(retrieval))
@@ -2442,9 +2483,19 @@ class ConversationHTTPTests(unittest.TestCase):
                 else:
                     self.backend.calls.clear()
                     reply = self.send(query=query, state=previous).json()
-                    self.assertEqual("clarification_required", reply["status"])
-                    self.assertEqual(previous[field], reply["state"][field])
-                    self.assertFalse(
+                    self.assertEqual("ok", reply["status"])
+                    group = reply["state"][field]
+                    if group and isinstance(edit, dict):
+                        required = edit.get("include")
+                        if (
+                            isinstance(required, dict)
+                            and required["mode"] == "all"
+                        ):
+                            self.assertNotEqual(
+                                ("all", required["values"]),
+                                (group["mode"], group["include"]),
+                            )
+                    self.assertTrue(
                         any(op == "retrieve" for op, *_ in self.backend.calls)
                     )
 
@@ -2581,11 +2632,11 @@ class ConversationHTTPTests(unittest.TestCase):
                     query=f"沿用排除{label}，改找陶器碎片，{written}",
                     state=previous,
                 ).json()
-                self.assertEqual("clarification_required", value["status"])
-                self.assertEqual(previous[field], value["state"][field])
-                self.assertNotIn(
-                    "retrieve", [op for op, _, _ in self.backend.calls]
-                )
+                self.assertEqual("ok", value["status"])
+                applied = value["state"][field] or format_state()
+                self.assertNotIn(excluded, applied["include"])
+                self.assertNotIn(other, applied["exclude"])
+                self.assertIsNotNone(value["search"])
 
     def test_file_mentions_ground_only_their_stated_group(self):
         for field, value, query in (
@@ -2600,10 +2651,10 @@ class ConversationHTTPTests(unittest.TestCase):
                 result = self.send(
                     query=query, state={"topic": "木材密度"}
                 ).json()
-                self.assertEqual("clarification_required", result["status"])
-                self.assertNotIn(
-                    "retrieve", [op for op, _, _ in self.backend.calls]
-                )
+                self.assertEqual("ok", result["status"])
+                applied = result["state"][field] or format_state()
+                self.assertNotIn(value, applied["include"])
+                self.assertIsNotNone(result["search"])
 
     def test_file_group_commands_override_a_stale_plan(self):
         previous = {
@@ -2728,10 +2779,10 @@ class ConversationHTTPTests(unittest.TestCase):
                 value = self.send(
                     query=query, state={"topic": "水樣", "time": previous}
                 ).json()
-                self.assertEqual("clarification_required", value["status"])
+                self.assertEqual("ok", value["status"])
                 self.assertEqual(previous, value["state"]["time"])
-                self.assertIn("2024", value["message"])
-                self.assertFalse(
+                self.assertIn("2024", "".join(value["notices"]))
+                self.assertTrue(
                     any(op == "retrieve" for op, *_ in self.backend.calls)
                 )
 
@@ -3388,14 +3439,13 @@ class ConversationHTTPTests(unittest.TestCase):
             }
             with self.subTest(query=query):
                 value = self.send(query=query, state=state).json()
-                self.assertEqual(value["status"], "clarification_required")
-                self.assertEqual(value["reason"], "unsupported_condition")
-                self.assertIn("副檔名", value["message"])
-                self.assertIsNone(value["state"]["extensions"])
-                self.assertIsNone(value["search"])
-                self.assertNotIn(
-                    "retrieve", [call[0] for call in self.backend.calls]
-                )
+                self.assertEqual("ok", value["status"])
+                self.assertTrue(value["notices"])
+                applied = value["state"]["extensions"] or format_state()
+                self.assertNotIn("abc1234", applied["include"])
+                self.assertNotIn("csv", applied["include"])
+                self.assertNotIn("geojson", applied["include"])
+                self.assertIsNotNone(value["search"])
 
     def test_malformed_model_extension_asks_and_keeps_the_state(self):
         state = {
@@ -3432,20 +3482,14 @@ class ConversationHTTPTests(unittest.TestCase):
         response = self.send(query="改成2020年，不要 .c*", state=state)
         self.assertEqual(response.status_code, 200, response.text)
         value = response.json()
+        self.assertEqual("ok", value["status"])
+        self.assertIn("副檔名", "".join(value["notices"]))
+        self.assertEqual(state["extensions"], value["state"]["extensions"])
+        self.assertEqual(state["formats"], value["state"]["formats"])
         self.assertEqual(
-            (value["status"], value["reason"]),
-            ("clarification_required", "unsupported_condition"),
+            {"start": "2020", "end": "2020"}, value["state"]["time"]
         )
-        self.assertIn("副檔名", value["message"])
-        self.assertEqual(
-            value["state"], SearchState.model_validate(state).model_dump()
-        )
-        self.assertIsNone(value["search"])
-        self.assertIsNone(value["plan"])
-        self.assertEqual(
-            [call[0] for call in self.backend.calls],
-            ["scope", "conversation_plan"],
-        )
+        self.assertIsNotNone(value["search"])
 
     def test_model_extension_duplicates_and_limit(self):
         state = {"topic": "水質"}
@@ -3482,28 +3526,26 @@ class ConversationHTTPTests(unittest.TestCase):
                 if expected is None:
                     self.assertEqual(
                         (value["status"], value["reason"]),
-                        ("clarification_required", "unsupported_condition"),
+                        ("ok", "none"),
                     )
-                    self.assertEqual(
-                        value["message"], MESSAGES["unsupported_condition"]
-                    )
+                    self.assertIn("副檔名", "".join(value["notices"]))
 
-    def test_reversed_range_reaches_no_model(self):
-        self.backend.call = AsyncMock(side_effect=AssertionError("model"))
+    def test_reversed_range_reaches_retrieval_in_order(self):
+        self.backend.plan = {**PLAN, "topic": "河川"}
         response = self.send(
             query="找 2025 年到 2020 年的河川資料", state={"topic": "氣候"}
         )
-        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(200, response.status_code, response.text)
         value = response.json()
+        self.assertEqual("ok", value["status"])
+        self.assertEqual("河川", value["state"]["topic"])
         self.assertEqual(
-            (value["status"], value["reason"]),
-            ("clarification_required", "reversed_time"),
+            {"start": "2020", "end": "2025"}, value["state"]["time"]
         )
-        self.assertEqual(value["state"]["topic"], "氣候")
-        self.assertIsNone(value["plan"])
-        self.backend.call.assert_not_awaited()
+        self.assertIn("已改為 2020～2025 年。", value["notices"])
+        self.assertEqual("scope", self.backend.calls[0][0])
 
-    def test_reversed_model_interval_asks_instead_of_failing(self):
+    def test_reversed_model_interval_drops_unverified_bounds(self):
         state = {
             "topic": "河川",
             "time": {"start": "2024", "end": "2024"},
@@ -3540,20 +3582,11 @@ class ConversationHTTPTests(unittest.TestCase):
         response = self.send(query=query, state=state)
         self.assertEqual(response.status_code, 200, response.text)
         value = response.json()
-        self.assertEqual(
-            (value["status"], value["reason"]),
-            ("clarification_required", "reversed_time"),
-        )
-        self.assertIn("要搜尋 2020 年～2025 年 3 月嗎？", value["message"])
-        self.assertEqual(
-            value["state"], SearchState.model_validate(state).model_dump()
-        )
-        self.assertIsNone(value["search"])
-        self.assertIsNone(value["plan"])
-        self.assertEqual(
-            [call[0] for call in self.backend.calls],
-            ["scope", "conversation_plan"],
-        )
+        self.assertEqual("ok", value["status"])
+        self.assertEqual(state["time"], value["state"]["time"])
+        self.assertEqual(state["formats"], value["state"]["formats"])
+        self.assertIsNotNone(value["search"])
+        self.assertIn("搜尋期間", "".join(value["notices"]))
 
     def test_client_state_extensions_are_still_validated(self):
         response = self.send(
@@ -3725,12 +3758,10 @@ class ConversationHTTPTests(unittest.TestCase):
                 result = self.send(
                     query="請幫我想一個咖啡店名", **context
                 ).json()
-                status = (
-                    "rejected"
-                    if action == "reject"
-                    else "clarification_required"
-                )
+                status = "rejected" if action == "reject" else "ok"
                 expected_reason = "unsafe" if decision == "unsafe" else reason
+                if status == "ok":
+                    expected_reason = "none"
                 self.assertEqual(
                     (status, expected_reason),
                     (result["status"], result["reason"]),
@@ -3740,7 +3771,12 @@ class ConversationHTTPTests(unittest.TestCase):
                 if decision == "search":
                     expected.append("conversation_plan")
                 self.assertEqual(
-                    expected, [op for op, _, _ in self.backend.calls]
+                    expected,
+                    [
+                        op
+                        for op, _, _ in self.backend.calls
+                        if op in {"scope", "conversation_plan"}
+                    ],
                 )
 
     def test_a_value_question_with_a_reversed_range_is_framed(self):
@@ -3880,7 +3916,7 @@ class ConversationHTTPTests(unittest.TestCase):
             (
                 "clarify",
                 "unsupported_condition",
-                "clarification_required",
+                "ok",
                 "裡面有寫到怎麼用 pandas 嗎？",
                 True,
             ),
@@ -3999,7 +4035,7 @@ class ConversationHTTPTests(unittest.TestCase):
     def test_values_inside_one_shown_result_ask_for_the_data(self):
         state = {"topic": "水質", "formats": format_state(["CSV"])}
         query = "比較第二筆 CSV 裡各站的平均值"
-        value = self.send(query=query, state=state).json()
+        value = self.send(query=query).json()
         self.assertEqual(
             (
                 "clarification_required",
@@ -4016,9 +4052,7 @@ class ConversationHTTPTests(unittest.TestCase):
                 value["plan"],
             ),
         )
-        self.assertEqual(
-            SearchState.model_validate(state).model_dump(), value["state"]
-        )
+        self.assertEqual(SearchState().model_dump(), value["state"])
         # The gate still reads the turn first; no planner reads it.
         self.assertEqual(["scope"], [c[0] for c in self.backend.calls])
         # Nothing resumes that question: a date in reply refines the
@@ -4053,7 +4087,7 @@ class ConversationHTTPTests(unittest.TestCase):
         ):
             with self.subTest(decision=decision):
                 self.backend.scope = {"decision": decision}
-                value = self.send(query=query, state=state).json()
+                value = self.send(query=query).json()
                 self.assertEqual(
                     ("rejected", reason), (value["status"], value["reason"])
                 )
@@ -4163,14 +4197,14 @@ class ConversationHTTPTests(unittest.TestCase):
         value = self.send(
             query="改找其他版本", state=previous.model_dump()
         ).json()
-        self.assertEqual("clarification_required", value["status"], value)
+        self.assertEqual("ok", value["status"], value)
         self.assertEqual(previous.model_dump(), value["state"])
         calls = {op: data for op, data, _ in self.backend.calls}
         self.assertEqual(
             previous.model_dump(exclude=set(CATALOG_FIELDS)),
             calls["conversation_plan"]["state"],
         )
-        self.assertNotIn("retrieve", calls)
+        self.assertIn("retrieve", calls)
         self.backend.plan = {**PLAN, "topic": "其他版本", "formats": "clear"}
         self.assert_retrieved_conditions(
             "改找其他版本",
@@ -4615,7 +4649,12 @@ class ConversationHTTPTests(unittest.TestCase):
         self.assertFalse(any(op == "retrieve" for op, _, _ in backend.calls))
         backend = PlanSequence(clarified)
         result = self.run_turn(backend, query="只要 CSV，至少 6200 筆")
-        self.assertEqual("clarification_required", result.status)
+        self.assertEqual("ok", result.status)
+        self.assertTrue(result.state.browse)
+        self.assertEqual(
+            ["CSV"], result.search.applied_conditions.formats.include
+        )
+        self.assertIn("6200", "".join(result.notices))
         self.assertEqual(
             ["scope", "conversation_plan"], [op for op, _, _ in backend.calls]
         )
@@ -4784,16 +4823,26 @@ class ConversationHTTPTests(unittest.TestCase):
                     backend, query=query, state={"topic": "空氣品質"}
                 )
                 self.assertEqual(
-                    [],
-                    [p for op, p, _ in backend.calls if op == "retrieve"],
+                    [{}],
+                    [
+                        p["conditions"]
+                        for op, p, _ in backend.calls
+                        if op == "retrieve"
+                    ],
                 )
                 self.assertEqual(
-                    ("clarification_required", "unsupported_condition"),
+                    ("ok", "none"),
                     (result.status, result.reason),
                 )
                 self.assertEqual(
                     ["scope", "conversation_plan"],
-                    [op for op, _, _ in backend.calls],
+                    [op for op, _, _ in backend.calls[:2]],
+                )
+                self.assertEqual(
+                    1,
+                    sum(
+                        op == "conversation_plan" for op, _, _ in backend.calls
+                    ),
                 )
 
     def test_place_exclusion_replan_preserves_clarifications_and_rejections(
@@ -4851,15 +4900,19 @@ class ConversationHTTPTests(unittest.TestCase):
                     query=query, state={"topic": "空氣品質"}
                 ).json()
                 self.assertEqual(
-                    "rejected"
-                    if decision == "unsafe"
-                    else "clarification_required",
+                    "rejected" if decision == "unsafe" else "ok",
                     value["status"],
                 )
-                self.assertEqual(reason, value["reason"])
+                self.assertEqual(
+                    reason if decision == "unsafe" else "none", value["reason"]
+                )
                 self.assertEqual(
                     ["scope"] + ["conversation_plan"] * plan_calls,
-                    [op for op, _, _ in self.backend.calls],
+                    [
+                        op
+                        for op, _, _ in self.backend.calls
+                        if op in {"scope", "conversation_plan"}
+                    ],
                 )
 
     def test_place_exclusion_retry_cannot_override_an_unsafe_plan(self):
@@ -4911,13 +4964,21 @@ class ConversationHTTPTests(unittest.TestCase):
                 result = self.run_turn(
                     backend, query=query, state={"topic": "空氣品質"}
                 )
-                self.assertEqual("clarification_required", result.status)
-                self.assertEqual("unsupported_condition", result.reason)
+                self.assertEqual("ok", result.status)
+                self.assertEqual("none", result.reason)
                 self.assertEqual(
                     ["scope", "conversation_plan", "conversation_plan"],
-                    [op for op, _, _ in backend.calls],
+                    [
+                        op
+                        for op, _, _ in backend.calls
+                        if op in {"scope", "conversation_plan"}
+                    ],
                 )
-                payload = backend.calls[-1][1]
+                payload = [
+                    p
+                    for op, p, _ in backend.calls
+                    if op == "conversation_plan"
+                ][-1]
                 self.assertEqual(expected_query, payload["query"])
                 self.assertEqual(retry_after, payload["retry_after"])
 
@@ -5003,9 +5064,10 @@ class ConversationHTTPTests(unittest.TestCase):
         value = self.send(
             query="也不要 2020 年以前的", state=state.model_dump()
         ).json()
-        self.assertEqual("clarification_required", value["status"])
-        self.assertEqual(state.model_dump(), value["state"])
-        self.assertNotIn("retrieve", [op for op, _, _ in self.backend.calls])
+        self.assertEqual("ok", value["status"])
+        self.assertIsNotNone(value["search"])
+        self.assertIn("搜尋期間", "".join(value["notices"]))
+        self.assertEqual("水質", value["state"]["topic"])
 
     def test_explicit_format_exclusion_survives_an_omitted_plan_group(self):
         # The archive committed CSV and no exclusion, and reported ZIP
@@ -5078,28 +5140,25 @@ class ConversationHTTPTests(unittest.TestCase):
 
     def test_explicit_exclusions_still_check_group_conflicts_and_limits(self):
         self.backend.plan = {**PLAN, "action": "refine", "topic": None}
-        for query, message in (
-            ("排除 ZIP", "format_conflict"),
-            ("排除 PDF、CSV、JSON、SHP、XLSX", "format_limit"),
-        ):
+        for query in ("排除 ZIP", "排除 PDF、CSV、JSON、SHP、XLSX"):
             with self.subTest(query=query):
                 self.backend.calls.clear()
                 state = SearchState(
                     topic="河川水質", formats=format_state(["ZIP"])
                 ).model_dump()
                 value = self.send(query=query, state=state).json()
-                self.assertEqual("clarification_required", value["status"])
-                self.assertEqual(MESSAGES[message], value["message"])
+                self.assertEqual("ok", value["status"])
+                self.assertIn("檔案格式", "".join(value["notices"]))
                 self.assertEqual(state, value["state"])
-                self.assertNotIn(
+                self.assertIn(
                     "retrieve", [op for op, _, _ in self.backend.calls]
                 )
 
-    def test_fresh_time_only_turn_asks_for_a_topic_after_scope(self):
+    def test_fresh_time_only_turn_browses_after_scope(self):
         # The archived off_topic cases stopped after the scope call.
         for decision, status, reason in (
-            ("out_of_scope", "clarification_required", "missing_topic"),
-            ("search", "clarification_required", "missing_topic"),
+            ("out_of_scope", "ok", "none"),
+            ("search", "ok", "none"),
             ("unsafe", "rejected", "unsafe"),
         ):
             self.backend.scope = {"decision": decision}
@@ -5127,10 +5186,16 @@ class ConversationHTTPTests(unittest.TestCase):
                     self.assertEqual(
                         (status, reason), (value["status"], value["reason"])
                     )
-                    self.assertEqual(MESSAGES[reason], value["message"])
-                    self.assertEqual(
-                        SearchState().model_dump(), value["state"]
-                    )
+                    if status == "ok":
+                        self.assertTrue(value["state"]["browse"])
+                        self.assertEqual("", value["state"]["topic"])
+                        self.assertIsNotNone(value["search"])
+                    else:
+                        self.assertEqual(MESSAGES[reason], value["message"])
+                        self.assertEqual(
+                            SearchState().model_dump(), value["state"]
+                        )
+                        self.assertIsNone(value["search"])
                     self.assertEqual(
                         ["scope"], [op for op, _, _ in self.backend.calls]
                     )
@@ -5149,7 +5214,7 @@ class ConversationHTTPTests(unittest.TestCase):
                     (value["status"], value["reason"]),
                 )
 
-    def test_school_grade_alone_asks_for_a_dataset_topic(self):
+    def test_school_grade_alone_respects_scope(self):
         self.backend.scope = {"decision": "out_of_scope"}
         for state in (
             SearchState(),
@@ -5159,12 +5224,15 @@ class ConversationHTTPTests(unittest.TestCase):
                 value = self.send(
                     query="一年級", state=state.model_dump()
                 ).json()
-                self.assertEqual("clarification_required", value["status"])
-                self.assertEqual("missing_topic", value["reason"])
-                self.assertEqual("想找一年級的哪類資料？", value["message"])
+                self.assertEqual("rejected", value["status"])
+                self.assertEqual("off_topic", value["reason"])
+                self.assertEqual(MESSAGES["off_topic"], value["message"])
                 self.assertEqual(state.model_dump(), value["state"])
                 self.assertIsNone(value["search"])
-                self.assertFalse(self.backend.calls)
+                self.assertEqual(
+                    ["scope"], [op for op, *_ in self.backend.calls]
+                )
+                self.backend.calls.clear()
 
     def test_exact_day_refinement_survives_off_topic_model(self):
         state = SearchState(
@@ -5209,13 +5277,17 @@ class ConversationHTTPTests(unittest.TestCase):
         for query in ("改查2024年2月30日", "2023-02-29"):
             with self.subTest(query=query):
                 value = self.send(query=query, state=state).json()
-                self.assertEqual("clarification_required", value["status"])
-                self.assertEqual("invalid_date", value["reason"])
-                self.assertIn("日期無效", value["message"])
-                self.assertIn("閏年", value["message"])
+                self.assertEqual("ok", value["status"])
+                self.assertIn("日期無效", "".join(value["notices"]))
+                self.assertIn(
+                    query.removeprefix("改查"), "".join(value["notices"])
+                )
                 self.assertEqual(state, value["state"])
-                self.assertIsNone(value["search"])
-                self.assertFalse(self.backend.calls)
+                self.assertIsNotNone(value["search"])
+                self.assertEqual(
+                    state["formats"],
+                    value["search"]["applied_conditions"]["formats"],
+                )
 
     def test_yearless_half_asks_which_year_and_retains_state(self):
         self.backend.plan = {
@@ -5230,13 +5302,11 @@ class ConversationHTTPTests(unittest.TestCase):
             formats=format_state(["CSV"], exclude=["ZIP"]),
         ).model_dump()
         value = self.send(query="上半年", state=state).json()
-        self.assertEqual("clarification_required", value["status"])
-        self.assertEqual("ambiguous_time", value["reason"])
-        self.assertIn("哪一年", value["message"])
-        self.assertIn("上半年", value["message"])
+        self.assertEqual("ok", value["status"])
+        self.assertIn("上半年", "".join(value["notices"]))
         self.assertEqual(state, value["state"])
-        self.assertIsNone(value["search"])
-        self.assertFalse(self.backend.calls)
+        self.assertIsNotNone(value["search"])
+        self.backend.calls.clear()
 
         pending = "上半年"
         self.backend.scope = {"decision": "out_of_scope"}
@@ -5693,7 +5763,7 @@ class ConversationHTTPTests(unittest.TestCase):
             query="除了台北市以外", state={"topic": "台北市"}
         ).json()
         self.assertEqual(
-            ("clarification_required", "missing_topic", "台北市"),
+            ("ok", "none", "台北市"),
             (value["status"], value["reason"], value["state"]["topic"]),
         )
 
@@ -5770,14 +5840,12 @@ class ConversationHTTPTests(unittest.TestCase):
             "reason": "ambiguous_time",
         }
         value = self.send(state={"topic": "氣候"}).json()
-        self.assertEqual(value["status"], "clarification_required")
-        self.assertEqual(value["state"]["topic"], "氣候")
-        self.assertIsNone(value["search"])
-        self.assertEqual(len(self.backend.calls), 2)
-        self.assertEqual(
-            ("clarify", "ambiguous_time"),
-            (value["plan"]["action"], value["plan"]["reason"]),
-        )
+        self.assertEqual("ok", value["status"])
+        self.assertEqual("氣候", value["state"]["topic"])
+        self.assertIsNone(value["state"]["time"])
+        self.assertIsNotNone(value["search"])
+        self.assertIn("搜尋期間", "".join(value["notices"]))
+        self.assertIn("retrieve", [op for op, _, _ in self.backend.calls])
 
     def test_cross_field_alternatives_search_the_enclosing_conditions(self):
         cases = (
@@ -5901,12 +5969,12 @@ class ConversationHTTPTests(unittest.TestCase):
                 value = self.send(
                     query=query, pending=pending, state=state.model_dump()
                 ).json()
-                self.assertEqual("clarification_required", value["status"])
-                self.assertEqual("unsupported_condition", value["reason"])
-                self.assertEqual(state.model_dump(), value["state"])
-                self.assertIsNone(value["search"])
-                self.assertTrue(
-                    all(op == "scope" for op, _, _ in self.backend.calls)
+                self.assertEqual("ok", value["status"])
+                self.assertIsNotNone(value["search"])
+                self.assertNotIn("condition_choices", value)
+                applied = value["search"]["applied_conditions"] or {}
+                self.assertNotEqual(
+                    ["JSON"], (applied.get("formats") or {}).get("include")
                 )
 
     def test_one_year_can_apply_to_either_format(self):
@@ -6031,13 +6099,13 @@ class ConversationHTTPTests(unittest.TestCase):
                 if query == cutoff:
                     self.assertEqual("ok", value["status"])
                     self.assertIsNone(value["state"]["time"])
-                    self.assertIn("搜尋期間", "".join(value["notices"]))
+                    self.assertIn("2018", "".join(value["notices"]))
                 elif expected is None:
-                    self.assertEqual("clarification_required", value["status"])
-                    self.assertEqual(
-                        (state, None, []),
-                        (value["state"], value["search"], retrieval),
-                    )
+                    self.assertEqual("ok", value["status"])
+                    self.assertIsNotNone(value["search"])
+                    self.assertEqual(1, len(retrieval))
+                    if "2017" in query:
+                        self.assertEqual(state["time"], value["state"]["time"])
                 else:
                     self.assertEqual("ok", value["status"])
                     conditions = value["search"]["applied_conditions"]
@@ -6066,13 +6134,11 @@ class ConversationHTTPTests(unittest.TestCase):
             query="找 2020 年及民國 112 的河川水質，CSV 或 PDF 都可",
             pending="只要 JSON",
         ).json()
-        self.assertEqual("clarification_required", value["status"])
-        self.assertIn("民國 112", value["message"])
-        self.assertNotIn("JSON", value["message"])
+        self.assertEqual("ok", value["status"])
+        self.assertIn("民國 112", "".join(value["notices"]))
+        self.assertNotIn("JSON", "".join(value["notices"]))
         self.assertIsNone(value["state"]["time"])
-        self.assertFalse(
-            any(op == "retrieve" for op, *_ in self.backend.calls)
-        )
+        self.assertIsNotNone(value["search"])
 
     def test_stated_civil_quarter_and_half_reach_retrieval(self):
         for query, start, end, last_day in (
@@ -6250,13 +6316,15 @@ class ConversationHTTPTests(unittest.TestCase):
             with self.subTest(state=state):
                 self.backend.calls.clear()
                 result = self.send(query="改成 WEBP", state=state).json()
-                self.assertEqual("clarification_required", result["status"])
-                self.assertIsNone(result["search"])
-                self.assertFalse(
-                    any(op == "retrieve" for op, _, _ in self.backend.calls)
+                self.assertEqual("ok", result["status"])
+                self.assertEqual(
+                    state.get("topic", ""), result["state"]["topic"]
                 )
+                self.assertIn("WEBP", "".join(result["notices"]))
+                self.assertIsNone(result["state"]["formats"])
+                self.assertIsNotNone(result["search"])
 
-    def test_supported_format_only_requires_a_search_subject(self):
+    def test_supported_format_only_browses_by_format(self):
         self.backend.plan = {
             **PLAN,
             "action": "clarify",
@@ -6266,8 +6334,10 @@ class ConversationHTTPTests(unittest.TestCase):
         for query in ("只要 HEIC", "改成 WAV", "Switch to KML."):
             with self.subTest(query=query):
                 result = self.send(query=query, state={}).json()
-                self.assertEqual("clarification_required", result["status"])
-                self.assertIsNone(result["search"])
+                self.assertEqual("ok", result["status"])
+                self.assertEqual("", result["state"]["topic"])
+                self.assertIsNotNone(result["search"])
+                self.assertEqual([], result["notices"])
 
     def test_plural_format_in_a_dataset_request_is_grounded(self):
         self.backend.plan = {**PLAN, "formats": include("PDF")}
@@ -6320,13 +6390,17 @@ class ConversationHTTPTests(unittest.TestCase):
                     state=committed,
                     pending="再加上 2021 年，改成 PDF",
                 ).json()
-                self.assertEqual("clarification_required", value["status"])
-                self.assertIn("請直接寫出", value["message"])
-                self.assertEqual(committed, value["state"])
-                self.assertIsNone(value["search"])
-                self.assertFalse(
-                    any(op == "retrieve" for op, _, _ in self.backend.calls)
+                self.assertEqual("ok", value["status"])
+                self.assertEqual(committed["topic"], value["state"]["topic"])
+                self.assertNotIn("PDF", str(value["state"]["formats"]))
+                self.assertNotEqual(
+                    {"start": "2020-02", "end": "2020-03"},
+                    value["state"]["time"],
                 )
+                self.assertNotEqual(
+                    {"start": "2020", "end": "2021"}, value["state"]["time"]
+                )
+                self.assertIsNotNone(value["search"])
 
     def test_moving_an_interval_endpoint_matches_main(self):
         for query, old, new in (
@@ -6773,11 +6847,13 @@ class ConversationHTTPTests(unittest.TestCase):
             reply = self.send(query="台灣新竹附近的河川")
             self.assertEqual(200, reply.status_code, reply.text)
             value = reply.json()
-            self.assertEqual("clarification_required", value["status"])
-            self.assertIn("新竹市", value["message"])
-            self.assertIn("新竹縣", value["message"])
+            self.assertEqual("ok", value["status"])
+            self.assertIn("新竹市", "".join(value["notices"]))
+            self.assertIn("新竹縣", "".join(value["notices"]))
+            self.assertNotIn("place", value["state"])
+            self.assertIn("新竹", value["retrieval_text"]["query"])
 
-    def test_invalid_coordinate_radius_asks_before_retrieval(self):
+    def test_invalid_coordinate_radius_is_omitted_before_retrieval(self):
         with patch.object(RetrievalEngine, "supports_place", True):
             for radius in ("-3 公里", "0.0001 公尺", "-.5 公里"):
                 with self.subTest(radius=radius):
@@ -6785,10 +6861,10 @@ class ConversationHTTPTests(unittest.TestCase):
                         query=f"座標 (25.05, 121.5) 半徑 {radius}的潮汐"
                     )
                     self.assertEqual(200, reply.status_code, reply.text)
-                    self.assertEqual("invalid_radius", reply.json()["reason"])
-                    self.assertEqual(
-                        "clarification_required", reply.json()["status"]
-                    )
+                    value = reply.json()
+                    self.assertEqual("ok", value["status"])
+                    self.assertNotIn("place", value["state"])
+                    self.assertIn("半徑", "".join(value["notices"]))
 
     def test_coordinate_radius_is_capped_and_reported(self):
         with patch.object(RetrievalEngine, "supports_place", True):
@@ -6880,7 +6956,9 @@ class ConversationHTTPTests(unittest.TestCase):
                 self.assertEqual(topic, calls["retrieve"]["query"])
                 self.assertEqual({}, calls["retrieve"]["conditions"])
 
-    def test_only_distance_or_coordinates_still_asks_for_a_place(self):
+    def test_only_distance_or_coordinates_search_without_guessing_an_area(
+        self,
+    ):
         for query in (
             "只要鄰近的資料",
             "方圓四公里",
@@ -6893,10 +6971,10 @@ class ConversationHTTPTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.backend.calls.clear()
                 value = self.send(query=query).json()
-                self.assertEqual("clarification_required", value["status"])
-                self.assertEqual("location_not_supported", value["reason"])
-                self.assertEqual("", value["state"]["topic"])
-                self.assertEqual(["scope"], [c[0] for c in self.backend.calls])
+                self.assertEqual("ok", value["status"])
+                self.assertNotIn("place", value["state"])
+                self.assertIn("附近", "".join(value["notices"]))
+                self.assertIsNotNone(value["search"])
 
     def test_nearby_location_refinement_keeps_applied_conditions(self):
         self.backend.plan = {
@@ -6931,7 +7009,8 @@ class ConversationHTTPTests(unittest.TestCase):
     def test_date_reply_uses_pending_place_and_omits_distance(self):
         pending = "找 111 年澎湖附近的潮汐資料，只要 CSV"
         first = self.send(query=pending, state={"topic": "潮汐"}).json()
-        self.assertEqual("ambiguous_era", first["reason"])
+        self.assertEqual("ok", first["status"])
+        self.assertIn("111 年已換算為西元 2022。", first["notices"])
         self.backend.calls.clear()
         self.backend.plan = {
             **PLAN,
@@ -7006,15 +7085,20 @@ class ConversationHTTPTests(unittest.TestCase):
                 )
                 self.assertIn(query, self.backend.calls[0][1]["query"])
 
-    def test_invalid_empty_refinement_is_a_clarification_not_503(self):
+    def test_invalid_empty_refinement_uses_a_legacy_pending_topic(self):
         self.backend.plan = {**PLAN, "action": "refine", "topic": None}
         response = self.send(query="2025年", pending="找最近的氣候資料")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["reason"], "missing_topic")
-        self.assertEqual(response.json()["state"]["topic"], "")
+        value = response.json()
+        self.assertEqual("ok", value["status"])
+        self.assertIn("氣候", value["state"]["topic"])
         self.assertEqual(
-            [c[0] for c in self.backend.calls], ["conversation_plan"]
+            {"start": "2025", "end": "2025"}, value["state"]["time"]
         )
+        self.assertIn(
+            "conversation_plan", [call[0] for call in self.backend.calls]
+        )
+        self.assertIn("retrieve", [call[0] for call in self.backend.calls])
 
     def test_first_turn_omits_vague_time_and_preserves_date_replies(self):
         value = self.send(query="找最近的氣候資料").json()
@@ -7238,28 +7322,21 @@ class ConversationHTTPTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         value = response.json()
         self.assertEqual(
-            (
-                "clarification_required",
-                "ambiguous_time",
-                [],
-                None,
-            ),
-            (
-                value["status"],
-                value["reason"],
-                value["notices"],
-                value["plan"],
-            ),
+            ("degraded", "plan_unavailable"),
+            (value["status"], value["reason"]),
         )
         self.assertEqual(
             SearchState.model_validate(state).model_dump(), value["state"]
         )
-        self.assertIn("2020 年", value["message"])
-        self.assertIsNone(value["search"])
+        self.assertIsNotNone(value["search"])
         self.assertEqual(
-            ["scope", "conversation_plan", "conversation_plan"],
-            [c[0] for c in self.backend.calls],
+            ["scope", "conversation_plan", "conversation_plan", "retrieve"],
+            [op for op, _, _ in self.backend.calls],
         )
+        self.assertEqual(
+            normalize_query(query), self.backend.calls[-1][1]["query"]
+        )
+        self.assertEqual({}, self.backend.calls[-1][1]["conditions"])
 
     def test_retry_and_plain_search_fit_the_turn_deadline(self):
         backend = ConversationFixture()
@@ -7408,13 +7485,18 @@ class CalendarCommitTests(unittest.TestCase):
         ]
         return response.json(), retrieval
 
-    def assert_calendar_question(self, value, retrieval, *dates):
-        self.assertEqual("clarification_required", value["status"], value)
-        self.assertEqual(self.previous, value["state"])
-        self.assertIsNone(value["search"])
-        self.assertEqual([], retrieval)
-        for literal in dates:
-            self.assertIn(literal, value["message"])
+    def assert_calendar_search_keeps_time(self, value, retrieval, *dates):
+        self.assertEqual("ok", value["status"], value)
+        self.assertEqual(self.previous["time"], value["state"]["time"])
+        self.assertIsNotNone(value["search"])
+        original = self.previous["time"]
+        expected = validate_conditions({"time": original}) if original else {}
+        actual = (
+            validate_conditions({"time": retrieval[0]}) if retrieval[0] else {}
+        )
+        self.assertEqual(expected, actual)
+        if dates:
+            self.assertTrue(value["notices"])
 
     def test_month_and_season_edits_apply_inside_the_committed_year(self):
         self.previous["time"] = {"start": "2024-02", "end": "2024-10"}
@@ -7499,7 +7581,7 @@ class CalendarCommitTests(unittest.TestCase):
             time={"start": "2025-05", "end": "2025-09"},
             formats=include("PDF"),
         )
-        self.assert_calendar_question(*value, "時間")
+        self.assert_calendar_search_keeps_time(*value, "時間")
 
     def test_explicit_year_grounds_seasons_and_shared_month_units(self):
         self.previous = SearchState().model_dump()
@@ -7534,11 +7616,13 @@ class CalendarCommitTests(unittest.TestCase):
             with self.subTest(time=time):
                 self.previous["time"] = time
                 result = self.turn("把時間改成三月到六月")
-                self.assert_calendar_question(*result, "時間")
+                self.assert_calendar_search_keeps_time(*result, "時間")
 
     def test_cross_year_season_does_not_assume_a_boundary(self):
         self.previous["time"] = {"start": "2024", "end": "2024"}
-        self.assert_calendar_question(*self.turn("改成秋季到冬季"), "時間")
+        self.assert_calendar_search_keeps_time(
+            *self.turn("改成秋季到冬季"), "時間"
+        )
 
     def test_unsupported_clauses_leave_unmentioned_conditions_applied(self):
         self.previous["time"] = {"start": "2016", "end": "2016"}
@@ -7618,12 +7702,32 @@ class CalendarCommitTests(unittest.TestCase):
         for query in ("只要工期至少 3 個月", "保留年份，改成 XLSX"):
             with self.subTest(query=query):
                 result = self.unsupported_turn(query)
-                self.assert_calendar_question(*result, "無法依這個條件篩選")
+                value, retrieved = result
+                self.assertEqual("ok", value["status"])
+                self.assertEqual(self.previous["time"], value["state"]["time"])
+                self.assertEqual(1, len(retrieved))
+                if "XLSX" in query:
+                    self.assertEqual(
+                        ["XLSX"], value["state"]["formats"]["include"]
+                    )
+                else:
+                    self.assertIn("工期", "".join(value["notices"]))
 
     def test_partial_condition_without_topic_or_clue_still_asks(self):
         self.previous = SearchState().model_dump()
-        result = self.unsupported_turn("至少 540 筆，只要 XLSX")
-        self.assert_calendar_question(*result, "無法依這個條件篩選")
+        with patch(
+            "search.api.conversation.periods.sealed_bundle",
+            return_value=browse_bundle(),
+        ):
+            value, retrieval = self.unsupported_turn("至少 540 筆，只要 XLSX")
+        self.assertEqual("ok", value["status"])
+        self.assertTrue(value["state"]["browse"])
+        self.assertEqual(
+            ["XLSX"],
+            value["search"]["applied_conditions"]["formats"]["include"],
+        )
+        self.assertIn("540", "".join(value["notices"]))
+        self.assertEqual([], retrieval)
 
     def test_successful_topic_change_does_not_omit_clauses(self):
         value, _ = self.turn("換查夜市分布，保留年份", topic="夜市分布")
@@ -7717,7 +7821,7 @@ class CalendarCommitTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.previous = previous.model_dump()
                 if previous.topic:
-                    self.assert_calendar_question(
+                    self.assert_calendar_search_keeps_time(
                         *self.turn(query, **plan), year
                     )
                 else:
@@ -7806,7 +7910,7 @@ class CalendarCommitTests(unittest.TestCase):
         response, retrieval = result
         self.assertEqual("ok", response["status"])
         self.assertEqual([None], retrieval)
-        self.assertIn("搜尋期間", "".join(response["notices"]))
+        self.assertEqual([], response["notices"])
 
     def test_planner_cannot_turn_a_measurement_into_a_year(self):
         for intro, state in (
@@ -7917,7 +8021,7 @@ class CalendarCommitTests(unittest.TestCase):
                 result = self.turn(
                     query, time_op="set", time={"start": "2021", "end": "2021"}
                 )
-                self.assert_calendar_question(*result, "2021 年")
+                self.assert_calendar_search_keeps_time(*result, "2021 年")
 
     def test_record_count_followup_retains_the_committed_whole_year(self):
         self.previous["time"] = {"start": "2022", "end": "2022"}
@@ -7951,7 +8055,7 @@ class CalendarCommitTests(unittest.TestCase):
             with self.subTest(query=query):
                 bounds = {"start": f"{year}-01-01", "end": f"{year}-12-31"}
                 result = self.turn(query, time_op="set", time=bounds)
-                self.assert_calendar_question(*result, literal)
+                self.assert_calendar_search_keeps_time(*result, literal)
 
     def test_modal_negation_does_not_narrow_committed_period(self):
         for query in (
@@ -7976,7 +8080,7 @@ class CalendarCommitTests(unittest.TestCase):
                     time_op="set",
                     time={"start": "2021-01-01", "end": "2021-12-31"},
                 )
-                self.assert_calendar_question(*result, "2021 年")
+                self.assert_calendar_search_keeps_time(*result, "2021 年")
 
     def test_affirmative_year_narrowing(self):
         for query in (
@@ -8035,7 +8139,7 @@ class CalendarCommitTests(unittest.TestCase):
             ):
                 self.previous["time"] = previous
                 result = self.turn(query, time_op="set", time=bounds)
-                self.assert_calendar_question(*result)
+                self.assert_calendar_search_keeps_time(*result)
 
     def test_availability_questions_retrieve_the_written_era_date(self):
         for query, value, first, last in (
@@ -8088,7 +8192,15 @@ class CalendarCommitTests(unittest.TestCase):
             ):
                 bounds = {"start": proposed, "end": proposed}
                 result = self.turn(query, time_op="set", time=bounds)
-                self.assert_calendar_question(*result, *expected)
+                if query == "找民國 113 年 2 月的砂洲分布":
+                    value, retrieval = result
+                    self.assertEqual("ok", value["status"])
+                    self.assertEqual(
+                        [{"start": "2024-02-01", "end": "2024-02-29"}],
+                        retrieval,
+                    )
+                else:
+                    self.assert_calendar_search_keeps_time(*result, *expected)
 
     def test_commit_rejects_a_bypassed_scope_check_even_when_retained(self):
         year = {"start": "2022-01-01", "end": "2022-12-31"}
@@ -8102,7 +8214,7 @@ class CalendarCommitTests(unittest.TestCase):
                 action="refine",
                 topic=None,
             )
-        self.assert_calendar_question(*result, "2022 年")
+        self.assert_calendar_search_keeps_time(*result, "2022 年")
 
     def test_file_noun_grounds_only_the_written_replacement_after_clear(self):
         self.previous["formats"] = format_state(["CSV"])
@@ -8117,8 +8229,11 @@ class CalendarCommitTests(unittest.TestCase):
         self.assertEqual(
             expected, reply["search"]["applied_conditions"]["formats"]
         )
-        result = self.turn(query, topic="潮溝水位", formats=include("JSON"))
-        self.assert_calendar_question(*result)
+        value, _ = self.turn(query, topic="潮溝水位", formats=include("JSON"))
+        self.assertEqual("ok", value["status"])
+        self.assertNotIn(
+            "JSON", (value["state"]["formats"] or format_state())["include"]
+        )
 
 
 class ConversationReplayTests(unittest.TestCase):
@@ -8533,11 +8648,11 @@ class PlanningBoundaryTests(unittest.TestCase):
             events[:3],
             [
                 ("calendar", request.query),
-                ("calendar", request.query),
                 ("backend", "conversation_plan"),
+                ("backend", "conversation_translate"),
             ],
         )
-        self.assertEqual(sum(event[0] == "calendar" for event in events), 2)
+        self.assertEqual(sum(event[0] == "calendar" for event in events), 1)
         self.assertEqual(result.state.time.start, "2022")
         self.assertEqual(
             result.state.formats.model_dump(), format_state(["CSV"])

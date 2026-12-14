@@ -12,7 +12,7 @@ const mapTrigger = (page: Page) =>
   page.getByRole("button", { name: "地區", exact: true });
 const summary = (page: Page) => page.getByRole("region", { name: "AI 摘要" });
 const errorQuery = "找空氣品質資料";
-const clarificationQuery = "只要附近的資料";
+const omittedAreaQuery = "只要附近的資料";
 const offTopicQuery = "請用目前的主題幫我想一個咖啡店名";
 
 async function ask(page: Page, text: string) {
@@ -138,11 +138,11 @@ async function visitStates(
   await inspect("map open with an area selected");
   await findMap(page).getByRole("button", { name: "取消" }).click();
 
-  await ask(page, clarificationQuery);
-  await expect(page.locator(".message.clarification").last()).toContainText(
-    "你想找哪個地點附近的資料",
+  await ask(page, omittedAreaQuery);
+  await expect(page.locator(".result-notices").last()).toContainText(
+    "未套用的條件：附近",
   );
-  await inspect("clarification");
+  await inspect("condition omission");
 
   await ask(page, offTopicQuery);
   await expect(
@@ -372,7 +372,7 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   await expect(mapTrigger(page)).toHaveAttribute("aria-expanded", "false");
 });
 
-test("new results, clarification and errors update live semantics once per turn", async ({
+test("new results, condition omissions and errors update live semantics once per turn", async ({
   page,
 }) => {
   await page.goto("/");
@@ -415,9 +415,9 @@ test("new results, clarification and errors update live semantics once per turn"
     .getByRole("button", { name: "有幫助", exact: true })
     .click();
   await expect(summary(page).getByRole("status")).toHaveText("謝謝回饋");
-  await ask(page, clarificationQuery);
+  await ask(page, omittedAreaQuery);
   await expect(
-    page.getByRole("heading", { name: "補充搜尋條件" }),
+    page.getByRole("heading", { name: "搜尋結果", exact: true }).last(),
   ).toBeFocused();
   await ask(page, offTopicQuery);
   await expect(page.getByRole("heading", { name: "搜尋回覆" })).toBeFocused();
@@ -427,7 +427,7 @@ test("new results, clarification and errors update live semantics once per turn"
   expect(await readChanges.jsonValue()).toEqual({
     turns: [
       "找到 2 筆高度相關。",
-      "你想找哪個地點附近的資料？請提供地名。 新條件尚未套用。",
+      expect.stringMatching(/^找到|^沒有/),
       "已有新的回覆。",
     ],
     alerts: ["搜尋服務維護中，請稍後再試。"],

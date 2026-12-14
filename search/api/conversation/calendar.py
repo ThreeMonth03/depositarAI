@@ -462,6 +462,7 @@ class CalendarText:
     lunar_fallback_query: str | None = None
     english_range: tuple[str, str] | None = None
     edit_range: tuple[str, str] | None = None
+    assumed_range: tuple[str, str] | None = None
     condition_text: str | None = None
 
 
@@ -599,7 +600,16 @@ def _inherited_era(query, match, other):
     return era
 
 
-def _resolve_short_years(query, series_era=None):
+def _catalog_era(year, eras, coverage_years):
+    if not coverage_years or "roc" not in eras:
+        return None
+    first, last = coverage_years
+    if first <= year + 1911 <= last and not first <= year <= last:
+        return "roc"
+    return None
+
+
+def _resolve_short_years(query, series_era=None, coverage_years=None):
     inferred = _inherited_eras(query)
     fiscal_years = list(FISCAL_YEAR.finditer(query))
     for match in _date_matches(query):
@@ -621,8 +631,9 @@ def _resolve_short_years(query, series_era=None):
         if year is None or _unmarked_year(match):
             continue
         eras = _short_year_eras(match)
-        if series_era in eras:
-            inferred[match.span()] = series_era
+        era = series_era or _catalog_era(year, eras, coverage_years)
+        if era in eras:
+            inferred[match.span()] = era
         elif len(eras) == 1:
             inferred[match.span()] = eras[0]
         else:
@@ -1419,6 +1430,14 @@ _ENGLISH_MONTH_RANGE = re.compile(
 _ENGLISH_MONTH_DATE = re.compile(
     rf"(?P<month>{_MONTH_WORD})\s+(?P<year>{_MONTH_YEAR})", re.I
 )
+_ENGLISH_YEAR_ENDPOINT = rf"(?<![\w/-]){_MONTH_YEAR}(?![\w/-])"
+_ENGLISH_RANGE_CONNECTOR = r"\s+(?:through|to|until)\s+|\s*[–—]\s*"
+_ENGLISH_MIXED_RANGE = re.compile(
+    rf"(?P<first>{_MONTH_WORD}\s+{_ENGLISH_YEAR_ENDPOINT}|{_ENGLISH_YEAR_ENDPOINT})"
+    rf"(?:{_ENGLISH_RANGE_CONNECTOR})"
+    rf"(?P<last>{_ENGLISH_YEAR_ENDPOINT}|{_MONTH_WORD}\s+{_ENGLISH_YEAR_ENDPOINT})",
+    re.I,
+)
 _ENGLISH_DATE_QUOTES = re.compile(
     r"""「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*"|‘[^’]*’|(?<!\w)'[^']*'(?!\w)"""
 )
@@ -1431,6 +1450,11 @@ _OPEN_ENGLISH_MONTH = re.compile(
 
 def _english_month_value(month, year):
     return f"{year}-{_ENGLISH_MONTHS[month.lower()]:02d}"
+
+
+def _english_mixed_endpoint(text):
+    parts = text.split()
+    return _english_month_value(*parts) if len(parts) == 2 else f"{text}年"
 
 
 @lru_cache(maxsize=32)
@@ -1448,6 +1472,13 @@ def english_month_text(query):
             high = _english_month_value(match["last"], last)
             edits.append((*match.span(), f"{low} 到 {high}"))
             ranges.append((low, high))
+    if not _OPEN_ENGLISH_MONTH.search(unquoted):
+        for match in _ENGLISH_MIXED_RANGE.finditer(unquoted):
+            first, last = match.groups()
+            if len(first.split()) == len(last.split()):
+                continue
+            low, high = map(_english_mixed_endpoint, (first, last))
+            edits.append((*match.span(), f"{low} 到 {high}"))
     for match in _ENGLISH_MONTH_DATE.finditer(unquoted):
         if not any(start <= match.start() < end for start, end, _ in edits):
             edits.append(
@@ -1605,7 +1636,7 @@ def lunar_date_text(query):
     return None
 
 
-def calendar_text(query, *, series_era=None):
+def calendar_text(query, *, series_era=None, coverage_years=None):
     query, english_range = english_month_text(checked_query(query))
     unquoted = without_titles(query)
     # A calendar name may be the subject. Never block it or apply Gregorian
@@ -1623,7 +1654,9 @@ def calendar_text(query, *, series_era=None):
     if reversed_range is not None:
         message = reversed_range_message(*reversed_range[1:])
         return CalendarText(query, "reversed_time", message)
-    inferred, clarification = _resolve_short_years(unquoted, series_era)
+    inferred, clarification = _resolve_short_years(
+        unquoted, series_era, coverage_years
+    )
     if clarification is not None:
         return CalendarText(query, clarification.reason, clarification.message)
     matches = _civil_matches(unquoted, inferred)
@@ -1649,6 +1682,46 @@ def calendar_text(query, *, series_era=None):
         notices,
     )
     return replace(parsed, english_range=english_range)
+
+
+def search_calendar(query, coverage_years):
+    """Resolve the safe readings of a search period and describe any change."""
+    calendar = calendar_text(query)
+    if calendar.reason == "reversed_time" and (
+        ordered := ordered_range(query)
+    ):
+        revised, bounds = ordered.query, ordered.bounds
+        return replace(
+            calendar_text(revised),
+            condition_text=revised,
+            assumed_range=bounds,
+            notices=(f"已改為 {range_text(*bounds)}。",),
+        )
+    if calendar.reason == "ambiguous_era":
+        inferred = calendar_text(query, coverage_years=coverage_years)
+        if not inferred.reason:
+            interval = date_operand(inferred.query, inferred.query)
+            return replace(
+                inferred,
+                assumed_range=(interval.start, interval.end)
+                if interval
+                else None,
+                notices=tuple(
+                    notice.split("；", 1)[0] + "。"
+                    for notice in inferred.notices
+                ),
+            )
+    return calendar
+
+
+def uncertain_date_text(query):
+    """Name the temporal operand, without including a separate search topic."""
+    matches = _date_matches(without_titles(query))
+    years = dict.fromkeys(
+        f"{match[0]} 年" if re.fullmatch(r"[0-9]{4}", match[0]) else match[0]
+        for match in matches
+    )
+    return "、".join(years) or date_edit_text(query)
 
 
 def corrected_pending(pending, latest):

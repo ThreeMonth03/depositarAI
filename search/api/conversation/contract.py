@@ -260,6 +260,30 @@ _FORMAT_NAME = (
 _OR = re.compile(r"或(?:者是?|是)?(?![許许])|[還还]是|\bor\b", re.IGNORECASE)
 _DOTTED_SUFFIX = r"\.[a-z0-9]+(?:\.[a-z0-9]+)*"
 _STANDALONE_SUFFIX = re.compile(rf"(?<![a-z0-9.]){_DOTTED_SUFFIX}")
+_SUFFIX_FILTER = re.compile(
+    r"(?:(?P<verb>只要|要|不含|不要|排除|only\b|exclude\b|without\b)\s*)?"
+    rf"(?:{_EXTENSION_WORD}(?P<link>{_EXTENSION_LINK})"
+    rf"(?P<listed>{_EXTENSION_VALUES})|"
+    rf"(?P<dotted>{_DOTTED_SUFFIX}(?:{_LIST_SEPARATOR}{_DOTTED_SUFFIX})*))"
+)
+
+
+def extension_filter_operand(text):
+    """Read a labelled extension filter or a standalone dotted list."""
+    match = _SUFFIX_FILTER.fullmatch(text.strip().casefold())
+    if not match:
+        return None
+    values = re.split(_LIST_SEPARATOR, match["listed"] or match["dotted"])
+    negated = (match["verb"] or "") in {
+        "不含",
+        "不要",
+        "排除",
+        "exclude",
+        "without",
+    } or (match["link"] or "").strip() in {"不是", "不要"}
+    return values, negated
+
+
 _FORMAT_ALIASES = {
     **FORMAT_SPELLINGS,
     "JPG": "JPEG",
@@ -820,6 +844,11 @@ def _group_target(text):
 
 
 def _clause_group_commands(clause):
+    restated = re.fullmatch(
+        r"(.+?)\s*(?:跟|與|与)\s*(?:前次|上次)\s*(?:一致|相同)", clause
+    )
+    if restated:
+        clause = "保留" + restated[1]
     parts = _CONDITION_JOIN.split(clause)
     targets = [target for part in parts if (target := _group_target(part))]
     operations = {op for _, _, op in targets if op}
@@ -1189,6 +1218,15 @@ def only_file_format(query):
     )
 
 
+def file_format_filter(query):
+    """Whether a clause is entirely a format requirement or exclusion."""
+    return bool(
+        only_file_format(query)
+        or unsupported_format_only(query)
+        or _EXCLUSION_EDIT.fullmatch(_file_format_text(query))
+    )
+
+
 def without_file_description(query):
     """Keep the unhandled part of a clause that also names a file format."""
     text = _file_format_text(query).strip()
@@ -1485,6 +1523,7 @@ MapArea = Annotated[
 
 class SearchState(CatalogConditions):
     topic: str = Field(default="", max_length=512)
+    browse: bool = Field(default=False, exclude_if=lambda value: not value)
     place: Annotated[str, Field(pattern=PLACE_KEY)] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -1496,8 +1535,14 @@ class SearchState(CatalogConditions):
     extensions: ExtensionCondition | None = None
     unapplied_time: LunarTime | None = None
 
+    @property
+    def has_search(self):
+        return bool(self.topic or self.browse)
+
     @model_validator(mode="after")
     def exclusive_time(self):
+        if self.browse and self.topic:
+            raise ValueError("catalog browse cannot have a topic")
         if self.time is not None and self.time.role != "coverage":
             raise ValueError("only coverage can be applied as a time filter")
         if self.time is not None and self.unapplied_time is not None:
@@ -1873,6 +1918,7 @@ class TurnPlan(StrictModel):
     # if the planner did not supply it. Defaults to None so that recorded
     # plans without it still replay.
     topic_zh: str | None = Field(default=None, max_length=256)
+    browse: bool = Field(default=False, exclude_if=lambda value: not value)
     time_op: Literal["keep", "set", "clear", "lunar", "relative"]
     time: Interval | None
     lunar_time: LunarTime | None = None
@@ -1951,7 +1997,9 @@ class TurnPlan(StrictModel):
             or self.place_evidence is not None
         ):
             raise ValueError("non-search cannot change state")
-        if self.action == "new_search" and not self.topic:
+        if self.browse and (self.action != "new_search" or self.topic):
+            raise ValueError("browse requires a topicless new search")
+        if self.action == "new_search" and not (self.topic or self.browse):
             raise ValueError("new search needs topic")
         return self
 
@@ -1974,12 +2022,13 @@ class TurnPlan(StrictModel):
         if self.action not in {"new_search", "refine"}:
             raise ValueError("not an executable plan")
         state = (
-            SearchState()
+            SearchState(browse=self.browse)
             if self.action == "new_search"
             else previous.model_copy(deep=True)
         )
         if self.topic is not None:
             state.topic = self.topic
+            state.browse = False
         if self.time_op != "keep":
             state.time = self.time if self.time_op == "set" else None
             state.unapplied_time = (
@@ -1989,8 +2038,8 @@ class TurnPlan(StrictModel):
         state.extensions = apply_format_edit(
             state.extensions, self.extensions, ExtensionCondition
         )
-        if not state.topic:
-            raise ValueError("refinement needs an existing topic")
+        if not state.has_search:
+            raise ValueError("refinement needs an existing search")
         return SearchState.model_validate(state.model_dump())
 
 
@@ -2051,7 +2100,7 @@ ConditionGroup = Literal[
 def removable_conditions(state: SearchState) -> list[ConditionGroup]:
     """List whole applied groups. Clearing an OR group broadens the search."""
     groups = []
-    if not state.topic:
+    if not state.has_search:
         return groups
     if state.time and (state.time.start or state.time.end):
         groups.append("time")

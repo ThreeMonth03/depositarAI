@@ -122,8 +122,6 @@ def for_turn(
             area_omission,
             lunar_fallback=bool(calendar and calendar.lunar_fallback_query),
         )
-        if decisions.time and decisions.format and decisions.place:
-            return notices
         cue_notices = (*cue_notices, *notices)
     notices = list(cue_notices)
     query = places.without_distance(request.query)
@@ -145,11 +143,11 @@ def for_turn(
 
 
 def _legacy_place_notices(notices, state, omission, distance_omitted):
-    if omission and omission != DISTANCE_CONDITION:
+    if omission:
         notices.append(omitted_notice([omission]))
     elif not state.place and distance_omitted():
         notices.append(omitted_notice([DISTANCE_CONDITION]))
-    if state.place:
+    if state.place and not state.browse:
         label = places.area_label(state.place)
         notices.insert(0, f"已套用地區：{label}。")
 

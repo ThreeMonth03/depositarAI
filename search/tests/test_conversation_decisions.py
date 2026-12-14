@@ -525,7 +525,9 @@ class DecisionTests(unittest.TestCase):
                 "decisions": None,
             },
         )
-        self.assertEqual("clarification_required", result["status"], result)
+        self.assertEqual("ok", result["status"], result)
+        self.assertIsNone(result["state"]["time"])
+        self.assertIn("上半年", "".join(result["notices"]))
 
     def test_named_area_commits_an_exact_administrative_filter(self):
         for name, code in (("臺南市安平區", "67000360"), ("臺南市", "67000")):
@@ -729,8 +731,9 @@ class DecisionTests(unittest.TestCase):
                 previous_search={"query": BUS},
                 previous_dataset_ids=[LATER],
             )
-        self.assertEqual("clarification_required", result["status"], result)
-        self.assertEqual("ambiguous_place", result["reason"])
+        self.assertEqual("ok", result["status"], result)
+        self.assertIsNone(result["state"].get("place"))
+        self.assertIn("附近地區", "".join(result["notices"]))
 
     def test_explicit_record_anchor_uses_the_selected_catalog_location(self):
         bundle = scene_fixture()
@@ -935,8 +938,9 @@ class DecisionTests(unittest.TestCase):
                 previous_search={"query": "Landsat scene"},
                 previous_dataset_ids=[LATER, EARLIER],
             )
-        self.assertEqual("clarification_required", result["status"], result)
-        self.assertEqual("ambiguous_time", result["reason"])
+        self.assertEqual("ok", result["status"], result)
+        self.assertIsNone(result["state"]["time"])
+        self.assertIn("指定期別", "".join(result["notices"]))
 
     def test_invalid_evidence_retries_once_and_uses_legacy_field(self):
         state = SearchState(topic=WEATHER, time=coverage("2023")).model_dump()

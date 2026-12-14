@@ -470,6 +470,8 @@ const SEARCH_CLARIFICATION_NOTICES = new Set([
   "想找哪一類資料集？例如河川水質或氣候觀測。",
   "先搜尋你的研究主題。你可以再指定想深入的方向。",
 ]);
+const CONDITION_CHANGE_NOTICE =
+  /^已改為 |已換算為西元 [\d-]+。$|^日期無效，未套用|^未套用的搜尋期間：|^未能完整套用|可在地區選單指定/;
 
 function ResultNotices({
   result,
@@ -505,11 +507,18 @@ function ResultNotices({
       SEARCH_CLARIFICATION_NOTICES.has(notice) ||
       notice.startsWith("已清除的條件："),
   );
+  const visibleNotices = notices.filter(
+    (notice) => notice === summary || CONDITION_CHANGE_NOTICE.test(notice),
+  );
 
   return (
     <div className="result-notices">
       {area && <p className="result-context">{area}</p>}
-      {summary && <p className="turn-notice">{summary}</p>}
+      {visibleNotices.map((notice, index) => (
+        <p className="turn-notice" key={index}>
+          {notice}
+        </p>
+      ))}
       {label && !dismissed && (
         <div className="conditions place-exclusion-notice">
           <span className="condition-chip condition-control">
@@ -538,7 +547,9 @@ function ResultNotices({
         result={{
           ...result,
           notices: notices.filter(
-            (n) => n !== summary && !n.startsWith("已套用地區："),
+            (notice) =>
+              !visibleNotices.includes(notice) &&
+              !notice.startsWith("已套用地區："),
           ),
         }}
         unconfirmed={unconfirmed}

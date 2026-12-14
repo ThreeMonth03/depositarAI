@@ -26,6 +26,7 @@ from search.reranker.contract import MODEL_SHA256, PROMPT_SHA256
 from search.tests.fixtures import (
     KEY,
     ConversationFixture,
+    browse_bundle,
     PLAN,
     include,
     condition_document,
@@ -490,6 +491,7 @@ def conversation():
         **built.bundle.condition_metadata,
     }
     catalog = CatalogBundle("a" * 64, "b" * 64, "c" * 64, (), {}, metadata)
+    browse = browse_bundle()
     fixture = gpu_app(
         Settings(
             "a" * 40,
@@ -510,6 +512,10 @@ def conversation():
                 patch(
                     "search.api.conversation.engine.sealed_bundle",
                     return_value=catalog,
+                ),
+                patch(
+                    "search.api.conversation.periods.sealed_bundle",
+                    return_value=browse,
                 ),
                 patch(
                     "search.api.shared.catalog.read_facet_metadata",

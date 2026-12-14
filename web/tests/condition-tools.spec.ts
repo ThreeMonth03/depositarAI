@@ -357,9 +357,15 @@ test("load more belongs only to a full latest default search", async ({
 
   await firstSearch(page, "氣候觀測樣本");
   await expect(more).toBeVisible();
-  await followUp(page, "只要附近的資料");
-  await expect(page.locator(".clarification")).toBeVisible();
-  await expect(more).toHaveCount(0);
+  const next = await followUp(page, "只要附近的資料");
+  expect(next.result.status).toBe("ok");
+  await expect(page.locator(".clarification")).toHaveCount(0);
+  await expect(more).toHaveCount(1);
+  await expect(
+    page.locator(".results").last().getByRole("button", {
+      name: "載入更多結果",
+    }),
+  ).toBeVisible();
 });
 
 test("load more is offered once when an expanded search still returns ten", async ({
@@ -1131,4 +1137,40 @@ for (const [device, viewport] of Object.entries({
       }
     });
   }
+}
+
+for (const width of [360, 1280]) {
+  test(`search-first notices and editable filters at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const first = await firstSearch(page, "pdf");
+    expect(first.result.status).toBe("ok");
+    expectFormats(first, ["PDF"], []);
+    expect(first.result.notices).toEqual([]);
+    expect(first.result.search?.cards.map((card) => card.rank)).toEqual([
+      1, 2, 3, 4,
+    ]);
+    await expect(byName(page, "修改條件：PDF")).toBeVisible();
+    await capture(
+      page,
+      `search-first-pdf-${width}`,
+      page.locator(".results").last(),
+    );
+
+    const repaired = await followUp(
+      page,
+      "找氣候資料，2025年3月到2020年，只要 PDF",
+    );
+    expect(repaired.result.status).toBe("ok");
+    const results = page.locator(".results").last();
+    await expect(
+      results.getByText("已改為 2020 年～2025 年 3 月。", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      results.getByRole("group", { name: "調整搜尋條件" }),
+    ).toBeVisible();
+    await expect(page.locator(".clarification")).toHaveCount(0);
+    await capture(page, `search-first-notice-${width}`, results);
+  });
 }
