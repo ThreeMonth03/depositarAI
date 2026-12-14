@@ -97,7 +97,10 @@ _RELATIVE_PREFIX = re.compile(
 )
 _RELATIVE_SUFFIX = re.compile(r"\s*(?:前|後|后|來|来|內|内)")
 # The whole text between two dates of one range: 2025年到2020年, 2020-2025年.
-_RANGE_LINK = re.compile(r"\s*(?:起\s*)?(?:到|至|~|〜|—|–|-)\s*")
+_RANGE_LINK = re.compile(
+    r"\s*(?:起\s*)?(?:到|至|~|〜|—|–|-|\b(?:back\s+to|to|through|until)\b)\s*",
+    re.I,
+)
 # Short classifiers can also begin a subject after a bare calendar year.
 _RECORD_UNIT = (
     r"(?:[筆笔](?![記记录錄])|件(?![數数])|列(?![車车為为])|份(?![額额])|"
@@ -814,6 +817,39 @@ def explicit_quantity_years(query):
     return {match[1] for match in _EXPLICIT_QUANTITY_YEAR.finditer(query)}
 
 
+def quantity_only_evidence(query, evidence, *, incidental_only=False):
+    """Whether every occurrence of a quotation belongs to an amount."""
+    text = without_quoted_titles(query)
+    if not evidence.strip() or evidence not in text:
+        return False
+    amounts = tuple(
+        (start, noun.end() if noun else end)
+        for start, end in _quantity_spans(text)
+        for noun in (_RECORD_NOUN_AFTER_AMOUNT.match(text, end),)
+    )
+    if incidental_only:
+        limits = tuple(
+            match.span()
+            for pattern in (_RECORD_COUNT_CONDITION, _NUMERIC_COMPARISON)
+            for match in pattern.finditer(text)
+        )
+        amounts = tuple(
+            (start, end)
+            for start, end in amounts
+            if not any(low < end and start < high for low, high in limits)
+        )
+    return all(
+        any(
+            start <= match.start() and match.end() <= end
+            for start, end in amounts
+        )
+        for match in re.finditer(re.escape(evidence), text)
+    )
+
+
+_RECORD_NOUN_AFTER_AMOUNT = re.compile(rf"\s*(?:的\s*)?{_RECORD_NOUN}")
+
+
 def stated_record_counts(query):
     """Return explicit record-count conditions omitted from retrieval."""
     matches = _RECORD_COUNT_CONDITION.finditer(query)
@@ -1147,10 +1183,11 @@ def _range_endpoint(query, match, other):
     """One endpoint as a Gregorian date, or None when it is not one.
 
     An unmarked short year takes the other endpoint's explicit civil era.
-    A bare four-digit number counts only beside a 年 date.
+    A bare four-digit number needs a marked date at the other endpoint.
     """
     if match["iso"]:
-        if not _dated_iso(match) and not other["year"]:
+        marked = other["year"] or _dated_iso(other)
+        if not _dated_iso(match) and not marked:
             return None
         value = _civil_value(match, None)
     else:
@@ -1226,6 +1263,7 @@ def literal_interval(text):
         return None
     if calendar.literal and calendar.exact:
         return calendar.exact, calendar.exact
+    text = english_month_text(text)[0]
     matches = _date_matches(text)
     if (
         len(matches) != 2
@@ -1245,16 +1283,24 @@ def literal_interval(text):
     return (start, end) if start and end else None
 
 
-def ordered_range(query):
-    """Return the corrected query and offered bounds, or None.
+@dataclass(frozen=True)
+class RangeCorrection:
+    query: str
+    bounds: tuple[str, str]
+    coverage_only: bool
+
+
+def ordered_range(query: str) -> RangeCorrection | None:
+    """Return the correction offered for a reversed range, or None.
 
     Only text that calendar_text asks about is rewritten, never a lunar
     date. Endpoints become Gregorian dates, so a confirmed ROC range needs
     no second era question.
     """
-    query = checked_query(query)
-    if calendar_text(query).reason != "reversed_time":
+    calendar = calendar_text(query)
+    if calendar.reason != "reversed_time":
         return None
+    query = calendar.query
     (low, high), start, end = _reversed_range(without_titles(query))
     first, last = (v + ("年" if len(v) == 4 else "") for v in (start, end))
     try:
@@ -1262,7 +1308,11 @@ def ordered_range(query):
     except ValueError:
         # Rewriting may lengthen text already at the query limit.
         return None
-    return revised, (start, end)
+    return RangeCorrection(
+        revised,
+        (start, end),
+        coverage_only=_period_edit_text(query) == query[low:high],
+    )
 
 
 def _adjacent_date_modifier(query, match):
@@ -1409,8 +1459,12 @@ def english_month_text(query):
     return query, None
 
 
+_PERIOD_EDIT_NAME = r"(?:coverage|(?:date\s+|time\s+)?range|period)"
 _PERIOD_EDIT_PREFIX = re.compile(
-    r"^(?:(?:change\s+(?:it\s+)?to|switch\s+to)\s+)?"
+    r"^(?:(?:please\s+)?(?:change|switch|set|limit)\s+"
+    rf"(?:(?:it|(?:the\s+)?{_PERIOD_EDIT_NAME})"
+    r"\s+)?to\s+)?"
+    rf"(?:(?:the\s+)?{_PERIOD_EDIT_NAME}\s+)?"
     r"(?:(?:從|从)\s*|from\s+)?"
     r"(?:(?:(?:期間|期间|時間|时间|日期)\s*)?限(?:定|於|于)?\s*)?"
     r"(?:(?:同一?年|[該该那]一?年)\s*)?",
@@ -1419,6 +1473,19 @@ _PERIOD_EDIT_PREFIX = re.compile(
 _PERIOD_EDIT_SUFFIX = re.compile(
     r"\s*(?:的?\s*[資资]料(?:集)?|\b(?:data|datasets?))$", re.I
 )
+
+
+def _period_edit_text(query):
+    text = _PERIOD_EDIT_PREFIX.sub("", date_edit_text(query), count=1)
+    return _PERIOD_EDIT_SUFFIX.sub("", text).strip()
+
+
+def closed_date_range(query):
+    """Read an entire two-endpoint coverage edit, without a search topic."""
+    interval = literal_interval(_period_edit_text(query))
+    return interval if interval and interval[0] != interval[1] else None
+
+
 _MONTH_EDIT_RANGE = re.compile(
     rf"(?P<first>{_NUMBER})\s*月(?:份)?{_SHARED_YEAR_MONTH.pattern}"
 )
@@ -1485,8 +1552,7 @@ def _month_edit_bounds(year, first, last):
 
 def closed_range_edit(query, year):
     """Resolve a complete month/season edit, or return () if it needs dates."""
-    text = _PERIOD_EDIT_PREFIX.sub("", date_edit_text(query), count=1)
-    text = _PERIOD_EDIT_SUFFIX.sub("", text).strip()
+    text = _period_edit_text(query)
     english, explicit = english_month_text(text)
     if explicit and literal_interval(english):
         return explicit

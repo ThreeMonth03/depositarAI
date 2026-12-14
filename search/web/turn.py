@@ -5,6 +5,7 @@ import time
 
 from rest_framework.response import Response
 
+from search.api.conversation.calendar import ordered_range
 from search.api.conversation.contract import (
     MAX_OVERVIEW_DATASETS,
     CatalogTurnPlan,
@@ -129,7 +130,12 @@ def _commit_question(session, result, query):
     session.pending_choice = (
         detail if isinstance(detail, ClarificationOptions) else None
     )
-    if session.pending is None or cross_field_alternatives(query):
+    if (
+        session.pending is None
+        or cross_field_alternatives(query)
+        or result.reason == "reversed_time"
+        and ordered_range(query)
+    ):
         session.pending = query
 
 

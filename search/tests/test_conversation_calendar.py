@@ -818,7 +818,9 @@ class CalendarTextTests(unittest.TestCase):
             ),
         ):
             with self.subTest(query=query):
-                self.assertEqual(ordered_range(query), (expected, bounds))
+                correction = ordered_range(query)
+                self.assertEqual(expected, correction.query)
+                self.assertEqual(bounds, correction.bounds)
                 # The rewrite needs no second question.
                 self.assertFalse(calendar_text(expected).reason)
 

@@ -3518,7 +3518,7 @@ class ConversationHTTPTests(unittest.TestCase):
             "reason": "none",
         }
         # Wording the calendar rule does not read reaches the planner.
-        query = "change it to March 2025 back to 2020"
+        query = "start in March 2025 and end in 2020"
         with (
             patch("search.api.conversation.worker.ModelTransport"),
             patch("search.api.conversation.worker.LocalPlanner") as model,

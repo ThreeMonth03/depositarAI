@@ -9,6 +9,7 @@ from . import cues, places
 from .calendar import (
     compares_quantities,
     exclusion_lower_bound,
+    quantity_only_evidence,
     stated_date_literals,
     stated_record_counts,
     stated_years,
@@ -117,7 +118,7 @@ def for_turn(
         notices = _decision_notices(
             plan,
             state,
-            request.state,
+            request,
             area_omission,
             lunar_fallback=bool(calendar and calendar.lunar_fallback_query),
         )
@@ -159,13 +160,17 @@ def _legacy_time_notices(state, calendar):
     return calendar.notices if calendar else ()
 
 
-def _decision_notices(plan, state, previous, area_omission, *, lunar_fallback):
+def _decision_notices(plan, state, request, area_omission, *, lunar_fallback):
     decisions = plan.decisions
+    previous = request.state
     missing = list(decisions.unsupported)
     if (
         decisions.time
         and not plan.period_selection
         and decisions.time.operation in {"set", "relax"}
+        and not quantity_only_evidence(
+            request.query, decisions.time.text, incidental_only=True
+        )
         and (
             not state.time
             or decisions.time.operation == "relax"

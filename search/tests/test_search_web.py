@@ -1737,6 +1737,69 @@ class WebHTTPTests(unittest.TestCase):
                     ],
                 )
 
+    def test_reversed_range_replaces_pending_question_and_keeps_search(self):
+        backend = self.use_conversation_engine()
+        for query in (
+            "改為 2024 年 9 月至 2018 年",
+            "Set the date range to September 2024 back to 2018",
+        ):
+            with self.subTest(query=query):
+                backend.scope = {"decision": "search"}
+                previous = self.start_reference_session(backend, "CSV")
+                self.reference_turn("最近", 1, "clarification_required")
+                session = self.store.get(self.token)
+                self.assertEqual("最近", session.pending)
+                self.assertTrue(session.previous_dataset_ids)
+
+                backend.scope = {"decision": "out_of_scope"}
+                backend.calls.clear()
+                question = self.reference_turn(
+                    query, 2, "clarification_required"
+                )
+                self.assertEqual("reversed_time", question.reason)
+                self.assertIn("2018 年～2024 年 9 月", question.message)
+                self.assertEqual(previous, question.state)
+                self.assertEqual(checked_query(query), session.pending)
+                self.assertEqual([], backend.calls)
+
+                reply = self.reference_turn("是", 3)
+                self.assertEqual(previous.topic, reply.state.topic)
+                self.assertEqual(previous.formats, reply.state.formats)
+                self.assertEqual("2018", reply.state.time.start)
+                self.assertEqual("2024-09", reply.state.time.end)
+                self.assertIsNone(session.pending)
+
+    def test_confirmed_reversed_coverage_edit_survives_scope_verdict(self):
+        backend = self.use_conversation_engine()
+        for verdict, status in (
+            ("out_of_scope", "ok"),
+            ("unsafe", "rejected"),
+        ):
+            with self.subTest(verdict=verdict):
+                backend.scope = {"decision": "search"}
+                previous = self.start_reference_session(backend, "CSV")
+                session = self.store.get(self.token)
+                self.assertTrue(session.previous_dataset_ids)
+                backend.scope = {"decision": verdict}
+                query = "Coverage from November 2023 to 2016"
+                question = self.reference_turn(
+                    query, 1, "clarification_required"
+                )
+                self.assertEqual("reversed_time", question.reason)
+                self.assertEqual(previous, question.state)
+                self.assertEqual(checked_query(query), session.pending)
+
+                reply = self.reference_turn("yes", 2, status)
+                if verdict == "unsafe":
+                    self.assertEqual("unsafe", reply.reason)
+                    self.assertEqual(previous, reply.state)
+                    continue
+                self.assertEqual(previous.topic, reply.state.topic)
+                self.assertEqual(previous.formats, reply.state.formats)
+                self.assertEqual("2016", reply.state.time.start)
+                self.assertEqual("2023-11", reply.state.time.end)
+                self.assertIsNone(session.pending)
+
     def test_half_year_refines_the_committed_alternative_approximation(self):
         backend = self.use_conversation_engine()
         self.start_reference_session(backend, "CSV")

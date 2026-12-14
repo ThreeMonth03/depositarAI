@@ -125,6 +125,137 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual(200, reply.status_code, reply.text)
         return reply.json()
 
+    def test_record_count_cannot_displace_coverage_or_be_an_omission(self):
+        topic = "河口生態調查"
+        for date, numeral, expected in (
+            ("", "2021", None),
+            ("2019 年的", "2021", coverage("2019")),
+            ("2019 年的", "2019", coverage("2019")),
+        ):
+            with self.subTest(date=date, numeral=numeral):
+                result = self.run_turn(
+                    f"找{date}{topic}，2021 筆紀錄",
+                    subject=topic,
+                    time=decision("set", numeral),
+                    plan={
+                        "time_op": "set",
+                        "time": coverage(numeral),
+                    },
+                )
+                self.assertEqual("ok", result["status"], result)
+                self.assertEqual(expected, result["state"]["time"])
+                self.assertEqual([], result["notices"])
+                applied = result["search"]["applied_conditions"]
+                if expected:
+                    self.assertEqual("2019-01-01", applied["time"]["start"])
+                    self.assertEqual("2019-12-31", applied["time"]["end"])
+                else:
+                    self.assertIsNone(applied)
+
+    def test_unsupported_list_ignores_an_incidental_record_count(self):
+        grounded, _ = decision_evidence.ground_decisions(
+            {
+                **PLAN,
+                "topic": "潮位",
+                "decisions": {
+                    "subject": decision("set", "潮位"),
+                    "unsupported": ["2016", "更新日期"],
+                },
+            },
+            PlanRequest(query="潮位 2016 rows，依更新日期篩選"),
+            ("潮位 2016 rows,依更新日期篩選",),
+        )
+        self.assertEqual(["更新日期"], grounded["decisions"]["unsupported"])
+
+    def test_unsupported_numeric_limits_still_produce_notices(self):
+        for limit in ("at least 2500 rows", "file size under 2500 KB"):
+            for label in (limit, "2500"):
+                with self.subTest(limit=limit, label=label):
+                    result = self.run_turn(
+                        f"Find sediment data with {limit}",
+                        subject="sediment",
+                        plan={
+                            "decisions": {
+                                "subject": decision("set", "sediment"),
+                                "time": decision("clear", "sediment"),
+                                "format": decision("clear", "sediment"),
+                                "place": decision("clear", "sediment"),
+                                "unsupported": [label],
+                            },
+                        },
+                    )
+                    self.assertEqual("ok", result["status"], result)
+                    self.assertEqual(
+                        [f"未套用的條件：{label}。"], result["notices"]
+                    )
+
+    def test_matching_committed_year_does_not_ground_a_count(self):
+        topic = "潮位觀測"
+        previous = coverage("2021")
+        result = self.run_turn(
+            f"只看 2017 年的{topic}，2021 筆紀錄",
+            state={"topic": topic, "time": previous},
+            time=decision("set", "2021"),
+            plan={"time_op": "set", "time": previous},
+        )
+        self.assertEqual("ok", result["status"], result)
+        self.assertEqual(coverage("2017"), result["state"]["time"])
+        self.assertEqual([], result["notices"])
+        applied = result["search"]["applied_conditions"]["time"]
+        self.assertEqual("2017-01-01", applied["start"])
+        self.assertEqual("2017-12-31", applied["end"])
+
+    def test_first_turn_date_and_format_use_both_filters(self):
+        date = "民國109年2月29日"
+        for fmt, suffix, file in (
+            ("CSV", "資料集", decision("keep", "找")),
+            ("PDF", "文件", decision("clear", "找")),
+        ):
+            with self.subTest(format=fmt, suffix=suffix):
+                topic = fmt + suffix
+                result = self.run_turn(
+                    f"找{date}的{topic}",
+                    subject=topic,
+                    time=decision("set", date),
+                    file=file,
+                    plan={
+                        "time_op": "set",
+                        "time": coverage("2020-02-29"),
+                    },
+                )
+                self.assertEqual("ok", result["status"], result)
+                self.assertNotIn(fmt, result["state"]["topic"])
+                self.assertEqual(
+                    coverage("2020-02-29"), result["state"]["time"]
+                )
+                self.assertEqual(
+                    formats([fmt]),
+                    result["search"]["applied_conditions"]["formats"],
+                )
+
+    def test_format_noun_before_date_remains_a_format_condition(self):
+        date = "民國105年9月3日"
+        day = "2016-09-03"
+        for query, subject, quoted, fmt in (
+            (f"找 CSV 文件，涵蓋{date}", "CSV 文件", date, "CSV"),
+            (f"Find PDF documents for {day}", "PDF documents", day, "PDF"),
+        ):
+            with self.subTest(query=query):
+                result = self.run_turn(
+                    query,
+                    subject=subject,
+                    time=decision("set", quoted),
+                    file=decision("clear", subject),
+                    plan={"time_op": "set", "time": coverage(day)},
+                )
+                self.assertEqual("ok", result["status"], result)
+                self.assertEqual("資料", result["state"]["topic"])
+                self.assertEqual(coverage(day), result["state"]["time"])
+                self.assertEqual(
+                    formats([fmt]),
+                    result["search"]["applied_conditions"]["formats"],
+                )
+
     def test_new_subject_carries_only_explicitly_kept_fields(self):
         old = SearchState(
             topic=WEATHER,
