@@ -243,7 +243,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/depositar-api-layer-cache
           key: >-
-            ${{ runner.os }}-${{ runner.arch }}-api-buildkit-0.28.0-${{
+            ${{ runner.os }}-${{ runner.arch }}-api-buildkit-0.28.1-${{
             hashFiles('deploy/docker/api/Dockerfile*', 'search/api/requirements*.lock') }}
       - name: Enable the pinned BuildKit cache builder
         id: api-builder
@@ -254,7 +254,7 @@ jobs:
         continue-on-error: true
         run: |
           set -euo pipefail
-          image=docker.io/moby/buildkit:v0.28.0@sha256:37539dd4d60fc70968d164d3850d903a2c56f6402214a1953fbf9fcb81ada731
+          image=docker.io/moby/buildkit:v0.28.1@sha256:a82d1ab899cda51aade6fe818d71e4b58c4079e047a0cf29dbb93b2b0465ea69
           python3 -B scripts/ci/registry.py pull "$image"
           docker buildx create --name depositar-api-ci --driver docker-container \
             --driver-opt "image=$image" --buildkitd-flags ''
@@ -399,8 +399,8 @@ jobs:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
         with:
           path: ${{ runner.temp }}/depositar-npm/_cacache
-          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.14.0-${{ hashFiles('web/package-lock.json') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.14.0-
+          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-${{ hashFiles('web/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-
       - name: Common website checks and intranet runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
@@ -673,8 +673,8 @@ jobs:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
         with:
           path: ${{ runner.temp }}/depositar-npm/_cacache
-          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.14.0-${{ hashFiles('web/package-lock.json') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.14.0-
+          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-${{ hashFiles('web/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-
       - name: Unit, TypeScript, build and OSS gateway shard A runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
@@ -748,8 +748,8 @@ jobs:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
         with:
           path: ${{ runner.temp }}/depositar-npm/_cacache
-          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.14.0-${{ hashFiles('web/package-lock.json') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.14.0-
+          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-${{ hashFiles('web/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-
       - name: Unit, TypeScript, build and OSS gateway shard B runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
@@ -820,8 +820,8 @@ jobs:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
         with:
           path: ${{ runner.temp }}/depositar-npm/_cacache
-          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.14.0-${{ hashFiles('web/package-lock.json') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.14.0-
+          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-${{ hashFiles('web/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-
       - name: Unit, TypeScript, build and real HTTP browser tests
         id: website
         if: steps.scope.outputs.run != 'false'
