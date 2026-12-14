@@ -454,15 +454,16 @@ def _unbounded_time_waiver(request):
 def plain_text(request):
     """The text a plain search reads in place of a bare answer.
 
-    A yes to the offered range order reads the pending text with that
-    order, a yes to a covering range reads the current subject, and a time
-    waiver reads the pending text it answers, so none searches the
-    answer's own words. Any other reply is read as written.
+    Range confirmations and time waivers read the pending text or the
+    committed topic. Legacy range exclusions use the original wording.
+    Other replies are read as written.
     """
     confirmed, bounds, _ = confirmed_range(request)
     if bounds is not None:
         if ordered_range(request.pending) is None:
             return request.state.topic or request.query
+        return confirmed.query
+    if confirmed is not request:
         return confirmed.query
     if request.pending and cues.waives_time(request.query):
         return request.pending

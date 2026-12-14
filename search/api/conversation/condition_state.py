@@ -195,7 +195,12 @@ def carried_time(plan, previous):
 
 def replace_plan_topic(plan, topic, *, topic_zh=None):
     return TurnPlan.model_validate(
-        {**plan.model_dump(), "topic": topic, "topic_zh": topic_zh}
+        {
+            **plan.model_dump(),
+            "topic": topic,
+            "topic_zh": topic_zh,
+            "browse": plan.browse and not topic,
+        }
     )
 
 

@@ -709,9 +709,8 @@ def legacy_place(
         if not supported:
             return response("unavailable", unavailable)
         return _place_result(state, area, None), None
-    if state.browse:
-        if area := _standalone_area_filter(request.query):
-            return _place_result(state, area, None), None
+    if state.browse and (browse := _browse_area(request.query, state)):
+        return browse
     area, omitted, choices = _turn_area(request)
     if not supported:
         return state, omitted if omitted == DIRECTION_CONDITION else None
@@ -720,11 +719,25 @@ def legacy_place(
     return _literal_place_result(request, state, area, omitted, choices)
 
 
-def _standalone_area_filter(query):
-    for clause in re.split(r"[,，、;；]", query):
-        if area := filter_operand(clause.strip()):
-            return area
-    return None
+def _standalone_areas(query):
+    return dict.fromkeys(
+        area
+        for clause in re.split(r"[,，、;；]", query)
+        if (area := filter_operand(clause.strip()))
+    )
+
+
+def _browse_area(query, state):
+    areas = _standalone_areas(query)
+    if not areas:
+        return None
+    if len(areas) == 1:
+        return _place_result(state, next(iter(areas)), None), None
+    # A single area filter cannot represent distinct places.
+    names = [area_label(area) for area in areas]
+    return with_keyword(state, " ".join(names)), PlaceNotice(
+        f"未套用的條件：地區（{'、'.join(names)}）。"
+    )
 
 
 def _literal_place_result(request, state, area, omitted, choices):
@@ -735,7 +748,7 @@ def _literal_place_result(request, state, area, omitted, choices):
     keyword, notice = _ambiguous_turn_keyword(request.query, choices, area)
     if choices or (keyword and not area):
         state = with_keyword(state, keyword)
-        area = _standalone_area_filter(request.query)
+        area = next(iter(_standalone_areas(request.query)), None)
         return _place_result(state, area, None), notice
     if area or omitted or cues.place_replacement(request.query):
         state = _place_result(state, area, None)

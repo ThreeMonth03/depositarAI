@@ -189,6 +189,15 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
                 request, result = await self.plain(query, pending)
                 self.assert_plain(result, request, searched or pending)
 
+    async def test_legacy_range_exclusion_recovers_subject_when_busy(self):
+        request, result = await self.plain(
+            "沒錯", "海岸地形，請略過2024年9月至2018年採集的紀錄，只要 CSV"
+        )
+        self.assert_omission_search(request, result)
+        searched = self.backend.calls[0][1]["query"]
+        self.assertIn("海岸地形", searched)
+        self.assertIn("略過", searched)
+
     async def test_any_other_reply_is_searched_as_written(self):
         for query, pending in (
             # No order was offered, so there is nothing to confirm.

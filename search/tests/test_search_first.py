@@ -345,6 +345,25 @@ class SearchFirstHTTPTests(unittest.TestCase):
                     value["notices"],
                 )
 
+    def test_file_exclusion_keeps_corrected_coverage(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "河岸崩塌",
+            "time_op": "set",
+            "time": {"start": "2018", "end": "2024-10"},
+            "formats": include("CSV"),
+        }
+        value = self.search(
+            "找河岸崩塌，2024年10月到2018年的觀測資料並排除 XLSX"
+        )
+        (payload,) = [p for op, p, _ in self.backend.calls if op == "retrieve"]
+        self.assertEqual(
+            {"start": "2018-01-01", "end": "2024-10-31"},
+            payload["conditions"].get("time"),
+        )
+        self.assertEqual(["XLSX"], payload["conditions"]["formats"]["exclude"])
+        self.assertIn("已改為 2018 年～2024 年 10 月。", value["notices"])
+
     def test_legacy_pending_negated_year_range_does_not_commit_on_yes(self):
         self.backend.plan = {
             **PLAN,
@@ -385,6 +404,18 @@ class SearchFirstHTTPTests(unittest.TestCase):
         self.assertIsNone(value["search"]["applied_conditions"])
         self.assertEqual(
             ["中正區有臺北市和基隆市兩處，可在地區選單指定"], value["notices"]
+        )
+
+    def test_two_named_townships_stay_in_the_search_text(self):
+        value = self.search("CSV、臺南市永康區、臺南市仁德區")
+        self.assertIsNone(value["state"].get("place"))
+        (payload,) = [p for op, p, _ in self.backend.calls if op == "retrieve"]
+        self.assertEqual("臺南市永康區 臺南市仁德區", payload["query"])
+        self.assertNotIn("place", payload["conditions"])
+        self.assertEqual(["CSV"], payload["conditions"]["formats"]["include"])
+        self.assertEqual(
+            ["未套用的條件：地區（臺南市永康區、臺南市仁德區）。"],
+            value["notices"],
         )
 
     def test_shared_district_lists_actual_alternatives_and_keeps_filters(self):

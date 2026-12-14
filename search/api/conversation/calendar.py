@@ -1367,7 +1367,12 @@ def _excluded_range(before, after):
         before,
         flags=re.I,
     )[-1]
-    after = re.split(r"\band\b|並且", after, maxsplit=1, flags=re.I)[0]
+    after = re.split(
+        r"\band\b|[並并]且|[並并](?=\s*排除\s*\.?[a-z])",
+        after,
+        maxsplit=1,
+        flags=re.I,
+    )[0]
     return bool(
         _RANGE_EXCLUSION_PREFIX.search(before)
         or _RANGE_EXCLUSION_SUFFIX.search(after)
