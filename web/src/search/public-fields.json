@@ -50,11 +50,14 @@
     "limits": { "turns": true, "window_seconds": true },
     "login_url": true,
     "logout_url": true,
-    "trace_policy": {
-      "available": true,
-      "notice_version": true,
-      "retention_days": true
-    }
+    "trace_policy": "tracePolicy"
+  },
+  "tracePolicy": {
+    "available": true,
+    "notice_version": true,
+    "retention_days": true,
+    "deletion_contact": true,
+    "unavailable_reason": true
   },
   "error": { "error": { "code": true }, "trace": "trace" },
   "session": {

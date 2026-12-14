@@ -42,7 +42,7 @@ class _Session:
     gaps: dict[int, str] = field(default_factory=dict)
     has_gaps: bool = False
     retry_at: float = 0.0
-    touched: float = field(default_factory=time.monotonic)
+    expires: float = 0.0
 
 
 class TraceSink:
@@ -82,8 +82,28 @@ class TraceSink:
                 return None
             session = _Session()
             self._sessions[identifier] = session
-        session.touched = time.monotonic()
+        session.expires = time.monotonic() + self.limits.ttl_seconds
         return session
+
+    def reserve(self, identifier, expires):
+        """Hold a writer slot for a new consenting session without disk IO."""
+        with self._condition:
+            if self._closed or not self._healthy:
+                return "unavailable"
+            session = self._session(identifier)
+            if session is None:
+                return "session_limit"
+            session.capture_status = "ready"
+            session.expires = expires
+            return "ready"
+
+    def release_reservation(self, identifier):
+        with self._condition:
+            session = self._sessions.get(identifier)
+            if session is not None and session.capture_status == "ready":
+                del self._sessions[identifier]
+                return True
+            return False
 
     def enqueue(self, value):
         """Freeze an allowlisted event and admit it without touching disk."""
@@ -200,6 +220,8 @@ class TraceSink:
         if self.root is None:
             return "complete"
         with self._condition:
+            if self.release_reservation(identifier):
+                return "complete"
             session = self._session(identifier)
             if session is None:
                 return "unavailable"
@@ -421,13 +443,13 @@ class TraceSink:
                     self._inflight = None
 
     def _reap(self):
-        cutoff = time.monotonic() - self.limits.ttl_seconds
+        now = time.monotonic()
         with self._condition:
             pending = {event["test_session_id"] for event, _ in self._queue}
             pending |= self._deletes
             for identifier, session in list(self._sessions.items()):
                 if (
-                    session.touched < cutoff
+                    session.expires < now
                     and identifier not in pending
                     and identifier != self._inflight
                     and session.deletion_status != "pending"

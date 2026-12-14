@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager
 from dataclasses import replace
 import hashlib
+import hmac
 import secrets
 from typing import Annotated
 import zlib
@@ -10,7 +11,7 @@ import zlib
 from pydantic import Field
 from redis.asyncio import Redis
 from redis.backoff import NoBackoff
-from redis.exceptions import RedisError
+from redis.exceptions import RedisError, ResponseError
 from redis.retry import Retry
 
 from search.api.conversation.decisions import PlaceAnchor
@@ -42,6 +43,7 @@ from search.web.session_limits import (
 )
 from search.web.sessions import (
     ROLLBACK_FORMATS,
+    TRACE_VISITOR_WINDOW,
     CommittedTurn,
     Session,
     SessionError,
@@ -57,6 +59,7 @@ SNAPSHOT_QUEUE = KEY_PREFIX + "snapshots"
 # A single durable allocator keeps reset and session creation ordered. Each
 # live session's generation has the same expiry as its session record.
 CACHE_GENERATION = KEY_PREFIX + "cache-generation"
+TRACE_VISITORS = KEY_PREFIX + "trace-visitors"
 # The turn client caps upstream JSON at 1 MiB. Leave room for the BFF envelope
 # while also bounding allocations when replaying a compressed snapshot.
 MAX_SNAPSHOT_JSON_BYTES = 2 * 1024**2
@@ -85,6 +88,20 @@ for i = 4, #KEYS do
 end
 redis.call('SET', KEYS[1], ARGV[1], 'PXAT', expiry)
 return {generation, expiry}
+"""
+
+_CLAIM_TRACE_SLOT = """
+local now = redis.call('TIME')
+local ms = now[1] * 1000 + math.floor(now[2] / 1000)
+local expiry = ms + tonumber(ARGV[2])
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ms)
+if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[3]) then return 0 end
+local claimed = redis.call('ZADD', KEYS[1], 'NX', expiry, ARGV[1])
+if claimed == 1 then
+    redis.call('PEXPIREAT', KEYS[1], expiry, 'NX')
+    redis.call('PEXPIREAT', KEYS[1], expiry, 'GT')
+end
+return claimed
 """
 
 _EXPIRY = """
@@ -539,11 +556,14 @@ class RedisSessions(Sessions):
     fence late workers, including after expiry, reset or lease loss.
     """
 
-    def __init__(self, host, password, *, port=6379, **limits):
+    def __init__(
+        self, host, password, *, port=6379, trace_allowance_key=None, **limits
+    ):
         super().__init__(**limits)
         if self.capacity > SESSION_CAPACITY:
             raise ValueError("session capacity exceeds the Redis reservation")
         self._client_secret = password.encode("ascii")
+        self._trace_allowance_key = trace_allowance_key
         self.redis = Redis(
             host=host,
             port=port,
@@ -556,14 +576,28 @@ class RedisSessions(Sessions):
             max_connections=32,
         )
 
-    async def _call(self, *command):
+    async def _call(self, *command, rejected_code="session_store_unavailable"):
         try:
             return await self.redis.execute_command(*command)
-        except RedisError:
-            raise SessionError(503, "session_store_unavailable") from None
+        except RedisError as error:
+            code = (
+                rejected_code
+                if isinstance(error, ResponseError)
+                else "session_store_unavailable"
+            )
+            raise SessionError(503, code) from None
 
-    async def _script(self, script, keys, *args):
-        return await self._call("EVAL", script, len(keys), *keys, *args)
+    async def _script(
+        self, script, keys, *args, rejected_code="session_store_unavailable"
+    ):
+        return await self._call(
+            "EVAL",
+            script,
+            len(keys),
+            *keys,
+            *args,
+            rejected_code=rejected_code,
+        )
 
     @staticmethod
     def _key(token):
@@ -584,6 +618,36 @@ class RedisSessions(Sessions):
                 self.network_capacity
             )
         return indexes
+
+    @property
+    def has_persistent_trace_allowances(self):
+        return self._trace_allowance_key is not None
+
+    def _trace_digest(self, value):
+        return hmac.digest(
+            self._trace_allowance_key, value.encode("ascii"), "sha256"
+        ).hex()
+
+    @property
+    def trace_allowance_index(self):
+        # Rotation starts an empty window, even when the old index was full.
+        return TRACE_VISITORS + ":" + self._trace_digest("allowance-index")
+
+    async def claim_trace_slot(self, network: str) -> bool:
+        """Claim one public recording per source network per 24 hours."""
+        if not self.has_persistent_trace_allowances:
+            raise SessionError(503, "capture_unavailable")
+        return (
+            await self._script(
+                _CLAIM_TRACE_SLOT,
+                [self.trace_allowance_index],
+                self._trace_digest("trace-visitor:" + network),
+                TRACE_VISITOR_WINDOW * 1000,
+                SESSION_CAPACITY,
+                rejected_code="capture_unavailable",
+            )
+            == 1
+        )
 
     async def open(self, owner, *, network=None, capture=False, **_options):
         if capture:

@@ -51,7 +51,12 @@ from search.planning.clock import normalize_context
 from search.planning.contract import checked_query
 from search.planning.conditions import FORMATS
 from search.planning.predicates import MAX_CATALOG_VALUES
-from .identity import QUOTA_REFUND, EdgeIdentity, private_edge_peer
+from .identity import (
+    QUOTA_REFUND,
+    AccessIdentity,
+    EdgeIdentity,
+    private_edge_peer,
+)
 from .interactions import (
     BrowserInteraction,
     interaction_proofs,
@@ -69,7 +74,7 @@ from .site_notice import public_notice
 from .public_reply import browser_turn, filter_headers, public_fields
 from search.trace.contract import NOTICE_VERSION, CaptureChoice, WithdrawChoice
 from search.trace.worker import TraceSink
-from .trace import SearchTrace, utc_now
+from .trace import SearchTrace, allowance_key, utc_now
 from .turn import admitted_overview, admitted_turn
 from .upstream import Upstream, WebSettings
 
@@ -232,6 +237,7 @@ BFF_REVISION = "X-BFF-Revision"
 CONDITION_TOOLS = "X-Search-Condition-Tools"
 _WEB_ROUTES = {
     "/api/access": "session",
+    "/trace-policy.json": "static",
     "/api/session": "session",
     "/api/turn": "turn",
     "/api/overview": "overview",
@@ -330,6 +336,7 @@ class WebBoundary:
         native_public_origin = settings.native_public_origin
         self.app, self.origin, self.identity = app, origin, identity
         self.public_origin = native_public_origin
+        self.public_only = settings.access_mode == "public"
         self.private_identity = (
             identity if native_public_origin is None else EdgeIdentity()
         )
@@ -361,7 +368,15 @@ class WebBoundary:
         adopt_authenticated_id(scope)
 
     def _admit(self, scope, headers, duplicate, origin, identity):
-        if scope["path"].startswith("/api/"):
+        if scope["path"] == "/trace-policy.json":
+            if duplicate or scope.get("query_string"):
+                return 400, "invalid_request"
+            if headers.get(b"origin") not in {None, origin}:
+                return 403, "origin_denied"
+            scope.setdefault("state", {})["public_entry"] = (
+                self.public_only or identity.required
+            )
+        elif scope["path"].startswith("/api/"):
             if duplicate or scope.get("query_string"):
                 return 400, "invalid_request"
             # Same-origin browser GET requests may omit Origin. Only these
@@ -381,6 +396,7 @@ class WebBoundary:
             identify_source(self.pseudonyms, access.network)
             state = scope.setdefault("state", {})
             state["access"] = access
+            state["public_entry"] = self.public_only or identity.required
             state["owner"] = access.principal.owner
             state["edge_identity"] = identity
 
@@ -768,18 +784,67 @@ async def _reset_session(request, sessions, trace):
     return Response({"status": "cleared", "trace": value})
 
 
-def _trace_available(request, settings):
-    return (
-        settings.trace_root is not None
-        and settings.access_mode in {"private", "intranet-http"}
-        and request.scope["state"]["access"].mode == "private"
-    )
+def _access_version(request):
+    # The public ingress removes browser-supplied X-Depositar headers.
+    if request.headers.get("Accept") == "application/json; depositar-access=3":
+        return "3"
+    return request.headers.get("X-Depositar-Access-Version")
 
 
-def _capture_problem(request, settings, choice):
+async def _capture_session(sessions, captured, access: AccessIdentity, trace):
+    network, owner = access.network, access.principal.owner
+    if network is None or trace.unavailable_reason(sessions, public=True):
+        return None, "unavailable"
+    try:
+        token, session = await captured.open(
+            owner, network=network, capture=True, consented_at=utc_now()
+        )
+    except SessionError as error:
+        return None, (
+            "session_limit"
+            if error.code == "session_capacity"
+            else "unavailable"
+        )
+    except Exception:
+        return None, "unavailable"
+
+    admitted = False
+    try:
+        limit = trace.reserve(session)
+        if limit is not None:
+            return None, limit
+        admitted = await sessions.claim_trace_slot(network)
+        if not admitted:
+            return None, "visitor_limit"
+        return (token, session), None
+    except SessionError as error:
+        if error.code == "session_store_unavailable":
+            raise
+        mark_event("redis_health")
+        return None, "unavailable"
+    finally:
+        if not admitted:
+            # The provisional token was never returned and has no turns.
+            trace.release_reservation(session)
+            captured.delete(token, owner)
+
+
+def _session_open_error(request, error, trace, capture_limit):
+    response = problem(error.status, error.code)
+    if capture_limit is not None:
+        response.data["trace"] = trace.status(start_limit=capture_limit)
+    if error.code == "session_capacity":
+        # Nothing was created: the entrance can refund its creation quota.
+        proof = _refund_proof(request)
+        if proof is not None:
+            response[QUOTA_REFUND] = proof
+    return response
+
+
+def _capture_problem(choice, settings, *, public):
     if not choice.capture:
         return None
-    if not _trace_available(request, settings):
+    if not public and settings.trace_root is None:
         return problem(503, "capture_unavailable")
     if choice.notice_version != NOTICE_VERSION:
         return problem(422, "invalid_request")
@@ -801,37 +866,41 @@ def _session_view(sessions, captured, backend, trace, settings):
 
         async def post(self, request):
             choice = CaptureChoice.model_validate(request.data)
-            capture_error = _capture_problem(request, settings, choice)
+            public = request.scope["state"]["public_entry"]
+            capture_error = _capture_problem(choice, settings, public=public)
             if capture_error is not None:
                 return capture_error
             access = request.scope["state"]["access"]
             store = captured if choice.capture else sessions
+            capture_limit = None
             try:
-                token, session = await store.open(
-                    request.scope["state"]["owner"],
-                    # Challenge identities are cheap, so their sessions are
-                    # also bounded by source network.
-                    network=access.network
-                    if access.mode == "anonymous"
-                    else None,
-                    capture=choice.capture,
-                    consented_at=utc_now(),
-                )
+                if choice.capture and public:
+                    opened, capture_limit = await _capture_session(
+                        sessions, captured, access, trace
+                    )
+                    if opened is None:
+                        store = sessions
+                        opened = await sessions.open(
+                            access.principal.owner, network=access.network
+                        )
+                else:
+                    opened = await store.open(
+                        access.principal.owner,
+                        network=access.network,
+                        capture=choice.capture,
+                        consented_at=utc_now(),
+                    )
             except SessionError as error:
-                response = problem(error.status, error.code)
-                if error.code == "session_capacity":
-                    # Nothing was created: the entrance may release the
-                    # creation it counted for this request.
-                    proof = _refund_proof(request)
-                    if proof is not None:
-                        response[QUOTA_REFUND] = proof
-                return response
+                return _session_open_error(
+                    request, error, trace, capture_limit
+                )
+            token, session = opened
             reply = {
                 "token": token,
                 "version": 0,
                 "expires_in": store.ttl,
                 "max_turns": store.max_turns,
-                "trace": trace.status(session),
+                "trace": trace.status(session, start_limit=capture_limit),
             }
             if request.scope["state"].get("operator"):
                 reply["revision"] = settings.revision
@@ -871,7 +940,39 @@ def _session_store(settings):
         raise ValueError("invalid private session store configuration")
     from .redis_sessions import RedisSessions
 
-    return RedisSessions(host, read_secret(password))
+    return RedisSessions(
+        host,
+        read_secret(password),
+        trace_allowance_key=allowance_key(settings.notice_root),
+    )
+
+
+def _trace_policy_view(sessions, trace):
+    class TracePolicyView(WebsiteView):
+        http_method_names = ["get"]
+        public_reply = {"GET": "tracePolicy"}
+
+        async def get(self, request):
+            return Response(
+                trace.policy(
+                    sessions,
+                    replay_consent=True,
+                    public=request.scope["state"]["public_entry"],
+                )
+            )
+
+    return TracePolicyView
+
+
+def _capture_store(settings, sessions):
+    # Trace withdrawal fences an in-process writer. Ordinary sessions keep
+    # their configured backend and its admission rules.
+    if settings.trace_root is not None and (
+        settings.session_redis_host is not None
+        or sessions.has_persistent_trace_allowances
+    ):
+        return Sessions(capacity=settings.trace_limits.max_sessions)
+    return sessions
 
 
 def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
@@ -879,22 +980,11 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
     identity = EdgeIdentity(settings.edge_secret_file)
     upstream = upstream or Upstream(settings)
     sessions = sessions or _session_store(settings)
-    # Trace withdrawal fences an in-process writer, so consented sessions
-    # stay with that writer. Ordinary sessions keep their existing backend.
-    captured = (
-        Sessions(capacity=settings.trace_limits.max_sessions)
-        if settings.session_redis_host is not None
-        and settings.trace_root is not None
-        else sessions
-    )
+    captured = _capture_store(settings, sessions)
     stores = (sessions,) if captured is sessions else (captured, sessions)
 
     def backend(request):
-        if (
-            captured is not sessions
-            and _trace_available(request, settings)
-            and _token(request) in captured.items
-        ):
+        if captured is not sessions and _token(request) in captured.items:
             return captured
         return sessions
 
@@ -925,7 +1015,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
         public_reply = {"GET": "access"}
 
         async def get(self, request):
-            version = request.headers.get("X-Depositar-Access-Version")
+            version = _access_version(request)
             access = request.scope["state"]["access"]
             notice = await asyncio.to_thread(
                 public_notice, settings.notice_root
@@ -935,8 +1025,9 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                     **access.payload(legacy=version not in {"2", "3"}),
                     **({"site_notice": notice} if notice is not None else {}),
                     "trace_policy": trace.policy(
+                        sessions,
                         replay_consent=version == "3",
-                        available=_trace_available(request, settings),
+                        public=request.scope["state"]["public_entry"],
                     ),
                 }
             )
@@ -1010,6 +1101,10 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
             [
                 path("healthz", HealthView.as_view()),
                 path("api/access", AccessView.as_view()),
+                path(
+                    "trace-policy.json",
+                    _trace_policy_view(sessions, trace).as_view(),
+                ),
                 path(
                     "api/session",
                     _session_view(

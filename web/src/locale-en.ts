@@ -305,11 +305,12 @@ const en: Messages = {
     resource_description: "From the resource description:",
     archived_extract: "From file contents:",
   },
-  traceRetention: (days: number) =>
-    `The record is kept for up to ${days} ${days === 1 ? "day" : "days"}. It includes your original questions, filters before and after the search, requests for clarification, datasets and their order, warnings, and processing time.`,
+  traceRetention: (period: string) => `The record is kept for up to ${period}.`,
+  traceContents:
+    "The record includes filters before and after the search, requests for clarification, datasets and their order, warnings, and processing time.",
   traceId: (id: string) => `Record ID: ${id}`,
   traceDetailedSteps:
-    "The record also includes datasets and scores considered at each step, redacted summaries, and what checks kept or removed.",
+    "The record also includes datasets and scores considered at each step, plus overview citations and validation metadata, including which citations were kept.",
   traceRanking:
     "It also includes the search text used to rank the results, including translations, and the versions used to reproduce that ranking.",
   traceConsent: "I understand and agree to share a record of this search",
@@ -320,6 +321,10 @@ const en: Messages = {
   traceRevoked: "Future questions won’t be recorded.",
   traceSaveFailed:
     "Some records couldn’t be saved. Your search results are unaffected.",
+  traceVisitorLimit:
+    "This network has reached the 24-hour test record limit. Your search continues with recording off.",
+  traceNotStarted:
+    "Test recording is unavailable. Your search continues with recording off.",
   traceDeletionComplete: "Sharing stopped and the saved record was deleted.",
   traceDeletionPending:
     "Sharing stopped. Deletion is pending. Check again later.",
@@ -336,9 +341,15 @@ const en: Messages = {
   tracePurpose:
     "If you opt in, the maintainers privately save your questions and how the site processed them to find problems and improve search. You can search without sharing.",
   traceSensitiveData:
-    "The record excludes sign-in verification data and the AI’s internal reasoning. It can still contain sensitive information. Avoid entering passwords or other secrets. A random ID labels the record, but its contents may still identify you.",
+    "The site normalizes Unicode and whitespace in your questions and saves them without redaction, including any addresses or credentials you type. Do not enter passwords or other secrets. A random ID labels the record, and the contents may still identify you.",
   traceDeleteHelp:
-    "While the search is active, select Stop sharing and delete this record to stop recording and request deletion. Keep the record ID. If the search expires or you reload the page, give the ID to the maintainers so they can help delete the record.",
+    "While the search is active, select Stop sharing and delete this record to stop recording and request deletion.",
+  traceDeletionViaPrivacy:
+    "Keep the record ID. For deletion after expiry or a reload, see the contact on the Privacy and data page.",
+  traceUnavailable: "Test recording is unavailable.",
+  traceDeletionContactMissing:
+    "Public test recording is unavailable because no deletion contact is configured.",
+  traceDidNotStart: "Test recording did not start.",
   traceDeleting: "Processing deletion request…",
   traceRetryWithdrawal: "Try again",
   traceWithdraw: "Stop sharing and delete this record",

@@ -46,7 +46,7 @@ from search.tests.fixtures import (
 )
 from search.tests.fixtures import formats, include
 from search.api.retrieval.schemas import CALIBRATED_RELEVANCE_FLOOR
-from search.tests.test_search_web_identity import public_headers
+from search.tests.test_search_web_identity import BOB, public_headers
 from search.tests.web_support import FakeUpstream, ORIGIN, SETTINGS
 from search.trace.contract import NOTICE_VERSION, TRACE_VERSION, validate_event
 from search.trace.limits import TraceLimits
@@ -60,9 +60,10 @@ from search.reranker.contract import (
     validate_request,
 )
 from search.trace.store import TraceStore
+from search.trace.worker import TraceSink
 from search.serialization import canonical_json
 from search.web.app import create_app
-from search.web.sessions import Sessions
+from search.web.sessions import SessionError, TRACE_VISITOR_WINDOW, Sessions
 from search.web.upstream import (
     MAX_TURN_RESPONSE_BYTES,
     Upstream,
@@ -80,6 +81,7 @@ PRIVATE_DRAFT_VALUES = (
 class MemorySink:
     def __init__(self):
         self.events, self.gaps, self.revoked = [], [], {}
+        self.reservations = set()
         self.failure = None
         self.deletion = "complete"
 
@@ -88,6 +90,13 @@ class MemorySink:
 
     def close(self, timeout):
         self.timeout = timeout
+
+    def reserve(self, test_id, _expires):
+        self.reservations.add(test_id)
+        return "ready"
+
+    def release_reservation(self, test_id):
+        self.reservations.discard(test_id)
 
     def enqueue(self, event):
         if self.failure:
@@ -371,6 +380,24 @@ class StageBackend(LargeReplayBackend):
         }
 
 
+DELETION_CONTACT = "trace-requests@example.test"
+
+
+class AllowanceStoreFixture(Sessions):
+    has_persistent_trace_allowances = True
+
+    def __init__(self):
+        super().__init__()
+        self.claims = {}
+
+    async def claim_trace_slot(self, network):
+        now = self.clock()
+        if self.claims.get(network, 0) > now:
+            return False
+        self.claims[network] = now + TRACE_VISITOR_WINDOW
+        return True
+
+
 class ConsentedWebsiteTests(unittest.TestCase):
     def setUp(self):
         self.sink, self.sessions = MemorySink(), Sessions()
@@ -516,6 +543,9 @@ class ConsentedWebsiteTests(unittest.TestCase):
             headers=self.headers,
         )
         self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            "capture_unavailable", response.json()["error"]["code"]
+        )
         self.assertEqual(self.sessions.items, {})
         self.assertEqual(self.sink.events, [])
 
@@ -1430,39 +1460,338 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertNotIn("resource_context", raw)
         self.assertNotIn("rank_fusion_score", raw)
 
-    def test_public_modes_refuse_capture_even_with_a_configured_writer(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            key = Path(temporary) / "edge-key"
-            key.write_text("d" * 64)
-            key.chmod(0o600)
-            client = self.start(
-                settings=replace(self.settings, edge_secret_file=key)
-            )
-            self._assert_public_trace_disabled(client, "guest", "anonymous")
-            self.assertEqual(self.sink.events, [])
-            self.assertFalse(self.upstream.capture_replay)
+    def public_client(
+        self,
+        *,
+        configured=True,
+        limits=None,
+        upstream=None,
+        store=None,
+        contact=DELETION_CONTACT,
+        sink=None,
+    ):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        key = Path(temporary.name) / "edge-key"
+        key.write_text("d" * 64)
+        key.chmod(0o600)
+        notice_root = Path(temporary.name)
+        store = store or AllowanceStoreFixture()
+        if contact is not None:
+            contact_file = notice_root / "trace-deletion-contact"
+            contact_file.write_text(contact + "\n")
+            contact_file.chmod(0o600)
+        root = notice_root / "traces"
+        settings = replace(
+            SETTINGS,
+            trace_root=root if configured else None,
+            trace_limits=limits or TraceLimits(),
+            edge_secret_file=key,
+            notice_root=notice_root,
+            session_redis_host=(
+                "fixture" if isinstance(store, AllowanceStoreFixture) else None
+            ),
+        )
+        client = ASGITestClient(
+            create_app(settings, upstream or self.upstream, store, sink)
+        )
+        self.addCleanup(client.close)
+        return client, root
 
-    def _assert_public_trace_disabled(self, client, kind, mode):
-        headers = public_headers(kind=kind, mode=mode)
-        access = client.get("/api/access", headers=headers)
+    def public_policy(self, client):
+        access = client.get(
+            "/api/access",
+            headers={
+                **public_headers(),
+                "Accept": "application/json; depositar-access=3",
+            },
+        )
         self.assertEqual(access.status_code, 200)
-        self.assertFalse(access.json()["trace_policy"]["available"])
-        count = len(self.sessions.items)
-        for version in ("search-trace-v2", NOTICE_VERSION):
-            with self.subTest(version=version):
-                capture = client.post(
-                    "/api/session",
-                    json={"capture": True, "notice_version": version},
-                    headers=headers,
-                )
-                self.assertEqual(capture.status_code, 503)
+        return access.json()["trace_policy"]
+
+    def test_public_allowance_or_setup_failure_still_returns_search(self):
+        store = AllowanceStoreFixture()
+        client, _ = self.public_client(store=store, sink=self.sink)
+        for target, method, error in (
+            (
+                store,
+                "claim_trace_slot",
+                SessionError(503, "capture_unavailable"),
+            ),
+            (self.sink, "reserve", OSError("fixture setup failed")),
+        ):
+            with (
+                self.subTest(method=method),
+                patch.object(target, method, side_effect=error),
+            ):
+                value, headers = self.session(client, headers=public_headers())
+                self.assertFalse(value["trace"]["enabled"])
                 self.assertEqual(
-                    capture.json()["error"]["code"], "capture_unavailable"
+                    "unavailable", value["trace"]["capture_status"]
                 )
-        self.assertEqual(len(self.sessions.items), count)
-        value, headers = self.session(client, capture=False, headers=headers)
-        self.assertIsNone(value["trace"]["test_session_id"])
-        self.assertEqual(self.turn(client, headers).status_code, 200)
+                result = self.turn(client, headers)
+                self.assertEqual(200, result.status_code, result.text)
+                self.assertEqual("ok", result.json()["result"]["status"])
+                self.assertEqual(
+                    200,
+                    client.delete("/api/session", headers=headers).status_code,
+                )
+        self.assertEqual({}, store.claims)
+        self.assertEqual([], self.sink.events)
+        self.assertEqual(set(), self.sink.reservations)
+        accepted, _ = self.session(client, headers=public_headers())
+        self.assertTrue(accepted["trace"]["enabled"])
+
+    def test_intranet_opt_in_requires_a_trace_directory(self):
+        settings = replace(
+            self.settings,
+            origin="http://192.168.10.20:18081",
+            access_mode="intranet-http",
+            trace_root=None,
+        )
+        client = self.start(settings=settings)
+        reply = client.post(
+            "/api/session",
+            json={"capture": True, "notice_version": NOTICE_VERSION},
+            headers={"Origin": settings.origin},
+        )
+        self.assertEqual(503, reply.status_code, reply.text)
+        self.assertEqual(
+            {"code": "capture_unavailable"}, reply.json()["error"]
+        )
+
+    def test_intranet_keeps_consent_when_its_writer_is_unavailable(self):
+        settings = replace(
+            self.settings,
+            origin="http://192.168.10.20:18081",
+            access_mode="intranet-http",
+        )
+        client = self.start(settings=settings)
+        with patch.object(self.sink, "status", side_effect=OSError):
+            value, headers = self.session(
+                client, headers={"Origin": settings.origin}
+            )
+            trace = value["trace"]
+            self.assertTrue(trace["enabled"])
+            self.assertEqual("unavailable", trace["capture_status"])
+            status = client.get("/api/session", headers=headers).json()
+            self.assertEqual(trace, status["trace"])
+
+    def test_public_capture_requires_persistent_allowance_store(self):
+        self.assert_public_capture_off(
+            "unavailable", store=self.sessions, contact=DELETION_CONTACT
+        )
+
+    def test_public_origin_without_edge_cannot_capture_with_ram_store(self):
+        settings = replace(
+            self.settings,
+            origin="https://public.example.test",
+            access_mode="public",
+        )
+        client = self.start(settings=settings)
+        policy = client.get("/trace-policy.json").json()
+        self.assertFalse(policy["available"])
+        value, _ = self.session(client, headers={"Origin": settings.origin})
+        self.assertFalse(value["trace"]["enabled"])
+
+    def test_public_capture_requires_deletion_contact(self):
+        for contact in (None, "invalid@example.test?subject=injected"):
+            with self.subTest(contact=contact):
+                self.assert_public_capture_off(
+                    "deletion_contact_missing", contact=contact
+                )
+
+    def assert_public_capture_off(self, reason, **options):
+        client, root = self.public_client(**options)
+        policy = self.public_policy(client)
+        self.assertFalse(policy["available"])
+        self.assertEqual(reason, policy["unavailable_reason"])
+        # The disclosure can be read after losing the visitor identity.
+        self.assertEqual(policy, client.get("/trace-policy.json").json())
+        value, headers = self.session(client, headers=public_headers())
+        self.assertFalse(value["trace"]["enabled"])
+        self.assertEqual("unavailable", value["trace"]["capture_status"])
+        reply = self.turn(client, headers)
+        self.assertEqual(200, reply.status_code, reply.text)
+        self.assertFalse(self.upstream.capture_replay)
+        self.assertEqual([], list(root.glob("*/turn-*.json")))
+
+    def test_rejected_full_capture_pool_does_not_spend_network_allowance(self):
+        client, _ = self.public_client(limits=TraceLimits(max_sessions=1))
+        first, first_headers = self.session(client, headers=public_headers())
+        self.assertTrue(first["trace"]["enabled"])
+        second_network = {
+            **public_headers(subject=BOB),
+            "X-Depositar-Client-Network": "2001:db8:abcd::/48",
+        }
+        refused, headers = self.session(client, headers=second_network)
+        self.assertFalse(refused["trace"]["enabled"])
+        self.assertEqual("session_limit", refused["trace"]["capture_status"])
+        turn = self.turn(client, headers)
+        self.assertEqual(200, turn.status_code, turn.text)
+        self.assertEqual(
+            200,
+            client.delete("/api/session", headers=first_headers).status_code,
+        )
+        accepted, _ = self.session(client, headers=second_network)
+        self.assertTrue(accepted["trace"]["enabled"])
+
+    def test_full_writer_does_not_spend_network_allowance(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        limits = TraceLimits(max_sessions=1)
+        store = AllowanceStoreFixture()
+        sink = TraceSink(Path(temporary.name) / "traces", limits)
+        client, _ = self.public_client(limits=limits, store=store, sink=sink)
+        _, first_headers = self.session(client, headers=public_headers())
+        self.assertEqual(200, self.turn(client, first_headers).status_code)
+        self._wait_trace_status(
+            client, first_headers, "capture_status", "captured"
+        )
+        client.request(
+            "PATCH",
+            "/api/session",
+            headers=first_headers,
+            json={"capture": False},
+        ).raise_for_status()
+        self._wait_trace_status(
+            client, first_headers, "deletion_status", "complete"
+        )
+        client.delete("/api/session", headers=first_headers).raise_for_status()
+
+        network = "2001:db8:abcd::/48"
+        visitor = {
+            **public_headers(subject=BOB),
+            "X-Depositar-Client-Network": network,
+        }
+        refused, headers = self.session(client, headers=visitor)
+        self.assertFalse(refused["trace"]["enabled"])
+        self.assertEqual("session_limit", refused["trace"]["capture_status"])
+        self.assertNotIn(network, store.claims)
+        self.assertEqual(200, self.turn(client, headers).status_code)
+
+        later = time.monotonic() + limits.ttl_seconds + 1
+        with patch(
+            "search.trace.worker.time",
+            SimpleNamespace(monotonic=lambda: later),
+        ):
+            sink._reap()
+        accepted, headers = self.session(client, headers=visitor)
+        self.assertTrue(accepted["trace"]["enabled"])
+        self.assertEqual(200, self.turn(client, headers).status_code)
+        self._wait_trace_status(client, headers, "capture_status", "captured")
+
+    def test_public_notice_and_trace_require_consent(self):
+        client, root = self.public_client()
+        self.assertEqual(
+            self.public_policy(client),
+            {
+                "available": True,
+                "notice_version": NOTICE_VERSION,
+                "retention_days": 7.0,
+                "deletion_contact": DELETION_CONTACT,
+            },
+        )
+        self.assertEqual(
+            self.public_policy(client), client.get("/trace-policy.json").json()
+        )
+        _, headers = self.session(
+            client, capture=False, headers=public_headers()
+        )
+        query = "找沿岸潮位觀測資料"
+        response = self.turn(client, headers, query=query)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertFalse(response.json()["trace"]["enabled"])
+        self.assertFalse(self.upstream.capture_replay)
+        self.assertEqual(list(root.glob("*/turn-*.json")), [])
+        value, headers = self.session(client, headers=public_headers())
+        identifier = value["trace"]["test_session_id"]
+        self.assertRegex(identifier, r"^[0-9a-f]{32}$")
+        self.assertNotEqual(identifier, value["token"])
+        response = self.turn(client, headers, query="尋找海岸水位資料")
+        self.assertEqual(response.status_code, 200, response.text)
+        self._wait_trace_status(client, headers, "capture_status", "captured")
+        path = root / identifier / "turn-001.json"
+        self.assertEqual(list(root.glob("*/turn-*.json")), [path])
+        self.assertEqual(root.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn(query, path.read_text())
+        response = client.request(
+            "PATCH", "/api/session", headers=headers, json={"capture": False}
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self._wait_trace_status(client, headers, "deletion_status", "complete")
+        self.assertFalse(path.exists())
+
+    def test_public_capture_requires_configured_directory(self):
+        self.assert_public_capture_off(
+            "unavailable", configured=False, contact=DELETION_CONTACT
+        )
+
+    def test_public_capture_limit_survives_new_identity_and_session_reset(
+        self,
+    ):
+        starting = time.monotonic()
+        store = AllowanceStoreFixture()
+        store.clock = lambda: starting
+        client, root = self.public_client(store=store)
+        value, headers = self.session(client, headers=public_headers())
+        self.assertTrue(value["trace"]["enabled"])
+        response = client.delete("/api/session", headers=headers)
+        self.assertEqual(response.status_code, 200, response.text)
+
+        other_visitor = public_headers(subject=BOB)
+        value, headers = self.session(client, headers=other_visitor)
+        self.assertEqual(
+            value["trace"],
+            {
+                "enabled": False,
+                "test_session_id": None,
+                "notice_version": NOTICE_VERSION,
+                "retention_days": 7.0,
+                "capture_status": "visitor_limit",
+                "deletion_status": "none",
+            },
+        )
+        response = self.turn(client, headers, query="查找潮汐測站資料")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["result"]["status"], "ok")
+        self.assertFalse(self.upstream.capture_replay)
+        self.assertEqual(list(root.glob("*/turn-*.json")), [])
+
+        other_network = {
+            **other_visitor,
+            "X-Depositar-Client-Network": "2001:db8:abcd::/48",
+        }
+        value, _ = self.session(client, headers=other_network)
+        self.assertTrue(value["trace"]["enabled"])
+        store.clock = lambda: starting + TRACE_VISITOR_WINDOW
+        value, _ = self.session(client, headers=other_visitor)
+        self.assertTrue(value["trace"]["enabled"])
+
+    def test_public_capture_total_budget_preserves_search_results(self):
+        # Leave room for the manifest and its gap, but not the turn payload.
+        limits = TraceLimits(max_total_bytes=1024)
+        client, root = self.public_client(
+            limits=limits, upstream=EngineUpstream()
+        )
+        value, headers = self.session(client, headers=public_headers())
+        response = self.turn(client, headers, query="找今年的氣象觀測資料")
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()["result"]
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["search"]["cards"])
+        self._wait_trace_status(
+            client, headers, "capture_status", "total_limit"
+        )
+        client.close()
+        record = TraceStore(root, limits).export(
+            value["trace"]["test_session_id"]
+        )
+        self.assertEqual(record["events"], [])
+        self.assertEqual(
+            record["manifest"]["gaps"], [{"turn": 1, "status": "total_limit"}]
+        )
 
 
 class TraceSettingsTests(unittest.TestCase):

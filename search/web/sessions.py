@@ -23,6 +23,7 @@ from search.web.session_limits import MAX_TURN_ATTEMPTS, SESSION_CAPACITY
 ROLLBACK_FORMATS = frozenset(
     {"CSV", "PDF", "XLSX", "ZIP", "JSON", "GEOJSON", "SHP", "JPEG"}
 )
+TRACE_VISITOR_WINDOW = 24 * 60 * 60
 
 
 class SessionError(Exception):
@@ -98,6 +99,8 @@ class Sessions:
     ``owner_capacity`` and each capped source network ``network_capacity``,
     so identities from one place cannot take every session.
     """
+
+    has_persistent_trace_allowances = False
 
     def __init__(
         self,

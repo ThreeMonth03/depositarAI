@@ -243,11 +243,12 @@ const zhTW = {
     resource_description: "摘自資源說明：",
     archived_extract: "摘自檔案內容：",
   },
-  traceRetention: (days: number) =>
-    `紀錄最多保留 ${days} 天。內容包括提問原文、搜尋前後的條件、網站請你補充的問題、找到哪些資料集和排列順序，以及警告訊息和處理時間。`,
+  traceRetention: (period: string) => `紀錄最多保留 ${period}。`,
+  traceContents:
+    "紀錄包括搜尋前後的條件、網站請你補充的問題、找到哪些資料集和排列順序，以及警告訊息和處理時間。",
   traceId: (id: string) => `紀錄編號 ${id}`,
   traceDetailedSteps:
-    "也會保存每個步驟曾考慮的資料集和分數、遮去部分內容後的摘要文字，以及檢查時哪些內容保留、哪些被移除。",
+    "也會保存每個步驟曾考慮的資料集和分數，以及總覽的引用資料與驗證資訊，包括哪些引用獲得保留。",
   traceRanking:
     "也會保存重新排序時實際使用的搜尋文字（包括譯文），以及用來重現當時排序的版本資料。",
   traceConsent: "我已了解，並同意提供這次搜尋的紀錄",
@@ -257,6 +258,9 @@ const zhTW = {
   traceDisabled: "這次搜尋沒有提供紀錄。",
   traceRevoked: "後續提問不再記錄。",
   traceSaveFailed: "有些紀錄沒能保存。搜尋結果不受影響。",
+  traceVisitorLimit:
+    "此網段已達 24 小時的測試紀錄上限。搜尋會繼續，測試紀錄未開啟。",
+  traceNotStarted: "目前無法提供測試紀錄。搜尋會繼續，測試紀錄未開啟。",
   traceDeletionComplete: "後續提問不再記錄。已保存的紀錄已刪除。",
   traceDeletionPending: "後續提問不再記錄。紀錄還在等候刪除，可稍後查看進度。",
   traceDeletionPendingContact:
@@ -271,9 +275,15 @@ const zhTW = {
   tracePurpose:
     "勾選後，維護者會私下保存你這次搜尋的提問和系統處理過程，用來找出搜尋哪裡答錯或不夠好，並改進網站。不勾選也能照常搜尋。",
   traceSensitiveData:
-    "網站不會把登入時用來確認身分的資料或 AI 的內部推理寫進紀錄。紀錄可能含敏感內容，請勿在提問中輸入密碼或其他秘密。紀錄用隨機編號標示，但內容仍可能讓人認出你。",
+    "網站會正規化 Unicode 與空白後保存提問，不會遮蔽內容，包括你輸入的任何地址或認證資料。請勿輸入密碼或其他秘密。紀錄用隨機編號標示，內容仍可能讓人認出你。",
   traceDeleteHelp:
-    "這次搜尋還有效時，按「撤回並刪除紀錄」就能停止記錄，並要求刪除已保存的內容。請記下紀錄編號。搜尋到期或重新整理頁面後，請把編號提供給維護者，請他們協助刪除。",
+    "這次搜尋還有效時，按「撤回並刪除紀錄」就能停止記錄，並要求刪除已保存的內容。",
+  traceDeletionViaPrivacy:
+    "請記下紀錄編號。搜尋到期或重新整理後，可透過「隱私與資料」頁面的聯絡方式要求刪除。",
+  traceUnavailable: "目前無法提供測試紀錄。",
+  traceDeletionContactMissing:
+    "尚未設定刪除聯絡方式，公開入口暫不提供測試紀錄。",
+  traceDidNotStart: "測試紀錄未開啟。",
   traceDeleting: "正在處理刪除要求…",
   traceRetryWithdrawal: "重試撤回",
   traceWithdraw: "撤回並刪除紀錄",

@@ -175,7 +175,7 @@ test("gateway API routes stay distinct from frontend files", async ({
     trace_policy: {
       available: true,
       notice_version: "search-trace-v3",
-      retention_days: 7,
+      retention_days: 3,
     },
   });
   const headers = { Origin: new URL(health.url()).origin };

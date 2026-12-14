@@ -97,3 +97,20 @@ export function localize(
 ): string {
   return typeof text === "string" ? text : text(messages, currentLocale);
 }
+
+export function traceRetentionPeriod(locale: string, days: number): string {
+  const seconds = Math.round(days * 86400);
+  const units = [
+    ["day", 86400],
+    ["hour", 3600],
+    ["minute", 60],
+    ["second", 1],
+  ] as const;
+  const [unit, length] =
+    units.find(([, length]) => seconds % length === 0) ?? units[3];
+  return new Intl.NumberFormat(locale, {
+    style: "unit",
+    unit,
+    unitDisplay: "long",
+  }).format(seconds / length);
+}

@@ -316,22 +316,40 @@ def _reject_unverified_challenge():
         assert GUEST_NAME not in _response_cookies(response)
 
 
-def _native_trace_denied():
+def _native_trace(query):
     cookie = _native_cookie("client-a")
-    with _request("GET", "/api/access", cookie=cookie) as response:
+    with _request(
+        "GET",
+        "/api/access",
+        cookie=cookie,
+        extra={"Accept": "application/json; depositar-access=3"},
+    ) as response:
         assert response.status == 200, response.status
         access = json.load(response)
         assert access["principal"]["kind"] == "guest"
         policy = access["trace_policy"]
-        assert policy["available"] is False
+        assert policy["available"] is True
     with _request(
         "POST",
         "/api/session",
         cookie=cookie,
         payload={"capture": True, "notice_version": policy["notice_version"]},
     ) as response:
-        assert response.status == 503, response.status
-        assert json.load(response)["error"]["code"] == "capture_unavailable"
+        assert response.status == 200, response.status
+        session = json.load(response)
+    assert session["trace"]["enabled"] is True
+    identifier = session["trace"]["test_session_id"]
+    assert re.fullmatch(r"[0-9a-f]{32}", identifier)
+    with _request(
+        "POST",
+        "/api/turn",
+        cookie=cookie,
+        extra={"Authorization": "Bearer " + session["token"]},
+        payload={"query": query, "version": 0},
+    ) as response:
+        assert response.status == 200, response.status
+        assert json.loads(_read_document(response))["version"] == 1
+    print(identifier)
 
 
 def _native_connection(cookie, idle_seconds):
@@ -857,8 +875,8 @@ if __name__ == "__main__":
         ) as response:
             assert response.status == 200, response.status
             assert json.load(response)["principal"]["kind"] == "guest"
-    elif sys.argv[1] == "native-trace-denied":
-        _native_trace_denied()
+    elif sys.argv[1] == "native-trace":
+        _native_trace(sys.argv[2])
     elif sys.argv[1] == "mtls-keepalive":
         _mtls_keepalive()
     elif sys.argv[1] == "isolated":

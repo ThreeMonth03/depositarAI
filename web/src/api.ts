@@ -158,6 +158,8 @@ export type TracePolicy = {
   available: boolean;
   notice_version: "search-trace-v1" | "search-trace-v2" | "search-trace-v3";
   retention_days: number;
+  deletion_contact?: string;
+  unavailable_reason?: "unavailable" | "deletion_contact_missing";
 };
 export const CAPTURE_STATUSES = [
   "disabled",
@@ -167,6 +169,7 @@ export const CAPTURE_STATUSES = [
   "oversize",
   "queue_full",
   "session_limit",
+  "visitor_limit",
   "total_limit",
   "unavailable",
   "revoked",
@@ -638,7 +641,13 @@ function tracePolicy(value: unknown): value is TracePolicy {
       value.notice_version === "search-trace-v3") &&
     typeof value.retention_days === "number" &&
     Number.isFinite(value.retention_days) &&
-    value.retention_days > 0
+    value.retention_days > 0 &&
+    (value.deletion_contact === undefined ||
+      (typeof value.deletion_contact === "string" &&
+        /^[a-z0-9_.+-]+@[a-z0-9.-]+$/i.test(value.deletion_contact))) &&
+    (value.unavailable_reason === undefined ||
+      value.unavailable_reason === "unavailable" ||
+      value.unavailable_reason === "deletion_contact_missing")
   );
 }
 
@@ -1250,9 +1259,24 @@ export async function requestAccess(): Promise<Access> {
     undefined,
     "GET",
     10_000,
-    { "X-Depositar-Access-Version": "3" },
+    {
+      Accept: "application/json; depositar-access=3",
+      "X-Depositar-Access-Version": "3",
+    },
   );
   return decodeAccess(await response.json());
+}
+
+export async function requestTracePolicy(): Promise<TracePolicy> {
+  const value = await request<unknown>(
+    "/trace-policy.json",
+    undefined,
+    undefined,
+    "GET",
+    10_000,
+  );
+  if (!tracePolicy(value)) throw new Error("invalid_trace_policy");
+  return value;
 }
 
 async function readTurn(response: Response): Promise<TurnResponse> {

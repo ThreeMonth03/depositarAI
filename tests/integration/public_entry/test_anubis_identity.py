@@ -19,7 +19,12 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from search.operations.config import native_gateway_network
-from search.operations.deployment import composition, edge_tls_config, tls
+from search.operations.deployment import (
+    composition,
+    edge_tls_config,
+    session_store,
+    tls,
+)
 from search.operations.deployment.public_entry import modes, preflight, updates
 from search.operations.deployment.public_entry.antibot import INGRESS
 from search.operations.deployment.public_entry.profile import (
@@ -28,8 +33,10 @@ from search.operations.deployment.public_entry.profile import (
 )
 from search.operations.deployment.source_bundle import NGINX_BASE, PYTHON_BASE
 from search.operations.deployment.release.runtime import WEB_COMMAND
-from search.operations.shared import native_traces
+from search.operations.shared import native_traces, private_io
 from search.web.origin import OPERATOR_PREFIX
+from search.web.site_notice import DIRECTORY as NOTICE_DIRECTORY
+from search.web.site_notice import ALLOWANCE_KEY_FILE, DELETION_CONTACT_FILE
 from tests.integration.public_entry import test_runtime as runtime_fixture
 from tests.integration.public_entry import native_listener_probe
 from tests.integration.public_entry.office_edge_fixture import (
@@ -536,11 +543,60 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
         native_traces.configure(
             str(cls.trace_root), web["environment"], web["volumes"]
         )
+        cls.configure_capture_allowances(root, services, web)
 
-    def test_only_private_listener_can_capture_a_consented_turn(self):
-        self.public_probe("native-trace-denied")
-        self.assertEqual(list(self.trace_root.glob("*/turn-*.json")), [])
+    @classmethod
+    def configure_capture_allowances(cls, root, services, web):
+        directory = root / session_store.DIRECTORY
+        directory.mkdir(mode=0o700)
+        store_plan = session_store.render(
+            directory, os.geteuid(), os.getegid(), project=cls.project
+        )
+        fd = private_io.open_directory(directory)
+        try:
+            session_store._provision(directory, fd, store_plan)
+        finally:
+            os.close(fd)
+        service = store_plan["services"][session_store.SERVICE]
+        service["networks"] = ["release"]
+        services[session_store.SERVICE] = service
+        web["depends_on"] = {
+            session_store.SERVICE: {"condition": "service_healthy"}
+        }
+        web["environment"].update(session_store.web_environment())
+        web["volumes"].append(session_store.web_mount(root))
 
+        fd = private_io.open_directory(root / NOTICE_DIRECTORY, create=True)
+        try:
+            private_io.write_file(
+                fd, ALLOWANCE_KEY_FILE, b"e" * 64, max_bytes=64
+            )
+            private_io.write_file(
+                fd,
+                DELETION_CONTACT_FILE,
+                b"trace-requests@example.test",
+                max_bytes=255,
+            )
+        finally:
+            os.close(fd)
+        web["volumes"].append(composition.notice_mount(root))
+
+    def test_both_listeners_capture_consented_turns(self):
+        self.check_public_capture()
+        self.check_private_capture()
+
+    def check_public_capture(self):
+        query = "尋找沿岸潮位觀測"
+        identifier = self.public_probe("native-trace", query).stdout.strip()
+        self.assertRegex(identifier, r"^[0-9a-f]{32}$")
+        event = self.read_captured_turn(identifier)
+        self.assertEqual(event["input"]["query"], query)
+        self.assertEqual(event["test_session_id"], identifier)
+        self.assertEqual(
+            event["identities"]["bff_revision"], self.revisions[0]
+        )
+
+    def check_private_capture(self):
         status, access = self.private_json(
             "GET", "/api/access", headers={"X-Depositar-Access-Version": "3"}
         )
@@ -560,7 +616,7 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
         self.assertNotIn("revision", session)
         self.assertIs(session["trace"]["enabled"], True)
 
-        query = "氣候資料"
+        query = "尋找河口潮汐資料"
         status, turn = self.private_json(
             "POST",
             "/api/turn",

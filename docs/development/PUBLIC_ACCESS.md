@@ -190,9 +190,16 @@ Bearer 與相同 `kind:subject` owner，可在 turn 尚未結束時使用，不�
 不可用時仍可管理既有 session；每來源網段的有限請求速率、既有身分 cookie 更新與
 到期 session 回收照常運作。
 
-受支援的公眾設定與 host binding 未提供 trace 根目錄或 output mount，擷取預設
-停用；符合 JSON 契約的 `capture=true` 要求會在配置 session 前回
-`503 capture_unavailable`。session 管理路由沿用這個界線。
+公眾入口提供自願擷取需要以 `trace_directory` 掛載私有紀錄目錄、
+具持久性的共用 session Redis、專用額度金鑰 `trace-allowance-key`，以及維護者
+核准的刪除聯絡信箱 `trace-deletion-contact`。檔案格式與權限見
+[私有搜尋測試紀錄設定](SEARCH_TRACES.md#native-release)。
+
+公開入口缺少任一項設定時會關閉擷取選項。收到擷取請求時，若缺少設定、寫入程序
+不可用或網段已達每 24 小時一段的額度，網站會依一般流程建立搜尋對話並回報未開始擷取。
+若整個 session Redis 不可用，網站回傳 `503 session_store_unavailable`。
+內網入口只需要紀錄目錄。未配置目錄時，擷取請求回傳 `503 capture_unavailable`。
+已配置目錄但寫入程序不可用時，內網搜尋對話仍保留同意，並回報擷取暫時不可用。
 
 Anubis 固定在 v1.28.1 與映像 digest，採 bbolt 持久化、獨立簽署金鑰及有限
 CPU／記憶體。外層 Nginx 對狀態查詢、建立 session、turn 與 overview 執行

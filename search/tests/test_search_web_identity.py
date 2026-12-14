@@ -709,17 +709,16 @@ class PublicIdentityHTTPTests(unittest.TestCase):
 
     def test_session_management_keeps_public_owner_and_search_state(self):
         identity = public_headers()
-        count = len(self.store.items)
-        unavailable = self.client.post(
+        created = self.client.post(
             "/api/session",
             json={"capture": True, "notice_version": NOTICE_VERSION},
             headers=identity,
         )
-        self.assertEqual(unavailable.status_code, 503)
-        self.assertEqual(len(self.store.items), count)
-        created = self.client.post("/api/session", json={}, headers=identity)
         self.assertEqual(created.status_code, 200)
-        token = created.json()["token"]
+        value = created.json()
+        self.assertFalse(value["trace"]["enabled"])
+        self.assertEqual("unavailable", value["trace"]["capture_status"])
+        token = value["token"]
         session = self.store.get(token, "guest:" + ALICE)
         session.version = 3
         session.state.topic = "synthetic private topic"

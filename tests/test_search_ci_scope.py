@@ -1159,7 +1159,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "public_entry.test_anubis_identity.NativePublicKeepaliveTests."
             "test_published_loopback_serves_readiness_and_large_assets",
             "public_entry.test_anubis_identity.NativePublicTraceTests."
-            "test_only_private_listener_can_capture_a_consented_turn",
+            "test_both_listeners_capture_consented_turns",
             "public_entry.test_anubis_identity.OfficeAbuseTests."
             "test_classifies_anubis_proof_responses",
             "public_entry.test_anubis_identity.OfficeAbuseTests."
@@ -1203,7 +1203,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "public_entry.test_runtime.PublicEntrySessionManagementTests."
             "test_session_management_keeps_identity_and_quota_boundaries",
             "public_entry.test_runtime.PublicEntryTracePolicyTests."
-            "test_configured_trace_is_unavailable_through_the_public_gateway",
+            "test_public_gateway_without_persistent_capture_keeps_search",
             "public_entry.test_identity_gateway.IdentityGatewayTests."
             "test_tampered_guest_cookie_and_fresh_challenge_keep_session_ownership",
             "public_entry.test_identity_gateway.GuestSessionManagementTests."
