@@ -8,23 +8,40 @@ app.kubernetes.io/instance: {{ . -}}
 {{- end -}}
 
 {{- define "observability.check" -}}
+{{- if not (kindIs "bool" .Values.collectLogs) -}}
+  {{- fail "collectLogs must be a boolean" -}}
+{{- end -}}
+{{- if and (not .Values.collectLogs) .Values.grafana.alertRulesConfigMap -}}
+  {{- fail "the provisioned Grafana alerts require log collection" -}}
+{{- end -}}
+{{- if not .Values.grafana.credentialsSecret -}}
+  {{- fail "an existing Grafana credentials secret is required" -}}
+{{- end -}}
 {{- range $image := .Values.images -}}
   {{- if not (regexMatch "^[^[:space:]@]+@sha256:[a-f0-9]{64}$" (toString $image)) -}}
     {{- fail "observability images require immutable references" -}}
   {{- end -}}
 {{- end -}}
+{{- if .Values.collectLogs -}}
 {{- if not (regexMatch "^[a-f0-9]{64}$" (toString .Values.geoip.sha256)) -}}
   {{- fail "geoip.sha256 must be a SHA-256 digest" -}}
 {{- end -}}
 {{- if not (regexMatch "^[0-9]{4}-(0[1-9]|1[0-2])$" (toString .Values.geoip.edition)) -}}
   {{- fail "geoip.edition must be a year and month" -}}
 {{- end -}}
-{{- range $layer, $config := (dict "metrics" .Values.metrics "qa" .Values.qa "access" .Values.access "grafana" .Values.grafana) -}}
+{{- end -}}
+{{- $layers := dict "metrics" .Values.metrics "grafana" .Values.grafana -}}
+{{- if .Values.collectLogs -}}
+  {{- $_ := set $layers "qa" .Values.qa -}}
+  {{- $_ := set $layers "access" .Values.access -}}
+{{- end -}}
+{{- range $layer, $config := $layers -}}
   {{- if or (not (regexMatch "^[1-9][0-9]{0,3}$" (toString $config.quotaGiB))) (lt (int $config.quotaGiB) 2) -}}
     {{- fail (printf "%s.quotaGiB must be an integer from 2 to 9999" $layer) -}}
   {{- end -}}
-{{- end -}}
-{{- range $layer, $config := (dict "metrics" .Values.metrics "qa" .Values.qa "access" .Values.access) -}}
+  {{- if eq $layer "grafana" -}}
+    {{- continue -}}
+  {{- end -}}
   {{- if not (regexMatch "^(0|[1-9][0-9]{0,4})$" (toString $config.retentionDays)) -}}
     {{- fail (printf "%s.retentionDays must be an integer" $layer) -}}
   {{- end -}}

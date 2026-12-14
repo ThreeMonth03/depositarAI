@@ -1,4 +1,5 @@
 {{- $name := include "observability.name" . }}
+{{- if .Values.collectLogs }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -29,6 +30,7 @@ subjects:
     name: {{ $name }}-collector
     namespace: {{ .Release.Namespace }}
 ---
+{{- end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

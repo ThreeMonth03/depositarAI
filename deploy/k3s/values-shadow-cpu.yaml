@@ -1,0 +1,4 @@
+# Isolated catalog retrieval and UI routing rehearsal.
+cpuOnly: true
+route:
+  enabled: false

@@ -281,6 +281,31 @@ def evaluate(evidence, *, now):
     }, owners
 
 
+def evaluate_cpu_storage(evidence, *, now):
+    """Check disjoint rehearsal roots against fresh mount inventories."""
+    owners = []
+    try:
+        _record(evidence, "version", "roots", "inventory")
+        if _integer(evidence["version"]) != 1:
+            raise ValueError("unsupported version")
+        roots = _list(evidence["roots"], _path, minimum=1, maximum=64)
+        for index, root in enumerate(roots):
+            if root == Path("/") or any(
+                _overlap(root, other) for other in roots[:index]
+            ):
+                raise ValueError("overlapping storage roots")
+        owners = conflicts(
+            evidence["inventory"], (set(), roots), observed_at=now
+        )
+        code = "resource_owner_conflict" if owners else "ok"
+    except (KeyError, TypeError, ValueError, RecursionError):
+        code = "preflight_evidence_incomplete"
+    return {
+        "status": "ready" if code == "ok" else "blocked",
+        "code": code,
+    }, owners
+
+
 def _private_fd(path, flags):
     with persistent_usage._usage_directory(path.parent) as parent:
         info = os.fstat(parent)
@@ -323,10 +348,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("evidence", type=Path)
     parser.add_argument("--private-refusal", required=True, type=Path)
+    parser.add_argument("--cpu-storage", action="store_true")
     args = parser.parse_args(argv)
     try:
         evidence = read_evidence(args.evidence.absolute())
-        status, owners = evaluate(evidence, now=int(time.time()))
+        check = evaluate_cpu_storage if args.cpu_storage else evaluate
+        status, owners = check(evidence, now=int(time.time()))
         if owners:
             write_refusal(args.private_refusal.absolute(), owners)
     except (OSError, ValueError, RecursionError):

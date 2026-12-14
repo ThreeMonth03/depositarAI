@@ -197,6 +197,7 @@ public-edge:
   command: [nginx]
   args: [-g, daemon off;]
   http: /_edge_healthz
+  probeHost: depositarai.test
   mounts:
     entrySettings:
       antibot-nginx.conf: /etc/nginx/nginx.conf
@@ -219,8 +220,10 @@ public-entry:
     - -ec
     - >-
       exec 3<>/dev/tcp/127.0.0.1/8080;
-      printf 'GET /healthz HTTP/1.1\r\nHost: depositarai.test\r\nConnection: close\r\n\r\n' >&3;
+      printf 'GET /healthz HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n' "$SHADOW_AUTHORITY" >&3;
       read -r protocol status message <&3; test "$status" = 200
+  env:
+    SHADOW_AUTHORITY: depositarai.test
   scratch:
     apisix-conf: [16Mi, /usr/local/apisix/conf]
     apisix-logs: [16Mi, /usr/local/apisix/logs]
@@ -247,7 +250,7 @@ antibot:
   cpu: 500m
   memory: 128Mi
   tmp: 16Mi
-  exec: [/ko-app/anubis, -healthcheck]
+  exec: [/ko-app/anubis, -healthcheck, -metrics-bind, ":9090"]
   env:
     BIND: 127.0.0.1:8923
     TARGET: " "

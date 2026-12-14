@@ -27,8 +27,15 @@ DEPLOY = ROOT / "deploy"
 CHART = DEPLOY / "k3s/chart"
 SCHEMAS = DEPLOY / "k3s/schemas"
 FIXTURE = Path(__file__).with_name("values.yaml")
+CPU_VALUES = DEPLOY / "k3s/values-shadow-cpu.yaml"
 NAMESPACE = "depositarai-shadow"
 KUBERNETES_VERSION = "1.36.0"
+
+
+def cpu_millicores(quantity):
+    return (
+        int(quantity[:-1]) if quantity.endswith("m") else 1000 * int(quantity)
+    )
 
 
 def helm(
@@ -210,9 +217,30 @@ class AssetsTests(unittest.TestCase):
         self.assertIn("ssl_verify_client on;", gateway)
         self.assertIn("if ($ssl_client_serial != AA)", gateway)
         self.assertIn("server web:8000;", gateway)
+        self.assertIn("listen 127.0.0.1:8080;", gateway)
+        self.assertIn("location = /healthz { return 200; }", gateway)
         self.assertEqual(
             session_store.START, data["sessionsSettings"]["start.sh"]
         )
+
+    def test_cpu_assets_use_the_nodeport_authority(self):
+        config = replace(
+            private_plans(self), public_origin=k3s_assets.CPU_ORIGIN
+        )
+        with patch.object(
+            profile.tls, "certificate_serial", return_value="AA"
+        ):
+            data = k3s_assets.render(
+                config,
+                dns_service_ip="203.0.113.53",
+                internal_cidrs=["203.0.113.0/25"],
+            )
+        edge = data["entrySettings"]
+        self.assertIn("'depositarai.test:30443'", edge["antibot-nginx.conf"])
+        self.assertIn(
+            "127.0.0.1:9443 $http_authorization;", edge["antibot-nginx.conf"]
+        )
+        self.assertIn("depositarai.test:30443", edge["apisix.yaml"])
 
     def test_native_assets_require_private_route_inputs(self):
         config = private_plans(self)
@@ -495,3 +523,271 @@ class HelmTests(unittest.TestCase):
             {"opensearch-search", "ollama-embedding"},
             {c["name"] for c in self.pods["opensearch-search"]["containers"]},
         )
+
+
+class CPUShadowTests(unittest.TestCase):
+    def test_cpu_rehearsal_renders_without_an_embedding_manifest(self):
+        values = yaml.safe_load(FIXTURE.read_text())
+        del values["identity"]["embeddingManifest"]
+        with tempfile.TemporaryDirectory() as tmp:
+            rehearsal = Path(tmp) / "values.yaml"
+            rehearsal.write_text(yaml.safe_dump(values))
+            for options in ((), ("--set", "indexOnly=true")):
+                with self.subTest(options=options):
+                    result = helm(
+                        "-f",
+                        str(rehearsal),
+                        "-f",
+                        str(CPU_VALUES),
+                        *options,
+                        fixture=False,
+                    )
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertEqual(0, validate(result.stdout).returncode)
+            full = helm("-f", str(rehearsal), fixture=False)
+            self.assertNotEqual(0, full.returncode)
+            self.assertIn("identity.embeddingManifest", full.stderr)
+
+    def test_cpu_rehearsal_has_no_model_clients_and_keeps_index_isolated(self):
+        result = helm("-f", str(CPU_VALUES))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        validated = validate(result.stdout)
+        self.assertEqual(validated.returncode, 0, validated.stdout)
+        objects = list(yaml.safe_load_all(result.stdout))
+        self.assertEqual(
+            {item["kind"] for item in objects},
+            {"StatefulSet", "Deployment", "Service", "NetworkPolicy"},
+        )
+        pods = {
+            item["metadata"]["name"]: item["spec"]["template"]["spec"]
+            for item in objects
+            if item["kind"] in {"StatefulSet", "Deployment"}
+        }
+        containers = {}
+        for pod in pods.values():
+            self.assertNotIn("runtimeClassName", pod)
+            for container in pod["containers"]:
+                containers[container["name"]] = container
+                self.assertNotIn(
+                    "nvidia.com/gpu", container["resources"]["limits"]
+                )
+                self.assertIn(
+                    {"name": "NVIDIA_VISIBLE_DEVICES", "value": "void"},
+                    container["env"],
+                )
+        self.assertEqual(
+            {
+                "web",
+                "web-nginx",
+                "session-redis",
+                "quota-redis",
+                "public-edge",
+                "public-entry",
+                "antibot",
+                "opensearch-search",
+            },
+            containers.keys(),
+        )
+        self.assertEqual(
+            1850,
+            sum(
+                cpu_millicores(c["resources"]["limits"]["cpu"])
+                for c in containers.values()
+            ),
+        )
+        self.assertTrue(
+            all(
+                c["resources"]["limits"]["cpu"]
+                == c["resources"]["requests"]["cpu"]
+                for c in containers.values()
+            )
+        )
+        self.assertNotIn("model-cache", result.stdout)
+        self.assertNotIn(
+            "app.kubernetes.io/component: conversation-api", result.stdout
+        )
+        self.assertIn(
+            {"name": "DEPOSITAR_APP_EVENTS", "value": "0"},
+            containers["web"]["env"],
+        )
+        self.assertIn(
+            {"name": "SLOG_LEVEL", "value": "ERROR+1"},
+            containers["antibot"]["env"],
+        )
+        self.assertEqual(
+            ["/ko-app/anubis", "-healthcheck", "-metrics-bind", ":9090"],
+            containers["antibot"]["readinessProbe"]["exec"]["command"],
+        )
+        self.assertIn(
+            {
+                "name": "WEB_NATIVE_PUBLIC_ORIGIN",
+                "value": k3s_assets.CPU_ORIGIN,
+            },
+            containers["web"]["env"],
+        )
+        self.assertEqual(
+            [{"name": "Host", "value": "depositarai.test:30443"}],
+            containers["public-edge"]["readinessProbe"]["httpGet"][
+                "httpHeaders"
+            ],
+        )
+        self.assertIn(
+            {"name": "SHADOW_AUTHORITY", "value": "depositarai.test:30443"},
+            containers["public-entry"]["env"],
+        )
+        self.assertIn(
+            {"name": "action.auto_create_index", "value": "false"},
+            containers["opensearch-search"]["env"],
+        )
+
+    def test_index_only_stage_keeps_clients_and_routes_offline(self):
+        result = helm("-f", str(CPU_VALUES), "--set", "indexOnly=true")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(0, validate(result.stdout).returncode)
+        objects = list(yaml.safe_load_all(result.stdout))
+        self.assertEqual(
+            {item["metadata"]["name"] for item in objects},
+            {
+                "opensearch-search",
+                "opensearch-search-peer",
+                "shadow-default-deny",
+                "shadow-dns",
+            },
+        )
+        (statefulset,) = (
+            item for item in objects if item["kind"] == "StatefulSet"
+        )
+        (container,) = statefulset["spec"]["template"]["spec"]["containers"]
+        self.assertEqual("opensearch-search", container["name"])
+        for options in (
+            (),
+            ("-f", str(CPU_VALUES), "--set", "route.enabled=true"),
+        ):
+            invalid = helm(*options, "--set", "indexOnly=true")
+            self.assertNotEqual(0, invalid.returncode)
+            self.assertIn("indexOnly requires", invalid.stderr)
+
+    def test_cpu_shadow_uses_only_the_existing_tls_nodeport(self):
+        result = helm("-f", str(CPU_VALUES), "--set", "route.enabled=true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        objects = list(yaml.safe_load_all(result.stdout))
+        (ingress,) = (item for item in objects if item["kind"] == "Ingress")
+        self.assertEqual(
+            ingress["metadata"]["annotations"][
+                "traefik.ingress.kubernetes.io/router.entrypoints"
+            ],
+            "websecure",
+        )
+        self.assertTrue(ingress["spec"]["tls"])
+        (edge,) = (
+            item
+            for item in objects
+            if item["kind"] == "StatefulSet"
+            and item["metadata"]["name"] == "public-edge"
+        )
+        (antibot,) = (
+            container
+            for container in edge["spec"]["template"]["spec"]["containers"]
+            if container["name"] == "antibot"
+        )
+        self.assertIn(
+            {"name": "REDIRECT_DOMAINS", "value": "depositarai.test:30443"},
+            antibot["env"],
+        )
+        self.assertTrue(
+            all(
+                item["spec"].get("type", "ClusterIP") == "ClusterIP"
+                for item in objects
+                if item["kind"] == "Service"
+            )
+        )
+        other_namespace = helm("-f", str(CPU_VALUES), namespace="default")
+        self.assertNotEqual(0, other_namespace.returncode)
+
+
+class GPUPluginTests(unittest.TestCase):
+    def test_gpu_admission_keeps_the_unlabeled_node_in_scope(self):
+        manifest = DEPLOY / "k3s/gpu/admission.yaml"
+        policy, binding = yaml.safe_load_all(manifest.read_text())
+        self.assertEqual("ValidatingAdmissionPolicy", policy["kind"])
+        self.assertEqual("ValidatingAdmissionPolicyBinding", binding["kind"])
+        spec = policy["spec"]
+        self.assertEqual("Fail", spec["failurePolicy"])
+        self.assertEqual(
+            {"apiVersion": "v1", "kind": "Node"}, spec["paramKind"]
+        )
+        constraints = spec["matchConstraints"]
+        self.assertNotIn("namespaceSelector", constraints)
+        (rule,) = constraints["resourceRules"]
+        self.assertEqual({"CREATE", "UPDATE"}, set(rule["operations"]))
+        self.assertIn("pods", rule["resources"])
+        self.assertIn("pods/ephemeralcontainers", rule["resources"])
+        self.assertNotIn("matchResources", binding["spec"])
+        self.assertEqual(
+            policy["metadata"]["name"], binding["spec"]["policyName"]
+        )
+        self.assertEqual(["Deny"], binding["spec"]["validationActions"])
+        self.assertEqual(
+            {
+                "selector": {},
+                "parameterNotFoundAction": "Deny",
+            },
+            binding["spec"]["paramRef"],
+        )
+
+    def test_plugin_needs_the_label_and_explicit_uuid(self):
+        root = DEPLOY / "k3s/gpu"
+        runtime = yaml.safe_load((root / "runtime-class.yaml").read_text())
+        daemon = yaml.safe_load((root / "device-plugin.yaml").read_text())
+        self.assertEqual(
+            "depositarai-gpu-plugin", daemon["metadata"]["namespace"]
+        )
+        pod = daemon["spec"]["template"]["spec"]
+        self.assertEqual(runtime["metadata"]["name"], pod["runtimeClassName"])
+        self.assertEqual(runtime["handler"], "nvidia")
+        self.assertEqual(
+            runtime["scheduling"]["nodeSelector"], pod["nodeSelector"]
+        )
+        self.assertEqual(
+            pod["nodeSelector"], {"depositarai-gpu-handoff": "approved"}
+        )
+        (plugin,) = pod["containers"]
+        self.assertRegex(plugin["image"], r"@sha256:[a-f0-9]{64}$")
+        self.assertEqual(plugin["imagePullPolicy"], "Never")
+        self.assertFalse(plugin["securityContext"]["privileged"])
+        (visible,) = (
+            var
+            for var in plugin["env"]
+            if var["name"] == "NVIDIA_VISIBLE_DEVICES"
+        )
+        key = visible["valueFrom"]["configMapKeyRef"]
+        self.assertEqual(
+            key, {"name": "depositarai-gpu-handoff", "key": "uuid"}
+        )
+
+    def test_plugin_refuses_to_register_an_unapproved_visible_set(self):
+        root = DEPLOY / "k3s/gpu/device-plugin.yaml"
+        daemon = yaml.safe_load(root.read_text())
+        (plugin,) = daemon["spec"]["template"]["spec"]["containers"]
+        shell, flag, start = plugin["command"]
+        probe = 'fixture_smi() { printf "%s\\n" "$SEEN"; }\n'
+        script = probe + start.replace("nvidia-smi ", "fixture_smi ").replace(
+            "exec /usr/bin/nvidia-device-plugin", "exit 0"
+        )
+        uuid = "GPU-12345678-1234-1234-1234-123456789abc"
+        for allowed, seen, expected in (
+            ("all", uuid, 1),
+            ("", "", 1),
+            (uuid, "", 1),
+            (uuid, f"{uuid}\nGPU-foreign", 1),
+            (uuid, uuid, 0),
+        ):
+            with self.subTest(allowed=allowed, seen=seen):
+                result = subprocess.run(
+                    [shell, flag, script],
+                    env={"NVIDIA_VISIBLE_DEVICES": allowed, "SEEN": seen},
+                    capture_output=True,
+                    timeout=5,
+                    check=False,
+                )
+                self.assertEqual(expected, result.returncode, result.stderr)

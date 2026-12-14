@@ -2,10 +2,19 @@
 {{- if or (not (kindIs "bool" .Values.prepared)) (not .Values.prepared) (ne .Release.Namespace "depositarai-shadow") -}}
 {{- fail "the prepared release requires its dedicated shadow namespace" -}}
 {{- end -}}
+{{- if not (kindIs "bool" .Values.cpuOnly) -}}
+{{- fail "cpuOnly must be a boolean" -}}
+{{- end -}}
 {{- if not (kindIs "bool" .Values.route.enabled) -}}
 {{- fail "route.enabled must be a boolean" -}}
 {{- end -}}
+{{- if or (not (kindIs "bool" .Values.indexOnly)) (and .Values.indexOnly (or (not .Values.cpuOnly) .Values.route.enabled)) -}}
+{{- fail "indexOnly requires the CPU rehearsal with its route disabled" -}}
+{{- end -}}
 {{- range $key, $value := .Values.identity -}}
+  {{- if eq $key "embeddingManifest" -}}
+    {{- continue -}}
+  {{- end -}}
   {{- if has $key (list "uid" "gid") -}}
     {{- if or (not (regexMatch "^[1-9][0-9]{0,9}$" (toString $value))) (gt (int64 $value) 2147483647) -}}
       {{- fail "the workload UID and GID must be nonzero integers" -}}
@@ -13,6 +22,9 @@
   {{- else if not (regexMatch "^[a-f0-9]{64}$" (toString $value)) -}}
     {{- fail (printf "a SHA-256 is required for identity.%s" $key) -}}
   {{- end -}}
+{{- end -}}
+{{- if and (not .Values.cpuOnly) (not (regexMatch "^[a-f0-9]{64}$" (toString .Values.identity.embeddingManifest))) -}}
+{{- fail "a SHA-256 is required for identity.embeddingManifest" -}}
 {{- end -}}
 {{- end -}}
 
@@ -30,10 +42,10 @@ exec:
 httpGet:
   path: {{ $c.http }}
   port: {{ $c.port }}
-  {{- if eq $c.http "/_edge_healthz" }}
+  {{- with $c.probeHost }}
   httpHeaders:
     - name: Host
-      value: depositarai.test
+      value: {{ . | quote }}
   {{- end }}
 {{- end }}
 periodSeconds: 10

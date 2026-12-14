@@ -1,0 +1,69 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: depositarai-gpu-handoff
+spec:
+  failurePolicy: Fail
+  paramKind: {apiVersion: v1, kind: Node}
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers, pods/resize]
+        scope: Namespaced
+  matchConditions:
+    # The Pod schema gives regular and init container items distinct CEL types.
+    - name: gpu-or-host-access
+      expression: >-
+        object.spec.?runtimeClassName.orValue('').startsWith('nvidia') ||
+        object.spec.?runtimeClassName.orValue('') == 'depositarai-nvidia' ||
+        object.spec.?hostPID.orValue(false) || object.spec.?hostIPC.orValue(false) ||
+        object.spec.?securityContext.?windowsOptions.?hostProcess.orValue(false) ||
+        object.spec.?resourceClaims.orValue([]).size() > 0 ||
+        object.spec.?volumes.orValue([]).exists(v, has(v.hostPath)) ||
+        (dyn(object.spec.containers) + dyn(object.spec.?initContainers.orValue([]))).exists(c,
+            c.?securityContext.?privileged.orValue(false) ||
+            c.?securityContext.?windowsOptions.?hostProcess.orValue(false) ||
+            c.?securityContext.?capabilities.?add.orValue([]).exists(cap,
+              cap in ['ALL', 'SYS_ADMIN', 'SYS_MODULE', 'SYS_RAWIO', 'SYS_PTRACE']) ||
+            c.?volumeDevices.orValue([]).size() > 0 ||
+            c.?resources.?requests.orValue({}).exists(r, r.startsWith('nvidia.com/')) ||
+            c.?resources.?limits.orValue({}).exists(r, r.startsWith('nvidia.com/'))) ||
+        object.spec.?ephemeralContainers.orValue([]).exists(c,
+          c.?securityContext.?privileged.orValue(false) ||
+          c.?securityContext.?windowsOptions.?hostProcess.orValue(false) ||
+          c.?securityContext.?capabilities.?add.orValue([]).exists(cap,
+            cap in ['ALL', 'SYS_ADMIN', 'SYS_MODULE', 'SYS_RAWIO', 'SYS_PTRACE']))
+  validations:
+    - expression: >-
+        request.namespace == 'depositarai-gpu-plugin' &&
+        params.metadata.?labels[?'depositarai-gpu-handoff'].orValue('') == 'approved' &&
+        object.spec.?nodeSelector[?'depositarai-gpu-handoff'].orValue('') == 'approved' &&
+        (object.spec.?nodeName.orValue('') == params.metadata.name ||
+         (object.spec.?nodeName.orValue('') == '' &&
+          object.spec.?schedulerName.orValue('default-scheduler') == 'default-scheduler' &&
+          variables.nodeTerms.size() == 1 &&
+          variables.nodeTerms[0].?matchFields.orValue([]).exists(f,
+            f.key == 'metadata.name' && f.operator == 'In' &&
+            f.?values.orValue([]) == [params.metadata.name])))
+      message: GPU and host access require the plugin namespace and the approved handoff node.
+  variables:
+    # The DaemonSet controller pins each Pod to one node using matchFields.
+    - name: nodeTerms
+      expression: >-
+        object.spec.?affinity.?nodeAffinity.?requiredDuringSchedulingIgnoredDuringExecution
+        .?nodeSelectorTerms.orValue([])
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: depositarai-gpu-handoff
+spec:
+  policyName: depositarai-gpu-handoff
+  validationActions: [Deny]
+  paramRef:
+    # Resolve the single registered node even before its handoff label exists.
+    # The API server loads parameters before evaluating CEL match conditions.
+    selector: {}
+    parameterNotFoundAction: Deny

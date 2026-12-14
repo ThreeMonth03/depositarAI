@@ -1,0 +1,10 @@
+collectLogs: false
+storageClassName: observability-quota
+
+metrics:
+  retentionDays: 7
+  quotaGiB: 4
+
+grafana:
+  credentialsSecret: depositarai-metrics-grafana
+  quotaGiB: 2

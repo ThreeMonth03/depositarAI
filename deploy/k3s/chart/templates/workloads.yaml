@@ -10,6 +10,19 @@
   "opensearch-search" (list "opensearch-search" "ollama-embedding") }}
 {{- $storage := dict "public-edge" "challenge" "opensearch-search" "index"
                       "session-redis" "sessions" "quota-redis" "quota" }}
+{{- if .Values.cpuOnly }}
+{{- range $name := list "conversation-api" "filtered-embedding" "scope-model" "answer-model" "reranker" }}
+{{- $_ := unset $groups $name }}
+{{- end }}
+{{- $_ := set $groups "opensearch-search" (list "opensearch-search") }}
+{{- end }}
+{{- if .Values.indexOnly }}
+{{- $groups = pick $groups "opensearch-search" }}
+{{- end }}
+{{- $cpuLimits := dict "web" "150m" "opensearch-search" "1"
+  "web-nginx" "100m" "session-redis" "100m" "quota-redis" "100m"
+  "public-edge" "100m" "public-entry" "200m" "antibot" "100m" }}
+{{- $cpuAuthority := "depositarai.test:30443" }}
 {{- range $group, $containers := $groups }}
 {{- $primary := get $contracts $group }}
 {{- $claim := get $storage $group }}
@@ -35,7 +48,7 @@ spec:
         resources:
           requests:
             storage: {{ get $.Values.storage $claim }}
-  {{- else if $primary.gpu }}
+  {{- else if or $primary.gpu $.Values.cpuOnly }}
   strategy: {type: Recreate}
   {{- end }}
   selector:
@@ -64,7 +77,24 @@ spec:
       {{- end }}
       containers:
         {{- range $name := $containers }}
-        {{- $contract := get $contracts $name }}
+        {{- $contract := deepCopy (get $contracts $name) }}
+        {{- if $.Values.cpuOnly }}
+        {{- $_ := set $contract "cpu" (required "CPU-only container limit required" (get $cpuLimits $name)) }}
+        {{- if eq $name "opensearch-search" }}
+        {{- $_ := set $contract.env "action.auto_create_index" "false" }}
+        {{- else if eq $name "antibot" }}
+        {{- /* The pinned Anubis uses slog; request records include raw headers. */}}
+        {{- $_ := set $contract.env "SLOG_LEVEL" "ERROR+1" }}
+        {{- $_ := set $contract.env "REDIRECT_DOMAINS" $cpuAuthority }}
+        {{- else if eq $name "web" }}
+        {{- $_ := set $contract.env "DEPOSITAR_APP_EVENTS" "0" }}
+        {{- $_ := set $contract.env "WEB_NATIVE_PUBLIC_ORIGIN" (printf "https://%s" $cpuAuthority) }}
+        {{- else if eq $name "public-edge" }}
+        {{- $_ := set $contract "probeHost" $cpuAuthority }}
+        {{- else if eq $name "public-entry" }}
+        {{- $_ := set $contract.env "SHADOW_AUTHORITY" $cpuAuthority }}
+        {{- end }}
+        {{- end }}
         {{- include "shadow.container" (dict "root" $ "name" $name "contract" $contract) | nindent 8 }}
         {{- range $key, $_ := $contract.mounts }}
         {{- if not (hasPrefix "data-" $key) }}

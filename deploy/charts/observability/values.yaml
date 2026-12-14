@@ -1,3 +1,4 @@
+collectLogs: true
 storageClassName: observability-quota
 productPodSelector: app.kubernetes.io/name=depositarai-shadow
 
