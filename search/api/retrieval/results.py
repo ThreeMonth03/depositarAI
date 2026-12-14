@@ -316,6 +316,8 @@ def add_card_area(card, metadata):
         card["coverage_counties"] = sorted(
             {code[:5] for code in extent["codes"]}
         )
+    elif county := metadata.get("inferred_county"):
+        card["coverage_counties"] = [county]
 
 
 def catalog_card(document, metadata, rank):

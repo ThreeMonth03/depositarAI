@@ -11,6 +11,7 @@ from types import MappingProxyType
 
 FIELD = "depositar_extent"
 TOWNSHIPS = "depositar_township_codes"
+INFERRED_COUNTY = "depositar_inferred_county"
 PROVENANCE = "depositar_extent_provenance"
 # Boundary builder tolerance plus rounding on the seven-decimal grid.
 MEMBERSHIP_TOLERANCE = 0.0002 + 1e-7
@@ -36,6 +37,13 @@ def boundaries():
 @lru_cache(maxsize=1)
 def areas():
     return json.loads((DATA / "areas.json").read_text(encoding="utf-8"))
+
+
+def county_selection(key):
+    kind, _, code = key.partition(":")
+    if kind in ("county", "prefer") and len(code) == 5:
+        return code
+    return None
 
 
 def checked_codes(value):

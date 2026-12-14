@@ -26,6 +26,7 @@ from search.tests.fixtures import (
     include,
     result,
 )
+from search.tests.sealed_catalog_fixture import evaluate
 
 
 WEATHER = "LTSER-Feitsui 福山站林內氣象站"
@@ -548,11 +549,21 @@ class DecisionTests(unittest.TestCase):
                     if op == "retrieve"
                 )
                 self.assertEqual(key, retrieval["conditions"]["place"])
-                codes = area_filter(key)["terms"][spatial.TOWNSHIPS]
-                expected = (
-                    [code] if len(code) == 8 else spatial.townships([code])
+                clause = area_filter(key)
+                towns = [code] if len(code) == 8 else spatial.townships([code])
+                self.assertTrue(
+                    all(
+                        evaluate(clause, {spatial.TOWNSHIPS: [town]})
+                        for town in towns
+                    )
                 )
-                self.assertEqual(expected, codes)
+                self.assertFalse(
+                    evaluate(clause, {spatial.TOWNSHIPS: ["63000010"]})
+                )
+                self.assertEqual(
+                    len(code) == 5,
+                    evaluate(clause, {spatial.INFERRED_COUNTY: code[:5]}),
+                )
 
     def test_manual_area_accepts_county_and_township_keys(self):
         for key in ("county:67000360", "county:67000"):

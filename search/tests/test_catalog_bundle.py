@@ -290,6 +290,94 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertEqual(spatial.UNKNOWN, extent)
         self.assertEqual(["invalid_bbox"], issues)
 
+    def test_county_evidence_is_sealed_separately_from_geometry(self):
+        package = dict(
+            _dataset(),
+            title="雲林縣河川監測",
+            tags=[{"name": "雲林縣"}],
+            x_min=None,
+            x_max=None,
+            y_min=None,
+            y_max=None,
+            spatial=None,
+        )
+        source = self.write_jsonl([package])
+        result = builder.build_bundle(source, self.output)
+        bundle = CatalogBundle.load(
+            result["bundle_path"],
+            expected_manifest_sha256=result["manifest_sha256"],
+        )
+        metadata = bundle.condition_metadata[UUID_1]
+        self.assertEqual("10009", metadata["inferred_county"])
+        self.assertEqual(spatial.UNKNOWN, metadata["extent"])
+        self.assertEqual("absent", metadata["bbox"]["status"])
+        self.assertNotIn("推定地區", bundle.documents[0]["content"])
+        package["spatial"] = {"type": "Point", "coordinates": [139, 35]}
+        corpus = normalize.normalize_package(package, {})[2]
+        self.assertNotIn("inferred_county", corpus)
+        self.assertEqual("geometry", corpus["extent"]["provenance"])
+
+    def test_county_rule_requires_a_location_cue_or_exact_corroboration(self):
+        self.assertEqual(
+            "63000", regions.infer_county("台北市觀測", "", ["臺北市"])
+        )
+        self.assertEqual(
+            "10009", regions.infer_county("流量監測", "地點: 雲林縣。", [])
+        )
+        cases = (
+            ("臺北市政府工務局年報", "", ["臺北市"]),
+            ("全國河川調查", "資料來源: 臺北市。", ["臺北市"]),
+            ("流量監測", "地址: 臺北市。", ["臺北市"]),
+            ("流量監測", "", ["臺北市"]),
+            ("臺北市觀測", "", ["臺北"]),
+            ("臺北市與新北市觀測", "", ["臺北市"]),
+        )
+        for title, notes, labels in cases:
+            with self.subTest(title=title, notes=notes, labels=labels):
+                self.assertIsNone(regions.infer_county(title, notes, labels))
+
+    def test_county_tags_cannot_corroborate_agencies_or_contact_fields(self):
+        cases = (
+            ("宜蘭縣漁會彙整全國漁獲統計", "", "宜蘭縣"),
+            ("彰化縣農會統計年報", "", "彰化縣"),
+            ("河川監測", "通訊地址：臺灣，雲林縣。", "雲林縣"),
+            ("河川監測", "聯絡資訊：承辦員，屏東縣，請來電。", "屏東縣"),
+            ("流量資料", "資料來源：公所，嘉義縣。", "嘉義縣"),
+            ("新竹市專案年報", "由新竹市政府委託製作。", "新竹市"),
+        )
+        for title, notes, county in cases:
+            with self.subTest(title=title, notes=notes):
+                self.assertIsNone(regions.infer_county(title, notes, [county]))
+        self.assertIsNone(
+            regions.infer_county(
+                "全國流量監測", "資料提供單位設有區域據點，位於花蓮縣。", []
+            )
+        )
+
+    def test_county_location_keeps_list_members_before_attribution(self):
+        for separator in ("、", "，", ","):
+            for places in (
+                f"臺南市{separator}高雄市（資料來源：水利署）",
+                f"臺南市（資料來源：水利署）{separator}高雄市",
+                f"臺南市{separator}高雄市，資料來源：水利署",
+                f"臺南市{separator}水利研究中心{separator}高雄市",
+            ):
+                title = f"涵蓋地區：{places}"
+                with self.subTest(title=title):
+                    self.assertIsNone(regions.infer_county(title, "", []))
+        self.assertEqual(
+            "67000",
+            regions.infer_county(
+                "涵蓋地區：臺南市（資料來源：水利署）", "", []
+            ),
+        )
+        self.assertEqual(
+            "67000",
+            regions.infer_county(
+                "流量監測", "位於臺南市，臺南市政府提供資料。", []
+            ),
+        )
+
     def test_resource_metadata_can_add_inferred_language(self):
         package = dict(
             _dataset(), title="流量", notes="", remarks="", language=[]

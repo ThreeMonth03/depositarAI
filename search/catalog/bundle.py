@@ -30,6 +30,7 @@ import urllib.request
 from .codec import _canonical_json, _exact_int, _exact_json_equal, _strict_json
 from .errors import BundleError, ProtocolError
 from . import formats as format_contract
+from . import regions
 from . import resources as resource_contract
 from . import spatial
 from .policy import (
@@ -890,6 +891,7 @@ def _validate_source_and_corpus(
         or set(corpus)
         - {
             "inferred_language",
+            "inferred_county",
             "inferred_regions",
             "extent",
             "spatial_issues",
@@ -1071,6 +1073,30 @@ def _validate_extent(source, corpus, verify_membership):
     raise BundleError("catalog extent disagrees with the sealed source")
 
 
+def _validate_inferred_county(corpus):
+    if "inferred_county" not in corpus:
+        return
+    labels = tuple(
+        label
+        for field in ("tags", "keywords")
+        for label in _safe_string_list(
+            corpus[field],
+            maximum_items=_CATALOG_ARRAY_LIMITS[field],
+            maximum_chars=_CATALOG_STRING_LIMITS["list_item"],
+        )
+    )
+    title, notes = corpus["title"], corpus["notes"]
+    code = corpus["inferred_county"]
+    if (
+        not isinstance(code, str)
+        or corpus.get("extent") != spatial.UNKNOWN
+        or not isinstance(title, str)
+        or not isinstance(notes, str)
+        or code != regions.infer_county(title, notes, labels)
+    ):
+        raise BundleError("inferred county disagrees with catalog metadata")
+
+
 def _validate_derived_coverage(corpus):
     if "derived_coverage" not in corpus:
         return
@@ -1098,6 +1124,7 @@ def _bound_row(
     _validate_dataset_identity(source_id, corpus, document)
     _validate_region_projection(corpus, document)
     _validate_extent(source, corpus, verify_membership)
+    _validate_inferred_county(corpus)
     _validate_derived_coverage(corpus)
     enrichment, contexts = _validated_enrichment(context_row, document)
     _validate_context_resources(
@@ -1406,6 +1433,11 @@ def _condition_entry(
                 else {}
             ),
             "spatial_issues": tuple(corpus.get("spatial_issues", ())),
+            **(
+                {"inferred_county": code}
+                if (code := corpus.get("inferred_county"))
+                else {}
+            ),
             **(
                 {
                     "derived_coverage": MappingProxyType(

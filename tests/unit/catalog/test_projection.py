@@ -30,7 +30,7 @@ from tests.unit.operations.test_metadata_sync import dataset
 INDEX = "fess.20261008120000"
 
 
-def make_bundle(root, count=101, *, resource_context=None):
+def make_bundle(root, count=101, *, resource_context=None, overrides=None):
     source = root / "snapshot.jsonl"
     rows = []
     for number in range(1, count + 1):
@@ -40,6 +40,7 @@ def make_bundle(root, count=101, *, resource_context=None):
                 {"key": "temporal_start", "value": "2020"},
                 {"key": "temporal_end", "value": "2022"},
             ],
+            **(overrides or {}).get(number, {}),
         )
         entries = (resource_context or {}).get(row["id"], [])
         if entries:

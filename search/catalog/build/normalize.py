@@ -733,6 +733,14 @@ def _add_extent(package, corpus, counters):
     _increment(counters, "extent_" + extent["provenance"])
     if "invalid_geometry" in issues:
         _increment(counters, "extent_invalid_geometry")
+    if extent["provenance"] == "unknown" and (
+        county := regions.infer_county(
+            corpus["title"],
+            corpus["notes"],
+            corpus["tags"] + corpus["keywords"],
+        )
+    ):
+        corpus["inferred_county"] = county
 
 
 def _redact_emails(value: str, counters: MutableMapping[str, Any]) -> str:

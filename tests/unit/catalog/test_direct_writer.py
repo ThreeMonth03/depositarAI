@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from search.api.retrieval.index import IndexClient
-from search.catalog import embedding
+from search.catalog import embedding, spatial
 from search.catalog.index_name import catalog_index, valid_catalog_index
 from search.operations.catalog import (
     chunks,
@@ -122,6 +122,7 @@ class Index:
             self.documents.items(), key=lambda item: item[1]["url"]
         )
         start = payload["from"]
+        fields = payload.get("_source", True)
         return 200, {
             "_shards": SHARDS,
             "timed_out": False,
@@ -133,7 +134,13 @@ class Index:
                         "sort": [doc["url"]],
                         "_seq_no": number,
                         "_primary_term": 1,
-                        "_source": doc,
+                        "_source": (
+                            doc
+                            if fields is True
+                            else {
+                                key: doc[key] for key in fields if key in doc
+                            }
+                        ),
                     }
                     for number, (identifier, doc) in enumerate(
                         ordered[start : start + payload["size"]]
@@ -147,7 +154,11 @@ class WriterTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.bundle = make_bundle(Path(directory.name), count=2)
+        self.bundle = make_bundle(
+            Path(directory.name),
+            count=2,
+            overrides={1: {"notes": "涵蓋地區：雲林縣。"}},
+        )
         self.intents = Path(directory.name) / "intents"
         self.index = Index(self.bundle)
         self.inputs = []
@@ -285,6 +296,28 @@ Intents(fd, "a" * 64).intend({"dataset_id": "fixture", "content": ["text"]})
                 IndexProxy(self.index), self.bundle, self.index.index
             )
 
+    def test_projection_checks_county_against_sealed_metadata(self):
+        self.build()
+        first, second = (
+            self.index.documents[doc["dataset_id"]]
+            for doc in self.bundle.documents
+        )
+        county = spatial.INFERRED_COUNTY
+        self.assertEqual("10009", first[county])
+        self.assertNotIn(county, second)
+        client = IndexProxy(self.index)
+        projection.verify_projection(client, self.bundle, self.index.index)
+        del first[county]
+        with self.assertRaisesRegex(projection.ProjectionError, "county"):
+            projection.verify_projection(client, self.bundle, self.index.index)
+        first[county] = "10013"
+        with self.assertRaisesRegex(projection.ProjectionError, "county"):
+            projection.verify_projection(client, self.bundle, self.index.index)
+        first[county] = "10009"
+        second[county] = "10009"
+        with self.assertRaisesRegex(projection.ProjectionError, "county"):
+            projection.verify_projection(client, self.bundle, self.index.index)
+
     def test_donor_requires_ordered_chunk_equality(self):
         row = self.bundle.documents[0]
         original = row["content"]
@@ -340,6 +373,9 @@ class ContractTests(unittest.TestCase):
         )
         response = json.loads(fixture.read_bytes())
         ((index, observed),) = response.items()
+        properties = observed["mappings"]["properties"]
+        # Model the county keyword added by this recipe in the 3.8 response.
+        properties[spatial.INFERRED_COUNTY] = {"type": "keyword"}
         client = Mock()
         client.request.side_effect = [
             (404, None),
@@ -364,6 +400,7 @@ class ContractTests(unittest.TestCase):
         minhash = observed["mappings"]["properties"]["content_minhash_bits"]
         settings = observed["settings"]["index"]
         for target, change in (
+            (properties, {spatial.INFERRED_COUNTY: {"type": "text"}}),
             (minhash, {"copy_bits_to": ["title"]}),
             (minhash, {"copy_bits_to": None}),
             (settings, {"knn.memory_optimized_search": "true"}),

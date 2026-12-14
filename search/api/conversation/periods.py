@@ -480,7 +480,7 @@ def _condition_parts(key, row, conditions, area_ids):
         project(row),
         conditions,
         declared=supplemental_formats(row),
-        place_state=place_state(key, row, area_ids)
+        place_state=place_state(key, row, area_ids, conditions["place"])
         if area_ids is not None
         else None,
     )

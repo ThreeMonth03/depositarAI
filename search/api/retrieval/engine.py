@@ -662,7 +662,7 @@ class RetrievalEngine:
         return bool(metadata and "extent" in next(iter(metadata.values())))
 
     async def outside_preferred_area(self, key, identifiers):
-        from .index import area_filter, code_area_members, place_state
+        from .index import code_area_members, place_state
 
         metadata = self._facet_metadata
         if metadata is None:
@@ -676,11 +676,11 @@ class RetrievalEngine:
         candidates = {
             key: metadata[key] for key in identifiers if key in metadata
         }
-        members = code_area_members(candidates, area_filter(key))
+        members = code_area_members(candidates, key)
         return {
             identifier
             for identifier, row in candidates.items()
-            if place_state(identifier, row, members) == "outside"
+            if place_state(identifier, row, members, key) == "outside"
         }
 
     def candidate_limit(self, request):

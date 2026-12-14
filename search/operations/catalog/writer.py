@@ -41,10 +41,12 @@ def source_fields(bundle, document, digest):
     extent = metadata.get("extent", spatial.UNKNOWN)
     shape = extent.get("shape")
     codes = extent.get("codes")
+    county = metadata.get("inferred_county")
     return {
         spatial.PROVENANCE: extent["provenance"],
         **({spatial.FIELD: _json_wire_copy(shape)} if shape else {}),
         **({spatial.TOWNSHIPS: list(codes)} if codes else {}),
+        **({spatial.INFERRED_COUNTY: county} if county else {}),
         **{key: _json_wire_copy(document[key]) for key in DOCUMENT_FIELDS},
         "depositar_bundle_id": bundle.bundle_id,
         "depositar_document_sha256": digest,

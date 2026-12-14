@@ -247,7 +247,7 @@ def _changed_fields(before, after, identifier, a, b):
     )
     fields.update(
         field
-        for field in ("inferred_language",)
+        for field in ("inferred_county", "inferred_language")
         if old.get(field) != new.get(field)
     )
     old_extent = old.get("extent", spatial.UNKNOWN)
