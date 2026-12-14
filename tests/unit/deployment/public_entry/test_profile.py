@@ -76,6 +76,28 @@ class PublicEntryTests(unittest.TestCase):
             for route in self.plan()["apisix_routes"]["routes"]
         }
 
+    def test_opt_in_guides_document_requirements_and_outcomes(self):
+        repository = Path(__file__).resolve().parents[4]
+        paths = (
+            "docs/development/PUBLIC_ACCESS.md",
+            "docs/guide/operations.md",
+        )
+        for path in paths:
+            with self.subTest(path=path):
+                guide = (repository / path).read_text()
+                for requirement in (
+                    "trace_directory",
+                    "具持久性的共用 session Redis",
+                    "trace-allowance-key",
+                    "trace-deletion-contact",
+                    "503 capture_unavailable",
+                    "依一般流程建立搜尋對話",
+                    "保留同意",
+                ):
+                    self.assertTrue(
+                        requirement in guide, f"Guide is missing {requirement}"
+                    )
+
     def test_quota_redis_keeps_automatic_aof_rewrite(self):
         config = self.plan()["redis_config"].splitlines()
         rewrite = next(
