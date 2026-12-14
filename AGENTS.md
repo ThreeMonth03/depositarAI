@@ -44,6 +44,10 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for Issue, sub-issue and PR examples,
 - Worktrees isolate source edits. Use existing ownership checks and leases for
   GPU inference, candidates, catalog writes and deployment. Do not start another
   model stack or alter a live service merely because an Issue suggests it.
+- On the product host, never start another Docker or container daemon, or work
+  around the busy-site guard. A nested daemon still shares the host firewall
+  and can remove the live site's network rules. If the guard blocks a task,
+  stop and report instead.
 - Reuse existing user authorization. Issue edits do not expand that authorization
   to deployment, credential operations or unrelated destructive actions.
 
