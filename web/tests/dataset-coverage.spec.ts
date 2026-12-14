@@ -52,6 +52,7 @@ async function mockSearch(page: Page, coverage: TemporalCoverage) {
                 resource_formats: ["CSV", "<img src=x onerror=alert(1)>"],
                 resource_context: [],
                 temporal_coverage: coverage,
+                coverage_counties: ["63000", "65000", "68000"],
                 metadata_modified: "2020-01-01",
                 condition_status: "unknown",
                 condition_parts: {},
@@ -78,37 +79,37 @@ const cases: { name: string; coverage: TemporalCoverage; label: string }[] = [
   {
     name: "year range",
     coverage: { start: "2020", end: "2025", status: "complete" },
-    label: "資料涵蓋：2020～2025 年",
+    label: "2020～2025 年",
   },
   {
     name: "same year",
     coverage: { start: "2024", end: "2024", status: "complete" },
-    label: "資料涵蓋：2024 年",
+    label: "2024 年",
   },
   {
     name: "same month",
     coverage: { start: "2024-03", end: "2024-03", status: "complete" },
-    label: "資料涵蓋：2024 年 3 月",
+    label: "2024 年 3 月",
   },
   {
     name: "day precision",
     coverage: { start: "2024-03-01", end: "2024-03-15", status: "complete" },
-    label: "資料涵蓋：2024 年 3 月 1 日～2024 年 3 月 15 日",
+    label: "2024 年 3 月 1 日～2024 年 3 月 15 日",
   },
   {
     name: "missing end does not mean ongoing",
     coverage: { start: "2020", end: null, status: "partial" },
-    label: "資料涵蓋：2020 年～結束未提供",
+    label: "2020 年～結束未提供",
   },
   {
     name: "missing start",
     coverage: { start: null, end: "2025-02", status: "partial" },
-    label: "資料涵蓋：起始未提供～2025 年 2 月",
+    label: "起始未提供～2025 年 2 月",
   },
   {
     name: "missing coverage does not use the modification date",
     coverage: { start: null, end: null, status: "absent" },
-    label: "資料集未填涵蓋日期",
+    label: "",
   },
   {
     name: "invalid dates do not become an asserted interval",
@@ -117,7 +118,7 @@ const cases: { name: string; coverage: TemporalCoverage; label: string }[] = [
       end: null,
       status: "invalid",
     },
-    label: "資料涵蓋：日期資訊無法判讀",
+    label: "",
   },
 ];
 
@@ -127,11 +128,21 @@ for (const { name, coverage, label } of cases)
     await page.goto("/");
     await ask(page, "找2024年的氣候資料");
     const card = page.locator(".result-card").last();
-    await expect(card.getByLabel("資料集資訊").locator("span")).toHaveText([
-      label,
+    await expect(
+      card.getByLabel("資料集資訊").locator(".dataset-chip"),
+    ).toHaveText([
+      ...(label ? [label] : []),
+      "臺北市、新北市等 1 處",
       "CSV",
       "<img src=x onerror=alert(1)>",
     ]);
+    await expect(
+      card.getByLabel("資料涵蓋地區：臺北市、新北市、桃園市"),
+    ).toBeVisible();
+    await expect(card.getByLabel("格式：CSV")).toBeVisible();
+    if (label)
+      await expect(card.getByLabel(`資料涵蓋時間：${label}`)).toBeVisible();
+    else await expect(card.getByLabel(/^資料涵蓋時間：/)).toHaveCount(0);
     await expect(card).toContainText("測試資料機構");
     await expect(card.locator("img, script")).toHaveCount(0);
   });
@@ -184,11 +195,9 @@ test("a period the title names is marked as coming from the title", async ({
   await ask(page, query);
   const cards = page.locator(".results").last().locator(".result-card");
   await expect(cards.first().getByLabel("資料集資訊")).toContainText(
-    "資料涵蓋：2025 年（取自標題）",
+    "2025 年（取自標題）",
   );
-  await expect(cards.last().getByLabel("資料集資訊")).toContainText(
-    "資料涵蓋：2025 年",
-  );
+  await expect(cards.last().getByLabel("資料集資訊")).toContainText("2025 年");
   await expect(cards.last().getByLabel("資料集資訊")).not.toContainText(
     "取自標題",
   );
@@ -207,9 +216,7 @@ test("changing the requested year never rewrites the dataset coverage", async ({
   await ask(page, "改查2023年");
   const latest = page.locator(".results").last();
   await expect(latest.locator(".result-details")).toContainText("2023");
-  await expect(latest.getByLabel("資料集資訊")).toContainText(
-    "資料涵蓋：2020～2025 年",
-  );
+  await expect(latest.getByLabel("資料集資訊")).toContainText("2020～2025 年");
   await expect(latest.getByLabel("資料集資訊")).not.toContainText("2023");
 });
 
@@ -364,18 +371,15 @@ test("applied conditions are separate from dataset coverage and unknown status",
   await expect(applied).not.toContainText("套用狀態未知");
 
   const [monthly, sampling] = await page.locator(".result-card").all();
-  await expect(monthly.getByLabel("資料集資訊").locator("span")).toHaveText([
-    "資料涵蓋：2020～2025 年",
-    "CSV",
-    "PDF",
-  ]);
+  await expect(
+    monthly.getByLabel("資料集資訊").locator(".dataset-chip"),
+  ).toHaveText(["2020～2025 年", "地點待確認", "CSV", "PDF"]);
   await expect(monthly).not.toContainText("部分條件待確認");
-  await expect(sampling.getByLabel("資料集資訊").locator("span")).toHaveText([
-    "資料集未填涵蓋日期",
-    "CSV",
-  ]);
+  await expect(
+    sampling.getByLabel("資料集資訊").locator(".dataset-chip"),
+  ).toHaveText(["地點待確認", "CSV"]);
   await expect(sampling).toBeHidden();
-  await page.locator(".unconfirmed-results > summary").click();
+  await page.locator(".more-results-toggle").click();
   await expect(sampling.getByText("部分條件待確認")).toBeVisible();
   // Card wording never borrows the requested year or invents a per-card result.
   await expect(monthly).not.toContainText("重疊");
@@ -436,7 +440,14 @@ test("keyword fallback cards show sourced metadata and expand duplicates at thei
   await expect(first.getByText("摘自檔案內容： 日期、水位")).toBeVisible();
   await expect(first.getByText("發布者說明")).toBeVisible();
   await expect(
-    first.getByText("資料集未填涵蓋日期").filter({ visible: true }),
+    first.getByLabel(/^資料涵蓋時間：/).filter({ visible: true }),
+  ).toHaveCount(0);
+  await first
+    .getByLabel("資料涵蓋地區：地點待確認")
+    .filter({ visible: true })
+    .click();
+  await expect(
+    first.getByText("資料缺少可確認的地理範圍。").filter({ visible: true }),
   ).toBeVisible();
   await expect(first.getByText("檔名年份：2019、2021")).toBeVisible();
   await first.getByText("此目錄未提供檔案連結").click();
@@ -728,7 +739,7 @@ test("conditions and dataset tags wrap in one column at 320 CSS px", async ({
   await expect(conditions(page)).toContainText(
     "資料涵蓋與 2020 年 1 月 15 日～2024 年 12 月 20 日重疊",
   );
-  await page.locator(".unconfirmed-results > summary").click();
+  await page.locator(".more-results-toggle").click();
   await expect(page.getByText("部分條件待確認")).toBeVisible();
   expect(
     await page.evaluate(

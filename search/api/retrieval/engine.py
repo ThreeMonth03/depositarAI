@@ -18,7 +18,7 @@ from threading import Thread
 import time
 import unicodedata
 
-from .results import RANKING, ValidatedSearch
+from .results import RANKING, ValidatedSearch, add_card_area
 
 from search.catalog.policy import (
     CATALOG_FIELDS,
@@ -1221,18 +1221,18 @@ class RetrievalEngine:
         if any(metadata) or applied.keys() & set(CATALOG_FIELDS):
             result["facets"] = result_facets(metadata, applied)
 
-    @staticmethod
-    def label_cards(result, found):
+    def label_cards(self, result, found):
         """Write the cards with their condition labels and, when the
         reranker reported them, their scores in card order."""
         states = result.get("_condition_states", {})
         parts = result.get("_condition_parts", {})
         result["cards"] = found.cards()
+        metadata = self._facet_metadata or {}
         for card in result["cards"]:
-            card["condition_status"] = states.get(
-                card["dataset_id"], "not_checked"
-            )
-            card["condition_parts"] = parts.get(card["dataset_id"], {})
+            identifier = card["dataset_id"]
+            card["condition_status"] = states.get(identifier, "not_checked")
+            card["condition_parts"] = parts.get(identifier, {})
+            add_card_area(card, metadata.get(identifier, {}))
         scores = result.get("_scores")
         if scores is not None:
             result["rerank_scores"] = [

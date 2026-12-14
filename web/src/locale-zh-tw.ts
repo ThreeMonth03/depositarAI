@@ -6,7 +6,6 @@ const zhTW = {
   matchedResources: "符合搜尋的資源",
   resourceExcerpts: "檔案內容節錄",
   datasetInfo: "資料集資訊",
-  weakResults: "關聯較弱的結果",
   aboutResults: "關於這次結果",
   generalOrdering: "本輪使用一般搜尋順序。",
   newFiltersPending: "新條件尚未套用。",
@@ -50,8 +49,10 @@ const zhTW = {
     `${open ? "收合描述" : "展開描述"}：${title}`,
   filenameYears: (value: string) => `檔名年份：${value}`,
   inferredLanguage: (label: string) => `推測：${label}`,
-  weakToggle: (count: number, open: boolean) =>
-    `${open ? "收合" : "顯示"} ${count} 筆關聯較弱的結果`,
+  showPossibleMatches: (count: number) => `查看其他 ${count} 筆可能相關的結果`,
+  conditionsNotConfirmed: "條件無法確認",
+  noLocationInformation: "沒有地點資訊",
+  weakerReason: "這些資料集與你的搜尋主題較不相符。",
   exportUnavailable: "本輪清單暫時無法下載。",
   exportTooLarge: "清單超過下載大小上限，未產生檔案。",
   exportFailed: "無法下載此輪清單，請稍後重試。",
@@ -61,8 +62,6 @@ const zhTW = {
   resultDuration: (seconds: number) => `${seconds.toFixed(1)} 秒`,
   mapResultCounts: (box: boolean, visible: number, unknown: number) =>
     `本輪結果 · ${box ? "框選範圍內" : "縣市範圍內"} ${visible} 筆 · 位置未知 ${unknown} 筆`,
-  showUnconfirmed: (count: number) => `查看 ${count} 筆條件待確認的結果`,
-  showUnknownLocation: (count: number) => `查看 ${count} 筆沒有位置資訊的結果`,
   showMoreResults: "顯示更多結果",
   degradedConditions: "一般搜尋，未套用條件",
   noConfirmedConditions: "沒有結果能確認符合條件",
@@ -75,7 +74,12 @@ const zhTW = {
   untitledDataset: "未命名資料集",
   collapseDescription: "收合描述",
   expandDescription: "展開描述",
-  coveragePrefix: "資料涵蓋：",
+  coverageTime: (label: string) => `資料涵蓋時間：${label}`,
+  coverageArea: (label: string) => `資料涵蓋地區：${label}`,
+  cardFormat: (label: string) => `格式：${label}`,
+  areaMore: (label: string, count: number) => `${label}等 ${count} 處`,
+  mappedArea: "有地理範圍",
+  unknownArea: "地點待確認",
   calendarDate: (value: string) => {
     const [year, month, day] = value.split("-");
     return `${year} 年${month ? ` ${Number(month)} 月` : ""}${day ? ` ${Number(day)} 日` : ""}`;
@@ -130,8 +134,6 @@ const zhTW = {
     `涵蓋${/^[0-9]/.test(label) ? " " : ""}${label}${open ? "的期間" : ""}`,
   unknownWork: (wanted: string) => `，不能確定是否${wanted}`,
   sentenceEnd: (text: string) => `${text}。`,
-  coverageAbsent: "資料集未填涵蓋日期",
-  coverageInvalid: "日期資訊無法判讀",
   anyCoverage: "不限資料涵蓋時間",
   startYear: "起始年份",
   endYear: "結束年份",
@@ -290,12 +292,10 @@ const zhTW = {
     east: "東界經度",
     north: "北界緯度",
   },
-  applyCoordinates: "套用座標",
+  applyCoordinates: "預覽座標",
   chooseCounty: "選擇縣市",
   chooseOption: "請選擇",
-  applyCounty: "套用縣市",
-  mapSelected: (area: string) =>
-    `已選取範圍：${area}。確認搜尋文字後即可送出。`,
+  mapSelected: (area: string) => `已選取範圍：${area}。`,
   mapInvalidArea: (max: number) =>
     `請輸入有效範圍，每邊最長 ${max}°，且範圍不可跨越換日線。`,
   mapCancelDraw: "取消框選",
@@ -317,11 +317,11 @@ const zhTW = {
   helpCitations:
     "搜尋結果會列出 depositar 上的資料集。有 AI 摘要時，點摘要裡的編號就能跳到下方對應的資料集。",
   helpRefine:
-    "可以接著問「只看 2022 年」來縮小範圍。也可以用結果上方的工具列調整時間、格式、發布者、資料類型和語言。",
+    "可以接著問「只看 2022 年」來縮小範圍。也可以用結果上方的工具列調整時間、地區、格式、發布者、資料類型和語言。",
   helpDownload:
     "點資料集的標題就能開啟原始資料頁。按「下載」可把這次找到的清單存成 CSV 或 JSON，連收起來的結果也會一起下載。",
   helpDates:
-    "可以在提問時就指定時間和格式，例如「找民國 111 年的河川水質資料，只要 CSV」。也可以寫「西元 2022 年」，或在工具列選「格式」再選 CSV。",
+    "第一次提問時就能指定時間、地區和格式，例如「找 2024 年臺北市的河川水質監測 CSV」。看到結果後，選「地區」可用地圖框選範圍或指定縣市，再按「套用」。",
   helpScope:
     "時間是指資料涵蓋的期間，例如水質的觀測時間。網站會用你寫的地名找資料。目前無法搜尋「附近」的資料、依距離篩選，或回答檔案內文的問題。",
   helpLunar:
@@ -349,17 +349,16 @@ const zhTW = {
   turnConditionsUnapplied: (text: string) => `${text} 新條件尚未套用。`,
   searchAnyway: (query: string) => `仍要搜尋「${query}」`,
   previousResults: (label: string) => `查看這次的結果（${label}）`,
-  currentArea: (area: string, next: boolean) =>
-    `${next ? "下次搜尋地區" : "地區"}：${area}`,
-  clearSelectedArea: (area: string) => `清除地區：${area}`,
   fillExample: (label: string) => `${label}：填入搜尋範例`,
   searchExamples: [
-    { label: "河川水質", query: "找河川水質觀測資料" },
     {
-      label: "氣候變遷（2020～2025 年）",
-      query: "找 2020 到 2025 年的氣候資料",
+      label: "北部土壤樣本（CSV）",
+      query: "找北部從 2020 到 2025 年的土壤樣本 CSV",
     },
-    { label: "土地利用（CSV）", query: "找土地利用的 CSV 資料" },
+    {
+      label: "臺北市河川水質（CSV）",
+      query: "找 2024 年臺北市的河川水質監測 CSV",
+    },
     { label: "颱風路徑", query: "找颱風路徑資料" },
   ],
   newSearch: "＋ 新搜尋",
@@ -373,7 +372,7 @@ const zhTW = {
   enterTopic: "輸入資料集主題",
   restartKeepQuestion: "開始新搜尋並保留問題",
   retrySearch: "重試這次搜尋",
-  mapArea: "地圖範圍",
+  areaFilter: "地區",
   mapLoading: "載入地圖…",
   selectMapAreaClear: "清除地區",
   turnNewReply: "已有新的回覆。",
@@ -407,6 +406,8 @@ const zhTW = {
   siteNotice: "站台公告",
   noticeScheduled: "預定維護",
   noticeDegraded: "服務降級",
+  noticeMore: "更多",
+  noticeLess: "收合",
   noticeDismiss: "關閉公告",
   reconnectHint: "正在確認這輪搜尋，請稍候。",
   busyHint: (seconds: number, retry: number, attempts: number) =>

@@ -82,10 +82,9 @@ function coverageLabel({
   end,
   status,
   source,
-}: TemporalCoverage): string {
+}: TemporalCoverage): string | undefined {
   const m = getMessages();
-  if (status === "absent") return m.coverageAbsent;
-  if (status === "invalid") return m.coverageInvalid;
+  if (status === "absent" || status === "invalid") return undefined;
   if (status === "partial")
     return m.dateRange(
       start === null ? m.coverageNoStart : m.calendarDate(start),
@@ -202,13 +201,8 @@ function extensionChip({ mode, include, exclude }: ExtensionCondition): string {
 
 function placeConditionLabel(place: string): string | undefined {
   const m = getMessages();
-  const [kind, code] = place.split(":");
-  if (kind === "radius") {
-    const [longitude, latitude, distance] = code.split(",").map(Number);
-    return m.radiusLabel(longitude, latitude, distance);
-  }
   const label = areaLabel(place);
-  return kind === "prefer" && label ? m.preferredPlace(label) : label;
+  return place.startsWith("prefer:") && label ? m.preferredPlace(label) : label;
 }
 
 function conditionChips(
@@ -322,9 +316,9 @@ function unknownFields(card: Card): ConditionField[] {
 }
 
 // Name the conditions the metadata cannot yet confirm for this dataset.
-function unknownLabel(card: Card): string {
+function unknownLabel(fields: ConditionField[]): string {
   const m = getMessages();
-  const names = unknownFields(card).map(conditionName);
+  const names = fields.map(conditionName);
   return names.length > 0 ? m.checkConditions(names) : m.someConditionsUnknown;
 }
 
@@ -376,14 +370,16 @@ function UnknownNote({
   applied: AppliedConditions;
 }) {
   const m = useMessages();
-  const fields = unknownFields(card);
+  const fields = unknownFields(card).filter((field) => field !== "place");
+  if (fields.length === 0 && card.condition_parts.place === "unknown")
+    return null;
   const reasons = fields.map((field) => {
     const wanted = applied ? goal(field, applied) : "";
     return gap(card, field) + (wanted ? m.unknownWork(wanted) : "");
   });
   return (
     <details className="unknown">
-      <summary>{unknownLabel(card)}</summary>
+      <summary>{unknownLabel(fields)}</summary>
       <p>
         {m.sentenceEnd(
           reasons.length > 0
@@ -511,8 +507,8 @@ function ResultNotices({
   );
 
   return (
-    <>
-      {area && <p className="turn-notice">{area}</p>}
+    <div className="result-notices">
+      {area && <p className="result-context">{area}</p>}
       {summary && <p className="turn-notice">{summary}</p>}
       {label && !dismissed && (
         <div className="conditions place-exclusion-notice">
@@ -541,11 +537,13 @@ function ResultNotices({
       <AboutResult
         result={{
           ...result,
-          notices: notices.filter((n) => n !== summary && n !== area),
+          notices: notices.filter(
+            (n) => n !== summary && !n.startsWith("已套用地區："),
+          ),
         }}
         unconfirmed={unconfirmed}
       />
-    </>
+    </div>
   );
 }
 
@@ -862,6 +860,52 @@ function OverviewPanel({
   );
 }
 
+function DatasetChip({
+  label,
+  name,
+  explanation,
+}: {
+  label: string;
+  name: string;
+  explanation?: string;
+}) {
+  if (explanation) {
+    return (
+      <details className="unknown-area">
+        <summary className="dataset-chip" aria-label={name}>
+          {label}
+        </summary>
+        <p>{explanation}</p>
+      </details>
+    );
+  }
+  return (
+    <span className="dataset-chip" role="group" aria-label={name}>
+      <span aria-hidden="true">{label}</span>
+    </span>
+  );
+}
+
+function AreaCoverage({ counties }: { counties?: string[] }) {
+  const m = useMessages();
+  const names = counties?.flatMap((code) => areaLabel(`county:${code}`) ?? []);
+  if (!names) {
+    return (
+      <DatasetChip
+        label={m.unknownArea}
+        name={m.coverageArea(m.unknownArea)}
+        explanation={m.sentenceEnd(m.placeMissing)}
+      />
+    );
+  }
+  const full = names.join(m.listSeparator) || m.mappedArea;
+  const short =
+    names.length > 2
+      ? m.areaMore(names.slice(0, 2).join(m.listSeparator), names.length - 2)
+      : full;
+  return <DatasetChip label={short} name={m.coverageArea(full)} />;
+}
+
 function ResultCard({
   card,
   rank,
@@ -870,6 +914,7 @@ function ResultCard({
   weak,
   report,
   duplicates,
+  heading: Heading,
 }: {
   card: Card;
   rank: number;
@@ -878,6 +923,7 @@ function ResultCard({
   weak: boolean;
   report?: ReportInteraction;
   duplicates?: ReactNode;
+  heading: "h3" | "h4";
 }) {
   const m = useMessages();
   const [expanded, setExpanded] = useState(false);
@@ -891,12 +937,13 @@ function ResultCard({
   } = card.presentation ?? {};
   const collapsible = card.snippet.length > 120;
   const target = { dataset_id: card.dataset_id, rank };
+  const timeCoverage = coverageLabel(card.temporal_coverage);
   function reportClick() {
     void report?.({ action: "result_click", ...target }).catch(() => {});
   }
   return (
     <article className="result-card" id={id} tabIndex={id ? -1 : undefined}>
-      <h3 className="card-title">
+      <Heading className="card-title">
         {url ? (
           <a
             href={url}
@@ -913,7 +960,7 @@ function ResultCard({
         ) : (
           title || m.untitledDataset
         )}
-      </h3>
+      </Heading>
       <div className="card-byline">
         <span>{card.organization_title || "depositar"}</span>
         <span className="card-marks">
@@ -981,10 +1028,20 @@ function ResultCard({
         </details>
       )}
       <div className="format-tags" aria-label={m.datasetInfo}>
-        <span className="card-coverage">
-          {card.temporal_coverage.status !== "absent" && m.coveragePrefix}
-          {coverageLabel(card.temporal_coverage)}
-        </span>
+        {timeCoverage && (
+          <DatasetChip
+            label={timeCoverage}
+            name={m.coverageTime(timeCoverage)}
+          />
+        )}
+        <AreaCoverage counties={card.coverage_counties} />
+        {card.resource_formats.map((format) => (
+          <DatasetChip
+            key={format}
+            label={format}
+            name={m.cardFormat(format)}
+          />
+        ))}
         {filename_years.length > 0 && (
           <span>{m.filenameYears(filename_years.join(m.listSeparator))}</span>
         )}
@@ -995,9 +1052,6 @@ function ResultCard({
             {m.inferredLanguage(languageLabel(card.inferred_language))}
           </span>
         ) : null}
-        {card.resource_formats.map((format) => (
-          <span key={format}>{format}</span>
-        ))}
         {card.condition_status === "unknown" && (
           <UnknownNote card={card} applied={applied} />
         )}
@@ -1008,8 +1062,7 @@ function ResultCard({
   );
 }
 
-// Weaker results stay in the page, ranked and labelled, behind one button.
-function WeakResults({
+function MoreResults({
   count,
   children,
 }: {
@@ -1020,20 +1073,40 @@ function WeakResults({
   const [open, setOpen] = useState(false);
   const region = useId();
   return (
-    <div className="weak-results">
+    <div className="more-results">
       <button
         type="button"
-        className="weak-toggle"
+        className="more-results-toggle"
         aria-expanded={open}
         aria-controls={region}
         onClick={() => setOpen(!open)}
       >
-        {m.weakToggle(count, open)}
+        {m.showPossibleMatches(count)}{" "}
+        <span aria-hidden="true">{open ? "▴" : "▾"}</span>
       </button>
-      <div id={region} role="group" aria-label={m.weakResults} hidden={!open}>
+      <div id={region} hidden={!open}>
         {children}
       </div>
     </div>
+  );
+}
+
+function MoreResultSection({
+  title,
+  reason,
+  children,
+}: {
+  title: string;
+  reason: string;
+  children: ReactNode;
+}) {
+  const heading = useId();
+  return (
+    <section className="more-results-section" aria-labelledby={heading}>
+      <h3 id={heading}>{title}</h3>
+      <p>{reason}</p>
+      {children}
+    </section>
   );
 }
 
@@ -1173,7 +1246,12 @@ export function Results({
     result.search,
     result.comparison_visible_count,
   );
-  const { label: countLabel, mapArea, relevant } = sections;
+  const {
+    label: countLabel,
+    mapArea,
+    relevant,
+    unknownLocationCount,
+  } = sections;
   const applied = result.search.applied_conditions;
   const filtered = conditionsApplied(result.search);
   const hasConfirmed = cards.some((item) => item.condition_status === "match");
@@ -1203,7 +1281,11 @@ export function Results({
   const relaxChoices = chips.flatMap(({ group, label, id }) =>
     id ? [{ group, label, id }] : [],
   );
-  const renderCard = (index: number, duplicates?: ReactNode) => (
+  const renderCard = (
+    index: number,
+    heading: "h3" | "h4",
+    duplicates?: ReactNode,
+  ) => (
     <ResultCard
       key={cards[index].dataset_id}
       card={cards[index]}
@@ -1213,25 +1295,25 @@ export function Results({
       applied={applied}
       weak={relevant !== null && index >= relevant}
       duplicates={duplicates}
+      heading={heading}
     />
   );
-  const renderSection = (indexes: number[]) =>
+  const renderSection = (indexes: number[], heading: "h3" | "h4") =>
     indexes.map((index) => {
       const duplicates = sections.duplicates.get(index) ?? [];
       return renderCard(
         index,
+        heading,
         duplicates.length > 0 && (
           <details>
             <summary>{m.duplicates(duplicates.length)}</summary>
-            {duplicates.map((member) => renderCard(member))}
+            {duplicates.map((member) => renderCard(member, heading))}
           </details>
         ),
       );
     });
-  const primary = renderSection(sections.primary);
-  const weaker = renderSection(sections.weaker);
-  const pending = renderSection(sections.pending);
-  const noLocation = renderSection(sections.noLocation);
+  const { primary, weaker, pending, noLocation } = sections;
+  const moreCount = pending.length + noLocation.length + weaker.length;
   const locationCount = cards.filter(
     (item) => item.condition_parts.place === "match",
   ).length;
@@ -1284,6 +1366,7 @@ export function Results({
           editor={conditionEditor}
         />
       )}
+      <ResultNotices result={result} unconfirmed={unconfirmed} />
       {!conditionEditor && chips.length > 0 && (
         <div className="conditions" role="group" aria-label={m.appliedFilters}>
           {topic && (
@@ -1321,31 +1404,40 @@ export function Results({
       {result.search.warnings.includes("vector_recall_unavailable") && (
         <p className="result-context">{m.keywordSearchNotice}</p>
       )}
-      <ResultNotices result={result} unconfirmed={unconfirmed} />
       {mapArea && (
         <p className="result-context">
           {m.mapResultCounts(
             Boolean(applied?.place?.startsWith("bbox:")),
             locationCount,
-            noLocation.length,
+            unknownLocationCount,
           )}
         </p>
       )}
-      {primary}
-      {pending.length > 0 && (
-        <details className="unconfirmed-results">
-          <summary>{m.showUnconfirmed(pending.length)}</summary>
-          {pending}
-        </details>
-      )}
-      {noLocation.length > 0 && (
-        <details className="unconfirmed-results">
-          <summary>{m.showUnknownLocation(noLocation.length)}</summary>
-          {noLocation}
-        </details>
-      )}
-      {weaker.length > 0 && (
-        <WeakResults count={weaker.length}>{weaker}</WeakResults>
+      {renderSection(primary, "h3")}
+      {moreCount > 0 && (
+        <MoreResults count={moreCount}>
+          {pending.length > 0 && (
+            <MoreResultSection
+              title={m.conditionsNotConfirmed}
+              reason={m.sentenceEnd(gaps(pending.map((index) => cards[index])))}
+            >
+              {renderSection(pending, "h4")}
+            </MoreResultSection>
+          )}
+          {noLocation.length > 0 && (
+            <MoreResultSection
+              title={m.noLocationInformation}
+              reason={m.sentenceEnd(m.placeMissing)}
+            >
+              {renderSection(noLocation, "h4")}
+            </MoreResultSection>
+          )}
+          {weaker.length > 0 && (
+            <MoreResultSection title={m.weakerLabel} reason={m.weakerReason}>
+              {renderSection(weaker, "h4")}
+            </MoreResultSection>
+          )}
+        </MoreResults>
       )}
       {showMore && conditionEditor && (
         <button

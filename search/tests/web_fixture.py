@@ -142,7 +142,7 @@ def _conversation_plan(payload):
     if payload["state"]["topic"]:
         return _refinement_plan(query)
     if catalog_topic := _fixture_topic(query):
-        return {**PLAN, "topic": catalog_topic}
+        return _fixture_catalog_plan(query, catalog_topic)
     if "澎湖" in (payload.get("pending") or query):
         return {**PLAN, "topic": "澎湖古蹟"}
     if calendar.exact:
@@ -154,9 +154,28 @@ def _conversation_plan(payload):
     return PLAN.copy()
 
 
+def _fixture_catalog_plan(query, catalog_topic):
+    plan = {**PLAN, "topic": catalog_topic}
+    periods = stated_civil_periods(query)
+    if catalog_topic in _GEO_TOPICS and len(periods) == 1:
+        ((start, end),) = periods
+        plan.update(
+            time_op="set",
+            time={
+                "start": date.fromordinal(start).isoformat(),
+                "end": date.fromordinal(end).isoformat(),
+            },
+        )
+    if catalog_topic in _GEO_TOPICS and "CSV" in query:
+        plan["formats"] = include("CSV")
+    return plan
+
+
 def _fixture_topic(query):
-    if query.endswith(MAP_TOPIC):
+    if MAP_TOPIC in query or "土壤樣本" in query or "soil samples" in query:
         return MAP_TOPIC
+    if WATER_TOPIC in query or "river water quality monitoring" in query:
+        return WATER_TOPIC
     name = query.removeprefix("找")
     return (
         name if name in CATALOG_QUERY_IDS.keys() | {LANGUAGE_TOPIC} else None
@@ -191,7 +210,10 @@ def _relevance_plan(payload):
     if payload["state"]["topic"]:
         return None
     topics = (*RELEVANCE_TOPICS, ORDER_FALLBACK_TOPIC)
-    topic = next((t for t in topics if t in payload["query"]), None)
+    query = payload["query"]
+    topic = next((t for t in topics if t in query), None)
+    if topic is None and "typhoon track" in query:
+        topic = "颱風路徑"
     if topic is None:
         return None
     plan = {**PLAN, "topic": topic}
@@ -289,7 +311,7 @@ def _catalog_report(payload, ids):
 def _catalog_fixture(operation, payload, built, metadata):
     if (
         operation == "retrieve"
-        and payload["query"] == MAP_TOPIC
+        and payload["query"] in _GEO_TOPICS
         or operation == "condition_states"
         and payload["ids"][0] in _MAP_ROWS
     ):
@@ -320,20 +342,30 @@ def _catalog_fixture(operation, payload, built, metadata):
 
 
 MAP_TOPIC = "地圖土壤樣本"
+WATER_TOPIC = "河川水質監測"
+_GEO_TOPICS = {MAP_TOPIC, WATER_TOPIC}
 _MAP_ROWS = {
     result(i, 1 / i)["dataset_id"]: {
         **result(i, 1 / i),
         "title": title,
     }
     for i, title in enumerate(
-        ("臺北土壤樣本", "東京土壤樣本", "未標示位置的土壤樣本"), 401
+        (
+            "臺北土壤樣本",
+            "東京土壤樣本",
+            "未標示位置的土壤樣本",
+            "臺北市河川水質監測紀錄",
+        ),
+        401,
     )
 }
 _MAP_IDS = tuple(_MAP_ROWS)
-_MAP_POINTS = dict(zip(_MAP_IDS, ((121.55, 25.04), (139.75, 35.68), None)))
+_MAP_POINTS = dict(
+    zip(_MAP_IDS, ((121.55, 25.04), (139.75, 35.68), None, (121.55, 25.04)))
+)
 _MAP_METADATA = {
     key: {
-        **condition_document(),
+        **condition_document("2020", "2025", formats=["CSV", "PDF"]),
         "extent": spatial.dataset_extent(
             {"type": "Point", "coordinates": point}, ()
         )[0]
@@ -360,25 +392,29 @@ def _map_place(key, place):
     return "match" if matches else "outside"
 
 
+def _map_parts(key, place, conditions):
+    return classify_parts(
+        project(_MAP_METADATA[key]),
+        conditions,
+        place_state=_map_place(key, place) if place else None,
+    )
+
+
 def _map_fixture(operation, payload):
     conditions = payload["conditions"]
     place = conditions.get("place")
     if operation == "retrieve":
-        envelope = report(payload["query"], 0, conditions=conditions)
+        topic = payload["query"]
+        ids = _MAP_IDS[-1:] if topic == WATER_TOPIC else _MAP_IDS[:-1]
+        envelope = report(topic, 0, conditions=conditions)
         envelope["results"] = [
-            row
-            for key, row in _MAP_ROWS.items()
-            if not place or _map_place(key, place) != "outside"
+            _MAP_ROWS[key]
+            for key in ids
+            if combine(_map_parts(key, place, conditions).values())
+            != "outside"
         ][: payload["top_k"]]
         return envelope
-    parts = {
-        key: classify_parts(
-            project(_MAP_METADATA[key]),
-            conditions,
-            place_state=_map_place(key, place) if place else None,
-        )
-        for key in payload["ids"]
-    }
+    parts = {key: _map_parts(key, place, conditions) for key in payload["ids"]}
     return {
         "manifest_sha256": "b" * 64,
         "states": {

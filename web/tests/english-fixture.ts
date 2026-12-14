@@ -10,7 +10,7 @@ import type {
 import { privateAccess } from "./access-fixture";
 
 const datasetTitle = "河川水質監測紀錄";
-export const switchToChinese = "切換為中文 / Switch to Chinese";
+export const switchToChinese = "Switch to Chinese";
 export const longPublishers = Array.from(
   { length: 5 },
   (_, index) => String(index + 1) + "研".repeat(287) + (index === 4 ? '"' : ""),
@@ -25,9 +25,9 @@ export async function expectEnglish(page: Page, state: string) {
     exact: true,
   });
   await expect(toggle).toBeVisible();
-  await expect(toggle).toHaveText("中文");
-  await expect(toggle).toHaveAttribute("lang", "zh-Hant");
-  const strings = await toggle.evaluate((languageButton, accessibleName) => {
+  await expect(toggle).toHaveText("Chinese");
+  await expect(toggle).toHaveAttribute("lang", "en");
+  const strings = await toggle.evaluate(() => {
     const fields = [
       "aria-label",
       "aria-description",
@@ -38,22 +38,16 @@ export async function expectEnglish(page: Page, state: string) {
     ];
     return [
       document.title,
-      // The switch advertises its target in that language. Allow one occurrence.
-      document.body.innerText.replace("中文", ""),
+      document.body.innerText,
       ...Array.from(document.body.querySelectorAll("*")).flatMap((element) => {
         if (
           !element.getClientRects().length ||
           !element.checkVisibility({ visibilityProperty: true })
         )
           return [];
-        const attributes = fields.map((name) => {
-          const value = element.getAttribute(name) ?? "";
-          return element === languageButton &&
-            name === "aria-label" &&
-            value === accessibleName
-            ? ""
-            : value;
-        });
+        const attributes = fields.map(
+          (name) => element.getAttribute(name) ?? "",
+        );
         if (
           element instanceof HTMLInputElement ||
           element instanceof HTMLTextAreaElement
@@ -64,13 +58,8 @@ export async function expectEnglish(page: Page, state: string) {
         return attributes;
       }),
     ];
-  }, switchToChinese);
-  strings.push(
-    (await page.locator("body").ariaSnapshot()).replace(
-      `- button "${switchToChinese}": 中文`,
-      '- button "Switch to Chinese"',
-    ),
-  );
+  });
+  strings.push(await page.locator("body").ariaSnapshot());
   const catalogData = [datasetTitle, ...longPublishers].flatMap((value) => [
     value,
     JSON.stringify(value).slice(1, -1),

@@ -23,6 +23,12 @@ test("the English and Traditional Chinese catalogs have the same keys", () => {
   expect(catalogKeys(en)).toEqual(catalogKeys(zhTW));
 });
 
+test("the possible-match disclosure uses the singular for one result", () => {
+  expect(en.showPossibleMatches(1)).toBe("Show 1 more possible match");
+  expect(en.showPossibleMatches(2)).toBe("Show 2 more possible matches");
+  expect(zhTW.showPossibleMatches(1)).toBe("查看其他 1 筆可能相關的結果");
+});
+
 test.describe("a Chinese browser", () => {
   test.use({ locale: "zh-HK" });
 
@@ -64,8 +70,8 @@ test.describe("a Chinese browser", () => {
       exact: true,
     });
     await expect(switchBack).toBeFocused();
-    await expect(switchBack).toHaveText("中文");
-    await expect(switchBack).toHaveAttribute("lang", "zh-Hant");
+    await expect(switchBack).toHaveText("Chinese");
+    await expect(switchBack).toHaveAttribute("lang", "en");
     await expect(html).toHaveAttribute("lang", "en");
     await expect(search).toHaveValue(query);
     const banner = page.getByRole("complementary", {

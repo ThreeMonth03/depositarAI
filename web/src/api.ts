@@ -90,6 +90,7 @@ export type Card = {
   organization_title: string;
   resource_formats: string[];
   temporal_coverage: TemporalCoverage;
+  coverage_counties?: string[];
   presentation?: CardPresentation;
   language?: string[];
   inferred_language?: InferredLanguage;
@@ -252,8 +253,7 @@ export type Reply = {
 };
 
 export type TurnSubmission = (
-  | { query: string; search_anyway?: string; map_area?: string }
-  | { edit: ConditionEdit }
+  { query: string; search_anyway?: string } | { edit: ConditionEdit }
 ) & {
   top_k: number;
   timezone: string;
@@ -537,6 +537,10 @@ function card(value: unknown): boolean {
     ) &&
     strings(value.resource_formats) &&
     temporalCoverage(value.temporal_coverage) &&
+    (value.coverage_counties === undefined ||
+      (strings(value.coverage_counties) &&
+        value.coverage_counties.length <= 22 &&
+        value.coverage_counties.every((code) => /^[0-9]{5}$/.test(code)))) &&
     (value.presentation === undefined ||
       cardPresentation(value.presentation)) &&
     (value.language === undefined || strings(value.language)) &&

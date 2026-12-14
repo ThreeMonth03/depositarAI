@@ -3053,6 +3053,30 @@ class ConversationHTTPTests(unittest.TestCase):
             first["facets"]["publisher"],
         )
 
+    def test_card_projects_counties_from_catalog_extent(self):
+        rows = {
+            IDS[0]: {
+                "extent": {
+                    "provenance": "geometry",
+                    "codes": ["63000010", "63000020", "65000010"],
+                }
+            },
+            IDS[1]: {"extent": {"provenance": "geometry", "codes": []}},
+            IDS[2]: {"extent": {"provenance": "unknown"}},
+        }
+        with patch(
+            "search.api.shared.catalog.read_facet_metadata",
+            return_value=rows,
+        ):
+            client = self.facet_test_client()
+            search, _ = self.facet_search(client)
+        cards = {card["dataset_id"]: card for card in search["cards"]}
+        self.assertEqual(
+            cards[IDS[0]]["coverage_counties"], ["63000", "65000"]
+        )
+        self.assertEqual(cards[IDS[1]]["coverage_counties"], [])
+        self.assertNotIn("coverage_counties", cards[IDS[2]])
+
     def test_facet_preload_failure_does_not_block_search_or_retry_on_request(
         self,
     ):

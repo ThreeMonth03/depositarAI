@@ -46,7 +46,9 @@ def snapshot(compose, images):
                 "Cmd": expected.get(
                     "command", images[name]["Config"].get("Cmd")
                 ),
-                "Entrypoint": images[name]["Config"].get("Entrypoint"),
+                "Entrypoint": expected.get(
+                    "entrypoint", images[name]["Config"].get("Entrypoint")
+                ),
                 "WorkingDir": images[name]["Config"].get("WorkingDir", ""),
                 "StopSignal": images[name]["Config"].get("StopSignal", ""),
                 "Labels": {
@@ -252,6 +254,45 @@ class InferenceRuntimeTests(unittest.TestCase):
         self.assertEqual(
             4, len({uuid for proof in proofs for uuid in proof.gpu_uuids})
         )
+
+    def test_generated_compose_overrides_both_ollama_image_entrypoints(self):
+        result = self.invoke()
+        for row in self.containers:
+            name = row["Config"]["Labels"]["com.docker.compose.service"]
+            if name in ("scope-model", "answer-model"):
+                with self.subTest(service=name):
+                    self.assertNotEqual(
+                        row["Config"]["Entrypoint"],
+                        self.images[name]["Config"]["Entrypoint"],
+                    )
+                    self.assertEqual(result["container_ids"][name], row["Id"])
+
+    def test_ollama_without_compose_entrypoint_uses_image_entrypoint(self):
+        name = "answer-model"
+        service = self.compose["services"][name]
+        service.pop("entrypoint")
+        service["command"] = ["serve"]
+        self.containers, self.networks = snapshot(self.compose, self.images)
+        self.assertIn(name, self.invoke()["container_ids"])
+        self.containers[0]["Config"]["Entrypoint"] = ["/bin/sh", "-ec"]
+        with self.assertRaisesRegex(
+            inference_runtime.InferenceRuntimeError,
+            "^inference_runtime_command_changed$",
+        ):
+            self.invoke()
+
+    def test_compose_entrypoint_rejects_image_default_and_other_values(
+        self,
+    ):
+        image_entrypoint = self.images["answer-model"]["Config"]["Entrypoint"]
+        for entrypoint in (image_entrypoint, ["unexpected"]):
+            with self.subTest(entrypoint=entrypoint):
+                self.containers[0]["Config"]["Entrypoint"] = entrypoint
+                with self.assertRaisesRegex(
+                    inference_runtime.InferenceRuntimeError,
+                    "^inference_runtime_command_changed$",
+                ):
+                    self.invoke()
 
     def test_service_inventory_identity_and_extra_container_are_rejected(self):
         for mutation in (

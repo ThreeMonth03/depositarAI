@@ -85,11 +85,11 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await capture("search-improvement", banner(page));
         await trace.press("Escape");
         const example = page.getByRole("button", {
-          name: /River water quality: use this example/,
+          name: /Northern Taiwan soil samples \(CSV\): use this example/,
         });
         await example.press("Enter");
         await expect(advance(page)).toHaveValue(
-          "Find river water quality observations",
+          "Find northern Taiwan soil samples for 2024, CSV only.",
         );
         await capture("example-draft");
         await banner(page)
@@ -158,7 +158,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         ).toBeVisible();
         await capture("result-details");
         await latest(page)
-          .getByRole("button", { name: "Show 3 less relevant results" })
+          .getByRole("button", { name: "Show 3 more possible matches" })
           .click();
         await expect(latest(page).locator(".result-card:visible")).toHaveCount(
           5,
@@ -233,7 +233,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
           .getByRole("button", { name: "Enter a dataset topic" })
           .press("Enter");
         await expect(advance(page)).toHaveValue(
-          "Find river water quality observations",
+          "Find northern Taiwan soil samples for 2024, CSV only.",
         );
         await capture("search-anyway-off-topic");
         await expect(
@@ -373,24 +373,38 @@ for (const [device, viewport] of Object.entries(viewports)) {
       }) => {
         const capture = englishScreenshots(page, device, scheme);
         await fixture(page, (route) => {
-          const { map_area } = route.request().postDataJSON();
+          const { edit } = route.request().postDataJSON();
+          const place = edit?.value.area ?? "region:北部";
           const cards = sampleCards(3);
           cards[0].condition_parts.place = "match";
+          cards[0].coverage_counties = ["63000", "65000", "68000"];
           cards[1].condition_parts.place = "match";
           cards[2].condition_parts.place = "unknown";
           const result = results({
             cards,
-            applied_conditions: { ...conditions, place: map_area },
+            applied_conditions: { ...conditions, place },
           });
-          result.applied_place_label = "地圖框選";
+          result.applied_place_label = edit ? "地圖框選" : "北部";
           return reply(route, result);
         });
-        await page.goto("/");
+        await page.goto("/?lang=en");
+        await expect(advance(page)).toBeEnabled();
         await expect(
-          page.getByRole("button", { name: "Map area" }),
-        ).toHaveAttribute("aria-expanded", "false");
+          page.getByRole("button", { name: "Area", exact: true }),
+        ).toHaveCount(0);
+        await search(page);
+        await expect(
+          latest(page).getByText("Applied area: Northern Taiwan."),
+        ).toBeVisible();
         await capture("collapsed-map");
-        await page.getByRole("button", { name: "Map area" }).click();
+        const card = latest(page).getByRole("article").first();
+        await expect(
+          card.getByLabel(
+            "Area coverage: Taipei City, New Taipei City, Taoyuan City",
+          ),
+        ).toHaveText("Taipei City, New Taipei City +1 more");
+        await capture("area-coverage", card);
+        const editor = await openFilter(page, "Area");
         const map = page.getByRole("region", { name: "Search area map" });
         await expect(
           map.getByRole("button", { name: "Zoom in" }),
@@ -406,16 +420,19 @@ for (const [device, viewport] of Object.entries(viewports)) {
         }))
           await coordinates.getByLabel(name).fill(value);
         await coordinates
-          .getByRole("button", { name: "Apply coordinates" })
+          .getByRole("button", { name: "Preview coordinates" })
           .click();
         await expect(coordinates.getByRole("alert")).toBeVisible();
         await capture("coordinate-error");
         await coordinates.getByLabel("West longitude").fill("120");
         await coordinates
-          .getByRole("button", { name: "Apply coordinates" })
+          .getByRole("button", { name: "Preview coordinates" })
           .click();
         await expect(page.getByText(/Area selected:/)).toBeVisible();
-        await search(page);
+        await capture("area-panel", editor);
+        await editor
+          .getByRole("button", { name: "Apply", exact: true })
+          .click();
         await expect(
           latest(page).getByText("Applied area: Map selection.", {
             exact: true,
@@ -565,7 +582,10 @@ for (const [device, viewport] of Object.entries(viewports)) {
           }),
         ).toBeVisible();
         await latest(page)
-          .getByText(/Show 1 unconfirmed result/)
+          .getByRole("button", {
+            name: "Show 3 more possible matches",
+            exact: true,
+          })
           .click();
         await capture("applied-language");
         await expect(

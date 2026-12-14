@@ -7,9 +7,9 @@ test.use({ launchOptions: { args: ["--disable-gpu"] } });
 
 const query = (page: Page) => page.getByRole("textbox", { name: "搜尋或追問" });
 const findMap = (page: Page) =>
-  page.getByRole("region", { name: "地圖範圍", exact: true });
+  page.getByRole("form", { name: "地區", exact: true });
 const mapTrigger = (page: Page) =>
-  page.getByRole("button", { name: "地圖範圍", exact: true });
+  page.getByRole("button", { name: "地區", exact: true });
 const summary = (page: Page) => page.getByRole("region", { name: "AI 摘要" });
 const errorQuery = "找空氣品質資料";
 const clarificationQuery = "只要附近的資料";
@@ -104,10 +104,10 @@ async function visitStates(
     await expect(page.locator(".result-total")).toContainText("2 筆高度相關");
     await inspect("results");
 
-    await page.getByRole("button", { name: "顯示 3 筆關聯較弱的結果" }).click();
-    await expect(
-      page.getByRole("group", { name: "關聯較弱的結果" }),
-    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "查看其他 3 筆可能相關的結果" })
+      .click();
+    await expect(page.getByRole("region", { name: "關聯較弱" })).toBeVisible();
     await inspect("weaker results expanded");
 
     overview.release();
@@ -130,15 +130,17 @@ async function visitStates(
   await expect(summary(page).getByText("謝謝回饋")).toBeVisible();
   await inspect("feedback");
 
+  const more = page.locator(".filter-disclosure");
+  if (await more.isVisible()) await more.click();
   await mapTrigger(page).click();
   await findMap(page).getByLabel("選擇縣市").selectOption({ label: "臺北市" });
-  await findMap(page).getByRole("button", { name: "套用縣市" }).click();
   await expect(findMap(page).locator(".map-selection")).toBeVisible();
   await inspect("map open with an area selected");
+  await findMap(page).getByRole("button", { name: "取消" }).click();
 
   await ask(page, clarificationQuery);
   await expect(page.locator(".message.clarification").last()).toContainText(
-    "要用哪個地名搜尋",
+    "你想找哪個地點附近的資料",
   );
   await inspect("clarification");
 
@@ -341,7 +343,7 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   await expectFocusMark(more);
   await expect(more).toHaveAttribute("aria-expanded", "false");
 
-  const weaker = page.locator(".weak-toggle");
+  const weaker = page.locator(".more-results-toggle");
   await tabTo(page, weaker);
   await expect(weaker).toHaveAttribute("aria-expanded", "false");
   await page.keyboard.press("Space");
@@ -349,28 +351,22 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   await expectFocusMark(weaker);
   await page.keyboard.press("Space");
   await expect(weaker).toHaveAttribute("aria-expanded", "false");
+  await tabTo(page, more, true);
+  await page.keyboard.press("Enter");
   await tabTo(page, mapTrigger(page));
-  await page.keyboard.press("Space");
+  await page.keyboard.press("Enter");
   await expect(mapTrigger(page)).toHaveAttribute("aria-expanded", "true");
   await expect(findMap(page)).toBeVisible();
-  await tabTo(page, findMap(page).getByRole("combobox", { name: "選擇縣市" }));
+  const county = findMap(page).getByRole("combobox", { name: "選擇縣市" });
+  await tabTo(page, county);
   await page.keyboard.press("End");
-  await page.keyboard.press("Tab");
-  await expectFocusMark(
-    findMap(page).getByRole("button", { name: "套用縣市" }),
-  );
-  await page.keyboard.press("Enter");
   await expect(findMap(page).getByRole("status")).toContainText("已選取範圍：");
-  // Tab through the whole map and into normal page navigation.
   const lastInput = findMap(page).getByRole("spinbutton", { name: "北界緯度" });
   await tabTo(page, lastInput);
   await page.keyboard.press("Tab");
   await expectFocusMark(
-    findMap(page).getByRole("button", { name: "套用座標" }),
+    findMap(page).getByRole("button", { name: "預覽座標" }),
   );
-  await page.keyboard.press("Tab");
-  await expect(findMap(page).locator(":focus")).toHaveCount(0);
-  await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Escape");
   await expectFocusMark(mapTrigger(page));
   await expect(mapTrigger(page)).toHaveAttribute("aria-expanded", "false");
@@ -471,7 +467,9 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     await page.goto("/");
     await ask(page, "颱風路徑");
-    await page.getByRole("button", { name: "顯示 3 筆關聯較弱的結果" }).click();
+    await page
+      .getByRole("button", { name: "查看其他 3 筆可能相關的結果" })
+      .click();
     await chipContrast(page.locator(".weak-label").first());
     await ask(page, "只要 CSV");
     const control = page.getByRole("button", {

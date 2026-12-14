@@ -32,7 +32,6 @@ const en: Messages = {
   matchedResources: "Matching resources",
   resourceExcerpts: "File previews",
   datasetInfo: "Dataset information",
-  weakResults: "Less relevant results",
   aboutResults: "About these results",
   generalOrdering: "These results use the default search order.",
   newFiltersPending: "New filters haven’t been applied.",
@@ -79,8 +78,11 @@ const en: Messages = {
     `${open ? "Show less" : "Show full description"}: ${title}`,
   filenameYears: (value: string) => `Years in file names: ${value}`,
   inferredLanguage: (label: string) => `Inferred language: ${label}`,
-  weakToggle: (count: number, open: boolean) =>
-    `${open ? "Hide" : "Show"} ${count} less relevant ${count === 1 ? "result" : "results"}`,
+  showPossibleMatches: (count: number) =>
+    `Show ${count} more possible ${count === 1 ? "match" : "matches"}`,
+  conditionsNotConfirmed: "Conditions not confirmed",
+  noLocationInformation: "No location information",
+  weakerReason: "These datasets are a looser match for your search.",
   exportUnavailable: "These results aren’t available for download.",
   exportTooLarge: "These results are too large to download.",
   exportFailed: "The download failed. Try again in a moment.",
@@ -91,10 +93,6 @@ const en: Messages = {
   resultDuration: (seconds: number) => `${seconds.toFixed(1)} sec`,
   mapResultCounts: (box: boolean, visible: number, unknown: number) =>
     `${visible} in the ${box ? "drawn area" : "selected city or county"} · ${unknown} with unknown locations`,
-  showUnconfirmed: (count: number) =>
-    `Show ${count} unconfirmed ${count === 1 ? "result" : "results"}`,
-  showUnknownLocation: (count: number) =>
-    `Show ${count} ${count === 1 ? "result" : "results"} without location data`,
   showMoreResults: "Show more results",
   degradedConditions: "General search with no filters applied",
   noConfirmedConditions: "No results could be confirmed against the filters",
@@ -109,7 +107,12 @@ const en: Messages = {
   untitledDataset: "Untitled dataset",
   collapseDescription: "Show less",
   expandDescription: "Show full description",
-  coveragePrefix: "Coverage: ",
+  coverageTime: (label: string) => `Time coverage: ${label}`,
+  coverageArea: (label: string) => `Area coverage: ${label}`,
+  cardFormat: (label: string) => `Format: ${label}`,
+  areaMore: (label: string, count: number) => `${label} +${count} more`,
+  mappedArea: "Mapped area",
+  unknownArea: "Location unconfirmed",
   calendarDate: (value: string) => {
     const [year, month, day] = value.split("-");
     if (!month) return year;
@@ -176,8 +179,6 @@ const en: Messages = {
   goalCoverage: (label: string) => `covers ${label}`,
   unknownWork: (wanted: string) => `. Match not confirmed: ${wanted}`,
   sentenceEnd: (text: string) => `${text}.`,
-  coverageAbsent: "Coverage dates unavailable",
-  coverageInvalid: "Coverage dates couldn’t be read",
   anyCoverage: "Any coverage dates",
   startYear: "Start year",
   endYear: "End year",
@@ -357,12 +358,10 @@ const en: Messages = {
     east: "East longitude",
     north: "North latitude",
   },
-  applyCoordinates: "Apply coordinates",
+  applyCoordinates: "Preview coordinates",
   chooseCounty: "Choose a city or county",
   chooseOption: "Select one",
-  applyCounty: "Apply area",
-  mapSelected: (area: string) =>
-    `Area selected: ${area}. Enter a query to search.`,
+  mapSelected: (area: string) => `Area selected: ${area}.`,
   mapInvalidArea: (max: number) =>
     `Each side must be ${max}° or less. The area can’t cross the antimeridian.`,
   mapCancelDraw: "Cancel drawing",
@@ -386,11 +385,11 @@ const en: Messages = {
   helpCitations:
     "Results list datasets from depositar. If there’s an AI summary, select a citation number to jump to its dataset.",
   helpRefine:
-    "Narrow your search with a follow-up like “Only show 2022.” You can also filter by time, format, publisher, data type, or language above the results.",
+    "Narrow your search with a follow-up like “Only show 2022.” You can also filter by time, area, format, publisher, data type, or language above the results.",
   helpDownload:
     "Select a dataset title to open its source page. Download saves the full result list as CSV or JSON, including collapsed results.",
   helpDates:
-    "Include dates and formats in your question. Try “Find river water quality data for ROC year 111 (2022), CSV only.” You can also say “2022” or choose CSV in the Format filter.",
+    "Include dates, places, and formats in your first question. Try “Find Taipei City river water quality monitoring data for 2024, CSV only..” After the results appear, open Area to select a city or draw a box on the map, then select Apply.",
   helpScope:
     "Dates refer to the period the data covers, such as when water quality was measured. Search uses the place names you enter. Nearby searches, distance filters, and questions about file contents are unavailable.",
   helpLunar:
@@ -419,20 +418,17 @@ const en: Messages = {
     `${text} New filters haven’t been applied.`,
   searchAnyway: (query: string) => `Search for “${query}” anyway`,
   previousResults: (label: string) => `View these results (${label})`,
-  currentArea: (area: string, next: boolean) =>
-    `${next ? "Area for next search" : "Area"}: ${area}`,
-  clearSelectedArea: (area: string) => `Clear area: ${area}`,
   fillExample: (label: string) => `${label}: use this example`,
   searchExamples: [
     {
-      label: "River water quality",
-      query: "Find river water quality observations",
+      label: "Northern Taiwan soil samples (CSV)",
+      query: "Find northern Taiwan soil samples for 2024, CSV only.",
     },
     {
-      label: "Climate change (2020–2025)",
-      query: "Find climate data from 2020 to 2025",
+      label: "Taipei river water quality (CSV)",
+      query:
+        "Find Taipei City river water quality monitoring data for 2024, CSV only.",
     },
-    { label: "Land use (CSV)", query: "Find land use data in CSV format" },
     { label: "Typhoon tracks", query: "Find typhoon track data" },
   ],
   newSearch: "+ New search",
@@ -446,7 +442,7 @@ const en: Messages = {
   enterTopic: "Enter a dataset topic",
   restartKeepQuestion: "Start a new search and keep your question",
   retrySearch: "Try this search again",
-  mapArea: "Map area",
+  areaFilter: "Area",
   mapLoading: "Loading map…",
   selectMapAreaClear: "Clear area",
   turnNewReply: "A new reply is available.",
@@ -461,8 +457,8 @@ const en: Messages = {
   exploreNewTab: "Explore depositar (opens in a new tab)",
   conversationRegion: "Search conversation",
   searchExamplesRegion: "Search examples",
-  languageTarget: "中文",
-  languageSwitch: "切換為中文 / Switch to Chinese",
+  languageTarget: "Chinese",
+  languageSwitch: "Switch to Chinese",
   languageLoadFailed: "Couldn’t load Chinese. Try again.",
   siteDescription:
     "Explore depositar datasets by asking a question and following up.",
@@ -482,6 +478,8 @@ const en: Messages = {
   siteNotice: "Site announcement",
   noticeScheduled: "Scheduled maintenance",
   noticeDegraded: "Reduced service",
+  noticeMore: "More",
+  noticeLess: "Less",
   noticeDismiss: "Dismiss announcement",
   reconnectHint: "Checking the status of your search. Please wait.",
   busyHint: (delay, retry, attempts) =>
