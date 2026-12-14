@@ -2782,7 +2782,9 @@ def _literal_clue_plan(request, calendar, topic):
         else "keep"
     )
     return TurnPlan(
-        action="new_search" if topic else "refine",
+        action="new_search"
+        if topic and not request.state.browse
+        else "refine",
         topic=topic,
         time_op="set" if interval else "keep",
         time=interval,
@@ -3303,12 +3305,12 @@ def _search_instead(request, calendar, reason, response, *, notice=None):
         subjects, operands = _legacy_pending_clauses(request, operands)
     topic = ", ".join(subjects)
     if state.has_search:
-        if not _switches_topic(request) or not topic:
-            topic = None
+        if not (state.browse or _switches_topic(request)):
+            topic = ""
         if reason == "reversed_time" and not calendar.assumed_range:
             calendar = replace(calendar, reason="ambiguous_time")
             operands = []
-        plan = _fallback_plan(request, calendar, topic, operands)
+        plan = _fallback_plan(request, calendar, topic or None, operands)
         previous = request.previous_search if not topic else None
         if previous is not None:
             plan = _with_topic_zh(plan, previous.query_zh)
@@ -3432,7 +3434,7 @@ def _recover_condition_question(result, request, response):
     if (
         result.reason == "missing_topic"
         and result.message == MESSAGES["direction_topic"]
-        and not request.state.topic
+        and not request.state.has_search
     ):
         return result
     if request.state.topic and cues.asks_file_contents(request.query):

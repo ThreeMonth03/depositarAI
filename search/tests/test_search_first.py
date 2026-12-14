@@ -95,6 +95,42 @@ class SearchFirstHTTPTests(unittest.TestCase):
             [card["dataset_id"] for card in result["search"]["cards"]],
         )
 
+    def test_give_me_file_requests_browse_newest_first(self):
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "missing_topic",
+        }
+        for dataset_id in (IDS[3], IDS[1], IDS[0]):
+            self.bundle.condition_metadata[dataset_id]["resource_evidence"] = [
+                {
+                    "declared": "PDF",
+                    "extensions": ["pdf"],
+                    "link": None,
+                    "content": None,
+                }
+            ]
+        for query, group, operand in (
+            ("請給我 PDF 檔案", "formats", "PDF"),
+            ("Please give me PDF files", "formats", "PDF"),
+            ("列出所有的 PDF", "formats", "PDF"),
+            (".pdf", "extensions", "pdf"),
+        ):
+            with self.subTest(query=query):
+                value = self.search(query, top_k=3)
+                self.assertTrue(value["state"].get("browse"))
+                self.assertEqual([], value["notices"])
+                self.assertIsNone(value.get("followup_notice"))
+                search = value["search"]
+                self.assertEqual(
+                    [operand], search["applied_conditions"][group]["include"]
+                )
+                self.assertEqual(
+                    [IDS[3], IDS[1], IDS[0]],
+                    [card["dataset_id"] for card in search["cards"]],
+                )
+
     def test_topic_only_search_has_no_conditions(self):
         for plan in (
             {**PLAN, "topic": "河口淤積"},

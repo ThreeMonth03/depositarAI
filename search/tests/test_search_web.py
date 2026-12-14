@@ -893,6 +893,38 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual("河口沙脊位移", payload["query"])
         self.assertEqual(formats(["PDF"]), payload["conditions"]["formats"])
 
+    def test_browse_topic_searches_despite_planner_choices(self):
+        backend = self.use_conversation_engine()
+        self.enterContext(
+            patch(
+                "search.api.conversation.periods.sealed_bundle",
+                return_value=browse_bundle(),
+            )
+        )
+        first = self.reference_turn("PDF、2020 年", 0)
+        self.assertTrue(first.state.browse)
+        backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "missing_topic",
+            "clarification": {"options": ["道路速度", "門牌異動"]},
+        }
+        backend.calls.clear()
+        second = self.reference_turn("外海湧浪紀錄", 1)
+        self.assertFalse(second.state.browse)
+        self.assertEqual("外海湧浪紀錄", second.state.topic)
+        self.assertEqual(first.state.formats, second.state.formats)
+        self.assertEqual(first.state.time, second.state.time)
+        self.assertIsNone(self.store.get(self.token).pending)
+        (payload,) = [p for op, p, _ in backend.calls if op == "retrieve"]
+        self.assertEqual("外海湧浪紀錄", payload["query"])
+        self.assertEqual(formats(["PDF"]), payload["conditions"]["formats"])
+        self.assertEqual(
+            {"start": "2020-01-01", "end": "2020-12-31"},
+            payload["conditions"]["time"],
+        )
+
     def test_shown_results_coverage_edit_recovers_scope_and_keeps_safety(self):
         backend = self.use_conversation_engine()
         query = "Set the coverage to October 2024 through 2017 instead"

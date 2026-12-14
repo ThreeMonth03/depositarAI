@@ -1215,8 +1215,10 @@ _FORMAT_PHRASE = re.compile(
 
 
 _FILE_SEARCH_WRAPPER = re.compile(
-    r"^(?:please\s+)?(?:show(?:\s+me)?|list|find|search for|look for)\s+"
-    r"|^(?:請|请)?(?:幫我|帮我)?(?:列出|找|查找|搜尋|搜索)\s*",
+    r"^(?:please\s+)?(?:show(?:\s+me)?|give me|list|find|search for|"
+    r"look for)\s+(?:all\s+)?"
+    r"|^[請请]?(?:[幫帮]我)?(?:[給给]我|列出|找|查找|搜尋|搜索)"
+    r"\s*(?:所有的?\s*)?",
     re.I,
 )
 
