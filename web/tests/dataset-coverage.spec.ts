@@ -379,7 +379,7 @@ test("applied conditions are separate from dataset coverage and unknown status",
     sampling.getByLabel("資料集資訊").locator(".dataset-chip"),
   ).toHaveText(["地點待確認", "CSV"]);
   await expect(sampling).toBeHidden();
-  await page.locator(".unconfirmed-results > summary").click();
+  await page.locator(".more-results-toggle").click();
   await expect(sampling.getByText("部分條件待確認")).toBeVisible();
   // Card wording never borrows the requested year or invents a per-card result.
   await expect(monthly).not.toContainText("重疊");
@@ -739,7 +739,7 @@ test("conditions and dataset tags wrap in one column at 320 CSS px", async ({
   await expect(conditions(page)).toContainText(
     "資料涵蓋與 2020 年 1 月 15 日～2024 年 12 月 20 日重疊",
   );
-  await page.locator(".unconfirmed-results > summary").click();
+  await page.locator(".more-results-toggle").click();
   await expect(page.getByText("部分條件待確認")).toBeVisible();
   expect(
     await page.evaluate(

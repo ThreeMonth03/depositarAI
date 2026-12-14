@@ -29,11 +29,11 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
   const pending: number[] = [];
   const noLocation: number[] = [];
   for (const [index, card] of cards.entries()) {
-    if (mapArea && card.condition_parts.place === "unknown")
+    if (index >= visibleCount) weaker.push(index);
+    else if (mapArea && card.condition_parts.place === "unknown")
       noLocation.push(index);
     else if (conditioned && card.condition_status !== "match")
       pending.push(index);
-    else if (index >= visibleCount) weaker.push(index);
     else primary.push(index);
   }
   const duplicates = groupDuplicates(cards, [
@@ -45,6 +45,15 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
   const representatives = (indexes: number[]) =>
     indexes.filter((index) => duplicates.has(index));
   const shown = representatives(primary);
+  // The map counts groups whose members all have an unknown place, including
+  // those below the relevance cut.
+  const unknownLocationCount = mapArea
+    ? [...duplicates].filter(([index, members]) =>
+        [index, ...members].every(
+          (member) => cards[member].condition_parts.place === "unknown",
+        ),
+      ).length
+    : 0;
   const m = getMessages();
   const label =
     relevant !== null
@@ -62,6 +71,7 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
     duplicates,
     label,
     mapArea,
+    unknownLocationCount,
     relevant,
   };
 }

@@ -345,7 +345,7 @@ test("search → format → year, reset; real website and private API HTTP", asy
   await expect(page.locator(".results").last()).toContainText("CSV");
   await expect(page.locator(".previous-results")).toHaveCount(2);
   await expect(page.locator(".result-card:visible")).toHaveCount(4);
-  await latest(page).getByText("查看 1 筆條件待確認的結果").press("Enter");
+  await latest(page).getByText("查看其他 1 筆可能相關的結果").press("Enter");
   await expect(page.locator(".result-card:visible")).toHaveCount(5);
   await page.screenshot({
     path: "test-results/desktop-results.png",
@@ -377,7 +377,7 @@ test("depositar AI branding, quieter defaults and discoverable search limitation
   await expect(page.getByText("私有試用", { exact: true })).toHaveCount(0);
   await expect(page.getByText(/搜尋紀錄的保存期限/)).toBeHidden();
   await ask(page, "找 2025 年的氣候資料");
-  await page.locator(".unconfirmed-results > summary").click();
+  await page.locator(".more-results-toggle").click();
   await expect(page.locator(".unknown").first()).toBeVisible();
   const sourceScope =
     /depositar 上公開的資料集說明.*CSV 欄位.*PDF 文字.*不會搜尋其他網站/;
@@ -515,7 +515,7 @@ test("long descriptions expand as text, older result groups remain accessible", 
   await expect(card.locator(".excerpt")).toContainText("完整內容結尾");
   await ask(page, "只要 CSV");
   await expect(page.locator(".result-card:visible")).toHaveCount(4);
-  await latest(page).getByText("查看 1 筆條件待確認的結果").press("Enter");
+  await latest(page).getByText("查看其他 1 筆可能相關的結果").press("Enter");
   await expect(page.locator(".result-card:visible")).toHaveCount(5);
   await page.locator(".previous-results summary").first().click();
   await expect(page.locator(".result-card:visible")).toHaveCount(10);
