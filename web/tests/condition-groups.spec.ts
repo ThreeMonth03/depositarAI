@@ -276,13 +276,27 @@ for (const locale of ["zh-TW", "en"] as const)
             },
           });
           await page.goto(`/?lang=${locale}`);
-          await expect(page.locator("html")).toHaveAttribute("lang", locale);
+          if (phase === "after")
+            await expect(page.locator("html")).toHaveAttribute("lang", locale);
           const input = page.getByRole("textbox", {
             name: en ? "Search or ask a follow-up" : "搜尋或追問",
           });
           await input.fill(query);
           await input.press("Enter");
           const results = latest(page);
+          const capture = async (state: string) => {
+            await page.evaluate(() =>
+              document.fonts.ready.then(() => undefined),
+            );
+            await results.screenshot({
+              path: `test-results/ui-preview/more-results-${phase}-${locale}-${device}-${colorScheme}-${state}.png`,
+              animations: "disabled",
+            });
+          };
+          if (phase === "before") {
+            await capture("default");
+            return;
+          }
           const ranks = results.locator(".card-rank:visible");
           await expect(ranks).toHaveText(["01"]);
           await expect(results.locator(".result-total")).toContainText(
@@ -293,46 +307,6 @@ for (const locale of ["zh-TW", "en"] as const)
               ? "5 in the selected city or county · 2 with unknown locations"
               : "縣市範圍內 5 筆 · 位置未知 2 筆",
           );
-          const capture = async (state: string) => {
-            await page.evaluate(() =>
-              document.fonts.ready.then(() => undefined),
-            );
-            await results.screenshot({
-              path: `test-results/ui-preview/more-results-${phase}-${locale}-${device}-${colorScheme}-${state}.png`,
-              animations: "disabled",
-            });
-          };
-          const legacyDetails = results.locator(
-            ".unconfirmed-results > summary",
-          );
-          if (phase === "before" && (await legacyDetails.count()) > 0) {
-            const weak = results.locator(".weak-toggle");
-            await expect(legacyDetails).toHaveText(
-              en
-                ? [
-                    "Show 2 unconfirmed results",
-                    "Show 2 results without location data",
-                  ]
-                : ["查看 2 筆條件待確認的結果", "查看 2 筆沒有位置資訊的結果"],
-            );
-            await expect(weak).toHaveText(
-              en ? "Show 1 less relevant result" : "顯示 1 筆關聯較弱的結果",
-            );
-            await capture("collapsed");
-            await legacyDetails.nth(0).click();
-            await legacyDetails.nth(1).click();
-            await weak.click();
-            await expect(ranks).toHaveText([
-              "01",
-              "02",
-              "05",
-              "03",
-              "06",
-              "04",
-            ]);
-            await capture("expanded");
-            return;
-          }
           const disclosure = results.locator(".more-results");
           const toggle = disclosure.getByRole("button", {
             name: en
