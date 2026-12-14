@@ -512,12 +512,37 @@ _TOPIC_SWITCH = re.compile(
     r"^(?:不要[這这][個个]了\s*[,、。]\s*)?(?:改找|[換换]找|改查)\s*"
 )
 _SWITCH_CLAUSE_BREAK = re.compile(r"[,、;。!?]|\.(?![a-zA-Z0-9])")
+_WITHDRAW_SUBJECT = re.compile(
+    r"(?:(?:please\s+)?(?:drop|skip|forget(?: about)?|never mind)\s+"
+    r"(?P<english>.+)|(?:不要|別查|别查|不再查)\s*(?P<prefix>.+?)\s*了"
+    r"|(?P<suffix>.+?)\s*(?:先\s*)?(?:不用了?|不要了|算了|不[查看]了))",
+    re.I,
+)
+_EN_WITHDRAW_REPLACEMENT = (
+    r"(?:(?:and|then|instead|please)\s+)*"
+    r"(?:show(?: me)?|find|look for|search for|switch to)\s+"
+)
+_WITHDRAW_REPLACEMENT = re.compile(
+    r"^(?:[請请]\s*)?(?:(?:改|[換换])\s*)?"
+    r"(?:看看?|找|查[詢询]?|搜[尋寻索])\s*"
+    rf"|^{_EN_WITHDRAW_REPLACEMENT}",
+    re.I,
+)
+_WITHDRAW_SEPARATOR = re.compile(
+    rf"{_SWITCH_CLAUSE_BREAK.pattern}|\s+(?=and\s+{_EN_WITHDRAW_REPLACEMENT})",
+    re.I,
+)
 _RETAIN_CONDITIONS = re.compile(
     r"沿用|照[舊旧]|保留|維持|维持|不[變变]|原[樣样]"
     r"|(?:之前|先前|上次|前次|原[本先])[^,。;]{0,30}(?:一[樣样]|相同|一致)"
 )
 _SWITCH_CONDITION_SUFFIX = re.compile(r"\s*的?\s*(?:版本?|[資资]料(?:集)?)$")
 _SWITCH_REQUEST_END = re.compile(r"\s*(?:[嗎吗吧]|即可|就好)?[\s.!?。]*$")
+_KEEP_FILTERS = re.compile(
+    r"\b(?:keep\s+(?:the\s+)?(?:same\s+)?(?:filters|conditions)"
+    r"|(?:same|unchanged)\s+(?:filters|conditions))\b",
+    re.I,
+)
 _VERSION_ONLY = re.compile(
     rf"(?:(?:最新|[新舊旧]|較[新舊旧]|其他|別的|别的|另(?:一[個个]?)?"
     rf"|上(?:一[個个]?)?)?\s*版本?|第\s*{NUMBER_WORD}\s*版本?"
@@ -1177,8 +1202,78 @@ def condition_switch_target(query):
     return None
 
 
+@dataclass(frozen=True)
+class TopicWithdrawal:
+    target: str
+    retain_conditions: bool = False
+
+    def search_topic(self, proposed, previous):
+        """Use a planner topic only if it comes from the replacement clause."""
+        if (
+            proposed
+            and proposed.casefold() in self.target.casefold()
+            and proposed.casefold() not in previous.casefold()
+        ):
+            return proposed
+        return self.target
+
+
+def topic_withdrawal(query, topic):
+    """Read a withdrawal of the current subject and its replacement."""
+    if not topic:
+        return None
+    text = _normalized(query)
+    clause_end = _WITHDRAW_SEPARATOR.search(_without_quoted_text(text))
+    head = text[: clause_end.start()].strip() if clause_end else text.strip()
+    match = _WITHDRAW_SUBJECT.fullmatch(head)
+    if not match or not _withdraws_current_subject(match, topic):
+        return None
+    tail = text[clause_end.end() :].strip() if clause_end else ""
+    if not tail:
+        return None if text.endswith("?") else TopicWithdrawal("")
+    return _withdrawal_replacement(tail, topic)
+
+
+def _withdraws_current_subject(match, topic):
+    named = next(item for item in match.groups() if item is not None).strip()
+    if match["english"] and named.lower().startswith("the "):
+        named = named[4:]
+        topic = re.sub(r"^the\s+", "", topic, flags=re.I)
+    if _TITLE_OR_QUOTE.fullmatch(named):
+        named = named[1:-1]
+    return _topic_key(named) == _topic_key(topic)
+
+
+def _withdrawal_replacement(tail, topic):
+    if not (intro := _WITHDRAW_REPLACEMENT.match(tail)):
+        return None
+    target = tail[intro.end() :]
+    unquoted = _without_quoted_text(target)
+    trailing = ""
+    if clause_break := _SWITCH_CLAUSE_BREAK.search(unquoted):
+        trailing = unquoted[clause_break.end() :]
+        target = target[: clause_break.start()]
+    target = re.sub(r"\s+instead$", "", target.strip(), flags=re.I)
+    if (
+        _topic_key(target) == _topic_key(topic)
+        or _condition_target(target) is not None
+        or not searchable_clue(target)
+    ):
+        return TopicWithdrawal("")
+    retain = bool(
+        _RETAIN_CONDITIONS.search(trailing) or _KEEP_FILTERS.search(trailing)
+    )
+    return TopicWithdrawal(target, retain)
+
+
 def topic_switch_target(query, topic):
     """Return the explicit replacement topic apart from trailing conditions."""
+    if withdrawal := topic_withdrawal(query, topic):
+        return (
+            (withdrawal.target or None)
+            if not withdrawal.retain_conditions
+            else None
+        )
     match = _TOPIC_SWITCH.match(query)
     if not match:
         return None

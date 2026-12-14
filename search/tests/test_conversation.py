@@ -4151,6 +4151,121 @@ class ConversationHTTPTests(unittest.TestCase):
                     calls["conversation_plan"]["state"],
                 )
 
+    def test_withdrawn_subject_is_replaced_in_state_and_retrieval(self):
+        for query, previous, replacement, proposed, decision in (
+            (
+                "Skip ferry timetables; find hillside trail maps instead.",
+                "ferry timetables",
+                "hillside trail maps",
+                None,
+                {"operation": "keep", "source": "previous", "text": "topic"},
+            ),
+            (
+                "河口淤積先不用，請查步道事故",
+                "河口淤積",
+                "步道事故",
+                "河口淤積 步道事故",
+                {"operation": "set", "source": "turn", "text": "河口淤積"},
+            ),
+            (
+                "別查橋梁檢測了。換看林道封閉圖",
+                "橋梁檢測",
+                "林道封閉圖",
+                "橋梁檢測",
+                None,
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "refine",
+                    "topic": proposed,
+                }
+                if decision:
+                    self.backend.plan["decisions"] = {"subject": decision}
+                prior = SearchState(
+                    topic=previous,
+                    formats=format_state(["JSON"]),
+                    time={"start": "2021", "end": "2021"},
+                )
+                reply = self.send(
+                    query=query,
+                    state=prior.model_dump(),
+                    previous_dataset_ids=IDS[:1],
+                ).json()
+                self.assertEqual("ok", reply["status"], reply)
+                self.assertEqual(
+                    SearchState(topic=replacement).model_dump(), reply["state"]
+                )
+                self.assertEqual("new_search", reply["plan"]["action"])
+                self.assertEqual(replacement, reply["retrieval_text"]["query"])
+                calls = {op: payload for op, payload, _ in self.backend.calls}
+                self.assertIn("conversation_plan", calls)
+                self.assertEqual(replacement, calls["retrieve"]["query"])
+
+    def test_withdrawal_with_explicit_retention_replaces_only_the_subject(
+        self,
+    ):
+        conditions = {
+            "time": {"start": "2021", "end": "2021"},
+            "formats": format_state(["JSON"]),
+        }
+        for query, previous, topic in (
+            (
+                "Skip ferry timetables and find trail maps, same filters.",
+                "ferry timetables",
+                "trail maps",
+            ),
+            (
+                "遠足步道不用了，換看自行車事故，條件照舊",
+                "遠足步道",
+                "自行車事故",
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {**PLAN, "topic": topic}
+                self.assert_retrieved_conditions(
+                    query,
+                    {"topic": previous, **conditions},
+                    topic,
+                    **conditions,
+                )
+
+    def test_withdrawal_alone_asks_for_a_new_subject_without_searching(self):
+        self.backend.plan = {**PLAN, "action": "refine", "topic": None}
+        for query, previous, scope in (
+            ("Forget the flood maps.", "flood maps", "out_of_scope"),
+            ("圖書館借閱統計先不用了。", "圖書館借閱統計", "search"),
+        ):
+            with self.subTest(query=query):
+                self.backend.scope = {"decision": scope}
+                self.backend.calls.clear()
+                state = SearchState(topic=previous).model_dump()
+                reply = self.send(query=query, state=state).json()
+                self.assertEqual("clarification_required", reply["status"])
+                self.assertEqual("missing_topic", reply["reason"])
+                self.assertEqual(state, reply["state"])
+                self.assertIsNone(reply["search"])
+                self.assertNotIn(
+                    "retrieve", [op for op, _, _ in self.backend.calls]
+                )
+
+    def test_mentioning_the_current_subject_does_not_withdraw_it(self):
+        self.backend.plan = {**PLAN, "action": "refine", "topic": None}
+        for query, topic in (
+            (
+                "Keep the ferry timetables, show me the downloadable files.",
+                "ferry timetables",
+            ),
+            ("河口淤積還要看，也想看看這個主題的檔案。", "河口淤積"),
+        ):
+            with self.subTest(query=query):
+                conditions = {"formats": format_state(["CSV"])}
+                self.assert_retrieved_conditions(
+                    query, {"topic": topic, **conditions}, topic, **conditions
+                )
+
     def test_topic_switch_respects_explicit_condition_retention(self):
         conditions = {
             "time": {"start": "2022", "end": "2022"},

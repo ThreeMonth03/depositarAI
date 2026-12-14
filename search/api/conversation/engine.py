@@ -810,8 +810,10 @@ async def _planner_file_browse(request, output, settings, found):
     return None
 
 
-def _closed_filter_scope(raw, request):
+def _closed_search_scope(raw, request):
     if not request.query and places.distance_evidence(raw.query):
+        return True
+    if (withdrawal := _topic_withdrawal(raw)) and not withdrawal.target:
         return True
     query = date_edit_text(request.query)
     return (
@@ -853,7 +855,7 @@ async def _scope_response(
         if decision == "out_of_scope":
             if (
                 raw.scope_override
-                or _closed_filter_scope(raw, request)
+                or _closed_search_scope(raw, request)
                 or (initial_turn and cues.catalog_use_subject(raw.query))
                 or (
                     raw.state.topic
@@ -955,6 +957,12 @@ def _switches_topic(request):
         and closed_range_edit(request.query, None) is None
         and cues.switches_topic(request.query, request.state.topic or "")
     )
+
+
+def _topic_withdrawal(request):
+    if not isinstance(request, ChoiceTurn):
+        return cues.topic_withdrawal(request.query, request.state.topic)
+    return None
 
 
 def _planner_context(request, calendar):
@@ -1571,7 +1579,13 @@ def _ungrounded_time(interval, request):
 def _complete_plan_topic(request, plan, found):
     # A refinement may keep the committed topic. Pending answers also have
     # their own context, so the latest words alone cannot expand their topic.
-    if plan.topic is None or request.pending or found.places or found.language:
+    if (
+        plan.topic is None
+        or request.pending
+        or found.places
+        or found.language
+        or _topic_withdrawal(request)
+    ):
         return plan
     topic = cues.complete_topic(request.query, plan.topic)
     entities = cues.comparison_entities(request.query)
@@ -1949,6 +1963,7 @@ def _resumable(request):
     pending = request.pending
     if pending and (
         _switches_topic(request)
+        or _topic_withdrawal(request)
         or unresolved_reference(pending)
         or cues.read(pending).result_contents
     ):
@@ -2002,7 +2017,7 @@ def _stated_replacement(request, calendar):
 
 def _explicit_refinement(request, calendar):
     """Use closed edit wording once a search topic has been committed."""
-    if not request.state.has_search:
+    if not request.state.has_search or _topic_withdrawal(request):
         return None
     day = _explicit_day(request)
     bounds = (
@@ -2880,6 +2895,7 @@ async def _override_rejected_search(
         and isinstance(plan, TurnResponse)
         and plan.status == "rejected"
         and plan.reason == "off_topic"
+        and not _topic_withdrawal(request)
     ):
         return None
     if request.state.topic:
@@ -3174,6 +3190,7 @@ def _partial_condition_fallback(output, request, scope_search):
         or output.get("error")
         or output.get("action") != "clarify"
         or output.get("reason") != "unsupported_condition"
+        or _topic_withdrawal(request)
     ):
         return None
     PlannerTurnPlan.model_validate(output)
@@ -3249,7 +3266,11 @@ def _historical_plan(plan, request):
 
 
 def _preserve_search_subject(request, plan):
-    if isinstance(request, ChoiceTurn) or request.pending:
+    if (
+        isinstance(request, ChoiceTurn)
+        or request.pending
+        or _topic_withdrawal(request)
+    ):
         return plan
     query, previous = request.query, request.state.topic
     topic = plan.topic
@@ -3344,11 +3365,30 @@ def _prepare_decided_plan(
         legacy = _keep_nearby_refinement(plan, request, raw)
         plan = _keep_decided_operands(plan, legacy)
     plan = _apply_grounded_subject_and_place(plan, planning_request)
+    if withdrawal := _topic_withdrawal(request):
+        plan = _apply_topic_withdrawal(plan, request, withdrawal)
     if request.state.browse:
         plan = _browse_followup(plan, request)
     if not (plan.decisions and plan.decisions.time):
         plan = _checked_model_clear(plan, original, waived)
     return plan
+
+
+def _apply_topic_withdrawal(plan, request, withdrawal):
+    topic = withdrawal.search_topic(plan.topic, request.state.topic)
+    # The positive clause supplies the replacement even if the planner kept
+    # the previous subject. A retention clause still uses the committed base.
+    patch = {
+        "action": "refine" if withdrawal.retain_conditions else "new_search",
+        "topic_zh": None,
+    }
+    if plan.decisions and plan.decisions.subject:
+        patch["decisions"] = plan.decisions.model_copy(
+            update={"subject": None}
+        )
+    if topic != plan.topic:
+        plan = replace_plan_topic(plan, topic)
+    return plan.model_copy(update=patch)
 
 
 def _browse_followup(plan, request):
@@ -3389,6 +3429,12 @@ def _lunar_fallback(calendar, notices, query):
 
 
 def _before_planning(request, calendar, waived, response):
+    if withdrawal := _topic_withdrawal(request):
+        return (
+            None
+            if withdrawal.target
+            else _withdrawal_question(request, response)
+        )
     if not waived and (edit := _mixed_coverage_edit(request, calendar)):
         return edit
     if (not request.state.topic or request.state.browse) and _filter_only(
@@ -3423,6 +3469,17 @@ def _before_planning(request, calendar, waived, response):
             reason="unsupported_condition",
         )
     return None
+
+
+def _withdrawal_question(request, response):
+    # A clarification leaves the last committed search available as history.
+    return response(
+        "clarification_required",
+        "What would you like to search for next?"
+        if needs_translation(request.query)
+        else "接下來想找哪一類資料集？",
+        reason="missing_topic",
+    )
 
 
 async def _plan(
@@ -3724,6 +3781,13 @@ def _recover_condition_question(result, request, response):
         and not request.state.has_search
     ):
         return result
+    if (withdrawal := _topic_withdrawal(request)) and withdrawal.target:
+        calendar = _calendar_for_search(request.query)
+        plan = _literal_clue_plan(request, calendar, withdrawal.target)
+        return PreparedTurn(
+            plan=_apply_topic_withdrawal(plan, request, withdrawal),
+            notices=_search_first_notice(request, calendar, result.reason),
+        )
     if request.state.topic and cues.asks_file_contents(request.query):
         return _search_instead(
             request,
@@ -4281,7 +4345,7 @@ class ConversationEngine:
         )
 
     async def _plan_shown_record(self, request, call, response):
-        if not request.previous_dataset_ids:
+        if not request.previous_dataset_ids or _topic_withdrawal(request):
             return None
         calendar = _calendar_for_search(request.query)
         if (
@@ -4476,7 +4540,9 @@ class ConversationEngine:
         translate,
         preplanned,
     ) -> PreparedTurn | TurnResponse:
-        closed = _closed_question(request)
+        closed = (
+            None if _topic_withdrawal(request) else _closed_question(request)
+        )
         if closed and not isinstance(request, ChoiceTurn):
             scoped, _ = await _scope_response(request, request, call, response)
             if scoped:
