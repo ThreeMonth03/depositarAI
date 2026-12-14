@@ -158,7 +158,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         ).toBeVisible();
         await capture("result-details");
         await latest(page)
-          .getByRole("button", { name: "Show 3 less relevant results" })
+          .getByRole("button", { name: "Show 3 more possible matches" })
           .click();
         await expect(latest(page).locator(".result-card:visible")).toHaveCount(
           5,
@@ -582,7 +582,10 @@ for (const [device, viewport] of Object.entries(viewports)) {
           }),
         ).toBeVisible();
         await latest(page)
-          .getByText(/Show 1 unconfirmed result/)
+          .getByRole("button", {
+            name: "Show 3 more possible matches",
+            exact: true,
+          })
           .click();
         await capture("applied-language");
         await expect(

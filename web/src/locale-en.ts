@@ -32,7 +32,6 @@ const en: Messages = {
   matchedResources: "Matching resources",
   resourceExcerpts: "File previews",
   datasetInfo: "Dataset information",
-  weakResults: "Less relevant results",
   aboutResults: "About these results",
   generalOrdering: "These results use the default search order.",
   newFiltersPending: "New filters haven’t been applied.",
@@ -79,8 +78,11 @@ const en: Messages = {
     `${open ? "Show less" : "Show full description"}: ${title}`,
   filenameYears: (value: string) => `Years in file names: ${value}`,
   inferredLanguage: (label: string) => `Inferred language: ${label}`,
-  weakToggle: (count: number, open: boolean) =>
-    `${open ? "Hide" : "Show"} ${count} less relevant ${count === 1 ? "result" : "results"}`,
+  showPossibleMatches: (count: number) =>
+    `Show ${count} more possible ${count === 1 ? "match" : "matches"}`,
+  conditionsNotConfirmed: "Conditions not confirmed",
+  noLocationInformation: "No location information",
+  weakerReason: "These datasets are a looser match for your search.",
   exportUnavailable: "These results aren’t available for download.",
   exportTooLarge: "These results are too large to download.",
   exportFailed: "The download failed. Try again in a moment.",
@@ -91,10 +93,6 @@ const en: Messages = {
   resultDuration: (seconds: number) => `${seconds.toFixed(1)} sec`,
   mapResultCounts: (box: boolean, visible: number, unknown: number) =>
     `${visible} in the ${box ? "drawn area" : "selected city or county"} · ${unknown} with unknown locations`,
-  showUnconfirmed: (count: number) =>
-    `Show ${count} unconfirmed ${count === 1 ? "result" : "results"}`,
-  showUnknownLocation: (count: number) =>
-    `Show ${count} ${count === 1 ? "result" : "results"} without location data`,
   showMoreResults: "Show more results",
   degradedConditions: "General search with no filters applied",
   noConfirmedConditions: "No results could be confirmed against the filters",
