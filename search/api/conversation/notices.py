@@ -4,6 +4,7 @@ import re
 
 from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.contract import checked_query
+from search.planning.predicates import date_bounds
 
 from . import cues, places
 from .calendar import (
@@ -110,10 +111,12 @@ def for_turn(
     area_omission,
     *,
     plan,
+    committed_notices,
     distance_omitted,
 ):
     """Report the omissions from the decisions that ran."""
     decisions = plan.decisions if plan else None
+    range_notices = _range_notices(calendar, state.time)
     if decisions:
         notices = _decision_notices(
             plan,
@@ -122,8 +125,20 @@ def for_turn(
             area_omission,
             lunar_fallback=bool(calendar and calendar.lunar_fallback_query),
         )
+        if decisions.time and decisions.format and decisions.place:
+            date_notices = cue_notices if calendar and calendar.reason else ()
+            return list(
+                dict.fromkeys(
+                    (
+                        *date_notices,
+                        *committed_notices,
+                        *notices,
+                        *range_notices,
+                    )
+                )
+            )
         cue_notices = (*cue_notices, *notices)
-    notices = list(cue_notices)
+    notices = [*cue_notices, *committed_notices]
     query = places.without_distance(request.query)
     if not (decisions and decisions.place):
         _legacy_place_notices(notices, state, area_omission, distance_omitted)
@@ -131,6 +146,7 @@ def for_turn(
         notices.extend(_legacy_time_notices(state, calendar))
     if calendar is None:
         return notices
+    notices.extend(range_notices)
     query = calendar.condition_text or query
     notices = list(dict.fromkeys(notices))
     if not (decisions and decisions.format):
@@ -155,7 +171,25 @@ def _legacy_place_notices(notices, state, omission, distance_omitted):
 def _legacy_time_notices(state, calendar):
     if state.unapplied_time or (calendar and calendar.lunar_fallback_query):
         return [MESSAGES["lunar_time_unapplied"]]
-    return calendar.notices if calendar else ()
+    return calendar.notices if calendar and not calendar.assumed_range else ()
+
+
+def _range_notices(calendar, interval):
+    if (
+        not calendar
+        or not calendar.assumed_range
+        or not interval
+        or not interval.start
+        or not interval.end
+    ):
+        return ()
+    first, last = calendar.assumed_range
+    if (
+        date_bounds(first)[0] == date_bounds(interval.start)[0]
+        and date_bounds(last)[1] == date_bounds(interval.end)[1]
+    ):
+        return calendar.notices
+    return ()
 
 
 def _decision_notices(plan, state, request, area_omission, *, lunar_fallback):

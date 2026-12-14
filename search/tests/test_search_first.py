@@ -50,7 +50,7 @@ class SearchFirstHTTPTests(unittest.TestCase):
                 base = {k: v for k, v in PLAN.items() if k != "formats"}
                 self.backend.plan = {**base, "topic": "pdf", **fields}
                 self.backend.calls.clear()
-                first = self.search("pdf", top_k=3)
+                first = self.search("PDF documents", top_k=3)
                 self.assertTrue(first["state"]["browse"])
                 self.assertEqual("", first["state"]["topic"])
                 self.assertEqual([], first["notices"])
@@ -69,20 +69,40 @@ class SearchFirstHTTPTests(unittest.TestCase):
                     ["scope"], [op for op, _, _ in self.backend.calls]
                 )
 
-                self.backend.plan = {**PLAN, "topic": "河川水質"}
-                second = self.search("河川水質", state=first["state"])
-                self.assertEqual("河川水質", second["state"]["topic"])
+                self.backend.plan = {**PLAN, "topic": "河床沖刷"}
+                second = self.search("河床沖刷", state=first["state"])
+                self.assertEqual("河床沖刷", second["state"]["topic"])
                 self.assertEqual(
                     first["state"]["formats"], second["state"]["formats"]
                 )
 
+    def test_search_wrapper_does_not_make_a_format_request_incomplete(self):
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "missing_topic",
+        }
+        result = self.search("Please list the PDF documents.", top_k=3)
+        self.assertTrue(result["state"]["browse"])
+        self.assertEqual([], result["notices"])
+        self.assertEqual(
+            ["PDF"],
+            result["search"]["applied_conditions"]["formats"]["include"],
+        )
+        self.assertEqual(
+            [IDS[3], IDS[1], IDS[0]],
+            [card["dataset_id"] for card in result["search"]["cards"]],
+        )
+
     def test_topic_only_search_has_no_conditions(self):
         for plan in (
-            {**PLAN, "topic": "河川水質"},
+            {**PLAN, "topic": "河口淤積"},
             {
                 **PLAN,
-                "topic": "河川水質",
+                "topic": "河口淤積",
                 "formats": include("CSV"),
+                "extensions": include("pdf"),
                 "time_op": "set",
                 "time": {"start": "1990", "end": "2000"},
             },
@@ -92,11 +112,12 @@ class SearchFirstHTTPTests(unittest.TestCase):
                 "topic": None,
                 "reason": "missing_topic",
             },
+            {"error": "planner_invalid_extensions"},
         ):
             with self.subTest(plan=plan):
                 self.backend.plan = plan
-                value = self.search("河川水質")
-                self.assertEqual("河川水質", value["state"]["topic"])
+                value = self.search("河口淤積")
+                self.assertEqual("河口淤積", value["state"]["topic"])
                 self.assertIsNone(value["search"]["applied_conditions"])
                 self.assertEqual([], value["notices"])
 
@@ -211,19 +232,19 @@ class SearchFirstHTTPTests(unittest.TestCase):
         self.backend.plan = {**PLAN, "topic": "coverage", "formats": "clear"}
         cases = (
             (
-                "Use November 2023 to 2016 instead",
+                "Set the date range to October 2023 through 2016",
                 "2016-01-01",
-                "2023-11-30",
+                "2023-10-31",
                 [],
-                "已改為 2016 年～2023 年 11 月。",
+                "已改為 2016 年～2023 年 10 月。",
             ),
             (
-                "Change the coverage from December 2024 through 2019 "
+                "Change the coverage from September 2024 through 2019 "
                 "instead and exclude ZIP",
                 "2019-01-01",
-                "2024-12-31",
+                "2024-09-30",
                 ["ZIP"],
-                "已改為 2019 年～2024 年 12 月。",
+                "已改為 2019 年～2024 年 9 月。",
             ),
         )
         for query, start, end, excluded, notice in cases:
@@ -236,6 +257,38 @@ class SearchFirstHTTPTests(unittest.TestCase):
                 self.assertEqual(start, applied["time"]["start"])
                 self.assertEqual(end, applied["time"]["end"])
                 self.assertEqual([notice], value["notices"])
+
+    def test_reversed_exclusion_is_not_an_inclusive_filter(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "海岸沖蝕",
+            "formats": include("CSV"),
+        }
+        for clause in ("omit the period", "excluding the years from"):
+            with self.subTest(clause=clause):
+                value = self.search(
+                    f"Find 海岸沖蝕, CSV only, {clause} "
+                    "October 2024 through 2018"
+                )
+                applied = value["search"]["applied_conditions"]
+                self.assertEqual(["CSV"], applied["formats"]["include"])
+                self.assertIsNone(applied["time"])
+                self.assertIsNone(value["state"]["time"])
+                self.assertIn(
+                    "未套用的條件：排除 2018 年～2024 年 10 月。",
+                    value["notices"],
+                )
+                self.assertNotIn("已改為", "".join(value["notices"]))
+
+    def test_conflicting_browse_intervals_report_omission_without_a_swap(self):
+        value = self.search("2024年到2018年、2022年、CSV")
+        applied = value["search"]["applied_conditions"]
+        self.assertEqual(["CSV"], applied["formats"]["include"])
+        self.assertIsNone(applied["time"])
+        self.assertIsNone(value["state"]["time"])
+        self.assertEqual(
+            ["未套用的條件：2024年到2018年、2022年。"], value["notices"]
+        )
 
     def test_ambiguous_place_stays_in_retrieval_text(self):
         self.backend.plan = {**PLAN, "topic": "道路"}
@@ -250,6 +303,35 @@ class SearchFirstHTTPTests(unittest.TestCase):
         self.assertIsNone(value["search"]["applied_conditions"])
         self.assertEqual(
             ["中正區有臺北市和基隆市兩處，可在地區選單指定"], value["notices"]
+        )
+
+    def test_shared_district_lists_actual_alternatives_and_keeps_filters(self):
+        self.backend.plan = {**PLAN, "topic": "公開檔案"}
+        for query, formats in (("東區", None), ("CSV、東區", ["CSV"])):
+            with self.subTest(query=query):
+                value = self.search(query)
+                self.assertEqual("東區", value["retrieval_text"]["query"])
+                self.assertIsNone(value["state"].get("place"))
+                applied = value["search"]["applied_conditions"]
+                self.assertEqual(
+                    formats, applied["formats"]["include"] if applied else None
+                )
+                (notice,) = value["notices"]
+                self.assertIn("可在地區選單指定", notice)
+                self.assertIn("4 處", notice)
+                for city in ("臺南市", "臺中市", "新竹市", "嘉義市"):
+                    self.assertEqual(1, notice.count(city))
+
+    def test_ambiguous_alias_reports_its_distinct_district_names(self):
+        value = self.search("北區")
+        self.assertEqual("北區", value["retrieval_text"]["query"])
+        self.assertIsNone(value["search"]["applied_conditions"])
+        self.assertEqual(
+            [
+                "北區可指新竹市北區、臺中市北區、臺南市後壁區、臺南市北區，"
+                "可在地區選單指定。"
+            ],
+            value["notices"],
         )
 
     def test_invented_distance_does_not_get_an_omission_notice(self):

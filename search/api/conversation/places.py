@@ -315,9 +315,12 @@ def _near_place(text):
     return None
 
 
+def _administrative_text(text):
+    return _EN_SEARCH_PREFIX.sub("", _place_prefix(text))
+
+
 def _administrative_prefix(text):
-    name = _place_prefix(text)
-    name = _EN_SEARCH_PREFIX.sub("", name)
+    name = _administrative_text(text)
     if match := cues._ENGLISH_PLACE.match(name):
         word = match[0]
         codes = _english_admin(word)
@@ -391,7 +394,8 @@ def ambiguous_area_operand(text):
 
 
 def ambiguous_keyword(query, choices=()):
-    codes = choices or _administrative_prefix(query)[0]
+    prefixed, tail = _administrative_prefix(query)
+    codes = tuple(dict.fromkeys(choices or prefixed))
     if len(codes) < 2:
         return "", PlaceNotice("未套用的條件：附近地區。")
     labels = [spatial.area_name(code) for code in codes]
@@ -403,15 +407,22 @@ def ambiguous_keyword(query, choices=()):
                 spatial.area_name(code)
                 for code in sorted({code[:5] for code in codes}, reverse=True)
             ]
-            return name, PlaceNotice(
-                f"{name}有{'和'.join(labels)}兩處，可在地區選單指定"
+            choices = (
+                "和".join(labels) if len(labels) == 2 else "、".join(labels)
             )
-    name = os.path.commonprefix(labels)
-    if name:
-        return name, PlaceNotice(
-            f"{name}可指{'或'.join(labels)}，可在地區選單指定。"
-        )
-    return "", PlaceNotice("未套用的條件：地區篩選。")
+            count = "兩" if len(labels) == 2 else f" {len(labels)} "
+            return name, PlaceNotice(
+                f"{name}有{choices}{count}處，可在地區選單指定"
+            )
+    if set(codes).issubset(prefixed):
+        name = _administrative_text(query).removesuffix(tail).strip()
+        options = "、".join(dict.fromkeys(labels))
+    else:
+        name = os.path.commonprefix(labels)
+        options = "或".join(dict.fromkeys(labels))
+    return name, PlaceNotice(
+        f"{name or '地區'}可指{options}，可在地區選單指定。"
+    )
 
 
 def with_keyword(state, keyword):
@@ -715,12 +726,22 @@ def _literal_place_result(request, state, area, omitted, choices):
         return _place_result(state, None, None), PlaceNotice(
             "半徑超出範圍，未套用距離條件。"
         )
-    keyword, notice = ambiguous_keyword(request.query, choices)
+    keyword, notice = _ambiguous_turn_keyword(request.query, choices, area)
     if choices or (keyword and not area):
         return with_keyword(_place_result(state, None, None), keyword), notice
     if area or omitted or cues.place_replacement(request.query):
         state = _place_result(state, area, None)
     return state, omitted
+
+
+def _ambiguous_turn_keyword(query, choices, area):
+    keyword, notice = ambiguous_keyword(query, choices)
+    if keyword or area:
+        return keyword, notice
+    for part in re.split(r"[,，、;；]", query):
+        if ambiguous_area_operand(clause := part.strip()):
+            return ambiguous_keyword(clause)
+    return keyword, notice
 
 
 def _prior_anchor(state):

@@ -230,6 +230,14 @@ def stated_extension(value, text):
     )
 
 
+def names_extension(text):
+    """Recognize a literal suffix or a labelled extension list."""
+    text = unicodedata.normalize("NFKC", text).casefold()
+    return bool(
+        _STANDALONE_SUFFIX.search(text) or _EXTENSION_LIST.search(text)
+    )
+
+
 def ungrounded_extensions(plan, state, texts):
     """Check changed extension conditions against the user's wording."""
     return _ungrounded_file_groups(
@@ -1190,7 +1198,7 @@ def names_recoverable_file_format(query):
 
 _FILE_DESCRIPTION = re.compile(
     r"\b(?:an?|the|and|with|need|want|preferably|editable|files?|formats?|"
-    r"versions?|only|if available|for download)\b|可[編编][輯辑]|"
+    r"versions?|documents?|only|if available|for download)\b|可[編编][輯辑]|"
     r"[檔档]案?|格式|版本?|的|有就[給给]我|有[嗎吗]?|[嗎吗]|只要|"
     r"都可以|可下[載载]",
     re.I,
@@ -1205,6 +1213,13 @@ _FORMAT_PHRASE = re.compile(
 )
 
 
+_FILE_SEARCH_WRAPPER = re.compile(
+    r"^(?:please\s+)?(?:show(?:\s+me)?|list|find|search for|look for)\s+"
+    r"|^(?:請|请)?(?:幫我|帮我)?(?:列出|找|查找|搜尋|搜索)\s*",
+    re.I,
+)
+
+
 def without_format_phrase_words(text):
     """Remove generic words attached to format operands outside titles."""
     return _FORMAT_PHRASE.sub(lambda match: match["format"] or match[0], text)
@@ -1214,7 +1229,7 @@ def only_file_format(query):
     """Recognize a file operand without a separate search subject."""
     return bool(
         _required_format_replacement(query)
-        or not without_file_description(query)
+        or not without_file_description(_FILE_SEARCH_WRAPPER.sub("", query))
     )
 
 

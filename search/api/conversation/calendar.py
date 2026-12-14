@@ -450,6 +450,15 @@ def without_quantities(query):
 
 
 @dataclass(frozen=True)
+class RangeCorrection:
+    query: str
+    bounds: tuple[str, str]
+    before: str
+    after: str
+    coverage_only: bool
+
+
+@dataclass(frozen=True)
 class CalendarText:
     query: str
     reason: str = ""
@@ -464,6 +473,8 @@ class CalendarText:
     edit_range: tuple[str, str] | None = None
     assumed_range: tuple[str, str] | None = None
     condition_text: str | None = None
+    range_correction: RangeCorrection | None = None
+    excluded_range: tuple[str, str] | None = None
 
 
 class InvalidEraDate(ValueError):
@@ -1299,15 +1310,8 @@ def literal_interval(text):
     return (start, end) if start and end else None
 
 
-@dataclass(frozen=True)
-class RangeCorrection:
-    query: str
-    bounds: tuple[str, str]
-    coverage_only: bool
-
-
 def ordered_range(query: str) -> RangeCorrection | None:
-    """Return the correction offered for a reversed range, or None.
+    """Return the corrected query and offered bounds, or None.
 
     Only text that calendar_text asks about is rewritten, never a lunar
     date. Endpoints become Gregorian dates, so a confirmed ROC range needs
@@ -1327,7 +1331,27 @@ def ordered_range(query: str) -> RangeCorrection | None:
     return RangeCorrection(
         revised,
         (start, end),
+        query[:low],
+        query[high:],
         coverage_only=_period_edit_text(query) == query[low:high],
+    )
+
+
+_RANGE_EXCLUSION_PREFIX = re.compile(
+    r"\b(?:exclud(?:e|ing)|except(?: for)?|omit|skip|without|leave out|"
+    r"(?:do not|don't) include|not(?: in| from)?)\s+"
+    r"(?:(?:the\s+)?(?:(?:coverage|time|date)\s+)?"
+    r"(?:years?|months?|dates?|period|range)\s+)?(?:from\s+)?$"
+    r"|(?:排除|剔除|不要|不含|不包括|不包含)\s*(?:從|从)?\s*$",
+    re.IGNORECASE,
+)
+_RANGE_EXCLUSION_SUFFIX = re.compile(r"^\s*(?:以外|之外|皆?不(?:要|含))")
+
+
+def _excluded_range(before, after):
+    return bool(
+        _RANGE_EXCLUSION_PREFIX.search(before)
+        or _RANGE_EXCLUSION_SUFFIX.match(after)
     )
 
 
@@ -1472,13 +1496,7 @@ def english_month_text(query):
             high = _english_month_value(match["last"], last)
             edits.append((*match.span(), f"{low} 到 {high}"))
             ranges.append((low, high))
-    if not _OPEN_ENGLISH_MONTH.search(unquoted):
-        for match in _ENGLISH_MIXED_RANGE.finditer(unquoted):
-            first, last = match.groups()
-            if len(first.split()) == len(last.split()):
-                continue
-            low, high = map(_english_mixed_endpoint, (first, last))
-            edits.append((*match.span(), f"{low} 到 {high}"))
+    edits.extend(_english_mixed_edits(unquoted))
     for match in _ENGLISH_MONTH_DATE.finditer(unquoted):
         if not any(start <= match.start() < end for start, end, _ in edits):
             edits.append(
@@ -1493,6 +1511,20 @@ def english_month_text(query):
     ):
         return query, ranges[0]
     return query, None
+
+
+def _english_mixed_edits(text):
+    open_period = _OPEN_ENGLISH_MONTH.search(text)
+    for match in _ENGLISH_MIXED_RANGE.finditer(text):
+        first, last = match.groups()
+        if len(first.split()) == len(last.split()):
+            continue
+        low, high = map(_english_mixed_endpoint, (first, last))
+        if not open_period or (
+            low[:4] > high[:4]
+            and _excluded_range(text[: match.start()], text[match.end() :])
+        ):
+            yield (*match.span(), f"{low} 到 {high}")
 
 
 _PERIOD_EDIT_NAME = r"(?:coverage|(?:date\s+|time\s+)?range|period)"
@@ -1690,12 +1722,14 @@ def search_calendar(query, coverage_years):
     if calendar.reason == "reversed_time" and (
         ordered := ordered_range(query)
     ):
-        revised, bounds = ordered.query, ordered.bounds
+        if _excluded_range(ordered.before, ordered.after):
+            return replace(calendar, excluded_range=ordered.bounds)
         return replace(
-            calendar_text(revised),
-            condition_text=revised,
-            assumed_range=bounds,
-            notices=(f"已改為 {range_text(*bounds)}。",),
+            calendar_text(ordered.query),
+            condition_text=ordered.query,
+            assumed_range=ordered.bounds,
+            range_correction=ordered,
+            notices=(f"已改為 {range_text(*ordered.bounds)}。",),
         )
     if calendar.reason == "ambiguous_era":
         inferred = calendar_text(query, coverage_years=coverage_years)

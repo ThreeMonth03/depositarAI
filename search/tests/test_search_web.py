@@ -871,6 +871,81 @@ class WebHTTPTests(unittest.TestCase):
         self.assertIsNone(self.store.get(self.token).pending)
         self.assertEqual(["scope"], [op for op, _, _ in backend.calls])
 
+    def test_browse_followup_retrieves_the_literal_topic_and_keeps_pdf(self):
+        backend = self.use_conversation_engine()
+        self.enterContext(
+            patch(
+                "search.api.conversation.periods.sealed_bundle",
+                return_value=browse_bundle(),
+            )
+        )
+        first = self.reference_turn("PDF only", 0)
+        self.assertTrue(first.state.browse)
+        backend.plan = {**PLAN, "action": "refine", "topic": None}
+        backend.calls.clear()
+        second = self.reference_turn("河口沙脊位移", 1)
+        self.assertFalse(second.state.browse)
+        self.assertEqual("河口沙脊位移", second.state.topic)
+        self.assertEqual(first.state.formats, second.state.formats)
+        self.assertEqual([], second.notices)
+        self.assertIsNone(self.store.get(self.token).pending)
+        (payload,) = [p for op, p, _ in backend.calls if op == "retrieve"]
+        self.assertEqual("河口沙脊位移", payload["query"])
+        self.assertEqual(formats(["PDF"]), payload["conditions"]["formats"])
+
+    def test_shown_results_coverage_edit_recovers_scope_and_keeps_safety(self):
+        backend = self.use_conversation_engine()
+        query = "Set the coverage to October 2024 through 2017 instead"
+        for verdict in ("search", "out_of_scope", "unsafe"):
+            with self.subTest(verdict=verdict):
+                backend.scope = {"decision": "search"}
+                original = self.start_reference_session(backend, "CSV")
+                backend.calls.clear()
+                backend.scope = {"decision": verdict}
+                if verdict == "unsafe":
+                    result = self.reference_turn(query, 1, "rejected")
+                    self.assertEqual("unsafe", result.reason)
+                    self.assertEqual(original, result.state)
+                    self.assertEqual(
+                        ["scope"], [op for op, *_ in backend.calls]
+                    )
+                else:
+                    self.assert_shown_coverage_edit(
+                        backend, query, original, []
+                    )
+
+    def test_shown_results_coverage_edit_applies_trailing_file_exclusion(self):
+        backend = self.use_conversation_engine()
+        original = self.start_reference_session(backend, "CSV")
+        backend.plan = {**PLAN, "topic": "山坡地崩塌", "formats": "clear"}
+        backend.calls.clear()
+        self.assert_shown_coverage_edit(
+            backend,
+            "For these results, set October 2024 through 2017 and exclude PDF",
+            original,
+            ["PDF"],
+        )
+
+    def assert_shown_coverage_edit(self, backend, query, original, excluded):
+        result = self.reference_turn(query, 1)
+        self.assertTrue(self.upstream.calls[-1]["previous_dataset_ids"])
+        self.assertEqual(original.topic, result.state.topic)
+        expected_files = formats(["CSV"], exclude=["ZIP", *excluded])
+        self.assertEqual(expected_files, result.state.formats.model_dump())
+        applied = result.search.applied_conditions
+        self.assertEqual(expected_files, applied.formats.model_dump())
+        bounds = {"start": "2017-01-01", "end": "2024-10-31"}
+        self.assertEqual(
+            {"start": "2017", "end": "2024-10"}, result.state.time.model_dump()
+        )
+        self.assertEqual(bounds, applied.time.model_dump(include=set(bounds)))
+        self.assertEqual(["已改為 2017 年～2024 年 10 月。"], result.notices)
+        self.assertIsNone(self.store.get(self.token).pending)
+        (payload,) = [p for op, p, _ in backend.calls if op == "retrieve"]
+        self.assertEqual(original.topic, payload["query"])
+        self.assertEqual(bounds, payload["conditions"]["time"])
+        self.assertEqual(expected_files, payload["conditions"]["formats"])
+
     def test_search_anyway_reuses_only_the_refused_query(self):
         backend = self.use_conversation_engine()
         backend.scope = {"decision": "out_of_scope"}
@@ -1711,23 +1786,14 @@ class WebHTTPTests(unittest.TestCase):
             with self.subTest(query=query):
                 backend.scope = {"decision": "search"}
                 previous = self.start_reference_session(backend, "CSV")
-                self.reference_turn("最近", 1, "clarification_required")
                 session = self.store.get(self.token)
-                self.assertEqual("最近", session.pending)
+                session.pending = "最近"
                 self.assertTrue(session.previous_dataset_ids)
 
                 backend.scope = {"decision": "out_of_scope"}
                 backend.calls.clear()
-                question = self.reference_turn(
-                    query, 2, "clarification_required"
-                )
-                self.assertEqual("reversed_time", question.reason)
-                self.assertIn("2018 年～2024 年 9 月", question.message)
-                self.assertEqual(previous, question.state)
-                self.assertEqual(checked_query(query), session.pending)
-                self.assertEqual([], backend.calls)
-
-                reply = self.reference_turn("是", 3)
+                reply = self.reference_turn(query, 1)
+                self.assertIn("已改為 2018 年～2024 年 9 月。", reply.notices)
                 self.assertEqual(previous.topic, reply.state.topic)
                 self.assertEqual(previous.formats, reply.state.formats)
                 self.assertEqual("2018", reply.state.time.start)
@@ -1747,14 +1813,9 @@ class WebHTTPTests(unittest.TestCase):
                 self.assertTrue(session.previous_dataset_ids)
                 backend.scope = {"decision": verdict}
                 query = "Coverage from November 2023 to 2016"
-                question = self.reference_turn(
-                    query, 1, "clarification_required"
-                )
-                self.assertEqual("reversed_time", question.reason)
-                self.assertEqual(previous, question.state)
-                self.assertEqual(checked_query(query), session.pending)
+                session.pending = checked_query(query)
 
-                reply = self.reference_turn("yes", 2, status)
+                reply = self.reference_turn("yes", 1, status)
                 if verdict == "unsafe":
                     self.assertEqual("unsafe", reply.reason)
                     self.assertEqual(previous, reply.state)

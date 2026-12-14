@@ -3421,7 +3421,7 @@ class ConversationHTTPTests(unittest.TestCase):
     def test_model_cannot_introduce_an_extension(self):
         state = {"topic": "水質"}
         for query, extensions in (
-            ("只要 CSV", include("csv")),
+            ("只要 CSV，副檔名限 .tsv", include("csv")),
             ("找 .abc123", include("abc1234")),
             ("不要壓縮檔", {"include": "keep", "exclude": ["zip"]}),
             (
@@ -3446,6 +3446,23 @@ class ConversationHTTPTests(unittest.TestCase):
                 self.assertNotIn("csv", applied["include"])
                 self.assertNotIn("geojson", applied["include"])
                 self.assertIsNotNone(value["search"])
+
+    def test_named_format_does_not_supply_extension_evidence(self):
+        self.backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": None,
+            "formats": include("CSV"),
+            "extensions": include("csv"),
+        }
+        value = self.send(
+            query="只留 CSV 格式", state={"topic": "水質"}
+        ).json()
+        self.assertEqual("ok", value["status"])
+        self.assertIsNotNone(value["search"])
+        self.assertEqual(["CSV"], value["state"]["formats"]["include"])
+        self.assertIsNone(value["state"]["extensions"])
+        self.assertEqual([], value["notices"])
 
     def test_malformed_model_extension_asks_and_keeps_the_state(self):
         state = {

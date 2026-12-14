@@ -408,20 +408,22 @@ class RelativeConversationTests(unittest.TestCase):
                 if "CSV" in query:
                     self.assertEqual(CSV_ONLY, result.state.formats)
 
-    def test_wrong_quantity_cannot_search_or_change_previous_state(self):
-        self.use_relative(value=2)
+    def test_wrong_quantity_search_keeps_the_previous_interval(self):
+        phrase = "過去三年"
+        self.use_relative(phrase, value=2)
         previous = SearchState(
             topic="舊主題", time={"start": "2020", "end": "2020"}
         )
-        result = self.turn(state=previous)
+        result = self.turn(f"查{phrase}的水位讀數", state=previous)
         self.assertEqual("ok", result.status)
         self.assertIsNotNone(result.search)
-        self.assertNotEqual(
-            "2024-09-18",
-            result.state.time.start if result.state.time else None,
+        self.assertEqual(previous.time, result.state.time)
+        self.assertEqual([f"未套用的條件：{phrase}。"], result.notices)
+        (payload,) = [p for op, p, _ in self.backend.calls if op == "retrieve"]
+        self.assertEqual(
+            {"start": "2020-01-01", "end": "2020-12-31"},
+            payload["conditions"]["time"],
         )
-        self.assertIn("最近三年", "".join(result.notices))
-        self.assertIn("retrieve", [c[0] for c in self.backend.calls])
 
     def test_bad_relative_plans_do_not_apply_a_period(self):
         for operation, interval in (

@@ -137,6 +137,7 @@ from .contract import (
     format_parse_within_budget,
     format_replacement,
     literal_format_patch,
+    names_extension,
     names_recoverable_file_format,
     omitted_file_formats,
     only_file_format,
@@ -563,6 +564,7 @@ def _filter_only(request):
         or file_format_filter(clause)
         or extension_filter_operand(clause)
         or places.filter_operand(clause)
+        or places.ambiguous_area_operand(clause)
         for clause in clauses
     )
 
@@ -624,15 +626,17 @@ def _browse_plan(request):
     previous = request.state
     base = previous if previous.has_search else SearchState()
     file_clauses, extensions, intervals, notices = [], ([], []), [], []
+    place_words = []
     for clause in _filter_clauses(request.query):
         if places.filter_operand(clause):
             continue
-        if time_only(text := date_edit_text(clause)):
+        if places.ambiguous_area_operand(clause):
+            place_words.append(clause)
+        elif time_only(text := date_edit_text(clause)):
             calendar = _calendar_for_search(text)
             period = _literal_search_time(text, request, calendar)
-            notices.extend(calendar.notices)
             if period is not None:
-                intervals.append((text, period))
+                intervals.append((text, period, calendar.notices))
             else:
                 notices.append(_date_omission(calendar, text))
         elif operand := extension_filter_operand(clause):
@@ -641,14 +645,19 @@ def _browse_plan(request):
         else:
             file_clauses.append(clause)
     interval = intervals[0][1] if len(intervals) == 1 else None
-    if len(intervals) > 1:
+    if interval:
+        notices.extend(intervals[0][2])
+    elif intervals:
         notices.append(
-            condition_notices.omitted_notice([text for text, _ in intervals])
+            condition_notices.omitted_notice(
+                [text for text, _, _ in intervals]
+            )
         )
+    topic = None if previous.topic else " ".join(place_words) or None
     plan = TurnPlan(
         action="refine" if previous.has_search else "new_search",
-        topic=None,
-        browse=not previous.has_search,
+        topic=topic,
+        browse=not (previous.has_search or topic),
         time_op="set" if interval else "keep",
         time=interval,
         formats="keep",
@@ -705,7 +714,10 @@ def _closed_filter_scope(raw, request):
     query = date_edit_text(request.query)
     return (
         not request.state.topic
-        and (_filter_only(request) or places.ambiguous_area_operand(query))
+        and _filter_only(request)
+        or request.state.has_search
+        and _coverage_file_clauses(_calendar_for_search(request.query))
+        is not None
         or (
             time_only(query)
             and (
@@ -1928,36 +1940,46 @@ def _explicit_refinement(request, calendar):
 
 
 _COVERAGE_RANGE_PREFIX = re.compile(
-    r"^(?:use|set|change|switch|replace)\s+"
+    r"^(?:for\s+(?:this search|these results)\s*[:,]?\s*)?"
+    r"(?:use|set|change|switch|replace)\s+"
     r"(?:(?:the\s+)?(?:coverage|time range|date range|period|dates?|it)\s+)?"
     r"(?:(?:to|from|with)\s+)?",
     re.I,
 )
-_COVERAGE_CONDITION_JOIN = re.compile(
-    r"(?:,\s*|\s+)(?:instead\s+)?and\s+(?=(?:keep|only|also keep|"
-    r"exclude|include|without|with)\b)",
-    re.I,
+_COVERAGE_TAIL_JOIN = re.compile(
+    r"^(?:instead\b\s*)?[,，、;；]?\s*(?:and\b\s*)?", re.I
 )
 
 
-def _corrected_coverage_edit(calendar):
-    if not calendar.assumed_range or not calendar.condition_text:
-        return False
-    first = next(_query_clauses(calendar.condition_text), "")
-    text = date_edit_text(first.rstrip("，、"))
-    text = _COVERAGE_RANGE_PREFIX.sub("", text, count=1)
-    text = _COVERAGE_CONDITION_JOIN.split(text, maxsplit=1)[0]
-    text = re.sub(r"\s+instead$", "", text, flags=re.I)
-    return literal_interval(text) == calendar.assumed_range
+def _coverage_file_clauses(calendar):
+    """Read a coverage edit and its independently grounded file clauses."""
+    correction = calendar.range_correction
+    if not correction or calendar.reason:
+        return None
+    if correction.coverage_only:
+        return ()
+    prefix = _COVERAGE_RANGE_PREFIX.sub("", correction.before, count=1)
+    if date_edit_text(prefix):
+        return None
+    suffix = correction.after.strip().rstrip(".!?。")
+    if not suffix or suffix.casefold() == "instead":
+        return ()
+    join = _COVERAGE_TAIL_JOIN.match(suffix)
+    clauses = tuple(_filter_clauses(suffix[join.end() :]))
+    if clauses and all(
+        file_format_filter(c) or extension_filter_operand(c) for c in clauses
+    ):
+        return clauses
+    return None
 
 
 def _closed_edit_bounds(request, calendar):
     query = date_edit_text(request.query)
+    if _coverage_file_clauses(calendar) is not None:
+        return calendar.assumed_range
     if request.pending or calendar.reason:
         return None
-    if calendar.assumed_range and (
-        time_only(query) or _corrected_coverage_edit(calendar)
-    ):
+    if calendar.assumed_range and time_only(query):
         return calendar.assumed_range
     if not time_only(query):
         return None
@@ -2157,8 +2179,8 @@ def _check_time(plan, request, inputs, confirmed, response):
 def _format_sources(original, planning_request, answered, calendar):
     """Reuse the original wording when a server time question was answered."""
     query = original.query
-    if _corrected_coverage_edit(calendar):
-        query = _COVERAGE_CONDITION_JOIN.sub(", ", query, count=1)
+    if clauses := _coverage_file_clauses(calendar):
+        query = ", ".join(clauses)
     if original.pending and (
         answered or planning_request.pending != original.pending
     ):
@@ -2425,6 +2447,9 @@ def _recover_coverage_year(plan, request, planning_request, calendar):
 
 
 def _date_omission(calendar, query):
+    if calendar.excluded_range:
+        label = range_text(*calendar.excluded_range)
+        return condition_notices.omitted_notice([f"排除 {label}"])
     text = uncertain_date_text(query)
     if calendar.reason == "invalid_date":
         return f"日期無效，未套用「{text}」。"
@@ -2515,12 +2540,18 @@ def _check_extensions(plan, request, sources):
         plan = discard_mistaken_format_extensions(plan, values)
         if ungrounded_extensions(plan, request.state, values):
             cleared = plan.model_copy(update={"extensions": "keep"})
-            return cleared, [
-                condition_notices.omitted_notice(
-                    [condition_notices.UNCONFIRMED_EXTENSION]
-                )
-            ]
+            return cleared, _extension_omission(values)
     return checked_file_groups(plan, request.state, sources, "extensions"), []
+
+
+def _extension_omission(sources):
+    if not any(map(names_extension, sources)):
+        return []
+    return [
+        condition_notices.omitted_notice(
+            [condition_notices.UNCONFIRMED_EXTENSION]
+        )
+    ]
 
 
 def _limit_plan(plan, request, limits):
@@ -3001,10 +3032,20 @@ def _prepare_decided_plan(
         legacy = _keep_nearby_refinement(plan, request, raw)
         plan = _keep_decided_operands(plan, legacy)
     plan = _apply_grounded_subject_and_place(plan, planning_request)
-    if request.state.browse and plan.action == "new_search" and plan.topic:
-        plan = plan.model_copy(update={"action": "refine"})
+    if request.state.browse:
+        plan = _browse_followup(plan, request)
     if not (plan.decisions and plan.decisions.time):
         plan = _checked_model_clear(plan, original, waived)
+    return plan
+
+
+def _browse_followup(plan, request):
+    if plan.topic and plan.action == "new_search":
+        return plan.model_copy(update={"action": "refine"})
+    if plan.action == "refine" and not plan.topic and not request.pending:
+        subjects, _ = _fallback_clauses(request)
+        if subjects:
+            return replace_plan_topic(plan, ", ".join(subjects))
     return plan
 
 
@@ -3040,11 +3081,6 @@ def _before_planning(request, calendar, waived, response):
         request
     ):
         return _browse_plan(request)
-    if not (request.state.has_search or request.pending) and (
-        places.ambiguous_area_operand(request.query)
-    ):
-        plan = _literal_clue_plan(request, calendar, request.query)
-        return PreparedTurn(plan=plan, calendar=calendar)
     if not request.query:
         return _search_instead(
             request, calendar, "location_not_supported", response
@@ -3073,12 +3109,6 @@ def _before_planning(request, calendar, waived, response):
             reason="unsupported_condition",
         )
     return None
-
-
-def _calendar_policy_notices(calendar, notices):
-    if calendar.notices and calendar.assumed_range:
-        notices = [*notices, *calendar.notices]
-    return notices
 
 
 async def _plan(
@@ -3214,7 +3244,6 @@ async def _plan(
         return _recover_condition_question(grounded, request, response)
     plan, english, notices = grounded
     calendar, notices = _lunar_fallback(calendar, notices, raw_original.query)
-    notices = _calendar_policy_notices(calendar, notices)
     return PreparedTurn(
         plan=_with_dataset_language(plan, language),
         english=english,
@@ -3377,21 +3406,25 @@ def _recover_condition_question(result, request, response):
             response,
             notice=[],
         )
-    omission = {
-        MESSAGES[
-            "extension_not_stated"
-        ]: condition_notices.UNCONFIRMED_EXTENSION,
-        MESSAGES["format_limit"]: condition_notices.UNAPPLIED_FORMAT,
-    }.get(result.message)
     return _search_instead(
         request,
         _calendar_for_search(request.query),
         result.reason,
         response,
-        notice=[condition_notices.omitted_notice([omission])]
-        if omission
-        else None,
+        notice=_fallback_omission(result.message, request),
     )
+
+
+def _fallback_omission(message, request):
+    if message == MESSAGES["extension_not_stated"]:
+        return _extension_omission((request.query, request.pending or ""))
+    if message == MESSAGES["format_limit"]:
+        return [
+            condition_notices.omitted_notice(
+                [condition_notices.UNAPPLIED_FORMAT]
+            )
+        ]
+    return None
 
 
 def _state_query(state):
@@ -4392,12 +4425,13 @@ class ConversationEngine:
                     plan, state = committed.plan, committed.state
                     applied = plan
                     notices = condition_notices.for_turn(
-                        [*planned.notices, *committed.notices],
+                        planned.notices,
                         state,
                         planned.calendar,
                         request,
                         committed.area_omission,
                         plan=plan,
+                        committed_notices=committed.notices,
                         distance_omitted=lambda: _distance_omitted(request),
                     )
                     stage = "retrieval_pipeline"
