@@ -416,8 +416,9 @@ function SearchApp() {
               >
                 {messages.map((source, position) => {
                   const previous = messages[position - 1];
-                  const displayText = source.result?.search
-                    ? resultSummary(source.result.search)
+                  const search = source.result?.search;
+                  const displayText = search
+                    ? resultSummary(search)
                     : source.text === offTopicResponse &&
                         source.role === "assistant"
                       ? m.describePublicDataset
@@ -438,10 +439,10 @@ function SearchApp() {
                     .find((m) => m.result?.search);
                   const needsInput =
                     source.result?.status === "clarification_required";
-                  const count = source.result?.search
+                  const count = search
                     ? resultCount(
-                        source.result.search,
-                        source.result.comparison_visible_count,
+                        search,
+                        source.result?.comparison_visible_count,
                       )
                     : null;
                   return (
@@ -452,7 +453,7 @@ function SearchApp() {
                       >
                         {source.expandedResults && (
                           <p className="transcript-action">
-                            {m.moreResultsShown}
+                            {m.moreResultsLoaded}
                           </p>
                         )}
                         {source.role === "assistant" ? (
@@ -573,8 +574,9 @@ function SearchApp() {
                                 source.id === conditionTurn?.id &&
                                 source.result.status === "ok" &&
                                 source.requestedTopK === DEFAULT_RESULT_LIMIT &&
-                                source.result.search?.cards.length ===
-                                  DEFAULT_RESULT_LIMIT
+                                search?.cards.length === DEFAULT_RESULT_LIMIT &&
+                                (search.relevant_count === null ||
+                                  search.relevant_count >= search.cards.length)
                               }
                             />
                           ) : (

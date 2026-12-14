@@ -249,14 +249,14 @@ for (const { name, width, height } of languageViewports) {
   });
 }
 
-test("show more submits one structured search and exports the expanded list", async ({
+test("load more submits one structured search and exports the expanded list", async ({
   page,
 }) => {
   const firstRequest = page.waitForRequest("**/api/turn");
   const first = await firstSearch(page, "氣候觀測樣本");
   expect((await firstRequest).postDataJSON().top_k).toBe(10);
   await expect(page.getByLabel("結果數")).toHaveCount(0);
-  const more = page.getByRole("button", { name: "顯示更多結果" });
+  const more = page.getByRole("button", { name: "載入更多結果" });
   const cards = page.locator(".results").last().locator(".result-card");
   await expect(cards).toHaveCount(10);
   await expect(more).toBeEnabled();
@@ -280,7 +280,7 @@ test("show more submits one structured search and exports the expanded list", as
       });
       await expect(more).toBeDisabled();
       await expect(cards).toHaveCount(10);
-      await expect(page.getByText("已顯示更多結果")).toHaveCount(0);
+      await expect(page.getByText("已載入更多結果")).toHaveCount(0);
       await expect(page.locator(".message.user")).toHaveCount(1);
     } finally {
       release();
@@ -341,16 +341,16 @@ test("a different follow-up keeps the earlier search results available", async (
   await expect(cards).toHaveCount(10);
   await expect(cards.first()).toBeVisible();
 
-  await page.getByRole("button", { name: "顯示更多結果" }).click();
-  await expect(page.getByText("已顯示更多結果")).toBeVisible();
+  await page.getByRole("button", { name: "載入更多結果" }).click();
+  await expect(page.getByText("已載入更多結果")).toBeVisible();
   await expect(summary).toHaveText(caption);
   await expect(cards.first()).toBeVisible();
 });
 
-test("show more belongs only to a full latest default search", async ({
+test("load more belongs only to a full latest default search", async ({
   page,
 }) => {
-  const more = page.getByRole("button", { name: "顯示更多結果" });
+  const more = page.getByRole("button", { name: "載入更多結果" });
   await firstSearch(page, "氣候");
   await expect(page.locator(".result-count")).toHaveText("5");
   await expect(more).toHaveCount(0);
@@ -362,11 +362,11 @@ test("show more belongs only to a full latest default search", async ({
   await expect(more).toHaveCount(0);
 });
 
-test("show more is offered once when an expanded search still returns ten", async ({
+test("load more is offered once when an expanded search still returns ten", async ({
   page,
 }) => {
   await firstSearch(page, "氣候觀測樣本");
-  const more = page.getByRole("button", { name: "顯示更多結果" });
+  const more = page.getByRole("button", { name: "載入更多結果" });
   await page.route("**/api/turn", async (route) => {
     const response = await route.fetch();
     const reply: Reply = await response.json();
