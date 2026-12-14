@@ -195,7 +195,7 @@ if (( run_common )); then
         tests/test_search_web_deploy.py tests/integration/test_intranet_web_runtime.py
   done
   begin_phase npm
-  node_image='mirror.gcr.io/library/node:24.14.0-bookworm-slim@sha256:d8e448a56fc63242f70026718378bd4b00f8c82e78d20eefb199224a4d8e33d8'
+  node_image='mirror.gcr.io/library/node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8'
   npm_cache_dir="${CI_NPM_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/depositar-ai/npm}"
   [[ "$npm_cache_dir" == /* && "$npm_cache_dir" != *,* && \
     "$npm_cache_dir" != *$'\n'* && "$npm_cache_dir" != *$'\r'* ]] || {
