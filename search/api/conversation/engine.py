@@ -124,6 +124,7 @@ from .contract import (
     TurnResponse,
     unresolved_reference,
     _civil_bounds,
+    _group_commands,
     _split_clauses,
     apply_format_edit,
     carries_time,
@@ -140,12 +141,14 @@ from .contract import (
     file_request_words,
     format_parse_within_budget,
     format_replacement,
+    grounded_file_groups,
     literal_format_patch,
     names_extension,
     names_recoverable_file_format,
     omitted_file_formats,
     only_file_format,
     paired_conditions,
+    required_together,
     request_extension_operand,
     resume_choice,
     stated_format_conditions,
@@ -798,6 +801,12 @@ def _file_browse_candidate(request, topic, found):
 
 
 async def _planner_file_browse(request, output, settings, found):
+    if (
+        output.get("error") in UNREADABLE_PLANS
+        and file_request_residual(request.query) is not None
+        and not _has_topic_residual(_invariant_clauses(request.query))
+    ):
+        return _browse_plan(request)
     if output.get("reason") != "missing_topic" and not (
         output.get("action") == "refine" and not output.get("topic")
     ):
@@ -3642,6 +3651,226 @@ def _fallback_clauses(request):
     return subjects, operands
 
 
+def _invariant_clauses(query):
+    text = unicodedata.normalize("NFKC", query).rstrip(" .!?。").lstrip()
+    for clause in _COVERAGE_EDIT_SPLIT.split(text):
+        if extension_filter_operand(clause) or file_format_filter(clause):
+            yield clause
+        else:
+            yield from _query_clauses(clause)
+
+
+def _coverage_operand(clause):
+    text = date_edit_text(clause)
+    text = _COVERAGE_RANGE_PREFIX.sub("", text, count=1)
+    if time_only(text):
+        return text
+    for before, after, _ in stated_range_parts(text):
+        intro = _COVERAGE_EDIT_INTRO.fullmatch
+        cleaned = " ".join(file_request_words(before).split())
+        if (intro(before.strip()) or intro(cleaned + " ")) and (
+            not file_request_words(_COVERAGE_TAIL_JOIN.sub("", after.strip()))
+        ):
+            return text
+    return None
+
+
+def _file_clause_residual(clause):
+    residue = file_request_residual(clause, strip_edits=True)
+    return file_request_words(clause) if residue is None else residue
+
+
+def _has_topic_residual(clauses):
+    for clause in clauses:
+        if (
+            _coverage_operand(clause)
+            or file_format_filter(clause)
+            or extension_filter_operand(clause)
+            or places.filter_operand(clause)
+            or places.area_list_operand(clause)
+        ):
+            continue
+        if _ADD_SUFFIX.sub("", _file_clause_residual(clause), count=1):
+            return True
+    return False
+
+
+def _invariant_coverage(plan, request, text):
+    calendar = _calendar_for_search(text)
+    period = _literal_search_time(text, request, calendar)
+    notices = []
+    if period is None and not calendar.reason:
+        parts = tuple(stated_range_parts(text))
+        if len(parts) == 1 and (written := parts[0][2]):
+            bounds = sorted(written, key=date_bounds)
+            period = Interval(start=bounds[0], end=bounds[1])
+            if list(written) != bounds:
+                notices.append(f"已改為 {range_text(*bounds)}。")
+    if period:
+        plan = with_confirmed_time(plan, (period.start, period.end))
+    return plan, notices
+
+
+def _keep_condition_topic(prepared, request):
+    plan, previous = prepared.plan, request.previous_search
+    if plan.action == "refine" and plan.topic in (
+        None,
+        request.state.topic,
+    ):
+        return prepared
+    plan = plan.model_copy(
+        update={
+            "action": "refine",
+            "topic": None,
+            "topic_zh": previous.query_zh if previous else None,
+            "browse": False,
+        }
+    )
+    if not time_wording(request.query):
+        plan = carried_time(plan, request.state)
+    for group in ("formats", "extensions"):
+        plan = checked_file_groups(
+            plan, request.state, (request.query,), group
+        )
+    return replace(
+        prepared,
+        plan=plan,
+        english=previous.query_en if previous else (),
+    )
+
+
+def _missing_file_values(condition, values, group):
+    return values.difference(getattr(condition, group) if condition else ())
+
+
+def _restore_grounded_files(plan, request, field, required, excluded):
+    if not (required or excluded):
+        return plan
+    condition, edit_type = {
+        "formats": (FormatCondition, FormatEdit),
+        "extensions": (ExtensionCondition, ExtensionEdit),
+    }[field]
+    base = getattr(request.state, field) if plan.action == "refine" else None
+    edit = getattr(plan, field)
+    try:
+        applied = apply_format_edit(base, edit, condition)
+    except FormatConflict:
+        applied, edit = base, "keep"
+    current_includes, current_excludes = (
+        (applied.include, applied.exclude) if applied else ([], [])
+    )
+    missing = required.difference(current_includes)
+    missing_excludes = excluded.difference(current_excludes)
+    if not (missing or missing_excludes):
+        return plan
+    patch = (
+        dict.fromkeys(("include", "exclude"), edit)
+        if isinstance(edit, str)
+        else edit.model_dump()
+    )
+    if missing:
+        all_formats = (
+            field == "formats" and required_together(request.query) == missing
+        )
+        mode = "all" if all_formats else "any"
+        patch["include"] = {
+            "mode": applied.mode if current_includes else mode,
+            "values": [*current_includes, *sorted(missing)],
+        }
+    if missing_excludes:
+        patch["exclude"] = [*current_excludes, *sorted(missing_excludes)]
+    try:
+        candidate = edit_type.model_validate(patch)
+        apply_format_edit(base, candidate, condition)
+    except (ValidationError, FormatConflict):
+        return plan
+    return plan.model_copy(update={field: candidate})
+
+
+def _as_browse_plan(plan):
+    return plan.model_copy(
+        update=dict(
+            action="new_search",
+            browse=True,
+            topic=None,
+            topic_zh=None,
+            period_selection=None,
+        )
+    )
+
+
+def _additive_suffixes(previous, clauses, required, excluded):
+    if required and any(
+        _ADD_SUFFIX.fullmatch(_file_clause_residual(c)) for c in clauses
+    ):
+        required = required.union(previous.include)
+    return required, excluded.union(previous.exclude) if excluded else excluded
+
+
+def _enforce_turn_invariants(prepared, request):
+    """Check the completed plan independently of its planning path."""
+    if isinstance(
+        request, (ChoiceTurn, ConditionEditRequest)
+    ) or not format_parse_within_budget(request.query):
+        return prepared, {}
+    query = request.query
+    groups = {
+        field: grounded_file_groups(query, field)
+        for field in ("formats", "extensions")
+    }
+    has_file = any(include or exclude for include, exclude in groups.values())
+    clauses = tuple(_invariant_clauses(query))
+    periods = [text for c in clauses if (text := _coverage_operand(c))]
+    condition_only = (
+        (has_file or periods)
+        and without_titles(query) == query
+        and not cues.titled_lookup(query)
+        and not _has_topic_residual(clauses)
+    )
+    if condition_only and request.state.has_search:
+        prepared = _keep_condition_topic(prepared, request)
+    elif condition_only and has_file and not request.pending:
+        prepared = replace(prepared, plan=_as_browse_plan(prepared.plan))
+    plan = prepared.plan
+    if condition_only and len(periods) == 1 and not request.pending:
+        plan, notices = _invariant_coverage(plan, request, periods[0])
+        prepared = replace(prepared, notices=[*prepared.notices, *notices])
+    required_groups = {}
+    alternatives = cross_field_alternatives(query)
+    for group, (required, excluded) in groups.items():
+        previous = getattr(request.state, group)
+        commands = _group_commands((query,), group)
+        if not condition_only or group == "formats":
+            excluded = set()
+        if previous and commands.get("exclude") == "keep":
+            required = required.difference(previous.exclude)
+        required_groups[group] = (required, excluded)
+        if condition_only and previous and group == "extensions":
+            required, excluded = _additive_suffixes(
+                previous, clauses, required, excluded
+            )
+        if not alternatives and commands.get("include") not in {
+            "keep",
+            "clear",
+        }:
+            plan = _restore_grounded_files(
+                plan, request, group, required, excluded
+            )
+    return replace(prepared, plan=plan), required_groups
+
+
+def _grounded_file_omissions(state, groups):
+    missing = []
+    for group, (required, excluded) in groups.items():
+        applied = getattr(state, group)
+        values = _missing_file_values(applied, required, "include") | (
+            _missing_file_values(applied, excluded, "exclude")
+        )
+        prefix = "." if group == "extensions" else ""
+        missing.extend(prefix + value for value in sorted(values))
+    return [condition_notices.omitted_notice(missing)] if missing else []
+
+
 def _fallback_plan(request, calendar, topic, operands):
     if not topic and not request.state.has_search:
         base = TurnPlan(
@@ -4057,6 +4286,11 @@ def _plain_omissions(original, cleaned, query, reference):
     message = (
         condition_notices.stated_condition_notice(cleaned, SearchState()) or ""
     )
+    required, _ = grounded_file_groups(cleaned, "extensions")
+    if required:
+        message += condition_notices.omitted_notice(
+            [f".{value}" for value in sorted(required)]
+        )
     area, omission, _ = places.resolve_area(original)
     if area or omission == "地區篩選" or places.distance_evidence(original):
         label = condition_notices.DISTANCE_CONDITION
@@ -4736,6 +4970,9 @@ class ConversationEngine:
                     if isinstance(planned, TurnResponse):
                         return planned
                     stage = "state_application"
+                    planned, grounded_files = _enforce_turn_invariants(
+                        planned, request
+                    )
                     committed = commit_search(
                         planned.plan,
                         request,
@@ -4757,7 +4994,10 @@ class ConversationEngine:
                         request,
                         committed.area_omission,
                         plan=plan,
-                        committed_notices=committed.notices,
+                        committed_notices=[
+                            *committed.notices,
+                            *_grounded_file_omissions(state, grounded_files),
+                        ],
                         distance_omitted=lambda: _distance_omitted(request),
                     )
                     stage = "retrieval_pipeline"
@@ -4894,16 +5134,16 @@ class ConversationEngine:
         if match := _file_browse_candidate(
             request, state.topic, cues.read(request.query)
         ):
-            candidate, subjects = match
+            _, subjects = match
             if not await asyncio.to_thread(
                 _catalog_subject, self.settings, subjects, partial=True
             ):
                 result = await self._browse_results(
                     request,
                     request_id,
-                    candidate.plan,
-                    candidate.plan.apply(request.state),
-                    [*notices, *candidate.notices],
+                    _as_browse_plan(plan),
+                    state.model_copy(update={"topic": "", "browse": True}),
+                    notices,
                     response,
                 )
                 if result.status == "ok":

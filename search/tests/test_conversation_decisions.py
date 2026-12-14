@@ -342,14 +342,14 @@ class DecisionTests(unittest.TestCase):
         for subject, expected_topic, expected_formats in (
             ("CSV documents only", "資料", ["CSV"]),
             ("CSV documents and PDF documents", "資料", ["CSV", "PDF"]),
-            ("CSV documents about dune erosion", "dune erosion", []),
+            ("CSV documents about dune erosion", "dune erosion", ["CSV"]),
         ):
             with self.subTest(subject=subject):
                 result = self.run_turn(
                     f"Search for {subject} covering {day}",
-                    subject=expected_topic
-                    if not expected_formats
-                    else subject,
+                    subject=subject
+                    if expected_topic == "資料"
+                    else expected_topic,
                     time=decision("set", day),
                     file=decision("clear", subject),
                     plan={"time_op": "set", "time": coverage(day)},
@@ -774,11 +774,11 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual([], result["notices"])
 
     def test_only_unapplied_hard_constraints_emit_a_notice(self):
-        for query, hard in (
-            (f"找{SOURCE}，只要 WLD 格式。", "WLD 格式"),
-            (f"Find {SOURCE} for a paper. Any format.", None),
-            (f"給我{SOURCE}，recent updates 先看。", None),
-            (f"幫我找到{SOURCE}，確認有沒有 CSV。", None),
+        for query, hard, applied in (
+            (f"找{SOURCE}，只要 WLD 格式。", "WLD 格式", None),
+            (f"Find {SOURCE} for a paper. Any format.", None, None),
+            (f"給我{SOURCE}，recent updates 先看。", None, None),
+            (f"幫我找到{SOURCE}，確認有沒有 CSV。", None, formats(["CSV"])),
         ):
             with self.subTest(query=query):
                 result = self.run_turn(
@@ -787,7 +787,7 @@ class DecisionTests(unittest.TestCase):
                     file=decision("set", hard) if hard else None,
                 )
                 self.assertEqual("ok", result["status"], result)
-                self.assertIsNone(result["state"]["formats"])
+                self.assertEqual(applied, result["state"]["formats"])
                 if hard:
                     self.assertEqual(1, len(result["notices"]))
                     self.assertIn("WLD", result["notices"][0])

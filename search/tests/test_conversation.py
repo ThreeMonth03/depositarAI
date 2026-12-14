@@ -3672,9 +3672,9 @@ class ConversationHTTPTests(unittest.TestCase):
             "reason": "off_topic",
         }
         self.backend.english = {"topic_en": ["river water level"]}
-        for query in (
-            "找 2024 年的河川水位 CSV 資料",
-            "找河川水位資料" + "觀測紀錄" * 126 + "水",
+        for query, filters in (
+            ("找 2024 年的河川水位 CSV 資料", format_state(["CSV"])),
+            ("找河川水位資料" + "觀測紀錄" * 126 + "水", None),
         ):
             with self.subTest(query=query):
                 self.backend.calls.clear()
@@ -3683,7 +3683,8 @@ class ConversationHTTPTests(unittest.TestCase):
                 self.assertEqual("new_search", value["plan"]["action"])
                 self.assertEqual(query, value["plan"]["topic"])
                 self.assertEqual(
-                    SearchState(topic=query).model_dump(), value["state"]
+                    SearchState(topic=query, formats=filters).model_dump(),
+                    value["state"],
                 )
                 self.assertEqual([], value["notices"])
                 self.assertNotIn("followup_notice", value)
@@ -3697,7 +3698,13 @@ class ConversationHTTPTests(unittest.TestCase):
                 ]
                 self.assertEqual([{"topic": query}], translated)
                 self.assertEqual(
-                    [(query, {}, ["river water level"])],
+                    [
+                        (
+                            query,
+                            {"formats": filters} if filters else {},
+                            ["river water level"],
+                        )
+                    ],
                     [
                         (p["query"], p["conditions"], p.get("alternates"))
                         for p in calls
@@ -6605,7 +6612,7 @@ class ConversationHTTPTests(unittest.TestCase):
             ],
         )
 
-    def test_shared_branches_use_main_format_plan(self):
+    def test_shared_period_preserves_both_grounded_formats(self):
         self.backend.plan = {
             **PLAN,
             "topic": "水質",
@@ -6615,11 +6622,13 @@ class ConversationHTTPTests(unittest.TestCase):
             query="找 2020 年的 CSV 水質資料，或找 2020 年的 PDF 水質資料"
         ).json()
         self.assertEqual("ok", value["status"])
-        self.assertEqual(format_state(["CSV"]), value["state"]["formats"])
+        self.assertEqual(
+            format_state(["CSV", "PDF"]), value["state"]["formats"]
+        )
         self.assertEqual(
             {"start": "2020", "end": "2020"}, value["state"]["time"]
         )
-        self.assertIn("PDF", "".join(value["notices"]))
+        self.assertEqual([], value["notices"])
 
     def test_undated_file_alternatives_browse_or_retrieve(self):
         self.backend.plan = {

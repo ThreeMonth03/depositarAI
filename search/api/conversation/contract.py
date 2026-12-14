@@ -1278,7 +1278,7 @@ def file_request_words(text):
         text = cleaned
 
 
-def file_request_residual(query):
+def file_request_residual(query, *, strip_edits=False):
     """Return the topic left after the named file operands and filler."""
     text = _file_format_text(query)
     if unsupported_format_only(text):
@@ -1289,6 +1289,12 @@ def file_request_residual(query):
         or _mentions_extension_values(text)
     ):
         return None
+    if strip_edits:
+        text = text.casefold()
+        for field in ("formats", "extensions"):
+            text = _mask_file_edits(
+                text, tuple(_file_exclusion_evidence(text, field))
+            )
     remainder = _FILE_REQUEST_OPERAND.sub(
         lambda match: match[0] if _QUOTED.fullmatch(match[0]) else "\0", text
     )
@@ -1363,12 +1369,7 @@ def without_file_description(query):
 
 
 def stated_format_edit(query, *, include_standard=False):
-    text = _file_format_text(query)
-    parts = list(_split_clauses(text))
-    for index in range(0, len(parts), 2):
-        if _FORMAT_PREFERENCE.search(parts[index]):
-            parts[index] = ""
-    required = "".join(parts)
+    required = _required_file_text(query)
     if not include_standard and not _NEW_FILE_WORD.search(required):
         return None
     values = stated_format_conditions(required)
@@ -1380,6 +1381,43 @@ def stated_format_edit(query, *, include_standard=False):
             "values": sorted(values),
         }
     return None
+
+
+def _required_file_text(query):
+    text = _file_format_text(query)
+    parts = list(_split_clauses(text))
+    for index in range(0, len(parts), 2):
+        if _FORMAT_PREFERENCE.search(parts[index]):
+            parts[index] = ""
+    return "".join(parts)
+
+
+def grounded_file_groups(query, field):
+    """Read actual required and excluded values before applying edit limits."""
+    if field == "formats":
+        text = _required_file_text(query)
+        read = stated_formats
+    else:
+        text = re.sub(rf"{_DOTTED_SUFFIX}\.?\*", " ", query, flags=re.I)
+        read = _literal_suffix_values
+    excluded = set().union(
+        *map(read, _file_group_sources((text,), field, "exclude", strict=True))
+    )
+    (positive,) = _file_group_sources((text,), field, "include")
+    return read(positive) - excluded, excluded
+
+
+def _literal_suffix_values(text):
+    listed = tuple(_EXTENSION_LIST.finditer(text))
+    rest = _mask_file_edits(text, ((m.span(), True) for m in listed))
+    return {
+        value.removeprefix(".")
+        for raw in (
+            *(m["values"] for m in listed),
+            *(m[0] for m in _STANDALONE_SUFFIX.finditer(rest)),
+        )
+        for value in re.split(_LIST_SEPARATOR, raw)
+    }
 
 
 def _format_spellings(query):

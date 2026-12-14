@@ -1,6 +1,7 @@
 """The HTTP turn applies readable filters and reports omissions in one turn."""
 
 import unittest
+from itertools import permutations, product
 from unittest.mock import patch
 
 from search.api.conversation import engine
@@ -455,6 +456,133 @@ class SearchFirstHTTPTests(unittest.TestCase):
                 self.assertEqual(["PDF"], applied["formats"]["include"])
                 self.assertEqual(start, (applied["time"] or {}).get("start"))
                 self.assertIn(notice, value["notices"])
+
+    def test_grounded_files_survive_the_final_plan(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "潮池鹽度",
+            "formats": include("PDF"),
+            "decisions": {"format": {"operation": "keep", "source": "turn"}},
+        }
+        for shape, topic in (
+            ("Please show {}", "tidal pool salinity"),
+            ("Could you find {} for me?", "tidal pool salinity"),
+            ("請給我{}", "潮池鹽度"),
+            ("麻煩列出{}，謝謝", "潮池鹽度"),
+        ):
+            for clauses in permutations((topic, "CSV", ".tab")):
+                query = shape.format("; ".join(clauses))
+                with self.subTest(query=query):
+                    value = self.search(query)
+                    applied = value["search"]["applied_conditions"] or {}
+                    for field, operand in (
+                        ("formats", "CSV"),
+                        ("extensions", "tab"),
+                    ):
+                        self.assertIn(
+                            operand,
+                            (applied.get(field) or {}).get("include", []),
+                        )
+
+        for query, field, rejected in (
+            ("Find tidal pools, CSV, exclude PDF", "formats", "PDF"),
+            ("列出台地地形的 .tab 檔案，排除 .zip", "extensions", "zip"),
+            ("Tidal pools, CSV, PDF, JSON, ZIP, XLSX", "formats", "XLSX"),
+        ):
+            with self.subTest(query=query):
+                value = self.search(query)
+                groups = value["search"]["applied_conditions"] or {}
+                includes = (groups.get(field) or {}).get("include", [])
+                self.assertNotIn(rejected, includes)
+                if rejected == "XLSX":
+                    self.assertIn("XLSX", "".join(value["notices"]))
+
+    def test_condition_only_permutations_preserve_committed_search(self):
+        group = {"mode": "any"}
+        state = {
+            "topic": "潮間帶樣區",
+            "time": {"start": "2010", "end": "2011"},
+            "formats": dict(group, include=["CSV"], exclude=["ZIP"]),
+            "extensions": dict(group, include=["txt"], exclude=["gz"]),
+            "place": "county:67000",
+            "language": dict(group, include=["en"], exclude=[]),
+        }
+        self.backend.plan = {**PLAN, "topic": "公車站牌", "formats": "clear"}
+        cases = [
+            "Please, set the period to 2017 through 2021; add .dat; "
+            "exclude .pdf; thanks.",
+            "加上 .dat，請，時間改成2017年至2021年，排除 .pdf，謝謝。",
+            "Exclude .pdf; thanks; add .dat; 2021 to 2017.",
+            "Please add .dat; could you set coverage to 2017 through 2021; "
+            "please exclude .pdf?",
+        ]
+        for clauses in (
+            (
+                "Please set coverage to 2017 through 2021",
+                "add .dat",
+                "exclude .pdf",
+            ),
+            ("把時間改成2017年到2021年", "加入 .dat", "不要 .pdf"),
+        ):
+            cases.extend("；".join(order) for order in permutations(clauses))
+        for query in cases:
+            with self.subTest(query=query):
+                value = self.search(query, state=state)
+                self.assertEqual(
+                    state["topic"], value["retrieval_text"]["query"]
+                )
+                applied = value["search"]["applied_conditions"]
+                for field in ("formats", "place", "language"):
+                    self.assertEqual(state[field], applied[field])
+                expected = dict(
+                    group, include=["txt", "dat"], exclude=["gz", "pdf"]
+                )
+                self.assertEqual(expected, applied["extensions"])
+                self.assertEqual("2017-01-01", applied["time"]["start"])
+                self.assertEqual("2021-12-31", applied["time"]["end"])
+        switched = self.search("改找公車站牌，加入 .dat", state=state)
+        self.assertEqual("公車站牌", switched["state"]["topic"])
+
+    def test_topicless_files_browse_before_relevance(self):
+        newest = [IDS[3], IDS[1], IDS[0]]
+        pdf = dict(declared="PDF", extensions=["pdf"], link=None, content=None)
+        for key in newest:
+            self.bundle.condition_metadata[key]["resource_evidence"] = [pdf]
+        plans = (
+            {**PLAN, "topic": "公車站牌", "formats": "clear"},
+            {**PLAN, "topic": "documents", "formats": include("CSV")},
+            {
+                **PLAN,
+                "action": "clarify",
+                "topic": None,
+                "reason": "missing_topic",
+            },
+            {"error": "planner_invalid_output"},
+        )
+        cases = [
+            "Please show PDF documents with .pdf.",
+            "副檔名 .pdf 和 PDF 檔案，請給我。",
+            "Could you list the .pdf files and PDF documents?",
+        ]
+        for shape, files in product(
+            ("Could you show {} please?", "麻煩列出{}，謝謝。"),
+            (("PDF", ".pdf"), (".pdf", "PDF")),
+        ):
+            cases.append(shape.format("、".join(files)))
+        for query, plan in product(cases, plans):
+            with self.subTest(query=query, plan=plan):
+                self.backend.plan = plan
+                self.backend.calls.clear()
+                value = self.search(query, top_k=3)
+                self.assertTrue(value["state"]["browse"])
+                self.assertEqual("", value["state"]["topic"])
+                search = value["search"]
+                self.assertEqual(
+                    newest, [card["dataset_id"] for card in search["cards"]]
+                )
+                self.assertNotIn(
+                    "retrieve", [op for op, _, _ in self.backend.calls]
+                )
 
     def test_reversed_coverage_edits_keep_the_committed_topic_and_files(self):
         state = {
