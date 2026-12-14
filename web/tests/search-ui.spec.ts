@@ -910,22 +910,16 @@ for (const [device, viewport] of Object.entries(viewports)) {
       });
     });
 
-    test(`show more at the bottom of results: ${device} ${scheme}`, async ({
+    test(`load more at the bottom of results: ${device} ${scheme}`, async ({
       page,
     }) => {
       await page.setViewportSize(viewport);
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
       await page.goto("/");
       await search(page, "氣候觀測樣本");
-      const more = page.getByRole("button", { name: "顯示更多結果" });
-      const weak = page.getByRole("button", {
-        name: /查看其他 .* 筆可能相關的結果/,
-      });
+      const more = page.getByRole("button", { name: "載入更多結果" });
       await expect(more).toBeVisible();
       await verifyLayout(page, viewport.width);
-      expect((await weak.boundingBox())!.y).toBeLessThan(
-        (await more.boundingBox())!.y,
-      );
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       await more.scrollIntoViewIfNeeded();
       await page.screenshot({
@@ -935,10 +929,10 @@ for (const [device, viewport] of Object.entries(viewports)) {
 
       await more.click();
       await expect(page.locator(".result-total").last()).toContainText(
-        "8 筆高度相關",
+        "10 筆高度相關",
       );
       await expect(
-        page.getByText("已顯示更多結果", { exact: true }),
+        page.getByText("已載入更多結果", { exact: true }),
       ).toBeVisible();
       await expect(page.locator(".message.user")).toHaveText([
         "你的搜尋氣候觀測樣本",

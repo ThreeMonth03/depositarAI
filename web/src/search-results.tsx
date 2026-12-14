@@ -1447,11 +1447,11 @@ export function Results({
           onClick={() =>
             void conditionEditor.onEdit(
               { op: "repeat" },
-              (messages) => messages.showMoreResults,
+              (messages) => messages.loadMoreResults,
             )
           }
         >
-          {m.showMoreResults}
+          {m.loadMoreResults}
         </button>
       )}
       {overview?.state !== "ready" && overview?.state !== "loading" && (
