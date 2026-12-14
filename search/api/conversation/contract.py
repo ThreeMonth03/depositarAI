@@ -230,6 +230,14 @@ def stated_extension(value, text):
     )
 
 
+def names_extension(text):
+    """Recognize a literal suffix or a labelled extension list."""
+    text = unicodedata.normalize("NFKC", text).casefold()
+    return bool(
+        _STANDALONE_SUFFIX.search(text) or _EXTENSION_LIST.search(text)
+    )
+
+
 def ungrounded_extensions(plan, state, texts):
     """Check changed extension conditions against the user's wording."""
     return _ungrounded_file_groups(
@@ -260,6 +268,31 @@ _FORMAT_NAME = (
 _OR = re.compile(r"或(?:者是?|是)?(?![許许])|[還还]是|\bor\b", re.IGNORECASE)
 _DOTTED_SUFFIX = r"\.[a-z0-9]+(?:\.[a-z0-9]+)*"
 _STANDALONE_SUFFIX = re.compile(rf"(?<![a-z0-9.]){_DOTTED_SUFFIX}")
+_SUFFIX_FILTER = re.compile(
+    r"(?:(?P<verb>只要|保留|要|不含|不要|排除|only\b|keep\b|"
+    r"exclude\b|without\b)\s*)?"
+    rf"(?:{_EXTENSION_WORD}(?P<link>{_EXTENSION_LINK})"
+    rf"(?P<listed>{_EXTENSION_VALUES})|"
+    rf"(?P<dotted>{_DOTTED_SUFFIX}(?:{_LIST_SEPARATOR}{_DOTTED_SUFFIX})*))"
+)
+
+
+def extension_filter_operand(text):
+    """Read a labelled extension filter or a standalone dotted list."""
+    match = _SUFFIX_FILTER.fullmatch(text.strip().casefold())
+    if not match:
+        return None
+    values = re.split(_LIST_SEPARATOR, match["listed"] or match["dotted"])
+    negated = (match["verb"] or "") in {
+        "不含",
+        "不要",
+        "排除",
+        "exclude",
+        "without",
+    } or (match["link"] or "").strip() in {"不是", "不要"}
+    return values, negated
+
+
 _FORMAT_ALIASES = {
     **FORMAT_SPELLINGS,
     "JPG": "JPEG",
@@ -525,7 +558,7 @@ _FORMAT_AND = (
 _FORMAT_ITEM = (
     rf"(?:{_FORMAT_WORD.pattern})"
     r"(?:\s*+(?:格式|[檔档]案?+|[圖图][檔档]|原[圖图]|影像|版本?"
-    r"|的(?!\s*[檔档])))?+"
+    r"|的(?!\s*[檔档])|\bfiles?\b))?+"
 )
 _MORE_FORMATS = f"{{0,{_MAX_FORMAT_CANDIDATES - 1}}}"
 _MULTIPLE_FORMATS = f"{{1,{_MAX_FORMAT_CANDIDATES - 1}}}"
@@ -563,13 +596,13 @@ _REPLACE_EXCLUSION = (
 )
 _ADD_EXCLUSION = (
     r"排除|剔除|不含|不要|不包括|不包含|\bexclud(?:e|ing)\b"
-    r"|\bexcept(?:\s++for)?\b"
+    r"|\b(?:except(?:\s++for)?|without|omit|skip)\b"
 )
 _EXCLUSION_START = rf"{_DROP_EXCLUSION}|{_REPLACE_EXCLUSION}|{_ADD_EXCLUSION}"
-_EXCLUSION_END = rf"(?=$|[,;。!?]|\.(?:\s|$)|{_EXCLUSION_START})"
-_NEGATIVE_OPERATION = (
-    rf"{_ADD_EXCLUSION}|不[選选]|不使用|不是|避免|\bwithout\b"
+_EXCLUSION_END = (
+    rf"(?=(?:[嗎吗呢吧]\s*)?(?:$|[,;。!?]|\.(?:\s|$)|{_EXCLUSION_START}))"
 )
+_NEGATIVE_OPERATION = rf"{_ADD_EXCLUSION}|不[選选]|不使用|不是|避免"
 
 
 def _exclusion_edit(operand, *, whole_clause):
@@ -589,12 +622,17 @@ def _exclusion_edit(operand, *, whole_clause):
             rf"(?P<postposed>{operand}){ending}(?:{lead})\s*+{_EXCLUSION_END}"
         )
         edits = rf"(?:{lists}|{forward}|{reverse})"
-    return re.compile(rf"(?:(?:但(?:是)?|也|並|并|且|以及)\s*+)?{edits}", re.I)
+    return re.compile(
+        rf"(?:(?P<join>但(?:是)?|也|[並并且]|以及)\s*+)?{edits}", re.I
+    )
 
 
 _EXCLUSION_EDIT = _exclusion_edit(_FORMAT_LIST, whole_clause=True)
 _EXCLUSION_BOUNDARY = re.compile(
-    rf"(?:^|[,;。!?]|資料(?:集)?|资料(?:集)?|{_FORMAT_ITEM})\s*+$", re.I
+    rf"(?:^|[,;。!?]|[資资]料(?:集)?|[紀記]錄|{_FORMAT_ITEM}|"
+    r"[並并且和跟與与]|以及|同時|同时|"
+    r"\b(?:and|but|plus|also|data|datasets?|records?)\b)\s*$",
+    re.I,
 )
 _QUOTED = re.compile(
     r'《[^》]*》|〈[^〉]*〉|「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*"'
@@ -820,6 +858,11 @@ def _group_target(text):
 
 
 def _clause_group_commands(clause):
+    restated = re.fullmatch(
+        r"(.+?)\s*(?:跟|與|与)\s*(?:前次|上次)\s*(?:一致|相同)", clause
+    )
+    if restated:
+        clause = "保留" + restated[1]
     parts = _CONDITION_JOIN.split(clause)
     targets = [target for part in parts if (target := _group_target(part))]
     operations = {op for _, _, op in targets if op}
@@ -1034,7 +1077,9 @@ def _exclusion_clauses(text):
     """Read complete exclusion edits, keeping suffixes and titles separate."""
     text = _QUOTED.sub(lambda title: " " * len(title[0]), text)
     for match in _EXCLUSION_EDIT.finditer(text):
-        if _EXCLUSION_BOUNDARY.search(text, endpos=match.start()):
+        if match["join"] or _EXCLUSION_BOUNDARY.search(
+            text, endpos=match.start()
+        ):
             yield match
 
 
@@ -1161,7 +1206,7 @@ def names_recoverable_file_format(query):
 
 _FILE_DESCRIPTION = re.compile(
     r"\b(?:an?|the|and|with|need|want|preferably|editable|files?|formats?|"
-    r"versions?|only|if available|for download)\b|可[編编][輯辑]|"
+    r"versions?|documents?|only|if available|for download)\b|可[編编][輯辑]|"
     r"[檔档]案?|格式|版本?|的|有就[給给]我|有[嗎吗]?|[嗎吗]|只要|"
     r"都可以|可下[載载]",
     re.I,
@@ -1176,6 +1221,109 @@ _FORMAT_PHRASE = re.compile(
 )
 
 
+# Request verbs, pronouns, politeness and generic file nouns. English uses
+# whole words. Chinese fillers are trimmed at the edges of residual text.
+_FILE_REQUEST_EN = re.compile(
+    r"\b(?:if (?:available|possible)|for download|search for|look for|"
+    r"i['’](?:d|m)|you['’]d|"
+    r"a|an|the|i|me|you|we|us|can|could|would|may|do|is|are|there|what|which|"
+    r"please|kindly|thanks|want|need|like|to|have|give|show|list|find|search|"
+    r"get|see|view|help|provide|download|available|all|any|some|only|and|"
+    r"or|of|in|on|with|as|about|for|regarding|"
+    r"every|files?|formats?|documents?|datasets?|data|records?|versions?)\b",
+    re.I,
+)
+_FILE_REQUEST_ZH = (
+    r"[請请][問问]|[請请]|麻[煩烦]|可不可以|能不能|是否|可以|能否|可否|"
+    r"有[沒没]有|有哪些|哪[些種种]|有什[麼么]|"
+    r"我?想[要看找拿]?|希望|我要|[給给]我看?|[幫帮]我|我|你|您|"
+    r"[謝谢][謝谢]|提供|[顯显]示|列出|"
+    r"查找|[尋寻]找|找|搜尋|搜索|查詢|查看|[關关][於于]|有[關关]|"
+    r"所有|全部|任[何一]|只要|都要|都可以|就好|就行|也行|"
+    r"下載|下载|"
+    r"有的[話话]|如果有|有就|一下|[這这][裡里]|[嗎吗呢吧]|的|和|[與与]|以及|或"
+)
+_FILE_REQUEST_NOUNS = (
+    r"[資资]料(?:集)?|[數数][據据](?:集)?|[檔档]案?|文件|格式|版本"
+)
+_FILE_REQUEST_HEAD = re.compile(
+    rf"^(?:{_FILE_REQUEST_ZH}|(?:{_FILE_REQUEST_NOUNS})(?=\s|$))"
+)
+_FILE_REQUEST_TAIL = re.compile(
+    rf"(?:{_FILE_REQUEST_ZH}|{_FILE_REQUEST_NOUNS})$"
+)
+_FILE_REQUEST_OPERAND = re.compile(
+    rf"{_QUOTED.pattern}|{_EXTENSION_LIST.pattern}|"
+    rf"{_STANDALONE_SUFFIX.pattern}|{_FORMAT_PLURAL.pattern}|"
+    rf"{_FORMAT_WORD.pattern}|{_NAMED_OTHER_FORMAT.pattern}",
+    re.I,
+)
+
+
+def file_request_words(text):
+    """Remove generic request words and punctuation around file operands."""
+    text = _FILE_REQUEST_EN.sub(" ", text)
+    text = "".join(
+        " " if unicodedata.category(char).startswith("P") else char
+        for char in text
+    )
+    while True:
+        cleaned = _FILE_REQUEST_TAIL.sub("", text.strip())
+        if cleaned in {"有", "看"}:
+            return ""
+        cleaned = _FILE_REQUEST_HEAD.sub("", cleaned).strip()
+        if cleaned == text:
+            return cleaned
+        text = cleaned
+
+
+def file_request_residual(query):
+    """Return the topic left after the named file operands and filler."""
+    text = _file_format_text(query)
+    if unsupported_format_only(text):
+        return ""
+    if not (
+        stated_formats(text)
+        or omitted_file_formats(text)
+        or _mentions_extension_values(text)
+    ):
+        return None
+    remainder = _FILE_REQUEST_OPERAND.sub(
+        lambda match: match[0] if _QUOTED.fullmatch(match[0]) else "\0", text
+    )
+    return " ".join(
+        part
+        for span in remainder.split("\0")
+        if (part := file_request_words(span))
+    )
+
+
+def request_extension_operand(query, *, with_topic=False):
+    """Read suffix operands after removing generic request wording."""
+    text = _file_format_text(query).casefold()
+    if operand := extension_filter_operand(text):
+        return operand
+    if not with_topic and file_request_residual(query) != "":
+        return None
+    if stated_formats(text) or not _mentions_extension_values(text):
+        return None
+    operands = [
+        match["values"] or match[0]
+        for match in _FILE_REQUEST_OPERAND.finditer(text)
+        if match["values"] or _STANDALONE_SUFFIX.fullmatch(match[0])
+    ]
+    if not operands:
+        return None
+    values = [v for item in operands for v in re.split(_LIST_SEPARATOR, item)]
+    edits = tuple(_file_exclusion_evidence(text, "extensions"))
+    if not edits:
+        return values, False
+    evidence = " ".join(text[a:b] for (a, b), active in edits if active)
+    if all(stated_extension(value.lstrip("."), evidence) for value in values):
+        return values, True
+    return None
+
+
 def without_format_phrase_words(text):
     """Remove generic words attached to format operands outside titles."""
     return _FORMAT_PHRASE.sub(lambda match: match["format"] or match[0], text)
@@ -1185,7 +1333,19 @@ def only_file_format(query):
     """Recognize a file operand without a separate search subject."""
     return bool(
         _required_format_replacement(query)
-        or not without_file_description(query)
+        or (
+            not _mentions_extension_values(query)
+            and file_request_residual(query) == ""
+        )
+    )
+
+
+def file_format_filter(query):
+    """Whether a clause is entirely a format requirement or exclusion."""
+    return bool(
+        only_file_format(query)
+        or unsupported_format_only(query)
+        or _EXCLUSION_EDIT.fullmatch(_file_format_text(query))
     )
 
 
@@ -1485,6 +1645,7 @@ MapArea = Annotated[
 
 class SearchState(CatalogConditions):
     topic: str = Field(default="", max_length=512)
+    browse: bool = Field(default=False, exclude_if=lambda value: not value)
     place: Annotated[str, Field(pattern=PLACE_KEY)] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -1496,8 +1657,14 @@ class SearchState(CatalogConditions):
     extensions: ExtensionCondition | None = None
     unapplied_time: LunarTime | None = None
 
+    @property
+    def has_search(self):
+        return bool(self.topic or self.browse)
+
     @model_validator(mode="after")
     def exclusive_time(self):
+        if self.browse and self.topic:
+            raise ValueError("catalog browse cannot have a topic")
         if self.time is not None and self.time.role != "coverage":
             raise ValueError("only coverage can be applied as a time filter")
         if self.time is not None and self.unapplied_time is not None:
@@ -1873,6 +2040,7 @@ class TurnPlan(StrictModel):
     # if the planner did not supply it. Defaults to None so that recorded
     # plans without it still replay.
     topic_zh: str | None = Field(default=None, max_length=256)
+    browse: bool = Field(default=False, exclude_if=lambda value: not value)
     time_op: Literal["keep", "set", "clear", "lunar", "relative"]
     time: Interval | None
     lunar_time: LunarTime | None = None
@@ -1951,7 +2119,9 @@ class TurnPlan(StrictModel):
             or self.place_evidence is not None
         ):
             raise ValueError("non-search cannot change state")
-        if self.action == "new_search" and not self.topic:
+        if self.browse and (self.action != "new_search" or self.topic):
+            raise ValueError("browse requires a topicless new search")
+        if self.action == "new_search" and not (self.topic or self.browse):
             raise ValueError("new search needs topic")
         return self
 
@@ -1974,12 +2144,13 @@ class TurnPlan(StrictModel):
         if self.action not in {"new_search", "refine"}:
             raise ValueError("not an executable plan")
         state = (
-            SearchState()
+            SearchState(browse=self.browse)
             if self.action == "new_search"
             else previous.model_copy(deep=True)
         )
         if self.topic is not None:
             state.topic = self.topic
+            state.browse = False
         if self.time_op != "keep":
             state.time = self.time if self.time_op == "set" else None
             state.unapplied_time = (
@@ -1989,8 +2160,8 @@ class TurnPlan(StrictModel):
         state.extensions = apply_format_edit(
             state.extensions, self.extensions, ExtensionCondition
         )
-        if not state.topic:
-            raise ValueError("refinement needs an existing topic")
+        if not state.has_search:
+            raise ValueError("refinement needs an existing search")
         return SearchState.model_validate(state.model_dump())
 
 
@@ -2051,7 +2222,7 @@ ConditionGroup = Literal[
 def removable_conditions(state: SearchState) -> list[ConditionGroup]:
     """List whole applied groups. Clearing an OR group broadens the search."""
     groups = []
-    if not state.topic:
+    if not state.has_search:
         return groups
     if state.time and (state.time.start or state.time.end):
         groups.append("time")

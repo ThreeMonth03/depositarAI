@@ -266,18 +266,23 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
             any("已搜尋其他資料集" in row for row in reply.notices)
         )
 
-    async def test_adjacent_period_without_verified_dates_asks_once(self):
+    async def test_undated_adjacent_period_falls_back_to_topic_search(
+        self,
+    ):
         self.metadata[IDS[0]]["resources"] = (
             resource(3, "Wetland survey", "CSV", created="2023-03-20"),
         )
         reply = await self.adjacent_turn(
             "Which file is from the previous period?"
         )
-        self.assertEqual("clarification_required", reply.status)
-        self.assertEqual("ambiguous_time", reply.reason)
-        self.assertEqual("Which period should I search for?", reply.message)
-        self.assertIsNone(reply.search)
-        self.assert_calls("scope", "conversation_plan")
+        self.assertEqual("ok", reply.status)
+        self.assertEqual("none", reply.reason)
+        self.assertIn("搜尋期間", "".join(reply.notices))
+        self.assertIsNone(reply.state.time)
+        self.assertIsNotNone(reply.search)
+        self.assert_calls(
+            "scope", "conversation_plan", "retrieve", "condition_states"
+        )
 
     async def test_adjacent_period_displays_unlinked_catalog_evidence(self):
         self.docs[0]["notes"] = self.docs[0]["title"]

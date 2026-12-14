@@ -284,12 +284,11 @@ class RelativeConversationTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.backend.calls.clear()
                 result = self.turn(query, state=previous)
-                self.assertEqual(result.status, "clarification_required")
-                self.assertEqual(result.reason, "ambiguous_time")
+                self.assertIn(result.status, {"ok", "degraded"})
                 self.assertEqual(result.state, previous)
-                self.assertIsNone(result.search)
-                self.assertEqual(
-                    [op for op, _, _ in self.backend.calls], ["scope"]
+                self.assertIsNotNone(result.search)
+                self.assertIn(
+                    "retrieve", [op for op, _, _ in self.backend.calls]
                 )
 
     def test_current_quarter_with_a_year_inside_a_title_reaches_retrieval(
@@ -403,25 +402,27 @@ class RelativeConversationTests(unittest.TestCase):
                 self.assertEqual("ok", result.status)
                 self.assertIn("搜尋期間", "".join(result.notices))
                 self.assertEqual(
-                    2017 if "2017" in query else None,
-                    int(result.state.time.start)
-                    if result.state.time
-                    else None,
+                    None,
+                    result.state.time,
                 )
                 if "CSV" in query:
                     self.assertEqual(CSV_ONLY, result.state.formats)
 
-    def test_wrong_quantity_cannot_search_or_change_previous_state(self):
-        self.use_relative(value=2)
+    def test_wrong_quantity_search_keeps_the_previous_interval(self):
+        phrase = "過去三年"
+        self.use_relative(phrase, value=2)
         previous = SearchState(
             topic="舊主題", time={"start": "2020", "end": "2020"}
         )
-        result = self.turn(state=previous)
-        self.assertEqual(result.status, "clarification_required")
-        self.assertEqual(result.state, previous)
-        self.assertIsNone(result.search)
+        result = self.turn(f"查{phrase}的水位讀數", state=previous)
+        self.assertEqual("ok", result.status)
+        self.assertIsNotNone(result.search)
+        self.assertEqual(previous.time, result.state.time)
+        self.assertEqual([f"未套用的條件：{phrase}。"], result.notices)
+        (payload,) = [p for op, p, _ in self.backend.calls if op == "retrieve"]
         self.assertEqual(
-            [c[0] for c in self.backend.calls], ["scope", "conversation_plan"]
+            {"start": "2020-01-01", "end": "2020-12-31"},
+            payload["conditions"]["time"],
         )
 
     def test_bad_relative_plans_do_not_apply_a_period(self):
@@ -460,8 +461,9 @@ class RelativeConversationTests(unittest.TestCase):
     def test_relative_requires_latest_literal_not_stale_pending(self):
         self.use_relative()
         result = self.turn("找土地利用資料", pending="找最近三年水質資料")
-        self.assertEqual(result.status, "clarification_required")
-        self.assertIsNone(result.search)
+        self.assertEqual("ok", result.status)
+        self.assertIsNone(result.state.time)
+        self.assertIsNotNone(result.search)
 
     def test_lunar_period_cannot_be_converted_by_relative_dsl(self):
         self.use_relative("今年")

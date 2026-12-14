@@ -1,7 +1,11 @@
 """Extract spatial intent from the user's words and resolve pinned areas."""
 
+from dataclasses import dataclass
+from functools import lru_cache
+import os
 import re
 
+from search.catalog.query import MAX_QUERY_CHARS
 from search.catalog.formats import EXTENSION_FORMATS
 from search.catalog.regions import current_place_code, lookup_query_place
 from search.catalog import spatial
@@ -12,12 +16,14 @@ from .calendar import number
 from .contract import (
     ConditionEditRequest,
     SearchState,
-    TurnResponse,
     _file_exclusion_evidence,
     _mask_file_edits,
 )
 
-ASK_FOR_PLACE = "你想找哪個地點附近的資料？請提供地名。"
+
+@dataclass(frozen=True)
+class PlaceNotice:
+    text: str
 
 
 REGION = r"北部|中部|南部|東部|东部|離島|离岛|西部"
@@ -113,6 +119,22 @@ _EN_SEARCH_PREFIX = re.compile(
     r"^(?:please\s+)?(?:find|search for|look for|show me|give me)\s+", re.I
 )
 _EN_ADMIN_SUFFIX = re.compile(r"\s+(city|county)$", re.I)
+_AREA_LIST_CONJUNCTION = (
+    r"以及|[還还]有|或者是?|或是|[還还]是|"
+    r"\b(?:and/or|and|or|plus|as well as)\b"
+)
+_AREA_LIST_JOIN = re.compile(
+    rf"\s*(?:[,，、;；](?:\s*(?:{_AREA_LIST_CONJUNCTION}))?|"
+    rf"{_AREA_LIST_CONJUNCTION}|[和跟與与及或/&])\s*",
+    re.I,
+)
+_AREA_ITEM_END = re.compile(r"(?:[\s的]|[.!?。！？;；:：]|$)")
+_UNKNOWN_AREA = re.compile(
+    r"(?:[\u3400-\u9fff]{1,8}?[市縣县鄉乡鎮镇區区]"
+    r"|(?i:(?:[a-z][a-z-]+\s+){1,3}(?:city|county|district)\b))"
+)
+_UNRESOLVED_NAME = re.compile(r"[A-Z][a-z-]+(?=[.!?。！？]*$)")
+_NAME_AT_END = re.compile(r"[\u3400-\u9fff]{2,12}$")
 
 
 def _lon_lat(match):
@@ -310,9 +332,12 @@ def _near_place(text):
     return None
 
 
+def _administrative_text(text):
+    return _EN_SEARCH_PREFIX.sub("", _place_prefix(text))
+
+
 def _administrative_prefix(text):
-    name = _place_prefix(text)
-    name = _EN_SEARCH_PREFIX.sub("", name)
+    name = _administrative_text(text)
     if match := cues._ENGLISH_PLACE.match(name):
         word = match[0]
         codes = _english_admin(word)
@@ -366,6 +391,225 @@ def _preferred_area(text):
     if len(codes) == 1:
         return "prefer:" + codes.pop()
     return None
+
+
+def filter_operand(text):
+    """Read a whole administrative place as a filter, without a subject."""
+    text = text.rstrip(" .!?。")
+    if text in spatial.regions():
+        return f"region:{text}"
+    codes, tail = _administrative_prefix(text)
+    if len(codes) == 1 and not tail.strip():
+        return f"county:{codes[0]}"
+    return None
+
+
+def ambiguous_area_operand(text):
+    """Whether the whole operand is a shared administrative place name."""
+    codes, tail = _administrative_prefix(text.rstrip(" .!?。"))
+    return len(codes) > 1 and not tail.strip()
+
+
+def _area_list_item(text, *, at_end):
+    text = text.strip().strip("()（）").strip()
+    if _EXCLUSION.search(text):
+        return None
+    if not at_end:
+        return _area_list_head(text)
+    candidates = [
+        match[0]
+        for match in cues._ENGLISH_PLACE.finditer(text)
+        if match.end() == len(text)
+    ]
+    if match := _NAME_AT_END.search(text):
+        part = match[0]
+        candidates.extend(part[start:] for start in range(len(part) - 1))
+    for name in candidates:
+        if area := _list_name(name):
+            return name, area
+    return next(
+        (
+            (m[0], ())
+            for m in _UNKNOWN_AREA.finditer(text)
+            if m.end() == len(text)
+        ),
+        _bare_list_name(text),
+    )
+
+
+def _list_name(name):
+    if name in spatial.regions():
+        return (f"region:{name}",)
+    return tuple(
+        f"county:{code}"
+        for code in _english_admin(name.translate(_TRADITIONAL_SUFFIX))
+    )
+
+
+def _area_list_head(text):
+    for pattern in (cues._ENGLISH_PLACE, _NAMED_PLACE, _UNKNOWN_AREA):
+        if not (match := pattern.match(text)):
+            continue
+        end = match.end()
+        if pattern is cues._ENGLISH_PLACE:
+            explicit = _UNKNOWN_AREA.match(text)
+            if explicit and explicit.end() > end:
+                return explicit[0], _list_name(explicit[0])
+        if pattern is not cues._ENGLISH_PLACE:
+            # Prefer a qualified township over its leading county name.
+            ends = (m.end() for m in _ADMIN_SUFFIX.finditer(text[:12]))
+            for extended in sorted(ends, reverse=True):
+                if extended > end and (area := _list_name(text[:extended])):
+                    return text[:extended], area
+        if pattern is not _NAMED_PLACE or _AREA_ITEM_END.match(text, end):
+            return match[0], _list_name(match[0])
+    return _bare_list_name(text)
+
+
+def _bare_list_name(text):
+    match = _UNRESOLVED_NAME.match(text)
+    return (match[0], ()) if match else None
+
+
+@lru_cache(maxsize=1)
+def _names_with_joiners():
+    names = {
+        name
+        for name, _ in spatial.areas().values()
+        if _AREA_LIST_JOIN.search(name)
+    }
+    return re.compile("|".join(map(re.escape, sorted(names))))
+
+
+def _area_list_parts(text):
+    # 和 in 中和區 and 永和區 is part of the name.
+    masked = _names_with_joiners().sub(lambda match: "_" * len(match[0]), text)
+    start = 0
+    for join in _AREA_LIST_JOIN.finditer(masked):
+        yield text[start : join.start()]
+        start = join.end()
+    yield text[start:]
+
+
+def _listed_areas(query):
+    # A separator joins places only when both adjacent fragments name a place.
+    # Examine both sides so a search subject can surround the list.
+    text = cues._TITLE_OR_QUOTE.sub(" ", query)
+    parts = tuple(_area_list_parts(text))
+    runs, run = [], {}
+    preceding = None
+    for left, right in zip(parts, parts[1:]):
+        first = _area_list_item(left, at_end=True)
+        last = _area_list_item(right, at_end=False)
+        if not first or first != preceding:
+            runs.append(run)
+            run = {}
+        if first and last:
+            run.update((first, last))
+        preceding = last
+    return {
+        name: options
+        for group in (*runs, run)
+        if any(group.values())
+        for name, options in group.items()
+    }
+
+
+def area_list_operand(query):
+    """Recognize a list whose entire clause supplies area names."""
+    names = _listed_areas(query)
+    parts = tuple(_area_list_parts(query.rstrip(" .!?。！？")))
+    return len(parts) > 1 and all(part.strip() in names for part in parts)
+
+
+def _area_list_query(request):
+    query = request.query
+    if request.state.topic:
+        parts = _CLAUSE_BREAK.split(query)
+        for index in range(len(parts) - 1, -1, -1):
+            if cues.topic_switch_target(
+                parts[index].strip(), request.state.topic
+            ):
+                return ", ".join(parts[index:])
+    return query
+
+
+def _exact_list_area(areas):
+    if any(len(options) != 1 for options in areas.values()):
+        return None
+    keys = {options[0] for options in areas.values()}
+    towns = set().union(*map(_area_codes, keys))
+    for key in (*sorted(keys), *(f"region:{r}" for r in spatial.regions())):
+        if _area_codes(key) == towns:
+            return key
+    return None
+
+
+def listed_place(request, state, supported):
+    """Apply an entire area list, or preserve each name for relevance."""
+    if isinstance(request, ConditionEditRequest) or request.map_area:
+        return None
+    query = _area_list_query(request)
+    if not (areas := _listed_areas(query)):
+        return None
+    found = cues.read(query)
+    if found.value_question or found.places:
+        return None
+    if supported and (key := _exact_list_area(areas)):
+        return _place_result(state, key, None), None
+    names = tuple(areas)
+    topic = state.topic.casefold()
+    missing = " ".join(name for name in names if name.casefold() not in topic)
+    return _place_result(
+        with_keyword(state, missing), None, None
+    ), PlaceNotice(f"未套用的條件：地區（{'、'.join(names)}）。")
+
+
+def ambiguous_keyword(query, choices=()):
+    prefixed, tail = _administrative_prefix(query)
+    codes = tuple(dict.fromkeys(choices or prefixed))
+    if len(codes) < 2:
+        return "", PlaceNotice("未套用的條件：附近地區。")
+    labels = [spatial.area_name(code) for code in codes]
+    if all(len(code) == 8 for code in codes):
+        names = {label[3:] for label in labels}
+        if len(names) == 1:
+            name = names.pop()
+            labels = [
+                spatial.area_name(code)
+                for code in sorted({code[:5] for code in codes}, reverse=True)
+            ]
+            choices = (
+                "和".join(labels) if len(labels) == 2 else "、".join(labels)
+            )
+            count = "兩" if len(labels) == 2 else f" {len(labels)} "
+            return name, PlaceNotice(
+                f"{name}有{choices}{count}處，可在地區選單指定"
+            )
+    if set(codes).issubset(prefixed):
+        name = _administrative_text(query).removesuffix(tail).strip()
+        options = "、".join(dict.fromkeys(labels))
+    else:
+        name = os.path.commonprefix(labels)
+        options = "或".join(dict.fromkeys(labels))
+    return name, PlaceNotice(
+        f"{name or '地區'}可指{options}，可在地區選單指定。"
+    )
+
+
+def with_keyword(state, keyword):
+    if not keyword or keyword in state.topic:
+        return state
+    return _place_result(
+        state.model_copy(
+            update={
+                "topic": f"{keyword} {state.topic}"[:MAX_QUERY_CHARS].rstrip(),
+                "browse": False,
+            }
+        ),
+        None,
+        None,
+    )
 
 
 def relative_location(text):
@@ -637,21 +881,55 @@ def legacy_place(
         if not supported:
             return response("unavailable", unavailable)
         return _place_result(state, area, None), None
+    if state.browse and (browse := _browse_area(request.query, state)):
+        return browse
     area, omitted, choices = _turn_area(request)
     if not supported:
         return state, omitted if omitted == DIRECTION_CONDITION else None
     if is_map_area(state.place):
         return _place_result(state, None, None), None
-    if choices:
-        names = "、".join(spatial.area_name(code) for code in choices)
-        return response(
-            "clarification_required",
-            f"請問你指的是哪個地區？{names}。",
-            reason="ambiguous_place",
+    return _literal_place_result(request, state, area, omitted, choices)
+
+
+def _standalone_areas(query):
+    return dict.fromkeys(
+        area
+        for clause in re.split(r"[,，、;；]", query)
+        if (area := filter_operand(clause.strip()))
+    )
+
+
+def _browse_area(query, state):
+    areas = _standalone_areas(query)
+    if not areas:
+        return None
+    if len(areas) == 1:
+        return _place_result(state, next(iter(areas)), None), None
+    return None
+
+
+def _literal_place_result(request, state, area, omitted, choices):
+    if invalid_coordinate_radius(request.query):
+        return _place_result(state, None, None), PlaceNotice(
+            "半徑超出範圍，未套用距離條件。"
         )
+    keyword, notice = _ambiguous_turn_keyword(request.query, choices, area)
+    if choices or (keyword and not area):
+        state = with_keyword(state, keyword)
+        return _place_result(state, None, None), notice
     if area or omitted or cues.place_replacement(request.query):
         state = _place_result(state, area, None)
     return state, omitted
+
+
+def _ambiguous_turn_keyword(query, choices, area):
+    keyword, notice = ambiguous_keyword(query, choices)
+    if keyword or area:
+        return keyword, notice
+    for part in re.split(r"[,，、;；]", query):
+        if ambiguous_area_operand(clause := part.strip()):
+            return ambiguous_keyword(clause)
+    return keyword, notice
 
 
 def _prior_anchor(state):
@@ -665,13 +943,11 @@ def _place_result(state, area, anchor):
     )
 
 
-def decided_place(
-    plan, request, state, response, supported, *, keeps_condition
-):
+def decided_place(plan, request, state, supported, *, keeps_condition):
     outcome = _apply_place_decision(
-        plan, request, state, response, supported, keeps_condition
+        plan, request, state, supported, keeps_condition
     )
-    if isinstance(outcome, TurnResponse) or is_map_area(request.state.place):
+    if is_map_area(request.state.place):
         return outcome
     candidate, _ = outcome
     if not (candidate.place or candidate.place_anchor):
@@ -681,9 +957,7 @@ def decided_place(
     return outcome
 
 
-def _apply_place_decision(
-    plan, request, state, response, supported, keeps_condition
-):
+def _apply_place_decision(plan, request, state, supported, keeps_condition):
     decision = plan.decisions.place
     previous = request.state
     prior = _prior_anchor(previous)
@@ -697,17 +971,19 @@ def _apply_place_decision(
     if decision.operation in {"clear", "keep"}:
         return _place_result(state, None, None), None
     outcome = _set_decided_place(
-        decision, state, saved, plan.place_evidence, response, supported
+        decision, state, saved, plan.place_evidence, supported
     )
-    if isinstance(outcome, TurnResponse) or decision.operation != "relax":
+    if decision.operation != "relax":
         return outcome
     candidate, omission = outcome
-    if area_includes(candidate.place, previous.place) and not omission:
+    if isinstance(omission, PlaceNotice) or (
+        area_includes(candidate.place, previous.place) and not omission
+    ):
         return outcome
     return _place_result(state, previous.place, saved), decision.text
 
 
-def _set_decided_place(decision, state, saved, record, response, supported):
+def _set_decided_place(decision, state, saved, record, supported):
     area, choices = None, ()
     if decision.reference == "previous" and saved:
         area = saved.key
@@ -722,12 +998,8 @@ def _set_decided_place(decision, state, saved, record, response, supported):
         or decision.reference == "unresolved"
         or (not area and decision.reference in {"previous", "record"})
     ):
-        names = "、".join(spatial.area_name(code) for code in choices)
-        return response(
-            "clarification_required",
-            f"請問你指的是哪個地區？{names}。" if names else ASK_FOR_PLACE,
-            reason="ambiguous_place",
-        )
+        keyword, notice = ambiguous_keyword(decision.text or "", choices)
+        return with_keyword(_place_result(state, None, None), keyword), notice
     anchor = (saved if decision.reference == "previous" else record) or (
         PlaceAnchor(key=area, source="turn") if area else None
     )

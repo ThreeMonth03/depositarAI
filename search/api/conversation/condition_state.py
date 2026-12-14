@@ -18,12 +18,14 @@ from .calendar import (
     stated_date_literals,
     stated_month_ranges,
     stated_years,
+    uncertain_date_text,
     without_quantities,
     without_titles,
 )
 from .contract import (
-    MESSAGES,
     ChoiceReply,
+    ExtensionCondition,
+    FormatCondition,
     FormatConflict,
     Interval,
     SearchState,
@@ -32,6 +34,8 @@ from .contract import (
     TurnResponse,
     _civil_bounds,
     _split_clauses,
+    apply_format_edit,
+    choose_formats,
     unsupported_format_only,
 )
 from .time import relative_literals, stated_day_offset
@@ -53,7 +57,7 @@ class ChoiceTurn(TurnRequest):
 
 def initial_topic(request):
     return (
-        not (request.state.topic or request.pending)
+        not (request.state.has_search or request.pending)
         and not isinstance(request, ChoiceTurn)
         and not unsupported_format_only(request.query)
         and cues.searchable_clue(request.query)
@@ -97,6 +101,10 @@ _COMPLEX_REPLACEMENT_TIME = re.compile(
 
 
 def closed_replacement_period(query, calendar, *, ignore_rolling=False):
+    if calendar.reason:
+        return None
+    if bounds := calendar.assumed_range:
+        return Interval(start=bounds[0], end=bounds[1])
     if calendar.exact:
         return Interval(start=calendar.exact, end=calendar.exact)
     if calendar.english_range:
@@ -118,34 +126,82 @@ def closed_replacement_period(query, calendar, *, ignore_rolling=False):
     return None
 
 
-def _applied_state(plan, request, response, calendar, time_omission):
+def _applied_state(plan, request, calendar, time_omission):
     if isinstance(request, ChoiceTurn):
-        if (plan.topic or request.state.topic) != request.choice.topic:
-            return choice_question(response)
-    try:
-        state = plan.apply(request.state)
-    except FormatConflict:
-        return response(
-            "clarification_required",
-            MESSAGES["format_conflict"],
-            reason="unsupported_condition",
-            plan=plan,
-        )
-    if isinstance(request, ChoiceTurn) and not _matches_choice(request, state):
-        return choice_question(response)
+        plan = _verified_choice_plan(plan, request)
+    plan, omissions = _drop_conflicting_files(plan, request.state)
+    state = plan.apply(request.state)
     if (
         calendar is not None
         and not (plan.decisions and plan.decisions.time)
-        and (question := date_commit_question(request, state, calendar))
+        and not calendar.reason
+        and date_commit_question(request, state, calendar)
     ):
-        if initial_topic(request):
-            return _apply_first_turn_time(
-                plan, request, calendar, time_omission
-            )
-        return response(
-            "clarification_required", question, reason="ambiguous_time"
-        )
-    return CommittedSearch(plan, state, [])
+        fixed = _apply_first_turn_time(plan, request, calendar, time_omission)
+        return replace(fixed, notices=[*omissions, *fixed.notices])
+    return CommittedSearch(plan, state, omissions)
+
+
+def _verified_choice_plan(plan, request):
+    try:
+        if _matches_choice(request, plan.apply(request.state)):
+            return plan
+    except FormatConflict:
+        pass
+    choice = request.choice
+    return TurnPlan(
+        action="refine" if choice.refine else "new_search",
+        topic=choice.topic,
+        time_op="keep",
+        time=None,
+        reason="none",
+        formats=choose_formats(request.state, [choice.format])
+        if choice.format
+        else "keep",
+    )
+
+
+def _drop_conflicting_files(plan, previous):
+    base = previous if plan.action == "refine" else SearchState()
+    patch, omitted = {}, []
+    for name, group, label in (
+        ("formats", FormatCondition, "衝突的檔案格式"),
+        ("extensions", ExtensionCondition, "衝突的副檔名"),
+    ):
+        try:
+            apply_format_edit(getattr(base, name), getattr(plan, name), group)
+        except FormatConflict:
+            patch[name] = "keep"
+            omitted.append(label)
+    return plan.model_copy(update=patch), (
+        [condition_notices.omitted_notice(omitted)] if omitted else []
+    )
+
+
+def carried_time(plan, previous):
+    patch = {
+        "time_op": "keep",
+        "time": None,
+        "relative_time": None,
+        "lunar_time": None,
+    }
+    if plan.action == "new_search":
+        if previous.time:
+            patch.update(time_op="set", time=previous.time)
+        elif previous.unapplied_time:
+            patch.update(time_op="lunar", lunar_time=previous.unapplied_time)
+    return plan.model_copy(update=patch)
+
+
+def replace_plan_topic(plan, topic, *, topic_zh=None):
+    return TurnPlan.model_validate(
+        {
+            **plan.model_dump(),
+            "topic": topic,
+            "topic_zh": topic_zh,
+            "browse": plan.browse and not topic,
+        }
+    )
 
 
 def _apply_first_turn_time(plan, request, calendar, time_omission):
@@ -155,10 +211,21 @@ def _apply_first_turn_time(plan, request, calendar, time_omission):
         state = candidate.apply(request.state)
         if not date_commit_question(request, state, calendar):
             return CommittedSearch(candidate, state, [])
-    plan = without_time(plan)
-    return CommittedSearch(
-        plan, plan.apply(request.state), [time_omission(request)]
+    plan = carried_time(plan, request.state)
+    text = uncertain_date_text(request.query)
+    notice = (
+        condition_notices.omitted_notice([text])
+        if text
+        else time_omission(request)
     )
+    # The notice renderer describes disjoint periods together.
+    notices = (
+        []
+        if condition_notices.cross_period_words(request.query)
+        and not request.state.time
+        else [notice]
+    )
+    return CommittedSearch(plan, plan.apply(request.state), notices)
 
 
 def single_closed_year(time, low, high):
@@ -270,14 +337,6 @@ def date_commit_question(request, state, calendar):
     return None
 
 
-def choice_question(response):
-    return response(
-        "clarification_required",
-        MESSAGES["option_reference"],
-        reason="unsupported_condition",
-    )
-
-
 def _matches_choice(request, state):
     choice = request.choice
     expected = request.state if choice.refine else SearchState()
@@ -310,18 +369,16 @@ def commit_search(
     unavailable,
     time_omission,
 ) -> CommittedSearch | TurnResponse:
-    committed = _applied_state(
-        plan, request, response, calendar, time_omission
-    )
-    if isinstance(committed, TurnResponse):
-        return committed
+    committed = _applied_state(plan, request, calendar, time_omission)
     plan, state = committed.plan, committed.state
-    if plan.decisions and plan.decisions.place and not request.map_area:
+    listed = places.listed_place(request, state, supports_place)
+    if listed is not None:
+        area_state = listed
+    elif plan.decisions and plan.decisions.place and not request.map_area:
         area_state = places.decided_place(
             plan,
             request,
             state,
-            response,
             supports_place,
             keeps_condition=keeps_condition,
         )
@@ -337,4 +394,12 @@ def commit_search(
     if isinstance(area_state, TurnResponse):
         return area_state
     state, area_omission = area_state
-    return replace(committed, state=state, area_omission=area_omission)
+    if state.topic != (
+        (plan.topic or request.state.topic) if not plan.browse else ""
+    ):
+        plan = replace_plan_topic(plan, state.topic)
+    notices = committed.notices
+    if isinstance(area_omission, places.PlaceNotice):
+        notices = [*notices, area_omission.text]
+        area_omission = None
+    return CommittedSearch(plan, state, notices, area_omission)

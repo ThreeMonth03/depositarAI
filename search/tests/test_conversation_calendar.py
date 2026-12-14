@@ -7,7 +7,7 @@ from collections import Counter
 from datetime import date
 from pathlib import Path
 import unittest
-from unittest.mock import AsyncMock, patch as mock_patch
+from unittest.mock import patch as mock_patch
 
 from search.api.shared.config import Settings
 from search.api.conversation import calendar
@@ -42,7 +42,12 @@ from search.api.conversation.engine import (
 )
 from search.api.retrieval.schemas import FormatCondition
 from search.catalog.query import MAX_QUERY_TERMS, normalize_query
-from search.tests.fixtures import ConversationFixture, PLAN, include
+from search.tests.fixtures import (
+    ConversationFixture,
+    PLAN,
+    browse_bundle,
+    include,
+)
 from search.planning.contract import checked_query
 
 
@@ -1107,7 +1112,7 @@ class CalendarEngineTests(unittest.TestCase):
             self.assertIn(query, scans)
             self.assertTrue(all(count == 1 for count in scans.values()), scans)
 
-    def test_initial_topic_searches_without_guessing_the_era(self):
+    def test_initial_topic_reads_plausible_roc_year(self):
         self.backend.plan = {
             **PLAN,
             "topic": "澎湖古蹟",
@@ -1126,20 +1131,23 @@ class CalendarEngineTests(unittest.TestCase):
                 result = self.turn("111年的澎湖古蹟資料，只要 CSV")
                 self.assertEqual("ok", result.status)
                 self.assertEqual("澎湖古蹟", result.state.topic)
-                self.assertIsNone(result.state.time)
+                self.assertEqual(
+                    {"start": "2022", "end": "2022"},
+                    result.state.time.model_dump(),
+                )
                 self.assertIsNone(result.state.unapplied_time)
                 self.assertEqual(CSV_ONLY, result.state.formats)
-                self.assertEqual(
-                    ["未套用的條件：紀年未明的搜尋期間。"], result.notices
-                )
+                self.assertEqual(["111年已換算為西元 2022。"], result.notices)
 
-    def test_unmarked_era_still_clarifies_in_followup(self):
-        previous = SearchState(topic="澎湖古蹟")
+    def test_unmarked_era_applies_in_followup(self):
+        previous = SearchState(topic="澎湖古蹟", formats=CSV_ONLY)
+        self.backend.plan = {**PLAN, "action": "refine", "topic": None}
         result = self.turn("改成111年", state=previous)
-        self.assertEqual(result.status, "clarification_required")
-        self.assertEqual(result.reason, "ambiguous_era")
-        self.assertEqual(result.state, previous)
-        self.assertEqual([call[0] for call in self.backend.calls], ["scope"])
+        self.assertEqual("ok", result.status)
+        self.assertEqual(previous.topic, result.state.topic)
+        self.assertEqual(CSV_ONLY, result.state.formats)
+        self.assertEqual("2022", result.state.time.start)
+        self.assertIn("111年已換算為西元 2022。", result.notices)
 
     def test_explicit_roc_uses_deterministic_year_and_preserves_formats(self):
         self.backend.plan = {**PLAN, "action": "refine", "topic": None}
@@ -1457,8 +1465,14 @@ class CalendarEngineTests(unittest.TestCase):
             "time_op": "lunar",
             "lunar_time": {"calendar": "lunar", "text": "農曆三月"},
         }
-        result = self.turn("農曆三月")
-        self.assertEqual(result.reason, "missing_topic")
+        with mock_patch(
+            "search.api.conversation.periods.sealed_bundle",
+            return_value=browse_bundle(),
+        ):
+            result = self.turn("農曆三月")
+        self.assertEqual(result.status, "ok")
+        self.assertEqual("", result.state.topic)
+        self.assertIsNone(result.state.time)
         self.assertNotIn("retrieve", [call[0] for call in self.backend.calls])
 
     def test_scope_rejection_still_precedes_calendar_clarification(self):
@@ -1468,22 +1482,28 @@ class CalendarEngineTests(unittest.TestCase):
         self.assertEqual(result.reason, "unsafe")
 
     def test_format_literal_cannot_resolve_a_pending_calendar(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "澎湖古蹟",
+            "formats": include("CSV"),
+        }
         result = self.turn("CSV", pending="111年的澎湖古蹟資料")
-        self.assertEqual(result.reason, "ambiguous_era")
-        self.assertEqual(self.backend.calls, [])
+        self.assertEqual("ok", result.status)
+        self.assertEqual("澎湖古蹟", result.state.topic)
+        self.assertIsNone(result.state.time)
+        self.assertEqual(CSV_ONLY, result.state.formats)
 
     def test_acknowledgement_or_format_phrase_does_not_guess_pending_year(
         self,
     ):
+        self.backend.plan = {**PLAN, "topic": "澎湖古蹟"}
         for query in ("只要 CSV", "改成 PDF", "是", "民國"):
             with self.subTest(query=query):
                 self.backend.calls.clear()
                 result = self.turn(query, pending="111年的澎湖古蹟資料")
-                self.assertEqual(result.reason, "ambiguous_era")
-                self.assertNotIn(
-                    "conversation_plan",
-                    [call[0] for call in self.backend.calls],
-                )
+                self.assertEqual("ok", result.status)
+                self.assertEqual("澎湖古蹟", result.state.topic)
+                self.assertIsNone(result.state.time)
 
     def test_release_date_is_named_without_setting_a_coverage_filter(self):
         self.backend.plan = {
@@ -1536,20 +1556,16 @@ class CalendarEngineTests(unittest.TestCase):
         result = self.turn(
             "民國111年", pending="111年嘉義附近5公里的濕地PDF資料"
         )
-        self.assertEqual(result.reason, "location_not_supported")
-        self.assertIsNone(result.state.time)
+        self.assertEqual("ok", result.status)
+        self.assertEqual("2022", result.state.time.start)
+        self.assertIsNotNone(result.search)
         self.assertEqual(
             self.backend.calls[0][1]["pending"], "2022年嘉義 濕地PDF資料"
         )
 
-    def test_reversed_range_asks_before_any_model_and_keeps_state(self):
-        # Any scope, planner or retrieval call fails the turn.
-        self.backend.call = AsyncMock(side_effect=AssertionError("model"))
-        state = SearchState(
-            topic="氣候",
-            time={"start": "2024", "end": "2024"},
-            formats=CSV_ONLY,
-        )
+    def test_reversed_range_is_applied_with_a_notice(self):
+        state = SearchState(topic="河川", formats=CSV_ONLY)
+        self.backend.plan = {**PLAN, "action": "refine", "topic": None}
         for query in (
             "找 2025 年到 2020 年的河川資料",
             "民國114年至109年的河川資料",
@@ -1557,15 +1573,13 @@ class CalendarEngineTests(unittest.TestCase):
         ):
             with self.subTest(query=query):
                 result = self.turn(query, state=state)
+                self.assertEqual("ok", result.status)
                 self.assertEqual(
-                    (result.status, result.reason),
-                    ("clarification_required", "reversed_time"),
+                    ("2020", "2025"),
+                    (result.state.time.start, result.state.time.end),
                 )
-                self.assertIn("要搜尋 2020～2025 年嗎？", result.message)
-                self.assertEqual(result.state, state)
-                self.assertIsNone(result.search)
-                self.assertIsNone(result.plan)
-        self.backend.call.assert_not_awaited()
+                self.assertEqual(CSV_ONLY, result.state.formats)
+                self.assertIn("已改為 2020～2025 年。", result.notices)
 
     def test_ordered_range_still_reaches_the_planner(self):
         self.backend.plan = {
@@ -1607,18 +1621,17 @@ class CalendarEngineTests(unittest.TestCase):
             ("conversation_plan", "找 2020年到2025年的河川資料", None),
         )
 
-    def test_other_replies_keep_the_order_question(self):
+    def test_other_replies_do_not_confirm_an_old_order(self):
         pending = "找 2025 年到 2020 年的河川資料"
+        self.backend.plan = {**PLAN, "topic": "河川"}
         for query in ("CSV", "民國"):
             with self.subTest(query=query):
                 self.backend.calls.clear()
                 result = self.turn(query, pending=pending)
-                self.assertEqual(result.reason, "reversed_time")
+                self.assertEqual("ok", result.status)
                 self.assertEqual(self.backend.calls[0][1]["query"], pending)
-                self.assertNotIn(
-                    "conversation_plan",
-                    [call[0] for call in self.backend.calls],
-                )
+                self.assertEqual("河川", result.state.topic)
+                self.assertIsNone(result.state.time)
 
     def test_yes_applies_only_the_offered_range(self):
         self.backend.plan = {
@@ -1688,37 +1701,28 @@ class AddedTimeTests(unittest.TestCase):
             "time": {"start": start, "end": end},
         }
 
-    def test_an_added_year_asks_instead_of_replacing_the_range(self):
-        # Reported: the planner replaced 2010-2015 with 2020 alone.
+    def test_an_added_year_does_not_replace_a_disjoint_range(self):
         self.refine("2020", "2020")
         for query in ("再加上 2020 年", "2020 年的也要", "also 2020"):
             with self.subTest(query=query):
                 self.backend.calls.clear()
                 result = self.turn(query)
+                self.assertEqual("ok", result.status)
+                self.assertEqual(self.STATE, result.state)
+                self.assertIn("2020", "".join(result.notices))
                 self.assertEqual(
-                    ("clarification_required", "unsupported_condition"),
-                    (result.status, result.reason),
-                )
-                self.assertIn("請回覆「只要 2020 年」", result.message)
-                self.assertIn("2010～2020 年（含中間期間）", result.message)
-                self.assertEqual(
-                    (self.STATE, None, None),
-                    (result.state, result.search, result.plan),
-                )
-                self.assertEqual(
-                    ["scope"], [call[0] for call in self.backend.calls]
+                    "2015-12-31", result.search.applied_conditions.time.end
                 )
 
-    def test_keep_previous_period_and_add_year_requires_confirmation(self):
+    def test_keep_previous_period_while_omitting_a_disjoint_addition(self):
         query = "2017 年的紀錄也請算進去，先前限定的那一段也要保留。"
         self.refine("2010", "2017")
         result = self.turn(query)
-        self.assertEqual("clarification_required", result.status)
-        self.assertEqual("unsupported_condition", result.reason)
-        self.assertIn("2010～2017 年（含中間期間）", result.message)
+        self.assertEqual("ok", result.status)
+        self.assertIn("2017", "".join(result.notices))
         self.assertEqual(self.STATE, result.state)
-        self.assertIsNone(result.search)
-        self.assertEqual(["scope"], [call[0] for call in self.backend.calls])
+        self.assertIsNotNone(result.search)
+        self.assertIn("retrieve", [call[0] for call in self.backend.calls])
 
         result = self.turn("是", pending=query)
         self.assertEqual("ok", result.status)
@@ -1789,11 +1793,11 @@ class AddedTimeTests(unittest.TestCase):
         )
 
     def test_other_replies_ask_again_or_replace_on_request(self):
+        self.refine("2010", "2015")
         result = self.turn("CSV", pending="再加上 2020 年")
-        self.assertEqual("unsupported_condition", result.reason)
-        self.assertNotIn(
-            "conversation_plan", [call[0] for call in self.backend.calls]
-        )
+        self.assertEqual("ok", result.status)
+        self.assertEqual(self.STATE, result.state)
+        self.assertIsNotNone(result.search)
         self.refine("2020", "2020")
         result = self.turn("只要 2020 年", pending="再加上 2020 年")
         self.assertEqual("ok", result.status)
@@ -1810,17 +1814,12 @@ class AddedTimeTests(unittest.TestCase):
         state = SearchState(topic="河川", time={"start": "2015", "end": None})
         self.refine("2010", "2010")
         result = self.turn("再加上 2010 年", state=state)
-        self.assertEqual("unsupported_condition", result.reason)
-        self.assertIn("請回覆「只要 2010 年」", result.message)
-        self.assertNotIn("請回覆「是」", result.message)
+        self.assertEqual("ok", result.status)
+        self.assertEqual(state, result.state)
+        self.assertIn("2010", "".join(result.notices))
         result = self.turn("是", state=state, pending="再加上 2010 年")
-        self.assertEqual(
-            ("clarification_required", state),
-            (result.status, result.state),
-        )
-        self.assertNotIn(
-            "conversation_plan", [call[0] for call in self.backend.calls]
-        )
+        self.assertEqual(("ok", state), (result.status, result.state))
+        self.assertIsNotNone(result.search)
 
     def test_without_a_current_time_the_year_is_planned(self):
         self.refine("2020", "2020")

@@ -189,6 +189,30 @@ def _time_endpoint(text):
     return True
 
 
+def open_time_operand(text):
+    """Return the endpoint phrase and whether it bounds the start."""
+    text = text.rstrip(" .!?。")
+    if prefix := _OPEN_TIME_PREFIX.match(text):
+        phrase = text[prefix.end() :]
+        word = prefix[0].strip().lower()
+        if _time_endpoint(phrase):
+            upper = word.startswith(
+                ("截至", "截止", "早於", "before", "until", "up to", "as of")
+            )
+            return phrase, not upper
+    if suffix := _OPEN_TIME_SUFFIX.search(text):
+        phrase = text[: suffix.start()]
+        if _time_endpoint(phrase):
+            upper = (
+                suffix[0]
+                .strip()
+                .lower()
+                .startswith(("以前", "之前", "前", "or earlier"))
+            )
+            return phrase, not upper
+    return None
+
+
 def time_only(query):
     """Recognize a temporal fragment without interpreting its dates."""
     text = query.rstrip(" .!?。")

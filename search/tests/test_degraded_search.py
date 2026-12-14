@@ -125,6 +125,18 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["query"], searched)
         self.assertEqual(payload["conditions"], {})
 
+    def assert_omission_search(self, request, result, *labels):
+        self.assertEqual("degraded", result.status)
+        self.assertEqual("none", result.reason)
+        self.assertEqual(request.state, result.state)
+        self.assertIsNone(result.plan)
+        self.assertEqual("ok", result.search.status)
+        self.assertIsNone(result.search.applied_conditions)
+        self.assertEqual(["retrieve"], [op for op, _, _ in self.backend.calls])
+        self.assertEqual({}, self.backend.calls[0][1]["conditions"])
+        for label in labels:
+            self.assertIn(label, result.message)
+
     async def plain(self, query, pending):
         """Search one reply plainly while another client holds the line."""
         self.backend = CPUOnly()
@@ -133,7 +145,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
             with self.assertLogs("search.api.conversation.engine"):
                 return request, await engine.turn(request, "reply", "b" * 64)
 
-    async def test_fresh_time_only_turn_needs_a_topic_even_when_busy(self):
+    async def test_fresh_time_only_turn_can_use_plain_search_when_busy(self):
         engine = self.engine(waiting=0)
         async with engine.slots.claim("a" * 64):
             for query in ("去年", "2020 年以前", "去年到今年", "since 2015"):
@@ -142,9 +154,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
                     request = TurnRequest(query=query, context=CLOCK)
                     with self.assertLogs("search.api.conversation.engine"):
                         result = await engine.turn(request, "reply", "b" * 64)
-                    self.assertEqual("clarification_required", result.status)
-                    self.assertEqual("missing_topic", result.reason)
-                    self.assertEqual([], self.backend.calls)
+                    self.assert_omission_search(request, result)
 
     async def test_current_quarter_with_a_title_searches_plainly_when_busy(
         self,
@@ -157,15 +167,10 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
                     result, request, f"找本年度第二季 {title[1:-1]} 的資料"
                 )
 
-    async def test_open_period_with_a_topic_requires_dates_when_busy(self):
+    async def test_open_period_reports_unapplied_time_when_busy(self):
         query = "找 2020 年以前的水質資料"
         request, result = await self.plain(query, None)
-        self.assertEqual("clarification_required", result.status)
-        self.assertEqual("ambiguous_time", result.reason)
-        self.assertIn("2020 年", result.message)
-        self.assertEqual(request.state, result.state)
-        self.assertIsNone(result.search)
-        self.assertEqual([], self.backend.calls)
+        self.assert_omission_search(request, result, "2020 年")
 
     async def test_a_bare_answer_searches_the_question_it_answers(self):
         for query, pending, searched in (
@@ -183,6 +188,15 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(query=query, pending=pending):
                 request, result = await self.plain(query, pending)
                 self.assert_plain(result, request, searched or pending)
+
+    async def test_legacy_range_exclusion_recovers_subject_when_busy(self):
+        request, result = await self.plain(
+            "沒錯", "海岸地形，請略過2024年9月至2018年採集的紀錄，只要 CSV"
+        )
+        self.assert_omission_search(request, result)
+        searched = self.backend.calls[0][1]["query"]
+        self.assertIn("海岸地形", searched)
+        self.assertIn("略過", searched)
 
     async def test_any_other_reply_is_searched_as_written(self):
         for query, pending in (
@@ -208,7 +222,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(engine.slots.used, 0)
         self.assertEqual(engine.search.plain_slots.used, 0)
 
-    async def test_unresolved_references_do_not_search_even_with_a_full_line(
+    async def test_unresolved_references_keep_the_topic_when_busy(
         self,
     ):
         engine = self.engine(waiting=0)
@@ -223,27 +237,27 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
                 "剛剛那個選項",
             ):
                 with self.subTest(query=query):
+                    self.backend.calls.clear()
                     request = self.request(query)
                     result = await engine.turn(request, "reply", "b" * 64)
-                    self.assertEqual(result.status, "clarification_required")
-                    self.assertEqual(result.reason, "unsupported_condition")
-                    self.assertEqual(result.state, request.state)
-                    self.assertIsNone(result.search)
-        self.assertEqual(self.backend.calls, [])
+                    self.assert_omission_search(request, result, query)
+                    self.assertEqual(
+                        request.state.topic, self.backend.calls[0][1]["query"]
+                    )
+                    self.backend.calls.clear()
+            missing = await engine.turn(
+                TurnRequest(query="回到前一版"), "missing", "b" * 64
+            )
+            self.assertEqual("clarification_required", missing.status)
+            self.assertEqual([], self.backend.calls)
 
-    async def test_new_dated_alternatives_require_dates_when_busy(self):
+    async def test_new_dated_alternatives_report_plain_omissions(self):
         query = "找 2020 年的 CSV 或者找 2023 年的 PDF"
         request, result = await self.plain(query, None)
-        self.assertEqual("clarification_required", result.status)
-        self.assertEqual("ambiguous_time", result.reason)
-        self.assertIn("2020 年", result.message)
-        self.assertIn("2023 年", result.message)
-        self.assertEqual(request.state, result.state)
-        self.assertIsNone(result.search)
-        self.assertEqual([], self.backend.calls)
+        self.assert_omission_search(request, result, "2020 年", "2023 年")
         self.assertEqual([], result.condition_choices)
 
-    async def test_partial_reply_to_pending_dated_alternatives_does_not_search(
+    async def test_partial_reply_to_old_alternatives_searches_plainly(
         self,
     ):
         alternatives = "找 2020 年的 CSV，或者找 2023 年的 PDF"
@@ -253,13 +267,12 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(query=query):
                 request, result = await self.plain(query, pending)
-                self.assertEqual("clarification_required", result.status)
-                self.assertEqual("unsupported_condition", result.reason)
-                self.assertEqual(request.state, result.state)
-                self.assertIsNone(result.search)
-                self.assertEqual([], self.backend.calls)
+                self.assert_omission_search(request, result)
+                self.assertEqual([], result.condition_choices)
 
-    async def test_unsupported_fiscal_periods_never_search_plainly(self):
+    async def test_unsupported_fiscal_periods_are_omitted_in_plain_search(
+        self,
+    ):
         for query in (
             "上一年度（第一季）",
             "上一年度 Q1",
@@ -269,13 +282,9 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(query=query):
                 request, result = await self.plain(query, None)
-                self.assertEqual(result.status, "clarification_required")
-                self.assertEqual(result.reason, "ambiguous_time")
-                self.assertEqual(result.state, request.state)
-                self.assertIsNone(result.search)
-                self.assertEqual(self.backend.calls, [])
+                self.assert_omission_search(request, result, "年度")
 
-    async def test_compound_period_addition_never_searches_plainly(self):
+    async def test_compound_period_addition_can_search_plainly(self):
         addition = "再加上 2022 年，格式改成 PDF"
         for query, pending in (
             (addition, None),
@@ -284,12 +293,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(query=query):
                 request, result = await self.plain(query, pending)
-                self.assertEqual("clarification_required", result.status)
-                self.assertEqual("unsupported_condition", result.reason)
-                self.assertEqual(request.state, result.state)
-                self.assertIn("想改成哪一段連續期間和哪些格式", result.message)
-                self.assertIsNone(result.search)
-                self.assertEqual([], self.backend.calls)
+                self.assert_omission_search(request, result)
 
     async def test_a_wait_that_times_out_searches_plainly(self):
         engine, request = self.engine(wait_seconds=0.02), self.request()

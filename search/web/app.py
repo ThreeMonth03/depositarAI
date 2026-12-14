@@ -201,7 +201,7 @@ def _upstream_turn(payload, session, sessions, context):
 
 def _condition_headers(session, sessions, revision):
     headers = {BFF_REVISION: revision}
-    if session.state.topic:
+    if session.state.has_search:
         headers[CONDITION_TOOLS] = json.dumps(
             {
                 "ids": sessions.condition_ids(session),

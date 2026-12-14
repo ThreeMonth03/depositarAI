@@ -638,9 +638,11 @@ class ColleagueSearchTests(unittest.TestCase):
                 previous_search=first["retrieval_text"],
                 top_k=5,
             )
-        self.assertEqual("ambiguous_era", reply["reason"])
+        self.assertEqual("ok", reply["status"])
+        self.assertEqual("2024-08", reply["state"]["time"]["start"])
         reply = self.turn("那113年8月的呢？", state=first["state"])
-        self.assertEqual("ambiguous_era", reply["reason"])
+        self.assertEqual("ok", reply["status"])
+        self.assertEqual("2024-08", reply["state"]["time"]["start"])
 
     def test_initial_search_can_link_a_unique_dated_version(self):
         topic = "沿岸植物清冊"
@@ -862,7 +864,12 @@ class ColleagueSearchTests(unittest.TestCase):
             MESSAGES["recency_order"] if latest else None,
             reply.get("followup_notice"),
         )
-        notices = [] if latest else ["未套用的條件：未能確定的搜尋期間。"]
+        notices = []
+        if not latest:
+            word = next(
+                value for value in ("最近", "近期", "recent") if value in query
+            )
+            notices.append(f"未套用的搜尋期間：{word}。")
         if preferred:
             notices.insert(0, "已套用地區：新北市淡水區（優先排序）。")
         self.assertEqual(notices, reply["notices"])
@@ -1194,10 +1201,11 @@ class ColleagueSearchTests(unittest.TestCase):
                 with self.subTest(state=state):
                     self.backend.calls.clear()
                     reply = self.turn(query, state=state)
-                    self.assertEqual("clarification_required", reply["status"])
-                    self.assertEqual("ambiguous_place", reply["reason"])
-                    self.assertEqual(
-                        ["scope"], [op for op, *_ in self.backend.calls]
+                    self.assertEqual("ok", reply["status"])
+                    self.assertIsNone(reply["state"].get("place"))
+                    self.assertIn("附近", "".join(reply["notices"]))
+                    self.assertIn(
+                        "retrieve", [op for op, *_ in self.backend.calls]
                     )
             self.backend.plan = {**PLAN, "topic": "river gauges"}
             reply = self.turn("Hualien County", pending=query)
@@ -1287,7 +1295,7 @@ class ColleagueSearchTests(unittest.TestCase):
                 self.assertNotIn("followup_notice", reply)
                 self.assertNotIn("comparison_visible_count", reply)
 
-    def test_two_places_in_a_dataset_request_keep_both_without_a_notice(self):
+    def test_two_unfilterable_places_keep_both_with_a_notice(self):
         topic = "台北市 宜蘭縣 雨量"
         self.backend.plan = {**PLAN, "topic": topic}
         for query in (
@@ -1300,13 +1308,17 @@ class ColleagueSearchTests(unittest.TestCase):
                 self.backend.calls.clear()
                 reply = self.turn(query)
                 self.assertEqual("ok", reply["status"])
-                self.assertEqual([], reply["notices"])
+                self.assertEqual(
+                    ["未套用的條件：地區（台北市、宜蘭縣）。"],
+                    reply["notices"],
+                )
                 self.assertNotIn("followup_notice", reply)
                 self.assertNotIn("comparison_visible_count", reply)
                 (retrieval,) = [
                     p for op, p, _ in self.backend.calls if op == "retrieve"
                 ]
                 self.assertEqual(topic, retrieval["query"])
+                self.assertNotIn("place", retrieval["conditions"])
 
 
 class TimedRankingBackend(ConversationFixture):
@@ -2634,10 +2646,13 @@ class FormatConditionAcceptanceTests(unittest.TestCase):
             topic=None,
             formats={"include": "keep", "exclude": ["CSV"]},
         )
-        self.assertEqual(conflict["status"], "clarification_required")
-        self.assertEqual(conflict["reason"], "unsupported_condition")
+        self.assertEqual(conflict["status"], "ok")
+        self.assertEqual(conflict["reason"], "none")
         self.assertEqual(conflict["state"], fourth["state"])
-        self.assertIsNone(conflict["search"])
+        self.assertEqual(
+            fourth["state"]["formats"],
+            conflict["search"]["applied_conditions"]["formats"],
+        )
 
 
 AT = "2026-12-05T12:00:00Z"

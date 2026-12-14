@@ -521,7 +521,7 @@ test("long descriptions expand as text, older result groups remain accessible", 
   await expect(page.locator(".result-card:visible")).toHaveCount(10);
 });
 
-test("mobile layout, rejection and geographic clarification", async ({
+test("mobile layout, rejection and an omitted geographic condition", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -536,8 +536,8 @@ test("mobile layout, rejection and geographic clarification", async ({
   );
   await expect(page.locator(".result-card")).toHaveCount(0);
   await ask(page, "只要附近的資料");
-  await expect(page.locator(".assistant").last()).toContainText("請提供地名");
-  await expect(page.locator(".result-card")).toHaveCount(0);
+  await expect(caption(page)).toContainText("附近或距離篩選");
+  await expect(latest(page).locator(".result-card").first()).toBeVisible();
   await page.screenshot({ path: "test-results/mobile.png", fullPage: true });
   expect(
     await page.evaluate(
@@ -595,18 +595,21 @@ test("expired session demands a new search, never silently loses conditions", as
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
 });
 
-test("short year asks for era; ROC reply resolves the topic and later keeps CSV", async ({
+test("short year uses ROC, preserves the topic and later keeps CSV", async ({
   page,
 }) => {
   await page.goto("/");
   await ask(page, "111年的澎湖古蹟資料");
   await expect(latest(page).locator(".result-card").first()).toBeVisible();
-  await expect(caption(page)).toContainText("紀年未明");
-  await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(0);
+  await expect(latest(page).getByText(/111年已換算為西元 2022/)).toBeVisible();
+  await expect(
+    applied(page).filter({ hasText: wholeYear("2022") }),
+  ).toHaveCount(1);
   await ask(page, "改成111年");
-  await expect(page.locator(".assistant").last()).toContainText(
-    "是民國還是西元？",
-  );
+  await expect(latest(page).locator(".result-card").first()).toBeVisible();
+  await expect(
+    applied(page).filter({ hasText: wholeYear("2022") }),
+  ).toHaveCount(1);
   await expect(page.getByRole("alert")).toHaveCount(0);
   await ask(page, "民國111年");
   await expect(page.locator(".results").last()).toContainText("澎湖古蹟");
@@ -638,10 +641,10 @@ test("waived time and a dismissible place exclusion explain the search", async (
   await page.goto("/");
   await ask(page, "找最近的氣候資料");
   await expect(latest(page).locator(".result-card").first()).toBeVisible();
-  await expect(caption(page)).toContainText("搜尋期間");
+  await expect(latest(page).getByText(/未套用的搜尋期間：最近/)).toBeVisible();
   await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(0);
   await ask(page, "改成最近");
-  await expect(page.locator(".assistant").last()).toContainText("不限時間");
+  await expect(latest(page).getByText(/未套用的搜尋期間：最近/)).toBeVisible();
   await ask(page, "隨便，最新的就好");
   await expect(
     page.locator(".assistant").last().locator(".turn-notice"),
@@ -708,9 +711,8 @@ test("lunar searches explain unapplied dates; Gregorian correction remains searc
     applied(page).filter({ hasText: overlap("2022 年 2 月 1 日") }),
   ).toHaveCount(1);
   await ask(page, "改成民國111年2月29日");
-  await expect(page.locator(".assistant").last()).toContainText("日期無效");
+  await expect(latest(page).getByText(/日期無效，未套用/)).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
-  // The rejected correction left the Gregorian search as the newest result.
   await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(1);
   await expect(
     applied(page).filter({ hasText: overlap("2022 年 2 月 1 日") }),

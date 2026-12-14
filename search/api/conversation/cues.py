@@ -720,6 +720,13 @@ def latest_reply(text):
     return waives_time(text) and bool(_LATEST.search(text))
 
 
+def bare_recency_words(text):
+    text = _LATEST.sub(" ", _without_quoted_text(text))
+    return tuple(
+        dict.fromkeys(match[0] for match in _BARE_RECENCY.finditer(text))
+    )
+
+
 def bare_recency(text):
     """Detect unquantified recency wording outside latest cues and titles."""
     return bool(
@@ -1107,6 +1114,19 @@ def _topic_suffix(clause):
             )
         )
     return bool(literal_interval(clause))
+
+
+def defers_search(query):
+    """Recognize a request to wait for the user's choice before searching."""
+    return bool(
+        re.search(
+            r"先[問问]我|等我.{0,8}[選选挑]|[讓让]我[選选]|等.{0,8}我再[補补]充"
+            r"|[選选]好.{0,4}再查"
+            r"|先.{0,8}挑[選选]|let me (?:choose|decide) before you search",
+            query,
+            re.I,
+        )
+    )
 
 
 def open_direction_subject(query):
