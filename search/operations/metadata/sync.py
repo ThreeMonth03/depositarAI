@@ -242,10 +242,16 @@ def _changed_fields(before, after, identifier, a, b):
         if key not in {"depositar_bundle_id", "depositar_document_sha256"}
         and a.get(key) != b.get(key)
     }
-    old_extent, new_extent = (
-        bundle.condition_metadata[identifier].get("extent", spatial.UNKNOWN)
-        for bundle in (before, after)
+    old, new = (
+        bundle.condition_metadata[identifier] for bundle in (before, after)
     )
+    fields.update(
+        field
+        for field in ("inferred_language",)
+        if old.get(field) != new.get(field)
+    )
+    old_extent = old.get("extent", spatial.UNKNOWN)
+    new_extent = new.get("extent", spatial.UNKNOWN)
     if old_extent != new_extent and _extent_key(old_extent) != _extent_key(
         new_extent
     ):

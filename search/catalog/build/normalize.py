@@ -493,6 +493,7 @@ def _package_identity(
 
 
 _LINK_OR_EMAIL = re.compile(r"(?:https?://|www\.)\S+|\S+@\S+", re.I)
+_LANGUAGE_ORDINAL = re.compile(r"第\s*\d+\s*[号號]")
 _WORDS = re.compile(r"[a-z]+", re.I | re.ASCII)
 # Distinct function words give stronger evidence than names or loanwords.
 _ENGLISH_WORDS = frozenset(
@@ -533,6 +534,59 @@ def _infer_language(
     if latin and latin == len(letters) and _english(text):
         return "eng"
     return None
+
+
+def _resource_remarks(resources):
+    for resource in resources:
+        remarks = resource.get("remarks")
+        if isinstance(remarks, str) and remarks:
+            yield _clean_text(remarks, "remarks", {}, "resource.remarks")
+
+
+def _language_text_key(text):
+    return "".join(char for char in text if char.isalpha()).casefold()
+
+
+def _language_sample(text):
+    return _LANGUAGE_ORDINAL.sub(" ", _LINK_OR_EMAIL.sub(" ", text))
+
+
+def _distinct_language_text(title, values):
+    seen = {_language_text_key(title)}
+    for value in values:
+        value = _language_sample(value)
+        letters = _language_text_key(value)
+        if letters and letters not in seen:
+            seen.add(letters)
+            yield value
+
+
+def _add_inferred_language(package, corpus):
+    if package.get("language"):
+        return
+    title, notes = corpus["title"], corpus["notes"]
+    inferred = _infer_language(title, notes)
+    if inferred is None:
+        values = (
+            notes,
+            corpus["remarks"],
+            *(
+                resource[field]
+                for resource in corpus["resources"]
+                for field in ("name", "description")
+            ),
+            *_resource_remarks(package.get("resources") or ()),
+        )
+        title = _language_sample(title)
+        supplement = list(_distinct_language_text(title, values))
+        inferred = _infer_language(title, " ".join(supplement))
+        # Several short Han labels can all be shared by Chinese and Japanese.
+        if inferred == "zho" and not any(
+            _infer_language("", value) == "zho" for value in supplement
+        ):
+            return
+    if inferred is not None:
+        corpus["inferred_language"] = inferred
 
 
 def normalize_package(
@@ -655,10 +709,7 @@ def normalize_package(
         "state": "active",
         "dataset_type": "dataset",
     }
-    if not package.get("language"):
-        inferred = _infer_language(corpus["title"], corpus["notes"])
-        if inferred is not None:
-            corpus["inferred_language"] = inferred
+    _add_inferred_language(package, corpus)
     if inferred_regions := regions.infer_regions(
         corpus["title"], corpus["notes"]
     ):

@@ -290,6 +290,86 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertEqual(spatial.UNKNOWN, extent)
         self.assertEqual(["invalid_bbox"], issues)
 
+    def test_resource_metadata_can_add_inferred_language(self):
+        package = dict(
+            _dataset(), title="流量", notes="", remarks="", language=[]
+        )
+        resource = package["resources"][0]
+        resource.update(name="CSV", description="")
+        for field in ("name", "description", "remarks"):
+            with (
+                self.subTest(field=field),
+                mock.patch.dict(
+                    resource, {field: "各河川測站每月水位與流量觀測資料"}
+                ),
+            ):
+                corpus = normalize.normalize_package(package, {})[2]
+                self.assertEqual("zho", corpus["inferred_language"])
+                self.assertEqual([], corpus["language"])
+        resource["description"] = "各河川測站每月水位與流量觀測資料"
+        result = builder.build_bundle(self.write_jsonl([package]), self.output)
+        bundle = CatalogBundle.load(
+            result["bundle_path"],
+            expected_manifest_sha256=result["manifest_sha256"],
+        )
+        projected = project(bundle.condition_metadata[UUID_1])
+        self.assertEqual("zho", projected["inferred_language"])
+        self.assertEqual([], projected["language"])
+
+    def test_resource_language_preserves_declared_or_confident_metadata(self):
+        english = "These are the readings from each station in the survey."
+        package = dict(
+            _dataset(), title="Hydrology", notes="", remarks="", language=[]
+        )
+        package["resources"][0].update(name="", description=english)
+        corpus = normalize.normalize_package(package, {})[2]
+        self.assertEqual("eng", corpus["inferred_language"])
+        package["title"] = "河川測站逐月水位及流量觀測紀錄"
+        corpus = normalize.normalize_package(package, {})[2]
+        self.assertEqual("zho", corpus["inferred_language"])
+        package["language"] = ["jpn"]
+        corpus = normalize.normalize_package(package, {})[2]
+        self.assertNotIn("inferred_language", corpus)
+        self.assertEqual(["jpn"], corpus["language"])
+
+    def test_resource_acronyms_and_short_han_do_not_infer_language(self):
+        for title, labels in (
+            ("GIS API", ["UAV GPS DEM", "CSV PNG PDF"]),
+            ("調査報告", ["調査報告 01", "調査報告 02"]),
+            ("調査報告 https://example.test", ["調査報告 01"]),
+            ("調査報告", ["調査結果の参考資料", "調査結果の一覧"]),
+        ):
+            with self.subTest(title=title, labels=labels):
+                package = dict(
+                    _dataset(),
+                    title=title,
+                    notes="",
+                    remarks="",
+                    language=[],
+                    resources=[{"name": label} for label in labels],
+                )
+                corpus = normalize.normalize_package(package, {})[2]
+                self.assertNotIn("inferred_language", corpus)
+
+    def test_wrapped_ordinals_do_not_add_language_evidence(self):
+        for title, labels in (
+            ("調査票", ["調査票（第1号）", "調査票（第2号）"]),
+            ("調査票", ["調査票 (第 1 号).pdf", "調査票 (第 2 号).pdf"]),
+            ("環境調査報告書", ["第1號 - 環境調査報告書", "環境調査報告書"]),
+            ("報告書", ["報告書", "調査票", "統計表"]),
+        ):
+            with self.subTest(title=title, labels=labels):
+                package = dict(
+                    _dataset(),
+                    title=title,
+                    notes="",
+                    remarks="",
+                    language=[],
+                    resources=[{"name": label} for label in labels],
+                )
+                corpus = normalize.normalize_package(package, {})[2]
+                self.assertNotIn("inferred_language", corpus)
+
     def test_boundary_codes_cover_all_gazetteer_names(self):
         areas, _ = regions._gazetteer()
         table = spatial.areas()
