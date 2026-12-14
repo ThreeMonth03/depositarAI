@@ -11,11 +11,13 @@ export const regions: Record<string, string[]> = areaData.regions;
 export const MAX_BOX_DEGREES = 10;
 const coord = "-?[0-9]{1,3}\\.[0-9]{7}";
 const mapKey = new RegExp(
-  `^(?:county:[0-9]{5}|bbox:${coord}(?:,${coord}){3})$`,
+  `^(?:county:([0-9]{5}(?:[0-9]{3})?)|bbox:${coord}(?:,${coord}){3})$`,
 );
 
 export function isMapArea(value: unknown): value is string {
-  return typeof value === "string" && mapKey.test(value);
+  if (typeof value !== "string") return false;
+  const match = mapKey.exec(value);
+  return match !== null && (!match[1] || Object.hasOwn(areas, match[1]));
 }
 
 const regionKeys = {

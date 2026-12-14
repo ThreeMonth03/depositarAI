@@ -6,6 +6,7 @@ import {
   areas,
   boxIssue,
   boxKey,
+  isMapArea,
   MAX_BOX_DEGREES,
   regions,
 } from "./map-area";
@@ -113,6 +114,8 @@ export default function MapSearch({
 }) {
   const m = useMessages();
   const [area, setArea] = useState(current);
+  const township =
+    isMapArea(current) && current.startsWith("county:") ? current.slice(7) : "";
   const [view, setView] = useState<{ area: "world" | "taiwan" }>();
   const codes = useMemo(() => areaCodes(area), [area]);
   const [mode, setMode] = useState<"pan" | "draw">("pan");
@@ -180,6 +183,9 @@ export default function MapSearch({
               disabled={disabled}
             >
               <option value="">{m.chooseOption}</option>
+              {township.length === 8 && (
+                <option value={township}>{areaLabel(current)}</option>
+              )}
               {counties.map(([code]) => (
                 <option key={code} value={code}>
                   {areaLabel(`county:${code}`)}

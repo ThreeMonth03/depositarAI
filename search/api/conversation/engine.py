@@ -13,9 +13,9 @@ import time
 
 from pydantic import ValidationError
 
-from search.catalog.errors import BundleError
+from search.catalog.errors import BundleError, UnsafeQuery
 from search.catalog.policy import CATALOG_FIELDS
-from search.catalog.query import MAX_QUERY_CHARS
+from search.catalog.query import MAX_QUERY_CHARS, normalize_query
 from search.eligibility import EligibilityError
 from search.planning.clock import normalize_context
 from search.planning.conditions import FORMATS, is_area_preference
@@ -65,6 +65,7 @@ from .calendar import (
     half_year_qualifier,
     invalid_era_literal,
     literal_interval,
+    lunar_date_text,
     ordered_range,
     range_text,
     reversed_range_message,
@@ -102,6 +103,7 @@ from .contract import (
     ExtensionCondition,
     IncludeEdit,
     InvalidCatalogCondition,
+    LunarTime,
     SetCatalogCondition,
     Interval,
     PlanRequest,
@@ -1063,10 +1065,35 @@ def _refined_civil_interval(request, plan, previous):
     return None
 
 
+def _literal_lunar_time(query):
+    text = lunar_date_text(query)
+    if text is None:
+        return None
+    try:
+        lunar = LunarTime(calendar="lunar", text=text)
+    except ValidationError:
+        return None
+    return lunar if lunar.text == text else None
+
+
 def _calendar_plan(
     request, planning_request, plan, calendar, relative_cues, response
 ):
     """Keep lunar grounding and exact civil correction in order."""
+    if calendar.lunar_date and plan.time_op == "set":
+        if (lunar := _literal_lunar_time(request.query)) is None:
+            return (
+                without_time(plan),
+                False,
+                [MESSAGES["lunar_time_unapplied"]],
+            )
+        plan = plan.model_copy(
+            update={
+                "time_op": "lunar",
+                "time": None,
+                "lunar_time": lunar,
+            }
+        )
     if plan.lunar_time:
         # The model may select words, not invent a lunar date.
         sources = (
@@ -1088,10 +1115,6 @@ def _calendar_plan(
             plan = TurnPlan.model_validate(
                 {**plan.model_dump(), "topic": topic}
             )
-    if calendar.lunar_date and plan.time_op == "set":
-        # A valid Gregorian-shaped value is still an invented
-        # conversion when the source is an explicit lunar date.
-        raise ValueError("cannot apply civil interval to lunar input")
     try:
         interval = _civil_interval(request, plan, calendar, relative_cues)
     except ValueError:
@@ -1109,7 +1132,7 @@ def _calendar_plan(
                 "time": interval,
             }
         )
-    return plan, interval is not None
+    return plan, interval is not None, []
 
 
 # Malformed extension edits ask the user instead of failing the turn.
@@ -1968,7 +1991,7 @@ def _check_time(plan, request, inputs, confirmed, response):
     )
     if isinstance(adapted, TurnResponse):
         return adapted
-    plan, civil = adapted
+    plan, civil, calendar_notices = adapted
     if (
         plan.time
         and not (civil or relative_cues)
@@ -1982,7 +2005,7 @@ def _check_time(plan, request, inputs, confirmed, response):
             MESSAGES["time_not_stated"],
             reason="unsupported_condition",
         )
-    return plan, notices
+    return plan, notices + calendar_notices
 
 
 def _carried_time(plan, previous):
@@ -2064,6 +2087,10 @@ def _checked_decision_time(
         return without_time(plan), notices
     if plan.time and plan.time.role != "coverage":
         return without_time(plan), notices
+    if inputs[1].lunar_date and plan.time_op == "set":
+        return _apply_decision_time(
+            plan, request, inputs, confirmed, response, notices
+        )
     sources = (request.query, inputs[0].query)
     if operand := _decided_date(sources, decision.text or ""):
         candidate = with_confirmed_time(plan, (operand.start, operand.end))
@@ -2082,6 +2109,12 @@ def _checked_decision_time(
         sources, decision.text or ""
     ):
         return without_time(plan), notices
+    return _apply_decision_time(
+        plan, request, inputs, confirmed, response, notices
+    )
+
+
+def _apply_decision_time(plan, request, inputs, confirmed, response, notices):
     checked = _check_time(plan, request, inputs, confirmed, response)
     if isinstance(checked, TurnResponse):
         return checked
@@ -2783,6 +2816,21 @@ async def _turn_planner_context(settings, request, plan, preplanned):
     return await _shown_context(settings, request) if plan is None else {}
 
 
+def _lunar_fallback(calendar, notices, query):
+    notice = MESSAGES["lunar_time_unapplied"]
+    if notice not in notices:
+        return calendar, notices
+    query = query[:MAX_QUERY_CHARS].rstrip()
+    try:
+        normalize_query(query)
+    except UnsafeQuery:
+        query = normalize_query(query, truncate_terms=True)
+    return (
+        replace(calendar, lunar_fallback_query=query),
+        [value for value in notices if value != notice],
+    )
+
+
 async def _plan(
     request,
     request_id,
@@ -2916,6 +2964,7 @@ async def _plan(
     if isinstance(grounded, TurnResponse):
         return grounded
     plan, english, notices = grounded
+    calendar, notices = _lunar_fallback(calendar, notices, raw_original.query)
     return PreparedTurn(
         plan=_with_dataset_language(plan, language),
         english=english,
@@ -2931,14 +2980,14 @@ def _state_query(state):
     return state.topic
 
 
-def _retrieval_text(request, state, plan, english):
+def _retrieval_text(request, state, plan, english, *, lunar_query=None):
     if isinstance(request, ConditionEditRequest):
         # Older sessions have only the committed topic and unresolved time.
         if request.retrieval_text is not None:
             return request.retrieval_text
         state = request.state
     return RetrievalText(
-        query=_state_query(state),
+        query=lunar_query or _state_query(state),
         query_zh=plan.topic_zh,
         query_en=list(english),
     )
@@ -3971,6 +4020,9 @@ class ConversationEngine:
                         request_deadline,
                         capture_replay,
                         exact_ids,
+                        lunar_query=planned.calendar.lunar_fallback_query
+                        if planned.calendar
+                        else None,
                     )
             except UnreadablePlan as unreadable:
                 LOGGER.warning(
@@ -4059,6 +4111,8 @@ class ConversationEngine:
         request_deadline,
         capture_replay,
         exact_ids,
+        *,
+        lunar_query,
     ):
         omit_dataset = None
         if plan.period_selection:
@@ -4072,7 +4126,9 @@ class ConversationEngine:
         retrieval_text = (
             request.previous_search
             if followup
-            else _retrieval_text(request, state, plan, english)
+            else _retrieval_text(
+                request, state, plan, english, lunar_query=lunar_query
+            )
         )
         query = RetrievalRequest(
             **retrieval_text.model_dump(),

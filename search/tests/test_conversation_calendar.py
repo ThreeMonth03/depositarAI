@@ -41,6 +41,7 @@ from search.api.conversation.engine import (
     plain_text,
 )
 from search.api.retrieval.schemas import FormatCondition
+from search.catalog.query import MAX_QUERY_TERMS, normalize_query
 from search.tests.fixtures import ConversationFixture, PLAN, include
 from search.planning.contract import checked_query
 
@@ -1245,21 +1246,120 @@ class CalendarEngineTests(unittest.TestCase):
         self.assertEqual(revised.state.formats, CSV_ONLY)
         self.assertNotIn(MESSAGES["lunar_time_unapplied"], revised.notices)
 
-    def test_model_cannot_invent_lunar_text_or_convert_lunar_to_civil(self):
-        for patch in (
-            {
-                "time_op": "lunar",
-                "lunar_time": {"calendar": "lunar", "text": "農曆八月"},
-            },
-            {"time_op": "set", "time": {"start": "2026-03", "end": "2026-03"}},
+    def test_model_cannot_invent_lunar_text(self):
+        self.backend.plan = {
+            **PLAN,
+            "time_op": "lunar",
+            "lunar_time": {"calendar": "lunar", "text": "農曆八月"},
+        }
+        result = self.turn("農曆三月水質資料")
+        self.assertEqual(result.status, "unavailable")
+        self.assertNotIn("retrieve", [call[0] for call in self.backend.calls])
+
+    def test_civil_guess_for_lunar_month_reaches_retrieval_as_text(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "渡輪班次",
+            "time_op": "set",
+            "time": {"start": "2026-07", "end": "2026-07"},
+        }
+        result = self.turn("想查農曆七月的渡輪班次資料")
+        self.assertEqual("ok", result.status)
+        self.assertIsNone(result.state.time)
+        self.assertEqual("農曆七月", result.state.unapplied_time.text)
+        self.assertIn(MESSAGES["lunar_time_unapplied"], result.notices)
+        retrieval = next(
+            p for op, p, _ in self.backend.calls if op == "retrieve"
+        )
+        self.assertEqual("渡輪班次 農曆七月", retrieval["query"])
+        self.assertNotIn("time", retrieval["conditions"])
+
+    def test_civil_guess_preserves_both_endpoints_of_lunar_ranges(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "渡輪班次",
+            "time_op": "set",
+            "time": {"start": "2026-07-01", "end": "2026-07-15"},
+        }
+        for lunar in (
+            "農曆七月初一至十五",
+            "2026年農曆七月初一至十五",
+            "2026-07-01 至 2026-07-15（農曆）",
+            "農曆初二到初六",
+            "初三至初八（農曆）",
         ):
-            self.backend.calls.clear()
-            self.backend.plan = {**PLAN, **patch}
-            result = self.turn("農曆三月水質資料")
-            self.assertEqual(result.status, "unavailable")
-            self.assertNotIn(
-                "retrieve", [call[0] for call in self.backend.calls]
-            )
+            with self.subTest(lunar=lunar):
+                self.backend.calls.clear()
+                result = self.turn(f"想查渡輪班次 {lunar}")
+                self.assertEqual("ok", result.status)
+                self.assertIsNone(result.state.time)
+                self.assertIn(MESSAGES["lunar_time_unapplied"], result.notices)
+                self.assertEqual(
+                    checked_query(lunar), result.state.unapplied_time.text
+                )
+                retrieval = next(
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                )
+                self.assertEqual(
+                    f"渡輪班次 {checked_query(lunar)}",
+                    result.retrieval_text.query,
+                )
+                self.assertEqual(
+                    normalize_query(result.retrieval_text.query),
+                    retrieval["query"],
+                )
+                self.assertNotIn("time", retrieval["conditions"])
+
+    def test_civil_guess_crossing_title_is_safe_but_backend_errors_still_fail(
+        self,
+    ):
+        self.backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": None,
+            "time_op": "set",
+            "time": {"start": "2026-07", "end": "2026-07"},
+        }
+        state = SearchState(
+            topic="渡輪班次", time={"start": "2025", "end": "2025"}
+        )
+        query = "改查農曆《地方誌》七月的渡輪班次"
+        result = self.turn(query, state=state)
+        self.assertEqual("ok", result.status)
+        self.assertEqual(state.topic, result.state.topic)
+        self.assertIsNone(result.state.time)
+        self.assertIsNone(result.state.unapplied_time)
+        self.assertIn(MESSAGES["lunar_time_unapplied"], result.notices)
+        retrieval = next(
+            p for op, p, _ in self.backend.calls if op == "retrieve"
+        )
+        self.assertEqual(query, result.retrieval_text.query)
+        self.assertEqual(normalize_query(query), retrieval["query"])
+        self.assertNotIn("time", retrieval["conditions"])
+
+        words = " 資料" * MAX_QUERY_TERMS
+        long_query = f"{query}{words}"
+        bounded = self.turn(long_query, state=state)
+        self.assertEqual("ok", bounded.status)
+        self.assertIsNone(bounded.state.time)
+        self.assertIn(MESSAGES["lunar_time_unapplied"], bounded.notices)
+        self.assertEqual(
+            MAX_QUERY_TERMS, len(bounded.retrieval_text.query.split())
+        )
+        self.assertTrue(
+            bounded.retrieval_text.query.startswith(normalize_query(query))
+        )
+
+        for operation in ("conversation_plan", "retrieve"):
+            with self.subTest(operation=operation):
+                self.backend.calls.clear()
+                self.backend.fail = operation
+                failed = self.turn(query, state=state)
+                self.assertEqual("unavailable", failed.status)
+                self.assertEqual(state, failed.state)
+                self.assertIn(
+                    operation, [op for op, _, _ in self.backend.calls]
+                )
 
     def test_clearing_time_or_new_topic_removes_lunar_words(self):
         old = SearchState(

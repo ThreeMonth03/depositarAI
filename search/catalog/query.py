@@ -25,7 +25,7 @@ MAX_ALTERNATES = 3
 _QUERY_OPERATOR_WORDS = frozenset(("AND", "OR", "NOT", "TO"))
 
 
-def normalize_query(value: str) -> str:
+def normalize_query(value: str, *, truncate_terms: bool = False) -> str:
     if not isinstance(value, str):
         raise UnsafeQuery("query must be text")
     normalized = unicodedata.normalize("NFKC", value)
@@ -58,6 +58,8 @@ def normalize_query(value: str) -> str:
         term.casefold() if term in _QUERY_OPERATOR_WORDS else term
         for term in terms
     ]
+    if truncate_terms:
+        terms = terms[:MAX_QUERY_TERMS]
     if not terms or len(terms) > MAX_QUERY_TERMS:
         raise UnsafeQuery("query term count is outside its cap")
     return " ".join(terms)

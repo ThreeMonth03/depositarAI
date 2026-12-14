@@ -93,7 +93,7 @@ const en: Messages = {
   resultDuration: (seconds: number) => `${seconds.toFixed(1)} sec`,
   mapResultCounts: (box: boolean, visible: number, unknown: number) =>
     `${visible} in the ${box ? "drawn area" : "selected city or county"} · ${unknown} with unknown locations`,
-  showMoreResults: "Show more results",
+  loadMoreResults: "Load more results",
   degradedConditions: "General search with no filters applied",
   noConfirmedConditions: "No results could be confirmed against the filters",
   unconfirmedConditions: "These results may match your filters",
@@ -435,7 +435,7 @@ const en: Messages = {
   explorePrefix: "Explore ",
   help: "Help",
   homeSubtitle: "Find research data on depositar.",
-  moreResultsShown: "More results shown",
+  moreResultsLoaded: "Loaded more results",
   yourSearch: "Your search",
   stoppedWaiting: "Stopped waiting",
   describePublicDataset: "Tell us what public dataset you’re looking for.",

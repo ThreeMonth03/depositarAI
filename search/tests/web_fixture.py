@@ -78,6 +78,18 @@ _FIXTURE_PLANS = _DIRECTION_PLANS | dict.fromkeys(
     ],
     {"action": "needs_file_contents", "record_rank": None},
 )
+_FIXTURE_PLANS["臺北市大安區的地圖土壤樣本"] = {
+    **PLAN,
+    "topic": "地圖土壤樣本",
+    "decisions": {
+        "place": {
+            "operation": "set",
+            "source": "turn",
+            "text": "臺北市大安區",
+            "role": "area",
+        },
+    },
+}
 
 
 def _conversation_plan(payload):
@@ -186,7 +198,7 @@ SHOW_MORE_TOPIC = "氣候觀測樣本"
 RELEVANCE_TOPICS = {
     "火星探測影像": lambda i: -11.0 - i,
     "颱風路徑": lambda i: 5.0 - i if i < 2 else -5.0 - i,
-    SHOW_MORE_TOPIC: lambda i: 5.0 if i < 8 else -5.0,
+    SHOW_MORE_TOPIC: lambda i: 5.0 if i < 10 else -5.0,
 }
 ORDER_FALLBACK_TOPIC = "排序逾時測試"
 
