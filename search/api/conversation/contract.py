@@ -1166,18 +1166,19 @@ _FILE_DESCRIPTION = re.compile(
     r"都可以|可下[載载]",
     re.I,
 )
-_FORMAT_DOCUMENT_NOUN = re.compile(
-    rf"{_QUOTED.pattern}|(?P<format>{_FORMAT_WORD.pattern})\s*"
-    r"(?:\bdocuments?\b|(?:的\s*)?(?:[電电]子)?文件(?=[\s\W的和與与及或]|$))",
+_FORMAT_PHRASE = re.compile(
+    rf"{_QUOTED.pattern}|(?:\bonly\s+)?(?P<format>{_FORMAT_WORD.pattern})"
+    r"(?:\s*(?:\bdocuments?\b|"
+    r"(?:的\s*)?(?:[電电]子)?文件(?=[\s\W的和與与及或]|$)))?"
+    r"(?:\s+only\b)?"
+    rf"(?:\s+and\b(?=\s+(?:only\s+)?{_FORMAT_WORD.pattern}))?",
     re.IGNORECASE,
 )
 
 
-def without_format_document_nouns(text):
-    """Remove generic document nouns attached to a format outside titles."""
-    return _FORMAT_DOCUMENT_NOUN.sub(
-        lambda match: match["format"] or match[0], text
-    )
+def without_format_phrase_words(text):
+    """Remove generic words attached to format operands outside titles."""
+    return _FORMAT_PHRASE.sub(lambda match: match["format"] or match[0], text)
 
 
 def only_file_format(query):

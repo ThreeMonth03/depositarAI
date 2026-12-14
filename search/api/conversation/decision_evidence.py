@@ -2,6 +2,7 @@
 
 from . import cues, places
 from .calendar import (
+    compares_quantities,
     date_edit_text,
     date_operand,
     quantity_only_evidence,
@@ -72,7 +73,11 @@ def _grounded_omissions(labels, request, sources):
         if not label.strip() or not evidence:
             continue
         if year and "".join(label.split()).removesuffix("年") == year.start:
-            continue
+            if not any(
+                compares_quantities(query, evidence=label)
+                for query in evidence
+            ):
+                continue
         if not all(
             quantity_only_evidence(query, label, incidental_only=True)
             for query in evidence

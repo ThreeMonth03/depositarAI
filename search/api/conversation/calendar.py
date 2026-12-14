@@ -856,12 +856,17 @@ def stated_record_counts(query):
     return tuple(dict.fromkeys(match[0] for match in matches))
 
 
-def compares_quantities(query):
+def compares_quantities(query, *, evidence=None):
     """Recognize numeric limits outside stated dates and titled works."""
     text = without_titles(query)
     for match, _ in reversed(stated_years(text)):
         text = text[: match.start()] + "#" + text[match.end() :]
-    return bool(_NUMERIC_COMPARISON.search(text))
+    if evidence is None:
+        return bool(_NUMERIC_COMPARISON.search(text))
+    quoted = re.compile(rf"(?<!\d){re.escape(evidence)}(?!\d)")
+    return any(
+        quoted.search(match[0]) for match in _NUMERIC_COMPARISON.finditer(text)
+    )
 
 
 def time_wording(query):

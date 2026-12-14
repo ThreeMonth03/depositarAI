@@ -205,6 +205,47 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual("2017-01-01", applied["start"])
         self.assertEqual("2017-12-31", applied["end"])
 
+    def test_year_shaped_omission_checks_each_occurrence(self):
+        topic = "地下水監測"
+        year = "2018"
+        for limit, expected in (
+            ("超過 2018 筆觀測紀錄", ["未套用的條件：2018。"]),
+            ("檔案大小低於 2018 KB", ["未套用的條件：2018。"]),
+            ("共有 2018 筆觀測紀錄", []),
+            ("共有 2018 筆觀測紀錄，檔案大小低於 512 KB", []),
+        ):
+            with self.subTest(limit=limit):
+                result = self.run_turn(
+                    f"想查 {year} 年的{topic}，{limit}",
+                    subject=topic,
+                    plan={
+                        "decisions": {
+                            "subject": decision("set", topic),
+                            "time": decision("set", f"{year} 年"),
+                            "format": decision("clear", topic),
+                            "place": decision("clear", topic),
+                            "unsupported": [year],
+                        },
+                    },
+                )
+                self.assertEqual("ok", result["status"], result)
+                self.assertEqual(coverage(year), result["state"]["time"])
+                self.assertEqual(expected, result["notices"])
+
+    def test_lunar_omission_survives_an_incidental_count_decision(self):
+        lunar = {"calendar": "lunar", "text": "農曆2023年八月"}
+        topic = "漁獲統計"
+        result = self.run_turn(
+            f"請找{lunar['text']}的{topic}，有 1986 筆紀錄",
+            subject=topic,
+            time=decision("set", "1986"),
+            plan={"time_op": "lunar", "lunar_time": lunar},
+        )
+        self.assertEqual("ok", result["status"], result)
+        self.assertIsNone(result["state"]["time"])
+        self.assertEqual(lunar, result["state"]["unapplied_time"])
+        self.assertEqual([MESSAGES["lunar_time_unapplied"]], result["notices"])
+
     def test_first_turn_date_and_format_use_both_filters(self):
         date = "民國109年2月29日"
         for fmt, suffix, file in (
@@ -270,6 +311,54 @@ class DecisionTests(unittest.TestCase):
                 self.assertEqual(
                     formats([fmt]),
                     result["search"]["applied_conditions"]["formats"],
+                )
+
+    def test_date_and_format_recovery_keeps_grounded_extension(self):
+        date = "民國108年4月7日"
+        day = "2019-04-07"
+        result = self.run_turn(
+            f"查 CSV 文件，覆蓋{date}，副檔名為 .csv",
+            subject="CSV 文件",
+            time=decision("set", date),
+            file=decision("set", "CSV 文件"),
+            plan={
+                "time_op": "set",
+                "time": coverage(day),
+                "formats": include("CSV"),
+                "extensions": include("csv"),
+            },
+        )
+        self.assertEqual("ok", result["status"], result)
+        self.assertEqual("資料", result["state"]["topic"])
+        self.assertEqual(coverage(day), result["state"]["time"])
+        applied = result["search"]["applied_conditions"]
+        self.assertEqual(formats(["CSV"]), applied["formats"])
+        self.assertEqual(formats(["csv"]), result["state"]["extensions"])
+        self.assertEqual(formats(["csv"]), applied["extensions"])
+
+    def test_english_format_phrase_modifiers_keep_explicit_formats(self):
+        day = "2019-04-07"
+        for subject, expected_topic, expected_formats in (
+            ("CSV documents only", "資料", ["CSV"]),
+            ("CSV documents and PDF documents", "資料", ["CSV", "PDF"]),
+            ("CSV documents about dune erosion", "dune erosion", []),
+        ):
+            with self.subTest(subject=subject):
+                result = self.run_turn(
+                    f"Search for {subject} covering {day}",
+                    subject=expected_topic
+                    if not expected_formats
+                    else subject,
+                    time=decision("set", day),
+                    file=decision("clear", subject),
+                    plan={"time_op": "set", "time": coverage(day)},
+                )
+                self.assertEqual("ok", result["status"], result)
+                self.assertEqual(expected_topic, result["state"]["topic"])
+                self.assertEqual(coverage(day), result["state"]["time"])
+                applied = result["search"]["applied_conditions"]["formats"]
+                self.assertEqual(
+                    expected_formats, (applied or {}).get("include", [])
                 )
 
     def test_direction_in_subject_does_not_override_grounded_area(self):
@@ -517,7 +606,7 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual("ok", result["status"])
         self.assertIsNone(result["state"]["time"])
         self.assertIsNone(result["state"]["unapplied_time"])
-        self.assertIn(MESSAGES["lunar_time_unapplied"], result["notices"])
+        self.assertEqual([MESSAGES["lunar_time_unapplied"]], result["notices"])
         retrieval = next(
             payload
             for op, payload, _ in self.fixture.backend.calls
@@ -526,6 +615,55 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual(query, result["retrieval_text"]["query"])
         self.assertEqual(normalize_query(query), retrieval["query"])
         self.assertNotIn("time", retrieval["conditions"])
+
+    def test_lunar_range_guess_keeps_township_format_and_numeric_limit(self):
+        lunar = "農曆初一到初三"
+        township = "臺南市安平區"
+        topic = "船舶紀錄"
+        numeral = "1986"
+        for quantity, omitted in (
+            (f"有 {numeral} 筆紀錄", []),
+            (f"超過 {numeral} 筆紀錄", [f"未套用的條件：{numeral}。"]),
+        ):
+            with self.subTest(quantity=quantity):
+                self.fixture.backend.calls.clear()
+                result = self.run_turn(
+                    f"查{township}{lunar}的{topic}，僅限 CSV，{quantity}",
+                    subject=topic,
+                    plan={
+                        "time_op": "set",
+                        "time": coverage(numeral),
+                        "formats": include("CSV"),
+                        "decisions": {
+                            "subject": decision("set", topic),
+                            "time": decision("set", numeral),
+                            "format": decision("set", "僅限 CSV"),
+                            "place": decision("set", township, role="area"),
+                            "unsupported": [numeral, lunar],
+                        },
+                    },
+                )
+                self.assertEqual("ok", result["status"])
+                self.assertIsNone(result["state"]["time"])
+                self.assertEqual(
+                    {"calendar": "lunar", "text": lunar},
+                    result["state"]["unapplied_time"],
+                )
+                self.assertEqual("county:67000360", result["state"]["place"])
+                self.assertEqual(
+                    [MESSAGES["lunar_time_unapplied"], *omitted],
+                    result["notices"],
+                )
+                retrieval = next(
+                    payload
+                    for op, payload, _ in self.fixture.backend.calls
+                    if op == "retrieve"
+                )
+                self.assertIn(lunar, retrieval["query"])
+                conditions = retrieval["conditions"]
+                self.assertNotIn("time", conditions)
+                self.assertEqual("county:67000360", conditions["place"])
+                self.assertEqual(formats(["CSV"]), conditions["formats"])
 
     def test_place_anchor_is_kept_replaced_or_cleared(self):
         named = "臺南市安平區"

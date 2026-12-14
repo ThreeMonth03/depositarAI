@@ -144,7 +144,7 @@ from .contract import (
     ungrounded_formats,
     unsupported_format_only,
     without_file_description,
-    without_format_document_nouns,
+    without_format_phrase_words,
 )
 from ..retrieval.engine import RetrievalEngine, public_conditions
 from ..retrieval.schemas import (
@@ -1560,13 +1560,12 @@ def _model_plan(output, request, request_id, waived, response, calendar):
     if failed is not None:
         return failed
     PlannerTurnPlan.model_validate(output)
-    if output["action"] != "reject":
-        if literal := _date_and_format_search(
-            request, output["topic"], calendar
-        ):
-            return literal
     # The planner and turn schemas check lengths before normalizing text.
-    plan = _catalogue_plan(request, TurnPlan.model_validate(output))
+    plan = TurnPlan.model_validate(output)
+    if plan.action != "reject":
+        if repaired := _date_and_format_search(request, plan, calendar):
+            return repaired
+    plan = _catalogue_plan(request, plan)
     plan = _recover_named_condition(plan, request, calendar)
     if not (plan.decisions and plan.decisions.subject):
         legacy = _historical_plan(_topic_switch_plan(plan, request), request)
@@ -1610,26 +1609,60 @@ _COVERAGE_DATE_INTRO = re.compile(
 )
 
 
-def _date_and_format_search(request, planned_topic, calendar):
+def _date_and_format_search(request, plan, calendar):
     if request.state.topic or request.pending or not calendar.exact_context:
         return None
     head, tail = calendar.exact_context
     if any(
-        cues.searchable_clue(without_format_document_nouns(text))
+        cues.searchable_clue(without_format_phrase_words(text))
         for text in (
             _COVERAGE_DATE_INTRO.sub("", head),
             tail,
-            planned_topic or "",
+            plan.topic or "",
         )
     ):
         return None
     if not date_operand(request.query, request.query):
         return None
-    if not stated_format_edit(request.query, include_standard=True):
+    if not (
+        stated := stated_format_edit(request.query, include_standard=True)
+    ):
         return None
     # Retrieval takes a nonempty query. Use the generic dataset noun when
     # the request supplies filters and leaves the subject open.
-    return _literal_clue_plan(request, calendar, "資料")
+    interval = closed_replacement_period(request.query, calendar)
+    exclude = (
+        plan.formats.exclude
+        if isinstance(plan.formats, FormatEdit)
+        else "keep"
+    )
+    decisions = plan.decisions
+    if decisions:
+        # The literals supersede these decisions. Preserve the independently
+        # grounded extension edit for the normal grounding check.
+        decisions = decisions.model_copy(
+            update={"subject": None, "time": None, "format": None}
+        )
+    return TurnPlan.model_validate(
+        {
+            **plan.model_dump(),
+            "action": "new_search",
+            "topic": "資料",
+            "topic_zh": None,
+            "time_op": "set" if interval else "keep",
+            "time": interval,
+            "lunar_time": None,
+            "relative_time": None,
+            "period_selection": None,
+            "time_clear_text": None,
+            "formats": FormatEdit(
+                include=IncludeEdit(**stated), exclude=exclude
+            ),
+            "decisions": decisions,
+            "reason": "none",
+            "clarification": None,
+        }
+    )
 
 
 def _recover_named_condition(plan, request, calendar):
