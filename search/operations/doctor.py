@@ -31,8 +31,8 @@ from .shared.source_identity import (
 
 
 PROBE_IMAGE = (
-    "python:3.13.7-slim-bookworm@sha256:"
-    "adafcc17694d715c905b4c7bebd96907a1fd5cf183395f0ebc4d3428bd22d92d"
+    "python:3.13.18-slim-bookworm@sha256:"
+    "f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3"
 )
 MAX_COMMAND_OUTPUT = 64 * 1024
 MAX_MANIFEST_BYTES = 128 * 1024
