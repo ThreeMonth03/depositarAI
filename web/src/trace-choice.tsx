@@ -1,4 +1,4 @@
-import { useMessages } from "./locale";
+import { traceRetentionPeriod, useLocale, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 import type { CaptureStatus, TracePolicy, TraceStatus } from "./api";
 
@@ -60,9 +60,13 @@ export function TraceChoice({
   withdraw: () => void;
 }) {
   const m = useMessages();
+  const locale = useLocale();
   const hasTrace = !!trace?.test_session_id;
-  if (!policy || ((!policy.available || hasSession) && !hasTrace && !error))
+  if (!policy) return null;
+  const unavailable = !policy.available && policy.unavailable_reason;
+  if ((!policy.available || hasSession) && !hasTrace && !error && !unavailable)
     return null;
+  const showChoice = policy.available || hasTrace || error;
   const canWithdraw =
     hasSession &&
     !!trace?.test_session_id &&
@@ -98,23 +102,42 @@ export function TraceChoice({
         </span>
       </summary>
       <div className="header-panel">
-        <p>{m.tracePurpose}</p>
-        <p>{m.traceRetention(policy.retention_days)}</p>
-        {policy.notice_version !== "search-trace-v1" && (
-          <p>{m.traceDetailedSteps}</p>
+        {unavailable && (
+          <p>
+            {unavailable === "deletion_contact_missing"
+              ? m.traceDeletionContactMissing
+              : m.traceUnavailable}
+          </p>
         )}
-        {policy.notice_version === "search-trace-v3" && <p>{m.traceRanking}</p>}
-        <p>{m.traceSensitiveData}</p>
-        <p>{m.traceDeleteHelp}</p>
-        <label className="trace-opt-in">
-          <input
-            type="checkbox"
-            checked={selected}
-            onChange={(event) => setSelected(event.target.checked)}
-            disabled={locked || hasSession || !policy.available}
-          />
-          {m.traceConsent}
-        </label>
+        {showChoice && (
+          <>
+            <p>{m.tracePurpose}</p>
+            <p>
+              {m.traceRetention(
+                traceRetentionPeriod(locale, policy.retention_days),
+              )}
+            </p>
+            <p>{m.traceSensitiveData}</p>
+            <p>{m.traceContents}</p>
+            {policy.notice_version !== "search-trace-v1" && (
+              <p>{m.traceDetailedSteps}</p>
+            )}
+            {policy.notice_version === "search-trace-v3" && (
+              <p>{m.traceRanking}</p>
+            )}
+            <p>{m.traceDeleteHelp}</p>
+            {policy.deletion_contact && <p>{m.traceDeletionViaPrivacy}</p>}
+            <label className="trace-opt-in">
+              <input
+                type="checkbox"
+                checked={selected}
+                onChange={(event) => setSelected(event.target.checked)}
+                disabled={locked || hasSession || !policy.available}
+              />
+              {m.traceConsent}
+            </label>
+          </>
+        )}
         {trace?.test_session_id && (
           <div className="trace-state" aria-live="polite">
             <p>{deletionMessage(trace, hasSession, m)}</p>

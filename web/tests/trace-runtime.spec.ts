@@ -46,7 +46,7 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
   });
   await openChoice();
   await expect(choice).not.toBeChecked();
-  await expect(page.locator(".trace-choice")).toContainText("最多保留 7 天");
+  await expect(page.locator(".trace-choice")).toContainText("最多保留 3 天");
   await expect(page.locator(".trace-choice")).toContainText("這次搜尋還有效時");
   const ordinary = page.waitForResponse(
     (response) =>
@@ -206,3 +206,29 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
   expect((await freshResponse.json()).trace.enabled).toBe(false);
   if (root) expect(await ids()).toEqual([]);
 });
+
+for (const locale of ["en", "zh-TW"] as const) {
+  test(`privacy and the opt-in panel agree on the BFF's configured TTL in ${locale}`, async ({
+    page,
+    request,
+  }) => {
+    const access = await request.get("/api/access", {
+      headers: { Accept: "application/json; depositar-access=3" },
+    });
+    expect(access.ok()).toBe(true);
+    const policy = (await access.json()).trace_policy;
+    expect(policy.retention_days).toBe(3);
+
+    await page.goto(`/?lang=${locale}`);
+    await page.locator(".trace-choice > summary").click();
+    const period = locale === "en" ? "3 days" : "3 天";
+    await expect(page.locator(".trace-choice .header-panel")).toContainText(
+      period,
+    );
+
+    await page.goto(`/privacy?lang=${locale}`);
+    await expect(page.locator('[data-retention="optInTrace"]')).toHaveText(
+      period,
+    );
+  });
+}

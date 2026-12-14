@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { privacyPolicy, retention } from "../src/privacy/policy";
 import type { Retention } from "../src/privacy/policy";
+import { anonymousAccess } from "./access-fixture";
 import { expectEnglish, switchToChinese } from "./english-fixture";
 
 test("Search, Help and Privacy share the selected language", async ({
@@ -87,6 +88,15 @@ for (const [device, viewport] of Object.entries(sizes)) {
           return route.abort();
         }
         if (url.pathname.startsWith("/api/")) apiRequests.push(url.pathname);
+        if (url.pathname === "/trace-policy.json")
+          return route.fulfill({
+            json: {
+              available: true,
+              notice_version: "search-trace-v3",
+              retention_days: 3,
+              deletion_contact: "trace-requests@example.test",
+            },
+          });
         return route.continue();
       });
       const response = await page.goto(copy.path);
@@ -99,6 +109,7 @@ for (const [device, viewport] of Object.entries(sizes)) {
       if (privacyPolicy.showDraftBanner) await expect(banner).toBeVisible();
       else await expect(banner).toHaveCount(0);
 
+      await expect(page.locator('[data-retention="optInTrace"]')).toBeVisible();
       const displayed = await page
         .locator("[data-retention]")
         .evaluateAll((elements) =>
@@ -108,10 +119,13 @@ for (const [device, viewport] of Object.entries(sizes)) {
           ]),
         );
       expect(new Set(displayed.map(([key]) => key))).toEqual(
-        new Set(Object.keys(retention)),
+        new Set([...Object.keys(retention), "optInTrace"]),
       );
       const expected: Record<string, string> = {};
-      for (const [key, value] of Object.entries<Retention>(retention)) {
+      for (const [key, value] of Object.entries<Retention>({
+        ...retention,
+        optInTrace: { amount: 3, unit: "day" },
+      })) {
         if ("files" in value)
           expected[key] = copy.rotation(value.files, value.fileSizeMB);
         else if (value.amount === 0) expected[key] = copy.noExpiry;
@@ -141,4 +155,67 @@ for (const [device, viewport] of Object.entries(sizes)) {
       expect(apiRequests).toEqual([]);
     });
   }
+}
+
+for (const locale of ["en", "zh-TW"] as const) {
+  const en = locale === "en";
+  const disclosure = {
+    question: en ? "saves your questions verbatim" : "逐字保存提問",
+    examples: en
+      ? "addresses or credentials you type"
+      : "你輸入的任何地址或認證資料",
+    warning: en
+      ? "Do not enter passwords or other secrets"
+      : "請勿輸入密碼或其他秘密",
+    overview: en ? "citations and validation metadata" : "引用資料與驗證資訊",
+  };
+
+  test(`both ${locale} disclosures describe verbatim questions and overview metadata`, async ({
+    page,
+  }) => {
+    const policy = {
+      available: true,
+      notice_version: "search-trace-v3",
+      retention_days: 3,
+      deletion_contact: "trace-requests@example.test",
+    };
+    await page.route("**/api/access", (route) =>
+      route.fulfill({ json: { ...anonymousAccess, trace_policy: policy } }),
+    );
+    await page.route("**/trace-policy.json", (route) =>
+      route.fulfill({ json: policy }),
+    );
+    await page.goto(`/?lang=${locale}`);
+    await page.locator(".trace-choice > summary").click();
+    for (const text of Object.values(disclosure))
+      await expect(page.locator(".trace-choice")).toContainText(text);
+    await page.goto(`/privacy?lang=${locale}`);
+    const privacy = page.locator('section[aria-labelledby="test-records"]');
+    for (const text of Object.values(disclosure))
+      await expect(privacy).toContainText(text);
+    await expect(
+      privacy.getByRole("link", { name: policy.deletion_contact }),
+    ).toHaveAttribute("href", `mailto:${policy.deletion_contact}`);
+  });
+
+  test(`privacy reports when public deletion contact is missing in ${locale}`, async ({
+    page,
+  }) => {
+    await page.route("**/trace-policy.json", (route) =>
+      route.fulfill({
+        json: {
+          available: false,
+          notice_version: "search-trace-v3",
+          retention_days: 3,
+          unavailable_reason: "deletion_contact_missing",
+        },
+      }),
+    );
+    await page.goto(`/privacy?lang=${locale}`);
+    const records = page.locator('section[aria-labelledby="test-records"]');
+    await expect(records).toContainText(
+      en ? "no deletion contact is configured" : "尚未設定刪除聯絡方式",
+    );
+    await expect(records.locator('a[href^="mailto:"]')).toHaveCount(0);
+  });
 }

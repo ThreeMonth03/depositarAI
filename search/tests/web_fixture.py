@@ -528,18 +528,16 @@ def conversation():
 
 def website():
     from search.web.app import create_app as website_app
+    from dataclasses import replace
     from search.web.upstream import WebSettings
 
-    return website_app(
-        WebSettings(
-            "http://127.0.0.1:8080",
-            "http://conversation-api:8000",
-            key(),
-            "a" * 40,
-            trace_root=(
-                Path(os.environ["WEB_TRACE_ROOT"])
-                if os.environ.get("WEB_TRACE_ROOT")
-                else None
-            ),
-        )
-    )
+    with patch.dict(
+        os.environ,
+        {
+            "WEB_ORIGIN": "http://127.0.0.1:8080",
+            "WEB_UPSTREAM": "http://conversation-api:8000",
+            "SOURCE_REVISION": "a" * 40,
+        },
+    ):
+        settings = WebSettings.from_environment()
+    return website_app(replace(settings, key_file=key()))

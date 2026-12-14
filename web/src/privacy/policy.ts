@@ -13,7 +13,6 @@ export const retention = {
   ingressLogs: { files: 2, fileSizeMB: 5 },
   nativeGatewayLogs: { files: 3, fileSizeMB: 5 },
   sourceKey: { amount: 24, unit: "hour" },
-  optInTrace: { amount: 7, unit: "day" },
   abuseSampling: { amount: 2, unit: "minute" },
   abuseCounters: { amount: 3, unit: "minute" },
   abuseBlock: { amount: 10, unit: "minute" },
@@ -29,5 +28,4 @@ export const privacyPolicy = {
   observabilityEnabled: false,
   recordIpAndUserAgent: false,
   traceSessionCap: 100,
-  contactEmail: null as string | null,
 };

@@ -867,8 +867,17 @@ export function useSearchSession(showHelp: boolean) {
       const wait = busyRetryAfter(err);
       setRetryAt(wait === null ? null : Date.now() + wait * 1000);
       if (err instanceof ApiError && err.status === 410) recheckAccess();
+      const recordingDeclined =
+        !current &&
+        err instanceof ApiError &&
+        !!err.trace &&
+        !err.trace.enabled &&
+        err.trace.capture_status !== "disabled";
+      if (recordingDeclined) setCaptureChoice(false);
       setNotice({
-        message: failure.message,
+        message: recordingDeclined
+          ? (m) => `${localize(failure.message, m)} ${m.traceDidNotStart}`
+          : failure.message,
         tone: maintenance ? "info" : "error",
       });
     } finally {

@@ -325,7 +325,7 @@ SESSION_FIXTURE
     --host 0.0.0.0 --port 8000 --no-access-log >/dev/null
   docker run -d --name "$ci_name-web" --network-alias web "${common[@]}" \
     -e DEPOSITAR_APP_EVENTS=0 \
-    -e WEB_TRACE_ROOT=/tmp/trace-fixture \
+    -e WEB_TRACE_ROOT=/tmp/trace-fixture -e WEB_TRACE_TTL_SECONDS=259200 \
     --mount "type=bind,src=$project_dir/search,dst=/app/search,readonly" \
     depositar-search-web:ci python -m uvicorn search.tests.web_fixture:website --factory \
     --host 0.0.0.0 --port 8000 --no-access-log >/dev/null

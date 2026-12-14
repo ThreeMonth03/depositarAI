@@ -1,5 +1,7 @@
-import { useLayoutEffect } from "react";
-import { useLocale, useMessages } from "../locale";
+import { useEffect, useLayoutEffect, useState } from "react";
+import { requestTracePolicy } from "../api";
+import type { TracePolicy } from "../api";
+import { traceRetentionPeriod, useLocale, useMessages } from "../locale";
 import { BrandMark, LocaleToggle } from "../search-help";
 import { privacyPolicy, retention } from "./policy";
 
@@ -7,6 +9,22 @@ export default function PrivacyPage() {
   const locale = useLocale();
   const m = useMessages();
   const copy = locale === "en" ? en : zhTW;
+  const [tracePolicy, setTracePolicy] = useState<TracePolicy | null>();
+
+  useEffect(() => {
+    let active = true;
+    void requestTracePolicy().then(
+      (policy) => {
+        if (active) setTracePolicy(policy);
+      },
+      () => {
+        if (active) setTracePolicy(null);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useLayoutEffect(() => {
     document.documentElement.lang = locale;
@@ -60,7 +78,41 @@ export default function PrivacyPage() {
                 {planned && <p className="help-note">{copy.planned}</p>}
                 <p>{description}</p>
                 <p>{storage}</p>
+                {id === "test-records" && (
+                  <>
+                    {tracePolicy?.available === false && (
+                      <p>
+                        {tracePolicy.unavailable_reason ===
+                        "deletion_contact_missing"
+                          ? m.traceDeletionContactMissing
+                          : m.traceUnavailable}
+                      </p>
+                    )}
+                    {tracePolicy === null && (
+                      <p>{copy.tracePolicyUnavailable}</p>
+                    )}
+                    {tracePolicy?.deletion_contact && (
+                      <p>
+                        {copy.contact}{" "}
+                        <a href={`mailto:${tracePolicy.deletion_contact}`}>
+                          {tracePolicy.deletion_contact}
+                        </a>
+                      </p>
+                    )}
+                  </>
+                )}
                 <dl className="privacy-details">
+                  {id === "test-records" && tracePolicy && (
+                    <div>
+                      <dt>{copy.traceRetention}</dt>
+                      <dd data-retention="optInTrace">
+                        {traceRetentionPeriod(
+                          locale,
+                          tracePolicy.retention_days,
+                        )}
+                      </dd>
+                    </div>
+                  )}
                   {periods.map(({ label, key }) => (
                     <div key={key}>
                       <dt>{label}</dt>
@@ -76,14 +128,6 @@ export default function PrivacyPage() {
             ),
           )}
         </div>
-        {privacyPolicy.contactEmail && (
-          <p>
-            {copy.contact}{" "}
-            <a href={`mailto:${privacyPolicy.contactEmail}`}>
-              {privacyPolicy.contactEmail}
-            </a>
-          </p>
-        )}
       </main>
     </div>
   );
@@ -107,6 +151,8 @@ type PrivacyCopy = {
   planned: string;
   access: string;
   contact: string;
+  traceRetention: string;
+  tracePolicyUnavailable: string;
   noTimeExpiry: string;
   logRotation: (files: number, size: number) => string;
   entries: readonly Entry[];
@@ -118,7 +164,9 @@ const zhTW: PrivacyCopy = {
     "以下說明 depositar AI 為了提供搜尋、改善結果及維護服務所使用的資料。保存方式與時間依部署設定而定，這裡列出預設值。",
   planned: "待啟用",
   access: "誰可以存取",
-  contact: "隱私聯絡信箱",
+  contact: "搜尋到期或重新整理後，請將紀錄編號寄至下列信箱要求刪除。",
+  traceRetention: "測試紀錄保存上限",
+  tracePolicyUnavailable: "目前無法讀取測試紀錄的保存期限及刪除聯絡方式。",
   noTimeExpiry: "不按時間到期",
   logRotation: (files, size) => `每個容器最多 ${files} 個檔案，每個 ${size} MB`,
   entries: [
@@ -181,12 +229,12 @@ const zhTW: PrivacyCopy = {
       id: "test-records",
       heading: "自願提供的搜尋測試紀錄",
       description:
-        "維護人員設定私有儲存目錄後，公開入口與私有入口都會提供「協助改進搜尋」。勾選只適用於接下來的新搜尋。" +
-        "紀錄包括未遮蔽的提問、查詢說法與譯文、搜尋時間與時區、搜尋條件與執行計畫、澄清文字、搜尋回覆訊息與狀態、候選及回傳的資料集、卡片標題、格式與涵蓋日期、排序與分數、階段與處理時間、來源版本及用於重播的資料雜湊。" +
-        "摘要只保存引用序號、判定結果和哪些資料集出現在最終引文。紀錄不含摘要全文、IP 位址、Cookie、存取權杖、認證資料或模型的隱藏推理。",
-      storage: `伺服器在私有目錄保存紀錄，預設最多 ${privacyPolicy.traceSessionCap} 段，從第一筆寫入起算。公開入口每個來源網段每 24 小時最多開啟一段紀錄。額度使用網段代碼，與紀錄分開保存。你可在對話有效時按「撤回並刪除紀錄」。到期或重新整理後，請以私下聯絡方式向維護人員提供面板所示的紀錄編號並要求刪除。`,
+        "可提供測試紀錄時，「協助改進搜尋」的勾選只適用於接下來的新搜尋。紀錄會逐字保存提問，包括你輸入的任何地址或認證資料。請勿輸入密碼或其他秘密。" +
+        "其他內容包括查詢說法與譯文、搜尋時間與時區、搜尋條件與執行計畫、澄清文字、搜尋回覆訊息與狀態、候選及回傳的資料集、卡片標題、格式與涵蓋日期、排序與分數、階段與處理時間、來源版本及用於重播的資料雜湊。" +
+        "總覽紀錄保存引用資料與驗證資訊，包括哪些資料集被引用。網站不會另外把連線 IP 位址、Cookie、存取權杖或模型的隱藏推理寫入測試紀錄。",
+      storage: `伺服器在私有目錄保存紀錄，預設最多 ${privacyPolicy.traceSessionCap} 段，從第一筆寫入起算。公開入口每個來源網段每 24 小時最多開啟一段紀錄。額度使用網段代碼，與紀錄分開保存。你可在對話有效時按「撤回並刪除紀錄」。`,
       access: "獲准查看測試紀錄的維護人員。",
-      periods: [{ label: "測試紀錄保存上限", key: "optInTrace" }],
+      periods: [],
     },
     {
       id: "abuse-audit",
@@ -241,7 +289,11 @@ const en: PrivacyCopy = {
     "This page explains what depositar AI uses to provide search, improve results, and keep the service running. It lists the default retention settings. The deployed service may use different settings.",
   planned: "Pending activation",
   access: "Who can access it",
-  contact: "Privacy contact",
+  contact:
+    "After the search expires or you reload, email the record ID to request deletion.",
+  traceRetention: "Test record retention limit",
+  tracePolicyUnavailable:
+    "The retention period and deletion contact are currently unavailable.",
   noTimeExpiry: "No time-based expiry",
   logRotation: (files, size) =>
     `Up to ${files} files per container, ${size} MB each`,
@@ -309,12 +361,12 @@ const en: PrivacyCopy = {
       id: "test-records",
       heading: "Optional search test records",
       description:
-        "When maintainers configure private storage, both the public and private entrances offer Help improve search. Your choice applies to the next new search. " +
-        "The record includes unmasked questions, search wording and translations, time and time zone, filters and the executed plan, clarification text, search messages and outcomes, candidate and returned datasets, card titles, formats and date coverage, rankings and scores, processing stages and timings, source versions, and replay hashes. " +
-        "For summaries, it keeps citation positions, validation decisions and which datasets were cited. It excludes full summary text, IP addresses, cookies, access tokens, credentials and hidden model reasoning.",
-      storage: `The server keeps records in a private directory, with room for up to ${privacyPolicy.traceSessionCap} sessions by default. Retention starts at the first write. The public entrance allows one recorded session per source network every 24 hours. It keeps the coded network allowance separately from the record. While your session is active, select Stop sharing and delete this record. After the session expires or you reload, contact the maintainers privately with the record ID shown in the panel and request deletion.`,
+        "When test recording is available, your choice in Help improve search applies to the next new search. The record saves your questions verbatim, including any addresses or credentials you type. Do not enter passwords or other secrets. " +
+        "It also includes search wording and translations, time and time zone, filters and the executed plan, clarification text, search messages and outcomes, candidate and returned datasets, card titles, formats and date coverage, rankings and scores, processing stages and timings, source versions, and replay hashes. " +
+        "For overviews, it keeps citations and validation metadata, including which datasets were cited. The site does not separately add the connection IP address, cookies, access tokens or hidden model reasoning to the test record.",
+      storage: `The server keeps records in a private directory, with room for up to ${privacyPolicy.traceSessionCap} sessions by default. Retention starts at the first write. The public entrance allows one recorded session per source network every 24 hours. It keeps the coded network allowance separately from the record. While your session is active, select Stop sharing and delete this record.`,
       access: "Maintainers with permission to view test records.",
-      periods: [{ label: "Test record retention limit", key: "optInTrace" }],
+      periods: [],
     },
     {
       id: "abuse-audit",

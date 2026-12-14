@@ -23,6 +23,9 @@ async function installAPI(
   const state = {
     access: privateAccess,
     available: true,
+    unavailableReason: undefined as TracePolicy["unavailable_reason"],
+    deletionContact: "trace-requests@example.test",
+    storeDown: false,
     expires: 1800,
     trace: status(),
     deletion: "complete" as TraceStatus["deletion_status"],
@@ -52,12 +55,24 @@ async function installAPI(
             available: state.available,
             notice_version: policyVersion,
             retention_days: 3,
+            deletion_contact: state.deletionContact,
+            unavailable_reason: state.unavailableReason,
           },
         },
       });
     if (path === "/api/session" && request.method() === "POST") {
       const body = request.postDataJSON();
       state.sessionBodies.push(body);
+      if (state.storeDown)
+        return route.fulfill({
+          status: 503,
+          json: {
+            error: { code: "session_store_unavailable" },
+            ...(body.capture && {
+              trace: { ...status(), capture_status: "unavailable" },
+            }),
+          },
+        });
       state.trace = status(body.capture === true && !state.limitCapture);
       return route.fulfill({
         json: {
@@ -203,6 +218,39 @@ test("public opt-in continues the search when the recording allowance is used", 
 const openTrace = (page: Page) =>
   page.locator(".trace-choice:not([open]) > summary").click();
 
+test("public panel explains why capture is unavailable and searches without consent", async ({
+  page,
+}) => {
+  const state = await installAPI(page);
+  state.access = anonymousAccess;
+  state.available = false;
+  state.unavailableReason = "unavailable";
+  await page.goto("/");
+  await openTrace(page);
+  await expect(page.locator(".trace-choice")).toContainText(
+    "目前無法提供測試紀錄",
+  );
+  await expect(choice(page)).toHaveCount(0);
+  await submit(page);
+  await expect(completedReplies(page)).toHaveCount(1);
+  expect(state.sessionBodies).toEqual([{}]);
+});
+
+test("public session store outage retains the ordinary error and reports capture off", async ({
+  page,
+}) => {
+  const state = await installAPI(page);
+  state.access = anonymousAccess;
+  state.storeDown = true;
+  await page.goto("/");
+  await openTrace(page);
+  await choice(page).check();
+  await submit(page);
+  await expect(page.getByRole("alert")).toContainText("測試紀錄未開啟");
+  await expect(page.getByRole("button", { name: "新搜尋" })).toBeEnabled();
+  expect(state.turns).toEqual([]);
+});
+
 test("notice precedes the default-off choice and an ordinary session cannot opt in later", async ({
   page,
 }) => {
@@ -220,11 +268,11 @@ test("notice precedes the default-off choice and an ordinary session cannot opt 
   );
   await expect(panel.locator("p").first()).toContainText("不勾選也能照常搜尋");
   await expect(panel).toContainText("最多保留 3 天");
-  await expect(panel).toContainText("提問原文");
-  await expect(panel).toContainText("登入時用來確認身分的資料");
+  await expect(panel).toContainText("逐字保存提問");
+  await expect(panel).toContainText("你輸入的任何地址或認證資料");
   await expect(panel).toContainText("內容仍可能讓人認出你");
-  await expect(panel).toContainText("搜尋到期或重新整理頁面後");
-  await expect(panel).toContainText("請把編號提供給維護者");
+  await expect(panel).toContainText("搜尋到期或重新整理後");
+  await expect(panel).toContainText("聯絡方式要求刪除");
   expect(api.sessionBodies).toEqual([]);
   expect(
     await page.evaluate(
