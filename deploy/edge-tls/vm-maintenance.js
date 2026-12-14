@@ -24,6 +24,11 @@ function displayTime(request) {
         : new Date(retry).toISOString().slice(0, 16).replace("T", " ") + " UTC";
 }
 
+function sendHtml(request, status, page) {
+    request.headersOut["Content-Type"] = "text/html; charset=utf-8";
+    request.return(status, page);
+}
+
 function respond(request) {
     request.headersOut["Retry-After"] = request.variables.vm_maintenance_retry_after;
     if (request.variables.vm_maintenance_state) {
@@ -33,9 +38,29 @@ function respond(request) {
         request.headersOut["Content-Type"] = "application/json";
         request.return(503, request.variables.vm_maintenance_error);
     } else {
-        request.headersOut["Content-Type"] = "text/html; charset=utf-8";
-        request.return(503, request.variables.vm_maintenance_page);
+        sendHtml(request, 503, request.variables.vm_maintenance_page);
     }
 }
 
-export default { state, retryAfter, displayTime, respond };
+function outageNavigation(request) {
+    if ((request.method !== "GET" && request.method !== "HEAD")
+        || request.variables.vm_maintenance_response === "json") {
+        return "0";
+    }
+    // Quoted parameters may contain separators. Only explicit HTML ranges count.
+    const accept = (request.headersIn.Accept || "").replace(/"(?:[^"\\]|\\.)*"/g, '""');
+    const acceptsHtml = accept.split(",").some((range) => {
+        const parameters = range.split(";");
+        const media = parameters.shift();
+        return media.trim().toLowerCase() === "text/html"
+            && !parameters.some((value) => /^\s*q\s*=\s*0(?:\.0{0,3})?\s*$/i.test(value));
+    });
+    return acceptsHtml ? "1" : "0";
+}
+
+function outage(request) {
+    request.headersOut["Retry-After"] = "60";
+    sendHtml(request, Number(request.variables.vm_outage_status), request.variables.vm_outage_page);
+}
+
+export default { state, retryAfter, displayTime, respond, outageNavigation, outage };
