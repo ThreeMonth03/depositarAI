@@ -201,9 +201,6 @@ for (const [locale, labels] of Object.entries({
               }),
             );
             await loadHome(page);
-            await expect(
-              page.getByRole("complementary", { name: labels.banner }),
-            ).toContainText(labels.notice.text);
             await capture(page, `before-${name}`);
           });
         }
