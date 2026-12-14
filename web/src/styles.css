@@ -816,6 +816,7 @@ button:disabled {
   color: var(--ink);
   margin: var(--space-2) 0 0;
   font-size: var(--text-sm);
+  overflow-wrap: anywhere;
 }
 
 .state-notice {

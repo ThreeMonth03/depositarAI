@@ -1174,3 +1174,27 @@ for (const width of [360, 1280]) {
     await capture(page, `search-first-notice-${width}`, results);
   });
 }
+
+test("dropped conditions appear beside editable filters before opening diagnostics", async ({
+  page,
+}) => {
+  await firstSearch(page, "氣候觀測");
+  for (const [query, pattern] of [
+    ["找氣候觀測，只要 CSV，檔案不可超過 7 MB", /未套用的條件：.*7 MB/],
+    ["找座標(24,120)半徑0公尺的氣候觀測，只要 CSV", /半徑超出範圍/],
+  ] as const) {
+    const reply = await followUp(page, query);
+    expect(reply.result.status).toBe("ok");
+    expect(reply.result.notices?.some((notice) => pattern.test(notice))).toBe(
+      true,
+    );
+    const results = page.locator(".results").last();
+    await expect(
+      results.locator(".turn-notice").filter({ hasText: pattern }),
+    ).toBeVisible();
+    await expect(
+      results.getByRole("group", { name: "調整搜尋條件" }),
+    ).toBeVisible();
+    await expect(results.locator(".diagnostics[open]")).toHaveCount(0);
+  }
+});

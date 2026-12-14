@@ -471,7 +471,7 @@ const SEARCH_CLARIFICATION_NOTICES = new Set([
   "先搜尋你的研究主題。你可以再指定想深入的方向。",
 ]);
 const CONDITION_CHANGE_NOTICE =
-  /^已改為 |已換算為西元 [\d-]+。$|^日期無效，未套用|^未套用的搜尋期間：|^未能完整套用|可在地區選單指定/;
+  /^已改為 |已換算為西元 [\d-]+。$|^日期無效，未套用|^未套用的搜尋期間：|^未能完整套用|^半徑超出範圍，未套用|可在地區選單指定/;
 
 function ResultNotices({
   result,
@@ -507,8 +507,12 @@ function ResultNotices({
       SEARCH_CLARIFICATION_NOTICES.has(notice) ||
       notice.startsWith("已清除的條件："),
   );
-  const visibleNotices = notices.filter(
-    (notice) => notice === summary || CONDITION_CHANGE_NOTICE.test(notice),
+  const standaloneNotice = (notice: string) =>
+    notice === summary || CONDITION_CHANGE_NOTICE.test(notice);
+  const visibleNotices = notices.flatMap((notice) =>
+    standaloneNotice(notice)
+      ? [notice]
+      : (notice.match(/(?:^|(?<=。))未套用的條件：[^。]+。?/g) ?? []),
   );
 
   return (
@@ -548,8 +552,7 @@ function ResultNotices({
           ...result,
           notices: notices.filter(
             (notice) =>
-              !visibleNotices.includes(notice) &&
-              !notice.startsWith("已套用地區："),
+              !standaloneNotice(notice) && !notice.startsWith("已套用地區："),
           ),
         }}
         unconfirmed={unconfirmed}
