@@ -2560,9 +2560,9 @@ stream 到容器內 TLS listener 的連線時限為一秒。該 HTTP listener �
 請求處理後關閉。Nginx 的本文及 stream 計時器按 I/O 間隔運作。
 
 在第一次保留 listener 的停機更新前，先以這套部署資產更新正在使用的 VM 代理。
-`render-vm` 將雙語維護頁封入 Nginx 設定。計畫停機時，VM 回 `503` 和 `Retry-After`。
-VM 保留上游故障回應的 HTTP 狀態碼與錯誤代碼。代理自行產生的 502、504 使用
-[入口 JSON 錯誤格式](#office-edge-local-errors)。有預計恢復時間時，維護頁顯示 UTC 時間，
+`render-vm` 將雙語維護頁和故障頁封入 Nginx 設定。計畫停機時，VM 回 `503` 和
+`Retry-After`。非計畫停機時，VM 自行產生的 502、504 依
+[入口自產錯誤規則](#office-edge-local-errors)回應。有預計恢復時間時，維護頁顯示 UTC 時間，
 已開啟的搜尋頁換算為瀏覽器當地時間。沒有估計值或估計時間已過時，頁面顯示稍後恢復，
 `Retry-After` 提示等待 60 秒。已開啟的搜尋頁會保留失敗的搜尋文字，供使用者手動重送。
 
@@ -2663,11 +2663,13 @@ curl --cacert "$office_ca" -fsS -D - "$public_origin/healthz"
 | origin、VM | 504 | `gateway_timeout` | 無 |
 | VM 維護 API | 503 | `public_entry_maintenance` | 無 |
 
-防爬入口將本地的 500、502、503、504 統一回成 503。VM 只在已宣告維護時
-顯示維護頁，並照原樣轉送 BFF 的 503。更新至具備此行為的版本時，依
-[部署 VM 入口](#deploy-office-edge-vm)重產 VM 代理設定。HTTP 速率與 TCP 連線預算
-在維護回應和防爬驗證前套用。維護模式的網頁回 503 HTML，同樣套用
-安全標頭與 `no-store`。上述回應的 JSON 頂層只含
+防爬入口將本地的 500、502、503、504 統一回成 503。VM 保留上游 HTTP 狀態碼與本文。
+VM 自行產生 502 或 504 時，若請求以 GET 或 HEAD 存取 `/api` 和 `/api/*` 以外的路徑，
+且 `Accept` 明確接受 `text/html`，就以原狀態碼回雙語故障頁及 `Retry-After: 60`。
+HEAD 只回標頭。API 及其他請求維持表中的 JSON 格式。更新時依
+[部署 VM 入口](#deploy-office-edge-vm)重產設定，並使用同一版本的 njs 檔案。
+HTTP 速率與 TCP 連線預算在維護回應和防爬驗證前套用。維護模式的網頁回 503 HTML，
+同樣套用安全標頭與 `no-store`。上述回應的 JSON 頂層只含
 `error`。防爬入口加上 `Content-Type: application/json`、`Cache-Control: no-store`、
 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`，在本地 429
 加 `Retry-After`。VM 在維護頁和維護 API 也加 `Retry-After`，計畫停機期間另帶
@@ -2678,6 +2680,12 @@ curl --cacert "$office_ca" -fsS -D - "$public_origin/healthz"
 
 VM 達到 HTTP 速率上限時直接回 HTTP 429。VM 保留主機回傳的 429 格式與
 `Retry-After`。TLS 前的 TCP 上限會拒絕連線。
+
+由協調者在排定的時段於測試入口演練。確認測試 VM 未啟用計畫維護後，暫停測試
+origin 或中斷測試連線。以 `Accept: text/html` 請求首頁，核對 502 或 504、
+雙語重試提示、`Retry-After: 60`，以及頁面沒有內部主機名稱。再以相同標頭請求
+測試 API，核對同一狀態碼及表中的 JSON 錯誤碼。恢復測試 origin 或連線後，
+從測試入口確認 `/healthz` 和搜尋恢復。
 
 #### 入口連線預算
 
@@ -2895,8 +2903,9 @@ VM 憑證私鑰才能通過主機驗證。
    `EDGE_TLS_VM_DIR="$reverse_vm_dir" office_vm_compose up -d --pull never`。
 
 6. 依 [VM 驗收](#deploy-office-edge-vm)確認 HTTPS、Secure cookie、搜尋與來源配額。
-   在維護窗口停用並重啟 SSH 服務做一次故障演練。在無轉送或 upstream 逾時時，
-   VM 回 503 維護頁。TLS 握手後的讀取上限沿用正常長請求的 140 秒。
+   在測試入口的排定時段停用並重啟 SSH 轉送，依
+   [入口自產錯誤規則](#office-edge-local-errors)驗證轉送中斷或上游逾時的回應。
+   TLS 握手後的讀取上限沿用正常長請求的 140 秒。
    VM 端的私有 SSH session 在 keepalive 連續無回應後關閉舊監聽。若 VM 持續收到
    本機探測，獨立的 30 秒用戶端輸入期限仍會回收失聯 session，即使外層系統 SSH
    連線仍存活。若埠暫時被佔用，SSH 會退出，systemd 五秒後重試。
