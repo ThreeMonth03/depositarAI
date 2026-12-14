@@ -6,7 +6,6 @@ const zhTW = {
   matchedResources: "符合搜尋的資源",
   resourceExcerpts: "檔案內容節錄",
   datasetInfo: "資料集資訊",
-  weakResults: "關聯較弱的結果",
   aboutResults: "關於這次結果",
   generalOrdering: "本輪使用一般搜尋順序。",
   newFiltersPending: "新條件尚未套用。",
@@ -50,8 +49,10 @@ const zhTW = {
     `${open ? "收合描述" : "展開描述"}：${title}`,
   filenameYears: (value: string) => `檔名年份：${value}`,
   inferredLanguage: (label: string) => `推測：${label}`,
-  weakToggle: (count: number, open: boolean) =>
-    `${open ? "收合" : "顯示"} ${count} 筆關聯較弱的結果`,
+  showPossibleMatches: (count: number) => `查看其他 ${count} 筆可能相關的結果`,
+  conditionsNotConfirmed: "條件無法確認",
+  noLocationInformation: "沒有地點資訊",
+  weakerReason: "這些資料集與你的搜尋主題較不相符。",
   exportUnavailable: "本輪清單暫時無法下載。",
   exportTooLarge: "清單超過下載大小上限，未產生檔案。",
   exportFailed: "無法下載此輪清單，請稍後重試。",
@@ -61,8 +62,6 @@ const zhTW = {
   resultDuration: (seconds: number) => `${seconds.toFixed(1)} 秒`,
   mapResultCounts: (box: boolean, visible: number, unknown: number) =>
     `本輪結果 · ${box ? "框選範圍內" : "縣市範圍內"} ${visible} 筆 · 位置未知 ${unknown} 筆`,
-  showUnconfirmed: (count: number) => `查看 ${count} 筆條件待確認的結果`,
-  showUnknownLocation: (count: number) => `查看 ${count} 筆沒有位置資訊的結果`,
   showMoreResults: "顯示更多結果",
   degradedConditions: "一般搜尋，未套用條件",
   noConfirmedConditions: "沒有結果能確認符合條件",
@@ -407,6 +406,8 @@ const zhTW = {
   siteNotice: "站台公告",
   noticeScheduled: "預定維護",
   noticeDegraded: "服務降級",
+  noticeMore: "更多",
+  noticeLess: "收合",
   noticeDismiss: "關閉公告",
   reconnectHint: "正在確認這輪搜尋，請稍候。",
   busyHint: (seconds: number, retry: number, attempts: number) =>

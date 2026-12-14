@@ -16,8 +16,8 @@ function lastAnswer(page: Page) {
 const results = (page: Page) => page.locator(".results").last();
 // Role queries skip hidden elements unless asked to include them.
 const weakRegion = (page: Page) =>
-  results(page).getByRole("group", {
-    name: "關聯較弱的結果",
+  results(page).getByRole("region", {
+    name: "關聯較弱",
     includeHidden: true,
   });
 
@@ -33,7 +33,7 @@ test("shows a zero relevance count and folds all weaker candidates", async ({
   const visible = results(page).locator(".result-card:visible");
   await expect(visible).toHaveCount(0);
   const toggle = results(page).getByRole("button", {
-    name: "顯示 5 筆關聯較弱的結果",
+    name: "查看其他 5 筆可能相關的結果",
   });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(weakRegion(page)).toBeHidden();
@@ -65,20 +65,19 @@ test("collapses weaker results after the relevant ones and labels them when show
 
   // A real button: reachable by keyboard and announcing its state.
   const toggle = results(page).getByRole("button", {
-    name: "顯示 3 筆關聯較弱的結果",
+    name: "查看其他 3 筆可能相關的結果",
   });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   const region = await toggle.getAttribute("aria-controls");
-  await expect(weakRegion(page)).toHaveAttribute("id", region!);
+  const disclosure = results(page).locator(`[id="${region}"]`);
+  await expect(disclosure).toBeHidden();
   await expect(weakRegion(page)).toBeHidden();
   await toggle.focus();
   await page.keyboard.press("Enter");
 
-  const collapse = results(page).getByRole("button", {
-    name: "收合 3 筆關聯較弱的結果",
-  });
-  await expect(collapse).toHaveAttribute("aria-expanded", "true");
-  await expect(collapse).toBeFocused();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(toggle).toBeFocused();
+  await expect(disclosure).toBeVisible();
   await expect(visible).toHaveCount(5);
   // Each weaker card keeps its rank and says it is weaker.
   const weak = weakRegion(page).locator(".result-card");
@@ -90,9 +89,7 @@ test("collapses weaker results after the relevant ones and labels them when show
   ]);
 
   await page.keyboard.press("Space");
-  await expect(
-    results(page).getByRole("button", { name: "顯示 3 筆關聯較弱的結果" }),
-  ).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(visible).toHaveCount(2);
 });
 
@@ -141,7 +138,7 @@ test("a printed page keeps the collapsed state and its count", async ({
   await ask(page, "颱風路徑");
   await page.emulateMedia({ media: "print" });
   const toggle = results(page).getByRole("button", {
-    name: "顯示 3 筆關聯較弱的結果",
+    name: "查看其他 3 筆可能相關的結果",
   });
   await expect(toggle).toBeVisible();
   await expect(results(page).locator(".result-card:visible")).toHaveCount(2);

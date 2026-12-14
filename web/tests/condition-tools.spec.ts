@@ -123,7 +123,7 @@ for (const { name, width, height } of languageViewports) {
     ).toBeVisible();
     await expect(card("海岸水質觀測紀錄")).toHaveCount(0);
     await expect(card("Station 42")).toBeHidden();
-    await page.locator(".unconfirmed-results > summary").click();
+    await page.locator(".more-results-toggle").click();
     await expect(card("Station 42").getByText("語言待確認")).toBeVisible();
     await page.screenshot({
       path: `${output}/applied-language-${name}.png`,
