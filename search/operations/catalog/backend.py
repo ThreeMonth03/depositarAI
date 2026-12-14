@@ -102,6 +102,7 @@ DATA_FILES = (
     "search/catalog/codec.py",
     "search/catalog/bundle.py",
     "search/catalog/formats.py",
+    "search/catalog/metadata.py",
     "search/catalog/resources.py",
     "search/operations/shared/private_io.py",
     "search/operations/metadata/source.py",

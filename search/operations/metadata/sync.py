@@ -22,10 +22,9 @@ import time
 import urllib.error
 import uuid
 
-from search.catalog import spatial
+from search.catalog import metadata, spatial
 from search.catalog.build import (
     builder,
-    normalize,
     policy,
     snapshot as snapshots,
     storage as build_storage,
@@ -714,7 +713,7 @@ def _stage_snapshot(
     _check_deadline(deadline)
     _verify_cache_directories(root, root_fd, folders, run_id, run_fd)
     ordered = sorted(
-        ((normalize.normalize_package(item, {})[0], item) for item in records),
+        ((metadata.normalize_package(item, {})[0], item) for item in records),
         key=lambda pair: pair[0],
     )
     if len({identifier for identifier, _ in ordered}) != len(ordered):

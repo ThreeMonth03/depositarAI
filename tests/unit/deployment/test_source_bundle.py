@@ -172,11 +172,16 @@ class SourceBundlePlanTests(unittest.TestCase):
         self.assertIn(
             "search/catalog/region_data/places.tsv", conversation_sources
         )
-        for service in plan["services"].values():
+        self.assertIn("search/catalog/metadata.py", conversation_sources)
+        for name, service in plan["services"].items():
+            if name != "conversation-api":
+                self.assertNotIn(
+                    "search/catalog/metadata.py", service["source_map"]
+                )
             self.assertFalse(
                 any(
-                    name.startswith("search/catalog/build/")
-                    for name in service["source_map"]
+                    path.startswith("search/catalog/build/")
+                    for path in service["source_map"]
                 )
             )
             dockerfile = sources[service["dockerfile"]].decode("utf-8")

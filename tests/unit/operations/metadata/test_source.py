@@ -591,7 +591,7 @@ class CollectTests(unittest.TestCase):
             with (
                 self.subTest(page=page),
                 patch.object(
-                    source.normalize,
+                    source.metadata,
                     "normalize_package",
                     side_effect=AssertionError,
                 ),
@@ -673,7 +673,7 @@ class CollectTests(unittest.TestCase):
 
     def test_invalid_record_rejects_without_normalizer_call(self):
         with patch.object(
-            source.normalize, "normalize_package", side_effect=AssertionError
+            source.metadata, "normalize_package", side_effect=AssertionError
         ):
             with self.assertRaises(source.MetadataSourceError) as caught:
                 self.collect([{"count": 1, "results": [None]}])

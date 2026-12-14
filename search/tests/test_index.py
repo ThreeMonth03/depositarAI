@@ -21,7 +21,7 @@ from search.api.retrieval.results import ValidatedSearch
 from search.catalog import embedding, spatial
 from search.catalog.build import builder
 from search.catalog.bundle import CatalogBundle
-from search.catalog.build.normalize import normalize_package
+from search.catalog.metadata import normalize_package
 from search.catalog.index_name import catalog_index
 from search.transport.http import HTTPResponse
 from search.catalog.policy import (

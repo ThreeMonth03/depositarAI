@@ -14,6 +14,7 @@ import re
 import time
 
 from search.catalog import resources
+from search.catalog import metadata
 from search.catalog.build import normalize, policy as build_policy, snapshot
 from search.catalog.bundle import RESOURCE_CONTEXT_NAME
 from search.operations.documents import controller, extractor, sets, source
@@ -234,7 +235,7 @@ def _grounded_selection(
         raise EnrichmentError("document_enrichment_source_mismatch")
     _check_deadline(deadline)
     normalized = [
-        (record, normalize.normalize_package(record, {})[2])
+        (record, metadata.normalize_package(record, {})[2])
         for record in snapshot.load_source(str(snapshot_path))
     ]
     normalized.sort(key=lambda pair: pair[1]["dataset_id"])

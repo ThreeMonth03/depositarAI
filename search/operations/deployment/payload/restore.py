@@ -227,6 +227,9 @@ SOURCE_PROOF = (
     'areas = "search/catalog/geo_data/areas.json"\n'
     "if areas in tree:\n"
     "    metadata_builder_files += (areas,)\n"
+    'metadata = "search/catalog/metadata.py"\n'
+    "if metadata in tree:\n"
+    "    metadata_builder_files += (metadata,)\n"
     "# Older builders shipped formats.py without importing it.\n"
     'normalizer = "search/catalog/build/normalize.py"\n'
     'normalizer_raw = git.raw(["git", "-C", str(root), "show",\n'

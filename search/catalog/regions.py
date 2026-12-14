@@ -38,8 +38,16 @@ _COUNTY_ATTRIBUTION = re.compile(
     r"機關|署名|publisher)\s*[:：]",
     re.IGNORECASE,
 )
-_COUNTY_ATTRIBUTION_ASIDE = re.compile(
-    rf"[(（]\s*{_COUNTY_ATTRIBUTION.pattern}[^()（）]*[)）]", re.IGNORECASE
+_COUNTY_ASIDE_TOKEN = re.compile(
+    rf"(?P<aside>[(（]\s*{_COUNTY_ATTRIBUTION.pattern})|[()（）]",
+    re.IGNORECASE,
+)
+_COUNTY_CONTACT_LABEL = re.compile(
+    r"(?:^|[\s,，、(（])\s*(?:聯絡(?:窗口|單位|人|方式|電話|資訊|地址)?|"
+    r"通訊(?:處|地址)|地址|住址|郵遞區號|聯繫|電話)\s*[:：]"
+)
+_COUNTY_COVERAGE_CLAUSE = re.compile(
+    r"[,，、]\s*(?=(?:資料範圍|地理範圍|空間範圍|涵蓋區域|涵蓋地區)\s*[:：])"
 )
 _COUNTY_ORGANIZATION = re.compile(
     r"農會|漁會|"
@@ -222,43 +230,68 @@ def _county_names():
         for code, name, _, _ in gazetteer.values()
         if code in current and current[code][0] == name
     }
-    return names, re.compile("|".join(map(re.escape, sorted(names))))
+    alternatives = "|".join(map(re.escape, sorted(names)))
+    agency = re.compile(
+        rf"(?:{alternatives})"
+        rf"(?:(?!{alternatives}|[及與和在於各]|涵蓋)[㐀-鿿]){{0,8}}?"
+        r"(?:政府|局|處(?!理)|署|所(?!有|屬)|中心)"
+    )
+    return names, re.compile(alternatives), agency
 
 
 def _county_location_clause(clause):
     return not (_CONTACT.search(clause) or _COUNTY_ORGANIZATION.search(clause))
 
 
+def _without_county_attribution_asides(text):
+    parts = []
+    start = depth = 0
+    for match in _COUNTY_ASIDE_TOKEN.finditer(text):
+        if not depth and not match["aside"]:
+            continue
+        if match[0][0] in "(（":
+            if not depth:
+                parts.append(text[start : match.start()])
+                start = match.start()
+            depth += 1
+        else:
+            depth -= 1
+            if not depth:
+                start = match.end()
+    return " ".join((*parts, text[start:]))
+
+
 def _county_locations(text):
     # A labeled aside can interrupt a list without ending its coverage.
-    text = _COUNTY_ATTRIBUTION_ASIDE.sub(" ", text)
+    text = _without_county_attribution_asides(text)
     for sentence in _SENTENCE.split(text):
         location = _COUNTY_ATTRIBUTION.split(sentence, maxsplit=1)[0]
-        # An address or contact field can span comma-separated fragments.
+        # Contact values can span comma-separated fragments.
+        location = _COUNTY_CONTACT_LABEL.split(location, maxsplit=1)[0]
         if _CONTACT_DETAILS.search(location):
             continue
         # A clause after an agency mention can still describe that agency.
-        yield (
-            location,
+        clauses = (
             ",".join(
-                takewhile(
-                    _county_location_clause, _LOCATION_END.split(location)
-                )
-            ),
+                takewhile(_county_location_clause, _LOCATION_END.split(s))
+            )
+            for s in _COUNTY_COVERAGE_CLAUSE.split(location)
         )
+        yield location, ",".join(clauses)
 
 
-def _county_evidence(text, pattern):
+def _county_evidence(text, pattern, agency):
     mentions = set()
     explicit = set()
     conflicts = set()
     for sentence, location in _county_locations(text):
+        location = agency.sub(" ", location)
         counties = set(pattern.findall(location))
         if not counties:
             continue
         mentions.update(counties)
         # Keep the rest of a potential coverage list when checking ambiguity.
-        conflicts.update(pattern.findall(sentence))
+        conflicts.update(pattern.findall(agency.sub(" ", sentence)))
         explicit.update(
             match[0]
             for cue in chain(
@@ -271,14 +304,14 @@ def _county_evidence(text, pattern):
 
 def infer_county(title, notes, labels):
     """Use corroborated exact county labels or explicit locations."""
-    names, pattern = _county_names()
+    names, pattern, agency = _county_names()
     tagged = {label.replace("台", "臺") for label in labels} & names.keys()
     title_mentions, title_cues, title_counties = _county_evidence(
-        title.replace("台", "臺"), pattern
+        title.replace("台", "臺"), pattern, agency
     )
     notes = notes.replace("台", "臺")
     notes_mentions, notes_cues, notes_counties = _county_evidence(
-        notes, pattern
+        notes, pattern, agency
     )
     # A county in the title and tag can both refer to the agency named in
     # the description. An independent location cue still supplies coverage.

@@ -15,6 +15,7 @@ SOURCE_FILES = tuple(
             "search/catalog/__init__.py",
             "search/catalog/policy.py",
             "search/catalog/formats.py",
+            "search/catalog/metadata.py",
             "search/catalog/resources.py",
             "search/catalog/build/__init__.py",
             "search/catalog/build/__main__.py",

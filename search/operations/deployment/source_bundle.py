@@ -89,7 +89,8 @@ CATALOG_QUERY = _paths(
 )
 CATALOG_RETRIEVAL = _paths(
     "search/catalog/",
-    "bundle.py codec.py embedding.py index_name.py regions.py spatial.py",
+    "bundle.py codec.py embedding.py index_name.py metadata.py regions.py "
+    "spatial.py",
 )
 AREA_TABLES = _paths(
     "search/catalog/geo_data/",
@@ -207,10 +208,10 @@ API_PATTERNS = (
 RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
-        "dockerfile_sha256": "cfa1b6e775f6d06d16875f01a47cd884ed"
-        "78db6405f5f52fc687b093e4fd341e",
-        "dockerignore_sha256": "9a1c74e0dae4b275303fff7d89f4358f97"
-        "7832c36df60b72bb5b6ff2bc84ac7c",
+        "dockerfile_sha256": "43065419ec6009cc54cd55c0bf7177e2"
+        "2b76a6e1b731d754bcee2d79215bbda9",
+        "dockerignore_sha256": "ab01f14b2a8c30620c02a1ff0411c6d5"
+        "5d75d55afe2dc9e680310d3af253f45e",
         "bases": (PYTHON_BASE,),
         "inputs": COMMON
         | HTTP
