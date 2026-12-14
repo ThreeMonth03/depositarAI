@@ -62,7 +62,7 @@ const zhTW = {
   resultDuration: (seconds: number) => `${seconds.toFixed(1)} 秒`,
   mapResultCounts: (box: boolean, visible: number, unknown: number) =>
     `本輪結果 · ${box ? "框選範圍內" : "縣市範圍內"} ${visible} 筆 · 位置未知 ${unknown} 筆`,
-  showMoreResults: "顯示更多結果",
+  loadMoreResults: "載入更多結果",
   degradedConditions: "一般搜尋，未套用條件",
   noConfirmedConditions: "沒有結果能確認符合條件",
   unconfirmedConditions: "列出的資料仍待確認是否符合條件",
@@ -365,7 +365,7 @@ const zhTW = {
   explorePrefix: "探索 ",
   help: "說明",
   homeSubtitle: "用一句話搜尋 depositar 的研究資料",
-  moreResultsShown: "已顯示更多結果",
+  moreResultsLoaded: "已載入更多結果",
   yourSearch: "你的搜尋",
   stoppedWaiting: "已停止等待",
   describePublicDataset: "請描述你想找的公開資料集。",

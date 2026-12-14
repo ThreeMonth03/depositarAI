@@ -116,7 +116,11 @@ for (const [device, viewport] of Object.entries(viewports)) {
             : query === "More river stations"
               ? 10
               : 5;
-          const result = results({ cards: sampleCards(cardCount), facets });
+          const result = results({
+            cards: sampleCards(cardCount),
+            relevant_count: cardCount === 10 ? 10 : 2,
+            facets,
+          });
           result.notices = ["Language filters aren’t applied to this search."];
           return reply(route, result);
         });
@@ -178,12 +182,15 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await search(page, "More river stations");
         await expect(latest(page).locator(".result-card")).toHaveCount(10);
         const more = page.getByRole("button", {
-          name: "Show more results",
+          name: "Load more results",
           exact: true,
         });
         await expect(more).toBeVisible();
         await capture("show-more");
         await more.click();
+        await expect(
+          page.getByText("Loaded more results", { exact: true }),
+        ).toBeVisible();
         await expect(latest(page).locator(".result-card")).toHaveCount(12);
         await capture("results-expanded");
       });
