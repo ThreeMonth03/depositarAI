@@ -371,7 +371,10 @@ def commit_search(
 ) -> CommittedSearch | TurnResponse:
     committed = _applied_state(plan, request, calendar, time_omission)
     plan, state = committed.plan, committed.state
-    if plan.decisions and plan.decisions.place and not request.map_area:
+    listed = places.listed_place(request, state, supports_place)
+    if listed is not None:
+        area_state = listed
+    elif plan.decisions and plan.decisions.place and not request.map_area:
         area_state = places.decided_place(
             plan,
             request,

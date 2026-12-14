@@ -1,6 +1,7 @@
 """Extract spatial intent from the user's words and resolve pinned areas."""
 
 from dataclasses import dataclass
+from functools import lru_cache
 import os
 import re
 
@@ -118,6 +119,22 @@ _EN_SEARCH_PREFIX = re.compile(
     r"^(?:please\s+)?(?:find|search for|look for|show me|give me)\s+", re.I
 )
 _EN_ADMIN_SUFFIX = re.compile(r"\s+(city|county)$", re.I)
+_AREA_LIST_CONJUNCTION = (
+    r"以及|[還还]有|或者是?|或是|[還还]是|"
+    r"\b(?:and/or|and|or|plus|as well as)\b"
+)
+_AREA_LIST_JOIN = re.compile(
+    rf"\s*(?:[,，、;；](?:\s*(?:{_AREA_LIST_CONJUNCTION}))?|"
+    rf"{_AREA_LIST_CONJUNCTION}|[和跟與与及或/&])\s*",
+    re.I,
+)
+_AREA_ITEM_END = re.compile(r"(?:[\s的]|[.!?。！？;；:：]|$)")
+_UNKNOWN_AREA = re.compile(
+    r"(?:[\u3400-\u9fff]{1,8}?[市縣县鄉乡鎮镇區区]"
+    r"|(?i:(?:[a-z][a-z-]+\s+){1,3}(?:city|county|district)\b))"
+)
+_UNRESOLVED_NAME = re.compile(r"[A-Z][a-z-]+(?=[.!?。！？]*$)")
+_NAME_AT_END = re.compile(r"[\u3400-\u9fff]{2,12}$")
 
 
 def _lon_lat(match):
@@ -391,6 +408,161 @@ def ambiguous_area_operand(text):
     """Whether the whole operand is a shared administrative place name."""
     codes, tail = _administrative_prefix(text.rstrip(" .!?。"))
     return len(codes) > 1 and not tail.strip()
+
+
+def _area_list_item(text, *, at_end):
+    text = text.strip().strip("()（）").strip()
+    if _EXCLUSION.search(text):
+        return None
+    if not at_end:
+        return _area_list_head(text)
+    candidates = [
+        match[0]
+        for match in cues._ENGLISH_PLACE.finditer(text)
+        if match.end() == len(text)
+    ]
+    if match := _NAME_AT_END.search(text):
+        part = match[0]
+        candidates.extend(part[start:] for start in range(len(part) - 1))
+    for name in candidates:
+        if area := _list_name(name):
+            return name, area
+    return next(
+        (
+            (m[0], ())
+            for m in _UNKNOWN_AREA.finditer(text)
+            if m.end() == len(text)
+        ),
+        _bare_list_name(text),
+    )
+
+
+def _list_name(name):
+    if name in spatial.regions():
+        return (f"region:{name}",)
+    return tuple(
+        f"county:{code}"
+        for code in _english_admin(name.translate(_TRADITIONAL_SUFFIX))
+    )
+
+
+def _area_list_head(text):
+    for pattern in (cues._ENGLISH_PLACE, _NAMED_PLACE, _UNKNOWN_AREA):
+        if not (match := pattern.match(text)):
+            continue
+        end = match.end()
+        if pattern is cues._ENGLISH_PLACE:
+            explicit = _UNKNOWN_AREA.match(text)
+            if explicit and explicit.end() > end:
+                return explicit[0], _list_name(explicit[0])
+        if pattern is not cues._ENGLISH_PLACE:
+            # Prefer a qualified township over its leading county name.
+            ends = (m.end() for m in _ADMIN_SUFFIX.finditer(text[:12]))
+            for extended in sorted(ends, reverse=True):
+                if extended > end and (area := _list_name(text[:extended])):
+                    return text[:extended], area
+        if pattern is not _NAMED_PLACE or _AREA_ITEM_END.match(text, end):
+            return match[0], _list_name(match[0])
+    return _bare_list_name(text)
+
+
+def _bare_list_name(text):
+    match = _UNRESOLVED_NAME.match(text)
+    return (match[0], ()) if match else None
+
+
+@lru_cache(maxsize=1)
+def _names_with_joiners():
+    names = {
+        name
+        for name, _ in spatial.areas().values()
+        if _AREA_LIST_JOIN.search(name)
+    }
+    return re.compile("|".join(map(re.escape, sorted(names))))
+
+
+def _area_list_parts(text):
+    # 和 in 中和區 and 永和區 is part of the name.
+    masked = _names_with_joiners().sub(lambda match: "_" * len(match[0]), text)
+    start = 0
+    for join in _AREA_LIST_JOIN.finditer(masked):
+        yield text[start : join.start()]
+        start = join.end()
+    yield text[start:]
+
+
+def _listed_areas(query):
+    # A separator joins places only when both adjacent fragments name a place.
+    # Examine both sides so a search subject can surround the list.
+    text = cues._TITLE_OR_QUOTE.sub(" ", query)
+    parts = tuple(_area_list_parts(text))
+    runs, run = [], {}
+    preceding = None
+    for left, right in zip(parts, parts[1:]):
+        first = _area_list_item(left, at_end=True)
+        last = _area_list_item(right, at_end=False)
+        if not first or first != preceding:
+            runs.append(run)
+            run = {}
+        if first and last:
+            run.update((first, last))
+        preceding = last
+    return {
+        name: options
+        for group in (*runs, run)
+        if any(group.values())
+        for name, options in group.items()
+    }
+
+
+def area_list_operand(query):
+    """Recognize a list whose entire clause supplies area names."""
+    names = _listed_areas(query)
+    parts = tuple(_area_list_parts(query.rstrip(" .!?。！？")))
+    return len(parts) > 1 and all(part.strip() in names for part in parts)
+
+
+def _area_list_query(request):
+    query = request.query
+    if request.state.topic:
+        parts = _CLAUSE_BREAK.split(query)
+        for index in range(len(parts) - 1, -1, -1):
+            if cues.topic_switch_target(
+                parts[index].strip(), request.state.topic
+            ):
+                return ", ".join(parts[index:])
+    return query
+
+
+def _exact_list_area(areas):
+    if any(len(options) != 1 for options in areas.values()):
+        return None
+    keys = {options[0] for options in areas.values()}
+    towns = set().union(*map(_area_codes, keys))
+    for key in (*sorted(keys), *(f"region:{r}" for r in spatial.regions())):
+        if _area_codes(key) == towns:
+            return key
+    return None
+
+
+def listed_place(request, state, supported):
+    """Apply an entire area list, or preserve each name for relevance."""
+    if isinstance(request, ConditionEditRequest) or request.map_area:
+        return None
+    query = _area_list_query(request)
+    if not (areas := _listed_areas(query)):
+        return None
+    found = cues.read(query)
+    if found.value_question or found.places:
+        return None
+    if supported and (key := _exact_list_area(areas)):
+        return _place_result(state, key, None), None
+    names = tuple(areas)
+    topic = state.topic.casefold()
+    missing = " ".join(name for name in names if name.casefold() not in topic)
+    return _place_result(
+        with_keyword(state, missing), None, None
+    ), PlaceNotice(f"未套用的條件：地區（{'、'.join(names)}）。")
 
 
 def ambiguous_keyword(query, choices=()):
@@ -733,11 +905,7 @@ def _browse_area(query, state):
         return None
     if len(areas) == 1:
         return _place_result(state, next(iter(areas)), None), None
-    # A single area filter cannot represent distinct places.
-    names = [area_label(area) for area in areas]
-    return with_keyword(state, " ".join(names)), PlaceNotice(
-        f"未套用的條件：地區（{'、'.join(names)}）。"
-    )
+    return None
 
 
 def _literal_place_result(request, state, area, omitted, choices):
@@ -748,8 +916,7 @@ def _literal_place_result(request, state, area, omitted, choices):
     keyword, notice = _ambiguous_turn_keyword(request.query, choices, area)
     if choices or (keyword and not area):
         state = with_keyword(state, keyword)
-        area = next(iter(_standalone_areas(request.query)), None)
-        return _place_result(state, area, None), notice
+        return _place_result(state, None, None), notice
     if area or omitted or cues.place_replacement(request.query):
         state = _place_result(state, area, None)
     return state, omitted

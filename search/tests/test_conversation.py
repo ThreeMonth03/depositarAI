@@ -1749,11 +1749,12 @@ class ConversationHTTPTests(unittest.TestCase):
         value = self.send(query=query).json()
         self.assertEqual("ok", value["status"], value)
         self.assertNotIn(clarification, value["notices"])
-        self.assertEqual(query, value["state"]["topic"])
+        topic = "2021 年港口照度監測"
+        self.assertEqual(topic, value["state"]["topic"])
         (retrieval,) = [
             p for op, p, _ in self.backend.calls if op == "retrieve"
         ]
-        self.assertEqual(query, retrieval["query"])
+        self.assertEqual(topic, retrieval["query"])
         self.assertEqual(
             {
                 "formats": format_state(["CSV"]),
@@ -5358,17 +5359,19 @@ class ConversationHTTPTests(unittest.TestCase):
                     ["scope"], [op for op, _, _ in self.backend.calls]
                 )
 
-    def test_topic_completion_leaves_alternatives_to_the_planner(self):
-        for query, partial in (
+    def test_topic_completion_retains_unfilterable_area_alternatives(self):
+        for query, partial, names in (
             (
                 "找台北市或高雄市 2018 到 2022 年的空氣品質或水質監測資料，"
                 "CSV 或 JSON，不要 ZIP，最好附測站經緯度",
                 "空氣品質 水質監測",
+                ("台北市", "高雄市"),
             ),
             (
                 "找臺北／高雄的 2018 至 2022 年空氣品質與水質監測資料，"
                 "CSV 或 JSON，不要 ZIP，最好附測站經緯度",
                 "臺北 空氣品質",
+                ("臺北", "高雄"),
             ),
         ):
             with self.subTest(query=query):
@@ -5380,7 +5383,17 @@ class ConversationHTTPTests(unittest.TestCase):
                     "time": time,
                     "formats": include("CSV", "JSON", exclude=["ZIP"]),
                 }
-                value = self.assert_topic_plan(query, plan, partial)
+                self.backend.plan = plan
+                value = self.send(query=query).json()
+                self.assertEqual("ok", value["status"])
+                topic = value["retrieval_text"]["query"]
+                for word in (*names, *partial.split()):
+                    self.assertIn(word, topic)
+                self.assertIsNone(value["state"].get("place"))
+                self.assertIn(
+                    f"未套用的條件：地區（{'、'.join(names)}）。",
+                    value["notices"],
+                )
                 self.assertEqual(time, value["state"]["time"])
                 self.assertEqual(
                     format_state(["CSV", "JSON"], exclude=["ZIP"]),
@@ -6608,7 +6621,7 @@ class ConversationHTTPTests(unittest.TestCase):
         )
         self.assertIn("PDF", "".join(value["notices"]))
 
-    def test_undated_file_alternatives_match_main(self):
+    def test_undated_file_alternatives_browse_or_retrieve(self):
         self.backend.plan = {
             **PLAN,
             "topic": "水質",
@@ -6625,8 +6638,10 @@ class ConversationHTTPTests(unittest.TestCase):
                 formats = format_state(["CSV", "PDF"])
                 self.assertEqual(formats, value["state"]["formats"])
                 self.assertIsNone(value["state"]["time"])
+                browse = query.startswith("CSV")
+                self.assertEqual(browse, value["state"].get("browse", False))
                 self.assertEqual(
-                    [{"formats": formats}],
+                    [] if browse else [{"formats": formats}],
                     [
                         payload["conditions"]
                         for op, payload, _ in self.backend.calls

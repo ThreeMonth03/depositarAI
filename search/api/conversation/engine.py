@@ -134,6 +134,8 @@ from .contract import (
     discard_mistaken_format_extensions,
     extension_filter_operand,
     file_format_filter,
+    file_request_residual,
+    file_request_words,
     format_parse_within_budget,
     format_replacement,
     literal_format_patch,
@@ -142,6 +144,7 @@ from .contract import (
     omitted_file_formats,
     only_file_format,
     paired_conditions,
+    request_extension_operand,
     resume_choice,
     stated_format_conditions,
     stated_format_edit,
@@ -573,16 +576,24 @@ def _filter_only(request):
     return bool(clauses) and all(
         time_only(date_edit_text(clause))
         or file_format_filter(clause)
-        or extension_filter_operand(clause)
+        or request_extension_operand(clause)
         or places.filter_operand(clause)
         or places.ambiguous_area_operand(clause)
+        or places.area_list_operand(clause)
         for clause in clauses
     )
 
 
 def _filter_clauses(query):
+    named_file = file_request_residual(query) is not None
     for clause in _query_clauses(query):
-        if extension_filter_operand(clause) or file_format_filter(clause):
+        if named_file and not file_request_words(clause):
+            continue
+        if (
+            request_extension_operand(clause)
+            or file_format_filter(clause)
+            or places.area_list_operand(clause)
+        ):
             yield clause
         else:
             yield from (
@@ -639,7 +650,7 @@ def _browse_plan(request):
     file_clauses, extensions, intervals, notices = [], ([], []), [], []
     place_words = []
     for clause in _filter_clauses(request.query):
-        if places.filter_operand(clause):
+        if places.filter_operand(clause) or places.area_list_operand(clause):
             continue
         if places.ambiguous_area_operand(clause):
             place_words.append(clause)
@@ -650,7 +661,7 @@ def _browse_plan(request):
                 intervals.append((text, period, calendar.notices))
             else:
                 notices.append(_date_omission(calendar, text))
-        elif operand := extension_filter_operand(clause):
+        elif operand := request_extension_operand(clause):
             values, negated = operand
             extensions[int(negated)].extend(values)
         else:
@@ -1781,8 +1792,10 @@ def _recover_named_condition(plan, request, calendar):
 
 def _file_fallback_topic(query):
     """Keep the current search subject when a file question blocks planning."""
+    if file_request_residual(query) is None:
+        return ""
     return ", ".join(
-        clause
+        file_request_residual(clause) or clause
         for clause in _query_clauses(query)
         if not (
             only_file_format(clause)
@@ -1791,6 +1804,7 @@ def _file_fallback_topic(query):
             or re.match(r"^(?:[時时]間|期間|time\b|coverage\b)", clause, re.I)
             and stated_civil_periods(clause)
         )
+        and file_request_words(clause)
         and cues.searchable_clue(clause)
         and not cues.asks_file_contents(clause)
     )
@@ -1965,7 +1979,9 @@ _COVERAGE_RANGE_PREFIX = re.compile(
     re.I,
 )
 _COVERAGE_TAIL_JOIN = re.compile(
-    r"^(?:instead\b\s*)?[,，、;；]?\s*(?:and\b\s*)?", re.I
+    r"^(?:instead\b\s*)?[,，、;；]?\s*"
+    r"(?:(?:\b(?:and|but|plus|also)\b|[並并]且|[且並并和與与]|以及)\s*)?",
+    re.I,
 )
 
 
@@ -1992,7 +2008,20 @@ def _coverage_file_clauses(calendar):
 
 
 def _coverage_extensions(plan, request, calendar):
-    if not request.state.has_search or request.pending:
+    if request.pending:
+        return plan, []
+    if not request.state.has_search:
+        correction = calendar.range_correction
+        if (
+            correction
+            and (
+                operand := request_extension_operand(
+                    correction.after, with_topic=True
+                )
+            )
+            and operand[1]
+        ):
+            return _browse_extensions(plan, [], operand[0])
         return plan, []
     includes, excludes = [], []
     for clause in _coverage_file_clauses(calendar) or ():
@@ -2238,7 +2267,15 @@ def _required_format_operand(query, state):
 
 def _ground_named_formats(plan, request, sources):
     omitted = omitted_file_formats(sources[0])
-    written = stated_format_edit(sources[0], include_standard=bool(omitted))
+    written = stated_format_edit(
+        sources[0],
+        include_standard=bool(omitted)
+        or (
+            plan.formats == "keep"
+            and plan.topic == request.query
+            and bool(file_request_residual(sources[0]))
+        ),
+    )
     if not written:
         written = _required_format_operand(sources[0], request.state)
     if (
@@ -2718,7 +2755,7 @@ def _clue_fallback(reply, request, calendar, scope_search):
         ), []
     if detail == "identifying_detail":
         return _identifier_clarification(reply, request, calendar)
-    query = request.query
+    query = _file_fallback_topic(request.query) or request.query
     if cues.searchable_clue(query) and not cues.condition_switch_target(query):
         return _literal_clue_plan(request, calendar, query), []
     return reply, []
@@ -2757,7 +2794,7 @@ def _topic_before_condition(query):
         for text in _query_clauses(query)
         if cues.searchable_clue(text) and not _CONDITION_CLAUSE.match(text)
     ]
-    return ", ".join(subjects) or query
+    return _file_fallback_topic(query) or ", ".join(subjects) or query
 
 
 def _answered_direction(reply, request, calendar, options):
@@ -2782,7 +2819,7 @@ def _literal_clue_plan(request, calendar, topic):
         if stated
         else "keep"
     )
-    return TurnPlan(
+    plan = TurnPlan(
         action="new_search"
         if topic and not request.state.browse
         else "refine",
@@ -2792,6 +2829,14 @@ def _literal_clue_plan(request, calendar, topic):
         formats=formats,
         reason="none",
     )
+    if topic and (
+        suffix := request_extension_operand(request.query, with_topic=True)
+    ):
+        values, negated = suffix
+        plan, _ = _browse_extensions(
+            plan, [] if negated else values, values if negated else []
+        )
+    return plan
 
 
 _KEEP_WHOLE_YEAR = re.compile(
@@ -3021,6 +3066,10 @@ async def _grounded_search(
     plan, notices = checked
     if not (plan.decisions and plan.decisions.subject):
         plan = _preserve_search_subject(request, plan)
+    if plan.topic == request.query and (
+        topic := _file_fallback_topic(request.query)
+    ):
+        plan = replace_plan_topic(plan, topic)
     plan = _cue_plan(request, plan, found, response)
     if isinstance(plan, TurnResponse):
         return plan
@@ -3340,11 +3389,14 @@ def _legacy_pending_clauses(request, operands):
 
 def _fallback_clauses(request):
     subjects, operands = [], []
+    named_file = file_request_residual(request.query) is not None
     for clause in _query_clauses(request.query):
+        if named_file and not file_request_words(clause):
+            continue
         if (
             time_only(date_edit_text(clause))
             or file_format_filter(clause)
-            or extension_filter_operand(clause)
+            or request_extension_operand(clause)
         ):
             operands.append(clause)
         elif (
@@ -3352,7 +3404,10 @@ def _fallback_clauses(request):
             and not unresolved_reference(clause)
             and cues.searchable_clue(clause)
         ):
-            subjects.append(clause)
+            residual = file_request_residual(clause)
+            if residual:
+                operands.append(clause)
+            subjects.append(residual if residual is not None else clause)
     return subjects, operands
 
 

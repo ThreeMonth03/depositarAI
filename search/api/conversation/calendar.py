@@ -1340,6 +1340,9 @@ def ordered_range(query: str) -> RangeCorrection | None:
 _RANGE_CLAUSE_BREAK = re.compile(
     r"[,，、;；。!?！？]|\.(?=\s)|\bbut\b|但是?", re.I
 )
+_RANGE_TAIL_JOIN = re.compile(
+    r"[且並并和跟與与]|以及|同時|同时|\b(?:and|or|plus|also)\b", re.I
+)
 _RANGE_EXCLUSION_PREFIX = re.compile(
     r"\b(?:exclud(?:e|es|ing)|except|omit(?:ting)?|skip(?:ping)?|without|"
     r"(?:leave|leaving|filter|filtering)\s+out|remove|drop|avoid|outside|"
@@ -1351,8 +1354,8 @@ _RANGE_EXCLUSION_PREFIX = re.compile(
 _RANGE_EXCLUSION_SUFFIX = re.compile(
     r"\b(?:excluded|omitted|skipped|(?:left|filtered)\s+out|"
     r"not\s+(?:be\s+)?(?:included|counted|needed|wanted))\b"
-    r"|以外|之外|除外|排除|剔除|略過|跳過|避開|不要(?!只)|"
-    r"不(?:含|包括|包含|納入|收錄|列入)",
+    r"|以外|之外|除外|(?:排除|剔除|略過|跳過|避開|不要(?!只)|"
+    r"不(?:含|包括|包含|納入|收錄|列入))\s*[吧呢]?\s*$",
     re.I,
 )
 
@@ -1367,12 +1370,7 @@ def _excluded_range(before, after):
         before,
         flags=re.I,
     )[-1]
-    after = re.split(
-        r"\band\b|[並并]且|[並并](?=\s*排除\s*\.?[a-z])",
-        after,
-        maxsplit=1,
-        flags=re.I,
-    )[0]
+    after = _RANGE_TAIL_JOIN.split(after, maxsplit=1)[0]
     return bool(
         _RANGE_EXCLUSION_PREFIX.search(before)
         or _RANGE_EXCLUSION_SUFFIX.search(after)
@@ -1543,12 +1541,20 @@ def _english_mixed_edits(text):
         first, last = match.groups()
         low, high = map(_english_mixed_endpoint, (first, last))
         mixed = first.isdigit() != last.isdigit()
-        if mixed and not open_period:
+        before, after = text[: match.start()], text[match.end() :]
+        if (
+            low[:4] > high[:4]
+            and _RANGE_EXCLUSION_PREFIX.search(after)
+            and not _excluded_range(before, after)
+        ):
+            low, high = (v + "年" if len(v) == 4 else v for v in (low, high))
+            yield (*match.span(), f"{low} 到 {high}")
+        elif mixed and not open_period:
             yield (*match.span(), f"{low} 到 {high}")
         elif (
             (mixed or first.isdigit())
             and low[:4] > high[:4]
-            and (_excluded_range(text[: match.start()], text[match.end() :]))
+            and _excluded_range(before, after)
         ):
             yield (*match.span(), f"{low} 到 {high}")
 

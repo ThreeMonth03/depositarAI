@@ -1295,7 +1295,7 @@ class ColleagueSearchTests(unittest.TestCase):
                 self.assertNotIn("followup_notice", reply)
                 self.assertNotIn("comparison_visible_count", reply)
 
-    def test_two_places_in_a_dataset_request_keep_both_without_a_notice(self):
+    def test_two_unfilterable_places_keep_both_with_a_notice(self):
         topic = "台北市 宜蘭縣 雨量"
         self.backend.plan = {**PLAN, "topic": topic}
         for query in (
@@ -1308,13 +1308,17 @@ class ColleagueSearchTests(unittest.TestCase):
                 self.backend.calls.clear()
                 reply = self.turn(query)
                 self.assertEqual("ok", reply["status"])
-                self.assertEqual([], reply["notices"])
+                self.assertEqual(
+                    ["未套用的條件：地區（台北市、宜蘭縣）。"],
+                    reply["notices"],
+                )
                 self.assertNotIn("followup_notice", reply)
                 self.assertNotIn("comparison_visible_count", reply)
                 (retrieval,) = [
                     p for op, p, _ in self.backend.calls if op == "retrieve"
                 ]
                 self.assertEqual(topic, retrieval["query"])
+                self.assertNotIn("place", retrieval["conditions"])
 
 
 class TimedRankingBackend(ConversationFixture):

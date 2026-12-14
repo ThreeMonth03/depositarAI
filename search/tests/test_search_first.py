@@ -157,6 +157,94 @@ class SearchFirstHTTPTests(unittest.TestCase):
                 self.assertIsNone(value["search"]["applied_conditions"])
                 self.assertEqual([], value["notices"])
 
+    def test_format_browse_uses_the_residue_of_the_request(self):
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "missing_topic",
+        }
+        for query in (
+            "Do you have any PDFs?",
+            "List all PDF files for download!",
+            "If possible, I would like to see every available PDF document.",
+            "I'd like to view the PDFs, thanks.",
+            "請問這裡有沒有 PDF 的檔案呢？",
+            "列出全部的 PDF 文件。",
+            "麻煩一下，我想要 PDF 資料，有的話請給我看。",
+            "想請你列出所有 PDF，謝謝！",
+        ):
+            with self.subTest(query=query):
+                result = self.search(query, top_k=3)
+                self.assertEqual("", result["state"]["topic"])
+                self.assertTrue(result["state"]["browse"])
+                self.assertEqual([], result["notices"])
+                search = result["search"]
+                self.assertEqual(
+                    ["PDF"], search["applied_conditions"]["formats"]["include"]
+                )
+                self.assertEqual(
+                    [IDS[3], IDS[1], IDS[0]],
+                    [card["dataset_id"] for card in search["cards"]],
+                )
+
+    def test_suffix_requests_browse_and_keep_a_topic_when_present(self):
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "missing_topic",
+        }
+        for dataset_id in (IDS[3], IDS[1], IDS[0]):
+            self.bundle.condition_metadata[dataset_id]["resource_evidence"] = [
+                {
+                    "declared": "PDF",
+                    "extensions": ["pdf"],
+                    "link": None,
+                    "content": None,
+                }
+            ]
+        for query, topic in (
+            ("Which files have the suffix .pdf?", ""),
+            ("請問有副檔名 .pdf 的檔案嗎？", ""),
+            (
+                "Please show wetland surveys with extension .pdf",
+                "wetland surveys",
+            ),
+            ("麻煩找海岸淤積的 .pdf 文件", "海岸淤積"),
+        ):
+            with self.subTest(query=query):
+                result = self.search(query, top_k=3)
+                self.assertEqual(topic, result["state"]["topic"])
+                self.assertEqual(
+                    ["pdf"], result["state"]["extensions"]["include"]
+                )
+                if not topic:
+                    self.assertTrue(result["state"]["browse"])
+                    self.assertEqual(
+                        [IDS[3], IDS[1], IDS[0]],
+                        [c["dataset_id"] for c in result["search"]["cards"]],
+                    )
+
+    def test_file_request_searches_only_the_remaining_topic(self):
+        for query, topic in (
+            (
+                "Do you have any PDF coastal erosion records?",
+                "coastal erosion",
+            ),
+            ("Show all PDF files about river sediment", "river sediment"),
+            ("If possible, I want wetland surveys in PDF", "wetland surveys"),
+            ("有沒有 PDF 河口淤積的檔案？", "河口淤積"),
+            ("列出關於潮位觀測的所有 PDF 文件", "潮位觀測"),
+            ("麻煩一下，我想要有機農業的 PDF 資料", "有機農業"),
+            ("可以給我 PDF 資料治理的文件嗎？", "資料治理"),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {**PLAN, "topic": query}
+                value = self.search(query)
+                self.assertEqual(topic, value["retrieval_text"]["query"])
+                self.assertEqual(["PDF"], value["state"]["formats"]["include"])
+
     def test_filter_edits_and_place_and_year_have_no_topic_hint(self):
         first = self.search("2020年，臺南")
         self.assertEqual([], first["notices"])
@@ -364,6 +452,38 @@ class SearchFirstHTTPTests(unittest.TestCase):
         self.assertEqual(["XLSX"], payload["conditions"]["formats"]["exclude"])
         self.assertIn("已改為 2018 年～2024 年 10 月。", value["notices"])
 
+    def test_later_exclusions_keep_the_positive_range(self):
+        self.backend.plan = {**PLAN, "topic": "reservoir levels"}
+        for query in (
+            "Could you find reservoir levels, 2024 to 2017, without ZIP?",
+            "Find reservoir levels, 2024 to 2017 and exclude ZIP.",
+            "Please show reservoir levels, 2024 to 2017 plus omit ZIP files.",
+            "能查水庫水位，2024年到2017年的資料且不要 ZIP 嗎？",
+            "查水庫水位，2024年到2017年的紀錄和排除 ZIP。",
+            "麻煩查水庫水位，2024年到2017年的資料以及剔除 ZIP。",
+        ):
+            with self.subTest(query=query):
+                result = self.search(query)
+                applied = result["search"]["applied_conditions"]
+                self.assertEqual("2017-01-01", applied["time"]["start"])
+                self.assertEqual("2024-12-31", applied["time"]["end"])
+                self.assertEqual(
+                    ["ZIP"], result["state"]["formats"]["exclude"]
+                )
+                self.assertIn("已改為 2017～2024 年。", result["notices"])
+
+    def test_later_suffix_exclusion_also_keeps_the_positive_range(self):
+        self.backend.plan = {**PLAN, "topic": "reservoir levels"}
+        for query in (
+            "Reservoir levels, May 2025 through 2016 and without .tsv",
+            "查水庫水位，2025年5月到2016年的紀錄且不要 .tsv",
+        ):
+            with self.subTest(query=query):
+                applied = self.search(query)["search"]["applied_conditions"]
+                self.assertEqual("2016-01-01", applied["time"]["start"])
+                self.assertEqual("2025-05-31", applied["time"]["end"])
+                self.assertEqual(["tsv"], applied["extensions"]["exclude"])
+
     def test_legacy_pending_negated_year_range_does_not_commit_on_yes(self):
         self.backend.plan = {
             **PLAN,
@@ -435,20 +555,83 @@ class SearchFirstHTTPTests(unittest.TestCase):
                 for city in ("臺南市", "臺中市", "新竹市", "嘉義市"):
                     self.assertEqual(1, notice.count(city))
 
-    def test_ambiguous_district_keeps_separate_township_filter(self):
+    def test_ambiguous_district_omits_the_entire_area_list(self):
         value = self.search("只要 CSV；中正區、臺南市安平區")
-        self.assertEqual("中正區", value["retrieval_text"]["query"])
-        self.assertEqual("county:67000360", value["state"].get("place"))
+        for name in ("中正區", "臺南市安平區"):
+            self.assertIn(name, value["retrieval_text"]["query"])
+        self.assertIsNone(value["state"].get("place"))
         applied = value["search"]["applied_conditions"]
         self.assertEqual(["CSV"], applied["formats"]["include"])
         (payload,) = [p for op, p, _ in self.backend.calls if op == "retrieve"]
-        self.assertEqual("county:67000360", payload["conditions"]["place"])
-        self.assertTrue(
-            any(
-                notice.startswith("中正區有臺北市和基隆市")
-                for notice in value["notices"]
-            )
+        self.assertNotIn("place", payload["conditions"])
+        self.assertIn(
+            "未套用的條件：地區（中正區、臺南市安平區）。", value["notices"]
         )
+
+    def test_area_lists_are_applied_or_omitted_as_a_unit(self):
+        self.backend.plan = {**PLAN, "topic": "flood maps"}
+        for query, names, expected in (
+            (
+                "Can you find flood maps in Hualien and Taitung?",
+                ("Hualien", "Taitung"),
+                "region:東部",
+            ),
+            (
+                "Find flood maps in Hualien or Hsinchu",
+                ("Hualien", "Hsinchu"),
+                None,
+            ),
+            (
+                "Please show CSV flood maps for Hualien, Taitung, "
+                "and Mistvale County.",
+                ("Hualien", "Taitung", "Mistvale County"),
+                None,
+            ),
+            (
+                "有花蓮縣和臺東縣的淹水圖嗎？",
+                ("花蓮縣", "臺東縣"),
+                "region:東部",
+            ),
+            ("查臺南市與東區的淹水圖", ("臺南市", "東區"), None),
+            (
+                "麻煩找花蓮縣、臺東縣以及月影區的淹水圖，只要 CSV",
+                ("花蓮縣", "臺東縣", "月影區"),
+                None,
+            ),
+            (
+                "查臺南市、臺中市和新北市的淹水圖",
+                ("臺南市", "臺中市", "新北市"),
+                None,
+            ),
+            (
+                "Show flood maps for Taipei, Kaohsiung and Yilan",
+                ("Taipei", "Kaohsiung", "Yilan"),
+                None,
+            ),
+            ("查中和區和永和區的淹水圖", ("中和區", "永和區"), None),
+            ("CSV；臺北市；臺南市", ("臺北市", "臺南市"), None),
+            ("查臺南市或者東區的淹水圖", ("臺南市", "東區"), None),
+            (
+                "Find flood maps in Hualien County and zhongzheng district",
+                ("Hualien County", "zhongzheng district"),
+                None,
+            ),
+        ):
+            with self.subTest(query=query):
+                result = self.search(query)
+                self.assertEqual(expected, result["state"].get("place"))
+                if expected:
+                    self.assertEqual(
+                        expected,
+                        result["search"]["applied_conditions"]["place"],
+                    )
+                else:
+                    for name in names:
+                        self.assertIn(name, result["retrieval_text"]["query"])
+                    self.assertIn(
+                        f"未套用的條件：地區（{'、'.join(names)}）。",
+                        result["notices"],
+                    )
 
     def test_ambiguous_alias_reports_its_distinct_district_names(self):
         value = self.search("北區")

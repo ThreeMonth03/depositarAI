@@ -558,7 +558,7 @@ _FORMAT_AND = (
 _FORMAT_ITEM = (
     rf"(?:{_FORMAT_WORD.pattern})"
     r"(?:\s*+(?:格式|[檔档]案?+|[圖图][檔档]|原[圖图]|影像|版本?"
-    r"|的(?!\s*[檔档])))?+"
+    r"|的(?!\s*[檔档])|\bfiles?\b))?+"
 )
 _MORE_FORMATS = f"{{0,{_MAX_FORMAT_CANDIDATES - 1}}}"
 _MULTIPLE_FORMATS = f"{{1,{_MAX_FORMAT_CANDIDATES - 1}}}"
@@ -596,13 +596,13 @@ _REPLACE_EXCLUSION = (
 )
 _ADD_EXCLUSION = (
     r"排除|剔除|不含|不要|不包括|不包含|\bexclud(?:e|ing)\b"
-    r"|\bexcept(?:\s++for)?\b"
+    r"|\b(?:except(?:\s++for)?|without|omit|skip)\b"
 )
 _EXCLUSION_START = rf"{_DROP_EXCLUSION}|{_REPLACE_EXCLUSION}|{_ADD_EXCLUSION}"
-_EXCLUSION_END = rf"(?=$|[,;。!?]|\.(?:\s|$)|{_EXCLUSION_START})"
-_NEGATIVE_OPERATION = (
-    rf"{_ADD_EXCLUSION}|不[選选]|不使用|不是|避免|\bwithout\b"
+_EXCLUSION_END = (
+    rf"(?=(?:[嗎吗呢吧]\s*)?(?:$|[,;。!?]|\.(?:\s|$)|{_EXCLUSION_START}))"
 )
+_NEGATIVE_OPERATION = rf"{_ADD_EXCLUSION}|不[選选]|不使用|不是|避免"
 
 
 def _exclusion_edit(operand, *, whole_clause):
@@ -622,12 +622,17 @@ def _exclusion_edit(operand, *, whole_clause):
             rf"(?P<postposed>{operand}){ending}(?:{lead})\s*+{_EXCLUSION_END}"
         )
         edits = rf"(?:{lists}|{forward}|{reverse})"
-    return re.compile(rf"(?:(?:但(?:是)?|也|並|并|且|以及)\s*+)?{edits}", re.I)
+    return re.compile(
+        rf"(?:(?P<join>但(?:是)?|也|[並并且]|以及)\s*+)?{edits}", re.I
+    )
 
 
 _EXCLUSION_EDIT = _exclusion_edit(_FORMAT_LIST, whole_clause=True)
 _EXCLUSION_BOUNDARY = re.compile(
-    rf"(?:^|[,;。!?]|資料(?:集)?|资料(?:集)?|{_FORMAT_ITEM})\s*+$", re.I
+    rf"(?:^|[,;。!?]|[資资]料(?:集)?|[紀記]錄|{_FORMAT_ITEM}|"
+    r"[並并且和跟與与]|以及|同時|同时|"
+    r"\b(?:and|but|plus|also|data|datasets?|records?)\b)\s*$",
+    re.I,
 )
 _QUOTED = re.compile(
     r'《[^》]*》|〈[^〉]*〉|「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*"'
@@ -1072,7 +1077,9 @@ def _exclusion_clauses(text):
     """Read complete exclusion edits, keeping suffixes and titles separate."""
     text = _QUOTED.sub(lambda title: " " * len(title[0]), text)
     for match in _EXCLUSION_EDIT.finditer(text):
-        if _EXCLUSION_BOUNDARY.search(text, endpos=match.start()):
+        if match["join"] or _EXCLUSION_BOUNDARY.search(
+            text, endpos=match.start()
+        ):
             yield match
 
 
@@ -1214,13 +1221,107 @@ _FORMAT_PHRASE = re.compile(
 )
 
 
-_FILE_SEARCH_WRAPPER = re.compile(
-    r"^(?:please\s+)?(?:show(?:\s+me)?|give me|list|find|search for|"
-    r"look for)\s+(?:all\s+)?"
-    r"|^[請请]?(?:[幫帮]我)?(?:[給给]我|列出|找|查找|搜尋|搜索)"
-    r"\s*(?:所有的?\s*)?",
+# Request verbs, pronouns, politeness and generic file nouns. English uses
+# whole words. Chinese fillers are trimmed at the edges of residual text.
+_FILE_REQUEST_EN = re.compile(
+    r"\b(?:if (?:available|possible)|for download|search for|look for|"
+    r"i['’](?:d|m)|you['’]d|"
+    r"a|an|the|i|me|you|we|us|can|could|would|may|do|is|are|there|what|which|"
+    r"please|kindly|thanks|want|need|like|to|have|give|show|list|find|search|"
+    r"get|see|view|help|provide|download|available|all|any|some|only|and|"
+    r"or|of|in|on|with|as|about|for|regarding|"
+    r"every|files?|formats?|documents?|datasets?|data|records?|versions?)\b",
     re.I,
 )
+_FILE_REQUEST_ZH = (
+    r"[請请][問问]|[請请]|麻[煩烦]|可不可以|能不能|是否|可以|能否|可否|"
+    r"有[沒没]有|有哪些|哪[些種种]|有什[麼么]|"
+    r"我?想[要看找拿]?|希望|我要|[給给]我看?|[幫帮]我|我|你|您|"
+    r"[謝谢][謝谢]|提供|[顯显]示|列出|"
+    r"查找|[尋寻]找|找|搜尋|搜索|查詢|查看|[關关][於于]|有[關关]|"
+    r"所有|全部|任[何一]|只要|都要|都可以|就好|就行|也行|"
+    r"下載|下载|"
+    r"有的[話话]|如果有|有就|一下|[這这][裡里]|[嗎吗呢吧]|的|和|[與与]|以及|或"
+)
+_FILE_REQUEST_NOUNS = (
+    r"[資资]料(?:集)?|[數数][據据](?:集)?|[檔档]案?|文件|格式|版本"
+)
+_FILE_REQUEST_HEAD = re.compile(
+    rf"^(?:{_FILE_REQUEST_ZH}|(?:{_FILE_REQUEST_NOUNS})(?=\s|$))"
+)
+_FILE_REQUEST_TAIL = re.compile(
+    rf"(?:{_FILE_REQUEST_ZH}|{_FILE_REQUEST_NOUNS})$"
+)
+_FILE_REQUEST_OPERAND = re.compile(
+    rf"{_QUOTED.pattern}|{_EXTENSION_LIST.pattern}|"
+    rf"{_STANDALONE_SUFFIX.pattern}|{_FORMAT_PLURAL.pattern}|"
+    rf"{_FORMAT_WORD.pattern}|{_NAMED_OTHER_FORMAT.pattern}",
+    re.I,
+)
+
+
+def file_request_words(text):
+    """Remove generic request words and punctuation around file operands."""
+    text = _FILE_REQUEST_EN.sub(" ", text)
+    text = "".join(
+        " " if unicodedata.category(char).startswith("P") else char
+        for char in text
+    )
+    while True:
+        cleaned = _FILE_REQUEST_TAIL.sub("", text.strip())
+        if cleaned in {"有", "看"}:
+            return ""
+        cleaned = _FILE_REQUEST_HEAD.sub("", cleaned).strip()
+        if cleaned == text:
+            return cleaned
+        text = cleaned
+
+
+def file_request_residual(query):
+    """Return the topic left after the named file operands and filler."""
+    text = _file_format_text(query)
+    if unsupported_format_only(text):
+        return ""
+    if not (
+        stated_formats(text)
+        or omitted_file_formats(text)
+        or _mentions_extension_values(text)
+    ):
+        return None
+    remainder = _FILE_REQUEST_OPERAND.sub(
+        lambda match: match[0] if _QUOTED.fullmatch(match[0]) else "\0", text
+    )
+    return " ".join(
+        part
+        for span in remainder.split("\0")
+        if (part := file_request_words(span))
+    )
+
+
+def request_extension_operand(query, *, with_topic=False):
+    """Read suffix operands after removing generic request wording."""
+    text = _file_format_text(query).casefold()
+    if operand := extension_filter_operand(text):
+        return operand
+    if not with_topic and file_request_residual(query) != "":
+        return None
+    if stated_formats(text) or not _mentions_extension_values(text):
+        return None
+    operands = [
+        match["values"] or match[0]
+        for match in _FILE_REQUEST_OPERAND.finditer(text)
+        if match["values"] or _STANDALONE_SUFFIX.fullmatch(match[0])
+    ]
+    if not operands:
+        return None
+    values = [v for item in operands for v in re.split(_LIST_SEPARATOR, item)]
+    edits = tuple(_file_exclusion_evidence(text, "extensions"))
+    if not edits:
+        return values, False
+    evidence = " ".join(text[a:b] for (a, b), active in edits if active)
+    if all(stated_extension(value.lstrip("."), evidence) for value in values):
+        return values, True
+    return None
 
 
 def without_format_phrase_words(text):
@@ -1232,7 +1333,10 @@ def only_file_format(query):
     """Recognize a file operand without a separate search subject."""
     return bool(
         _required_format_replacement(query)
-        or not without_file_description(_FILE_SEARCH_WRAPPER.sub("", query))
+        or (
+            not _mentions_extension_values(query)
+            and file_request_residual(query) == ""
+        )
     )
 
 
