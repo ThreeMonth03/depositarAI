@@ -31,7 +31,6 @@ OLLAMA_IMAGE = (
     "8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd"
 )
 OPENSEARCH_IMAGE = "depositar-opensearch-catalog:3.10.1-local"
-PINNED_IMAGE = re.compile(r"^[^\s@]+@sha256:[0-9a-fA-F]{64}$")
 CREDENTIAL_WORD = re.compile(
     r"(?<![A-Za-z0-9])(?:api[_.-]?key|credential|passwd|password|secret|token)"
     r"(?![A-Za-z0-9])",
@@ -209,13 +208,6 @@ def command_text(value: Any) -> str:
 
 def is_enabled(value: Any) -> bool:
     return str(value).strip().lower() in {"1", "on", "true", "yes"}
-
-
-def assert_digest_pinned(value: Any, label: str) -> None:
-    require(
-        isinstance(value, str) and PINNED_IMAGE.fullmatch(value) is not None,
-        f"{label} must be digest-pinned",
-    )
 
 
 def assert_exact_build(
