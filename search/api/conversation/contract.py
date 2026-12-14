@@ -268,9 +268,13 @@ _FORMAT_NAME = (
 _OR = re.compile(r"或(?:者是?|是)?(?![許许])|[還还]是|\bor\b", re.IGNORECASE)
 _DOTTED_SUFFIX = r"\.[a-z0-9]+(?:\.[a-z0-9]+)*"
 _STANDALONE_SUFFIX = re.compile(rf"(?<![a-z0-9.]){_DOTTED_SUFFIX}")
+_SUFFIX_EXCLUDE = (
+    r"不含|不要|排除|剔除|exclude\b|excluding\b|without\b|except\b|"
+    r"drop\b|omit\b|(?:do not|don['’]t)\s+(?:include|keep)\b"
+)
 _SUFFIX_FILTER = re.compile(
-    r"(?:(?P<verb>只要|保留|要|不含|不要|排除|only\b|keep\b|"
-    r"exclude\b|without\b)\s*)?"
+    rf"(?:(?:(?P<negative>{_SUFFIX_EXCLUDE})|"
+    r"只要|保留|要|only\b|keep\b|retain\b|include\b)\s*)?"
     rf"(?:{_EXTENSION_WORD}(?P<link>{_EXTENSION_LINK})"
     rf"(?P<listed>{_EXTENSION_VALUES})|"
     rf"(?P<dotted>{_DOTTED_SUFFIX}(?:{_LIST_SEPARATOR}{_DOTTED_SUFFIX})*))"
@@ -283,13 +287,10 @@ def extension_filter_operand(text):
     if not match:
         return None
     values = re.split(_LIST_SEPARATOR, match["listed"] or match["dotted"])
-    negated = (match["verb"] or "") in {
-        "不含",
+    negated = bool(match["negative"]) or (match["link"] or "").strip() in {
+        "不是",
         "不要",
-        "排除",
-        "exclude",
-        "without",
-    } or (match["link"] or "").strip() in {"不是", "不要"}
+    }
     return values, negated
 
 

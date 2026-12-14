@@ -76,6 +76,7 @@ from .calendar import (
     stated_civil_periods,
     stated_coverage_dates,
     stated_month_ranges,
+    stated_range_parts,
     stated_years,
     time_qualifier,
     time_wording,
@@ -2062,6 +2063,141 @@ _COVERAGE_TAIL_JOIN = re.compile(
     r"(?:(?:\b(?:and|but|plus|also)\b|[並并]且|[且並并和與与]|以及)\s*)?",
     re.I,
 )
+_COVERAGE_EDIT_INTRO = re.compile(
+    r"^(?:please\s+)?(?:(?:change|switch|set|use|limit)\s+(?:the\s+)?)?"
+    r"(?:(?:date range|time range|coverage(?: period)?|period|dates?|it)\s+)?"
+    r"(?:(?:to|from|between)\s*)?$"
+    r"|^(?:請\s*)?(?:把|將|将)?\s*"
+    r"(?:[時时]間|日期|[資资]料)?(?:涵[蓋盖]|覆[蓋盖]|期間|期间|範圍|范围)*"
+    r"\s*(?:[改換换][為为成]|[調调]整[成為为到]|[縮缩]到|[從从])?\s*$",
+    re.I,
+)
+_COVERAGE_EDIT_SPLIT = re.compile(
+    r"\s*(?:[;；]|[,，、](?!\s*\.)|"
+    r"(?:(?:\band\b|\bbut\b|\bplus\b|\balso\b|[並并]且?|且|以及)\s*)"
+    r"(?=(?:keep|retain|only|exclude|excluding|without|except|drop|omit|"
+    r"do not|don['’]t|add|include|change|switch|set)\b"
+    r"|只要|保留|排除|剔除|不要|不含|加上|加入|增列|[改換换]|[將将]時間|把時間))\s*",
+    re.I,
+)
+_ADD_SUFFIX = re.compile(r"^(?:add\b|加上|加入|增列)\s*", re.I)
+
+
+def _single_coverage_edit(request):
+    clauses = _COVERAGE_EDIT_SPLIT.split(request.query)
+    reads = []
+    for index, clause in enumerate(clauses):
+        text = _COVERAGE_RANGE_PREFIX.sub("", date_edit_text(clause))
+        calendar = _calendar_for_search(text)
+        if time_only(calendar.query):
+            reads.append((index, text, calendar))
+    if len(reads) != 1:
+        return None
+    index, text, calendar = reads[0]
+    if any(
+        not (names_extension(c) or file_format_filter(c))
+        for c in clauses[:index]
+    ):
+        return None
+    clauses.pop(index)
+    if not any(map(names_extension, clauses)):
+        return None
+    period = _literal_search_time(text, request, calendar)
+    bounds = (
+        (period.start, period.end)
+        if period and period.start and period.end
+        else None
+    )
+    return bounds, clauses
+
+
+def _coverage_edit_clauses(request, calendar):
+    if request.pending or calendar.lunar_date or not request.state.has_search:
+        return None
+    if not names_extension(request.query):
+        return None
+    ranges = tuple(stated_range_parts(request.query))
+    if not ranges:
+        return _single_coverage_edit(request)
+    if len(ranges) != 1:
+        return None
+    before, after, bounds = ranges[0]
+    *leading, intro = _COVERAGE_EDIT_SPLIT.split(before.strip())
+    if any(not (names_extension(c) or file_format_filter(c)) for c in leading):
+        return None
+    intro = date_edit_text(intro.strip().rstrip(":："))
+    if not _COVERAGE_EDIT_INTRO.fullmatch(intro):
+        return None
+    after = _COVERAGE_TAIL_JOIN.sub("", after.strip(), count=1)
+    clauses = [c for c in (*leading, *_COVERAGE_EDIT_SPLIT.split(after)) if c]
+    if any(map(names_extension, clauses)):
+        return bounds, clauses
+    return None
+
+
+def _edit_coverage_files(plan, state, clauses):
+    includes, excludes, formats, omitted = [], [], [], []
+    additions = False
+    for clause in clauses:
+        add = _ADD_SUFFIX.match(clause)
+        text = clause[add.end() :] if add else clause
+        if operand := extension_filter_operand(text):
+            values, negated = operand
+            (excludes if negated else includes).extend(values)
+            additions |= bool(add and not negated)
+        elif file_format_filter(clause):
+            formats.append(clause)
+        else:
+            omitted.append(
+                f"副檔名 {clause}" if names_extension(clause) else clause
+            )
+    previous = state.extensions
+    if previous and additions:
+        includes = [*previous.include, *includes]
+    if previous and excludes:
+        excludes = [*previous.exclude, *excludes]
+    plan, notices = _browse_extensions(plan, includes, excludes)
+    if formats:
+        plan, unread = _browse_formats(", ".join(formats), state, plan)
+        notices.extend(unread)
+    if omitted:
+        notices.append(condition_notices.other_clause_notice(omitted))
+    return plan, notices
+
+
+def _mixed_coverage_edit(request, calendar):
+    if not (edit := _coverage_edit_clauses(request, calendar)):
+        return None
+    written, clauses = edit
+    bounds = tuple(sorted(written, key=date_bounds)) if written else None
+    interval = None
+    if bounds and not calendar.reason:
+        interval = Interval(start=bounds[0], end=bounds[1])
+    else:
+        calendar = replace(
+            calendar, reason=calendar.reason or "ambiguous_time"
+        )
+    previous = request.previous_search
+    plan = TurnPlan(
+        action="refine",
+        topic=None,
+        topic_zh=previous.query_zh if previous else None,
+        time_op="set" if interval else "keep",
+        time=interval,
+        formats="keep",
+        reason="none",
+    )
+    plan, notices = _edit_coverage_files(plan, request.state, clauses)
+    if calendar.reason:
+        notices.append(_date_omission(calendar, request.query))
+    elif written != bounds and not calendar.assumed_range:
+        notices.append(f"已改為 {range_text(*bounds)}。")
+    return PreparedTurn(
+        plan=plan,
+        english=previous.query_en if previous else (),
+        calendar=replace(calendar, edit_range=bounds if interval else None),
+        notices=notices,
+    )
 
 
 def _coverage_file_clauses(calendar):
@@ -3253,6 +3389,8 @@ def _lunar_fallback(calendar, notices, query):
 
 
 def _before_planning(request, calendar, waived, response):
+    if not waived and (edit := _mixed_coverage_edit(request, calendar)):
+        return edit
     if (not request.state.topic or request.state.browse) and _filter_only(
         request
     ):
