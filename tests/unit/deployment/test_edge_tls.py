@@ -382,6 +382,41 @@ assert not runner.actions, runner.actions
             b'if ($vm_maintenance_state != "") { return 418; }', rendered
         )
         self.assertIn(b"error_page 418 = @maintenance;", rendered)
+        self.assertIn(b"js_content maintenance.respond;", rendered)
+        self.assertIn(b'data-public-entry-mode="maintenance"', rendered)
+        self.assertIn(b"<p>$vm_maintenance_zh</p>", rendered)
+        self.assertIn(b"<p>$vm_maintenance_en</p>", rendered)
+
+    def test_vm_renders_bilingual_html_and_keeps_local_gateway_json(self):
+        rendered = edge.render_vm(
+            self.entry.public_origin,
+            "origin.example.test",
+            "192.0.2.20",
+            8443,
+            client_cidrs=("192.0.2.0/24",),
+        ).decode()
+        page = rendered.split("map $vm_outage_status $vm_outage_page {", 1)[1]
+        page = page.split("</html>", 1)[0]
+        self.assertIn('<html lang="zh-Hant">', page)
+        self.assertIn("<h1>服務暫時無法使用</h1>", page)
+        self.assertIn("<p>請稍後再試。</p>", page)
+        self.assertIn('<section lang="en">', page)
+        self.assertIn("<h2>Service temporarily unavailable</h2>", page)
+        self.assertIn("<p>Please try again shortly.</p>", page)
+        self.assertNotIn("origin.example.test", page)
+        self.assertNotIn("192.0.2.20", page)
+        self.assertNotIn("data-public-entry-mode", page)
+
+        for status, code in ((502, "bad_gateway"), (504, "gateway_timeout")):
+            with self.subTest(status=status):
+                self.assertIn(f"error_page {status} = @{code};", rendered)
+                handler = rendered.split(f"location @{code} {{", 1)[1]
+                handler = handler.split("\n        }", 1)[0]
+                self.assertIn("if ($vm_outage_navigation = 0)", handler)
+                body = '{"error":{"code":"' + code + '"}}'
+                self.assertIn(f"return {status} '{body}';", handler)
+                self.assertIn(f"set $vm_outage_status {status};", handler)
+                self.assertIn("js_content maintenance.outage;", handler)
 
     def test_render_vm_cli_keeps_mtls_and_uses_only_reverse_loopback(self):
         cli = [
