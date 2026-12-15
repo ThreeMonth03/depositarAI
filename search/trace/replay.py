@@ -9,7 +9,7 @@ from search.api.shared.stage_contract import (
     OverviewStage,
     TurnStages,
 )
-from search.api.shared.stages import TURN_STAGES
+from search.api.shared.stages import PLANNING_STAGES, TURN_STAGES
 from search.operations.shared import private_io
 from search.serialization import strict_json
 from . import files
@@ -122,12 +122,14 @@ def _events(trace, manifest):
 
 def _first_failure(stages, overview):
     if stages is not None:
-        if stages["status"]["planning"] == "failed":
-            return "planning"
+        status = stages["status"]
+        for name in ("planning", *PLANNING_STAGES):
+            if status.get(name) == "failed":
+                return name if name == "Commit" else "planning"
         if stages["first_recall_failure"] is not None:
             return stages["first_recall_failure"]
         for name in TURN_STAGES:
-            if stages["status"][name] == "failed":
+            if status.get(name) == "failed":
                 return name
     if overview is not None and (
         overview["status"] == "failed" and not _missing_overview(overview)

@@ -9,7 +9,7 @@ from search.catalog.policy import CATALOG_FIELDS
 from search.planning.conditions import is_area_preference
 from search.planning.predicates import MAX_DAY, MIN_DAY, date_bounds
 
-from ..shared.stages import Action, ConditionOutcome
+from ..shared.stages import ConditionOutcome, current_trace, record_planning
 from . import cues, notices as condition_notices, places
 from .calendar import (
     english_month_text,
@@ -29,6 +29,7 @@ from .calendar import (
 from .check import ConditionResult
 from .contract import (
     MESSAGES,
+    Action,
     ChoiceReply,
     ExtensionCondition,
     FormatCondition,
@@ -660,3 +661,38 @@ def plain_search(text, previous, reason):
         message += f"上一輪的{'、'.join(labels)}沒有沿用。"
     message += "如需套用條件，請使用條件列。"
     return SearchState(topic=text), message, dropped
+
+
+def record_search_commit(reply, committed, previous, outcomes):
+    if current_trace.get() is None or reply.status != "ok":
+        return
+    if reply.state != committed.state:
+        # A catalog selection may replace the search prepared for retrieval.
+        outcomes = [
+            *_applied_conditions(reply.plan, reply.state, previous, False),
+            *(
+                result
+                for result in outcomes
+                if result.outcome is ConditionOutcome.DROPPED_WITH_NOTICE
+            ),
+        ]
+    record_commit(reply.plan.action, reply.state, outcomes)
+
+
+def record_commit(action, state, results):
+    if current_trace.get() is None:
+        return
+    outcomes = {}
+    for result in results:
+        values = outcomes.setdefault(result.field, [])
+        if result.outcome not in values:
+            values.append(result.outcome)
+    record_planning(
+        "Commit",
+        {
+            "action": action,
+            "has_topic": bool(state.topic),
+            "browse": state.browse,
+            "outcomes": outcomes,
+        },
+    )

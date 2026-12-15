@@ -27,6 +27,7 @@ from search.planning.predicates import (
 
 from ..shared.admission import Busy, FairQueue, ScoreSession
 from ..shared.backend import BackendFailure, observe_stage
+from ..shared.stages import Action
 from ..shared.catalog import sealed_bundle, withdrawals
 from . import (
     catalog_answers,
@@ -34,6 +35,7 @@ from . import (
     extract,
     periods,
     places,
+    propose,
 )
 from . import notices as condition_notices
 from .extract import read_planning_value as _read_value
@@ -51,6 +53,8 @@ from .commit import (
     commit_search,
     finish_search,
     plain_search,
+    record_commit,
+    record_search_commit,
     initial_topic,
     replace_plan_topic,
     with_confirmed_time,
@@ -145,8 +149,6 @@ LOOKUP_FRAME = "查找公開資料目錄中的資料："
 # The planner reads a reply waiving a pending time question as this phrase.
 ANY_TIME = "不限時間"
 UNAVAILABLE = "搜尋暫時無法完成。請稍後重試，本輪條件未變更。"
-# Unreadable worker output allows a retry before plain search.
-UNREADABLE_PLANS = ("planner_incomplete", "planner_invalid_output")
 TOPIC_RETRY = "planner_incomplete_topic"
 INITIAL_CONDITION_RETRY = "planner_initial_condition"
 DECISION_RETRY = "planner_condition_evidence"
@@ -155,8 +157,6 @@ OPTIONAL_CONDITIONS = {
     "unsupported_condition",
     "location_not_supported",
 }
-# One planner generation; well under the turn deadline.
-PLAN_TIMEOUT_S = 60
 # Kept back from a retry, so the plain search after it fits the deadline.
 PLAIN_RESERVE_S = 10
 # A retry with less time than this cannot finish; search plainly instead.
@@ -189,10 +189,6 @@ class PlanningInputs:
 
 class UnreadablePlan(Exception):
     """The planner gave no readable plan, also when asked again."""
-
-
-class PlannerUnavailable(Exception):
-    """The initial planner call could not supply a proposal."""
 
 
 # A clause adding a date or range to the current time.
@@ -555,14 +551,16 @@ async def _scope_response(
             "literal_query": literal,
             "initial_turn": initial_turn,
         }
-        verdict = await call("scope", payload, 20)
-        if (
-            type(verdict) is not dict
-            or set(verdict) - {"exact_ids"} != {"decision"}
-            or verdict["decision"] not in {"search", "unsafe", "out_of_scope"}
-            or ("exact_ids" in verdict and verdict["decision"] != "search")
-        ):
-            raise ValueError("invalid scope verdict")
+        with observe_stage("Check"):
+            verdict = await call("scope", payload, 20)
+            if (
+                type(verdict) is not dict
+                or set(verdict) - {"exact_ids"} != {"decision"}
+                or verdict["decision"]
+                not in {"search", "unsafe", "out_of_scope"}
+                or ("exact_ids" in verdict and verdict["decision"] != "search")
+            ):
+                raise ValueError("invalid scope verdict")
         decision = verdict["decision"]
         if decision == "out_of_scope":
             if (
@@ -857,31 +855,24 @@ def _extra_pairings(choices):
     return "其他年份與格式的組合"
 
 
-# Malformed extension edits ask the user instead of failing the turn.
-_EXTENSION_ERRORS = {
-    "planner_invalid_extensions": "extension_not_stated",
-    "planner_extension_limit": "unsupported_condition",
-}
-
-
 def _planner_error(output, request_id, response):
     """Return a clarification for a recoverable planner error, or None for
     a plan; raise for other errors. Nothing of a failed plan applies."""
     code = output.get("error") if type(output) is dict else None
     if code not in {
-        *UNREADABLE_PLANS,
+        *propose.UNREADABLE_PLANS,
         "planner_reversed_time",
-        *_EXTENSION_ERRORS,
+        *propose.EXTENSION_ERRORS,
     }:
         return None
     LOGGER.warning(
         "conversation_plan_failed request_id=%s code=%s", request_id, code
     )
-    if code in _EXTENSION_ERRORS:
+    if code in propose.EXTENSION_ERRORS:
         # Ask, as for an unstated value, instead of failing the turn.
         return response(
             "clarification_required",
-            MESSAGES[_EXTENSION_ERRORS[code]],
+            MESSAGES[propose.EXTENSION_ERRORS[code]],
             reason="unsupported_condition",
         )
     if code == "planner_reversed_time":
@@ -899,7 +890,7 @@ def _retry_payload(output, planning_request, found, subjects):
     if not isinstance(output, dict):
         return None
     payload = planning_request.model_dump()
-    if output.get("error") in UNREADABLE_PLANS:
+    if output.get("error") in propose.UNREADABLE_PLANS:
         return {**payload, "retry_after": output["error"]}
     if _missing_plan_subjects(output, subjects):
         return {**payload, "retry_after": TOPIC_RETRY}
@@ -942,44 +933,6 @@ def _use_retried_topic(first, retried, subjects):
     return {**first, "topic": plan.topic, "topic_zh": None}
 
 
-async def _first_proposal(call, payload):
-    try:
-        return await call("conversation_plan", payload, PLAN_TIMEOUT_S)
-    except (BackendFailure, Busy, TimeoutError) as error:
-        raise PlannerUnavailable from error
-
-
-def _read_proposal(output, model=PlannerTurnPlan):
-    """Give malformed adapter replies the worker's bounded retry policy."""
-    code = output.get("error") if isinstance(output, dict) else None
-    if code in (*UNREADABLE_PLANS, *_EXTENSION_ERRORS):
-        return output
-    try:
-        if code == "planner_reversed_time":
-            Interval.model_validate(output.get("time"))
-        else:
-            model.model_validate(output)
-    except ValidationError:
-        return {"error": "planner_invalid_output"}
-    return output
-
-
-async def _retry_proposal(call, payload, timeout, first):
-    try:
-        return await call(
-            "conversation_plan",
-            payload,
-            timeout,
-            timed="conversation_plan_retry",
-        )
-    except BackendFailure:
-        return first
-    except (Busy, TimeoutError):
-        if first.get("error") in UNREADABLE_PLANS:
-            return first
-        raise
-
-
 async def _planner_output(
     planning_request,
     found,
@@ -1003,13 +956,13 @@ async def _planner_output(
     output = (
         initial
         if initial is not None
-        else await _first_proposal(call, planning_request.model_dump())
+        else await propose.first(call, planning_request.model_dump())
     )
     elapsed += clock() - started
     output, missing = decision_evidence.ground_decisions(
         output, planning_request, sources
     )
-    output = _read_proposal(output)
+    output = propose.read(output)
     budget = deadline - clock() - PLAIN_RESERVE_S
     if budget < MIN_RETRY_S:
         return output, []
@@ -1026,8 +979,8 @@ async def _planner_output(
         request_id,
         payload["retry_after"] or "independent_place_exclusion",
     )
-    retried = await _retry_proposal(
-        call, payload, min(PLAN_TIMEOUT_S, budget), output
+    retried = await propose.retry(
+        call, payload, min(propose.PLAN_TIMEOUT_S, budget), output
     )
     if retried is output:
         return output, []
@@ -1049,7 +1002,7 @@ async def _planner_output(
         return output, []
     if payload["retry_after"] == INITIAL_CONDITION_RETRY:
         return _initial_retry_result(output, retried, planning_request)
-    return _read_proposal(retried), []
+    return propose.read(retried), []
 
 
 def _initial_retry_result(first, retried, request):
@@ -1992,13 +1945,15 @@ async def _plan(
     raw, confirmed, confirmed_edit = confirmed_range(raw_original)
     unbounded_waiver = _unbounded_time_waiver(raw)
     waived = unbounded_waiver or waived_time(raw)
-    evidence = extract.read(raw, waiver=ANY_TIME if waived else None)
-    text = evidence.text
-    request = raw.model_copy(
-        update={"query": text.query, "pending": text.pending}
-    )
-    original = _distance_free_request(raw_original)
-    calendar = _read_value(text.calendar)
+    with observe_stage("Read"):
+        evidence = extract.read(raw, waiver=ANY_TIME if waived else None)
+        text = evidence.text
+        request = raw.model_copy(
+            update={"query": text.query, "pending": text.pending}
+        )
+        original = _distance_free_request(raw_original)
+        calendar = _read_value(text.calendar)
+        extract.record_read(evidence, calendar)
     scope_search = False
     if not waived:
         scoped, scope_search = (
@@ -2111,25 +2066,26 @@ async def _plan(
         confirmed is not None or waived,
         calendar,
     )
-    checked = _check_plan(
-        plan,
-        request,
-        inputs,
-        sources,
-        confirmed,
-        response,
-        limits,
-    )
-    grounded = await _grounded_search(
-        checked,
-        request,
-        text,
-        sources,
-        subjects,
-        retry_notices + clue_notices,
-        response,
-        translate,
-    )
+    with observe_stage("Check"):
+        checked = _check_plan(
+            plan,
+            request,
+            inputs,
+            sources,
+            confirmed,
+            response,
+            limits,
+        )
+        grounded = await _grounded_search(
+            checked,
+            request,
+            text,
+            sources,
+            subjects,
+            retry_notices + clue_notices,
+            response,
+            translate,
+        )
     if isinstance(grounded, TurnResponse):
         recovered = _recover_condition_question(
             grounded,
@@ -2797,7 +2753,7 @@ class ConversationEngine:
                     len(resources),
                     clock["reference_date"] if clock else None,
                 ),
-                PLAN_TIMEOUT_S,
+                propose.PLAN_TIMEOUT_S,
             )
         if not catalog_answers.still_eligible(
             self.settings, record.dataset_id
@@ -2865,12 +2821,12 @@ class ConversationEngine:
             **shown,
         )
         started = asyncio.get_running_loop().time()
-        output = await _first_proposal(call, planning.model_dump())
+        output = await propose.first(call, planning.model_dump())
         if isinstance(output, dict) and output.get("action") in (
             "ask_about_identified_record",
             "needs_file_contents",
         ):
-            output = _read_proposal(output, CatalogTurnPlan)
+            output = propose.read(output, CatalogTurnPlan)
         return (
             output,
             admitted,
@@ -2986,35 +2942,36 @@ class ConversationEngine:
         self, request, request_id, call, response, deadline, limits, session
     ) -> PreparedTurn | TurnResponse:
         if isinstance(request, ConditionEditRequest):
-            evidence = extract.read(request)
-            await self._validate_catalog_edit(evidence.filter_bar)
+            with observe_stage("Read"):
+                evidence = extract.read(request)
+                extract.record_read(evidence)
+            with observe_stage("Check"):
+                await self._validate_catalog_edit(evidence.filter_bar)
             return PreparedTurn(plan=request.plan(), evidence=evidence)
 
         def translate(topic):
             return self.topic_forms(topic, call, request_id, session)
 
-        with observe_stage("planning"):
-            preplanned = await self._plan_shown_record(request, call, response)
-            if isinstance(preplanned, TurnResponse):
-                return preplanned
-            if preplanned is not None:
+        preplanned = await self._plan_shown_record(request, call, response)
+        if isinstance(preplanned, TurnResponse):
+            return preplanned
+        if preplanned is not None:
+            with observe_stage("Check"):
                 routed = await self._route_shown_record(
                     _resumable(request), preplanned, call, response
                 )
-                if routed is not None:
-                    return _recover_condition_question(
-                        routed, request, response
-                    )
-            return await self._prepare_search(
-                request,
-                request_id,
-                call,
-                response,
-                deadline,
-                limits,
-                translate,
-                preplanned,
-            )
+            if routed is not None:
+                return _recover_condition_question(routed, request, response)
+        return await self._prepare_search(
+            request,
+            request_id,
+            call,
+            response,
+            deadline,
+            limits,
+            translate,
+            preplanned,
+        )
 
     async def _prepare_search(
         self,
@@ -3286,38 +3243,43 @@ class ConversationEngine:
                         session,
                     )
                     if isinstance(planned, TurnResponse):
+                        action_check.record_check(
+                            planned.plan, status=planned.status
+                        )
                         return planned
+                    action_check.record_check(planned.plan)
                     stage = "state_application"
-                    committed = commit_search(
-                        planned.plan,
-                        request,
-                        response,
-                        planned.calendar,
-                        self.search.supports_place,
-                        check_area=place_check.checked_area,
-                        clears_all=_CLEAR_ALL.fullmatch,
-                        unavailable=UNAVAILABLE,
-                        time_omission=_time_omission,
-                    )
-                    if isinstance(committed, TurnResponse):
-                        return committed
-                    plan, state = committed.plan, committed.state
-                    applied = plan
-                    notices, _ = finish_search(
-                        committed,
-                        request,
-                        planned.calendar,
-                        planned.notices,
-                        lambda: place_check.distance_omitted(
+                    with observe_stage("Commit"):
+                        committed = commit_search(
+                            planned.plan,
                             request,
-                            planned.evidence.text
-                            if planned.evidence
-                            else None,
-                            _pending_distance_query,
-                        ),
-                    )
+                            response,
+                            planned.calendar,
+                            self.search.supports_place,
+                            check_area=place_check.checked_area,
+                            clears_all=_CLEAR_ALL.fullmatch,
+                            unavailable=UNAVAILABLE,
+                            time_omission=_time_omission,
+                        )
+                        if isinstance(committed, TurnResponse):
+                            return committed
+                        plan, state = committed.plan, committed.state
+                        applied = plan
+                        notices, outcomes = finish_search(
+                            committed,
+                            request,
+                            planned.calendar,
+                            planned.notices,
+                            lambda: place_check.distance_omitted(
+                                request,
+                                planned.evidence.text
+                                if planned.evidence
+                                else None,
+                                _pending_distance_query,
+                            ),
+                        )
                     stage = "retrieval_pipeline"
-                    return await self._execute_search(
+                    result = await self._execute_search(
                         request,
                         request_id,
                         session,
@@ -3337,7 +3299,11 @@ class ConversationEngine:
                         if planned.calendar
                         else None,
                     )
-            except (UnreadablePlan, PlannerUnavailable) as error:
+                    record_search_commit(
+                        result, committed, request.state, outcomes
+                    )
+                    return result
+            except (UnreadablePlan, propose.PlannerUnavailable) as error:
                 return await self._unplanned(
                     request,
                     plain_query,
@@ -3667,7 +3633,11 @@ class ConversationEngine:
                 request_id,
             )
             return response("unavailable", UNAVAILABLE)
-        state, message, _ = plain_search(text, request.state, reason)
+        with observe_stage("Commit"):
+            state, message, outcomes = plain_search(
+                text, request.state, reason
+            )
+            record_commit(Action.NEW_SEARCH, state, outcomes)
         return response(
             "degraded",
             message,

@@ -51,10 +51,10 @@ from search.api.conversation.contract import (
     stated_format_conditions,
     ungrounded_extensions,
 )
+from search.api.conversation.propose import PLAN_TIMEOUT_S
 from search.api.conversation.engine import (
     ANY_TIME,
     PLAIN_RESERVE_S,
-    PLAN_TIMEOUT_S,
     TRANSLATION_DEADLINE_S,
     TURN_DEADLINE_S,
     VALUE_FRAME,

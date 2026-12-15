@@ -250,15 +250,18 @@ Check 回傳核對後的計畫與通知。條件結果列舉排在 S4，屆時 C
 結構無效的提案與 worker 無可讀輸出共用重試及 `planner_invalid_output` 代碼。
 若已進入對話排程但無 CPU 搜尋名額，回覆不可用並記錄 `stage=plain_search kind=Busy`。
 
-## 後續模組配置
+## 規劃模組與階段紀錄
 
-下表以增刪合計估算，搬移同一行計為一增一刪。現有日期、檔案、地理和
-已顯示紀錄的 domain helper 繼續由該模組維護，搬移的是編排、介面與重複的
-句面擷取。以最新主線重新量測，依 [#771 的第二階段](https://github.com/ThreeMonth03/depositarAI/issues/771)
-進行。各段需要 AC-1 至 AC-4，包含單元測試、#499 逐位元組回放及
-24 案例機制回放。任一段接近或超過 2,000 行，或需放寬測試，先重訂範圍。
-
-| 段 | 模組與責任 | 粗估增刪 |
+| 段 | 模組 | 責任 |
 | --- | --- | --- |
-| S3c 後續 | 分別量測 P17 共用語言、否定語境的條件保留、單一運算元撤回及剩餘重讀。主題或期間切換及已顯示紀錄的後續路徑亦納入量測。 | 各項分開量測。 |
-| S4 | 擴充 `commit.py` 作 commit，讓可執行的檢查結果直接套到空白／前一份狀態。`contract.py` 保有計畫及狀態契約，`notices.py` 依檢查結果及提交值呈現通知，`engine.py` 保留協調、時限與檢索交接。確認選項、日期、檔案衝突及地區的政策由 check 執行，commit 保留狀態形狀與原子性。對照 C06、C11、C14、C15 的 plan/state 交接。 | 650–1,100 行。約 250–400 行套用與交接搬移或簡化，餘為型別、呼叫端、封裝和狀態／重播斷言。 |
+| Read | [extract.py](../../search/api/conversation/extract.py) | 讀取本輪文字及條件列的證據。 |
+| Propose | [propose.py](../../search/api/conversation/propose.py) | 向模型請求提案，驗證回傳格式及執行有限的重試。 |
+| Check | [check/](../../search/api/conversation/check/) | 按動作及條件類型，核對計畫與來源證據。 |
+| Commit | [commit.py](../../search/api/conversation/commit.py) | 從空白或前一輪開始，套用核對後的計畫並呈現條件通知。 |
+
+[程式規則登記](../../search/api/conversation/rules.py) 以條件類型和各規則涉及的階段
+分組。本頁規則表由人工維護，單元測試比對兩邊的規則編號。
+
+經同意的階段追蹤使用 `Read`、`Propose`、`Check`、`Commit`，記錄已讀的證據類別、
+模型提出及核對後的動作，以及條件結果與提交狀態的摘要。
+回放仍能讀取使用 `planning` 的舊紀錄。

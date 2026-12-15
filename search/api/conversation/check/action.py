@@ -1,8 +1,21 @@
 """Check search actions after the planner proposes them."""
 
+from search.catalog.policy import CATALOG_FIELDS
+
+from ...shared.stages import (
+    Action,
+    current_trace,
+    record_planning,
+    stage_status,
+)
 from .. import extract
 from ..commit import ChoiceTurn, carried_time, replace_plan_topic
-from ..contract import MESSAGES, PlannerTurnPlan, TurnPlan, TurnResponse
+from ..contract import (
+    MESSAGES,
+    PlannerTurnPlan,
+    TurnPlan,
+    TurnResponse,
+)
 
 
 def recover_retained_switch(output, request, scope_search, clauses):
@@ -175,3 +188,42 @@ def validate_proposal(output):
 
 def missing_refine_topic(plan, state):
     return plan.action == "refine" and not state.has_search
+
+
+def record_check(plan, *, status=None):
+    if current_trace.get() is None:
+        return
+    if isinstance(plan, TurnPlan):
+        fields = [
+            field
+            for field, edited in (
+                ("time", plan.time_op != "keep"),
+                ("formats", plan.formats != "keep"),
+                ("extensions", plan.extensions != "keep"),
+                (
+                    "place",
+                    plan.place_evidence
+                    or plan.decisions
+                    and plan.decisions.place,
+                ),
+                *(
+                    (field, getattr(plan, field, None))
+                    for field in CATALOG_FIELDS
+                ),
+            )
+            if edited
+        ]
+        action = plan.action
+    else:
+        fields = []
+        action = getattr(plan, "action", None)
+        if action == "needs_file_contents":
+            action = Action.ASK_SHOWN_RECORD
+        if action is None:
+            action = {
+                "rejected": Action.REJECT,
+                "clarification_required": Action.CLARIFY,
+            }.get(status)
+    if action is not None:
+        stage_status("Check", "executed")
+        record_planning("Check", {"action": action, "fields": fields})

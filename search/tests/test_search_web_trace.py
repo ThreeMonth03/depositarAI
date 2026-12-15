@@ -891,7 +891,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual("clear", event["execution"]["plan"]["time_op"])
         self.assertIsNone(event["state_after"]["time"])
         self.assertNotIn(condition_id, str(event))
-        self.assertNotEqual("executed", event["stages"]["status"]["planning"])
+        self.assertNotEqual("executed", event["stages"]["status"]["Propose"])
         self.assertIsNotNone(event["output"]["search"]["rerank_replay"])
 
     def _check_replay_response_sizes(self, client, source, bridge):
@@ -1069,7 +1069,9 @@ class ConsentedWebsiteTests(unittest.TestCase):
         (measured,) = stages["model_calls"]["conversation_plan"]
         self.assertEqual({"model_http_ms"}, set(measured))
         self.assertGreaterEqual(measured["model_http_ms"], 0)
-        self.assertEqual("executed", stages["status"]["planning"])
+        for stage in ("Read", "Propose", "Check", "Commit"):
+            self.assertEqual("executed", stages["status"][stage])
+            self.assertIn(stage, stages["planning"])
         self.assertEqual("executed", stages["status"]["conditions"])
         self.assertEqual("executed", stages["status"]["rerank"])
         self.assertEqual(
