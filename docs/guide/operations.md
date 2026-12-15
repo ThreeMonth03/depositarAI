@@ -3443,12 +3443,35 @@ stream 到容器內 TLS listener 的連線時限為一秒。該 HTTP listener �
 
 依 [Compose 保存期限流程](#compose-retention-gate)先安裝並驗證計時器。若有現役
 入口，先讓它進入維護並確認停止轉送。尚未支援維護頁的現役入口須先停用對外監聽。
-在新 VM 世代寫入維護標記後才啟動容器，讓入口只回維護頁。`office_retention_steps` 指向操作者準備的檢查腳本。該腳本須從核准來源
+`office_retention_steps` 指向操作者準備的檢查腳本。該腳本須從核准來源
 確認新 VM 的 HTTPS 回應維護狀態，驗證 VM 容器的 `journald` driver 和計時器，並在
 產品主機完成適用的重建後保存期限檢查。任何檢查失敗均須傳回非零狀態。
 
+<a id="office-vm-start-gate"></a>
+
+在 VM 的 Bash 工作階段先定義下列函式，供部署、傳輸切換及回退使用。啟動前先在
+目標世代寫入維護標記。Compose 啟動與保存期限檢查都成功後才移除標記。若任一步驟
+失敗，先排除原因，再用同一世代重試。
+
 ```bash
-: "${office_retention_steps:?}"
+office_vm_direct_compose() {
+  docker compose -f deploy/edge-tls/vm.compose.json "$@"
+}
+office_vm_compose() {
+  docker compose -f deploy/edge-tls/vm.compose.json \
+    -f deploy/edge-tls/vm.ssh-reverse.compose.yaml "$@"
+}
+office_vm_start_with_retention() (
+  : "${EDGE_TLS_VM_DIR:?}" "${office_retention_steps:?}" &&
+  umask 077 &&
+  printf '%s\n' unknown > "$EDGE_TLS_VM_DIR/maintenance" &&
+  "$@" up -d --pull never &&
+  bash -se < "$office_retention_steps" &&
+  rm -- "$EDGE_TLS_VM_DIR/maintenance"
+)
+```
+
+```bash
 umask 077
 export EDGE_TLS_UID="$(id -u)" EDGE_TLS_GID="$(id -g)"
 export EDGE_TLS_VM_DIR EDGE_TLS_VM_BIND EDGE_TLS_PUBLIC_PORT
@@ -3460,11 +3483,8 @@ done
 python3 scripts/edge_tls.py render-vm --public-origin "$public_origin" \
   --origin-name "$origin_dns" --origin-address "$origin_address" \
   --origin-port "$origin_port" "${office_allow[@]}" > "$EDGE_TLS_VM_DIR/nginx.conf" &&
-docker compose -f deploy/edge-tls/vm.compose.json pull &&
-printf '%s\n' unknown > "$EDGE_TLS_VM_DIR/maintenance" &&
-docker compose -f deploy/edge-tls/vm.compose.json up -d --pull never &&
-bash -se < "$office_retention_steps" &&
-rm -- "$EDGE_TLS_VM_DIR/maintenance"
+office_vm_direct_compose pull &&
+office_vm_start_with_retention office_vm_direct_compose
 ```
 
 先用 `curl --cacert "$office_ca" "$public_origin/healthz"` 驗證整條 HTTPS 路徑，
@@ -3728,19 +3748,13 @@ VM 憑證私鑰才能通過主機驗證。
    VM 使用 v5.6.0，隔離 CI 使用 v5.5.0。停止舊入口前，先產生設定並唯讀檢查
    合併結果。若檢查失敗，保持既有入口運行。VM 的 Nginx 透過 host network 存取
    VM loopback，HTTPS 只聽 `EDGE_TLS_VM_BIND` 和 `public_origin` 指定的埠。
-   先依 [VM 部署](#deploy-office-edge-vm)讀取允許清單並建立 `office_allow` 陣列。
+   先依 [VM 部署](#deploy-office-edge-vm)讀取允許清單並建立 `office_allow` 陣列，
+   並在同一個 Bash 工作階段定義[啟動函式](#office-vm-start-gate)。
 
    ```bash
    umask 077
    export EDGE_TLS_UID="$(id -u)" EDGE_TLS_GID="$(id -g)"
    export EDGE_TLS_VM_DIR="$reverse_vm_dir" EDGE_TLS_VM_BIND EDGE_TLS_PUBLIC_PORT
-   office_vm_compose() {
-     docker compose -f deploy/edge-tls/vm.compose.json \
-       -f deploy/edge-tls/vm.ssh-reverse.compose.yaml "$@"
-   }
-   office_vm_direct_compose() {
-     docker compose -f deploy/edge-tls/vm.compose.json "$@"
-   }
    python3 scripts/edge_tls.py render-vm --transport ssh-reverse \
      --public-origin "$public_origin" --vm-bind-address "$EDGE_TLS_VM_BIND" \
      --origin-name "$origin_dns" --origin-address "$loopback_ipv4" \
@@ -3788,11 +3802,7 @@ VM 憑證私鑰才能通過主機驗證。
    檢查腳本和維護標記，在 VM 執行：
 
    ```bash
-   : "${office_retention_steps:?}"
-   printf '%s\n' unknown > "$reverse_vm_dir/maintenance" &&
-   EDGE_TLS_VM_DIR="$reverse_vm_dir" office_vm_compose up -d --pull never &&
-   bash -se < "$office_retention_steps" &&
-   rm -- "$reverse_vm_dir/maintenance"
+   EDGE_TLS_VM_DIR="$reverse_vm_dir" office_vm_start_with_retention office_vm_compose
    ```
 
 6. 依 [VM 驗收](#deploy-office-edge-vm)確認 HTTPS、Secure cookie、搜尋與來源配額。
@@ -3812,14 +3822,16 @@ VM 憑證私鑰才能通過主機驗證。
 保留各模式的主機 origin 世代（`direct_origin_generation`、`reverse_origin_generation`）
 與 VM 目錄（`direct_vm_dir`、`reverse_vm_dir`）。先從維護者取得直連 ACL，
 核對主機看見的 VM 出站來源，依[主機部署](#deploy-office-edge-origin)封存直連 origin。
-直連 VM 設定使用 `render-vm --transport direct` 與主機可達的 IPv4。切換前以
-`EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose config --quiet` 核對直連，
-反向模式沿用上面的 host network 與埠發布檢查。
+直連 VM 設定使用 `render-vm --transport direct` 與主機可達的 IPv4。
+在 VM 的 Bash 工作階段載入[啟動函式](#office-vm-start-gate)，並依 VM 部署設定
+`office_retention_steps`。切換和回退均在保存期限檢查成功後才恢復轉送。
+切換前以 `EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose config --quiet`
+核對直連，反向模式沿用上面的 host network 與埠發布檢查。
 
 從反向切至直連時，依序在 VM、主機、VM 執行下列命令。主機沿用有 `edge_tls.py`
 的 checkout。
 
-```sh
+```bash
 # VM
 EDGE_TLS_VM_DIR="$reverse_vm_dir" office_vm_compose stop edge
 # 主機
@@ -3828,7 +3840,7 @@ python3 scripts/edge_tls.py stop-origin --state-root "$product_state_root" &&
 python3 scripts/edge_tls.py start-origin --state-root "$product_state_root" \
   --generation "$direct_origin_generation"
 # VM
-EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose up -d --pull never
+EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_start_with_retention office_vm_direct_compose
 ```
 
 直連未如期通過 HTTPS、搜尋或配額驗證時，依序還原反向模式。啟動服務後先在
@@ -3836,7 +3848,7 @@ VM 核對 loopback 監聽，再啟動 VM 代理並驗證同一 HTTPS 網址。
 若這次同時變更 authority，先依[測試入口變更](#change-office-edge-authority)
 恢復舊的 release 公開契約、gateway 和公眾入口，再接回原反向世代。
 
-```sh
+```bash
 # VM
 EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose stop edge
 # 主機
@@ -3845,7 +3857,7 @@ python3 scripts/edge_tls.py start-origin --state-root "$product_state_root" \
   --generation "$reverse_origin_generation" &&
 systemctl --user enable --now depositar-edge-tls-reverse.service
 # VM
-EDGE_TLS_VM_DIR="$reverse_vm_dir" office_vm_compose up -d --pull never
+EDGE_TLS_VM_DIR="$reverse_vm_dir" office_vm_start_with_retention office_vm_compose
 ```
 
 只回退 release 時，支援辦公室 mTLS 封存的舊 checkout 仍可核對同一份

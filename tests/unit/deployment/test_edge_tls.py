@@ -579,6 +579,103 @@ assert not runner.actions, runner.actions
                 )
 
 
+class VmRunbookTests(unittest.TestCase):
+    def test_vm_deploy_switch_and_rollback_share_retention_gate(self):
+        handbook = (
+            Path(__file__).resolve().parents[3] / "docs/guide/operations.md"
+        ).read_text()
+
+        def blocks(anchor, next_anchor):
+            section = handbook.split(f'id="{anchor}"', 1)[1]
+            section = section.split(f'id="{next_anchor}"', 1)[0]
+            return re.findall(
+                r"^ *```bash\n(.*?)^ *```$", section, re.M | re.S
+            )
+
+        setup, direct_deploy = blocks(
+            "office-vm-start-gate", "change-office-edge-authority"
+        )
+        reverse_deploy = blocks(
+            "office-edge-ssh-reverse", "rollback-office-edge-transport"
+        )[-1]
+        switch, rollback = blocks(
+            "rollback-office-edge-transport", "rotate-office-edge-tls"
+        )
+        # Run the final VM step without the commands for the product host.
+        switch = switch.rsplit("\n# VM\n", 1)[1]
+        rollback = rollback.rsplit("\n# VM\n", 1)[1]
+
+        for path, recipe, generation in (
+            ("direct deploy", direct_deploy, "initial VM"),
+            ("reverse deploy", reverse_deploy, "reverse VM"),
+            ("switch to direct", switch, "direct VM"),
+            ("restore SSH reverse", rollback, "reverse VM"),
+        ):
+            with self.subTest(path=path):
+                self.assert_vm_start_gate(setup, recipe, generation)
+
+    def assert_vm_start_gate(self, setup, recipe, generation):
+        fixture = r"""
+python3() { [[ "$1 $2" == 'scripts/edge_tls.py render-vm' ]]; }
+docker() {
+  [[ "$*" == "$FIXTURE_COMPOSE pull" ]] && return 0
+  [[ "$*" == "$FIXTURE_COMPOSE up -d --pull never" &&
+     "$EDGE_TLS_VM_DIR" == "$FIXTURE_VM_DIR" &&
+     $(<"$EDGE_TLS_VM_DIR/maintenance") == unknown ]] || return 98
+  printf '%s\n' up
+  return "$FIXTURE_STARTUP_RC"
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            vm_dir = root / generation
+            vm_dir.mkdir()
+            cidrs = root / "cidrs"
+            cidrs.write_text("192.0.2.0/24\n")
+            checks = root / "retention steps"
+            checks.write_text(
+                '[[ $(<"$FIXTURE_VM_DIR/maintenance") == unknown ]]\n'
+                "printf '%s\\n' retention\n"
+                'exit "$FIXTURE_RETENTION_RC"\n'
+            )
+            compose = "compose -f deploy/edge-tls/vm.compose.json"
+            if generation == "reverse VM":
+                compose += " -f deploy/edge-tls/vm.ssh-reverse.compose.yaml"
+            env = {
+                "PATH": os.defpath,
+                "EDGE_TLS_VM_DIR": str(root / "initial VM"),
+                "direct_vm_dir": str(root / "direct VM"),
+                "reverse_vm_dir": str(root / "reverse VM"),
+                "office_client_cidrs_file": str(cidrs),
+                "office_retention_steps": str(checks),
+                "FIXTURE_COMPOSE": compose,
+                "FIXTURE_VM_DIR": str(vm_dir),
+            }
+            marker = vm_dir / edge.VM_MAINTENANCE_FILE
+            for startup_rc, retention_rc, events in (
+                (12, 0, ["up"]),
+                (0, 23, ["up", "retention"]),
+                (0, 0, ["up", "retention"]),
+            ):
+                with self.subTest(startup=startup_rc, retention=retention_rc):
+                    marker.unlink(missing_ok=True)
+                    result = subprocess.run(
+                        ["bash", "-c", fixture + setup + recipe],
+                        env={
+                            **env,
+                            "FIXTURE_STARTUP_RC": str(startup_rc),
+                            "FIXTURE_RETENTION_RC": str(retention_rc),
+                        },
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    expected_rc = startup_rc or retention_rc
+                    self.assertEqual(result.returncode, expected_rc, result)
+                    self.assertEqual(result.stdout.splitlines(), events)
+                    self.assertEqual(marker.exists(), bool(expected_rc))
+
+
 class NativeBudgetTests(unittest.TestCase):
     def cli(self, action, *arguments):
         return subprocess.run(
