@@ -174,21 +174,32 @@ async def run_case(
 
 
 class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
-    async def test_text_triggers_apply_the_latest_pending_format(self):
-        for language, trigger in product(range(2), TEXT_TRIGGERS):
+    async def test_pending_format_requires_closed_wording(self):
+        for language, trigger, closed in product(
+            range(2), TEXT_TRIGGERS, (True, False)
+        ):
             request = TurnRequest(
-                query="PDF",
+                query="only PDF" if closed else "PDF",
                 pending=PENDING[language],
                 state=prior_state(language),
                 context=CONTEXT,
             )
-            with self.subTest(language=language, trigger=trigger):
+            with self.subTest(
+                language=language, trigger=trigger, closed=closed
+            ):
                 with self.assertLogs("search.api.conversation.engine"):
                     result, calls = await run_case(request, trigger)
-                self.assertEqual("ok", result.status)
+                self.assertEqual("ok" if closed else "degraded", result.status)
                 self.assertEqual(request.state.topic, result.state.topic)
-                self.assertEqual(request.state.time, result.state.time)
-                self.assertEqual(["PDF"], result.state.formats.include)
+                notice = result.message + "".join(result.notices)
+                self.assertIn("年份", notice)
+                self.assertIn("檔案格式沒有沿用", notice)
+                if closed:
+                    self.assertIsNone(result.state.time)
+                    self.assertEqual(["PDF"], result.state.formats.include)
+                else:
+                    self.assertEqual(request.state, result.state)
+                    self.assertIn("未套用的條件：PDF", notice)
                 self.assertIsNone(result.state.place)
                 self.assertEqual("not_run", result.search.rerank_status)
                 operations = [operation for operation, _, _ in calls]
@@ -203,10 +214,10 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("conversation_translate", operations)
                 self.assertNotIn("rerank", operations)
                 self.assertEqual(
-                    {"mode": "any", "include": ["PDF"], "exclude": []},
+                    {"formats": formats(["PDF"])} if closed else {},
                     next(
                         payload for op, payload, _ in calls if op == "retrieve"
-                    )["conditions"]["formats"],
+                    )["conditions"],
                 )
 
     async def test_only_the_readable_edit_commits_in_a_compound_turn(self):
@@ -219,9 +230,10 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
             result, _ = await run_case(request, "queue-full")
         self.assertEqual("ok", result.status)
         self.assertEqual(request.state.topic, result.state.topic)
-        self.assertEqual(request.state.time, result.state.time)
+        self.assertIsNone(result.state.time)
         self.assertEqual(["PDF"], result.state.formats.include)
-        self.assertTrue(any("2022" in notice for notice in result.notices))
+        self.assertIn("2022", "".join(result.notices))
+        self.assertIn("年份", "".join(result.notices))
 
     async def test_explicit_time_clear_keeps_the_committed_subject(self):
         request = TurnRequest(query="不限時間", state=prior_state(1))
@@ -230,7 +242,8 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("ok", result.status)
         self.assertIsNone(result.state.time)
         self.assertEqual(request.state.topic, result.state.topic)
-        self.assertEqual(request.state.formats, result.state.formats)
+        self.assertIsNone(result.state.formats)
+        self.assertIn("檔案格式沒有沿用", "".join(result.notices))
 
     async def test_topic_switch_starts_fresh_unless_time_is_retained(self):
         queries = (
@@ -281,12 +294,51 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
                 retrieve = next(p for op, p, _ in calls if op == "retrieve")
                 self.assertEqual(expected, retrieve["conditions"])
 
+    async def test_unrecognized_switches_drop_and_disclose_prior_conditions(
+        self,
+    ):
+        queries = (
+            "Could you switch to dune transects, only PDF?",
+            "Change to dune transects, only PDF.",
+            "Switch to dune transects, keep the year, only PDF",
+            "Switch to dune transects, same year, only PDF",
+        )
+        for query, trigger in product(queries, TEXT_TRIGGERS):
+            with self.subTest(query=query, trigger=trigger):
+                request = TurnRequest(
+                    query=query,
+                    state={
+                        **prior_state(0),
+                        "place": "region:南部",
+                        "extensions": formats(["csv"]),
+                        "language": formats(["eng"]),
+                    },
+                    context=CONTEXT,
+                )
+                with self.assertLogs("search.api.conversation.engine"):
+                    result, calls = await run_case(request, trigger)
+                self.assertEqual("ok", result.status)
+                self.assertEqual("new_search", result.plan.action)
+                self.assertIn("dune transects", result.state.topic)
+                self.assertIsNone(result.state.time)
+                self.assertIsNone(result.state.place)
+                self.assertIsNone(result.state.language)
+                self.assertIsNone(result.state.extensions)
+                retrieve = next(p for op, p, _ in calls if op == "retrieve")
+                self.assertEqual(
+                    {"formats": formats(["PDF"])}, retrieve["conditions"]
+                )
+                notice = "".join(result.notices)
+                for label in ("年份", "地區", "檔案格式", "副檔名", "語言"):
+                    self.assertIn(label, notice)
+                self.assertIn("沒有沿用", notice)
+
     async def test_exclusion_operands_never_become_inclusions(self):
         queries = (
             "dune transects, not PDF",
             "dune transects, no PDF",
             "dune transects, except PDF",
-            "dune transects without PDF",
+            "dune transects, without PDF",
             "沙丘樣線，不要 PDF",
             "沙丘樣線，排除 PDF",
         )
@@ -305,11 +357,18 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual({"formats": expected}, retrieve["conditions"])
 
     async def test_uncertain_exclusion_is_disclosed_and_unapplied(self):
-        for trigger, has_other_filter in product(TEXT_TRIGGERS, (False, True)):
+        queries = (
+            "dune transects, maybe not PDF",
+            "dune transects, I don't want PDF",
+            "dune transects, avoid PDF",
+            "沙丘樣線not PDF",
+        )
+        for query, trigger, has_other_filter in product(
+            queries, TEXT_TRIGGERS, (False, True)
+        ):
             with self.subTest(
-                trigger=trigger, has_other_filter=has_other_filter
+                query=query, trigger=trigger, has_other_filter=has_other_filter
             ):
-                query = "dune transects, maybe not PDF"
                 if has_other_filter:
                     query += ", 2020 to 2022"
                 with self.assertLogs("search.api.conversation.engine"):
@@ -382,7 +441,7 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_retrieval_failure_leaves_the_previous_state(self):
         request = TurnRequest(
-            query="PDF",
+            query="only PDF",
             pending=PENDING[0],
             state=prior_state(0),
         )

@@ -92,6 +92,7 @@ from .contract import (
     ClarificationOptions,
     ConditionChoice,
     ConditionEditRequest,
+    ExtensionCondition,
     FormatConflict,
     FormatEdit,
     IncludeEdit,
@@ -108,7 +109,9 @@ from .contract import (
     unresolved_reference,
     _civil_bounds,
     _split_clauses,
-    absent_format_wording,
+    absent_format_edit,
+    absent_format_labels,
+    absent_retention,
     apply_format_edit,
     carries_time,
     checked_format_edit,
@@ -1566,13 +1569,23 @@ def _apply_grounded_subject_and_place(plan, planning_request):
 
 
 def _check_plan(
-    plan, request, inputs, format_sources, confirmed, response, limits
+    plan,
+    request,
+    inputs,
+    format_sources,
+    confirmed,
+    response,
+    limits,
+    *,
+    closed_formats=False,
 ):
     if isinstance(plan, TurnResponse):
         return plan
     if limits.formats:
         return limits.apply(plan, request.state), []
-    if (
+    if closed_formats:
+        unapplied = False
+    elif (
         plan.decisions
         and plan.decisions.format
         and plan.decisions.format.operation in {"keep", "clear"}
@@ -2247,76 +2260,65 @@ async def _plan(
     )
 
 
-def _absent_text_proposal(request, text, calendar, confirmed, limits, topic):
-    """Use the latest operands and only independently grounded context."""
-    clauses = _read_value(text.clauses)
-    if (
-        text.unresolved_reference
-        or clauses.defers_search
-        or clauses.file_rows
-        or clauses.file_contents
-        or clauses.cues.result_contents
-        or not format_parse_within_budget(request.query)
-    ):
-        return None
-    if limits.active or (
-        request.pending and _condition_limits(request.pending).active
-    ):
-        return None
-    return _absent_search_proposal(request, text, calendar, confirmed, topic)
-
-
-def _absent_search_proposal(request, text, calendar, confirmed, switch_topic):
-    if switch_topic:
-        # Closed edits in a switch start from empty groups. Check can carry
-        # explicitly retained conditions using the actual committed state.
-        fresh = request.model_copy(update={"state": SearchState()})
-        _, operands = text.fallback
-        plan = _fallback_plan(fresh, calendar, switch_topic, operands)
-        return PreparedTurn(plan=plan)
-    if request.state.has_search:
+def _absent_text_proposal(request, text, calendar, topic, formats, confirmed):
+    _, operands = text.fallback
+    operands = [part for part in operands if not absent_format_labels(part)]
+    if request.state.has_search and not topic:
         explicit = _explicit_refinement(request, calendar, text)
-        if explicit is not None and (
-            explicit.time_op != "keep" or explicit.formats != "keep"
+        if (
+            explicit is not None
+            and explicit.time_op != "keep"
+            and (not calendar.reason or explicit.time_op == "clear")
         ):
-            return PreparedTurn(plan=explicit)
+            return PreparedTurn(
+                plan=explicit.model_copy(update={"formats": formats})
+            )
         filters = _read_value(text.filters)
         if filters and all(clause.is_filter for clause in filters):
-            return _browse_plan(request, filters)
-    return _absent_literal_proposal(request, text, calendar, confirmed)
-
-
-def _absent_literal_proposal(request, text, calendar, confirmed):
-    subjects, operands = text.fallback
-    topic = None
-    dates = _read_value(text.dates)
-    period_addition = request.state.has_search and _read_value(
-        dates.added_period
-    )
-    if subjects and not period_addition:
-        topic = extract.join_fallback_topic(subjects)
-    # Pending answers may resolve a date or format. A pending question does
-    # not supply unrelated filters or a replacement for a committed topic.
-    if not topic and not request.state.has_search:
-        subjects, _ = _legacy_pending_clauses(request, [])
-        topic = extract.join_fallback_topic(subjects)
-    if not (topic or request.state.has_search):
+            browse = _browse_plan(request, filters)
+            return replace(
+                browse,
+                plan=browse.plan.model_copy(update={"formats": formats}),
+            )
+    if not (topic or request.state.has_search or formats != "keep"):
         return None
-    plan = _fallback_plan(request, calendar, topic or None, operands)
+    plan = _fallback_plan(request, calendar, topic, operands)
+    if not plan.time and operands:
+        interval = closed_replacement_period(", ".join(operands), calendar)
+        if interval:
+            plan = with_confirmed_time(plan, (interval.start, interval.end))
     area, _, choices = places.resolve_area(request.query)
-    place = area or choices or _read_value(text.area_update)
     if not (
         confirmed
         or operands
         and plan.time_op == "set"
         and not calendar.reason
-        or plan.formats != "keep"
+        or formats != "keep"
         or plan.extensions != "keep"
-        or place
+        or area
+        or choices
+        or _read_value(text.area_update)
         or text.language
+        or request.state.time
+        or request.state.formats
+        or request.state.extensions
     ):
         return None
-    return PreparedTurn(plan=plan)
+    return PreparedTurn(plan=plan.model_copy(update={"formats": formats}))
+
+
+def _absent_operand_turn(request, text, limits):
+    clauses = _read_value(text.clauses)
+    return not (
+        text.unresolved_reference
+        or clauses.defers_search
+        or clauses.file_rows
+        or clauses.file_contents
+        or clauses.cues.result_contents
+        or limits.active
+        or request.pending
+        and _condition_limits(request.pending).active
+    )
 
 
 _ABSENT_RETAIN_TIME = re.compile(
@@ -2326,20 +2328,73 @@ _ABSENT_RETAIN_TIME = re.compile(
 )
 
 
-def _absent_text_input(request):
-    query, omissions = absent_format_wording(request.query)
-    topic = cues.absent_topic_switch_target(query, request.state.topic)
-    if topic:
-        query = "".join(
-            "keep time"
-            if _ABSENT_RETAIN_TIME.fullmatch(part.strip())
-            else part
-            for part in _split_clauses(query)
+def _absent_text_state(query, previous):
+    """Keep the topic as context and carry only closed retention commands."""
+    retained = absent_retention(query)
+    if any(map(_ABSENT_RETAIN_TIME.fullmatch, extract.query_clauses(query))):
+        retained.add("time")
+    return SearchState(
+        topic=previous.topic,
+        browse=previous.browse,
+        **{field: getattr(previous, field) for field in retained},
+    )
+
+
+def _absent_topic(request, closed_formats):
+    if topic := cues.absent_topic_switch_target(
+        request.query, request.state.topic
+    ):
+        return topic
+    subjects, _ = extract.fallback_clauses(
+        request.model_copy(
+            update={
+                "query": ", ".join(
+                    clause
+                    for clause in extract.query_clauses(request.query)
+                    if clause not in closed_formats
+                    and not absent_retention(clause)
+                    and not _ABSENT_RETAIN_TIME.fullmatch(clause)
+                    and not places.filter_operand(clause)
+                    and not places.area_list_operand(clause)
+                )
+            }
         )
-        request = request.model_copy(update={"pending": None})
-    if query != request.query:
-        request = request.model_copy(update={"query": query})
-    return request, topic, omissions
+    )
+    if not subjects and not request.state.has_search:
+        subjects, _ = _legacy_pending_clauses(request, [])
+    return extract.join_fallback_topic(subjects) or None
+
+
+def _absent_fresh_plan(plan, state):
+    """Record all checked conditions in a plan that applies to empty state."""
+    topic = plan.topic or (state.topic if plan.action == "refine" else None)
+    formats = apply_format_edit(state.formats, plan.formats)
+    extensions = apply_format_edit(
+        state.extensions, plan.extensions, ExtensionCondition
+    )
+    patch = {
+        "action": "new_search",
+        "topic": topic,
+        "browse": not topic,
+        "formats": files_check.replacement_patch(None, formats),
+        "extensions": files_check.replacement_patch(None, extensions),
+    }
+    plan = TurnPlan.model_validate({**plan.model_dump(), **patch})
+    return carried_time(plan, state) if plan.time_op == "keep" else plan
+
+
+def _absent_checked_plan(plan, state, omissions):
+    try:
+        return _absent_fresh_plan(plan, state), omissions
+    except (FormatConflict, ValidationError):
+        plan = plan.model_copy(
+            update={"formats": "keep", "extensions": "keep"}
+        )
+        return _absent_fresh_plan(plan, state), [
+            *omissions,
+            condition_notices.UNAPPLIED_FORMAT,
+            condition_notices.UNCONFIRMED_EXTENSION,
+        ]
 
 
 async def _prepare_absent_model(request, response, limits, validate_edit):
@@ -2353,17 +2408,28 @@ async def _prepare_absent_model(request, response, limits, validate_edit):
     ):
         return response("unavailable", UNAVAILABLE)
 
-    read_request, topic, format_omissions = _absent_text_input(request)
-    if not read_request.query.strip(" ,.;!?。"):
+    if not format_parse_within_budget(request.query):
         return None
-    resumed = _resumable(read_request)
+    return _prepare_absent_text(request, response, limits)
+
+
+def _prepare_absent_text(request, response, limits):
+    formats, format_omissions, closed_formats = absent_format_edit(
+        request.query
+    )
+    state = _absent_text_state(request.query, request.state)
+    topic = _absent_topic(request, closed_formats)
+    resumed = _resumable(request.model_copy(update={"state": state}))
     raw, confirmed, confirmed_edit = confirmed_range(resumed)
     # Legacy answers can borrow the pending wording for recall. They only
     # edit committed time when Read identifies a coverage-only confirmation.
     if raw is not resumed and not confirmed_edit or waived_time(raw):
         return None
+    raw = raw.model_copy(update={"pending": None})
     evidence = extract.read(raw)
     text = evidence.text
+    if not _absent_operand_turn(request, text, limits):
+        return None
     request = raw.model_copy(
         update={"query": text.query, "pending": text.pending}
     )
@@ -2373,18 +2439,28 @@ async def _prepare_absent_model(request, response, limits, validate_edit):
         text,
         confirmed_edit=confirmed if confirmed_edit else None,
     )
+    if state.has_search and _read_value(_read_value(text.dates).added_period):
+        topic = None
+        if state.time is None:
+            calendar = replace(calendar, reason="ambiguous_time")
     proposal = _absent_text_proposal(
-        request, text, calendar, confirmed, limits, topic
+        request, text, calendar, topic, formats, confirmed
     )
     if proposal is None:
         return None
 
     inputs = _planning_inputs(request, calendar, text, limits=limits, shown={})
-    # File edits are grounded in latest wording, including a bare format
-    # reply. Inherited conditions come from the committed state.
+    # Closed format edits already have literal evidence from this turn.
     sources = (request.query,)
     checked = _check_plan(
-        proposal.plan, request, inputs, sources, confirmed, response, limits
+        proposal.plan,
+        request,
+        inputs,
+        sources,
+        confirmed,
+        response,
+        limits,
+        closed_formats=True,
     )
     if isinstance(checked, TurnResponse):
         return checked
@@ -2419,6 +2495,9 @@ async def _prepare_absent_model(request, response, limits, validate_edit):
         *subject_notices,
         *_cue_notices(clauses.cues, False),
     ]
+    plan, format_omissions = _absent_checked_plan(
+        plan, state, format_omissions
+    )
     if format_omissions:
         notices.append(condition_notices.omitted_notice(format_omissions))
     calendar, notices = _lunar_fallback(inputs.calendar, notices, raw.query)
@@ -2635,6 +2714,16 @@ _CLEARED_CONDITIONS = (
     ("data_type", "資料類型"),
     ("language", "語言"),
 )
+
+
+def _prior_condition_notice(previous, current):
+    missing = [
+        "年份或時間範圍" if field == "time" else label
+        for field, label in _CLEARED_CONDITIONS
+        if getattr(previous, field)
+        and getattr(previous, field) != getattr(current, field)
+    ]
+    return [f"上一輪的{'、'.join(missing)}沒有沿用。"] if missing else []
 
 
 async def _clear_all_plan(request, command, call, response, translate):
@@ -2917,6 +3006,17 @@ def _plain_omissions(original, cleaned, query, reference):
     if terms := [query] if reference else relative_literals(cleaned):
         message += condition_notices.omitted_notice(terms)
     return message
+
+
+def _plain_condition_omissions(request, original, message):
+    notices = _prior_condition_notice(request.state, SearchState())
+    mentioned = set(absent_format_labels(request.query))
+    mentioned.update(absent_format_labels(original))
+    if labels := sorted(value for value in mentioned if value not in message):
+        notices.append(condition_notices.omitted_notice(labels))
+    if cues.version_exclusion(request.query):
+        notices.append(condition_notices.omitted_notice(["指定版本排除"]))
+    return "".join(notices)
 
 
 class ConversationEngine:
@@ -3526,17 +3626,14 @@ class ConversationEngine:
             unavailable=UNAVAILABLE,
             time_omission=_time_omission,
         )
-        if model_absent and not isinstance(committed, TurnResponse):
-            baseline = (
-                request.state
-                if committed.plan.action == "refine"
-                else SearchState()
-            )
-            excluded = {"topic", "browse", "place_anchor"}
-            if committed.state.model_dump(
-                exclude=excluded
-            ) == baseline.model_dump(exclude=excluded):
-                return None
+        if (
+            model_absent
+            and not isinstance(committed, TurnResponse)
+            and not cues.clears_time(request.query)
+            and committed.state.model_dump(exclude={"topic", "browse"})
+            == SearchState().model_dump(exclude={"topic", "browse"})
+        ):
+            return None
         return committed
 
     async def _search_turn(
@@ -3660,7 +3757,15 @@ class ConversationEngine:
                         return planned
                     stage = "state_application"
                     commit_request = (
-                        request.model_copy(update={"pending": None})
+                        request.model_copy(
+                            update={
+                                "pending": None,
+                                "state": SearchState(
+                                    topic=request.state.topic,
+                                    browse=request.state.browse,
+                                ),
+                            }
+                        )
                         if model_absent
                         else request
                     )
@@ -3676,13 +3781,19 @@ class ConversationEngine:
                             start,
                             timing,
                             "none" if queue_busy else "plan_unavailable",
+                            model_absent=model_absent,
                         )
                     if isinstance(committed, TurnResponse):
                         return committed
                     plan, state = committed.plan, committed.state
                     applied = plan
+                    omissions = (
+                        _prior_condition_notice(request.state, state)
+                        if model_absent
+                        else []
+                    )
                     notices = condition_notices.for_turn(
-                        planned.notices,
+                        [*planned.notices, *omissions],
                         state,
                         planned.calendar,
                         commit_request,
@@ -4013,7 +4124,15 @@ class ConversationEngine:
         )
 
     async def _plain(
-        self, request, request_id, deadline, start, timing, reason="none"
+        self,
+        request,
+        request_id,
+        deadline,
+        start,
+        timing,
+        reason="none",
+        *,
+        model_absent=False,
     ):
         """Run one plain search; reason "none" means the line was full."""
 
@@ -4064,4 +4183,6 @@ class ConversationEngine:
         message += _plain_omissions(
             original, plain_request.query, request.query, reference
         )
+        if model_absent:
+            message += _plain_condition_omissions(request, original, message)
         return response("degraded", message, search)

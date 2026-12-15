@@ -1362,38 +1362,66 @@ def without_file_description(query):
     )
 
 
-_ABSENT_FORMAT_NEGATION = re.compile(
-    r"\b(?:(?:and|but)\s+)?"
-    r"(?P<uncertain>(?:maybe|perhaps|possibly|probably)\s+)?"
-    r"(?:not|no|except(?:\s+for)?|without|exclude|excluding|omit|skip)\b",
+_ABSENT_FORMAT_INCLUDE = re.compile(
+    rf"(?:(?:only\s++|只要\s*+|要\s*+){_FORMAT_LIST}"
+    rf"|{_FORMAT_LIST}\s++only)",
     re.I,
+)
+_ABSENT_FORMAT_EXCLUDE = re.compile(
+    rf"(?:{_ADD_EXCLUSION}|(?:not|no)\b)\s*+{_FORMAT_LIST}", re.I
 )
 
 
-def absent_format_wording(query):
-    """Separate closed English exclusions from ungrounded format wording."""
+def absent_format_labels(query):
+    """Name unquoted format operands, including unsupported formats."""
+    return sorted(stated_formats(query) | set(omitted_file_formats(query)))
+
+
+def absent_format_edit(query):
+    """Read format polarity from whole clauses in a model-absent turn."""
     text = _bounded_format_text(query)
     if text is None:
-        return query, []
-    parts = list(_split_clauses(text))
-    omitted = []
-    changed = False
-    for index in range(0, len(parts), 2):
-        clause = parts[index]
-        unquoted = _QUOTED.sub(lambda match: " " * len(match[0]), clause)
-        negation = _ABSENT_FORMAT_NEGATION.search(unquoted)
-        if not negation or not stated_formats(unquoted[negation.end() :]):
-            continue
-        changed = True
-        subject = clause[: negation.start()].strip()
-        operand = unquoted[negation.end() :].strip()
-        exclusion = f"exclude {operand}"
-        if not negation["uncertain"] and _EXCLUSION_EDIT.fullmatch(exclusion):
-            parts[index] = ", ".join(filter(None, (subject, exclusion)))
+        return "keep", [], []
+    includes, excludes, omitted, closed = [], set(), set(), []
+    for part in list(_split_clauses(text))[::2]:
+        clause = part.strip()
+        values = stated_formats(clause)
+        if replacement := _required_format_replacement(clause):
+            includes.append(replacement)
+        elif _ABSENT_FORMAT_INCLUDE.fullmatch(clause):
+            includes.append({"mode": "any", "values": sorted(values)})
+        elif _ABSENT_FORMAT_EXCLUDE.fullmatch(clause):
+            excludes.update(values)
         else:
-            parts[index] = subject
-            omitted.append(clause.strip())
-    return ("".join(parts) if changed else query), omitted
+            omitted.update(absent_format_labels(clause))
+            continue
+        closed.append(clause)
+    return _absent_format_groups(includes, excludes, omitted, closed)
+
+
+def _absent_format_groups(includes, excludes, omitted, closed):
+    include = includes[0] if includes else "keep"
+    positives = {value for group in includes for value in group["values"]}
+    if (
+        any(group != include for group in includes)
+        or len(positives) > MAX_FORMAT_VALUES
+        or len(excludes) > MAX_FORMAT_VALUES
+        or positives & excludes
+        or omitted & (positives | excludes)
+    ):
+        return "keep", sorted(omitted | positives | excludes), closed
+    edit = FormatEdit(include=include, exclude=sorted(excludes) or "keep")
+    return canonical_format_edit(edit), sorted(omitted), closed
+
+
+def absent_retention(query):
+    """Read complete retention commands using the existing condition cues."""
+    return {
+        field
+        for field in _GROUP_COMMANDS
+        if _group_commands((query,), field)
+        == dict.fromkeys(_FILE_GROUPS, "keep")
+    }
 
 
 def stated_format_edit(query, *, include_standard=False):

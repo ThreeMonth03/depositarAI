@@ -105,6 +105,8 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         conditions = omitted or ("PDF" if request.query == "只要 PDF" else "")
         if conditions:
             message += f"未套用的條件：{conditions}。"
+        if request.state.time or request.state.formats:
+            message += "上一輪的年份或時間範圍、檔案格式沒有沿用。"
         self.assertEqual(result.message, message)
         # The conditions stay as they were for the next turn.
         self.assertEqual(result.state, request.state)
