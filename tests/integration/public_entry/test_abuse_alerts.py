@@ -74,38 +74,30 @@ def request(port, path, payload=None):
 
 
 class AbuseAlertFixture:
-    def __init__(self, case):
+    def __init__(self, case, *, collector=None, country_db=None):
         self.case = case
         root = Path(case.enterContext(tempfile.TemporaryDirectory()))
         self.processes = []
-        self.loki = loopback_port()
+        self.loki = self.start_loki(root / "access")
         self.alloy = loopback_port()
-        self.start(
-            root,
-            "loki.yaml",
-            LOKI_CONFIG,
-            [
-                LOKI,
-                "-config.file=loki.yaml",
-                "-server.http-listen-address=127.0.0.1",
-                f"-server.http-listen-port={self.loki}",
-                "-server.grpc-listen-address=127.0.0.1",
-                f"-server.grpc-listen-port={loopback_port()}",
-            ],
-        )
-        self.wait_for(lambda: request(self.loki, "/ready")[0] == 200)
+        self.metrics = loopback_port()
+        if collector is None:
+            pipeline = self.alert_pipeline()
+            receivers = "[loki.process.access.receiver]"
+        else:
+            self.qa = self.start_loki(root / "qa")
+            source, pipeline = collector.split('loki.process "qa" {', 1)
+            receivers = source.split("forward_to = ", 1)[1].rsplit("}", 1)[0]
+            pipeline = 'loki.process "qa" {' + pipeline
+            pipeline = pipeline.replace("/geoip/country.mmdb", str(country_db))
+            pipeline = pipeline.replace(
+                "http://fixture-obs-qa:3100", f"http://127.0.0.1:{self.qa}"
+            )
 
-        # Replace discovery with the local push endpoint. The access process
-        # stages for pseudonymous events and the writer come from the chart.
-        collector = (CHART / "files/collector.alloy").read_text()
-        start = collector.index('loki.process "access"')
-        finish = collector.index('loki.process "quality_metrics"')
-        access = collector[start:finish]
-        # GeoIP enrichment is only needed on the opt-in raw traffic branch.
-        start = access.index("    stage.geoip {")
-        finish = access.index("    stage.template {", start)
-        access = access[:start] + access[finish:]
-        writer = collector[collector.index('loki.write "access"') :]
+        for host in ("__OBS_NAME__", "fixture-obs"):
+            pipeline = pipeline.replace(
+                f"http://{host}-access:3100", f"http://127.0.0.1:{self.loki}"
+            )
         self.start(
             root,
             "config.alloy",
@@ -119,16 +111,15 @@ loki.source.api "fixture" {{
     listen_address = "127.0.0.1"
   }}
   use_incoming_timestamp = true
-  forward_to = [loki.process.access.receiver]
+  forward_to = {receivers.strip()}
 }}
-{access}
-{writer.replace("http://__OBS_NAME__-access:3100", f"http://127.0.0.1:{self.loki}")}
+{pipeline}
 """,
             [
                 ALLOY,
                 "run",
                 "config.alloy",
-                f"--server.http.listen-addr=127.0.0.1:{loopback_port()}",
+                f"--server.http.listen-addr=127.0.0.1:{self.metrics}",
                 "--storage.path=alloy",
                 "--disable-reporting",
             ],
@@ -136,6 +127,37 @@ loki.source.api "fixture" {{
         self.wait_for(lambda: request(self.alloy, "/ready")[0] == 200)
         self.group = yaml.safe_load(RULES.read_text())["groups"][0]
         self.end = time.time_ns() - 5 * SECOND
+
+    def start_loki(self, root):
+        root.mkdir()
+        port = loopback_port()
+        self.start(
+            root,
+            "loki.yaml",
+            LOKI_CONFIG,
+            [
+                LOKI,
+                "-config.file=loki.yaml",
+                "-server.http-listen-address=127.0.0.1",
+                f"-server.http-listen-port={port}",
+                "-server.grpc-listen-address=127.0.0.1",
+                f"-server.grpc-listen-port={loopback_port()}",
+            ],
+        )
+        self.wait_for(lambda: request(port, "/ready")[0] == 200)
+        return port
+
+    @staticmethod
+    def alert_pipeline():
+        collector = (CHART / "files/collector.alloy").read_text()
+        start = collector.index('loki.process "access"')
+        finish = collector.index('loki.process "quality_metrics"')
+        access = collector[start:finish]
+        # The alert-only fixture does not send raw traffic records.
+        start = access.index("    stage.geoip {")
+        finish = access.index("    stage.template {", start)
+        writer = collector[collector.index('loki.write "access"') :]
+        return access[:start] + access[finish:] + writer
 
     def start(self, root, name, config, command):
         (root / name).write_text(config)

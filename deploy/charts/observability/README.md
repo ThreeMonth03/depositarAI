@@ -108,3 +108,13 @@ synthetic events in disposable loopback processes.
 ```sh
 python3 -B -m unittest -v tests.integration.public_entry.test_abuse_alerts
 ```
+
+The producer fixture sends records from the application sink and rendered edge
+log formats through the chart's Alloy pipeline. With Helm, Alloy and Loki on
+PATH, use Python 3.13 with the locked API dependencies and PyYAML. Set
+`OBSERVABILITY_FIXTURE_MMDB` to the synthetic country database pinned in the
+observability workflow.
+
+```sh
+python3 -B -m unittest -v tests.integration.public_entry.test_observability_pipeline
+```

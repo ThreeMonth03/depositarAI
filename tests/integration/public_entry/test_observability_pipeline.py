@@ -1,0 +1,326 @@
+"""Exercise the product's event schemas through the rendered Alloy pipeline."""
+
+from collections import Counter
+from io import StringIO
+import json
+import os
+from pathlib import Path
+import re
+from string import Template
+import time
+import unittest
+from urllib.parse import urlencode
+
+import yaml
+
+from search.http.app_events import (
+    AppEventSink,
+    InteractionEvent,
+    TurnEvent,
+)
+from tests.integration.public_entry.test_abuse_alerts import (
+    ALLOY,
+    LOKI,
+    SECOND,
+    AbuseAlertFixture,
+    request,
+)
+from tests.integration.public_entry.test_challenge_edge import render_plan
+from tests.unit.deployment.observability.test_chart import (
+    HELM,
+    assert_loki_retention,
+    assert_prometheus_retention,
+    render,
+)
+
+
+def app_records(source, events):
+    output = StringIO()
+    # Fill the bounded queue before starting the writer to emit one drop.
+    sink = AppEventSink(source, stream=output, capacity=len(events))
+    for event in [*events, events[-1]]:
+        sink.submit(event)
+    with sink.running():
+        sink.queue.join()
+    return [json.loads(line) for line in output.getvalue().splitlines()]
+
+
+def edge_record(config, name, **fields):
+    format_pattern = rf"log_format {name} escape=json\s+([^;]+);"
+    (definition,) = re.findall(format_pattern, config)
+    template = Template("".join(re.findall(r"'([^']*)'", definition)))
+    return json.loads(template.substitute(fields))
+
+
+def edge_records(case, opt_in, request_id):
+    config = render_plan(observability_access=opt_in)["assets"][
+        "antibot-nginx.conf"
+    ]
+    decisions = (
+        ("abuse_signal", "repeated_query", 0),
+        ("abuse_block_started", "invalid_pass", 600),
+    )
+    for directive in ("abuse_block", "abuse_sampled", "abuse_check"):
+        case.assertEqual(
+            config.count(f"access_log /dev/stdout {directive} if="), 1
+        )
+    case.assertEqual(
+        config.count("access_log /dev/stdout abuse_traffic"), int(opt_in)
+    )
+    shared = {"audit_id": request_id, "audit_route": "turn"}
+    yield from (
+        edge_record(
+            config,
+            "abuse_block",
+            audit_id=request_id,
+            abuse_decision_event=event,
+            abuse_rule=rule,
+            abuse_subject="b" * 32,
+            abuse_block_ttl=ttl,
+        )
+        for event, rule, ttl in decisions
+    )
+    yield edge_record(
+        config,
+        "abuse_sampled",
+        **shared,
+        audit_event="rate_limit",
+        audit_log_source="b" * 32,
+        audit_status=429,
+        audit_duration_ms=5,
+        abuse_sample=33,
+        abuse_rejected=0,
+    )
+    if opt_in:
+        yield edge_record(
+            config,
+            "abuse_traffic",
+            **shared,
+            audit_status=429,
+            remote_addr="192.0.2.1",
+            http_user_agent="collector-fixture",
+            audit_event="rate_limit",
+            audit_check_event="",
+            abuse_sample=33,
+        )
+
+
+def gateway_records(request_id):
+    config = yaml.safe_load(render_plan()["assets"]["config.yaml"])
+    nginx = config["nginx_config"]["http_configuration_snippet"]
+    return [
+        edge_record(
+            nginx,
+            "depositar_abuse",
+            audit_event=event,
+            audit_id=request_id,
+            audit_route="turn",
+            depositar_audit_source="c" * 32,
+            audit_status=status,
+            audit_duration_ms=4,
+            audit_upstream_id="",
+            depositar_audit_sample=1,
+        )
+        for event, status in (
+            ("quota", 429),
+            ("rate_limit", 429),
+            ("challenge_failed", 403),
+            ("upstream_503", 503),
+            ("unavailable", 502),
+        )
+    ]
+
+
+def loki_records(port, start):
+    params = urlencode(
+        {"query": '{job=~".+"}', "start": start, "end": time.time_ns()}
+    )
+    status, raw = request(port, "/loki/api/v1/query_range?" + params)
+    if status != 200:
+        raise AssertionError(raw)
+    return Counter(
+        (stream["stream"]["job"], line)
+        for stream in json.loads(raw)["data"]["result"]
+        for _, line in stream["values"]
+    )
+
+
+def record_counts(records):
+    return Counter(
+        (job, json.dumps(event))
+        for job, events in records.items()
+        for event in events
+    )
+
+
+def metric_samples(raw, name):
+    return {
+        tuple(sorted(re.findall(r'(\w+)="([^"]*)"', labels))): float(value)
+        for labels, value in re.findall(
+            rf"^{name}(?:\{{([^\n]*)\}})? (\S+)$", raw, re.M
+        )
+    }
+
+
+@unittest.skipUnless(
+    ALLOY and LOKI and HELM, "local Alloy, Loki and Helm needed"
+)
+class ProducerCollectorTests(unittest.TestCase):
+    def rendered_fixture(self):
+        country_db = Path(os.environ["OBSERVABILITY_FIXTURE_MMDB"]).resolve(
+            strict=True
+        )
+        result = render()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        items = list(yaml.safe_load_all(result.stdout))
+        assert_prometheus_retention(self, items, "13926MB")
+        for layer in ("qa", "access"):
+            assert_loki_retention(self, items, layer)
+        config = next(
+            obj["data"]["config.alloy"]
+            for obj in items
+            if obj["kind"] == "ConfigMap" and "config.alloy" in obj["data"]
+        )
+        return AbuseAlertFixture(self, collector=config, country_db=country_db)
+
+    def test_producer_records_reach_their_retention_layer_once(self):
+        fixture = self.rendered_fixture()
+        request_id = "3" * 32
+        session_id = "4" * 64
+        turn = TurnEvent(
+            request_id,
+            session_id,
+            "Example question",
+            turn_version=2,
+            status="ok",
+            dataset_ids=["fixture-dataset"],
+            relevant_count=1,
+            duration_ms=250,
+        )
+        web = app_records(
+            "bff",
+            [
+                turn,
+                InteractionEvent(
+                    request_id,
+                    session_id,
+                    2,
+                    "helpful",
+                    None,
+                    None,
+                    "not_helpful",
+                ),
+                InteractionEvent(
+                    request_id,
+                    session_id,
+                    2,
+                    "result_click",
+                    "fixture-dataset",
+                    1,
+                ),
+            ],
+        )
+        api = app_records("api", [turn])
+        edge = list(edge_records(self, True, request_id))
+        self.assertEqual(
+            edge[:-1], list(edge_records(self, False, request_id))
+        )
+        entry = gateway_records(request_id)
+        advisory = {"event": "unlisted_fixture", "request_id": request_id}
+        records = {
+            "web": web,
+            "conversation-api": api,
+            "public-edge": [*edge, {**edge[-1], "route": "health"}, advisory],
+            "public-entry": entry,
+        }
+        start = fixture.end - SECOND
+        for job, entries in records.items():
+            fixture.push(
+                [(start + i, event) for i, event in enumerate(entries)], job
+            )
+
+        for port, expected in (
+            (
+                fixture.qa,
+                record_counts(
+                    {
+                        "web": [
+                            e for e in web if e["event"] != "app_event_drops"
+                        ],
+                        "conversation-api": [
+                            e for e in api if e["event"] == "turn"
+                        ],
+                    }
+                ),
+            ),
+            (
+                fixture.loki,
+                record_counts({"public-edge": edge, "public-entry": entry}),
+            ),
+        ):
+            fixture.wait_for(
+                lambda: loki_records(port, start).total() >= expected.total()
+            )
+            self.assertEqual(loki_records(port, start), expected)
+
+        self.assert_collector_metrics(fixture)
+
+    def assert_collector_metrics(self, fixture):
+        status, raw = request(fixture.metrics, "/metrics")
+        self.assertEqual(status, 200, raw)
+        raw = raw.decode()
+        expected = {
+            "depositar_turns_total": 1,
+            "depositar_turn_duration_seconds_count": 1,
+            "depositar_interactions_total": 2,
+            "depositar_feedback_replaced_total": 1,
+            "depositar_app_events_dropped": 2,
+            "depositar_country_requests_total": 1,
+            "depositar_access_events_total": 8,
+        }
+        for name, total in expected.items():
+            with self.subTest(metric=name):
+                samples = metric_samples(raw, name)
+                self.assertEqual(sum(samples.values()), total, samples)
+                for labels in samples:
+                    self.assertTrue(
+                        dict(labels)
+                        .keys()
+                        .isdisjoint(
+                            {
+                                "client_ip",
+                                "user_agent",
+                                "request_id",
+                                "session_id",
+                            }
+                        )
+                    )
+        access = metric_samples(raw, "depositar_access_events_total")
+        self.assertEqual(
+            {
+                (dict(labels)["event"], dict(labels)["job"]): value
+                for labels, value in access.items()
+            },
+            {
+                (event, job): 1
+                for job, events in (
+                    (
+                        "public-edge",
+                        ("abuse_signal", "abuse_block_started", "rate_limit"),
+                    ),
+                    (
+                        "public-entry",
+                        (
+                            "quota",
+                            "rate_limit",
+                            "challenge_failed",
+                            "upstream_503",
+                            "unavailable",
+                        ),
+                    ),
+                )
+                for event in events
+            },
+        )
+        sent = metric_samples(raw, "loki_write_sent_entries_total")
+        self.assertEqual(sum(sent.values()), 13, sent)
