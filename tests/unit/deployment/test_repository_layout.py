@@ -166,6 +166,9 @@ class RepositoryLayoutTests(unittest.TestCase):
                 for source in sources:
                     self.assertFalse(Path(source).is_absolute(), source)
                     self.assertNotIn("..", Path(source).parts, source)
+                    if source == ".":
+                        self.assertTrue(context.is_dir(), source)
+                        continue
                     matches = list(context.glob(source))
                     self.assertTrue(
                         matches, f"missing COPY {source} in {context}"

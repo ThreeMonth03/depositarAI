@@ -11,7 +11,7 @@ if [[ -n "${CI_API_BUILDER:-}" ]]; then
 fi
 python3 -B scripts/ci/registry.py build "${build_cache[@]}" -f deploy/docker/api/Dockerfile -t depositar-search-conversation:ci .
 bash scripts/ci/runtime-imports.sh depositar-search-conversation:ci conversation
-docker run --rm --runtime runc --network none --read-only --cap-drop ALL \
+production_paths=$(docker run --rm --runtime runc --network none --read-only --cap-drop ALL \
   --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
   --cpus 2 --memory 2g --pids-limit 96 --entrypoint /usr/local/bin/python \
   depositar-search-conversation:ci -I -B -c '
@@ -24,7 +24,8 @@ print(json.dumps(sorted(
     for path in root.rglob("*")
     if path.is_symlink() or not path.is_dir()
 )))
-' | python3 -B -c '
+')
+python3 -B -c '
 import json
 import sys
 
@@ -45,7 +46,7 @@ if actual != expected:
         f"extra={sorted(actual - expected)}"
     )
 print(f"production payload matched: {len(actual)} paths")
-'
+' <<< "$production_paths"
 docker run --rm --network none --read-only --cap-drop ALL \
   --security-opt no-new-privileges \
   --mount "type=bind,src=$project_dir/search/tests/test_runtime_tls_defaults.py,dst=/app/search/tests/test_runtime_tls_defaults.py,readonly" \

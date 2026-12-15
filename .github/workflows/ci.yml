@@ -267,6 +267,20 @@ jobs:
           CI_API_LAYER_CACHE: ${{ runner.temp }}/depositar-api-layer-cache
         run: |
           set -euo pipefail
+          builder=()
+          if [[ -n "$CI_API_BUILDER" ]]; then
+            builder=(--builder "$CI_API_BUILDER")
+          fi
+          docker buildx build "${builder[@]}" --target context-inventory \
+            --output "type=local,dest=$RUNNER_TEMP/api-context" -f deploy/docker/api/Dockerfile .
+          python3 -B -c '
+          import sys
+          from pathlib import Path
+
+          from tests.unit.deployment.test_runtime_dependencies import check_api_context
+
+          check_api_context(Path(sys.argv[1]))
+          ' "$RUNNER_TEMP/api-context/ctx"
           staging_source=$(mktemp -d "$RUNNER_TEMP/catalog-stage.XXXXXX")
           trap 'rm -rf -- "$staging_source"' EXIT
           git archive --output="$staging_source/.source.tar" HEAD
