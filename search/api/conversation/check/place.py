@@ -1,10 +1,13 @@
 """Check place and distance against the selected wording and prior place."""
 
+import re
+
 from search.catalog.query import MAX_QUERY_CHARS
 
 from .. import cues, decision_evidence, extract, places
 from ..condition_state import ChoiceTurn, carried_time, replace_plan_topic
 from ..contract import TurnPlan, TurnRequest
+from ..decisions import ConditionDecisions, PlaceDecision
 from ..extract import read_planning_value as _read_value
 
 
@@ -65,6 +68,95 @@ def preserve_search_subject(request, plan, text: extract.TextEvidence):
     if topic != plan.topic and topic and len(topic) <= MAX_QUERY_CHARS:
         return replace_plan_topic(plan, topic)
     return plan
+
+
+_SAME_SUBJECT = re.compile(
+    r"^(?:同[類类][^,，。]{0,12}?(?:請|请)?(?:查|找)\s*|"
+    r"(?:the\s+)?same\s+[^,.!?]{1,40}?\s+in\s+)",
+    re.IGNORECASE,
+)
+
+
+def place_only(target):
+    location = places.leading_locality(target)
+    return bool(
+        location
+        and not location[1]
+        or places.ambiguous_area_operand(target)
+        or places.relative_location(target)
+    )
+
+
+def replacement_location(request, target, clauses):
+    if match := _SAME_SUBJECT.match(request.query):
+        text = next(extract.query_clauses(request.query[match.end() :]), "")
+        location = places.leading_locality(text)
+        return location[0] if location else None, False
+    if target and (name := _topic_locality(target)):
+        return name, not place_only(target)
+    if clauses.place_replacement:
+        if update := places.area_update(request.query):
+            return update[0], False
+        if location := places.leading_locality(request.query):
+            return location[0], False
+    return None, False
+
+
+def _topic_locality(topic):
+    if location := places.leading_locality(topic):
+        return location[0]
+    if match := re.search(r"\bin\s+(.+)$", topic, re.IGNORECASE):
+        location = places.leading_locality(match[1])
+        if location and not location[1]:
+            return location[0]
+    return None
+
+
+def _replacement_place_decision(plan, previous, name):
+    current = plan.decisions.place if plan.decisions else None
+    if (
+        current
+        and current.operation == "set"
+        and current.reference == "named"
+        and current.text.casefold() == name.casefold()
+    ):
+        return current
+    role = "preference"
+    if previous.place and not previous.place.startswith("prefer:"):
+        role = "area"
+    elif not previous.place and previous.place_anchor:
+        role = "anchor"
+    return PlaceDecision(operation="set", source="turn", text=name, role=role)
+
+
+def replacement_plan(plan, request, name, target):
+    """Replace the old locality in both the topic and the place decision."""
+    previous = request.state
+    if request.map_area or (previous.place or "").startswith("bbox:"):
+        return None
+    old_name = _topic_locality(previous.topic)
+    if not old_name or old_name.casefold() in request.query.casefold():
+        return None
+    if old_name.casefold() not in (plan.topic or previous.topic).casefold():
+        return None
+    topic = target or previous.topic.replace(old_name, name, 1)
+    if len(topic) > MAX_QUERY_CHARS:
+        return None
+    decisions = plan.decisions or ConditionDecisions()
+    place = _replacement_place_decision(plan, previous, name)
+    return TurnPlan.model_validate(
+        {
+            **plan.model_dump(),
+            "action": "new_search" if target else "refine",
+            "topic": topic,
+            "topic_zh": None,
+            "browse": False,
+            "reason": "none",
+            "decisions": decisions.model_copy(
+                update={"subject": None, "place": place}
+            ),
+        }
+    )
 
 
 def without_exclusions(topic, found: cues.Cues):

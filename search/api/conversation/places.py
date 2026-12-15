@@ -466,6 +466,20 @@ def _area_list_head(text):
     return _bare_list_name(text)
 
 
+def leading_locality(text):
+    """Read a leading place name and its remaining topic words."""
+    text = _administrative_text(text)
+    item = _area_list_head(text)
+    if item:
+        name, _ = item
+        tail = text[len(name) :]
+        if (_list_name(name) or _UNKNOWN_AREA.fullmatch(name)) and (
+            not tail or _AREA_ITEM_END.match(tail)
+        ):
+            return name, tail.strip().removeprefix("的").strip()
+    return None
+
+
 def _bare_list_name(text):
     match = _UNRESOLVED_NAME.match(text)
     return (match[0], ()) if match else None

@@ -1,17 +1,148 @@
 """Check search actions after the planner proposes them."""
 
-from .. import extract
+import re
+
+from .. import cues, extract
+from ..calendar import QUOTED_TITLE
 from ..condition_state import ChoiceTurn, carried_time, replace_plan_topic
-from ..contract import MESSAGES, PlannerTurnPlan, TurnPlan, TurnResponse
+from ..contract import (
+    MESSAGES,
+    PlannerTurnPlan,
+    TurnPlan,
+    TurnResponse,
+    carries_formats,
+)
+from ..decisions import ConditionDecision, ConditionDecisions
+from . import place as place_check
+
+
+_MAX_PROPOSAL_TOPIC = 256
+_SWITCH_INTRO = re.compile(
+    r"^(?:(?:接下[來来]|下一[項项])(?:請|请)?(?:查|找|採|采)|"
+    r"把主[題题](?:轉|转|換|换)到|"
+    r"第[二三四五六七八九十2-9]份(?:採|采|查|用)|"
+    r"(?:please\s+)?(?:switch|change)\s+(?:it\s+)?to\s+|"
+    r"next[,，]?\s+(?:please\s+)?(?:look for|search for|find)\s+)"
+    r"\s*",
+    re.IGNORECASE,
+)
+
+
+def _switch_target(request, clauses):
+    if target := clauses.retained_switch:
+        return target
+    if not (intro := _SWITCH_INTRO.match(request.query)):
+        return None
+    target = next(extract.query_clauses(request.query[intro.end() :]), "")
+    target = re.sub(r"\s+instead$", "", target, flags=re.IGNORECASE)
+    # Use the same subject and condition checks as a literal 改查 operand.
+    return cues.topic_switch_target(f"改查 {target}", request.state.topic)
+
+
+def _stale_subject(plan, previous, target):
+    decision = plan.decisions.subject if plan.decisions else None
+    if decision and decision.operation == "keep":
+        return True
+    return not plan.topic or (
+        previous.casefold() in plan.topic.casefold()
+        and previous.casefold() not in target.casefold()
+    )
+
+
+def _replace_subject(plan, request, clauses, target):
+    plan = replace_plan_topic(plan, target)
+    decisions = plan.decisions or ConditionDecisions()
+    patch = {
+        "subject": ConditionDecision(
+            operation="set", source="turn", text=target
+        ),
+    }
+    # Leave explicit retention to the existing time and file checks.
+    for field, retained in (
+        ("time", clauses.carries_time),
+        ("format", carries_formats(request.query)),
+    ):
+        decision = getattr(decisions, field)
+        if retained or (
+            decision
+            and decision.operation == "keep"
+            and decision.source == "previous"
+        ):
+            patch[field] = None
+    return plan.model_copy(
+        update={
+            "action": "new_search",
+            "decisions": decisions.model_copy(update=patch),
+        }
+    )
+
+
+def _check_replacement(output, request, clauses):
+    target = _switch_target(request, clauses)
+    # Quoted operands can be titles or qualifiers interpreted by other checks.
+    if target and (
+        len(target) > _MAX_PROPOSAL_TOPIC or QUOTED_TITLE.search(target)
+    ):
+        return output
+    location, changes_subject = place_check.replacement_location(
+        request, target, clauses
+    )
+    if not target and not location:
+        return output
+    plan = PlannerTurnPlan.model_validate(output)
+    if plan.period_selection or plan.resource_target:
+        return output
+    if (
+        location
+        and (
+            repaired := place_check.replacement_plan(
+                plan, request, location, target if changes_subject else None
+            )
+        )
+        and len(repaired.topic) <= _MAX_PROPOSAL_TOPIC
+    ):
+        if changes_subject:
+            repaired = _replace_subject(
+                repaired, request, clauses, repaired.topic
+            )
+        return repaired.model_dump()
+    if (
+        plan.action != "clarify"
+        and target
+        and not place_check.place_only(target)
+        and _stale_subject(plan, request.state.topic, target)
+    ):
+        return _replace_subject(plan, request, clauses, target).model_dump()
+    return output
+
+
+def _can_check_replacement(output, request, clauses):
+    if not (
+        request.state.topic
+        and isinstance(output, dict)
+        and not output.get("error")
+        and not clauses.defers_search
+        and not clauses.comparison_entities
+    ):
+        return False
+    return output.get("action") in {"refine", "new_search"} or (
+        output.get("action") == "clarify"
+        and output.get("reason")
+        in {"unsupported_condition", "location_not_supported"}
+        and not output.get("clarification")
+    )
 
 
 def recover_retained_switch(output, request, scope_search, clauses):
-    """Ground an explicit topic switch when only known conditions follow it."""
+    """Check a proposed switch before recovery can carry the prior topic."""
+    if not scope_search or request.pending or isinstance(request, ChoiceTurn):
+        return output
+    if _can_check_replacement(output, request, clauses):
+        repaired = _check_replacement(output, request, clauses)
+        if repaired is not output:
+            return repaired
     if (
-        not scope_search
-        or request.pending
-        or not request.state.time
-        or isinstance(request, ChoiceTurn)
+        not request.state.time
         or not isinstance(output, dict)
         or output.get("action") != "clarify"
         or output.get("reason") != "unsupported_condition"
