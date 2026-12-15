@@ -1,121 +1,91 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-// The CI fixture holds the only search slot for six seconds while it answers
-// "佔用名額", and a turn waits at most two seconds for the slot. A turn that
-// cannot get the slot uses CPU retrieval. Readable edits can still apply
-// conditions, and both the checked and plain results skip the AI overview.
 const ORIGIN = { Origin: "http://127.0.0.1:8080" };
 
 async function ask(page: Page, query: string) {
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
+  const composer = page.getByRole("textbox", { name: "搜尋或追問" });
+  await composer.fill(query);
   await page.getByRole("button", { name: "送出搜尋" }).click();
-  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled({
-    timeout: 15_000,
-  });
+  await expect(composer).toBeEnabled({ timeout: 15_000 });
 }
 
-function overview(page: Page) {
-  return page.locator(".results").last().getByRole("region", {
-    name: "AI 摘要",
+test("a full queue shows one visible notice naming dropped conditions", async ({
+  page,
+  request,
+}) => {
+  const overviews: string[] = [];
+  page.on("request", (sent) => {
+    if (new URL(sent.url()).pathname === "/api/overview")
+      overviews.push(sent.url());
   });
-}
+  await page.goto("/");
+  await ask(page, "颱風路徑，2024 年，只要 CSV");
+  const latest = page.locator(".results").last();
+  await expect(latest.getByRole("region", { name: "AI 摘要" })).toContainText(
+    "颱風路徑",
+  );
+  await expect(latest.locator(".applied-item")).toHaveText([
+    "資料涵蓋與 2024 年重疊",
+    "至少列有 CSV",
+  ]);
+  expect(overviews).toHaveLength(1);
 
-for (const scenario of [
-  {
-    name: "applies a readable format edit on a full queue",
-    query: "只要 CSV",
-    status: "ok",
-    nextConditions: ["資料涵蓋與 2024 年重疊", "至少列有 CSV"],
-  },
-  {
-    name: "shows the dropped year in the result notice on a full queue",
-    initialQuery: "颱風路徑，2024 年",
-    query: "改查潮間帶藻類，只要 CSV",
-    topic: "潮間帶藻類",
-    status: "ok",
-    namedLoss: "上一輪的年份或時間範圍沒有沿用。",
-    nextConditions: ["資料涵蓋與 2024 年重疊", "至少列有 CSV"],
-  },
-  {
-    name: "keeps the last search on a full queue with an unresolved reference",
-    query: "改回上一版",
-    status: "degraded",
-    nextConditions: ["資料涵蓋與 2024 年重疊"],
-  },
-]) {
-  test(scenario.name, async ({ page, request }) => {
-    const overviews: string[] = [];
-    page.on("request", (sent) => {
-      if (new URL(sent.url()).pathname === "/api/overview")
-        overviews.push(sent.url());
-    });
-    await page.goto("/");
-    await ask(page, scenario.initialQuery ?? "颱風路徑");
-    await expect(overview(page)).toContainText("颱風路徑");
-    if (scenario.initialQuery) {
-      await expect(page.locator(".applied-item")).toContainText(
-        "資料涵蓋與 2024 年重疊",
-      );
-    }
-    expect(overviews).toHaveLength(1);
-
-    // Another visitor's search takes the only slot.
-    const session = await request.post("/api/session", {
-      headers: ORIGIN,
-      data: {},
-    });
-    expect(session.status()).toBe(200);
-    const { token } = await session.json();
-    const holder = request.post("/api/turn", {
-      headers: { ...ORIGIN, Authorization: `Bearer ${token}` },
-      data: { query: "佔用名額", version: 0 },
-      timeout: 20_000,
-    });
-    await page.waitForTimeout(1_000);
-
-    const response = page.waitForResponse("**/api/turn");
-    await ask(page, scenario.query);
-    const { result } = await (await response).json();
-    expect(result.status).toBe(scenario.status);
-    expect(result.state.topic).toBe(scenario.topic ?? "颱風路徑");
-    expect(result.search.relevant_count).toBeNull();
-
-    const latest = page.locator(".results").last();
-    if (scenario.namedLoss) {
-      expect(result.notices).toHaveLength(1);
-      await expect(latest.locator(".turn-notice")).toContainText(
-        scenario.namedLoss,
-      );
-    }
-    const applied = latest.locator(".conditions .applied-item");
-    if (scenario.status === "ok") {
-      await expect(applied).toHaveText("至少列有 CSV");
-      expect(result.state.formats.include).toEqual(["CSV"]);
-    } else {
-      await expect(applied).toHaveCount(0);
-      const plain = latest.locator(".condition-notice");
-      const about = plain.getByText("關於這次結果", { exact: true });
-      await expect(about).toBeVisible();
-      await about.click();
-      await expect(plain).toContainText("下次搜尋沿用：颱風路徑");
-      await expect(plain).toContainText("未套用的條件：改回上一版");
-      await page.screenshot({
-        path: "test-results/degraded-search.png",
-        fullPage: true,
-      });
-    }
-    await expect(latest.locator(".result-card")).not.toHaveCount(0);
-    await expect(overview(page)).toHaveCount(0);
-    expect(overviews).toHaveLength(1);
-
-    const held = await holder;
-    expect(held.status()).toBe(200);
-    expect((await held.json()).result.status).toBe("ok");
-
-    await ask(page, "2024");
-    await expect(
-      page.locator(".results").last().locator(".conditions .applied-item"),
-    ).toHaveText(scenario.nextConditions);
+  // The fixture holds the sole turn slot for six seconds for this query.
+  const session = await request.post("/api/session", {
+    headers: ORIGIN,
+    data: {},
   });
-}
+  expect(session.status()).toBe(200);
+  const { token } = await session.json();
+  const holder = request.post("/api/turn", {
+    headers: { ...ORIGIN, Authorization: `Bearer ${token}` },
+    data: { query: "佔用名額", version: 0 },
+    timeout: 20_000,
+  });
+  await page.waitForTimeout(1_000);
+
+  const response = page.waitForResponse("**/api/turn");
+  await ask(page, "找潮間帶藻類, 排除臺南市, 也許 PDF, 2019 年");
+  const { result } = await (await response).json();
+  expect(result.status).toBe("degraded");
+  expect(result.state.time).toBeNull();
+  expect(result.state.formats).toBeNull();
+  expect(result.search.applied_conditions).toBeNull();
+  expect(result.search.relevant_count).toBeNull();
+
+  const notices = latest.locator(".result-notices");
+  const notice = notices.locator(".turn-notice");
+  await expect(notices.locator(":scope > *")).toHaveCount(1);
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveText(result.message);
+  await expect(notice).toContainText("這則訊息中的條件未套用");
+  await expect(notice).toContainText(
+    "上一輪的年份或時間範圍、檔案格式沒有沿用",
+  );
+  await expect(notice).toContainText("請使用條件列");
+  await expect(
+    latest.locator(".place-exclusion-notice, .diagnostics[open]"),
+  ).toHaveCount(0);
+  await expect(latest.locator(".applied-item")).toHaveCount(0);
+  await expect(latest.locator(".result-card").first()).toBeVisible();
+  await expect(latest.getByRole("region", { name: "AI 摘要" })).toHaveCount(0);
+  expect(overviews).toHaveLength(1);
+
+  const held = await holder;
+  expect(held.status()).toBe(200);
+  const editor = latest.getByRole("group", { name: "調整搜尋條件" });
+  await editor.getByRole("button", { name: "時間", exact: true }).click();
+  await editor.getByLabel("起始年份").selectOption("2023");
+  await editor.getByLabel("結束年份").selectOption("2023");
+  const edited = page.waitForResponse("**/api/turn");
+  await editor.getByRole("button", { name: "套用", exact: true }).click();
+  const typed = (await (await edited).json()).result;
+  expect(typed.status).toBe("ok");
+  expect(typed.search.applied_conditions.time).toMatchObject({
+    start: "2023-01-01",
+    end: "2023-12-31",
+  });
+  expect(typed.search.applied_conditions.formats).toBeNull();
+  expect(typed.state.topic).toBe(result.state.topic);
+});

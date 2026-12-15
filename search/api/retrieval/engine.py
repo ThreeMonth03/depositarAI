@@ -6,7 +6,7 @@ from search.catalog.query import normalize_query
 import asyncio
 from collections import Counter, OrderedDict
 from concurrent.futures import Future
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import nullcontext
 import contextvars
 from datetime import date
 import hashlib
@@ -1043,7 +1043,7 @@ class RetrievalEngine:
             result["warnings"].insert(0, "unknown_condition_results_retained")
         return found
 
-    async def plain_search(self, request, request_id, *, exclude_version=None):
+    async def plain_search(self, request, request_id):
         """Search with only the CPU index and embedding services.
 
         It runs within its own slots, so it never takes an admitted turn's
@@ -1051,19 +1051,11 @@ class RetrievalEngine:
 
         :raises Busy: when no plain slot is free; nothing ran.
         """
-        async with self.plain_mode():
-            return await self.search(
-                request, request_id, exclude_version=exclude_version
-            )
-
-    @asynccontextmanager
-    async def plain_mode(self):
-        """Share public CPU admission with catalog-only fallback searches."""
         token = _PLAIN.set(True)
         try:
             slots = PUBLIC_PLAIN_SLOTS.get()
             async with slots.claim() if slots is not None else nullcontext():
-                yield
+                return await self.search(request, request_id)
         finally:
             _PLAIN.reset(token)
 

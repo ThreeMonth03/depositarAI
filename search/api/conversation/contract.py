@@ -1362,101 +1362,6 @@ def without_file_description(query):
     )
 
 
-_ABSENT_FORMAT_INCLUDE = re.compile(
-    rf"(?:(?:only\s++|只要\s*+|要\s*+){_FORMAT_LIST}"
-    rf"|{_FORMAT_LIST}\s++only)",
-    re.I,
-)
-_ABSENT_FORMAT_EXCLUDE = re.compile(
-    rf"(?:{_ADD_EXCLUSION}|(?:not|no)\b)\s*+{_FORMAT_LIST}", re.I
-)
-_CLAUSE_WITHDRAWAL = re.compile(r"no|not|不|算了|不要了", re.I)
-_NEGATED_RETENTION = re.compile(
-    rf"(?:不要|不|do not\b|don['’]t\b|not\b)\s*(?:{_KEEP_FILE_GROUP})",
-    re.I,
-)
-
-
-def absent_clauses(query):
-    """Pair each unquoted clause with a following standalone withdrawal."""
-    parts = [
-        part.strip()
-        for part in list(_split_clauses(unicodedata.normalize("NFKC", query)))[
-            ::2
-        ]
-        if part.strip()
-    ]
-    return tuple(
-        (part, bool(_CLAUSE_WITHDRAWAL.fullmatch(following)))
-        for part, following in zip(parts, [*parts[1:], ""])
-    )
-
-
-def absent_group_commands(clause):
-    """Read the existing keep and clear cues without last-clause precedence."""
-    clause = _QUOTED.sub("「」", clause)
-    commands = {
-        (field, operation)
-        for field, groups, operation in _clause_group_commands(clause)
-        if operation == "clear" or groups == _FILE_GROUPS
-    }
-    commands.update(
-        (field, "clear")
-        for field, pattern in _ANY_FILE.items()
-        if pattern.fullmatch(clause)
-    )
-    if match := _NEGATED_RETENTION.search(clause):
-        scope = clause[match.end() :]
-        for field, pattern in (
-            ("time", rf"{_TIME_SCOPE}|\byears?\b"),
-            ("formats", _FORMAT_SCOPE),
-            ("extensions", _EXTENSION_WORD),
-        ):
-            if re.search(pattern, scope, re.I):
-                commands.add((field, "clear"))
-    return commands
-
-
-def absent_format_labels(query):
-    """Name unquoted format operands, including unsupported formats."""
-    return sorted(stated_formats(query) | set(omitted_file_formats(query)))
-
-
-def absent_format_edit(clauses, conflict):
-    """Read format polarity from whole clauses in a model-absent turn."""
-    includes, excludes, omitted, closed = [], set(), set(), []
-    for clause, withdrawn in clauses:
-        values = stated_formats(clause)
-        if replacement := _required_format_replacement(clause):
-            includes.append(replacement)
-        elif _ABSENT_FORMAT_INCLUDE.fullmatch(clause):
-            includes.append({"mode": "any", "values": sorted(values)})
-        elif _ABSENT_FORMAT_EXCLUDE.fullmatch(clause):
-            excludes.update(values)
-        else:
-            omitted.update(absent_format_labels(clause))
-            continue
-        closed.append(clause)
-        conflict |= withdrawn
-    return _absent_format_groups(includes, excludes, omitted, closed, conflict)
-
-
-def _absent_format_groups(includes, excludes, omitted, closed, conflict):
-    include = includes[0] if includes else "keep"
-    positives = {value for group in includes for value in group["values"]}
-    if (
-        conflict
-        or any(group != include for group in includes)
-        or len(positives) > MAX_FORMAT_VALUES
-        or len(excludes) > MAX_FORMAT_VALUES
-        or positives & excludes
-        or omitted & (positives | excludes)
-    ):
-        return "keep", sorted(omitted | positives | excludes), closed
-    edit = FormatEdit(include=include, exclude=sorted(excludes) or "keep")
-    return canonical_format_edit(edit), sorted(omitted), closed
-
-
 def stated_format_edit(query, *, include_standard=False):
     text = _file_format_text(query)
     parts = list(_split_clauses(text))
@@ -1787,6 +1692,8 @@ DatasetId = Annotated[
 
 class TurnRequest(StrictModel):
     query: str = Field(min_length=1, max_length=512)
+    # The BFF supplies the literal reply when it resolves a displayed choice.
+    submitted_query: str | None = Field(default=None, exclude=True)
     map_area: MapArea | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -1820,7 +1727,7 @@ class TurnRequest(StrictModel):
             raise ValueError("scope override requires an initial search")
         return self
 
-    @field_validator("query", "pending", "record_question")
+    @field_validator("query", "submitted_query", "pending", "record_question")
     @classmethod
     def query_text(cls, value):
         return checked_query(value) if value is not None else None
@@ -2659,10 +2566,8 @@ class VersionResource(StrictModel):
 
 class TurnResponse(StrictModel):
     _stage_trace: dict | None = PrivateAttr(default=None)
-    _model_absent: bool = PrivateAttr(default=False)
-    # degraded: the line could not take the turn, so a plain search of the
-    # latest text ran instead, with no conditions, reranking or overview,
-    # and the state is unchanged.
+    # degraded: the planner was absent, so the latest text ran through CPU
+    # search alone. New replies commit the literal topic with retrieval_text.
     status: Literal[
         "ok", "rejected", "clarification_required", "unavailable", "degraded"
     ]
@@ -3200,10 +3105,11 @@ def _plan_branch(base, action, reasons, relative_only):
 
 MESSAGES = {
     "degraded": (
-        "目前搜尋人數較多，本輪改用一般搜尋，未套用條件或產生 AI 摘要。"
+        "目前搜尋人數較多，本輪以原文搜尋。"
+        "這則訊息中的條件未套用，也未產生 AI 摘要。"
     ),
     "plan_unavailable": (
-        "本輪以原文搜尋，未套用條件或產生 AI 摘要。可以換個說法再試。"
+        "本輪以原文搜尋。這則訊息中的條件未套用，也未產生 AI 摘要。"
     ),
     "lunar_time_unapplied": (
         "未套用農曆日期篩選。若要限定期間，請輸入國曆日期或起訖範圍。"

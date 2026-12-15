@@ -672,7 +672,7 @@ test("unscored results are visible without weaker labels", async ({ page }) => {
   ]);
 });
 
-test("a plain search under load keeps the conditions but groups nothing", async ({
+test("a plain search under load displays the notice and groups nothing", async ({
   page,
 }) => {
   const kept = {
@@ -698,8 +698,8 @@ test("a plain search under load keeps the conditions but groups nothing", async 
       reply: {
         status: "degraded",
         message:
-          "目前使用人數多，先顯示一般搜尋結果；條件與 AI 摘要暫不套用，原搜尋條件維持不變。",
-        state: kept,
+          "這則訊息中的條件未套用。上一輪的年份或時間範圍、檔案格式沒有沿用。請使用條件列。",
+        state: { topic: "busy", time: null, formats: null },
       },
       applied_conditions: null,
       filter_scope: "none",
@@ -716,13 +716,8 @@ test("a plain search under load keeps the conditions but groups nothing", async 
   await expect(latest(page).locator(".more-results")).toHaveCount(1);
 
   await ask(page, "busy");
-  await expect(notice(page)).toHaveCount(1);
-  await expect(notice(page).locator(".condition-caption")).toContainText(
-    "一般搜尋，未套用條件",
-  );
-  await notice(page).locator("summary").click();
-  await expect(notice(page)).toContainText(
-    "下次搜尋沿用：河川水質 · 2022 年 · CSV",
+  await expect(latest(page).locator(".turn-notice")).toHaveText(
+    "這則訊息中的條件未套用。上一輪的年份或時間範圍、檔案格式沒有沿用。請使用條件列。",
   );
   await expect(latest(page).locator(".applied-item")).toHaveCount(0);
   await expect(latest(page).locator(".more-results")).toHaveCount(0);

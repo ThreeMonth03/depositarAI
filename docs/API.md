@@ -44,7 +44,7 @@ API 不提供公開 Swagger UI；request／response 型別以
 API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切換；回退也須選回
 對應的 API 與 BFF。不要只更新其中一端，再把回應驗證失敗當成暫時網路問題。
 
-`/v1/version` 的整數 `conversation_contract_version` 目前為 `17`，表示使用目前的
+`/v1/version` 的整數 `conversation_contract_version` 目前為 `18`，表示使用目前的
 `TurnRequest`／`TurnResponse`（第 11 版加入 `degraded` 狀態，第 12 版在卡片的
 `temporal_coverage` 加入 `source`）：格式、發布者、資料類型和語言使用下述的 `{mode, include, exclude}` 群組，
 資料集卡片必須包含 `temporal_coverage`、`resource_context` 與 `condition_parts`，
@@ -52,7 +52,8 @@ API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切�
 網站優先顯示這些標籤，將 `zho` 與 `eng` 分別顯示為中文與英文，其餘沿用原標籤，
 並以 `、` 串接多個值。只有推測值時，卡片使用 `inferred_language`（`zho` 或 `eng`），
 網站加上「推測：」。語言未知時兩個欄位都省略。
-契約 16 的 BFF 會拒絕新增的 `language` 欄位，更新與回退時須配對 API 和 BFF。
+契約 18 的 BFF 解析對話選項後，可用 `submitted_query` 保留使用者的原始回覆。
+降級搜尋使用這段原文，成功後以空白條件提交新的搜尋狀態。
 `/v1/turn` 的回應大小上限以 1 MiB 為基準，額外計入卡片 `language` 欄位的 UTF-8 JSON 位元組。
 搜尋結果必須包含 `relevant_count`（見下方「結果相關性」），並提供
 `POST /v1/overview`（見下方「AI 摘要」，`/v1/version` 的 `dataset_overview` 為 `true`）。
@@ -338,13 +339,13 @@ BFF 將選項綁定於該 session 和輪次，瀏覽器使用標頭中的選項 
 | `clarification_required` | 顯示問題，保存待澄清輸入；不要自行猜測條件。 |
 | `rejected` | 顯示拒絕原因，沿用回傳的既有條件。 |
 | `unavailable` | 暫時無法完成，HTTP 503；不要提交這一輪狀態。 |
-| `degraded` | 隊伍收不下這輪（`reason` 為 `none`），或規劃模型兩次都沒有產生可讀的條件（`reason` 為 `plan_unavailable`），改以本輪原文做一般搜尋；若本輪只是對待澄清起訖順序說「是」，或只表示不限時間（與上述固定說法相同），則改搜待澄清的原句（確認起訖時已排好順序）。只有文字與向量檢索，沒有條件、reranker、AI 摘要或 `plan`，`applied_conditions` 與 `relevant_count` 為 `null`。回傳的 `state` 與請求相同；顯示結果並提示使用者條件暫不套用。這輪已執行，不是 busy。 |
+| `degraded` | 隊伍收不下這輪（`reason` 為 `none`），或沒有可用的規劃提案（`plan_unavailable`），改以本輪原文執行一般搜尋。只有文字與向量檢索，`applied_conditions`、`relevant_count` 與 `plan` 為 `null`。回傳的 `state` 以原文為新主題，清除先前條件。網站直接顯示 `message`，列出未沿用的欄位，並引導使用者操作條件列。 |
 
 規劃模型的輸出不完整或不符格式時，API 在同一輪內再問一次，並以固定說明告訴模型
 第一次的錯誤類型；第二次的輸出照同樣規則驗證，不把無效輸出修補成條件。重試只在
 120 秒期限扣掉一般搜尋所需的時間後仍夠用時進行，逾時也算失敗。仍失敗時，可回上表的
-`degraded`（`plan_unavailable`），`message` 說明條件沒有套用。需要保留明寫日期時
-回澄清。一般搜尋的名額已滿則回 503 `unavailable`。模型服務本身無法連線仍回 503。
+`degraded`（`plan_unavailable`）。模型服務忙碌、無法連線或呼叫逾時時也使用一般搜尋。
+若已獲對話名額但一般搜尋的名額已滿，回 503 `unavailable`。
 
 `search` 包含資料集卡片、解析／套用條件、實際參考時間、排序及降級資訊。
 需要澄清時，使用對話層的 `status`、`message` 與 `reason`；不另在檢索結果保存
@@ -489,7 +490,7 @@ PDF 的 `columns` 為空，`excerpt` 是同一份正規化索引文字的前 320
 |---|---|
 | 400／408／411／413／415／422 | 修正格式、長度、欄位或時區；不要原樣重送。 |
 | 401 | 檢查後端 key，不把 key 或驗證細節交給瀏覽器。 |
-| 429 | 隊伍收不下這輪，同時一般搜尋的名額也已滿，或同一網段（沒有網段時同一 client）已有一般搜尋在跑；這輪一定沒有開始，可依 `Retry-After` 秒數再送，並限制重試次數。一般搜尋仍有容量時，可回 200 `degraded` 或澄清。開始後才失去容量時回 503 `unavailable`。 |
+| 429 | 隊伍收不下這輪，同時一般搜尋的名額也已滿，或同一網段（沒有網段時同一 client）已有一般搜尋在跑；這輪一定沒有開始，可依 `Retry-After` 秒數再送，並限制重試次數。一般搜尋仍有容量時，成功回 200 `degraded`。開始後才失去容量時回 503 `unavailable`。 |
 | 503 | 依賴或本輪工作不可用；保留原本狀態，稍後再試。 |
 | 500、連線中斷或無法解析回應 | 記錄 request ID；完成狀態不確定時，由上層開始新搜尋。 |
 

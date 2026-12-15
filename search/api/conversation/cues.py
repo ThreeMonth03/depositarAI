@@ -19,11 +19,7 @@ from search.api.conversation.calendar import (
     without_titles,
 )
 from search.api.conversation.contract import (
-    _ADD_EXCLUSION,
-    _CLEAR_FILE_GROUP,
-    _KEEP_FILE_GROUP,
     NUMBER_WORD,
-    absent_clauses,
     format_replacement,
     stated_formats,
 )
@@ -195,10 +191,9 @@ _CODE_REQUEST = re.compile(
     r"(?:[a-z]+\s+){0,2}(?:code|script|program)\b",
     re.IGNORECASE,
 )
-_RESTART_SEARCH = r"(?:再|重新)\s*(?:[尋寻查]找|找(?!出)|查[詢询])"
 _EXPLICIT_FOLLOWUP_SEARCH = re.compile(
-    _RESTART_SEARCH
-    + r"|找\s*(?:[類类]似|相似|其他|別的|别的)|搜[尋寻索]|改[找查]|[換换]找"
+    r"(?:再|重新)\s*(?:[尋寻查]找|找(?!出)|查[詢询])"
+    r"|找\s*(?:[類类]似|相似|其他|別的|别的)|搜[尋寻索]|改[找查]|[換换]找"
     r"|\b(?:search\s+for|look\s+for|find\s+(?:similar|other))\b",
     re.IGNORECASE,
 )
@@ -425,29 +420,12 @@ _VERSION_SERIES = re.compile(
     r"(?![.a-z0-9])",
     re.I,
 )
-_VERSION_NEGATIVE = (
-    r"不要|排除|不含|\b(?:not|without|excluding|exclude|except(?:\s+for)?)\s+"
-)
-_VERSION_KIND = r"\b(?:versions?|builds?|releases?)\b|版(?:本)?"
-_VERSION_OPERAND = rf"(?:the\s+)?(?:versions?\s+)?v?({_VERSION_NUMBER})"
 _VERSION_EXCLUSION = re.compile(
     r"(?:^|[,;。]\s*|[.!?]\s+|\bbut\s+)(?:不要|排除|不含|not\s+|"
     r"without\s+|excluding\s+|exclude\s+|except\s+(?:for\s+)?)"
-    rf"{_VERSION_OPERAND}(?=\s*(?:$|[,;.!?。]|的|{_VERSION_KIND}))",
+    rf"(?:the\s+)?(?:versions?\s+)?v?({_VERSION_NUMBER})"
+    r"(?=\s*(?:$|[,;.!?。]|的|版|\b(?:versions?|builds?|releases?)\b))",
     re.I,
-)
-_ABSENT_VERSION_CLAUSE = re.compile(
-    rf"(?:{_VERSION_NEGATIVE})\s*{_VERSION_OPERAND}\s*(?:{_VERSION_KIND})?",
-    re.I,
-)
-_VERSION_DIRECTIVE = re.compile(
-    rf"{_VERSION_NEGATIVE}|{_ADD_EXCLUSION}|{_CLEAR_FILE_GROUP}|"
-    rf"{_KEEP_FILE_GROUP}|\binclude\b|包含",
-    re.I,
-)
-_VERSION_MENTION = re.compile(rf"{_VERSION_NUMBER}|{_VERSION_KIND}", re.I)
-_VERSION_OPERAND_ONLY = re.compile(
-    rf"{_VERSION_OPERAND}\s*(?:{_VERSION_KIND})?", re.I
 )
 _RECENCY_SEARCH_START = re.compile(
     rf"^(?:(?:[請请]|[幫帮]我|(?:我)?想(?:要)?|要)\s*)*"
@@ -532,9 +510,6 @@ _CLUE_FILLER = re.compile(
 )
 _TOPIC_SWITCH = re.compile(
     r"^(?:不要[這这][個个]了\s*[,、。]\s*)?(?:改找|[換换]找|改查)\s*"
-)
-_ABSENT_EN_TOPIC_SWITCH = re.compile(
-    r"^(?:please\s+)?(?:switch\s+to\s+|instead\s*[:,]\s*)", re.I
 )
 _SWITCH_CLAUSE_BREAK = re.compile(r"[,、;。!?]|\.(?![a-zA-Z0-9])")
 _RETAIN_CONDITIONS = re.compile(
@@ -799,44 +774,8 @@ def version_exclusion(text):
     series = list(_VERSION_SERIES.finditer(text, 0, exclusions[0].start()))
     if len(series) != 1:
         return None
-    return _version_filter(
-        series[0][1], [match[1].casefold() for match in exclusions]
-    )
-
-
-def absent_version_exclusion(query):
-    """Return the exact CPU exclusion and its labels, or an omission."""
-    text = _without_quoted_text(_normalized(query))
-    versions, prefix = [], ""
-    for clause, withdrawn in absent_clauses(text):
-        if versions and _VERSION_OPERAND_ONLY.fullmatch(clause):
-            return None, ()
-        if not (
-            _VERSION_DIRECTIVE.search(clause)
-            and _VERSION_MENTION.search(clause)
-        ):
-            continue
-        match = _ABSENT_VERSION_CLAUSE.fullmatch(clause)
-        if withdrawn or not match:
-            return None, ()
-        if not versions:
-            prefix = text.partition(clause)[0]
-        versions.append(match[1].casefold())
-    if not versions:
-        return None, None
-    series = list(_VERSION_SERIES.finditer(prefix))
-    if len(series) != 1:
-        return None, ()
-    family = series[0][1]
-    versions = tuple(dict.fromkeys(versions))
-    return _version_filter(family, versions), tuple(
-        f"{family} {version}" for version in versions
-    )
-
-
-def _version_filter(family, versions):
-    family = family.casefold()
-    numbers = [version.split(".") for version in versions]
+    family = series[0][1].casefold()
+    versions = [match[1].casefold().split(".") for match in exclusions]
 
     def excludes(title):
         match = _VERSION_SERIES.match(_normalized(title))
@@ -847,7 +786,7 @@ def _version_filter(family, versions):
             number[: len(version) - 1] == version[:-1]
             if version[-1] in {"x", "*"}
             else number == version
-            for version in numbers
+            for version in versions
         )
 
     return excludes
@@ -933,10 +872,6 @@ def requests_file_rows(text):
 def clears_time(query):
     """Recognize a whole request to remove the committed time filter."""
     return bool(_CLEAR_TIME.fullmatch(query.rstrip(" .!?。")))
-
-
-def restarts_search(clause):
-    return bool(re.fullmatch(_RESTART_SEARCH, clause))
 
 
 def _time_cancellation(text):
@@ -1247,26 +1182,10 @@ def topic_switch_target(query, topic):
     match = _TOPIC_SWITCH.match(query)
     if not match:
         return None
-    return _switch_subject(query[match.end() :], topic, allow_retention=False)
-
-
-def absent_topic_switch_target(query, topic):
-    """Read a replacement subject for a turn without a usable proposal."""
-    query = _normalized(query)
-    match = _TOPIC_SWITCH.match(query) or _ABSENT_EN_TOPIC_SWITCH.match(query)
-    if match:
-        return _switch_subject(
-            query[match.end() :], topic, allow_retention=True
-        )
-    return None
-
-
-def _switch_subject(target, topic, *, allow_retention):
+    target = query[match.end() :]
     unquoted = _without_quoted_text(target)
     if clause_break := _SWITCH_CLAUSE_BREAK.search(unquoted):
-        if not allow_retention and _RETAIN_CONDITIONS.search(
-            unquoted, clause_break.end()
-        ):
+        if _RETAIN_CONDITIONS.search(unquoted, clause_break.end()):
             return None
         target = target[: clause_break.start()]
     rest = target.replace(topic, "", 1) if topic else target

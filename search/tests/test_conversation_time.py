@@ -270,7 +270,7 @@ class RelativeConversationTests(unittest.TestCase):
             "relative_time": {**spec(text).model_dump(), **changes},
         }
 
-    def test_unsupported_fiscal_period_clarifies_even_if_planner_would_fail(
+    def test_unsupported_fiscal_period_searches_plainly_if_planner_fails(
         self,
     ):
         self.backend.plan = {"error": "planner_incomplete"}
@@ -284,12 +284,15 @@ class RelativeConversationTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.backend.calls.clear()
                 result = self.turn(query, state=previous)
-                self.assertIn(result.status, {"ok", "degraded"})
-                self.assertEqual(result.state, previous)
+                self.assertEqual("degraded", result.status)
+                self.assertEqual(SearchState(topic=query), result.state)
                 self.assertIsNotNone(result.search)
-                self.assertIn(
-                    "retrieve", [op for op, _, _ in self.backend.calls]
-                )
+                (payload,) = [
+                    payload
+                    for op, payload, _ in self.backend.calls
+                    if op == "retrieve"
+                ]
+                self.assertEqual({}, payload["conditions"])
 
     def test_current_quarter_with_a_year_inside_a_title_reaches_retrieval(
         self,

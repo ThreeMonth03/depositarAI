@@ -218,7 +218,7 @@ class ConversationBoundaryTests(unittest.TestCase):
             ("degraded", "plan_unavailable"),
             (result["status"], result["reason"]),
         )
-        self.assertEqual(result["state"]["topic"], "河川")
+        self.assertEqual(result["state"]["topic"], "找氣候資料")
         self.assertIsNone(result["plan"])
         self.assertIsNone(result["search"]["applied_conditions"])
         self.assertNotIn("PRIVATE", response.text)

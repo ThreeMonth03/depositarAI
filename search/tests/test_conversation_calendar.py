@@ -36,7 +36,6 @@ from search.api.conversation.contract import (
 )
 from search.api.conversation.engine import (
     ConversationEngine,
-    plain_text,
 )
 from search.api.conversation.extract import added_period, literal_refinement
 from search.api.retrieval.schemas import FormatCondition
@@ -1368,7 +1367,12 @@ class CalendarEngineTests(unittest.TestCase):
                 self.backend.fail = operation
                 failed = self.turn(query, state=state)
                 self.assertEqual(status, failed.status)
-                self.assertEqual(state, failed.state)
+                self.assertEqual(
+                    SearchState(topic=query)
+                    if status == "degraded"
+                    else state,
+                    failed.state,
+                )
                 self.assertIn(
                     operation, [op for op, _, _ in self.backend.calls]
                 )
@@ -1397,7 +1401,7 @@ class CalendarEngineTests(unittest.TestCase):
             self.assertIsNone(result.state.unapplied_time)
             self.assertNotIn(MESSAGES["lunar_time_unapplied"], result.notices)
 
-    def test_legacy_calendar_reason_uses_plain_search_and_preserves_state(
+    def test_legacy_calendar_reason_searches_plainly_and_drops_conditions(
         self,
     ):
         self.backend.plan = {
@@ -1416,7 +1420,9 @@ class CalendarEngineTests(unittest.TestCase):
         self.assertEqual(result.reason, "plan_unavailable")
         self.assertIsNone(result.plan)
         self.assertIsNone(result.search.applied_conditions)
-        self.assertEqual(result.state, state)
+        self.assertEqual(
+            result.state, SearchState(topic="用傳統陰陽合曆限定日期範圍")
+        )
         self.assertEqual(
             [call[0] for call in self.backend.calls],
             ["scope", "conversation_plan", "conversation_plan", "retrieve"],
@@ -1839,9 +1845,3 @@ class AddedTimeTests(unittest.TestCase):
         result = self.turn("再加上 2020 年", state=SearchState(topic="河川"))
         self.assertEqual("ok", result.status)
         self.assertEqual("2020", result.state.time.start)
-
-    def test_a_plain_search_for_a_yes_reads_the_current_subject(self):
-        request = TurnRequest(
-            query="是", state=self.STATE, pending="再加上 2020 年"
-        )
-        self.assertEqual("河川", plain_text(request))

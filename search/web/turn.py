@@ -30,7 +30,9 @@ def _commit(session, result, query):
         _commit_catalog_turn(session, result, query)
         return
     session.record_question = None
-    if result.status == "ok":
+    if result.status == "ok" or (
+        result.status == "degraded" and result.retrieval_text is not None
+    ):
         plan = result.plan
         if (
             plan is None
@@ -41,7 +43,7 @@ def _commit(session, result, query):
         session.state, session.pending = result.state, None
         session.pending_choice = None
         session.retrieval_text = result.retrieval_text
-        if (
+        if result.status == "ok" and (
             result.followup_notice
             or unresolved_reference(query) == "option_reference"
         ):
@@ -146,6 +148,8 @@ def _choice_reply(session, data):
     data["query"], data["pending"] = displayed_choice_answer(
         query, session.pending, session.pending_choice.options, session.state
     )
+    if data["query"] != query:
+        data["submitted_query"] = query
 
 
 def _upstream_problem(error, problem):

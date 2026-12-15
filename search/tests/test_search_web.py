@@ -1598,8 +1598,10 @@ class WebHTTPTests(unittest.TestCase):
             "language": include("英文"),
         }
         invalid = self.reference_turn(query, 2, status="degraded")
-        self.assertEqual(applied, invalid.state)
-        self.assertEqual(applied, self.store.get(self.token).state)
+        plain = SearchState(topic=query.replace("，", ","))
+        self.assertEqual(plain, invalid.state)
+        self.assertEqual(plain, self.store.get(self.token).state)
+        self.assertIn("年份或時間範圍、檔案格式、發布者", invalid.message)
         (retrieval,) = [
             payload for op, payload, _ in backend.calls if op == "retrieve"
         ]
@@ -1608,16 +1610,12 @@ class WebHTTPTests(unittest.TestCase):
         backend.plan = refine
         backend.calls.clear()
         reply = self.reference_turn(query, 3)
-        self.assertEqual(applied, reply.state)
-        self.assertEqual(applied, self.store.get(self.token).state)
+        self.assertEqual(plain, reply.state)
+        self.assertEqual(plain, self.store.get(self.token).state)
         (retrieval,) = [
             payload for op, payload, _ in backend.calls if op == "retrieve"
         ]
-        self.assertEqual(
-            applied.publisher.model_dump(),
-            retrieval["conditions"]["publisher"],
-        )
-        self.assertNotIn("language", retrieval["conditions"])
+        self.assertEqual({}, retrieval["conditions"])
 
     def reference_turn(self, query, version, status="ok"):
         response = self.client.post(
