@@ -363,12 +363,47 @@ class AssetsTests(unittest.TestCase):
                 dns_service_ip="203.0.113.53",
                 internal_cidrs=["203.0.113.0/25"],
             )
+        gateway = data["gatewaySettings"]["active.conf"]
+        self.assertIn("listen 127.0.0.1:8080;", gateway)
+        self.assertIn("include /etc/nginx/website-private.conf;", gateway)
         edge = data["entrySettings"]
         self.assertIn("'depositarai.test:30443'", edge["antibot-nginx.conf"])
         self.assertIn(
             "127.0.0.1:9443 $http_authorization;", edge["antibot-nginx.conf"]
         )
         self.assertIn("depositarai.test:30443", edge["apisix.yaml"])
+        start = data["sessionsSettings"]["start.sh"]
+        self.assertTrue(
+            start.endswith(session_store.START.split("umask 077\n")[1])
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "data"
+            store.mkdir()
+            check = start.split("increment=", 1)[0].replace(
+                "/data", str(store)
+            )
+            command = ["/bin/sh", "-ec", check]
+            self.assertEqual(
+                0, subprocess.run(command, check=False).returncode
+            )
+            aof = store / session_store.AOF_DIR
+            manifest = aof / session_store.AOF_MANIFEST
+            self.assertEqual(
+                f"file {session_store.AOF_INITIAL_LOG} seq 1 type i\n",
+                manifest.read_text(),
+            )
+            increment = aof / session_store.AOF_INITIAL_LOG
+            self.assertEqual(b"", increment.read_bytes())
+            increment.write_bytes(b"retained")
+            self.assertEqual(
+                0, subprocess.run(command, check=False).returncode
+            )
+            self.assertEqual(b"retained", increment.read_bytes())
+            manifest.unlink()
+            self.assertNotEqual(
+                0, subprocess.run(command, check=False).returncode
+            )
+            self.assertFalse(manifest.exists())
 
     def test_native_assets_require_private_route_inputs(self):
         config = private_plans(self)
@@ -818,6 +853,39 @@ class HelmTests(unittest.TestCase):
 
 
 class CPUShadowTests(unittest.TestCase):
+    def test_cpu_rehearsal_uses_the_prepared_public_refs(self):
+        images = {
+            name: f"example.test/{name}@sha256:{i:064x}"
+            for i, name in enumerate(
+                (
+                    "public-edge",
+                    "public-entry",
+                    "antibot",
+                    "session-redis",
+                    "quota-redis",
+                ),
+                1,
+            )
+        }
+        refs = [
+            item
+            for name, ref in images.items()
+            for item in ("--set-string", f"images.{name}={ref}")
+        ]
+        shadow = helm("-f", str(CPU_VALUES), *refs)
+        self.assertEqual(0, shadow.returncode, shadow.stderr)
+        containers = {
+            c["name"]: c["image"]
+            for obj in yaml.safe_load_all(shadow.stdout)
+            if obj["kind"] in {"Deployment", "StatefulSet"}
+            for c in obj["spec"]["template"]["spec"]["containers"]
+        }
+        self.assertEqual(images, {name: containers[name] for name in images})
+        ordinary = helm(*refs)
+        self.assertEqual(0, ordinary.returncode, ordinary.stderr)
+        for image in images.values():
+            self.assertNotIn(image, ordinary.stdout)
+
     def test_cpu_rehearsal_renders_without_an_embedding_manifest(self):
         values = yaml.safe_load(FIXTURE.read_text())
         del values["identity"]["embeddingManifest"]
@@ -877,11 +945,12 @@ class CPUShadowTests(unittest.TestCase):
                 "public-entry",
                 "antibot",
                 "opensearch-search",
+                "fixture-search",
             },
             containers.keys(),
         )
         self.assertEqual(
-            1850,
+            1950,
             sum(
                 cpu_millicores(c["resources"]["limits"]["cpu"])
                 for c in containers.values()
@@ -897,6 +966,16 @@ class CPUShadowTests(unittest.TestCase):
         self.assertNotIn("model-cache", result.stdout)
         self.assertNotIn(
             "app.kubernetes.io/component: conversation-api", result.stdout
+        )
+        by_name = {item["metadata"]["name"]: item for item in objects}
+        self.assertEqual(
+            "opensearch-search",
+            by_name["conversation-api"]["spec"]["selector"][
+                "app.kubernetes.io/component"
+            ],
+        )
+        self.assertEqual(
+            containers["web"]["image"], containers["fixture-search"]["image"]
         )
         self.assertIn(
             {"name": "DEPOSITAR_APP_EVENTS", "value": "0"},
@@ -949,8 +1028,24 @@ class CPUShadowTests(unittest.TestCase):
         (statefulset,) = (
             item for item in objects if item["kind"] == "StatefulSet"
         )
-        (container,) = statefulset["spec"]["template"]["spec"]["containers"]
-        self.assertEqual("opensearch-search", container["name"])
+        pod = statefulset["spec"]["template"]["spec"]
+        self.assertEqual(
+            {"opensearch-search", "fixture-search"},
+            {container["name"] for container in pod["containers"]},
+        )
+        self.assertIn(
+            {
+                "name": "fixture-catalog",
+                "configMap": {"name": "shadow-fixture-catalog"},
+            },
+            pod["volumes"],
+        )
+        (claim,) = statefulset["spec"]["volumeClaimTemplates"]
+        self.assertEqual("", claim["spec"]["storageClassName"])
+        self.assertEqual(
+            {"whenDeleted": "Retain", "whenScaled": "Retain"},
+            statefulset["spec"]["persistentVolumeClaimRetentionPolicy"],
+        )
         for options in (
             (),
             ("-f", str(CPU_VALUES), "--set", "route.enabled=true"),

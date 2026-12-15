@@ -11,17 +11,18 @@
 {{- $storage := dict "opensearch-search" "index"
                       "session-redis" "sessions" "quota-redis" "quota" }}
 {{- if .Values.cpuOnly }}
+{{- $_ := merge $contracts (.Files.Get "fixture.yaml" | fromYaml) }}
 {{- range $name := list "conversation-api" "filtered-embedding" "scope-model" "answer-model" "reranker" }}
 {{- $_ := unset $groups $name }}
 {{- end }}
-{{- $_ := set $groups "opensearch-search" (list "opensearch-search") }}
+{{- $_ := set $groups "opensearch-search" (list "opensearch-search" "fixture-search") }}
 {{- end }}
 {{- if .Values.indexOnly }}
 {{- $groups = pick $groups "opensearch-search" }}
 {{- end }}
 {{- $cpuLimits := dict "web" "150m" "opensearch-search" "1"
   "web-nginx" "100m" "session-redis" "100m" "quota-redis" "100m"
-  "public-edge" "100m" "public-entry" "200m" "antibot" "100m" }}
+  "public-edge" "100m" "public-entry" "200m" "antibot" "100m" "fixture-search" "100m" }}
 {{- $cpuAuthority := "depositarai.test:30443" }}
 {{- range $group, $containers := $groups }}
 {{- $primary := get $contracts $group }}
@@ -43,7 +44,7 @@ spec:
     - metadata:
         name: data-{{ $claim }}
       spec:
-        storageClassName: {{ required "local storage class required" $.Values.storage.className }}
+        storageClassName: {{ $.Values.storage.className | quote }}
         accessModes: [ReadWriteOnce]
         resources:
           requests:
@@ -84,12 +85,14 @@ spec:
         {{- if $.Values.cpuOnly }}
         {{- $_ := set $contract "cpu" (required "CPU-only container limit required" (get $cpuLimits $name)) }}
         {{- if eq $name "opensearch-search" }}
+        {{- $_ := unset $contract.mounts "catalogDictionary" }}
         {{- $_ := set $contract.env "action.auto_create_index" "false" }}
         {{- else if eq $name "antibot" }}
         {{- /* The pinned Anubis uses slog; request records include raw headers. */}}
         {{- $_ := set $contract.env "SLOG_LEVEL" "ERROR+1" }}
         {{- $_ := set $contract.env "REDIRECT_DOMAINS" $cpuAuthority }}
         {{- else if eq $name "web" }}
+        {{- $contract = mergeOverwrite $contract (get $contracts "fixture-web") }}
         {{- $_ := set $contract.env "DEPOSITAR_APP_EVENTS" "0" }}
         {{- $_ := set $contract.env "WEB_NATIVE_PUBLIC_ORIGIN" (printf "https://%s" $cpuAuthority) }}
         {{- else if eq $name "public-edge" }}
@@ -108,6 +111,9 @@ spec:
       volumes:
         {{- range $name := $containers }}
         {{- $contract := get $contracts $name }}
+        {{- if and $.Values.cpuOnly (eq $name "web") }}
+        {{- $contract = mergeOverwrite (deepCopy $contract) (get $contracts "fixture-web") }}
+        {{- end }}
         - name: tmp-{{ $name }}
           emptyDir: {medium: Memory, sizeLimit: {{ $contract.tmp }}}
         {{- range $key, $scratch := $contract.scratch }}
@@ -128,6 +134,18 @@ spec:
     {{- include "shadow.selector" $group | nindent 4 }}
   ports:
     - {name: service, port: {{ $primary.port }}}
+{{- if and $.Values.cpuOnly (not $.Values.indexOnly) (eq $group "opensearch-search") }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: conversation-api
+spec:
+  selector:
+    {{- include "shadow.selector" $group | nindent 4 }}
+  ports:
+    - {name: fixture-search, port: 8000}
+{{- end }}
 {{- if $claim }}
 ---
 apiVersion: v1

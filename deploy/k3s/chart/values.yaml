@@ -23,6 +23,8 @@ inputs:
   catalogSettings: ""
   catalogDictionary: ""
   catalogTLS: ""
+  fixtureCatalog: ""
+  fixtureCredentials: ""
   queryBinding: ""
   queryCredentials: ""
   eligibility: ""

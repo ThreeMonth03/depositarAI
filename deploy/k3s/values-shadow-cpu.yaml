@@ -1,4 +1,13 @@
 # Isolated catalog retrieval and UI routing rehearsal.
 cpuOnly: true
+identity:
+  uid: 1000
+  gid: 1000
+inputs:
+  fixtureCatalog: shadow-fixture-catalog
+  fixtureCredentials: shadow-fixture-credentials
+storage:
+  className: ""
+  index: 2Gi
 route:
   enabled: false

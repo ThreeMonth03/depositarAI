@@ -1,0 +1,31 @@
+fixture-web:
+  # Projected Secrets are root-owned. The BFF requires owner-only files.
+  command: [/bin/sh, -ec]
+  args:
+    - |
+      for key in api_key session_redis_password public_edge_key; do
+        install -m 0400 "/run/shadow-secrets/$key" "/run/secrets/$key"
+      done
+      exec python -m uvicorn search.web.app:create_app --factory --host 0.0.0.0 --port 8000 --no-access-log --no-proxy-headers --limit-concurrency 32 --timeout-keep-alive 5
+  scratch:
+    web-secrets: [1Mi, /run/secrets]
+  mounts:
+    queryCredentials:
+      api_key: /run/shadow-secrets/api_key
+    sessionsCredentials:
+      session_redis_password: /run/shadow-secrets/session_redis_password
+    entryCredentials:
+      edge-key: /run/shadow-secrets/public_edge_key
+fixture-search:
+  memory: 128Mi
+  port: 8000
+  http: /healthz
+  tmp: 16Mi
+  command: [python, -B, -m, uvicorn, shadow:app, --factory, --app-dir, /fixture, --host, 0.0.0.0, --port, "8000", --no-access-log, --limit-concurrency, "8"]
+  mounts:
+    fixtureCatalog: /fixture
+    fixtureCredentials: /run/fixture
+    queryCredentials:
+      api_key: /run/fixture-api-key
+    catalogTLS:
+      root-ca.pem: /run/fixture-ca.pem

@@ -130,6 +130,59 @@ kubectl() { :; }
                 )
 
 
+class ShadowIndexRunbookTests(unittest.TestCase):
+    def test_client_start_requires_fixture_hit_and_confirmed_write_block(self):
+        phase2 = HANDBOOK.read_text().split('id="k3s-phase-2"', 1)[1]
+        steps = phase2.split("\n   index=depositar-shadow-fixture", 1)[
+            1
+        ].split("\n   kubectl", 1)[0]
+        stubs = r"""
+SHADOW_QUERY_CURL_CONFIG=query.conf
+SHADOW_ADMIN_CURL_CONFIG=admin.conf
+SHADOW_VALUES=fixture-values
+mode=$1
+mutate() { shift 3; "$@"; }
+helm() { printf '%s\n' upgraded; }
+curl() {
+  case ${!#} in
+    */_search)
+      [[ "$*" == *"$id"* ]] || return 1
+      hit=$id
+      [[ $mode != wrong-hit ]] || hit=wrong-id
+      printf '{"timed_out":false,"_shards":{"failed":0},
+        "hits":{"hits":[{"_index":"%s","_id":"%s"}]}}' "$index" "$hit"
+      ;;
+    */_settings*)
+      blocked=true
+      [[ $mode != no-block ]] || blocked=false
+      printf '{"%s":{"settings":{"index.blocks.write":"%s"}}}' \
+        "$index" "$blocked"
+      ;;
+    *) return 1 ;;
+  esac
+}
+"""
+        for mode in ("ok", "wrong-hit", "no-block"):
+            with self.subTest(mode=mode):
+                result = subprocess.run(
+                    [
+                        "bash",
+                        "-euo",
+                        "pipefail",
+                        "-c",
+                        stubs + "index=depositar-shadow-fixture" + steps,
+                        "test",
+                        mode,
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                    check=False,
+                )
+                self.assertEqual(mode == "ok", result.returncode == 0, result)
+                self.assertEqual(mode == "ok", "upgraded" in result.stdout)
+
+
 class CpuRunbookTests(unittest.TestCase):
     def setUp(self):
         phase2 = HANDBOOK.read_text().split(

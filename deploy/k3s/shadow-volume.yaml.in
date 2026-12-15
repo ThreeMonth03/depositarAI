@@ -1,0 +1,38 @@
+# Render once per claim using the CPU shadow storage inputs in the operations guide.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: $SHADOW_PV
+spec:
+  capacity:
+    storage: "$SHADOW_CAPACITY"
+  accessModes: [ReadWriteOnce]
+  volumeMode: Filesystem
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: depositarai-shadow
+    name: $SHADOW_CLAIM
+  local:
+    path: "$SHADOW_PATH"
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: ["$SHADOW_NODE_HOSTNAME"]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  namespace: depositarai-shadow
+  name: $SHADOW_CLAIM
+spec:
+  storageClassName: ""
+  volumeName: $SHADOW_PV
+  volumeMode: Filesystem
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: "$SHADOW_CAPACITY"

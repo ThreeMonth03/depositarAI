@@ -5,6 +5,12 @@
 {{- if not (kindIs "bool" .Values.cpuOnly) -}}
 {{- fail "cpuOnly must be a boolean" -}}
 {{- end -}}
+{{- if and (not .Values.cpuOnly) (empty .Values.storage.className) -}}
+{{- fail "local storage class required" -}}
+{{- end -}}
+{{- if and .Values.cpuOnly (ne .Values.storage.className "") -}}
+{{- fail "CPU shadow requires pre-bound claims with an empty storage class" -}}
+{{- end -}}
 {{- if not (kindIs "bool" .Values.route.enabled) -}}
 {{- fail "route.enabled must be a boolean" -}}
 {{- end -}}
@@ -62,7 +68,11 @@ timeoutSeconds: 5
 {{- $root := .root -}}
 {{- $name := .name -}}
 {{- $c := .contract -}}
-{{- $image := default (get $root.Values.images $name) $c.image -}}
+{{- $imageKey := ternary "web" $name (eq $name "fixture-search") -}}
+{{- $image := default (get $root.Values.images $imageKey) $c.image -}}
+{{- if and $root.Values.cpuOnly (hasKey $root.Values.images $imageKey) -}}
+{{- $image = get $root.Values.images $imageKey -}}
+{{- end -}}
 {{- if not (regexMatch "^[^[:space:]@]+@sha256:[a-f0-9]{64}$" (toString $image)) -}}
 {{- fail (printf "an immutable image reference is required for %s" $name) -}}
 {{- end }}
