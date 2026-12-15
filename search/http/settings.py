@@ -1,5 +1,10 @@
 """Configure the stateless JSON HTTP applications."""
 
+from threading import Lock
+
+from django.conf import Settings, settings
+from django.core.exceptions import ImproperlyConfigured
+
 DEPOSITAR_HTTP = True
 ROOT_URLCONF = "search.http.application"
 MIDDLEWARE = ["search.http.application.ApplicationMiddleware"]
@@ -36,3 +41,17 @@ LOGGING = {
         },
     },
 }
+
+_configuration_lock = Lock()
+
+
+def configure():
+    """Configure the shared framework once, without per-application globals."""
+    with _configuration_lock:
+        if settings.configured:
+            if not getattr(settings, "DEPOSITAR_HTTP", False):
+                raise ImproperlyConfigured(
+                    "Django settings belong to another application"
+                )
+            return
+        settings.configure(default_settings=Settings(__name__))
