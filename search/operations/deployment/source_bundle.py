@@ -151,7 +151,8 @@ API = (
     )
     | _paths(
         "search/api/shared/",
-        "__init__.py admission.py backend.py catalog.py config.py dates.py "
+        "__init__.py admission.py backend.py backend_contract.py catalog.py "
+        "config.py dates.py "
         "identifiers.py middleware.py model_slots.py model_transport.py "
         "peers.py readiness.py schemas.py stages.py stage_contract.py",
     )

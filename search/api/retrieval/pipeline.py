@@ -1,9 +1,9 @@
 """Shared lexical/vector retrieval with the pinned upstream RRF component."""
 
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import copy_context
-import logging
 from math import ceil
 from threading import BoundedSemaphore
 
@@ -13,13 +13,14 @@ from haystack.components.joiners import DocumentJoiner
 from ..shared.backend import (
     MAX_WORKER_THREADS,
     RETRIEVAL_TIMEOUT_S,
+    observe_stage,
+)
+from ..shared.backend_contract import (
     BackendBusy,
     BackendTimeout,
     CallDeadline,
     current_deadline,
-    observe_stage,
 )
-
 from ..shared.stages import current_trace, stage_status
 
 LOGGER = logging.getLogger(__name__)

@@ -1,20 +1,19 @@
 """Process-local admission and completion ownership for model exchanges."""
 
+import logging
+import time
 from collections import deque
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from heapq import heappop, heappush
-import logging
 from socket import SHUT_RDWR, SHUT_WR
 from threading import Condition
-import time
 
 from search.serialization import strict_json
 from search.transport.http import UrllibTransport
 
-from .backend import BackendBusy, BackendTimeout, current_deadline
-
+from .backend_contract import BackendBusy, BackendTimeout, current_deadline
 
 LOGGER = logging.getLogger(__name__)
 # The caller still returns on its original deadline. This extra bounded read

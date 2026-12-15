@@ -16,6 +16,11 @@ from search import request_policy as policy
 ROOT = Path(__file__).resolve().parents[4]
 REVIEWED_MAIN = "1897919d4d7f5e6e7ffc1438c79c1feb769efc3d"
 PRE_DEADLINE_POLICY = "04470970fae5b260cc9c3b0cdb14cf8ae3552268"
+CURRENT_SOURCES = (
+    *policy.SOURCE_FILES,
+    policy.MODEL_SLOT_SOURCE,
+    policy.BACKEND_CONTRACT_SOURCE,
+)
 
 
 class SharedRequestPolicyTests(unittest.TestCase):
@@ -27,7 +32,7 @@ class SharedRequestPolicyTests(unittest.TestCase):
         self.baseline = Path(temporary.name) / "baseline"
         self.candidate = Path(temporary.name) / "candidate"
         for root in (self.baseline, self.candidate):
-            for relative in (*policy.SOURCE_FILES, policy.MODEL_SLOT_SOURCE):
+            for relative in CURRENT_SOURCES:
                 destination = root / relative
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / relative, destination)
@@ -44,7 +49,7 @@ class SharedRequestPolicyTests(unittest.TestCase):
         path.write_text(source.replace(before, after, 1))
 
     def reset(self):
-        for relative in (*policy.SOURCE_FILES, policy.MODEL_SLOT_SOURCE):
+        for relative in CURRENT_SOURCES:
             shutil.copyfile(
                 self.baseline / relative, self.candidate / relative
             )
@@ -143,7 +148,7 @@ class SharedRequestPolicyTests(unittest.TestCase):
                 "with before_rerank_deadline(deadline + 1):",
             ),
             (
-                "search/api/shared/backend.py",
+                policy.BACKEND_CONTRACT_SOURCE,
                 "token = rerank_deadline.set(expires)",
                 "token = rerank_deadline.set(None)",
             ),
@@ -154,7 +159,14 @@ class SharedRequestPolicyTests(unittest.TestCase):
                 self.reject()
 
     def load_revision(self, root, revision):
-        for relative in policy.SOURCE_FILES:
+        (root / policy.BACKEND_CONTRACT_SOURCE).unlink()
+        slots = policy.MODEL_SLOT_SOURCE
+        files = policy.SOURCE_FILES
+        if subprocess.check_output(
+            ["git", "ls-tree", revision, slots], cwd=ROOT
+        ):
+            files = (*files, slots)
+        for relative in files:
             source = subprocess.check_output(
                 ["git", "show", f"{revision}:{relative}"], cwd=ROOT
             )
@@ -504,7 +516,7 @@ class SharedRequestPolicyTests(unittest.TestCase):
                 "True",
             ),
             (
-                "search/api/shared/backend.py",
+                policy.BACKEND_CONTRACT_SOURCE,
                 "class BackendBusy(BackendFailure):",
                 "class BackendBusy(BackendTimeout):",
             ),
@@ -522,7 +534,7 @@ class SharedRequestPolicyTests(unittest.TestCase):
             ("search/api/retrieval/engine.py", "asyncio = replacement"),
             ("search/api/retrieval/engine.py", "LOCK_WAIT_S = 0"),
             ("search/api/retrieval/engine.py", "MAX_CANDIDATES = 40"),
-            ("search/api/shared/backend.py", "BackendBusy = BackendFailure"),
+            (policy.BACKEND_CONTRACT_SOURCE, "BackendBusy = BackendFailure"),
             ("search/api/worker.py", "BackendBusy = ValueError"),
         ):
             with self.subTest(relative=relative, suffix=suffix):
@@ -564,14 +576,14 @@ class SharedRequestPolicyTests(unittest.TestCase):
                 "future, timeout=60",
             ),
             (
-                "search/api/shared/backend.py",
+                policy.BACKEND_CONTRACT_SOURCE,
                 "return self.expires - time.monotonic()",
                 "return self.expires - time.monotonic() + 10",
             ),
             (
-                "search/api/shared/backend.py",
-                "from search.api.worker import run",
-                "from search.api.other_worker import run",
+                "search/api/worker.py",
+                "return run(operation, payload, Settings.from_environment())",
+                "return run(operation, {}, Settings.from_environment())",
             ),
             (
                 "search/api/shared/backend.py",

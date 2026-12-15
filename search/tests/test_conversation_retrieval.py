@@ -2,15 +2,15 @@
 shape.
 """
 
-from collections import deque
-from copy import deepcopy
-from contextlib import nullcontext
-from pathlib import Path
 import tempfile
 import threading
-from types import SimpleNamespace
-import unittest
 import time
+import unittest
+from collections import deque
+from contextlib import nullcontext
+from copy import deepcopy
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from search import eligibility
@@ -25,22 +25,22 @@ from search.api.conversation.notices import stated_condition_notice
 from search.api.conversation.places import resolve_area, without_distance
 from search.api.retrieval import index
 from search.api.retrieval.engine import RetrievalEngine
+from search.api.retrieval.schemas import (
+    CALIBRATED_RELEVANCE_FLOOR,
+    RetrievalResponse,
+)
 from search.api.shared import catalog
 from search.api.shared.admission import SESSION_EXPIRY_HEADER, ScoreSession
 from search.api.shared.backend import (
     BackendFailure,
     BackendTimeout,
-    LocalBackend,
 )
 from search.api.shared.config import Settings
+from search.api.worker import APIBackend
 from search.catalog.bundle import dated_versions
 from search.planning.conditions import classify_parts
 from search.planning.contract import checked_query
 from search.planning.predicates import combine, project
-from search.api.retrieval.schemas import (
-    CALIBRATED_RELEVANCE_FLOOR,
-    RetrievalResponse,
-)
 from search.reranker import model
 from search.reranker.contract import (
     INFERENCE_BUDGET_S,
@@ -54,16 +54,16 @@ from search.reranker.contract import (
 )
 from search.reranker.server import Server
 from search.tests.fixtures import (
-    formats,
-    include,
-    ConversationFixture,
-    ConversationHTTPFixture,
-    condition_document,
-    report,
-    ranked_with_digests,
     CONDITIONS,
     IDS,
     PLAN,
+    ConversationFixture,
+    ConversationHTTPFixture,
+    condition_document,
+    formats,
+    include,
+    ranked_with_digests,
+    report,
 )
 
 
@@ -1804,7 +1804,7 @@ class ConversationTranslatedRecallTests(unittest.IsolatedAsyncioTestCase):
 class ConversationRetrievalTests(unittest.TestCase):
     def test_model_budget_http_failure_discards_earlier_group_scores(self):
         backend = TimedRankingBackend(stall=False)
-        local = LocalBackend()
+        local = APIBackend()
         fixture = ConversationHTTPFixture(self, backend)
         fixture_call = backend.call
         requests, expired = [], []

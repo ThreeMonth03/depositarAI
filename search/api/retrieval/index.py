@@ -1,35 +1,52 @@
 """Query one sealed OpenSearch catalog with shared lexical/vector filters."""
 
-from ..shared.catalog import catalog_display_metadata, sealed_bundle
-from ..shared.admission import PLAIN_SEARCH_SLOTS, SEARCH_SLOTS
-from ..shared.backend import current_deadline
-from ..shared.model_slots import send_model
-from ..shared.stages import current_trace
-from search.catalog.codec import _json_wire_copy
+import base64
+import hashlib
+import math
+import os
+import ssl
+import stat
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
+from functools import lru_cache
+from pathlib import Path
+
+from search import eligibility
+from search.api.shared.identifiers import MAX_PUBLIC_KEYS
 from search.catalog import embedding, spatial
+from search.catalog.codec import _json_wire_copy
 from search.catalog.errors import UnsafeQuery
 from search.catalog.index_name import (
     CATALOG_INDEX_PREFIX,
     scoped_query_user,
     valid_catalog_index,
 )
-from search.api.shared.identifiers import MAX_PUBLIC_KEYS
 from search.catalog.query import MAX_ALTERNATES, normalize_query
 from search.catalog.resources import validate_resource_context
+from search.planning import index_filters as filters
+from search.planning.conditions import (
+    ADDED_FORMATS,
+    classify,
+    is_area_preference,
+    is_map_area,
+    map_bounds,
+    supplemental_formats,
+    validate_conditions,
+)
+from search.planning.predicates import project
+from search.secrets import read_secret
+from search.serialization import strict_json
+from search.transport.http import UrllibTransport, _NoRedirect
 
-import base64
-from concurrent.futures import ThreadPoolExecutor
-from contextvars import copy_context
-from functools import lru_cache
-import hashlib
-import math
-import os
-from pathlib import Path
-import ssl
-import stat
-import urllib.request
-
+from ..shared.admission import PLAIN_SEARCH_SLOTS, SEARCH_SLOTS
+from ..shared.backend_contract import current_deadline
+from ..shared.catalog import catalog_display_metadata, sealed_bundle
+from ..shared.model_slots import send_model
+from ..shared.peers import service_address
+from ..shared.stages import current_trace
 from .metadata import card_coverage, card_presentation
+from .query import catalog_filter, retrieval_query
 from .results import (
     MAX_RETRIEVED,
     METADATA_FIELDS,
@@ -37,24 +54,6 @@ from .results import (
     SEARCHERS,
     ValidatedSearch,
 )
-from .query import catalog_filter, retrieval_query
-from search.transport.http import UrllibTransport, _NoRedirect
-
-from search import eligibility
-from search.planning import index_filters as filters
-from search.planning.conditions import (
-    ADDED_FORMATS,
-    classify,
-    supplemental_formats,
-    is_area_preference,
-    is_map_area,
-    map_bounds,
-    validate_conditions,
-)
-from search.planning.predicates import project
-from search.secrets import read_secret
-from search.serialization import strict_json
-from ..shared.peers import service_address
 
 _AREA_RESERVE = 10
 _AREA_RECALL_WAIT_S = 0.25
