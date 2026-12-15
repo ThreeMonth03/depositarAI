@@ -3,9 +3,13 @@
 from dataclasses import replace
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
+import shlex
+import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -30,6 +34,88 @@ FIXTURE = Path(__file__).with_name("values.yaml")
 CPU_VALUES = DEPLOY / "k3s/values-shadow-cpu.yaml"
 NAMESPACE = "depositarai-shadow"
 KUBERNETES_VERSION = "1.36.0"
+
+
+def rewrite_fixture(root, script):
+    data = root / "data"
+    data.mkdir()
+    aof_dir = data / "appendonlydir"
+    aof_dir.mkdir()
+    manifest = aof_dir / "appendonly.aof.manifest"
+    segment = aof_dir / "appendonly.aof.1.incr.aof"
+    manifest.write_text(f"file {segment.name} seq 1 type i\n")
+    segment.write_text("keep")
+    active = data / "temp-rewriteaof-bg-99999998.aof"
+    orphans = [
+        data / "temp-rewriteaof-99999999.aof",
+        data / f"temp-rewriteaof-bg-{os.getpid()}.aof",
+    ]
+    for path in (active, segment, *orphans):
+        path.touch()
+        os.utime(path, (1, 1))
+    proc = root / "proc"
+    reused = proc / str(os.getpid())
+    reused.mkdir(parents=True)
+    (reused / "status").write_text("Name:\tfixture\nPPid:\t1\n")
+    (proc / "99999998").mkdir()
+    migration_ttl = next(
+        (
+            line.split("=", 1)[1]
+            for line in script.splitlines()
+            if line.startswith("snapshot_ttl_ms=")
+        ),
+        "",
+    )
+    script = script[script.index("rm -f /tmp/aof-rewritten") :]
+    script = script[: script.index("exec redis-server")]
+    script = (
+        script.replace("/tmp/", f"{root}/")
+        .replace("/data ", f"{data} ")
+        .replace("/proc/", f"{proc}/")
+    )
+    stubs = r"""
+set -eu
+snapshot_ttl_ms=$1
+rewrite_calls=$2
+printf "Name:\tredis-server\nPPid:\t%s\n" "$$" > "$3"
+redis-cli() {
+    shift 3
+    printf '%s\n' "$*" >> "$rewrite_calls"
+    if [ "$1" = info ]; then
+        printf '%s\n' 'aof_rewrite_in_progress:0' 'aof_rewrite_scheduled:0' \
+            'aof_last_bgrewrite_status:ok'
+    fi
+}
+sleep() {
+    case "$1" in
+        5) :;;
+        3600)
+            printf '%s\n' "$1"
+            ticks=${ticks:-0}
+            ticks=$((ticks + 1))
+            if [ "$ticks" -eq 2 ]; then exit 0; fi;;
+        *) exit 1;;
+    esac
+}
+"""
+    calls = root / "calls"
+    calls.touch()
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            stubs + script + '\nwait "$!"\n',
+            "aof-test",
+            migration_ttl,
+            str(calls),
+            str(proc / "99999998/status"),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    return result, calls, root / "aof-rewritten", manifest, active, orphans
 
 
 def cpu_millicores(quantity):
@@ -174,6 +260,48 @@ def plan_services(config):
 
 
 class AssetsTests(unittest.TestCase):
+    def test_rendered_redis_assets_schedule_rewrite_with_aof_enabled(self):
+        with patch.object(
+            profile.tls, "certificate_serial", return_value="AA"
+        ):
+            assets = k3s_assets.render(
+                private_plans(self),
+                dns_service_ip="203.0.113.53",
+                internal_cidrs=["203.0.113.0/25"],
+            )
+        for settings, start in (
+            ("sessionsSettings", "start.sh"),
+            ("entrySettings", "redis-start.sh"),
+        ):
+            with (
+                self.subTest(settings=settings),
+                tempfile.TemporaryDirectory() as tmp,
+            ):
+                result, calls, marker, manifest, active, orphans = (
+                    rewrite_fixture(Path(tmp), assets[settings][start])
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                attempt = ["bgrewriteaof", "info persistence"]
+                if settings == "sessionsSettings":
+                    attempt.insert(
+                        0, "pexpire depositar:session:snapshots 600000 NX"
+                    )
+                self.assertEqual(calls.read_text().splitlines(), attempt * 2)
+                self.assertEqual(result.stdout.splitlines(), ["3600", "3600"])
+                self.assertTrue(marker.is_file())
+                segment = manifest.with_name("appendonly.aof.1.incr.aof")
+                self.assertEqual(
+                    manifest.read_text(), f"file {segment.name} seq 1 type i\n"
+                )
+                self.assertEqual(segment.read_text(), "keep")
+                self.assertTrue(active.is_file())
+                self.assertFalse(any(orphan.exists() for orphan in orphans))
+                self.assertIn("appendonly yes", assets[settings]["redis.conf"])
+                self.assertIn(
+                    "appendfsync always", assets[settings]["redis.conf"]
+                )
+                self.assertIn('save ""', assets[settings]["redis.conf"])
+
     def test_native_assets_keep_tls_and_quota_policy(self):
         config = private_plans(self)
         with patch.object(
@@ -504,6 +632,160 @@ class HelmTests(unittest.TestCase):
             )
             self.assertNotIn("edge", self.containers)
 
+    def test_rendered_compose_request_path_uses_journald(self):
+        services = plan_services(private_plans(self))
+        for relative in (
+            "compose/compose.search-web.yaml",
+            "edge-tls/native.compose.json",
+            "edge-tls/vm.compose.json",
+        ):
+            with self.subTest(compose=relative):
+                for service in yaml.safe_load((DEPLOY / relative).read_text())[
+                    "services"
+                ].values():
+                    self.assertEqual(service["logging"]["driver"], "journald")
+        for role in (
+            "web",
+            "conversation-api",
+            "web-nginx",
+            "public-entry",
+            "public-edge",
+            "opensearch-search",
+            "ollama-embedding",
+        ):
+            with self.subTest(role=role):
+                self.assertEqual(
+                    services[role]["logging"]["driver"], "journald"
+                )
+        self.assertEqual(services["antibot"]["logging"]["driver"], "none")
+
+    def test_idle_expiry_is_scheduled_independently_of_writers(self):
+        units = DEPLOY / "systemd"
+        for name, schedule in (
+            ("journal", "hourly"),
+            ("k3s", "daily"),
+            ("trace", "hourly"),
+        ):
+            with self.subTest(timer=name):
+                timer = (
+                    units / f"depositarai-{name}-expiry.timer"
+                ).read_text()
+                self.assertIn(f"OnCalendar={schedule}\n", timer)
+                self.assertIn("Persistent=true\n", timer)
+                self._enable_timer(name)
+        self.assertIn(
+            "--rotate --vacuum-time=6d",
+            (units / "depositarai-journal-expiry.service").read_text(),
+        )
+        self.assertIn(
+            "MaxRetentionSec=6day",
+            (units / "depositarai-journal.conf").read_text(),
+        )
+        self.assertIn(
+            "scripts/search_traces.py prune --root ",
+            (units / "depositarai-trace-expiry.service.example").read_text(),
+        )
+
+    def _enable_timer(self, name):
+        unit = f"depositarai-{name}-expiry.timer"
+        with tempfile.TemporaryDirectory() as tmp:
+            units = Path(tmp) / "etc/systemd/system"
+            units.mkdir(parents=True)
+            (units / "timers.target").touch()
+            shutil.copyfile(DEPLOY / "systemd" / unit, units / unit)
+            result = subprocess.run(
+                ["systemctl", "--root", tmp, "enable", unit],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(
+                (units / "timers.target.wants" / unit).is_symlink()
+            )
+
+    def test_archive_command_expires_only_aged_archives_in_managed_namespaces(
+        self,
+    ):
+        service = (
+            DEPLOY / "systemd/depositarai-k3s-expiry.service"
+        ).read_text()
+        (command,) = [
+            line.removeprefix("ExecStart=")
+            for line in service.splitlines()
+            if line.startswith("ExecStart=")
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = {}
+            for pod, remove in (
+                ("depositarai-shadow_api", True),
+                ("depositarai-metrics_prometheus", True),
+                ("kube-system_traefik-test", True),
+                ("default_foreign", False),
+            ):
+                container = Path(tmp) / pod / "app"
+                container.mkdir(parents=True)
+                for name, old in (
+                    ("0.log.20261212.gz", True),
+                    ("0.log", True),
+                    ("0.log.20261215", False),
+                ):
+                    path = container / name
+                    path.touch()
+                    if old:
+                        age = time.time() - 25 * 3600
+                        os.utime(path, (age, age))
+                    paths[path] = not (remove and name.endswith(".gz"))
+            result = subprocess.run(
+                [
+                    arg.replace("/var/log/pods", tmp)
+                    for arg in shlex.split(command)
+                ],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual({path: path.exists() for path in paths}, paths)
+
+    def test_raw_questions_require_node_expiry(self):
+        rejected = helm("--set", "rawQuestionEvents=true")
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn(
+            "requires verified node source log expiry", rejected.stderr
+        )
+        enabled = helm(
+            "--set", "rawQuestionEvents=true,sourceLogExpiryReady=true"
+        )
+        self.assertEqual(enabled.returncode, 0, enabled.stderr)
+        raw = {
+            container["name"]: container["env"]
+            for obj in yaml.safe_load_all(enabled.stdout)
+            if obj["kind"] == "Deployment"
+            for container in obj["spec"]["template"]["spec"]["containers"]
+            if container["name"] in {"web", "conversation-api"}
+        }
+        for name in ("web", "conversation-api"):
+            _, container = self.containers[name]
+            self.assertIn(
+                {"name": "DEPOSITAR_APP_EVENTS_RAW_TEXT", "value": "0"},
+                container["env"],
+            )
+            self.assertIn(
+                {"name": "DEPOSITAR_APP_EVENTS_RAW_TEXT", "value": "1"},
+                raw[name],
+            )
+
+    def test_redis_rollout_checks_recent_rewrite(self):
+        for role in ("session-redis", "quota-redis"):
+            _, container = self.containers[role]
+            self.assertIn(
+                "/tmp/aof-rewritten -maxdepth 0 -type f -mmin -120",
+                container["readinessProbe"]["exec"]["command"][-1],
+            )
+
     def test_stateful_claims_are_retained_and_peers_are_sidecars(self):
         for obj in self.objects:
             if obj["kind"] != "StatefulSet":
@@ -682,7 +964,7 @@ class CPUShadowTests(unittest.TestCase):
         (edge,) = (
             item
             for item in objects
-            if item["kind"] == "StatefulSet"
+            if item["kind"] == "Deployment"
             and item["metadata"]["name"] == "public-edge"
         )
         (antibot,) = (

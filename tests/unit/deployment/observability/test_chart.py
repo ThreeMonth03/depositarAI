@@ -5,7 +5,9 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+from contextlib import closing
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 from types import SimpleNamespace
@@ -59,6 +61,47 @@ class ChartTests(unittest.TestCase):
         cls.files = next(
             item["data"] for item in cls.items if item["kind"] == "ConfigMap"
         )
+
+    def test_grafana_bounds_local_request_derived_copies(self):
+        (grafana,) = (
+            container
+            for workload in self.items
+            if workload["kind"] == "StatefulSet"
+            for container in workload["spec"]["template"]["spec"]["containers"]
+            if container["name"] == "grafana"
+        )
+        env = {entry["name"]: entry.get("value") for entry in grafana["env"]}
+        expected = {
+            "GF_QUERY_HISTORY_ENABLED": "false",
+            "GF_SNAPSHOTS_ENABLED": "false",
+            "GF_SNAPSHOTS_EXTERNAL_ENABLED": "false",
+            "GF_ANNOTATIONS_DASHBOARD_MAX_AGE": "7d",
+            "GF_ANNOTATIONS_API_MAX_AGE": "7d",
+            "GF_UNIFIED_ALERTING_STATE_HISTORY_ANNOTATIONS_MAX_AGE": "7d",
+            "GF_UNIFIED_ALERTING_NOTIFICATION_LOG_RETENTION": "5d",
+        }
+        self.assertEqual({key: env[key] for key in expected}, expected)
+
+    def test_grafana_cutover_removes_existing_rows(self):
+        guide = CHART.parents[2] / "docs/guide/operations.md"
+        sql = guide.read_text().split("<<'SQL'\n", 1)[1].split("\nSQL", 1)[0]
+        tables = (
+            "query_history_details",
+            "query_history_star",
+            "query_history",
+            "dashboard_snapshot",
+            "dashboard",
+        )
+        with closing(sqlite3.connect(":memory:")) as database:
+            for table in tables:
+                database.execute(f"CREATE TABLE {table} (id INTEGER)")
+                database.execute(f"INSERT INTO {table} VALUES (1)")
+            database.executescript(sql)
+            counts = [
+                database.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                for table in tables
+            ]
+        self.assertEqual(counts, [0, 0, 0, 0, 1])
 
     def test_strict_vendored_schemas(self):
         schema = CHART / "schemas/{{.ResourceKind}}{{.KindSuffix}}.json"

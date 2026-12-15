@@ -15,7 +15,6 @@ from urllib.parse import urlsplit
 
 from search.operations.deployment import edge_tls_config, tls
 from search.operations.deployment.source_bundle import NGINX_BASE
-from search.operations.shared.persistent_usage import CHALLENGE_BYTES
 from . import modes
 from .identity import CHALLENGE_HOURS
 
@@ -153,10 +152,7 @@ def render_antibot(config, *, uid=None, gid=None):
         "security_opt": ["no-new-privileges:true"],
         "restart": "unless-stopped",
         "environment": {"NVIDIA_VISIBLE_DEVICES": "void"},
-        "logging": {
-            "driver": "json-file",
-            "options": {"max-size": "5m", "max-file": "2"},
-        },
+        "logging": {"driver": "journald", "options": {"tag": "{{.Name}}"}},
         "networks": [NETWORK],
     }
     result = {
@@ -235,7 +231,7 @@ def render_antibot(config, *, uid=None, gid=None):
                 "cpus": 0.5,
                 "mem_limit": "128m",
                 "pids_limit": 32,
-                "ulimits": {"core": 0, "fsize": CHALLENGE_BYTES},
+                "ulimits": {"core": 0},
                 "environment": {
                     "NVIDIA_VISIBLE_DEVICES": "void",
                     "BIND": ":8923",
@@ -263,7 +259,6 @@ def render_antibot(config, *, uid=None, gid=None):
                         "/run/antibot/policy.yaml",
                     ),
                     _mount(signing_key, "/run/secrets/antibot-signing-key"),
-                    _mount(root / "antibot-data", "/data", read_only=False),
                 ],
                 "healthcheck": {
                     "test": ["CMD", "/ko-app/anubis", "-healthcheck"],

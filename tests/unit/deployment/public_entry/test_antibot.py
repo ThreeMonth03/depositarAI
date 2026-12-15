@@ -89,19 +89,13 @@ class AntibotTests(unittest.TestCase):
             self.assertLessEqual(service["cpus"], 0.5)
             self.assertNotIn("devices", service)
 
-    def test_restart_uses_durable_store_fixed_signing_key_and_private_metrics(
+    def test_challenges_use_memory_with_fixed_signing_key_and_private_metrics(
         self,
     ):
         plan = self.plan()
         policy = json.loads(plan["assets"]["antibot-policy.yaml"])
-        self.assertEqual(policy["store"]["backend"], "bbolt")
-        self.assertEqual(
-            plan["services"]["antibot"]["ulimits"],
-            {"core": 0, "fsize": 256 * 1024**2},
-        )
-        self.assertEqual(
-            policy["store"]["parameters"]["path"], "/data/anubis.bdb"
-        )
+        self.assertEqual(policy["store"], {"backend": "memory"})
+        self.assertEqual(plan["services"]["antibot"]["ulimits"], {"core": 0})
         self.assertEqual(policy["metrics"]["bind"], "127.0.0.1:9090")
         self.assertFalse(policy["metrics"]["debug"])
         env = plan["services"]["antibot"]["environment"]
@@ -114,9 +108,7 @@ class AntibotTests(unittest.TestCase):
         # actual loopback listener is configured independently in the policy.
         self.assertEqual(env["METRICS_BIND"], ":9090")
         mounts = plan["services"]["antibot"]["volumes"]
-        self.assertEqual(
-            [v["target"] for v in mounts if not v["read_only"]], ["/data"]
-        )
+        self.assertTrue(all(v["read_only"] for v in mounts))
         self.assertEqual(plan["state_directories"], ["antibot-data"])
         self.assertNotIn("ED25519_PRIVATE_KEY_HEX", env)
 

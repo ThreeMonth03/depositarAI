@@ -135,42 +135,17 @@ See the [pinned Anubis request logger](https://github.com/TecharoHQ/anubis/blob/
 Restrict these logs to maintainers and designated incident responders with
 approved read access on the service hosts or log collector.
 
-The office VM edge, origin TLS frontend, public edge and APISIX each default
-to two 5 MB files with the `json-file` driver. The native web gateway uses
-three 5 MB files. Ingress requests and health probes share the rotation
-budget. Check the oldest retained entry on each hop for the actual window.
+Managed Docker containers on the request path use journald. The operator
+installs the journal drop-in and the hourly rotation and vacuum timer on
+every Docker host, including the office edge. This host-wide policy uses
+`MaxRetentionSec=6day` with hourly rotation. Inspect the effective driver,
+timer results and oldest entry, including retired container IDs, before
+enabling Compose collection. k3s active CRI log expiry is a cutover
+prerequisite tracked in #710.
 
-Each BFF or API container uses Docker's `json-file` driver with
-`max-size=5m` and `max-file=3`, for a nominal limit of 15 MB (about 14.3 MiB)
-per container.
-It rotates by size. Budget roughly 7–10 days at an estimated 6,000 records
-per container per day and 250 bytes per record including Docker metadata.
-This estimate includes the 20-second health probes. Extra traffic, repeated
-events and other service output shorten the window. Logs may also outlive
-14 days at lower volume.
-
-For an age-based policy, a host administrator must change the logging
-driver in the container creation specifications and recreate the containers
-in an approved maintenance window. The managed release validates
-`json-file` explicitly, so changing the Docker daemon default alone cannot
-change these services. In an administrator-managed deployment on systemd,
-set both services' Compose `logging.driver` to `journald` and remove the
-`json-file` options. In a `journald.conf.d` drop-in under `[Journal]`, set
-`MaxRetentionSec=12day` and `MaxFileSec=1day`, then restart
-`systemd-journald`. Schedule a daily `journalctl --rotate --vacuum-time=12d`
-to leave margin for file rotation and cleanup. This journal policy applies
-host-wide. For a strict age limit, monitor the timer and the age of the
-oldest entry, or use a host-managed collector with per-record expiration.
-
-Verify the active driver with `docker inspect` and check recent and expired
-entries using `journalctl CONTAINER_ID_FULL=<container-id>` and
-`--until='14 days ago'`. Include retired container IDs in the check.
-Remove retired `json-file` containers through Docker to remove their local
-log copies. Apply and verify the same age policy in every forwarding
-destination, local log cache and incident extract.
-
-See the [Docker logging drivers](https://docs.docker.com/engine/logging/configure/)
-and [journald settings](https://www.freedesktop.org/software/systemd/man/latest/journald.conf.html).
+Follow the [source expiry and retirement runbook](docs/guide/operations.md#source-data-expiry)
+for existing size-rotated containers, trace directories, Redis stores and
+retained claims.
 
 Follow the [request ID lookup in the operations guide](docs/guide/operations.md#public-request-investigation)
 on the hosts that handled the affected request.

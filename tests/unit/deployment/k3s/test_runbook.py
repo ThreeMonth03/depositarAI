@@ -41,6 +41,28 @@ class RunbookTests(unittest.TestCase):
         cls.route_rollout, cls.route_rollback = (
             block.split("```", 1)[0] for block in route.split("```bash\n")[1:]
         )
+        metrics = cls.phase2.split("\n6. ", 1)[1].split("\n#### ", 1)[0]
+        cls.metrics_retire = metrics.split("```bash\n")[-1].split("```", 1)[0]
+
+    def test_metrics_retirement_deletes_the_two_recorded_claims(self):
+        stubs = r"""
+prometheus_claim=fixture-prometheus
+grafana_claim=fixture-grafana
+kubectl() { printf '%s\n' "$@"; }
+"""
+        result = run_at("2026-12-15 19:55:00", stubs + self.metrics_retire)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.splitlines(),
+            [
+                "-n",
+                "depositarai-metrics",
+                "delete",
+                "pvc",
+                "fixture-prometheus",
+                "fixture-grafana",
+            ],
+        )
 
     def test_forward_mutation_obeys_the_window_and_total_budget(self):
         cases = (

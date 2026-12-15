@@ -130,6 +130,13 @@ spec:
             - {name: GF_PLUGINS_PREINSTALL_DISABLED, value: "true"}
             - {name: GF_PLUGINS_PUBLIC_KEY_RETRIEVAL_DISABLED, value: "true"}
             - {name: GF_NEWS_NEWS_FEED_ENABLED, value: "false"}
+            - {name: GF_QUERY_HISTORY_ENABLED, value: "false"}
+            - {name: GF_SNAPSHOTS_ENABLED, value: "false"}
+            - {name: GF_SNAPSHOTS_EXTERNAL_ENABLED, value: "false"}
+            - {name: GF_ANNOTATIONS_DASHBOARD_MAX_AGE, value: "7d"}
+            - {name: GF_ANNOTATIONS_API_MAX_AGE, value: "7d"}
+            - {name: GF_UNIFIED_ALERTING_STATE_HISTORY_ANNOTATIONS_MAX_AGE, value: "7d"}
+            - {name: GF_UNIFIED_ALERTING_NOTIFICATION_LOG_RETENTION, value: "5d"}
           {{- end }}
           volumeMounts:
             - {name: tmp, mountPath: /tmp}

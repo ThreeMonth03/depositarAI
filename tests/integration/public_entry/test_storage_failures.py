@@ -1,6 +1,5 @@
 """Exercise failed writes on the real public admission services."""
 
-import json
 import os
 import time
 import unittest
@@ -180,35 +179,18 @@ class PublicEntryStorageFailureTests(test_runtime.PublicEntryRuntimeFixture):
             "11" + "q" * 8192,
         )
 
-    def test_anubis_storage_failure_keeps_challenge_proof_unusable(self):
+    def test_anubis_challenges_do_not_depend_on_file_writes(self):
         account = "anubis-storage"
-        self.open_guest_session("anubis-control")
         prepared = self.probe("verify", account, {"prepare_only": True})
         self.assertEqual(prepared["status"], 403)
-        baseline = self.forwarding()
-        self.assertGreater(baseline[0], 0)
 
         self.limit_writes("antibot", "anubis", 1)
         self.addCleanup(self.compose, "restart", "antibot", timeout=45)
-        failed = self.probe("verify", account, {"redeem_only": True})
-        self.assertEqual(failed["status"], 503)
-        self.assertEqual(failed["retry_after"], ["2"])
-        self.assert_proof_storage_error(failed["request_id"])
-        denied = self.probe("session", account)
-        self.assertEqual(denied["status"], 403)
-        self.assertEqual(self.forwarding(), baseline)
-
-    def assert_proof_storage_error(self, request_id):
-        self.assertRegex(request_id, r"^[0-9a-f]{32}$")
-        identifier = self.compose(
-            "ps", "--quiet", "public-edge"
-        ).stdout.strip()
-        logs = self.command(["docker", "logs", identifier])
-        records = [json.loads(line) for line in logs.stdout.splitlines()]
-        proof = [row for row in records if row["request_id"] == request_id]
-        self.assertEqual(len(proof), 1)
-        self.assertEqual(proof[0]["event"], "challenge_error")
-        self.assertEqual(proof[0]["status"], 503)
+        redeemed = self.probe("verify", account, {"redeem_only": True})
+        self.assertEqual(redeemed["status"], 200)
+        self.assertEqual(self.probe("session", account)["status"], 200)
+        database = self.fixture_root / "public-entry/antibot-data/anubis.bdb"
+        self.assertFalse(database.exists())
 
 
 if __name__ == "__main__":

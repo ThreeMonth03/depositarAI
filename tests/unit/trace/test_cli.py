@@ -227,6 +227,9 @@ class CLITests(unittest.TestCase):
         self.assertEqual(code, 0, value)
         self.assertTrue(value["complete"])
         exported = json.loads((destination / "manifest.json").read_bytes())
+        self.assertEqual(
+            value["expires_at"], exported["manifest"]["expires_at"]
+        )
         self.assertEqual(len(exported["event_files"]), 20)
         self.assertEqual(len(list(destination.iterdir())), 21)
         self.assertEqual(stat.S_IMODE(destination.stat().st_mode), 0o700)
@@ -299,6 +302,10 @@ class CLITests(unittest.TestCase):
         arguments = self._quality_arguments(bundle, manifest, plan())
         code, value = self.run_cli("quality", *arguments)
         self.assertEqual((code, value["quality"]), (0, "passed"))
+        self.assertEqual(
+            value["expires_at"],
+            self.store.inspect(IDENTIFIER)[0]["expires_at"],
+        )
         report = json.loads((destination / "report.json").read_bytes())
         self.assertEqual(report["summary"]["passed_turn_count"], 2)
         self.assertEqual(

@@ -1185,7 +1185,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "public_entry.test_antibot_gateway.AntibotSessionManagementTests."
             "test_session_management_keeps_identity_and_quota_boundaries",
             "public_entry.test_storage_failures.PublicEntryStorageFailureTests."
-            "test_anubis_storage_failure_keeps_challenge_proof_unusable",
+            "test_anubis_challenges_do_not_depend_on_file_writes",
             "public_entry.test_storage_failures.PublicEntryStorageFailureTests."
             "test_redis_aof_append_failure_never_reaches_the_backend",
             "public_entry.test_storage_failures.PublicEntryStorageFailureTests."

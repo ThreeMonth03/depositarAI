@@ -1,5 +1,6 @@
 """Persist bounded trace turns under one private operator root."""
 
+import logging
 import os
 from pathlib import Path
 import time
@@ -379,21 +380,43 @@ class TraceStore:
                 root, self.limits.max_sessions + 1
             ):
                 return False
-            with files.child(root, identifier) as fd:
-                _, owned = self._read(fd, identifier, expired=True)
-                self._events(fd, identifier, owned)
-                identity = files._directory_identity(os.fstat(fd))
-            files.remove_session(root, identifier, owned, identity)
+            return self._remove(root, identifier, expired_only=False)
+
+    def _remove(self, root, identifier, *, expired_only):
+        with files.child(root, identifier) as fd:
+            manifest, owned = self._read(fd, identifier, expired=True)
+            if expired_only and manifest["expires_at"] > self.clock():
+                return False
+            self._events(fd, identifier, owned)
+            identity = files._directory_identity(os.fstat(fd))
+        files.remove_session(root, identifier, owned, identity)
         return True
 
     def prune(self):
-        with self._root() as root:
-            expired = []
-            for name in files.names(root, self.limits.max_sessions + 1):
+        removed = skipped = 0
+        with (
+            files.locked_root(
+                self.root, self.limits.max_sessions, verify_names=False
+            ) as root,
+            os.scandir(root) as entries,
+        ):
+            # The admission cap must not block recovery of an oversized root.
+            for entry in entries:
+                name = entry.name
                 if name == ".trace.lock":
                     continue
-                with files.child(root, name) as fd:
-                    manifest, _ = self._read(fd, name, expired=True)
-                    if manifest["expires_at"] <= self.clock():
-                        expired.append(name)
-        return sum(self.delete(identifier) for identifier in expired)
+                try:
+                    removed += self._remove(root, name, expired_only=True)
+                except (
+                    OSError,
+                    ValueError,
+                    TypeError,
+                    KeyError,
+                    RecursionError,
+                ):
+                    skipped += 1
+        if skipped:
+            logging.getLogger(__name__).warning(
+                "trace_prune_skipped count=%d", skipped
+            )
+        return removed

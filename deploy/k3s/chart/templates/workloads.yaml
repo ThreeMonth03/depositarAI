@@ -8,7 +8,7 @@
   "quota-redis" (list "quota-redis")
   "public-edge" (list "public-edge" "public-entry" "antibot")
   "opensearch-search" (list "opensearch-search" "ollama-embedding") }}
-{{- $storage := dict "public-edge" "challenge" "opensearch-search" "index"
+{{- $storage := dict "opensearch-search" "index"
                       "session-redis" "sessions" "quota-redis" "quota" }}
 {{- if .Values.cpuOnly }}
 {{- range $name := list "conversation-api" "filtered-embedding" "scope-model" "answer-model" "reranker" }}
@@ -48,7 +48,7 @@ spec:
         resources:
           requests:
             storage: {{ get $.Values.storage $claim }}
-  {{- else if or $primary.gpu $.Values.cpuOnly }}
+  {{- else if or $primary.gpu $.Values.cpuOnly (eq $group "public-edge") }}
   strategy: {type: Recreate}
   {{- end }}
   selector:
@@ -78,6 +78,9 @@ spec:
       containers:
         {{- range $name := $containers }}
         {{- $contract := deepCopy (get $contracts $name) }}
+        {{- if and (not $.Values.cpuOnly) (has $name (list "web" "conversation-api")) }}
+        {{- $_ := set $contract.env "DEPOSITAR_APP_EVENTS_RAW_TEXT" (ternary "1" "0" $.Values.rawQuestionEvents) }}
+        {{- end }}
         {{- if $.Values.cpuOnly }}
         {{- $_ := set $contract "cpu" (required "CPU-only container limit required" (get $cpuLimits $name)) }}
         {{- if eq $name "opensearch-search" }}
