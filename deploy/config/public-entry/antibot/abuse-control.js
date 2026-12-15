@@ -1,18 +1,40 @@
 const BLOCK_MS = 10 * 60 * 1000;
 const rules = {
-    burst: [20, 10000],
     challenge: [12, 120000],
+    invalid_pass: [12, 120000],
     quota: [12, 120000],
     repeated_query: [8, 120000],
     unsafe_refusal: [5, 180000],
 };
 
-function client(r) {
+function sourceAddress(r) {
     const address = r.rawVariables.binary_remote_addr;
     if (!address || r.variables.abuse_exempt === "1") return "";
     // Normalize IPv4-mapped IPv6 without grouping unrelated IPv6 visitors.
     const hex = address.toString("hex");
     return hex.startsWith("00000000000000000000ffff") ? hex.slice(24) : hex;
+}
+
+function client(r) {
+    const address = sourceAddress(r);
+    if (!address) return "";
+    const v = r.variables;
+    let token;
+    let kind;
+    if (v.entry_anubis_endpoint === "2") {
+        const cookie = /(?:^|;)[ \t]*techaro\.lol-anubis-cookie-verification(?:-[a-f0-9]{8})?=([a-f0-9-]{36})[ \t]*(?:;|$)/;
+        const match = cookie.exec(v.http_cookie || "");
+        if (!match || match[1] !== v.arg_id) return "";
+        token = match[1];
+        kind = "proof";
+    } else if (v.entry_route === "@search" || v.entry_route === "@access") {
+        token = v.entry_pass_token;
+        kind = "pass";
+    }
+    // Use the entire credential. A failed signature must never affect a
+    // genuine pass with the same claims, or another visitor behind the NAT.
+    return token ? address + ":" + kind + ":" + hashes.createHash("sha256")
+        .update(token).digest("hex") : "";
 }
 
 function blocked(r) {
@@ -27,23 +49,23 @@ function isLimited(r) {
         || v.upstream_http_x_depositar_admission === "rate_limit";
 }
 
-function signals(r) {
+function signal(r) {
     const v = r.variables;
-    const result = [];
-    if (isLimited(r)) result.push(["burst", ""]);
-    if (v.audit_event === "challenge_rejected" || v.audit_event === "challenge_retry"
-        || (v.audit_check_event === "challenge_failed" && v.abuse_same_origin === "1")) {
-        result.push(["challenge", ""]);
+    if (v.entry_anubis_endpoint === "2") {
+        return v.audit_event === "challenge_rejected" && v.upstream_status === "403"
+            ? ["challenge", ""] : [];
     }
-    if (v.upstream_http_x_depositar_admission === "client_quota") {
-        result.push(["quota", ""]);
+    if (v.audit_check_event === "challenge_failed") return ["invalid_pass", ""];
+    if (v.audit_check_event !== "challenge") return [];
+    if (v.upstream_http_x_depositar_admission === "individual_quota" && r.status === 429) {
+        return ["quota", ""];
     }
     if (v.audit_route === "turn" && r.status === 200) {
         const turn = v.upstream_http_x_depositar_turn_signal || "";
-        if (/^[a-f0-9]{32}$/.test(turn)) result.push(["repeated_query", turn]);
-        if (turn === "unsafe") result.push(["unsafe_refusal", ""]);
+        if (/^[a-f0-9]{32}$/.test(turn)) return ["repeated_query", turn];
+        if (turn === "unsafe") return ["unsafe_refusal", ""];
     }
-    return result;
+    return [];
 }
 
 // A fixed-size, evicting zone bounds measurements under source churn. The
@@ -54,33 +76,29 @@ function record(r) {
     const now = Date.now();
     const blocks = ngx.shared.abuse_blocks;
     if (blocks.get(key)) return "";
-    const evidence = signals(r);
-    for (let index = 0; index < evidence.length; index++) {
-        const rule = evidence[index][0];
-        const qualifier = evidence[index][1];
-        const threshold = rules[rule][0];
-        const window = rules[rule][1];
-        const counter = [key, rule, qualifier].join(":");
-        try {
-            const counts = ngx.shared.abuse_counts;
-            // Passing a timeout to incr would extend the window on every hit.
-            counts.add(counter, 0, window);
-            if (counts.incr(counter, 1, 0) >= threshold
-                && blocks.add(key, now + BLOCK_MS, BLOCK_MS)) {
-                return rule;
-            }
-        } catch (error) {
-            // Admission, challenge and quota policies still run if the
-            // bounded abuse state cannot allocate a new entry.
-            if (error.name !== "SharedMemoryError") throw error;
-            return "";
-        }
+    const evidence = signal(r);
+    if (!evidence.length) return "";
+    const rule = evidence[0];
+    const threshold = rules[rule][0];
+    const window = rules[rule][1];
+    const counter = [key, rule, evidence[1]].join(":");
+    try {
+        const counts = ngx.shared.abuse_counts;
+        // Passing a timeout to incr would extend the window on every hit.
+        counts.add(counter, 0, window);
+        const hits = counts.incr(counter, 1, 0);
+        if (rule === "repeated_query") return hits === threshold ? rule : "";
+        if (hits >= threshold && blocks.add(key, now + BLOCK_MS, BLOCK_MS)) return rule;
+    } catch (error) {
+        // Admission, challenge and quota policies still run if the
+        // bounded abuse state cannot allocate a new entry.
+        if (error.name !== "SharedMemoryError") throw error;
     }
     return "";
 }
 
 function subject(r) {
-    const key = client(r);
+    const key = sourceAddress(r);
     const keys = ngx.shared.audit_keys;
     if (!keys.get("abuse_hmac")) {
         keys.add("abuse_hmac", Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex"));

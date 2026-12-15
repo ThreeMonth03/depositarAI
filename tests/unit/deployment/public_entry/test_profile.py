@@ -403,6 +403,25 @@ class PublicEntryTests(unittest.TestCase):
                 with self.assertRaises(edge.PublicEntryError):
                     edge.validate_public_entry_config({**self.raw, **fields})
 
+    def test_abuse_allowlist_uses_nginx_address_families(self):
+        for cidr in (
+            "fe80::%fixture/64",
+            "::ffff:192.0.2.5/128",
+            "::ffff:c000:200/120",
+        ):
+            with (
+                self.subTest(cidr=cidr),
+                self.assertRaises(edge.PublicEntryError),
+            ):
+                edge.validate_public_entry_config(
+                    {**self.raw, "abuse_allowlist": [cidr]}
+                )
+        cidrs = ("192.0.2.0/24", "2001:db8::/64")
+        config = edge.validate_public_entry_config(
+            {**self.raw, "abuse_allowlist": list(cidrs)}
+        )
+        self.assertEqual(config.abuse_allowlist, cidrs)
+
     def test_explicit_network_subnets_are_private_canonical_and_separate(self):
         subnets = self.raw["network_subnets"]
         config = edge.validate_public_entry_config(

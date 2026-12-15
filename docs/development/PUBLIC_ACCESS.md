@@ -35,7 +35,7 @@ APISIX 採檔案設定的 standalone 模式，無需 etcd，停用 Admin API 與
 採用版本與映像 digest 固定在
 [profile.py](../../search/operations/deployment/public_entry/profile.py)。
 
-Redis 使用固定的 8.4.10 映像，選用其 AGPLv3 開源授權；Redis 8 同時提供其他授權
+Redis 使用固定的 8.4.2 映像，選用其 AGPLv3 開源授權；Redis 8 同時提供其他授權
 選項，不能把每個 Redis 版本都當作同一授權。
 參考 [Redis 授權說明](https://redis.io/legal/licenses/)。
 

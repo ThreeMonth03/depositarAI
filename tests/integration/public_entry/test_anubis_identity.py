@@ -26,7 +26,10 @@ from search.operations.deployment import (
     tls,
 )
 from search.operations.deployment.public_entry import modes, preflight, updates
-from search.operations.deployment.public_entry.antibot import INGRESS
+from search.operations.deployment.public_entry.antibot import (
+    ANUBIS_IMAGE,
+    INGRESS,
+)
 from search.operations.deployment.public_entry.profile import (
     validate_public_entry_config,
     write_public_entry,
@@ -58,6 +61,10 @@ from tests.integration.public_entry.gateway_switch_fixture import (
 
 
 PROBE_IMAGE = "mirror.gcr.io/library/python@" + PYTHON_BASE.split("@", 1)[1]
+OLD_ANUBIS_IMAGE = (
+    "ghcr.io/techarohq/anubis:v1.28.1@sha256:"
+    "1744c03a918160a28b0d2e8c1656de6585f4071b30b4c3b0d51d02282c9b7c25"
+)
 HTML_ACCEPT = "text/html,application/xhtml+xml,*/*;q=0.8"
 BAD_GATEWAY = b'{"error":{"code":"bad_gateway"}}'
 GATEWAY_TIMEOUT = b'{"error":{"code":"gateway_timeout"}}'
@@ -236,6 +243,68 @@ class AnubisRuntimeFixture(runtime_fixture.PublicEntryRuntimeFixture):
 
 
 class RealAnubisIdentityTests(AnubisRuntimeFixture):
+    @classmethod
+    def configure_website(cls, root, services):
+        super().configure_website(root, services)
+        config = root / "public-entry/antibot-nginx.conf"
+        config.write_text(
+            config.read_text()
+            .replace(
+                "    limit_req_zone $server_name",
+                "    map $http_x_fixture_saturated $fixture_site_key {\n"
+                '        default "";\n        1 site;\n    }\n'
+                "    limit_req_zone $fixture_site_key "
+                "zone=fixture_site:1m rate=1r/m;\n"
+                "    limit_req_zone $server_name",
+            )
+            .replace(
+                "        limit_req zone=entry_global",
+                "        limit_req zone=fixture_site;\n"
+                "        limit_req zone=entry_global",
+            )
+        )
+
+    def test_global_rate_saturation_does_not_block_visitors(self):
+        self.compose(
+            "exec", "-T", "probe", "python", "-B", "/probe.py", "saturation"
+        )
+        lines = self.compose("logs", "--no-log-prefix", "public-edge")
+        self.assertNotIn('"event":"abuse_block_started"', lines.stdout)
+
+    def test_anubis_version_switch_keeps_pass_and_renews_challenge(self):
+        def switch(image):
+            self.composition["services"]["antibot"]["image"] = image
+            self.write_compose()
+            self.compose(
+                "up", "--wait", "--pull", "never", "antibot", timeout=60
+            )
+
+        for previous, target in (
+            (OLD_ANUBIS_IMAGE, ANUBIS_IMAGE),
+            (ANUBIS_IMAGE, OLD_ANUBIS_IMAGE),
+        ):
+            with self.subTest(target=target.split("@")[0]):
+                try:
+                    switch(previous)
+                    self.anubis_version_probe("prepare", previous)
+                    switch(target)
+                    self.anubis_version_probe("check", target)
+                finally:
+                    switch(ANUBIS_IMAGE)
+
+    def anubis_version_probe(self, action, image):
+        self.compose(
+            "exec",
+            "-T",
+            "probe",
+            "python",
+            "-B",
+            "/probe.py",
+            "version-transition",
+            action,
+            str(int(image == ANUBIS_IMAGE)),
+        )
+
     def test_adaptive_tiers_and_pass_continuity(self):
         self.compose(
             "exec",
@@ -1713,6 +1782,13 @@ class OfficeAuditFixture(OfficeGatewayFixture):
 
 class OfficeAbuseTests(OfficeAuditFixture):
     @classmethod
+    def profile_overrides(cls, root):
+        return {
+            **super().profile_overrides(root),
+            "abuse_allowlist": [f"{AUDIT_IPV6}/128"],
+        }
+
+    @classmethod
     def configure_website(cls, root, services):
         super().configure_website(root, services)
         # Model an IPv6 browser at the trusted VM with an IPv4 test bridge.
@@ -1724,10 +1800,12 @@ class OfficeAbuseTests(OfficeAuditFixture):
             f"        1 {AUDIT_IPV6};\n"
             "        default $remote_addr;\n    }\n",
         )
+        forwarded = "proxy_set_header X-Real-IP $proxy_protocol_addr;"
+        if source.count(forwarded) != 1:
+            raise AssertionError("office fixture lost its forwarding rule")
         config.write_text(
             source.replace(
-                "proxy_set_header X-Real-IP $remote_addr;",
-                "proxy_set_header X-Real-IP $fixture_address;",
+                forwarded, "proxy_set_header X-Real-IP $fixture_address;"
             )
         )
         path = root / "audit-secrets.json"

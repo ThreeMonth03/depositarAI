@@ -46,10 +46,17 @@ local function observe_admission(plugin, outcome)
             if status == 429 then
                 ctx.depositar_admission_rejection = outcome
                 if outcome == "quota" then
-                    -- The evaluated prefix is present on the rule that
-                    -- rejects. A site-wide denial is not client misconduct.
-                    ctx.depositar_global_quota =
-                        ngx.header["X-Global-RateLimit-Remaining"] ~= nil
+                    -- Evaluated counters leave headers even when a later
+                    -- counter rejects. The last evaluated scope wins.
+                    for _, scope in ipairs({"Global", "Network", "Individual"}) do
+                        local remaining = ngx.header["X-" .. scope .. "-RateLimit-Remaining"]
+                        if remaining ~= nil then
+                            if tonumber(remaining) == 0 then
+                                ctx.depositar_quota_scope = scope:lower()
+                            end
+                            break
+                        end
+                    end
                 end
             end
             return status, body
@@ -105,9 +112,8 @@ local function relay_signals(outcome, ctx)
     if not ctx.depositar_audit_peer then return end
     if outcome == "rate_limit" then
         ngx.header["X-Depositar-Admission"] = outcome
-    elseif outcome == "quota" then
-        ngx.header["X-Depositar-Admission"] = ctx.depositar_global_quota
-            and "global_quota" or "client_quota"
+    elseif outcome == "quota" and ctx.depositar_quota_scope then
+        ngx.header["X-Depositar-Admission"] = ctx.depositar_quota_scope .. "_quota"
     elseif ctx.depositar_observe_turn and ngx.status == 200
         and type(turn) == "string"
         and (turn == "unsafe" or (#turn == 32 and not turn:find("[^a-f0-9]"))) then

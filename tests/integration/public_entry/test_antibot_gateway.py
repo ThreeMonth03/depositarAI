@@ -15,7 +15,7 @@ from tests.integration.public_entry import test_runtime as runtime_fixture
     "combined browser gate requires an explicit isolated CPU test opt-in",
 )
 class AntibotGatewayTests(runtime_fixture.PublicEntryRuntimeFixture):
-    quota_per_network = 4
+    quota_per_network = 16
 
     @classmethod
     def compose(cls, *arguments, timeout=30):
@@ -96,20 +96,42 @@ class AntibotGatewayTests(runtime_fixture.PublicEntryRuntimeFixture):
                 )
             raise AssertionError(diagnostic) from None
 
-    def test_unverified_retries_block_only_the_abusive_source(self):
-        visitor = "source-7-abuse-fixture"
+    def test_shared_nat_keeps_paced_visitors_working(self):
+        accounts = [f"source-7-visitor-{index}" for index in range(9)]
         for _ in range(12):
-            self.assertEqual(self.probe("session", visitor)["status"], 403)
+            self.assertEqual(self.probe("session", accounts[0])["status"], 403)
             time.sleep(0.55)
-        blocked = self.probe("session", visitor)
+        turn = {"query": "synthetic shared search", "version": 0}
+        for visitor in accounts[:8]:
+            self.open_guest_session(visitor)
+            time.sleep(0.55)
+            self.assertEqual(self.probe("turn", visitor, turn)["status"], 200)
+            time.sleep(0.55)
+        self.assertEqual(self.probe("access", accounts[0])["status"], 200)
+
+        turn["version"] = 1
+        for _ in range(12):
+            time.sleep(0.55)
+            rejected = self.probe("turn", accounts[0], turn)
+            self.assertEqual(rejected["status"], 429)
+            self.assertEqual(
+                rejected["value"]["error"]["code"], "guest_quota_exceeded"
+            )
+        time.sleep(0.55)
+        blocked = self.probe("turn", accounts[0], turn)
         self.assertEqual(blocked["status"], 429)
-        delay = blocked["value"]["error"]["retry_after_seconds"]
+        error = blocked["value"]["error"]
+        self.assertEqual(error["code"], "rate_limited")
+        delay = error["retry_after_seconds"]
         self.assertGreater(delay, 550)
         self.assertLessEqual(delay, 600)
-        self.assertEqual(
-            self.probe("session", "source-6-neighbor")["status"], 403
-        )
-        self.assertEqual(self.probe("health", visitor)["status"], 200)
+        self.assertEqual(blocked["retry_after"], [str(delay)])
+
+        self.open_guest_session(accounts[8])
+        time.sleep(0.55)
+        turn["version"] = 0
+        self.assertEqual(self.probe("turn", accounts[8], turn)["status"], 200)
+        self.assertEqual(self.probe("access", accounts[1])["status"], 200)
         lines = self.compose(
             "logs", "--no-log-prefix", "--no-color", "public-edge"
         ).stdout.splitlines()
@@ -120,7 +142,7 @@ class AntibotGatewayTests(runtime_fixture.PublicEntryRuntimeFixture):
                 for row in records
                 if row["event"] == "abuse_block_started"
             ],
-            ["challenge"],
+            ["quota"],
         )
 
     def test_guest_challenges_preserve_durable_quotas(

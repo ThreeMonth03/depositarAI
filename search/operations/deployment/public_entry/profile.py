@@ -567,12 +567,17 @@ def _parse_abuse_settings(value, parsed):
     _require(type(entries) is list and len(entries) <= 32, "abuse_allowlist")
     networks = []
     for entry in entries:
-        _require(type(entry) is str, "abuse_allowlist")
+        _require(type(entry) is str and "%" not in entry, "abuse_allowlist")
         network = ipaddress.ip_network(entry, strict=True)
         _require(
             network.prefixlen >= (24 if network.version == 4 else 64)
             and not network.is_multicast
-            and not network.is_unspecified,
+            and not network.is_unspecified
+            # nginx geo looks up mapped client addresses as IPv4.
+            and not (
+                isinstance(network, ipaddress.IPv6Network)
+                and network.network_address.ipv4_mapped is not None
+            ),
             "abuse_allowlist",
         )
         networks.append(str(network))

@@ -6,7 +6,7 @@ groups:
     interval: 1m
     rules:
       - uid: depositar-edge-block
-        title: Public entry temporary block
+        title: Public entry abuse signal
         condition: B
         for: 0s
         noDataState: OK
@@ -20,7 +20,8 @@ groups:
               queryType: instant
               expr: >-
                 sum by (rule) (count_over_time({job="public-edge"}
-                |= "abuse_block_started" | json | event="abuse_block_started"
+                |~ "abuse_block_started|abuse_signal" | json
+                | event=~"abuse_block_started|abuse_signal"
                 | __error__="" [10m]))
           - refId: B
             datasourceUid: __expr__
@@ -36,4 +37,4 @@ groups:
                   reducer: {type: last, params: []}
                   type: query
         annotations:
-          summary: 'Temporary public entry blocks for {{ $labels.rule }}'
+          summary: 'Public entry abuse signals for {{ $labels.rule }}'

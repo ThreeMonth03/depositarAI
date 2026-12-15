@@ -11,9 +11,13 @@
         default 0;
 @@ABUSE_ALLOWLIST@@
     }
-    map $http_origin $abuse_same_origin {
-        default 0;
-        "@@PUBLIC_ORIGIN@@" 1;
+    map $abuse_rule $abuse_decision_event {
+        repeated_query abuse_signal;
+        default abuse_block_started;
+    }
+    map $abuse_rule $abuse_block_ttl {
+        repeated_query 0;
+        default 600;
     }
     map $abuse_sample $abuse_keep {
         0 0;
@@ -24,8 +28,8 @@
         ~^1:. 1;
     }
     log_format abuse_block escape=json
-        '{"event":"abuse_block_started","rule":"$abuse_rule","request_id":"$audit_id",'
-        '"subject":"$abuse_subject","ttl_seconds":600}';
+        '{"event":"$abuse_decision_event","rule":"$abuse_rule","request_id":"$audit_id",'
+        '"subject":"$abuse_subject","ttl_seconds":$abuse_block_ttl}';
     log_format abuse_traffic escape=json
         '{"event":"edge_traffic","route":"$audit_route","status":$audit_status,'
         '"request_id":"$audit_id","client_ip":"$remote_addr","user_agent":"$http_user_agent",'

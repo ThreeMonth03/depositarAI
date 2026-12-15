@@ -128,15 +128,28 @@ def _issue_challenge(source, extra=None):
     return _challenge_proof(data, difficulty), challenge_cookie
 
 
-def _solve(lifetime_seconds, *, source="client-a", extra=None):
+def _solve(
+    lifetime_seconds, *, source="client-a", extra=None, has_max_age=True
+):
     query, challenge_cookie = _issue_challenge(source, extra)
     return _redeem(
-        query, challenge_cookie, lifetime_seconds, source=source, extra=extra
+        query,
+        challenge_cookie,
+        lifetime_seconds,
+        source=source,
+        extra=extra,
+        has_max_age=has_max_age,
     )
 
 
 def _redeem(
-    query, challenge_cookie, lifetime_seconds, *, source="client-a", extra=None
+    query,
+    challenge_cookie,
+    lifetime_seconds,
+    *,
+    source="client-a",
+    extra=None,
+    has_max_age=True,
 ):
     with _request(
         "GET",
@@ -160,7 +173,8 @@ def _redeem(
     assert cookie["secure"] and cookie["httponly"], "pass flags"
     assert cookie["samesite"].lower() == "lax", "pass SameSite"
     assert cookie["path"] == "/" and not cookie["domain"], "pass scope"
-    assert cookie["max-age"] == str(lifetime_seconds), "pass Max-Age"
+    max_age = str(lifetime_seconds) if has_max_age else ""
+    assert cookie["max-age"] == max_age, "pass Max-Age"
     assert abs((expiry - issued).total_seconds() - lifetime_seconds) <= 2, (
         "pass lifetime"
     )
@@ -240,7 +254,12 @@ def _adaptive_after_restart():
     state.unlink()
     retained, _ = _admitted("GET", "/api/access", cookie)
     assert retained == subject, "ordinary pass survives the policy restart"
-    query, challenge_cookie = pending
+    _assert_pending_challenge_lost(*pending)
+    renewed, _ = _solve(24 * 3600)
+    _admitted("GET", "/api/access", _cookie_header(renewed))
+
+
+def _assert_pending_challenge_lost(query, challenge_cookie):
     with _request(
         "GET", PASS_PATH + query, cookie=challenge_cookie
     ) as response:
@@ -252,8 +271,6 @@ def _adaptive_after_restart():
         assert not any(
             PASS_NAME.fullmatch(name) for name in _response_cookies(response)
         ), "lost challenge must not issue a pass"
-    renewed, _ = _solve(24 * 3600)
-    _admitted("GET", "/api/access", _cookie_header(renewed))
 
 
 def _binding():
@@ -546,9 +563,20 @@ def _audit_request(method, path, expected, *, extra=None, **options):
         return _audit_id(response), response.read()
 
 
-def _audit_proof_request(query, cookie, status, *, pass_issued=False):
-    with _request("GET", PASS_PATH + query, cookie=cookie) as response:
-        response.read()
+def _audit_proof_request(
+    query, cookie, status, *, pass_issued=False, extra=None
+):
+    with _request(
+        "GET", PASS_PATH + query, cookie=cookie, extra=extra
+    ) as response:
+        if status == 429:
+            error = json.load(response)["error"]
+            assert error["code"] == "rate_limited", error
+            delay = error["retry_after_seconds"]
+            assert 550 < delay <= 600, delay
+            assert response.headers.get_all("Retry-After") == [str(delay)]
+        else:
+            response.read()
         assert response.status == status, ("proof status", response.status)
         passed = any(
             PASS_NAME.fullmatch(name) and item.value
@@ -558,24 +586,79 @@ def _audit_proof_request(query, cookie, status, *, pass_issued=False):
         return _audit_id(response)
 
 
-def _audit_proofs():
-    query, cookie = _issue_challenge("client-a")
+def _invalid_proof(query):
     invalid = dict(parse_qsl(query))
     digest = invalid["response"]
     invalid["response"] = digest[:-1] + ("1" if digest[-1] == "0" else "0")
-    print(
-        json.dumps(
-            {
-                "challenge_rejected": _audit_proof_request(
-                    urlencode(invalid), cookie, 403
-                ),
-                "challenge_retry": _audit_proof_request(query, None, 302),
-                "challenge_passed": _audit_proof_request(
-                    query, cookie, 302, pass_issued=True
-                ),
-            }
-        )
-    )
+    return urlencode(invalid)
+
+
+def _audit_proofs():
+    query, cookie = _issue_challenge("client-a")
+    ids = {
+        "challenge_rejected": _audit_proof_request(
+            _invalid_proof(query), cookie, 403
+        ),
+        "challenge_retry": _audit_proof_request(query, None, 302),
+        "challenge_passed": _audit_proof_request(
+            query, cookie, 302, pass_issued=True
+        ),
+    }
+    for measurement in (False, True):
+        extra = {"X-Fixture-IPv6": "1"} if measurement else None
+        query, cookie = _issue_challenge("client-a", extra)
+        for _ in range(12):
+            _audit_proof_request(
+                _invalid_proof(query), cookie, 403, extra=extra
+            )
+        if measurement:
+            _audit_proof_request(
+                query, cookie, 302, pass_issued=True, extra=extra
+            )
+        else:
+            _audit_proof_request(query, cookie, 429)
+            _solve(
+                24 * 3600
+            )  # A fresh challenge works over the same office path.
+    print(json.dumps(ids))
+
+
+def _saturation():
+    cookie = _native_cookie("client-a")
+    extra = {"X-Fixture-Saturated": "1"}
+    with _request(
+        "GET", "/api/access", source="client-b", extra=extra
+    ) as response:
+        assert response.status == 403, response.status
+        response.read()
+    for _ in range(24):
+        with _request(
+            "GET", "/api/access", cookie=cookie, extra=extra
+        ) as response:
+            assert response.status == 429, response.status
+            error = json.load(response)["error"]
+            assert error == {"code": "rate_limited", "retry_after_seconds": 5}
+    _admitted("GET", "/api/access", cookie)
+
+
+def _version_transition(action, has_max_age):
+    os.umask(0o077)
+    state = Path("/tmp/anubis-transition.json")
+    lifetime = 24 * 3600
+    if action == "prepare":
+        item, _ = _solve(lifetime, has_max_age=has_max_age)
+        cookie = _cookie_header(item)
+        subject, _ = _admitted("GET", "/api/access", cookie)
+        query, pending = _issue_challenge("client-a")
+        state.write_text(json.dumps((cookie, subject, query, pending)))
+    else:
+        cookie, subject, query, pending = json.loads(state.read_text())
+        actual, _ = _admitted("GET", "/api/access", cookie)
+        assert actual == subject, "existing pass identity changed"
+        _assert_pending_challenge_lost(query, pending)
+        item, _ = _solve(lifetime, has_max_age=has_max_age)
+        _admitted("GET", "/api/access", _cookie_header(item))
+        state.unlink()
 
 
 def _search_session(source):
@@ -844,6 +927,10 @@ if __name__ == "__main__":
     if sys.argv[1] == "binding":
         _binding()
         print("cookie and binding passed")
+    elif sys.argv[1] == "saturation":
+        _saturation()
+    elif sys.argv[1] == "version-transition":
+        _version_transition(sys.argv[2], sys.argv[3] == "1")
     elif sys.argv[1] == "adaptive-before-restart":
         _adaptive_before_restart()
     elif sys.argv[1] == "adaptive-after-restart":

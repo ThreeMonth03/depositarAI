@@ -147,9 +147,14 @@ http {
     # Anubis checks the first cookie with its exact name. Take the signed
     # header.payload of a pass only when the browser sent exactly one
     # candidate, so it is the cookie the check verified. First match wins.
-    map $http_cookie $depositar_challenge_pass {
+    map $http_cookie $entry_pass_token {
         "~(?:^|;)[ \t]*techaro\.lol-anubis-auth.*;[ \t]*techaro\.lol-anubis-auth" "";
-        "~(?:^|;)[ \t]*techaro\.lol-anubis-auth(?:-[0-9a-f]{8})?=(?<depositar_pass>[A-Za-z0-9_-]{1,2048}\.[A-Za-z0-9_-]{1,2048})\.[A-Za-z0-9_-]{1,1024}[ \t]*(?:;|$)" $depositar_pass;
+        "~(?:^|;)[ \t]*techaro\.lol-anubis-auth(?:-[0-9a-f]{8})?=([A-Za-z0-9_-]{1,2048}\.[A-Za-z0-9_-]{1,2048}\.[A-Za-z0-9_-]{1,1024})[ \t]*(?:;|$)" $1;
+        default "";
+    }
+
+    map $entry_pass_token $depositar_challenge_pass {
+        "~^([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\." $1;
         default "";
     }
 

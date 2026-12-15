@@ -102,13 +102,9 @@ def _abuse_assets(config):
         for cidr in getattr(config, "abuse_allowlist", None) or ()
     )
     # Include the code digest in a route asset checked by gateway preflight.
-    rendered = (
-        template.replace(
-            "@@POLICY_DIGEST@@", hashlib.sha256(source.encode()).hexdigest()
-        )
-        .replace("@@PUBLIC_ORIGIN@@", config.public_origin)
-        .replace("@@ABUSE_ALLOWLIST@@", allow)
-    )
+    rendered = template.replace(
+        "@@POLICY_DIGEST@@", hashlib.sha256(source.encode()).hexdigest()
+    ).replace("@@ABUSE_ALLOWLIST@@", allow)
     return source, rendered
 
 
