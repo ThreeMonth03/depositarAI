@@ -67,8 +67,8 @@ def preserve_search_subject(request, plan, text: extract.TextEvidence):
     return plan
 
 
-def without_exclusions(topic, clauses: extract.ClauseEvidence):
-    return cues.without_places(topic, clauses.cues.places)
+def without_exclusions(topic, found: cues.Cues):
+    return cues.without_places(topic, found.places)
 
 
 def distance_omitted(

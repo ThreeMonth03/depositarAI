@@ -40,6 +40,7 @@ from . import notices as condition_notices
 from .extract import read_planning_value as _read_value
 from .check import action as action_check
 from .check import files as files_check
+from .check import language as language_check
 from .check import place as place_check
 from .check import time as time_check
 from .condition_state import (
@@ -88,8 +89,6 @@ from .contract import (
     MESSAGES,
     CatalogConditionPlan,
     CatalogTurnPlan,
-    CatalogEdit,
-    CatalogInclude,
     ClarificationOptions,
     ConditionChoice,
     ConditionEditRequest,
@@ -1148,9 +1147,8 @@ def _cue_plan(request, plan, clauses, response):
     """
     found = clauses.cues
     current = plan.topic if plan.topic is not None else request.state.topic
-    topic = place_check.without_exclusions(current, clauses)
-    if found.language:
-        topic = cues.without_language(topic)
+    topic = place_check.without_exclusions(current, found)
+    topic = language_check.without_unapplied_language(topic, found)
     topic_zh = plan.topic_zh if topic == current else None
     if plan.topic is not None:
         topic = cues.without_recency(topic, query=request.query)
@@ -1244,35 +1242,6 @@ def _model_plan(output, request, request_id, waived, response, calendar, text):
     # kept, set or chose from the pending text.
     plan = without_time(plan) if waived else plan
     return plan
-
-
-async def _translated_plan(request, plan, found, translate):
-    """Return the plan with the Chinese form of its searched topic, and the
-    topic's English forms.
-
-    A topic not written in Chinese gets its Chinese form as topic_zh; a
-    Chinese topic gets up to three English forms, its translation first.
-    Retrieval also searches with them and ranks metadata in the other
-    language with the translation (see alternate_queries and
-    ranking_queries); the topic, the state and every condition stay as
-    planned. The searched topic is the plan's, or the current one for a
-    refinement that keeps it. A turn with a place exclusion or
-    dataset-language wording uses neither: the translated text cannot be
-    checked for the excluded words.
-    """
-    if isinstance(request, ChoiceTurn) or found.places or found.language:
-        return _with_topic_zh(plan, None), ()
-    topic = plan.topic if plan.topic is not None else request.state.topic
-    if not needs_translation(topic):
-        return plan, await translate(topic)
-    if plan.topic_zh and not needs_translation(plan.topic_zh):
-        return plan, ()
-    forms = await translate(topic)
-    return _with_topic_zh(plan, forms[0] if forms else None), ()
-
-
-def _with_topic_zh(plan, topic_zh):
-    return TurnPlan.model_validate({**plan.model_dump(), "topic_zh": topic_zh})
 
 
 def _pending_distance_query(request):
@@ -1654,7 +1623,9 @@ async def _prepare_rejected_search(request, plan, found, translate, evidence):
         return PreparedTurn(
             plan=plan, followup_notice=MESSAGES[key], evidence=evidence
         )
-    plan, english = await _translated_plan(request, plan, found, translate)
+    plan, english = await language_check.translated_plan(
+        request, plan, found, translate
+    )
     return PreparedTurn(plan=plan, english=english, evidence=evidence)
 
 
@@ -1866,7 +1837,9 @@ def _partial_condition_fallback(output, request, scope_search, files):
         reason="none",
     )
     if request.previous_search is not None:
-        plan = _with_topic_zh(plan, request.previous_search.query_zh)
+        plan = language_check.with_topic_zh(
+            plan, request.previous_search.query_zh
+        )
     text = ", ".join(kept)
     calendar = replace(calendar_text(text), condition_text=text)
     if interval:
@@ -1926,7 +1899,9 @@ async def _grounded_search(
     ):
         plan = files_check.relaxed_files(plan, request.state)
     plan, omitted = _complete_research_plan(plan, subjects)
-    plan, english = await _translated_plan(request, plan, found, translate)
+    plan, english = await language_check.translated_plan(
+        request, plan, found, translate
+    )
     return (
         plan,
         english,
@@ -1934,25 +1909,13 @@ async def _grounded_search(
     )
 
 
-def _with_dataset_language(plan, code):
-    if code is None:
-        return plan
-    return CatalogConditionPlan.model_validate(
-        {
-            **plan.model_dump(),
-            "language": CatalogEdit(
-                include=CatalogInclude(mode="any", values=[code]),
-                exclude="clear",
-            ),
-        }
-    )
-
-
 def _with_recovered_language(turn, code):
     if code is None:
         return turn
     try:
-        return replace(turn, plan=_with_dataset_language(turn.plan, code))
+        return replace(
+            turn, plan=language_check.with_dataset_language(turn.plan, code)
+        )
     except ValidationError:
         return replace(turn, notices=[*turn.notices, _language_omission(code)])
 
@@ -2146,7 +2109,9 @@ async def _plan(
         if browse:
             return replace(
                 browse,
-                plan=_with_dataset_language(browse.plan, text.language),
+                plan=language_check.with_dataset_language(
+                    browse.plan, text.language
+                ),
                 evidence=evidence,
             )
         plan = _limit_plan(
@@ -2220,7 +2185,7 @@ async def _plan(
     plan, english, notices = grounded
     calendar, notices = _lunar_fallback(calendar, notices, raw_original.query)
     return PreparedTurn(
-        plan=_with_dataset_language(plan, text.language),
+        plan=language_check.with_dataset_language(plan, text.language),
         english=english,
         calendar=calendar,
         notices=notices + _cue_notices(found, waived),
@@ -2252,7 +2217,7 @@ def _search_instead(request, calendar, reason, response, *, notice=None):
         plan = _fallback_plan(request, calendar, topic or None, operands)
         previous = request.previous_search if not topic else None
         if previous is not None:
-            plan = _with_topic_zh(plan, previous.query_zh)
+            plan = language_check.with_topic_zh(plan, previous.query_zh)
         return PreparedTurn(
             plan=plan,
             english=previous.query_en if previous else (),
@@ -2462,7 +2427,7 @@ async def _clear_all_plan(request, command, call, response, translate):
         extensions="clear",
         reason="none",
     )
-    plan, english = await _translated_plan(
+    plan, english = await language_check.translated_plan(
         request, plan, cues.read(topic), translate
     )
     labels = [
@@ -3161,7 +3126,7 @@ class ConversationEngine:
                 formats="keep",
                 reason="none",
             )
-            plan, english = await _translated_plan(
+            plan, english = await language_check.translated_plan(
                 request, plan, cues.read(request.query), translate
             )
             return PreparedTurn(plan=plan, english=english)
