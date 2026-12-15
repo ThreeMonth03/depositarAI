@@ -128,13 +128,17 @@ API = (
         "search/api/conversation/",
         "__init__.py app.py calendar.py catalog_answers.py commit.py "
         "contract.py cues.py decisions.py engine.py "
-        "extract.py notices.py overview.py periods.py places.py propose.py "
+        "extract.py notices.py periods.py places.py propose.py "
         "rules.py time.py translation.py worker.py",
     )
     | _paths(
         "search/api/conversation/check/",
         "__init__.py action.py evidence.py files.py language.py "
         "language_cues.py place.py time.py",
+    )
+    | _paths(
+        "search/api/conversation/overview/",
+        "__init__.py evidence.py reply.py sentences.py",
     )
     | _paths(
         "search/api/retrieval/",
@@ -204,6 +208,7 @@ API_PATTERNS = (
     "search/api/*.py",
     "search/api/conversation/*.py",
     "search/api/conversation/check/*.py",
+    "search/api/conversation/overview/*.py",
     "search/api/retrieval/*.py",
     "search/api/shared/*.py",
     "search/planning/*.py",
@@ -215,10 +220,10 @@ API_PATTERNS = (
 RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
-        "dockerfile_sha256": "73104868cca7f167d37928c3586e76"
-        "8338323a7b731919e06bfb7fd6e5d05d2b",
-        "dockerignore_sha256": "eff2bc750a1581e2a92c65b4d63e74fb"
-        "e68d371ceb6980431f901de605cb34a9",
+        "dockerfile_sha256": "f84e22fc62e5fa0414115f0cd57d9"
+        "2427b2382f68bbe0352798f69d0a4c260a5",
+        "dockerignore_sha256": "6833f420b1ea14956438b9bce6a37"
+        "5b62d8e3b073005c0dc08f6168e744ac0a8",
         "bases": (PYTHON_BASE,),
         "inputs": COMMON
         | HTTP

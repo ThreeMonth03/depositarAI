@@ -1,0 +1,235 @@
+"""Fill spare sentence slots and assemble worker and HTTP replies."""
+
+import logging
+import re
+import time
+import unicodedata
+
+from ...shared.admission import Slots
+from ...shared.backend import BackendFailure
+from ...shared.stages import current_trace
+from ..contract import OverviewResponse
+from .sentences import (
+    MAX_SENTENCES,
+    MAX_SENTENCE_CHARS,
+    _checked_sentence,
+    _normalized,
+)
+
+# Keep request failures in the conversation engine log category.
+_COORDINATION_LOGGER = logging.getLogger("search.api.conversation.engine")
+
+# One planner generation with a short prompt; well under the turn deadline.
+OVERVIEW_DEADLINE_S = 30
+
+
+class OverviewEngine:
+    """Run one bounded overview without holding a turn's admission slot."""
+
+    def __init__(self, settings, backend, *, slots=None):
+        self.settings, self.backend = settings, backend
+        self.slots = slots if slots is not None else Slots(1)
+
+    async def overview(self, request, request_id):
+        async with self.slots.claim():
+            start = time.monotonic()
+            try:
+                value = await self.backend.call(
+                    "conversation_overview",
+                    request.model_dump(),
+                    OVERVIEW_DEADLINE_S,
+                )
+                return OverviewResponse(
+                    status=value["status"],
+                    sentences=value["sentences"],
+                    revision=self.settings.revision,
+                    timing_ms={
+                        **value.get("timing_ms", {}),
+                        "overview_model": value["model_ms"],
+                        "total": round((time.monotonic() - start) * 1000, 3),
+                    },
+                )
+            except (BackendFailure, KeyError, TypeError, ValueError) as error:
+                # Model output and adapter diagnostics stay private.
+                _COORDINATION_LOGGER.warning(
+                    "overview_failed request_id=%s kind=%s",
+                    request_id,
+                    type(error).__name__,
+                )
+                return OverviewResponse(
+                    status="unavailable",
+                    sentences=[],
+                    revision=self.settings.revision,
+                    timing_ms={
+                        "total": round((time.monotonic() - start) * 1000, 3)
+                    },
+                )
+
+
+MAX_FALLBACK_SENTENCES = 2
+_LANGUAGE_LABELS = {
+    "de": "德文",
+    "en": "英文",
+    "es": "西班牙文",
+    "fr": "法文",
+    "id": "印尼文",
+    "ja": "日文",
+    "ko": "韓文",
+    "nl": "荷蘭文",
+    "ru": "俄文",
+    "th": "泰文",
+    "vi": "越南文",
+    "zh": "中文",
+}
+_LANGUAGE_CODE = re.compile(
+    r"([a-z]{2})(?:[-_][a-z]{4})?(?:[-_](?:[a-z]{2}|[0-9]{3}))?",
+    re.IGNORECASE | re.ASCII,
+)
+_TITLE_PUNCTUATION = frozenset("-－()（）,，、:：.．。\"＂'＇“”‘’「」『』")
+# Even allowed punctuation can join the parts of a host, filename or address.
+_FALLBACK_SENSITIVE = re.compile(
+    r"[^\W_]\.[^\W_]|(?a:[a-z]。[a-z])|::"
+    r"|\b\d(?:[ ()-]*\d){6,}\b"
+    r"|\b(?:bearer|basic|authorization|cookie|(?:api|private)[ -]?key|"
+    r"pass(?:word|wd|phrase)|token|secret|credentials?)\b"
+    r"|\bsk-|密碼|密码|憑證|凭证|權杖",
+    re.IGNORECASE,
+)
+
+
+def _language_label(languages):
+    labels = (
+        _LANGUAGE_LABELS.get(match[1].lower())
+        for code in languages
+        if (match := _LANGUAGE_CODE.fullmatch(code))
+    )
+    return "與".join(dict.fromkeys(label for label in labels if label))
+
+
+def _fallback_title_character(char):
+    category = unicodedata.category(char)
+    return (
+        (char.isalpha() and not char.isnumeric())
+        or category == "Zs"
+        or char in _TITLE_PUNCTUATION
+        # Keep orthographic marks without allowing overlays such as a slash.
+        or (category in {"Mn", "Mc"} and unicodedata.combining(char) != 1)
+    )
+
+
+def _fallback_title(title, *, allow_digits):
+    checked = _normalized(title)
+    if (
+        not any(char.isalpha() for char in checked)
+        or not all(
+            _fallback_title_character(char)
+            or (allow_digits and char.isdecimal())
+            for char in title + checked
+        )
+        or _FALLBACK_SENSITIVE.search(checked)
+    ):
+        return None
+    return title.strip()
+
+
+def _metadata_sentence(dataset, source, formats, *, allow_digits):
+    title = _fallback_title(dataset["title"], allow_digits=allow_digits)
+    names = "、".join(sorted(formats - {"URL"}))
+    if title is None or not names:
+        return None
+    text = f"資料集〈{title}〉提供 {names}。"
+    return {"text": text, "sources": [source]}
+
+
+def _with_language_label(sentence, language, evidence, question):
+    text = language + sentence["text"]
+    if not language or len(text) > MAX_SENTENCE_CHARS:
+        return sentence
+    [source] = sentence["sources"]
+    # The label comes from the cited catalog entry. Only the added label
+    # needs this evidence, since the unlabelled sentence already passed.
+    labelled_evidence = evidence.copy()
+    item = evidence[source - 1]
+    labelled_evidence[source - 1] = item._replace(
+        text=f"{item.text} {language}", folded=f"{item.folded} {language}"
+    )
+    checked, _ = _checked_sentence(
+        {"text": text, "sources": [source]}, labelled_evidence, question
+    )
+    return checked
+
+
+def _fill_from_metadata(
+    sentences,
+    datasets,
+    evidence,
+    question,
+    trace,
+    load_dataset_languages,
+    confirmed_sources,
+):
+    cited = {
+        source for sentence in sentences for source in sentence["sources"]
+    }
+    limit = min(MAX_SENTENCES, len(sentences) + MAX_FALLBACK_SENTENCES)
+    dataset_languages = None
+    sources = (
+        range(1, len(datasets) + 1)
+        if confirmed_sources is None
+        else confirmed_sources
+    )
+    for source in sources:
+        if len(sentences) == limit:
+            break
+        if source in cited:
+            continue
+        draft = _metadata_sentence(
+            datasets[source - 1],
+            source,
+            evidence[source - 1].formats,
+            allow_digits=confirmed_sources is not None,
+        )
+        sentence, _ = _checked_sentence(draft, evidence, question)
+        if sentence is None:
+            continue
+        if dataset_languages is None:
+            dataset_languages = (
+                load_dataset_languages() if load_dataset_languages else {}
+            )
+        language = _language_label(dataset_languages.get(source, ()))
+        sentence = _with_language_label(sentence, language, evidence, question)
+        if sentence is None:
+            continue
+        sentences.append(sentence)
+        if trace is not None:
+            trace.overview_candidate([source], "metadata_fallback")
+
+
+def _require_confirmed_citation(sentences, confirmed_sources):
+    if confirmed_sources is None or any(
+        source in confirmed_sources
+        for sentence in sentences
+        for source in sentence["sources"]
+    ):
+        return sentences
+    if (trace := current_trace.get()) is not None:
+        trace.suppress_overview()
+    return []
+
+
+def _model_unavailable(timing):
+    return {
+        "status": "unavailable",
+        "sentences": [],
+        "model_ms": 0.0,
+        "timing_ms": timing,
+    }
+
+
+def _worker_reply(sentences, model_ms, timing):
+    return {
+        "status": "ok" if sentences else "none",
+        "timing_ms": timing,
+        "sentences": sentences,
+        "model_ms": round(model_ms, 3),
+    }
