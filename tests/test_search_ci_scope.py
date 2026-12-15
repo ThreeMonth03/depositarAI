@@ -517,7 +517,6 @@ class SpecialistChangedScopeTests(unittest.TestCase):
     ):
         candidate = "tests/unit/deployment/test_product_module_boundaries.py"
         lint_only = {
-            "tests/test_complexity.py",
             "tests/unit/deployment/test_python_lint_gate.py",
         }
         self.assertEqual({candidate, *lint_only}, self.scope.CORE_ONLY_TESTS)

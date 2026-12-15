@@ -138,7 +138,7 @@ class ProfileTests(unittest.TestCase):
     def test_identity_hashes_and_revisions_require_exact_lowercase_hex(self):
         for profile in (self.quality(), self.vector()):
             for key in profile:
-                if key.endswith("_sha256") or key.endswith("_revision"):
+                if key.endswith(("_sha256", "_revision")):
                     for value in (
                         True,
                         None,

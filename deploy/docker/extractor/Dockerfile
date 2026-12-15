@@ -4,6 +4,7 @@ FROM eclipse-temurin:21-jdk-jammy@sha256:4e61d0b3471137e239397789661f6adeaf8db9a
 FROM scratch AS extractor-jar-cache
 
 FROM temurin AS downloads
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # Retry HTTP failures and successful responses with incorrect bytes.
 # Install a JAR only after it matches the reviewed Maven checksum.
 RUN --mount=type=bind,from=extractor-jar-cache,target=/jar-cache <<'SH'

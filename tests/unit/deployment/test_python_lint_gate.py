@@ -33,7 +33,7 @@ class PythonLintGateTests(unittest.TestCase):
             "ruff.toml",
             "scripts/ci/python-lint.sh",
             "scripts/ci/python-unused.sh",
-            "scripts/ci/complexity.py",
+            "scripts/ci/catalog-summary.py",
             "search/api/requirements-test.lock",
         ):
             destination = self.root / relative
@@ -67,7 +67,11 @@ class PythonLintGateTests(unittest.TestCase):
         self.write("search/operations/shared/bounded_process.py", "")
         self.write("search/operations/catalog/policy.py", "")
         self.write("search/operations/catalog/transport.py", "")
-        self.write("search/operations/catalog/backend.py", "")
+        self.write(
+            "search/operations/catalog/backend.py",
+            "STAGED_FILES = ()\nBUILD_FILES = ()\n"
+            'DATA_FILES = ("search/catalog/bundle.py",)\n',
+        )
         self.write("search/operations/catalog/client_lease.py", "")
         self.write("tests/unit/catalog/test_backend.py", "")
         self.write("tests/unit/catalog/test_client_lease.py", "")
@@ -314,6 +318,7 @@ class PythonLintGateTests(unittest.TestCase):
 
     def test_format_is_an_explicit_source_mutation(self):
         self.write("search/example.py", "value=1\n")
+        self.write("search/catalog/bundle.py", "pinned=1\n")
         before = self.snapshot()
         result = self.run_command("make", "format")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
@@ -325,9 +330,7 @@ class PythonLintGateTests(unittest.TestCase):
         )
         self.assertNotIn("Python unused-code checks passed.", result.stdout)
 
-    def test_complexity_anywhere_in_the_product_fails_with_its_report(self):
-        report = self.directory / "complexity.json"
-        self.environment["COMPLEXITY_REPORT"] = str(report)
+    def test_complexity_anywhere_in_the_product_fails(self):
         source = "def choose(value):\n" + "".join(
             f"    if value == {index}:\n        return {index}\n"
             for index in range(10)
@@ -349,12 +352,9 @@ class PythonLintGateTests(unittest.TestCase):
                 before = self.snapshot()
                 result = self.run_command("make", "lint")
                 self.assertNotEqual(0, result.returncode)
-                self.assertIn(relative + ":1:5: C901", result.stdout)
+                self.assertIn(relative + ":1:5", result.stdout)
+                self.assertIn("C901", result.stdout)
                 self.assertEqual(before, self.snapshot())
-                findings = json.loads(report.read_text())
-                self.assertEqual(len(findings), 1)
-                self.assertEqual(Path(findings[0]["filename"]), path)
-                self.assertEqual(findings[0]["code"], "C901")
                 if path != self.root / "search/legacy.py":
                     shutil.move(path, self.root / "search/legacy.py")
 
@@ -485,11 +485,6 @@ class PythonLintWorkflowTests(unittest.TestCase):
         self.assertIn(MODULE, lint)
         self.assertLess(lint.index(MODULE), lint.index("make lint"))
         self.assertIn("scripts/ci/python-lint.sh install", lint)
-        self.assertIn("tests.test_complexity", lint)
-        self.assertIn("python-complexity-${{ github.sha }}", lint)
-        self.assertIn(
-            "path: ${{ runner.temp }}/depositar-complexity.json", lint
-        )
         self.assertIn("persist-credentials: false", lint)
         self.assertIn(
             "needs: [lint, core-source, core-host, "

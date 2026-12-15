@@ -23,6 +23,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+          fetch-depth: 0
       - name: Identify the runner Python
         id: python
         run: python3 -c 'import sys; print("version=" + sys.version.split()[0])' >> "$GITHUB_OUTPUT"
@@ -42,7 +43,8 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/depositar-lint"
           PATH="$RUNNER_TEMP/depositar-lint/bin:$PATH" \
-            bash scripts/ci/python-lint.sh install
+            bash scripts/ci/python-lint.sh install-ci
+          echo "$RUNNER_TEMP/depositar-lint/bin" >> "$GITHUB_PATH"
       - name: Save pip downloads
         if: >-
           steps.pip-cache.outputs.cache-primary-key != '' &&
@@ -54,26 +56,43 @@ jobs:
         with:
           path: ${{ runner.temp }}/depositar-pip
           key: ${{ steps.pip-cache.outputs.cache-primary-key }}
+      - name: Install verified Hadolint, actionlint and reviewdog
+        run: bash scripts/ci/install-static-linters.sh "$RUNNER_TEMP/depositar-lint/bin"
       - name: Validate lint tooling behavior
-        run: |
-          PATH="$RUNNER_TEMP/depositar-lint/bin:$PATH" \
-            python3 -B -m unittest \
-              tests.unit.deployment.test_python_lint_gate tests.test_complexity -v
+        run: python3 -B -m unittest tests.unit.deployment.test_python_lint_gate -v
       - name: Test office smoke without a browser
         run: node --test tests/office-smoke.test.cjs
       - name: Check Python style and unused code
+        run: make lint
+      - name: Check Python import contracts
+        run: PYTHONPATH=. lint-imports .importlinter --no-cache
+      - name: Check Ruff import sorting on changed lines
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         env:
-          COMPLEXITY_REPORT: ${{ runner.temp }}/depositar-complexity.json
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        shell: bash
         run: |
-          PATH="$RUNNER_TEMP/depositar-lint/bin:$PATH" make lint
-      - name: Retain native whole-project complexity findings
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: python-complexity-${{ github.sha }}
-          path: ${{ runner.temp }}/depositar-complexity.json
-          if-no-files-found: ignore
-          retention-days: 7
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git cat-file -e "$BASE_SHA^{commit}"
+          ruff check --no-cache --select I --exit-zero --output-format rdjson \
+            search scripts tests deploy |
+            reviewdog -f=rdjson -filter-mode=added -fail-level=any \
+              -diff="git diff --no-ext-diff --no-color $BASE_SHA HEAD --"
+      - name: Check tracked shell scripts
+        shell: bash
+        run: |
+          git ls-files -z -- '*.sh' '*.bash' |
+            xargs -0 -r shellcheck --external-sources --source-path=SCRIPTDIR --source-path=.
+      - name: Check tracked Dockerfiles
+        shell: bash
+        run: |
+          git ls-files -z -- ':(glob)**/Dockerfile' ':(glob)**/*.Dockerfile' \
+            ':(glob)**/Dockerfile.*' ':(exclude,glob)**/*.dockerignore' |
+            xargs -0 -r hadolint
+      - name: Check GitHub Actions workflows
+        run: actionlint -color=false
+      - name: Check literal deploy YAML syntax and duplicate keys
+        run: yamllint --strict -c .yamllint.yml deploy
 
   core-source:
     runs-on: ubuntu-24.04
@@ -285,7 +304,8 @@ jobs:
           trap 'rm -rf -- "$staging_source"' EXIT
           git archive --output="$staging_source/.source.tar" HEAD
           tar -xf "$staging_source/.source.tar" -C "$staging_source"
-          export CI_CATALOG_STAGING_REVISION=$(git rev-parse HEAD)
+          CI_CATALOG_STAGING_REVISION=$(git rev-parse HEAD)
+          export CI_CATALOG_STAGING_REVISION
           CI_CATALOG_STAGING_SOURCE="$staging_source" bash scripts/search-ci.sh --phase api
       - name: Export API BuildKit layers
         id: api-cache-export

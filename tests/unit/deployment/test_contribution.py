@@ -374,7 +374,7 @@ class ContributionTests(unittest.TestCase):
                 )
 
     def test_fenced_and_commented_headings_cannot_forge_missing_sections(self):
-        body = pr_body(**{"Motivation": ""})
+        body = pr_body(Motivation="")
         for wrapped in (
             "```markdown\n## Motivation\nA convincing reason.\n```",
             "<!--\n## Motivation\nA convincing reason.\n-->",

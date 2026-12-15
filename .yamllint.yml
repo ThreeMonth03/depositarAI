@@ -1,0 +1,5 @@
+ignore: |
+  deploy/**/templates/
+  deploy/charts/observability/files/loki.yaml
+rules:
+  key-duplicates: enable
