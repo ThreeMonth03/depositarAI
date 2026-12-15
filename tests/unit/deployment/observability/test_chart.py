@@ -1,11 +1,13 @@
 """Check the chart, runtime input contracts and filesystem policy offline."""
 
+from contextlib import closing
+from copy import deepcopy
 from hashlib import sha256
 import importlib.util
 import json
 import os
-from pathlib import Path
-from contextlib import closing
+from pathlib import Path, PurePosixPath
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -20,6 +22,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[4]
 CHART = ROOT / "deploy/charts/observability"
 METRICS_VALUES = ROOT / "deploy/k3s/values-metrics.yaml"
+POLICY = {"metrics": 395, "qa": 365, "access": 180}
 HELM = shutil.which("helm")
 KUBECONFORM = shutil.which("kubeconform")
 spec = importlib.util.spec_from_file_location(
@@ -49,6 +52,188 @@ def render(*options, kube_version="1.34.0", namespace="depositarai-shadow"):
     )
 
 
+def workload(items, role):
+    (pod,) = (
+        item["spec"]["template"]["spec"]
+        for item in items
+        if item["kind"] == "StatefulSet"
+        and item["metadata"]["name"] == f"fixture-obs-{role}"
+    )
+    (container,) = (
+        container
+        for container in pod["containers"]
+        if container["name"] == role
+    )
+    return pod, container
+
+
+def mounted_config(items, pod, container, path):
+    (mount,) = (
+        mount
+        for mount in container["volumeMounts"]
+        if mount["mountPath"] == str(path.parent)
+        and "subPath" not in mount
+        and "subPathExpr" not in mount
+    )
+    (source,) = (
+        volume["configMap"]
+        for volume in pod["volumes"]
+        if volume["name"] == mount["name"]
+    )
+    # The chart mounts the complete ConfigMap without path remapping.
+    if "items" in source:
+        raise AssertionError("unsupported ConfigMap path remapping")
+    (data,) = (
+        item["data"]
+        for item in items
+        if item["kind"] == "ConfigMap"
+        and item["metadata"]["name"] == source["name"]
+    )
+    return data[path.name]
+
+
+def runtime_config(test, items, pod, container, flag, *remaining_args):
+    args = container["args"]
+    test.assertTrue(args[0].startswith(flag + "="), args)
+    # Pinned image entrypoints apply CLI flags after reading YAML. Allow only
+    # the arguments whose effect the retention check accounts for.
+    test.assertEqual(args[1:], list(remaining_args), "unexpected runtime args")
+    for field in ("command", "env", "envFrom"):
+        test.assertFalse(container.get(field), field)
+    path = PurePosixPath(args[0].partition("=")[2])
+    test.assertTrue(path.is_absolute(), args)
+    return yaml.safe_load(mounted_config(items, pod, container, path))
+
+
+def assert_prometheus_retention(test, items, size):
+    pod, container = workload(items, "metrics")
+    config = runtime_config(
+        test,
+        items,
+        pod,
+        container,
+        "--config.file",
+        "--storage.tsdb.path=/data",
+    )
+    test.assertEqual(
+        config["storage"]["tsdb"]["retention"],
+        {"time": f"{POLICY['metrics']}d", "size": size},
+    )
+
+
+def assert_grafana_retention(test, items, annotation_age="7d"):
+    _, grafana = workload(items, "grafana")
+    for field in ("command", "args", "envFrom"):
+        test.assertFalse(grafana.get(field), field)
+    env = {item["name"]: item.get("value") for item in grafana["env"]}
+    for name in (
+        "GF_SNAPSHOTS_ENABLED",
+        "GF_SNAPSHOTS_EXTERNAL_ENABLED",
+        "GF_QUERY_HISTORY_ENABLED",
+    ):
+        test.assertEqual(env[name], "false")
+    for name in (
+        "GF_ANNOTATIONS_DASHBOARD_MAX_AGE",
+        "GF_ANNOTATIONS_API_MAX_AGE",
+        "GF_UNIFIED_ALERTING_STATE_HISTORY_ANNOTATIONS_MAX_AGE",
+    ):
+        test.assertEqual(env[name], annotation_age)
+    test.assertEqual(
+        env["GF_UNIFIED_ALERTING_NOTIFICATION_LOG_RETENTION"], "5d"
+    )
+
+
+def assert_loki_tenant_policy(test, items, pod, container, runtime_file, days):
+    test.assertEqual(runtime_file, "/data/runtime/overrides.yaml")
+    (init,) = (c for c in pod["initContainers"] if c["name"] == "verify-input")
+    (watch,) = (
+        c for c in pod["containers"] if c["name"] == "retention-pressure"
+    )
+    data_mount = {"name": "data", "mountPath": "/data"}
+    for worker in (container, init, watch):
+        test.assertIn(data_mount, worker["volumeMounts"])
+    for worker, action in ((init, "init"), (watch, "watch")):
+        test.assertEqual(
+            worker["command"], ["python3", "-B", "/etc/obs/disk.py"]
+        )
+        test.assertFalse(worker.get("env"))
+        test.assertFalse(worker.get("envFrom"))
+        source = mounted_config(
+            items, pod, worker, PurePosixPath(worker["command"][-1])
+        )
+        test.assertEqual(
+            source.strip(), (CHART / "files/disk.py").read_text().strip()
+        )
+        test.assertEqual(
+            worker["args"], [action, "/data", init["args"][2], str(days)]
+        )
+    with tempfile.TemporaryDirectory() as directory:
+        file = Path(directory, "runtime/overrides.yaml")
+        argv = ["disk.py", "init", directory, *init["args"][2:]]
+        with patch.object(disk, "usage"), patch.object(disk.sys, "argv", argv):
+            disk.main()
+        assert_tenant_period(test, file, days * 24)
+
+        argv = ["disk.py", "watch", directory, *watch["args"][2:]]
+        with (
+            patch.object(disk, "usage", return_value=0.75),
+            patch.object(disk.sys, "argv", argv),
+            patch.object(disk.time, "sleep", side_effect=InterruptedError),
+            test.assertRaises(InterruptedError),
+        ):
+            disk.main()
+        assert_tenant_period(test, file, days * 12)
+
+
+def assert_tenant_period(test, file, hours):
+    tenants = yaml.safe_load(file.read_text())["overrides"]
+    test.assertEqual(set(tenants), {"fake"})
+    test.assertEqual(tenants["fake"]["retention_period"], f"{hours}h")
+    test.assertFalse(
+        tenants["fake"].get("retention_stream"), "tenant stream retention"
+    )
+
+
+def assert_loki_retention(test, items, layer):
+    pod, container = workload(items, layer)
+    config = runtime_config(test, items, pod, container, "-config.file")
+    test.assertIs(config["auth_enabled"], False)
+    test.assertIs(config["compactor"]["retention_enabled"], True)
+    test.assertGreater(config["compactor"]["retention_delete_worker_count"], 0)
+    limits = config["limits_config"]
+    hours = f"{POLICY[layer] * 24}h"
+    test.assertEqual(limits["retention_period"], hours)
+    test.assertEqual(limits["max_query_lookback"], hours)
+    test.assertIs(limits["reject_old_samples"], True)
+    test.assertGreater(limits["ingestion_rate_mb"], 0)
+    # Stream rules can take precedence over the checked default periods.
+    test.assertFalse(limits.get("retention_stream"), "global stream retention")
+    assert_loki_tenant_policy(
+        test,
+        items,
+        pod,
+        container,
+        config["runtime_config"]["file"],
+        POLICY[layer],
+    )
+
+
+class PolicyTests(unittest.TestCase):
+    def test_documented_periods_match_public_disclosure(self):
+        public = ROOT / "web/src/privacy/observability.json"
+        self.assertEqual(json.loads(public.read_text()), POLICY)
+        chart_doc = (CHART / "README.md").read_text()
+        operations = (ROOT / "docs/guide/operations.md").read_text()
+        for english, chinese, layer in (
+            ("13 months", "13 個月", "metrics"),
+            ("1 year", "1 年", "qa"),
+            ("6 months", "6 個月", "access"),
+        ):
+            days = POLICY[layer]
+            self.assertIn(f"{english} ({days} days)", chart_doc)
+            self.assertIn(f"{chinese}（{days} 天）", operations)
+
+
 @unittest.skipUnless(HELM and KUBECONFORM, "offline Helm tools required")
 class ChartTests(unittest.TestCase):
     @classmethod
@@ -61,26 +246,6 @@ class ChartTests(unittest.TestCase):
         cls.files = next(
             item["data"] for item in cls.items if item["kind"] == "ConfigMap"
         )
-
-    def test_grafana_bounds_local_request_derived_copies(self):
-        (grafana,) = (
-            container
-            for workload in self.items
-            if workload["kind"] == "StatefulSet"
-            for container in workload["spec"]["template"]["spec"]["containers"]
-            if container["name"] == "grafana"
-        )
-        env = {entry["name"]: entry.get("value") for entry in grafana["env"]}
-        expected = {
-            "GF_QUERY_HISTORY_ENABLED": "false",
-            "GF_SNAPSHOTS_ENABLED": "false",
-            "GF_SNAPSHOTS_EXTERNAL_ENABLED": "false",
-            "GF_ANNOTATIONS_DASHBOARD_MAX_AGE": "7d",
-            "GF_ANNOTATIONS_API_MAX_AGE": "7d",
-            "GF_UNIFIED_ALERTING_STATE_HISTORY_ANNOTATIONS_MAX_AGE": "7d",
-            "GF_UNIFIED_ALERTING_NOTIFICATION_LOG_RETENTION": "5d",
-        }
-        self.assertEqual({key: env[key] for key in expected}, expected)
 
     def test_grafana_cutover_removes_existing_rows(self):
         guide = CHART.parents[2] / "docs/guide/operations.md"
@@ -142,16 +307,78 @@ class ChartTests(unittest.TestCase):
                 "grafana": "2Gi",
             },
         )
-        for name, hours in (("qa", 8760), ("access", 4320)):
-            loki = yaml.safe_load(self.files[f"{name}.yaml"])
-            self.assertEqual(
-                loki["limits_config"]["retention_period"], f"{hours}h"
-            )
-            self.assertGreater(loki["limits_config"]["ingestion_rate_mb"], 0)
-            self.assertTrue(loki["compactor"]["retention_enabled"])
-        self.assertIn("--storage.tsdb.retention.time=0d", self.manifest)
-        self.assertIn("--storage.tsdb.retention.size=", self.manifest)
         self.assertIn("imagePullPolicy: Never", self.manifest)
+
+    def test_effective_prometheus_retention(self):
+        assert_prometheus_retention(self, self.items, "13926MB")
+
+    def test_effective_loki_retention_for_each_tenant(self):
+        for layer in ("qa", "access"):
+            with self.subTest(layer=layer):
+                assert_loki_retention(self, self.items, layer)
+
+    def test_effective_grafana_retention(self):
+        assert_grafana_retention(self, self.items)
+
+    def test_grafana_annotation_age_respects_shorter_access_retention(self):
+        result = render("--set", "access.retentionDays=3")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        assert_grafana_retention(
+            self, list(yaml.safe_load_all(result.stdout)), "3d"
+        )
+
+    def test_retention_gate_rejects_runtime_flag_mutations(self):
+        items = deepcopy(self.items)
+        _, access = workload(items, "access")
+        access["args"].append("-compactor.retention-enabled=false")
+        with self.assertRaisesRegex(AssertionError, "unexpected runtime args"):
+            assert_loki_retention(self, items, "access")
+
+        _, metrics = workload(items, "metrics")
+        metrics["args"].append("--storage.tsdb.retention.time=0s")
+        with self.assertRaisesRegex(AssertionError, "unexpected runtime args"):
+            assert_prometheus_retention(self, items, "13926MB")
+
+    def test_retention_gate_reads_selected_config(self):
+        items = deepcopy(self.items)
+        _, access = workload(items, "access")
+        access["args"][0] = "-config.file=/etc/obs/qa.yaml"
+        with self.assertRaisesRegex(AssertionError, "8760h.*4320h"):
+            assert_loki_retention(self, items, "access")
+
+    def test_retention_gate_rejects_disabled_tenant_retention(self):
+        with patch.object(disk, "current_policy", return_value=0):
+            with self.assertRaisesRegex(AssertionError, "0h.*4320h"):
+                assert_loki_retention(self, self.items, "access")
+
+    def test_retention_gate_rejects_stream_retention_overrides(self):
+        stream = [
+            {"selector": '{job="public-edge"}', "priority": 1, "period": "0s"}
+        ]
+
+        items = deepcopy(self.items)
+        (files,) = (
+            item["data"] for item in items if item["kind"] == "ConfigMap"
+        )
+        config = yaml.safe_load(files["access.yaml"])
+        config["limits_config"]["retention_stream"] = stream
+        files["access.yaml"] = yaml.safe_dump(config)
+        with self.assertRaisesRegex(AssertionError, "global stream retention"):
+            assert_loki_retention(self, items, "access")
+
+        policy = disk.policy
+
+        def write_stream_override(file, hours):
+            policy(file, hours)
+            config = yaml.safe_load(file.read_text())
+            config["overrides"]["fake"]["retention_stream"] = stream
+            file.write_text(yaml.safe_dump(config))
+
+        with patch.object(disk, "policy", side_effect=write_stream_override):
+            with self.assertRaisesRegex(
+                AssertionError, "tenant stream retention"
+            ):
+                assert_loki_retention(self, self.items, "access")
 
     def test_policy_values_override_and_invalid_inputs_fail(self):
         result = render(
@@ -162,9 +389,16 @@ class ChartTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("retention_period: 2184h", result.stdout)
         self.assertIn("retention_period: 1080h", result.stdout)
-        self.assertIn("--storage.tsdb.retention.time=30d", result.stdout)
+        self.assertIn("time: 30d", result.stdout)
+        for layer, days in POLICY.items():
+            for invalid in (0, days + 1):
+                with self.subTest(layer=layer, days=invalid):
+                    result = render(
+                        "--set", f"{layer}.retentionDays={invalid}"
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(f"{layer}.retentionDays", result.stderr)
         for option in (
-            "access.retentionDays=0",
             "geoip.sha256=bad",
             "qa.ingestionMiBPerSecond=4",
             "access.quotaGiB=2",
@@ -191,8 +425,37 @@ class ChartTests(unittest.TestCase):
         self.assertIn("observability-access", self.files["datasources.yaml"])
         collector = self.files["config.alloy"]
         self.assertIn('db = "/geoip/country.mmdb"', collector)
-        self.assertIn('values = ["job", "event", "country"]', collector)
+        access = collector.split('loki.process "access"')[1].split(
+            'loki.process "quality_metrics"'
+        )[0]
+        for labels in (
+            "event",
+            "country_requests_total",
+            "access_events_total",
+        ):
+            self.assertIn(labels, access)
+        self.assertEqual(
+            set(
+                re.findall(r"stage.label_keep\s*{\s*values = (\[.*\])", access)
+            ),
+            {'["job", "event", "country"]'},
+        )
         self.assertNotIn("stage.output", collector)
+
+    def test_edge_abuse_signal_reaches_the_access_counter(self):
+        access = (
+            self.files["config.alloy"]
+            .split('loki.process "access"', 1)[1]
+            .split('loki.process "quality_metrics"', 1)[0]
+        )
+        before_counter = access.split('name = "access_events_total"', 1)[0]
+        selectors = before_counter.replace(r"\"", '"')
+        (allowed,) = re.findall(
+            r'job="public-edge",event!~"([^"]+)"}', selectors
+        )
+        (counted,) = re.findall(r'\{event=~"([^"]+)"}', selectors)
+        self.assertIn("abuse_signal", allowed.split("|"))
+        self.assertIn("abuse_signal", counted.split("|"))
 
     def test_optional_offline_configuration_validators(self):
         environ = {**os.environ, "POD_NAMESPACE": "depositarai-shadow"}
@@ -311,8 +574,8 @@ class MetricsOnlyTests(unittest.TestCase):
             for container in pod["containers"] + pod["initContainers"]:
                 self.assertRegex(container["image"], "@sha256:[a-f0-9]{64}$")
                 self.assertEqual(container["imagePullPolicy"], "Never")
-        self.assertIn("--storage.tsdb.retention.time=7d", result.stdout)
-        self.assertIn("--storage.tsdb.retention.size=3481MB", result.stdout)
+        assert_prometheus_retention(self, objects, "3481MB")
+        assert_grafana_retention(self, objects)
         self.assertIn(
             'secretKeyRef: {name: "depositarai-metrics-grafana", '
             "key: admin-password}",

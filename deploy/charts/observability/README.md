@@ -1,7 +1,7 @@
 # Product observability
 
-Include this chart in the k3s release namespace when the retention policy,
-storage, and authorized Grafana access are ready. The chart uses ClusterIP
+Include this chart in the k3s release namespace when storage, source-log
+expiry and authorized Grafana access are ready. The chart uses ClusterIP
 services and accepts internal observability traffic through a NetworkPolicy.
 Use authenticated Kubernetes port forwarding for Grafana access or have the
 administrator provision an authenticated private route. Grafana access
@@ -11,31 +11,47 @@ includes both restricted Loki data sources.
 
 | Layer | Default age limit | Default hard volume budget | Content |
 | --- | --- | --- | --- |
-| Prometheus | No time expiry | 16 GiB | Aggregate turn quality, fixed refusal and outcome categories, interactions, latency, application queue drops, and country counts |
-| Q&A Loki | 365 days | 24 GiB | Versioned turn, click, and feedback events from the API and BFF |
-| Access Loki | 180 days | 16 GiB | Edge traffic with country, IP and user agent, phase 3 block decisions, and APISIX denials |
-| Grafana state | Managed locally | 2 GiB | Users, configuration and alert state |
+| Prometheus | 13 months (395 days) | 16 GiB | Aggregate turn quality, refusal and outcome categories, interactions, latency, dropped events, country totals and access or abuse counts |
+| Q&A Loki | 1 year (365 days) | 24 GiB | Individual turn, click and feedback events. Optional unmasked questions and separately masked analysis fields |
+| Access Loki | 6 months (180 days) | 16 GiB | Selected access records and abuse events. When enabled, client IP and User-Agent on edge traffic, with a country label derived locally |
+| Grafana state | Annotations up to 7 days, capped by Access Loki | 2 GiB | Users and configuration, plus expiring dashboard, API and alert annotations |
 
-Retention is expressed in days and can be set per environment. Set
-`metrics.retentionDays` to zero for no time expiry. Prometheus removes the
-oldest blocks at 85 percent of its budget, leaving room for head blocks
-and the write-ahead log. The access volume holds raw client data for its
-configured window. The surviving country series contain only totals.
+The policy permits collection with finite retention for every data layer.
+The table gives the maximum durations. For shorter windows, set the
+corresponding `retentionDays` to a positive number of days at or below the
+maximum. Prometheus removes the oldest blocks at 85 percent of its budget,
+leaving room for the head and write-ahead log. The metrics-only k3s values
+inherit the same expiry and set a smaller volume budget. Grafana disables
+snapshots and query history so those features cannot keep extra copies.
 
-Each Loki instance has its own volume, compactor and ingestion rate and burst
-limits. At 70 percent usage, a sidecar starts reducing the effective age limit
-in 15-minute steps down to 24 hours. Loki's compactor expires the oldest data
-first and manages the index updates. The configured age is restored below
-55 percent. The hard volume cap still applies during compaction and if the
-most recent day fills the volume. Watch Loki ingestion errors and volume
-usage when changing limits.
+Each Loki instance has its own volume, compactor and ingestion limits.
+Its init container seeds the single tenant (`fake`) with the layer's
+retention period. The global limit and query lookback carry the same ceiling.
+At 70 percent usage the sidecar reduces the tenant's retention every
+15 minutes, down to 24 hours. It restores the configured age below 55 percent.
+The compactor removes old index entries and deletes marked chunks
+asynchronously. Monitor compactor progress and disk space. Prometheus
+expires whole blocks on its own cleanup cycle. Size pressure can shorten
+all three windows.
+
+Alloy looks up country at ingestion and increments counters for observed
+requests by country. It also counts selected access and abuse events by
+event type and emitting component. These metrics carry no client IP,
+User-Agent, request ID or question text. Prometheus scrapes the counters
+as traffic arrives, so aggregates continue to be queryable after the raw
+access volume expires. They expire with the metrics layer after 13 months.
+The country dashboard represents observed requests, including throttled
+traffic samples.
 
 Create a storage class backed by individually bounded filesystems or quotas
 reported by the filesystem. Each mount is checked on startup against its
 budget. A normal local-path claim on a shared unbounded filesystem cannot
 enforce the requested capacity. Provision and monitor each layer's volume
-independently. Stateful claims are retained through scale-down and release
-removal.
+independently. Claims survive scale-down and release removal. Keep expiry
+running while data on those claims is retained, or remove the data when
+retiring the claims. Apply the original record deadlines to any backup
+or copy. See the [operations checklist](../../../docs/guide/operations.md#observability-retention)
+for the runtime log copies and cutover verification.
 
 ## Inputs and handoff
 
@@ -45,14 +61,18 @@ removal.
   secret with an `admin-password` key. Alloy watches only the release namespace
   and reads the selected product containers' logs.
 - For the raw Q&A policy, enable `DEPOSITAR_APP_EVENTS_RAW_TEXT=1` on the
-  producers once approved. Phase 1 always masks recognized contact and ID
-  patterns in the separate analysis fields. The raw volume and local
-  container logs require the approved access and rotation controls.
-- For country and client access collection, use the phase 3 entry renderer
-  with `observability_access=true` after the storage and privacy controls
-  are ready. The country dashboard counts observed requests, including
-  the samples retained during throttling. The geographic filter metric
-  counts turns with an applied place.
+  API and BFF producers when collecting unmasked question text. The separate
+  analysis fields mask recognized email, phone and Taiwanese national ID
+  patterns. In the product k3s chart, `rawQuestionEvents=true` sets this
+  variable for both producers and requires `sourceLogExpiryReady=true`.
+  Set it after source-log expiry and access controls pass the operations
+  checklist.
+- [PR #736](https://github.com/ThreeMonth03/depositarAI/pull/736) supplies
+  the access-event producer and the `observability_access` switch. The
+  retention PR is rebased after #736 merges. Once the storage and privacy
+  controls are ready, set `observability_access=true` in the phase 3 entry
+  renderer to collect client access and country totals. The geographic
+  filter metric counts turns with an applied place.
 - Optionally provide `grafana.alertRulesConfigMap` containing the provisionable
   rules from `deploy/config/public-entry/abuse-alerts.yaml`. It uses the
   `observability-access` data source and needs a private notification contact.

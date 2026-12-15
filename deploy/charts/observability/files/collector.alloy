@@ -148,6 +148,21 @@ loki.process "access" {
   stage.label_keep {
     values = ["job", "event", "country"]
   }
+
+  stage.match {
+    selector = "{event=~\"quota|rate_limit|challenge_failed|upstream_503|unavailable|abuse_block_started|abuse_signal\"}"
+
+    stage.metrics {
+      metric.counter {
+        name = "access_events_total"
+        prefix = "depositar_"
+        description = "Observed gateway denials, errors and abuse events by type"
+        match_all = true
+        action = "inc"
+        max_idle_duration = "24h"
+      }
+    }
+  }
 }
 
 loki.process "quality_metrics" {

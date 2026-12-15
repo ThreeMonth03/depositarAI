@@ -15,6 +15,11 @@ data:
     global:
       scrape_interval: 15s
       evaluation_interval: 30s
+    storage:
+      tsdb:
+        retention:
+          time: {{ .Values.metrics.retentionDays }}d
+          size: {{ div (mul .Values.metrics.quotaGiB 1024 85) 100 }}MB
     scrape_configs:
       {{- if not .Values.collectLogs }}
       - job_name: prometheus

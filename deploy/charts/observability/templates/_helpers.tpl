@@ -30,6 +30,13 @@ app.kubernetes.io/instance: {{ . -}}
   {{- fail "geoip.edition must be a year and month" -}}
 {{- end -}}
 {{- end -}}
+{{- $limits := dict "metrics" 395 "qa" 365 "access" 180 -}}
+{{- range $layer, $limit := $limits -}}
+  {{- $days := (get $.Values $layer).retentionDays -}}
+  {{- if or (not (regexMatch "^[1-9][0-9]{0,2}$" (toString $days))) (gt (int $days) $limit) -}}
+    {{- fail (printf "%s.retentionDays must be an integer from 1 to %d" $layer $limit) -}}
+  {{- end -}}
+{{- end -}}
 {{- $layers := dict "metrics" .Values.metrics "grafana" .Values.grafana -}}
 {{- if .Values.collectLogs -}}
   {{- $_ := set $layers "qa" .Values.qa -}}
@@ -42,15 +49,12 @@ app.kubernetes.io/instance: {{ . -}}
   {{- if eq $layer "grafana" -}}
     {{- continue -}}
   {{- end -}}
-  {{- if not (regexMatch "^(0|[1-9][0-9]{0,4})$" (toString $config.retentionDays)) -}}
-    {{- fail (printf "%s.retentionDays must be an integer" $layer) -}}
-  {{- end -}}
   {{- if ne $layer "metrics" -}}
     {{- $rate := float64 $config.ingestionMiBPerSecond -}}
     {{- $daily := mulf $rate 86400 -}}
     {{- $reserve := mulf (float64 $config.quotaGiB) 1024 0.4 -}}
-    {{- if or (lt (int $config.retentionDays) 1) (le $rate 0.0) (gt $daily $reserve) -}}
-      {{- fail (printf "%s requires at least one day of retention and a daily ingestion budget under 40 percent of its volume" $layer) -}}
+    {{- if or (le $rate 0.0) (gt $daily $reserve) -}}
+      {{- fail (printf "%s requires a daily ingestion budget greater than zero and at most 40 percent of its volume" $layer) -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}

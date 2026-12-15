@@ -108,8 +108,6 @@ spec:
           args:
             - --config.file=/etc/obs/prometheus.yaml
             - --storage.tsdb.path=/data
-            - --storage.tsdb.retention.time={{ $.Values.metrics.retentionDays }}d
-            - --storage.tsdb.retention.size={{ div (mul $.Values.metrics.quotaGiB 1024 85) 100 }}MB
           {{- else if eq $component "alloy" }}
           args: [run, --disable-reporting, "--server.http.listen-addr=:12345", --storage.path=/data, /etc/obs/config.alloy]
           env:
@@ -133,9 +131,9 @@ spec:
             - {name: GF_QUERY_HISTORY_ENABLED, value: "false"}
             - {name: GF_SNAPSHOTS_ENABLED, value: "false"}
             - {name: GF_SNAPSHOTS_EXTERNAL_ENABLED, value: "false"}
-            - {name: GF_ANNOTATIONS_DASHBOARD_MAX_AGE, value: "7d"}
-            - {name: GF_ANNOTATIONS_API_MAX_AGE, value: "7d"}
-            - {name: GF_UNIFIED_ALERTING_STATE_HISTORY_ANNOTATIONS_MAX_AGE, value: "7d"}
+            - {name: GF_ANNOTATIONS_DASHBOARD_MAX_AGE, value: {{ printf "%dd" (min 7 (int $.Values.access.retentionDays)) | quote }}}
+            - {name: GF_ANNOTATIONS_API_MAX_AGE, value: {{ printf "%dd" (min 7 (int $.Values.access.retentionDays)) | quote }}}
+            - {name: GF_UNIFIED_ALERTING_STATE_HISTORY_ANNOTATIONS_MAX_AGE, value: {{ printf "%dd" (min 7 (int $.Values.access.retentionDays)) | quote }}}
             - {name: GF_UNIFIED_ALERTING_NOTIFICATION_LOG_RETENTION, value: "5d"}
           {{- end }}
           volumeMounts:

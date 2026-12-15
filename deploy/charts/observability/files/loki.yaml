@@ -40,6 +40,9 @@ runtime_config:
   period: 30s
 limits_config:
   retention_period: {{ mul .layer.retentionDays 24 }}h
+  max_query_lookback: {{ mul .layer.retentionDays 24 }}h
+  reject_old_samples: true
+  reject_old_samples_max_age: {{ mul (min .layer.retentionDays 7) 24 }}h
   ingestion_rate_mb: {{ .layer.ingestionMiBPerSecond }}
   ingestion_burst_size_mb: 1
   per_stream_rate_limit: 100KB
