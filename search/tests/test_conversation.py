@@ -1765,6 +1765,67 @@ class ConversationHTTPTests(unittest.TestCase):
         operations = [op for op, _, _ in self.backend.calls]
         self.assertEqual(1, operations.count("conversation_plan"))
 
+    def test_long_file_requests_keep_whole_subject_clauses_and_filters(self):
+        clarification = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "missing_topic",
+        }
+        for first, subject, clauses, endings, coverage in (
+            (
+                "Find CSV files for harbor acoustics",
+                "harbor acoustics",
+                "hydrophone,wharf,breakwater,tidal,bathymetry,mooring,"
+                "waveguide,seabed,dredging,berth,shallow,swell,buoy,pier,"
+                "current,echo,beacon,pulse,median,sensor,range,turbidity,"
+                "datum,transducer,spectra,basin,dock,slope,flume,channel,"
+                "marina,shoal,logbook,estuary,transect,jetty,scour,sonar,"
+                "velocity,amplitude,azimuth,frequency,attenuation,"
+                "diffraction,calibration,offset,sampling,clipping,gain,"
+                "bandwidth",
+                (
+                    "receiver calibration and frequency noise for "
+                    "outer breakwater sensors",
+                    "receiver calibration and low frequency noise for "
+                    "outer breakwater sensors",
+                ),
+                "2020 to 2021",
+            ),
+            (
+                "找港灣聲學監測的 CSV 檔",
+                "港灣聲學監測",
+                "碼頭,水聽器,防波堤,潮位,測深,繫纜,波導,海床,浚挖,泊位,"
+                "淺灘,長浪,浮標,棧橋,洋流,回波,信標,脈衝,中位數,感測器,"
+                "距離,濁度,基準面,換能器,頻譜,水池,船塢,坡度,水槽,航道,"
+                "遊艇碼頭,沙洲,航海日誌,河口,剖面線,導流堤,沖刷,聲納,流速,"
+                "振幅,方位角,頻率,衰減,繞射,校準,偏移,取樣,削峰,增益,頻寬",
+                (
+                    "接收器校準與低頻噪音" * 31 + "近岸聲學監測",
+                    "接收器校準與低頻噪音" * 31 + "潮間帶與近岸聲學監測",
+                ),
+                "2020 至 2021 年",
+            ),
+        ):
+            for size, ending in zip((508, 512), endings, strict=True):
+                query = ",".join((first, clauses, ending, coverage))
+                self.assertEqual(size, len(query))
+                for plan in (
+                    clarification,
+                    {"error": "planner_extension_limit"},
+                ):
+                    with self.subTest(subject=subject, size=size, plan=plan):
+                        self.backend.plan = plan
+                        result = self.assert_condition_search(
+                            query,
+                            formats=format_state(["CSV"]),
+                            time={"start": "2020-01-01", "end": "2021-12-31"},
+                        )
+                        self.assertEqual(
+                            ", ".join((subject, *clauses.split(","))),
+                            result["state"]["topic"],
+                        )
+
     def test_missing_subject_and_user_choice_still_ask(self):
         for query, detail, expected in (
             ("幫我找資料", None, MESSAGES["missing_topic"]),
