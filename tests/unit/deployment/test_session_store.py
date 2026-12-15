@@ -263,13 +263,48 @@ class SessionStoreTests(unittest.TestCase):
         original_password = password.read_bytes()
         compose = session_store._config(self.root)
         seal = self.root / "compose.json"
-        seal.write_bytes(
-            private_io.canonical(session_store._legacy_logging(compose))
+        predecessor = session_store._config(self.root)
+        service = predecessor["services"][session_store.SERVICE]
+        options = {"max-size": "5m", "max-file": "3"}
+        service["logging"] = {"driver": "json-file", "options": options}
+        service["healthcheck"]["test"] = [
+            "CMD-SHELL",
+            session_store.HEALTH[1].split(" && ", 1)[0],
+        ]
+        startup = self.root / "start.sh"
+        startup.write_text(
+            session_store.START.split("snapshot_ttl_ms=", 1)[0]
+            + "exec redis-server /run/session-store/redis.conf\n"
         )
+        seal.write_bytes(private_io.canonical(predecessor))
         rows, network = snapshot(self.root)
+        row = rows[0]
+        log_config = row["HostConfig"]["LogConfig"]
+        test = row["Config"]["Healthcheck"]["Test"]
+        row["HostConfig"]["LogConfig"] = {
+            "Type": "json-file",
+            "Config": options,
+        }
+        row["Config"]["Healthcheck"]["Test"] = service["healthcheck"]["test"]
+        session_store.verify(
+            self.release, rows, network, [], allow_legacy_logging=True
+        )
+        service["pids_limit"] += 1
+        seal.write_bytes(private_io.canonical(predecessor))
         with self.assertRaises(session_store.SessionStoreError):
-            session_store.ensure(self.store, self.docker)
+            session_store.verify(
+                self.release, rows, network, [], allow_legacy_logging=True
+            )
         (self.root / "identity.json").unlink()
+        with mock.patch.object(
+            session_store, "observe_existing", return_value=None
+        ):
+            with self.assertRaises(session_store.SessionStoreError):
+                session_store.ensure(self.store, self.docker)
+        service["pids_limit"] -= 1
+        seal.write_bytes(private_io.canonical(predecessor))
+        row["HostConfig"]["LogConfig"] = log_config
+        row["Config"]["Healthcheck"]["Test"] = test
         with (
             mock.patch.object(
                 session_store, "_inventory", return_value=([], set())
@@ -283,6 +318,7 @@ class SessionStoreTests(unittest.TestCase):
             session_store.ensure(self.store, self.docker)
         start.assert_called_once()
         self.assertEqual(seal.read_bytes(), private_io.canonical(compose))
+        self.assertEqual(startup.read_text(), session_store.START)
         self.assertEqual(session_store.recorded(self.release), IDENTITY)
         self.assertEqual(password.read_bytes(), original_password)
         self.assertEqual(aof.read_bytes(), b"fixture AOF")

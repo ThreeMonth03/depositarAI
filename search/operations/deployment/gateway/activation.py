@@ -818,7 +818,7 @@ def _open_runtime(
         auth.gpu,
         gpu_images,
     )
-    verify_inference = release._sealed_inference(
+    gpu_compose, _, verify_inference = release._sealed_inference(
         transport, config, store, gpu_compose, gpu_identity
     )
     return SimpleNamespace(

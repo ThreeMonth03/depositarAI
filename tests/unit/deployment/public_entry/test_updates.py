@@ -3,6 +3,7 @@ quotas/backend.
 """
 
 from contextlib import nullcontext, redirect_stderr
+import copy
 import errno
 import fcntl
 import hashlib
@@ -859,6 +860,19 @@ class PublicEntryUpdatesTests(unittest.TestCase):
     def test_native_migration_explicitly_reuses_retired_state(self):
         raw = self.use_native_profile()
         host.prepare_public_entry(self.config_path, None, None, None)
+        profile, _ = updates._base(self.base)
+        for driver, options in (
+            ("json-file", {"max-size": "5m", "max-file": "2"}),
+            ("journald", {"tag": "{{.Name}}"}),
+        ):
+            legacy = copy.deepcopy(profile)
+            for role, service in legacy["services"].items():
+                service["logging"] = (
+                    {"driver": "none"}
+                    if role == "antibot"
+                    else {"driver": driver, "options": options}
+                )
+            updates._verify_runtime_logging({"compose": legacy}, self.runner)
         filenames = [self.base / "redis-data" / "quota.fixture"]
         if raw.get("antibot_enabled"):
             filenames.append(self.base / "antibot-data" / "requests.fixture")

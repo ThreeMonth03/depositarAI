@@ -108,7 +108,9 @@ def _sealed_inference(stack, config, store, compose, identity):
     name = compose["name"].removeprefix("depositar-ai-")
     descriptor = private_io.open_child_directory(parent_fd, name)
     stack.callback(os.close, descriptor)
-    complete = image_build._record(descriptor, "complete.json")
+    complete, compose, identity = inference._completed_slot(
+        descriptor, identity, compose
+    )
 
     def verify(proof):
         if set(os.listdir(descriptor)) != {
@@ -138,7 +140,7 @@ def _sealed_inference(stack, config, store, compose, identity):
     # The initial check authenticates the receipt; a current runtime proof is
     # still mandatory before any query connection or Compose mutation.
     verify(complete)
-    return verify
+    return compose, identity, verify
 
 
 class _Host:
@@ -888,7 +890,7 @@ def _runtime_inputs(
         gpu_authority,
         gpu_images,
     )
-    verify_inference = _sealed_inference(
+    gpu_compose, _, verify_inference = _sealed_inference(
         stack, config, store, gpu_compose, gpu_identity
     )
     identity = {

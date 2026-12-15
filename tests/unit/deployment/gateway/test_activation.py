@@ -521,7 +521,15 @@ class GatewayActivationTests(unittest.TestCase):
                 "_runtime_identity",
                 {"fixture": "gpu-identity"},
             ),
-            (activation.release, "_sealed_inference", lambda proof: None),
+            (
+                activation.release,
+                "_sealed_inference",
+                (
+                    self.gpu_compose,
+                    {"fixture": "gpu-identity"},
+                    lambda proof: None,
+                ),
+            ),
             (activation.inference, "_gpu", None),
             (activation.release.inference_runtime, "ownership_proofs", []),
         )

@@ -174,7 +174,7 @@ def _inspect_vm_listener():
     return identifier, logging, mounts
 
 
-def _verify_vm_logging(directory, *, rollback_to_legacy=False):
+def _verify_vm_logging(directory, *policies):
     try:
         identifier, logging, mounts = _inspect_vm_listener()
         source = str(directory.resolve())
@@ -189,12 +189,7 @@ def _verify_vm_logging(directory, *, rollback_to_legacy=False):
         raise VmListenerError("vm_listener_unverified") from error
     if not mounted:
         raise VmListenerError("vm_listener_unverified")
-    expected = (
-        {"Type": "journald", "Config": {"tag": "{{.Name}}"}}
-        if rollback_to_legacy
-        else container_logging.inspect_config()
-    )
-    if logging != expected:
+    if logging not in tuple(map(container_logging.inspect_config, policies)):
         raise VmListenerError("vm_listener_logging_policy_invalid")
     return identifier
 
@@ -212,9 +207,13 @@ def _locked_vm_directory(directory):
 def vm_switch_gateway(directory, command):
     """Run a host gateway switch with the same verified VM listener."""
     with _locked_vm_directory(directory):
-        listener = _verify_vm_logging(directory)
+        policies = (
+            container_logging.logging_config(),
+            *container_logging.EDGE_PREDECESSORS,
+        )
+        listener = _verify_vm_logging(directory, *policies)
         subprocess.run(command, check=True)
-        if _verify_vm_logging(directory) != listener:
+        if _verify_vm_logging(directory, *policies) != listener:
             raise VmListenerError("vm_listener_changed")
 
 
@@ -235,7 +234,12 @@ def vm_downtime(
         private_io.write_file(fd, name, estimate, replace=True, max_bytes=32)
         _verify_vm_maintenance(public_origin, ca_file)
         subprocess.run(command, check=True)
-        _verify_vm_logging(directory, rollback_to_legacy=rollback_to_legacy)
+        policies = (
+            container_logging.EDGE_PREDECESSORS
+            if rollback_to_legacy
+            else (container_logging.logging_config(),)
+        )
+        _verify_vm_logging(directory, *policies)
         os.unlink(name, dir_fd=fd)
 
 

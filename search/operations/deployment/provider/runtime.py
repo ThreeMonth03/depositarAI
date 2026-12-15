@@ -264,15 +264,17 @@ class Provider:
             self.image_authority,
             self.inference_images,
         )
+        self.inference_compose, identity, self.verify_inference = (
+            controller._sealed_inference(
+                self.stack,
+                self.config,
+                self.store_native,
+                self.inference_compose,
+                identity,
+            )
+        )
         contract.require(
             identity == self.anchor["inference_identity"], "authority_changed"
-        )
-        self.verify_inference = controller._sealed_inference(
-            self.stack,
-            self.config,
-            self.store_native,
-            self.inference_compose,
-            identity,
         )
         self._backends()
 

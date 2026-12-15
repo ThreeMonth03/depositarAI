@@ -236,7 +236,15 @@ class PrivateReleaseTests(unittest.TestCase):
                 "_runtime_identity",
                 {"fixture": "inference-identity"},
             ),
-            (release, "_sealed_inference", lambda proof: None),
+            (
+                release,
+                "_sealed_inference",
+                (
+                    self.gpu_compose,
+                    {"fixture": "inference-identity"},
+                    lambda proof: None,
+                ),
+            ),
             (release.inference, "_gpu", None),
             (release.inference_runtime, "ownership_proofs", []),
         )

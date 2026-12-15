@@ -15,7 +15,12 @@ from search.operations.config import (
     validate_session_project,
 )
 from search.operations.deployment import runtime_docker
-from search.operations.shared import namespace, network_pool, redis_retention
+from search.operations.shared import (
+    container_logging,
+    namespace,
+    network_pool,
+    redis_retention,
+)
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.restart import host
 from search.operations.shared import private_io
@@ -51,15 +56,13 @@ AOF_ENTRY = re.compile(
     rb"file (appendonly\.aof\.([1-9][0-9]*)\.(base\.(?:rdb|aof)|incr\.aof)) "
     rb"seq \2 type ([bhi])(?: startoffset -?[0-9]+(?: endoffset -?[0-9]+)?)?"
 )
-HEALTH = [
-    "CMD-SHELL",
+PING = (
     'REDISCLI_AUTH="$(cat ' + SECRET_TARGET + ')" '
-    "redis-cli --no-auth-warning --user sessions ping | grep -qx PONG && "
-    + redis_retention.REWRITE_READY,
-]
+    "redis-cli --no-auth-warning --user sessions ping | grep -qx PONG"
+)
+HEALTH = ["CMD-SHELL", PING + " && " + redis_retention.REWRITE_READY]
 
-START = (
-    """#!/bin/sh
+_START_ACL = """#!/bin/sh
 set -eu
 umask 077
 # Provisioning seeds the first manifest. A restart must have one already.
@@ -83,9 +86,13 @@ user sessions on #%s \
 > /tmp/users.acl
 unset password digest
 """
+_START_EXEC = "exec redis-server /run/session-store/redis.conf\n"
+LEGACY_START = _START_ACL + _START_EXEC
+START = (
+    _START_ACL
     + f"snapshot_ttl_ms={SNAPSHOT_TTL_SECONDS * 1000}\n"
     + redis_retention.START_REWRITE
-    + "exec redis-server /run/session-store/redis.conf\n"
+    + _START_EXEC
 )
 
 CONFIG = f"""bind 0.0.0.0
@@ -205,10 +212,21 @@ def _assets(compose):
     }
 
 
-def _legacy_logging(compose):
-    logging = {"driver": "journald", "options": {"tag": "{{.Name}}"}}
-    service = {**compose["services"][SERVICE], "logging": logging}
-    return {**compose, "services": {SERVICE: service}}
+def _predecessor(compose, raw):
+    for logging in container_logging.PREDECESSOR_LOGGING:
+        service = {**compose["services"][SERVICE], "logging": logging}
+        start = START
+        if logging == container_logging.LEGACY_LOGGING:
+            # This seal predates both the driver and the AOF readiness gate.
+            service["healthcheck"] = {
+                **service["healthcheck"],
+                "test": ["CMD-SHELL", PING],
+            }
+            start = LEGACY_START
+        previous = {**compose, "services": {SERVICE: service}}
+        if raw == private_io.canonical(previous):
+            return previous, start
+    raise SessionStoreError()
 
 
 def _compose_seal(fd):
@@ -217,13 +235,15 @@ def _compose_seal(fd):
     )
 
 
-def _verify_assets(root, fd, compose):
-    for name, value in _assets(compose).items():
+def _verify_assets(root, fd, compose, *, start=START, resuming=False):
+    assets = {**_assets(compose), "start.sh": start.encode()}
+    for name, value in assets.items():
+        recorded = private_io.read_file(
+            fd, name, mode=0o600, max_bytes=MAX_RECORD_BYTES
+        )
         _require(
-            private_io.read_file(
-                fd, name, mode=0o600, max_bytes=MAX_RECORD_BYTES
-            )
-            == value
+            recorded == value
+            or (resuming and name == "start.sh" and recorded == START.encode())
         )
     read_secret(root / PASSWORD)
     os.close(private_io.open_child_directory(fd, "data"))
@@ -356,7 +376,7 @@ def _container(row, service, network, project, *, running, ready):
         and config["Cmd"] in (None, [])
         and config["User"] == service["user"]
         and "NVIDIA_VISIBLE_DEVICES=void" in config["Env"]
-        and config["Healthcheck"]["Test"] == HEALTH
+        and config["Healthcheck"]["Test"] == service["healthcheck"]["test"]
     )
     _require(
         host["Runtime"] == "runc"
@@ -447,11 +467,12 @@ def _recorded(release, *, allow_legacy_logging=False):
     fd = private_io.open_directory(root)
     try:
         compose = _config(root, release_project(release))
-        if allow_legacy_logging and _compose_seal(fd) != private_io.canonical(
-            compose
-        ):
-            compose = _legacy_logging(compose)
-        _verify_assets(root, fd, compose)
+        start = START
+        if allow_legacy_logging:
+            raw = _compose_seal(fd)
+            if raw != private_io.canonical(compose):
+                compose, start = _predecessor(compose, raw)
+        _verify_assets(root, fd, compose, start=start)
         return compose, _identity(fd)
     finally:
         os.close(fd)
@@ -538,11 +559,21 @@ def _provision(root, fd, compose):
 
 
 def _migrate_logging(root, fd, compose):
-    legacy = _legacy_logging(compose)
-    if _compose_seal(fd) != private_io.canonical(legacy):
+    raw = _compose_seal(fd)
+    if raw == private_io.canonical(compose):
         return
-    _verify_assets(root, fd, legacy)
+    legacy, start = _predecessor(compose, raw)
+    _verify_assets(root, fd, legacy, start=start, resuming=True)
     _verify_aof(fd)
+    if start != START:
+        # Publish Compose last so an interrupted offline migration can retry.
+        private_io.write_file(
+            fd,
+            "start.sh",
+            START.encode(),
+            replace=True,
+            max_bytes=MAX_RECORD_BYTES,
+        )
     private_io.write_file(
         fd,
         "compose.json",

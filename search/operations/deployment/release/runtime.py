@@ -23,7 +23,10 @@ from search.operations.deployment import (
     source_bundle,
 )
 from search.operations.deployment.gpu.contract import TraceBindProof
-from search.operations.shared.container_logging import logging_config
+from search.operations.shared.container_logging import (
+    PREDECESSOR_LOGGING,
+    logging_config,
+)
 from search.operations.shared import native_traces, private_io
 
 
@@ -102,23 +105,6 @@ def _labels(lease, role, source):
     }
 
 
-LEGACY_LOGGING = {
-    "driver": "json-file",
-    "options": {"max-size": "5m", "max-file": "3"},
-}
-
-
-def preserve_legacy_logging(compose, sealed):
-    """Verify historical services against their exact sealed driver."""
-    for role, service in compose["services"].items():
-        previous = sealed["services"].get(role, {}).get("logging")
-        if (
-            service.get("logging") == logging_config()
-            and previous == LEGACY_LOGGING
-        ):
-            service["logging"] = previous
-
-
 def _service_limits(api, web, embedding):
     user = re.fullmatch(
         r"([1-9][0-9]{0,9}):([1-9][0-9]{0,9})", str(api["user"])
@@ -146,7 +132,8 @@ def _service_limits(api, web, embedding):
             or policy._memory_bytes(service["mem_limit"]) != memory
             or policy._memory_bytes(service["memswap_limit"]) != memory
             or not _integer(service["pids_limit"], pids)
-            or service["logging"] not in (logging_config(), LEGACY_LOGGING)
+            or service["logging"]
+            not in (logging_config(), *PREDECESSOR_LOGGING)
             or policy._tmpfs(service["tmpfs"]) != policy._tmpfs(tmpfs)
             or type(service["image"]) is not str
             or policy.IMAGE_ID.fullmatch(service["image"]) is None

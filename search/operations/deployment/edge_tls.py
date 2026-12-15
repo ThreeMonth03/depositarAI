@@ -380,7 +380,7 @@ def _container_settings(command, record, plan, network, *, created=False):
         )
 
 
-def _verify_origin_logging(command, identifier):
+def _verify_origin_logging(command, identifier, *, retained=False):
     logging = command(
         [
             "container",
@@ -390,7 +390,15 @@ def _verify_origin_logging(command, identifier):
             identifier,
         ]
     )
-    if strict_json(logging.encode()) != container_logging.inspect_config():
+    expected = [container_logging.inspect_config()]
+    if retained:
+        expected.extend(
+            map(
+                container_logging.inspect_config,
+                container_logging.EDGE_PREDECESSORS,
+            )
+        )
+    if strict_json(logging.encode()) not in expected:
         raise ValueError("edge_tls_origin_logging_policy_invalid")
 
 
@@ -470,7 +478,9 @@ def switch_origin(state_root, subnet, command):
                     and _named_container(command, running=True)
                     == record["container"]
                 )
-                _verify_origin_logging(command, record["container"])
+                _verify_origin_logging(
+                    command, record["container"], retained=True
+                )
                 _proof(command, collect, state, record, plan)
             private_io.verify_directory(fd, state)
             yield

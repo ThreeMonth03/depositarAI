@@ -243,20 +243,25 @@ class LoadPeerTests(unittest.TestCase):
         )
 
     def test_current_renderer_recognises_legacy_release_and_gateway(self):
-        legacy = {
-            "driver": "json-file",
-            "options": {
-                "max-size": "5m",
-                "max-file": "3",
-            },
-        }
-        peer = copy.deepcopy(self.peer)
-        for compose in (peer.compose, peer.gateway_compose):
-            for service in compose["services"].values():
-                service["logging"] = legacy
-        release_peer._require_profile(
-            self.config, peer, self.plans, self.authority, self.complete
-        )
+        for driver, options in (
+            ("json-file", {"max-size": "5m", "max-file": "3"}),
+            ("journald", {"tag": "{{.Name}}"}),
+        ):
+            peer = copy.deepcopy(self.peer)
+            for compose in (peer.compose, peer.gateway_compose):
+                for service in compose["services"].values():
+                    service["logging"] = {"driver": driver, "options": options}
+            args = (
+                self.config,
+                peer,
+                self.plans,
+                self.authority,
+                self.complete,
+            )
+            release_peer._require_profile(*args)
+            peer.gateway_compose["services"]["web-nginx"]["pids_limit"] += 1
+            with self.assertRaisesRegex(ValueError, "profile_incompatible"):
+                release_peer._require_profile(*args)
 
     def test_no_peer_without_pointer_or_when_b_is_the_routed_release(self):
         self.assertIsNone(

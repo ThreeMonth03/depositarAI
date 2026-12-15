@@ -121,7 +121,7 @@ class ProviderRuntimeTests(unittest.TestCase):
             path.write_bytes(private_io.canonical(value))
             path.chmod(0o600)
         store.write("inference-candidate.json", complete)
-        provider.verify_inference = controller._sealed_inference(
+        _, _, provider.verify_inference = controller._sealed_inference(
             self.stack, config, store, provider.inference_compose, identity
         )
         return config

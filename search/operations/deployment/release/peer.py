@@ -34,6 +34,7 @@ from search.operations.deployment.images import authority as image_evidence
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.release import runtime as release_runtime
 from search.operations.deployment.runtime_docker import InferenceError
+from search.operations.shared import container_logging
 from search.operations.shared import private_io
 
 
@@ -511,7 +512,7 @@ def _require_profile(config, peer, plans, authority, complete):
     """
     compose = copy.deepcopy(plans["release"])
     release_runtime.preserve_legacy_embedding(compose, peer.compose)
-    release_runtime.preserve_legacy_logging(compose, peer.compose)
+    container_logging.preserve_legacy_logging(compose, peer.compose)
     plan = compose["x-depositar-plan"]
     _preserve_peer_concurrency(compose, peer.compose)
     # Preserve the sealed layout of releases created before the notice mount.
@@ -529,7 +530,7 @@ def _require_profile(config, peer, plans, authority, complete):
                 peer.lease, role, authority["images"][role]["source_sha256"]
             )
     routed = copy.deepcopy(plans["gateway"])
-    release_runtime.preserve_legacy_logging(routed, peer.gateway_compose)
+    container_logging.preserve_legacy_logging(routed, peer.gateway_compose)
     routed["services"][gateway_runtime.ROLE].update(
         image=peer.gateway_image_proof["image_id"],
         labels=release_runtime._labels(

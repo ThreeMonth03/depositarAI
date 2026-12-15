@@ -33,7 +33,10 @@ from search.operations import model_mount
 from search.operations.catalog import policy
 from search.operations.deployment import session_store, source_bundle
 from search.operations.shared import private_io
-from search.operations.shared.container_logging import logging_config
+from search.operations.shared.container_logging import (
+    PREDECESSOR_LOGGING,
+    logging_config,
+)
 
 
 SERVICE = "conversation-api"
@@ -502,10 +505,7 @@ def _service_plan(lease, compose):
         or expected["logging"]
         not in (
             logging_config(),
-            {
-                "driver": "json-file",
-                "options": {"max-size": "5m", "max-file": "3"},
-            },
+            *PREDECESSOR_LOGGING,
         )
         or policy._tmpfs(expected["tmpfs"])
         != policy._tmpfs(["/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777"])

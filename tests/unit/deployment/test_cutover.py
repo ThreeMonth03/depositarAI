@@ -199,28 +199,31 @@ class VmDowntimeTests(unittest.TestCase):
                 (1, "vm_listener_logging_policy_invalid"),
             )
 
-    def test_legacy_listener_requires_explicit_downtime_rollback(self):
-        # Effective LogConfig from the pre-rotation office VM Compose file.
-        self.logging = {"Type": "journald", "Config": {"tag": "{{.Name}}"}}
+    def test_legacy_listener_can_be_retained_or_replaced(self):
         downtime = ("vm-downtime", "--public-origin", self.origin)
         refused = (1, "vm_listener_logging_policy_invalid")
-        with (
-            patch.object(cutover.subprocess, "run") as run,
-            patch.object(cutover, "_verify_vm_maintenance"),
+        local = self.logging
+        for driver, options in (
+            ("json-file", {"max-size": "5m", "max-file": "2"}),
+            ("journald", {"tag": "{{.Name}}"}),
         ):
-            self.assertEqual(self.vm_cli("vm-switch-gateway"), refused)
-            run.assert_not_called()
-            self.assertEqual(self.vm_cli(*downtime), refused)
-            self.assertTrue(self.marker.exists())
-            self.assertEqual(
-                self.vm_cli(*downtime, "--rollback-to-legacy"), (0, "")
-            )
-            self.assertFalse(self.marker.exists())
-            self.logging["Config"]["tag"] = "unexpected"
-            self.assertEqual(
-                self.vm_cli(*downtime, "--rollback-to-legacy"), refused
-            )
-            self.assertTrue(self.marker.exists())
+            with (
+                self.subTest(driver=driver),
+                patch.object(cutover.subprocess, "run") as run,
+                patch.object(cutover, "_verify_vm_maintenance"),
+            ):
+                self.logging = {"Type": driver, "Config": options}
+                self.assertEqual(self.vm_cli("vm-switch-gateway"), (0, ""))
+                self.assertEqual(self.vm_cli(*downtime), refused)
+                self.assertTrue(self.marker.exists())
+                self.assertEqual(
+                    self.vm_cli(*downtime, "--rollback-to-legacy"), (0, "")
+                )
+                run.side_effect = lambda *a, **kw: setattr(
+                    self, "logging", local
+                )
+                self.assertEqual(self.vm_cli(*downtime), (0, ""))
+                self.assertFalse(self.marker.exists())
 
 
 class CutoverTests(unittest.TestCase):

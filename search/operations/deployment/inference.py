@@ -34,7 +34,11 @@ from search.operations.deployment.images import build as image_build
 from search.operations.deployment.runtime_docker import (
     InferenceError,
 )
-from search.operations.shared import network_pool, private_io
+from search.operations.shared import (
+    container_logging,
+    network_pool,
+    private_io,
+)
 from search.operations.shared import phase_timer
 from search.operations.shared.source_identity import require_clean_revision
 from search.operations.state import StateStore
@@ -590,18 +594,18 @@ def _completed_slot(slot_fd, identity, compose):
         "complete.json",
     }:
         raise InferenceError("inference_partial_state_recovery_required")
+    sealed = image_build._record(slot_fd, "compose.json")
+    compose = copy.deepcopy(compose)
+    container_logging.preserve_legacy_logging(compose, sealed)
+    _equal(sealed, compose, "inference_compose_changed")
+    identity = {**identity, "compose_sha256": _digest(compose)}
     _equal(
         image_build._record(slot_fd, "started.json"),
         identity,
         "inference_start_identity_changed",
     )
-    _equal(
-        image_build._record(slot_fd, "compose.json"),
-        compose,
-        "inference_compose_changed",
-    )
     complete = image_build._record(slot_fd, "complete.json")
-    return complete
+    return complete, compose, identity
 
 
 def _recorded_slot_proofs(docker, parent_fd, name):
@@ -867,7 +871,9 @@ def start_private_inference(
                 slot = parent / name
                 if reused:
                     slot_fd = private_io.open_child_directory(parent_fd, name)
-                    complete = _completed_slot(slot_fd, identity, compose)
+                    complete, compose, identity = _completed_slot(
+                        slot_fd, identity, compose
+                    )
                 else:
                     _require_empty_project(
                         config, docker, compose, gpu_runner, parent_fd, parent

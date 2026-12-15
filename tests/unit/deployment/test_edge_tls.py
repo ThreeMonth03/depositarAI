@@ -1060,15 +1060,33 @@ class EdgeOriginTests(unittest.TestCase):
             incoming, incoming / "materials", origin
         )
         (incoming / edge_tls.STATE / edge_tls.ACTIVE).unlink()
-        for source, destination, old, new in (
-            (current, target, self.runner, alternate),
-            (target, current, alternate, self.runner),
+        for source, destination, old, new, logging in (
+            (
+                current,
+                target,
+                self.runner,
+                alternate,
+                {
+                    "Type": "json-file",
+                    "Config": {"max-size": "5m", "max-file": "2"},
+                },
+            ),
+            (
+                target,
+                current,
+                alternate,
+                self.runner,
+                {"Type": "journald", "Config": {"tag": "{{.Name}}"}},
+            ),
         ):
+            local = old.logging
+            old.logging = logging
             self.assertEqual(
                 generation,
                 edge_tls.cutover_generation(source, destination, old.docker),
             )
             edge_tls.stop(source.state_root, old.docker)
+            old.logging = local
             edge_tls.start(destination.state_root, generation, new.docker)
             self.assertEqual(("", CPU_ID), (old.named, new.named))
 

@@ -2956,11 +2956,12 @@ catalog 也要停止。保留容器及收據後，從已路由 checkout 和設�
   `sessions` 為上述檔案的父目錄。確認舊 Redis 容器及 session bridge 已移除，再把
   整個 `sessions/` 複製到 state root 外的私有備份，保留檔案權限。將原
   `identity.json` 移至同一私有備份區。`start-release` 只在專案無容器與網路、
-  舊封存只差日誌策略且 AOF 驗證通過時，更新 Compose 並登記新 Redis。原密碼與 AOF
+  舊封存符合原本的 `json-file` 或 `journald` 世代且 AOF 驗證通過時，更新 Compose
+  並登記新 Redis。較舊的 `json-file` 世代同時升級啟動腳本與 AOF 就緒檢查。原密碼與 AOF
   留在原路徑。確認兩個 Redis 的 readiness 後再恢復流量。
 
   回退時同樣先停止所有 release 與入口寫入，再用現行封存移除 Session Redis 容器與
-  bridge。移出目前的 `identity.json`，從備份恢復舊 `compose.json`，保留現有
+  bridge。移出目前的 `identity.json`，從備份恢復舊 `compose.json` 與 `start.sh`，保留現有
   AOF 和密碼。用原 checkout 的 `start-release` 重建並登記舊策略的 Redis。
   公開配額 Redis 亦在停止後向目標入口世代傳遞資料。每個角色只啟動一個 writer。
 
@@ -3585,7 +3586,8 @@ python3 scripts/edge_tls.py vm-downtime --vm-dir "${EDGE_TLS_VM_DIR:?}" \
 ```
 
 主機命令成功後，僅在此明確回退流程接受完整的舊策略
-`{"Type":"journald","Config":{"tag":"{{.Name}}"}}`。核對通過才解除維護。
+`{"Type":"journald","Config":{"tag":"{{.Name}}"}}` 或
+`{"Type":"json-file","Config":{"max-size":"5m","max-file":"2"}}`。核對通過才解除維護。
 
 <a id="office-entry-smoke"></a>
 

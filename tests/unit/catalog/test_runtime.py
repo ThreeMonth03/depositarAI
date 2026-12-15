@@ -1623,6 +1623,31 @@ class CatalogCoreProfileTests(unittest.TestCase):
             self.fixture.containers,
         )
 
+    def test_catalog_predecessor_runtime_matches_sealed_logging(self):
+        for driver, options in (
+            ("json-file", {"max-size": "10m", "max-file": "5"}),
+            ("journald", {"tag": "{{.Name}}"}),
+        ):
+            plan, compose, images, rows = copy.deepcopy(self.values)
+            for row in rows:
+                role = row["Config"]["Labels"]["com.docker.compose.service"]
+                compose["services"][role]["logging"] = {
+                    "driver": driver,
+                    "options": options,
+                }
+                row["HostConfig"]["LogConfig"] = {
+                    "Type": driver,
+                    "Config": options,
+                }
+            self.assertEqual(
+                len(validate_core_containers(plan, compose, images, rows)), 2
+            )
+            rows[0]["HostConfig"]["PidsLimit"] += 1
+            with self.assertRaisesRegex(
+                runtime.RuntimeError, "resource_policy_changed"
+            ):
+                validate_core_containers(plan, compose, images, rows)
+
     def test_role_order_and_inherited_environment_are_preserved(self):
         rows = self.values[3]
         for row in rows:

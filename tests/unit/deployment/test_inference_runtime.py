@@ -9,7 +9,11 @@ import unittest
 from unittest import mock
 
 from search.operations.catalog import client_lease, policy
-from search.operations.deployment import composition, inference_runtime
+from search.operations.deployment import (
+    composition,
+    inference,
+    inference_runtime,
+)
 from tests.unit.catalog.test_client_lease import evidence as client_evidence
 from tests.unit.catalog.test_client_lease import shared_evidence
 from tests.unit.deployment.test_composition import REVISION, product
@@ -215,6 +219,41 @@ class InferenceRuntimeTests(unittest.TestCase):
         return inference_runtime.validate_runtime(
             self.compose, self.images, self.containers, self.networks
         )
+
+    def test_reused_inference_seal_binds_historical_policy_and_digest(self):
+        for driver, options in (
+            ("json-file", {"max-size": "5m", "max-file": "3"}),
+            ("journald", {"tag": "{{.Name}}"}),
+        ):
+            sealed = copy.deepcopy(self.compose)
+            identity = {"compose_sha256": inference._digest(self.compose)}
+            for service in sealed["services"].values():
+                service["logging"] = {"driver": driver, "options": options}
+            started = {"compose_sha256": inference._digest(sealed)}
+            records = {
+                "compose.json": sealed,
+                "started.json": started,
+                "complete.json": started,
+            }
+            with (
+                mock.patch.object(
+                    inference.os, "listdir", return_value=list(records)
+                ),
+                mock.patch.object(
+                    inference.image_build,
+                    "_record",
+                    side_effect=lambda fd, name: records[name],
+                ),
+            ):
+                self.assertEqual(
+                    inference._completed_slot(0, identity, self.compose),
+                    (started, sealed, started),
+                )
+                sealed["services"]["reranker"]["pids_limit"] += 1
+                with self.assertRaisesRegex(
+                    inference.InferenceError, "compose_changed"
+                ):
+                    inference._completed_slot(0, identity, self.compose)
 
     def test_ordered_row_proofs_precede_later_identity_and_network_faults(
         self,
