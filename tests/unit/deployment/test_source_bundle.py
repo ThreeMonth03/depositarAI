@@ -190,7 +190,7 @@ class SourceBundlePlanTests(unittest.TestCase):
                 words = line.split()
                 if not words or words[0] != "FROM":
                     continue
-                if words[1] not in stages:
+                if words[1] != "scratch" and words[1] not in stages:
                     actual_bases.append(words[1])
                 if len(words) == 4 and words[2].upper() == "AS":
                     stages.add(words[3])

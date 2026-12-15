@@ -166,6 +166,9 @@ class RepositoryLayoutTests(unittest.TestCase):
                 for source in sources:
                     self.assertFalse(Path(source).is_absolute(), source)
                     self.assertNotIn("..", Path(source).parts, source)
+                    if source == ".":
+                        self.assertTrue(context.is_dir(), source)
+                        continue
                     matches = list(context.glob(source))
                     self.assertTrue(
                         matches, f"missing COPY {source} in {context}"
@@ -206,6 +209,13 @@ class RepositoryLayoutTests(unittest.TestCase):
                     self.assertNotIn(
                         "models", Path(pattern.removeprefix("!")).parts
                     )
+                    if (
+                        dockerfile.parent.name == "api"
+                        and pattern == "!search/"
+                    ):
+                        # The API checks this root via its file-set test.
+                        self.assertEqual(1, index)
+                        continue
                     if pattern.endswith("/"):
                         self.assertLess(index + 1, len(patterns), pattern)
                         self.assertEqual(

@@ -92,9 +92,16 @@ if role == "reranker":
 
 if role == "conversation":
     for relative in ("catalog/admin.py", "catalog/journal.py",
-                     "catalog/session.py", "catalog/transport.py"):
+                     "catalog/session.py", "catalog/transport.py",
+                     "api/requirements.lock", "api/requirements-haystack.lock",
+                     "api/requirements-test.lock", "tests", "trace", "web"):
         path = search_root / relative
-        assert not (path.exists() or path.is_symlink()), "admin code in query image"
+        assert not (path.exists() or path.is_symlink()), "non-API files in query image"
+    operations = search_root / "operations"
+    allowed = {"__init__.py", "shared", "shared/__init__.py", "shared/runtime_probe.py"}
+    for path in operations.rglob("*"):
+        assert not path.is_symlink(), "linked operator code in query image"
+        assert path.relative_to(operations).as_posix() in allowed, "operator code in query image"
 
 if role == "web":
     assert not Path("/app/web-dist").exists(), "static assets belong to the frontend image"

@@ -10,11 +10,23 @@ import shlex
 import unittest
 
 from search.operations.deployment import source_bundle
+from tests.unit.deployment.test_product_module_boundaries import (
+    module_context,
+    source_dependencies,
+)
 
 
 ROOT = Path(__file__).resolve().parents[3]
+API_DOCKERFILE = "deploy/docker/api/Dockerfile"
+API_TEST_LOCK = "search/api/requirements-test.lock"
+# The readiness probe and its docstring-only package initializers.
+API_OPERATIONS = {
+    "search/operations/__init__.py",
+    "search/operations/shared/__init__.py",
+    "search/operations/shared/runtime_probe.py",
+}
 RUNTIME_LOCKS = {
-    "deploy/docker/api/Dockerfile": "search/api/requirements-haystack.lock",
+    API_DOCKERFILE: "search/api/requirements-haystack.lock",
     "deploy/docker/reranker/Dockerfile": "search/reranker/requirements.lock",
     "deploy/docker/web/Dockerfile": "search/web/requirements.lock",
 }
@@ -70,6 +82,60 @@ def matches_input(filename: str, pattern: str) -> bool:
     )
 
 
+def api_import_files():
+    """Walk local imports and include the initializers of their packages."""
+    modules = {
+        module_context(path.relative_to(ROOT))[0]: path
+        for path in (ROOT / "search").rglob("*.py")
+    }
+    pending = {"search.api.conversation.app"}
+    reached = set()
+    while pending:
+        name = pending.pop()
+        reached.add(name)
+        imports = source_dependencies(modules[name]) | {
+            name.rpartition(".")[0]
+        }
+        pending.update((imports & modules.keys()) - reached)
+    return {modules[name].relative_to(ROOT).as_posix() for name in reached}
+
+
+def check_api_context(root: Path) -> None:
+    """Validate the local export of BuildKit's context-inventory stage."""
+    files = {
+        path.relative_to(root)
+        for path in root.rglob("*")
+        if path.is_symlink() or not path.is_dir()
+    }
+    forbidden_parts = (
+        "deploy operations tests eval evaluation web quality __pycache__"
+    ).split()
+    forbidden = {
+        path.as_posix()
+        for path in files
+        if not set(path.parts).isdisjoint(forbidden_parts)
+        or path.name.startswith("test_")
+    } - API_OPERATIONS
+    if forbidden:
+        raise SystemExit(f"excluded files in API context: {sorted(forbidden)}")
+    context = {path.as_posix() for path in files}
+    imports = api_import_files()
+    if missing := imports - context:
+        raise SystemExit(f"API context missing imports: {sorted(missing)}")
+    expected = source_bundle.RECIPES["conversation-api"]["inputs"] | {
+        API_TEST_LOCK
+    }
+    if context != expected:
+        raise SystemExit(
+            f"API context differs: missing={sorted(expected - context)}, "
+            f"extra={sorted(context - expected)}"
+        )
+    print(
+        f"API context inventory matched: {len(context)} files, "
+        f"{len(imports)} runtime imports"
+    )
+
+
 class RuntimeDependencyTests(unittest.TestCase):
     def test_runtime_dependencies_pin_versions_and_wheel_sha256(self) -> None:
         for relative in set(RUNTIME_LOCKS.values()):
@@ -115,16 +181,20 @@ class RuntimeDependencyTests(unittest.TestCase):
                 source = dockerfile.read_text(encoding="utf-8")
                 self.assertTrue((ROOT / lock).is_file())
                 self.assertEqual(copy_sources(source).count(lock), 1)
-                exceptions = allowed_inputs(
-                    Path(str(dockerfile) + ".dockerignore")
-                )
-                self.assertTrue(
-                    any(matches_input(lock, item) for item in exceptions)
-                )
+                if image != API_DOCKERFILE:
+                    exceptions = allowed_inputs(
+                        Path(str(dockerfile) + ".dockerignore")
+                    )
+                    self.assertTrue(
+                        any(matches_input(lock, item) for item in exceptions)
+                    )
                 self.assertIn("--require-hashes", source)
 
     def test_sealed_recipes_include_every_local_copy_input(self) -> None:
         for name, recipe in source_bundle.RECIPES.items():
+            if name == "conversation-api":
+                # The BuildKit inventory checks the API context in CI.
+                continue
             dockerfile = ROOT / recipe["dockerfile"]
             exceptions = allowed_inputs(
                 Path(str(dockerfile) + ".dockerignore")
@@ -178,25 +248,6 @@ class RuntimeDependencyTests(unittest.TestCase):
             "org.opencontainers.image.revision=$SOURCE_REVISION", source
         )
 
-    def test_conversation_context_excludes_tests_research_and_private_files(
-        self,
-    ) -> None:
-        ignore = ROOT / "deploy/docker/api/Dockerfile.dockerignore"
-        exceptions = allowed_inputs(ignore)
-        for excluded in (
-            "search/evaluation/calendar_intent.py",
-            "search/tests/test_conversation_engine.py",
-            "tests/unit/deployment/test_runtime_dependencies.py",
-            "search/secrets/api_key",
-            "search/models/model.bin",
-            "search/data/datasets.jsonl",
-            ".env.search-api",
-        ):
-            with self.subTest(excluded=excluded):
-                self.assertFalse(
-                    any(matches_input(excluded, item) for item in exceptions)
-                )
-
     def test_runtime_recipe_contains_current_retrieval_and_shared_contract(
         self,
     ):
@@ -246,12 +297,13 @@ class RuntimeDependencyTests(unittest.TestCase):
     def test_api_test_target_cannot_supply_test_files_to_production(
         self,
     ) -> None:
-        source = (ROOT / "deploy/docker/api/Dockerfile").read_text()
+        source = (ROOT / API_DOCKERFILE).read_text()
+        _, source = source.split("FROM base AS runtime\n")
         runtime, test_stage = source.split("FROM runtime AS tests\n")
         test_stage, production = test_stage.split(
             "FROM runtime AS production\n"
         )
-        lock = "search/api/requirements-test.lock"
+        lock = API_TEST_LOCK
         self.assertIn("--mount=type=bind,source=" + lock, test_stage)
         self.assertIn("target=/tmp/test.lock,readonly", test_stage)
         self.assertIn("--require-hashes", test_stage)
@@ -266,14 +318,6 @@ class RuntimeDependencyTests(unittest.TestCase):
         self.assertNotIn(lock, recipe["inputs"])
         self.assertFalse(
             any(path.startswith("search/tests/") for path in recipe["inputs"])
-        )
-        self.assertTrue(
-            any(
-                matches_input(lock, item)
-                for item in allowed_inputs(
-                    ROOT / (recipe["dockerfile"] + ".dockerignore")
-                )
-            )
         )
 
 
