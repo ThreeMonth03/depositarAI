@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
+from enum import StrEnum
 import re
 from threading import Lock
 import time
@@ -30,7 +31,27 @@ MAX_MODEL_CALLS = 32
 MAX_STAGE_BYTES = 64 * 1024
 MAX_OVERVIEW_RESPONSE_BYTES = 16 * 1024
 
+
+class Action(StrEnum):
+    NEW_SEARCH = "new_search"
+    CONTINUE = "refine"
+    ASK_SHOWN_RECORD = "ask_about_identified_record"
+    CLARIFY = "clarify"
+    REJECT = "reject"
+
+
+class ConditionOutcome(StrEnum):
+    FILTER = "filter"
+    RANK_ONLY = "rank_only"
+    KEYWORD = "keyword"
+    DROPPED_WITH_NOTICE = "dropped_with_notice"
+    KEEP_PREVIOUS = "keep_previous"
+
+
+PlanningStage = Literal["Read", "Propose", "Check", "Commit"]
+PLANNING_STAGES = get_args(PlanningStage)
 StageName = Literal[
+    PlanningStage,
     "planning",
     "index_filter",
     "bm25",
@@ -41,7 +62,11 @@ StageName = Literal[
     "rerank",
     "eligibility",
 ]
-TURN_STAGES = get_args(StageName)
+TURN_STAGES = tuple(name for name in get_args(StageName) if name != "planning")
+LEGACY_TURN_STAGES = {
+    "planning",
+    *set(TURN_STAGES).difference(PLANNING_STAGES),
+}
 
 
 # Earlier trace events validate excerpts against this fixed vocabulary.
@@ -124,6 +149,13 @@ def stage_status(name, status):
         trace.mark(name, status)
 
 
+def record_planning(stage: PlanningStage, evidence):
+    trace = current_trace.get()
+    if trace is not None:
+        with trace.lock:
+            trace.planning[stage] = evidence
+
+
 def measure_model_call(stage: ModelStage, generate, *args, **kwargs):
     trace = current_trace.get()
     if trace is None or not trace.metrics:
@@ -184,6 +216,7 @@ class StageTrace:
     def __init__(self, *, metrics=False):
         self.lock = Lock()
         self.metrics = metrics
+        self.planning = {}
         self.model_calls = {}
         self.rerank_calls = []
         self.status = dict.fromkeys(TURN_STAGES, "skipped")
@@ -280,6 +313,7 @@ class StageTrace:
             return deepcopy(
                 {
                     "status": self.status,
+                    **({"planning": self.planning} if self.planning else {}),
                     "first_recall_failure": self.first_recall_failure,
                     **(
                         {"supplemental_recall_failures": failures}

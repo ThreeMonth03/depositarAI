@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { privacyPolicy, retention } from "../src/privacy/policy";
+import { retention } from "../src/privacy/policy";
 import type { Retention } from "../src/privacy/policy";
 import { anonymousAccess } from "./access-fixture";
 import { expectEnglish, switchToChinese } from "./english-fixture";
@@ -56,16 +56,28 @@ const languages = {
   "zh-TW": {
     path: "/privacy",
     title: "隱私與資料",
-    draft: "草稿：待單位確認",
-    noExpiry: "不按時間到期",
+    finite: "保存政策禁止永久保存資料",
+    activation: "啟用集中收集後",
+    planned: "待啟用",
+    observability: {
+      qaLoki: "1 年（365 天）",
+      accessLoki: "6 個月（180 天）",
+      prometheus: "13 個月（395 天）",
+    },
     rotation: (files: number, size: number) =>
       `每個容器最多 ${files} 個檔案，每個 ${size} MB`,
   },
   en: {
     path: "/privacy?lang=en",
     title: "Privacy and data",
-    draft: "Draft pending policy confirmation",
-    noExpiry: "No time-based expiry",
+    finite: "Our retention policy prohibits permanent storage.",
+    activation: "Once centralized collection is enabled",
+    planned: "Pending activation",
+    observability: {
+      qaLoki: "1 year (365 days)",
+      accessLoki: "6 months (180 days)",
+      prometheus: "13 months (395 days)",
+    },
     rotation: (files: number, size: number) =>
       `Up to ${files} files per container, ${size} MB each`,
   },
@@ -105,9 +117,12 @@ for (const [device, viewport] of Object.entries(sizes)) {
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(
         copy.title,
       );
-      const banner = page.getByText(copy.draft, { exact: true });
-      if (privacyPolicy.showDraftBanner) await expect(banner).toBeVisible();
-      else await expect(banner).toHaveCount(0);
+      await expect(page.locator(".privacy-intro")).toContainText(copy.finite);
+      for (const id of ["central-logs", "metrics"]) {
+        const section = page.locator(`section[aria-labelledby="${id}"]`);
+        await expect(section).toContainText(copy.planned);
+        await expect(section).toContainText(copy.activation);
+      }
 
       await expect(page.locator('[data-retention="optInTrace"]')).toBeVisible();
       const displayed = await page
@@ -128,7 +143,9 @@ for (const [device, viewport] of Object.entries(sizes)) {
       })) {
         if ("files" in value)
           expected[key] = copy.rotation(value.files, value.fileSizeMB);
-        else if (value.amount === 0) expected[key] = copy.noExpiry;
+        else if ("days" in value)
+          expected[key] =
+            copy.observability[key as keyof typeof copy.observability];
         else {
           expected[key] = new Intl.NumberFormat(locale, {
             style: "unit",

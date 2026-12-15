@@ -5,13 +5,17 @@ import re
 
 from pydantic import Field
 
+from search.catalog.policy import CATALOG_FIELDS
+from search.planning.conditions import is_area_preference
 from search.planning.predicates import MAX_DAY, MIN_DAY, date_bounds
 
+from ..shared.stages import ConditionOutcome, current_trace, record_planning
 from . import cues, notices as condition_notices, places
 from .calendar import (
     english_month_text,
     half_year_reply,
     modified_date_scope,
+    quantity_only_evidence,
     range_text,
     references_period,
     stated_civil_periods,
@@ -22,7 +26,10 @@ from .calendar import (
     without_quantities,
     without_titles,
 )
+from .check import ConditionResult
 from .contract import (
+    MESSAGES,
+    Action,
     ChoiceReply,
     ExtensionCondition,
     FormatCondition,
@@ -36,6 +43,8 @@ from .contract import (
     _split_clauses,
     apply_format_edit,
     choose_formats,
+    omitted_file_formats,
+    stated_formats,
     unsupported_format_only,
 )
 from .time import relative_literals, stated_day_offset
@@ -47,6 +56,7 @@ class CommittedSearch:
     state: SearchState
     notices: list[str]
     area_omission: str | None = None
+    omissions: tuple[ConditionResult, ...] = ()
 
 
 class ChoiceTurn(TurnRequest):
@@ -130,6 +140,8 @@ def _applied_state(plan, request, calendar, time_omission):
     if isinstance(request, ChoiceTurn):
         plan = _verified_choice_plan(plan, request)
     plan, omissions = _drop_conflicting_files(plan, request.state)
+    labels = _omission_labels(omissions)
+    notices = [condition_notices.omitted_notice(labels)] if labels else []
     state = plan.apply(request.state)
     if (
         calendar is not None
@@ -138,8 +150,10 @@ def _applied_state(plan, request, calendar, time_omission):
         and date_commit_question(request, state, calendar)
     ):
         fixed = _apply_first_turn_time(plan, request, calendar, time_omission)
-        return replace(fixed, notices=[*omissions, *fixed.notices])
-    return CommittedSearch(plan, state, omissions)
+        return replace(
+            fixed, notices=[*notices, *fixed.notices], omissions=omissions
+        )
+    return CommittedSearch(plan, state, notices, omissions=omissions)
 
 
 def _verified_choice_plan(plan, request):
@@ -172,10 +186,8 @@ def _drop_conflicting_files(plan, previous):
             apply_format_edit(getattr(base, name), getattr(plan, name), group)
         except FormatConflict:
             patch[name] = "keep"
-            omitted.append(label)
-    return plan.model_copy(update=patch), (
-        [condition_notices.omitted_notice(omitted)] if omitted else []
-    )
+            omitted.append(_omitted(name, [label]))
+    return plan.model_copy(update=patch), tuple(omitted)
 
 
 def carried_time(plan, previous):
@@ -390,7 +402,297 @@ def commit_search(
     ):
         plan = replace_plan_topic(plan, state.topic)
     notices = committed.notices
-    if isinstance(area_omission, places.PlaceNotice):
+    omissions = committed.omissions
+    if isinstance(area_omission, ConditionResult):
+        notices = [
+            *notices,
+            condition_notices.omitted_notice(area_omission.labels),
+        ]
+        omissions = (*omissions, area_omission)
+        area_omission = None
+    elif isinstance(area_omission, places.PlaceNotice):
         notices = [*notices, area_omission.text]
         area_omission = None
-    return CommittedSearch(plan, state, notices, area_omission)
+    return replace(
+        committed,
+        plan=plan,
+        state=state,
+        notices=notices,
+        area_omission=area_omission,
+        omissions=omissions,
+    )
+
+
+def finish_search(committed, request, calendar, cue_notices, distance_omitted):
+    """Report the omissions from the decisions that ran."""
+    plan, state = committed.plan, committed.state
+    area_omission = committed.area_omission
+    committed_notices = committed.notices
+    decisions = plan.decisions
+    lunar_fallback = bool(calendar and calendar.lunar_fallback_query)
+    outcomes = _applied_conditions(plan, state, request.state, lunar_fallback)
+    outcomes.extend(committed.omissions)
+    range_notices = _range_notices(calendar, state.time)
+    if decisions:
+        omitted, notices = _decision_results(
+            plan, state, request, area_omission, lunar_fallback=lunar_fallback
+        )
+        outcomes.extend(omitted)
+        if labels := _omission_labels(omitted):
+            notices.append(condition_notices.omitted_notice(labels))
+        if decisions.time and decisions.format and decisions.place:
+            date_notices = cue_notices if calendar and calendar.reason else ()
+            notices = list(
+                dict.fromkeys(
+                    (
+                        *date_notices,
+                        *committed_notices,
+                        *notices,
+                        *range_notices,
+                    )
+                )
+            )
+            return notices, outcomes
+        cue_notices = (*cue_notices, *notices)
+    notices = [*cue_notices, *committed_notices]
+    query = places.without_distance(request.query)
+    if not (decisions and decisions.place):
+        omitted = _legacy_place_notice(
+            notices, state, outcomes, area_omission, distance_omitted
+        )
+        if omitted:
+            outcomes.append(omitted)
+            notices.append(condition_notices.omitted_notice(omitted.labels))
+    if not (decisions and decisions.time):
+        notices.extend(_legacy_time_notices(outcomes, calendar))
+    if calendar is None:
+        return notices, outcomes
+    notices.extend(range_notices)
+    query = calendar.condition_text or query
+    notices = list(dict.fromkeys(notices))
+    if not (decisions and decisions.format):
+        notices = condition_notices.named_format_notices(notices, query)
+    if len(notices) > 4:
+        notices[3:] = ["".join(notices[3:])]
+    notices = condition_notices.add_stated_notices(
+        notices, state, calendar, query, decisions=decisions
+    )
+    return notices, outcomes
+
+
+def _legacy_place_notice(notices, state, outcomes, omission, distance_omitted):
+    if not omission and not state.place and distance_omitted():
+        omission = condition_notices.DISTANCE_CONDITION
+    if not state.browse and any(
+        result.field == "place"
+        and result.outcome is not ConditionOutcome.DROPPED_WITH_NOTICE
+        for result in outcomes
+    ):
+        label = places.area_label(state.place)
+        notices.insert(0, f"已套用地區：{label}。")
+    return _omitted("place", [omission]) if omission else None
+
+
+def _legacy_time_notices(outcomes, calendar):
+    if any(result.outcome is ConditionOutcome.KEYWORD for result in outcomes):
+        return [MESSAGES["lunar_time_unapplied"]]
+    return calendar.notices if calendar and not calendar.assumed_range else ()
+
+
+def _range_notices(calendar, interval):
+    if (
+        not calendar
+        or not calendar.assumed_range
+        or not interval
+        or not interval.start
+        or not interval.end
+    ):
+        return ()
+    first, last = calendar.assumed_range
+    if (
+        date_bounds(first)[0] == date_bounds(interval.start)[0]
+        and date_bounds(last)[1] == date_bounds(interval.end)[1]
+    ):
+        return calendar.notices
+    return ()
+
+
+def _omitted(field, labels):
+    return ConditionResult(
+        field, ConditionOutcome.DROPPED_WITH_NOTICE, tuple(labels)
+    )
+
+
+def _omission_labels(results):
+    return list(
+        dict.fromkeys(
+            label
+            for result in results
+            if result.outcome is ConditionOutcome.DROPPED_WITH_NOTICE
+            for label in result.labels
+            if label
+        )
+    )
+
+
+def _decision_results(plan, state, request, area_omission, *, lunar_fallback):
+    decisions = plan.decisions
+    unsupported, dates, notices = _decision_time_results(
+        plan, state, request, lunar_fallback=lunar_fallback
+    )
+    omitted = []
+    if unsupported:
+        omitted.append(_omitted("unsupported", unsupported))
+    if any(dates):
+        omitted.append(_omitted("time", dates))
+    if decisions.format and decisions.format.operation in {"set", "relax"}:
+        labels = _unapplied_file_decision(plan, state, request.state)
+        if any(labels):
+            omitted.append(_omitted("formats", labels))
+    if decisions.place and area_omission:
+        omitted.append(_omitted("place", [area_omission]))
+    return omitted, notices
+
+
+def _decision_time_results(plan, state, request, *, lunar_fallback):
+    decision = plan.decisions.time
+    missing = list(plan.decisions.unsupported)
+    if decision is None:
+        return missing, [], []
+    lunar = state.unapplied_time if plan.time_op == "lunar" else None
+    if lunar or lunar_fallback:
+        labels = {lunar.text} if lunar else set()
+        # An amount misread as a date can still be an explicit numeric limit.
+        if not quantity_only_evidence(request.query, decision.text):
+            labels.add(decision.text)
+        missing = [label for label in missing if label not in labels]
+        return missing, [], [MESSAGES["lunar_time_unapplied"]]
+    if (
+        not plan.period_selection
+        and decision.operation in {"set", "relax"}
+        and not quantity_only_evidence(
+            request.query, decision.text, incidental_only=True
+        )
+        and (
+            not state.time
+            or decision.operation == "relax"
+            and state.time == request.state.time
+        )
+    ):
+        return missing, [decision.text], []
+    return missing, [], []
+
+
+def _unapplied_file_decision(plan, state, previous):
+    decision = plan.decisions.format
+    text = decision.text or ""
+    if omitted := omitted_file_formats(text):
+        return omitted
+    if decision.operation == "relax":
+        before = previous.formats, previous.extensions
+        after = state.formats, state.extensions
+        return [text] if before == after else []
+    present = set()
+    if state.formats:
+        present.update(state.formats.include + state.formats.exclude)
+    if named := stated_formats(text):
+        return [text] if named - present else []
+    return [text] if plan.formats == plan.extensions == "keep" else []
+
+
+def _applied_conditions(plan, state, previous, lunar_fallback):
+    """Describe the conditions in the validated candidate search state."""
+    outcomes = []
+    for field in ("time", "formats", "extensions", "place", *CATALOG_FIELDS):
+        value = getattr(state, field)
+        if value is None:
+            continue
+        if field == "place" and is_area_preference(value):
+            outcome = ConditionOutcome.RANK_ONLY
+        elif value == getattr(previous, field) and (
+            plan.action == Action.CONTINUE or _explicit_keep(plan, field)
+        ):
+            outcome = ConditionOutcome.KEEP_PREVIOUS
+        else:
+            outcome = ConditionOutcome.FILTER
+        outcomes.append(ConditionResult(field, outcome))
+    if state.unapplied_time or lunar_fallback:
+        outcomes.append(ConditionResult("time", ConditionOutcome.KEYWORD))
+    return outcomes
+
+
+def _explicit_keep(plan, field):
+    key = "format" if field in {"formats", "extensions"} else field
+    decision = getattr(plan.decisions, key, None)
+    return decision is not None and keeps_condition(plan, decision)
+
+
+_CLEARED_CONDITIONS = (
+    ("place", "地區"),
+    ("time", "時間"),
+    ("unapplied_time", "農曆日期"),
+    ("formats", "檔案格式"),
+    ("extensions", "副檔名"),
+    ("publisher", "發布者"),
+    ("data_type", "資料類型"),
+    ("language", "語言"),
+)
+
+
+def clear_all_notice(previous):
+    removed = "、".join(
+        label
+        for field, label in _CLEARED_CONDITIONS
+        if getattr(previous, field)
+    )
+    return (
+        f"已清除的條件：{removed}。" if removed else "目前沒有已套用的條件。"
+    )
+
+
+def plain_search(text, previous, reason):
+    message = MESSAGES["degraded" if reason == "none" else reason]
+    dropped = [
+        _omitted(field, ["年份或時間範圍" if field == "time" else label])
+        for field, label in _CLEARED_CONDITIONS
+        if getattr(previous, field)
+    ]
+    if labels := _omission_labels(dropped):
+        message += f"上一輪的{'、'.join(labels)}沒有沿用。"
+    message += "如需套用條件，請使用條件列。"
+    return SearchState(topic=text), message, dropped
+
+
+def record_search_commit(reply, committed, previous, outcomes):
+    if current_trace.get() is None or reply.status != "ok":
+        return
+    if reply.state != committed.state:
+        # A catalog selection may replace the search prepared for retrieval.
+        outcomes = [
+            *_applied_conditions(reply.plan, reply.state, previous, False),
+            *(
+                result
+                for result in outcomes
+                if result.outcome is ConditionOutcome.DROPPED_WITH_NOTICE
+            ),
+        ]
+    record_commit(reply.plan.action, reply.state, outcomes)
+
+
+def record_commit(action, state, results):
+    if current_trace.get() is None:
+        return
+    outcomes = {}
+    for result in results:
+        values = outcomes.setdefault(result.field, [])
+        if result.outcome not in values:
+            values.append(result.outcome)
+    record_planning(
+        "Commit",
+        {
+            "action": action,
+            "has_topic": bool(state.topic),
+            "browse": state.browse,
+            "outcomes": outcomes,
+        },
+    )

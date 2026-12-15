@@ -106,6 +106,7 @@ WEB_CONTRACT = (
         "search/api/conversation/",
         "__init__.py calendar.py contract.py cues.py decisions.py time.py",
     )
+    | _paths("search/api/conversation/check/", "__init__.py language_cues.py")
     | _paths("search/api/retrieval/", "__init__.py metadata.py schemas.py")
     | _paths(
         "search/api/shared/",
@@ -125,14 +126,15 @@ API = (
     )
     | _paths(
         "search/api/conversation/",
-        "__init__.py app.py calendar.py catalog_answers.py condition_state.py "
-        "contract.py cues.py decision_evidence.py decisions.py engine.py "
-        "extract.py notices.py overview.py periods.py places.py time.py "
-        "translation.py worker.py",
+        "__init__.py app.py calendar.py catalog_answers.py commit.py "
+        "contract.py cues.py decisions.py engine.py "
+        "extract.py notices.py overview.py periods.py places.py propose.py "
+        "rules.py time.py translation.py worker.py",
     )
     | _paths(
         "search/api/conversation/check/",
-        "__init__.py action.py files.py language.py place.py time.py",
+        "__init__.py action.py evidence.py files.py language.py "
+        "language_cues.py place.py time.py",
     )
     | _paths(
         "search/api/retrieval/",
@@ -189,7 +191,7 @@ ASSETS = (
         "web/public/",
         "robots.txt 404.html social-preview.png .well-known/security.txt",
     )
-    | _paths("web/src/privacy/", "page.tsx policy.ts")
+    | _paths("web/src/privacy/", "page.tsx policy.ts observability.json")
     | {PUBLIC_FIELDS}
     | _paths(
         "web/src/assets/",
@@ -238,10 +240,10 @@ RECIPES = {
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
-        "dockerfile_sha256": "f7edc2749c50332184f2334f9525f6"
-        "6b619cb99c3bfccc49834b7a7b30d842b4",
-        "dockerignore_sha256": "7e00e8aa95c2cd958f4b17b2c91daa37"
-        "9b0fddaae43cc58fe22eb3d045b8cdf5",
+        "dockerfile_sha256": "41eb972b98fe99f94cfd59cd72d4a7"
+        "63a86bc1f5c2884cc5473e755734c85f59",
+        "dockerignore_sha256": "10d0ece77fefd6619b9e7c754e1db442"
+        "68b5f45d06df6dcb828c680f5f577a8f",
         "bases": (PYTHON_BASE,),
         "inputs": WEB_CONTRACT
         | HTTP
@@ -276,8 +278,8 @@ RECIPES = {
         "dockerfile": "deploy/docker/web-nginx/Dockerfile",
         "dockerfile_sha256": "2e1cc191f965cd4d528c8e478359d022"
         "a936dd255adeb1c2c2ba58a40e3b0112",
-        "dockerignore_sha256": "01721531f68d37bd0acce1488e8189a2"
-        "71a795cecd476fa8d9e6aeac70d31e92",
+        "dockerignore_sha256": "9d6d249de196d5e4a2c29a5c494024a8"
+        "a96ba4280854af3dcfa916822f5c86b9",
         "bases": (NODE_BASE, NGINX_BASE),
         "inputs": ASSETS
         | _paths(

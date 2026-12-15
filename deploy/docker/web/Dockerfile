@@ -19,6 +19,8 @@ COPY search/api/__init__.py /app/search/api/
 COPY search/api/conversation/__init__.py search/api/conversation/calendar.py \
     search/api/conversation/contract.py search/api/conversation/cues.py \
     search/api/conversation/decisions.py search/api/conversation/time.py /app/search/api/conversation/
+COPY search/api/conversation/check/__init__.py search/api/conversation/check/language_cues.py \
+    /app/search/api/conversation/check/
 COPY search/api/retrieval/__init__.py search/api/retrieval/metadata.py \
     search/api/retrieval/schemas.py /app/search/api/retrieval/
 COPY search/api/shared/__init__.py search/api/shared/admission.py \

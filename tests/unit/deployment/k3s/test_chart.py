@@ -484,6 +484,16 @@ class HelmTests(unittest.TestCase):
                     output,
                 )
 
+    def test_cpu_rehearsal_does_not_emit_raw_question_events(self):
+        result = helm(
+            "-f",
+            str(CPU_VALUES),
+            "--set",
+            "rawQuestionEvents=true,sourceLogExpiryReady=true",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("DEPOSITAR_APP_EVENTS_RAW_TEXT", result.stdout)
+
     def test_chart_accepts_k3s_1_36(self):
         result = helm(kube_version="v1.36.7+k3s1")
         self.assertEqual(0, result.returncode, result.stderr)

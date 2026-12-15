@@ -1,7 +1,8 @@
-// Public disclosure defaults. Match these values to the enabled deployment
-// settings before taking the page out of draft.
+import observabilityDays from "./observability.json" with { type: "json" };
+
 export type Retention =
   | { amount: number; unit: "day" | "hour" | "minute" }
+  | { amount: number; unit: "month" | "year"; days: number }
   | { files: number; fileSizeMB: number };
 
 export const retention = {
@@ -16,13 +17,12 @@ export const retention = {
   abuseSampling: { amount: 2, unit: "minute" },
   abuseCounters: { amount: 3, unit: "minute" },
   abuseBlock: { amount: 10, unit: "minute" },
-  qaLoki: { amount: 365, unit: "day" },
-  accessLoki: { amount: 180, unit: "day" },
-  prometheus: { amount: 0, unit: "day" },
+  qaLoki: { amount: 1, unit: "year", days: observabilityDays.qa },
+  accessLoki: { amount: 6, unit: "month", days: observabilityDays.access },
+  prometheus: { amount: 13, unit: "month", days: observabilityDays.metrics },
 } satisfies Record<string, Retention>;
 
 export const privacyPolicy = {
-  showDraftBanner: true,
   recordRawQuestions: false,
   abuseAuditEnabled: false,
   observabilityEnabled: false,

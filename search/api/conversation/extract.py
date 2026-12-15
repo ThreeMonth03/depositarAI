@@ -11,7 +11,10 @@ from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.contract import read_query
 from search.planning.predicates import TEXT_FORMATS, date_bounds
 
-from . import cues, decision_evidence, places
+from ..shared.stages import current_trace, record_planning
+from . import cues, places
+from .check import evidence as decision_evidence
+from .check import language_cues
 from .calendar import (
     CalendarText,
     calendar_text,
@@ -33,7 +36,7 @@ from .calendar import (
     time_wording,
     without_titles,
 )
-from .condition_state import (
+from .commit import (
     closed_replacement_period,
     initial_topic,
     pending_half_year,
@@ -920,7 +923,7 @@ def read(
     """Read literal text and structured filter inputs for this turn."""
     if isinstance(request, ConditionEditRequest):
         return TurnEvidence(None, FilterBarEvidence(edit=request.edit))
-    query, language = cues.dataset_language(
+    query, language = language_cues.dataset_language(
         places.without_distance(request.query)
     )
     pending = places.without_distance(request.pending or "") or None
@@ -932,6 +935,34 @@ def read(
         text,
         FilterBarEvidence(map_area=request.map_area),
     )
+
+
+def record_read(evidence, calendar=None):
+    """Describe the evidence used without materializing lazy reads."""
+    if current_trace.get() is None:
+        return
+    if evidence.text is None:
+        record_planning("Read", ["condition_row"])
+        return
+    text = evidence.text
+    found = ["text"]
+    if text.pending:
+        found.append("pending")
+    if text.language:
+        found.append("language")
+    if evidence.filter_bar.map_area:
+        found.append("map_area")
+    if calendar and any(
+        (
+            calendar.exact,
+            calendar.assumed_range,
+            calendar.english_range,
+            calendar.edit_range,
+            calendar.lunar_date,
+        )
+    ):
+        found.append("date")
+    record_planning("Read", found)
 
 
 def _read_clauses(request, cue_query):

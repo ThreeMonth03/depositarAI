@@ -525,15 +525,6 @@ button:disabled {
   margin: 0;
 }
 
-.privacy-draft {
-  margin: 0;
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-sm);
-  background: var(--warning-bg);
-  color: var(--warning-ink);
-  font-weight: 650;
-}
-
 .privacy-intro {
   margin-block: var(--space-4) var(--space-5);
   color: var(--muted);

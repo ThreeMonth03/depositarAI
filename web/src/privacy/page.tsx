@@ -36,13 +36,12 @@ export default function PrivacyPage() {
     if ("files" in value)
       return copy.logRotation(value.files, value.fileSizeMB);
     const { amount, unit } = value;
-    return amount === 0
-      ? copy.noTimeExpiry
-      : new Intl.NumberFormat(locale, {
-          style: "unit",
-          unit,
-          unitDisplay: "long",
-        }).format(amount);
+    const period = new Intl.NumberFormat(locale, {
+      style: "unit",
+      unit,
+      unitDisplay: "long",
+    }).format(amount);
+    return "days" in value ? copy.periodWithDays(period, value.days) : period;
   }
 
   return (
@@ -58,9 +57,6 @@ export default function PrivacyPage() {
           <h1 id="privacy-title">{m.privacyTitle}</h1>
           <LocaleToggle />
         </div>
-        {privacyPolicy.showDraftBanner && (
-          <p className="privacy-draft">{copy.draft}</p>
-        )}
         <p className="privacy-intro">{copy.intro}</p>
         <div className="help-content">
           {copy.entries.map(
@@ -146,28 +142,26 @@ type Entry = {
 };
 
 type PrivacyCopy = {
-  draft: string;
   intro: string;
   planned: string;
   access: string;
   contact: string;
   traceRetention: string;
   tracePolicyUnavailable: string;
-  noTimeExpiry: string;
+  periodWithDays: (period: string, days: number) => string;
   logRotation: (files: number, size: number) => string;
   entries: readonly Entry[];
 };
 
 const zhTW: PrivacyCopy = {
-  draft: "草稿：待單位確認",
   intro:
-    "以下說明 depositar AI 為了提供搜尋、改善結果及維護服務所使用的資料。保存方式與時間依部署設定而定，這裡列出預設值。",
+    "以下說明 depositar AI 為了提供搜尋、改善結果及維護服務所使用的資料。保存政策禁止永久保存資料。下方列出各項資料的預設設定，並標示尚未啟用的項目。",
   planned: "待啟用",
   access: "誰可以存取",
   contact: "搜尋到期或重新整理後，請將紀錄編號寄至下列信箱要求刪除。",
-  traceRetention: "測試紀錄保存上限",
+  traceRetention: "測試紀錄到期設定",
   tracePolicyUnavailable: "目前無法讀取測試紀錄的保存期限及刪除聯絡方式。",
-  noTimeExpiry: "不按時間到期",
+  periodWithDays: (period, days) => `${period}（${days} 天）`,
   logRotation: (files, size) => `每個容器最多 ${files} 個檔案，每個 ${size} MB`,
   entries: [
     {
@@ -232,7 +226,7 @@ const zhTW: PrivacyCopy = {
         "可提供測試紀錄時，「協助改進搜尋」的勾選只適用於接下來的新搜尋。網站會正規化 Unicode 與空白後保存提問，不會遮蔽內容，包括你輸入的任何地址或認證資料。請勿輸入密碼或其他秘密。" +
         "其他內容包括查詢說法與譯文、搜尋時間與時區、搜尋條件與執行計畫、澄清文字、搜尋回覆訊息與狀態、候選及回傳的資料集、卡片標題、格式與涵蓋日期、排序與分數、階段與處理時間、來源版本及用於重播的資料雜湊。" +
         "總覽紀錄保存引用資料與驗證資訊，包括哪些資料集被引用。網站不會另外把連線 IP 位址、Cookie、存取權杖或模型的隱藏推理寫入測試紀錄。",
-      storage: `伺服器在私有目錄保存紀錄，預設最多 ${privacyPolicy.traceSessionCap} 段，從第一筆寫入起算。公開入口每個來源網段每 24 小時最多開啟一段紀錄。額度使用網段代碼，與紀錄分開保存。你可在對話有效時按「撤回並刪除紀錄」。`,
+      storage: `伺服器在私有目錄保存紀錄，預設最多 ${privacyPolicy.traceSessionCap} 段。測試紀錄服務運作時會檢查到期情形，從第一筆寫入起算。公開入口每個來源網段每 24 小時最多開啟一段紀錄。額度使用網段代碼，與紀錄分開保存。你可在對話有效時按「撤回並刪除紀錄」。`,
       access: "獲准查看測試紀錄的維護人員。",
       periods: [],
     },
@@ -257,16 +251,19 @@ const zhTW: PrivacyCopy = {
       heading: "集中保存搜尋與存取紀錄",
       planned: !privacyPolicy.observabilityEnabled,
       description:
-        "私有的 Loki 日誌服務會分開保存搜尋與回饋事件，以及部分入口連線與拒絕紀錄。維護人員用這些紀錄分析搜尋品質和調查異常流量。" +
+        "啟用集中收集後，私有的 Loki 日誌服務將分開保存逐筆搜尋、點擊與回饋事件，以及部分入口連線、拒絕與異常流量紀錄，供維護人員分析搜尋品質和調查異常流量。" +
         (privacyPolicy.recordIpAndUserAgent
-          ? "入口會另外記錄原始 IP 位址及瀏覽器識別資訊，並以伺服器上的資料庫判斷國家或地區。"
-          : "額外收集原始 IP 位址及瀏覽器識別資訊的設定預設關閉。啟用時，系統使用伺服器上的資料庫判斷國家或地區。"),
+          ? "啟用額外的連線收集時，入口將記錄原始 IP 位址及瀏覽器識別資訊，並以伺服器上的資料庫判斷國家或地區。"
+          : "原始 IP 位址及瀏覽器識別資訊須另行啟用收集。屆時，系統將使用伺服器上的資料庫判斷國家或地區。"),
       storage:
-        "舊紀錄到期後移除，儲存空間不足時會提早清除。國家或地區的統計總數可以在原始紀錄到期後繼續保存。",
+        "集中保存的逐筆紀錄將依下列期限移除，空間不足時可能提早清除。集中保存的連線與異常流量紀錄到期後，國家或地區的觀測總數及其他彙整計數將依下方統計期限保存，不含原始 IP 位址。",
       access: "獲准存取私有日誌平台的維護人員及指定的事件處理人員。",
       periods: [
-        { label: "搜尋與回饋事件保存上限", key: "qaLoki" },
-        { label: "存取日誌保存上限", key: "accessLoki" },
+        { label: "逐筆搜尋與回饋事件保存上限", key: "qaLoki" },
+        {
+          label: "連線與異常流量紀錄保存上限（含啟用時收集的 IP 位址）",
+          key: "accessLoki",
+        },
       ],
     },
     {
@@ -274,27 +271,26 @@ const zhTW: PrivacyCopy = {
       heading: "用量與效能統計",
       planned: !privacyPolicy.observabilityEnabled,
       description:
-        "服務將搜尋次數、拒絕原因、需要澄清的提問、沒有結果或只有較不相關結果的比例、追問與地理條件的使用情形、處理時間、錯誤、漏記的事件及回饋彙整成統計。啟用入口連線收集時，也會統計觀測到的國家或地區。統計沒有提問文字、IP 位址或訪客識別碼。",
+        "啟用集中收集後，服務將彙整搜尋次數、拒絕原因、澄清次數、沒有結果或只有較不相關結果的比例、追問與地理條件的使用情形、處理時間、錯誤、漏記的事件及回饋。服務也將按類型統計部分入口拒絕、錯誤與異常流量事件。啟用入口連線收集時，也會統計各國家或地區觀測到的請求數。這些統計將省略提問文字、IP 位址及訪客識別碼。",
       storage:
-        "統計儲存在私有的 Prometheus 服務。達到儲存容量上限時，會先移除最舊的資料。",
+        "啟用後，統計將依下列期限保存在私有的 Prometheus 服務。達到容量上限時，將先移除最舊的統計。",
       access: "獲准使用私有監控儀表板的維護人員。",
-      periods: [{ label: "按時間保存", key: "prometheus" }],
+      periods: [{ label: "統計保存上限", key: "prometheus" }],
     },
   ],
 };
 
 const en: PrivacyCopy = {
-  draft: "Draft pending policy confirmation",
   intro:
-    "This page explains what depositar AI uses to provide search, improve results, and keep the service running. It lists the default retention settings. The deployed service may use different settings.",
+    "This page explains what depositar AI collects to provide search, improve results, and keep the service running. Our retention policy prohibits permanent storage. The sections below list the default settings and mark features awaiting activation.",
   planned: "Pending activation",
   access: "Who can access it",
   contact:
     "After the search expires or you reload, email the record ID to request deletion.",
-  traceRetention: "Test record retention limit",
+  traceRetention: "Test record expiry setting",
   tracePolicyUnavailable:
     "The retention period and deletion contact are currently unavailable.",
-  noTimeExpiry: "No time-based expiry",
+  periodWithDays: (period, days) => `${period} (${days} days)`,
   logRotation: (files, size) =>
     `Up to ${files} files per container, ${size} MB each`,
   entries: [
@@ -364,7 +360,7 @@ const en: PrivacyCopy = {
         "When test recording is available, your choice in Help improve search applies to the next new search. The site normalizes Unicode and whitespace in your questions and saves them without redaction, including any addresses or credentials you type. Do not enter passwords or other secrets. " +
         "It also includes search wording and translations, time and time zone, filters and the executed plan, clarification text, search messages and outcomes, candidate and returned datasets, card titles, formats and date coverage, rankings and scores, processing stages and timings, source versions, and replay hashes. " +
         "For overviews, it keeps citations and validation metadata, including which datasets were cited. The site does not separately add the connection IP address, cookies, access tokens or hidden model reasoning to the test record.",
-      storage: `The server keeps records in a private directory, with room for up to ${privacyPolicy.traceSessionCap} sessions by default. Retention starts at the first write. The public entrance allows one recorded session per source network every 24 hours. It keeps the coded network allowance separately from the record. While your session is active, select Stop sharing and delete this record.`,
+      storage: `The server keeps records in a private directory, with room for up to ${privacyPolicy.traceSessionCap} sessions by default. The test recording service checks for expiry while it is running and counts age from the first write. The public entrance allows one recorded session per source network every 24 hours. It keeps the coded network allowance separately from the record. While your session is active, select Stop sharing and delete this record.`,
       access: "Maintainers with permission to view test records.",
       periods: [],
     },
@@ -390,17 +386,21 @@ const en: PrivacyCopy = {
       heading: "Central search and access logs",
       planned: !privacyPolicy.observabilityEnabled,
       description:
-        "The private Loki log service stores search and feedback events separately from selected connections and gateway denials. Maintainers use the records to improve search and investigate unusual traffic. " +
+        "Once centralized collection is enabled, the private Loki service will store individual search, click and feedback events separately from selected access, denial and abuse records. Maintainers will use them to improve search and investigate unusual traffic. " +
         (privacyPolicy.recordIpAndUserAgent
-          ? "The gateway also logs raw IP addresses and browser identification strings and uses a local database to estimate the country or region."
-          : "The option to collect raw IP addresses and browser identification strings is off by default. When enabled, a local database estimates the country or region."),
+          ? "When additional access collection is enabled, the gateway will record raw IP addresses and browser identification strings and will use a local database to estimate the country or region."
+          : "Collecting raw IP addresses and browser identification strings requires a separate setting. When it is enabled, a local database will estimate the country or region."),
       storage:
-        "Old records expire. They may be deleted sooner when storage runs low. Country or region totals can outlast the original records.",
+        "The central service will expire individual records according to the limits below and may delete them sooner when storage runs low. After centralized access and abuse records expire, request totals by country or region and other aggregate counts will still follow the statistics limit below. Those totals will omit raw IP addresses.",
       access:
         "Maintainers and designated incident responders with access to the private log service.",
       periods: [
-        { label: "Search and feedback retention limit", key: "qaLoki" },
-        { label: "Access log retention limit", key: "accessLoki" },
+        { label: "Individual Q&A and feedback records", key: "qaLoki" },
+        {
+          label:
+            "Access and abuse records, including IP addresses when collected",
+          key: "accessLoki",
+        },
       ],
     },
     {
@@ -408,11 +408,11 @@ const en: PrivacyCopy = {
       heading: "Usage and performance statistics",
       planned: !privacyPolicy.observabilityEnabled,
       description:
-        "The service compiles search totals, refusal reasons, clarification requests, rates of no results or only weak results, follow-ups, geographic filters, processing times, errors, dropped events and feedback. If gateway traffic collection is enabled, it also counts observed requests by country or region. These statistics contain no question text, IP addresses or visitor IDs.",
+        "Once centralized collection is enabled, the service will compile search totals, refusal reasons, clarification counts, rates of no results or only weak results, follow-ups, use of geographic filters, processing times, errors, dropped events and feedback. It will also count selected gateway denials, errors and abuse events by type. If gateway traffic collection is enabled, it will also count observed requests by country or region. These statistics will omit question text, IP addresses and visitor IDs.",
       storage:
-        "The statistics live in a private Prometheus service. The oldest data is removed first when storage reaches its limit.",
+        "Once enabled, the private Prometheus service will store these statistics for the period below. When storage reaches its limit, it will remove the oldest statistics first.",
       access: "Maintainers with access to the private monitoring dashboard.",
-      periods: [{ label: "Time-based retention", key: "prometheus" }],
+      periods: [{ label: "Statistics retention limit", key: "prometheus" }],
     },
   ],
 };

@@ -276,7 +276,7 @@ CRI 使用者已退場，再由協調者執行私有 `root-shadow-rollback.sh`�
 盤點並執行。非零退出即中止該次操作，維持目前的路由與服務。
 
 ```sh
-python3 -m search.operations.deployment.k3s_preflight \
+python3 -B -m search.operations.deployment.k3s_preflight \
   "$K3S_EVIDENCE" --private-refusal "$K3S_REFUSAL"
 ```
 
@@ -484,7 +484,7 @@ phase2_access() (
       "kubernetes.io/service-account.name": .metadata.annotations["kubernetes.io/service-account.name"]
     }}}]}' > "$audit_dir/tokens.json"
   printf 'Private audit: %s\n' "$audit_dir"
-  python3 -m search.operations.deployment.k3s_access "$audit_dir" > "$audit_dir/report.json"
+  python3 -B -m search.operations.deployment.k3s_access "$audit_dir" > "$audit_dir/report.json"
   test "$(kubectl -n depositarai-gpu-plugin auth can-i create pods \
     --as=system:serviceaccount:kube-system:local-path-provisioner)" = no
 )
@@ -599,7 +599,7 @@ cpu_done start
 
 ```sh
 systemctl show depositaraipods.slice --property=EffectiveCPUs
-python3 -m search.operations.deployment.k3s_preflight --pod-affinity \
+python3 -B -m search.operations.deployment.k3s_preflight --pod-affinity \
   --runtime-endpoint "$K3S_RUNTIME_ENDPOINT" \
   --runtime-namespace "$K3S_RUNTIME_NAMESPACE" --pod-cgroup "$K3S_POD_CGROUP"
 ```
@@ -976,8 +976,8 @@ rm -f -- "$CPU_STATE/cordon.done"
    ```
 
    登入 Grafana 執行 `up`，確認 Prometheus、Grafana targets 均為 1，
-   並重跑現役探測與 CPU 核對。Prometheus 保留七天並於 3481 MB 開始依容量
-   淘汰。撤回或部分安裝失敗時，停止 port-forward，先用 `helm status`
+   並重跑現役探測與 CPU 核對。Prometheus 採用[觀測資料保存期限](#observability-retention)，
+   並於 3481 MB 開始依容量淘汰。撤回或部分安裝失敗時，停止 port-forward，先用 `helm status`
    查 release。若仍存在，用
    `helm uninstall phase2 --namespace depositarai-metrics --wait --timeout 5m`。
    確認本次的 Pods 全離開、服務與 ConfigMaps 均撤回，即使 `--atomic`
@@ -2100,6 +2100,31 @@ session 可繼續追問。
 健康後再啟動新 BFF。若 AOF 資料缺失或權限不符，先由維護者核對原資料。
 參閱[產品層搜尋對話儲存](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#產品層搜尋對話儲存)。
 
+<a id="observability-retention"></a>
+
+### 觀測資料保存
+
+啟用完整的 k3s 觀測收集前，核對下列期限與
+[觀測 chart](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md#data-and-storage)。
+資料依期限清除。容量不足時可以提早淘汰。
+
+| 資料 | 預設保存上限 |
+| --- | --- |
+| Prometheus 統計與國家或地區總數 | 13 個月（395 天） |
+| Loki 逐筆問答、點擊及回饋事件 | 1 年（365 天） |
+| Loki 連線與異常流量紀錄，含啟用時收集的 IP 位址 | 6 個月（180 天） |
+
+Alloy 在收集時用本機資料庫判斷國家或地區，並將觀測請求與異常事件彙整成
+Prometheus 計數。存取日誌到期後，只有國家或地區總數與事件類型等彙整數據
+繼續保存，到統計期限即清除。維護者以合成資料核對兩個 Loki 租戶的到期設定、
+compactor 刪除進度，以及 Prometheus 的時間和容量上限。核對已到期的逐筆紀錄
+查不到，未到期的彙整仍可查詢。
+
+啟用未遮蔽提問或 IP 收集前，先依[來源與應用程式保存期限檢查](#compose-retention-gate)
+驗證來源日誌、Redis 與自願測試紀錄的到期機制。k3s 啟用
+`rawQuestionEvents=true` 前，須完成節點來源日誌核對並設定 `sourceLogExpiryReady=true`。
+停用收集時，依[退役程序](#retire-a-workload-and-its-copies)清理保存磁碟與副本。
+
 ### 私有搜尋測試紀錄
 
 如需擷取同意式搜尋紀錄，在私有產品設定加入 `trace_directory`，依下方停機順序
@@ -3207,8 +3232,8 @@ Uvicorn listener 容量。若是 native gateway 的 BFF 授權子請求遇到 50
    設為入口設定的 `native_gateway_tls`。
 
    ```sh
-   python3 -m search.operations.deployment.tls create-ca "$local_ca"
-   python3 -m search.operations.deployment.tls issue-native "$local_ca" "$tls_generation"
+   python3 -B -m search.operations.deployment.tls create-ca "$local_ca"
+   python3 -B -m search.operations.deployment.tls issue-native "$local_ca" "$tls_generation"
    ```
 
    在新 checkout 的產品設定中，以 `native_public_entry` 指向
