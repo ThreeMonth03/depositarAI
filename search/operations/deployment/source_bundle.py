@@ -130,6 +130,7 @@ API = (
         "extract.py notices.py overview.py periods.py places.py time.py "
         "translation.py worker.py",
     )
+    | _paths("search/api/conversation/check/", "__init__.py action.py time.py")
     | _paths(
         "search/api/retrieval/",
         "__init__.py engine.py index.py metadata.py pipeline.py query.py "
@@ -197,6 +198,7 @@ API_PATTERNS = (
     "search/transport/*.py",
     "search/api/*.py",
     "search/api/conversation/*.py",
+    "search/api/conversation/check/*.py",
     "search/api/retrieval/*.py",
     "search/api/shared/*.py",
     "search/planning/*.py",
@@ -208,10 +210,10 @@ API_PATTERNS = (
 RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
-        "dockerfile_sha256": "43065419ec6009cc54cd55c0bf7177e2"
-        "2b76a6e1b731d754bcee2d79215bbda9",
-        "dockerignore_sha256": "ab01f14b2a8c30620c02a1ff0411c6d5"
-        "5d75d55afe2dc9e680310d3af253f45e",
+        "dockerfile_sha256": "3733542952b1cffd273dde9231dc6364"
+        "eff91cac82de6f593df57decd863b2be",
+        "dockerignore_sha256": "eff2bc750a1581e2a92c65b4d63e74fb"
+        "e68d371ceb6980431f901de605cb34a9",
         "bases": (PYTHON_BASE,),
         "inputs": COMMON
         | HTTP

@@ -8225,7 +8225,7 @@ class CalendarCommitTests(unittest.TestCase):
             with (
                 self.subTest(query=query),
                 patch(
-                    "search.api.conversation.engine._check_time",
+                    "search.api.conversation.check.time._check_time",
                     side_effect=lambda plan, *_: (plan, []),
                 ),
             ):
@@ -8278,7 +8278,7 @@ class CalendarCommitTests(unittest.TestCase):
             with (
                 self.subTest(query=query),
                 patch(
-                    "search.api.conversation.engine._check_time",
+                    "search.api.conversation.check.time._check_time",
                     side_effect=lambda plan, *_: (plan, []),
                 ),
             ):
@@ -8298,7 +8298,7 @@ class CalendarCommitTests(unittest.TestCase):
         year = {"start": "2022-01-01", "end": "2022-12-31"}
         self.previous["time"] = year
         with patch(
-            "search.api.conversation.engine._check_time",
+            "search.api.conversation.check.time._check_time",
             side_effect=lambda plan, *_: (plan, []),
         ):
             result = self.turn(

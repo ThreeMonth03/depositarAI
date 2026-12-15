@@ -1931,3 +1931,24 @@ def date_operand(query, evidence):
     if selected and (bounds := calendar.english_range or calendar.edit_range):
         return Interval(start=bounds[0], end=bounds[1])
     return None
+
+
+def covering_range(time, added):
+    """The one range covering the current interval and an added period.
+
+    An open end of the current interval stays open.
+    """
+    start, end = time.start, time.end
+    if start is not None and date_bounds(added[0])[0] < date_bounds(start)[0]:
+        start = added[0]
+    if end is not None and date_bounds(added[1])[1] > date_bounds(end)[1]:
+        end = added[1]
+    return start, end
+
+
+def period_touches(time, added):
+    """Include overlap and adjacency at the dates' stated precision."""
+    low, high = date_bounds(added[0])[0], date_bounds(added[1])[1]
+    return (time.end is None or low <= date_bounds(time.end)[1] + 1) and (
+        time.start is None or high >= date_bounds(time.start)[0] - 1
+    )
