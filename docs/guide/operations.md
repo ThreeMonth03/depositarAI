@@ -865,7 +865,7 @@ rm -f -- "$CPU_STATE/cordon.done"
      fi
      printf '%s\n' "$refusal" | grep -F 'ValidatingAdmissionPolicy' |
        grep -F 'depositarai-gpu-handoff' |
-       grep -Fq 'GPU and host access require the plugin namespace and the approved handoff node.'
+       grep -Fq 'GPU or host access requires an approved namespace and handoff node.'
    done
    ```
 
@@ -1203,6 +1203,287 @@ minor，核對 CUDA compute PID 與對應字元裝置的開啟檔案（例如用
 `kubectl -n depositarai-gpu-plugin delete configmap depositarai-gpu-handoff`）。
 Docker 操作者在恢復配置前重查 allocation 和
 device holders，回復後重新核對 runtime、GPU ownership、模型暖機與現役探測。
+
+<a id="k3s-product-cutover"></a>
+
+### k3s 正式流量切換與復原
+
+由協調者批准窗口，保存私有操作紀錄。正向步驟避開 **20:05–20:45 UTC**，
+並依 [phase2_window](#k3s-phase-2) 預留驗收與撤回時間。最終切換以
+15 分鐘正向加 15 分鐘復原為提案上限，實際窗口以量測和協調者批准為準。
+窗口內可執行必要的復原。
+
+#### 先備妥 catalog 和 CPU 服務
+
+- 等下一次 Compose 部署、catalog writer 及映像建置完成。記下現役 release、
+  catalog、模型、入口、兩個 Redis 與 timer，作為復原目標。**轉流前須有 #683
+  測試站驗收，包含排程 refresh 確實重建一個已變更的 extent 的證據。**
+- 依[正式 catalog staging](#k3s-catalog-staging) 用同一代現役證據驗收隔離索引。
+  保留既有 StatefulSet、index PVC、storage class 與請求大小。核對 Retain、
+  可用空間、inode、配額、64 GiB 預檢與跨 runtime 持有者。
+- 於 k3s 節點用現有 catalog-access provisioner。保持路由關閉，獨占 shadow
+  catalog 操作，確認 staging 已完成、無並行 Job 或 writer。下列變數從同一次
+  驗收取得。`STAGE_RESULT` 是 Job 的 JSON 結果，`STAGE_OS_UID` 是該次驗收的
+  OpenSearch Pod UID，`KNOWN_ID`、`SEALED_BUNDLE`、`SHADOW_CA_FILE` 分別取自
+  驗收輸入。`SHADOW_ADMIN_FILE` 使用已通過 staging authinfo 的 shadow admin
+  密碼，`API_KEY_FILE` 是本次 BFF 與 API 共用的產品 API key。以本機 Pod IP
+  連線，沿用固定 TLS 名稱 `opensearch-search` 及同一 CA。
+  `QUERY_ROOT` 使用絕對路徑且由操作帳號持有，目錄模式 0700。重跑保留同一目錄。
+  指令從審核過的 staging source 執行，以下用 Bash 並停用 xtrace。
+
+~~~bash
+set +x
+set -euo pipefail
+umask 077
+ns=depositarai-shadow
+peer=$(kubectl -n "$ns" get pod opensearch-search-0 -o json |
+  jq -er --arg uid "$STAGE_OS_UID" '
+    select(.metadata.uid == $uid and .metadata.deletionTimestamp == null
+           and .status.phase == "Running") | .status.podIP')
+mkdir -p -m 0700 "$QUERY_ROOT"
+flock -n "$QUERY_ROOT/provision.lock" python3 -B - "$peer" "$STAGE_RESULT" \
+  "$SEALED_BUNDLE" "$SHADOW_CA_FILE" "$SHADOW_ADMIN_FILE" "$QUERY_ROOT" \
+  "$KNOWN_ID" <<'PY' | tee "$QUERY_ROOT/access-proof.json"
+import json
+from pathlib import Path
+import sys
+
+from search.catalog.bundle import CatalogBundle
+from search.catalog.index_name import catalog_index
+from search.operations.catalog import access, projection
+from search.operations.catalog.transport import OpenSearchClient
+from search.secrets import read_secret
+
+peer, receipt, directory, ca, admin, root, known_id = sys.argv[1:]
+stage = json.loads(Path(receipt).read_text())
+bundle = CatalogBundle.load(
+    Path(directory), expected_manifest_sha256=stage["manifest_sha256"]
+)
+index = catalog_index(bundle.bundle_id)
+if not (
+    stage["status"] == "vectors-complete"
+    and stage["index"] == index
+    and stage["bundle_id"] == bundle.bundle_id
+    and stage["document_count"] == len(bundle.documents)
+    and stage["write_block"] is True
+    and stage["known_id_hit"] is True
+):
+    raise SystemExit("staging receipt mismatch")
+
+client = OpenSearchClient(peer, Path(ca).read_bytes(), read_secret(Path(admin)))
+proof = access.provision_access(client, bundle, index, Path(root))
+status, result = client.request(
+    "POST", f"/{index}/_search",
+    {"size": 1, "_source": False, "query": {"ids": {"values": [known_id]}}},
+    username=access.USER,
+    password=read_secret(Path(root) / access.SECRET_NAME),
+)
+if status != 200:
+    raise SystemExit("known-ID query failed")
+projection.require_complete_shards(result)
+[hit] = result["hits"]["hits"]
+if result["timed_out"] or (hit["_index"], hit["_id"]) != (index, known_id):
+    raise SystemExit("known-ID query mismatch")
+print(json.dumps(dict(proof, known_id_hit=True)))
+PY
+
+kubectl -n "$ns" create configmap "$QUERY_BINDING_CM" \
+  --from-file=binding.json="$QUERY_ROOT/binding.json"
+kubectl -n "$ns" create secret generic "$QUERY_CREDENTIALS_SECRET" \
+  --from-file=api_key="$API_KEY_FILE" \
+  --from-file=index_query_password="$QUERY_ROOT/index-query-password"
+~~~
+
+要求 receipt 通過正向查詢、錯誤憑證拒絕，以及寫入、mapping 寫入、
+其他索引與管理 API 的拒絕。既有 `depositar_filtered` 只允許該實體索引的
+search，由同名 role 和 mapping 綁定。若 provision 中斷，保留目錄與遠端身分，
+按既有 provisioner 的復原要求先核對，完成後才發布兩個查詢物件。把本次新名稱
+填入 `inputs.queryBinding` 與 `inputs.queryCredentials`。掛載 shadow CA
+與封存 bundle。init container 會以 workload UID 複製 loader 所需的檔案，
+更新這些輸入時使用新物件名稱觸發 rollout。以映像收據和私有 `/v1/version`
+核對 image 實際 bake 的 revision。
+
+沿用 shadow Helm release，停用 `cpuOnly`、`indexOnly`、staging Job 和
+`route.enabled`，設定 `cutover.enabled`、`cutover.publicOrigin` 和核准的節點。
+以收據釘選映像與唯讀模型，設定相符的 bundle、manifest、embedding digest。
+用下節同一次 office render 的 entry/gateway settings 建立對應 ConfigMap，
+讓 public edge 只接受 Pod 內 loopback。預綁兩個獨立 Retain Redis PV，
+核對 ownership、容量、路徑與時鐘。維持 GPU、
+Redis 和 office production switches 關閉。此 prewarm 階段 chart 的 CPU
+requests/limits 各 2 核，啟用私有 office precheck 各 2.25 核。加總其他 Pod、
+init 和 overhead 後，全 k3s requests 上限 3 核，k3s 加 Pod 實際用量停止線
+6 核，Pod 維持 CPU 16–31。手動預熱命令保留 CPU 30–31、nice 19。
+開始前核對現役健康和延遲基線，操作中沿用 [CPU 停止條件](#k3s-phase-2)。
+
+#### 在私有埠驗證 office mTLS
+
+使用現有 `k3s_assets.render` 與相同的 product authority，為這次預檢指定
+`office_peer="127.0.0.1"` 及專用測試 client 葉憑證的 SHA-256 fingerprint。
+把 `officeOriginSettings` 存入預檢專用 ConfigMap。用符合 authority 的
+server 憑證、key 及測試 CA 建立預檢專用 Secret，keys 為 `server.crt`、
+`server.key`、`vm-ca.crt`。準備同一測試 CA 簽發的另一張未登錄 client 葉憑證。
+入口設定與正式切換都用相同產生器，正式切換使用獨立的 ConfigMap、Secret
+和已登錄的 VM 憑證。預檢採用 loopback port-forward，Compose 繼續持有正式
+listener。`CUTOVER_VALUES` 是完整私有 serving values，`OFFICE_PRECHECK_VALUES`
+填預檢的 `cutover.office.settings` 與 `cutover.office.tls`。
+
+~~~bash
+helm upgrade shadow deploy/k3s/chart -n depositarai-shadow \
+  -f "$CUTOVER_VALUES" -f "$OFFICE_PRECHECK_VALUES" \
+  --set cutover.office.precheck=true,cutover.office.enabled=false --wait --timeout 5m
+kubectl -n depositarai-shadow port-forward --address 127.0.0.1 \
+  deployment/public-edge 18443:8443
+~~~
+
+在另一終端設定 `PUBLIC_ORIGIN`（原 HTTPS origin）、`OFFICE_HOST`（SNI
+hostname）、`OFFICE_HTTPS_PORT`（原 URL 的 port，預設 443）、server CA 與測試
+client 憑證的私有路徑。在 origin 驗證已登錄的 client、request ID、
+錯誤 authority、同 CA 未登錄的葉憑證和無 client 憑證。
+
+~~~bash
+set -euo pipefail
+request_id=89abcdef0123456789abcdef01234567
+office_probe() {
+  curl --disable --silent --show-error --max-time 10 --noproxy '*' \
+    --cacert "$TEST_SERVER_CA" \
+    --connect-to "$OFFICE_HOST:$OFFICE_HTTPS_PORT:127.0.0.1:18443" \
+    -H "X-Request-ID: $request_id" "$@" "$PUBLIC_ORIGIN/_edge_healthz"
+}
+approved=(--cert "$TEST_CLIENT_CRT" --key "$TEST_CLIENT_KEY")
+headers=$(office_probe "${approved[@]}" -f -D - -o /dev/null)
+printf '%s\n' "$headers" | tr -d '\r' | grep -ix "X-Request-ID: $request_id"
+test "$(office_probe "${approved[@]}" -H 'Host: invalid.example.test' -o /dev/null -w '%{http_code}')" = 421
+test "$(office_probe --cert "$UNENROLLED_CRT" --key "$UNENROLLED_KEY" -o /dev/null -w '%{http_code}')" = 403
+case "$(office_probe -o /dev/null -w '%{http_code}')" in
+  2??|3??) exit 1 ;;
+esac
+~~~
+
+停止 port-forward。最終切換在兩個 k3s Redis 和 GPU 已就緒、正式 listener
+仍閉鎖時，透過預檢設定與同一隔離埠再驗證 Anubis、限流和已驗證身分的退款。
+保留正式 VM 路徑的來源保存、未登錄憑證與非 VM 來源拒絕檢查，供 listener
+切換驗收。
+
+#### GPU 交接、暖機與演練
+
+以 [GPU 交接及歸還](#k3s-phase-2) 的裝置持有者盤點和歸還步驟操作。
+對同一份 RBAC inventory 執行 `k3s_access --cutover`，核對受保護 namespace
+與節點權限。server dry-run 確認一般 Pod 可建立，未批准 GPU 與宿主存取的
+product Pod 被拒。只在協調者核准、Compose inference 停止、四張卡完全
+無持有者後，建立 handoff ConfigMap，`uuid` 填四個完整 UUID（逗號分隔）。
+開啟 `depositarai-gpu-handoff=approved` 後核對外掛可見集合及四張 allocatable
+裝置，再加 `depositarai-gpu-product=approved` 並啟用 `cutover.gpuEnabled`。
+從 kubelet PodResources List 與 Pod 裝置視圖核對 scope/answer/reranker
+各 1/2/1 張的 UUID、型號和 VRAM。
+
+待三個 GPU Deployment 的 rollout 成功後，從 conversation API Pod 執行
+既有產品暖機和 authenticated readiness。`GPU_GATE_SECONDS` 以給回或最終
+切換的剩餘時間為上限，`GPU_WARMUP_SECONDS` 為其中核准給雙模型暖機的秒數，
+最多 300 秒，另預留 readiness、rerank 及現場核對時間。`EXPECTED_API_SHA`、
+`EXPECTED_MANIFEST`、`EXPECTED_DOCUMENTS` 取自映像和 catalog 收據。
+內外 timeout 涵蓋操作，逾期或失敗就立即進入歸還。
+
+~~~bash
+timeout -k 2s "$((GPU_GATE_SECONDS + 2))s" \
+  kubectl -n depositarai-shadow exec -i deployment/conversation-api -- \
+  timeout -k 2s "${GPU_GATE_SECONDS}s" python -B - "$GPU_WARMUP_SECONDS" \
+  "$EXPECTED_API_SHA" "$EXPECTED_MANIFEST" "$EXPECTED_DOCUMENTS" <<'PY'
+import json
+from pathlib import Path
+import sys
+from urllib.request import build_opener, ProxyHandler, Request
+
+from search.api.shared.peers import service_address
+from search.operations.shared.runtime_probe import probe_models
+from search.reranker.contract import validate_order
+from search.secrets import read_secret
+
+budget, revision, manifest, documents = sys.argv[1:]
+warm = probe_models(budget_seconds=int(budget), parallel=True)
+print(json.dumps(warm, sort_keys=True))
+if warm["status"] != "ready":
+    raise SystemExit("scope or answer warmup failed")
+
+opener = build_opener(ProxyHandler({}))
+headers = {"Authorization": "Bearer " + read_secret(Path("/run/secrets/api_key"))}
+
+def request(url, timeout, *, headers=None, body=None):
+    with opener.open(Request(url, data=body, headers=headers or {}), timeout=timeout) as reply:
+        return json.loads(reply.read(16384))
+
+api = "http://127.0.0.1:8000"
+version = request(api + "/v1/version", 5, headers=headers)
+if (version["revision"], version["catalog_manifest_sha256"]) != (revision, manifest):
+    raise SystemExit("API image or catalog identity mismatch")
+ready = request(api + "/readyz", 30, headers=headers)
+if ready != {"ready": True, "documents": int(documents), "reranker_ready": True}:
+    raise SystemExit("catalog, embedding or reranker readiness failed")
+reranker = service_address("reranker", 8001)
+body = json.dumps({"query": "Taipei", "passages": ["Taipei is in Taiwan."]}).encode()
+validate_order(request(reranker + "/rerank", 10, body=body,
+                       headers={"Content-Type": "application/json"}), 1)
+print("private API and reranker ready")
+PY
+~~~
+
+暖機核對 scope/answer 釘選 digest、實際完成回覆、context 與完整 GPU residency。
+API readiness 執行真實查詢，核對 embedding digest 並驗證 768 維向量，且
+reranker health 只能在 GPU 暖機成功後出現。記錄每張卡的 VRAM 峰值及暖機時間。
+
+**獨立演練，總長最多 15 分鐘。** 預裝映像與模型檔，先量出完整 Compose
+歸還耗時上界 `RETURN_SECONDS`，包含停止 k3s consumers、外掛退出、退出後
+至少 300 秒的 kubelet 端點寬限、裝置複查、Compose restart、暖機和重跑
+office probe。從停止 Compose inference 開始計時，最遲在
+`min(300, 900 - RETURN_SECONDS)` 秒發起歸還。沒有正向預算或量不到完整
+歸還上界就延後。Compose 繼續持有 office listener 及兩個 Redis；重複上述
+GPU 交接和私有探測。成功、任一 gate 失敗或碰到歸還時間即停 k3s consumers，
+先移除 product label 再移除 handoff label。等外掛退出、寬限及清空證明後
+恢復 Compose GPU、暖機並重跑原 office probe。記錄完整耗時，須在 15 分鐘內。
+
+#### 最終切換與 Redis 寫入權交接
+
+1. 演練驗收後另開窗口。依 CPU prewarm gate 運行 staged catalog，完成
+   mTLS 預檢。暫停 Compose refresh、關閉新請求入口並 drain 既有寫入。
+   用既有保留 guest session 記錄可讀狀態、quota 計數與兩者的絕對到期時間。
+2. 確認 AOF rewrite 結束後正常停止兩個 Compose Redis，並核對 k3s Redis
+   都是零副本。備份兩端目錄，把每個 store 的 manifest 與所列的所有 AOF
+   段，分別複製到各自目的卷的暫存目錄。保持 UID/GID 與權限、逐檔比對
+   digest、檢查 AOF 和 Redis 版本相容，以完成的目錄替換各自的目的資料。
+   Compose 原始 AOF 留在原位。啟用 `cutover.redisEnabled` 等待兩邊健康。
+   保留相容的 session、guest 和 challenge 簽名材料。從隔離路徑對照保留
+   guest session、quota 計數及絕對到期時間，另以隔離測試身分證明
+   已驗證身分的退款會恢復原計數。驗證寫入僅限隔離測試。
+3. 重做已演練的 GPU 交接、配置及暖機 gate。透過私有埠完成入口和 Redis
+   檢查，停止 port-forward。以實際 VM peer 與已登錄 fingerprint 重渲染
+   正式 ConfigMap，以正式 server 憑證、key 與 VM CA 建立專用 Secret。
+   私有正式 values 使用現役 VM upstream 的 bind address、TCP port 和
+   VM /32。停用 Compose listener 並確認容器已釋放、`ss -Hlnpt` 無佔用
+   該 port 的相同位址或 wildcard listener，且無容器 port publish 規則
+   留存。檢查未通過就撤回。
+4. **兩個 store 一起交接寫入權。** 兩個 Compose Redis 已停止、兩個 k3s
+   Redis 已驗證且所有前置 gate 已通過時，在私人操作紀錄先持久保存
+   `redis_authority=k3s`（UTC、兩個來源與目的、驗證結果）。這是允許第一筆
+   k3s 正式寫入前的決策點。之後才停用 `cutover.office.precheck`，設定正式
+   物件並啟用 `cutover.office.enabled` 取得 production hostPort。部分
+   rollout 也按本紀錄決定權威來源。
+5. 從既有 VM 路徑測 hostPort 到達、實際 peer 保存、錯誤來源／未登錄憑證
+   拒絕，逐次量測失敗請求。驗收 #708 瀏覽器、真實模型查詢與追問、#683
+   地圖、現役 source/catalog 身分與本機、office heartbeat。放行前須先在
+   兩代 catalog 與兩個窗口演練唯一的 k3s refresh，涵蓋重複、逾期、失敗
+   時保留原 release，以及[到期與保留檢查](#source-data-expiry)；維持原始
+   提問和 trace 停用，直到相應的私有儲存及保存期限已驗收。切換完成後只
+   啟用 k3s refresh，Compose timer 保持停用。
+
+任一 gate 失敗或到正向期限就閉鎖 k3s 入口和 promotion、停止新寫入並
+drain。在 `redis_authority=k3s` **之前**，直接用原樣保留的兩個 Compose
+AOF 恢復，部分 forward copy 也遵守此規則。在該紀錄**之後**，正常停止
+兩個 k3s Redis，待 rewrite 結束並確認兩個 Compose Redis 都停著，保留
+兩端副本，再按 manifest/segments 步驟反向替換兩個 Compose store。
+使用同一組保留 guest session、quota 計數、絕對到期及隔離身分退款驗證
+反向連續性。按演練歸還 GPU，確認 k3s hostPort 釋放後，恢復紀錄中的
+Compose release、模型及 listener，通過瀏覽器、兩條 heartbeat 和狀態驗證
+才恢復唯一的 Compose refresh。保留兩端 claims、Compose 安裝和復原資料，
+直到批准的保存窗口、兩次成功 k3s refresh 及 #710 AC-5 的恢復驗證與批准。
 
 <a id="prepare-product-host"></a>
 

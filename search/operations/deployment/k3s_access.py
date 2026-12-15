@@ -9,6 +9,7 @@ from search.operations.deployment.k3s_preflight import read_evidence
 
 
 PLUGIN = "depositarai-gpu-plugin"
+PRODUCT = "depositarai-shadow"
 SYSTEM = "kube-system"
 WRITES = {"create", "update", "patch", "delete", "deletecollection", "*"}
 PROTECTED = {
@@ -26,6 +27,7 @@ PROTECTED = {
 CONTROL_USERS = {
     "system:admin",
     "system:k3s-supervisor",
+    "system:k3s-controller",
     "system:kube-controller-manager",
     "system:kube-scheduler",
     "k3s-cloud-controller-manager",
@@ -142,7 +144,7 @@ def trusted(subject, bindings, pod_accounts, installers):
     return name in installers
 
 
-def binding_grants(bindings, roles, nodes):
+def binding_grants(bindings, roles, nodes, protected_namespaces):
     all_bindings = defaultdict(list)
     grants = defaultdict(list)
     unresolved = []
@@ -157,7 +159,9 @@ def binding_grants(bindings, roles, nodes):
         ]
         for key in subjects:
             all_bindings[key].append(binding)
-        if not subjects or (not cluster_wide and namespace != PLUGIN):
+        if not subjects or (
+            not cluster_wide and namespace not in protected_namespaces
+        ):
             continue
         scope = namespace if ref["kind"] == "Role" else None
         role = roles.get((ref["kind"], scope, ref["name"]))
@@ -174,7 +178,7 @@ def binding_grants(bindings, roles, nodes):
     return all_bindings, grants, unresolved
 
 
-def audit(inventory):
+def audit(inventory, *, cutover=False):
     nodes = {node["metadata"]["name"] for node in inventory["nodes"]}
     if len(nodes) != 1:
         raise ValueError("expected one registered k3s node")
@@ -191,6 +195,7 @@ def audit(inventory):
         inventory["clusterrolebindings"] + inventory["rolebindings"],
         roles,
         nodes,
+        {PLUGIN, PRODUCT} if cutover else {PLUGIN},
     )
     installers = install_accounts(
         inventory["serviceaccounts"], inventory["helm"], inventory["tokens"]
@@ -222,6 +227,11 @@ def audit(inventory):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inventory", type=Path)
+    parser.add_argument(
+        "--cutover",
+        action="store_true",
+        help="also audit the product workload namespace",
+    )
     args = parser.parse_args(argv)
     resources = (
         "nodes",
@@ -243,7 +253,7 @@ def main(argv=None):
         }
         if any(not isinstance(items, list) for items in inventory.values()):
             raise ValueError("expected Kubernetes lists")
-        report = audit(inventory)
+        report = audit(inventory, cutover=args.cutover)
     except (KeyError, OSError, RecursionError, TypeError, ValueError):
         print(json.dumps({"status": "blocked", "code": "access_unavailable"}))
         return 1

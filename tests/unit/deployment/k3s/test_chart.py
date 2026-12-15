@@ -9,12 +9,17 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+from types import SimpleNamespace
 import time
 import unittest
 from unittest.mock import patch
 
 import yaml
 
+from search.api.retrieval.index import load_binding
+from search.catalog.index_name import catalog_index
+from search.planning import index_filters
+from search.secrets import read_secret
 from search.operations.deployment import composition, k3s_assets, session_store
 from search.operations.deployment.public_entry import profile
 from search.web.origin import validate_origin
@@ -270,6 +275,30 @@ def plan_services(config):
 
 
 class AssetsTests(unittest.TestCase):
+    def test_office_origin_terminates_mtls_and_trusts_only_the_sidecar(self):
+        config = replace(
+            private_plans(self), public_origin="https://office.example.test"
+        )
+        with patch.object(
+            profile.tls, "certificate_serial", return_value="AA"
+        ):
+            assets = k3s_assets.render(
+                config,
+                dns_service_ip="203.0.113.53",
+                internal_cidrs=["203.0.113.0/25"],
+                office_peer="192.0.2.7",
+                client_fingerprints=["a" * 64],
+            )
+        origin = assets["officeOriginSettings"]["nginx.conf"]
+        edge = assets["entrySettings"]["antibot-nginx.conf"]
+        self.assertIn("proxy_pass http://127.0.0.1:8080;", origin)
+        self.assertIn("ssl_verify_client on;", origin)
+        self.assertIn("192.0.2.7/32 1;", origin)
+        self.assertIn("listen 127.0.0.1:8080;", edge)
+        self.assertIn("127.0.0.1/32 1;", edge)
+        self.assertIn("set_real_ip_from 127.0.0.1/32;", edge)
+        self.assertNotIn("set_real_ip_from 10.253.249.5/32;", edge)
+
     def test_rendered_redis_assets_schedule_rewrite_with_aof_enabled(self):
         with patch.object(
             profile.tls, "certificate_serial", return_value="AA"
@@ -1267,6 +1296,265 @@ class CPUShadowTests(unittest.TestCase):
         self.assertNotEqual(0, other_namespace.returncode)
 
 
+class CutoverChartTests(unittest.TestCase):
+    def render(self, *settings):
+        return helm(
+            "--set-string",
+            "storage.className=",
+            "--set",
+            "route.enabled=false,cutover.enabled=true,cutover.nodeName=fixture",
+            "--set-string",
+            "cutover.publicOrigin=https://office.example.test,placement.gpuNodeLabel=",
+            *settings,
+        )
+
+    def test_cutover_starts_with_gpu_redis_and_office_disabled(self):
+        result = self.render()
+        self.assertEqual(0, result.returncode, result.stderr)
+        objects = {
+            item["metadata"]["name"]: item
+            for item in yaml.safe_load_all(result.stdout)
+            if item["kind"] in {"Deployment", "StatefulSet"}
+        }
+        for name in (
+            "scope-model",
+            "answer-model",
+            "reranker",
+            "session-redis",
+            "quota-redis",
+        ):
+            self.assertEqual(0, objects[name]["spec"]["replicas"])
+        index = objects["opensearch-search"]["spec"]
+        self.assertEqual(
+            "", index["volumeClaimTemplates"][0]["spec"]["storageClassName"]
+        )
+        self.assertEqual(
+            ["opensearch-search"],
+            [c["name"] for c in index["template"]["spec"]["containers"]],
+        )
+        self.assertNotIn("hostPort", result.stdout)
+        self.assertNotIn("SOURCE_REVISION", result.stdout)
+        self.assertEqual(2000, self.active_cpu(objects, "limits"))
+        self.assertEqual(2000, self.active_cpu(objects, "requests"))
+
+    def active_cpu(self, workloads, kind):
+        return sum(
+            cpu_millicores(c["resources"][kind]["cpu"])
+            for item in workloads.values()
+            if item["spec"]["replicas"]
+            for c in item["spec"]["template"]["spec"]["containers"]
+        )
+
+    def test_private_inputs_are_copied_under_the_pod_identity(self):
+        result = self.render("--set", "identity.uid=12345,identity.gid=12346")
+        self.assertEqual(0, result.returncode, result.stderr)
+        pods = {
+            item["metadata"]["name"]: item["spec"]["template"]["spec"]
+            for item in yaml.safe_load_all(result.stdout)
+            if item["kind"] == "Deployment"
+        }
+        expected = {
+            "web": {"api_key", "public_edge_key", "session_redis_password"},
+            "conversation-api": {
+                "api_key",
+                "index_query_password",
+                "binding.json",
+            },
+        }
+        for name, filenames in expected.items():
+            with self.subTest(name=name):
+                self.check_private_mounts(pods[name], filenames)
+
+    def check_private_mounts(self, pod, filenames):
+        (init,) = pod["initContainers"]
+        (app,) = pod["containers"]
+        self.assertEqual(app["image"], init["image"])
+        self.assertEqual(12345, pod["securityContext"]["runAsUser"])
+        self.assertEqual(12346, pod["securityContext"]["fsGroup"])
+        self.assertEqual(
+            "Memory",
+            next(
+                v["emptyDir"]["medium"]
+                for v in pod["volumes"]
+                if v["name"] == "private-files"
+            ),
+        )
+        inputs = [
+            m for m in init["volumeMounts"] if m["name"] != "private-files"
+        ]
+        self.assertEqual(
+            filenames,
+            {Path(m["mountPath"]).name for m in inputs if m["readOnly"]},
+        )
+        mounts = [
+            m for m in app["volumeMounts"] if m["name"] == "private-files"
+        ]
+        self.assertEqual(
+            filenames, {m["subPath"] for m in mounts if m["readOnly"]}
+        )
+        self.assertFalse(
+            {m["name"] for m in app["volumeMounts"]}
+            & {m["name"] for m in inputs}
+        )
+
+    def test_loader_reads_the_files_created_by_the_rendered_init_command(self):
+        result = self.render()
+        self.assertEqual(0, result.returncode, result.stderr)
+        (pod,) = (
+            item["spec"]["template"]["spec"]
+            for item in yaml.safe_load_all(result.stdout)
+            if item["kind"] == "Deployment"
+            and item["metadata"]["name"] == "conversation-api"
+        )
+        (init,) = pod["initContainers"]
+        bundle = SimpleNamespace(bundle_id="b" * 64, manifest_sha256="c" * 64)
+        binding = {
+            "index": catalog_index(bundle.bundle_id),
+            "bundle_id": bundle.bundle_id,
+            "manifest_sha256": bundle.manifest_sha256,
+            "projection_schema": index_filters.VERSION,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            projected, private = root / "projected", root / "private-files"
+            projected.mkdir()
+            private.mkdir()
+            members = {
+                "api_key": "a" * 64,
+                "index_query_password": "d" * 64,
+                "binding.json": json.dumps(binding),
+            }
+            for name, value in members.items():
+                source = projected / name
+                source.write_text(value)
+                source.chmod(0o440 if name != "binding.json" else 0o644)
+            (command,) = init["args"]
+            command = command.replace("/projected/", f"{projected}/")
+            command = command.replace("/private-files/", f"{private}/")
+            for _ in range(2):
+                subprocess.run(
+                    [*init["command"], command], check=True, timeout=5
+                )
+            for name in members:
+                info = (private / name).stat()
+                self.assertEqual(os.geteuid(), info.st_uid)
+                self.assertEqual(0o400, info.st_mode & 0o777)
+                self.assertEqual(1, info.st_nlink)
+            self.assertEqual(
+                members["api_key"], read_secret(private / "api_key")
+            )
+            self.assertEqual(
+                members["index_query_password"],
+                read_secret(private / "index_query_password"),
+            )
+            self.assertEqual(
+                binding, load_binding(private / "binding.json", bundle)
+            )
+
+    def test_office_precheck_has_only_the_pod_port(self):
+        result = self.render(
+            "--set",
+            "cutover.office.precheck=true,cutover.office.settings=office,cutover.office.tls=office-tls",
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        schema = validate(result.stdout)
+        self.assertEqual(0, schema.returncode, schema.stdout + schema.stderr)
+        objects = list(yaml.safe_load_all(result.stdout))
+        edge = next(
+            x for x in objects if x["metadata"]["name"] == "public-edge"
+        )
+        containers = edge["spec"]["template"]["spec"]["containers"]
+        origin = next(c for c in containers if c["name"] == "office-origin")
+        self.assertEqual(
+            [{"name": "service", "containerPort": 8443}], origin["ports"]
+        )
+        self.assertNotIn("hostPort", result.stdout)
+        self.assertNotIn("office-to-origin", result.stdout)
+
+    def test_office_listener_is_single_and_gpu_uses_approved_runtime(self):
+        result = self.render(
+            "--set",
+            "cutover.gpuEnabled=true,cutover.redisEnabled=true,cutover.office.enabled=true",
+            "--set",
+            "cutover.office.settings=office,cutover.office.tls=office-tls",
+            "--set-string",
+            "cutover.office.bindAddress=192.0.2.7,cutover.office.bindPort=9443,cutover.office.vmCIDR=192.0.2.8/32",
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        schema = validate(result.stdout)
+        self.assertEqual(0, schema.returncode, schema.stdout + schema.stderr)
+        objects = list(yaml.safe_load_all(result.stdout))
+        self.assertFalse(any(x["kind"] == "Ingress" for x in objects))
+        self.assertFalse(
+            any(
+                x["kind"] == "Service"
+                and x["metadata"]["name"] == "public-edge"
+                for x in objects
+            )
+        )
+        deploy = {
+            x["metadata"]["name"]: x["spec"]
+            for x in objects
+            if x["kind"] == "Deployment"
+        }
+        for name, count in (
+            ("scope-model", 1),
+            ("answer-model", 2),
+            ("reranker", 1),
+        ):
+            spec = deploy[name]["template"]["spec"]
+            self.assertEqual("depositarai-nvidia", spec["runtimeClassName"])
+            self.assertEqual(
+                {
+                    "depositarai-gpu-handoff": "approved",
+                    "depositarai-gpu-product": "approved",
+                },
+                spec["nodeSelector"],
+            )
+            self.assertEqual(
+                count,
+                spec["containers"][0]["resources"]["limits"]["nvidia.com/gpu"],
+            )
+        containers = deploy["public-edge"]["template"]["spec"]["containers"]
+        bindings = [
+            (c["name"], p["hostIP"], p["hostPort"])
+            for c in containers
+            for p in c.get("ports", [])
+            if "hostPort" in p
+        ]
+        self.assertEqual([("office-origin", "192.0.2.7", 9443)], bindings)
+        (policy,) = (
+            x["spec"]
+            for x in objects
+            if x["metadata"]["name"] == "office-to-origin"
+        )
+        self.assertEqual(
+            {"cidr": "192.0.2.8/32"},
+            policy["ingress"][0]["from"][0]["ipBlock"],
+        )
+
+    def test_cutover_refuses_shadow_route_dynamic_storage_and_early_office(
+        self,
+    ):
+        for value, message in (
+            ("route.enabled=true", "no shadow route"),
+            ("storage.className=local-path", "pre-bound claims"),
+            ("cutover.office.enabled=true", "requires GPU and state"),
+            (
+                "cutover.office.enabled=true,cutover.office.precheck=true",
+                "mutually exclusive",
+            ),
+        ):
+            with self.subTest(value=value):
+                result = (
+                    self.render("--set-string", value)
+                    if value.startswith("storage")
+                    else self.render("--set", value)
+                )
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(message, result.stderr)
+
+
 class GPUPluginTests(unittest.TestCase):
     def test_gpu_admission_keeps_the_unlabeled_node_in_scope(self):
         manifest = DEPLOY / "k3s/gpu/admission.yaml"
@@ -1337,12 +1625,17 @@ class GPUPluginTests(unittest.TestCase):
             "exec /usr/bin/nvidia-device-plugin", "exit 0"
         )
         uuid = "GPU-12345678-1234-1234-1234-123456789abc"
+        four = [uuid.replace("12345678", f"{i:08d}") for i in range(4)]
         for allowed, seen, expected in (
             ("all", uuid, 1),
             ("", "", 1),
             (uuid, "", 1),
             (uuid, f"{uuid}\nGPU-foreign", 1),
             (uuid, uuid, 0),
+            (",".join(four), "\n".join(reversed(four)), 0),
+            (",".join(four), "\n".join(four[:-1]), 1),
+            (",".join(four[:2]), "\n".join(four[:2]), 1),
+            (",".join([uuid] * 4), uuid, 1),
         ):
             with self.subTest(allowed=allowed, seen=seen):
                 result = subprocess.run(

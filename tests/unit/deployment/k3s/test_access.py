@@ -117,6 +117,18 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(4, report["subjects_checked"])
         self.assertEqual([], report["untrusted"])
 
+    def test_cutover_checks_product_namespace_writers(self):
+        self.inventory["rolebindings"] = [
+            binding(
+                "extra", "writers", account("other"), namespace=access.PRODUCT
+            ),
+        ]
+        self.assertEqual(set(), self.untrusted())
+        report = access.audit(self.inventory, cutover=True)
+        self.assertEqual(
+            ["other"], [item["name"] for item in report["untrusted"]]
+        )
+
     def test_every_untrusted_subject_is_reported(self):
         subjects = [account("other"), {"kind": "Group", "name": "team"}]
         self.inventory["rolebindings"] = [

@@ -24,13 +24,22 @@ spec:
             - /bin/sh
             - -ec
             - |
-              if [ "${#NVIDIA_VISIBLE_DEVICES}" -ne 40 ] || ! printf '%s\n' "$NVIDIA_VISIBLE_DEVICES" |
-                grep -Eq '^GPU-[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$'; then
-                echo "A single approved GPU UUID is required" >&2
+              uuid='GPU-[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}'
+              case "$NVIDIA_VISIBLE_DEVICES" in
+                *[!a-fA-F0-9GPU,-]*|'') exit 1 ;;
+              esac
+              if ! printf '%s\n' "$NVIDIA_VISIBLE_DEVICES" |
+                grep -Eq "^${uuid}((,${uuid}){3})?$"; then
+                echo "One or four approved whole GPU UUIDs are required" >&2
+                exit 1
+              fi
+              approved=$(printf '%s\n' "$NVIDIA_VISIBLE_DEVICES" | tr ',' '\n' | sort)
+              if [ "$approved" != "$(printf '%s\n' "$approved" | sort -u)" ]; then
+                echo "Duplicate GPU UUID in the approved handoff" >&2
                 exit 1
               fi
               if ! visible=$(nvidia-smi --query-gpu=uuid --format=csv,noheader) ||
-                [ "$visible" != "$NVIDIA_VISIBLE_DEVICES" ]; then
+                [ "$(printf '%s\n' "$visible" | sort)" != "$approved" ]; then
                 echo "Visible GPUs differ from the approved handoff" >&2
                 exit 1
               fi
