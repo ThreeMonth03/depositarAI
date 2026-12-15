@@ -247,7 +247,7 @@ from search.operations.deployment.public_entry.profile import APISIX_IMAGE, REDI
 from search.operations.deployment.session_store import REDIS_IMAGE as SESSION_REDIS_IMAGE
 from search.operations.deployment.source_bundle import NGINX_BASE
 from search.operations.deployment.public_entry.antibot import ANUBIS_IMAGE
-from tests.integration.public_entry.test_anubis_identity import OLD_ANUBIS_IMAGE, PROBE_IMAGE
+from tests.support.public_entry_images import OLD_ANUBIS_IMAGE, PROBE_IMAGE
 
 images = (APISIX_IMAGE, REDIS_IMAGE, SESSION_REDIS_IMAGE, NGINX_BASE, ANUBIS_IMAGE, PROBE_IMAGE)
 if os.environ["DEPOSITAR_WEB_CI_SUITE"] in {"all", "oss", "oss-policy", "oss-policy-anubis"}:

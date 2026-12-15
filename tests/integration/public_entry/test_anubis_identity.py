@@ -1,21 +1,21 @@
 """Opt-in check of the real anonymous challenge and identity contract."""
 
+import json
+import os
+import re
+import shutil
+import ssl
+import subprocess
+import tempfile
+import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager
 from http.client import HTTPConnection, HTTPException
 from ipaddress import ip_network
-import json
-import os
 from pathlib import Path
-import re
-import shutil
 from socket import create_connection, socket
-import ssl
-import subprocess
-import tempfile
 from threading import Event
-import time
-import uuid
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
@@ -35,19 +35,23 @@ from search.operations.deployment.public_entry.profile import (
     validate_public_entry_config,
     write_public_entry,
 )
-from search.operations.deployment.source_bundle import NGINX_BASE, PYTHON_BASE
 from search.operations.deployment.release.runtime import WEB_COMMAND
+from search.operations.deployment.source_bundle import NGINX_BASE
 from search.operations.shared import native_traces, private_io
 from search.web.origin import OPERATOR_PREFIX
-from search.web.site_notice import DIRECTORY as NOTICE_DIRECTORY
 from search.web.site_notice import ALLOWANCE_KEY_FILE, DELETION_CONTACT_FILE
-from tests.integration.public_entry import test_runtime as runtime_fixture
+from search.web.site_notice import DIRECTORY as NOTICE_DIRECTORY
 from tests.integration.public_entry import native_listener_probe
+from tests.integration.public_entry import test_runtime as runtime_fixture
+from tests.integration.public_entry.gateway_switch_fixture import (
+    GatewaySwitchFixture,
+    _port,
+)
 from tests.integration.public_entry.office_edge_fixture import (
     DOWNLOAD_BYTES,
     DOWNLOAD_PATH,
-    OfficeEdgeFixture,
     ORIGIN_NAME,
+    OfficeEdgeFixture,
     loopback_forwarder,
     tls_upstream,
 )
@@ -55,17 +59,8 @@ from tests.integration.public_entry.office_edge_probe import (
     TLSConnection,
     assert_response_policy,
 )
-from tests.integration.public_entry.gateway_switch_fixture import (
-    GatewaySwitchFixture,
-    _port,
-)
+from tests.support.public_entry_images import OLD_ANUBIS_IMAGE, PROBE_IMAGE
 
-
-PROBE_IMAGE = "mirror.gcr.io/library/python@" + PYTHON_BASE.split("@", 1)[1]
-OLD_ANUBIS_IMAGE = (
-    "ghcr.io/techarohq/anubis:v1.28.1@sha256:"
-    "1744c03a918160a28b0d2e8c1656de6585f4071b30b4c3b0d51d02282c9b7c25"
-)
 HTML_ACCEPT = "text/html,application/xhtml+xml,*/*;q=0.8"
 BAD_GATEWAY = b'{"error":{"code":"bad_gateway"}}'
 GATEWAY_TIMEOUT = b'{"error":{"code":"gateway_timeout"}}'

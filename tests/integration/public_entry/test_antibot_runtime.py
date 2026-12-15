@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import time
-from types import SimpleNamespace
 import unittest
 import uuid
+from pathlib import Path
+from types import SimpleNamespace
 
 from search.operations.deployment.public_entry.antibot import (
     ANUBIS_IMAGE,
@@ -26,8 +26,7 @@ from search.operations.deployment.public_entry.antibot import (
 from search.operations.deployment.source_bundle import NGINX_BASE
 from search.tests.public_entry.fixture import BROWSER_HEADERS
 from tests.integration.public_entry import test_runtime as runtime_fixture
-from tests.integration.public_entry.test_anubis_identity import PROBE_IMAGE
-
+from tests.support.public_entry_images import PROBE_IMAGE
 
 GATEWAY = r"""
 from http.server import BaseHTTPRequestHandler, HTTPServer
