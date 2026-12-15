@@ -1,0 +1,482 @@
+"""Check proposed formats and extensions against Read and prior state."""
+
+from dataclasses import dataclass
+import re
+import unicodedata
+
+from pydantic import ValidationError
+
+from .. import cues, decision_evidence, extract
+from ..calendar import date_operand, stated_civil_periods
+from ..condition_state import (
+    ChoiceTurn,
+    closed_replacement_period,
+    keeps_condition,
+)
+from ..contract import (
+    ExtensionCondition,
+    ExtensionEdit,
+    ExtensionInclude,
+    FormatCondition,
+    FormatConflict,
+    FormatEdit,
+    IncludeEdit,
+    SearchState,
+    TurnPlan,
+    TurnRequest,
+    apply_format_edit,
+    checked_file_groups,
+    checked_format_edit,
+    discard_mistaken_format_extensions,
+    extension_filter_operand,
+    file_request_residual,
+    file_request_words,
+    format_parse_within_budget,
+    literal_format_patch,
+    names_extension,
+    names_recoverable_file_format,
+    omitted_file_formats,
+    only_file_format,
+    request_extension_operand,
+    stated_format_conditions,
+    stated_format_edit,
+    stated_format_mode,
+    ungrounded_extensions,
+    ungrounded_formats,
+    unsupported_format_only,
+    without_format_phrase_words,
+)
+from ..extract import read_planning_value as _read_value
+from . import time as time_check
+
+
+@dataclass(frozen=True)
+class ExtensionCheck:
+    plan: TurnPlan
+    unconfirmed: bool = False
+    invalid_values: tuple[str, ...] = ()
+
+
+def browse_candidate(request, topic, text: extract.TextEvidence, browse_plan):
+    clauses = _read_value(text.clauses)
+    found = clauses.cues
+    if (
+        request.pending
+        or request.state.topic
+        or found.value_question
+        or found.places
+        or clauses.titled_lookup
+        or clauses.defers_search
+        or _read_value(text.raw_time_wording)
+        or _read_value(text.raw_relative)
+        or not format_parse_within_budget(request.query)
+        # An unreadable residual still allows subject verification.
+        or _read_value(text.files).residual is None
+    ):
+        return None
+    # A separate subject clause remains a search even if absent from the
+    # catalog. For a file request, consider the residual and any topic the
+    # planner could extract literally from it.
+    subjects, _ = extract.fallback_clauses(request)
+    filters = _read_value(text.filters)
+    first = filters[0].text if filters else ""
+    if not subjects or (
+        first in subjects and file_request_residual(first) is None
+    ):
+        return None
+    candidate = browse_plan(request, filters)
+    if candidate.plan.formats == candidate.plan.extensions == "keep":
+        return None
+    residual = " ".join(subjects).casefold()
+    topic = (
+        file_request_residual(topic) or file_request_words(topic)
+    ).casefold()
+    if topic and topic != residual and topic in residual:
+        # The planner separated a subject from the request wrapper.
+        return None
+    return candidate, (residual, *map(str.casefold, subjects))
+
+
+def matches_catalog_subject(phrases, bundle, withdrawn, *, partial):
+    # One whole Latin word of at least four characters, or two adjacent Han
+    # characters, is enough to keep relevance. Check short phrases whole.
+    terms = set(phrases)
+    if partial:
+        for phrase in phrases:
+            terms.update(re.findall(r"[a-z0-9]{4,}", phrase))
+            for run in re.findall(r"[\u3400-\u9fff]+", phrase):
+                terms.update(run[i : i + 2] for i in range(len(run) - 1))
+    pattern = re.compile(
+        r"(?<![a-z0-9])(?:"
+        + "|".join(map(re.escape, sorted(terms)))
+        + r")(?![a-z0-9])"
+    )
+    return any(
+        pattern.search(unicodedata.normalize("NFKC", name).casefold())
+        for row in bundle.documents
+        if row["dataset_id"] not in withdrawn
+        for name in (row["title"], row["name"], *row["tags"])
+    )
+
+
+_COVERAGE_DATE_INTRO = re.compile(
+    r"(?:涵[蓋盖]|覆[蓋盖]|\b(?:covers?|covering|coverage(?:\s+on)?))"
+    r"\s*[:：]?\s*$",
+    re.I,
+)
+
+
+def date_and_format_search(
+    request, plan, calendar, text: extract.TextEvidence
+):
+    if request.state.topic or request.pending or not calendar.exact_context:
+        return None
+    head, tail = calendar.exact_context
+    if any(
+        cues.searchable_clue(without_format_phrase_words(text))
+        for text in (
+            _COVERAGE_DATE_INTRO.sub("", head),
+            tail,
+            plan.topic or "",
+        )
+    ):
+        return None
+    if not text.whole_date_operand:
+        return None
+    if not (
+        stated := stated_format_edit(request.query, include_standard=True)
+    ):
+        return None
+    # Retrieval takes a nonempty query. Use the generic dataset noun when
+    # the request supplies filters and leaves the subject open.
+    time_patch = time_check.date_and_format_patch(text, calendar)
+    exclude = (
+        plan.formats.exclude
+        if isinstance(plan.formats, FormatEdit)
+        else "keep"
+    )
+    decisions = plan.decisions
+    if decisions:
+        # The literals supersede these decisions. Preserve the independently
+        # grounded extension edit for the normal grounding check.
+        decisions = decisions.model_copy(
+            update={"subject": None, "time": None, "format": None}
+        )
+    return TurnPlan.model_validate(
+        {
+            **plan.model_dump(),
+            "action": "new_search",
+            "topic": "資料",
+            "topic_zh": None,
+            **time_patch,
+            "formats": FormatEdit(
+                include=IncludeEdit(**stated), exclude=exclude
+            ),
+            "decisions": decisions,
+            "reason": "none",
+            "clarification": None,
+        }
+    )
+
+
+def recover_named_condition(
+    plan, request, calendar, files, literal_clue_plan, update_date
+):
+    if plan.action != "clarify" or isinstance(request, ChoiceTurn):
+        return plan
+    if (
+        plan.reason == "unsupported_condition"
+        and not plan.clarification
+        and _read_value(files.recoverable_format)
+        and not request.pending
+    ):
+        if topic := fallback_topic(request.query):
+            return literal_clue_plan(request, calendar, topic)
+    has_date = plan.clarification != "month" and (
+        bool(calendar.english_range)
+        or bool(
+            not request.pending
+            and date_operand(request.query, request.query)
+            and not update_date(request.query)
+        )
+    )
+    named_file = stated_format_edit(request.query) or omitted_file_formats(
+        request.query
+    )
+    recover = {
+        "ambiguous_time": has_date,
+        "unsupported_condition": bool(has_date or named_file),
+    }
+    if (
+        not recover.get(plan.reason)
+        or plan.clarification
+        and not has_date
+        or unsupported_format_only(request.query)
+    ):
+        return plan
+    topic = None if request.state.topic else request.query
+    interval = date_operand(
+        request.query, request.query
+    ) or closed_replacement_period(request.query, calendar)
+    written = stated_format_edit(request.query, include_standard=True)
+    formats = (
+        FormatEdit(include=IncludeEdit(**written), exclude="keep")
+        if written
+        else "keep"
+    )
+    return TurnPlan(
+        action="new_search" if topic else "refine",
+        topic=topic,
+        time_op="set" if interval else "keep",
+        time=interval,
+        formats=formats,
+        reason="none",
+    )
+
+
+def fallback_topic(query):
+    """Keep the current search subject when a file question blocks planning."""
+    if file_request_residual(query) is None:
+        return ""
+    return extract.join_fallback_topic(
+        file_request_residual(clause) or clause
+        for clause in extract.query_clauses(query)
+        if not (
+            only_file_format(clause)
+            or unsupported_format_only(clause)
+            or extract.condition_clause(clause)
+            or re.match(r"^(?:[時时]間|期間|time\b|coverage\b)", clause, re.I)
+            and stated_civil_periods(clause)
+        )
+        and file_request_words(clause)
+        and cues.searchable_clue(clause)
+        and not cues.asks_file_contents(clause)
+    )
+
+
+def format_sources(
+    original: TurnRequest, planning_request, answered, calendar
+):
+    """Reuse the original wording when a server time question was answered."""
+    query = original.query
+    if clauses := extract.coverage_file_clauses(calendar):
+        query = ", ".join(clauses)
+    if original.pending and (
+        answered or planning_request.pending != original.pending
+    ):
+        return query, original.pending
+    if original.pending and only_file_format(original.pending):
+        return query, original.pending
+    return (query,)
+
+
+def keep_decided_files(original, legacy):
+    if not (original.decisions and original.decisions.format):
+        return legacy
+    return legacy.model_copy(
+        update={
+            name: getattr(original, name)
+            for name in decision_evidence.DECISION_OPERANDS["format"]
+        }
+    )
+
+
+def decision_format(plan, request):
+    decision = plan.decisions.format
+    if keeps_condition(plan, decision) and plan.action == "refine":
+        patch = {"formats": "keep", "extensions": "keep"}
+    elif keeps_condition(plan, decision):
+        patch = {
+            field: replacement_patch(None, getattr(request.state, field))
+            for field in ("formats", "extensions")
+        }
+    else:
+        patch = {"formats": "clear", "extensions": "clear"}
+    return TurnPlan.model_validate({**plan.model_dump(), **patch})
+
+
+def replacement_patch(current, replacement):
+    if replacement == current:
+        return "keep"
+    if replacement is None:
+        return "clear"
+    return {
+        "include": {"mode": replacement.mode, "values": replacement.include}
+        if replacement.include
+        else "clear",
+        "exclude": replacement.exclude or "clear",
+    }
+
+
+def relaxed_files(plan, previous):
+    # Compare the proposed executable groups with the committed predicates.
+    base = previous if plan.action == "refine" else SearchState()
+    fields = {"formats": FormatCondition, "extensions": ExtensionCondition}
+    try:
+        relaxed = all(
+            _file_filter_relaxes(
+                getattr(previous, name),
+                apply_format_edit(
+                    getattr(base, name), getattr(plan, name), kind
+                ),
+            )
+            for name, kind in fields.items()
+        )
+    except FormatConflict:
+        return plan  # The normal atomic commit reports the conflict.
+    if relaxed:
+        return plan
+    patch = {
+        name: replacement_patch(getattr(base, name), getattr(previous, name))
+        for name in fields
+    }
+    return TurnPlan.model_validate({**plan.model_dump(), **patch})
+
+
+def _file_filter_relaxes(before, after):
+    if after is None:
+        return True
+    if before is None or not set(after.exclude) <= set(before.exclude):
+        return False
+    if not after.include:
+        return True
+    if not before.include:
+        return False
+    old, new = set(before.include), set(after.include)
+    if before.mode == "all":
+        return new <= old if after.mode == "all" else not old.isdisjoint(new)
+    return old <= new if after.mode == "any" else len(old) == 1 and new <= old
+
+
+def checked_formats(plan, request, sources):
+    plan = _ground_named_formats(plan, request, sources)
+    if ungrounded_formats(plan, request.state, sources):
+        plan = plan.model_copy(update={"formats": "keep"})
+        plan = checked_file_groups(plan, request.state, sources, "formats")
+    edited = checked_file_groups(plan, request.state, sources, "formats")
+    if checked := checked_format_edit(edited, request.state, sources):
+        return stated_format_mode(checked, sources), False
+    return plan.model_copy(update={"formats": "keep"}), True
+
+
+def _ground_named_formats(plan, request, sources):
+    omitted = omitted_file_formats(sources[0])
+    wrong = ungrounded_formats(plan, request.state, sources)
+    written = stated_format_edit(
+        sources[0],
+        include_standard=bool(omitted)
+        or (
+            (plan.formats == "keep" or wrong)
+            and file_request_residual(sources[0]) is not None
+        ),
+    )
+    if not written:
+        written = _required_format_operand(sources[0], request.state)
+    if (
+        not written
+        and not stated_format_conditions(sources[0])
+        and len(sources) > 1
+        and only_file_format(sources[1])
+    ):
+        written = stated_format_edit(sources[1], include_standard=True)
+    if (
+        not written
+        and not names_recoverable_file_format(sources[0])
+        and not omitted
+    ):
+        return plan
+    current = plan.formats
+    if not written:
+        return plan.model_copy(update={"formats": "keep"}) if wrong else plan
+    include = current.include if isinstance(current, FormatEdit) else current
+    if not wrong and isinstance(include, IncludeEdit):
+        if set(include.values) == set(written["values"]):
+            return plan
+    exclude = (
+        current.exclude
+        if isinstance(current, FormatEdit) and not wrong
+        else "keep"
+    )
+    edit = FormatEdit(include=IncludeEdit(**written), exclude=exclude)
+    return plan.model_copy(update={"formats": edit})
+
+
+def _required_format_operand(query, state):
+    for clause in extract.query_clauses(query):
+        if not (only_file_format(clause) or extract.condition_clause(clause)):
+            continue
+        try:
+            edit = literal_format_patch(clause, state)
+        except FormatConflict:
+            return None
+        if isinstance(edit, FormatEdit) and isinstance(
+            edit.include, IncludeEdit
+        ):
+            return edit.include.model_dump()
+    return None
+
+
+def check_extensions(plan, request, sources):
+    values = (*sources, request.pending or "")
+    if ungrounded_extensions(plan, request.state, values):
+        plan = discard_mistaken_format_extensions(plan, values)
+        if ungrounded_extensions(plan, request.state, values):
+            cleared = plan.model_copy(update={"extensions": "keep"})
+            return ExtensionCheck(
+                cleared, unconfirmed=any(map(names_extension, values))
+            )
+    if (
+        not (request.state.has_search or request.pending)
+        and plan.extensions == "keep"
+        and (operand := request_extension_operand(sources[0], with_topic=True))
+    ):
+        suffixes, excluded = operand
+        return browse_extensions(
+            plan, [] if excluded else suffixes, suffixes if excluded else []
+        )
+    return ExtensionCheck(
+        checked_file_groups(plan, request.state, sources, "extensions")
+    )
+
+
+def coverage_extensions(plan, request, calendar):
+    if request.pending:
+        return ExtensionCheck(plan)
+    if not request.state.has_search:
+        correction = calendar.range_correction
+        if (
+            correction
+            and (
+                operand := request_extension_operand(
+                    correction.after, with_topic=True
+                )
+            )
+            and operand[1]
+        ):
+            return browse_extensions(plan, [], operand[0])
+        return ExtensionCheck(plan)
+    includes, excludes = [], []
+    for clause in extract.coverage_file_clauses(calendar) or ():
+        if operand := extension_filter_operand(clause):
+            values, negated = operand
+            (excludes if negated else includes).extend(values)
+    if excludes and request.state.extensions:
+        excludes = [*request.state.extensions.exclude, *excludes]
+    return browse_extensions(plan, includes, excludes)
+
+
+def browse_extensions(plan, includes, excludes):
+    if not (includes or excludes):
+        return ExtensionCheck(plan)
+    try:
+        edit = ExtensionEdit(
+            include=ExtensionInclude(
+                mode="any", values=list(dict.fromkeys(includes))
+            )
+            if includes
+            else "keep",
+            exclude=list(dict.fromkeys(excludes)) if excludes else "keep",
+        )
+    except ValidationError:
+        return ExtensionCheck(plan, invalid_values=(*includes, *excludes))
+    return ExtensionCheck(plan.model_copy(update={"extensions": edit}))

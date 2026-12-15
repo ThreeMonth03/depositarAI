@@ -3,9 +3,11 @@
 from dataclasses import dataclass, field
 from functools import cached_property
 import re
+import unicodedata
 from typing import Callable, TypeVar
 
 from search.catalog.errors import UnsafeQuery
+from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.contract import read_query
 from search.planning.predicates import TEXT_FORMATS, date_bounds
 
@@ -465,6 +467,27 @@ def committed_year(time):
     if time and time.start and time.end and time.start[:4] == time.end[:4]:
         return time.start[:4]
     return None
+
+
+def join_fallback_topic(clauses, *, separator=", "):
+    """Keep the leading whole clauses within the plan's topic limit."""
+    parts = []
+    length = 0
+    for clause in clauses:
+        clause = " ".join(unicodedata.normalize("NFKC", clause).split())
+        if not clause:
+            continue
+        length += len(clause) + (len(separator) if parts else 0)
+        if length > MAX_QUERY_CHARS:
+            if parts:
+                break
+            # A lone long clause should still leave a searchable subject.
+            prefix = clause[:MAX_QUERY_CHARS]
+            if clause[MAX_QUERY_CHARS] != " " and not prefix.endswith(" "):
+                prefix = prefix.rpartition(" ")[0] or prefix
+            return prefix.rstrip()
+        parts.append(clause)
+    return separator.join(parts)
 
 
 def fallback_clauses(request):

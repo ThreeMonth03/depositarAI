@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from pydantic import ValidationError
 
-from search.api.conversation import engine as conversation
+from search.api.conversation.check import language as language_check
 from search.api.retrieval.engine import RetrievalEngine
 from search.api.shared import catalog
 from search.catalog.bundle import CatalogBundle
@@ -392,8 +392,8 @@ class PlanningRuleTests(unittest.TestCase):
         self.browse_catalog(verification_fails=True)
         self.backend.plan = MISSING_TOPIC
         with patch.object(
-            conversation,
-            "_with_dataset_language",
+            language_check,
+            "with_dataset_language",
             side_effect=ValidationError.from_exception_data(
                 "CatalogConditionPlan", []
             ),
