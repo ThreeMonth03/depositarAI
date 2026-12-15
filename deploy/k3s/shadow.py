@@ -22,25 +22,6 @@ INDEX = "/depositar-shadow-fixture"
 REVISION = os.environ.get("SOURCE_REVISION", "development")
 
 
-def export_fixture():
-    import gzip
-    from search.catalog.bundle import DOCUMENTS_NAME
-    from search.tests.language_fixture import language_bundle
-
-    fixture = language_bundle()
-    try:
-        with gzip.open(fixture.path / DOCUMENTS_NAME, "rt") as stream:
-            documents = [json.loads(line) for line in stream]
-        print(
-            json.dumps(
-                {"manifest": fixture.manifest_sha256, "documents": documents},
-                ensure_ascii=False,
-            )
-        )
-    finally:
-        fixture.close()
-
-
 def index_request(client, method, path="", **kwargs):
     response = client.request(method, INDEX + path, **kwargs)
     return response.raise_for_status().json()
@@ -184,7 +165,3 @@ def app():
         ],
         failure_response=lambda scope: HttpResponse(status=503),
     )
-
-
-if __name__ == "__main__":
-    export_fixture()

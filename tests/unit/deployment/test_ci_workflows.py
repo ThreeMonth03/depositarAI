@@ -359,9 +359,7 @@ class RegistryMirrorWorkflowTests(unittest.TestCase):
         self.assertIn(f"node_image='mirror.gcr.io/library/{node}'", web)
         self.assertIn('scripts/ci/registry.py pull "$node_image"', web)
 
-        from tests.integration.public_entry.test_anubis_identity import (
-            PROBE_IMAGE,
-        )
+        from tests.support.public_entry_images import PROBE_IMAGE
 
         ((_, _, digest),) = self.official_pins(
             ROOT / "deploy/docker/api/Dockerfile"

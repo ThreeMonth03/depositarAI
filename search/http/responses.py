@@ -2,11 +2,11 @@
 
 from django.http import JsonResponse
 
+from search.http.settings import configure
+
 
 def json_response(data, *, status=200, headers=None):
     """Adapt a bounded JSON response for middleware before Django dispatch."""
-    from .application import configure
-
     configure()
     return asgi_response(
         JsonResponse(

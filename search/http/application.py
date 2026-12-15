@@ -6,29 +6,14 @@ from threading import Lock
 from types import ModuleType
 
 from asgiref.sync import markcoroutinefunction
-from django.conf import Settings, settings
 from django.core.asgi import get_asgi_application
-from django.core.exceptions import ImproperlyConfigured
 
 from search.http.abuse import log_unhandled
-
+from search.http.settings import configure
 
 urlpatterns = ()
-_configuration_lock = Lock()
 _handler_lock = Lock()
 _handler = None
-
-
-def configure():
-    """Configure the shared framework once, without per-application globals."""
-    with _configuration_lock:
-        if settings.configured:
-            if not getattr(settings, "DEPOSITAR_HTTP", False):
-                raise ImproperlyConfigured(
-                    "Django settings belong to another application"
-                )
-            return
-        settings.configure(default_settings=Settings("search.http.settings"))
 
 
 class ApplicationMiddleware:

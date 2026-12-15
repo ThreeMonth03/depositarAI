@@ -935,7 +935,7 @@ rm -f -- "$CPU_STATE/cordon.done"
    `shadow-fixture-credentials` Secret 的同名欄位。
 
    ```bash
-   PYTHONPATH=. python3 -B deploy/k3s/shadow.py > "$SHADOW_FIXTURE_JSON"
+   python3 -B -m tests.support.shadow_fixture > "$SHADOW_FIXTURE_JSON"
    kubectl -n depositarai-shadow create configmap shadow-fixture-catalog \
      --from-file=shadow.py=deploy/k3s/shadow.py \
      --from-file=documents.json="$SHADOW_FIXTURE_JSON" --dry-run=client -o yaml

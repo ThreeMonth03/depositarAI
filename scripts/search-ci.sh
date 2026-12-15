@@ -19,13 +19,7 @@ command -v python3 >/dev/null 2>&1 || {
 }
 configure_unittest_timing() {
   unittest_timing=()
-  if python3 -c '
-import sys
-supported = sys.version_info >= (3, 12)
-print("CI_TIMING interpreter=host python=%s durations=%s shared_fixtures=unknown residual=unknown" % (
-    ".".join(map(str, sys.version_info[:3])), "25" if supported else "unavailable"))
-raise SystemExit(0 if supported else 1)
-'; then
+  if python3 scripts/ci/unittest_timing.py; then
     unittest_timing=(--durations 25)
   fi
 }
@@ -300,22 +294,7 @@ python3 -m unittest -v "${unittest_timing[@]}" \
 printf 'CI_PHASE phase=host-unit seconds=%s exit=0\n' "$((SECONDS - phase_started))"
 
 phase_started=$SECONDS
-python3 - <<'PY'
-from pathlib import Path
-
-roots = (Path("search"), Path("deploy/docker"))
-files = [
-    Path("scripts/read_env.py"),
-    Path("scripts/search_dictionary_permissions.py"),
-    Path("scripts/search_model_source.py"),
-    Path("scripts/validate_catalog_compose.py"),
-]
-for root in roots:
-    files.extend(root.rglob("*.py"))
-for path in sorted(set(files)):
-    compile(path.read_text(encoding="utf-8"), str(path), "exec")
-print("Search Python syntax checks passed.")
-PY
+python3 scripts/ci/search_syntax.py
 printf 'CI_PHASE phase=python-syntax seconds=%s exit=0\n' "$((SECONDS - phase_started))"
 
 phase_started=$SECONDS

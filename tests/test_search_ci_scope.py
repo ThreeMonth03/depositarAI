@@ -1526,15 +1526,16 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 "    sys.exit(registry._background_pull(arguments[3:]))\n"
                 "if arguments[:2] == ['-B', 'scripts/ci/registry.py']:\n"
                 "    os.execv(sys.executable, [sys.executable, *arguments])\n"
-                "if arguments == ['-B', '-']:\n"
-                "    program = sys.stdin.read()\n"
-                "    assert 'import pull_images' in program\n"
+                "if arguments == ['-B', '-m', 'scripts.ci.web_images']:\n"
                 "    sys.path.insert(0, os.getcwd())\n"
                 "    from scripts.ci import registry\n"
+                "    from scripts.ci.web_images import pull_suite_images\n"
                 "    registry._Budget.sleep = lambda budget, delay: None\n"
-                "    exec(program)\n"
-                "    sys.exit(0)\n"
-                "if arguments[:2] == ['-B', '-'] and mode == 'redis-client':\n"
+                "    sys.exit(pull_suite_images("
+                "os.environ['DEPOSITAR_WEB_CI_SUITE']))\n"
+                "if arguments[:3] == ['-B', '-m', 'scripts.ci.web_sessions'] "
+                "and mode == 'redis-client':\n"
+                "    from pathlib import Path\n"
                 "    sys.path.insert(0, os.getcwd())\n"
                 "    from scripts.ci import registry\n"
                 "    from search.operations.deployment import "
@@ -1563,11 +1564,10 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 "    session_store._verified_restart = Mock()\n"
                 "    session_store._restart_verified = Mock()\n"
                 "    registry._Budget.sleep = lambda budget, delay: None\n"
-                "    sys.argv = arguments[1:]\n"
-                "    exec(sys.stdin.read())\n"
+                "    from scripts.ci.web_sessions import start\n"
+                "    start(Path(arguments[3]), arguments[4])\n"
                 "    sys.exit(0)\n"
-                "if arguments[:1] == ['-c'] and 'supported = sys."
-                "version_info' in arguments[1]:\n"
+                "if arguments == ['scripts/ci/unittest_timing.py']:\n"
                 "    sys.exit(0 if os.environ."
                 "get('DEPOSITAR_TEST_DURATION_SUPPORT') == '1' else "
                 "1)\n"
@@ -2058,7 +2058,10 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                         for args in python
                     ),
                 )
-                self.assertEqual(suite != "browser", ["-B", "-"] in python)
+                self.assertEqual(
+                    suite != "browser",
+                    ["-B", "-m", "scripts.ci.web_images"] in python,
+                )
                 self.assertEqual(
                     suite == "browser",
                     any(
@@ -2311,8 +2314,9 @@ class CorePhaseInvocationTests(unittest.TestCase):
             target = self.root / relative / "Dockerfile"
             target.parent.mkdir(parents=True)
             target.write_bytes((ROOT / relative / "Dockerfile").read_bytes())
-        registry = Path("scripts/ci/registry.py")
-        (self.root / registry).write_bytes((ROOT / registry).read_bytes())
+        for helper in ("api_payload", "registry", "runtime_imports"):
+            relative = Path(f"scripts/ci/{helper}.py")
+            (self.root / relative).write_bytes((ROOT / relative).read_bytes())
         (self.root / "Makefile").write_bytes((ROOT / "Makefile").read_bytes())
         binary = self.root / "bin"
         binary.mkdir()
@@ -2323,8 +2327,6 @@ import json, os, pathlib, sys
 name = pathlib.Path(sys.argv[0]).name
 arguments = sys.argv[1:]
 record = {"tool": name, "argv": arguments}
-if name == "python3" and arguments == ["-"]:
-    record["stdin"] = sys.stdin.read()
 with open(os.environ["CI_FAKE_TRACE"], "a") as stream:
     stream.write(json.dumps(record) + "\n")
 if name == "bash":
@@ -2337,8 +2339,11 @@ if name == "python3":
             arguments[:2] == ["-m", "unittest"]
             or arguments[:4] == ["-S", "-B", "-m", "unittest"]):
         raise SystemExit(17)
-    if mode == "syntax" and arguments == ["-"]:
+    if mode == "syntax" and arguments == ["scripts/ci/search_syntax.py"]:
         raise SystemExit(18)
+    if mode == "api-payload" and arguments == [
+            "-B", "-m", "scripts.ci.api_payload", "verify"]:
+        raise SystemExit(24)
     if (mode == "config"
             and arguments == ["scripts/validate_catalog_compose.py"]):
         raise SystemExit(19)
@@ -2513,7 +2518,11 @@ raise SystemExit(0)
                     self.assertNotIn("CI_PHASE phase=api", result.stdout)
 
     def test_api_failures_preserve_exit_and_never_report_success(self):
-        for failure, code in (("api-build", 20), ("api-tests", 21)):
+        for failure, code in (
+            ("api-build", 20),
+            ("api-tests", 21),
+            ("api-payload", 24),
+        ):
             for phase in ("all", "api"):
                 with self.subTest(failure=failure, phase=phase):
                     result, _ = self.invoke(

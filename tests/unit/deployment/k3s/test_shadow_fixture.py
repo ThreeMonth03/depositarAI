@@ -1,20 +1,21 @@
 """Verify the fixture response fields used by the website."""
 
-from contextlib import redirect_stdout
-from io import StringIO
 import json
 import math
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from unittest.mock import patch
 
 from deploy.k3s import shadow
+from tests.support.shadow_fixture import export_fixture
 
 
 class ShadowFixtureTests(unittest.TestCase):
     def test_known_card_response_has_a_finite_turn_time(self):
         output = StringIO()
         with redirect_stdout(output):
-            shadow.export_fixture()
+            export_fixture()
         fixture = json.loads(output.getvalue())
         identifier = "00000000-0000-4000-8000-000000000101"
         document = next(
