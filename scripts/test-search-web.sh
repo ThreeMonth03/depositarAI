@@ -238,14 +238,20 @@ if [[ "$suite" != browser && "$suite" != oss-policy-common ]]; then
   if (( run_common )); then
     begin_phase public-entry-images
   fi
-  python3 -B - <<'PY'
+  DEPOSITAR_WEB_CI_SUITE="$suite" python3 -B - <<'PY'
+import os
+
 from scripts.ci.registry import pull_images
 from search.operations.deployment.public_entry.profile import APISIX_IMAGE, REDIS_IMAGE
 from search.operations.deployment.session_store import REDIS_IMAGE as SESSION_REDIS_IMAGE
 from search.operations.deployment.source_bundle import NGINX_BASE
 from search.operations.deployment.public_entry.antibot import ANUBIS_IMAGE
-from tests.integration.public_entry.test_anubis_identity import PROBE_IMAGE
-raise SystemExit(pull_images((APISIX_IMAGE, REDIS_IMAGE, SESSION_REDIS_IMAGE, NGINX_BASE, ANUBIS_IMAGE, PROBE_IMAGE)))
+from tests.integration.public_entry.test_anubis_identity import OLD_ANUBIS_IMAGE, PROBE_IMAGE
+
+images = (APISIX_IMAGE, REDIS_IMAGE, SESSION_REDIS_IMAGE, NGINX_BASE, ANUBIS_IMAGE, PROBE_IMAGE)
+if os.environ["DEPOSITAR_WEB_CI_SUITE"] in {"all", "oss", "oss-policy", "oss-policy-anubis"}:
+    images += (OLD_ANUBIS_IMAGE,)
+raise SystemExit(pull_images(images))
 PY
   if [[ "${DEPOSITAR_TEST_ANUBIS_BROWSER_PULL_POLICY:-}" == never ]]; then
     # Fetch the verified browser image outside the Chromium fixture budget.

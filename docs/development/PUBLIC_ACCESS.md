@@ -201,7 +201,7 @@ Bearer 與相同 `kind:subject` owner，可在 turn 尚未結束時使用，不�
 內網入口只需要紀錄目錄。未配置目錄時，擷取請求回傳 `503 capture_unavailable`。
 已配置目錄但寫入程序不可用時，內網搜尋對話仍保留同意，並回報擷取暫時不可用。
 
-Anubis 固定在 v1.28.1 與映像 digest，採 bbolt 持久化、獨立簽署金鑰及有限
+Anubis 固定在 v1.29.0 與映像 digest，採 bbolt 持久化、獨立簽署金鑰及有限
 CPU／記憶體。外層 Nginx 對狀態查詢、建立 session、turn 與 overview 執行
 auth_request。需要新挑戰時，API 回傳 `403 challenge_required` JSON。搜尋頁沒有對話時，
 前端在同一分頁自動導向 `/verify`。已有對話時保留畫面，由使用者按「重新驗證」才離開。
@@ -217,7 +217,7 @@ auth_request。需要新挑戰時，API 回傳 `403 challenge_required` JSON。�
 原有的輸入長度、schema、固定上游、最小索引權限、併發與逾時限制仍適用。
 
 PoW 只能提高自動抓取成本，不能保證擋住分散式爬蟲或證明是真人。
-參考固定版本的 [Anubis 政策文件](https://github.com/TecharoHQ/anubis/blob/v1.28.1/docs/docs/admin/policies.mdx)。
+參考固定版本的 [Anubis 政策文件](https://github.com/TecharoHQ/anubis/blob/v1.29.0/docs/docs/admin/policies.mdx)。
 大量流量若塞滿對外頻寬，本機容器無法自行解決；正式公開前仍需確認機構或上游
 HTTPS 入口的流量保護與聯絡方式。
 
@@ -321,6 +321,10 @@ IPv4 前綴至少 /16、IPv6 至少 /48；範例中的
 在 TLS 前套用每來源與全站連線上限。辦公室拓撲的來源限額由
 [VM HTTPS 邊緣代理](../guide/operations.md#office-edge-tls)執行，主機 origin
 另有全站上限。站內入口仍在讀完整請求標頭後才開始 HTTP 連線計數。
+
+辦公室 origin 重新封存後會使用 nginx 1.30.9。應用版本回退時，請從支援該 origin
+封存的新版 checkout 執行；若要回退維運 checkout，先還原它所對應的 origin
+封存與映像。新版維運工具也支援保留既有的 1.30.4 origin 封存。
 
 TLS 若由同主機的獨立代理終止，請在該代理套用與 VM 相同的
 [HTTPS 回應政策](../../deploy/edge-tls/http.conf)。替換上游同名標頭，讓一般頁面、驗證、

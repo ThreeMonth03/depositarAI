@@ -20,8 +20,8 @@ from .identity import CHALLENGE_HOURS
 
 
 ANUBIS_IMAGE = (
-    "ghcr.io/techarohq/anubis:v1.28.1@sha256:"
-    "1744c03a918160a28b0d2e8c1656de6585f4071b30b4c3b0d51d02282c9b7c25"
+    "ghcr.io/techarohq/anubis:v1.29.0@sha256:"
+    "cb7de96564da9b3f9de363af9f931ac7cb4cbc02243befc58387e31745b96e27"
 )
 ASSET_ROOT = (
     Path(__file__).resolve().parents[4] / "deploy/config/public-entry/antibot"
@@ -84,6 +84,30 @@ def _native_antibot(config, result):
     )
 
 
+def _abuse_assets(config):
+    base = (edge_tls_config.ASSETS / edge_tls_config.ABUSE_SCRIPT).read_text(
+        encoding="utf-8"
+    )
+    policy = (ASSET_ROOT / "abuse-control.js").read_text(encoding="utf-8")
+    source = (
+        base.removesuffix("export default { source };\n")
+        + policy
+        + "\nexport default { source, blocked, record, sampled, subject };\n"
+    )
+    template = (ASSET_ROOT / "abuse-control.conf.template").read_text(
+        encoding="utf-8"
+    )
+    allow = "\n".join(
+        f"        {cidr} 1;"
+        for cidr in getattr(config, "abuse_allowlist", None) or ()
+    )
+    # Include the code digest in a route asset checked by gateway preflight.
+    rendered = template.replace(
+        "@@POLICY_DIGEST@@", hashlib.sha256(source.encode()).hexdigest()
+    ).replace("@@ABUSE_ALLOWLIST@@", allow)
+    return source, rendered
+
+
 def render_antibot(config, *, uid=None, gid=None):
     """Return assets and additions for a validated PublicEntryConfig.
 
@@ -122,6 +146,7 @@ def render_antibot(config, *, uid=None, gid=None):
         "    set_real_ip_from " + cidr + ";" for cidr in proxy_sources
     )
     template = (ASSET_ROOT / "nginx.conf.template").read_text(encoding="utf-8")
+    abuse_source, abuse_config = _abuse_assets(config)
     mode_enabled = bool(getattr(config, "tightened_quotas", None))
     for key, value in {
         "HOST": origin.hostname,
@@ -132,6 +157,12 @@ def render_antibot(config, *, uid=None, gid=None):
         "ABUSE": (edge_tls_config.ASSETS / "abuse.conf")
         .read_text(encoding="utf-8")
         .replace("@ABUSE_SCRIPT@", "/etc/nginx/abuse.js"),
+        "ABUSE_CONTROL": abuse_config,
+        "ACCESS_LOG": (
+            "    access_log /dev/stdout abuse_traffic if=$abuse_keep;"
+            if getattr(config, "observability_access", False)
+            else ""
+        ),
         "MODE_OPEN": modes.OPEN_FILE if mode_enabled else "",
         "MAINTENANCE_CODE": modes.MAINTENANCE_CODE,
         "MAINTENANCE_MARKER": modes.MAINTENANCE_MARKER.decode("ascii"),
@@ -165,9 +196,7 @@ def render_antibot(config, *, uid=None, gid=None):
                 encoding="utf-8"
             ),
             "antibot-policy.yaml": policy,
-            "abuse.js": (
-                edge_tls_config.ASSETS / edge_tls_config.ABUSE_SCRIPT
-            ).read_text(encoding="utf-8"),
+            "abuse.js": abuse_source,
         },
         "services": {
             "public-edge": {

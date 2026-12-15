@@ -125,12 +125,12 @@ receives a different ID from an older BFF through the legacy frontend.
 
 The public proxies suppress native Nginx request error logs. The public edge
 records Anubis decisions under the request ID it forwards to Anubis, including
-the authorization subrequest. Anubis v1.28.1 can include the raw source
+the authorization subrequest. Anubis v1.29.0 can include the raw source
 address, path and User-Agent in error-level request logs. Its managed
 container uses Docker's `none` logging driver. Use the public edge records
 for incident lookup. Connection failures before HTTP, including the VM
 socket budget and failed TLS handshakes, may have no HTTP request ID.
-See the [pinned Anubis request logger](https://github.com/TecharoHQ/anubis/blob/v1.28.1/internal/log.go).
+See the [pinned Anubis request logger](https://github.com/TecharoHQ/anubis/blob/v1.29.0/internal/log.go).
 
 Restrict these logs to maintainers and designated incident responders with
 approved read access on the service hosts or log collector.

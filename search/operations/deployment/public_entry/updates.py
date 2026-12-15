@@ -42,7 +42,13 @@ EDGE_SERVICES = frozenset({"public-entry", "quota-redis"})
 SERVICES = EDGE_SERVICES | {"public-web", "public-frontend"}
 ANTIBOT_SERVICES = frozenset({"public-edge", "antibot"})
 POLICY_ASSETS = ("antibot-policy.yaml",)
-ROUTE_ASSETS = ("apisix.yaml", "antibot-nginx.conf", *POLICY_ASSETS)
+ROUTE_ASSETS = (
+    "apisix.yaml",
+    "config.yaml",
+    "antibot-nginx.conf",
+    "depositar-abuse.lua",
+    *POLICY_ASSETS,
+)
 
 # Run the target checkout's renderer even when the deploy CLI is from a
 # different checkout (for example, during rollback with --target-source).

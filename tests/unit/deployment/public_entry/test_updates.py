@@ -727,7 +727,11 @@ class PublicEntryUpdatesTests(unittest.TestCase):
         template = (
             target / "deploy/config/public-entry/antibot/nginx.conf.template"
         )
+        controller = template.with_name("abuse-control.js")
+        plugin = target / "deploy/config/public-entry/abuse.lua"
         for path, line, added in (
+            (controller, "const BLOCK_MS", "// Verify controller drift."),
+            (plugin, "return _M", "-- Verify plugin drift."),
             (
                 profile,
                 '    route("public-help", "/help", ["GET", "HEAD"])',

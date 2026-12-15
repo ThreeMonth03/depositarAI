@@ -84,6 +84,7 @@ host_runtime_modules=(
   tests.unit.deployment.payload.test_restore
   tests.unit.deployment.payload.test_admission
   tests.unit.deployment.public_entry.test_profile
+  tests.integration.public_entry.test_abuse_control
   tests.unit.deployment.public_entry.test_identity_adapter
   tests.unit.deployment.public_entry.test_antibot
   tests.unit.deployment.public_entry.test_fixture

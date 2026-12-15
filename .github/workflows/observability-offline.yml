@@ -5,6 +5,8 @@ on:
     paths:
       - 'deploy/charts/observability/**'
       - 'deploy/k3s/values-metrics.yaml'
+      - 'deploy/config/public-entry/abuse-alerts.yaml'
+      - 'tests/integration/public_entry/test_abuse_alerts.py'
       - 'tests/unit/deployment/observability/**'
       - '.github/workflows/observability-offline.yml'
   workflow_dispatch:
@@ -49,3 +51,27 @@ jobs:
           sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" -- \
             env "PATH=$RUNNER_TEMP:$PATH" nice -n 19 /usr/bin/python3 -B \
             -m unittest -v tests.unit.deployment.observability.test_chart
+      - name: Test the provisioned abuse alert queries on loopback
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fixture_bin="$(mktemp -d "${RUNNER_TEMP}/alert-fixture.XXXXXX")"
+          cd "$fixture_bin"
+          gh release download v1.22.1 -R grafana/alloy \
+            -p alloy-linux-amd64.zip
+          gh release download v3.7.11 -R grafana/loki \
+            -p loki-linux-amd64.zip
+          printf '%s  %s\n' e4217fa90d5030aa2a1d4ea2b4300b0a4b54f9a11f5e81f2c83e6f1c80376e57 \
+            alloy-linux-amd64.zip | sha256sum -c -
+          printf '%s  %s\n' 85063c20203a7c1f24c2eaab3b057ae088a849118a1ee7828351785ce195af79 \
+            loki-linux-amd64.zip | sha256sum -c -
+          unzip -q alloy-linux-amd64.zip
+          unzip -q loki-linux-amd64.zip
+          mv alloy-linux-amd64 alloy
+          mv loki-linux-amd64 loki
+          chmod 755 alloy loki
+          unset GH_TOKEN
+          cd "$GITHUB_WORKSPACE"
+          PATH="$fixture_bin:$PATH" nice -n 19 /usr/bin/python3 -B \
+            -m unittest -v tests.integration.public_entry.test_abuse_alerts

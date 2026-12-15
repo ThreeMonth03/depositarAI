@@ -26,14 +26,12 @@ from search.operations.deployment.public_entry.profile import (
     validate_public_entry_config,
     write_public_entry,
 )
+from search.operations.deployment.source_bundle import NGINX_BASE
 
 
 ROOT = Path(__file__).resolve().parents[3]
-NGINX_IMAGE = (
-    "nginx@sha256:dc5069ad14f19660b141b21236140b91656bf89bbc3e2417c70ae6"
-    "50cd66104c"
-)
 ORIGIN = "https://public.test:9443"
+DEFAULT_FIXTURE_SOURCE = "203.0.113.9"
 
 
 def _install_counter_reader(root):
@@ -262,7 +260,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
                 "DEPOSITAR_TEST_PUBLIC_FIXTURE_IMAGE",
                 "depositar-search-api:ci",
             ),
-            "nginx": cls.image("DEPOSITAR_TEST_PUBLIC_TLS_IMAGE", NGINX_IMAGE),
+            "nginx": cls.image("DEPOSITAR_TEST_PUBLIC_TLS_IMAGE", NGINX_BASE),
             "frontend": cls.image(
                 "DEPOSITAR_TEST_PUBLIC_FRONTEND_IMAGE",
                 "depositar-search-web-nginx:ci",
@@ -326,6 +324,12 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
             "network_subnets": subnets,
             "trusted_proxy_cidrs": [cls.tls_front_address + "/32"],
         }
+        if cls.burst_fixture:
+            # These cases isolate the existing visitor and network quotas.
+            # The default test source generates deliberately abusive load.
+            cls.entry_settings["abuse_allowlist"] = [
+                f"{DEFAULT_FIXTURE_SOURCE}/32"
+            ]
         config = validate_public_entry_config(cls.entry_settings)
         composition = write_public_entry(config, uid=uid, gid=gid)["compose"]
         composition["name"] = cls.project
@@ -491,7 +495,7 @@ http {
  access_log off;
  resolver 127.0.0.11 valid=1s;
  map $http_x_fixture_source $fixture_address {
-  default 203.0.113.9;
+  default @DEFAULT_FIXTURE_SOURCE@;
   1 198.51.100.9;
   2 192.0.2.9;
   3 198.18.0.9;
@@ -520,7 +524,7 @@ http {
   }
  }
 }
-"""
+""".replace("@DEFAULT_FIXTURE_SOURCE@", DEFAULT_FIXTURE_SOURCE)
         (root / "nginx.conf").write_text(nginx)
         (root / "nginx.conf").chmod(0o600)
         services["tls-front"] = {

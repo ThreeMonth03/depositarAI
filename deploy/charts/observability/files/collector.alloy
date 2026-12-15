@@ -131,7 +131,7 @@ loki.process "access" {
   }
 
   stage.match {
-    selector = "{job=\"public-edge\",event!~\"edge_traffic|abuse_block_started\"}"
+    selector = "{job=\"public-edge\",event!~\"edge_traffic|abuse_block_started|abuse_signal|rate_limit\"}"
     action = "drop"
   }
 

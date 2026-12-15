@@ -54,7 +54,7 @@ removal.
   the samples retained during throttling. The geographic filter metric
   counts turns with an applied place.
 - Optionally provide `grafana.alertRulesConfigMap` containing the provisionable
-  rule from `deploy/config/public-entry/abuse-alerts.yaml`. It uses the
+  rules from `deploy/config/public-entry/abuse-alerts.yaml`. It uses the
   `observability-access` data source and needs a private notification contact.
   Keep logs and query text out of notifications and acceptance evidence.
 
@@ -80,3 +80,11 @@ Run the chart tests with Helm and kubeconform available locally.
 when their binaries are available. The tests use the vendored schemas,
 a synthetic database byte fixture for the digest check, and static dashboard
 JSON. They do not make deployment requests.
+
+With local `alloy` and `loki` binaries on PATH, run the abuse alert fixture
+from the repository root. It evaluates the provisioned queries against
+synthetic events in disposable loopback processes.
+
+```sh
+python3 -B -m unittest -v tests.integration.public_entry.test_abuse_alerts
+```

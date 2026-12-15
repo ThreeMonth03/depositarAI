@@ -2,7 +2,7 @@
   "name": "depositar-native-https",
   "services": {
     "edge": {
-      "image": "nginx:1.30.4-alpine@sha256:dc5069ad14f19660b141b21236140b91656bf89bbc3e2417c70ae650cd66104c",
+      "image": "nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5",
       "entrypoint": ["/bin/sh", "-ec"],
       "command": ["umask 077\nif ! cp /etc/nginx/native-tls/nginx.conf /tmp/nginx.conf || ! printf '%s  /tmp/nginx.conf\n' \"$$NATIVE_TLS_CONFIG_SHA256\" | sha256sum -cs; then\n  echo edge_tls_connection_budget_invalid >&2\n  exit 1\nfi\nexec /usr/sbin/nginx -c /tmp/nginx.conf -g 'daemon off;'"],
       "network_mode": "host",

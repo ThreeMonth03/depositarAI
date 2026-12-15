@@ -29,6 +29,11 @@ ACTIVE = "active.json"
 INTENT_LABEL = "io.depositar.edge-tls.intent"
 PLAN_LIMIT = 16 * 1024
 FILE_LIMIT = 256 * 1024
+# A cutover can carry forward an already sealed office origin generation.
+PREVIOUS_ORIGIN_IMAGE = (
+    "nginx:1.30.4-alpine@sha256:"
+    "dc5069ad14f19660b141b21236140b91656bf89bbc3e2417c70ae650cd66104c"
+)
 CONTAINER_FORMAT = (
     '{"ImageRef":{{json .Config.Image}},"User":{{json .Config.User}},'
     '"Entrypoint":{{json .Config.Entrypoint}},"Args":{{json .Config.Cmd}},'
@@ -191,7 +196,7 @@ def _load_plan(state, generation, *, verify_budget=False):
             and plan["schema_version"] == 2
         )
         _require(
-            plan["image"] == NGINX_BASE
+            plan["image"] in (NGINX_BASE, PREVIOUS_ORIGIN_IMAGE)
             and set(plan["files"]) == set(tls.FILES)
         )
         for name in tls.FILES:
@@ -319,7 +324,7 @@ def _create_arguments(plan, directory, network, intent):
     ]
     for target, source in _mounts(directory).items():
         args += ["--mount", f"type=bind,src={source},dst={target},readonly"]
-    return [*args, "--entrypoint", tls.ENTRYPOINT, NGINX_BASE, *tls.ARGS]
+    return [*args, "--entrypoint", tls.ENTRYPOINT, plan["image"], *tls.ARGS]
 
 
 def _container_settings(command, record, plan, network, *, created=False):
@@ -341,7 +346,7 @@ def _container_settings(command, record, plan, network, *, created=False):
         ]
     }
     expected = {
-        "ImageRef": NGINX_BASE,
+        "ImageRef": plan["image"],
         "User": _user(),
         "Entrypoint": [tls.ENTRYPOINT],
         "Args": list(tls.ARGS),
@@ -526,9 +531,9 @@ def _pending_container(command, state, record, identifier, plan):
     )
 
 
-def _record_intent(fd, command, generation, network_id):
+def _record_intent(fd, command, generation, network_id, image):
     image_id = command(
-        ["image", "inspect", "--format", "{{.Id}}", NGINX_BASE]
+        ["image", "inspect", "--format", "{{.Id}}", image]
     ).strip()
     _require(contract.IMAGE_ID.fullmatch(image_id))
     record = {
@@ -573,7 +578,9 @@ def start(state_root, generation, command):
         network_id = _link(command, network)
         if record is None:
             _require(not named)
-            record = _record_intent(fd, command, generation, network_id)
+            record = _record_intent(
+                fd, command, generation, network_id, plan["image"]
+            )
         _require(
             record["generation"] == generation
             and record["network"] == network_id

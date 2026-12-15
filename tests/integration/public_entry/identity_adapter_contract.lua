@@ -265,8 +265,20 @@ ngx.status, ngx.var, ngx.header = 429, {}, {
     ["X-Global-RateLimit-Reset"] = 12.2,
 }
 admission.header_filter(nil, peer)
+assert(ngx.var.depositar_audit_sample == "1")
 response.header_filter({translate = false}, peer)
 assert(ngx.header["Retry-After"] == "13")
+
+for _, scope in ipairs({"Individual", "Network", "Global"}) do
+    local client = {depositar_audit_peer = true, var = {remote_addr = "unix:"}}
+    ngx.var, ngx.header = {}, {
+        ["X-Individual-RateLimit-Remaining"] = 0,
+        ["X-" .. scope .. "-RateLimit-Remaining"] = 0,
+    }
+    assert(limit(client) == 429)
+    admission.header_filter(nil, client)
+    assert(ngx.header["X-Depositar-Admission"] == scope:lower() .. "_quota")
+end
 
 ngx.var, ngx.header = {}, {}
 local resumed, status, body = coroutine.resume(pending)

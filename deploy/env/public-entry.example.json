@@ -23,5 +23,7 @@
   },
   "guest_session_secret_file": "/absolute/private/secrets/guest-session-secret",
   "antibot_enabled": true,
+  "abuse_allowlist": [],
+  "observability_access": false,
   "antibot_signing_key_file": "/absolute/private/secrets/antibot-signing-key"
 }

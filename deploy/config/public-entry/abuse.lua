@@ -25,6 +25,8 @@ function _M.rewrite(conf, ctx)
     if ngx.var.realip_remote_addr ~= conf.peer or type(id) ~= "string"
         or #id ~= 32 or id:find("[^0-9a-f]") then
         id = ngx.var.request_id
+    else
+        ctx.depositar_audit_peer = true
     end
     ngx.var.depositar_audit_id = id
     core.request.set_header(ctx, "X-Request-ID", id)
@@ -41,7 +43,22 @@ local function observe_admission(plugin, outcome)
                 ngx.header["Content-Type"] = "application/json"
                 return core.response.exit(503, {error = {code = "service_unavailable"}})
             end
-            if status == 429 then ctx.depositar_admission_rejection = outcome end
+            if status == 429 then
+                ctx.depositar_admission_rejection = outcome
+                if outcome == "quota" then
+                    -- Evaluated counters leave headers even when a later
+                    -- counter rejects. The last evaluated scope wins.
+                    for _, scope in ipairs({"Global", "Network", "Individual"}) do
+                        local remaining = ngx.header["X-" .. scope .. "-RateLimit-Remaining"]
+                        if remaining ~= nil then
+                            if tonumber(remaining) == 0 then
+                                ctx.depositar_quota_scope = scope:lower()
+                            end
+                            break
+                        end
+                    end
+                end
+            end
             return status, body
         end,
     }, {__index = plugin})
@@ -88,6 +105,31 @@ local function event(ctx)
     return "request"
 end
 
+local function relay_signals(outcome, ctx)
+    local turn = ngx.header["X-Depositar-Turn-Signal"]
+    ngx.header["X-Depositar-Turn-Signal"] = nil
+    ngx.header["X-Depositar-Admission"] = nil
+    if not ctx.depositar_audit_peer then return end
+    if outcome == "rate_limit" then
+        ngx.header["X-Depositar-Admission"] = outcome
+    elseif outcome == "quota" and ctx.depositar_quota_scope then
+        ngx.header["X-Depositar-Admission"] = ctx.depositar_quota_scope .. "_quota"
+    elseif ctx.depositar_observe_turn and ngx.status == 200
+        and type(turn) == "string"
+        and (turn == "unsafe" or (#turn == 32 and not turn:find("[^a-f0-9]"))) then
+        ngx.header["X-Depositar-Turn-Signal"] = turn
+    end
+end
+
+local function sample(outcome, address)
+    local minute = tostring(math.floor(ngx.now() / 60))
+    local key = outcome .. ":" .. minute .. ":" .. address
+    local count = ngx.shared.depositar_audit_samples:incr(key, 1, 0, 120)
+    if not count or count % 32 ~= 1 then return "0" end
+    local spent = ngx.shared.depositar_audit_budget:incr(minute, 1, 0, 120)
+    return spent and spent <= 120 and tostring(count) or "0"
+end
+
 function _M.header_filter(_, ctx)
     if (ngx.status == 429 or ngx.status == 503) and not ngx.header["Retry-After"] then
         ngx.header["Retry-After"] = "2"
@@ -97,6 +139,10 @@ function _M.header_filter(_, ctx)
     if outcome ~= "request" then
         ngx.var.depositar_audit_source = source(ctx.var.remote_addr)
     end
+    if outcome == "quota" or outcome == "rate_limit" then
+        ngx.var.depositar_audit_sample = sample(outcome, ctx.var.remote_addr)
+    end
+    relay_signals(outcome, ctx)
     ngx.header["X-Request-ID"] = ngx.var.depositar_audit_id
 end
 

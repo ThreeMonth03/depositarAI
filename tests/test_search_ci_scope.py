@@ -1129,6 +1129,10 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "public_entry.test_anubis_identity.RealAnubisIdentityTests."
             "test_adaptive_tiers_and_pass_continuity",
             "public_entry.test_anubis_identity.RealAnubisIdentityTests."
+            "test_global_rate_saturation_does_not_block_visitors",
+            "public_entry.test_anubis_identity.RealAnubisIdentityTests."
+            "test_anubis_version_switch_keeps_pass_and_renews_challenge",
+            "public_entry.test_anubis_identity.RealAnubisIdentityTests."
             "test_real_pass_cookie_and_guest_binding",
             "public_entry.test_anubis_identity.NativePublicGatewayTests."
             "test_office_https_response_policy_and_cache",
@@ -1182,6 +1186,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "test_real_challenge_gate_keeps_json_and_post_boundaries_across_restart",
             "public_entry.test_antibot_gateway.AntibotGatewayTests."
             "test_guest_challenges_preserve_durable_quotas",
+            "public_entry.test_antibot_gateway.AntibotGatewayTests."
+            "test_shared_nat_keeps_paced_visitors_working",
             "public_entry.test_antibot_gateway.AntibotSessionManagementTests."
             "test_session_management_keeps_identity_and_quota_boundaries",
             "public_entry.test_storage_failures.PublicEntryStorageFailureTests."
@@ -1267,7 +1273,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         self.assertEqual(expected, set(selected["oss"]))
         self.assertEqual(policy, set(selected["oss-policy"]))
         self.assertEqual(expected - policy, set(selected["oss-gateway"]))
-        self.assertEqual(10, len(selected["oss-gateway"]))
+        self.assertEqual(11, len(selected["oss-gateway"]))
         self.assertFalse(
             set(selected["oss-policy"]) & set(selected["oss-gateway"])
         )
@@ -1275,7 +1281,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             expected,
             set(selected["oss-policy"]) | set(selected["oss-gateway"]),
         )
-        self.assertEqual(6, len(selected["oss-gateway-a"]))
+        self.assertEqual(7, len(selected["oss-gateway-a"]))
         self.assertEqual(4, len(selected["oss-gateway-b"]))
         self.assertEqual(
             Counter(selected["oss-gateway"]),
@@ -1296,7 +1302,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         )
 
     def test_oss_policy_shards_partition_runtime_ids_and_common_checks(self):
-        expected_sizes = {"anubis": 23, "native": 9, "runtime": 12}
+        expected_sizes = {"anubis": 25, "native": 9, "runtime": 12}
         full, full_calls, _ = self.run_website_gate("cold", suite="oss-policy")
         self.assertEqual(0, full.returncode, full.stderr)
         selected = Counter()

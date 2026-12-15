@@ -1,0 +1,274 @@
+"""Run the shipped abuse queries against local Alloy and Loki."""
+
+from http.client import HTTPConnection
+import json
+from pathlib import Path
+import shutil
+from socket import socket
+import subprocess
+import tempfile
+import time
+import unittest
+from urllib.parse import urlencode
+
+import yaml
+
+from tests.integration.public_entry.test_challenge_edge import render_plan
+
+
+ROOT = Path(__file__).resolve().parents[3]
+CHART = ROOT / "deploy/charts/observability"
+RULES = ROOT / "deploy/config/public-entry/abuse-alerts.yaml"
+ALLOY = shutil.which("alloy")
+LOKI = shutil.which("loki")
+SECOND = 10**9
+
+LOKI_CONFIG = """\
+auth_enabled: false
+analytics: {reporting_enabled: false}
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: data
+  replication_factor: 1
+  ring:
+    kvstore: {store: inmemory}
+  storage:
+    filesystem: {chunks_directory: data/chunks, rules_directory: data/rules}
+schema_config:
+  configs:
+    - from: 2025-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index: {prefix: index_, period: 24h}
+memberlist:
+  bind_addr: [127.0.0.1]
+  bind_port: 0
+ingester:
+  lifecycler: {min_ready_duration: 0s}
+"""
+
+
+def loopback_port():
+    with socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        return listener.getsockname()[1]
+
+
+def request(port, path, payload=None):
+    connection = HTTPConnection("127.0.0.1", port, timeout=2)
+    try:
+        if payload is None:
+            connection.request("GET", path)
+        else:
+            connection.request(
+                "POST",
+                path,
+                json.dumps(payload),
+                {"Content-Type": "application/json"},
+            )
+        response = connection.getresponse()
+        return response.status, response.read()
+    finally:
+        connection.close()
+
+
+class AbuseAlertFixture:
+    def __init__(self, case):
+        self.case = case
+        root = Path(case.enterContext(tempfile.TemporaryDirectory()))
+        self.processes = []
+        self.loki = loopback_port()
+        self.alloy = loopback_port()
+        self.start(
+            root,
+            "loki.yaml",
+            LOKI_CONFIG,
+            [
+                LOKI,
+                "-config.file=loki.yaml",
+                "-server.http-listen-address=127.0.0.1",
+                f"-server.http-listen-port={self.loki}",
+                "-server.grpc-listen-address=127.0.0.1",
+                f"-server.grpc-listen-port={loopback_port()}",
+            ],
+        )
+        self.wait_for(lambda: request(self.loki, "/ready")[0] == 200)
+
+        # Replace discovery with the local push endpoint. The access process
+        # stages for pseudonymous events and the writer come from the chart.
+        collector = (CHART / "files/collector.alloy").read_text()
+        start = collector.index('loki.process "access"')
+        finish = collector.index('loki.process "quality_metrics"')
+        access = collector[start:finish]
+        # GeoIP enrichment is only needed on the opt-in raw traffic branch.
+        start = access.index("    stage.geoip {")
+        finish = access.index("    stage.template {", start)
+        access = access[:start] + access[finish:]
+        writer = collector[collector.index('loki.write "access"') :]
+        self.start(
+            root,
+            "config.alloy",
+            f"""
+loki.source.api "fixture" {{
+  http {{
+    listen_address = "127.0.0.1"
+    listen_port = {self.alloy}
+  }}
+  grpc {{
+    listen_address = "127.0.0.1"
+  }}
+  use_incoming_timestamp = true
+  forward_to = [loki.process.access.receiver]
+}}
+{access}
+{writer.replace("http://__OBS_NAME__-access:3100", f"http://127.0.0.1:{self.loki}")}
+""",
+            [
+                ALLOY,
+                "run",
+                "config.alloy",
+                f"--server.http.listen-addr=127.0.0.1:{loopback_port()}",
+                "--storage.path=alloy",
+                "--disable-reporting",
+            ],
+        )
+        self.wait_for(lambda: request(self.alloy, "/ready")[0] == 200)
+        self.group = yaml.safe_load(RULES.read_text())["groups"][0]
+        self.end = time.time_ns() - 5 * SECOND
+
+    def start(self, root, name, config, command):
+        (root / name).write_text(config)
+        log = self.case.enterContext((root / f"{name}.log").open("w+"))
+        process = subprocess.Popen(
+            command,
+            cwd=root,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+        self.case.addCleanup(self.stop, process)
+        self.processes.append((process, log))
+
+    @staticmethod
+    def stop(process):
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+
+    def wait_for(self, ready):
+        for _ in range(250):
+            for child, log in self.processes:
+                if child.poll() is not None:
+                    log.seek(0)
+                    self.case.fail(log.read())
+            try:
+                if ready():
+                    return
+            except OSError:
+                pass
+            time.sleep(0.1)
+        for _, log in self.processes:
+            log.seek(0)
+        self.case.fail(
+            "\n".join(log.read()[-3500:] for _, log in self.processes)
+        )
+
+    def push(self, entries, job="public-edge"):
+        values = [
+            [str(timestamp), json.dumps(line)]
+            for timestamp, line in sorted(entries, key=lambda entry: entry[0])
+        ]
+        result = request(
+            self.alloy,
+            "/loki/api/v1/push",
+            {
+                "streams": [{"stream": {"job": job}, "values": values}],
+            },
+        )
+        self.case.assertEqual(result, (204, b""))
+
+    def rule(self, uid):
+        return next(rule for rule in self.group["rules"] if rule["uid"] == uid)
+
+    def query(self, rule, when):
+        model = next(d for d in rule["data"] if d["refId"] == "A")
+        self.case.assertEqual(model["datasourceUid"], "observability-access")
+        params = urlencode({"query": model["model"]["expr"], "time": when})
+        status, raw = request(self.loki, "/loki/api/v1/query?" + params)
+        self.case.assertEqual(status, 200, raw)
+        return [
+            (row["metric"], int(row["value"][1]))
+            for row in json.loads(raw)["data"]["result"]
+        ]
+
+    def check_repeated_query(self, event):
+        self.push([(self.end - SECOND, event)])
+        rule = self.rule("depositar-edge-block")
+        expected = [({"rule": "repeated_query"}, 1)]
+        self.wait_for(lambda: self.query(rule, self.end) == expected)
+
+    def check_shared_saturation(self, sample):
+        rule = self.rule("depositar-edge-burst")
+        minute = 60 * SECOND
+        expected = [20, 0, 11, 12, 12, 12]
+        window = [
+            self.end - i * minute for i in reversed(range(len(expected)))
+        ]
+        entries = [
+            (
+                end - (i + 1) * SECOND,
+                {**sample, "request_id": f"{j:02x}{i:030x}"},
+            )
+            for j, (end, count) in enumerate(
+                zip(window, expected, strict=True)
+            )
+            for i in range(count)
+        ]
+        # A blocked response and a gateway denial do not enter the burst count.
+        self.push([(window[2] - SECOND, {**sample, "blocked": "1"}), *entries])
+        self.push([(window[2] - SECOND, sample)], job="public-entry")
+        self.wait_for(lambda: self.query(rule, window[-1]) == [({}, 12)])
+        model = next(
+            d for d in rule["data"] if d["refId"] == rule["condition"]
+        )
+        evaluator = model["model"]["conditions"][0]["evaluator"]
+        self.case.assertEqual(evaluator, {"type": "gt", "params": [11]})
+        self.case.assertEqual(self.group["interval"], "1m")
+        self.case.assertEqual(rule["for"], "2m")
+        counts = [sum(v for _, v in self.query(rule, end)) for end in window]
+        self.case.assertEqual(counts, expected)
+
+
+@unittest.skipUnless(ALLOY and LOKI, "local Alloy and Loki binaries required")
+class AbuseAlertTests(unittest.TestCase):
+    def test_repeated_query_reaches_alert_with_raw_access_off(self):
+        config = render_plan(observability_access=False)["assets"][
+            "antibot-nginx.conf"
+        ]
+        self.assertNotIn("access_log /dev/stdout abuse_traffic", config)
+        AbuseAlertFixture(self).check_repeated_query(
+            {
+                "event": "abuse_signal",
+                "rule": "repeated_query",
+                "request_id": "5" * 32,
+                "subject": "a" * 32,
+                "ttl_seconds": 0,
+            }
+        )
+
+    def test_shared_saturation_alert_ignores_brief_bursts(self):
+        # Rate and connection denials share this sampled edge log schema.
+        AbuseAlertFixture(self).check_shared_saturation(
+            {
+                "event": "rate_limit",
+                "route": "access",
+                "source": "b" * 32,
+                "status": 429,
+                "duration_ms": 0,
+                "sample_count": 33,
+                "blocked": "0",
+            }
+        )
