@@ -38,12 +38,14 @@ class ReplayConnection(source._PageConnection):
             raise TimeoutError("synthetic response timeout")
         if outcome in {"403", "503"}:
             return Response(b"", [], status=int(outcome))
-        results = {
-            "page": [dataset()],
-            "changed_page": [dataset(notes="changed between scans")],
-            "end": [],
+        count, results = {
+            "page": (1, [dataset()]),
+            "changed_page": (1, [dataset(notes="changed between scans")]),
+            "two_records_count_3": (3, [dataset(), dataset(2)]),
+            "one_record_count_7": (7, [dataset()]),
+            "end": (0, []),
         }[outcome]
-        return Response(wire({"count": len(results), "results": results}), [])
+        return Response(wire({"count": count, "results": results}), [])
 
 
 class Replay:
