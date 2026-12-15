@@ -166,28 +166,55 @@ def _inspect_vm_listener():
             "container",
             "inspect",
             "--format",
-            "[{{json .HostConfig.LogConfig}},{{json .Mounts}}]",
+            "[{{json .State.Running}},{{json .Config.Labels}},"
+            "{{json .HostConfig}},{{json .Mounts}}]",
             identifier,
         ]
     )
-    logging, mounts = strict_json(inspection)
-    return identifier, logging, mounts
+    return identifier, strict_json(inspection)
 
 
-def _verify_vm_logging(directory, *policies):
-    try:
-        identifier, logging, mounts = _inspect_vm_listener()
-        source = str(directory.resolve())
-        mounted = any(
-            mount["Type"] == "bind"
-            and mount["Destination"] == edge_tls_config.DIRECTORY
-            and mount["Source"] == source
-            and mount["RW"] is False
+def _vm_profile(directory, running, labels, host, mounts):
+    checkout = Path(labels["com.docker.compose.project.working_dir"])
+    expected_mounts = {
+        (str(directory.resolve()), edge_tls_config.DIRECTORY),
+        (str(checkout / "abuse.js"), "/etc/nginx/abuse.js"),
+        (str(checkout / "vm-maintenance.js"), "/etc/nginx/vm-maintenance.js"),
+    }
+    expected_host = {
+        "Runtime": "runc",
+        "Privileged": False,
+        "ReadonlyRootfs": True,
+        "PidsLimit": 32,
+        "Memory": 512 * 1024**2,
+        "NanoCpus": 500_000_000,
+        "CapDrop": ["ALL"],
+        "SecurityOpt": ["no-new-privileges:true"],
+        "Tmpfs": {"/tmp": edge_tls_config.TMPFS},
+    }
+    return (
+        running is True
+        and checkout.is_absolute()
+        and all(host.get(key) == value for key, value in expected_host.items())
+        and not host.get("CapAdd")
+        and len(mounts) == len(expected_mounts)
+        and {
+            (mount["Source"], mount["Destination"])
             for mount in mounts
-        )
+            if mount["Type"] == "bind" and mount["RW"] is False
+        }
+        == expected_mounts
+    )
+
+
+def _verify_vm_listener(directory, *policies):
+    try:
+        identifier, (running, labels, host, mounts) = _inspect_vm_listener()
+        valid = _vm_profile(directory, running, labels, host, mounts)
+        logging = host["LogConfig"]
     except (OSError, ValueError, TypeError, KeyError) as error:
         raise VmListenerError("vm_listener_unverified") from error
-    if not mounted:
+    if not valid:
         raise VmListenerError("vm_listener_unverified")
     if logging not in tuple(map(container_logging.inspect_config, policies)):
         raise VmListenerError("vm_listener_logging_policy_invalid")
@@ -211,9 +238,9 @@ def vm_switch_gateway(directory, command):
             container_logging.logging_config(),
             *container_logging.EDGE_PREDECESSORS,
         )
-        listener = _verify_vm_logging(directory, *policies)
+        listener = _verify_vm_listener(directory, *policies)
         subprocess.run(command, check=True)
-        if _verify_vm_logging(directory, *policies) != listener:
+        if _verify_vm_listener(directory, *policies) != listener:
             raise VmListenerError("vm_listener_changed")
 
 
@@ -239,7 +266,7 @@ def vm_downtime(
             if rollback_to_legacy
             else (container_logging.logging_config(),)
         )
-        _verify_vm_logging(directory, *policies)
+        _verify_vm_listener(directory, *policies)
         os.unlink(name, dir_fd=fd)
 
 

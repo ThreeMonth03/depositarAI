@@ -73,11 +73,11 @@ def add_sessions(compose, groups, networks):
         if row["Config"]["Labels"].get("com.docker.compose.service") == "web"
     ]
     project = session_store.release_project(compose)
-    rows, network = redis_snapshot(
-        session_store.root_for(compose), webs, project=project
-    )
+    root = session_store.root_for(compose)
+    rows, network = redis_snapshot(root, webs, project=project)
     groups[project] = rows
     networks[network["Name"]] = network
+    return session_store._config(root, project), SESSION_IDENTITY
 
 
 def evidence(test, **release_options):
@@ -180,12 +180,10 @@ def evidence(test, **release_options):
         cpu["images"],
         cpu["image_proof"],
     )
+    sessions = add_sessions(cpu_compose, *leased)
     test.enterContext(
-        mock.patch.object(
-            session_store, "recorded", return_value=SESSION_IDENTITY
-        )
+        mock.patch.object(session_store, "_recorded", return_value=sessions)
     )
-    add_sessions(cpu_compose, *leased)
     return host, baseline, leased, cpu["lease"], verified
 
 

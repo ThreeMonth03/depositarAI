@@ -71,6 +71,7 @@ host_runtime_modules=(
   tests.unit.deployment.gateway.test_activation
   tests.unit.deployment.gateway.test_switch
   tests.unit.deployment.gateway.test_recovery
+  tests.unit.deployment.test_predecessor_rotation
   tests.unit.deployment.restart.test_epoch
   tests.unit.deployment.restart.test_successors
   tests.unit.deployment.restart.test_recovery

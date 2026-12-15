@@ -3,7 +3,6 @@ quotas/backend.
 """
 
 from contextlib import nullcontext, redirect_stderr
-import copy
 import errno
 import fcntl
 import hashlib
@@ -47,6 +46,9 @@ REVISIONS = {
     NEW: "2" * 40,
     NEW_FRONT: "2" * 40,
 }
+
+
+PARSE_SERVICE_ROWS = diagnostics.service_rows
 
 
 class ComposeRunner:
@@ -209,14 +211,11 @@ class PublicEntryUpdatesTests(unittest.TestCase):
 
     def service_rows(self, target, runner):
         rows = {}
-        for role, config in target["compose"]["services"].items():
-            logging = config["logging"]
-            options = logging.get("options", {}).copy()
+        for role in target["compose"]["services"]:
+            options = {"max-size": "10m", "max-file": "3"}
             if role == "quota-redis" and self.missing_log_option:
                 options.pop(self.missing_log_option)
-            rows[role] = {
-                "logging": {"Type": logging["driver"], "Config": options}
-            }
+            rows[role] = {"logging": {"Type": "local", "Config": options}}
         return rows
 
     def test_retained_redis_requires_both_log_options(self):
@@ -860,19 +859,51 @@ class PublicEntryUpdatesTests(unittest.TestCase):
     def test_native_migration_explicitly_reuses_retired_state(self):
         raw = self.use_native_profile()
         host.prepare_public_entry(self.config_path, None, None, None)
-        profile, _ = updates._base(self.base)
-        for driver, options in (
-            ("json-file", {"max-size": "5m", "max-file": "2"}),
-            ("journald", {"tag": "{{.Name}}"}),
-        ):
-            legacy = copy.deepcopy(profile)
-            for role, service in legacy["services"].items():
-                service["logging"] = (
-                    {"driver": "none"}
+        legacy, _ = updates._base(self.base)
+        roles = ("public-entry", "quota-redis", "public-edge", "antibot")
+        rows = {}
+        for index, role in enumerate(roles, 1):
+            legacy["services"][role]["logging"] = (
+                {"driver": "none"}
+                if role == "antibot"
+                else {
+                    "driver": "json-file",
+                    "options": {"max-size": "5m", "max-file": "2"},
+                }
+            )
+            identifier = f"{index:064x}"
+            rows[identifier] = dict(
+                id=identifier,
+                role=role,
+                project="depositar-ai-public-entry",
+                logging=(
+                    {"Type": "none", "Config": {}}
                     if role == "antibot"
-                    else {"driver": driver, "options": options}
-                )
-            updates._verify_runtime_logging({"compose": legacy}, self.runner)
+                    else {
+                        "Type": "json-file",
+                        "Config": {"max-size": "5m", "max-file": "2"},
+                    }
+                ),
+            )
+
+        def inspect(argv, **_kwargs):
+            output = (
+                rows
+                if argv[1] == "compose"
+                else map(json.dumps, rows.values())
+            )
+            return subprocess.CompletedProcess(
+                argv, 0, "\n".join(output).encode(), b""
+            )
+
+        target = dict(
+            compose=legacy, compose_file=str(self.base / "compose.json")
+        )
+        with patch.object(diagnostics, "service_rows", PARSE_SERVICE_ROWS):
+            updates._verify_runtime_logging(target, inspect)
+            rows[f"{1:064x}"]["project"] = "unrelated-entry"
+            with self.assertRaisesRegex(ValueError, "logging_policy_changed"):
+                updates._verify_runtime_logging(target, inspect)
         filenames = [self.base / "redis-data" / "quota.fixture"]
         if raw.get("antibot_enabled"):
             filenames.append(self.base / "antibot-data" / "requests.fixture")

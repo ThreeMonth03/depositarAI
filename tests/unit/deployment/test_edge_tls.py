@@ -79,6 +79,9 @@ class OriginRunner(FakeRunner):
                     ]
                 },
                 "ReadonlyRootfs": True,
+                "PidsLimit": 32,
+                "NanoCpus": 500000000,
+                "Memory": 67108864,
                 "CapDrop": ["ALL"],
                 "SecurityOpt": ["no-new-privileges:true"],
                 "Tmpfs": {"/tmp": edge.TMPFS},
@@ -1081,6 +1084,16 @@ class EdgeOriginTests(unittest.TestCase):
         ):
             local = old.logging
             old.logging = logging
+            for drift in ({"PidsLimit": 33}, {"ReadonlyRootfs": False}):
+                with (
+                    patch.dict(old.settings["Host"], drift),
+                    self.assertRaisesRegex(
+                        ValueError, "edge_tls_identity_invalid"
+                    ),
+                ):
+                    edge_tls.cutover_generation(
+                        source, destination, old.docker
+                    )
             self.assertEqual(
                 generation,
                 edge_tls.cutover_generation(source, destination, old.docker),

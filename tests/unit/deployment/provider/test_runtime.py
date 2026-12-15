@@ -23,9 +23,6 @@ from tests.unit.deployment.release.test_host import (
     SnapshotDocker,
     add_sessions,
 )
-from tests.unit.deployment.test_session_store import (
-    IDENTITY as SESSION_IDENTITY,
-)
 from .test_contract import records
 
 
@@ -54,15 +51,13 @@ class ProviderRuntimeTests(unittest.TestCase):
         provider, backend, groups, networks = provider_fixture(
             shared_sessions=True, session_project="rehearsal-sessions"
         )
-        add_sessions(backend.compose, groups, networks)
+        sessions = add_sessions(backend.compose, groups, networks)
         provider.docker = SnapshotDocker((groups, networks))
         provider.deadline = time.monotonic() + 30
         provider._snapshot.side_effect = (
             lambda *args: runtime.Provider._snapshot(provider, *args)
         )
-        with patch.object(
-            session_store, "recorded", return_value=SESSION_IDENTITY
-        ):
+        with patch.object(session_store, "_recorded", return_value=sessions):
             proof = provider.observe()["backend_proofs"]
             self.assertEqual(
                 proof[backend.compose["name"]], backend.expected_runtime

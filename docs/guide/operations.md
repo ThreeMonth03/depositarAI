@@ -2334,8 +2334,9 @@ python3 scripts/edge_tls.py vm-switch-gateway --vm-dir "${EDGE_TLS_VM_DIR:?}" \
   -- ssh "$product_host" bash -se < "${switch_steps:?}"
 ```
 
-VM 在主機命令前後核對綁定此世代目錄的同一個運行中 listener。有效 `LogConfig` 須為
-`local`、`max-size=10m` 和 `max-file=3`。核對失敗時回傳非零狀態，並指出
+VM 在主機命令前後核對同一個運行中的 listener，確認世代掛載、唯讀根檔案系統及容器資源設定。
+保留的 listener 可使用 `local 10m/3`、`json-file 5m/2` 或以 `{{.Name}}` 為 tag 的
+`journald`。正常重建後的 listener 須使用 `local 10m/3`。核對失敗時回傳非零狀態，並指出
 `vm_listener_unverified`、`vm_listener_logging_policy_invalid` 或 `vm_listener_changed`。
 
 <a id="failed-release-cleanup"></a>

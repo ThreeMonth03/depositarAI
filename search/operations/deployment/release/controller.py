@@ -39,7 +39,11 @@ from search.operations.deployment.release import (
 )
 from search.operations.deployment import runtime_docker, source_bundle
 from search import eligibility
-from search.operations.shared import network_pool, private_io
+from search.operations.shared import (
+    container_logging,
+    network_pool,
+    private_io,
+)
 from search.operations.shared import phase_timer
 from search.operations.shared import release_diagnostics as diagnostics
 from search.operations.state import StateStore
@@ -580,6 +584,7 @@ class _Host:
             groups[self.session_project],
             networks[session_store.network_name(self.session_project)],
             webs,
+            allow_legacy_logging=True,
         )
 
     def _validate_release(
@@ -1006,8 +1011,17 @@ def _release_slots(parent_fd):
 def _load_completed(slot_fd, inputs):
     if set(os.listdir(slot_fd)) != FILES:
         raise ReleaseError("release_partial_state_recovery_required")
-    _same(image_build._record(slot_fd, "started.json"), inputs.identity)
-    _same(image_build._record(slot_fd, "compose.json"), inputs.host.compose)
+    sealed = image_build._record(slot_fd, "compose.json")
+    expected = copy.deepcopy(inputs.host.compose)
+    container_logging.preserve_legacy_logging(expected, sealed)
+    _same(sealed, expected)
+    digest = execution.digest_record(sealed)
+    _same(
+        image_build._record(slot_fd, "started.json"),
+        {**inputs.identity, "compose_sha256": digest},
+    )
+    inputs.host.compose = sealed
+    inputs.identity["compose_sha256"] = digest
     inputs.host.lease = image_build._record(slot_fd, "lease.json")
     return image_build._record(slot_fd, "complete.json")
 

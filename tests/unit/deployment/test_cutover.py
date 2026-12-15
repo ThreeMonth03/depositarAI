@@ -65,6 +65,32 @@ class VmDowntimeTests(unittest.TestCase):
             "Type": "local",
             "Config": {"max-size": "10m", "max-file": "3"},
         }
+        self.host = {
+            "Runtime": "runc",
+            "Privileged": False,
+            "ReadonlyRootfs": True,
+            "PidsLimit": 32,
+            "Memory": 536870912,
+            "NanoCpus": 500000000,
+            "CapDrop": ["ALL"],
+            "SecurityOpt": ["no-new-privileges:true"],
+            "Tmpfs": {
+                "/tmp": "rw,nosuid,nodev,noexec,size=16777216,mode=1777"
+            },
+        }
+        self.mounts = [
+            {
+                "Type": "bind",
+                "Source": source,
+                "Destination": target,
+                "RW": False,
+            }
+            for source, target in (
+                (str(self.root.resolve()), "/run/edge-tls"),
+                ("/fixture/abuse.js", "/etc/nginx/abuse.js"),
+                ("/fixture/vm-maintenance.js", "/etc/nginx/vm-maintenance.js"),
+            )
+        ]
         self.docker = self.enterContext(
             patch.object(cutover.runtime_docker, "Docker")
         ).return_value
@@ -80,21 +106,17 @@ class VmDowntimeTests(unittest.TestCase):
                 "container",
                 "inspect",
                 "--format",
-                "[{{json .HostConfig.LogConfig}},{{json .Mounts}}]",
+                "[{{json .State.Running}},{{json .Config.Labels}},"
+                "{{json .HostConfig}},{{json .Mounts}}]",
                 identifier,
             ],
         )
         return json.dumps(
             [
-                self.logging,
-                [
-                    {
-                        "Type": "bind",
-                        "Source": str(self.root.resolve()),
-                        "Destination": cutover.edge_tls_config.DIRECTORY,
-                        "RW": False,
-                    }
-                ],
+                True,
+                {"com.docker.compose.project.working_dir": "/fixture"},
+                {**self.host, "LogConfig": self.logging},
+                self.mounts,
             ]
         ).encode()
 
@@ -219,6 +241,13 @@ class VmDowntimeTests(unittest.TestCase):
                 self.assertEqual(
                     self.vm_cli(*downtime, "--rollback-to-legacy"), (0, "")
                 )
+                self.mounts.append({**self.mounts[0], "Destination": "/extra"})
+                invalid = (1, "vm_listener_unverified")
+                self.assertEqual(self.vm_cli("vm-switch-gateway"), invalid)
+                self.assertEqual(
+                    self.vm_cli(*downtime, "--rollback-to-legacy"), invalid
+                )
+                self.mounts.pop()
                 run.side_effect = lambda *a, **kw: setattr(
                     self, "logging", local
                 )

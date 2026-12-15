@@ -795,6 +795,7 @@ def _verify_sessions(backends, groups, networks):
         groups[project],
         networks[network],
         webs,
+        allow_legacy_logging=True,
     )
 
 

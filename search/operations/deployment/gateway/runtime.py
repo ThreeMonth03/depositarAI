@@ -17,7 +17,7 @@ from search.operations.config import native_gateway_network
 from search.operations.deployment import composition, process_identity
 from search.operations.deployment.release import runtime as release_runtime
 from search.operations.deployment import source_bundle
-from search.operations.shared import private_io
+from search.operations.shared import container_logging, private_io
 
 ROLE = "web-nginx"
 COMMAND = ["-c", "/etc/nginx/routes/active.conf", "-g", "daemon off;"]
@@ -37,7 +37,7 @@ def _same(left, right):
     return private_io.canonical(left) == private_io.canonical(right)
 
 
-def _plan(gateway, release, lease, image_proof):
+def _plan(gateway, release, lease, image_proof, *, sealed=False):
     _require(
         type(gateway) is dict
         and set(gateway)
@@ -99,9 +99,12 @@ def _plan(gateway, release, lease, image_proof):
         "volumes": composition.gateway_mounts(route_root, native_public),
         "healthcheck": composition.gateway_health(),
     }
-    _require(
-        _same(gateway["services"][ROLE], expected), "service_plan_invalid"
-    )
+    service = gateway["services"][ROLE]
+    if sealed:
+        container_logging.preserve_service_logging(
+            expected, service.get("logging")
+        )
+    _require(_same(service, expected), "service_plan_invalid")
     alias = release["name"] + "-web"
     _require(
         _same(
@@ -453,7 +456,7 @@ def validate_runtime(
             "identity_collision",
         )
         service, website, ingress = _plan(
-            gateway_compose, compose, lease, gateway_image_proof
+            gateway_compose, compose, lease, gateway_image_proof, sealed=True
         )
         gateway = gateways[0]
         _gateway(

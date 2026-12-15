@@ -174,9 +174,9 @@ class SwitchRecoveryTests(unittest.TestCase):
         # proved by the activation tests.
         plan = switch.gateway_runtime._plan
 
-        def gateway_plan(gateway_compose, release, *args):
+        def gateway_plan(gateway_compose, release, *args, **kwargs):
             if release["name"] != A_RELEASE:
-                return plan(gateway_compose, release, *args)
+                return plan(gateway_compose, release, *args, **kwargs)
             return None
 
         mock.patch.object(

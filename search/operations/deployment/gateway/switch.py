@@ -818,7 +818,9 @@ class _Switch:
         proof = auth.images["images"][gateway_runtime.ROLE]
         _same(proof, self.prepared["gateway_image_proof"], "standby_changed")
         gateway_compose = self.preparation["compose.json"]
-        gateway_runtime._plan(gateway_compose, self.compose, self.lease, proof)
+        gateway_runtime._plan(
+            gateway_compose, self.compose, self.lease, proof, sealed=True
+        )
         native = {
             field: copy.deepcopy(gateway_compose[field])
             for field in ("name", "services", "networks")

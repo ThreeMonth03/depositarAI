@@ -214,7 +214,8 @@ def _assets(compose):
 
 def _predecessor(compose, raw):
     for logging in container_logging.PREDECESSOR_LOGGING:
-        service = {**compose["services"][SERVICE], "logging": logging}
+        service = compose["services"][SERVICE].copy()
+        container_logging.preserve_service_logging(service, logging)
         start = START
         if logging == container_logging.LEGACY_LOGGING:
             # This seal predates both the driver and the AOF readiness gate.
@@ -486,11 +487,9 @@ def recorded(release):
 def verify(release, rows, network, webs, *, allow_legacy_logging=False):
     """Prove the store plus precisely the expected BFF peers."""
     try:
-        if allow_legacy_logging:
-            compose, identity = _recorded(release, allow_legacy_logging=True)
-        else:
-            identity = recorded(release)
-            compose = _config(root_for(release), release_project(release))
+        compose, identity = _recorded(
+            release, allow_legacy_logging=allow_legacy_logging
+        )
         project = compose["name"]
         _verify(
             compose,

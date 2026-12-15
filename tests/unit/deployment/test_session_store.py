@@ -9,6 +9,8 @@ from unittest import mock
 
 from search.operations.config import DEFAULT_SESSION_PROJECT
 from search.operations.deployment import session_store
+from search.operations.deployment.provider import runtime as provider_runtime
+from search.operations.deployment.release import controller
 from search.operations.deployment.public_entry.profile import REDIS_IMAGE
 from search.operations.shared import private_io
 from search.web import session_limits
@@ -277,23 +279,50 @@ class SessionStoreTests(unittest.TestCase):
             + "exec redis-server /run/session-store/redis.conf\n"
         )
         seal.write_bytes(private_io.canonical(predecessor))
-        rows, network = snapshot(self.root)
+        project = session_store.release_project(self.release)
+        attached = {
+            session_store.network_name(project): {"NetworkID": NETWORK_ID}
+        }
+        web = {
+            "Id": "94" * 32,
+            "Config": {"Labels": {"com.docker.compose.service": "web"}},
+            "NetworkSettings": {"Networks": attached},
+        }
+        self.release["name"] = "fixture-release"
+        rows, network = snapshot(self.root, [web])
         row = rows[0]
-        log_config = row["HostConfig"]["LogConfig"]
-        test = row["Config"]["Healthcheck"]["Test"]
         row["HostConfig"]["LogConfig"] = {
             "Type": "json-file",
             "Config": options,
         }
         row["Config"]["Healthcheck"]["Test"] = service["healthcheck"]["test"]
         session_store.verify(
-            self.release, rows, network, [], allow_legacy_logging=True
+            self.release, rows, network, [web], allow_legacy_logging=True
         )
+        groups = {project: rows, self.release["name"]: [web]}
+        networks = {network["Name"]: network}
+        host = SimpleNamespace(
+            compose=self.release, session_project=project, peer=None
+        )
+        for verify in (
+            lambda: controller._Host._verify_session_store(
+                host, groups, networks
+            ),
+            lambda: provider_runtime._verify_sessions(
+                [host], groups, networks
+            ),
+        ):
+            verify()
+            with (
+                mock.patch.dict(row["HostConfig"], PidsLimit=33),
+                self.assertRaises(session_store.SessionStoreError),
+            ):
+                verify()
         service["pids_limit"] += 1
         seal.write_bytes(private_io.canonical(predecessor))
         with self.assertRaises(session_store.SessionStoreError):
             session_store.verify(
-                self.release, rows, network, [], allow_legacy_logging=True
+                self.release, rows, network, [web], allow_legacy_logging=True
             )
         (self.root / "identity.json").unlink()
         with mock.patch.object(
@@ -303,8 +332,7 @@ class SessionStoreTests(unittest.TestCase):
                 session_store.ensure(self.store, self.docker)
         service["pids_limit"] -= 1
         seal.write_bytes(private_io.canonical(predecessor))
-        row["HostConfig"]["LogConfig"] = log_config
-        row["Config"]["Healthcheck"]["Test"] = test
+        rows, network = snapshot(self.root)
         with (
             mock.patch.object(
                 session_store, "_inventory", return_value=([], set())
@@ -431,6 +459,7 @@ class SessionStoreTests(unittest.TestCase):
         self.assertFalse((self.root / "compose.json").exists())
 
     def test_proof_refuses_unknown_network_peers_and_published_port(self):
+        self.provision()
         for kind in ("peer", "port", "image", "max-size", "max-file"):
             with self.subTest(kind=kind):
                 rows, network = snapshot(self.root)
@@ -442,10 +471,5 @@ class SessionStoreTests(unittest.TestCase):
                     rows[0]["Image"] = "sha256:" + "8" * 64
                 else:
                     rows[0]["HostConfig"]["LogConfig"]["Config"].pop(kind)
-                with (
-                    mock.patch.object(
-                        session_store, "recorded", return_value=IDENTITY
-                    ),
-                    self.assertRaises(session_store.SessionStoreError),
-                ):
+                with self.assertRaises(session_store.SessionStoreError):
                     session_store.verify(self.release, rows, network, [])

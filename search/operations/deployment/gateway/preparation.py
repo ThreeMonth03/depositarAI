@@ -32,7 +32,7 @@ from search.operations.deployment.release import (
     runtime as release_runtime,
 )
 from search.operations.deployment import runtime_docker, source_bundle
-from search.operations.shared import private_io
+from search.operations.shared import container_logging, private_io
 from search.operations.shared import phase_timer
 from search.operations.state import StateStore
 
@@ -437,6 +437,10 @@ def _prepare(
         gateway_runtime._plan(
             gateway, records["compose.json"], records["lease.json"], proof
         )
+        if reused:
+            container_logging.preserve_legacy_logging(
+                gateway, image_build._record(gateway_fd, "compose.json")
+            )
         route = gateway["x-depositar-plan"]["route_text"].encode("utf-8")
         _require(0 < len(route) <= MAX_ROUTE_BYTES, "route_invalid")
         identity = {

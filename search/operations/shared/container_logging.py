@@ -26,12 +26,17 @@ def inspect_config(config=None):
     return {"Type": config["driver"], "Config": config.get("options", {})}
 
 
+def preserve_service_logging(service, sealed):
+    """Apply the approved historical policy before comparing with a seal."""
+    if (
+        service.get("logging") == logging_config()
+        and sealed in PREDECESSOR_LOGGING
+    ):
+        service["logging"] = sealed
+
+
 def preserve_legacy_logging(compose, sealed):
-    """Render the verified predecessor policy for comparison with its seal."""
+    """Apply the sealed logging policy before an exact Compose comparison."""
     for role, service in compose["services"].items():
         previous = sealed["services"].get(role, {}).get("logging")
-        if (
-            service.get("logging") == logging_config()
-            and previous in PREDECESSOR_LOGGING
-        ):
-            service["logging"] = previous
+        preserve_service_logging(service, previous)

@@ -356,6 +356,9 @@ def _container_settings(command, record, plan, network, *, created=False):
         "NetworkMode": tls.LINK,
         "PortBindings": bindings,
         "ReadonlyRootfs": True,
+        "PidsLimit": 32,
+        "NanoCpus": 500_000_000,
+        "Memory": 64 * 1024**2,
         "CapDrop": ["ALL"],
         "SecurityOpt": ["no-new-privileges:true"],
         "Tmpfs": {"/tmp": tls.TMPFS},
@@ -417,6 +420,7 @@ def _proof(command, collect, state, record, plan):
     }
     _require(
         row["Image"] == record["image"]
+        and len(row["Mounts"]) == len(binds)
         and binds == _mounts(state / record["generation"])
     )
     proof = contract.CPUContainerProof(
