@@ -1,0 +1,822 @@
+"""Read literal evidence for one conversation turn."""
+
+from dataclasses import dataclass
+import re
+
+from search.planning.predicates import TEXT_FORMATS, date_bounds
+
+from . import cues, places
+from .calendar import (
+    CalendarText,
+    compares_quantities,
+    calendar_text,
+    civil_day_edit,
+    closed_range_edit,
+    date_edit_text,
+    date_operand,
+    english_month_text,
+    exclusion_lower_bound,
+    explicit_quantity_years,
+    literal_interval,
+    search_calendar,
+    stated_civil_periods,
+    stated_month_ranges,
+    stated_range_parts,
+    stated_record_counts,
+    time_wording,
+    without_titles,
+)
+from .condition_state import pending_half_year
+from .contract import (
+    MIN_CONDITION_YEAR,
+    MAX_CONDITION_YEAR,
+    ConditionEdit,
+    ConditionEditRequest,
+    ConditionFormatEdit,
+    Interval,
+    MapArea,
+    RelativeTime,
+    TurnRequest,
+    _civil_bounds,
+    _split_clauses,
+    carries_time,
+    clears_files,
+    dated_format_replacement,
+    extension_filter_operand,
+    file_format_filter,
+    file_request_residual,
+    file_request_words,
+    format_replacement,
+    names_extension,
+    names_recoverable_file_format,
+    request_extension_operand,
+    stated_format_edit,
+    stated_formats,
+    unresolved_reference,
+)
+from .time import (
+    durations,
+    literal_spec,
+    open_time_operand,
+    relative_literals,
+    resolve_relative,
+    stated_calendar_offsets,
+    time_only,
+)
+
+
+_NARRATIVE_RECENT = re.compile(
+    r"(?:^|(?<=[,.;!?。、\s])|(?<=我|們|们|師|师|授))最近"
+    r"(?:都|也|一直)?(?:正在|在|忙著|忙着|忙|開始|开始|打算|準備|准备)"
+    r"(?=寫|写|做|讀|读|研究|整理|撰寫|撰写|規劃|规划|進行|进行|修|學|学"
+    r"|上課|上课|趕|赶|處理|处理|分析|找|查|蒐集|收集|搜集|看)"
+)
+
+
+_ENGLISH_NARRATIVE_RECENT = re.compile(
+    r"^(I|we)\s+recently\s+"
+    r"(?=(?:[a-z]+ed|began|left|went|took|wrote)\b"
+    r"[^,.;!?。]*[,.;!?。]\s*(?:please\s+)?"
+    r"(?:(?:find|search for|look for|show me)\b|請?找))",
+    re.IGNORECASE,
+)
+
+
+def has_bare_recent(query):
+    """Conservative lexical guard, not a general natural-language date parser.
+
+    A quantified duration still goes to the planner. Unqualified recency must
+    be clarified even if the model would silently drop it or invent a range.
+    A rolling duration in the same text (近十年) is the time the user
+    means: it ends today, so it keeps the recent data bare recency asks
+    for. A named period or a date could leave that out and is still asked
+    about. 最近 telling the user's own activity is no time condition.
+    Inspect only this turn, so an explicit answer can resolve pending recency.
+
+
+    T09.
+    """
+    if durations(query):
+        return False
+    text = _ENGLISH_NARRATIVE_RECENT.sub(r"\1 ", query)
+    return cues.bare_recency(_NARRATIVE_RECENT.sub("", text))
+
+
+_ADD_BEFORE = (
+    r"(?:再|也|還|还|另外)\s*(?:加上|加入|納入|纳入|加|要|包含|包括)"
+    r"|加上|加入|納入|纳入|(?:also|add|plus)\b"
+)
+
+
+_ADD_AFTER = (
+    r"也(?:要|可以|加上|加入|(?:請|请)?(?:算進去|算进去|納入|纳入))"
+    r"|(?<![a-z])too|as\s+well"
+)
+
+
+_ADD_FILLER = r"\s*的?\s*(?:資料|资料|數據|数据|場次|场次|紀錄|记录|data)?\s*"
+
+
+_KEEP_PERIOD = (
+    r"\s*[,、;]\s*(?:前面|先前|之前|原本|原先)(?:限定的|指定的)?"
+    r"(?:那一段|那段|的?時間|的?期间|的?期間)(?:也要|也請|也请|仍要)?\s*保[留持]"
+)
+
+
+_ADDED_TIME = re.compile(
+    rf"(?:(?:{_ADD_BEFORE})\s*(?P<before>[^,.;!?。]+?){_ADD_FILLER}"
+    rf"|(?P<after>[^,.;!?。]+?){_ADD_FILLER}(?:{_ADD_AFTER}))"
+    rf"(?:{_KEEP_PERIOD})?",
+    re.IGNORECASE,
+)
+
+
+def added_period(query):
+    """The period in a standalone addition or its retain-period phrase.
+
+    T05.
+    """
+    match = _ADDED_TIME.fullmatch(query.rstrip("。.!~ "))
+    if match is None:
+        return None
+    return literal_interval((match["before"] or match["after"]).strip())
+
+
+def period_addition(query):
+    standalone = added_period(query)
+    if standalone is not None:
+        return standalone, True
+    for clause in re.split(r"[,;、。!?]", query):
+        if (period := added_period(clause.strip())) is not None:
+            return period, False
+    return None, False
+
+
+def literal_refinement(request):
+    """Already-scoped session + an entire date/format literal, never free text.
+
+    Scope classification can misclassify bare clarification replies. Such
+    literals cannot contain instructions; all other text still goes through it.
+    The planner and condition validator still run, even for a literal reply.
+
+
+    A01, T06, T07.
+    """
+    if not (request.state.has_search or request.pending):
+        return False
+    if request.query.upper() in TEXT_FORMATS:
+        return True
+    if explicit_day(request) or pending_half_year(request):
+        return True
+    calendar = calendar_text(request.query)
+    if not calendar.reason and calendar.literal:
+        return True
+    if not re.fullmatch(r"[0-9]{4}(?:年|(?:-[0-9]{1,2}){0,2})", request.query):
+        return False
+    try:
+        date_bounds(request.query.removesuffix("年"))
+    except ValueError:
+        return False
+    return True
+
+
+def explicit_day(request):
+    """Read literal evidence for T07."""
+    # A separate pending request may name its own topic or file conditions.
+    if not request.state.topic or (
+        request.pending and civil_day_edit(request.pending) is None
+    ):
+        return None
+    calendar = civil_day_edit(request.query)
+    return calendar.exact if calendar else None
+
+
+def filter_clauses(query):
+    named_file = file_request_residual(query) is not None
+    for clause in query_clauses(query):
+        if named_file and not file_request_words(clause):
+            continue
+        if (
+            request_extension_operand(clause)
+            or file_format_filter(clause)
+            or places.area_list_operand(clause)
+        ):
+            yield clause
+        else:
+            yield from (
+                part.strip() for part in clause.split("、") if part.strip()
+            )
+
+
+def calendar_for_search(query):
+    """Read literal evidence for T01, T02, T03, T04, T14."""
+    return search_calendar(query, (MIN_CONDITION_YEAR, MAX_CONDITION_YEAR))
+
+
+def literal_search_time(text, request, calendar):
+    if calendar.reason or calendar.lunar_date:
+        return None
+    if opened := open_time_operand(text):
+        phrase, lower = opened
+        endpoint = literal_search_time(
+            phrase, request, calendar_for_search(phrase)
+        )
+        if endpoint:
+            return (
+                Interval(start=endpoint.start, end=None)
+                if lower
+                else Interval(start=None, end=endpoint.end)
+            )
+        return None
+    year = committed_year(request.state.time)
+    bounds = (
+        calendar.assumed_range
+        or closed_range_edit(calendar.query, year)
+        or literal_interval(calendar.query)
+    )
+    if bounds:
+        return Interval(start=bounds[0], end=bounds[1])
+    if interval := date_operand(calendar.query, calendar.query):
+        return interval
+    try:
+        mode, unit, value = literal_spec(text)
+        bounds = resolve_relative(
+            RelativeTime(
+                kind="relative", text=text, mode=mode, unit=unit, value=value
+            ),
+            request.context.model_dump() if request.context else None,
+            text,
+        )
+        return Interval.model_validate(bounds)
+    except (ValueError, OverflowError):
+        return None
+
+
+def cue_text(request, waived):
+    """A bare answer to a pending question carries that question's cues.
+
+    A26, P12.
+    """
+    if request.pending and (waived or literal_refinement(request)):
+        return request.pending
+    return request.query
+
+
+_COVERAGE_RANGE_PREFIX = re.compile(
+    r"^(?:for\s+(?:this search|these results)\s*[:,]?\s*)?"
+    r"(?:use|set|change|switch|replace)\s+"
+    r"(?:(?:the\s+)?(?:coverage|time range|date range|period|dates?|it)\s+)?"
+    r"(?:(?:to|from|with)\s+)?",
+    re.I,
+)
+
+
+_COVERAGE_TAIL_JOIN = re.compile(
+    r"^(?:instead\b\s*)?[,，、;；]?\s*"
+    r"(?:(?:\b(?:and|but|plus|also)\b|[並并]且|[且並并和與与]|以及)\s*)?",
+    re.I,
+)
+
+
+_COVERAGE_EDIT_INTRO = re.compile(
+    r"^(?:please\s+)?(?:(?:change|switch|set|use|limit)\s+(?:the\s+)?)?"
+    r"(?:(?:date range|time range|coverage(?: period)?|period|dates?|it)\s+)?"
+    r"(?:(?:to|from|between)\s*)?$"
+    r"|^(?:請\s*)?(?:把|將|将)?\s*"
+    r"(?:[時时]間|日期|[資资]料)?(?:涵[蓋盖]|覆[蓋盖]|期間|期间|範圍|范围)*"
+    r"\s*(?:[改換换][為为成]|[調调]整[成為为到]|[縮缩]到|[從从])?\s*$",
+    re.I,
+)
+
+
+_COVERAGE_EDIT_SPLIT = re.compile(
+    r"\s*(?:[;；]|[,，、](?!\s*\.)|"
+    r"(?:(?:\band\b|\bbut\b|\bplus\b|\balso\b|[並并]且?|且|以及)\s*)"
+    r"(?=(?:keep|retain|only|exclude|excluding|without|except|drop|omit|"
+    r"do not|don['’]t|add|include|change|switch|set)\b"
+    r"|只要|保留|排除|剔除|不要|不含|加上|加入|增列|[改換换]|[將将]時間|把時間))\s*",
+    re.I,
+)
+
+
+def _single_coverage_edit(request):
+    clauses = _COVERAGE_EDIT_SPLIT.split(request.query)
+    reads = []
+    for index, clause in enumerate(clauses):
+        text = _COVERAGE_RANGE_PREFIX.sub("", date_edit_text(clause))
+        calendar = calendar_for_search(text)
+        if time_only(calendar.query):
+            reads.append((index, text, calendar))
+    if len(reads) != 1:
+        return None
+    index, text, calendar = reads[0]
+    if any(
+        not (names_extension(c) or file_format_filter(c))
+        for c in clauses[:index]
+    ):
+        return None
+    clauses.pop(index)
+    if not any(map(names_extension, clauses)):
+        return None
+    period = literal_search_time(text, request, calendar)
+    bounds = (
+        (period.start, period.end)
+        if period and period.start and period.end
+        else None
+    )
+    return bounds, clauses
+
+
+def coverage_edit_clauses(request, calendar):
+    if request.pending or calendar.lunar_date or not request.state.has_search:
+        return None
+    if not names_extension(request.query):
+        return None
+    ranges = tuple(stated_range_parts(request.query))
+    if not ranges:
+        return _single_coverage_edit(request)
+    if len(ranges) != 1:
+        return None
+    before, after, bounds = ranges[0]
+    *leading, intro = _COVERAGE_EDIT_SPLIT.split(before.strip())
+    if any(not (names_extension(c) or file_format_filter(c)) for c in leading):
+        return None
+    intro = date_edit_text(intro.strip().rstrip(":："))
+    if not _COVERAGE_EDIT_INTRO.fullmatch(intro):
+        return None
+    after = _COVERAGE_TAIL_JOIN.sub("", after.strip(), count=1)
+    clauses = [c for c in (*leading, *_COVERAGE_EDIT_SPLIT.split(after)) if c]
+    if any(map(names_extension, clauses)):
+        return bounds, clauses
+    return None
+
+
+def coverage_file_clauses(calendar):
+    """Read a coverage edit and its independently grounded file clauses.
+
+    F04, F07.
+    """
+    correction = calendar.range_correction
+    if not correction or calendar.reason:
+        return None
+    if correction.coverage_only:
+        return ()
+    prefix = _COVERAGE_RANGE_PREFIX.sub("", correction.before, count=1)
+    if date_edit_text(prefix):
+        return None
+    suffix = correction.after.strip().rstrip(".!?。")
+    if not suffix or suffix.casefold() == "instead":
+        return ()
+    join = _COVERAGE_TAIL_JOIN.match(suffix)
+    clauses = tuple(filter_clauses(suffix[join.end() :]))
+    if clauses and all(
+        file_format_filter(c) or extension_filter_operand(c) for c in clauses
+    ):
+        return clauses
+    return None
+
+
+_CONDITION_CLAUSE = re.compile(
+    r"^(?:只(?:要|看|挑|留|保留)|至少|最多|優先|限定|按.+排序|"
+    r"only\b|at least\b|within\b)",
+    re.IGNORECASE,
+)
+
+
+def query_clauses(query):
+    return (
+        part.strip()
+        for part in list(_split_clauses(query))[::2]
+        if part.strip()
+    )
+
+
+def committed_year(time):
+    if time and time.start and time.end and time.start[:4] == time.end[:4]:
+        return time.start[:4]
+    return None
+
+
+def fallback_clauses(request):
+    subjects, operands = [], []
+    named_file = file_request_residual(request.query) is not None
+    for clause in query_clauses(request.query):
+        if named_file and not file_request_words(clause):
+            continue
+        if (
+            time_only(date_edit_text(clause))
+            or file_format_filter(clause)
+            or request_extension_operand(clause)
+        ):
+            operands.append(clause)
+        elif (
+            not _CONDITION_CLAUSE.match(clause)
+            and not unresolved_reference(clause)
+            and cues.searchable_clue(clause)
+        ):
+            residual = file_request_residual(clause)
+            if residual:
+                operands.append(clause)
+            subjects.append(residual if residual is not None else clause)
+    return subjects, operands
+
+
+def condition_clause(text):
+    """Read the shape of a detached condition clause (A24, C12)."""
+    return bool(_CONDITION_CLAUSE.match(text))
+
+
+_DATE_PART_EDIT = re.compile(
+    r".+年\s*(?:上半年|下半年|第?[一二三四1-4]季|Q[1-4])", re.I
+)
+
+
+@dataclass(frozen=True)
+class DateEvidence:
+    """Read civil and calendar wording (T01–T04, T06–T12, T16, T23, C12)."""
+
+    calendar: CalendarText
+    exact_day: str | None
+    pending_half_year: tuple[str, str] | None
+    time_only: bool
+    relative: tuple[str, ...]
+    bare_recent: bool
+    recent_updates: bool
+    prefers_latest: bool
+    added_period: tuple[str, str] | None
+    time_wording: bool
+    raw_time_wording: bool
+    raw_relative: tuple[str, ...]
+    quantity_years: frozenset[str]
+    counts: tuple[str, ...]
+    quantity_limit: bool
+    coverage_bounds: frozenset[tuple[int, int]]
+    before_final_clear: str | None
+    clears_time: bool
+    lower_bound_before_clear: str | None
+    standalone_lower_bound: str | None
+    exclusion_lower_bound: str | None
+    english_month: bool
+    closed_switch: tuple[str, str] | None
+    part_year: tuple[str, str] | None
+    mixed_file_edit: tuple[tuple[str, str] | None, tuple[str, ...]] | None
+
+
+@dataclass(frozen=True)
+class FileEvidence:
+    """Read stated and replacement file operands (F01–F07, F11)."""
+
+    formats: frozenset[str]
+    residual: str | None
+    extensions: tuple[tuple[str, ...], bool] | None
+    replacement: ConditionFormatEdit | None
+    mixed_replacement: ConditionFormatEdit | None
+    dated_replacement: ConditionFormatEdit | None
+    standalone_replacement: ConditionFormatEdit | None
+    clears_files: bool
+    recoverable_format: bool
+
+
+@dataclass(frozen=True)
+class ClauseEvidence:
+    """Read routing and continuity wording.
+
+    A07, A08, A19, A21, A23–A26, P12, P13, C07.
+    """
+
+    cues: cues.Cues
+    query_cues: cues.Cues
+    titled_lookup: str | None
+    catalog_use_subject: str | None
+    defers_search: bool
+    known_item: bool
+    file_contents: bool
+    file_rows: bool
+    condition_switch: str | None
+    condition_switch_is_time: bool
+    topic_switch: str | None
+    retained_switch: str | None
+    condition_retention: tuple[tuple[bool, bool], ...]
+    carries_time: bool
+    historic_eras: tuple[str, ...]
+    comparison_entities: tuple[str, ...]
+    research_subjects: tuple[str, ...]
+    open_direction: str | None
+    place_replacement: bool
+
+
+@dataclass(frozen=True)
+class FilterClause:
+    """Read a standalone operand (T08, F06, F09, P03, P04)."""
+
+    text: str
+    date_text: str
+    is_filter: bool
+    area: str | None
+    area_list: bool
+    ambiguous_area: bool
+    date: CalendarText | None
+    period: Interval | None
+    extension: tuple[tuple[str, ...], bool] | None
+
+
+@dataclass(frozen=True)
+class FilterBarEvidence:
+    """Record structured client inputs (P09, C08)."""
+
+    edit: ConditionEdit | None = None
+    map_area: MapArea | None = None
+
+
+@dataclass(frozen=True)
+class TextEvidence:
+    """Record the text variants and filters (A26, F09, P01, P11, P15, P17)."""
+
+    original_query: str
+    query: str
+    pending: str | None
+    cue_query: str
+    dates: DateEvidence
+    files: FileEvidence
+    clauses: ClauseEvidence
+    filters: tuple[FilterClause, ...]
+    filter_only: bool
+    empty_query: bool
+    distance: bool
+    area_update: tuple[str, str] | None
+    updated_object: str | None
+    language: str | None
+
+
+@dataclass(frozen=True)
+class TurnEvidence:
+    """Keep evidence from user wording and structured input distinct."""
+
+    text: TextEvidence | None
+    filter_bar: FilterBarEvidence
+    user_query: str | None = None
+
+
+def read(
+    request: TurnRequest | ConditionEditRequest,
+    *,
+    waiver: str | None = None,
+    user_query: str | None = None,
+) -> TurnEvidence:
+    """Read literal text and structured filter inputs for this turn."""
+    if isinstance(request, ConditionEditRequest):
+        return TurnEvidence(None, FilterBarEvidence(edit=request.edit))
+    query, language = cues.dataset_language(
+        places.without_distance(request.query)
+    )
+    pending = places.without_distance(request.pending or "") or None
+    effective = request.model_copy(
+        update={"query": waiver or query, "pending": pending}
+    )
+    text = _read_text(
+        effective, request.query, language, waived=waiver is not None
+    )
+    return TurnEvidence(
+        text,
+        FilterBarEvidence(map_area=request.map_area),
+        user_query if user_query is not None else request.query,
+    )
+
+
+def _read_text(request, original_query, language, *, waived):
+    cue_query = cue_text(request, waived)
+    clauses = _read_clauses(request, cue_query)
+    calendar = (
+        calendar_text(request.query)
+        if waived
+        else calendar_for_search(request.query or original_query)
+    )
+    filters = read_filters(request)
+    return TextEvidence(
+        original_query=original_query,
+        query=request.query,
+        pending=request.pending,
+        cue_query=cue_query,
+        dates=_read_dates(request, calendar, clauses.condition_switch),
+        files=_read_files(request, calendar, clauses.condition_switch),
+        clauses=clauses,
+        filters=filters,
+        filter_only=bool(
+            request.query
+            and not request.pending
+            and filters
+            and all(clause.is_filter for clause in filters)
+        ),
+        empty_query=not request.query,
+        distance=places.distance_evidence(original_query),
+        area_update=places.area_update(request.query),
+        updated_object=cues.updated_object(request.query, request.state.topic),
+        language=language,
+    )
+
+
+def _read_clauses(request, cue_query):
+    query = request.query
+    subject, *conditions = tuple(query_clauses(query)) or ("",)
+    target = cues.condition_switch_target(query)
+    found = cues.read(query)
+    return ClauseEvidence(
+        cues=found if cue_query == query else cues.read(cue_query),
+        query_cues=found,
+        titled_lookup=cues.titled_lookup(query),
+        catalog_use_subject=cues.catalog_use_subject(query),
+        defers_search=cues.defers_search(query),
+        known_item=cues.refers_to_known_item(query),
+        file_contents=cues.asks_file_contents(query),
+        file_rows=cues.requests_file_rows(query),
+        condition_switch=target,
+        condition_switch_is_time=bool(target and time_only(target)),
+        topic_switch=cues.topic_switch_target(query, request.state.topic),
+        retained_switch=cues.topic_switch_target(subject, request.state.topic),
+        condition_retention=tuple(
+            (carries_time(c), clears_files(c)) for c in conditions
+        ),
+        carries_time=carries_time(query),
+        historic_eras=tuple(cues.historical_eras(query)),
+        comparison_entities=tuple(cues.comparison_entities(query)),
+        research_subjects=tuple(
+            cues.research_subjects(query, pending=request.pending)
+        ),
+        open_direction=cues.open_direction_subject(query),
+        place_replacement=cues.place_replacement(query),
+    )
+
+
+def _read_dates(request, calendar, target):
+    query = request.query
+    temporal = without_titles(query)
+    english, _ = english_month_text(query)
+    date_text = date_edit_text(query)
+    before_clear = cues.before_final_time_clear(query)
+    added, _ = period_addition(query)
+    mixed = coverage_edit_clauses(request, calendar)
+    return DateEvidence(
+        calendar=calendar,
+        exact_day=explicit_day(request),
+        pending_half_year=pending_half_year(request),
+        time_only=time_only(date_text),
+        relative=tuple(relative_literals(temporal))
+        if not calendar.lunar_date
+        else (),
+        bare_recent=has_bare_recent(temporal),
+        recent_updates=bool(re.search(r"\brecent updates?\b", temporal, re.I)),
+        prefers_latest=cues.prefers_latest(temporal),
+        added_period=added,
+        time_wording=time_wording(temporal),
+        raw_time_wording=time_wording(query),
+        raw_relative=tuple(relative_literals(query)),
+        quantity_years=frozenset(explicit_quantity_years(temporal)),
+        counts=stated_record_counts(query),
+        quantity_limit=compares_quantities(query),
+        coverage_bounds=_coverage_bounds(
+            without_titles(english), request.context
+        ),
+        before_final_clear=before_clear,
+        clears_time=cues.clears_time(query),
+        lower_bound_before_clear=exclusion_lower_bound(
+            calendar_text(before_clear), standalone=True
+        )
+        if before_clear
+        else None,
+        standalone_lower_bound=exclusion_lower_bound(
+            calendar, standalone=True
+        ),
+        exclusion_lower_bound=exclusion_lower_bound(calendar),
+        english_month=english != query,
+        closed_switch=_read_closed_switch(query, target, request.state.time),
+        part_year=_read_part_year(date_text, calendar),
+        mixed_file_edit=(mixed[0], tuple(mixed[1])) if mixed else None,
+    )
+
+
+def _read_closed_switch(query, target, previous_time):
+    if target and time_only(target):
+        if interval := literal_interval(calendar_text(target).query):
+            return interval
+    return closed_range_edit(target or query, committed_year(previous_time))
+
+
+def _read_part_year(date_text, calendar):
+    if (
+        calendar.exact
+        or calendar.lunar_date
+        or relative_literals(date_text)
+        or not _DATE_PART_EDIT.fullmatch(date_text)
+    ):
+        return None
+    periods = stated_civil_periods(calendar.query)
+    if len(periods) == 1:
+        period = _civil_bounds(*periods.pop())
+        return period.start, period.end
+    return None
+
+
+def _coverage_bounds(text, context):
+    return frozenset(
+        stated_civil_periods(text)
+        | stated_month_ranges(text)
+        | stated_calendar_offsets(text, context)
+    )
+
+
+def _extension_evidence(operand):
+    if operand is None:
+        return None
+    values, negated = operand
+    return tuple(values), negated
+
+
+def _read_files(request, calendar, target):
+    query = request.query
+    standalone = format_replacement(query)
+    stated = stated_format_edit(query)
+    replacement = standalone if stated else None
+    if target:
+        replacement = format_replacement(f"改成 {target}")
+    return FileEvidence(
+        formats=frozenset(stated_formats(query)),
+        residual=file_request_residual(query),
+        extensions=_extension_evidence(
+            request_extension_operand(query, with_topic=True)
+        ),
+        replacement=replacement,
+        mixed_replacement=(
+            format_replacement(query, allow_other_clauses=True)
+            if not target and replacement is None and stated
+            else None
+        ),
+        dated_replacement=(
+            dated_format_replacement(*calendar.exact_context)
+            if calendar.exact_context
+            else None
+        ),
+        standalone_replacement=standalone,
+        clears_files=clears_files(query),
+        recoverable_format=names_recoverable_file_format(query),
+    )
+
+
+def _read_filter_clause(clause, request):
+    text = date_edit_text(clause)
+    area = places.filter_operand(clause)
+    area_list = places.area_list_operand(clause)
+    ambiguous = bool(places.ambiguous_area_operand(clause))
+    is_time = time_only(text)
+    calendar = (
+        calendar_for_search(text)
+        if is_time and not (area or area_list or ambiguous)
+        else None
+    )
+    extension = request_extension_operand(clause, with_topic=True)
+    return FilterClause(
+        text=clause,
+        date_text=text,
+        is_filter=bool(
+            area
+            or area_list
+            or ambiguous
+            or is_time
+            or file_format_filter(clause)
+            or request_extension_operand(clause)
+        ),
+        area=area,
+        area_list=area_list,
+        ambiguous_area=ambiguous,
+        date=calendar,
+        period=literal_search_time(text, request, calendar)
+        if calendar
+        else None,
+        extension=_extension_evidence(extension),
+    )
+
+
+def read_text(request: TurnRequest):
+    """Read an already selected query without preparing another variant."""
+    return _read_text(request, request.query, None, waived=False)
+
+
+def read_filters(request):
+    return tuple(
+        _read_filter_clause(clause, request)
+        for clause in filter_clauses(request.query)
+    )
+
+
+def filter_only(request):
+    if request.pending or not request.query:
+        return False
+    clauses = tuple(filter_clauses(request.query))
+    return bool(clauses) and all(
+        time_only(date_edit_text(clause))
+        or file_format_filter(clause)
+        or request_extension_operand(clause)
+        or places.filter_operand(clause)
+        or places.ambiguous_area_operand(clause)
+        or places.area_list_operand(clause)
+        for clause in clauses
+    )
