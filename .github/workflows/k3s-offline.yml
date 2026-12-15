@@ -40,6 +40,19 @@ jobs:
               kubeconform-linux-amd64.tar.gz | sha256sum -c -
             tar -xzf kubeconform-linux-amd64.tar.gz kubeconform
           )
+      - name: Fetch and verify staging API schemas
+        run: |
+          set -euo pipefail
+          schema_tag=7fca119d49e7885cffbf34a388944091d3548c6a
+          schema_source="https://raw.githubusercontent.com/yannh/kubernetes-json-schema/$schema_tag/v1.36.0-standalone-strict"
+          mkdir "$RUNNER_TEMP/k3s-staging-schemas"
+          cd "$RUNNER_TEMP/k3s-staging-schemas"
+          curl --proto '=https' -fsSLO "$schema_source/job-batch-v1.json"
+          curl --proto '=https' -fsSLO "$schema_source/configmap-v1.json"
+          sha256sum -c <<'SUMS'
+          f49fee30367890a492146d63c3c433a7853e9088ebfe9e25cc792ec4b1400f18  job-batch-v1.json
+          e0eaddebd677c08aa092b2da2264d86ac4fc34eed112b9fac2945b3f00c1e9b1  configmap-v1.json
+          SUMS
       - name: Lint the k3s chart
         run: |
           values=tests/unit/deployment/k3s/values.yaml
@@ -48,10 +61,16 @@ jobs:
           "$RUNNER_TEMP/helm" lint --strict deploy/k3s/chart \
             --namespace depositarai-shadow --kube-version 1.36.0 -f "$values" \
             -f deploy/k3s/values-shadow-cpu.yaml
+          "$RUNNER_TEMP/helm" lint --strict deploy/k3s/chart \
+            --namespace depositarai-shadow --kube-version 1.36.0 -f "$values" \
+            -f deploy/k3s/values-shadow-cpu.yaml \
+            -f tests/unit/deployment/k3s/values-staging.yaml
       - name: Run fixtures with networking disabled
         run: |
           sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" -- \
-            env "PATH=$RUNNER_TEMP:$PATH" /usr/bin/python3 -B -m unittest -v \
+            env "PATH=$RUNNER_TEMP:$PATH" \
+            "K3S_STAGING_SCHEMAS=$RUNNER_TEMP/k3s-staging-schemas" \
+            /usr/bin/python3 -B -m unittest -v \
               tests.unit.deployment.k3s.test_access \
               tests.unit.deployment.k3s.test_affinity \
               tests.unit.deployment.k3s.test_preflight \

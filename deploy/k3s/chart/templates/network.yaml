@@ -12,6 +12,9 @@
 {{- end }}
 {{- if .Values.indexOnly }}
 {{- $peers = dict }}
+{{- if .Values.catalogStaging.enabled }}
+{{- $_ := set $peers "catalog-staging" (list "opensearch-search") }}
+{{- end }}
 {{- end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

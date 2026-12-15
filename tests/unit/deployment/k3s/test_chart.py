@@ -32,6 +32,7 @@ CHART = DEPLOY / "k3s/chart"
 SCHEMAS = DEPLOY / "k3s/schemas"
 FIXTURE = Path(__file__).with_name("values.yaml")
 CPU_VALUES = DEPLOY / "k3s/values-shadow-cpu.yaml"
+STAGING_VALUES = Path(__file__).with_name("values-staging.yaml")
 NAMESPACE = "depositarai-shadow"
 KUBERNETES_VERSION = "1.36.0"
 
@@ -148,7 +149,15 @@ def helm(
     )
 
 
-def validate(manifests):
+def validate(manifests, extra_schemas=None):
+    extra = (
+        []
+        if extra_schemas is None
+        else [
+            "-schema-location",
+            str(Path(extra_schemas) / "{{.ResourceKind}}{{.KindSuffix}}.json"),
+        ]
+    )
     return subprocess.run(
         [
             "kubeconform",
@@ -158,6 +167,7 @@ def validate(manifests):
             KUBERNETES_VERSION,
             "-schema-location",
             str(SCHEMAS / "{{.ResourceKind}}{{.KindSuffix}}.json"),
+            *extra,
         ],
         input=manifests,
         capture_output=True,
@@ -850,6 +860,171 @@ class HelmTests(unittest.TestCase):
             {"opensearch-search", "ollama-embedding"},
             {c["name"] for c in self.pods["opensearch-search"]["containers"]},
         )
+
+
+class CatalogStagingChartTests(unittest.TestCase):
+    def render(self, *options):
+        return helm("-f", str(CPU_VALUES), "-f", str(STAGING_VALUES), *options)
+
+    def test_enabled_job_uses_existing_cli_and_has_one_isolated_write_target(
+        self,
+    ):
+        rendered = self.render()
+        self.assertEqual(0, rendered.returncode, rendered.stderr)
+        objects = list(yaml.safe_load_all(rendered.stdout))
+        extra = os.environ.get("K3S_STAGING_SCHEMAS")
+        if extra:
+            validated = validate(rendered.stdout, extra)
+            self.assertEqual(0, validated.returncode, validated.stdout)
+        (job,) = [doc for doc in objects if doc["kind"] == "Job"]
+        spec = job["spec"]
+        self.assertEqual(
+            {
+                "suspend": True,
+                "parallelism": 1,
+                "completions": 1,
+                "backoffLimit": 0,
+                "activeDeadlineSeconds": 7290,
+            },
+            {key: value for key, value in spec.items() if key != "template"},
+        )
+        pod = spec["template"]["spec"]
+        self.assertFalse(pod["automountServiceAccountToken"])
+        self.assertNotIn("runtimeClassName", pod)
+        self.assertNotIn("fsGroup", pod["securityContext"])
+        self.assertEqual({"depositarai-data": "fixture"}, pod["nodeSelector"])
+        (cli,) = pod["containers"]
+        (embed,) = pod["initContainers"]
+        self.assertEqual("Always", embed["restartPolicy"])
+        self.assertEqual(
+            ["python", "-B", "scripts/depositarai.py"], cli["command"]
+        )
+        self.assertEqual(
+            [
+                "stage-catalog",
+                "--existing-service",
+                "/run/catalog-stage/inputs.json",
+                "--wall-seconds",
+                "7200",
+            ],
+            cli["args"],
+        )
+        self.assertEqual("/catalog/source", cli["workingDir"])
+        for container in (cli, embed):
+            self.assertEqual("Never", container["imagePullPolicy"])
+            self.assertEqual(
+                container["resources"]["requests"],
+                container["resources"]["limits"],
+            )
+            self.assertNotIn(
+                "nvidia.com/gpu", container["resources"]["limits"]
+            )
+            self.assertTrue(
+                container["securityContext"]["readOnlyRootFilesystem"]
+            )
+        self.assert_mounts(pod, cli)
+        self.assert_network(objects, spec)
+        self.assert_inputs(objects, pod, embed)
+
+    def assert_mounts(self, pod, cli):
+        volumes = {volume["name"]: volume for volume in pod["volumes"]}
+        mounts = {mount["name"]: mount for mount in cli["volumeMounts"]}
+        for name in ("source", "evidence", "catalog-bundle", "vector-cache"):
+            self.assertTrue(volumes[name]["persistentVolumeClaim"]["readOnly"])
+            self.assertTrue(mounts[name]["readOnly"])
+        self.assertFalse(volumes["work"]["persistentVolumeClaim"]["readOnly"])
+        self.assertEqual(
+            [{"key": "root-ca.pem", "path": "root-ca.pem"}],
+            volumes["catalog-tls"]["secret"]["items"],
+        )
+        self.assertTrue(
+            all("hostPath" not in volume for volume in volumes.values())
+        )
+
+    def assert_network(self, objects, job):
+        by_name = {doc["metadata"]["name"]: doc for doc in objects}
+        labels = job["template"]["metadata"]["labels"]
+        search = by_name["opensearch-search"]
+        self.assertEqual("StatefulSet", search["kind"])
+        pod = search["spec"]["template"]
+        (container,) = pod["spec"]["containers"]
+        self.assertEqual("opensearch-search", container["name"])
+        self.assertTrue(
+            any(
+                mount["name"] == "catalog-dictionary"
+                for mount in container["volumeMounts"]
+            )
+        )
+        outbound = by_name["catalog-staging-egress"]["spec"]
+        self.assertEqual(labels, outbound["podSelector"]["matchLabels"])
+        self.assertEqual(
+            [
+                {
+                    "to": [
+                        {
+                            "podSelector": {
+                                "matchLabels": pod["metadata"]["labels"]
+                            }
+                        }
+                    ],
+                    "ports": [{"port": 9200}],
+                }
+            ],
+            outbound["egress"],
+        )
+        inbound = by_name["catalog-staging-to-opensearch-search"]["spec"]
+        self.assertEqual(
+            [
+                {
+                    "from": [{"podSelector": {"matchLabels": labels}}],
+                    "ports": [{"port": 9200}],
+                }
+            ],
+            inbound["ingress"],
+        )
+        self.assertNotIn("public-edge", by_name)
+
+    def assert_inputs(self, objects, pod, embed):
+        (settings,) = [doc for doc in objects if doc["kind"] == "ConfigMap"]
+        self.assertTrue(settings["immutable"])
+        inputs = json.loads(settings["data"]["inputs.json"])
+        embedding = inputs["embedding"]["services"]["ollama-embedding"]
+        self.assertEqual(embed["image"], embedding["image"])
+        self.assertEqual(
+            {item["name"]: item["value"] for item in embed["env"]},
+            embedding["environment"],
+        )
+        self.assertIn(
+            inputs["bundle"],
+            {
+                mount["mountPath"]
+                for mount in pod["containers"][0]["volumeMounts"]
+            },
+        )
+
+    def test_requires_index_only_and_distinct_prebound_claims(self):
+        for flag in (
+            "indexOnly=false",
+            "route.enabled=true",
+            "catalogStaging.vectorCacheClaim=test-catalog-work",
+            "catalogStaging.donorManifest=invalid",
+        ):
+            with self.subTest(flag=flag):
+                result = self.render("--set", flag)
+                self.assertNotEqual(0, result.returncode, result.stdout)
+
+    def test_resume_requires_explicit_unsuspend(self):
+        result = self.render("--set", "catalogStaging.suspend=false")
+        self.assertEqual(0, result.returncode, result.stderr)
+        (job,) = [
+            doc
+            for doc in yaml.safe_load_all(result.stdout)
+            if doc["kind"] == "Job"
+        ]
+        self.assertFalse(job["spec"]["suspend"])
+        default = helm("-f", str(CPU_VALUES), "--set", "indexOnly=true")
+        self.assertEqual(0, default.returncode, default.stderr)
+        self.assertNotIn("kind: Job", default.stdout)
 
 
 class CPUShadowTests(unittest.TestCase):

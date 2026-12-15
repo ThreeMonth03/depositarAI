@@ -47,3 +47,23 @@ route:
   tlsSecret: ""
   traefikNamespace: kube-system
   traefikPodLabel: traefik
+
+# Real-catalog staging is opt-in and the one-off Job starts suspended.
+catalogStaging:
+  enabled: false
+  suspend: true
+  uid: ""
+  gid: ""
+  sourceRevision: ""
+  sourceArchiveSHA256: ""
+  donorSlot: ""
+  donorManifest: ""
+  documentCount: 0
+  vectorChunkCount: 0
+  knownID: ""
+  wallSeconds: 7200
+  sourceClaim: ""
+  evidenceClaim: ""
+  vectorCacheClaim: ""
+  workClaim: ""
+  credentials: ""
