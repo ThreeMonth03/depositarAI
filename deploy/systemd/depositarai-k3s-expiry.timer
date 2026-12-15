@@ -1,5 +1,5 @@
 [Unit]
-Description=Expire CRI source logs even when the cluster is idle
+Description=Expire archived CRI logs even when the cluster is idle
 
 [Timer]
 OnCalendar=daily

@@ -20,7 +20,11 @@ from search.operations.deployment.images import build as image_build
 from search.operations.deployment.restart import host
 from search.operations.shared import private_io
 from search.secrets import read_secret
-from search.web.session_limits import REDIS_CONTAINER_MEMORY, REDIS_MAX_MEMORY
+from search.web.session_limits import (
+    REDIS_CONTAINER_MEMORY,
+    REDIS_MAX_MEMORY,
+    SNAPSHOT_TTL_SECONDS,
+)
 
 
 REDIS_IMAGE = (
@@ -79,6 +83,7 @@ user sessions on #%s \
 > /tmp/users.acl
 unset password digest
 """
+    + f"snapshot_ttl_ms={SNAPSHOT_TTL_SECONDS * 1000}\n"
     + redis_retention.START_REWRITE
     + "exec redis-server /run/session-store/redis.conf\n"
 )

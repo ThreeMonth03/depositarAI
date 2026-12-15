@@ -74,7 +74,11 @@ def _export(args, store):
         output.write_json("manifest.json", value, max_bytes=65536)
         for event, name in zip(events, value["event_files"]):
             output.write_json(name, event)
-    return {"status": "exported", "complete": value["complete"]}
+    return {
+        "status": "exported",
+        "complete": value["complete"],
+        "expires_at": value["manifest"]["expires_at"],
+    }
 
 
 def _quality(args, store):
@@ -94,6 +98,7 @@ def _quality(args, store):
         output.write_json("report.json", report)
     return {
         "status": "quality_exported",
+        "expires_at": exported["manifest"]["expires_at"],
         "quality": report["status"],
         "unmeasured_turn_count": report["summary"]["unmeasured_turn_count"],
     }

@@ -138,10 +138,10 @@ approved read access on the service hosts or log collector.
 Managed Docker containers on the request path use journald. The operator
 installs the journal drop-in and the hourly rotation and vacuum timer on
 every Docker host, including the office edge. This host-wide policy uses
-`MaxRetentionSec=6day` with hourly rotation. A k3s node timer trims the
-product's CRI logs independently of application traffic. Inspect the
-effective driver, timer results and oldest entry, including retired
-container IDs and pods, before enabling raw event collection.
+`MaxRetentionSec=6day` with hourly rotation. Inspect the effective driver,
+timer results and oldest entry, including retired container IDs, before
+enabling Compose collection. k3s active CRI log expiry is a cutover
+prerequisite tracked in #710.
 
 Follow the [source expiry and retirement runbook](docs/guide/operations.md#source-data-expiry)
 for existing size-rotated containers, trace directories, Redis stores and

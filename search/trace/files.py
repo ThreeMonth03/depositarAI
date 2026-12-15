@@ -44,7 +44,7 @@ def regular(info, maximum):
 
 
 @contextmanager
-def locked_root(path, maximum):
+def locked_root(path, maximum, *, verify_names=True):
     root = private_io.open_directory(Path(path), create=True)
     lock = None
     try:
@@ -64,9 +64,10 @@ def locked_root(path, maximum):
             raise ValueError("trace_lock_unsafe")
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         private_io.verify_directory(root, path)
-        for name in names(root, maximum + 1):
-            if name != ".trace.lock":
-                session_id(name)
+        if verify_names:
+            for name in names(root, maximum + 1):
+                if name != ".trace.lock":
+                    session_id(name)
         yield root
         private_io.verify_directory(root, path)
     finally:

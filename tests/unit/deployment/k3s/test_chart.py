@@ -3,9 +3,13 @@
 from dataclasses import replace
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
+import shlex
+import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -30,6 +34,71 @@ FIXTURE = Path(__file__).with_name("values.yaml")
 CPU_VALUES = DEPLOY / "k3s/values-shadow-cpu.yaml"
 NAMESPACE = "depositarai-shadow"
 KUBERNETES_VERSION = "1.36.0"
+
+
+def rewrite_fixture(root, script):
+    data = root / "data"
+    data.mkdir()
+    (data / "appendonlydir").mkdir()
+    manifest = data / "appendonlydir/appendonly.aof.manifest"
+    manifest.write_text("keep")
+    active = data / f"temp-rewriteaof-bg-{os.getpid()}.aof"
+    orphan = data / "temp-rewriteaof-99999999.aof"
+    for path in (active, orphan):
+        path.touch()
+        os.utime(path, (1, 1))
+    migration_ttl = next(
+        (
+            line.split("=", 1)[1]
+            for line in script.splitlines()
+            if line.startswith("snapshot_ttl_ms=")
+        ),
+        "",
+    )
+    script = script[script.index("rm -f /tmp/aof-rewritten") :]
+    script = script[: script.index("exec redis-server")]
+    script = script.replace("/tmp/", f"{root}/").replace("/data ", f"{data} ")
+    stubs = r"""
+set -eu
+snapshot_ttl_ms=$1
+rewrite_calls=$2
+redis-cli() {
+    shift 3
+    printf '%s\n' "$*" >> "$rewrite_calls"
+    if [ "$1" = info ]; then
+        printf '%s\n' 'aof_rewrite_in_progress:0' 'aof_rewrite_scheduled:0' \
+            'aof_last_bgrewrite_status:ok'
+    fi
+}
+sleep() {
+    case "$1" in
+        5) :;;
+        3600)
+            printf '%s\n' "$1"
+            ticks=${ticks:-0}
+            ticks=$((ticks + 1))
+            if [ "$ticks" -eq 2 ]; then exit 0; fi;;
+        *) exit 1;;
+    esac
+}
+"""
+    calls = root / "calls"
+    calls.touch()
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            stubs + script + '\nwait "$!"\n',
+            "aof-test",
+            migration_ttl,
+            str(calls),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    return result, calls, root / "aof-rewritten", manifest, active, orphan
 
 
 def cpu_millicores(quantity):
@@ -187,14 +256,25 @@ class AssetsTests(unittest.TestCase):
             ("sessionsSettings", "start.sh"),
             ("entrySettings", "redis-start.sh"),
         ):
-            with self.subTest(settings=settings):
-                self.assertIn(
-                    "persistence bgrewriteaof", assets[settings][start]
+            with (
+                self.subTest(settings=settings),
+                tempfile.TemporaryDirectory() as tmp,
+            ):
+                result, calls, marker, manifest, active, orphan = (
+                    rewrite_fixture(Path(tmp), assets[settings][start])
                 )
-                self.assertIn("sleep 3600", assets[settings][start])
-                self.assertIn(
-                    "aof_last_bgrewrite_status:ok", assets[settings][start]
-                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                attempt = ["bgrewriteaof", "info persistence"]
+                if settings == "sessionsSettings":
+                    attempt.insert(
+                        0, "pexpire depositar:session:snapshots 600000 NX"
+                    )
+                self.assertEqual(calls.read_text().splitlines(), attempt * 2)
+                self.assertEqual(result.stdout.splitlines(), ["3600", "3600"])
+                self.assertTrue(marker.is_file())
+                self.assertEqual(manifest.read_text(), "keep")
+                self.assertTrue(active.is_file())
+                self.assertFalse(orphan.exists())
                 self.assertIn("appendonly yes", assets[settings]["redis.conf"])
                 self.assertIn(
                     "appendfsync always", assets[settings]["redis.conf"]
@@ -571,6 +651,7 @@ class HelmTests(unittest.TestCase):
                 ).read_text()
                 self.assertIn(f"OnCalendar={schedule}\n", timer)
                 self.assertIn("Persistent=true\n", timer)
+                self._enable_timer(name)
         self.assertIn(
             "--rotate --vacuum-time=6d",
             (units / "depositarai-journal-expiry.service").read_text(),
@@ -580,17 +661,73 @@ class HelmTests(unittest.TestCase):
             (units / "depositarai-journal.conf").read_text(),
         )
         self.assertIn(
-            "copytruncate\n    rotate 0",
-            (units / "depositarai-k3s-expiry.logrotate").read_text(),
-        )
-        self.assertIn(
-            "-mmin +1440",
-            (units / "depositarai-k3s-expiry.service").read_text(),
-        )
-        self.assertIn(
             "scripts/search_traces.py prune --root ",
             (units / "depositarai-trace-expiry.service.example").read_text(),
         )
+
+    def _enable_timer(self, name):
+        unit = f"depositarai-{name}-expiry.timer"
+        with tempfile.TemporaryDirectory() as tmp:
+            units = Path(tmp) / "etc/systemd/system"
+            units.mkdir(parents=True)
+            (units / "timers.target").touch()
+            shutil.copyfile(DEPLOY / "systemd" / unit, units / unit)
+            result = subprocess.run(
+                ["systemctl", "--root", tmp, "enable", unit],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(
+                (units / "timers.target.wants" / unit).is_symlink()
+            )
+
+    def test_archive_command_expires_only_aged_archives_in_managed_namespaces(
+        self,
+    ):
+        service = (
+            DEPLOY / "systemd/depositarai-k3s-expiry.service"
+        ).read_text()
+        (command,) = [
+            line.removeprefix("ExecStart=")
+            for line in service.splitlines()
+            if line.startswith("ExecStart=")
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = {}
+            for pod, remove in (
+                ("depositarai-shadow_api", True),
+                ("depositarai-metrics_prometheus", True),
+                ("kube-system_traefik-test", True),
+                ("default_foreign", False),
+            ):
+                container = Path(tmp) / pod / "app"
+                container.mkdir(parents=True)
+                for name, old in (
+                    ("0.log.20261212.gz", True),
+                    ("0.log", True),
+                    ("0.log.20261215", False),
+                ):
+                    path = container / name
+                    path.touch()
+                    if old:
+                        age = time.time() - 25 * 3600
+                        os.utime(path, (age, age))
+                    paths[path] = not (remove and name.endswith(".gz"))
+            result = subprocess.run(
+                [
+                    arg.replace("/var/log/pods", tmp)
+                    for arg in shlex.split(command)
+                ],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual({path: path.exists() for path in paths}, paths)
 
     def test_raw_questions_require_node_expiry(self):
         rejected = helm("--set", "rawQuestionEvents=true")

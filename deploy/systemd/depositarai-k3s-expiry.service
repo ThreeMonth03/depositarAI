@@ -1,8 +1,6 @@
 [Unit]
-Description=Expire k3s source logs from the product and observability workloads
+Description=Expire archived k3s logs from the product and observability workloads
 
 [Service]
 Type=oneshot
-StateDirectory=depositarai-k3s-expiry
-ExecStart=/usr/sbin/logrotate --force --state %S/depositarai-k3s-expiry/logrotate.status /etc/depositarai/k3s-expiry.logrotate
 ExecStart=/usr/bin/find /var/log/pods -ignore_readdir_race -mindepth 3 -maxdepth 3 -type f -name "[0-9]*.log.[0-9]*" -mmin +1440 ( -path "/var/log/pods/depositarai-shadow_*/*/*" -o -path "/var/log/pods/depositarai-metrics_*/*/*" -o -path "/var/log/pods/kube-system_traefik-*/*/*" ) -delete

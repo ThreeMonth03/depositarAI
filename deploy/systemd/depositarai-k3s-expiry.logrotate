@@ -1,7 +1,0 @@
-/var/log/pods/depositarai-shadow_*/*/*.log /var/log/pods/depositarai-metrics_*/*/*.log /var/log/pods/kube-system_traefik-*/*/*.log {
-    daily
-    missingok
-    notifempty
-    copytruncate
-    rotate 0
-}

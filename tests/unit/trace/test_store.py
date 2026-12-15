@@ -97,6 +97,23 @@ class StoreTests(unittest.TestCase):
         self.assertFalse((self.root / IDENTIFIER).exists())
         self.assertTrue((self.root / OTHER).is_dir())
 
+    def test_prune_continues_past_a_damaged_manifest(self):
+        self.store.append(event(identifier=OTHER))
+        self.store.append(event())
+        damaged = self.root / OTHER / "manifest.json"
+        damaged.write_text("{")
+        self.now[0] += self.store.limits.ttl_seconds
+        with self.assertLogs(
+            "search.trace.store", level="WARNING"
+        ) as warnings:
+            self.assertEqual(self.store.prune(), 1)
+        self.assertEqual(
+            warnings.output,
+            ["WARNING:search.trace.store:trace_prune_skipped count=1"],
+        )
+        self.assertFalse((self.root / IDENTIFIER).exists())
+        self.assertEqual(damaged.read_text(), "{")
+
     def test_oversize_turn_and_session_caps(self):
         size = len(canonical(validate_event(event())))
         limits = replace(TraceLimits(), max_event_bytes=size - 1)

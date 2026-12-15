@@ -8,14 +8,23 @@ rm -f /tmp/aof-rewritten
 rewrite_password=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
 test "${#rewrite_password}" -eq 64
 digest=$(printf '%s' "$rewrite_password" | sha256sum)
-printf 'user aof-maintenance on #%s -@all +bgrewriteaof +info\n' \
-    "${digest%% *}" >> /tmp/users.acl
+snapshot_acl=
+if [ -n "${snapshot_ttl_ms:-}" ]; then
+    snapshot_acl=' (+pexpire ~depositar:session:snapshots)'
+fi
+printf 'user aof-maintenance on #%s -@all +bgrewriteaof +info%s\n' \
+    "${digest%% *}" "$snapshot_acl" >> /tmp/users.acl
 (
     export REDISCLI_AUTH="$rewrite_password"
     persistence() {
         redis-cli --user aof-maintenance -e "$@"
     }
     rewrite() {
+        if [ -n "${snapshot_ttl_ms:-}" ]; then
+            # Migrate an idle legacy list without extending an existing TTL.
+            persistence pexpire depositar:session:snapshots \
+                "$snapshot_ttl_ms" NX >/dev/null 2>&1 || return 1
+        fi
         persistence bgrewriteaof >/dev/null 2>&1 || return 1
         for attempt in $(seq 1 120); do
             info=$(persistence info persistence 2>/dev/null | tr -d '\r')
@@ -28,9 +37,24 @@ printf 'user aof-maintenance on #%s -@all +bgrewriteaof +info\n' \
         done
         return 1
     }
+    clean_orphans() {
+        find /data -maxdepth 1 -type f -name 'temp-rewriteaof-*.aof' \
+            -mmin +120 -exec sh -c '
+                for file do
+                    pid=${file##*/temp-rewriteaof-}
+                    pid=${pid#bg-}
+                    pid=${pid%.aof}
+                    case "$pid" in ""|*[!0-9]*) continue;; esac
+                    # Size-triggered rewrites can still be running.
+                    if [ ! -d "/proc/$pid" ]; then
+                        rm -f -- "$file" || exit 1
+                    fi
+                done
+            ' sh {} +
+    }
     sleep 5
     while :; do
-        if rewrite; then
+        if rewrite && clean_orphans; then
             touch /tmp/aof-rewritten
             sleep 3600
         else
@@ -39,7 +63,7 @@ printf 'user aof-maintenance on #%s -@all +bgrewriteaof +info\n' \
         fi
     done
 ) &
-unset rewrite_password digest
+unset rewrite_password digest snapshot_acl
 """
 
 # Allow one retry window before an unhealthy store is removed from rotation.
