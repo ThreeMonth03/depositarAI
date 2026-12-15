@@ -1,8 +1,19 @@
-"""Sync only public metadata into a verified private cache, never a live index.
+"""Stage public dataset metadata in a private cache.
 
-``baseline`` is None or (sealed_bundle_path, manifest_sha256). TTL is opt-in;
-the default always performs two fresh full scans. Offline snapshots never use
-TTL. All successful results are staged, never authorized for promotion.
+The download reads pages of up to 100 datasets, one request at a time.
+It waits at least 0.5 seconds after a page request ends before starting
+the next, including across the two scans. Each request gets up to
+30 seconds, limited by the remaining download time.
+
+When retries are enabled, a retryable failure can restart both scans
+up to twice, with jittered backoff of 0.5–1 second and then 1–2 seconds.
+All attempts and their waits share a 730-second download budget. The
+overall budget is 825 seconds, with 95 seconds reserved for local work.
+A caller's deadline can shorten either budget.
+
+By default, each online sync verifies two matching full scans. An
+explicit TTL can reuse verified metadata. An offline snapshot bypasses
+the download and TTL. Sync stages the result for review.
 """
 
 from __future__ import annotations
@@ -701,6 +712,42 @@ def _cached_candidate(root, root_fd, folders, ttl_seconds):
     return None
 
 
+def _retain_snapshot(root, snapshots_fd, run_fd):
+    raw = storage.file_bytes(
+        run_fd,
+        "snapshot.jsonl.gz",
+        mode=0o400,
+        limit=policy.MAX_COMPRESSED_BYTES,
+    )
+    snapshot_sha = hashlib.sha256(raw).hexdigest()
+    snapshot_path = (
+        root / "snapshots" / ("sha256-" + snapshot_sha + ".jsonl.gz")
+    )
+    try:
+        os.link(
+            "snapshot.jsonl.gz",
+            snapshot_path.name,
+            src_dir_fd=run_fd,
+            dst_dir_fd=snapshots_fd,
+            follow_symlinks=False,
+        )
+    except FileExistsError:
+        existing = storage.file_bytes(
+            snapshots_fd,
+            snapshot_path.name,
+            mode=0o400,
+            limit=policy.MAX_COMPRESSED_BYTES,
+        )
+        if hashlib.sha256(existing).hexdigest() != snapshot_sha:
+            raise storage.SyncError(
+                "existing immutable metadata snapshot is corrupted"
+            ) from None
+    os.unlink("snapshot.jsonl.gz", dir_fd=run_fd)
+    os.fsync(run_fd)
+    os.fsync(snapshots_fd)
+    return snapshot_path, snapshot_sha
+
+
 def _stage_snapshot(
     root, root_fd, folders, run_id, run_fd, download, snapshot, fetch, deadline
 ):
@@ -734,38 +781,9 @@ def _stage_snapshot(
         bundle_path,
         expected_manifest_sha256=built["manifest_sha256"],
     )
-    raw = storage.file_bytes(
-        run_fd,
-        "snapshot.jsonl.gz",
-        mode=0o400,
-        limit=policy.MAX_COMPRESSED_BYTES,
+    snapshot_path, snapshot_sha = _retain_snapshot(
+        root, folders["snapshots"], run_fd
     )
-    snapshot_sha = hashlib.sha256(raw).hexdigest()
-    snapshot_path = (
-        root / "snapshots" / ("sha256-" + snapshot_sha + ".jsonl.gz")
-    )
-    try:
-        os.link(
-            "snapshot.jsonl.gz",
-            snapshot_path.name,
-            src_dir_fd=run_fd,
-            dst_dir_fd=folders["snapshots"],
-            follow_symlinks=False,
-        )
-    except FileExistsError:
-        existing = storage.file_bytes(
-            folders["snapshots"],
-            snapshot_path.name,
-            mode=0o400,
-            limit=policy.MAX_COMPRESSED_BYTES,
-        )
-        if hashlib.sha256(existing).hexdigest() != snapshot_sha:
-            raise storage.SyncError(
-                "existing immutable metadata snapshot is corrupted"
-            ) from None
-    os.unlink("snapshot.jsonl.gz", dir_fd=run_fd)
-    os.fsync(run_fd)
-    os.fsync(folders["snapshots"])
     latest = {
         "schema_version": 2,
         "endpoint": source.ENDPOINT,
@@ -1067,6 +1085,120 @@ def _validate_profile_selection(
         )
 
 
+def _select_candidate(
+    root,
+    root_fd,
+    folders,
+    run_id,
+    run_fd,
+    download,
+    snapshot,
+    fetch,
+    deadline,
+    ttl_seconds,
+    force,
+):
+    if snapshot is None and ttl_seconds > 0 and not force:
+        candidate = _cached_candidate(root, root_fd, folders, ttl_seconds)
+        if candidate is not None:
+            cache_hit, latest, snapshot_path, _, catalog = candidate
+            if cache_hit:
+                cache_used_at = source.operator_time()
+                # Rebuild the metadata baseline before applying this run's
+                # profile selection.
+                built = builder.build_bundle(snapshot_path, root / "bundles")
+                catalog = CatalogBundle.load(
+                    Path(built["bundle_path"]),
+                    expected_manifest_sha256=built["manifest_sha256"],
+                )
+                return (
+                    built,
+                    catalog,
+                    snapshot_path,
+                    latest,
+                    cache_hit,
+                    cache_used_at,
+                )
+    built, _, catalog, snapshot_path, latest = _stage_snapshot(
+        root,
+        root_fd,
+        folders,
+        run_id,
+        run_fd,
+        download,
+        snapshot,
+        fetch,
+        deadline,
+    )
+    return built, catalog, snapshot_path, latest, False, None
+
+
+def _ready_report(
+    root,
+    run_id,
+    before,
+    built,
+    catalog,
+    snapshot_path,
+    latest,
+    cache_hit,
+    cache_used_at,
+    decision_at,
+    download,
+    started,
+    profile_report,
+):
+    return {
+        "schema_version": 2,
+        "status": "ready",
+        "run_id": run_id,
+        "snapshot_path": str(snapshot_path),
+        "snapshot_sha256": latest["snapshot_sha256"],
+        "bundle_path": built["bundle_path"],
+        "bundle_id": catalog.bundle_id,
+        "manifest_sha256": catalog.manifest_sha256,
+        "document_count": len(catalog.documents),
+        "cache_hit": cache_hit,
+        "bundle_created": built["created"] if built else False,
+        "unchanged": before is not None
+        and before.bundle_id == catalog.bundle_id
+        and before.manifest_sha256 == catalog.manifest_sha256,
+        "source_endpoint": source.ENDPOINT,
+        "source_consistency": latest["source_consistency"],
+        "fetched_at": latest["fetched_at"],
+        "source_observation": latest["source_observation"],
+        "decision_at": decision_at,
+        "cache_used_at": cache_used_at,
+        **download.receipt_fields(),
+        "diff": compare(before, catalog),
+        "elapsed_seconds": time.monotonic() - started,
+        "receipt_path": str(root / "runs" / run_id / "result.json"),
+        "promotion_allowed": False,
+        "live_index_modified": False,
+        "models_called": False,
+        "resource_profiles": profile_report,
+    }
+
+
+def _record_failure(run_fd, error, download):
+    error._metadata_download = download
+    code, error_type = _failure_details(error)
+    storage.write_record(
+        run_fd,
+        "failure.json",
+        {
+            "schema_version": 2,
+            "status": "quarantined",
+            "error_type": error_type,
+            "failure_code": code,
+            "error_description": FAILURE_DESCRIPTIONS[code],
+            **download.receipt_fields(),
+            "promotion_allowed": False,
+            "live_index_modified": False,
+        },
+    )
+
+
 def sync(
     cache_root,
     *,
@@ -1083,8 +1215,9 @@ def sync(
     retry_source=False,
     outer_deadline=None,
 ):
-    """Return a staged immutable snapshot/bundle/diff; never change active
-    state.
+    """Stage an immutable snapshot, bundle, and change report.
+
+    Pass a baseline as (sealed_bundle_path, manifest_sha256).
     """
     if (
         type(ttl_seconds) not in (int, float)
@@ -1121,18 +1254,8 @@ def sync(
             storage.write_record(
                 run_fd, "started.json", {"schema_version": 2, "run_id": run_id}
             )
-            cache_hit, built, latest, cache_used_at = False, None, None, None
-            if snapshot is None and ttl_seconds > 0 and not force:
-                candidate = _cached_candidate(
-                    root, root_fd, folders, ttl_seconds
-                )
-                if candidate is not None:
-                    cache_hit, latest, snapshot_path, _, catalog = candidate
-                    cache_used_at = (
-                        source.operator_time() if cache_hit else None
-                    )
-            if not cache_hit:
-                built, _, catalog, snapshot_path, latest = _stage_snapshot(
+            built, catalog, snapshot_path, latest, cache_hit, cache_used_at = (
+                _select_candidate(
                     root,
                     root_fd,
                     folders,
@@ -1142,18 +1265,10 @@ def sync(
                     snapshot,
                     fetch,
                     deadline,
+                    ttl_seconds,
+                    force,
                 )
-            # The metadata cache retains only downloaded snapshot identity.
-            # Rebuild
-            # the cheap baseline on cache hits so selected profile files never
-            # leak
-            # between invocations through a previous enriched bundle.
-            if cache_hit:
-                built = builder.build_bundle(snapshot_path, root / "bundles")
-                catalog = CatalogBundle.load(
-                    Path(built["bundle_path"]),
-                    expected_manifest_sha256=built["manifest_sha256"],
-                )
+            )
             built, catalog, profile_report = _build_with_profiles(
                 root,
                 snapshot_path,
@@ -1178,57 +1293,27 @@ def sync(
             )
             _check_deadline(deadline)
             _verify_cache_directories(root, root_fd, folders, run_id, run_fd)
-            report = {
-                "schema_version": 2,
-                "status": "ready",
-                "run_id": run_id,
-                "snapshot_path": str(snapshot_path),
-                "snapshot_sha256": latest["snapshot_sha256"],
-                "bundle_path": built["bundle_path"],
-                "bundle_id": catalog.bundle_id,
-                "manifest_sha256": catalog.manifest_sha256,
-                "document_count": len(catalog.documents),
-                "cache_hit": cache_hit,
-                "bundle_created": built["created"] if built else False,
-                "unchanged": before is not None
-                and before.bundle_id == catalog.bundle_id
-                and before.manifest_sha256 == catalog.manifest_sha256,
-                "source_endpoint": source.ENDPOINT,
-                "source_consistency": latest["source_consistency"],
-                "fetched_at": latest["fetched_at"],
-                "source_observation": latest["source_observation"],
-                "decision_at": decision_at,
-                "cache_used_at": cache_used_at,
-                **download.receipt_fields(),
-                "diff": compare(before, catalog),
-                "elapsed_seconds": time.monotonic() - started,
-                "receipt_path": str(root / "runs" / run_id / "result.json"),
-                "promotion_allowed": False,
-                "live_index_modified": False,
-                "models_called": False,
-                "resource_profiles": profile_report,
-            }
+            report = _ready_report(
+                root,
+                run_id,
+                before,
+                built,
+                catalog,
+                snapshot_path,
+                latest,
+                cache_hit,
+                cache_used_at,
+                decision_at,
+                download,
+                started,
+                profile_report,
+            )
             _receipt_times(report, latest, decision_at)
             storage.write_record(run_fd, "result.json", report)
             storage.write_record(root_fd, "latest.json", latest, replace=True)
             return report
         except Exception as error:
-            error._metadata_download = download
-            code, error_type = _failure_details(error)
-            storage.write_record(
-                run_fd,
-                "failure.json",
-                {
-                    "schema_version": 2,
-                    "status": "quarantined",
-                    "error_type": error_type,
-                    "failure_code": code,
-                    "error_description": FAILURE_DESCRIPTIONS[code],
-                    **download.receipt_fields(),
-                    "promotion_allowed": False,
-                    "live_index_modified": False,
-                },
-            )
+            _record_failure(run_fd, error, download)
             raise
         finally:
             os.close(run_fd)
