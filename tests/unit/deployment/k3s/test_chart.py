@@ -991,7 +991,6 @@ class CPUShadowTests(unittest.TestCase):
                 claims[reference["claimName"]] = "1Gi"
         self.assertEqual(
             {
-                "data-challenge-public-edge-0",
                 "data-index-opensearch-search-0",
                 "data-quota-quota-redis-0",
                 "data-sessions-session-redis-0",

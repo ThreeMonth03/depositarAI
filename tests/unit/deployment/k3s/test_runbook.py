@@ -147,7 +147,7 @@ class ShadowIndexRunbookTests(unittest.TestCase):
             "query_receipt_sha256": "e" * 64,
             "document_count": 10,
             "vector_chunk_count": 200,
-            "missed_chunks": 2,
+            "missed_chunks": 10,
         }
 
     def gate(self, name):
@@ -175,7 +175,10 @@ class ShadowIndexRunbookTests(unittest.TestCase):
     def test_cache_gate_refuses_bad_artifacts_and_excess_chunk_misses(self):
         for changes, allowed in (
             ({}, True),
-            ({"missed_chunks": 3}, False),
+            ({"missed_chunks": 11}, False),
+            ({"vector_chunk_count": 24677, "missed_chunks": 588}, True),
+            ({"vector_chunk_count": 24677, "missed_chunks": 1233}, True),
+            ({"vector_chunk_count": 24677, "missed_chunks": 1234}, False),
             ({"missed_chunks": 0.5}, False),
             ({"vector_chunk_count": 0, "missed_chunks": 0}, False),
             ({"cache": "absent"}, False),

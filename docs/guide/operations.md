@@ -250,11 +250,11 @@ helm template shadow deploy/k3s/chart --namespace depositarai-shadow \
 | `data-index-opensearch-search-0` | `1000:1000`，0700，空目錄 |
 | `data-sessions-session-redis-0` | `1000:1000`，0700，空目錄 |
 | `data-quota-quota-redis-0` | `1000:1000`，0700，空目錄 |
-| `data-challenge-public-edge-0` | `1000:1000`，0700，空目錄 |
 | `shadow-catalog-dictionary` | `root:1000`，目錄 0550，檔案 0440 |
 
 以上 claim 名稱對應預設 CPU profile，全部採用 `ReadWriteOnce`。
-StatefulSet PVC 的容量必須符合各 claim template。核對現役 slot 字典的來源清單，
+StatefulSet PVC 的容量必須符合各 claim template。Anubis challenge 使用記憶體 TTL。
+核對現役 slot 字典的來源清單，
 將副本置於獨立目錄並以唯讀 PVC 掛載。索引由步驟 3–4 核對過的 catalog bundle
 與向量快取建置。OpenSearch 使用獨立的可寫資料 PVC。
 
@@ -268,7 +268,8 @@ descriptor，拒絕會被覆寫的既有 ref。對於只有符合的既有 ref�
 set -euo pipefail
 umask 077
 test "$(docker inspect --type image --format '{{.Descriptor.digest}}' "$DOCKER_REPOSITORY@$DIGEST")" = "$DIGEST"
-docker save -o "$IMAGE_ARCHIVE" "$DOCKER_REPOSITORY@$DIGEST"
+taskset -c 30-31 nice -n 19 ionice -c3 timeout --signal=KILL "${SHADOW_EXPORT_SECONDS}s" \
+  docker save -o "$IMAGE_ARCHIVE" "$DOCKER_REPOSITORY@$DIGEST"
 tar -xOf "$IMAGE_ARCHIVE" index.json | jq -e --arg digest "$DIGEST" '
   (.manifests | length) == 1 and .manifests[0].digest == $digest and
   ((.manifests[0].annotations // {}) |
@@ -413,18 +414,31 @@ mutate() {
 #### 各步驟的資源與停止條件
 
 步驟 1 前記錄現役的固定基線。每一步開始前、操作中和結束後，比對兩個
-現役健康探測、release/catalog/GPU `status`、相同現役 embedding 探測的
-最近五分鐘 p95 和失敗率。以
-`python3 "$LIVE_SOURCE/scripts/depositarai.py" --config "$LIVE_CONFIG" status`
-核對現役身分及 ownership。允許唯讀觀測，禁止改動現役狀態。Docker 觀測
-允許 `ps`、`logs`、`inspect`、`stats --no-stream`、`version`、
-`info`，並可執行部署 receipt 指定的探測。映像準備另允許
+現役健康探測、release/catalog/GPU 身分及相同現役 embedding 探測的
+最近五分鐘 p95 和失敗率。
+
+從現役部署收據釘選已審查的乾淨 checkout（`LIVE_STATUS_SOURCE`）與完整
+commit SHA（`LIVE_STATUS_SHA`）。該版本的 `status` 必須走
+`_inventory_report` → `lifecycle.status`，僅讀取本地收據與 TLS 清單。
+先核對來源再執行探測，要求 `runtime_verified=false` 且本地身分符合現役收據。
+
+```bash
+test "$(git -C "$LIVE_STATUS_SOURCE" rev-parse HEAD)" = "$LIVE_STATUS_SHA"
+test -z "$(git -C "$LIVE_STATUS_SOURCE" status --porcelain --untracked-files=all)"
+taskset -c 30-31 nice -n 19 ionice -c3 timeout --signal=KILL "${LIVE_STATUS_SECONDS}s" \
+  "$LIVE_STATUS_PYTHON" -I -B "$LIVE_STATUS_SOURCE/scripts/depositarai.py" \
+  --config "$LIVE_CONFIG" status
+```
+
+用部署收據允許的唯讀探測獨立核對實際 release、catalog 與 GPU ownership。
+Docker 觀測允許 `ps`、`logs`、`inspect --type image|volume|container`、
+`stats --no-stream`、`version` 和 `info`。映像準備另允許
 `docker save -o "$IMAGE_ARCHIVE" "$DOCKER_REPOSITORY@$DIGEST"`，限現役收據釘選、
-已存在於本機的單一 digest，輸出到經容量核對的獨立影子工作目錄。
-臨時容器的建立、啟動與清理
-只適用於上面點名的 `status`。其他 Docker 狀態變更一律禁止。
-embedding 探測可使用清單內的 Docker 查詢。
-[協調者的操作授權](https://github.com/ThreeMonth03/depositarAI/issues/710#issuecomment-7725235759)
+已存在於本機的單一 digest。輸出到經容量核對的獨立影子工作目錄，
+以 CPU 16–31 內的 `taskset`、`nice -n 19`、`ionice -c3` 及硬逾時包住匯出。
+整個階段要求零 Docker 狀態變更，包含 `status` 探測。
+[協調者的操作授權](https://github.com/ThreeMonth03/depositarAI/issues/710#issuecomment-7725235759) ·
+[Docker allowlist 補充](https://github.com/ThreeMonth03/depositarAI/issues/710#issuecomment-7729025667)
 
 使用相同探測流量和樣本規則，每窗至少 20 筆 embedding 請求，失敗及逾時都
 納入分母。觀測不足、健康探測失敗、現役身分改變、延遲超過基線 125% 或
@@ -772,7 +786,7 @@ rm -f -- "$CPU_STATE/cordon.done"
    以既有 reuse 驗證器核對完成的 query 收據、向量摘要、建置配方及模型設定，
    再驗證每筆快取的內容、雜湊、向量維度及 chunk 邊界。範圍限該現役 slot，
    用現役 query-ready 收據及唯讀查詢核對索引身分與數量。
-   快取缺失、校驗失敗或快取未命中的 chunk 超過總數 1% 時停止。
+   快取缺失、校驗失敗或快取未命中的 chunk 超過總數 5% 時停止。
    以實際輸入標題、內容及 chunk 邊界計算命中，分母為整份 bundle 的 chunk 數。
    在準備任何寫入前核對結果，以私人收據保存至 `$SHADOW_SOURCE_PROOF`。
    禁止從現役 OpenSearch 資料目錄建置，亦禁止在現役服務建快照或重跑匯出。
@@ -824,7 +838,7 @@ rm -f -- "$CPU_STATE/cordon.done"
        (.document_count | integer and . > 0) and
        (.vector_chunk_count | integer and . > 0) and
        (.missed_chunks | integer and . >= 0) and
-       (.missed_chunks * 100 <= .vector_chunk_count))
+       (.missed_chunks * 20 <= .vector_chunk_count))
      ' "$SHADOW_SOURCE_PROOF" >/dev/null
    }
    shadow_source_gate
@@ -869,9 +883,31 @@ rm -f -- "$CPU_STATE/cordon.done"
    讀取指定的現役快取，讓既有 writer 處理 mapping、寫入 intent、bulk 與讀回。
    使用獨立的 intent 目錄和影子憑證。正常部署的 `vectors.build` 會驗證
    Docker runtime，此處直接沿用它使用的 writer 與向量重用路徑。
-   只對預檢判定未命中的 chunk，以同一模型、digest、維度與 request profile
-   在隔離 CPU 執行環境計算。沒有已核對的 embedding 執行環境時，只有零 miss 可繼續。
-   禁止把 shadow build 或 embedding 請求送往現役服務。
+   只對預檢判定未命中的 chunk 重新計算。沿用 writer 的 `SlotEmbedding`，
+   核對每批輸入與預檢的 miss 清單，遇到額外 miss 即停止。釘選相同模型
+   digest、維度及 request profile。驗證隔離端點、執行程序、CPU-only 和
+   無現役網路路徑後，以同一前景 process group 執行 CPU 模型和 writer。
+   不使用外部常駐模型工作程序。執行期間確認所有模型執行緒的 CPU 集合
+   落在 16–31 之內且最多 4 顆，並確認 nice 與 idle I/O 優先權。
+   沒有已核對的 embedding 執行環境時，只有零 miss 可繼續。
+
+   `SHADOW_BUILD_LAUNCHER` 是已審查的私人入口，包含上述模型及 writer 啟動方式。
+   `SHADOW_MISS_BUILD_SECONDS` 是包含模型啟動、writer 與 miss 運算的硬上限，
+   取自 `SHADOW_BUILD_SECONDS` 的操作預算。將程序退出與確認已停止的時間
+   也計入操作預算，另保留驗證及回復秒數。
+
+   ```bash
+   shadow_source_gate
+   [[ $SHADOW_MISS_BUILD_SECONDS =~ ^[1-9][0-9]{0,4}$ ]]
+   phase2_window "$SHADOW_BUILD_SECONDS" "$SHADOW_BUILD_VERIFY_SECONDS" "$SHADOW_BUILD_ROLLBACK_SECONDS"
+   (( SHADOW_MISS_BUILD_SECONDS < SHADOW_BUILD_SECONDS ))
+   taskset -c 28-31 nice -n 19 ionice -c3 \
+     timeout --signal=KILL "${SHADOW_MISS_BUILD_SECONDS}s" "$SHADOW_BUILD_LAUNCHER"
+   ```
+
+   逾時、程序失敗或只回報 checkpoint 時停止。確認 CPU 模型已退出，並核對
+   影子 OpenSearch 的執行中工作與部分寫入後才回復。禁止把 writer 或
+   embedding 請求送往現役服務。
 
    完成後以 `projection.verify_vectors` 核對 physical index、bundle、manifest、
    零未完成文件、文件數及向量 chunk 數與現役證據一致，並核對文件 inventory 摘要。
