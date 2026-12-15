@@ -3,6 +3,7 @@
 from datetime import datetime
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
 import unittest
 
 
@@ -104,4 +105,90 @@ kubectl() { :; }
                 self.assertEqual(0, result.returncode, result.stderr)
                 self.assertIn(
                     "route.enabled=false", result.stdout.splitlines()
+                )
+
+
+class CpuRollbackTests(unittest.TestCase):
+    def setUp(self):
+        phase2 = HANDBOOK.read_text().split(
+            "#### 步驟 3 前的 Pod CPU 設定與回復", 1
+        )[1]
+        phase2 = phase2.split("#### 並行驗收步驟", 1)[0]
+        _, _, self.cpu_restore, self.cpu_retire = (
+            block.split("```", 1)[0] for block in phase2.split("```sh\n")[1:]
+        )
+        self.state = Path(self.enterContext(TemporaryDirectory()))
+        self.checkpoint = self.state / "cpu_manager_state"
+        (self.state / "checkpoint-path").write_text(str(self.checkpoint))
+        self.stubs = """
+set -euo pipefail
+CPU_STATE=$1
+CPU_SLICE_CGROUP=$CPU_STATE/slice
+SYSTEM_UNIT_DIR=$CPU_STATE
+K3S_NODE=fixture
+cpu_has() { test -f "$CPU_STATE/$1.done"; }
+systemctl() {
+  if [[ $1 == show ]]; then printf '%s\n' active; else printf '%s\n' "$*"; fi
+}
+kubectl() { printf '%s\n' "$*"; }
+stat() { printf '%s\n' cgroup2fs; }
+"""
+
+    def run_rollback(self, step):
+        return subprocess.run(
+            ["bash", "-c", self.stubs + step, "rollback", str(self.state)],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+
+    def test_failure_before_checkpoint_move_preserves_original(self):
+        self.checkpoint.write_text("original")
+        (self.state / "checkpoint-present").touch()
+        result = self.run_rollback(self.cpu_restore)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("", result.stdout)
+        self.assertEqual("original", self.checkpoint.read_text())
+
+    def test_restores_saved_checkpoint_and_restarts_original_service(self):
+        self.checkpoint.write_text("new")
+        (self.state / "checkpoint-present").touch()
+        (self.state / "before-checkpoint").write_text("original")
+        for step in ("stop", "start-attempted"):
+            (self.state / f"{step}.done").touch()
+        result = self.run_rollback(self.cpu_restore)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(
+            ["stop k3s", "daemon-reload", "start k3s"],
+            result.stdout.splitlines(),
+        )
+        self.assertEqual("original", self.checkpoint.read_text())
+        self.assertEqual("new", (self.state / "phase2-checkpoint").read_text())
+
+    def test_retains_populated_slice_and_restores_only_original_schedulability(
+        self,
+    ):
+        slice_path = self.state / "slice"
+        slice_path.mkdir()
+        events = slice_path / "cgroup.events"
+        (self.state / "slice.done").touch()
+        unit = self.state / "depositaraipods.slice"
+        unit.touch()
+        events.write_text("populated 1\n")
+        result = self.run_rollback(self.cpu_retire)
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual("", result.stdout)
+        self.assertTrue(unit.exists())
+        events.write_text("populated 0\n")
+        for original in ("true", "false"):
+            with self.subTest(original=original):
+                (self.state / "cordon.done").touch()
+                (self.state / "unschedulable").write_text(original)
+                result = self.run_rollback(self.cpu_retire)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertFalse(unit.exists())
+                self.assertEqual(
+                    original == "false",
+                    "uncordon fixture" in result.stdout.splitlines(),
                 )

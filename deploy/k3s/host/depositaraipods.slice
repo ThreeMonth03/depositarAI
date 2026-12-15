@@ -1,0 +1,5 @@
+[Unit]
+Description=CPU boundary for k3s Pod sandboxes and containers
+
+[Slice]
+AllowedCPUs=16-31

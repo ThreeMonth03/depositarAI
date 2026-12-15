@@ -9,6 +9,7 @@ import stat
 import time
 
 from search.operations.config import GPU_UUID
+from search.operations.deployment.k3s_affinity import check_affinity
 from search.operations.model_volume import SPACE_RESERVE_BYTES
 from search.operations.shared import persistent_usage
 from search.serialization import strict_json
@@ -346,10 +347,48 @@ def write_refusal(path, owners):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("evidence", type=Path)
-    parser.add_argument("--private-refusal", required=True, type=Path)
-    parser.add_argument("--cpu-storage", action="store_true")
+    parser.add_argument("evidence", type=Path, nargs="?")
+    parser.add_argument("--private-refusal", type=Path)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--cpu-storage", action="store_true")
+    modes.add_argument(
+        "--pod-affinity",
+        action="store_true",
+        help="check the local k3s Pod CPU boundary before shadow deployment",
+    )
+    parser.add_argument("--runtime-endpoint")
+    parser.add_argument("--runtime-namespace")
+    parser.add_argument("--pod-cgroup", type=Path, action="append")
     args = parser.parse_args(argv)
+    if args.pod_affinity:
+        if args.evidence or args.private_refusal:
+            parser.error("--pod-affinity takes no evidence or refusal file")
+        if not all(
+            (args.runtime_endpoint, args.runtime_namespace, args.pod_cgroup)
+        ):
+            parser.error(
+                "--pod-affinity requires --runtime-endpoint, "
+                "--runtime-namespace and --pod-cgroup"
+            )
+        code = check_affinity(
+            args.runtime_endpoint, args.runtime_namespace, args.pod_cgroup
+        )
+        print(
+            json.dumps(
+                {
+                    "status": "ready" if code == "ok" else "blocked",
+                    "code": code,
+                }
+            )
+        )
+        return int(code != "ok")
+
+    if not args.evidence or not args.private_refusal:
+        parser.error("evidence and --private-refusal are required")
+    return storage_preflight(args)
+
+
+def storage_preflight(args):
     try:
         evidence = read_evidence(args.evidence.absolute())
         check = evaluate_cpu_storage if args.cpu_storage else evaluate
