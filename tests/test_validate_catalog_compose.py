@@ -60,8 +60,8 @@ def base_service() -> dict[str, Any]:
         "cap_drop": ["ALL"],
         "security_opt": ["no-new-privileges:true"],
         "logging": {
-            "driver": "json-file",
-            "options": {"max-size": "10m", "max-file": "5"},
+            "driver": "local",
+            "options": {"max-size": "10m", "max-file": "3"},
         },
         "healthcheck": {
             "test": ["CMD", "/opt/depositar/healthcheck"],
@@ -873,6 +873,15 @@ class SearchComposePolicyTests(unittest.TestCase):
                         lambda c, name=name: c["services"][name].pop(
                             "logging"
                         ),
+                    ),
+                    *(
+                        (
+                            f"{name} missing {key}",
+                            lambda c, name=name, key=key: c["services"][name][
+                                "logging"
+                            ]["options"].pop(key),
+                        )
+                        for key in ("max-file", "max-size")
                     ),
                     (
                         f"{name} log bytes",

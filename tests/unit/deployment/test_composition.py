@@ -205,14 +205,17 @@ class CompositionTests(unittest.TestCase):
                 config=replace(config, trace_directory=Path("/private/entry"))
             )
 
-    def test_release_and_gateway_render_journald(self):
+    def test_release_and_gateway_render_local_rotation(self):
         plan = self.render()
         services = plan["release"]["services"] | plan["gateway"]["services"]
         for name in ("web", "conversation-api", "web-nginx"):
             with self.subTest(service=name):
                 self.assertEqual(
                     services[name]["logging"],
-                    {"driver": "journald", "options": {"tag": "{{.Name}}"}},
+                    {
+                        "driver": "local",
+                        "options": {"max-size": "10m", "max-file": "3"},
+                    },
                 )
 
     def test_trace_opt_in_changes_only_native_web_mount_and_environment(self):

@@ -27,6 +27,7 @@ from search.operations.config import (
 )
 from search.operations.deployment import session_store, tls
 from search.operations.shared import native_traces
+from search.operations.shared.container_logging import logging_config
 from search.operations.shared.network_pool import INFERENCE_BRIDGE_ROLES
 from search.web import site_notice
 from search.web.origin import NATIVE_PUBLIC_VERSION, validate_origin
@@ -247,7 +248,7 @@ def _runtime(uid, gid, *, cpus, memory, pids, gpu=False):
         "mem_limit": memory,
         "memswap_limit": memory,
         "pids_limit": pids,
-        "logging": {"driver": "journald", "options": {"tag": "{{.Name}}"}},
+        "logging": logging_config(),
         "tmpfs": ["/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777"],
     }
 

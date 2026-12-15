@@ -1336,6 +1336,15 @@ class ClientLeaseTests(unittest.TestCase):
                 self.values["api_container"]["HostConfig"][field] = value
                 self.reject()
 
+    def test_release_api_plan_requires_both_local_rotation_options(self):
+        for key in ("max-size", "max-file"):
+            with self.subTest(key=key):
+                self.values = evidence()
+                self.values["release_compose"]["services"][
+                    client_lease.SERVICE
+                ]["logging"]["options"].pop(key)
+                self.reject()
+
     def test_actual_root_user_tty_or_stdin_is_rejected(self):
         for field, value in (
             ("User", "0:0"),

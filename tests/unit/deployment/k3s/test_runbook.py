@@ -33,6 +33,32 @@ def run_at(now, shell):
 
 
 class RunbookTests(unittest.TestCase):
+    def test_product_docker_verifier_requires_both_rotation_options(self):
+        section = HANDBOOK.read_text().split('id="compose-retention-gate"', 1)[
+            1
+        ]
+        recipe = section.split("```bash\n", 1)[1].split("```", 1)[0]
+        fixture = (
+            "container_ids=(fixture)\n"
+            "log_config=$1\n"
+            "docker() { printf '%s\\n' \"$log_config\"; }\n"
+        )
+        for config, code in (
+            ('{"max-size":"10m","max-file":"3"}', 0),
+            ('{"max-size":"10m"}', 1),
+            ('{"max-file":"3"}', 1),
+        ):
+            with self.subTest(config=config):
+                log = '{"Type":"local","Config":' + config + "}"
+                result = subprocess.run(
+                    ["bash", "-c", fixture + recipe, "fixture", log],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, code, result.stderr)
+
     @classmethod
     def setUpClass(cls):
         cls.phase2 = HANDBOOK.read_text().split('id="k3s-phase-2"', 1)[1]

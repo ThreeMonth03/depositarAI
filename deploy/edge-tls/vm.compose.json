@@ -43,8 +43,8 @@
         "bind": {"create_host_path": false}
       }],
       "logging": {
-        "driver": "journald",
-        "options": {"tag": "{{.Name}}"}
+        "driver": "local",
+        "options": {"max-size": "10m", "max-file": "3"}
       }
     }
   }

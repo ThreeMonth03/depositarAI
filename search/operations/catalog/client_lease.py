@@ -33,6 +33,7 @@ from search.operations import model_mount
 from search.operations.catalog import policy
 from search.operations.deployment import session_store, source_bundle
 from search.operations.shared import private_io
+from search.operations.shared.container_logging import logging_config
 
 
 SERVICE = "conversation-api"
@@ -500,7 +501,7 @@ def _service_plan(lease, compose):
         or not _number(expected["pids_limit"], 96)
         or expected["logging"]
         not in (
-            {"driver": "journald", "options": {"tag": "{{.Name}}"}},
+            logging_config(),
             {
                 "driver": "json-file",
                 "options": {"max-size": "5m", "max-file": "3"},

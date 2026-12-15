@@ -652,6 +652,7 @@ PY
         --env NVIDIA_VISIBLE_DEVICES=void \
         --user "$SEARCH_CATALOG_RUNTIME_UID:$SEARCH_CATALOG_RUNTIME_GID" \
         --hostname hash-helper \
+        --log-driver none \
         --network none \
         --read-only \
         --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \

@@ -242,6 +242,22 @@ class LoadPeerTests(unittest.TestCase):
             self.complete,
         )
 
+    def test_current_renderer_recognises_legacy_release_and_gateway(self):
+        legacy = {
+            "driver": "json-file",
+            "options": {
+                "max-size": "5m",
+                "max-file": "3",
+            },
+        }
+        peer = copy.deepcopy(self.peer)
+        for compose in (peer.compose, peer.gateway_compose):
+            for service in compose["services"].values():
+                service["logging"] = legacy
+        release_peer._require_profile(
+            self.config, peer, self.plans, self.authority, self.complete
+        )
+
     def test_no_peer_without_pointer_or_when_b_is_the_routed_release(self):
         self.assertIsNone(
             self.load({**self.beside, "project": self.peer.project})

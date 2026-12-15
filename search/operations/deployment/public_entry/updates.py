@@ -36,6 +36,7 @@ from search.operations.deployment.public_entry import (
 from search.operations.deployment.public_entry import preflight, redis_disk
 from search.operations.deployment.public_entry.antibot import INGRESS
 from search.operations.shared import persistent_usage, private_io
+from search.operations.shared.container_logging import logging_config
 from search.web.site_notice import MOUNT as NOTICE_MOUNT
 
 EDGE_SERVICES = frozenset({"public-entry", "quota-redis"})
@@ -100,6 +101,7 @@ ERROR_CODES = frozenset(
         "no_previous_version",
         "pending_operation",
         "runtime_changed",
+        "logging_policy_changed",
         "mode_unsealed",
         "redis_disk_capacity",
         "challenge_disk_capacity",
@@ -813,6 +815,27 @@ def _start_services(target, runner, attempt, bootstrap):
     )
 
 
+def _verify_runtime_logging(target, runner):
+    try:
+        rows = diagnostics.service_rows(target, runner)
+    except (ValueError, KeyError, TypeError):
+        raise PublicEntryUpdateError(
+            "public_entry_logging_policy_changed"
+        ) from None
+    configs = target["compose"]["services"]
+    _require(rows.keys() == configs.keys(), "logging_policy_changed")
+    for role, config in configs.items():
+        logging = config["logging"]
+        _require(
+            rows[role].get("logging")
+            == {
+                "Type": logging["driver"],
+                "Config": logging.get("options", {}),
+            },
+            "logging_policy_changed",
+        )
+
+
 def _publish(root, target, old, attempt):
     state = {
         key: target[key]
@@ -847,6 +870,7 @@ def _failure_reason(attempt, error, services):
         "stop_entrance": "public_entry_entrance_stop_failed",
         "verify_website_backend": "public_entry_backend_recheck_failed",
         "readiness": "public_entry_readiness_failed",
+        "verify_logging": "public_entry_logging_policy_changed",
         "verify_snapshot": "public_entry_integrity_recheck_failed",
         "write_active": "public_entry_active_write_failed",
         "remove_pending": "public_entry_pending_remove_failed",
@@ -1014,10 +1038,27 @@ def _deployment_failure(root, target, old, runner, attempt, error, bootstrap):
 
 
 def _deploy(
-    config, root, target, old, runner, inspector, smoke, *, bootstrap=False
+    config,
+    root,
+    target,
+    old,
+    runner,
+    inspector,
+    smoke,
+    *,
+    bootstrap=False,
+    rollback=False,
 ):
     """Replace the entrance during a short maintenance window."""
     _verify(config, root, target, inspector)
+    if not rollback:
+        _require(
+            all(
+                service.get("logging") == logging_config()
+                for service in target["compose"]["services"].values()
+            ),
+            "logging_policy_changed",
+        )
     preflight.verify_bound_backend(target["compose"], runner=runner)
     preflight.verify_ingress_subnet(target["compose"], runner=runner)
     _save_snapshot(root, target)
@@ -1036,6 +1077,8 @@ def _deploy(
     )
     try:
         _start_services(target, runner, attempt, bootstrap)
+        attempt.enter("verify_logging", sorted(target["compose"]["services"]))
+        _verify_runtime_logging(target, runner)
         attempt.enter("readiness", _entry_services(target)[:1])
         _run_smoke(config, target, runner, smoke)
         attempt.enter("verify_snapshot", sorted(target["compose"]["services"]))
@@ -1142,6 +1185,7 @@ def bootstrap_public_entry(
                 current["compose"],
                 runner=runner,
             )
+            _verify_runtime_logging(current, runner)
             _run_smoke(config, current, runner, smoke_probe)
             return _report("public_entry_unchanged", state)
         sealed_ingress = (
@@ -1231,6 +1275,7 @@ def update_public_entry(
         target = _snapshot(root, candidate, files, _material(config, profile))
         if target["generation"] == old["generation"]:
             preflight.verify_bound_backend(old["compose"], runner=runner)
+            _verify_runtime_logging(old, runner)
             _run_smoke(config, old, runner, smoke_probe)
             return _report("public_entry_unchanged", state)
         return _deploy(
@@ -1271,7 +1316,14 @@ def rollback_public_entry(
         _require(previous is not None, "no_previous_version")
         target = _read_snapshot(root, previous)
         result = _deploy(
-            config, root, target, current, runner, image_inspector, smoke_probe
+            config,
+            root,
+            target,
+            current,
+            runner,
+            image_inspector,
+            smoke_probe,
+            rollback=True,
         )
         if result["status"] == "public_entry_updated":
             result["status"] = "public_entry_rolled_back"

@@ -43,7 +43,6 @@ CREDENTIAL_ASSIGNMENT = re.compile(
     r"\s*[=:]\s*[^\s]+",
     re.IGNORECASE,
 )
-SIZE = re.compile(r"^([1-9][0-9]*)([kKmMgG])$")
 MODEL_ASSIGNMENT = re.compile(
     r"(?:^|\s)[^\s=]*[._-]model=([^\s]+)", re.IGNORECASE
 )
@@ -504,27 +503,10 @@ def assert_resources_and_health(service: Mapping[str, Any], name: str) -> None:
 
 def assert_logging(name: str, service: Mapping[str, Any]) -> None:
     logging = as_mapping(service.get("logging"), f"{name}: logging")
-    if logging == {"driver": "journald", "options": {"tag": "{{.Name}}"}}:
-        return
-    require(
-        logging.get("driver") == "json-file",
-        f"{name}: expected journald or the legacy json-file driver",
-    )
+    require(logging.get("driver") == "local", f"{name}: use local logging")
     options = as_mapping(logging.get("options"), f"{name}: logging options")
-    size = SIZE.fullmatch(str(options.get("max-size") or ""))
-    require(size is not None, f"{name}: a bounded log max-size is required")
-    scale = {"k": 1024, "m": 1024**2, "g": 1024**3}[size.group(2).lower()]
-    require(
-        int(size.group(1)) * scale <= 100 * 1024**2,
-        f"{name}: log max-size must not exceed 100 MiB",
-    )
-    try:
-        max_files = int(options.get("max-file", 0))
-    except (TypeError, ValueError) as error:
-        raise ValueError(f"{name}: invalid log max-file") from error
-    require(
-        1 <= max_files <= 10, f"{name}: log max-file must be between 1 and 10"
-    )
+    for key, value in (("max-size", "10m"), ("max-file", "3")):
+        require(options.get(key) == value, f"{name}: required log {key}")
 
 
 def assert_catalog_volume_name(name: Any) -> None:

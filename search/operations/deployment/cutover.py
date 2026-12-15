@@ -32,7 +32,12 @@ from search.operations.deployment.public_entry import preflight as public_entry
 from search.operations.deployment.public_entry import modes
 from search.operations.deployment.release import controller, peer
 from search.operations.deployment.release import runtime as release_runtime
-from search.operations.shared import network_pool, private_io
+from search.operations.shared import (
+    container_logging,
+    network_pool,
+    private_io,
+)
+from search.serialization import strict_json
 from search.operations.state import (
     ActivationOutcomeError,
     MAX_OPERATIONS,
@@ -100,6 +105,10 @@ class CutoverError(ValueError):
     """A closed cutover refusal."""
 
 
+class VmListenerError(ValueError):
+    """A fixed diagnostic for a missing or incompatible VM listener."""
+
+
 class RecoveryReceiptError(ValueError):
     """A failed operation with no route change and an unwritten receipt."""
 
@@ -138,21 +147,96 @@ def _verify_vm_maintenance(public_origin, ca_file):
                 raise ValueError("vm_maintenance_not_active")
 
 
-def vm_downtime(directory, public_origin, command, *, restore_at, ca_file):
-    """Keep VM maintenance active through stop and verified startup."""
-    # The VM keeps this generation mounted while the product host is offline.
-    # An interrupted or failed command leaves its maintenance response active.
-    estimate = _restore_time(restore_at)
+def _inspect_vm_listener():
+    docker = runtime_docker.Docker("/proc/self/fd", None)
+    running = docker.call(
+        [
+            "ps",
+            "--quiet",
+            "--no-trunc",
+            "--filter",
+            "label=com.docker.compose.project=depositar-office-edge",
+            "--filter",
+            "label=com.docker.compose.service=edge",
+        ]
+    )
+    (identifier,) = runtime_docker._container_ids(running)
+    inspection = docker.call(
+        [
+            "container",
+            "inspect",
+            "--format",
+            "[{{json .HostConfig.LogConfig}},{{json .Mounts}}]",
+            identifier,
+        ]
+    )
+    logging, mounts = strict_json(inspection)
+    return identifier, logging, mounts
+
+
+def _verify_vm_logging(directory, *, rollback_to_legacy=False):
+    try:
+        identifier, logging, mounts = _inspect_vm_listener()
+        source = str(directory.resolve())
+        mounted = any(
+            mount["Type"] == "bind"
+            and mount["Destination"] == edge_tls_config.DIRECTORY
+            and mount["Source"] == source
+            and mount["RW"] is False
+            for mount in mounts
+        )
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        raise VmListenerError("vm_listener_unverified") from error
+    if not mounted:
+        raise VmListenerError("vm_listener_unverified")
+    expected = (
+        {"Type": "journald", "Config": {"tag": "{{.Name}}"}}
+        if rollback_to_legacy
+        else container_logging.inspect_config()
+    )
+    if logging != expected:
+        raise VmListenerError("vm_listener_logging_policy_invalid")
+    return identifier
+
+
+@contextmanager
+def _locked_vm_directory(directory):
     fd = private_io.open_directory(directory)
-    name = edge_tls_config.VM_MAINTENANCE_FILE
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def vm_switch_gateway(directory, command):
+    """Run a host gateway switch with the same verified VM listener."""
+    with _locked_vm_directory(directory):
+        listener = _verify_vm_logging(directory)
+        subprocess.run(command, check=True)
+        if _verify_vm_logging(directory) != listener:
+            raise VmListenerError("vm_listener_changed")
+
+
+def vm_downtime(
+    directory,
+    public_origin,
+    command,
+    *,
+    restore_at,
+    ca_file,
+    rollback_to_legacy=False,
+):
+    """Keep VM maintenance active through stop and verified startup."""
+    # An interrupted or failed command leaves its maintenance response active.
+    estimate = _restore_time(restore_at)
+    name = edge_tls_config.VM_MAINTENANCE_FILE
+    with _locked_vm_directory(directory) as fd:
         private_io.write_file(fd, name, estimate, replace=True, max_bytes=32)
         _verify_vm_maintenance(public_origin, ca_file)
         subprocess.run(command, check=True)
+        _verify_vm_logging(directory, rollback_to_legacy=rollback_to_legacy)
         os.unlink(name, dir_fd=fd)
-    finally:
-        os.close(fd)
 
 
 class _Checks:
@@ -493,7 +577,9 @@ def _session_plan(config, docker, release, retiring):
         if session_store.enabled(item["compose.json"])
     ]
     webs = image_build._json(docker.call(["inspect", *ids])) if ids else []
-    session_store.verify(release, rows, network, webs)
+    session_store.verify(
+        release, rows, network, webs, allow_legacy_logging=True
+    )
     return None
 
 

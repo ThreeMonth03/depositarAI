@@ -353,6 +353,8 @@ class InferenceRuntimeTests(unittest.TestCase):
             ("MemorySwap", -1),
             ("NanoCpus", 1),
             ("PidsLimit", 0),
+            ("LogConfig", {"Type": "local", "Config": {"max-file": "3"}}),
+            ("LogConfig", {"Type": "local", "Config": {"max-size": "10m"}}),
             ("Annotations", {"x": "y"}),
         ):
             with self.subTest(key=key):

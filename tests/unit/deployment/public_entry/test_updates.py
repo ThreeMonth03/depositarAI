@@ -194,11 +194,44 @@ class PublicEntryUpdatesTests(unittest.TestCase):
         self.release_path.write_text(json.dumps(self.release))
         self.release_path.chmod(0o600)
         self.runner = ComposeRunner()
+        self.missing_log_option = None
+        self.enterContext(
+            patch.object(
+                diagnostics, "service_rows", side_effect=self.service_rows
+            )
+        )
         self.smoke = lambda _config: None
         patcher = patch.object(updates.preflight, "verify_bound_backend")
         self.backend = patcher.start()
         self.addCleanup(patcher.stop)
         self.base = self.state / "public-entry"
+
+    def service_rows(self, target, runner):
+        rows = {}
+        for role, config in target["compose"]["services"].items():
+            logging = config["logging"]
+            options = logging.get("options", {}).copy()
+            if role == "quota-redis" and self.missing_log_option:
+                options.pop(self.missing_log_option)
+            rows[role] = {
+                "logging": {"Type": logging["driver"], "Config": options}
+            }
+        return rows
+
+    def test_retained_redis_requires_both_log_options(self):
+        self.invoke(updates.bootstrap_public_entry)
+        for action, images in (
+            (updates.bootstrap_public_entry, (OLD, FRONT)),
+            (updates.update_public_entry, (NEW, NEW_FRONT)),
+        ):
+            with self.subTest(action=action):
+                self.missing_log_option = "max-file"
+                result = self.invoke(action, *images)
+                self.assertEqual(result["failed_stage"], "verify_logging")
+                self.assertFalse(self.runner.entrance)
+                self.missing_log_option = None
+                if action is updates.bootstrap_public_entry:
+                    self.invoke(updates.bootstrap_public_entry)
 
     def inspector(self, image):
         return {
@@ -1907,6 +1940,7 @@ class DeploymentFailureTests(unittest.TestCase):
                 "name": "entry-test",
                 "services": {
                     role: {
+                        "logging": updates.logging_config(),
                         "ports": [
                             {
                                 "target": 8080,
@@ -1945,6 +1979,10 @@ class DeploymentFailureTests(unittest.TestCase):
                     }
                 ],
                 "ports": {"8080/tcp": None} if role == "public-edge" else None,
+                "logging": {
+                    "Type": "local",
+                    "Config": updates.logging_config()["options"],
+                },
             }
             for role, identifier in ids.items()
         ]
@@ -2311,6 +2349,7 @@ class DeploymentFailureTests(unittest.TestCase):
 
 class StandaloneGuestArchiveTests(unittest.TestCase):
     setUp = PublicEntryUpdatesTests.setUp
+    service_rows = PublicEntryUpdatesTests.service_rows
     invoke = PublicEntryUpdatesTests.invoke
     inspector = PublicEntryUpdatesTests.inspector
 

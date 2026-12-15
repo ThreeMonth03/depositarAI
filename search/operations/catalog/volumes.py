@@ -75,6 +75,8 @@ def _run(context, identity, image, *, initialize=False):
         LABEL_PREFIX + "volume-project=" + identity["project"],
         "--pull",
         "never",
+        "--log-driver",
+        "none",
         "--network",
         "none",
         "--runtime",

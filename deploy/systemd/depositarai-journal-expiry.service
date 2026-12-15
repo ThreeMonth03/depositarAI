@@ -1,6 +1,0 @@
-[Unit]
-Description=Expire archived journals including retired product containers
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/journalctl --rotate --vacuum-time=6d

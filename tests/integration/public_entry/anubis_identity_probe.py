@@ -950,6 +950,10 @@ if __name__ == "__main__":
     elif sys.argv[1] == "office-audit":
         OFFICE_TLS = True
         _office_audit()
+    elif sys.argv[1] == "office-audit-invalid-proof":
+        OFFICE_TLS = True
+        query, cookie = _issue_challenge("client-a")
+        _audit_proof_request(_invalid_proof(query), cookie, 403)
     elif sys.argv[1] == "office-audit-proofs":
         OFFICE_TLS = True
         _audit_proofs()

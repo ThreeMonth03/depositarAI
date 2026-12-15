@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 
 from search.operations.deployment import edge_tls_config, tls
 from search.operations.deployment.source_bundle import NGINX_BASE
+from search.operations.shared.container_logging import logging_config
 from . import modes
 from .identity import CHALLENGE_HOURS
 
@@ -183,7 +184,7 @@ def render_antibot(config, *, uid=None, gid=None):
         "security_opt": ["no-new-privileges:true"],
         "restart": "unless-stopped",
         "environment": {"NVIDIA_VISIBLE_DEVICES": "void"},
-        "logging": {"driver": "journald", "options": {"tag": "{{.Name}}"}},
+        "logging": logging_config(),
         "networks": [NETWORK],
     }
     result = {
@@ -253,9 +254,6 @@ def render_antibot(config, *, uid=None, gid=None):
             },
             "antibot": {
                 **runtime,
-                # Anubis attaches request attributes to even error-level
-                # logs. The edge records its outcomes with a fixed schema.
-                "logging": {"driver": "none"},
                 "image": ANUBIS_IMAGE,
                 "cpus": 0.5,
                 "mem_limit": "128m",
@@ -278,7 +276,8 @@ def render_antibot(config, *, uid=None, gid=None):
                     "COOKIE_DYNAMIC_DOMAIN": "false",
                     "JWT_RESTRICTION_HEADER": "X-Real-IP",
                     "REDIRECT_DOMAINS": origin.netloc,
-                    "SLOG_LEVEL": "ERROR",
+                    # Error-level records can carry raw request attributes.
+                    "SLOG_LEVEL": "ERROR+1",
                     "METRICS_BIND": ":9090",
                     "GOMAXPROCS": "1",
                 },
