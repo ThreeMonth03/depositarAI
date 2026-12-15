@@ -8,7 +8,7 @@
     "build": "node node_modules/typescript-native/bin/tsc --noEmit && vite build",
     "format:check": "prettier --check src tests *.js *.ts *.json index.html",
     "test": "playwright test",
-    "lint": "eslint --max-warnings 0 src tests acceptance \"*.js\" \"*.ts\""
+    "lint": "eslint --max-warnings 0 src tests acceptance \"*.js\" \"*.ts\" && knip --include exports,types"
   },
   "dependencies": {
     "leaflet": "1.9.4",
@@ -27,6 +27,7 @@
     "eslint": "10.16.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.15.0",
+    "knip": "6.56.0",
     "prettier": "3.9.8",
     "typescript": "6.0.3",
     "typescript-eslint": "8.75.0",

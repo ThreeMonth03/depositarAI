@@ -81,10 +81,8 @@ def _profile(row, *, image, identity, container_id, exited):
     ]
     labels = {
         **(baseline.get("Labels") or {}),
-        **{
-            LABEL + "run": identity["run_id"],
-            LABEL + "revision": identity["revision"],
-        },
+        LABEL + "run": identity["run_id"],
+        LABEL + "revision": identity["revision"],
     }
     environment = source_bundle.parse_image_environment(baseline.get("Env"))
     environment.update(NVIDIA_VISIBLE_DEVICES="void", CUDA_VISIBLE_DEVICES="")

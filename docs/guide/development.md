@@ -102,7 +102,6 @@ Builder 來源及 package 邊界也納入 manifest 與資料配方；改動這�
 才能略過網站的專項步驟（各 website job 與彙總 job 仍會執行並回報）。僅文件、
 `README.md`，或下列核心測試檔，在整個 PR 沒有其他變動時可略過。
 
-- `tests/test_complexity.py`
 - `tests/unit/deployment/test_python_lint_gate.py`
 - `tests/unit/deployment/test_product_module_boundaries.py`
 

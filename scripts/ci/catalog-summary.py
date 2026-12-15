@@ -1,10 +1,12 @@
 """Report PR changes to catalog recipe inputs in the GitHub job summary."""
 
 import ast
+import json
 import os
 import re
 import subprocess
-
+import sys
+from pathlib import Path
 
 RECIPE = "search/operations/catalog/backend.py"
 GROUPS = {"STAGED_FILES", "BUILD_FILES", "DATA_FILES"}
@@ -48,6 +50,9 @@ def changed_recipe_paths(base, head):
 
 
 def main():
+    if sys.argv[1:] == ["--paths"]:
+        print(json.dumps(sorted(recipe_paths(Path(RECIPE).read_bytes()))))
+        return
     paths = changed_recipe_paths(
         os.environ.get("CI_BASE_SHA", ""),
         os.environ.get("CI_HEAD_SHA", ""),

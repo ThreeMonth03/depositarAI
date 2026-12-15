@@ -65,7 +65,7 @@ export class ResultExportError extends Error {}
 type Fields =
   | true
   | keyof typeof publicFields
-  | readonly Fields[]
+  | Fields[]
   | { readonly [field: string]: Fields };
 
 function publicValue(value: unknown, fields: Fields): unknown {
@@ -84,7 +84,7 @@ function publicValue(value: unknown, fields: Fields): unknown {
   return Object.fromEntries(
     Object.entries(fields)
       .filter(([key]) => Object.hasOwn(source, key))
-      .map(([key, rule]) => [key, publicValue(source[key], rule as Fields)]),
+      .map(([key, rule]) => [key, publicValue(source[key], rule)]),
   );
 }
 
@@ -390,7 +390,7 @@ export function serializeResultExport(
       [
         "metadata",
         JSON.stringify(metadata),
-        ...Array(CSV_FIELDS.length - 2).fill(""),
+        ...Array.from({ length: CSV_FIELDS.length - 2 }, () => ""),
       ],
       ...items.map((item) => [
         "dataset",
