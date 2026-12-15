@@ -189,7 +189,7 @@ ASSETS = (
         "web/public/",
         "robots.txt 404.html social-preview.png .well-known/security.txt",
     )
-    | _paths("web/src/privacy/", "page.tsx policy.ts")
+    | _paths("web/src/privacy/", "page.tsx policy.ts observability.json")
     | {PUBLIC_FIELDS}
     | _paths(
         "web/src/assets/",
@@ -276,8 +276,8 @@ RECIPES = {
         "dockerfile": "deploy/docker/web-nginx/Dockerfile",
         "dockerfile_sha256": "2e1cc191f965cd4d528c8e478359d022"
         "a936dd255adeb1c2c2ba58a40e3b0112",
-        "dockerignore_sha256": "01721531f68d37bd0acce1488e8189a2"
-        "71a795cecd476fa8d9e6aeac70d31e92",
+        "dockerignore_sha256": "9d6d249de196d5e4a2c29a5c494024a8"
+        "a96ba4280854af3dcfa916822f5c86b9",
         "bases": (NODE_BASE, NGINX_BASE),
         "inputs": ASSETS
         | _paths(

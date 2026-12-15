@@ -2,7 +2,6 @@ collectLogs: false
 storageClassName: observability-quota
 
 metrics:
-  retentionDays: 7
   quotaGiB: 4
 
 grafana:

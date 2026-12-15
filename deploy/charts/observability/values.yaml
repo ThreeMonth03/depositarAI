@@ -3,7 +3,7 @@ storageClassName: observability-quota
 productPodSelector: app.kubernetes.io/name=depositarai-shadow
 
 metrics:
-  retentionDays: 0
+  retentionDays: 395
   quotaGiB: 16
 qa:
   retentionDays: 365
