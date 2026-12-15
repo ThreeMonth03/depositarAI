@@ -293,7 +293,7 @@ def _check_time(plan, request, inputs, confirmed, response, time_omission):
         retained is not plan
         and plan.time
         and request.state.time
-        and text.raw_time_wording
+        and extract.read_value(text.raw_time_wording)
     ):
         notices.append(MESSAGES["time_edit_unapplied"])
     plan = _relative_plan(

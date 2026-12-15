@@ -232,6 +232,17 @@ class ReadTests(unittest.TestCase):
                     self.assertIs(result, getattr(evidence, field))
                 read.assert_called_once()
 
+    def test_unreadable_evidence_rejects_direct_consumption(self):
+        error = ValueError("synthetic parse error")
+        result = extract.Unreadable(error)
+        for consume in (bool, iter):
+            with self.subTest(consume=consume):
+                with self.assertRaisesRegex(TypeError, "read_value"):
+                    consume(result)
+        with self.assertRaises(ValueError) as caught:
+            extract.read_value(result)
+        self.assertIs(error, caught.exception)
+
     def test_read_records_empty_and_unreadable_fields(self):
         empty = TurnRequest(query="fixture").model_copy(update={"query": ""})
         text = extract.read(empty).text
@@ -354,6 +365,55 @@ class ReadOrderingTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(
                         ["scope"], [op for op, _, _ in self.backend.calls]
                     )
+
+    async def test_unreadable_raw_time_fails_during_planning(self):
+        self.backend.plan = {
+            **PLAN,
+            "action": "refine",
+            "topic": None,
+            "time_op": "set",
+            "time": {"start": "2021-04", "end": "2021-04"},
+        }
+        state = SearchState(
+            topic="salt marsh surveys",
+            time={"start": "2021", "end": "2021"},
+        )
+        read_wording = extract.time_wording
+        for query in (
+            "Salt marsh surveys 《Spring 2021 tidal flat maps》",
+            "鹽沼測量《2021 年春季潮灘圖》",
+        ):
+            with self.subTest(query=query):
+
+                def reject_raw_wording(wording, raw=query):
+                    if wording == raw:
+                        raise ValueError("synthetic raw time wording failure")
+                    return read_wording(wording)
+
+                self.backend.calls.clear()
+                request = TurnRequest(query=query, state=state)
+                with (
+                    patch.object(
+                        extract, "time_wording", side_effect=reject_raw_wording
+                    ),
+                    self.assertLogs(LOGGER, "WARNING") as captured,
+                ):
+                    result = await self.engine.turn(request, "raw-time")
+                self.assertEqual("unavailable", result.status)
+                self.assertEqual(UNAVAILABLE, result.message)
+                self.assertEqual(state, result.state)
+                self.assertEqual(
+                    ["scope", "conversation_plan"],
+                    [op for op, _, _ in self.backend.calls],
+                )
+                self.assertEqual(
+                    [
+                        f"WARNING:{LOGGER.name}:conversation_failed "
+                        "request_id=raw-time "
+                        "stage=conversation_plan kind=ValueError"
+                    ],
+                    captured.output,
+                )
 
     async def test_excluded_reversed_ranges_keep_search_and_notice(self):
         self.backend.plan = {**PLAN, "action": "refine", "topic": None}

@@ -577,7 +577,7 @@ def _file_browse_candidate(request, topic, text):
         or _read_value(text.raw_time_wording)
         or _read_value(text.raw_relative)
         or not format_parse_within_budget(request.query)
-        or _read_value(text.files).residual is None
+        or _read_value(_read_value(text.files).residual) is None
     ):
         return None
     # A separate subject clause remains a search even if absent from the
@@ -4017,7 +4017,7 @@ class ConversationEngine:
             text
             and text.query == request.query
             and text.pending == request.pending
-            and text.cue_query == request.query
+            and _read_value(text.cue_query) == request.query
         ):
             text = extract.read_text(request)
         if match := _file_browse_candidate(request, state.topic, text):

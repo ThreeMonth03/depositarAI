@@ -320,6 +320,12 @@ class Unreadable:
 
     error: ValueError | OverflowError | UnsafeQuery
 
+    def __bool__(self) -> bool:
+        raise TypeError("read unreadable evidence with read_value()")
+
+    def __iter__(self):
+        raise TypeError("read unreadable evidence with read_value()")
+
 
 _ReadOwner = TypeVar("_ReadOwner")
 _ReadValue = TypeVar("_ReadValue")
