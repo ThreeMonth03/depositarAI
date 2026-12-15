@@ -1410,15 +1410,24 @@ class ConversationHTTPTests(unittest.TestCase):
                 self.backend.calls.clear()
                 self.backend.plan = {**PLAN, **extras}
                 response = self.send(query="找氣候資料", state=state)
-                self.assertEqual(503, response.status_code)
+                self.assertEqual(200, response.status_code)
                 value = response.json()
-                self.assertEqual("unavailable", value["status"])
+                self.assertEqual(
+                    ("degraded", "plan_unavailable"),
+                    (value["status"], value["reason"]),
+                )
                 self.assertIsNone(value["plan"])
                 self.assertEqual(state, value["state"])
                 self.assertEqual(
-                    ["scope", "conversation_plan"],
+                    [
+                        "scope",
+                        "conversation_plan",
+                        "conversation_plan",
+                        "retrieve",
+                    ],
                     [op for op, _, _ in self.backend.calls],
                 )
+                self.assertEqual({}, self.backend.calls[-1][1]["conditions"])
 
     def assert_compiled_unicode_search(self, topic, expected, localized):
         self.backend.calls.clear()
@@ -1455,10 +1464,11 @@ class ConversationHTTPTests(unittest.TestCase):
             "topic_zh": localized,
         }
         response = self.send(query="Find river datasets", state=state)
-        self.assertEqual(503, response.status_code)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual("degraded", response.json()["status"])
         self.assertEqual(state, response.json()["state"])
         self.assertEqual(
-            ["scope", "conversation_plan"],
+            ["scope", "conversation_plan", "conversation_plan", "retrieve"],
             [op for op, _, _ in self.backend.calls],
         )
 
@@ -7320,7 +7330,6 @@ class ConversationHTTPTests(unittest.TestCase):
     def test_failures_do_not_commit_plan(self):
         for stage, planned in (
             ("scope", False),
-            ("conversation_plan", False),
             ("retrieve", True),
             ("condition_states", True),
         ):

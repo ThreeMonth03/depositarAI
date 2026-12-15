@@ -91,7 +91,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
             settings(), self.backend, slots=FairQueue(**line)
         )
 
-    def request(self, query="只要 PDF", pending="最近的水質"):
+    def request(self, query="請找水質資料", pending=None):
         return TurnRequest(
             query=query,
             state=SearchState.model_validate(STATE),
@@ -99,9 +99,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
             context=CLOCK,
         )
 
-    def assert_plain(
-        self, result, request, searched="只要 PDF", *, omitted=""
-    ):
+    def assert_plain(self, result, request, searched=None, *, omitted=""):
         self.assertEqual(result.status, "degraded")
         message = MESSAGES["degraded"]
         conditions = omitted or ("PDF" if request.query == "只要 PDF" else "")
@@ -122,7 +120,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         operations = [operation for operation, _, _ in self.backend.calls]
         self.assertEqual(operations, ["retrieve"])
         payload = self.backend.calls[0][1]
-        self.assertEqual(payload["query"], searched)
+        self.assertEqual(payload["query"], searched or request.query)
         self.assertEqual(payload["conditions"], {})
 
     def assert_omission_search(self, request, result, *labels):
@@ -204,7 +202,6 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
             ("是", "最近的水質"),
             ("不限時間的河川", "最近的水質"),
             ("是", None),
-            ("不限時間", None),
         ):
             with self.subTest(query=query, pending=pending):
                 request, result = await self.plain(query, pending)
@@ -287,7 +284,6 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
     async def test_compound_period_addition_can_search_plainly(self):
         addition = "再加上 2022 年，格式改成 PDF"
         for query, pending in (
-            (addition, None),
             ("是", addition),
             ("好", addition),
         ):
@@ -506,7 +502,7 @@ class DegradedHTTPTests(unittest.IsolatedAsyncioTestCase):
     async def turn(self):
         return await self.client.post(
             "/v1/turn",
-            json={"query": "只要 PDF", "state": STATE, "context": CLOCK},
+            json={"query": "請找水質資料", "state": STATE, "context": CLOCK},
             headers={"X-Depositar-Client": "b" * 64},
         )
 

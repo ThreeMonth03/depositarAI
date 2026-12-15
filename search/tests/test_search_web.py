@@ -1139,7 +1139,7 @@ class WebHTTPTests(unittest.TestCase):
         engine = ConversationEngine(settings, ConversationFixture())
         with (
             patch.object(FairQueue, "claim", side_effect=Busy("full")),
-            patch.object(engine, "plain") as plain,
+            patch.object(engine.search, "plain_search") as plain,
         ):
             with self.assertRaises(Busy):
                 asyncio.run(
@@ -1597,14 +1597,17 @@ class WebHTTPTests(unittest.TestCase):
             "publisher": "clear",
             "language": include("英文"),
         }
-        invalid = self.turn(query=query, version=2)
-        self.assertEqual(503, invalid.status_code, invalid.text)
+        invalid = self.reference_turn(query, 2, status="degraded")
+        self.assertEqual(applied, invalid.state)
         self.assertEqual(applied, self.store.get(self.token).state)
-        self.assertNotIn("retrieve", [op for op, _, _ in backend.calls])
+        (retrieval,) = [
+            payload for op, payload, _ in backend.calls if op == "retrieve"
+        ]
+        self.assertEqual({}, retrieval["conditions"])
 
         backend.plan = refine
         backend.calls.clear()
-        reply = self.reference_turn(query, 2)
+        reply = self.reference_turn(query, 3)
         self.assertEqual(applied, reply.state)
         self.assertEqual(applied, self.store.get(self.token).state)
         (retrieval,) = [
