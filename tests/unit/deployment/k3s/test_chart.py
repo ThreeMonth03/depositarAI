@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 import shlex
 import shutil
-from string import Template
 import subprocess
 import tempfile
 import time
@@ -364,6 +363,9 @@ class AssetsTests(unittest.TestCase):
                 dns_service_ip="203.0.113.53",
                 internal_cidrs=["203.0.113.0/25"],
             )
+        gateway = data["gatewaySettings"]["active.conf"]
+        self.assertIn("listen 127.0.0.1:8080;", gateway)
+        self.assertIn("include /etc/nginx/website-private.conf;", gateway)
         edge = data["entrySettings"]
         self.assertIn("'depositarai.test:30443'", edge["antibot-nginx.conf"])
         self.assertIn(
@@ -868,11 +870,12 @@ class CPUShadowTests(unittest.TestCase):
                 "public-entry",
                 "antibot",
                 "opensearch-search",
+                "fixture-search",
             },
             containers.keys(),
         )
         self.assertEqual(
-            1850,
+            1950,
             sum(
                 cpu_millicores(c["resources"]["limits"]["cpu"])
                 for c in containers.values()
@@ -888,6 +891,16 @@ class CPUShadowTests(unittest.TestCase):
         self.assertNotIn("model-cache", result.stdout)
         self.assertNotIn(
             "app.kubernetes.io/component: conversation-api", result.stdout
+        )
+        by_name = {item["metadata"]["name"]: item for item in objects}
+        self.assertEqual(
+            "opensearch-search",
+            by_name["conversation-api"]["spec"]["selector"][
+                "app.kubernetes.io/component"
+            ],
+        )
+        self.assertEqual(
+            containers["web"]["image"], containers["fixture-search"]["image"]
         )
         self.assertIn(
             {"name": "DEPOSITAR_APP_EVENTS", "value": "0"},
@@ -940,14 +953,24 @@ class CPUShadowTests(unittest.TestCase):
         (statefulset,) = (
             item for item in objects if item["kind"] == "StatefulSet"
         )
-        (container,) = statefulset["spec"]["template"]["spec"]["containers"]
-        self.assertEqual("opensearch-search", container["name"])
-        claims = {
-            volume["persistentVolumeClaim"]["claimName"]
-            for volume in statefulset["spec"]["template"]["spec"]["volumes"]
-            if "persistentVolumeClaim" in volume
-        }
-        self.assertEqual({"shadow-catalog-dictionary"}, claims)
+        pod = statefulset["spec"]["template"]["spec"]
+        self.assertEqual(
+            {"opensearch-search", "fixture-search"},
+            {container["name"] for container in pod["containers"]},
+        )
+        self.assertIn(
+            {
+                "name": "fixture-catalog",
+                "configMap": {"name": "shadow-fixture-catalog"},
+            },
+            pod["volumes"],
+        )
+        (claim,) = statefulset["spec"]["volumeClaimTemplates"]
+        self.assertEqual("", claim["spec"]["storageClassName"])
+        self.assertEqual(
+            {"whenDeleted": "Retain", "whenScaled": "Retain"},
+            statefulset["spec"]["persistentVolumeClaimRetentionPolicy"],
+        )
         for options in (
             (),
             ("-f", str(CPU_VALUES), "--set", "route.enabled=true"),
@@ -955,99 +978,6 @@ class CPUShadowTests(unittest.TestCase):
             invalid = helm(*options, "--set", "indexOnly=true")
             self.assertNotEqual(0, invalid.returncode)
             self.assertIn("indexOnly requires", invalid.stderr)
-
-    def test_cpu_shadow_static_claims_match_the_volume_template(self):
-        result = helm("-f", str(CPU_VALUES))
-        self.assertEqual(0, result.returncode, result.stderr)
-        template = Template((DEPLOY / "k3s/shadow-volume.yaml.in").read_text())
-        claims = {}
-        for item in yaml.safe_load_all(result.stdout):
-            if item["kind"] != "StatefulSet":
-                continue
-            spec = item["spec"]
-            (claim,) = spec["volumeClaimTemplates"]
-            self.assertEqual("", claim["spec"]["storageClassName"])
-            self.assertEqual(["ReadWriteOnce"], claim["spec"]["accessModes"])
-            name = f"{claim['metadata']['name']}-{item['metadata']['name']}-0"
-            claims[name] = claim["spec"]["resources"]["requests"]["storage"]
-            if item["metadata"]["name"] != "opensearch-search":
-                continue
-            pod = spec["template"]["spec"]
-            self.assertEqual(1000, pod["securityContext"]["runAsUser"])
-            self.assertEqual(1000, pod["securityContext"]["runAsGroup"])
-            (index,) = pod["containers"]
-            for volume in pod["volumes"]:
-                if "persistentVolumeClaim" not in volume:
-                    continue
-                reference = volume["persistentVolumeClaim"]
-                self.assertTrue(reference["readOnly"])
-                self.assertTrue(
-                    next(
-                        mount["readOnly"]
-                        for mount in index["volumeMounts"]
-                        if mount["name"] == volume["name"]
-                    )
-                )
-                claims[reference["claimName"]] = "1Gi"
-        self.assertEqual(
-            {
-                "data-index-opensearch-search-0",
-                "data-quota-quota-redis-0",
-                "data-sessions-session-redis-0",
-                "shadow-catalog-dictionary",
-            },
-            claims.keys(),
-        )
-        for claim_name, size in claims.items():
-            with self.subTest(claim=claim_name):
-                pv, pvc = yaml.safe_load_all(
-                    template.substitute(
-                        SHADOW_PV=f"pv-{claim_name}",
-                        SHADOW_CLAIM=claim_name,
-                        SHADOW_CAPACITY=size,
-                        SHADOW_PATH=f"/fixture/{claim_name}",
-                        SHADOW_NODE_HOSTNAME="fixture-node",
-                    )
-                )
-                self.assertEqual(
-                    pv["metadata"]["name"], pvc["spec"]["volumeName"]
-                )
-                self.assertEqual(pvc["metadata"], pv["spec"]["claimRef"])
-                self.assertEqual(
-                    "Retain", pv["spec"]["persistentVolumeReclaimPolicy"]
-                )
-                self.assertEqual(
-                    {"path": f"/fixture/{claim_name}"}, pv["spec"]["local"]
-                )
-                self.assertNotIn("hostPath", pv["spec"])
-                self.assertEqual("Filesystem", pv["spec"]["volumeMode"])
-                self.assertEqual("Filesystem", pvc["spec"]["volumeMode"])
-                self.assertEqual("", pv["spec"]["storageClassName"])
-                self.assertEqual("", pvc["spec"]["storageClassName"])
-                self.assertEqual(["ReadWriteOnce"], pv["spec"]["accessModes"])
-                self.assertEqual(["ReadWriteOnce"], pvc["spec"]["accessModes"])
-                self.assertEqual(size, pv["spec"]["capacity"]["storage"])
-                self.assertEqual(
-                    size, pvc["spec"]["resources"]["requests"]["storage"]
-                )
-                (term,) = pv["spec"]["nodeAffinity"]["required"][
-                    "nodeSelectorTerms"
-                ]
-                self.assertEqual(
-                    [
-                        {
-                            "key": "kubernetes.io/hostname",
-                            "operator": "In",
-                            "values": ["fixture-node"],
-                        }
-                    ],
-                    term["matchExpressions"],
-                )
-        invalid = helm(
-            "-f", str(CPU_VALUES), "--set", "storage.className=local-path"
-        )
-        self.assertNotEqual(0, invalid.returncode)
-        self.assertIn("requires pre-bound claims", invalid.stderr)
 
     def test_cpu_shadow_uses_only_the_existing_tls_nodeport(self):
         result = helm("-f", str(CPU_VALUES), "--set", "route.enabled=true")

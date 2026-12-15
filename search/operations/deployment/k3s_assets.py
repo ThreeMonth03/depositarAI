@@ -90,6 +90,9 @@ def _gateway_settings(config):
         "",
     )
     active = _replace(active, "server web:8000 resolve;", "server web:8000;")
+    if config.public_origin == CPU_ORIGIN:
+        # Use the existing private UI listener for the loopback port-forward.
+        return {"active.conf": active}
     active = _replace(
         active,
         "    server {\n        listen 8081 ssl;",

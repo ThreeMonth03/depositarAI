@@ -68,7 +68,7 @@ timeoutSeconds: 5
 {{- $root := .root -}}
 {{- $name := .name -}}
 {{- $c := .contract -}}
-{{- $image := default (get $root.Values.images $name) $c.image -}}
+{{- $image := default (get $root.Values.images (ternary "web" $name (eq $name "fixture-search"))) $c.image -}}
 {{- if not (regexMatch "^[^[:space:]@]+@sha256:[a-f0-9]{64}$" (toString $image)) -}}
 {{- fail (printf "an immutable image reference is required for %s" $name) -}}
 {{- end }}

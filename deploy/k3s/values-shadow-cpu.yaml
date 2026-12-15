@@ -4,8 +4,10 @@ identity:
   uid: 1000
   gid: 1000
 inputs:
-  catalogDictionary: shadow-catalog-dictionary
+  fixtureCatalog: shadow-fixture-catalog
+  fixtureCredentials: shadow-fixture-credentials
 storage:
   className: ""
+  index: 2Gi
 route:
   enabled: false
