@@ -6,7 +6,7 @@ from search.catalog.query import normalize_query
 import asyncio
 from collections import Counter, OrderedDict
 from concurrent.futures import Future
-from contextlib import nullcontext
+from contextlib import asynccontextmanager, nullcontext
 import contextvars
 from datetime import date
 import hashlib
@@ -1051,11 +1051,17 @@ class RetrievalEngine:
 
         :raises Busy: when no plain slot is free; nothing ran.
         """
+        async with self.plain_mode():
+            return await self.search(request, request_id)
+
+    @asynccontextmanager
+    async def plain_mode(self):
+        """Share public CPU admission with catalog-only fallback searches."""
         token = _PLAIN.set(True)
         try:
             slots = PUBLIC_PLAIN_SLOTS.get()
             async with slots.claim() if slots is not None else nullcontext():
-                return await self.search(request, request_id)
+                yield
         finally:
             _PLAIN.reset(token)
 
