@@ -130,7 +130,10 @@ API = (
         "extract.py notices.py overview.py periods.py places.py time.py "
         "translation.py worker.py",
     )
-    | _paths("search/api/conversation/check/", "__init__.py action.py time.py")
+    | _paths(
+        "search/api/conversation/check/",
+        "__init__.py action.py files.py time.py",
+    )
     | _paths(
         "search/api/retrieval/",
         "__init__.py engine.py index.py metadata.py pipeline.py query.py "
