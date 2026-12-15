@@ -3136,7 +3136,7 @@ def _lunar_fallback(calendar, notices, query):
 def _before_planning(request, calendar, waived, response, text):
     if not waived and (edit := _read_value(text.mixed_file_edit)) is not None:
         if isinstance(edit, extract.UnreadableClause):
-            return response("unavailable", UNAVAILABLE)
+            raise ValueError("unreadable mixed file clause")
         return _mixed_coverage_edit(request, calendar, edit)
     if (not request.state.topic or request.state.browse) and _read_value(
         text.filter_only

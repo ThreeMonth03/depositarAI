@@ -17,7 +17,11 @@ from search.api.conversation.contract import (
     TurnRequest,
 )
 
-from search.api.conversation.engine import ConversationEngine
+from search.api.conversation.engine import (
+    LOGGER,
+    UNAVAILABLE,
+    ConversationEngine,
+)
 from search.api.shared.config import Settings
 from search.tests.fixtures import PLAN, ConversationFixture
 
@@ -305,25 +309,47 @@ class ReadOrderingTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn("conversation_plan", operations)
 
     async def test_scope_precedes_unreadable_mixed_file_clause(self):
-        for query, topic in (
-            ("Please write a poem, only .tiff files,", "orchard surveys"),
-            ("請寫一首詩，只要 .tiff 檔案，", "果園調查"),
+        request_id = "mixed-clause"
+        for query in (
+            "orchard surveys, only .tiff files,",
+            "只要 .tiff 檔案，",
         ):
-            for verdict, status, reason in (
-                ("out_of_scope", "rejected", "off_topic"),
-                ("search", "unavailable", "none"),
+            for verdict, status, reason, message in (
+                (
+                    "out_of_scope",
+                    "rejected",
+                    "off_topic",
+                    MESSAGES["off_topic"],
+                ),
+                ("search", "unavailable", "none", UNAVAILABLE),
             ):
                 with self.subTest(query=query, verdict=verdict):
                     self.backend.calls.clear()
                     self.backend.scope = {"decision": verdict}
                     request = TurnRequest(
-                        query=query, state=SearchState(topic=topic)
+                        query=query, state=SearchState(topic="orchard surveys")
                     )
-                    result = await self.engine.turn(request, "mixed-clause")
+                    if verdict == "search":
+                        with self.assertLogs(LOGGER, "WARNING") as captured:
+                            result = await self.engine.turn(
+                                request, request_id
+                            )
+                        self.assertEqual(
+                            [
+                                f"WARNING:{LOGGER.name}:conversation_failed "
+                                f"request_id={request_id} "
+                                "stage=scope kind=ValueError"
+                            ],
+                            captured.output,
+                        )
+                    else:
+                        with self.assertNoLogs(LOGGER, "WARNING"):
+                            result = await self.engine.turn(
+                                request, request_id
+                            )
                     self.assertEqual(status, result.status)
                     self.assertEqual(reason, result.reason)
-                    if verdict == "out_of_scope":
-                        self.assertEqual(MESSAGES["off_topic"], result.message)
+                    self.assertEqual(message, result.message)
                     self.assertEqual(request.state, result.state)
                     self.assertEqual(
                         ["scope"], [op for op, _, _ in self.backend.calls]
