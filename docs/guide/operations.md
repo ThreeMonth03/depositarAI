@@ -291,8 +291,9 @@ chunk 需要重算，就計為一份 miss。先驗證所有候選 donor，再計
 超過文件數的 5% 時，Job 在連線至 OpenSearch 或 embedding 服務前結束。
 正式索引供後續切換程序驗證與綁定，此步不啟動網站或切換路由。
 
-1. **固定同一代現役資料。** 在核可窗口從現役驗證紀錄取得 bundle ID、
-   manifest、embedding manifest、文件數、向量 chunk 數及現役已命中的一個
+1. **固定同一代現役資料。** 由協調者核可現役 release 與 catalog 作為
+   staging 來源。在核可窗口確認現役健康及 writer 閒置，從現役驗證紀錄取得
+   bundle ID、manifest、embedding manifest、文件數、向量 chunk 數及現役已命中的一個
    dataset ID。核對 active slot 及其已發布的 `vector-cache/manifest.json`，
    取該檔的 SHA-256。開始前及驗收時比對現役 release/catalog 身分。
    使用同一代的唯讀憑據或既有驗證證據進行比對。現役身分改變、缺少
@@ -1228,9 +1229,10 @@ device holders，回復後重新核對 runtime、GPU ownership、模型暖機與
 
 #### 先備妥 catalog 和 CPU 服務
 
-- 等下一次 Compose 部署、catalog writer 及映像建置完成。記下現役 release、
-  catalog、模型、入口、兩個 Redis 與 timer，作為復原目標。**轉流前須有 #683
-  測試站驗收，包含排程 refresh 確實重建一個已變更的 extent 的證據。**
+- 由協調者核可現役 Compose release 與 catalog 作為 staging 來源及 AC-4
+  復原目標。確認現役健康及 catalog writer 閒置。記下原始碼版本、映像、封存
+  世代、執行策略、模型、入口、兩個 Redis 與 timer，驗證並量測復原程序。
+  以審核過的原始碼版本準備 k3s 映像。
 - 依[正式 catalog staging](#k3s-catalog-staging) 用同一代現役證據驗收隔離索引。
   保留既有 StatefulSet、index PVC、storage class 與請求大小。核對 Retain、
   可用空間、inode、配額、64 GiB 預檢與跨 runtime 持有者。
@@ -1463,9 +1465,11 @@ GPU 交接和私有探測。成功、任一 gate 失敗或碰到歸還時間即�
   `configz` 的 `containerLogMaxSize=10Mi` 與 `containerLogMaxFiles=3`。
   在隔離 namespace 以合成輸出超過 30 MiB，核對實際輪替與檔數，移除測試 Pod。
   繼續執行上節限定 namespace 的 archive 清除。閒置的現用 CRI 檔仍按大小輪替。
-- 依 [來源與應用程式保存期限](#source-data-expiry)核對 Compose 容器策略、
-  Redis rewrite 與適用的 trace root。沿用 `depositarai-trace-expiry.service.example`
-  的 user unit，以 writer 停止且過期與未過期的合成資料並存驗收。
+- 保留復原用 Compose 的原始日誌策略與封存至 AC-5 退役。Office listener
+  的輪替另依 #714 驗收。依 [來源與應用程式保存期限](#source-data-expiry)
+  核對 k3s Redis rewrite 與適用的 trace root。沿用
+  `depositarai-trace-expiry.service.example` 的 user unit，以 writer 停止且
+  過期與未過期的合成資料並存驗收。
 - Collector 沿用 [#833 觀測資料保存規則](#observability-retention)。節點來源
   日誌、存取權及中央收集驗收通過前，保持 `rawQuestionEvents=false`。
   啟用未遮蔽提問時，須先核對並設定 `sourceLogExpiryReady=true`。
@@ -1493,8 +1497,11 @@ release 的 API 映像。Deployment 首次增加不可變 selector，須在流�
   用 `systemctl --user list-timers` 核對 UTC 20:10。20:12 起拒絕啟動，
   20:43 前須備妥 standby，20:44 前經 Service 驗證已路由的版本、catalog
   manifest 與具認證的 `/readyz`，保留最後一分鐘撤回。
-  在隔離環境成功演練兩個 refresh 窗口，記錄範圍變更、向量重用、重複、
-  遲啟與驗證失敗時的原路由，以及推論與搜尋延遲是否在預算內。
+  切換前在隔離環境完成遲啟、重複、驗證失敗及向量重用的受控測試，確認
+  原路由保持可用。切換後驗收兩次經正式路由的 k3s 排程 refresh，記錄
+  推論與搜尋延遲，並作為 AC-5 退役的前置條件。#683 AC-5 的 extent
+  變更重建與路由讀回，由切換前現役或切換後 k3s 首次成功取得該證據的排程
+  refresh 驗收。
 - 如果留下 `pending`，保持排程停用並從相同 checkout 執行
   `python3.13 -I -B scripts/k3s_refresh.py "$REFRESH_CONFIG" --rollback`。
   清除 `pending` 前須確認 Service 只有原 API endpoint，且原 release、
@@ -1504,9 +1511,9 @@ release 的 API 映像。Deployment 首次增加不可變 selector，須在流�
 
 #### 最終切換與 Redis 寫入權交接
 
-1. 先完成[第二批切換前置檢查](#k3s-refresh-retention)，記錄 kubelet 實際輪替、
-   archive 清理、適用的 Compose／Redis／trace 保存期限檢查及兩個成功的 refresh
-   演練窗口，再另開最終交接窗口。依 CPU prewarm gate 運行 staged catalog，
+1. 先完成[切換前的 refresh 與保存期限檢查](#k3s-refresh-retention)，記錄
+   kubelet 實際輪替、archive 清理、Redis／trace 保存期限及隔離 refresh
+   受控測試，再另開最終交接窗口。依 CPU prewarm gate 運行 staged catalog，
    完成 mTLS 預檢。暫停 Compose refresh、關閉新請求入口並 drain 既有寫入。
    用既有保留 guest session 記錄可讀狀態、quota 計數與兩者的絕對到期時間。
 2. 確認 AOF rewrite 結束後正常停止兩個 Compose Redis，並核對 k3s Redis
@@ -1532,9 +1539,11 @@ release 的 API 映像。Deployment 首次增加不可變 selector，須在流�
    rollout 也按本紀錄決定權威來源。
 5. 從既有 VM 路徑測 hostPort 到達、實際 peer 保存、錯誤來源／未登錄憑證
    拒絕，逐次量測失敗請求。驗收 #708 瀏覽器、真實模型查詢與追問、#683
-   地圖、現役 source/catalog 身分與本機、office heartbeat。原始提問與
-   trace 依各自的儲存與保存期限 gate 啟用。切換完成後只啟用 k3s refresh，
-   Compose timer 保持停用。
+   地圖、現役 source/catalog 身分與本機、office heartbeat。在 k3s
+   release 驗收 #836 conversation contract 18、#736 正式入口行為、
+   #771 AC-5 測試站部署與 #714 保存期限。#785 AC-5 在切換後或核可的
+   復原演練中驗收 office origin 無法連線。原始提問與 trace 依各自的儲存與
+   保存期限條件啟用。切換完成後只啟用 k3s refresh，Compose timer 保持停用。
 
 任一 gate 失敗或到正向期限就閉鎖 k3s 入口和 promotion、停止新寫入並
 drain。在 `redis_authority=k3s` **之前**，直接用原樣保留的兩個 Compose
