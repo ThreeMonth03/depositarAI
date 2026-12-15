@@ -108,13 +108,13 @@ kubectl() { :; }
                 )
 
 
-class CpuRollbackTests(unittest.TestCase):
+class CpuRunbookTests(unittest.TestCase):
     def setUp(self):
         phase2 = HANDBOOK.read_text().split(
             "#### 步驟 3 前的 Pod CPU 設定與回復", 1
         )[1]
         phase2 = phase2.split("#### 並行驗收步驟", 1)[0]
-        _, _, self.cpu_restore, self.cpu_retire = (
+        self.cpu_apply, _, self.cpu_restore, self.cpu_retire = (
             block.split("```", 1)[0] for block in phase2.split("```sh\n")[1:]
         )
         self.state = Path(self.enterContext(TemporaryDirectory()))
@@ -211,6 +211,64 @@ stat() { printf '%s\n' cgroup2fs; }
             timeout=5,
             check=False,
         )
+
+    def test_apply_stops_before_mutations_on_bad_schedulability_read(self):
+        stubs = r"""
+set -euo pipefail
+CPU_BACKUP=$1
+CPU_CHECKPOINT=$CPU_BACKUP/cpu_manager_state
+K3S_CONFIG=$CPU_BACKUP/original.yaml
+PHASE2_CONFIG=$CPU_BACKUP/phase2.yaml
+HOST_ASSETS=$CPU_BACKUP
+SYSTEM_UNIT_DIR=$CPU_BACKUP/units
+K3S_DROPIN_DIR=$CPU_BACKUP/dropin
+K3S_NODE=fixture
+DRAIN_TIMEOUT=1s
+mkdir "$SYSTEM_UNIT_DIR"
+touch "$K3S_CONFIG" "$PHASE2_CONFIG" \
+  "$HOST_ASSETS/depositaraipods.slice" "$HOST_ASSETS/phase2-slice.conf"
+kubectl() {
+  if [[ $1 == get ]]; then
+    printf '%s\n' '{"spec":{"unschedulable":false}}'
+  else
+    printf 'kubectl %s\n' "$1"
+  fi
+}
+systemctl() { printf 'systemctl %s\n' "$1"; }
+read_value=$2
+read_status=$3
+cat() {
+  if [[ $1 == "$CPU_STATE/unschedulable" ]]; then
+    printf '%s\n' 'injected schedulability read' >&2
+    printf '%s\n' "$read_value"
+    return "$read_status"
+  fi
+  command cat "$@"
+}
+"""
+        for value, status in (("false", "1"), ("unknown", "0")):
+            with (
+                self.subTest(value=value, status=status),
+                TemporaryDirectory() as state,
+            ):
+                result = subprocess.run(
+                    [
+                        "bash",
+                        "-c",
+                        stubs + self.cpu_apply,
+                        "apply",
+                        state,
+                        value,
+                        status,
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                    check=False,
+                )
+                self.assertIn("injected schedulability read", result.stderr)
+                self.assertEqual("", result.stdout, result)
+                self.assertNotEqual(0, result.returncode, result)
 
     def test_failure_before_checkpoint_move_preserves_original(self):
         self.checkpoint.write_text("original")

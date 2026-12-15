@@ -333,12 +333,17 @@ if test -f "$CPU_CHECKPOINT"; then
 fi
 cp -a -- "$K3S_CONFIG" "$CPU_STATE/k3s-config.yaml"
 cpu_done() { touch "$CPU_STATE/$1.done"; }
-cpu_has() { test -f "$CPU_STATE/$1.done"; }
 
-if test "$(cat "$CPU_STATE/unschedulable")" = false; then
-  kubectl cordon "$K3S_NODE"
-  cpu_done cordon
-fi
+recorded_unschedulable=$(cat "$CPU_STATE/unschedulable") || exit 1
+case "$recorded_unschedulable" in
+  true) ;;
+  false)
+    kubectl cordon "$K3S_NODE"
+    cpu_done cordon ;;
+  *)
+    printf '%s\n' 'Invalid recorded node schedulability' >&2
+    exit 1 ;;
+esac
 kubectl drain "$K3S_NODE" --ignore-daemonsets --delete-emptydir-data --timeout="$DRAIN_TIMEOUT"
 cpu_done drain
 systemctl stop k3s
