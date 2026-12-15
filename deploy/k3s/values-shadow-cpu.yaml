@@ -5,7 +5,6 @@ identity:
   gid: 1000
 inputs:
   catalogDictionary: shadow-catalog-dictionary
-  catalogSnapshot: shadow-catalog-snapshot
 storage:
   className: ""
 route:

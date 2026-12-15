@@ -942,6 +942,12 @@ class CPUShadowTests(unittest.TestCase):
         )
         (container,) = statefulset["spec"]["template"]["spec"]["containers"]
         self.assertEqual("opensearch-search", container["name"])
+        claims = {
+            volume["persistentVolumeClaim"]["claimName"]
+            for volume in statefulset["spec"]["template"]["spec"]["volumes"]
+            if "persistentVolumeClaim" in volume
+        }
+        self.assertEqual({"shadow-catalog-dictionary"}, claims)
         for options in (
             (),
             ("-f", str(CPU_VALUES), "--set", "route.enabled=true"),
@@ -970,10 +976,6 @@ class CPUShadowTests(unittest.TestCase):
             self.assertEqual(1000, pod["securityContext"]["runAsUser"])
             self.assertEqual(1000, pod["securityContext"]["runAsGroup"])
             (index,) = pod["containers"]
-            self.assertIn(
-                {"name": "path.repo", "value": "/run/catalog-snapshot"},
-                index["env"],
-            )
             for volume in pod["volumes"]:
                 if "persistentVolumeClaim" not in volume:
                     continue
@@ -994,7 +996,6 @@ class CPUShadowTests(unittest.TestCase):
                 "data-quota-quota-redis-0",
                 "data-sessions-session-redis-0",
                 "shadow-catalog-dictionary",
-                "shadow-catalog-snapshot",
             },
             claims.keys(),
         )
@@ -1016,7 +1017,12 @@ class CPUShadowTests(unittest.TestCase):
                 self.assertEqual(
                     "Retain", pv["spec"]["persistentVolumeReclaimPolicy"]
                 )
-                self.assertEqual("Directory", pv["spec"]["hostPath"]["type"])
+                self.assertEqual(
+                    {"path": f"/fixture/{claim_name}"}, pv["spec"]["local"]
+                )
+                self.assertNotIn("hostPath", pv["spec"])
+                self.assertEqual("Filesystem", pv["spec"]["volumeMode"])
+                self.assertEqual("Filesystem", pvc["spec"]["volumeMode"])
                 self.assertEqual("", pv["spec"]["storageClassName"])
                 self.assertEqual("", pvc["spec"]["storageClassName"])
                 self.assertEqual(["ReadWriteOnce"], pv["spec"]["accessModes"])

@@ -1,6 +1,7 @@
 """Exercise the documented k3s maintenance guard with a fixed UTC clock."""
 
 from datetime import datetime
+import json
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -128,6 +129,153 @@ kubectl() { :; }
                 self.assertIn(
                     "route.enabled=false", result.stdout.splitlines()
                 )
+
+
+class ShadowIndexRunbookTests(unittest.TestCase):
+    def setUp(self):
+        self.phase2 = HANDBOOK.read_text().split('id="k3s-phase-2"', 1)[1]
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        self.source = directory / "source.json"
+        self.shadow = directory / "shadow.json"
+        self.live_proof = {
+            "cache": "found",
+            "index": "depositar-catalog." + "a" * 64,
+            "bundle_id": "a" * 64,
+            "manifest_sha256": "b" * 64,
+            "inventory_sha256": "c" * 64,
+            "cache_manifest_sha256": "d" * 64,
+            "query_receipt_sha256": "e" * 64,
+            "document_count": 10,
+            "vector_chunk_count": 200,
+            "missed_chunks": 2,
+        }
+
+    def gate(self, name):
+        function = self.phase2.split(f"   {name}() {{", 1)[1]
+        function = function.split("\n   }", 1)[0]
+        return subprocess.run(
+            [
+                "bash",
+                "-eu",
+                "-c",
+                f"SHADOW_SOURCE_PROOF=$1 SHADOW_INDEX_PROOF=$2 "
+                f"SHADOW_INDEX=$3\n{name}() {{{function}\n}}\n"
+                f"{name}",
+                name,
+                str(self.source),
+                str(self.shadow),
+                self.live_proof["index"],
+            ],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+
+    def test_cache_gate_refuses_bad_artifacts_and_excess_chunk_misses(self):
+        for changes, allowed in (
+            ({}, True),
+            ({"missed_chunks": 3}, False),
+            ({"missed_chunks": 0.5}, False),
+            ({"vector_chunk_count": 0, "missed_chunks": 0}, False),
+            ({"cache": "absent"}, False),
+            ({"cache": "unverified"}, False),
+            ({"query_receipt_sha256": None}, False),
+        ):
+            with self.subTest(changes=changes):
+                self.source.write_text(json.dumps(self.live_proof | changes))
+                result = self.gate("shadow_source_gate")
+                self.assertEqual(
+                    allowed, result.returncode == 0, result.stderr
+                )
+
+    def test_count_gate_requires_both_counts_and_exact_source(self):
+        self.source.write_text(json.dumps(self.live_proof))
+        proof = self.live_proof | {
+            "inventory_verified": True,
+            "vector_state_verified": True,
+            "pending_count": 0,
+            "done_count": 10,
+        }
+        for changes, allowed in (
+            ({}, True),
+            ({"document_count": 9}, False),
+            ({"vector_chunk_count": 199}, False),
+            ({"index": "other-index"}, False),
+            ({"manifest_sha256": "other-manifest"}, False),
+            ({"pending_count": 1}, False),
+        ):
+            with self.subTest(changes=changes):
+                self.shadow.write_text(json.dumps(proof | changes))
+                result = self.gate("shadow_count_gate")
+                self.assertEqual(
+                    allowed, result.returncode == 0, result.stderr
+                )
+
+    def test_client_start_requires_hit_and_confirmed_write_block(self):
+        steps = self.phase2.split(
+            "\n   shadow_source_gate\n   shadow_count_gate", 1
+        )[1]
+        steps = steps.split("\n   " + chr(96) * 3, 1)[0]
+        script = r"""
+index=fixture-index
+SHADOW_INDEX=$index
+SHADOW_EXPECTED_ID=expected-id
+SHADOW_KNOWN_QUERY=query.json
+SHADOW_QUERY_CURL_CONFIG=query.conf
+SHADOW_ADMIN_CURL_CONFIG=admin.conf
+SHADOW_INDEX_SEARCH_URL=search
+SHADOW_INDEX_BLOCK_URL=block
+SHADOW_INDEX_SETTINGS_URL=settings
+SHADOW_VALUES=fixture-values
+result=$1
+mutate() { shift 3; "$@"; }
+kubectl() { :; }
+helm() { printf '%s\n' upgraded; }
+curl() {
+  case ${!#} in
+    search)
+      hit=expected-id
+      [[ $result != wrong-hit ]] || hit=wrong-id
+      printf '{"timed_out":false,"_shards":{"failed":0},
+        "hits":{"hits":[{"_index":"%s","_id":"%s"}]}}' "$index" "$hit"
+      ;;
+    block)
+      printf '{"acknowledged":true,"shards_acknowledged":true}'
+      ;;
+    settings)
+      blocked=true
+      [[ $result != no-block ]] || blocked=false
+      printf '{"%s":{"settings":{"index.blocks.write":"%s"}}}' \
+        "$index" "$blocked"
+      ;;
+    *) return 1 ;;
+  esac
+}
+"""
+        for mode, expected in (
+            ("ok", True),
+            ("wrong-hit", False),
+            ("no-block", False),
+        ):
+            with self.subTest(mode=mode):
+                result = subprocess.run(
+                    [
+                        "bash",
+                        "-euo",
+                        "pipefail",
+                        "-c",
+                        script + steps,
+                        "test",
+                        mode,
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                    check=False,
+                )
+                self.assertEqual(expected, result.returncode == 0, result)
+                self.assertEqual(expected, result.stdout == "upgraded\n")
 
 
 class CpuRunbookTests(unittest.TestCase):

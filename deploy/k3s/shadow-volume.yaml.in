@@ -13,9 +13,8 @@ spec:
   claimRef:
     namespace: depositarai-shadow
     name: $SHADOW_CLAIM
-  hostPath:
+  local:
     path: "$SHADOW_PATH"
-    type: Directory
   nodeAffinity:
     required:
       nodeSelectorTerms:

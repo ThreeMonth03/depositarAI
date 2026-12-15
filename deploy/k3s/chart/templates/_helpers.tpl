@@ -143,7 +143,7 @@ timeoutSeconds: 5
 {{- define "shadow.input" -}}
 {{- $name := required (printf "reference required for inputs.%s" .key) (get .root.Values.inputs .key) -}}
 - name: {{ .key | kebabcase }}
-  {{- if has .key (list "modelCache" "catalogBundle" "catalogDictionary" "catalogSnapshot") }}
+  {{- if has .key (list "modelCache" "catalogBundle" "catalogDictionary") }}
   persistentVolumeClaim:
     claimName: {{ $name | quote }}
     readOnly: true

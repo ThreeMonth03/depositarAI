@@ -233,15 +233,15 @@ helm template shadow deploy/k3s/chart --namespace depositarai-shadow \
 執行，包含 `web`、`web-nginx`、`opensearch-search`、`session-redis`、
 `quota-redis`、`public-edge`、`public-entry` 和 `antibot`。前三個產品映像
 預設為 `1000:1000`。Redis 與入口容器使用 chart 指定的執行身分和啟動命令。
-依掛載檢查該身分可讀設定、字典與封存，可寫獨立的資料目錄。
+依掛載檢查該身分可讀設定與字典，可寫獨立的資料目錄。
 
 用 `deploy/k3s/shadow-volume.yaml.in` 為下表的每個 claim 產生一對 PV/PVC。
 `SHADOW_PV` 是本次專用的 PV 名稱，`SHADOW_CLAIM` 是表中名稱，
 `SHADOW_CAPACITY` 是經容量檢查的 Kubernetes quantity，`SHADOW_PATH` 是
 既有的獨立本機目錄，`SHADOW_NODE_HOSTNAME` 是該節點實際的
 `kubernetes.io/hostname` label 值。以 `envsubst` 代入後保存為私人檔案。
-每個 PV 都有 `Retain`、明確的節點 affinity 和 `Directory` 類型，
-兩端都指定空白 storage class 並互相預綁。`hostPath` 的容量宣告不提供配額，
+每個 PV 都使用 `local` volume source、`Retain` 與明確的節點 affinity，
+兩端都指定空白 storage class 並互相預綁。PV 的容量宣告不提供檔案系統配額，
 以 `findmnt`、`df`、`df -i` 及適用的檔案系統配額核對實際可用空間。
 拒絕 Ceph、NFS 和現役掛載目錄的重用或重疊（#479）。
 
@@ -252,17 +252,11 @@ helm template shadow deploy/k3s/chart --namespace depositarai-shadow \
 | `data-quota-quota-redis-0` | `1000:1000`，0700，空目錄 |
 | `data-challenge-public-edge-0` | `1000:1000`，0700，空目錄 |
 | `shadow-catalog-dictionary` | `root:1000`，目錄 0550，檔案 0440 |
-| `shadow-catalog-snapshot` | `root:1000`，目錄 0550，檔案 0440 |
 
-以上 claim 名稱對應預設 CPU profile。所有 PV/PVC 都使用 `hostPath` 支援的
-`ReadWriteOnce`。字典與封存以 Pod 的 `readOnly` 設定和目錄權限限制寫入。
-StatefulSet PVC 的容量必須符合各 claim template。使用通過 catalog 完成及 query 驗證的
-slot。將 slot 的字典與其來源清單核對後複製到獨立目錄。索引輸入使用同一
-slot 的 OpenSearch filesystem snapshot repository 封存，以既有封存收據核對
-版本、bundle、manifest、實體 index 和逐檔雜湊。拒絕缺件、連結、未驗證輸入，
-以及執行中 OpenSearch 的 data 目錄。封存與字典都以唯讀 PVC 掛載。OpenSearch
-仍需寫入獨立的資料 PVC 來還原索引並管理節點狀態。
-參見 [OpenSearch snapshot 與還原](https://docs.opensearch.org/latest/tuning-your-cluster/availability-and-recovery/snapshots/snapshot-restore/)。
+以上 claim 名稱對應預設 CPU profile，全部採用 `ReadWriteOnce`。
+StatefulSet PVC 的容量必須符合各 claim template。核對現役 slot 字典的來源清單，
+將副本置於獨立目錄並以唯讀 PVC 掛載。索引由步驟 3–4 核對過的 catalog bundle
+與向量快取建置。OpenSearch 使用獨立的可寫資料 PVC。
 
 依實際渲染結果去重後，每個映像以現役收據的 repository 和 digest 匯出一次。
 以下變數由私人映像清單提供。`K3S_REPOSITORY` 使用 chart 映像在 CRI 的完整
@@ -273,7 +267,7 @@ descriptor，拒絕會被覆寫的既有 ref。對於只有符合的既有 ref�
 ```bash
 set -euo pipefail
 umask 077
-test "$(docker image inspect --format '{{.Descriptor.digest}}' "$DOCKER_REPOSITORY@$DIGEST")" = "$DIGEST"
+test "$(docker inspect --type image --format '{{.Descriptor.digest}}' "$DOCKER_REPOSITORY@$DIGEST")" = "$DIGEST"
 docker save -o "$IMAGE_ARCHIVE" "$DOCKER_REPOSITORY@$DIGEST"
 tar -xOf "$IMAGE_ARCHIVE" index.json | jq -e --arg digest "$DIGEST" '
   (.manifests | length) == 1 and .manifests[0].digest == $digest and
@@ -424,7 +418,10 @@ mutate() {
 `python3 "$LIVE_SOURCE/scripts/depositarai.py" --config "$LIVE_CONFIG" status`
 核對現役身分及 ownership。允許唯讀觀測，禁止改動現役狀態。Docker 觀測
 允許 `ps`、`logs`、`inspect`、`stats --no-stream`、`version`、
-`info`，並可執行部署 receipt 指定的探測。臨時容器的建立、啟動與清理
+`info`，並可執行部署 receipt 指定的探測。映像準備另允許
+`docker save -o "$IMAGE_ARCHIVE" "$DOCKER_REPOSITORY@$DIGEST"`，限現役收據釘選、
+已存在於本機的單一 digest，輸出到經容量核對的獨立影子工作目錄。
+臨時容器的建立、啟動與清理
 只適用於上面點名的 `status`。其他 Docker 狀態變更一律禁止。
 embedding 探測可使用清單內的 Docker 查詢。
 [協調者的操作授權](https://github.com/ThreeMonth03/depositarAI/issues/710#issuecomment-7725235759)
@@ -768,7 +765,17 @@ rm -f -- "$CPU_STATE/cordon.done"
    kubectl get nodes -o 'custom-columns=CAPACITY:.status.capacity.nvidia\.com/gpu,ALLOCATABLE:.status.allocatable.nvidia\.com/gpu'
    ```
 
-3. **先通過 Pod CPU 預檢，再渲染並核對實體儲存。**
+3. **核對現役索引來源、Pod CPU 與實體儲存。**
+   從現役 slot 的 query-ready 收據釘選 bundle、manifest、實體索引、文件數和向量 chunk 數。
+   以同一 bundle 的 manifest 雜湊開啟資料。向量快取位於該 slot 的
+   `vector-cache/`，由 `query_export` 透過 `reuse.export` 發布。
+   以既有 reuse 驗證器核對完成的 query 收據、向量摘要、建置配方及模型設定，
+   再驗證每筆快取的內容、雜湊、向量維度及 chunk 邊界。範圍限該現役 slot，
+   用現役 query-ready 收據及唯讀查詢核對索引身分與數量。
+   快取缺失、校驗失敗或快取未命中的 chunk 超過總數 1% 時停止。
+   以實際輸入標題、內容及 chunk 邊界計算命中，分母為整份 bundle 的 chunk 數。
+   在準備任何寫入前核對結果，以私人收據保存至 `$SHADOW_SOURCE_PROOF`。
+   禁止從現役 OpenSearch 資料目錄建置，亦禁止在現役服務建快照或重跑匯出。
    在核准窗口依上節完成 CPU 設定、重啟與驗證。起動影子、metrics 或新增
    其他 Pod 前，重跑 `--pod-affinity`，並在每步驗證時檢查新 Pod。
    以 [Helm 與隔離資源](#k3s-helm-inputs)
@@ -801,18 +808,35 @@ rm -f -- "$CPU_STATE/cordon.done"
    宿主 workload 的所有掛載（含唯讀）。各 workload 的 `gpu_uuids` 可填
    空陣列。沒有 GPU UUID 或 model-cache 欄位的輸入也可執行；拒絕或盤點不全
    時停止。該檢查比較掛載歸屬，PV 容量、配額及節點身分由儲存管理者前置核對。
-   依封存大小和實測速度估算還原、核對 index 與字典和回復各需多少秒，依序填入
+   依快取大小與實測速度估算建索引、驗證與回復各需多少秒，依序填入
    下列三個預算變數。在同一個已啟用 `set -e` 的操作 shell 執行以下檢查。
 
    ```bash
+   shadow_source_gate() {
+     jq -es --arg index "$SHADOW_INDEX" '
+       def integer: type == "number" and floor == .;
+       def sha256: type == "string" and test("^[0-9a-f]{64}$");
+       length == 1 and (.[0] |
+       .cache == "found" and .index == $index and
+       (.bundle_id | sha256) and .index == ("depositar-catalog." + .bundle_id) and
+       (.manifest_sha256 | sha256) and (.inventory_sha256 | sha256) and
+       (.cache_manifest_sha256 | sha256) and (.query_receipt_sha256 | sha256) and
+       (.document_count | integer and . > 0) and
+       (.vector_chunk_count | integer and . > 0) and
+       (.missed_chunks | integer and . >= 0) and
+       (.missed_chunks * 100 <= .vector_chunk_count))
+     ' "$SHADOW_SOURCE_PROOF" >/dev/null
+   }
+   shadow_source_gate
    python3 -m search.operations.deployment.k3s_preflight --cpu-storage \
      "$SHADOW_STORAGE_EVIDENCE" --private-refusal "$SHADOW_STORAGE_REFUSAL"
-   phase2_window "$SHADOW_RESTORE_SECONDS" "$SHADOW_RESTORE_VERIFY_SECONDS" "$SHADOW_RESTORE_ROLLBACK_SECONDS"
+   phase2_window "$SHADOW_BUILD_SECONDS" "$SHADOW_BUILD_VERIFY_SECONDS" "$SHADOW_BUILD_ROLLBACK_SECONDS"
    ```
 
-   兩項檢查通過後，才依 [CPU 影子環境的儲存與映像](#k3s-cpu-shadow-storage)
-   準備已驗證的 snapshot repository 與字典副本。
-   核對副本後才建立專用 namespace、預綁儲存與私有設定，
+   所有檢查通過後，才依 [CPU 影子環境的儲存與映像](#k3s-cpu-shadow-storage)
+   準備已驗證的 bundle、向量快取與字典。將 bundle、向量快取及驗證收據
+   提供給影子建置程序唯讀使用。寫入前重新檢查本機空間、inode 與現役保留量。
+   核對輸入後才建立專用 namespace、預綁儲存與私有設定，
    並標記資料節點。依管理者流程匯入映像，匯入前也先用三項預算執行 `phase2_window`。
    所有 claims 必須與預先核對的 PV 綁定，其他新增或不明的綁定一律停止。
 
@@ -826,23 +850,13 @@ rm -f -- "$CPU_STATE/cordon.done"
    撤回時還原此步變更前的資料節點 label，移除本次非儲存輸入並保留已核對的
    PVC、PV 與復原證據。
 
-4. **只啟動索引，通過唯讀驗收後再啟動 UI。** 以同一 Helm release 先啟動
-   OpenSearch，確認 Pod 的 data 和 dictionary volume 仍綁定正確的實體來源。
-   使用授權的本機 port-forward、私有 CA 與影子管理身分連線。只在確認影子
-   目的端後註冊 `type: fs` 的 `shadow-sealed` repository，將 `location` 指向
-   `/run/catalog-snapshot` 並設定 `readonly: true`。以 `GET /_snapshot/shadow-sealed/<snapshot>`
-   核對 `SUCCESS`、實體 index、來源收據和零失敗 shards。對該 snapshot 執行
-   `POST /_snapshot/shadow-sealed/<snapshot>/_restore?wait_for_completion=true`，
-   body 指定唯一的 `indices`，以及 `include_global_state: false`、
-   `include_aliases: false`、`partial: false`。核對零失敗 shards、實體 index、
-   文件數及向量內容與封存相符。若 write block 尚未設定，先驗證隔離身分，再用
-   `mutate 60 360 660 curl` 對該副本執行 `PUT /<index>/_block/write`。重讀
-   `GET /<index>/_settings?flat_settings=true`，要求 `index.blocks.write=true`。
-   核對查詢使用者、角色與 mapping。角色只能對這個實體 index 執行
-   `indices:data/read/search*`，且無 cluster/tenant 權限或其他角色。
-   關閉索引 slow log 與原始 request audit。任何確認失敗都留在索引階段並回復。
+4. **在隔離的 OpenSearch 建索引，驗收後再啟動 UI。** 以同一 Helm release
+   先啟動 `indexOnly=true`，核對 data 與 dictionary volume 的實體來源。
+   以私有 CA 及影子管理身分確認唯一影子端點。建置程序與 OpenSearch 都必須
+   在 CPU 16–31 內，並遵守 phase-2 CPU、I/O、空間與操作期限。
 
    ```bash
+   shadow_source_gate
    mutate 360 600 660 helm upgrade --install shadow deploy/k3s/chart \
      --namespace depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
      --set indexOnly=true --wait --timeout 5m --atomic
@@ -850,21 +864,67 @@ rm -f -- "$CPU_STATE/cordon.done"
    kubectl -n depositarai-shadow port-forward svc/opensearch-search :9200
    ```
 
-   在已定義窗口函式的另一個操作 shell 使用查詢憑證執行 `POST /<index>/_search`。把查詢
-   存在私人檔案，指定封存中已知文件的 ID，使用 `size: 1`、
+   重驗步驟 3 的輸入與命中率，確認現役身分仍相同。使用
+   `search.operations.catalog.writer.write_documents`，以既有 reuse donor 邏輯
+   讀取指定的現役快取，讓既有 writer 處理 mapping、寫入 intent、bulk 與讀回。
+   使用獨立的 intent 目錄和影子憑證。正常部署的 `vectors.build` 會驗證
+   Docker runtime，此處直接沿用它使用的 writer 與向量重用路徑。
+   只對預檢判定未命中的 chunk，以同一模型、digest、維度與 request profile
+   在隔離 CPU 執行環境計算。沒有已核對的 embedding 執行環境時，只有零 miss 可繼續。
+   禁止把 shadow build 或 embedding 請求送往現役服務。
+
+   完成後以 `projection.verify_vectors` 核對 physical index、bundle、manifest、
+   零未完成文件、文件數及向量 chunk 數與現役證據一致，並核對文件 inventory 摘要。
+   將驗證結果保存至 `$SHADOW_INDEX_PROOF`。
+   核對查詢使用者、角色與 mapping。角色只能對該實體 index 執行
+   `indices:data/read/search*`，且無 cluster/tenant 權限或其他角色。
+   關閉索引 slow log 與原始 request audit。
+
+   在操作 shell 使用查詢憑證執行 `POST /<index>/_search`。將現役證據中的
+   已知文件 ID 放入私人查詢檔案，使用 `size: 1`、
    `_source: false` 和 `ids` 查詢。URL 必須經 loopback port-forward
    連到剛驗證的副本，使用 `--connect-to` 保留憑證中的服務 DNS 名稱。
    read-only curl config 只提供 TLS 和查詢認證。用 jq 驗證真的命中預期文件、
    實體 index 正確、無逾時或 shard 失敗。空結果、只回健康碼或只回文件計數
-   都不能開路由。
+   都不能開路由。命中後，在重新確認目的端及容量的同一窗口對影子索引
+   執行 `PUT /<index>/_block/write`，核對確認回應及
+   `GET /<index>/_settings?flat_settings=true` 的 `index.blocks.write=true`。
+   用同一查詢重驗命中後才啟動 UI。任何驗收失敗均停止並回復。
+   參見 [OpenSearch Blocks API](https://docs.opensearch.org/latest/api-reference/index-apis/blocks/)。
 
    ```bash
-   curl --fail --silent --show-error --config "$SHADOW_QUERY_CURL_CONFIG" \
-     --header 'Content-Type: application/json' --data-binary @"$SHADOW_KNOWN_QUERY" \
-     "$SHADOW_INDEX_SEARCH_URL" |
-     jq -e --arg index "$SHADOW_INDEX" --arg id "$SHADOW_EXPECTED_ID" \
-       '.timed_out == false and ._shards.failed == 0 and
-        any(.hits.hits[]; ._index == $index and ._id == $id)' >/dev/null
+   shadow_count_gate() {
+     jq -es --slurpfile live "$SHADOW_SOURCE_PROOF" '
+       length == 1 and ($live | length) == 1 and (.[0] |
+       .index == $live[0].index and .bundle_id == $live[0].bundle_id and
+       .manifest_sha256 == $live[0].manifest_sha256 and
+       .inventory_sha256 == $live[0].inventory_sha256 and
+       .inventory_verified == true and .vector_state_verified == true and
+       .document_count == $live[0].document_count and
+       .vector_chunk_count == $live[0].vector_chunk_count and
+       .done_count == .document_count and .pending_count == 0)
+     ' "$SHADOW_INDEX_PROOF" >/dev/null
+   }
+   shadow_source_gate
+   shadow_count_gate
+   shadow_known_hit() {
+     curl --fail --silent --show-error --config "$SHADOW_QUERY_CURL_CONFIG" \
+       --header 'Content-Type: application/json' \
+       --data-binary @"$SHADOW_KNOWN_QUERY" "$SHADOW_INDEX_SEARCH_URL" |
+       jq -e --arg index "$SHADOW_INDEX" --arg id "$SHADOW_EXPECTED_ID" \
+         '.timed_out == false and ._shards.failed == 0 and
+          any(.hits.hits[]; ._index == $index and ._id == $id)' >/dev/null
+   }
+   shadow_known_hit
+   mutate 60 360 660 curl --fail --silent --show-error \
+     --config "$SHADOW_ADMIN_CURL_CONFIG" --request PUT "$SHADOW_INDEX_BLOCK_URL" |
+     jq -e '.acknowledged == true and .shards_acknowledged == true' >/dev/null
+   curl --fail --silent --show-error --config "$SHADOW_ADMIN_CURL_CONFIG" \
+     "$SHADOW_INDEX_SETTINGS_URL" |
+     jq -e --arg index "$SHADOW_INDEX" \
+       '.[$index].settings["index.blocks.write"] == "true"' >/dev/null
+   shadow_known_hit
+
    mutate 360 600 660 helm upgrade shadow deploy/k3s/chart \
      --namespace depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
      --wait --timeout 5m --atomic
