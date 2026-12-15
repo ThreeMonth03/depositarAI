@@ -254,6 +254,7 @@ python3 -m unittest -v "${unittest_timing[@]}" \
   tests.unit.deployment.test_source_artifact \
   tests.unit.deployment.test_ci_gitleaks_install \
   tests.unit.deployment.test_composition \
+  tests.unit.deployment.k3s.test_shadow_fixture \
   tests.unit.deployment.test_network_pool \
   tests.unit.deployment.gpu.test_snapshot \
   tests.unit.deployment.gpu.test_collect \
