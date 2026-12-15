@@ -1297,6 +1297,22 @@ class CutoverChartTests(unittest.TestCase):
             *settings,
         )
 
+    def test_refresh_slot_routes_to_one_generation_without_changing_seed(self):
+        result = self.render(
+            "--set-string", "cutover.refreshSlot=0123456789abcdef"
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        api = {
+            item["kind"]: item["spec"]
+            for item in yaml.safe_load_all(result.stdout)
+            if item and item["metadata"]["name"] == "conversation-api"
+        }
+        key = "depositarai-catalog-slot"
+        seed = api["Deployment"]
+        self.assertEqual("seed", seed["selector"]["matchLabels"][key])
+        self.assertEqual("seed", seed["template"]["metadata"]["labels"][key])
+        self.assertEqual("0123456789abcdef", api["Service"]["selector"][key])
+
     def test_cutover_starts_with_gpu_redis_and_office_disabled(self):
         result = self.render()
         self.assertEqual(0, result.returncode, result.stderr)

@@ -80,8 +80,12 @@ def load_binding(path, bundle):
         os.close(fd)
     if (
         type(value) is not dict
-        or set(value)
+        or set(value) - {"username"}
         != {"index", "manifest_sha256", "bundle_id", "projection_schema"}
+        or (
+            "username" in value
+            and value["username"] != f"depositar_filtered_{bundle.bundle_id}"
+        )
         or not valid_catalog_index(value["index"], bundle.bundle_id)
         or value["manifest_sha256"] != bundle.manifest_sha256
         or value["bundle_id"] != bundle.bundle_id
@@ -172,7 +176,11 @@ class IndexClient:
     def _search(self, body):
         password = read_secret(Path("/run/secrets/index_query_password"))
         token = base64.b64encode(
-            ("depositar_filtered:" + password).encode()
+            (
+                self.binding.get("username", "depositar_filtered")
+                + ":"
+                + password
+            ).encode()
         ).decode()
         url = self.origin + "/" + self.binding["index"] + "/_search"
         return self.json_request(

@@ -20,7 +20,7 @@ central settings separately before enabling collection.
 
 | Copy | Previous idle lifetime | Retention after activation |
 | --- | --- | --- |
-| API stdout | Docker and CRI rotated by size. No age limit. | Docker rotates at 10 MB and keeps three files. k3s active CRI log expiry is tracked in #710. |
+| API stdout | Docker and CRI rotated by size. No age limit. | Docker uses its per-container local driver with 10 MB and three files. k3s CRI rotates at 10 MiB and keeps three files per container. |
 | BFF stdout, including masked analysis events | Same as API stdout. | Same as API stdout. |
 | Ingress stdout, including office VM, TLS frontends, public edge, APISIX and web gateway | Size-only rotation. | Same as API stdout on both hosts. |
 | Raw question field when enabled | Same source logfile as the turn event. No separate expiry. | Source log rotation applies. Collection still uses the separate Q&A policy. |
@@ -80,9 +80,8 @@ Keep collection closed if any check fails.
   retain the earlier checkout and verify the exact sealed Compose policy.
 - **k3s archives.** On participating nodes, install and enable
   `depositarai-k3s-expiry.timer` with its matching service to remove aged
-  kubelet archives in the listed namespaces. Leave
-  `sourceLogExpiryReady=false` and raw questions off
-  until the active CRI log bound and collector pass cutover checks in #710.
+  kubelet archives in the listed namespaces. Verify
+  the [kubelet log bound](#k3s-refresh-retention) before enabling collection.
 - **Redis.** Re-render and recreate both stores with their revised
   startup assets. Keep the existing AOF data only through the approved
   [offline migration](#session-redis-logging-migration), with one writer
@@ -1453,10 +1452,63 @@ GPU 交接和私有探測。成功、任一 gate 失敗或碰到歸還時間即�
 先移除 product label 再移除 handoff label。等外掛退出、寬限及清空證明後
 恢復 Compose GPU、暖機並重跑原 office probe。記錄完整耗時，須在 15 分鐘內。
 
+<a id="k3s-refresh-retention"></a>
+
+#### AC-3 的 refresh 與來源保存期限
+
+- **協調者的 root 步驟。** 將 `deploy/k3s/host/phase2.yaml` 的
+  `container-log-max-size=10Mi` 與 `container-log-max-files=3` 合併到既有
+  `kubelet-arg` 列表。於批准窗口重啟 k3s，核對節點 Ready，並讀取 kubelet
+  `configz` 的 `containerLogMaxSize=10Mi` 與 `containerLogMaxFiles=3`。
+  在隔離 namespace 以合成輸出超過 30 MiB，核對實際輪替與檔數，移除測試 Pod。
+  繼續執行上節限定 namespace 的 archive 清除。閒置的現用 CRI 檔以大小為界，
+  競態時可短暫超過門檻。
+- 依 [來源與應用程式保存期限](#source-data-expiry)核對 Compose 容器策略、
+  Redis rewrite 與適用的 trace root。沿用 `depositarai-trace-expiry.service.example`
+  的 user unit，以 writer 停止且過期與未過期的合成資料並存驗收。
+- Collector 沿用 [#833 觀測資料保存規則](#observability-retention)。節點來源
+  日誌、存取權及中央收集驗收通過前，保持 `rawQuestionEvents=false`。
+  啟用未遮蔽提問時，須先核對並設定 `sourceLogExpiryReady=true`。
+
+**安裝單一 refresh 排程。** 設定 `cutover.refreshSlot=seed` 並使用此
+release 的 API 映像。Deployment 首次增加不可變 selector，須在流量切換前
+重建 seed API。備妥操作帳號所有的 0700 refresh root，以其中的 `cache`
+目錄作為專用、預綁 Retain PVC 的 volume root。API 使用相同 UID 唯讀掛載
+已封存的 bundle 子目錄。確認索引卷能容納 seed、active 與 standby 三代，
+並為 cache 設磁碟配額。每月檢查 cache；在 128 次收據上限前暫停排程，
+依私有備份流程封存 cache，保留 active/standby bundle、最新觀測及其證據。
+
+- 從同一份 staging 收據填私有 JSON 的 `seed` 欄位 `bundle_id`、
+  `manifest`（manifest SHA-256）、`vectors_sha256`、`documents`、
+  `bundle_path`（操作帳號可驗證的封存目錄）與 `revision`（現役 API
+  映像與操作 checkout 的同一 revision）。外層填 `root`、`cache_claim`、
+  `embedding`（原 staging inputs 的 embedding 區塊）、`kubeconfig`，
+  及 `api_key`、`admin_password`、`ca` 的檔案路徑。JSON 與憑證用 0600。
+- 使用專用 namespace 的操作憑證，允許讀 Pods、EndpointSlices、Deployments
+  和 Service，建立／清除 standby Deployments、ConfigMaps、Secrets，及
+  patch conversation API Service。先驗收節點到兩個後端與 API 的私有路徑。
+  同一 root 的 flock 涵蓋讀取至切換。維護者須停用 timer、確認 service
+  結束並取得同一目錄鎖後才執行 Helm、staging 或切回 Compose。
+- 配置 `depositarai-k3s-refresh.service.example`，安裝配對 user timer。
+  用 `systemctl --user list-timers` 核對 UTC 20:10。20:12 起拒絕啟動，
+  20:43 前須備妥 standby，20:44 前經 Service 驗證已路由的版本、catalog
+  manifest 與具認證的 `/readyz`，保留最後一分鐘撤回。
+  在隔離環境成功演練兩個 refresh 窗口，記錄範圍變更、向量重用、重複、
+  遲啟與驗證失敗時的原路由，以及推論與搜尋延遲是否在預算內。
+  至 AC-3 轉流後才啟用正式 timer。
+- 如果留下 `pending`，保持排程停用並從相同 checkout 執行
+  `python3.13 -I -B scripts/k3s_refresh.py "$REFRESH_CONFIG" --rollback`。
+  清除 `pending` 前須確認 Service 只有原 API endpoint，且原 release、
+  manifest 與具認證的 readiness 皆通過。日後重渲染
+  Helm 前，將 `cutover.refreshSlot` 設為已驗證現役 slot，並核對差異。
+  反向切回 Compose 前須停止 timer、等待 writer 結束並處理 pending。
+
 #### 最終切換與 Redis 寫入權交接
 
-1. 演練驗收後另開窗口。依 CPU prewarm gate 運行 staged catalog，完成
-   mTLS 預檢。暫停 Compose refresh、關閉新請求入口並 drain 既有寫入。
+1. 先完成[第二批切換前置檢查](#k3s-refresh-retention)，記錄 kubelet 實際輪替、
+   archive 清理、適用的 Compose／Redis／trace 保存期限檢查及兩個成功的 refresh
+   演練窗口，再另開最終交接窗口。依 CPU prewarm gate 運行 staged catalog，
+   完成 mTLS 預檢。暫停 Compose refresh、關閉新請求入口並 drain 既有寫入。
    用既有保留 guest session 記錄可讀狀態、quota 計數與兩者的絕對到期時間。
 2. 確認 AOF rewrite 結束後正常停止兩個 Compose Redis，並核對 k3s Redis
    都是零副本。備份兩端目錄，把每個 store 的 manifest 與所列的所有 AOF
@@ -1481,11 +1533,9 @@ GPU 交接和私有探測。成功、任一 gate 失敗或碰到歸還時間即�
    rollout 也按本紀錄決定權威來源。
 5. 從既有 VM 路徑測 hostPort 到達、實際 peer 保存、錯誤來源／未登錄憑證
    拒絕，逐次量測失敗請求。驗收 #708 瀏覽器、真實模型查詢與追問、#683
-   地圖、現役 source/catalog 身分與本機、office heartbeat。放行前須先在
-   兩代 catalog 與兩個窗口演練唯一的 k3s refresh，涵蓋重複、逾期、失敗
-   時保留原 release，以及[到期與保留檢查](#source-data-expiry)；維持原始
-   提問和 trace 停用，直到相應的私有儲存及保存期限已驗收。切換完成後只
-   啟用 k3s refresh，Compose timer 保持停用。
+   地圖、現役 source/catalog 身分與本機、office heartbeat。原始提問與
+   trace 依各自的儲存與保存期限 gate 啟用。切換完成後只啟用 k3s refresh，
+   Compose timer 保持停用。
 
 任一 gate 失敗或到正向期限就閉鎖 k3s 入口和 promotion、停止新寫入並
 drain。在 `redis_authority=k3s` **之前**，直接用原樣保留的兩個 Compose

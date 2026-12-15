@@ -6,3 +6,5 @@ kubelet-arg:
   - reserved-cpus=0-15
   - cpu-manager-policy-options=strict-cpu-reservation=true
   - cgroup-root=/depositaraipods
+  - container-log-max-size=10Mi
+  - container-log-max-files=3

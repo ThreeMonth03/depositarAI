@@ -41,6 +41,7 @@ INDEX = PHYSICAL_INDEX
 OFF_INDEX = "/depositar-authorization-probe/_search"
 SECURITY = "/_plugins/_security/api/"
 QUERY_USER = "depositar_filtered"
+QUERY_USERS = QUERY_USER + r"(?:_[0-9a-f]{64})?"
 
 
 class TransportError(ValueError):
@@ -120,14 +121,14 @@ def _query_security_resource(path):
         re.fullmatch(
             re.escape(SECURITY)
             + r"(?:roles|internalusers|rolesmapping)/"
-            + QUERY_USER,
+            + QUERY_USERS,
             path,
         )
         is not None
     )
 
 
-def _operation(method, path, shadow_index=None):
+def _operation(method, path, shadow_index=None, retired_index=None):
     if type(method) is not str or type(path) is not str or len(path) > 256:
         raise TransportError("catalog_transport_operation_invalid")
     if shadow_index is not None:
@@ -161,7 +162,11 @@ def _operation(method, path, shadow_index=None):
             or _query_security_resource(path)
         )
         or method == "DELETE"
-        and _query_security_resource(path)
+        and (
+            _query_security_resource(path)
+            or path == f"/{retired_index}"
+            and retired_index is not None
+        )
     )
     if not allowed:
         raise TransportError("catalog_transport_operation_invalid")
@@ -176,7 +181,7 @@ def _credential_operation(username, method, path):
         or method == "PUT"
         and re.fullmatch("/" + INDEX + "/_doc/authorization-probe", path)
     )
-    if username == QUERY_USER:
+    if re.fullmatch(QUERY_USERS, username):
         if not (
             probe
             or method == "POST"
@@ -223,13 +228,23 @@ class OpenSearchClient:
         budget_seconds=TOTAL_SECONDS,
         deadline=None,
         shadow_index=None,
+        pinned_service=False,
+        retired_index=None,
     ):
         self._shadow_index = shadow_index
+        self._retired_index = retired_index
         if shadow_index is not None and (
-            peer != HOST or not re.fullmatch(DIRECT_INDEX, shadow_index)
+            not re.fullmatch(DIRECT_INDEX, shadow_index)
+            or (peer != HOST and not pinned_service)
         ):
             raise TransportError("catalog_transport_peer_invalid")
-        self._peer = _peer(peer) if shadow_index is None else HOST
+        if retired_index is not None and not re.fullmatch(
+            DIRECT_INDEX, retired_index
+        ):
+            raise TransportError("catalog_transport_operation_invalid")
+        self._peer = (
+            HOST if shadow_index is not None and peer == HOST else _peer(peer)
+        )
         if (
             type(ca_pem) is not bytes
             or not 1 <= len(ca_pem) <= MAX_CA_BYTES
@@ -289,13 +304,13 @@ class OpenSearchClient:
         self, method, path, payload, username, password, ndjson
     ):
         """Validate an operation and return encoded body and auth bytes."""
-        _operation(method, path, self._shadow_index)
+        _operation(method, path, self._shadow_index, self._retired_index)
         if (username is None) != (password is None):
             raise TransportError("catalog_transport_credentials_invalid")
         if username is None:
             username, password = "admin", self._admin_password
         elif (
-            username != QUERY_USER
+            re.fullmatch(QUERY_USERS, username) is None
             or type(password) is not str
             or re.fullmatch(r"[0-9a-f]{64}", password) is None
         ):

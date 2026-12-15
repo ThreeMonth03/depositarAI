@@ -1,4 +1,4 @@
-"""Conversation wire version shared by runtime and operator admission."""
+"""Private API wire contract shared by runtime and operator admission."""
 
 # 5: conditions-v1 format groups and per-condition card labels.
 # 6: relevant_count orders results reaching the reranker relevance floor first.
@@ -23,3 +23,15 @@
 # 18: degraded text searches commit their literal query and clear conditions.
 #     The BFF preserves a displayed choice's literal reply for fallback.
 CONVERSATION_CONTRACT_VERSION = 18
+
+
+def verify_ready(value, documents):
+    if (
+        type(value) is not dict
+        or set(value) != {"ready", "documents", "reranker_ready"}
+        or value["ready"] is not True
+        or value["reranker_ready"] is not True
+        or type(value["documents"]) is not int
+        or value["documents"] != documents
+    ):
+        raise ValueError("readiness")

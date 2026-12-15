@@ -309,9 +309,10 @@ def slot_embedding(context, runtime, deadline):
             "catalog_direct_embedding_request_invalid",
         )
         if "service" in context:
+            peer = runtime.get("embedding_peer", "127.0.0.1")
             return embedding.json_request(
                 UrllibTransport(),
-                "http://127.0.0.1:11434" + path,
+                f"http://{peer}:11434" + path,
                 payload,
                 timeout=seconds,
             )
