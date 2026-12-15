@@ -2065,8 +2065,6 @@ class ConversationRetrievalTests(unittest.TestCase):
                         value["parts"][key] = dict.fromkeys(
                             value["parts"][key], "unknown"
                         )
-            if operation == "rerank":
-                self.reranked = list(value)
             return value
 
         self.backend.call = mixed
