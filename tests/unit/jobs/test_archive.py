@@ -1,22 +1,28 @@
 """Verify bounded idle archival and deterministic recovery without a daemon."""
 
-from copy import deepcopy
-from contextlib import contextmanager, redirect_stdout
 import fcntl
 import hashlib
 import io
 import json
 import os
-from pathlib import Path
 import shlex
 import shutil
 import subprocess
 import tempfile
 import unittest
+from contextlib import contextmanager, redirect_stdout
+from copy import deepcopy
+from pathlib import Path
 from unittest.mock import patch
 
 from scripts import search_jobs
-from search.operations.jobs import archive, queue, sources
+from search.operations.jobs import (
+    archive,
+    identity,
+    queue,
+    sources,
+)
+from search.operations.jobs import archive_receipt as receipt
 from search.operations.jobs.pueue import ENVIRONMENT, JobError
 from search.operations.shared import private_io
 
@@ -130,7 +136,7 @@ class ArchiveTests(unittest.TestCase):
         if source.exists() and target.exists():
             raise JobError("job_archive_duplicate_job")
         if target.exists():
-            archive.verify_archived(registry, identifier, target)
+            receipt.verify_archived(registry, identifier, target)
             return target
         return source
 
@@ -260,7 +266,7 @@ class ArchiveTests(unittest.TestCase):
                 replace=(self.root / "active.json").exists(),
             )
         queue.write(root / "result.json", result)
-        self.evidence[identifier] = archive._inventory(root, source=True)
+        self.evidence[identifier] = receipt.inventory(root, source=True)
         return identifier, root
 
     def test_terminal_archive_preserves_bytes_and_source_repeatably(
@@ -310,18 +316,18 @@ class ArchiveTests(unittest.TestCase):
         (root / "capture").mkdir(mode=0o700)
         for name in ("run.json", "capture.json", "outcomes.json"):
             queue.write(root / "capture" / name, {"fixture": name})
-        self.evidence[identifier] = archive._inventory(root, source=True)
+        self.evidence[identifier] = receipt.inventory(root, source=True)
         archive.archive(self.registry, identifier)
         target = self.root / "archive" / identifier
         self.assertEqual(
             self.evidence[identifier],
-            archive.verify_archived(self.registry, identifier, target)[
+            receipt.verify_archived(self.registry, identifier, target)[
                 "files"
             ],
         )
         (target / "capture/capture.json").write_bytes(b"changed")
         with self.assertRaises(JobError):
-            archive.verify_archived(self.registry, identifier, target)
+            receipt.verify_archived(self.registry, identifier, target)
 
     def test_queued_running_unknown_and_unverified_peers_prevent_any_cleanup(
         self,
@@ -429,7 +435,7 @@ class ArchiveTests(unittest.TestCase):
         identifier, directory = self.job()
         events = []
         checkpoint, source = archive._checkpoint, archive._source
-        git, write = archive._git, queue.write
+        git, write = receipt.git, queue.write
 
         def checked(registry, intent, **kwargs):
             result = checkpoint(registry, intent, **kwargs)
@@ -460,7 +466,7 @@ class ArchiveTests(unittest.TestCase):
             ):
                 self.assertFalse((directory / "source").exists())
                 self.assertIsNone(
-                    archive._registration(self.registry, directory / "source")
+                    receipt.registration(self.registry, directory / "source")
                 )
                 events.append("moving")
             return write(path, value, **kwargs)
@@ -468,7 +474,7 @@ class ArchiveTests(unittest.TestCase):
         with (
             patch.object(archive, "_checkpoint", side_effect=checked),
             patch.object(archive, "_source", side_effect=verified),
-            patch.object(archive, "_git", side_effect=command),
+            patch.object(receipt, "git", side_effect=command),
             patch.object(queue, "write", side_effect=saved),
         ):
             self.assertEqual(
@@ -493,7 +499,7 @@ class ArchiveTests(unittest.TestCase):
     def test_busy_peer_after_unlock_blocks_removal_then_recovers(self):
         identifier, directory = self.job()
         _, peer = self.job()
-        git, calls = archive._git, []
+        git, calls = receipt.git, []
 
         def command(registry, *args):
             calls.append(args[:2])
@@ -502,7 +508,7 @@ class ArchiveTests(unittest.TestCase):
                 self.transport.tasks["2"]["status"] = {"Running": {}}
             return result
 
-        with patch.object(archive, "_git", side_effect=command):
+        with patch.object(receipt, "git", side_effect=command):
             with self.assertRaisesRegex(
                 JobError, "^job_archive_recovery_required$"
             ):
@@ -526,7 +532,7 @@ class ArchiveTests(unittest.TestCase):
         self,
     ):
         identifier, directory = self.job()
-        git, calls = archive._git, []
+        git, calls = receipt.git, []
 
         def command(registry, *args):
             calls.append(args[:2])
@@ -538,7 +544,7 @@ class ArchiveTests(unittest.TestCase):
                 os.close(fd)
             return result
 
-        with patch.object(archive, "_git", side_effect=command):
+        with patch.object(receipt, "git", side_effect=command):
             for _ in range(2):
                 with self.assertRaisesRegex(
                     JobError, "^job_archive_recovery_required$"
@@ -566,7 +572,7 @@ class ArchiveTests(unittest.TestCase):
 
     def test_interrupt_after_unlock_resumes_without_another_task_removal(self):
         identifier, directory = self.job()
-        git = archive._git
+        git = receipt.git
 
         def interrupted(registry, *args):
             result = git(registry, *args)
@@ -574,7 +580,7 @@ class ArchiveTests(unittest.TestCase):
                 raise KeyboardInterrupt("private fixture")
             return result
 
-        with patch.object(archive, "_git", side_effect=interrupted):
+        with patch.object(receipt, "git", side_effect=interrupted):
             with self.assertRaises(JobError) as caught:
                 archive.archive(self.registry, identifier)
         self.assertEqual(
@@ -614,7 +620,7 @@ class ArchiveTests(unittest.TestCase):
         self,
     ):
         identifier, root = self.job()
-        real_git = archive._git
+        real_git = receipt.git
         calls = []
 
         def git(registry, *args):
@@ -624,7 +630,7 @@ class ArchiveTests(unittest.TestCase):
                 raise OSError("fixture interrupted Git before admin removal")
             return real_git(registry, *args)
 
-        with patch.object(archive, "_git", side_effect=git):
+        with patch.object(receipt, "git", side_effect=git):
             with self.assertRaisesRegex(JobError, "archive_recovery_required"):
                 archive.archive(self.registry, identifier)
         with self.assertRaisesRegex(JobError, "archive_recovery_required"):
@@ -733,7 +739,7 @@ class ArchiveTests(unittest.TestCase):
     def test_cancelled_receipt_cannot_hide_execution_evidence(self):
         identifier, root = self.job(cancelled=True)
         queue.write(root / "operation.json", {"status": "completed"})
-        self.evidence[identifier] = archive._inventory(root, source=True)
+        self.evidence[identifier] = receipt.inventory(root, source=True)
         source_before = self.git("worktree", "list", "--porcelain", "-z")
         content_before = (root / "source/fixture.py").read_bytes()
         tasks_before = self.transport.state()
@@ -767,7 +773,7 @@ class ArchiveTests(unittest.TestCase):
         for stage in ("unlock", "source", "rename-before", "rename-after"):
             with self.subTest(stage=stage):
                 identifier, root = self.job()
-                real_git, real_rename = archive._git, os.rename
+                real_git, real_rename = receipt.git, os.rename
 
                 def git(registry, *args):
                     result = real_git(registry, *args)
@@ -784,7 +790,7 @@ class ArchiveTests(unittest.TestCase):
                     raise OSError("fixture rename interruption")
 
                 with (
-                    patch.object(archive, "_git", side_effect=git)
+                    patch.object(receipt, "git", side_effect=git)
                     if stage in {"source", "unlock"}
                     else patch.object(archive.os, "rename", side_effect=rename)
                 ):
@@ -827,7 +833,7 @@ class ArchiveTests(unittest.TestCase):
             "revision": self.revision,
             "inode": [1, 2],
             "repository_sha256": queue.digest(
-                str(queue.common_directory(self.repo))
+                str(identity.common_directory(self.repo))
             ),
         }
 
@@ -838,7 +844,7 @@ class ArchiveTests(unittest.TestCase):
 
         with (
             patch.object(archive, "_source", return_value=(proof, True)),
-            patch.object(archive, "_git", side_effect=git),
+            patch.object(receipt, "git", side_effect=git),
             patch.object(sources, "preserve_bundle", return_value=artifact),
             patch.object(sources, "verify_bundle", return_value=artifact),
         ):
