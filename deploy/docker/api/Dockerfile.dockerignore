@@ -46,6 +46,9 @@ search/api/conversation/**
 !search/api/conversation/check/
 search/api/conversation/check/**
 !search/api/conversation/check/*.py
+!search/api/conversation/overview/
+search/api/conversation/overview/**
+!search/api/conversation/overview/*.py
 !search/api/retrieval/
 search/api/retrieval/**
 !search/api/retrieval/*.py

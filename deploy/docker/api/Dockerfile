@@ -22,6 +22,7 @@ COPY search/catalog/geo_data/boundaries-0.json.gz.b85 search/catalog/geo_data/ar
 COPY search/api/*.py /app/search/api/
 COPY search/api/conversation/*.py /app/search/api/conversation/
 COPY search/api/conversation/check/*.py /app/search/api/conversation/check/
+COPY search/api/conversation/overview/*.py /app/search/api/conversation/overview/
 COPY search/api/retrieval/*.py /app/search/api/retrieval/
 COPY search/api/shared/*.py /app/search/api/shared/
 COPY search/planning /app/search/planning/
