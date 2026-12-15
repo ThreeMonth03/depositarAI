@@ -543,8 +543,28 @@ def keep_decided_time(original, legacy):
 @dataclass(frozen=True)
 class CheckedTime:
     plan: TurnPlan
-    outcome: ConditionOutcome
+    outcomes: tuple[ConditionOutcome, ...]
     notices: list[str]
+
+
+def _time_outcome(plan, previous):
+    if plan.time_op == "keep":
+        if plan.action == "refine" and (
+            previous.time or previous.unapplied_time
+        ):
+            return ConditionOutcome.KEEP_PREVIOUS
+        return ConditionOutcome.NONE
+    if plan.time_op == "clear":
+        return ConditionOutcome.CLEARED
+    if plan.lunar_time:
+        if plan.lunar_time == previous.unapplied_time:
+            return ConditionOutcome.KEEP_PREVIOUS
+        return ConditionOutcome.KEYWORD
+    if plan.time:
+        if plan.time == previous.time:
+            return ConditionOutcome.KEEP_PREVIOUS
+        return ConditionOutcome.FILTER
+    return ConditionOutcome.NONE
 
 
 def check_time(
@@ -559,8 +579,8 @@ def check_time(
 ) -> CheckedTime:
     """Check time while preserving the operands and notices for Commit.
 
-    A dropped request may have a usable range, such as an explicit range
-    accompanied by ambiguous recency wording. Keep it in the checked plan.
+    Outcomes record the checked condition followed by any omitted edit.
+    A dropped edit can accompany a retained condition or a new filter.
     """
     checked, notices = _checked_time(
         plan,
@@ -572,15 +592,17 @@ def check_time(
         time_omission,
         date_omission,
     )
+    outcome = _time_outcome(checked, request.state)
     if notices:
-        outcome = ConditionOutcome.DROPPED_WITH_NOTICE
-    elif checked.lunar_time:
-        outcome = ConditionOutcome.KEYWORD
-    elif checked.time_op in {"set", "clear"}:
-        outcome = ConditionOutcome.FILTER
+        omitted = (ConditionOutcome.DROPPED_WITH_NOTICE,)
+        outcomes = (
+            omitted
+            if outcome is ConditionOutcome.NONE
+            else (outcome, *omitted)
+        )
     else:
-        outcome = ConditionOutcome.KEEP_PREVIOUS
-    return CheckedTime(checked, outcome, notices)
+        outcomes = (outcome,)
+    return CheckedTime(checked, outcomes, notices)
 
 
 def date_and_format_patch(text: extract.TextEvidence, calendar):
