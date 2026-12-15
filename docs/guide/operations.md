@@ -233,7 +233,7 @@ helm template shadow deploy/k3s/chart --namespace depositarai-shadow \
 盤點並執行。非零退出即中止該次操作，維持目前的路由與服務。
 
 ```sh
-python3 -m search.operations.deployment.k3s_preflight \
+python3 -B -m search.operations.deployment.k3s_preflight \
   "$K3S_EVIDENCE" --private-refusal "$K3S_REFUSAL"
 ```
 
@@ -426,7 +426,7 @@ phase2_access() (
       "kubernetes.io/service-account.name": .metadata.annotations["kubernetes.io/service-account.name"]
     }}}]}' > "$audit_dir/tokens.json"
   printf 'Private audit: %s\n' "$audit_dir"
-  python3 -m search.operations.deployment.k3s_access "$audit_dir" > "$audit_dir/report.json"
+  python3 -B -m search.operations.deployment.k3s_access "$audit_dir" > "$audit_dir/report.json"
   test "$(kubectl -n depositarai-gpu-plugin auth can-i create pods \
     --as=system:serviceaccount:kube-system:local-path-provisioner)" = no
 )
@@ -541,7 +541,7 @@ cpu_done start
 
 ```sh
 systemctl show depositaraipods.slice --property=EffectiveCPUs
-python3 -m search.operations.deployment.k3s_preflight --pod-affinity \
+python3 -B -m search.operations.deployment.k3s_preflight --pod-affinity \
   --runtime-endpoint "$K3S_RUNTIME_ENDPOINT" \
   --runtime-namespace "$K3S_RUNTIME_NAMESPACE" --pod-cgroup "$K3S_POD_CGROUP"
 ```
@@ -732,7 +732,7 @@ rm -f -- "$CPU_STATE/cordon.done"
    下列三個預算變數。在同一個已啟用 `set -e` 的操作 shell 執行以下檢查。
 
    ```bash
-   python3 -m search.operations.deployment.k3s_preflight --cpu-storage \
+   python3 -B -m search.operations.deployment.k3s_preflight --cpu-storage \
      "$SHADOW_STORAGE_EVIDENCE" --private-refusal "$SHADOW_STORAGE_REFUSAL"
    phase2_window "$SHADOW_RESTORE_SECONDS" "$SHADOW_RESTORE_VERIFY_SECONDS" "$SHADOW_RESTORE_ROLLBACK_SECONDS"
    ```
@@ -3130,8 +3130,8 @@ Uvicorn listener 容量。若是 native gateway 的 BFF 授權子請求遇到 50
    設為入口設定的 `native_gateway_tls`。
 
    ```sh
-   python3 -m search.operations.deployment.tls create-ca "$local_ca"
-   python3 -m search.operations.deployment.tls issue-native "$local_ca" "$tls_generation"
+   python3 -B -m search.operations.deployment.tls create-ca "$local_ca"
+   python3 -B -m search.operations.deployment.tls issue-native "$local_ca" "$tls_generation"
    ```
 
    在新 checkout 的產品設定中，以 `native_public_entry` 指向
