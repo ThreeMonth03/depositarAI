@@ -6,7 +6,8 @@ import unicodedata
 
 from pydantic import ValidationError
 
-from .. import cues, decision_evidence, extract
+from .. import cues, extract
+from .. import notices as condition_notices
 from ..calendar import date_operand, stated_civil_periods
 from ..condition_state import (
     ChoiceTurn,
@@ -48,6 +49,7 @@ from ..contract import (
 )
 from ..extract import read_planning_value as _read_value
 from . import time as time_check
+from . import evidence as decision_evidence
 
 
 @dataclass(frozen=True)
@@ -55,6 +57,23 @@ class ExtensionCheck:
     plan: TurnPlan
     unconfirmed: bool = False
     invalid_values: tuple[str, ...] = ()
+
+
+def browse_formats(clause, state, plan):
+    try:
+        if edit := literal_format_patch(clause, state):
+            return plan.model_copy(update={"formats": edit}), []
+        if written := stated_format_edit(clause, include_standard=True):
+            edit = FormatEdit(include=IncludeEdit(**written), exclude="keep")
+            candidate = plan.model_copy(update={"formats": edit})
+            if checked := checked_format_edit(candidate, state, (clause,)):
+                omitted = omitted_file_formats(clause)
+                return checked, [
+                    condition_notices.omitted_notice(omitted)
+                ] if omitted else []
+    except (ValidationError, FormatConflict):
+        pass
+    return plan, [condition_notices.omitted_notice([clause])]
 
 
 def browse_candidate(request, topic, text: extract.TextEvidence, browse_plan):

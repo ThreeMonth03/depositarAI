@@ -5,7 +5,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from search.api.conversation import decision_evidence, engine
+from search.api.conversation import engine
+from search.api.conversation.check import evidence as decision_evidence
 from search.api.conversation.calendar import date_operand
 from search.api.conversation.contract import (
     MESSAGES,

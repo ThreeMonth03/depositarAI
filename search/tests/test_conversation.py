@@ -29,6 +29,7 @@ from search.tests.conversation_regressions import (
 
 from search.api.shared.config import Settings
 from search.api.shared import catalog
+from search.api.conversation.check import language_cues
 from search.api.conversation.app import create_app
 from search.api.conversation import places as area_planning
 from search.api.conversation import cues, translation
@@ -363,7 +364,9 @@ class CueTests(unittest.TestCase):
             ("英文", ""),
         ):
             with self.subTest(topic=topic):
-                self.assertEqual(expected, cues.without_language(topic))
+                self.assertEqual(
+                    expected, language_cues.without_language(topic)
+                )
 
     def test_place_exclusions_name_only_the_excluded_places(self):
         for query, places in (

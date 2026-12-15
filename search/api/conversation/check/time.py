@@ -1,11 +1,15 @@
 """Check proposed time conditions against Read evidence and prior state."""
 
+import re
+
 from pydantic import ValidationError
 
 from search.planning.predicates import date_bounds
 
-from .. import decision_evidence, extract
+from .. import cues, extract
 from ..calendar import (
+    closed_range_edit,
+    literal_interval,
     covering_range,
     period_touches,
     coverage_cutoff,
@@ -18,11 +22,38 @@ from ..calendar import (
 from ..condition_state import (
     carried_time,
     keeps_condition,
+    effective_date_bounds,
+    single_closed_year,
     with_confirmed_time,
     without_time,
 )
 from ..contract import MESSAGES, Interval, LunarTime, TurnPlan, TurnResponse
+from ..contract import carries_time
 from ..time import resolve_relative
+from . import evidence as decision_evidence
+
+
+_KEEP_WHOLE_YEAR = re.compile(
+    r"(?:仍|繼續|继续)?\s*(?:保留|沿用|維持|维持)\s*"
+    r"(?:原本的?)?\s*(?:全年|整年)(?:\s*(?:[範范][圍围]|期間|期间))?"
+)
+
+
+def literal_time_patch(clause, previous):
+    if cues.clears_time(clause):
+        return "clear", None
+    if carries_time(clause):
+        return "keep", None
+    if previous and _KEEP_WHOLE_YEAR.fullmatch(clause):
+        low, high = effective_date_bounds(previous)
+        if single_closed_year(previous, low, high):
+            return "keep", None
+    bounds = closed_range_edit(clause, extract.committed_year(previous))
+    if bounds is None:
+        bounds = literal_interval(date_edit_text(clause))
+    return (
+        ("set", Interval(start=bounds[0], end=bounds[1])) if bounds else None
+    )
 
 
 def _relative_plan(request, plan, calendar, text, relative_cues, response):

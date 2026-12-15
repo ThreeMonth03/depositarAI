@@ -2,10 +2,11 @@
 
 from search.catalog.query import MAX_QUERY_CHARS
 
-from .. import cues, decision_evidence, extract, places
+from .. import cues, extract, places
 from ..condition_state import ChoiceTurn, carried_time, replace_plan_topic
 from ..contract import TurnPlan, TurnRequest
 from ..extract import read_planning_value as _read_value
+from . import evidence as decision_evidence
 
 
 def record_anchor_patch(plan, planning_request):

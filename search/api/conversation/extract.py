@@ -11,7 +11,9 @@ from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.contract import read_query
 from search.planning.predicates import TEXT_FORMATS, date_bounds
 
-from . import cues, decision_evidence, places
+from . import cues, places
+from .check import evidence as decision_evidence
+from .check import language_cues
 from .calendar import (
     CalendarText,
     calendar_text,
@@ -920,7 +922,7 @@ def read(
     """Read literal text and structured filter inputs for this turn."""
     if isinstance(request, ConditionEditRequest):
         return TurnEvidence(None, FilterBarEvidence(edit=request.edit))
-    query, language = cues.dataset_language(
+    query, language = language_cues.dataset_language(
         places.without_distance(request.query)
     )
     pending = places.without_distance(request.pending or "") or None

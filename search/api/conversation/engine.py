@@ -31,7 +31,6 @@ from ..shared.catalog import sealed_bundle, withdrawals
 from . import (
     catalog_answers,
     cues,
-    decision_evidence,
     extract,
     periods,
     places,
@@ -39,6 +38,7 @@ from . import (
 from . import notices as condition_notices
 from .extract import read_planning_value as _read_value
 from .check import action as action_check
+from .check import evidence as decision_evidence
 from .check import files as files_check
 from .check import language as language_check
 from .check import place as place_check
@@ -48,10 +48,8 @@ from .condition_state import (
     carried_time,
     closed_replacement_period,
     commit_search,
-    effective_date_bounds,
     initial_topic,
     replace_plan_topic,
-    single_closed_year,
     with_confirmed_time,
     without_time,
 )
@@ -69,7 +67,6 @@ from .calendar import (
     compares_quantities,
     corrected_pending,
     date_edit_text,
-    literal_interval,
     range_text,
     reversed_range_message,
     uncertain_date_text,
@@ -108,8 +105,6 @@ from .contract import (
     _civil_bounds,
     _split_clauses,
     apply_format_edit,
-    carries_time,
-    checked_format_edit,
     choose_formats,
     cross_field_alternatives,
     extension_filter_operand,
@@ -459,28 +454,13 @@ def _browse_plan(request, filters):
         reason="none",
     )
     if file_clauses:
-        plan, omitted = _browse_formats(",".join(file_clauses), base, plan)
+        plan, omitted = files_check.browse_formats(
+            ",".join(file_clauses), base, plan
+        )
         notices.extend(omitted)
     plan, omitted = _browse_extensions(plan, *extensions)
     notices.extend(omitted)
     return PreparedTurn(plan=plan, notices=notices)
-
-
-def _browse_formats(clause, state, plan):
-    try:
-        if edit := literal_format_patch(clause, state):
-            return plan.model_copy(update={"formats": edit}), []
-        if written := stated_format_edit(clause, include_standard=True):
-            edit = FormatEdit(include=IncludeEdit(**written), exclude="keep")
-            candidate = plan.model_copy(update={"formats": edit})
-            if checked := checked_format_edit(candidate, state, (clause,)):
-                omitted = omitted_file_formats(clause)
-                return checked, [
-                    condition_notices.omitted_notice(omitted)
-                ] if omitted else []
-    except (ValidationError, FormatConflict):
-        pass
-    return plan, [condition_notices.omitted_notice([clause])]
 
 
 def _browse_extensions(plan, includes, excludes):
@@ -1378,7 +1358,9 @@ def _edit_coverage_files(plan, state, clauses):
         excludes = [*previous.exclude, *excludes]
     plan, notices = _browse_extensions(plan, includes, excludes)
     if formats:
-        plan, unread = _browse_formats(", ".join(formats), state, plan)
+        plan, unread = files_check.browse_formats(
+            ", ".join(formats), state, plan
+        )
         notices.extend(unread)
     if omitted:
         notices.append(condition_notices.other_clause_notice(omitted))
@@ -1770,29 +1752,6 @@ def _literal_clue_plan(request, calendar, topic):
     return plan
 
 
-_KEEP_WHOLE_YEAR = re.compile(
-    r"(?:仍|繼續|继续)?\s*(?:保留|沿用|維持|维持)\s*"
-    r"(?:原本的?)?\s*(?:全年|整年)(?:\s*(?:[範范][圍围]|期間|期间))?"
-)
-
-
-def _literal_time_patch(clause, previous):
-    if cues.clears_time(clause):
-        return "clear", None
-    if carries_time(clause):
-        return "keep", None
-    if previous and _KEEP_WHOLE_YEAR.fullmatch(clause):
-        low, high = effective_date_bounds(previous)
-        if single_closed_year(previous, low, high):
-            return "keep", None
-    bounds = closed_range_edit(clause, extract.committed_year(previous))
-    if bounds is None:
-        bounds = literal_interval(date_edit_text(clause))
-    return (
-        ("set", Interval(start=bounds[0], end=bounds[1])) if bounds else None
-    )
-
-
 def _literal_condition_edits(query, state):
     kept, other = [], []
     time_patch = ("keep", None)
@@ -1800,7 +1759,7 @@ def _literal_condition_edits(query, state):
         clause = part.strip()
         if not clause:
             continue
-        if edit := _literal_time_patch(clause, state.time):
+        if edit := time_check.literal_time_patch(clause, state.time):
             if time_patch[0] != "keep" and edit != time_patch:
                 return None
             time_patch = edit
@@ -1923,23 +1882,6 @@ async def _grounded_search(
         plan,
         english,
         notices + fallback_notices + extension_notices + omitted,
-    )
-
-
-def _with_recovered_language(turn, code):
-    if code is None:
-        return turn
-    try:
-        return replace(
-            turn, plan=language_check.with_dataset_language(turn.plan, code)
-        )
-    except ValidationError:
-        return replace(turn, notices=[*turn.notices, _language_omission(code)])
-
-
-def _language_omission(code):
-    return condition_notices.omitted_notice(
-        [{"eng": "英文", "zho": "中文"}[code]]
     )
 
 
@@ -2349,11 +2291,14 @@ def _recover_condition_question(
         return recovered
     if isinstance(recovered, PreparedTurn):
         recovered = replace(recovered, file_browse_unverified=True)
-        return _with_recovered_language(recovered, language)
+        return language_check.with_recovered_language(recovered, language)
     if language:
         return recovered.model_copy(
             update={
-                "notices": [*recovered.notices, _language_omission(language)]
+                "notices": [
+                    *recovered.notices,
+                    language_check.language_omission(language),
+                ]
             }
         )
     return recovered
