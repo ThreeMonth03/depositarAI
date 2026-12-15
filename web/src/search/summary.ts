@@ -92,7 +92,7 @@ export function resultSummary(search: Search): string {
 }
 
 /** Preserve the source indexes used by citations and result feedback. */
-export function groupDuplicates(
+function groupDuplicates(
   cards: readonly Pick<Card, "presentation">[],
   order: readonly number[] = cards.map((_, index) => index),
 ) {

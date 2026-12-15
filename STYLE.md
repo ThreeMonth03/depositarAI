@@ -32,7 +32,7 @@
   不為形式一致而一次要求整個專案通過 strict type checking。
 
 Python lint 使用 `search/api/requirements-test.lock` 固定的 Ruff 與 Vulture。
-`ruff.toml` 啟用 `E4`、`E7`、`E9`、`F`、`E501` 與 bugbear（`B`）。
+`ruff.toml` 啟用 `E4`、`E7`、`E9`、`F`、`E501`、bugbear（`B`）、McCabe（`C90`）與 `PIE`。
 `B023` 檢查閉包對迴圈變數的使用，初次量測有 256 筆既有命中，需逐案確認，
 因此暫緩並列為後續候選。新增規則須另提變更，說明實際收益。
 
@@ -51,8 +51,8 @@ make lint
 ```
 
 `make lint` 執行 Ruff check、formatter check、Vulture 與複雜度檢查，不改來源或
-安裝套件；工具版本不符時拒絕執行。需要明確套用格式時執行 `make format`，
-再檢查 diff。兩個命令沿用已啟用環境中的同一個 `python3`，不需 Docker。
+安裝套件。需要套用格式時執行 `make format`，再檢查 diff。此命令會略過
+catalog 配方輸入，CI 仍檢查這些檔案。兩個命令沿用已啟用環境中的同一個 `python3`，不需 Docker。
 CI 使用相同入口與根目錄設定；只掛載部分來源的網站與曆法檢查也須掛載 `ruff.toml`。
 
 `search`、`scripts`、`tests`、`deploy/docker` 的所有函式強制通過 McCabe
@@ -60,13 +60,7 @@ CI 使用相同入口與根目錄設定；只掛載部分來源的網站與曆�
 可獨立說明的檢查或請求抽成函式，或改用依事件分派的小函式；不加 `noqa`、分數基準或
 整批忽略規則，catalog 資料配方（`search/operations/catalog/backend.py` 的
 `DATA_FILES`）也沒有例外。配方檔案改動任何位元組都會讓既有 catalog 不相容，
-純結構拆分應隨同一次配方變更提交，不另外觸發重建。CI 保留 Ruff 原生 C901 JSON 為
-`python-complexity-<source SHA>` artifact。需要在本機保留報告時，明確指定
-repository 外的目的地：
-
-```sh
-python3 scripts/ci/complexity.py --report /absolute/private/complexity.json
-```
+純結構拆分應隨同一次配方變更提交，避免額外重建。
 
 未使用的 import 與區域變數由 Ruff 的 `F401`、`F841` 檢查。
 `bash scripts/ci/python-unused.sh` 使用固定版本的 Vulture，阻擋信心為100的
@@ -116,10 +110,23 @@ CI 執行 100% 信心門檻的 Vulture 檢查。大規模移除程式碼後（�
 
 在 `web/` 執行 `npm run lint`，檢查產品源碼、測試、驗收腳本及根目錄的 JS／TS 設定。
 `web/eslint.config.js` 採用 ESLint、typescript-eslint 與 React Hooks 的推薦規則。
-ESLint 使用 TypeScript 6 的 API 做語法層級檢查，建置仍由 TypeScript 7 和 Vite 執行。
+產品的 TS／TSX 採用 `recommendedTypeChecked`，建置由 TypeScript 7 和 Vite 執行。
 CI 在同一個網站 job 執行 `npm run format:check` 和 `npm run lint`，格式由 Prettier 檢查。
 `web/tsconfig.json` 在產品 `src/` 啟用 `noUnusedLocals` 與 `noUnusedParameters`，
 阻擋未使用的本機宣告與參數；仍被匯出的入口是否有用，須由呼叫端及 review 判斷。
+
+## CI 檢查與基準
+
+- Import Linter 執行 `.importlinter` 的兩條依賴契約。Ruff 搭配 reviewdog
+  阻擋涵蓋 PR 或推送變更行的 import 排序診斷（`I`）。
+- ShellCheck 檢查全樹受追蹤的 shell 腳本，Hadolint 檢查 Dockerfile，
+  actionlint 檢查 GitHub Actions，yamllint 檢查部署 YAML 的語法與重複鍵。
+  Helm 樣板沿用既有的 lint、render 與 kubeconform。
+- 網站的 `npm run lint` 同時執行 ESLint 與 Knip。Knip 檢查未使用的 export
+  與 type。ESLint 的 `web/eslint-suppressions.json` 記錄既有問題，
+  CI 阻擋超過基準的診斷。修正後用 ESLint 的 `--prune-suppressions` 縮減基準。
+- CI 檢查採唯讀模式。批次修正須排除 catalog 配方輸入，清單以
+  `search/operations/catalog/backend.py` 為準。
 
 ## 提交與驗證
 

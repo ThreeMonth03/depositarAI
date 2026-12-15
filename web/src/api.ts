@@ -29,7 +29,7 @@ export function isConditionField(value: string): value is ConditionField {
     value,
   );
 }
-export type ConditionPart = "match" | "unknown";
+type ConditionPart = "match" | "unknown";
 export type SearchState = CatalogConditions & {
   topic: string;
   place?: string;
@@ -148,7 +148,7 @@ export type TurnResult = {
 };
 // The overview cites the first min(relevant_count, OVERVIEW_DATASETS) cards;
 // sources are their 1-based ranks.
-export const OVERVIEW_DATASETS = 5;
+const OVERVIEW_DATASETS = 5;
 export type OverviewSentence = { text: string; sources: number[] };
 export type Overview = {
   status: "ok" | "none";
@@ -161,7 +161,7 @@ export type TracePolicy = {
   deletion_contact?: string;
   unavailable_reason?: "unavailable" | "deletion_contact_missing";
 };
-export const CAPTURE_STATUSES = [
+const CAPTURE_STATUSES = [
   "disabled",
   "ready",
   "queued",
@@ -217,7 +217,7 @@ const conditionGroups = [
   "extensions_exclude",
 ] as const;
 
-export type CatalogGroup = `${CatalogField}_${"include" | "exclude"}`;
+type CatalogGroup = `${CatalogField}_${"include" | "exclude"}`;
 export type ConditionGroup = (typeof conditionGroups)[number] | CatalogGroup;
 export type ConditionTools = {
   ids: Partial<Record<ConditionGroup, string>>;
@@ -651,7 +651,7 @@ function tracePolicy(value: unknown): value is TracePolicy {
   );
 }
 
-export function decodeTrace(value: unknown): TraceStatus {
+function decodeTrace(value: unknown): TraceStatus {
   if (
     !record(value) ||
     !tracePolicy({ ...value, available: true }) ||
@@ -859,7 +859,7 @@ function siteNotice(value: unknown): value is SiteNotice {
   );
 }
 
-export function decodeAccess(value: unknown): Access {
+function decodeAccess(value: unknown): Access {
   if (
     !record(value) ||
     (value.mode !== "private" && value.mode !== "anonymous") ||
@@ -1209,8 +1209,9 @@ async function fetchApi(
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
   if (!response.ok) {
-    const value = await response.json().catch(() => null);
-    const code = value?.error?.code;
+    const value: unknown = await response.json().catch(() => null);
+    const error = record(value) ? value.error : undefined;
+    const code = record(error) ? error.code : undefined;
     const hasErrorCode = typeof code === "string";
     const retryDate = response.headers.get("Retry-After") ?? "";
     const until =
@@ -1222,7 +1223,7 @@ async function fetchApi(
     throw new ApiError(
       response.status,
       hasErrorCode ? code : "unavailable",
-      retryAfter(response, value?.error),
+      retryAfter(response, error),
       optionalTrace(value),
       hasErrorCode,
       Number.isFinite(until) ? until : undefined,
@@ -1285,7 +1286,7 @@ async function readTurn(response: Response): Promise<TurnResponse> {
   return {
     reply:
       tools && record(reply)
-        ? { ...reply, condition_tools: JSON.parse(tools) }
+        ? { ...reply, condition_tools: JSON.parse(tools) as unknown }
         : reply,
   };
 }
