@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import io
 from pathlib import Path
 import json
+import shutil
 import stat
 import subprocess
 import sys
@@ -20,6 +21,33 @@ LAUNCHER = ROOT / "scripts/depositarai.py"
 
 
 class CLIStartupTests(unittest.TestCase):
+    def test_launcher_help_leaves_checkout_without_bytecode(self):
+        for launcher in (LAUNCHER, ROOT / "scripts/edge_tls.py"):
+            with self.subTest(launcher=launcher.name):
+                checkout = Path(
+                    self.enterContext(tempfile.TemporaryDirectory())
+                )
+                scripts = checkout / "scripts"
+                scripts.mkdir()
+                copied_launcher = shutil.copy(launcher, scripts)
+                shutil.copytree(
+                    ROOT / "search",
+                    checkout / "search",
+                    ignore=shutil.ignore_patterns("__pycache__"),
+                )
+                # Isolate Python from parent environment settings.
+                result = subprocess.run(
+                    [sys.executable, "-I", "-S", copied_launcher, "--help"],
+                    cwd=checkout,
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                    check=False,
+                )
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertIn("usage:", result.stdout)
+                self.assertEqual([], list(checkout.rglob("__pycache__")))
+
     def run_isolated(self, body):
         program = (
             "import contextlib, importlib.abc, io, json, runpy, sys\n"
