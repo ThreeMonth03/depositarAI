@@ -29,6 +29,15 @@ for (const scenario of [
     nextConditions: ["資料涵蓋與 2024 年重疊", "至少列有 CSV"],
   },
   {
+    name: "shows the dropped year in the result notice on a full queue",
+    initialQuery: "颱風路徑，2024 年",
+    query: "改查潮間帶藻類，只要 CSV",
+    topic: "潮間帶藻類",
+    status: "ok",
+    namedLoss: "上一輪的年份或時間範圍沒有沿用。",
+    nextConditions: ["資料涵蓋與 2024 年重疊", "至少列有 CSV"],
+  },
+  {
     name: "keeps the last search on a full queue with an unresolved reference",
     query: "改回上一版",
     status: "degraded",
@@ -42,8 +51,13 @@ for (const scenario of [
         overviews.push(sent.url());
     });
     await page.goto("/");
-    await ask(page, "颱風路徑");
+    await ask(page, scenario.initialQuery ?? "颱風路徑");
     await expect(overview(page)).toContainText("颱風路徑");
+    if (scenario.initialQuery) {
+      await expect(page.locator(".applied-item")).toContainText(
+        "資料涵蓋與 2024 年重疊",
+      );
+    }
     expect(overviews).toHaveLength(1);
 
     // Another visitor's search takes the only slot.
@@ -64,10 +78,16 @@ for (const scenario of [
     await ask(page, scenario.query);
     const { result } = await (await response).json();
     expect(result.status).toBe(scenario.status);
-    expect(result.state.topic).toBe("颱風路徑");
+    expect(result.state.topic).toBe(scenario.topic ?? "颱風路徑");
     expect(result.search.relevant_count).toBeNull();
 
     const latest = page.locator(".results").last();
+    if (scenario.namedLoss) {
+      expect(result.notices).toHaveLength(1);
+      await expect(latest.locator(".turn-notice")).toContainText(
+        scenario.namedLoss,
+      );
+    }
     const applied = latest.locator(".conditions .applied-item");
     if (scenario.status === "ok") {
       await expect(applied).toHaveText("至少列有 CSV");

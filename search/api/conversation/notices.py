@@ -93,6 +93,11 @@ def omitted_notice(values):
     return f"未套用的條件：{'、'.join(values)}。"
 
 
+def merge(notices):
+    """Combine a model-absent turn's distinct notice text in display order."""
+    return "".join(dict.fromkeys(notice for notice in notices if notice))
+
+
 def satisfied_lower_bound(state, calendar, query):
     lower = exclusion_lower_bound(calendar)
     if lower and (

@@ -73,6 +73,8 @@ from .calendar import (
     ordered_range,
     range_text,
     reversed_range_message,
+    _RANGE_EXCLUSION_PREFIX,
+    _RANGE_EXCLUSION_SUFFIX,
     uncertain_date_text,
     series_followup,
     series_title_period,
@@ -109,9 +111,10 @@ from .contract import (
     unresolved_reference,
     _civil_bounds,
     _split_clauses,
+    absent_clauses,
     absent_format_edit,
     absent_format_labels,
-    absent_retention,
+    absent_group_commands,
     apply_format_edit,
     carries_time,
     checked_format_edit,
@@ -2328,16 +2331,52 @@ _ABSENT_RETAIN_TIME = re.compile(
 )
 
 
-def _absent_text_state(query, previous):
-    """Keep the topic as context and carry only closed retention commands."""
-    retained = absent_retention(query)
-    if any(map(_ABSENT_RETAIN_TIME.fullmatch, extract.query_clauses(query))):
-        retained.add("time")
-    return SearchState(
-        topic=previous.topic,
-        browse=previous.browse,
-        **{field: getattr(previous, field) for field in retained},
-    )
+def _absent_commands(clauses):
+    retained, cleared = set(), set()
+    for clause, withdrawn in clauses:
+        commands = absent_group_commands(clause)
+        if _ABSENT_RETAIN_TIME.fullmatch(clause):
+            commands.add(("time", "keep"))
+        if cues.clears_time(clause):
+            commands.add(("time", "clear"))
+        for slot, operation in commands:
+            if operation == "keep":
+                retained.add(slot)
+            if operation == "clear" or withdrawn:
+                cleared.add(slot)
+    if any(
+        _CLEAR_ALL.fullmatch(clause) or cues.restarts_search(clause)
+        for clause, _ in clauses
+    ):
+        cleared.update(retained)
+    return retained, cleared
+
+
+def _absent_time_conflict(clauses, retained, cleared, previous):
+    periods = set()
+    for clause, withdrawn in clauses:
+        text = without_titles(clause)
+        values = stated_civil_periods(text)
+        relative = relative_literals(text)
+        if values or relative:
+            negated = bool(
+                _RANGE_EXCLUSION_PREFIX.search(text)
+                or _RANGE_EXCLUSION_SUFFIX.search(text)
+            )
+            periods.add((frozenset(values), frozenset(relative), negated))
+            if withdrawn or "time" in cleared:
+                return True
+    if len(periods) > 1:
+        return True
+    if "time" not in retained:
+        return False
+    if "time" in cleared:
+        return True
+    if periods and previous:
+        return periods != {
+            (frozenset({effective_date_bounds(previous)}), frozenset(), False)
+        }
+    return False
 
 
 def _absent_topic(request, closed_formats):
@@ -2352,7 +2391,9 @@ def _absent_topic(request, closed_formats):
                     clause
                     for clause in extract.query_clauses(request.query)
                     if clause not in closed_formats
-                    and not absent_retention(clause)
+                    and not any(
+                        op == "keep" for _, op in absent_group_commands(clause)
+                    )
                     and not _ABSENT_RETAIN_TIME.fullmatch(clause)
                     and not places.filter_operand(clause)
                     and not places.area_list_operand(clause)
@@ -2383,7 +2424,10 @@ def _absent_fresh_plan(plan, state):
     return carried_time(plan, state) if plan.time_op == "keep" else plan
 
 
-def _absent_checked_plan(plan, state, omissions):
+def _absent_checked_plan(plan, state, omissions, time_conflict):
+    if time_conflict:
+        plan = without_time(plan)
+        omissions = [*omissions, "年份或時間範圍"]
     try:
         return _absent_fresh_plan(plan, state), omissions
     except (FormatConflict, ValidationError):
@@ -2414,10 +2458,10 @@ async def _prepare_absent_model(request, response, limits, validate_edit):
 
 
 def _prepare_absent_text(request, response, limits):
-    formats, format_omissions, closed_formats = absent_format_edit(
-        request.query
+    clauses = absent_clauses(request.query)
+    state, formats, format_omissions, closed_formats, time_conflict = (
+        _absent_text_conditions(clauses, request.state)
     )
-    state = _absent_text_state(request.query, request.state)
     topic = _absent_topic(request, closed_formats)
     resumed = _resumable(request.model_copy(update={"state": state}))
     raw, confirmed, confirmed_edit = confirmed_range(resumed)
@@ -2496,7 +2540,7 @@ def _prepare_absent_text(request, response, limits):
         *_cue_notices(clauses.cues, False),
     ]
     plan, format_omissions = _absent_checked_plan(
-        plan, state, format_omissions
+        plan, state, format_omissions, time_conflict
     )
     if format_omissions:
         notices.append(condition_notices.omitted_notice(format_omissions))
@@ -2504,10 +2548,38 @@ def _prepare_absent_text(request, response, limits):
     return PreparedTurn(
         plan=language_check.with_dataset_language(plan, text.language),
         english=previous.query_en if previous else (),
-        calendar=calendar,
+        calendar=None if time_conflict else calendar,
         notices=notices,
         evidence=evidence,
     )
+
+
+def _absent_text_conditions(clauses, previous):
+    retained, cleared = _absent_commands(clauses)
+    formats, omissions, closed = absent_format_edit(
+        clauses, "formats" in cleared
+    )
+    if "formats" in retained and closed:
+        if (
+            formats == "keep"
+            or apply_format_edit(None, formats) != previous.formats
+        ):
+            retained.remove("formats")
+            formats = "keep"
+            omissions = sorted(
+                set(omissions).union(*map(absent_format_labels, closed))
+            )
+    time_conflict = _absent_time_conflict(
+        clauses, retained, cleared, previous.time
+    )
+    if time_conflict:
+        cleared.add("time")
+    state = SearchState(
+        topic=previous.topic,
+        browse=previous.browse,
+        **{field: getattr(previous, field) for field in retained - cleared},
+    )
+    return state, formats, omissions, closed, time_conflict
 
 
 def _search_instead(request, calendar, reason, response, *, notice=None):
@@ -2949,7 +3021,9 @@ async def _search_answer(request, result, outside_preferred_area):
         return result
     notices = list(result.notices)
     followup = result.followup_notice
-    if cues.version_exclusion(getattr(request, "query", "")):
+    if not result._model_absent and cues.version_exclusion(
+        getattr(request, "query", "")
+    ):
         followup = "已排除可從目錄辨識的指定版本。"
     if (
         isinstance(request, TurnRequest)
@@ -3014,9 +3088,28 @@ def _plain_condition_omissions(request, original, message):
     mentioned.update(absent_format_labels(original))
     if labels := sorted(value for value in mentioned if value not in message):
         notices.append(condition_notices.omitted_notice(labels))
-    if cues.version_exclusion(request.query):
-        notices.append(condition_notices.omitted_notice(["指定版本排除"]))
-    return "".join(notices)
+    if cues.absent_version_exclusion(request.query)[1] is not None:
+        notices.append(_VERSION_OMISSION)
+    return condition_notices.merge(notices)
+
+
+_VERSION_OMISSION = condition_notices.omitted_notice(["指定版本排除"])
+
+
+def _response_notices(notices, model_absent):
+    unique = list(dict.fromkeys(notices))
+    if model_absent and len(unique) > 4:
+        unique[3:] = [condition_notices.merge(unique[3:])]
+    return unique
+
+
+def _version_notices(notices, versions, *, applied):
+    if versions is None:
+        return notices
+    message = _VERSION_OMISSION
+    if applied and versions:
+        message = f"已排除可從目錄辨識的指定版本：{'、'.join(versions)}。"
+    return [*notices, message]
 
 
 class ConversationEngine:
@@ -3126,9 +3219,20 @@ class ConversationEngine:
                 )
         except TimeoutError:
             pass
-        return await _search_answer(
+        result = await _search_answer(
             request, result, self.search.outside_preferred_area
         )
+        if result._model_absent:
+            notice = condition_notices.merge(
+                (*result.notices, result.followup_notice)
+            )
+            return result.model_copy(
+                update={
+                    "notices": [notice] if notice else [],
+                    "followup_notice": None,
+                }
+            )
+        return result
 
     async def _validate_catalog_edit(self, evidence):
         edit = getattr(evidence.edit, "value", None)
@@ -3658,6 +3762,7 @@ class ConversationEngine:
             timing = {"queue": round((start - arrived) * 1000, 3)}
             stage = "scope"
             exact_ids = None
+            model_absent = False
             limits = (
                 _condition_limits(places.without_distance(request.query))
                 if isinstance(request, TurnRequest)
@@ -3704,7 +3809,8 @@ class ConversationEngine:
                     and not followup_notice
                 )
                 timing["total"] = round((time.monotonic() - start) * 1000, 3)
-                return TurnResponse(
+                notices = _response_notices(notices, model_absent)
+                result = TurnResponse(
                     status=status,
                     message=message,
                     state=state or request.state,
@@ -3712,7 +3818,7 @@ class ConversationEngine:
                     reason=reason,
                     timing_ms=timing,
                     revision=self.settings.revision,
-                    notices=list(dict.fromkeys(notices)),
+                    notices=notices,
                     applied_place_label=_applied_place_label(
                         plan, state, search
                     ),
@@ -3729,10 +3835,13 @@ class ConversationEngine:
                     if show_choices
                     else None,
                 )
+                result._model_absent = model_absent
+                return result
 
             def checking_without_model():
-                nonlocal stage
+                nonlocal stage, model_absent
                 stage = "absent_model_check"
+                model_absent = True
 
             # A failure after the plan applied still reports that plan.
             applied = None
@@ -4008,13 +4117,18 @@ class ConversationEngine:
         file_browse_unverified,
         evidence,
     ):
+        version_filter, versions = (
+            cues.absent_version_exclusion(request.query)
+            if model_absent
+            else (None, None)
+        )
         if state.browse:
             return await self._browse_results(
                 request,
                 request_id,
                 plan,
                 state,
-                notices,
+                _version_notices(notices, versions, applied=False),
                 response,
                 model_absent=model_absent,
             )
@@ -4051,9 +4165,7 @@ class ConversationEngine:
             result = await self.search.plain_search(
                 query,
                 request_id,
-                exclude_version=cues.version_exclusion(
-                    getattr(request, "query", "")
-                ),
+                exclude_version=version_filter,
             )
         else:
             result = await self.search.search(
@@ -4117,7 +4229,7 @@ class ConversationEngine:
             f"找到 {len(search.cards)} 筆資料集。",
             state,
             search,
-            notices=notices,
+            notices=_version_notices(notices, versions, applied=True),
             plan=plan,
             retrieval_text=retrieval_text,
             followup_notice=followup,

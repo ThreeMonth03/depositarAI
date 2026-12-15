@@ -409,10 +409,127 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
                     {card.title for card in result.search.cards},
                 )
                 self.assertEqual(
-                    "已排除可從目錄辨識的指定版本。", result.followup_notice
+                    ["已排除可從目錄辨識的指定版本：Nova 4.x。"],
+                    result.notices,
                 )
                 self.assertEqual("not_run", result.search.rerank_status)
                 self.assertNotIn("rerank", [op for op, _, _ in calls])
+
+    async def test_conflicting_time_and_retention_leave_coverage_unapplied(
+        self,
+    ):
+        queries = (
+            "Estuary acoustics; 2017 to 2019; 2020 to 2022; XLSX only",
+            "Estuary acoustics; retain the date range; "
+            "clear the date filter; XLSX only",
+            "Estuary acoustics; retain the coverage period? No. XLSX only",
+            "找潮間帶藻類；保留時間；清除所有條件；只要 XLSX",
+        )
+        for query, trigger in product(queries, TEXT_TRIGGERS):
+            with self.subTest(query=query, trigger=trigger):
+                with self.assertLogs("search.api.conversation.engine"):
+                    result, calls = await run_case(
+                        TurnRequest(query=query, state=prior_state(0)), trigger
+                    )
+                actual = next(p for op, p, _ in calls if op == "retrieve")
+                self.assertEqual(
+                    {"formats": formats(["XLSX"])}, actual["conditions"]
+                )
+                self.assertIsNone(result.state.time)
+                self.assertEqual(1, len(result.notices))
+                self.assertIn("年份或時間範圍", result.notices[0])
+
+    async def test_format_conflict_does_not_discard_an_independent_time(self):
+        queries = (
+            "Estuary acoustics; XLSX only; any format will do; 2017 to 2019",
+            "Estuary acoustics; XLSX only; exclude XLSX; 2017 to 2019",
+            "潮間帶藻類；只要 XLSX？算了。2017 年到 2019 年",
+        )
+        for query, trigger in product(queries, TEXT_TRIGGERS):
+            with self.subTest(query=query, trigger=trigger):
+                with self.assertLogs("search.api.conversation.engine"):
+                    result, calls = await run_case(
+                        TurnRequest(query=query), trigger
+                    )
+                actual = next(p for op, p, _ in calls if op == "retrieve")
+                self.assertEqual(
+                    {"time": {"start": "2017-01-01", "end": "2019-12-31"}},
+                    actual["conditions"],
+                )
+                self.assertEqual(1, len(result.notices))
+                self.assertIn("未套用的條件：XLSX", result.notices[0])
+
+    async def test_version_exclusions_are_atomic_and_report_the_exact_operands(
+        self,
+    ):
+        titles = tuple(
+            f"{edition} estuary acoustics"
+            for edition in ("Mica 6.0", "Mica 5.6", "Mica 4.1", "Quartz 4.1")
+        )
+        cases = (
+            ("exclude 4.1 releases", True),
+            ("omit 4.1 releases", False),
+            ("retain 5.x releases", False),
+            ("4.1 releases", False),
+        )
+        for (tail, complete), trigger in product(cases, TEXT_TRIGGERS):
+            with self.subTest(tail=tail, trigger=trigger):
+                query = (
+                    "Find Mica 6.0 estuary acoustics; XLSX only; exclude 5.x; "
+                    f"{tail}"
+                )
+                with self.assertLogs("search.api.conversation.engine"):
+                    result, _ = await run_case(
+                        TurnRequest(query=query), trigger, titles=titles
+                    )
+                self.assertEqual(
+                    {titles[0], titles[-1]} if complete else set(titles),
+                    {card.title for card in result.search.cards},
+                )
+                self.assertEqual(
+                    ["已排除可從目錄辨識的指定版本：Mica 5.x、Mica 4.1。"]
+                    if complete
+                    else ["未套用的條件：指定版本排除。"],
+                    result.notices,
+                )
+                self.assertIsNone(result.followup_notice)
+
+    async def test_prior_losses_and_current_omissions_share_one_notice(self):
+        request = TurnRequest(
+            query="Estuary acoustics; skip XLSX if practical; 2017 to 2019",
+            state=prior_state(0),
+        )
+        for trigger in TEXT_TRIGGERS:
+            with self.subTest(trigger=trigger):
+                with self.assertLogs("search.api.conversation.engine"):
+                    result, _ = await run_case(request, trigger)
+                self.assertEqual("ok", result.status)
+                self.assertEqual(1, len(result.notices))
+                self.assertIn("未套用的條件：XLSX", result.notices[0])
+                self.assertIn(
+                    "上一輪的年份或時間範圍、檔案格式沒有沿用",
+                    result.notices[0],
+                )
+                self.assertIsNone(result.followup_notice)
+
+    async def test_version_notice_shares_the_response_with_other_notices(self):
+        notices = ["甲。", "乙。", "丙。", "丁。"]
+        request = TurnRequest(
+            query="Find Mica 6.0 estuary acoustics; XLSX only; exclude 5.x"
+        )
+        with (
+            patch(
+                "search.api.conversation.notices.for_turn",
+                return_value=notices,
+            ),
+            self.assertLogs("search.api.conversation.engine"),
+        ):
+            result, _ = await run_case(request, "queue-full")
+        self.assertEqual("ok", result.status)
+        self.assertEqual(
+            ["甲。乙。丙。丁。已排除可從目錄辨識的指定版本：Mica 5.x。"],
+            result.notices,
+        )
 
     async def test_filter_bar_edits_skip_the_planner(self):
         for key, request in sweep_cases():

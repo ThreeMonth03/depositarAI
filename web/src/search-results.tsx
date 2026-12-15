@@ -472,6 +472,8 @@ const SEARCH_CLARIFICATION_NOTICES = new Set([
 ]);
 const CONDITION_CHANGE_NOTICE =
   /^已改為 |已換算為西元 [\d-]+。$|^日期無效，未套用|^未套用的搜尋期間：|^未能完整套用|^半徑超出範圍，未套用|可在地區選單指定/;
+const NAMED_PRIOR_LOSS = /(?:^|。)上一輪的[^。]+沒有沿用。/;
+const VERSION_FILTER_NOTICE = /(?:^|。)已排除可從目錄辨識的指定版本：/;
 
 function ResultNotices({
   result,
@@ -508,8 +510,14 @@ function ResultNotices({
       notice.startsWith("已清除的條件："),
   );
   const standaloneNotice = (notice: string) =>
-    notice === summary || CONDITION_CHANGE_NOTICE.test(notice);
+    notice === summary ||
+    CONDITION_CHANGE_NOTICE.test(notice) ||
+    NAMED_PRIOR_LOSS.test(notice) ||
+    VERSION_FILTER_NOTICE.test(notice);
   const visibleNotices = notices.filter(standaloneNotice);
+  const visibleMessage =
+    result.status === "degraded" && NAMED_PRIOR_LOSS.test(result.message);
+  if (visibleMessage) visibleNotices.push(result.message);
 
   return (
     <div className="result-notices">
@@ -552,6 +560,7 @@ function ResultNotices({
           ),
         }}
         unconfirmed={unconfirmed}
+        visibleMessage={visibleMessage}
       />
     </div>
   );
@@ -560,15 +569,17 @@ function ResultNotices({
 function AboutResult({
   result,
   unconfirmed,
+  visibleMessage,
 }: {
   result: TurnResult;
   unconfirmed: boolean;
+  visibleMessage: boolean;
 }) {
   const m = useMessages();
   const { search, state } = result;
   if (!search) return null;
   const applied = search.applied_conditions;
-  const caption = conditionCaption(result, unconfirmed);
+  const caption = visibleMessage ? null : conditionCaption(result, unconfirmed);
   const lunar = result.status !== "degraded" && state.unapplied_time;
   const generalOrder = search.warnings.some(
     (warning) => warning === "general_order" || warning.startsWith("rerank_"),
@@ -601,7 +612,7 @@ function AboutResult({
         <div className="result-details">
           {result.status === "degraded" ? (
             <>
-              <p>{result.message}</p>
+              {!visibleMessage && <p>{result.message}</p>}
               {kept.length > 0 && <p>{m.nextSearchKeeps(kept.join(" · "))}</p>}
             </>
           ) : unknown ? (
