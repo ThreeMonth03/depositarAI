@@ -9,7 +9,7 @@ from search.catalog.errors import UnsafeQuery
 from search.planning.contract import read_query
 from search.planning.predicates import TEXT_FORMATS, date_bounds
 
-from . import cues, places
+from . import cues, decision_evidence, places
 from .calendar import (
     CalendarText,
     calendar_text,
@@ -21,14 +21,21 @@ from .calendar import (
     exclusion_lower_bound,
     explicit_quantity_years,
     literal_interval,
+    lunar_date_text,
+    stated_years,
     search_calendar,
     stated_civil_periods,
+    stated_coverage_dates,
     stated_month_ranges,
     stated_range_parts,
     time_wording,
     without_titles,
 )
-from .condition_state import pending_half_year
+from .condition_state import (
+    closed_replacement_period,
+    initial_topic,
+    pending_half_year,
+)
 from .contract import (
     MIN_CONDITION_YEAR,
     MAX_CONDITION_YEAR,
@@ -313,9 +320,31 @@ class Unreadable:
 
     error: ValueError | OverflowError | UnsafeQuery
 
+    def __bool__(self) -> bool:
+        raise TypeError("read unreadable evidence with read_value()")
+
+    def __iter__(self):
+        raise TypeError("read unreadable evidence with read_value()")
+
 
 _ReadOwner = TypeVar("_ReadOwner")
 _ReadValue = TypeVar("_ReadValue")
+
+
+def read_value(value: _ReadValue | Unreadable) -> _ReadValue:
+    """Return the evidence or raise its original exception."""
+    if isinstance(value, Unreadable):
+        raise value.error
+    return value
+
+
+def read_planning_value(value: _ReadValue | Unreadable) -> _ReadValue:
+    """Apply the existing planning error contract at S2 read sites."""
+    if isinstance(value, Unreadable) and not isinstance(
+        value.error, ValueError
+    ):
+        raise ValueError("unreadable evidence") from value.error
+    return read_value(value)
 
 
 def _read_field(
@@ -753,6 +782,95 @@ class TextEvidence:
     @_read_field
     def distance(self) -> bool:
         return places.distance_evidence(self.original_query)
+
+    @property
+    def fallback(self):
+        return fallback_clauses(self._request)
+
+    @property
+    def literal_switch_range(self):
+        return closed_range_edit(self.query, None)
+
+    @property
+    def unresolved_reference(self):
+        return unresolved_reference(self.query)
+
+    @property
+    def initial_topic(self):
+        return initial_topic(self._request)
+
+    @property
+    def temporal_query(self):
+        return without_titles(self.query)
+
+    @property
+    def rolling_only(self):
+        text = self.temporal_query
+        rolling = durations(text)
+        return (rolling or has_bare_recent(text)) and relative_literals(
+            text
+        ) == rolling
+
+    @property
+    def explicit_time_clear(self):
+        return bool(
+            re.search(
+                r"取消|不限|移除|清除|\b(?:remove|clear)\b",
+                self.query,
+                re.IGNORECASE,
+            )
+        )
+
+    @property
+    def time_wording(self):
+        """Read the selected wording with the parser's own error contract."""
+        return time_wording(self.query)
+
+    @property
+    def has_raw_time(self):
+        return self.time_wording or bool(relative_literals(self.query))
+
+    @property
+    def added_period(self):
+        return period_addition(self.query)[0]
+
+    @property
+    def explicit_coverage_year(self) -> Interval | None:
+        return decision_evidence.explicit_coverage_year(self._request)
+
+    @property
+    def whole_date_operand(self) -> Interval | None:
+        return self.date_operand(self.query)
+
+    def coverage_date_literals(self):
+        yield from (match[0] for match, _ in stated_coverage_dates(self.query))
+
+    def date_operand(self, quote: str) -> Interval | None:
+        return date_operand(self.query, quote)
+
+    @property
+    def literal_lunar(self):
+        return lunar_date_text(self.query)
+
+    @property
+    def refinement_ranges(self):
+        year = committed_year(self._request.state.time)
+        query = self.temporal_query
+        if not year or stated_years(query):
+            return frozenset()
+        return frozenset(
+            bounds
+            for clause in list(_split_clauses(query))[::2]
+            if (bounds := closed_range_edit(clause.strip(), year)) is not None
+        )
+
+    def closed_period(self, calendar, *, ignore_rolling=False):
+        return closed_replacement_period(
+            self.query, calendar, ignore_rolling=ignore_rolling
+        )
+
+    def grounds_time_clear(self, quote):
+        return cues.grounds_time_clear(self.query, quote)
 
     @_read_field
     def area_update(self) -> tuple[str, str] | None:
