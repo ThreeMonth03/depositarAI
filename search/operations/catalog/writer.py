@@ -309,9 +309,10 @@ def slot_embedding(context, runtime, deadline):
             "catalog_direct_embedding_request_invalid",
         )
         if "service" in context:
+            peer = runtime.get("embedding_peer", "127.0.0.1")
             return embedding.json_request(
                 UrllibTransport(),
-                "http://127.0.0.1:11434" + path,
+                f"http://{peer}:11434" + path,
                 payload,
                 timeout=seconds,
             )
@@ -418,21 +419,38 @@ def _batch(client, index, data, donor, embed, intents):
 
 
 def write_documents(
-    client, bundle, *, recipe, intent_root, donor, embed, limit, deadline
+    client,
+    bundle,
+    *,
+    recipe,
+    intent_root,
+    donor,
+    embed,
+    limit,
+    deadline,
+    generation=None,
 ):
     """Resume against durable intents, then verify the whole index."""
+    index = catalog_index(bundle.bundle_id, generation)
     fd = private_io.open_directory(intent_root, create=True)
     try:
         return _build(
-            client, bundle, Intents(fd, recipe), donor, embed, limit, deadline
+            client,
+            bundle,
+            Intents(fd, recipe),
+            donor,
+            embed,
+            limit,
+            deadline,
+            index,
         )
     finally:
         os.close(fd)
 
 
-def verify_blocked(client, bundle, *, recipe, intent_root):
+def verify_blocked(client, bundle, *, recipe, intent_root, generation=None):
     """Recheck the blocked index against its original intents."""
-    index = catalog_index(bundle.bundle_id)
+    index = catalog_index(bundle.bundle_id, generation)
     _index(client, index, recipe, write_block=True)
     fd = private_io.open_directory(intent_root)
     try:
@@ -441,8 +459,7 @@ def verify_blocked(client, bundle, *, recipe, intent_root):
         os.close(fd)
 
 
-def _build(client, bundle, intents, donor, embed, limit, deadline):
-    index = catalog_index(bundle.bundle_id)
+def _build(client, bundle, intents, donor, embed, limit, deadline, index):
     _index(client(), index, intents.recipe, create=True)
     hashes = {
         url: digest for url, _, digest in bundle.expected_inventory_entries

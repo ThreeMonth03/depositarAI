@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh the k3s catalog daily at 20:10 UTC
+
+[Timer]
+OnCalendar=*-*-* 20:10:00 UTC
+AccuracySec=1s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

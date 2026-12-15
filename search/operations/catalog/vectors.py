@@ -82,7 +82,9 @@ def _inputs(context, runtime):
         "profile": reuse._profile(context),
         "runtime_sha256": execution.digest_record(runtime),
         "document_count": context["plan"]["document_count"],
-        "index": catalog_index(context["bundle"].bundle_id),
+        "index": catalog_index(
+            context["bundle"].bundle_id, context.get("generation")
+        ),
     }
 
 
@@ -256,6 +258,7 @@ def build(
     max_passes=16,
     wall_seconds=7200,
     expected_inputs_sha256=None,
+    outer_deadline=None,
 ):
     existing_service = config is None
     validate_inputs_sha256(expected_inputs_sha256)
@@ -277,11 +280,15 @@ def build(
         if "fess-search" in context["compose"]["services"]:
             raise RuntimeError("catalog_legacy_slot_read_only")
         return _build(
-            context, max_passes, wall_seconds, expected_inputs_sha256
+            context,
+            max_passes,
+            wall_seconds,
+            expected_inputs_sha256,
+            outer_deadline,
         )
 
 
-def _build(context, passes, seconds, expected_digest):
+def _build(context, passes, seconds, expected_digest, outer_deadline=None):
     service = context.get("service")
     runtime, images = (
         (service, None) if service else execution.require_runtime(context)
@@ -299,19 +306,31 @@ def _build(context, passes, seconds, expected_digest):
         return {**existing, "passes_this_invocation": 0, "read_only": True}
 
     bundle = context["bundle"]
-    donor = reuse.donor_lookup(context) if service else None
-    misses = _admit(bundle, donor, service) if service else 0
     peers = connection.peers(context, runtime, images)
-    index = identity["index"] if service else None
     admin, ca = connection.materials(context)
-    deadline = time.monotonic() + seconds
-    # Compose counts donor discovery against the writer deadline.
-    if not service:
+    deadline = min(time.monotonic() + seconds, outer_deadline or float("inf"))
+    peer = peers.get(HOST)
+    index = identity["index"] if service else None
+    active = service.get("active") if service else None
+    if active:
+        peer = service["index_peer"]
+        donor = reuse.routed_lookup(
+            OpenSearchClient(peer, ca, admin, deadline=deadline),
+            bundle,
+            active,
+        )
+    else:
         donor = reuse.donor_lookup(context)
+    misses = _admit(bundle, donor, service) if service else 0
 
     def client():
         return OpenSearchClient(
-            peers[HOST], ca, admin, deadline=deadline, shadow_index=index
+            peer,
+            ca,
+            admin,
+            deadline=deadline,
+            shadow_index=index,
+            pinned_service=active is not None,
         )
 
     result, blocked = _write(
@@ -365,10 +384,15 @@ def _write(
     bundle = context["bundle"]
     intents = context["root"] / "write-intents"
     limit = passes * DOCUMENTS_PER_BATCH
+    generation = context.get("generation")
     if "service" in context:
-        if _blocked(client(), catalog_index(bundle.bundle_id)):
+        if _blocked(client(), catalog_index(bundle.bundle_id, generation)):
             result = writer.verify_blocked(
-                client(), bundle, recipe=digest, intent_root=intents
+                client(),
+                bundle,
+                recipe=digest,
+                intent_root=intents,
+                generation=generation,
             )
             return result, True
         if existing:
@@ -383,6 +407,7 @@ def _write(
         embed=writer.slot_embedding(context, runtime, deadline),
         limit=limit,
         deadline=deadline,
+        generation=generation,
     )
     return result, False
 

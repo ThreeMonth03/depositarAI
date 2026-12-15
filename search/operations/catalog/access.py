@@ -15,7 +15,11 @@ import secrets
 
 from search.serialization import strict_json
 from search.catalog.bundle import CatalogBundle
-from search.catalog.index_name import CATALOG_INDEX_PREFIX
+from search.catalog.index_name import (
+    CATALOG_INDEX_PREFIX,
+    QUERY_USER,
+    scoped_query_user,
+)
 from search.catalog.policy import MAX_DOCUMENTS
 from search.operations.catalog import projection
 from search.operations.catalog.transport import OFF_INDEX
@@ -23,7 +27,7 @@ from search.operations.shared import private_io
 from search.planning import index_filters as filters
 
 
-USER = "depositar_filtered"
+USER = QUERY_USER
 SECRET_NAME = "index-query-password"
 BINDING_NAME = "binding.json"
 MAX_BINDING_BYTES = 4096
@@ -50,7 +54,7 @@ def role_definition(index):
     }
 
 
-def _binding(bundle, index):
+def _binding(bundle, index, user=USER):
     projection.require_index(index)
     if (
         not isinstance(bundle, CatalogBundle)
@@ -67,6 +71,7 @@ def _binding(bundle, index):
         "manifest_sha256": bundle.manifest_sha256,
         "bundle_id": bundle.bundle_id,
         "projection_schema": filters.VERSION,
+        **({"username": user} if user != USER else {}),
     }
 
 
@@ -103,16 +108,16 @@ def _local(fd, root, expected, *, require_complete):
     return values[SECRET_NAME].decode("ascii").removesuffix("\n")
 
 
-def _remote(client):
+def _remote(client, user=USER):
     result = {}
     for kind in KINDS:
         status, body = _request(
-            client, "GET", SECURITY_PATH + kind + "/" + USER
+            client, "GET", SECURITY_PATH + kind + "/" + user
         )
         if status == 404:
             result[kind] = None
-        elif status == 200 and type(body) is dict and set(body) == {USER}:
-            value = body[USER]
+        elif status == 200 and type(body) is dict and set(body) == {user}:
+            value = body[user]
             if type(value) is not dict:
                 raise AccessError("catalog_access_identity_invalid")
             result[kind] = value
@@ -128,7 +133,7 @@ def _flags(value):
     )
 
 
-def _verify_remote(values, index):
+def _verify_remote(values, index, name=USER):
     role, user, mapping = (values[kind] for kind in KINDS)
     if any(
         type(value) is not dict or not _flags(value)
@@ -160,7 +165,7 @@ def _verify_remote(values, index):
         or user.get("backend_roles") != []
         or user.get("opendistro_security_roles", []) != []
         or user.get("attributes", {}) != {}
-        or mapping.get("users") != [USER]
+        or mapping.get("users") != [name]
         or mapping.get("backend_roles") != []
         or mapping.get("hosts") != []
         or mapping.get("and_backend_roles", []) != []
@@ -204,7 +209,7 @@ def _verify_remote(values, index):
         raise AccessError("catalog_access_permissions_changed")
 
 
-def _probes(client, bundle, index, password):
+def _probes(client, bundle, index, password, user):
     wrong = "0" * 64 if password != "0" * 64 else "1" * 64
     checks = (
         (
@@ -261,7 +266,7 @@ def _probes(client, bundle, index, password):
     evidence = []
     for name, method, path, payload, credential, expected in checks:
         status, body = _request(
-            client, method, path, payload, username=USER, password=credential
+            client, method, path, payload, username=user, password=credential
         )
         if status != expected:
             raise AccessError("catalog_access_privilege_probe_failed")
@@ -293,12 +298,12 @@ def _probes(client, bundle, index, password):
     return evidence
 
 
-def _proof(bundle, index, evidence, *, created):
+def _proof(bundle, index, evidence, user=USER, *, created):
     return {
         "schema_version": 1,
         "status": "ready",
         "created": created,
-        "binding": _binding(bundle, index),
+        "binding": _binding(bundle, index, user),
         "role": role_definition(index),
         "document_count": len(bundle.documents),
         "probes": evidence,
@@ -306,21 +311,23 @@ def _proof(bundle, index, evidence, *, created):
     }
 
 
-def _verify(client, bundle, index, root, fd, password, *, created):
-    _verify_remote(_remote(client), index)
-    evidence = _probes(client, bundle, index, password)
+def _verify(client, bundle, index, root, fd, password, user, *, created):
+    _verify_remote(_remote(client, user), index, user)
+    evidence = _probes(client, bundle, index, password, user)
     private_io.verify_directory(fd, root)
     current = private_io.read_file(fd, SECRET_NAME, mode=0o600, max_bytes=65)
     if current != (password + "\n").encode("ascii"):
         raise AccessError("catalog_access_secret_changed")
     if (
         not created
-        and _local(fd, root, _binding(bundle, index), require_complete=True)
+        and _local(
+            fd, root, _binding(bundle, index, user), require_complete=True
+        )
         != password
     ):
         raise AccessError("catalog_access_secret_changed")
-    _verify_remote(_remote(client), index)
-    return _proof(bundle, index, evidence, created=created)
+    _verify_remote(_remote(client, user), index, user)
+    return _proof(bundle, index, evidence, user, created=created)
 
 
 def verify_access(client, bundle, index, private_root):
@@ -332,13 +339,13 @@ def verify_access(client, bundle, index, private_root):
     try:
         password = _local(fd, root, expected, require_complete=True)
         return _verify(
-            client, bundle, index, root, fd, password, created=False
+            client, bundle, index, root, fd, password, USER, created=False
         )
     finally:
         os.close(fd)
 
 
-def provision_access(client, bundle, index, private_root):
+def provision_access(client, bundle, index, private_root, *, scoped=False):
     """Create one query identity, or verify an exact completed no-op rerun.
 
     The caller holds the product/catalog lock and journal. If interrupted after
@@ -346,16 +353,17 @@ def provision_access(client, bundle, index, private_root):
     recovery.
     Binding publication happens only after remote readback and denial probes.
     """
-    expected = _binding(bundle, index)
+    user = scoped_query_user(index) if scoped else USER
+    expected = _binding(bundle, index, user)
     root = Path(private_root)
     fd = private_io.open_directory(root)
     try:
         password = _local(fd, root, expected, require_complete=False)
         if password is not None:
             return _verify(
-                client, bundle, index, root, fd, password, created=False
+                client, bundle, index, root, fd, password, user, created=False
             )
-        if any(value is not None for value in _remote(client).values()):
+        if any(value is not None for value in _remote(client, user).values()):
             raise AccessError("catalog_access_identity_recovery_required")
         password = secrets.token_hex(32)
         if re.fullmatch(r"[0-9a-f]{64}", password) is None:
@@ -372,17 +380,17 @@ def provision_access(client, bundle, index, private_root):
             ),
             (
                 "rolesmapping",
-                {"users": [USER], "backend_roles": [], "hosts": []},
+                {"users": [user], "backend_roles": [], "hosts": []},
             ),
         ):
             private_io.verify_directory(fd, root)
             status, _value = _request(
-                client, "PUT", SECURITY_PATH + kind + "/" + USER, body
+                client, "PUT", SECURITY_PATH + kind + "/" + user, body
             )
             if status not in {200, 201}:
                 raise AccessError("catalog_access_provision_failed")
         proof = _verify(
-            client, bundle, index, root, fd, password, created=True
+            client, bundle, index, root, fd, password, user, created=True
         )
         private_io.verify_directory(fd, root)
         private_io.write_json(

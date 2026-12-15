@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh the routed depositarAI k3s catalog
+
+[Service]
+Type=oneshot
+WorkingDirectory=/absolute/pinned/operator-source
+ExecStart=/usr/bin/python3.13 -I -B /absolute/pinned/operator-source/scripts/k3s_refresh.py /absolute/private/k3s-refresh.json
+Nice=19
+CPUAffinity=30 31
+TimeoutStartSec=36min
+UMask=0077
+NoNewPrivileges=yes

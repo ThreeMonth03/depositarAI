@@ -9,6 +9,7 @@ quality.
 
 from __future__ import annotations
 
+from inspect import getsource
 import json
 import math
 import re
@@ -28,6 +29,7 @@ from search.model_policy import (
     SCOPE_NUM_CTX,
 )
 from search.planning.model import OPTIONS as PLANNER_OPTIONS
+from search.transport.version import verify_ready
 
 
 MAX_OUTPUT_BYTES = 4096
@@ -380,15 +382,7 @@ def run():
     for retry_after in READY_RETRY_DELAYS:
         try:
             value = request("GET", "/readyz", token=token, timeout=30)
-            if (
-                type(value) is not dict
-                or set(value) != {"ready", "documents", "reranker_ready"}
-                or value["ready"] is not True
-                or value["reranker_ready"] is not True
-                or type(value["documents"]) is not int
-                or value["documents"] != len(bundle.documents)
-            ):
-                raise ValueError("readiness")
+            verify_ready(value, len(bundle.documents))
             report.update(
                 backend_ready=True,
                 pinned_backend_models_verified=True,
@@ -410,6 +404,7 @@ except Exception:
 emit(report)
 """
 )
+_API_SCRIPT = getsource(verify_ready) + _API_SCRIPT
 
 _STATIC_ACCEPTANCE_SCRIPT = (
     r"""

@@ -1,0 +1,295 @@
+"""Offline cutover regressions for the daily k3s refresh."""
+
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import time
+import unittest
+from unittest.mock import DEFAULT, patch
+from urllib.parse import urlsplit
+
+from search.api.retrieval.index import load_binding
+from search.catalog import embedding
+from search.catalog.bundle import CatalogBundle
+from search.operations.catalog import access, transport, writer
+from search.operations.deployment import k3s_refresh as refresh
+from search.operations.metadata import sync
+from search.transport.http import HTTPResponse, UrllibTransport
+from tests.unit.catalog.test_access import AccessClient
+from tests.unit.catalog.test_existing_service import ShadowIndex, VECTOR
+from tests.unit.operations.metadata.fixtures import keyset_page
+from tests.unit.operations.test_metadata_sync import dataset
+
+
+SERVICE_IP = "10.91.0.10"
+POD_IP = "10.91.0.11"
+REVISION = "1" * 40
+KEY = "a" * 64
+EXTENT_A, EXTENT_B = [121, 25], [139.7, 35.6]
+
+
+class RefreshTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        cache = self.root / "cache"
+        cache.mkdir(mode=0o700)
+        self.rows = [dataset(i) for i in range(1, 9)]
+        self.extent(EXTENT_A)
+        self.sync = sync.sync
+        seed = self.sync_bundle(cache)
+        bundle = self.bundle
+        self.seed = ShadowIndex(bundle)
+        proof = writer.write_documents(
+            lambda: self.seed,
+            bundle,
+            recipe="b" * 64,
+            intent_root=self.root / "seed-intents",
+            donor=lambda *_: None,
+            embed=lambda inputs: [VECTOR] * len(inputs),
+            limit=len(self.rows),
+            deadline=time.monotonic() + 600,
+        )
+        self.seed.request("PUT", f"/{self.seed.index}/_block/write", None)
+        self.seed.calls.clear()
+        key = self.root / "key"
+        key.write_text(KEY)
+        key.chmod(0o600)
+        self.cfg = {
+            "root": str(self.root),
+            "api_key": str(key),
+            "admin_password": str(key),
+            "ca": str(key),
+            "kubeconfig": "fixture",
+            "cache_claim": "fixture-cache",
+            "embedding": {
+                embedding.CATALOG_MANIFEST: embedding.MODEL_DIGEST,
+                "services": {
+                    "ollama-embedding": dict(
+                        image=embedding.IMAGE, environment={}
+                    )
+                },
+            },
+            "seed": dict(
+                bundle_id=bundle.bundle_id,
+                bundle_path=seed["bundle_path"],
+                manifest=bundle.manifest_sha256,
+                documents=len(self.rows),
+                revision=REVISION,
+                vectors_sha256=proof["vectors_sha256"],
+            ),
+        }
+        self.routed = "seed"
+        self.cluster = refresh.Cluster(self.cfg, 0)
+        self.manifests = {"seed": bundle.manifest_sha256}
+        self.indexes = {self.seed.index: self.seed}
+        self.users = {}
+        self.probes = []
+        self.patches = []
+        self.delayed = None
+        self.race = self.reject_routed = False
+        self.extent(EXTENT_B)
+        self.use_patch(refresh, "Cluster", return_value=self.cluster)
+        self.use_patch(self.cluster, "call", self.kube_call)
+        self.use_patch(self.cluster, "target", lambda r: (r["slot"], POD_IP))
+        self.use_patch(
+            self.cluster, "endpoints", lambda _: [(self.routed, POD_IP)]
+        )
+        self.use_patch(refresh, "deploy", self.deploy)
+        self.use_patch(
+            refresh.source_identity,
+            "require_clean_revision",
+            return_value=REVISION,
+        )
+        self.clock = self.use_patch(refresh, "datetime")
+        self.use_patch(sync, "sync", self.sync_bundle)
+        self.use_patch(transport.ssl, "SSLContext")
+        self.use_patch(
+            transport.OpenSearchClient,
+            "request",
+            autospec=True,
+            side_effect=self.opensearch,
+        )
+        self.use_patch(UrllibTransport, "send", self.send)
+
+    def use_patch(self, target, name, new=DEFAULT, **options):
+        return self.enterContext(patch.object(target, name, new, **options))
+
+    def extent(self, coordinates):
+        self.rows[0]["spatial"] = {"type": "Point", "coordinates": coordinates}
+
+    def sync_bundle(self, *args, **kwargs):
+        report = self.sync(
+            *args,
+            **kwargs,
+            fetch=lambda after, limit, _: keyset_page(self.rows, after, limit),
+        )
+        self.bundle = CatalogBundle.load(
+            Path(report["bundle_path"]),
+            expected_manifest_sha256=report["manifest_sha256"],
+        )
+        return report
+
+    def opensearch(
+        self,
+        client,
+        method,
+        path,
+        payload=None,
+        *,
+        username=None,
+        password=None,
+        ndjson=False,
+    ):
+        client._prepare_request(
+            method, path, payload, username, password, ndjson
+        )
+        if username is not None:
+            user = self.users[username]
+            return user.request(
+                method, path, payload, username=access.USER, password=password
+            )
+        if path.startswith(access.SECURITY_PATH):
+            kind, username = path.rsplit("/", 2)[-2:]
+            index = "depositar-catalog." + username.removeprefix(
+                access.USER + "_"
+            )
+            user = self.users.setdefault(
+                username, AccessClient(len(self.rows), index=index)
+            )
+            resource = access.SECURITY_PATH + kind + "/" + access.USER
+            status, value = user.request(method, resource, payload)
+            if method == "GET" and status == 200:
+                value = {username: value[access.USER]}
+            return status, value
+        index = path.split("/")[1]
+        if index not in self.indexes:
+            self.assertEqual(client._shadow_index, index)
+            shadow = ShadowIndex(self.bundle)
+            shadow.index = index
+            self.indexes[index] = shadow
+        return self.indexes[index].request(
+            method, path, payload, ndjson=ndjson
+        )
+
+    def kube_call(self, verb, kind, *args, **_):
+        if verb == "get" and kind == "deployment":
+            pod = {"spec": {"containers": [{"image": embedding.IMAGE}]}}
+            return {"spec": {"template": pod}}
+        self.assertEqual("service", kind)
+        if verb == "get":
+            return dict(
+                metadata=dict(
+                    uid="fixture", resourceVersion=str(len(self.patches))
+                ),
+                spec=dict(
+                    selector={refresh.SLOT: self.routed}, clusterIP=SERVICE_IP
+                ),
+            )
+        uid, version, old, new, _ = json.loads(args[3])
+        self.assertEqual("fixture", uid["value"])
+        self.assertEqual(str(len(self.patches)), version["value"])
+        self.assertEqual(self.routed, old["value"])
+        if self.race and self.delayed is None:
+            self.delayed = new["value"]
+            raise subprocess.TimeoutExpired("forward patch", 0)
+        if self.race and not self.patches:
+            # Forward commits between recovery's GET and its first PATCH.
+            self.routed = self.delayed
+            self.patches.append(self.routed)
+            raise subprocess.CalledProcessError(1, "resourceVersion test")
+        self.routed = new["value"]
+        self.patches.append(self.routed)
+
+    def deploy(self, cluster, _claim, _active, candidate, binding, _password):
+        path = self.root / candidate["slot"] / access.BINDING_NAME
+        self.assertEqual(binding, load_binding(path, self.bundle))
+        self.manifests[candidate["slot"]] = candidate["manifest"]
+        cluster.probe(POD_IP, candidate)
+
+    def send(self, request, **_):
+        url = urlsplit(request.url)
+        peer, path = url.hostname, url.path
+        if path == "/api/tags":
+            models = [
+                {"name": embedding.MODEL, "digest": embedding.MODEL_DIGEST}
+            ]
+            return HTTPResponse(
+                200, (), json.dumps({"models": models}).encode(), request.url
+            )
+        self.assertEqual(
+            "Bearer " + KEY, dict(request.headers)["Authorization"]
+        )
+        slot = (
+            self.routed
+            if peer == SERVICE_IP
+            else next(reversed(self.manifests))
+        )
+        self.probes.append((peer, slot, path))
+        if path == "/readyz":
+            if self.reject_routed and peer == SERVICE_IP and slot != "seed":
+                self.cluster.deadline = time.monotonic()
+                return HTTPResponse(503, (), b"{}", request.url)
+            data = dict(
+                ready=True, reranker_ready=True, documents=len(self.rows)
+            )
+        else:
+            self.assertEqual("/v1/version", path)
+            data = dict(
+                revision=REVISION, catalog_manifest_sha256=self.manifests[slot]
+            )
+        return HTTPResponse(200, (), json.dumps(data).encode(), request.url)
+
+    def run_window(self, day=15):
+        now = datetime(2026, 12, day, 20, 10, tzinfo=timezone.utc)
+        self.clock.now.return_value = now
+        self.cluster.deadline = time.monotonic() + 1980
+        return refresh.run(self.cfg)
+
+    def state(self):
+        return json.loads((self.root / refresh.STATE).read_bytes())
+
+    def assert_rolled_back(self):
+        state = self.state()
+        self.assertEqual("seed", state["active"]["slot"])
+        self.assertNotIn("pending", state)
+        self.assertEqual((SERVICE_IP, "seed", "/readyz"), self.probes[-1])
+
+    def test_rollback_rereads_after_timed_out_forward_commits(self):
+        self.race = True
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.run_window()
+        self.assertEqual([self.delayed, "seed"], self.patches)
+        self.assert_rolled_back()
+
+    def test_routed_readiness_failure_rolls_back(self):
+        self.reject_routed = True
+        with self.assertRaises(TimeoutError):
+            self.run_window()
+        candidate, _ = self.patches
+        self.assertIn((POD_IP, candidate, "/readyz"), self.probes)
+        self.assertIn((SERVICE_IP, candidate, "/readyz"), self.probes)
+        self.assert_rolled_back()
+
+    def test_reverted_extent_builds_new_index_without_writing_seed(self):
+        self.run_window()
+        self.extent(EXTENT_A)
+        second = self.run_window(day=16)
+        self.assertEqual(len(self.rows), second["reused_documents"])
+        state = self.state()
+        active = state["active"]
+        self.assertEqual(self.cfg["seed"]["bundle_id"], active["bundle_id"])
+        self.assertNotEqual(self.seed.index, refresh.release_index(active))
+        for method, _ in self.seed.calls:
+            self.assertNotIn(method, {"PUT", "DELETE"})
+
+        alias = dict(self.cfg["seed"], slot="old-candidate")
+        state.update(previous=alias, pending=alias)
+        refresh.retire(self.cluster, self.cfg, state, self.root)
+        state["previous"] = None
+        refresh.recover(self.cluster, state, lambda: None, self.seed.index)
+        self.assertIsNone(state["previous"])
+        self.assertNotIn("pending", state)

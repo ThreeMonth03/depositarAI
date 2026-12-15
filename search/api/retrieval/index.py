@@ -8,7 +8,11 @@ from ..shared.stages import current_trace
 from search.catalog.codec import _json_wire_copy
 from search.catalog import embedding, spatial
 from search.catalog.errors import UnsafeQuery
-from search.catalog.index_name import CATALOG_INDEX_PREFIX, valid_catalog_index
+from search.catalog.index_name import (
+    CATALOG_INDEX_PREFIX,
+    scoped_query_user,
+    valid_catalog_index,
+)
 from search.api.shared.identifiers import MAX_PUBLIC_KEYS
 from search.catalog.query import MAX_ALTERNATES, normalize_query
 from search.catalog.resources import validate_resource_context
@@ -80,9 +84,13 @@ def load_binding(path, bundle):
         os.close(fd)
     if (
         type(value) is not dict
-        or set(value)
+        or set(value) - {"username"}
         != {"index", "manifest_sha256", "bundle_id", "projection_schema"}
         or not valid_catalog_index(value["index"], bundle.bundle_id)
+        or (
+            "username" in value
+            and value["username"] != scoped_query_user(value["index"])
+        )
         or value["manifest_sha256"] != bundle.manifest_sha256
         or value["bundle_id"] != bundle.bundle_id
         or value["projection_schema"] != filters.VERSION
@@ -172,7 +180,11 @@ class IndexClient:
     def _search(self, body):
         password = read_secret(Path("/run/secrets/index_query_password"))
         token = base64.b64encode(
-            ("depositar_filtered:" + password).encode()
+            (
+                self.binding.get("username", "depositar_filtered")
+                + ":"
+                + password
+            ).encode()
         ).decode()
         url = self.origin + "/" + self.binding["index"] + "/_search"
         return self.json_request(

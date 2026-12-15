@@ -54,6 +54,9 @@
 {{- if and (not $c.enabled) (or $c.gpuEnabled $c.redisEnabled $c.office.enabled $c.office.precheck) -}}
 {{- fail "cutover switches require the cutover profile" -}}
 {{- end -}}
+{{- if and $c.refreshSlot (or (not $c.enabled) (not (regexMatch "^(seed|[a-f0-9]{16})$" (toString $c.refreshSlot)))) -}}
+{{- fail "cutover.refreshSlot requires cutover and a valid catalog slot" -}}
+{{- end -}}
 {{- if $c.enabled -}}
 {{- if or .Values.cpuOnly .Values.indexOnly .Values.route.enabled (ne .Values.storage.className "") -}}
 {{- fail "cutover requires pre-bound claims and no shadow route" -}}

@@ -43,6 +43,7 @@
 {{- $primary := get $contracts $group }}
 {{- $claim := get $storage $group }}
 {{- $privateFiles := and (not $.Values.cpuOnly) $primary.privateInputs }}
+{{- $refreshAPI := and $cutover.refreshSlot (eq $group "conversation-api") }}
 {{- $inputs := dict }}
 ---
 apiVersion: apps/v1
@@ -77,10 +78,16 @@ spec:
   selector:
     matchLabels:
       {{- include "shadow.selector" $group | nindent 6 }}
+      {{- if $refreshAPI }}
+      depositarai-catalog-slot: seed
+      {{- end }}
   template:
     metadata:
       labels:
         {{- include "shadow.selector" $group | nindent 8 }}
+        {{- if $refreshAPI }}
+        depositarai-catalog-slot: seed
+        {{- end }}
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -217,6 +224,9 @@ metadata:
 spec:
   selector:
     {{- include "shadow.selector" $group | nindent 4 }}
+    {{- if $refreshAPI }}
+    depositarai-catalog-slot: {{ $cutover.refreshSlot | quote }}
+    {{- end }}
   ports:
     - {name: service, port: {{ $primary.port }}}
 {{- end }}

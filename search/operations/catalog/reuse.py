@@ -17,11 +17,13 @@ import uuid
 
 from search.catalog import embedding
 from search.catalog.bundle import CatalogBundle
+from search.catalog.index_name import catalog_index
 from search.operations.catalog import (
     backend,
     chunks,
     execution,
     projection,
+    schema,
 )
 from search.operations.catalog.policy import RuntimeError
 from search.operations.shared import private_io
@@ -723,6 +725,48 @@ def donor_lookup(context):
             native = _load_record(exported, entry, original)
             if native["content"] == content:
                 return native["content_chunk_vector"]
+        return None
+
+    return load
+
+
+def routed_lookup(client, candidate, active):
+    """Reuse verified vectors from the last write-blocked routed generation."""
+    bundle = CatalogBundle.load(
+        Path(active["bundle_path"]),
+        expected_manifest_sha256=active["manifest"],
+    )
+    index = catalog_index(bundle.bundle_id, active.get("generation"))
+    settings = projection._ok(client, "GET", "/" + index)[index]["settings"]
+    _require(schema._settings(settings["index"]).get("blocks.write") == "true")
+    targets = {row["dataset_id"]: row for row in candidate.documents}
+    titles = {row["dataset_id"]: row["title"] for row in bundle.documents}
+    cache, stored_bytes = {}, 0
+
+    def capture(identifier, original, content, vectors):
+        nonlocal stored_bytes
+        target = targets.get(identifier)
+        if (
+            target
+            and target["title"] == titles[identifier]
+            and target["content"] == original
+        ):
+            raw = private_io.canonical(
+                {"content": content, "content_chunk_vector": vectors}
+            )
+            if stored_bytes + len(raw) <= MAX_EXPORT_BYTES:
+                cache[identifier] = raw
+                stored_bytes += len(raw)
+
+    proof = projection.verify_vectors(client, bundle, index, capture=capture)
+    _require(proof["vectors_sha256"] == active["vectors_sha256"])
+
+    def load(identifier, content):
+        raw = cache.get(identifier)
+        if raw is not None:
+            value = strict_json(raw)
+            if value["content"] == content:
+                return value["content_chunk_vector"]
         return None
 
     return load

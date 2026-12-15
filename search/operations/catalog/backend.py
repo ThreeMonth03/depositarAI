@@ -1110,20 +1110,13 @@ def _prepare_or_load(
     service=None,
 ):
     """Share all sealed-source checks; readonly mode cannot create a slot."""
-    if service is None:
-        config, repo_root = _checked_request(config, repo_root, revision)
+    if service is not None:
+        return service_context(service)
+    config, repo_root = _checked_request(config, repo_root, revision)
     bundle_path = storage.real_path(bundle_path)
     catalog = CatalogBundle.load(
         bundle_path, expected_manifest_sha256=manifest_sha256
     )
-    if service is not None:
-        return dict(
-            service=service,
-            plan=service,
-            bundle=catalog,
-            compose=service["embedding"],
-            root=Path(service["state"]),
-        )
     runner = commands.default_runner(repo_root) if runner is None else runner
     sources = _sealed_sources(repo_root, revision, runner)
     revision = _slot_revision(
@@ -1161,6 +1154,20 @@ def _prepare_or_load(
         if catalogs_fd is not None:
             os.close(catalogs_fd)
         os.close(state_fd)
+
+
+def service_context(service):
+    """Load the sealed bundle for a caller-verified Kubernetes runtime."""
+    return dict(
+        service=service,
+        plan=service,
+        bundle=CatalogBundle.load(
+            storage.real_path(Path(service["bundle"])),
+            expected_manifest_sha256=service["manifest_sha256"],
+        ),
+        compose=service["embedding"],
+        root=Path(service["state"]),
+    )
 
 
 def prepare(

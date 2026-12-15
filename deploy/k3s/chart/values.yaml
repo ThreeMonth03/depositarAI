@@ -49,6 +49,8 @@ cutover:
   nodeName: ""
   gpuEnabled: false
   redisEnabled: false
+  # Empty until the refresh-capable seed API is installed. Preserve the routed slot on upgrades.
+  refreshSlot: ""
   office:
     # Precheck starts the origin with Pod port 8443 for loopback port-forward.
     precheck: false
