@@ -5,12 +5,14 @@ import time
 
 from rest_framework.response import Response
 
+from search.api.conversation import cues
 from search.api.conversation.calendar import ordered_range
 from search.api.conversation.contract import (
     MAX_OVERVIEW_DATASETS,
     CatalogTurnPlan,
     ClarificationOptions,
     OverviewRequest,
+    SearchState,
     TRACE_ONLY,
     cross_field_alternatives,
     displayed_choice_answer,
@@ -46,14 +48,8 @@ def _commit(session, result, query):
             or unresolved_reference(query) == "option_reference"
         ):
             query = result.state.topic
-    elif result.status == "clarification_required":
-        _commit_question(session, result, query)
-    elif (
-        session.pending_choice
-        and unresolved_reference(query) != "option_reference"
-        and selected_option(query, session.pending_choice.options) is None
-    ):
-        session.pending_choice = None
+    elif not _commit_withdrawal(session, result, query):
+        _commit_unresolved_turn(session, result, query)
     session.condition_choices = result.condition_choices
     session.version += 1
     session.overview, session.overview_version = None, None
@@ -111,6 +107,40 @@ def _overview_request(search, query):
         dataset_ids=[card.dataset_id for card in cards],
         confirmed_sources=confirmed,
     )
+
+
+def _commit_unresolved_turn(session, result, query):
+    if result.status == "clarification_required":
+        _commit_question(session, result, query)
+    elif (
+        session.pending_choice
+        and unresolved_reference(query) != "option_reference"
+        and selected_option(query, session.pending_choice.options) is None
+    ):
+        session.pending_choice = None
+
+
+def _commit_withdrawal(session, result, query):
+    if (
+        result.status not in {"clarification_required", "degraded"}
+        or not query
+    ):
+        return False
+    withdrawal = cues.topic_withdrawal(query, session.state.topic)
+    if withdrawal is None:
+        return False
+    # The response can still describe the last search. Subsequent turns
+    # start without its subject, conditions or result references.
+    session.state = SearchState()
+    session.pending, session.pending_choice = None, None
+    session.retrieval_text, session.topic_generation = None, None
+    session.previous_dataset_ids, session.focused_dataset_id = (), None
+    if source := grounded_choice_source(
+        result.plan, withdrawal.choice_prompt, None
+    ):
+        session.pending = source
+        session.pending_choice = result.plan.clarification
+    return True
 
 
 def _commit_question(session, result, query):

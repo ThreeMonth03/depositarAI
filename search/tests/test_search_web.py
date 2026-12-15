@@ -1261,6 +1261,102 @@ class WebHTTPTests(unittest.TestCase):
                 self.assertEqual(original.formats, reply.state.formats)
                 self.assertIsNone(item.pending_choice)
 
+    def test_withdrawal_discards_previous_date_and_choice_context(self):
+        backend = self.use_conversation_engine()
+        for withdrawal, topic, answer in (
+            ("Forget harbor permits.", "harbor permits", "對的"),
+            ("河川水質不用了。", "河川水質", "河岸鳥類名錄"),
+        ):
+            with self.subTest(query=withdrawal):
+                original = self.start_reference_session(backend, "CSV")
+                session = self.store.get(self.token)
+                session.state = original.model_copy(update={"topic": topic})
+                session.pending = "改查 2025 年到 2018 年"
+                session.pending_choice = ClarificationOptions(
+                    options=["2018 年", "2025 年"]
+                )
+                backend.plan = {**PLAN, "action": "refine", "topic": None}
+                backend.calls.clear()
+
+                result = self.reference_turn(
+                    withdrawal, 1, "clarification_required"
+                )
+                self.assertEqual("missing_topic", result.reason)
+                self.assertIsNone(session.pending)
+                self.assertIsNone(session.pending_choice)
+                self.assertFalse(session.state.has_search)
+                self.assertEqual(["scope"], [op for op, _, _ in backend.calls])
+
+                backend.calls.clear()
+                confirmation = answer == "對的"
+                result = self.reference_turn(
+                    answer,
+                    2,
+                    "clarification_required" if confirmation else "ok",
+                )
+                self.assertEqual(
+                    "" if confirmation else answer, result.state.topic
+                )
+                self.assertIsNone(result.state.time)
+                self.assertIsNone(self.upstream.calls[-1]["pending"])
+                self.assertEqual(
+                    [] if confirmation else [answer],
+                    [
+                        p["query"]
+                        for op, p, _ in backend.calls
+                        if op == "retrieve"
+                    ],
+                )
+
+    def test_withdrawal_can_offer_a_fresh_subject_choice(self):
+        backend = self.use_conversation_engine()
+        for query, topic, options in (
+            (
+                "Skip shoreline depths; find dunes or wetlands, "
+                "let me choose before you search.",
+                "shoreline depths",
+                ["dunes", "wetlands"],
+            ),
+            (
+                "河川水質不用了，改找海岸樹種或沙丘復育等我選好再查。",
+                "河川水質",
+                ["海岸樹種", "沙丘復育"],
+            ),
+        ):
+            with self.subTest(query=query):
+                original = self.start_reference_session(backend, "CSV")
+                session = self.store.get(self.token)
+                session.state = original.model_copy(update={"topic": topic})
+                session.pending = "2023 年至 2017 年"
+                session.pending_choice = ClarificationOptions(
+                    options=["2023", "2017"]
+                )
+                backend.plan = {
+                    **PLAN,
+                    "action": "clarify",
+                    "topic": None,
+                    "reason": "missing_topic",
+                    "clarification": {"options": options},
+                }
+                backend.calls.clear()
+                result = self.reference_turn(
+                    query, 1, "clarification_required"
+                )
+                self.assertIn(
+                    f"「{options[0]}」、「{options[1]}」", result.message
+                )
+                self.assertEqual(options, session.pending_choice.options)
+                self.assertNotIn(topic, session.pending)
+                self.assertNotIn(
+                    "retrieve", [op for op, _, _ in backend.calls]
+                )
+
+                backend.plan = {**PLAN, "topic": options[1]}
+                result = self.reference_turn("後者", 2)
+                self.assertEqual(SearchState(topic=options[1]), result.state)
+                self.assertIsNone(session.pending)
+                self.assertIsNone(session.pending_choice)
+
     def test_repeated_displayed_directions_search_the_selected_label(self):
         backend = self.use_conversation_engine()
         original = self.start_reference_session(backend, "CSV")

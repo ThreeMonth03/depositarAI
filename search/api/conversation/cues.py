@@ -513,8 +513,9 @@ _TOPIC_SWITCH = re.compile(
 )
 _SWITCH_CLAUSE_BREAK = re.compile(r"[,、;。!?]|\.(?![a-zA-Z0-9])")
 _WITHDRAW_SUBJECT = re.compile(
-    r"(?:(?:please\s+)?(?:drop|skip|forget(?: about)?|never mind)\s+"
-    r"(?P<english>.+)|(?:不要|別查|别查|不再查)\s*(?P<prefix>.+?)\s*了"
+    r"(?:(?:please\s+)?(?:drop|skip|forget(?: about)?|never mind"
+    r"|i no longer need)\s+(?P<english>.+)"
+    r"|(?:不要|別查|别查|不再查)\s*(?P<prefix>.+?)\s*了"
     r"|(?P<suffix>.+?)\s*(?:先\s*)?(?:不用了?|不要了|算了|不[查看]了))",
     re.I,
 )
@@ -529,7 +530,23 @@ _WITHDRAW_REPLACEMENT = re.compile(
     re.I,
 )
 _WITHDRAW_SEPARATOR = re.compile(
-    rf"{_SWITCH_CLAUSE_BREAK.pattern}|\s+(?=and\s+{_EN_WITHDRAW_REPLACEMENT})",
+    rf"(?P<punct>{_SWITCH_CLAUSE_BREAK.pattern})"
+    rf"|\band\s+(?={_EN_WITHDRAW_REPLACEMENT})",
+    re.I,
+)
+_WITHDRAW_REPLACEMENT_END = re.compile(r"\s+instead$|(?:就好|即可)$", re.I)
+_WITHDRAW_RETENTION = re.compile(
+    r"(?:\b(?:and|but|then)\s+)?"
+    r"(?P<en_no>\b(?:do\s+not|don['’]t|not|never|without)\s+)?"
+    r"(?:\b(?:keep|retain)(?:ing)?\s+(?:the\s+)?(?:same\s+)?"
+    r"|\b(?:with\s+)?(?:the\s+)?(?:same|unchanged)\s+)"
+    r"(?:filters|conditions)\s*$"
+    r"|(?:[並并且也]|然[後后])?\s*"
+    r"(?P<zh_no>不要|不|別|别)?\s*"
+    r"(?:(?:沿用|保留|維持|维持)\s*(?:原[本有來来]|舊|旧|相同|一樣|一样|"
+    r"先前的?|上次的?|剛才的?|刚才的?)?\s*(?:的\s*)?[條条]件"
+    r"|[條条]件\s*(?:照[舊旧]|原[樣样]|不[變变]))"
+    r"(?:\s*(?:就好|即可))?\s*$",
     re.I,
 )
 _RETAIN_CONDITIONS = re.compile(
@@ -538,11 +555,6 @@ _RETAIN_CONDITIONS = re.compile(
 )
 _SWITCH_CONDITION_SUFFIX = re.compile(r"\s*的?\s*(?:版本?|[資资]料(?:集)?)$")
 _SWITCH_REQUEST_END = re.compile(r"\s*(?:[嗎吗吧]|即可|就好)?[\s.!?。]*$")
-_KEEP_FILTERS = re.compile(
-    r"\b(?:keep\s+(?:the\s+)?(?:same\s+)?(?:filters|conditions)"
-    r"|(?:same|unchanged)\s+(?:filters|conditions))\b",
-    re.I,
-)
 _VERSION_ONLY = re.compile(
     rf"(?:(?:最新|[新舊旧]|較[新舊旧]|其他|別的|别的|另(?:一[個个]?)?"
     rf"|上(?:一[個个]?)?)?\s*版本?|第\s*{NUMBER_WORD}\s*版本?"
@@ -1204,18 +1216,83 @@ def condition_switch_target(query):
 
 @dataclass(frozen=True)
 class TopicWithdrawal:
-    target: str
+    target: str = ""
     retain_conditions: bool = False
+    choice_prompt: str = ""
 
     def search_topic(self, proposed, previous):
         """Use a planner topic only if it comes from the replacement clause."""
         if (
             proposed
             and proposed.casefold() in self.target.casefold()
-            and proposed.casefold() not in previous.casefold()
+            and _withdrawal_topic_key(proposed)
+            not in _withdrawal_topic_key(previous)
         ):
             return proposed
         return self.target
+
+
+def _withdrawal_clauses(text, masked):
+    start = 0
+    for end in _WITHDRAW_SEPARATOR.finditer(masked):
+        yield (
+            text[start : end.start()],
+            masked[start : end.start()],
+            (end["punct"] == "?"),
+        )
+        start = end.end()
+    yield text[start:], masked[start:], False
+
+
+def _withdrawal_topic_key(text):
+    text = _normalized(text).strip()
+    if _TITLE_OR_QUOTE.fullmatch(text):
+        text = text[1:-1].strip()
+    return _topic_key(text)
+
+
+def _withdraws_current_subject(clause, topic):
+    match = _WITHDRAW_SUBJECT.fullmatch(clause.strip())
+    if not match:
+        return False
+    named = next(item for item in match.groups() if item is not None)
+    if match["english"] and re.match(r"^the\s+", named, re.I):
+        named = re.sub(r"^the\s+", "", named, flags=re.I)
+        topic = re.sub(r"^the\s+", "", topic, flags=re.I)
+    return _withdrawal_topic_key(named) == _withdrawal_topic_key(topic)
+
+
+def _withdrawal_target(clause, topic):
+    clause = clause.strip()
+    intro = _WITHDRAW_REPLACEMENT.match(clause)
+    end = _WITHDRAW_REPLACEMENT_END.search(clause)
+    if intro is None and end is None:
+        return ""
+    target = clause[intro.end() if intro else 0 : end.start() if end else None]
+    target = target.strip()
+    if (
+        _withdrawal_topic_key(target) == _withdrawal_topic_key(topic)
+        or _condition_target(target) is not None
+        or not searchable_clue(target)
+    ):
+        return ""
+    return target
+
+
+def _read_withdrawal_tail(text, masked, topic):
+    target, retain, deferred = "", False, False
+    for clause, masked_clause, question in _withdrawal_clauses(text, masked):
+        if question:
+            continue
+        if retention := _WITHDRAW_RETENTION.search(masked_clause):
+            retain = not (retention["en_no"] or retention["zh_no"])
+            end = retention.start()
+            clause, masked_clause = clause[:end], masked_clause[:end]
+        deferred = deferred or defers_search(masked_clause)
+        target = target or _withdrawal_target(clause, topic)
+    if deferred:
+        return TopicWithdrawal(choice_prompt=text.strip())
+    return TopicWithdrawal(target, retain)
 
 
 def topic_withdrawal(query, topic):
@@ -1223,47 +1300,19 @@ def topic_withdrawal(query, topic):
     if not topic:
         return None
     text = _normalized(query)
-    clause_end = _WITHDRAW_SEPARATOR.search(_without_quoted_text(text))
-    head = text[: clause_end.start()].strip() if clause_end else text.strip()
-    match = _WITHDRAW_SUBJECT.fullmatch(head)
-    if not match or not _withdraws_current_subject(match, topic):
-        return None
-    tail = text[clause_end.end() :].strip() if clause_end else ""
-    if not tail:
-        return None if text.endswith("?") else TopicWithdrawal("")
-    return _withdrawal_replacement(tail, topic)
-
-
-def _withdraws_current_subject(match, topic):
-    named = next(item for item in match.groups() if item is not None).strip()
-    if match["english"] and named.lower().startswith("the "):
-        named = named[4:]
-        topic = re.sub(r"^the\s+", "", topic, flags=re.I)
-    if _TITLE_OR_QUOTE.fullmatch(named):
-        named = named[1:-1]
-    return _topic_key(named) == _topic_key(topic)
-
-
-def _withdrawal_replacement(tail, topic):
-    if not (intro := _WITHDRAW_REPLACEMENT.match(tail)):
-        return None
-    target = tail[intro.end() :]
-    unquoted = _without_quoted_text(target)
-    trailing = ""
-    if clause_break := _SWITCH_CLAUSE_BREAK.search(unquoted):
-        trailing = unquoted[clause_break.end() :]
-        target = target[: clause_break.start()]
-    target = re.sub(r"\s+instead$", "", target.strip(), flags=re.I)
-    if (
-        _topic_key(target) == _topic_key(topic)
-        or _condition_target(target) is not None
-        or not searchable_clue(target)
+    # Keep quote offsets without letting literal titles act as instructions.
+    masked = _TITLE_OR_QUOTE.sub(lambda quote: "\0" * len(quote[0]), text)
+    boundary = _WITHDRAW_SEPARATOR.search(masked)
+    end = boundary.start() if boundary else len(text)
+    if (boundary and boundary["punct"] == "?") or not (
+        _withdraws_current_subject(text[:end], topic)
     ):
-        return TopicWithdrawal("")
-    retain = bool(
-        _RETAIN_CONDITIONS.search(trailing) or _KEEP_FILTERS.search(trailing)
+        return None
+    if not boundary:
+        return TopicWithdrawal()
+    return _read_withdrawal_tail(
+        text[boundary.end() :], masked[boundary.end() :], topic
     )
-    return TopicWithdrawal(target, retain)
 
 
 def topic_switch_target(query, topic):

@@ -4204,6 +4204,224 @@ class ConversationHTTPTests(unittest.TestCase):
                 self.assertIn("conversation_plan", calls)
                 self.assertEqual(replacement, calls["retrieve"]["query"])
 
+    def test_withdrawal_cue_inside_a_question_still_allows_a_search(self):
+        for query, topic in (
+            (
+                "Drop tide calendars? Search for tide calendars, CSV only.",
+                "tide calendars",
+            ),
+            ("潮汐月曆不用了？還是查潮汐月曆，只要 CSV。", "潮汐月曆"),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "refine",
+                    "topic": None,
+                    "formats": include("CSV"),
+                }
+                self.assert_retrieved_conditions(
+                    query,
+                    {"topic": topic, "formats": format_state(["JSON"])},
+                    topic,
+                    formats=format_state(["CSV"]),
+                )
+
+    def test_common_withdrawal_replacements_in_both_planner_paths(self):
+        for decisions in (
+            {},
+            {
+                "subject": {
+                    "operation": "keep",
+                    "source": "previous",
+                    "text": "topic",
+                }
+            },
+        ):
+            for query, old, new in (
+                (
+                    "I no longer need bus permits; find trail guides instead.",
+                    "bus permits",
+                    "trail guides",
+                ),
+                ("公車許可不用了，步道指南就好。", "公車許可", "步道指南"),
+            ):
+                with self.subTest(query=query, decisions=decisions):
+                    self.backend.plan = {
+                        **PLAN,
+                        "action": "refine",
+                        "topic": None,
+                    }
+                    if decisions:
+                        self.backend.plan["decisions"] = decisions
+                    self.backend.calls.clear()
+                    reply = self.send(
+                        query=query,
+                        state={"topic": old, "formats": format_state(["PDF"])},
+                    ).json()
+                    self.assertEqual("ok", reply["status"], reply)
+                    self.assertEqual("new_search", reply["plan"]["action"])
+                    self.assertEqual(
+                        SearchState(topic=new).model_dump(), reply["state"]
+                    )
+                    (retrieval,) = [
+                        p
+                        for op, p, _ in self.backend.calls
+                        if op == "retrieve"
+                    ]
+                    self.assertEqual(new, retrieval["query"])
+
+    def test_withdrawal_of_a_quoted_title_committed_on_the_previous_turn(self):
+        for first, second, old, quoted, new in (
+            (
+                'Drop bird counts; find "Heron logs, winter edition".',
+                "I no longer need “Heron logs, winter edition”; "
+                "look for rookery maps instead.",
+                "bird counts",
+                '"Heron logs, winter edition"',
+                "rookery maps",
+            ),
+            (
+                "港灣測深不用了，改查「潮間帶圖鑑、北岸篇」。",
+                "《潮間帶圖鑑、北岸篇》不用了，岩岸分布圖就好。",
+                "港灣測深",
+                "「潮間帶圖鑑、北岸篇」",
+                "岩岸分布圖",
+            ),
+        ):
+            for subject in (
+                None,
+                {"operation": "keep", "source": "previous", "text": "topic"},
+            ):
+                with self.subTest(query=second, subject=subject):
+                    self.backend.plan = {
+                        **PLAN,
+                        "action": "refine",
+                        "topic": None,
+                    }
+                    if subject:
+                        self.backend.plan["decisions"] = {"subject": subject}
+                    reply = self.send(query=first, state={"topic": old}).json()
+                    self.assertEqual("ok", reply["status"], reply)
+                    self.assertEqual(quoted, reply["state"]["topic"])
+                    self.assert_retrieved_conditions(
+                        second, reply["state"], new
+                    )
+
+    def test_withdrawal_retention_is_a_separate_clause_with_polarity(self):
+        conditions = {
+            "time": {"start": "2020", "end": "2020"},
+            "formats": format_state(["PDF", "JSON"]),
+        }
+        for prefix, previous, topic, suffix, retain in (
+            (
+                "Forget road permits; find nest surveys",
+                "road permits",
+                "nest surveys",
+                " and keep the same conditions.",
+                True,
+            ),
+            (
+                "Forget road permits; find nest surveys",
+                "road permits",
+                "nest surveys",
+                ", keep the same conditions.",
+                True,
+            ),
+            (
+                "Forget road permits; find nest surveys",
+                "road permits",
+                "nest surveys",
+                " but don't keep the same conditions.",
+                False,
+            ),
+            (
+                "Forget road permits; find nest surveys",
+                "road permits",
+                "nest surveys",
+                "; do not keep the same conditions.",
+                False,
+            ),
+            (
+                "路權許可不用了，改找鳥巢普查",
+                "路權許可",
+                "鳥巢普查",
+                "並沿用原有條件。",
+                True,
+            ),
+            (
+                "路權許可不用了，改找鳥巢普查",
+                "路權許可",
+                "鳥巢普查",
+                "；沿用原有條件。",
+                True,
+            ),
+            (
+                "路權許可不用了，改找鳥巢普查",
+                "路權許可",
+                "鳥巢普查",
+                "並不沿用原有條件。",
+                False,
+            ),
+            (
+                "路權許可不用了，改找鳥巢普查",
+                "路權許可",
+                "鳥巢普查",
+                "，不要沿用原有條件。",
+                False,
+            ),
+        ):
+            with self.subTest(suffix=suffix):
+                self.backend.calls.clear()
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "refine",
+                    "topic": topic + suffix,
+                }
+                reply = self.send(
+                    query=prefix + suffix,
+                    state={"topic": previous, **conditions},
+                ).json()
+                self.assertEqual("ok", reply["status"], reply)
+                expected = SearchState(
+                    topic=topic, **(conditions if retain else {})
+                )
+                self.assertEqual(expected.model_dump(), reply["state"])
+                self.assertEqual(topic, reply["retrieval_text"]["query"])
+                (retrieval,) = [
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                ]
+                self.assertEqual(topic, retrieval["query"])
+                self.assertEqual(
+                    validate_conditions(conditions if retain else {}),
+                    validate_conditions(retrieval["conditions"]),
+                )
+
+    def test_withdrawal_negative_controls_preserve_the_topic(self):
+        for query, topic in (
+            ("I can still use ferry licenses; CSV only.", "ferry licenses"),
+            ('"Drop ferry licenses"; CSV only.', "ferry licenses"),
+            (
+                "No Longer Flooded sign records, CSV only.",
+                "No Longer Flooded sign records",
+            ),
+            ("公車許可不用了解審查過程，只要 CSV。", "公車許可"),
+            ("「公車許可不用了」，只要 CSV。", "公車許可"),
+            ("改成 CSV", "公車許可"),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "refine",
+                    "topic": None,
+                    "formats": include("CSV"),
+                }
+                self.assert_retrieved_conditions(
+                    query,
+                    {"topic": topic, "formats": format_state(["JSON"])},
+                    topic,
+                    formats=format_state(["CSV"]),
+                )
+
     def test_withdrawal_with_explicit_retention_replaces_only_the_subject(
         self,
     ):
@@ -7484,6 +7702,69 @@ class ConversationHTTPTests(unittest.TestCase):
             normalize_query(query), self.backend.calls[-1][1]["query"]
         )
         self.assertEqual({}, self.backend.calls[-1][1]["conditions"])
+
+    def test_unreadable_planner_searches_only_the_withdrawal_replacement(self):
+        self.backend.plan = {"error": "planner_invalid_output"}
+        for query, old, new in (
+            (
+                "I no longer need gate logs; look for mooring maps instead.",
+                "gate logs",
+                "mooring maps",
+            ),
+            ("閘門紀錄不用了，改找泊位圖並沿用舊條件。", "閘門紀錄", "泊位圖"),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                with self.assertLogs(
+                    "search.api.conversation.engine", "WARNING"
+                ):
+                    reply = self.send(query=query, state={"topic": old}).json()
+                self.assertEqual(
+                    ("degraded", "plan_unavailable"),
+                    (reply["status"], reply["reason"]),
+                )
+                self.assertEqual(
+                    [
+                        "scope",
+                        "conversation_plan",
+                        "conversation_plan",
+                        "retrieve",
+                    ],
+                    [op for op, _, _ in self.backend.calls],
+                )
+                self.assertEqual(new, self.backend.calls[-1][1]["query"])
+                self.assertEqual({}, self.backend.calls[-1][1]["conditions"])
+
+    def test_unreadable_planner_after_withdrawal_and_deferred_choice(self):
+        self.backend.plan = {"error": "planner_invalid_output"}
+        for query, topic, message in (
+            (
+                "Forget gate logs; search for wetlands or dunes, "
+                "let me choose before you search.",
+                "gate logs",
+                "What would you like to search for next?",
+            ),
+            (
+                "閘門紀錄不用了，改找碼頭圖或潮流圖等我選好再查。",
+                "閘門紀錄",
+                "接下來想找哪一類資料集？",
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                with self.assertLogs(
+                    "search.api.conversation.engine", "WARNING"
+                ):
+                    reply = self.send(
+                        query=query, state={"topic": topic}
+                    ).json()
+                self.assertEqual("clarification_required", reply["status"])
+                self.assertEqual("missing_topic", reply["reason"])
+                self.assertEqual(message, reply["message"])
+                self.assertEqual(
+                    ["scope", "conversation_plan", "conversation_plan"],
+                    [op for op, _, _ in self.backend.calls],
+                )
 
     def test_retry_and_plain_search_fit_the_turn_deadline(self):
         backend = ConversationFixture()

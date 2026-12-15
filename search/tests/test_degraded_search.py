@@ -222,6 +222,40 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(engine.slots.used, 0)
         self.assertEqual(engine.search.plain_slots.used, 0)
 
+    async def test_full_queue_respects_subject_withdrawals(self):
+        for query, topic, replacement, question in (
+            (
+                "Forget lock inspection reports.",
+                "lock inspection reports",
+                "",
+                "What would you like to search for next?",
+            ),
+            ("橋墩檢測不用了。", "橋墩檢測", "", "接下來想找哪一類資料集？"),
+            (
+                "Drop lock inspection reports; find mooring surveys instead.",
+                "lock inspection reports",
+                "mooring surveys",
+                "",
+            ),
+            ("橋墩檢測不用了，河道影像就好。", "橋墩檢測", "河道影像", ""),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                engine = self.engine(waiting=0)
+                request = TurnRequest(
+                    query=query, state=SearchState(topic=topic), context=CLOCK
+                )
+                async with engine.slots.claim("other"):
+                    with self.assertLogs("search.api.conversation.engine"):
+                        reply = await engine.turn(request, "full", "caller")
+                if replacement:
+                    self.assert_plain(reply, request, replacement)
+                else:
+                    self.assertEqual("clarification_required", reply.status)
+                    self.assertEqual("missing_topic", reply.reason)
+                    self.assertEqual(question, reply.message)
+                    self.assertEqual([], self.backend.calls)
+
     async def test_unresolved_references_keep_the_topic_when_busy(
         self,
     ):

@@ -475,6 +475,12 @@ def plain_text(request):
     return request.query
 
 
+def _plain_search_text(request, original, reference):
+    if reference and request.state.topic:
+        return request.state.topic
+    return places.without_distance(original) or original
+
+
 def literal_refinement(request):
     """Already-scoped session + an entire date/format literal, never free text.
 
@@ -1728,6 +1734,12 @@ def _model_plan(output, request, request_id, waived, response, calendar):
     PlannerTurnPlan.model_validate(output)
     # The planner and turn schemas check lengths before normalizing text.
     plan = TurnPlan.model_validate(output)
+    if (
+        plan.action in {"new_search", "refine"}
+        and (withdrawal := _topic_withdrawal(request))
+        and withdrawal.choice_prompt
+    ):
+        return _withdrawal_question(request, response)
     if plan.action != "reject":
         if repaired := _date_and_format_search(request, plan, calendar):
             return repaired
@@ -2968,6 +2980,7 @@ def _clue_fallback(reply, request, calendar, scope_search):
         or not isinstance(reply, TurnResponse)
         or reply.plan is None
         or reply.plan.action != "clarify"
+        or _topic_withdrawal(request)
     ):
         return reply, []
     if reply.plan.reason in OPTIONAL_CONDITIONS and initial_topic(request):
@@ -3432,7 +3445,7 @@ def _before_planning(request, calendar, waived, response):
     if withdrawal := _topic_withdrawal(request):
         return (
             None
-            if withdrawal.target
+            if withdrawal.target or withdrawal.choice_prompt
             else _withdrawal_question(request, response)
         )
     if not waived and (edit := _mixed_coverage_edit(request, calendar)):
@@ -3781,7 +3794,9 @@ def _recover_condition_question(result, request, response):
         and not request.state.has_search
     ):
         return result
-    if (withdrawal := _topic_withdrawal(request)) and withdrawal.target:
+    if withdrawal := _topic_withdrawal(request):
+        if not withdrawal.target:
+            return result
         calendar = _calendar_for_search(request.query)
         plan = _literal_clue_plan(request, calendar, withdrawal.target)
         return PreparedTurn(
@@ -5146,29 +5161,32 @@ class ConversationEngine:
     ):
         """Run one plain search; reason "none" means the line was full."""
 
-        def response(status, message, search=None, *, clarification=None):
+        def response(status, message, search=None, *, reason=reason):
             timing["total"] = round((time.monotonic() - start) * 1000, 3)
             return TurnResponse(
                 status=status,
                 message=message,
                 state=request.state,
                 search=search,
-                reason=clarification or (reason if search else "none"),
+                reason=reason
+                if search or status == "clarification_required"
+                else "none",
                 timing_ms=timing,
                 revision=self.settings.revision,
             )
 
-        original = plain_text(request)
-        reference = unresolved_reference(request.query)
+        withdrawal = _topic_withdrawal(request)
+        if withdrawal and not withdrawal.target:
+            return _withdrawal_question(request, response)
+        original = withdrawal.target if withdrawal else plain_text(request)
+        reference = None if withdrawal else unresolved_reference(request.query)
         if reference and not request.state.has_search:
             return response(
                 "clarification_required",
                 MESSAGES[reference],
-                clarification="unsupported_condition",
+                reason="unsupported_condition",
             )
-        text = places.without_distance(original) or original
-        if reference and request.state.topic:
-            text = request.state.topic
+        text = _plain_search_text(request, original, reference)
         plain_request = _distance_free_request(request)
         try:
             query = RetrievalRequest(query=text, top_k=request.top_k)
