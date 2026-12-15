@@ -1448,7 +1448,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 "    sys.exit(27)\n"
                 "if mode == 'redis-client' and arguments[0] == '--host':\n"
                 "    command = arguments[4:]\n"
-                "    cached = root / 'redis-image'\n"
+                "    old = '8.4.2-alpine' in command[-1]\n"
+                "    cached = root / ('redis-old' if old else 'redis-new')\n"
                 "    if command[:2] == ['image', 'inspect']:\n"
                 "        if not cached.exists(): sys.exit(1)\n"
                 "        print(json.dumps({'Id': 'fixture-image'}))\n"
@@ -1534,6 +1535,9 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 "    exec(program)\n"
                 "    sys.exit(0)\n"
                 "if arguments[:2] == ['-B', '-'] and mode == 'redis-client':\n"
+                "    if arguments[-1] in {'upgrade', 'downgrade'}:\n"
+                "        record('session-transition')\n"
+                "        sys.exit(0)\n"
                 "    sys.path.insert(0, os.getcwd())\n"
                 "    from scripts.ci import registry\n"
                 "    from search.operations.deployment import "
@@ -1797,15 +1801,25 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             for kind, args in calls
             if kind == "docker" and args[0] == "--host"
         ]
-        inspect, first, retry, info, compose, _ = commands
-        self.assertEqual(inspect[4:6], ["image", "inspect"])
-        self.assertEqual(first[4:], ["pull", inspect[-1]])
-        self.assertTrue(inspect[-1].startswith("redis:8.4.2-alpine@sha256:"))
+        new, first, retry, old, pull_old, info, compose, provision = commands
+        self.assertEqual(new[4:6], ["image", "inspect"])
+        self.assertTrue(new[-1].startswith("redis:8.4.10-alpine@sha256:"))
+        self.assertEqual(first[4:], ["pull", new[-1]])
         self.assertEqual(first, retry)
+        self.assertEqual(old[4:6], ["image", "inspect"])
+        self.assertTrue(old[-1].startswith("redis:8.4.2-alpine@sha256:"))
+        self.assertEqual(pull_old[4:], ["pull", old[-1]])
+        self.assertEqual(
+            provision[4:],
+            ["image", "inspect", "--format", "{{json .}}", old[-1]],
+        )
         self.assertEqual(info[4:], ["info", "--format", "{{json .ID}}"])
-        self.assertEqual(inspect[:4], compose[:4])
-        self.assertEqual(inspect[:4], first[:4])
+        self.assertTrue(all(args[:4] == new[:4] for args in commands))
         self.assertEqual(compose[compose.index("--pull") + 1], "never")
+        self.assertEqual(
+            [args[-1] for kind, args in calls if kind == "session-transition"],
+            ["upgrade", "downgrade", "upgrade", "downgrade"],
+        )
         self.assertIn("Rate exceeded", result.stderr)
 
     def test_shared_session_tests_have_private_scratch_on_read_only_root(self):
@@ -1817,7 +1831,14 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             if kind == "docker"
             and "DEPOSITAR_TEST_SESSION_REDIS_HOST=session-redis" in args
         ]
-        self.assertEqual(len(containers), 3)
+        self.assertEqual(len(containers), 8)
+        routine_checkpoint = (
+            "DEPOSITAR_TEST_SESSION_RESTART_FILE=/checkpoint/routine-restart"
+        )
+        routine = [args for args in containers if routine_checkpoint in args]
+        self.assertEqual(len(routine), 2)
+        for args in routine:
+            self.assertIn("DEPOSITAR_TEST_SESSION_TRANSITION=0", args)
         for args in containers:
             self.assertIn("--read-only", args)
             self.assertIn("--tmpfs", args)

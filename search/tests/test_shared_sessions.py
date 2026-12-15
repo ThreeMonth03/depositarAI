@@ -1746,6 +1746,31 @@ return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
         self.assertEqual(cleared.status_code, 200, cleared.text)
         self.assertIsNone(await self.store_a.redis.get(key))
 
+    async def assert_transition_checkpoint(self, checkpoint, data):
+        network = self.checkpoint_network(checkpoint)
+        self.assertFalse(await self.store_b.claim_trace_slot(network))
+        response = await self.b.get(
+            "/api/session",
+            headers={
+                **self.bearer(data["token"]),
+                "X-Search-Turn": "0:" + "a" * 32,
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["version"], 1)
+        self.assertEqual(body["result"]["state"]["topic"], "河川水質")
+        self.assertEqual(
+            body["result"]["state"]["formats"]["include"], ["CSV"]
+        )
+
+    @staticmethod
+    def checkpoint_network(checkpoint):
+        return {
+            "incumbent": "2001:db8:ce10::/48",
+            "upgraded": "2001:db8:ce11::/48",
+        }[checkpoint.name]
+
     @unittest.skipUnless(
         os.getenv("DEPOSITAR_TEST_SESSION_RESTART_FILE"),
         "requires the container restart fixture",
@@ -1770,6 +1795,9 @@ return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
         )
         self.problem(failed, 503, "upstream_unavailable")
         checkpoint = Path(os.environ["DEPOSITAR_TEST_SESSION_RESTART_FILE"])
+        if os.getenv("DEPOSITAR_TEST_SESSION_TRANSITION") == "1":
+            network = self.checkpoint_network(checkpoint)
+            self.assertTrue(await self.store_a.claim_trace_slot(network))
         checkpoint.write_text(json.dumps({"token": token, "key": scope.key}))
 
     @unittest.skipUnless(
@@ -1779,6 +1807,9 @@ return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
     async def test_read_restart_checkpoint(self):
         checkpoint = Path(os.environ["DEPOSITAR_TEST_SESSION_RESTART_FILE"])
         data = json.loads(checkpoint.read_text())
+        if os.getenv("DEPOSITAR_TEST_SESSION_TRANSITION") == "1":
+            await self.assert_transition_checkpoint(checkpoint, data)
+            return
         token = data["token"]
         async with self.store_b.turn(token, 1, None) as session:
             scope = self.store_b.score_session(session)

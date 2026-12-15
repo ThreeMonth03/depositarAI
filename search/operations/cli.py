@@ -446,6 +446,11 @@ def _heartbeat_error_policy(owner):
 # Commands that take one option: lifecycle function, its keyword and the
 # option that supplies it.
 _NAMED_TARGETS = {
+    "transition-session-store": (
+        "transition_session_store",
+        "direction",
+        "direction",
+    ),
     "switch-gateway": ("switch_gateway", "recover", "recover"),
     "stop-inference": ("stop_inference", "slot", "inference"),
     "stop-catalog": ("stop_catalog", "slot", "catalog"),
@@ -572,6 +577,15 @@ def _cutover_error_policy(_owner):
     return cutover.CutoverError, cutover.ERROR_CODES
 
 
+def _session_transition_error_policy(_owner):
+    from search.operations.deployment import session_transition
+
+    return (
+        session_transition.SessionTransitionError,
+        session_transition.ERROR_CODES,
+    )
+
+
 # The literal registry is authority for both owners and commands. Resolvers use
 # static imports; an exception's metadata can never select another module.
 _ERROR_POLICIES = {
@@ -682,6 +696,10 @@ _ERROR_POLICIES = {
     "search.operations.deployment.gateway.recovery": (
         frozenset({"switch-gateway"}),
         _gateway_error_policy,
+    ),
+    "search.operations.deployment.session_transition": (
+        frozenset({"transition-session-store"}),
+        _session_transition_error_policy,
     ),
     "search.operations.deployment.restart.controller": (
         frozenset({"recover-runtime"}),
@@ -1158,6 +1176,13 @@ def parser():
             "a runtime epoch from the routed release checkout, or recover "
             "the session store during a maintenance outage"
         ),
+    )
+    transition = commands.add_parser(
+        "transition-session-store",
+        help="replace a verified, unrouted Redis session-store pin",
+    )
+    transition.add_argument(
+        "--direction", choices=("upgrade", "downgrade"), required=True
     )
     update_preflight = commands.add_parser(
         "preflight-update",
@@ -1743,6 +1768,7 @@ def _load_runtime_config(product_config, options):
     if options.command.startswith("stop-") or options.command in {
         "preflight-update",
         "preflight-model-cutover",
+        "transition-session-store",
         "restore-update-catalog",
         "retire-catalogs",
         "set-catalog-embedding",

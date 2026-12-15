@@ -478,11 +478,14 @@ class HelmTests(unittest.TestCase):
         compose = plan_services(private_plans(self))
         self.assertEqual(set(compose), set(self.containers))
         fixture = yaml.safe_load(FIXTURE.read_text())
+        workloads = yaml.safe_load((CHART / "workloads.yaml").read_text())
         for role, (pod, container) in self.containers.items():
             with self.subTest(role=role):
                 original = compose[role]
                 image = original["image"]
-                if role in fixture["images"]:
+                if role in {"session-redis", "quota-redis"}:
+                    image = workloads[role]["image"]
+                elif role in fixture["images"]:
                     override = fixture["images"][role]
                     self.assertEqual(
                         image.rsplit(":", 1)[0], override.split("@")[0]

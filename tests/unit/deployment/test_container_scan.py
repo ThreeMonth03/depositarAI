@@ -15,9 +15,13 @@ class InventoryTests(unittest.TestCase):
         images = container_inventory.inventory()
         names = {image["name"] for image in images}
         self.assertEqual(len(images), len(names))
-        # The publisher submits the reports in one code scanning upload.
+        # Docker Redis has a separate SARIF upload.
+        shared_upload = names - {"docker-redis"}
         self.assertLessEqual(
-            sum(container_scan.SARIF_SHARDS.get(name, 1) for name in names),
+            sum(
+                container_scan.SARIF_SHARDS.get(name, 1)
+                for name in shared_upload
+            ),
             20,
         )
         pins = {image["pin"] for image in images if "pin" in image}

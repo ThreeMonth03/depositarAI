@@ -27,11 +27,17 @@ from search.web.session_limits import (
 )
 
 
-REDIS_IMAGE = (
+PREVIOUS_REDIS_IMAGE = (
     "redis:8.4.2-alpine@sha256:"
     "e1b6db24cb4fdd89f4bc9be09f671ea3bec92fbd7042554f76c34aa2be9b59ad"
 )
+REDIS_IMAGE = (
+    "redis:8.4.10-alpine@sha256:"
+    "0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45"
+)
 DIRECTORY = "sessions"
+TRANSITION_PENDING = "transition-pending.json"
+TRANSITION_RECEIPT = "transition.json"
 PROJECT_COLLISION = "release_session_project_collision"
 LOCK_ROOT = Path("/run/user")
 NETWORK_SUFFIX = "_private"
@@ -141,7 +147,7 @@ def release_project(compose):
     return validate_session_project(name.removesuffix(NETWORK_SUFFIX))
 
 
-def render(root, uid, gid, *, project):
+def render(root, uid, gid, *, project, image=REDIS_IMAGE):
     """Render the singleton independently of the routed release revision."""
     from search.operations.deployment.composition import _mount, _runtime
 
@@ -154,7 +160,7 @@ def render(root, uid, gid, *, project):
                 **_runtime(
                     uid, gid, cpus=0.5, memory=REDIS_CONTAINER_MEMORY, pids=32
                 ),
-                "image": REDIS_IMAGE,
+                "image": image,
                 "entrypoint": ENTRYPOINT,
                 "command": [],
                 "environment": {"NVIDIA_VISIBLE_DEVICES": "void"},
@@ -302,8 +308,7 @@ def _initialize_aof(data):
         os.close(aof)
 
 
-def _identity(fd):
-    value = image_build._record(fd, "identity.json")
+def _validate_identity(value):
     _require(
         type(value) is dict
         and set(value) == {"container", "image", "network"}
@@ -316,6 +321,10 @@ def _identity(fd):
         and CONTAINER_ID.fullmatch(value["image"][7:])
     )
     return value
+
+
+def _identity(fd):
+    return _validate_identity(image_build._record(fd, "identity.json"))
 
 
 def _network(network, peers, project):
@@ -339,7 +348,7 @@ def _container(row, service, network, project, *, running, ready):
         config["Labels"]["com.docker.compose.project"] == project
         and config["Labels"]["com.docker.compose.service"] == SERVICE
         and config["Labels"]["com.docker.compose.oneoff"] == "False"
-        and config["Image"] == REDIS_IMAGE
+        and config["Image"] == service["image"]
         and config["Entrypoint"] == ENTRYPOINT
         and config["Cmd"] in (None, [])
         and config["User"] == service["user"]
@@ -421,34 +430,57 @@ def _verify(
     )
 
 
-def _config(root, project=DEFAULT_SESSION_PROJECT):
-    return render(root, os.geteuid(), os.getegid(), project=project)
+def _config(root, project=DEFAULT_SESSION_PROJECT, *, image=REDIS_IMAGE):
+    return render(
+        root, os.geteuid(), os.getegid(), project=project, image=image
+    )
+
+
+def _verify_seal(root, fd, compose):
+    _require(TRANSITION_PENDING not in os.listdir(fd))
+    _verify_assets(root, fd, compose)
+    identity = _identity(fd)
+    if TRANSITION_RECEIPT in os.listdir(fd):
+        receipt = image_build._record(fd, TRANSITION_RECEIPT)
+        _require(
+            receipt["schema_version"] == 1
+            and receipt["project"] == compose["name"]
+            and receipt["to"] == compose["services"][SERVICE]["image"]
+            and receipt["identity"] == identity
+        )
+    return identity
+
+
+def _recorded(root, compose):
+    fd = private_io.open_directory(root)
+    try:
+        return _verify_seal(root, fd, compose)
+    finally:
+        os.close(fd)
 
 
 def recorded(release):
     """Read the immutable product store identity from the release's mount."""
     root = root_for(release)
-    fd = private_io.open_directory(root)
-    try:
-        _verify_assets(root, fd, _config(root, release_project(release)))
-        return _identity(fd)
-    finally:
-        os.close(fd)
+    return _recorded(root, _config(root, release_project(release)))
 
 
-def verify(release, rows, network, webs):
+def verify(release, rows, network, webs, *, maintenance_preflight=False):
     """Prove the store plus precisely the expected BFF peers."""
     try:
         root = root_for(release)
         project = release_project(release)
-        identity = recorded(release)
-        _verify(
-            _config(root, project),
-            rows,
-            network,
-            {web["Id"] for web in webs},
-            identity,
-        )
+        compose = _config(root, project)
+        if maintenance_preflight and rows[0]["Config"]["Image"] == (
+            PREVIOUS_REDIS_IMAGE
+        ):
+            # The downtime plan can attest the incumbent without admitting
+            # it to a release from this checkout.
+            compose = _config(root, project, image=PREVIOUS_REDIS_IMAGE)
+            identity = _recorded(root, compose)
+        else:
+            identity = recorded(release)
+        _verify(compose, rows, network, {web["Id"] for web in webs}, identity)
         for web in webs:
             attachment = web["NetworkSettings"]["Networks"][
                 network_name(project)
@@ -458,7 +490,7 @@ def verify(release, rows, network, webs):
                 and attachment["EndpointID"]
                 == network["Containers"][web["Id"]]["EndpointID"]
             )
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
         raise SessionStoreError() from None
 
 
@@ -467,6 +499,7 @@ def verify_recoverable(release, docker, web_ids, identity, *, running):
     try:
         root = root_for(release)
         project = release_project(release)
+        _require(recorded(release) == identity)
         if not running:
             fd = private_io.open_directory(root)
             try:
@@ -550,9 +583,8 @@ def _observe(docker, project, inventory=None):
 
 def _verified_restart(root, fd, docker, project):
     compose = _config(root, project)
-    _verify_assets(root, fd, compose)
+    identity = _verify_seal(root, fd, compose)
     _verify_aof(fd)
-    identity = _identity(fd)
     rows, network = _observe(docker, project)
     (row,) = rows
     running = host._running(row)
@@ -650,6 +682,7 @@ def _verify_project_lock(parent, name, lock):
 
 
 def _ensure(root, fd, docker, project, *, pull_missing, reserved):
+    _require(TRANSITION_PENDING not in os.listdir(fd))
     if "identity.json" in os.listdir(fd):
         prepared = _verified_restart(root, fd, docker, project)
         _restart_verified(docker, prepared, time.sleep)

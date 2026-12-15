@@ -493,7 +493,9 @@ def _session_plan(config, docker, release, retiring):
         if session_store.enabled(item["compose.json"])
     ]
     webs = image_build._json(docker.call(["inspect", *ids])) if ids else []
-    session_store.verify(release, rows, network, webs)
+    session_store.verify(
+        release, rows, network, webs, maintenance_preflight=True
+    )
     return None
 
 

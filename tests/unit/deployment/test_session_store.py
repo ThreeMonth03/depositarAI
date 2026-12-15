@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from search.operations.config import DEFAULT_SESSION_PROJECT
-from search.operations.deployment import session_store
+from search.operations.deployment import session_store, session_transition
 from search.operations.deployment.public_entry.profile import REDIS_IMAGE
 from search.operations.shared import private_io
 from search.web import session_limits
@@ -148,6 +148,84 @@ class SessionStoreTests(unittest.TestCase):
         finally:
             os.close(fd)
         return self.root / "data" / "appendonlydir"
+
+    def test_previous_pin_is_admitted_only_for_maintenance_preflight(self):
+        self.provision()
+        project = DEFAULT_SESSION_PROJECT
+        previous = session_store.PREVIOUS_REDIS_IMAGE
+        compose = session_store._config(self.root, project, image=previous)
+        (self.root / "compose.json").write_bytes(private_io.canonical(compose))
+        rows, network = snapshot(self.root)
+        rows[0]["Config"]["Image"] = previous
+        with self.assertRaisesRegex(
+            session_store.SessionStoreError, "release_session_store_unverified"
+        ):
+            session_store.verify(self.release, rows, network, [])
+        session_store.verify(
+            self.release, rows, network, [], maintenance_preflight=True
+        )
+        self.docker.call.assert_not_called()
+
+    def test_pending_transition_fences_release_even_with_target_assets(self):
+        self.provision()
+        (self.root / session_store.TRANSITION_PENDING).touch(mode=0o600)
+        with self.assertRaises(session_store.SessionStoreError):
+            session_store.recorded(self.release)
+        with self.assertRaises(session_store.SessionStoreError):
+            session_store.ensure(self.store, self.docker)
+        self.docker.call.assert_not_called()
+
+    def test_transition_retries_with_retained_data_after_container_removal(
+        self,
+    ):
+        aof = self.provision()
+        pin = session_store.REDIS_IMAGE
+        other = session_store.PREVIOUS_REDIS_IMAGE
+        project = DEFAULT_SESSION_PROJECT
+        revision = "a" * 40
+        image = "sha256:" + "9" * 64
+        plan = session_store._config(self.root, project, image=other)
+        (self.root / "compose.json").write_bytes(private_io.canonical(plan))
+        rows, network = snapshot(self.root)
+        rows[0]["Config"]["Image"] = other
+        final, _ = snapshot(self.root)
+        final[0]["Id"], final[0]["Image"] = "9" * 64, image
+        final_network = {**network, "Containers": {final[0]["Id"]: {}}}
+        empty = {**network, "Containers": {}}
+        observed = [
+            (rows[0], network),
+            (None, empty),
+            (None, empty),
+            (final[0], final_network),
+        ]
+        self.docker.inspect.side_effect = lambda ref: {
+            "Id": image if ref == pin else IDENTITY["image"]
+        }
+        options = dict(project=project, direction="upgrade", revision=revision)
+        with (
+            mock.patch.object(
+                session_transition, "_inspect", side_effect=observed
+            ),
+            mock.patch.object(
+                session_store, "_start", side_effect=[OSError(), None]
+            ),
+        ):
+            with self.assertRaises(session_transition.SessionTransitionError):
+                session_transition.transition(
+                    self.store, self.docker, **options
+                )
+            self.assertTrue(
+                (self.root / session_store.TRANSITION_PENDING).exists()
+            )
+            receipt = session_transition.transition(
+                self.store, self.docker, **options
+            )
+        self.assertEqual(receipt["to"], pin)
+        self.assertEqual(session_store.recorded(self.release)["image"], image)
+        self.assertFalse(
+            (self.root / session_store.TRANSITION_PENDING).exists()
+        )
+        self.assertTrue((aof / session_store.AOF_INITIAL_LOG).is_file())
 
     def test_redis_memory_reserves_all_session_slots_and_snapshots(self):
         config = dict(

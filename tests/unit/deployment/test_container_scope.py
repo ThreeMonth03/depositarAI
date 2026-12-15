@@ -53,6 +53,12 @@ class ScopeTests(unittest.TestCase):
             {"reranker", "reranker-base"},
         )
 
+    def test_docker_redis_pin_has_separate_scan_scope(self):
+        self.assertEqual(
+            self.selected("search/operations/deployment/session_store.py"),
+            {"docker-redis"},
+        )
+
     def test_chart_changes_select_only_changed_registry_images(self):
         chart = str(container_inventory.CHART)
         pins = {

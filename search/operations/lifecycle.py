@@ -936,6 +936,15 @@ def _switch_gateway_locked(
         return _with_evidence(report, compatibility, timings)
 
 
+def transition_session_store(
+    config: ProductConfig, *, direction, repo_root=ROOT
+):
+    """Change the digest of an unrouted, recorded session store."""
+    from search.operations.deployment import session_transition
+
+    return session_transition.run(config, direction, repo_root=repo_root)
+
+
 def recover_runtime(
     config: ProductConfig,
     *,

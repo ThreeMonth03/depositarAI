@@ -262,59 +262,89 @@ PY
   DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME=1 DEPOSITAR_TEST_ANTIBOT_RUNTIME=1 DEPOSITAR_TEST_GPU_LOCAL_VOLUME_RUNTIME=1 \
     python3 -m unittest "${unittest_timing[@]}" "${oss_modules[@]}" -v
 fi
-if [[ "$suite" == all || "$suite" == browser ]]; then
-  begin_phase shared-sessions
-  session_fixture="$(mktemp -d "${TMPDIR:-/tmp}/depositar-codex-sessions-ci.XXXXXX")"
-  session_project="depositar-codex-sessions-ci-$$"
-python3 -B - "$session_fixture" "$session_project" <<'SESSION_FIXTURE'
+session_fixture_command() {
+  python3 -B - "$session_fixture" "$session_project" "$1" <<'SESSION_FIXTURE'
+from functools import partial
 import os
 from pathlib import Path
 import sys
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from scripts.ci.registry import pull_images
-from search.operations.deployment import runtime_docker, session_store
+from search.operations.deployment import runtime_docker, session_store, session_transition
 from search.operations.shared import private_io
 
 root = Path(sys.argv[1])
-project = sys.argv[2]
-# CI runners may lack a login runtime directory. Use this fixture's protected
-# directory and keep the same owner, mode, and daemon checks as deployment.
+project, action = sys.argv[2:]
+# CI runners may lack a login runtime directory. Keep the same owner, mode
+# and daemon checks in the fixture's protected directory.
 session_store.LOCK_ROOT = root / "runtime"
-session_store.LOCK_ROOT.mkdir(mode=0o700)
-(session_store.LOCK_ROOT / str(os.geteuid())).mkdir(mode=0o700)
 client = root / "docker-client"
-client.mkdir(mode=0o700)
+if action == "setup":
+    session_store.LOCK_ROOT.mkdir(mode=0o700)
+    (session_store.LOCK_ROOT / str(os.geteuid())).mkdir(mode=0o700)
+    client.mkdir(mode=0o700)
 docker = runtime_docker.Docker(client, None)
-status = pull_images(
-    (session_store.REDIS_IMAGE,),
-    docker_command=docker.prefix,
-    environment=docker.environment,
-)
-if status:
-    raise SystemExit(status)
 fd = private_io.open_directory(root)
 try:
     store = SimpleNamespace(root=root, fd=fd)
-    session_store.ensure(store, docker, project=project, pull_missing=False)
-    session_store.ensure(store, docker, project=project, pull_missing=False)
+    if action == "setup":
+        status = pull_images(
+            session_transition.PINS,
+            docker_command=docker.prefix,
+            environment=docker.environment,
+        )
+        if status:
+            raise SystemExit(status)
+        old = session_store.PREVIOUS_REDIS_IMAGE
+        with patch.object(session_store, "_config", partial(session_store._config, image=old)), \
+             patch.object(session_store, "REDIS_IMAGE", old):
+            session_store.ensure(store, docker, project=project, pull_missing=False)
+    else:
+        options = dict(project=project, direction=action, revision="a" * 40)
+        receipt = session_transition.transition(store, docker, **options)
+        assert receipt["from"] != receipt["to"] == session_transition.TARGETS[action]
+        assert receipt["original"]["network"] == receipt["identity"]["network"]
+        assert receipt["original"]["container"] != receipt["identity"]["container"]
+        assert session_transition.transition(store, docker, **options) == receipt
+        if action == "upgrade":
+            session_store.ensure(store, docker, project=project, pull_missing=False)
 finally:
     os.close(fd)
 SESSION_FIXTURE
-  session_unittest depositar-search-web:ci python -m unittest search.tests.test_shared_sessions -v
+}
+session_checkpoint() {
+  local checkpoint="$1" action="$2" transition="${3:-1}"
+  session_unittest \
+    -e DEPOSITAR_TEST_SESSION_RESTART_FILE="/checkpoint/$checkpoint" \
+    -e DEPOSITAR_TEST_SESSION_TRANSITION="$transition" \
+    --mount "type=bind,src=$session_fixture/checkpoint,dst=/checkpoint" \
+    depositar-search-web:ci python -m unittest \
+    "search.tests.test_shared_sessions.SharedSessionsTests.test_${action}_restart_checkpoint" -v
+}
+if [[ "$suite" == all || "$suite" == browser ]]; then
+  begin_phase shared-sessions
+  session_fixture="$(mktemp -d "${TMPDIR:-/tmp}/depositar-codex-sessions-ci.XXXXXX")"
+  session_project="depositar-codex-sessions-ci-$$"
+  session_fixture_command setup
   mkdir -m 700 "$session_fixture/checkpoint"
-  checkpoint_options=(
-    -e DEPOSITAR_TEST_SESSION_RESTART_FILE=/checkpoint/token
-    --mount "type=bind,src=$session_fixture/checkpoint,dst=/checkpoint"
-  )
-  restart_tests=search.tests.test_shared_sessions.SharedSessionsTests
-  session_unittest "${checkpoint_options[@]}" depositar-search-web:ci \
-    python -m unittest "$restart_tests.test_write_restart_checkpoint" -v
+  session_fixture_command upgrade
+  # Capacity tests need an empty store before any retained checkpoints.
+  session_unittest depositar-search-web:ci python -m unittest search.tests.test_shared_sessions -v
+  session_checkpoint routine-restart write 0
   store_compose=(docker compose --env-file /dev/null -f "$session_fixture/sessions/compose.json")
   "${store_compose[@]}" restart --timeout 10 session-redis
   "${store_compose[@]}" up --detach --no-recreate --no-build --pull never --wait --wait-timeout 60
-  session_unittest "${checkpoint_options[@]}" depositar-search-web:ci \
-    python -m unittest "$restart_tests.test_read_restart_checkpoint" -v
+  session_checkpoint routine-restart read 0
+  session_fixture_command downgrade
+  session_checkpoint incumbent write
+  session_fixture_command upgrade
+  session_checkpoint incumbent read
+  session_checkpoint upgraded write
+  session_fixture_command downgrade
+  session_checkpoint incumbent read
+  session_checkpoint upgraded read
   begin_phase gateway-bootstrap
   bootstrap_image_id="$(docker image inspect --format '{{.Id}}' depositar-search-web-nginx:ci)"
   DEPOSITAR_TEST_GATEWAY_IMAGE="$bootstrap_image_id" \

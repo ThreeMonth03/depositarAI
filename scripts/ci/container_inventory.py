@@ -7,7 +7,7 @@ import re
 import yaml
 
 from search.operations.catalog.backend import APPROVED_OPENSEARCH_BASE
-from search.operations.deployment import source_bundle
+from search.operations.deployment import session_store, source_bundle
 
 
 CHART = Path("deploy/k3s/chart/workloads.yaml")
@@ -30,10 +30,11 @@ def built(name, dockerfile, context=".", target=""):
 def pinned(name, image, path, prefix):
     if not PIN.fullmatch(image):
         raise ValueError(f"{name} requires a digest-pinned image")
+    digest = image.rsplit(":", 1)[1]
     line = next(
         n
         for n, row in enumerate(path.read_text().splitlines(), 1)
-        if row.startswith(prefix) and image in row
+        if row.startswith(prefix) and digest in row
     )
     return {"name": name, "pin": image, "path": str(path), "line": line}
 
@@ -80,7 +81,13 @@ def inventory():
         ),
     ):
         images[image] = pinned(name, image, path, prefix)
-    return [*builds.values(), *images.values()]
+    docker_redis = pinned(
+        "docker-redis",
+        session_store.REDIS_IMAGE,
+        Path("search/operations/deployment/session_store.py"),
+        '    "',
+    )
+    return [*builds.values(), *images.values(), docker_redis]
 
 
 if __name__ == "__main__":

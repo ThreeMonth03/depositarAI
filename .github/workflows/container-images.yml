@@ -187,16 +187,36 @@ jobs:
           pattern: container-scan-*
           path: ${{ runner.temp }}/container-sarif
           merge-multiple: true
-      - name: Report skipped PR categories
-        if: needs.inventory.outputs.skipped != '[]'
+      - name: Prepare SARIF uploads
+        id: reports
         env:
           SKIPPED_IMAGES: ${{ needs.inventory.outputs.skipped }}
         run: |
-          mkdir -p "$RUNNER_TEMP/container-sarif"
-          /usr/bin/python3 -B -m scripts.ci.container_scan skipped \
-            "$RUNNER_TEMP/container-sarif/skipped.sarif" "$SKIPPED_IMAGES"
-      - name: Keep only SARIF for code scanning
-        run: find "$RUNNER_TEMP/container-sarif" -maxdepth 1 -type f -name '*.json' -delete
+          set -euo pipefail
+          reports="$RUNNER_TEMP/container-sarif"
+          docker_report="$RUNNER_TEMP/docker-redis.sarif"
+          mkdir -p "$reports"
+          # Keep the two Redis categories distinct within the SARIF run limit.
+          if jq -e 'index("docker-redis") != null' <<< "$SKIPPED_IMAGES" >/dev/null; then
+            /usr/bin/python3 -B -m scripts.ci.container_scan skipped \
+              "$docker_report" '["docker-redis"]'
+          elif [[ -f "$reports/docker-redis.sarif" ]]; then
+            mv "$reports/docker-redis.sarif" "$docker_report"
+          fi
+          if [[ -f "$docker_report" ]]; then
+            echo 'docker_redis=true' >> "$GITHUB_OUTPUT"
+          fi
+          skipped=$(jq -c 'map(select(. != "docker-redis"))' <<< "$SKIPPED_IMAGES")
+          if [[ "$skipped" != '[]' ]]; then
+            /usr/bin/python3 -B -m scripts.ci.container_scan skipped \
+              "$reports/skipped.sarif" "$skipped"
+          fi
+          find "$reports" -maxdepth 1 -type f -name '*.json' -delete
       - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: ${{ runner.temp }}/container-sarif
+      - name: Publish Docker Redis SARIF
+        if: steps.reports.outputs.docker_redis == 'true'
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: ${{ runner.temp }}/docker-redis.sarif
