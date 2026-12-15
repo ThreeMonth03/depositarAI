@@ -188,9 +188,11 @@ AND 合併，卡片的 `condition_parts` 另列 `extensions`。
 
 這三種條件只透過下方的型別化編輯設定。打字搜尋沿用一般文字搜尋與既有的詞彙
 處理。規劃 worker 嚴格拒絕含額外欄位的模型回覆，回報 `planner_invalid_output`。
-API 在時間預算足夠時重試一次。若仍無有效規劃，則保留已提交狀態，並在剩餘預算內
-嘗試以原查詢降級為一般搜尋。直接提供已編譯規劃的 adapter 若違反契約，API 回
-HTTP 503 `unavailable`。
+API 在時間預算足夠時重試一次。規劃呼叫失敗或仍無可用提案（包括 adapter 提案違反契約）時，
+若剩餘預算內有 CPU 一般搜尋名額，就以本輪原文執行一般搜尋。搜尋成功回 HTTP 200
+`degraded`（`reason` 為 `plan_unavailable`），以本輪原文為新主題，清除條件，並在
+`message` 的一則通知中列出未沿用的欄位。若無法取得名額或 CPU 搜尋失敗，回
+HTTP 503 `unavailable`，保留已提交狀態。
 格式白名單的 `TIFF` 涵蓋宣告的 TIFF／TIF 與相應檔名；字面副檔名 `.tiff` 和 `.tif`
 仍分別比對。
 
