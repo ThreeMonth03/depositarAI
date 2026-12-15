@@ -373,7 +373,9 @@ cpu_done start
   `K3S_POD_CGROUP`。舊 Pod 根仍存在時，追加
   `--pod-cgroup` 傳入舊根。預檢走訪指定 Pod 子樹及符合 endpoint／namespace
   的 containerd shim 後代，再用 CRI 的 sandbox 和 workload 清單核對 live
-  PID。每個 thread 的遮罩須落在 16–31，所有盤點行程都須位於新 Pod 樹，
+  PID。行程樹與 cgroup 掃描找到的每個 PID 都會檢查，且 CRI 列出的每個執行中物件
+  都必須對應到可解析的存活 PID。
+  每個 thread 的遮罩須落在 16–31，所有盤點行程都須位於新 Pod 樹，
   缺少 PID、清單空白或前後盤點不一致即停止。若舊 sandbox 仍在原樹，
   由操作者用下面的 CRI 清理方法讓控制器以新 cgroup 重建並重驗。
   無法通過就回復。新增影子 Pod 前須通過預檢，重開機後也重做。
@@ -385,13 +387,16 @@ python3 -m search.operations.deployment.k3s_preflight --pod-affinity \
   --runtime-namespace "$K3S_RUNTIME_NAMESPACE" --pod-cgroup "$K3S_POD_CGROUP"
 ```
 
-- *`回復。`` 使用同一份 `CPU_STATE*，依記號只回復已發生的變更。若曾
-  啟動新設定，API 可用時先確保節點 cordoned，再以套用時的條件 drain。
+- *回復。* 使用同一份 `CPU_STATE`，依記號回復已發生的變更。每項回復成功後才
+  清除對應記號。遇錯即停，修正問題後用原變數與同一份紀錄重跑。若仍有
+  `start-attempted.done`，API 可用時先確保節點 cordoned，再以套用時的條件 drain。
   確認 k3s 已停止後才還原設定及 checkpoint。若在首次停止 k3s 前就失敗，
   跳過所有主機回復步驟。保留已存在的原始設定和與本次無關的 drop-ins。
   drain 所驅逐的 Pod 由控制器重建，已丟棄的 `emptyDir` 無法還原。
 
 ```sh
+set -euo pipefail
+cpu_has() { test -f "$CPU_STATE/$1.done"; }
 CPU_CHECKPOINT=$(cat "$CPU_STATE/checkpoint-path")
 if cpu_has start-attempted; then
   service_state=$(systemctl show k3s --property=ActiveState --value)
@@ -406,10 +411,13 @@ if cpu_has config; then
   rm -- "$CPU_STATE/config.done"
 fi
 if cpu_has dropin; then
-  rm -- "$K3S_DROPIN_DIR/phase2-slice.conf" "$CPU_STATE/dropin.done"
+  rm -f -- "$K3S_DROPIN_DIR/phase2-slice.conf"
+  rm -- "$CPU_STATE/dropin.done"
 fi
 if cpu_has dropin-dir; then
-  rmdir -- "$K3S_DROPIN_DIR"
+  if test -e "$K3S_DROPIN_DIR" || test -L "$K3S_DROPIN_DIR"; then
+    rmdir -- "$K3S_DROPIN_DIR"
+  fi
   rm -- "$CPU_STATE/dropin-dir.done"
 fi
 if test -f "$CPU_STATE/before-checkpoint" ||
@@ -421,9 +429,11 @@ if test -f "$CPU_STATE/before-checkpoint" ||
     mv -- "$CPU_STATE/before-checkpoint" "$CPU_CHECKPOINT"
   fi
 fi
+rm -f -- "$CPU_STATE/checkpoint.done"
+# Retire the phase-2 start marker before the original service can write a checkpoint.
+rm -f -- "$CPU_STATE/start-attempted.done"
 if cpu_has stop; then
   systemctl daemon-reload
-  rm -f -- "$CPU_STATE/start-attempted.done"
   systemctl start k3s
   rm -- "$CPU_STATE/stop.done"
 fi
@@ -446,22 +456,28 @@ slice 並停止回復。只使用該 k3s CRI，不對主機或其他 runtime 批
 才執行下列回復尾段。再核對系統 Pods 和現役探測，暫停步驟 3。
 
 ```sh
-if cpu_has slice; then
+set -euo pipefail
+if test -f "$CPU_STATE/slice.done"; then
   test "$(stat -f -c %T -- "$(dirname -- "$CPU_SLICE_CGROUP")")" = cgroup2fs
+  slice_state=$(systemctl show depositaraipods.slice --property=ActiveState --value)
   if test -d "$CPU_SLICE_CGROUP"; then
     test "$(awk '$1 == "populated" { print $2 }' "$CPU_SLICE_CGROUP/cgroup.events")" = 0
   else
-    test "$(systemctl show depositaraipods.slice --property=ActiveState --value)" = inactive
+    test "$slice_state" = inactive
   fi
-  systemctl stop depositaraipods.slice
-  rm -- "$SYSTEM_UNIT_DIR/depositaraipods.slice"
+  if test "$slice_state" != inactive; then
+    systemctl stop depositaraipods.slice
+  fi
+  rm -f -- "$SYSTEM_UNIT_DIR/depositaraipods.slice"
   systemctl daemon-reload
   rm -- "$CPU_STATE/slice.done"
 fi
-if cpu_has cordon && test "$(cat "$CPU_STATE/unschedulable")" = false; then
-  kubectl uncordon "$K3S_NODE"
-  rm -- "$CPU_STATE/cordon.done"
-fi
+case "$(cat "$CPU_STATE/unschedulable")" in
+  true) kubectl cordon "$K3S_NODE" ;;
+  false) kubectl uncordon "$K3S_NODE" ;;
+  *) exit 1 ;;
+esac
+rm -f -- "$CPU_STATE/cordon.done"
 ```
 
 #### 並行驗收步驟
