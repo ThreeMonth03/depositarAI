@@ -1,0 +1,219 @@
+{
+  "recorded_from": "57b89c7cfe15b874538816ad9ad5fb16c064a202",
+  "cases": {
+    "server_error_then_changed_scan_then_success": {
+      "responses": [
+        "503",
+        "page",
+        "end",
+        "changed_page",
+        "end",
+        "page",
+        "end",
+        "page",
+        "end"
+      ],
+      "outer_deadline": null,
+      "expected": {
+        "events": [
+          [
+            "request",
+            0.0,
+            30.0,
+            "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100",
+            "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100 HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
+          ],
+          ["jitter", 0.125, 0.5, 1],
+          ["sleep", 0.125, 0.75],
+          [
+            "request",
+            0.875,
+            30.875,
+            "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100",
+            "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100 HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
+          ],
+          ["sleep", 1.0, 0.5],
+          [
+            "request",
+            1.5,
+            31.5,
+            "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100&fq=id%3A%7B00000000-0000-4000-8000-000000000001+TO+%2A%5D",
+            "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100&fq=id%3A%7B00000000-0000-4000-8000-000000000001+TO+%2A%5D HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
+          ],
+          ["sleep", 1.625, 0.5],
+          [
+            "request",
+            2.125,
+            32.125,
+            "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100",
+            "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100 HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
+          ],
+          ["sleep", 2.25, 0.5],
+          [
+            "request",
+            2.75,
+            32.75,
+            "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100&fq=id%3A%7B00000000-0000-4000-8000-000000000001+TO+%2A%5D",
+            "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100&fq=id%3A%7B00000000-0000-4000-8000-000000000001+TO+%2A%5D HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
+          ],
+          ["jitter", 2.875, 1.0, 2],
+          ["sleep", 2.875, 1.5],
+          [
+            "request",
+            4.375,
+            34.375,
+            "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100",
+            "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100 HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
+          ],
+          ["sleep", 4.5, 0.5],
+          [
+            "request",
+            5.0,
+            35.0,
+            "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100&fq=id%3A%7B00000000-0000-4000-8000-000000000001+TO+%2A%5D",
+            "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100&fq=id%3A%7B00000000-0000-4000-8000-000000000001+TO+%2A%5D HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
+          ],
+          ["sleep", 5.125, 0.5],
+          [
+            "request",
+            5.625,
+            35.625,
+            "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100",
+            "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100 HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
+          ],
+          ["sleep", 5.75, 0.5],
+          [
+            "request",
+            6.25,
+            36.25,
+            "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100&fq=id%3A%7B00000000-0000-4000-8000-000000000001+TO+%2A%5D",
+            "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100&fq=id%3A%7B00000000-0000-4000-8000-000000000001+TO+%2A%5D HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
+          ]
+        ],
+        "exit_status": 0,
+        "stdout": "{\"bundle_created\": true, \"bundle_id\": \"1aa9cc2ab1f5a5c139bbfeae9ce1beb340aa54fd7a814fbb0b6980b10234b36e\", \"bundle_path\": \"<cache>/bundles/sha256-1aa9cc2ab1f5a5c139bbfeae9ce1beb340aa54fd7a814fbb0b6980b10234b36e\", \"cache_hit\": false, \"cache_used_at\": null, \"decision_at\": 1700000006.375, \"diff\": {\"added\": [\"00000000-0000-4000-8000-000000000001\"], \"baseline_count\": 0, \"candidate_count\": 1, \"changed\": [], \"missing\": [], \"promotion_allowed\": false, \"review_reasons\": [], \"same_bundle\": false, \"status\": \"initial_snapshot\", \"unchanged_count\": 0}, \"document_count\": 1, \"elapsed_seconds\": 6.375, \"fetched_at\": 1700000006.375, \"live_index_modified\": false, \"manifest_sha256\": \"29a992a7791a3257de5c2779a6deb854fcf6622cfa3a5da2f3cf144d0c3dccd0\", \"models_called\": false, \"promotion_allowed\": false, \"receipt_path\": \"<cache>/runs/00000000000000000000000000000001/result.json\", \"resource_profiles\": {\"included_count\": 0, \"resources\": [], \"selected_count\": 0, \"skipped_count\": 0}, \"retry_count\": 2, \"retry_reasons\": [{\"attempt\": 1, \"elapsed_seconds\": 0.125, \"error_code\": \"source_http_5xx\"}, {\"attempt\": 2, \"elapsed_seconds\": 2.0, \"error_code\": \"source_content_changed\"}], \"run_id\": \"00000000000000000000000000000001\", \"schema_version\": 2, \"snapshot_path\": \"<cache>/snapshots/sha256-e510bed87bac64e167ed943a50988ad42f6ee3679bdf45c68603c34845dd644a.jsonl.gz\", \"snapshot_sha256\": \"e510bed87bac64e167ed943a50988ad42f6ee3679bdf45c68603c34845dd644a\", \"source_consistency\": \"two_matching_full_scans\", \"source_count_checks\": [{\"max_delta\": 0, \"min_delta\": 0, \"scanned_count\": 1, \"tolerance\": 5}, {\"max_delta\": 0, \"min_delta\": 0, \"scanned_count\": 1, \"tolerance\": 5}], \"source_endpoint\": \"https://data.depositar.io/api/3/action/package_search\", \"source_observation\": {\"clock\": \"operator_utc\", \"completed_at\": 1700000006.375, \"evidence_run_id\": \"00000000000000000000000000000001\", \"kind\": \"complete_online\", \"schema_version\": 1, \"snapshot_sha256\": \"e510bed87bac64e167ed943a50988ad42f6ee3679bdf45c68603c34845dd644a\", \"source_endpoint\": \"https://data.depositar.io/api/3/action/package_search\", \"started_at\": 1700000004.375}, \"status\": \"ready\", \"unchanged\": false}\n",
+        "stderr": "",
+        "receipts": {
+          "cache.json": "{\"endpoint\":\"https://data.depositar.io/api/3/action/package_search\",\"kind\":\"depositar-public-metadata-cache\",\"schema_version\":1}\n",
+          "latest.json": "{\"bundle_id\":\"1aa9cc2ab1f5a5c139bbfeae9ce1beb340aa54fd7a814fbb0b6980b10234b36e\",\"document_count\":1,\"endpoint\":\"https://data.depositar.io/api/3/action/package_search\",\"fetched_at\":1700000006.375,\"manifest_sha256\":\"29a992a7791a3257de5c2779a6deb854fcf6622cfa3a5da2f3cf144d0c3dccd0\",\"run_id\":\"00000000000000000000000000000001\",\"schema_version\":2,\"snapshot_sha256\":\"e510bed87bac64e167ed943a50988ad42f6ee3679bdf45c68603c34845dd644a\",\"source_consistency\":\"two_matching_full_scans\",\"source_observation\":{\"clock\":\"operator_utc\",\"completed_at\":1700000006.375,\"evidence_run_id\":\"00000000000000000000000000000001\",\"kind\":\"complete_online\",\"schema_version\":1,\"snapshot_sha256\":\"e510bed87bac64e167ed943a50988ad42f6ee3679bdf45c68603c34845dd644a\",\"source_endpoint\":\"https://data.depositar.io/api/3/action/package_search\",\"started_at\":1700000004.375}}\n",
+          "runs/00000000000000000000000000000001/started.json": "{\"run_id\":\"00000000000000000000000000000001\",\"schema_version\":2}\n",
+          "runs/00000000000000000000000000000001/result.json": "{\"bundle_created\":true,\"bundle_id\":\"1aa9cc2ab1f5a5c139bbfeae9ce1beb340aa54fd7a814fbb0b6980b10234b36e\",\"bundle_path\":\"<cache>/bundles/sha256-1aa9cc2ab1f5a5c139bbfeae9ce1beb340aa54fd7a814fbb0b6980b10234b36e\",\"cache_hit\":false,\"cache_used_at\":null,\"decision_at\":1700000006.375,\"diff\":{\"added\":[\"00000000-0000-4000-8000-000000000001\"],\"baseline_count\":0,\"candidate_count\":1,\"changed\":[],\"missing\":[],\"promotion_allowed\":false,\"review_reasons\":[],\"same_bundle\":false,\"status\":\"initial_snapshot\",\"unchanged_count\":0},\"document_count\":1,\"elapsed_seconds\":6.375,\"fetched_at\":1700000006.375,\"live_index_modified\":false,\"manifest_sha256\":\"29a992a7791a3257de5c2779a6deb854fcf6622cfa3a5da2f3cf144d0c3dccd0\",\"models_called\":false,\"promotion_allowed\":false,\"receipt_path\":\"<cache>/runs/00000000000000000000000000000001/result.json\",\"resource_profiles\":{\"included_count\":0,\"resources\":[],\"selected_count\":0,\"skipped_count\":0},\"retry_count\":2,\"retry_reasons\":[{\"attempt\":1,\"elapsed_seconds\":0.125,\"error_code\":\"source_http_5xx\"},{\"attempt\":2,\"elapsed_seconds\":2.0,\"error_code\":\"source_content_changed\"}],\"run_id\":\"00000000000000000000000000000001\",\"schema_version\":2,\"snapshot_path\":\"<cache>/snapshots/sha256-e510bed87bac64e167ed943a50988ad42f6ee3679bdf45c68603c34845dd644a.jsonl.gz\",\"snapshot_sha256\":\"e510bed87bac64e167ed943a50988ad42f6ee3679bdf45c68603c34845dd644a\",\"source_consistency\":\"two_matching_full_scans\",\"source_count_checks\":[{\"max_delta\":0,\"min_delta\":0,\"scanned_count\":1,\"tolerance\":5},{\"max_delta\":0,\"min_delta\":0,\"scanned_count\":1,\"tolerance\":5}],\"source_endpoint\":\"https://data.depositar.io/api/3/action/package_search\",\"source_observation\":{\"clock\":\"operator_utc\",\"completed_at\":1700000006.375,\"evidence_run_id\":\"00000000000000000000000000000001\",\"kind\":\"complete_online\",\"schema_version\":1,\"snapshot_sha256\":\"e510bed87bac64e167ed943a50988ad42f6ee3679bdf45c68603c34845dd644a\",\"source_endpoint\":\"https://data.depositar.io/api/3/action/package_search\",\"started_at\":1700000004.375},\"status\":\"ready\",\"unchanged\":false}\n"
+        }
+      }
+    },
+    "second_scan_timeout_then_retry_ceiling": {
+      "responses": [
+        "page",
+        "end",
+        "timeout",
+        "timeout",
+        "timeout"
+      ],
+      "outer_deadline": null,
+      "expected": {
+        "events": [
+          [
+            "request",
+            0.0,
+            30.0,
+            "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100",
+            "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100 HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
+          ],
+          ["sleep", 0.125, 0.5],
+          [
+            "request",
+            0.625,
+            30.625,
+            "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100&fq=id%3A%7B00000000-0000-4000-8000-000000000001+TO+%2A%5D",
+            "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100&fq=id%3A%7B00000000-0000-4000-8000-000000000001+TO+%2A%5D HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
+          ],
+          ["sleep", 0.75, 0.5],
+          [
+            "request",
+            1.25,
+            31.25,
+            "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100",
+            "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100 HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
+          ],
+          ["jitter", 1.375, 0.5, 1],
+          ["sleep", 1.375, 0.75],
+          [
+            "request",
+            2.125,
+            32.125,
+            "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100",
+            "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100 HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
+          ],
+          ["jitter", 2.25, 1.0, 2],
+          ["sleep", 2.25, 1.5],
+          [
+            "request",
+            3.75,
+            33.75,
+            "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100",
+            "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100 HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
+          ]
+        ],
+        "exit_status": 1,
+        "stdout": "",
+        "stderr": "{\"schema_version\": 1, \"status\": \"failed\", \"code\": \"product_operation_failed\", \"error_type\": \"MetadataDownloadError\", \"active_changed\": false, \"error_code\": \"timeout\", \"error_description\": \"Metadata download timed out or the sync budget expired.\", \"retry_count\": 2, \"retry_reasons\": [{\"attempt\": 1, \"error_code\": \"timeout\", \"elapsed_seconds\": 1.375}, {\"attempt\": 2, \"error_code\": \"timeout\", \"elapsed_seconds\": 0.125}], \"source_count_checks\": [{\"scanned_count\": 1, \"min_delta\": 0, \"max_delta\": 0, \"tolerance\": 5}]}\n",
+        "receipts": {
+          "cache.json": "{\"endpoint\":\"https://data.depositar.io/api/3/action/package_search\",\"kind\":\"depositar-public-metadata-cache\",\"schema_version\":1}\n",
+          "runs/00000000000000000000000000000001/started.json": "{\"run_id\":\"00000000000000000000000000000001\",\"schema_version\":2}\n",
+          "runs/00000000000000000000000000000001/failure.json": "{\"error_description\":\"Metadata download timed out or the sync budget expired.\",\"error_type\":\"MetadataSourceError\",\"failure_code\":\"timeout\",\"live_index_modified\":false,\"promotion_allowed\":false,\"retry_count\":2,\"retry_reasons\":[{\"attempt\":1,\"elapsed_seconds\":1.375,\"error_code\":\"timeout\"},{\"attempt\":2,\"elapsed_seconds\":0.125,\"error_code\":\"timeout\"}],\"schema_version\":2,\"source_count_checks\":[{\"max_delta\":0,\"min_delta\":0,\"scanned_count\":1,\"tolerance\":5}],\"status\":\"quarantined\"}\n"
+        }
+      }
+    },
+    "deadline_clips_request_and_blocks_next_page": {
+      "responses": [
+        "page"
+      ],
+      "outer_deadline": 0.625,
+      "expected": {
+        "events": [
+          [
+            "request",
+            0.0,
+            0.625,
+            "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100",
+            "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100 HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
+          ],
+          ["jitter", 0.125, 0.5, 1]
+        ],
+        "exit_status": 1,
+        "stdout": "",
+        "stderr": "{\"schema_version\": 1, \"status\": \"failed\", \"code\": \"product_operation_failed\", \"error_type\": \"MetadataDownloadError\", \"active_changed\": false, \"error_code\": \"timeout\", \"error_description\": \"Metadata download timed out or the sync budget expired.\", \"retry_count\": 0, \"retry_reasons\": []}\n",
+        "receipts": {
+          "cache.json": "{\"endpoint\":\"https://data.depositar.io/api/3/action/package_search\",\"kind\":\"depositar-public-metadata-cache\",\"schema_version\":1}\n",
+          "runs/00000000000000000000000000000001/started.json": "{\"run_id\":\"00000000000000000000000000000001\",\"schema_version\":2}\n",
+          "runs/00000000000000000000000000000001/failure.json": "{\"error_description\":\"Metadata download timed out or the sync budget expired.\",\"error_type\":\"MetadataSourceError\",\"failure_code\":\"timeout\",\"live_index_modified\":false,\"promotion_allowed\":false,\"retry_count\":0,\"retry_reasons\":[],\"schema_version\":2,\"status\":\"quarantined\"}\n"
+        }
+      }
+    },
+    "nonretryable_http_status": {
+      "responses": [
+        "403"
+      ],
+      "outer_deadline": null,
+      "expected": {
+        "events": [
+          [
+            "request",
+            0.0,
+            30.0,
+            "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100",
+            "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100 HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
+          ]
+        ],
+        "exit_status": 1,
+        "stdout": "",
+        "stderr": "{\"schema_version\": 1, \"status\": \"failed\", \"code\": \"product_operation_failed\", \"error_type\": \"MetadataDownloadError\", \"active_changed\": false, \"error_code\": \"source_http_status\", \"error_description\": \"The source returned an unexpected HTTP status.\", \"retry_count\": 0, \"retry_reasons\": []}\n",
+        "receipts": {
+          "cache.json": "{\"endpoint\":\"https://data.depositar.io/api/3/action/package_search\",\"kind\":\"depositar-public-metadata-cache\",\"schema_version\":1}\n",
+          "runs/00000000000000000000000000000001/started.json": "{\"run_id\":\"00000000000000000000000000000001\",\"schema_version\":2}\n",
+          "runs/00000000000000000000000000000001/failure.json": "{\"error_description\":\"The source returned an unexpected HTTP status.\",\"error_type\":\"MetadataSourceError\",\"failure_code\":\"source_http_status\",\"live_index_modified\":false,\"promotion_allowed\":false,\"retry_count\":0,\"retry_reasons\":[],\"schema_version\":2,\"status\":\"quarantined\"}\n"
+        }
+      }
+    }
+  }
+}
