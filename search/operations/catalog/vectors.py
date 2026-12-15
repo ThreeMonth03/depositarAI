@@ -388,7 +388,10 @@ def _write(
     if "service" in context:
         if _blocked(client(), catalog_index(bundle.bundle_id, generation)):
             result = writer.verify_blocked(
-                client(), bundle, recipe=digest, intent_root=intents,
+                client(),
+                bundle,
+                recipe=digest,
+                intent_root=intents,
                 generation=generation,
             )
             return result, True

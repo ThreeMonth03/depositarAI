@@ -80,8 +80,9 @@ Keep collection closed if any check fails.
   retain the earlier checkout and verify the exact sealed Compose policy.
 - **k3s archives.** On participating nodes, install and enable
   `depositarai-k3s-expiry.timer` with its matching service to remove aged
-  kubelet archives in the listed namespaces. Verify
-  the [kubelet log bound](#k3s-refresh-retention) before enabling collection.
+  kubelet archives in the listed namespaces. Leave
+  `sourceLogExpiryReady=false` and raw questions off
+  until the [k3s cutover retention checks](#k3s-refresh-retention) pass.
 - **Redis.** Re-render and recreate both stores with their revised
   startup assets. Keep the existing AOF data only through the approved
   [offline migration](#session-redis-logging-migration), with one writer
@@ -1461,8 +1462,7 @@ GPU 交接和私有探測。成功、任一 gate 失敗或碰到歸還時間即�
   `kubelet-arg` 列表。於批准窗口重啟 k3s，核對節點 Ready，並讀取 kubelet
   `configz` 的 `containerLogMaxSize=10Mi` 與 `containerLogMaxFiles=3`。
   在隔離 namespace 以合成輸出超過 30 MiB，核對實際輪替與檔數，移除測試 Pod。
-  繼續執行上節限定 namespace 的 archive 清除。閒置的現用 CRI 檔以大小為界，
-  競態時可短暫超過門檻。
+  繼續執行上節限定 namespace 的 archive 清除。閒置的現用 CRI 檔仍按大小輪替。
 - 依 [來源與應用程式保存期限](#source-data-expiry)核對 Compose 容器策略、
   Redis rewrite 與適用的 trace root。沿用 `depositarai-trace-expiry.service.example`
   的 user unit，以 writer 停止且過期與未過期的合成資料並存驗收。
@@ -1495,7 +1495,6 @@ release 的 API 映像。Deployment 首次增加不可變 selector，須在流�
   manifest 與具認證的 `/readyz`，保留最後一分鐘撤回。
   在隔離環境成功演練兩個 refresh 窗口，記錄範圍變更、向量重用、重複、
   遲啟與驗證失敗時的原路由，以及推論與搜尋延遲是否在預算內。
-  至 AC-3 轉流後才啟用正式 timer。
 - 如果留下 `pending`，保持排程停用並從相同 checkout 執行
   `python3.13 -I -B scripts/k3s_refresh.py "$REFRESH_CONFIG" --rollback`。
   清除 `pending` 前須確認 Service 只有原 API endpoint，且原 release、

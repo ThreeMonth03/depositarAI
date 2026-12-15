@@ -20,7 +20,10 @@ def catalog_index(bundle_id, generation=None):
     index = CATALOG_INDEX_PREFIX + bundle_id
     if generation is None:
         return index
-    if type(generation) is not str or re.fullmatch(GENERATION, generation) is None:
+    if (
+        type(generation) is not str
+        or re.fullmatch(GENERATION, generation) is None
+    ):
         raise ValueError("catalog generation is invalid")
     return f"{index}-{generation}"
 
@@ -37,6 +40,7 @@ def valid_catalog_index(index, bundle_id=None):
         or re.fullmatch(DIRECT_INDEX, index) is not None
         and (
             bundle_id is None
-            or index.removeprefix(CATALOG_INDEX_PREFIX).split("-", 1)[0] == bundle_id
+            or index.removeprefix(CATALOG_INDEX_PREFIX).split("-", 1)[0]
+            == bundle_id
         )
     )

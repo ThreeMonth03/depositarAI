@@ -203,8 +203,6 @@ class Cluster:
             "--type=json",
             "-p",
             json.dumps(patch),
-            "-o",
-            "json",
             timeout=timeout,
         )
 
@@ -250,9 +248,8 @@ def stage(cluster, cfg, active, candidate, bundle, work):
         vector_chunk_count=candidate["chunks"],
         known_id=candidate["known_id"],
     )
-    context = backend.service_context(
-        service, generation=candidate["generation"]
-    )
+    context = backend.service_context(service)
+    context["generation"] = candidate["generation"]
     result = vectors.build(
         None,
         context,
@@ -369,7 +366,9 @@ def retire(cluster, cfg, state, root):
     index = release_index(previous)
     if index == release_index(cfg["seed"]):
         return
-    check(previous["slot"] != active["slot"] and index != release_index(active))
+    check(
+        previous["slot"] != active["slot"] and index != release_index(active)
+    )
     cluster.verify_route(active, state["service_uid"])
     old = name(previous["slot"])
     cluster.call(
@@ -456,7 +455,6 @@ def refresh_once(cluster, cfg, state, save, root, revision, deadline):
             cluster, cfg["cache_claim"], active, candidate, binding, password
         )
         service = cluster.service(state["service_uid"])
-        save()
         remaining(deadline - VERIFY_RESERVE, VERIFY_RESERVE)
         cluster.deadline = deadline - ROLLBACK_RESERVE
         cluster.switch(service, active["slot"], candidate["slot"])

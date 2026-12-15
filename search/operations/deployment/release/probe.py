@@ -312,7 +312,7 @@ WEB_PROBE_PREFIX = ""
     + _HTTP_SCRIPT
 )
 
-_API_BODY = _COMMON_SCRIPT + (
+_API_SCRIPT = _COMMON_SCRIPT + (
     r"""
 from search import eligibility
 from search.api.shared.config import Settings
@@ -404,7 +404,7 @@ except Exception:
 emit(report)
 """
 )
-_API_SCRIPT = getsource(verify_ready) + _API_BODY
+_API_SCRIPT = getsource(verify_ready) + _API_SCRIPT
 
 _STATIC_ACCEPTANCE_SCRIPT = (
     r"""

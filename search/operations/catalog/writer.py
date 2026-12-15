@@ -419,7 +419,15 @@ def _batch(client, index, data, donor, embed, intents):
 
 
 def write_documents(
-    client, bundle, *, recipe, intent_root, donor, embed, limit, deadline,
+    client,
+    bundle,
+    *,
+    recipe,
+    intent_root,
+    donor,
+    embed,
+    limit,
+    deadline,
     generation=None,
 ):
     """Resume against durable intents, then verify the whole index."""
@@ -427,7 +435,13 @@ def write_documents(
     fd = private_io.open_directory(intent_root, create=True)
     try:
         return _build(
-            client, bundle, Intents(fd, recipe), donor, embed, limit, deadline,
+            client,
+            bundle,
+            Intents(fd, recipe),
+            donor,
+            embed,
+            limit,
+            deadline,
             index,
         )
     finally:

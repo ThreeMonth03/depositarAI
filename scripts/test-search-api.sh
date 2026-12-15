@@ -29,6 +29,7 @@ docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /source \
   --mount "type=bind,src=$project_dir,dst=/source,readonly" \
   depositar-search-api:ci python -m unittest -v --durations 25 \
     tests.unit.deployment.test_python_unused_gate \
+    tests.unit.deployment.k3s.test_refresh \
     tests.unit.deployment.k3s.test_shadow_fixture \
     tests.unit.deployment.release.test_browser_contract
 # Use the hosted archive when supplied and the local source tree otherwise.

@@ -330,17 +330,16 @@ def _verify(client, bundle, index, root, fd, password, user, *, created):
     return _proof(bundle, index, evidence, user, created=created)
 
 
-def verify_access(client, bundle, index, private_root, *, scoped=False):
+def verify_access(client, bundle, index, private_root):
     """Verify a completed binding and permissions without rotating or
     provisioning."""
-    user = scoped_query_user(index) if scoped else USER
-    expected = _binding(bundle, index, user)
+    expected = _binding(bundle, index)
     root = Path(private_root)
     fd = private_io.open_directory(root)
     try:
         password = _local(fd, root, expected, require_complete=True)
         return _verify(
-            client, bundle, index, root, fd, password, user, created=False
+            client, bundle, index, root, fd, password, USER, created=False
         )
     finally:
         os.close(fd)
