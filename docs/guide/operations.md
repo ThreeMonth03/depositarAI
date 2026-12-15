@@ -2005,7 +2005,8 @@ session 可繼續追問。
 Docker 版共用 session 與公開入口額度 Redis 從 8.4.2 升級至 8.4.10。
 先完成沿用 8.4.2 的公開入口更新，驗證 nginx、Anubis 和 APISIX，再為 Redis
 安排獨立的[停機窗口](#release-downtime-sequence)。
-保留兩版的乾淨 checkout。兩版須支援相同的 session schema、入口設定與 Anubis 版本。
+保留兩版的乾淨 checkout。兩版須支援相同的 session schema、入口設定與 Anubis 版本，
+並包含 snapshot 索引到期和 Redis AOF 定期重寫的設定。
 
 本次切換會在維護窗口中**重置一次**公開入口的額度計數、Anubis 通行憑證和
 待驗證挑戰。額度計數每天重置，這次會提早從零開始。已有通行憑證或待驗證挑戰的
@@ -2017,7 +2018,7 @@ Docker 版共用 session 與公開入口額度 Redis 從 8.4.2 升級至 8.4.10�
    指定現役設定、目標 checkout 和目標設定。目標產品設定的 `native_public_entry`
    指向一份獨立的目標入口設定。沿用原設定，只將 `antibot_signing_key_file` 指向本次
    依[私有設定指南](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PUBLIC_ACCESS.md#2-建立私有設定與-secret-files)
-   新建的 Anubis 簽章金鑰。更換金鑰會讓舊通行憑證失效，清空資料目錄會移除待驗證挑戰。
+   新建的 Anubis 簽章金鑰。更換金鑰會讓舊通行憑證失效，停止 Anubis 會清除記憶體中的待驗證挑戰。
    保留來源的入口設定與金鑰。暫停 refresh 與其他部署作業。
    保留可供驗收的原頁 session、已使用的同意紀錄額度、已使用部分公開額度的來源，
    以及未到期的 Anubis 通行憑證與待驗證挑戰。
@@ -2034,7 +2035,7 @@ Docker 版共用 session 與公開入口額度 Redis 從 8.4.2 升級至 8.4.10�
 
 4. 將 `entry_config` 指向步驟 1 的目標入口設定。從**目標 checkout** 執行
    `prepare-public-entry --entry-config "$entry_config" --native-gateway`。
-   以新建的空 `redis-data/` 和 `antibot-data/` 啟動。使用目標 checkout
+   以新建的空 `redis-data/` 啟動額度 Redis。使用目標 checkout
    啟動私有 release，準備並啟用 gateway。通過私有 loopback 驗證後，用同一
    checkout 和入口設定執行 `up-public-entry --entry-config "$entry_config" --native-gateway`。
    省略 `--reuse-stopped-state`。
@@ -2053,15 +2054,19 @@ checkout 執行 `transition-session-store --direction downgrade`，核對 `to` �
 `sessions/transition-pending.json`。查明原因後，從同一 clean checkout
 用原方向重跑未完成的 session 切換。保留已準備的入口和資料，使用其目標 checkout
 及設定重跑未完成的啟動步驟。`up-public-entry` 可接續同一候選或已發布的入口，
-重試時沿用該次已建立的資料目錄和 Anubis 簽章金鑰。
+重試時沿用該次已建立的 Redis 資料目錄和 Anubis 簽章金鑰。
 
-若要放棄切換，先停止候選入口並確認已移除容器。若只有 `pending.json`，從
-`candidate` 指定的 `versions/<generation>/compose.json` 停止候選。已啟動的目標
-gateway 和 release 也須依停機順序停止。若 session 已開始切換，用原操作 checkout
-執行反方向。中斷升級時執行 `downgrade`，中斷降級時執行 `upgrade`。
+若要放棄升級或回退，先停止已準備的目標入口。若候選已發布，使用 `active.json` 的
+`compose_file`；若只有 `pending.json`，使用 `candidate` 指定的
+`versions/<generation>/compose.json`。用該 Compose 檔執行 `down --timeout 10`，
+並以 `ps --all` 確認容器已移除。確認目標入口已無容器後，將候選的整個
+`public-entry/` 移到獨立的私有位置留供診斷，讓出原路徑。
+已啟動的目標 gateway 和 release 也須依停機順序停止。若 session 已開始切換，
+用原操作 checkout 執行反方向。中斷升級時執行 `downgrade`，中斷降級時執行 `upgrade`。
 若原入口尚未搬離且目標尚未準備，使用原 checkout、設定及簽章金鑰啟動原封存，
-驗證服務後恢復 HTTPS。若已搬離原入口，保留任何目標候選供診斷，使用來源 checkout，
-以來源設定及新 Anubis 簽章金鑰依步驟 4 重新準備空白入口，再通過步驟 5。
+驗證服務後恢復 HTTPS。若已搬離原入口，將 `entry_config` 指向來源入口設定，
+使用新的 Anubis 簽章金鑰，從**來源 checkout** 執行步驟 4 重新準備並啟動空白入口，
+再通過步驟 5。
 若 AOF 或身分驗證持續失敗，保留現場供維護者診斷。
 
 Redis 8.4.10 的三筆 BusyBox 套件例外在 **2027-01-10 UTC** 到期。
@@ -4024,7 +4029,8 @@ schema 2 origin，保留現役反向入口與服務的操作 checkout。使用
    clean checkout、產品設定和入口設定的絕對路徑。舊產品設定指向 `old_entry_config`，
    還原導入前的信任代理與 native TLS 設定，並保留 Redis 密碼、訪客與 Anubis 簽章金鑰。
    若兩版使用同一入口設定檔路徑，先另存一份導入前的設定供目標使用。核對正在使用的
-   Redis／Anubis 資料格式與金鑰可由目標版本沿用。保持現役入口運作，在現役 checkout 執行以下命令。
+   Redis 資料格式與金鑰可由目標版本沿用。Anubis 重啟時會清除記憶體中的待驗證挑戰。
+   保持現役入口運作，在現役 checkout 執行以下命令。
 
    ```sh
    (
@@ -4069,7 +4075,7 @@ schema 2 origin，保留現役反向入口與服務的操作 checkout。使用
    ```
 
 5. [驗證私有 loopback](#verify-private-loopback)後，依[保留狀態流程](#retire-legacy-public-entry)
-   將步驟 2 剛停止的現役 Redis／Anubis 資料移到新目錄，保留所有者及權限。
+   將步驟 2 剛停止的現役 Redis 資料複製到新目錄，保留所有者及權限。
    從準備入口的 checkout 執行
    `up-public-entry --entry-config "$old_entry_config" --native-gateway --reuse-stopped-state`。
    核對 CLI 回報 `public_entry_started`，並驗證入口的 loopback 健康頁、首頁與靜態資源。
