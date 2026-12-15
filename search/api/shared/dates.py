@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from search.planning.conditions import validate_conditions
 from search.planning.predicates import date_bounds
@@ -11,6 +11,8 @@ from .schemas import StrictModel
 
 
 class Interval(StrictModel):
+    model_config = ConfigDict(frozen=True)
+
     start: str | None = Field(max_length=10)
     end: str | None = Field(max_length=10)
     role: Literal["coverage", "published", "modified", "record_period"] = (

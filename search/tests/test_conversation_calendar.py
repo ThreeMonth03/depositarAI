@@ -36,10 +36,9 @@ from search.api.conversation.contract import (
 )
 from search.api.conversation.engine import (
     ConversationEngine,
-    added_period,
-    literal_refinement,
     plain_text,
 )
+from search.api.conversation.extract import added_period, literal_refinement
 from search.api.retrieval.schemas import FormatCondition
 from search.catalog.query import MAX_QUERY_TERMS, normalize_query
 from search.tests.fixtures import (

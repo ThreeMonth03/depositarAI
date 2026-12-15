@@ -58,10 +58,9 @@ from search.api.conversation.engine import (
     TURN_DEADLINE_S,
     VALUE_FRAME,
     ConversationEngine,
-    has_bare_recent,
-    literal_refinement,
     waived_time,
 )
+from search.api.conversation.extract import has_bare_recent, literal_refinement
 from search.api.retrieval.engine import RetrievalEngine
 from search.catalog.query import normalize_query
 from search.catalog.policy import CATALOG_FIELDS
@@ -8709,7 +8708,7 @@ class PlanningBoundaryTests(unittest.TestCase):
         self.engine = ConversationEngine(self.settings, self.backend)
 
     def test_planning_responses_preserve_state_and_notice_sequence(self):
-        from search.api.conversation import engine as module
+        from search.api.conversation import extract as module
 
         events = []
         parser, backend_call = module.calendar_text, self.backend.call
