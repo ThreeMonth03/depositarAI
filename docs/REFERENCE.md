@@ -28,6 +28,7 @@
 | 主題 | 文件 |
 |---|---|
 | 私有搜尋 HTTP 契約 | [Conversation API](API.md) |
+| 對話搜尋的解析、核對及寫回 | [規劃規則](development/CONVERSATION_PLANNING.md) |
 | 搜尋條件回歸與結果檢查 | [搜尋品質檢查](development/SEARCH_QUALITY.md) |
 | 自願提供搜尋測試紀錄與私有維護 | [搜尋測試紀錄](development/SEARCH_TRACES.md) |
 | Browser session 與 BFF | [Search website](SEARCH_WEBSITE.md) |
