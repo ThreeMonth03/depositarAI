@@ -242,6 +242,8 @@ const en: Messages = {
   resultCountConfirmed: (count: number) =>
     count === 1 ? "confirmed match" : "confirmed matches",
   noFilteredResults: "No results match these filters. Try removing a filter.",
+  fileBrowseVerificationUnavailable:
+    "The catalog check couldn’t finish. Try again in a moment.",
   noResults: "No results found. Try a different search.",
   identityChanged: "Your access changed. Start a new search.",
   resetUnconfirmed:

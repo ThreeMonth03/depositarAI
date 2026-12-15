@@ -3,6 +3,9 @@
 import unittest
 from unittest.mock import patch
 
+from pydantic import ValidationError
+
+from search.api.conversation import engine as conversation
 from search.api.retrieval.engine import RetrievalEngine
 from search.api.shared import catalog
 from search.catalog.bundle import CatalogBundle
@@ -15,7 +18,9 @@ from search.tests.fixtures import (
     browse_bundle,
     formats,
     include,
+    report,
 )
+from search.web.public_reply import browser_turn
 
 
 TOPIC = "河堤接縫巡查"
@@ -68,8 +73,14 @@ def refinement(*, time=None, time_edit=None, place_edit=None):
 
 
 class LowScoreBackend(ConversationFixture):
+    empty = False
+
     async def call(self, operation, payload, timeout):
         result = await super().call(operation, payload, timeout)
+        if operation == "retrieve" and self.empty:
+            return report(
+                payload["query"], 0, conditions=payload["conditions"]
+            )
         if operation == "rerank":
             return rank_scores([-15.0] * len(payload["passages"]))
         return result
@@ -316,35 +327,129 @@ class PlanningRuleTests(unittest.TestCase):
         self.assertEqual(ids, [card["dataset_id"] for card in search["cards"]])
         self.assertEqual([], reply["notices"])
 
-    def test_planner_browses_when_literal_catalog_verification_is_unknown(
-        self,
-    ):
-        load = self.browse_catalog(verification_fails=True)
-        self.backend.plan = MISSING_TOPIC
-        # Suspected defect (F12): unknown verification is treated as no match.
-        reply = self.turn(FILE_QUERY)
-        self.assertEqual(2, load.call_count)
-        self.assertEqual(1, len(self.calls("conversation_plan")))
-        self.assertEqual([], self.calls("retrieve"))
-        self.assert_pdf_browse(reply)
-
-    def test_low_relevance_browses_when_catalog_verification_is_unknown(self):
-        load = self.browse_catalog(verification_fails=True)
-        self.backend.plan = {
-            **PLAN,
-            "topic": "可下載",
-            "formats": include("PDF"),
-        }
-        # Suspected defect (F12): unknown becomes no match after ranking.
-        reply = self.turn(FILE_QUERY)
-        self.assertEqual(2, load.call_count)
-        self.assertEqual(1, len(self.calls("conversation_plan")))
+    def assert_pdf_search(self, reply, topic):
+        self.assertEqual(("ok", "none"), (reply["status"], reply["reason"]))
+        plan = reply["plan"]
+        self.assertEqual("new_search", plan["action"])
+        self.assertFalse(plan.get("browse"))
+        self.assertEqual(topic, plan["topic"])
+        self.assertEqual(include("PDF"), plan["formats"])
         self.assertEqual(
-            [{"formats": formats(["PDF"])}],
-            [payload["conditions"] for payload in self.calls("retrieve")],
+            {
+                "topic": topic,
+                "time": None,
+                "formats": formats(["PDF"]),
+                "extensions": None,
+                "unapplied_time": None,
+            },
+            reply["state"],
         )
-        self.assertEqual(1, len(self.calls("rerank")))
-        self.assert_pdf_browse(reply)
+        self.assertEqual(topic, reply["retrieval_text"]["query"])
+        self.assert_retrieval(reply, {"formats": formats(["PDF"])})
+        search = reply["search"]
+        self.assertNotEqual("catalog-selection", search["ranking"])
+        self.assertEqual(0, search["relevant_count"])
+        self.assertTrue(search["cards"])
+        self.assertIn(
+            "file_browse_verification_unavailable", search["warnings"]
+        )
+        self.assertEqual(
+            f"找到 {len(search['cards'])} 筆資料集。", reply["message"]
+        )
+        self.assertEqual([], reply["notices"])
+
+    def test_planner_searches_when_literal_verification_is_unknown(self):
+        for query, topic in (
+            (FILE_QUERY, "可"),
+            ("想找可取用的 PDF 文件", "可取用"),
+            ("Show any PDF files I can preview", "preview"),
+        ):
+            with self.subTest(query=query):
+                load = self.browse_catalog(verification_fails=True)
+                self.backend.plan = MISSING_TOPIC
+                reply = self.turn(query)
+                self.assertTrue(load.called)
+                self.assertEqual(1, len(self.calls("conversation_plan")))
+                self.assertEqual(1, len(self.calls("rerank")))
+                self.assert_pdf_search(reply, topic)
+
+    def test_recovered_search_applies_extracted_language(self):
+        self.browse_catalog(verification_fails=True)
+        self.backend.plan = MISSING_TOPIC
+        reply = self.turn("找英文的可下載 PDF 檔")
+        self.assertEqual("ok", reply["status"])
+        self.assertEqual(
+            include("eng", exclude="clear"), reply["plan"]["language"]
+        )
+        language = formats(["eng"])
+        self.assertEqual(language, reply["state"]["language"])
+        self.assert_retrieval(
+            reply, {"formats": formats(["PDF"]), "language": language}
+        )
+        self.assertEqual([], reply["notices"])
+
+    def test_recovered_search_reports_unapplied_language(self):
+        self.browse_catalog(verification_fails=True)
+        self.backend.plan = MISSING_TOPIC
+        with patch.object(
+            conversation,
+            "_with_dataset_language",
+            side_effect=ValidationError.from_exception_data(
+                "CatalogConditionPlan", []
+            ),
+        ):
+            reply = self.turn("找英文的可下載 PDF 檔")
+        self.assertEqual("ok", reply["status"])
+        self.assert_retrieval(reply, {"formats": formats(["PDF"])})
+        self.assertEqual(["未套用的條件：英文。"], reply["notices"])
+
+    def test_empty_recovered_search_preserves_warning_for_browser(self):
+        self.browse_catalog(verification_fails=True)
+        self.backend.empty = True
+        self.backend.plan = MISSING_TOPIC
+        reply = self.turn("Show any PDF files I can preview")
+        self.assertEqual("ok", reply["status"])
+        self.assert_retrieval(reply, {"formats": formats(["PDF"])})
+        projected = browser_turn({"result": reply}, self.fixture.key_file)
+        search = projected["result"]["search"]
+        self.assertEqual([], search["cards"])
+        self.assertIn(
+            "file_browse_verification_unavailable", search["warnings"]
+        )
+
+    def test_low_relevance_keeps_search_when_verification_is_unknown(self):
+        for query, topic in (
+            (FILE_QUERY, "可下載"),
+            ("想找可取用的 PDF 文件", "可取用"),
+            ("Show any PDF files I can preview", "preview"),
+        ):
+            with self.subTest(query=query):
+                load = self.browse_catalog(verification_fails=True)
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": topic,
+                    "formats": include("PDF"),
+                }
+                reply = self.turn(query)
+                self.assertTrue(load.called)
+                self.assertEqual(1, len(self.calls("conversation_plan")))
+                self.assertEqual(1, len(self.calls("rerank")))
+                self.assert_pdf_search(reply, topic)
+
+    def test_catalog_verification_miss_allows_both_browse_paths(self):
+        load = self.browse_catalog()
+        for plan, retrieves in (
+            (MISSING_TOPIC, 0),
+            ({**PLAN, "topic": "可下載", "formats": include("PDF")}, 1),
+        ):
+            with self.subTest(plan=plan):
+                self.backend.plan = plan
+                reply = self.turn(FILE_QUERY)
+                self.assertEqual(1, len(self.calls("conversation_plan")))
+                self.assertEqual(retrieves, len(self.calls("retrieve")))
+                self.assertEqual(retrieves, len(self.calls("rerank")))
+                self.assert_pdf_browse(reply)
+        self.assertEqual(1, load.call_count)
 
     def test_language_prefix_is_missing_from_pre_planner_browse(self):
         load = self.browse_catalog()

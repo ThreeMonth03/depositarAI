@@ -34,6 +34,7 @@
   "warningCodes": {
     "condition_filter_unavailable": "condition_filter_unavailable",
     "unknown_condition_results_retained": "unknown_condition_results_retained",
+    "file_browse_verification_unavailable": "file_browse_verification_unavailable",
     "general_order": "rerank_fallback",
     "rerank_busy": "rerank_fallback",
     "rerank_fallback": "rerank_fallback",

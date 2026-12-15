@@ -193,6 +193,7 @@ const zhTW = {
   resultCountRelevant: (() => "筆高度相關") as ResultSuffix,
   resultCountConfirmed: (() => "筆確認符合") as ResultSuffix,
   noFilteredResults: "這組條件沒有找到資料。可以放寬條件再試。",
+  fileBrowseVerificationUnavailable: "暫時無法完成目錄查核，請稍後再試。",
   noResults: "沒有找到資料。可以換個關鍵字再試。",
   identityChanged: "使用身分已變更，請開始新的搜尋。",
   resetUnconfirmed: "無法確認新搜尋是否完成，請重試。原有對話暫時保留。",

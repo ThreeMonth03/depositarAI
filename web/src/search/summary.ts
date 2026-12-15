@@ -84,6 +84,8 @@ export function resultCount(search: Search, comparisonVisibleCount?: number) {
 export function resultSummary(search: Search): string {
   if (search.cards.length === 0) {
     const m = getMessages();
+    if (search.warnings.includes("file_browse_verification_unavailable"))
+      return m.fileBrowseVerificationUnavailable;
     return conditionsApplied(search) ? m.noFilteredResults : m.noResults;
   }
   return "";
