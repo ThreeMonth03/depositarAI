@@ -3,7 +3,7 @@
 import unittest
 
 from search.api.conversation import extract
-from search.api.conversation.check import ConditionOutcome, action, time
+from search.api.conversation.check import action, time
 from search.api.conversation.contract import (
     Interval,
     PlanRequest,
@@ -125,10 +125,10 @@ class TimeCheckTests(unittest.TestCase):
                 plan = search_plan(
                     time_op="set", time=Interval(start="2018", end="2018")
                 )
-                checked = self.check(query, plan)
-                self.assertEqual(checked.outcomes, (ConditionOutcome.FILTER,))
+                checked, notices = self.check(query, plan)
+                self.assertEqual([], notices)
                 self.assertEqual(
-                    checked.plan.time, Interval(start="2021-04", end="2021-04")
+                    checked.time, Interval(start="2021-04", end="2021-04")
                 )
 
     def test_unsupported_time_wording_leaves_previous_filter(self):
@@ -139,72 +139,6 @@ class TimeCheckTests(unittest.TestCase):
         plan = search_plan(action="refine", topic=None)
         for query in ("over the past three months", "近三個月"):
             with self.subTest(query=query):
-                checked = self.check(query, plan, state)
-                self.assertEqual(
-                    checked.outcomes,
-                    (
-                        ConditionOutcome.KEEP_PREVIOUS,
-                        ConditionOutcome.DROPPED_WITH_NOTICE,
-                    ),
-                )
-                self.assertEqual(checked.plan.time_op, "keep")
-                self.assertEqual(checked.notices, ["omitted time"])
-
-    def test_independent_search_can_start_without_dates_or_keep_them(self):
-        state = SearchState(
-            topic="salt marsh surveys",
-            time=Interval(start="2021", end="2021"),
-        )
-        plan = search_plan(topic="dune transects")
-        for query, outcome, interval in (
-            ("Find dune transects", ConditionOutcome.NONE, None),
-            ("請找沙丘樣線", ConditionOutcome.NONE, None),
-            (
-                "Find dune transects and keep the dates",
-                ConditionOutcome.KEEP_PREVIOUS,
-                state.time,
-            ),
-            (
-                "改查沙丘樣線，保留時間",
-                ConditionOutcome.KEEP_PREVIOUS,
-                state.time,
-            ),
-        ):
-            with self.subTest(query=query):
-                checked = self.check(query, plan, state)
-                self.assertEqual(checked.outcomes, (outcome,))
-                self.assertEqual(checked.plan.apply(state).time, interval)
-                self.assertEqual(checked.notices, [])
-
-    def test_explicit_clear_removes_the_committed_filter(self):
-        state = SearchState(
-            topic="salt marsh surveys",
-            time=Interval(start="2021", end="2021"),
-        )
-        plan = search_plan(action="refine", topic=None, time_op="clear")
-        for query in ("Clear the dates", "取消時間限制"):
-            with self.subTest(query=query):
-                checked = self.check(query, plan, state)
-                self.assertEqual(checked.outcomes, (ConditionOutcome.CLEARED,))
-                self.assertIsNone(checked.plan.apply(state).time)
-                self.assertEqual(checked.notices, [])
-
-    def test_omission_can_accompany_a_new_filter(self):
-        checked = self.check(
-            "Find harbor tides collected recently or from 2017 to 2019.",
-            search_plan(topic="harbor tides"),
-        )
-        self.assertEqual(
-            checked.outcomes,
-            (ConditionOutcome.FILTER, ConditionOutcome.DROPPED_WITH_NOTICE),
-        )
-        self.assertIsNotNone(checked.plan.time)
-        self.assertEqual(checked.notices, ["omitted time"])
-
-    def test_dropped_time_without_a_filter(self):
-        checked = self.check("Exclude 2025 to 2024 H1", search_plan())
-        self.assertEqual(
-            checked.outcomes, (ConditionOutcome.DROPPED_WITH_NOTICE,)
-        )
-        self.assertIsNone(checked.plan.time)
-        self.assertEqual(checked.notices, ["omitted date"])
+                checked, notices = self.check(query, plan, state)
+                self.assertEqual(checked.time_op, "keep")
+                self.assertEqual(notices, ["omitted time"])

@@ -37,7 +37,7 @@ from . import (
     places,
 )
 from . import notices as condition_notices
-from .extract import read_value as _read_value
+from .extract import read_planning_value as _read_value
 from .check import action as action_check
 from .check import time as time_check
 from .condition_state import (
@@ -577,7 +577,8 @@ def _file_browse_candidate(request, topic, text):
         or _read_value(text.raw_time_wording)
         or _read_value(text.raw_relative)
         or not format_parse_within_budget(request.query)
-        or _read_value(_read_value(text.files).residual) is None
+        # An unreadable residual still allows subject verification.
+        or _read_value(text.files).residual is None
     ):
         return None
     # A separate subject clause remains a search even if absent from the
@@ -1338,6 +1339,7 @@ def _date_and_format_search(request, plan, calendar, text):
         return None
     # Retrieval takes a nonempty query. Use the generic dataset noun when
     # the request supplies filters and leaves the subject open.
+    time_patch = time_check.date_and_format_patch(text, calendar)
     exclude = (
         plan.formats.exclude
         if isinstance(plan.formats, FormatEdit)
@@ -1356,7 +1358,7 @@ def _date_and_format_search(request, plan, calendar, text):
             "action": "new_search",
             "topic": "資料",
             "topic_zh": None,
-            **time_check.date_and_format_patch(text, calendar),
+            **time_patch,
             "formats": FormatEdit(
                 include=IncludeEdit(**stated), exclude=exclude
             ),
@@ -1941,7 +1943,7 @@ def _check_plan(
         return formats
     plan, notices = formats
     plan, suffix_notices = _coverage_extensions(plan, request, inputs.calendar)
-    checked = time_check.check_time(
+    plan, time_notices = time_check.check_time(
         plan,
         request,
         inputs,
@@ -1951,7 +1953,7 @@ def _check_plan(
         _time_omission,
         _date_omission,
     )
-    return checked.plan, notices + suffix_notices + checked.notices
+    return plan, notices + suffix_notices + time_notices
 
 
 def _date_omission(calendar, query):
@@ -4017,8 +4019,9 @@ class ConversationEngine:
             text
             and text.query == request.query
             and text.pending == request.pending
-            and _read_value(text.cue_query) == request.query
+            and text.cue_query == request.query
         ):
+            # A failed cue read also needs fresh evidence here.
             text = extract.read_text(request)
         if match := _file_browse_candidate(request, state.topic, text):
             candidate, subjects = match

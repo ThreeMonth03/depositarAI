@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from pydantic import ValidationError
 
-from search.api.conversation import extract
+from search.api.conversation import engine, extract
 from search.api.conversation.contract import (
     MESSAGES,
     ConditionEditRequest,
@@ -23,6 +23,8 @@ from search.api.conversation.engine import (
     ConversationEngine,
 )
 from search.api.shared.config import Settings
+from search.catalog.errors import UnsafeQuery
+from search.reranker.contract import rank_scores
 from search.tests.fixtures import PLAN, ConversationFixture
 
 
@@ -233,15 +235,16 @@ class ReadTests(unittest.TestCase):
                 read.assert_called_once()
 
     def test_unreadable_evidence_rejects_direct_consumption(self):
-        error = ValueError("synthetic parse error")
-        result = extract.Unreadable(error)
-        for consume in (bool, iter):
-            with self.subTest(consume=consume):
-                with self.assertRaisesRegex(TypeError, "read_value"):
-                    consume(result)
-        with self.assertRaises(ValueError) as caught:
-            extract.read_value(result)
-        self.assertIs(error, caught.exception)
+        for kind in (ValueError, OverflowError, UnsafeQuery):
+            error = kind("synthetic parse error")
+            result = extract.Unreadable(error)
+            for consume in (bool, iter):
+                with self.subTest(kind=kind, consume=consume):
+                    with self.assertRaisesRegex(TypeError, "read_value"):
+                        consume(result)
+            with self.assertRaises(kind) as caught:
+                extract.read_value(result)
+            self.assertIs(error, caught.exception)
 
     def test_read_records_empty_and_unreadable_fields(self):
         empty = TurnRequest(query="fixture").model_copy(update={"query": ""})
@@ -366,7 +369,112 @@ class ReadOrderingTests(unittest.IsolatedAsyncioTestCase):
                         ["scope"], [op for op, _, _ in self.backend.calls]
                     )
 
-    async def test_unreadable_raw_time_fails_during_planning(self):
+    def use_low_relevance(self):
+        call = self.backend.call
+
+        async def low_relevance(operation, payload, timeout):
+            result = await call(operation, payload, timeout)
+            if operation == "rerank":
+                return rank_scores([-15.0] * len(payload["passages"]))
+            return result
+
+        self.enterContext(patch.object(self.backend, "call", low_relevance))
+
+    def operations(self):
+        return [op for op, _, _ in self.backend.calls]
+
+    async def test_unreadable_file_residual_does_not_abort_search(self):
+        self.use_low_relevance()
+        self.enterContext(
+            patch.object(engine, "_catalog_subject", return_value=True)
+        )
+        for query, topic, missing_topic in (
+            ("dune transects, only PDF", "dune transects", True),
+            ("沙丘樣線，只要 PDF", "沙丘樣線", True),
+            ("find dune transects", "dune transects", False),
+            ("請找沙丘樣線", "沙丘樣線", False),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.backend.plan = (
+                    {
+                        **PLAN,
+                        "action": "clarify",
+                        "topic": None,
+                        "reason": "missing_topic",
+                    }
+                    if missing_topic
+                    else {**PLAN, "topic": topic}
+                )
+                read_stages = []
+
+                def reject_residual(_):
+                    read_stages.append(self.operations())
+                    raise ValueError("synthetic file residual failure")
+
+                residual = extract._read_field(reject_residual)
+                residual.__set_name__(extract.FileEvidence, "residual")
+                with (
+                    patch.object(extract.FileEvidence, "residual", residual),
+                    self.assertNoLogs(LOGGER, "WARNING"),
+                ):
+                    result = await self.engine.turn(
+                        TurnRequest(query=query), "file-residual"
+                    )
+                self.assertEqual("ok", result.status)
+                self.assertEqual(0, result.search.relevant_count)
+                self.assertTrue(read_stages)
+                self.assertIn("conversation_plan", read_stages[0])
+                self.assertEqual(
+                    not missing_topic, "retrieve" in read_stages[0]
+                )
+                self.assertIn("retrieve", self.operations())
+
+    async def test_unreadable_cue_query_is_read_again_after_retrieval(self):
+        self.use_low_relevance()
+        state = SearchState(topic="salt marsh surveys")
+        read_cue = extract.cue_text
+        for query, persistent in product(
+            (
+                "change dates to 2024-02-30, only .tiff files",
+                "日期改成 2024-02-30，只要 .tiff 檔案",
+            ),
+            (False, True),
+        ):
+            with self.subTest(query=query, persistent=persistent):
+                self.backend.calls.clear()
+                attempts = []
+                req = TurnRequest(query=query, state=state)
+
+                def fail_after_retrieval(request, waived):
+                    if (
+                        request.query == req.query
+                        and "rerank" in self.operations()
+                    ):
+                        attempts.append(request.query)
+                        if persistent or len(attempts) == 1:
+                            raise ValueError("synthetic cue read failure")
+                    return read_cue(request, waived)
+
+                with patch.object(
+                    extract, "cue_text", side_effect=fail_after_retrieval
+                ):
+                    if persistent:
+                        with self.assertLogs(LOGGER, "WARNING") as captured:
+                            result = await self.engine.turn(req, "cue-retry")
+                        self.assertEqual("unavailable", result.status)
+                        self.assertIn(
+                            "stage=retrieval_pipeline kind=ValueError",
+                            captured.output[0],
+                        )
+                    else:
+                        with self.assertNoLogs(LOGGER, "WARNING"):
+                            result = await self.engine.turn(req, "cue-retry")
+                        self.assertEqual("ok", result.status)
+                        self.assertEqual(0, result.search.relevant_count)
+                self.assertEqual([req.query, req.query], attempts)
+
+    async def test_unreadable_raw_time_preserves_parser_error(self):
         self.backend.plan = {
             **PLAN,
             "action": "refine",
@@ -379,40 +487,89 @@ class ReadOrderingTests(unittest.IsolatedAsyncioTestCase):
             time={"start": "2021", "end": "2021"},
         )
         read_wording = extract.time_wording
-        for query in (
-            "Salt marsh surveys 《Spring 2021 tidal flat maps》",
-            "鹽沼測量《2021 年春季潮灘圖》",
+        for query, kind in product(
+            (
+                "Salt marsh surveys 《Spring 2021 tidal flat maps》",
+                "鹽沼測量《2021 年春季潮灘圖》",
+            ),
+            (ValueError, TypeError, OverflowError, UnsafeQuery),
         ):
-            with self.subTest(query=query):
+            with self.subTest(query=query, kind=kind):
+                error = kind("synthetic raw time wording failure")
 
-                def reject_raw_wording(wording, raw=query):
+                def reject_raw_wording(wording, raw=query, failure=error):
                     if wording == raw:
-                        raise ValueError("synthetic raw time wording failure")
+                        raise failure
                     return read_wording(wording)
 
                 self.backend.calls.clear()
                 request = TurnRequest(query=query, state=state)
+                with patch.object(
+                    extract, "time_wording", side_effect=reject_raw_wording
+                ):
+                    await self.assert_raw_time_failure(request, error)
+                self.assertEqual(
+                    ["scope", "conversation_plan"], self.operations()
+                )
+
+    async def assert_raw_time_failure(self, request, error):
+        kind = type(error)
+        if isinstance(error, (OverflowError, UnsafeQuery)):
+            with (
+                self.assertNoLogs(LOGGER, "WARNING"),
+                self.assertRaises(kind) as caught,
+            ):
+                await self.engine.turn(request, "raw-time")
+            self.assertIs(error, caught.exception)
+            return
+        with self.assertLogs(LOGGER, "WARNING") as captured:
+            result = await self.engine.turn(request, "raw-time")
+        self.assertEqual("unavailable", result.status)
+        self.assertEqual(UNAVAILABLE, result.message)
+        self.assertEqual(request.state, result.state)
+        self.assertEqual(
+            [
+                f"WARNING:{LOGGER.name}:conversation_failed "
+                "request_id=raw-time stage=conversation_plan "
+                f"kind={kind.__name__}"
+            ],
+            captured.output,
+        )
+
+    async def test_civil_refinement_reads_the_period_again_after_planning(
+        self,
+    ):
+        self.backend.plan = {**PLAN, "action": "refine", "topic": None}
+        state = SearchState(
+            topic="dune transects", time={"start": "2021", "end": "2021"}
+        )
+        read_addition = extract.period_addition
+        for query in ("Keep looking for dune transects", "繼續查沙丘樣線"):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                after_planning = []
+
+                def fail_late(text):
+                    if "conversation_plan" in self.operations():
+                        after_planning.append(text)
+                        raise ValueError("synthetic period addition failure")
+                    return read_addition(text)
+
                 with (
                     patch.object(
-                        extract, "time_wording", side_effect=reject_raw_wording
+                        extract, "period_addition", side_effect=fail_late
                     ),
-                    self.assertLogs(LOGGER, "WARNING") as captured,
+                    self.assertNoLogs(LOGGER, "WARNING"),
                 ):
-                    result = await self.engine.turn(request, "raw-time")
-                self.assertEqual("unavailable", result.status)
-                self.assertEqual(UNAVAILABLE, result.message)
-                self.assertEqual(state, result.state)
+                    result = await self.engine.turn(
+                        TurnRequest(query=query, state=state),
+                        "civil-refinement",
+                    )
+                self.assertEqual([query], after_planning)
+                self.assertEqual("ok", result.status)
+                self.assertEqual(state.time, result.state.time)
                 self.assertEqual(
-                    ["scope", "conversation_plan"],
-                    [op for op, _, _ in self.backend.calls],
-                )
-                self.assertEqual(
-                    [
-                        f"WARNING:{LOGGER.name}:conversation_failed "
-                        "request_id=raw-time "
-                        "stage=conversation_plan kind=ValueError"
-                    ],
-                    captured.output,
+                    ["未套用的條件：未能確定的搜尋期間。"], result.notices
                 )
 
     async def test_excluded_reversed_ranges_keep_search_and_notice(self):

@@ -55,7 +55,7 @@ def catalogue_plan(plan, clauses):
 
 
 def topic_switch_plan(plan, request, text: extract.TextEvidence):
-    clauses = extract.read_value(text.clauses)
+    clauses = extract.read_planning_value(text.clauses)
     if (
         plan.action == "refine"
         and plan.topic
@@ -141,7 +141,7 @@ def recover_condition_question(reply, request, text: extract.TextEvidence):
         or reply.reason == "catalog_reference"
     ):
         return False
-    clauses = extract.read_value(text.clauses)
+    clauses = extract.read_planning_value(text.clauses)
     if clauses.defers_search or (
         not request.state.has_search
         and (

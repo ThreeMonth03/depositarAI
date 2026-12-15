@@ -332,12 +332,19 @@ _ReadValue = TypeVar("_ReadValue")
 
 
 def read_value(value: _ReadValue | Unreadable) -> _ReadValue:
-    """Surface rejected evidence at the branch that consumes it."""
+    """Return the evidence or raise its original exception."""
     if isinstance(value, Unreadable):
-        if isinstance(value.error, ValueError):
-            raise value.error
-        raise ValueError("unreadable evidence") from value.error
+        raise value.error
     return value
+
+
+def read_planning_value(value: _ReadValue | Unreadable) -> _ReadValue:
+    """Apply the existing planning error contract at S2 read sites."""
+    if isinstance(value, Unreadable) and not isinstance(
+        value.error, ValueError
+    ):
+        raise ValueError("unreadable evidence") from value.error
+    return read_value(value)
 
 
 def _read_field(
@@ -776,27 +783,27 @@ class TextEvidence:
     def distance(self) -> bool:
         return places.distance_evidence(self.original_query)
 
-    @cached_property
+    @property
     def fallback(self):
         return fallback_clauses(self._request)
 
-    @cached_property
+    @property
     def literal_switch_range(self):
         return closed_range_edit(self.query, None)
 
-    @cached_property
+    @property
     def unresolved_reference(self):
         return unresolved_reference(self.query)
 
-    @cached_property
+    @property
     def initial_topic(self):
         return initial_topic(self._request)
 
-    @cached_property
+    @property
     def temporal_query(self):
         return without_titles(self.query)
 
-    @cached_property
+    @property
     def rolling_only(self):
         text = self.temporal_query
         rolling = durations(text)
@@ -804,7 +811,7 @@ class TextEvidence:
             text
         ) == rolling
 
-    @cached_property
+    @property
     def explicit_time_clear(self):
         return bool(
             re.search(
@@ -814,17 +821,24 @@ class TextEvidence:
             )
         )
 
-    @cached_property
-    def has_raw_time(self):
-        return read_value(self.raw_time_wording) or bool(
-            read_value(self.raw_relative)
-        )
+    @property
+    def time_wording(self):
+        """Read the selected wording with the parser's own error contract."""
+        return time_wording(self.query)
 
-    @cached_property
+    @property
+    def has_raw_time(self):
+        return self.time_wording or bool(relative_literals(self.query))
+
+    @property
+    def added_period(self):
+        return period_addition(self.query)[0]
+
+    @property
     def explicit_coverage_year(self) -> Interval | None:
         return decision_evidence.explicit_coverage_year(self._request)
 
-    @cached_property
+    @property
     def whole_date_operand(self) -> Interval | None:
         return self.date_operand(self.query)
 
@@ -834,11 +848,11 @@ class TextEvidence:
     def date_operand(self, quote: str) -> Interval | None:
         return date_operand(self.query, quote)
 
-    @cached_property
+    @property
     def literal_lunar(self):
         return lunar_date_text(self.query)
 
-    @cached_property
+    @property
     def refinement_ranges(self):
         year = committed_year(self._request.state.time)
         query = self.temporal_query

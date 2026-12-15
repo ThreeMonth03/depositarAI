@@ -1,12 +1,9 @@
 """Check proposed time conditions against Read evidence and prior state."""
 
-from dataclasses import dataclass
-
 from pydantic import ValidationError
 
 from search.planning.predicates import date_bounds
 
-from . import ConditionOutcome
 from .. import decision_evidence, extract
 from ..calendar import (
     covering_range,
@@ -79,7 +76,7 @@ def _intersect_lower_bound(start, previous):
     return Interval(start=start, end=previous.end)
 
 
-def _civil_interval(request, plan, calendar, text, dates, relative_cues):
+def _civil_interval(request, plan, calendar, text, relative_cues):
     if plan.lunar_time or relative_cues:
         return None
     if calendar.edit_range:
@@ -87,9 +84,7 @@ def _civil_interval(request, plan, calendar, text, dates, relative_cues):
         return Interval(start=start, end=end)
     previous = request.state.time if plan.action == "refine" else None
     if previous is not None:
-        if refined := _refined_civil_interval(
-            request, plan, previous, text, dates
-        ):
+        if refined := _refined_civil_interval(request, plan, previous, text):
             return refined
     if calendar.english_range and plan.time_op != "clear":
         start, end = calendar.english_range
@@ -110,8 +105,9 @@ def _civil_interval(request, plan, calendar, text, dates, relative_cues):
     return Interval(start=start, end=end)
 
 
-def _refined_civil_interval(request, plan, previous, text, dates):
-    added = extract.read_value(dates.added_period)
+def _refined_civil_interval(request, plan, previous, text):
+    # Civil refinement reads the addition inside the calendar error handler.
+    added = text.added_period
     if added is not None and period_touches(previous, added):
         start, end = covering_range(previous, added)
         return Interval(start=start, end=end)
@@ -140,7 +136,6 @@ def _calendar_plan(
     plan,
     calendar,
     text,
-    dates,
     relative_cues,
     response,
 ):
@@ -182,7 +177,7 @@ def _calendar_plan(
             )
     try:
         interval = _civil_interval(
-            request, plan, calendar, text, dates, relative_cues
+            request, plan, calendar, text, relative_cues
         )
     except ValueError:
         return response(
@@ -226,7 +221,7 @@ def _retained_time(request, plan, calendar, dates):
 def _ungrounded_time(interval, request, dates):
     """Check each effective bound at the same precision used in retrieval."""
     committed = request.state.time
-    stated = extract.read_value(dates.coverage_bounds)
+    stated = extract.read_planning_value(dates.coverage_bounds)
     previous = (committed.start, committed.end) if committed else (None, None)
     for index, (value, prior) in enumerate(
         zip((interval.start, interval.end), previous)
@@ -272,19 +267,21 @@ def _bounds_from_quantities(interval, request, dates):
 def _check_time(plan, request, inputs, confirmed, response, time_omission):
     planning_request, calendar = inputs.request, inputs.calendar
     text = inputs.evidence
-    dates = extract.read_value(text.dates)
+    dates = extract.read_planning_value(text.dates)
     relative_cues = dates.relative
-    if bounds := confirmed or extract.read_value(dates.pending_half_year):
+    if bounds := confirmed or extract.read_planning_value(
+        dates.pending_half_year
+    ):
         return with_confirmed_time(plan, bounds), []
     if interval := initial_explicit_range(calendar, text):
         plan = with_confirmed_time(plan, (interval.start, interval.end))
         return plan, [time_omission(request)]
-    if extract.read_value(inputs.evidence.clauses).carries_time:
+    if extract.read_planning_value(inputs.evidence.clauses).carries_time:
         return carried_time(plan, request.state), []
     if dates.before_final_clear is not None and (
         dates.english_month
         or not calendar.reason
-        and extract.read_value(dates.exclusion_lower_bound)
+        and extract.read_planning_value(dates.exclusion_lower_bound)
     ):
         return without_time(plan), []
     retained = _retained_time(request, plan, calendar, dates)
@@ -293,7 +290,7 @@ def _check_time(plan, request, inputs, confirmed, response, time_omission):
         retained is not plan
         and plan.time
         and request.state.time
-        and extract.read_value(text.raw_time_wording)
+        and text.time_wording
     ):
         notices.append(MESSAGES["time_edit_unapplied"])
     plan = _relative_plan(
@@ -307,7 +304,6 @@ def _check_time(plan, request, inputs, confirmed, response, time_omission):
         plan,
         calendar,
         text,
-        dates,
         relative_cues,
         response,
     )
@@ -442,7 +438,7 @@ def _recover_coverage_year(plan, request, planner_text, calendar, dates):
     return None
 
 
-def _checked_time(
+def check_time(
     plan,
     request,
     inputs,
@@ -452,6 +448,7 @@ def _checked_time(
     time_omission,
     date_omission,
 ):
+    """Check time and return the plan and notices for Commit."""
     calendar = inputs.calendar
     if limits.time:
         return limits.apply(plan, request.state), []
@@ -466,7 +463,7 @@ def _checked_time(
         request,
         inputs.planner_text,
         calendar,
-        extract.read_value(inputs.evidence.dates),
+        extract.read_planning_value(inputs.evidence.dates),
     ):
         return with_confirmed_time(plan, (year.start, year.end)), []
     checked = (
@@ -505,9 +502,9 @@ def _checked_legacy_time(
 def _era_only(request, text):
     return (
         not request.pending
-        and bool(extract.read_value(text.clauses).historic_eras)
-        and not extract.read_value(text.dates).time_wording
-        and not extract.read_value(text.raw_relative)
+        and bool(extract.read_planning_value(text.clauses).historic_eras)
+        and not extract.read_planning_value(text.dates).time_wording
+        and not extract.read_planning_value(text.raw_relative)
     )
 
 
@@ -538,71 +535,6 @@ def keep_decided_time(original, legacy):
             for name in decision_evidence.DECISION_OPERANDS["time"]
         }
     )
-
-
-@dataclass(frozen=True)
-class CheckedTime:
-    plan: TurnPlan
-    outcomes: tuple[ConditionOutcome, ...]
-    notices: list[str]
-
-
-def _time_outcome(plan, previous):
-    if plan.time_op == "keep":
-        if plan.action == "refine" and (
-            previous.time or previous.unapplied_time
-        ):
-            return ConditionOutcome.KEEP_PREVIOUS
-        return ConditionOutcome.NONE
-    if plan.time_op == "clear":
-        return ConditionOutcome.CLEARED
-    if plan.lunar_time:
-        if plan.lunar_time == previous.unapplied_time:
-            return ConditionOutcome.KEEP_PREVIOUS
-        return ConditionOutcome.KEYWORD
-    if plan.time:
-        if plan.time == previous.time:
-            return ConditionOutcome.KEEP_PREVIOUS
-        return ConditionOutcome.FILTER
-    return ConditionOutcome.NONE
-
-
-def check_time(
-    plan,
-    request,
-    inputs,
-    confirmed,
-    response,
-    limits,
-    time_omission,
-    date_omission,
-) -> CheckedTime:
-    """Check time while preserving the operands and notices for Commit.
-
-    Outcomes record the checked condition followed by any omitted edit.
-    A dropped edit can accompany a retained condition or a new filter.
-    """
-    checked, notices = _checked_time(
-        plan,
-        request,
-        inputs,
-        confirmed,
-        response,
-        limits,
-        time_omission,
-        date_omission,
-    )
-    outcome = _time_outcome(checked, request.state)
-    if notices:
-        omitted = (ConditionOutcome.DROPPED_WITH_NOTICE,)
-        outcomes = (
-            omitted
-            if outcome is ConditionOutcome.NONE
-            else (outcome, *omitted)
-        )
-    else:
-        outcomes = (outcome,)
-    return CheckedTime(checked, outcomes, notices)
 
 
 def date_and_format_patch(text: extract.TextEvidence, calendar):
