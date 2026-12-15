@@ -243,9 +243,12 @@ affinity 與雙向預綁。以 `findmnt`、`df`、`df -i` 及實際配額確認�
 | `data-sessions-session-redis-0` | 512Mi | `sessions` |
 | `data-quota-quota-redis-0` | 512Mi | `quota` |
 
-協調者執行審查過的 `root-shadow.sh` 建立目錄並確認目標檔案系統至少有
-20 GiB 可用空間。依現役收據中的完整 `repository@sha256:…` refs 準備映像，
-使用 CPU 30–31、nice 19、idle I/O 與 timeout。
+協調者核對本次專用路徑的核可父目錄及 containerd 目錄，確認兩處各有
+至少 20 GiB 可用空間，再執行審查過的私有 `root-shadow.sh`。腳本建立
+新的專用根目錄，先建立目錄與映像兩份清單，再逐一建立、記錄並設定資料
+目錄的擁有者。每次傳輸前重測兩處的 20 GiB 保留空間。依現役收據的
+完整 `repository@sha256:…` refs 準備映像，使用 CPU 30–31、nice 19、
+idle I/O 與 timeout。
 
 - 三個本機建置映像由 `docker save` 串流到
   `k3s ctr -n k8s.io images import --local --base-name <repository> --digests -`。
@@ -259,7 +262,10 @@ affinity 與雙向預綁。以 `findmnt`、`df`、`df -i` 及實際配額確認�
 逐一核對七個完整 refs 及其 target digest。將這些 refs 填入 CPU 演練的
 `images`，並在兩份渲染輸出比對。Redis 同一 ref 填入 `session-redis` 和
 `quota-redis`。nginx、APISIX、Anubis 分別填入 `public-edge`、
-`public-entry`、`antibot`。撤回前確認影子 Pod 和掛載均已退場，再由協調者使用 `root-shadow-rollback.sh` 處理本次記錄的目錄與 refs。
+`public-entry`、`antibot`。中斷後先確認傳輸與影子 Pod 已停止、掛載與
+CRI 使用者已退場，再由協調者執行私有 `root-shadow-rollback.sh`。缺少清單的
+空根目錄可復原。尚未記錄的資料目錄只有在 root 擁有且為空時才可用
+`rmdir` 移除。清理記錄過的映像後，每次遞迴刪除前重新核對掛載與目錄識別。
 
 <a id="k3s-preflight"></a>
 
@@ -750,6 +756,20 @@ rm -f -- "$CPU_STATE/cordon.done"
 3. **先通過 Pod CPU 預檢，再渲染並核對實體儲存。**
    在核准窗口依上節完成 CPU 設定、重啟與驗證。起動影子、metrics 或新增
    其他 Pod 前由協調者執行 `--pod-affinity`，並在每步驗證時檢查新 Pod。
+   先以 `realpath` 和 `findmnt -T` 核對新路徑的核可父目錄與 backing
+   filesystem，以 `df`、`df -i` 及有效配額核對父目錄和 containerd 的容量。
+   用 `phase2_window` 預留完整的準備、實體儲存驗證和回復時間。
+   單次準備最多有七次傳輸（每次 240 秒加 5 秒強制停止寬限）和八次
+   映像盤點（每次 15 秒加 5 秒），合計 1,875 秒，另計目錄與容量檢查。
+   映像回復最多有八次 runtime 命令（每次 30 秒加 5 秒，合計 280 秒），
+   另計停止與核對傳輸、確認 Pod／掛載退場、檢查及清理目錄。依現場上限
+   增加預算，並保留後續建索引與撤回所需時間。
+
+   ```bash
+   phase2_window "$SHADOW_PREP_SECONDS" "$SHADOW_PREP_VERIFY_SECONDS" "$SHADOW_PREP_ROLLBACK_SECONDS"
+   ```
+
+   通過後，由協調者依 [儲存與映像流程](#k3s-cpu-shadow-storage) 建立目錄並準備映像。
    以 [Helm 與隔離資源](#k3s-helm-inputs)
    的輸入格式準備只供演練使用的 values、PVC/PV、Secrets 和 ConfigMaps。
    使用 `https://depositarai.test:30443` 的 private native profile 產出
@@ -781,14 +801,13 @@ rm -f -- "$CPU_STATE/cordon.done"
    shadow template shadow > "$PRIVATE_CLIENT_RENDER"
    ```
 
-   依渲染結果列出三個 StatefulSet claims。
-   在任何 apply 或節點標記前，從待套用的 PVC volumeName、
-   PV claimRef、node affinity 和實際掛載路徑逐一對照。PV 都需預綁到同一核可
-   本地節點並使用 `Retain`。用 `realpath`、`findmnt -T` 和 `stat` 記錄
-   device、filesystem root 和 inode，將 bind mount 或同一底層檔案系統的別名
-   解析為相同的實體來源，再確認無重用、相交、動態 fallback、空間／inode
-   或有效配額不足。確認渲染所需映像已依 digest 在本機 registry 或匯入媒體備妥，
-   私有設定也需通過審查。
+   依渲染結果列出三個 StatefulSet claims。從待套用的 PVC volumeName、
+   PV claimRef、node affinity 和已建立的實際目錄逐一對照。PV 都需預綁到
+   同一核可本地節點並使用 `Retain`。對每個目錄用 `stat` 核對 device、inode、
+   UID/GID 1000:1000 與 0700，再用 `realpath` 和 `findmnt -T` 核對實際掛載
+   與 filesystem root。將 bind mount 或同一底層檔案系統的別名解析為同一
+   實體來源，確認無重用、相交、動態 fallback、空間／inode 或有效配額不足。
+   確認 k3s 的七個映像 refs 各自有預期的 target digest，並審查私有設定。
 
    執行 CPU 專用儲存 gate。沿用[預檢的盤點格式](#k3s-preflight)與
    私人輸入檔權限，只提供 `version`、`roots`、`inventory`。roots 包含
@@ -800,14 +819,13 @@ rm -f -- "$CPU_STATE/cordon.done"
    下列三個預算變數。在同一個已啟用 `set -e` 的操作 shell 執行以下檢查。
 
    ```bash
-   python3 -m search.operations.deployment.k3s_preflight --cpu-storage \
+   python3 -B -m search.operations.deployment.k3s_preflight --cpu-storage \
      "$SHADOW_STORAGE_EVIDENCE" --private-refusal "$SHADOW_STORAGE_REFUSAL"
    phase2_window "$SHADOW_BUILD_SECONDS" "$SHADOW_BUILD_VERIFY_SECONDS" "$SHADOW_BUILD_ROLLBACK_SECONDS"
    ```
 
-   兩項檢查通過後，由協調者依 [儲存與映像流程](#k3s-cpu-shadow-storage)
-   準備目錄與映像。核對節點、目錄與 refs 後才建立專用 namespace、
-   預綁儲存與私有設定，並標記資料節點。
+   儲存 gate 與窗口檢查通過後，才建立專用 namespace、apply 預綁儲存與
+   私有設定，並標記資料節點。
    所有 claims 必須與預先核對的 PV 綁定，其他新增或不明的綁定一律停止。
    CPU fixture 的 session 設定只在全空的資料卷建立初始 AOF。保留卷已有
    資料時應完整保留，缺少 manifest 時維持拒絕啟動。
@@ -832,18 +850,18 @@ rm -f -- "$CPU_STATE/cordon.done"
      --namespace depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
      --set indexOnly=true --wait --timeout 5m --atomic
    kubectl -n depositarai-shadow get pods,pvc,ingress
-   kubectl -n depositarai-shadow port-forward --address 127.0.0.1 svc/opensearch-search 19200:9200
+   kubectl -n depositarai-shadow port-forward --address 127.0.0.1 svc/opensearch-search 29200:9200
    ```
 
-   在已定義窗口函式的另一個操作 shell 透過 loopback port-forward 查詢。
-   使用 `shadow-query` 查詢認證與私有 CA，另以管理者的唯讀設定查詢核對
+   確認 port-forward 程序仍在執行，且日誌顯示 `Forwarding from 127.0.0.1:29200 -> 9200`。
+   在已定義窗口函式的另一個操作 shell 透過該 forward 查詢。使用 `shadow-query` 查詢認證與私有 CA，另以管理者的唯讀設定查詢核對
    write block。核對失敗時停止，不啟動 UI。
 
    ```bash
    set -euo pipefail
    index=depositar-shadow-fixture
    id=00000000-0000-4000-8000-000000000101
-   url="https://127.0.0.1:19200/$index"
+   url="https://127.0.0.1:29200/$index"
    curl --fail --silent --show-error --config "$SHADOW_QUERY_CURL_CONFIG" \
      --header 'Content-Type: application/json' \
      --data "{\"query\":{\"ids\":{\"values\":[\"$id\"]}}}" "$url/_search" |
@@ -858,16 +876,28 @@ rm -f -- "$CPU_STATE/cordon.done"
      --namespace depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
      --wait --timeout 5m --atomic
    kubectl -n depositarai-shadow get pods,services,ingress,cronjobs
-   kubectl -n depositarai-shadow port-forward --address 127.0.0.1 deploy/web-nginx 18083:8080
+   kubectl -n depositarai-shadow port-forward --address 127.0.0.1 deploy/web-nginx 28083:8080
    ```
 
    核對 UI、session 和入口 Pods Ready，OpenSearch 仍為同一索引與 write block，
    協調者核對 Pod CPU placement 為 16–31 且符合預算。模型、外網 egress
    和 Ingress 都不存在。Anubis 使用高於 ERROR 的 slog 門檻，BFF 停用品質
    事件。以合成請求核對 proxy 與 Anubis 日誌僅有安全欄位或沒有請求紀錄，
-   並確認 Traefik 未開啟原始 access log。在瀏覽器開啟 `http://127.0.0.1:18083`，
-   搜尋「河川水質監測紀錄」，確認 UI 顯示同名結果與 `/dataset/language-101`
-   連結，再重驗 OpenSearch 命中與 write block。撤回時停止 port-forward，
+   並確認 Traefik 未開啟原始 access log。
+
+   確認 UI forward 程序仍在執行，且日誌顯示 `Forwarding from 127.0.0.1:28083 -> 8080`。
+   啟動驗收用 HTTP proxy，僅監聽 `127.0.0.1` 的系統分配埠。proxy 僅接受
+   目的 origin 為 `http://127.0.0.1:18083` 的請求，拒絕 CONNECT。將路徑、
+   query 和 body 送至 `127.0.0.1:28083`，保留 `Host: 127.0.0.1:18083`
+   和瀏覽器的 `Origin`，並在上游回應加上 `X-Shadow-Browser-Proxy: ready`。
+   用獨立的 Chromium 驗收 session 指定該 proxy，傳入
+   `--proxy-bypass-list=<-loopback>` 停用 loopback bypass，並封鎖 service workers。
+
+   從該瀏覽器開啟 `http://127.0.0.1:18083`。先在 Network 面板（或用
+   Playwright 檢查導覽回應）確認首頁 HTTP 成功、具有上述 proxy header，
+   且 UI forward 記錄本次連線。三項俱全才送出「河川水質監測紀錄」，
+   確認 UI 顯示同名結果與 `/dataset/language-101` 連結，再重驗 OpenSearch
+   命中與 write block。完成後關閉瀏覽器和 proxy。撤回時停止 port-forward，
    `helm uninstall shadow --namespace depositarai-shadow --wait --timeout 5m`，
    核對 Pod 離開且 claims 仍保留。
 
