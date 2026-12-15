@@ -1,7 +1,9 @@
 """Apply search plans and validate the conditions committed for retrieval."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 import re
+from typing import TYPE_CHECKING
 
 from pydantic import Field
 
@@ -12,6 +14,7 @@ from search.planning.predicates import MAX_DAY, MIN_DAY, date_bounds
 from ..shared.stages import ConditionOutcome, current_trace, record_planning
 from . import cues, notices as condition_notices, places
 from .calendar import (
+    CalendarText,
     english_month_text,
     half_year_reply,
     modified_date_scope,
@@ -48,6 +51,23 @@ from .contract import (
     unsupported_format_only,
 )
 from .time import relative_literals, stated_day_offset
+
+
+if TYPE_CHECKING:
+    from .extract import TurnEvidence
+
+
+@dataclass(frozen=True)
+class PreparedTurn:
+    """A search plan and the context needed to apply and execute it."""
+
+    plan: TurnPlan
+    english: Sequence[str] = ()
+    calendar: CalendarText | None = None
+    notices: Sequence[str] = ()
+    followup_notice: str | None = None
+    file_browse_unverified: bool = False
+    evidence: "TurnEvidence | None" = None
 
 
 @dataclass(frozen=True)

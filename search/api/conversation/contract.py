@@ -3106,6 +3106,9 @@ def _plan_branch(base, action, reasons, relative_only):
     return branch
 
 
+UNAVAILABLE = "搜尋暫時無法完成。請稍後重試，本輪條件未變更。"
+
+
 MESSAGES = {
     "degraded": (
         "目前搜尋人數較多，本輪以原文搜尋。"

@@ -137,6 +137,10 @@ API = (
         "language_cues.py place.py time.py",
     )
     | _paths(
+        "search/api/conversation/execute/",
+        "__init__.py resources.py search.py shown_record.py",
+    )
+    | _paths(
         "search/api/conversation/overview/",
         "__init__.py evidence.py reply.py sentences.py",
     )
@@ -208,6 +212,7 @@ API_PATTERNS = (
     "search/api/*.py",
     "search/api/conversation/*.py",
     "search/api/conversation/check/*.py",
+    "search/api/conversation/execute/*.py",
     "search/api/conversation/overview/*.py",
     "search/api/retrieval/*.py",
     "search/api/shared/*.py",
@@ -220,10 +225,10 @@ API_PATTERNS = (
 RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
-        "dockerfile_sha256": "f84e22fc62e5fa0414115f0cd57d9"
-        "2427b2382f68bbe0352798f69d0a4c260a5",
-        "dockerignore_sha256": "6833f420b1ea14956438b9bce6a37"
-        "5b62d8e3b073005c0dc08f6168e744ac0a8",
+        "dockerfile_sha256": "3539671f3e09b56bd7636ed3240"
+        "44232ffb33fe72d78f02951604e93e10574cb",
+        "dockerignore_sha256": "3bacd9fe021769ce0152980a95c"
+        "db9ad310b55ef5fb6b64d1bfd06a0d41e23a4",
         "bases": (PYTHON_BASE,),
         "inputs": COMMON
         | HTTP
