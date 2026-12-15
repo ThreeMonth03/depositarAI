@@ -1362,6 +1362,40 @@ def without_file_description(query):
     )
 
 
+_ABSENT_FORMAT_NEGATION = re.compile(
+    r"\b(?:(?:and|but)\s+)?"
+    r"(?P<uncertain>(?:maybe|perhaps|possibly|probably)\s+)?"
+    r"(?:not|no|except(?:\s+for)?|without|exclude|excluding|omit|skip)\b",
+    re.I,
+)
+
+
+def absent_format_wording(query):
+    """Separate closed English exclusions from ungrounded format wording."""
+    text = _bounded_format_text(query)
+    if text is None:
+        return query, []
+    parts = list(_split_clauses(text))
+    omitted = []
+    changed = False
+    for index in range(0, len(parts), 2):
+        clause = parts[index]
+        unquoted = _QUOTED.sub(lambda match: " " * len(match[0]), clause)
+        negation = _ABSENT_FORMAT_NEGATION.search(unquoted)
+        if not negation or not stated_formats(unquoted[negation.end() :]):
+            continue
+        changed = True
+        subject = clause[: negation.start()].strip()
+        operand = unquoted[negation.end() :].strip()
+        exclusion = f"exclude {operand}"
+        if not negation["uncertain"] and _EXCLUSION_EDIT.fullmatch(exclusion):
+            parts[index] = ", ".join(filter(None, (subject, exclusion)))
+        else:
+            parts[index] = subject
+            omitted.append(clause.strip())
+    return ("".join(parts) if changed else query), omitted
+
+
 def stated_format_edit(query, *, include_standard=False):
     text = _file_format_text(query)
     parts = list(_split_clauses(text))

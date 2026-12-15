@@ -1043,7 +1043,7 @@ class RetrievalEngine:
             result["warnings"].insert(0, "unknown_condition_results_retained")
         return found
 
-    async def plain_search(self, request, request_id):
+    async def plain_search(self, request, request_id, *, exclude_version=None):
         """Search with only the CPU index and embedding services.
 
         It runs within its own slots, so it never takes an admitted turn's
@@ -1052,7 +1052,9 @@ class RetrievalEngine:
         :raises Busy: when no plain slot is free; nothing ran.
         """
         async with self.plain_mode():
-            return await self.search(request, request_id)
+            return await self.search(
+                request, request_id, exclude_version=exclude_version
+            )
 
     @asynccontextmanager
     async def plain_mode(self):

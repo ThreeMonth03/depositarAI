@@ -511,6 +511,9 @@ _CLUE_FILLER = re.compile(
 _TOPIC_SWITCH = re.compile(
     r"^(?:不要[這这][個个]了\s*[,、。]\s*)?(?:改找|[換换]找|改查)\s*"
 )
+_ABSENT_EN_TOPIC_SWITCH = re.compile(
+    r"^(?:please\s+)?(?:switch\s+to\s+|instead\s*[:,]\s*)", re.I
+)
 _SWITCH_CLAUSE_BREAK = re.compile(r"[,、;。!?]|\.(?![a-zA-Z0-9])")
 _RETAIN_CONDITIONS = re.compile(
     r"沿用|照[舊旧]|保留|維持|维持|不[變变]|原[樣样]"
@@ -1182,10 +1185,26 @@ def topic_switch_target(query, topic):
     match = _TOPIC_SWITCH.match(query)
     if not match:
         return None
-    target = query[match.end() :]
+    return _switch_subject(query[match.end() :], topic, allow_retention=False)
+
+
+def absent_topic_switch_target(query, topic):
+    """Read a replacement subject for a turn without a usable proposal."""
+    query = _normalized(query)
+    match = _TOPIC_SWITCH.match(query) or _ABSENT_EN_TOPIC_SWITCH.match(query)
+    if match:
+        return _switch_subject(
+            query[match.end() :], topic, allow_retention=True
+        )
+    return None
+
+
+def _switch_subject(target, topic, *, allow_retention):
     unquoted = _without_quoted_text(target)
     if clause_break := _SWITCH_CLAUSE_BREAK.search(unquoted):
-        if _RETAIN_CONDITIONS.search(unquoted, clause_break.end()):
+        if not allow_retention and _RETAIN_CONDITIONS.search(
+            unquoted, clause_break.end()
+        ):
             return None
         target = target[: clause_break.start()]
     rest = target.replace(topic, "", 1) if topic else target

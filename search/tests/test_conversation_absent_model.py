@@ -16,7 +16,7 @@ from search.api.shared.backend import (
     BackendTimeout,
 )
 from search.api.shared.config import Settings
-from search.tests.fixtures import PLAN, ConversationFixture, formats
+from search.tests.fixtures import PLAN, ConversationFixture, formats, report
 
 
 TEXT_TRIGGERS = {
@@ -55,6 +55,11 @@ QUERIES = {
 TOPICS = ("marsh surveys", "鹽沼調查")
 PENDING = ("marsh surveys near Taipei City", "臺北市附近的鹽沼調查")
 CONTEXT = {"reference_time": "2026-08-10T01:00:00Z", "timezone": "Asia/Taipei"}
+VERSION_TITLES = (
+    "Nova 5.0 flood tables",
+    "Nova 4.2 flood tables",
+    "Aster 4.2 flood tables",
+)
 SETTINGS = Settings(
     "a" * 40, "b" * 64, Path("/synthetic-catalog"), Path("/unused"), True, 20
 )
@@ -128,9 +133,10 @@ def sweep_cases():
 
 
 class AbsentBackend(ConversationFixture):
-    def __init__(self, proposal):
+    def __init__(self, proposal, *, titles=()):
         super().__init__()
         self.plan = proposal
+        self.titles = titles
 
     async def call(self, operation, payload, timeout):
         if operation == "conversation_plan":
@@ -139,11 +145,23 @@ class AbsentBackend(ConversationFixture):
             if isinstance(self.plan, Exception):
                 self.calls.append((operation, payload, timeout))
                 raise self.plan
+        if operation == "retrieve" and self.titles:
+            self.calls.append((operation, payload, timeout))
+            result = report(
+                payload["query"],
+                count=len(self.titles),
+                conditions=payload["conditions"],
+            )
+            for row, title in zip(result["results"], self.titles, strict=True):
+                row["title"] = title
+            return result
         return await super().call(operation, payload, timeout)
 
 
-async def run_case(request, trigger, *, scope="search", retrieval_error=None):
-    backend = AbsentBackend(TEXT_TRIGGERS.get(trigger))
+async def run_case(
+    request, trigger, *, scope="search", retrieval_error=None, titles=()
+):
+    backend = AbsentBackend(TEXT_TRIGGERS.get(trigger), titles=titles)
     backend.scope = {"decision": scope}
     backend.retrieval = retrieval_error
     engine = ConversationEngine(SETTINGS, backend, slots=FairQueue(waiting=0))
@@ -213,6 +231,129 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result.state.time)
         self.assertEqual(request.state.topic, result.state.topic)
         self.assertEqual(request.state.formats, result.state.formats)
+
+    async def test_topic_switch_starts_fresh_unless_time_is_retained(self):
+        queries = (
+            (0, "switch to dune transects, only PDF", False),
+            (0, "instead, dune transects, only PDF", False),
+            (1, "改查沙丘樣線，只要 PDF", False),
+            (
+                0,
+                "switch to dune transects, keep the date range, only PDF",
+                True,
+            ),
+            (1, "改查沙丘樣線，保留原本的時間，只要 PDF", True),
+        )
+        for (language, query, keep_time), trigger, pending in product(
+            queries, TEXT_TRIGGERS, (False, True)
+        ):
+            with self.subTest(query=query, trigger=trigger, pending=pending):
+                request = TurnRequest(
+                    query=query,
+                    state={
+                        **prior_state(language),
+                        "place": "region:南部",
+                        "extensions": formats(["csv"]),
+                    },
+                    pending=PENDING[language] if pending else None,
+                    context=CONTEXT,
+                )
+                with self.assertLogs("search.api.conversation.engine"):
+                    result, calls = await run_case(request, trigger)
+                self.assertEqual("ok", result.status)
+                self.assertEqual("new_search", result.plan.action)
+                self.assertEqual(
+                    ("dune transects", "沙丘樣線")[language],
+                    result.state.topic,
+                )
+                self.assertEqual(
+                    request.state.time if keep_time else None,
+                    result.state.time,
+                )
+                self.assertEqual(["PDF"], result.state.formats.include)
+                self.assertIsNone(result.state.place)
+                expected = {"formats": formats(["PDF"])}
+                if keep_time:
+                    expected["time"] = {
+                        "start": "2024-01-01",
+                        "end": "2024-12-31",
+                    }
+                retrieve = next(p for op, p, _ in calls if op == "retrieve")
+                self.assertEqual(expected, retrieve["conditions"])
+
+    async def test_exclusion_operands_never_become_inclusions(self):
+        queries = (
+            "dune transects, not PDF",
+            "dune transects, no PDF",
+            "dune transects, except PDF",
+            "dune transects without PDF",
+            "沙丘樣線，不要 PDF",
+            "沙丘樣線，排除 PDF",
+        )
+        for query, trigger in product(queries, TEXT_TRIGGERS):
+            with self.subTest(query=query, trigger=trigger):
+                with self.assertLogs("search.api.conversation.engine"):
+                    result, calls = await run_case(
+                        TurnRequest(query=query), trigger
+                    )
+                self.assertEqual("ok", result.status)
+                expected = {"mode": "any", "include": [], "exclude": ["PDF"]}
+                self.assertEqual(expected, result.state.formats.model_dump())
+                applied = result.search.applied_conditions
+                self.assertEqual(expected, applied.formats.model_dump())
+                retrieve = next(p for op, p, _ in calls if op == "retrieve")
+                self.assertEqual({"formats": expected}, retrieve["conditions"])
+
+    async def test_uncertain_exclusion_is_disclosed_and_unapplied(self):
+        for trigger, has_other_filter in product(TEXT_TRIGGERS, (False, True)):
+            with self.subTest(
+                trigger=trigger, has_other_filter=has_other_filter
+            ):
+                query = "dune transects, maybe not PDF"
+                if has_other_filter:
+                    query += ", 2020 to 2022"
+                with self.assertLogs("search.api.conversation.engine"):
+                    result, calls = await run_case(
+                        TurnRequest(query=query, context=CONTEXT), trigger
+                    )
+                self.assertEqual(
+                    "ok" if has_other_filter else "degraded", result.status
+                )
+                self.assertIsNone(result.state.formats)
+                notice = " ".join([result.message, *result.notices])
+                self.assertIn("PDF", notice)
+                self.assertIn("未套用", notice)
+                retrieve = next(p for op, p, _ in calls if op == "retrieve")
+                expected = (
+                    {"time": {"start": "2020-01-01", "end": "2022-12-31"}}
+                    if has_other_filter
+                    else {}
+                )
+                self.assertEqual(expected, retrieve["conditions"])
+
+    async def test_checked_cpu_retrieval_excludes_the_requested_version(self):
+        queries = (
+            "Find Nova 5.0 flood tables, PDF only. Exclude 4.x builds.",
+            "找 Nova 5.0 洪水表，只要 PDF，排除4.x版",
+        )
+        for query, trigger in product(queries, TEXT_TRIGGERS):
+            with self.subTest(query=query, trigger=trigger):
+                with self.assertLogs("search.api.conversation.engine"):
+                    result, calls = await run_case(
+                        TurnRequest(query=query),
+                        trigger,
+                        titles=VERSION_TITLES,
+                    )
+                self.assertEqual("ok", result.status)
+                self.assertEqual(
+                    {VERSION_TITLES[0], VERSION_TITLES[2]},
+                    {card.title for card in result.search.cards},
+                )
+                self.assertEqual(
+                    "已排除可從目錄辨識的指定版本。", result.followup_notice
+                )
+                self.assertEqual("not_run", result.search.rerank_status)
+                self.assertNotIn("rerank", [op for op, _, _ in calls])
 
     async def test_filter_bar_edits_skip_the_planner(self):
         for key, request in sweep_cases():
