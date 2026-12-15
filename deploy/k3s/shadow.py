@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import ssl
+from time import perf_counter
 from uuid import uuid4
 
 import httpx
@@ -103,6 +104,7 @@ def card(rank, hit):
 
 
 def turn(index, manifest, request):
+    started = perf_counter()
     clause = {
         "multi_match": {
             "query": request.query,
@@ -116,6 +118,7 @@ def turn(index, manifest, request):
         status="ok",
         message="測試目錄搜尋結果",
         state=SearchState(topic=request.query),
+        timing_ms={"total": round(1000 * (perf_counter() - started), 3)},
         revision=REVISION,
         plan=TurnPlan(
             action="new_search",
