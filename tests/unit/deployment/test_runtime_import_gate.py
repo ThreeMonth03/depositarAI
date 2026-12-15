@@ -5,13 +5,15 @@ from __future__ import annotations
 import ast
 import json
 import os
-from pathlib import Path
 import shlex
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 
+from scripts.ci import runtime_imports
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts/ci/runtime-imports.sh"
@@ -56,13 +58,17 @@ class RuntimeImportGateTests(unittest.TestCase):
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.call_log = self.root / "docker-calls.jsonl"
+        self.probe = self.root / "probe.py"
         fake_docker = self.bin / "docker"
         fake_docker.write_text(
             f"#!{sys.executable}\n"
             "import json, os, sys\n"
+            "from pathlib import Path\n"
             "with open(os.environ['DEPOSITAR_IMPORT_GATE_CALL_LOG'], "
             "'a') as log:\n"
             "    log.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+            "Path(os.environ['DEPOSITAR_IMPORT_GATE_PROBE']).write_bytes("
+            "sys.stdin.buffer.read())\n"
             "print('fake Docker: imports accepted')\n"
             "sys.exit(int(os.environ.get("
             "'DEPOSITAR_IMPORT_GATE_EXIT_CODE', '0')))\n",
@@ -73,6 +79,7 @@ class RuntimeImportGateTests(unittest.TestCase):
             **os.environ,
             "PATH": str(self.bin) + ":" + os.environ["PATH"],
             "DEPOSITAR_IMPORT_GATE_CALL_LOG": str(self.call_log),
+            "DEPOSITAR_IMPORT_GATE_PROBE": str(self.probe),
         }
 
     def run_gate(self, *arguments: str, **environment: str):
@@ -108,9 +115,13 @@ class RuntimeImportGateTests(unittest.TestCase):
         self.assertEqual(previous_calls + 1, len(calls))
         arguments = calls[-1]
         image_index = arguments.index(IMAGE)
-        self.assertEqual(["-I", "-B", "-c"], arguments[image_index + 1 : -2])
+        self.assertEqual(["-I", "-B", "-"], arguments[image_index + 1 : -1])
         self.assertEqual(role, arguments[-1])
-        return arguments, ast.parse(arguments[-2])
+        self.assertEqual(
+            SCRIPT.with_name("runtime_imports.py").read_bytes(),
+            self.probe.read_bytes(),
+        )
+        return arguments, ast.parse(self.probe.read_bytes())
 
     def test_current_roles_use_image_source_and_bounded_cpu_only_containers(
         self,
@@ -121,6 +132,7 @@ class RuntimeImportGateTests(unittest.TestCase):
                 options = arguments[: arguments.index(IMAGE)]
                 self.assertEqual("run", options[0])
                 self.assertIn("--rm", options)
+                self.assertIn("--interactive", options)
                 self.assertIn("--read-only", options)
                 self.assertEqual("runc", self.option(options, "--runtime"))
                 self.assertEqual("none", self.option(options, "--network"))
@@ -210,20 +222,6 @@ class RuntimeImportGateTests(unittest.TestCase):
                 self.assertEqual(previous_calls + 1, len(self.calls()))
 
     def test_copied_offline_code_is_rejected_without_importing_it(self):
-        _, tree = self.payload("conversation")
-        guard = next(
-            statement
-            for statement in tree.body
-            if isinstance(statement, ast.For)
-            and isinstance(statement.target, ast.Name)
-            and statement.target.id == "relative"
-            and isinstance(statement.iter, ast.Tuple)
-        )
-        program = compile(
-            ast.Module(body=[guard], type_ignores=[]),
-            "runtime-import-policy",
-            "exec",
-        )
         search_root = self.root / "image/search"
         search_root.mkdir(parents=True)
         for relative in ("operations/documents", "quality"):
@@ -235,28 +233,16 @@ class RuntimeImportGateTests(unittest.TestCase):
                     AssertionError, "offline code in runtime image"
                 ),
             ):
-                exec(program, {"search_root": search_root})
+                runtime_imports.check_common_files(search_root)
             path.rmdir()
         (search_root / "operations/shared").mkdir()
-        exec(program, {"search_root": search_root})
+        runtime_imports.check_common_files(search_root)
 
     def test_loaded_resource_batching_is_rejected_but_shared_probe_is_allowed(
         self,
     ):
-        _, tree = self.payload("conversation")
-        guard = next(
-            node
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Assert)
-            and isinstance(node.msg, ast.BinOp)
-            and isinstance(node.msg.left, ast.Constant)
-            and node.msg.left.value == "offline implementation loaded: "
-        )
-        program = compile(
-            ast.Module(body=[guard], type_ignores=[]),
-            "runtime-import-policy",
-            "exec",
-        )
+        search_root = self.root / "image/search"
+        module = "search.operations.shared.runtime_probe"
         for relative in (
             "operations/documents/__init__.py",
             "operations/documents/batches.py",
@@ -273,16 +259,16 @@ class RuntimeImportGateTests(unittest.TestCase):
                     AssertionError, "offline implementation loaded"
                 ),
             ):
-                exec(
-                    program,
-                    {"relative": relative, "name": "resource_batching"},
+                runtime_imports.check_loaded_modules(
+                    {module: SimpleNamespace(__file__=search_root / relative)},
+                    search_root,
                 )
-        exec(
-            program,
-            {
-                "relative": "operations/shared/runtime_probe.py",
-                "name": "search.operations.shared.runtime_probe",
-            },
+        probe = search_root / "operations/shared/runtime_probe.py"
+        self.assertEqual(
+            1,
+            runtime_imports.check_loaded_modules(
+                {module: SimpleNamespace(__file__=probe)}, search_root
+            ),
         )
 
     def test_embedded_python_fixes_roles_roots_and_forbids_startup(
@@ -294,7 +280,7 @@ class RuntimeImportGateTests(unittest.TestCase):
             for statement in tree.body
             if isinstance(statement, ast.Assign)
             and any(
-                isinstance(target, ast.Name) and target.id == "roles"
+                isinstance(target, ast.Name) and target.id == "ROLES"
                 for target in statement.targets
             )
         ]
@@ -313,7 +299,7 @@ class RuntimeImportGateTests(unittest.TestCase):
         ]
         self.assertEqual(1, len(inserts))
         self.assertEqual(
-            ["0", "package_root"],
+            ["0", "PACKAGE_ROOT"],
             [ast.unparse(arg) for arg in inserts[0].args],
         )
         root_values = [
@@ -321,7 +307,7 @@ class RuntimeImportGateTests(unittest.TestCase):
             for statement in tree.body
             if isinstance(statement, ast.Assign)
             and any(
-                isinstance(target, ast.Name) and target.id == "package_root"
+                isinstance(target, ast.Name) and target.id == "PACKAGE_ROOT"
                 for target in statement.targets
             )
         ]
@@ -352,12 +338,6 @@ class RuntimeImportGateTests(unittest.TestCase):
                     else None
                 )
                 self.assertNotIn(name, forbidden_calls)
-        self.assertFalse(
-            any(
-                isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-                for node in tree.body
-            )
-        )
 
     def test_product_ci_builds_gate_the_image_before_source_bind_tests(
         self,

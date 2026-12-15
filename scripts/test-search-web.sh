@@ -136,13 +136,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 unittest_timing=()
-if python3 -c '
-import sys
-supported = sys.version_info >= (3, 12)
-print("CI_TIMING interpreter=host python=%s durations=%s shared_fixtures=unknown residual=unknown" % (
-    ".".join(map(str, sys.version_info[:3])), "25" if supported else "unavailable"))
-raise SystemExit(0 if supported else 1)
-'; then
+if python3 scripts/ci/unittest_timing.py; then
   unittest_timing=(--durations 25)
 fi
 browser_image='mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27'
@@ -239,21 +233,7 @@ if [[ "$suite" != browser && "$suite" != oss-policy-common ]]; then
   if (( run_common )); then
     begin_phase public-entry-images
   fi
-  DEPOSITAR_WEB_CI_SUITE="$suite" python3 -B - <<'PY'
-import os
-
-from scripts.ci.registry import pull_images
-from search.operations.deployment.public_entry.profile import APISIX_IMAGE, REDIS_IMAGE
-from search.operations.deployment.session_store import REDIS_IMAGE as SESSION_REDIS_IMAGE
-from search.operations.deployment.source_bundle import NGINX_BASE
-from search.operations.deployment.public_entry.antibot import ANUBIS_IMAGE
-from tests.support.public_entry_images import OLD_ANUBIS_IMAGE, PROBE_IMAGE
-
-images = (APISIX_IMAGE, REDIS_IMAGE, SESSION_REDIS_IMAGE, NGINX_BASE, ANUBIS_IMAGE, PROBE_IMAGE)
-if os.environ["DEPOSITAR_WEB_CI_SUITE"] in {"all", "oss", "oss-policy", "oss-policy-anubis"}:
-    images += (OLD_ANUBIS_IMAGE,)
-raise SystemExit(pull_images(images))
-PY
+  DEPOSITAR_WEB_CI_SUITE="$suite" python3 -B -m scripts.ci.web_images
   if [[ "${DEPOSITAR_TEST_ANUBIS_BROWSER_PULL_POLICY:-}" == never ]]; then
     # Fetch the verified browser image outside the Chromium fixture budget.
     python3 -B scripts/ci/registry.py pull "$browser_image"
@@ -267,41 +247,7 @@ if [[ "$suite" == all || "$suite" == browser ]]; then
   begin_phase shared-sessions
   session_fixture="$(mktemp -d "${TMPDIR:-/tmp}/depositar-codex-sessions-ci.XXXXXX")"
   session_project="depositar-codex-sessions-ci-$$"
-python3 -B - "$session_fixture" "$session_project" <<'SESSION_FIXTURE'
-import os
-from pathlib import Path
-import sys
-from types import SimpleNamespace
-
-from scripts.ci.registry import pull_images
-from search.operations.deployment import runtime_docker, session_store
-from search.operations.shared import private_io
-
-root = Path(sys.argv[1])
-project = sys.argv[2]
-# CI runners may lack a login runtime directory. Use this fixture's protected
-# directory and keep the same owner, mode, and daemon checks as deployment.
-session_store.LOCK_ROOT = root / "runtime"
-session_store.LOCK_ROOT.mkdir(mode=0o700)
-(session_store.LOCK_ROOT / str(os.geteuid())).mkdir(mode=0o700)
-client = root / "docker-client"
-client.mkdir(mode=0o700)
-docker = runtime_docker.Docker(client, None)
-status = pull_images(
-    (session_store.REDIS_IMAGE,),
-    docker_command=docker.prefix,
-    environment=docker.environment,
-)
-if status:
-    raise SystemExit(status)
-fd = private_io.open_directory(root)
-try:
-    store = SimpleNamespace(root=root, fd=fd)
-    session_store.ensure(store, docker, project=project, pull_missing=False)
-    session_store.ensure(store, docker, project=project, pull_missing=False)
-finally:
-    os.close(fd)
-SESSION_FIXTURE
+  python3 -B -m scripts.ci.web_sessions "$session_fixture" "$session_project"
   session_unittest depositar-search-web:ci python -m unittest search.tests.test_shared_sessions -v
   mkdir -m 700 "$session_fixture/checkpoint"
   checkpoint_options=(

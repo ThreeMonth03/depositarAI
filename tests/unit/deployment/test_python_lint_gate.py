@@ -32,6 +32,7 @@ class PythonLintGateTests(unittest.TestCase):
             "Makefile",
             "ruff.toml",
             "scripts/ci/python-lint.sh",
+            "scripts/ci/lint_tool_policy.py",
             "scripts/ci/python-unused.sh",
             "scripts/ci/catalog-summary.py",
             "search/api/requirements-test.lock",
@@ -399,7 +400,7 @@ class PythonLintGateTests(unittest.TestCase):
         self.assertNotIn("All checks passed!", result.stdout)
         self.assertEqual(before, self.snapshot())
 
-    def pip_capture(self, *, base_python=False):
+    def pip_capture(self, *, base_python=False, check_status=0):
         shim_directory = self.directory / "bin"
         shim_directory.mkdir()
         ledger = self.directory / "pip.json"
@@ -415,13 +416,17 @@ class PythonLintGateTests(unittest.TestCase):
             "module = sys.argv.index('-m') if '-m' in sys.argv else -1\n"
             "if module > 0 and sys.argv[module + 1] == 'pip':\n"
             "    arguments = sys.argv[module + 2:]\n"
-            "    path = pathlib.Path(arguments[arguments.index('-r') + 1])\n"
-            f"    pathlib.Path({str(ledger)!r}).write_text(json.dumps(\n"
-            "        {'python_flags': sys.argv[1:module], "
-            "'arguments': arguments, 'requirements': "
-            "path.read_text(),\n"
-            "         'temporary': str(path)}))\n"
-            "    raise SystemExit(0)\n"
+            "    record = {'python_flags': sys.argv[1:module], "
+            "'arguments': arguments}\n"
+            "    if arguments[0] == 'install':\n"
+            "        lock_path = arguments[arguments.index('-r') + 1]\n"
+            "        path = pathlib.Path(lock_path)\n"
+            "        record.update(requirements=path.read_text(), "
+            "temporary=str(path))\n"
+            f"    with open({str(ledger)!r}, 'a', encoding='utf-8') as log:\n"
+            "        print(json.dumps(record), file=log)\n"
+            f"    raise SystemExit({check_status} if arguments == ['check'] "
+            "else 0)\n"
             f"os.execv({interpreter!r}, [{interpreter!r}, *sys.argv[1:]])\n",
             encoding="utf-8",
         )
@@ -435,28 +440,97 @@ class PythonLintGateTests(unittest.TestCase):
         self,
     ):
         ledger = self.pip_capture()
-        before = self.snapshot()
-        result = self.run_command(
-            "bash", "scripts/ci/python-lint.sh", "install"
-        )
-        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        captured = json.loads(ledger.read_text())
-        self.assertEqual(["-I", "-B"], captured["python_flags"])
-        self.assertIn("--no-deps", captured["arguments"])
-        self.assertIn("--require-hashes", captured["arguments"])
         lock_lines = (
             (ROOT / "search/api/requirements-test.lock")
             .read_text()
             .splitlines()
         )
-        expected = [
-            line
-            for line in lock_lines
-            if re.match(r"(ruff|vulture|tomli)==", line)
-        ]
-        self.assertEqual(expected, captured["requirements"].splitlines())
-        self.assertFalse(Path(captured["temporary"]).exists())
-        self.assertEqual(before, self.snapshot())
+        local_tools = {"ruff", "vulture", "tomli"}
+        ci_tools = {
+            "import-linter",
+            "click",
+            "grimp",
+            "rich",
+            "markdown-it-py",
+            "mdurl",
+            "pygments",
+            "shellcheck-py",
+            "yamllint",
+            "pathspec",
+            "pyyaml",
+        }
+        before = self.snapshot()
+        for mode, tools in (
+            ("install", local_tools),
+            ("install-ci", local_tools | ci_tools),
+        ):
+            with self.subTest(mode=mode):
+                ledger.unlink(missing_ok=True)
+                result = self.run_command(
+                    "bash", "scripts/ci/python-lint.sh", mode
+                )
+                self.assertEqual(
+                    0, result.returncode, result.stdout + result.stderr
+                )
+                install, *checks = map(
+                    json.loads, ledger.read_text().splitlines()
+                )
+                self.assertEqual(["-I", "-B"], install["python_flags"])
+                temporary = install["temporary"]
+                self.assertEqual(
+                    [
+                        "install",
+                        "--disable-pip-version-check",
+                        "--no-deps",
+                        "--require-hashes",
+                        "--only-binary=:all:",
+                        "-r",
+                        temporary,
+                    ],
+                    install["arguments"],
+                )
+                expected = [
+                    line
+                    for line in lock_lines
+                    if line.partition("==")[0] in tools
+                ]
+                self.assertEqual(
+                    expected, install["requirements"].splitlines()
+                )
+                self.assertEqual(
+                    [{"python_flags": ["-I", "-B"], "arguments": ["check"]}]
+                    if mode == "install-ci"
+                    else [],
+                    checks,
+                )
+                self.assertFalse(Path(temporary).exists())
+                self.assertEqual(before, self.snapshot())
+
+    def test_ci_installer_refuses_missing_ci_pin_before_pip(self):
+        ledger = self.pip_capture()
+        lock = self.root / "search/api/requirements-test.lock"
+        lock.write_text(
+            re.sub(r"(?m)^import-linter==[^\n]+\n", "", lock.read_text())
+        )
+        result = self.run_command(
+            "bash", "scripts/ci/python-lint.sh", "install-ci"
+        )
+        self.assertEqual(1, result.returncode)
+        self.assertEqual(
+            "Lint tool pins are missing from the existing lock.\n",
+            result.stderr,
+        )
+        self.assertFalse(ledger.exists())
+
+    def test_ci_installer_propagates_pip_check_failure(self):
+        ledger = self.pip_capture(check_status=17)
+        result = self.run_command(
+            "bash", "scripts/ci/python-lint.sh", "install-ci"
+        )
+        self.assertEqual(17, result.returncode)
+        install, check = map(json.loads, ledger.read_text().splitlines())
+        self.assertEqual(["check"], check["arguments"])
+        self.assertFalse(Path(install["temporary"]).exists())
 
     def test_installer_refuses_global_python_before_pip(self):
         ledger = self.pip_capture(base_python=True)
@@ -484,7 +558,7 @@ class PythonLintWorkflowTests(unittest.TestCase):
         validate = jobs["validate"]
         self.assertIn(MODULE, lint)
         self.assertLess(lint.index(MODULE), lint.index("make lint"))
-        self.assertIn("scripts/ci/python-lint.sh install", lint)
+        self.assertIn("scripts/ci/python-lint.sh install-ci", lint)
         self.assertIn("persist-credentials: false", lint)
         self.assertIn(
             "needs: [lint, core-source, core-host, "
