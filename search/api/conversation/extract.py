@@ -1,14 +1,15 @@
 """Read literal evidence for one conversation turn."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import cached_property
 import re
 
+from search.planning.contract import read_query
 from search.planning.predicates import TEXT_FORMATS, date_bounds
 
 from . import cues, places
 from .calendar import (
     CalendarText,
-    compares_quantities,
     calendar_text,
     civil_day_edit,
     closed_range_edit,
@@ -22,7 +23,6 @@ from .calendar import (
     stated_civil_periods,
     stated_month_ranges,
     stated_range_parts,
-    stated_record_counts,
     time_wording,
     without_titles,
 )
@@ -51,7 +51,6 @@ from .contract import (
     names_recoverable_file_format,
     request_extension_operand,
     stated_format_edit,
-    stated_formats,
     unresolved_reference,
 )
 from .time import (
@@ -162,13 +161,13 @@ def literal_refinement(request):
 
     A01, T06, T07.
     """
-    if not (request.state.has_search or request.pending):
+    if not request.query or not (request.state.has_search or request.pending):
         return False
     if request.query.upper() in TEXT_FORMATS:
         return True
     if explicit_day(request) or pending_half_year(request):
         return True
-    calendar = calendar_text(request.query)
+    calendar = _read_calendar(request.query)
     if not calendar.reason and calendar.literal:
         return True
     if not re.fullmatch(r"[0-9]{4}(?:年|(?:-[0-9]{1,2}){0,2})", request.query):
@@ -213,13 +212,20 @@ def calendar_for_search(query):
     return search_calendar(query, (MIN_CONDITION_YEAR, MAX_CONDITION_YEAR))
 
 
+def _read_calendar(query, *, for_search=False):
+    _, error = read_query(query)
+    if error is not None:
+        return CalendarText(query, reason="unreadable")
+    return calendar_for_search(query) if for_search else calendar_text(query)
+
+
 def literal_search_time(text, request, calendar):
     if calendar.reason or calendar.lunar_date:
         return None
     if opened := open_time_operand(text):
         phrase, lower = opened
         endpoint = literal_search_time(
-            phrase, request, calendar_for_search(phrase)
+            phrase, request, _read_calendar(phrase, for_search=True)
         )
         if endpoint:
             return (
@@ -299,12 +305,21 @@ _COVERAGE_EDIT_SPLIT = re.compile(
 )
 
 
+@dataclass(frozen=True)
+class UnreadableClause:
+    """Record a clause the calendar reader cannot accept."""
+
+    text: str
+
+
 def _single_coverage_edit(request):
     clauses = _COVERAGE_EDIT_SPLIT.split(request.query)
     reads = []
     for index, clause in enumerate(clauses):
         text = _COVERAGE_RANGE_PREFIX.sub("", date_edit_text(clause))
-        calendar = calendar_for_search(text)
+        calendar = _read_calendar(text, for_search=True)
+        if calendar.reason == "unreadable":
+            return UnreadableClause(clause)
         if time_only(calendar.query):
             reads.append((index, text, calendar))
     if len(reads) != 1:
@@ -448,8 +463,6 @@ class DateEvidence:
     raw_time_wording: bool
     raw_relative: tuple[str, ...]
     quantity_years: frozenset[str]
-    counts: tuple[str, ...]
-    quantity_limit: bool
     coverage_bounds: frozenset[tuple[int, int]]
     before_final_clear: str | None
     clears_time: bool
@@ -459,16 +472,13 @@ class DateEvidence:
     english_month: bool
     closed_switch: tuple[str, str] | None
     part_year: tuple[str, str] | None
-    mixed_file_edit: tuple[tuple[str, str] | None, tuple[str, ...]] | None
 
 
 @dataclass(frozen=True)
 class FileEvidence:
     """Read stated and replacement file operands (F01–F07, F11)."""
 
-    formats: frozenset[str]
     residual: str | None
-    extensions: tuple[tuple[str, ...], bool] | None
     replacement: ConditionFormatEdit | None
     mixed_replacement: ConditionFormatEdit | None
     dated_replacement: ConditionFormatEdit | None
@@ -515,9 +525,23 @@ class FilterClause:
     area: str | None
     area_list: bool
     ambiguous_area: bool
-    date: CalendarText | None
-    period: Interval | None
     extension: tuple[tuple[str, ...], bool] | None
+    _is_date: bool
+    _request: TurnRequest = field(repr=False)
+
+    @cached_property
+    def date(self) -> CalendarText | None:
+        if self._is_date:
+            return _read_calendar(self.date_text, for_search=True)
+        return None
+
+    @cached_property
+    def period(self) -> Interval | None:
+        if self.date:
+            return literal_search_time(
+                self.date_text, self._request, self.date
+            )
+        return None
 
 
 @dataclass(frozen=True)
@@ -533,19 +557,86 @@ class TextEvidence:
     """Record the text variants and filters (A26, F09, P01, P11, P15, P17)."""
 
     original_query: str
-    query: str
-    pending: str | None
-    cue_query: str
-    dates: DateEvidence
-    files: FileEvidence
-    clauses: ClauseEvidence
-    filters: tuple[FilterClause, ...]
-    filter_only: bool
-    empty_query: bool
-    distance: bool
-    area_update: tuple[str, str] | None
-    updated_object: str | None
     language: str | None
+    _request: TurnRequest = field(repr=False)
+    _waived: bool = False
+
+    @property
+    def query(self) -> str:
+        return self._request.query
+
+    @property
+    def pending(self) -> str | None:
+        return self._request.pending
+
+    @property
+    def empty_query(self) -> bool:
+        return not self.query
+
+    @cached_property
+    def calendar(self) -> CalendarText:
+        return _read_calendar(
+            self.query or self.original_query, for_search=not self._waived
+        )
+
+    @cached_property
+    def cue_query(self) -> str:
+        return cue_text(self._request, self._waived)
+
+    @cached_property
+    def clauses(self) -> ClauseEvidence:
+        return _read_clauses(self._request, self.cue_query)
+
+    @cached_property
+    def dates(self) -> DateEvidence:
+        return _read_dates(
+            self._request, self.calendar, self.clauses.condition_switch
+        )
+
+    @cached_property
+    def files(self) -> FileEvidence:
+        return _read_files(
+            self._request, self.calendar, self.clauses.condition_switch
+        )
+
+    @cached_property
+    def mixed_file_edit(
+        self,
+    ) -> (
+        tuple[tuple[str, str] | None, tuple[str, ...]]
+        | UnreadableClause
+        | None
+    ):
+        edit = coverage_edit_clauses(self._request, self.calendar)
+        if edit is None or isinstance(edit, UnreadableClause):
+            return edit
+        bounds, clauses = edit
+        return bounds, tuple(clauses)
+
+    @cached_property
+    def filters(self) -> tuple[FilterClause, ...]:
+        return read_filters(self._request)
+
+    @property
+    def filter_only(self) -> bool:
+        return bool(
+            self.query
+            and not self.pending
+            and self.filters
+            and all(clause.is_filter for clause in self.filters)
+        )
+
+    @cached_property
+    def distance(self) -> bool:
+        return places.distance_evidence(self.original_query)
+
+    @cached_property
+    def area_update(self) -> tuple[str, str] | None:
+        return places.area_update(self.query)
+
+    @cached_property
+    def updated_object(self) -> str | None:
+        return cues.updated_object(self.query, self._request.state.topic)
 
 
 @dataclass(frozen=True)
@@ -573,45 +664,11 @@ def read(
     effective = request.model_copy(
         update={"query": waiver or query, "pending": pending}
     )
-    text = _read_text(
-        effective, request.query, language, waived=waiver is not None
-    )
+    text = TextEvidence(request.query, language, effective, waiver is not None)
     return TurnEvidence(
         text,
         FilterBarEvidence(map_area=request.map_area),
         user_query if user_query is not None else request.query,
-    )
-
-
-def _read_text(request, original_query, language, *, waived):
-    cue_query = cue_text(request, waived)
-    clauses = _read_clauses(request, cue_query)
-    calendar = (
-        calendar_text(request.query)
-        if waived
-        else calendar_for_search(request.query or original_query)
-    )
-    filters = read_filters(request)
-    return TextEvidence(
-        original_query=original_query,
-        query=request.query,
-        pending=request.pending,
-        cue_query=cue_query,
-        dates=_read_dates(request, calendar, clauses.condition_switch),
-        files=_read_files(request, calendar, clauses.condition_switch),
-        clauses=clauses,
-        filters=filters,
-        filter_only=bool(
-            request.query
-            and not request.pending
-            and filters
-            and all(clause.is_filter for clause in filters)
-        ),
-        empty_query=not request.query,
-        distance=places.distance_evidence(original_query),
-        area_update=places.area_update(request.query),
-        updated_object=cues.updated_object(request.query, request.state.topic),
-        language=language,
     )
 
 
@@ -654,7 +711,6 @@ def _read_dates(request, calendar, target):
     date_text = date_edit_text(query)
     before_clear = cues.before_final_time_clear(query)
     added, _ = period_addition(query)
-    mixed = coverage_edit_clauses(request, calendar)
     return DateEvidence(
         calendar=calendar,
         exact_day=explicit_day(request),
@@ -671,15 +727,13 @@ def _read_dates(request, calendar, target):
         raw_time_wording=time_wording(query),
         raw_relative=tuple(relative_literals(query)),
         quantity_years=frozenset(explicit_quantity_years(temporal)),
-        counts=stated_record_counts(query),
-        quantity_limit=compares_quantities(query),
         coverage_bounds=_coverage_bounds(
             without_titles(english), request.context
         ),
         before_final_clear=before_clear,
         clears_time=cues.clears_time(query),
         lower_bound_before_clear=exclusion_lower_bound(
-            calendar_text(before_clear), standalone=True
+            _read_calendar(before_clear), standalone=True
         )
         if before_clear
         else None,
@@ -690,13 +744,12 @@ def _read_dates(request, calendar, target):
         english_month=english != query,
         closed_switch=_read_closed_switch(query, target, request.state.time),
         part_year=_read_part_year(date_text, calendar),
-        mixed_file_edit=(mixed[0], tuple(mixed[1])) if mixed else None,
     )
 
 
 def _read_closed_switch(query, target, previous_time):
     if target and time_only(target):
-        if interval := literal_interval(calendar_text(target).query):
+        if interval := literal_interval(_read_calendar(target).query):
             return interval
     return closed_range_edit(target or query, committed_year(previous_time))
 
@@ -739,11 +792,7 @@ def _read_files(request, calendar, target):
     if target:
         replacement = format_replacement(f"改成 {target}")
     return FileEvidence(
-        formats=frozenset(stated_formats(query)),
         residual=file_request_residual(query),
-        extensions=_extension_evidence(
-            request_extension_operand(query, with_topic=True)
-        ),
         replacement=replacement,
         mixed_replacement=(
             format_replacement(query, allow_other_clauses=True)
@@ -767,11 +816,6 @@ def _read_filter_clause(clause, request):
     area_list = places.area_list_operand(clause)
     ambiguous = bool(places.ambiguous_area_operand(clause))
     is_time = time_only(text)
-    calendar = (
-        calendar_for_search(text)
-        if is_time and not (area or area_list or ambiguous)
-        else None
-    )
     extension = request_extension_operand(clause, with_topic=True)
     return FilterClause(
         text=clause,
@@ -787,17 +831,15 @@ def _read_filter_clause(clause, request):
         area=area,
         area_list=area_list,
         ambiguous_area=ambiguous,
-        date=calendar,
-        period=literal_search_time(text, request, calendar)
-        if calendar
-        else None,
         extension=_extension_evidence(extension),
+        _is_date=is_time and not (area or area_list or ambiguous),
+        _request=request,
     )
 
 
 def read_text(request: TurnRequest):
     """Read an already selected query without preparing another variant."""
-    return _read_text(request, request.query, None, waived=False)
+    return TextEvidence(request.query, None, request)
 
 
 def read_filters(request):
@@ -808,15 +850,4 @@ def read_filters(request):
 
 
 def filter_only(request):
-    if request.pending or not request.query:
-        return False
-    clauses = tuple(filter_clauses(request.query))
-    return bool(clauses) and all(
-        time_only(date_edit_text(clause))
-        or file_format_filter(clause)
-        or request_extension_operand(clause)
-        or places.filter_operand(clause)
-        or places.ambiguous_area_operand(clause)
-        or places.area_list_operand(clause)
-        for clause in clauses
-    )
+    return read_text(request).filter_only

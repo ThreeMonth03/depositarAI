@@ -1908,9 +1908,7 @@ def _edit_coverage_files(plan, state, clauses):
     return plan, notices
 
 
-def _mixed_coverage_edit(request, calendar, dates):
-    if not (edit := dates.mixed_file_edit):
-        return None
+def _mixed_coverage_edit(request, calendar, edit):
     written, clauses = edit
     bounds = tuple(sorted(written, key=date_bounds)) if written else None
     interval = None
@@ -3110,10 +3108,10 @@ def _lunar_fallback(calendar, notices, query):
 
 
 def _before_planning(request, calendar, waived, response, text):
-    if not waived and (
-        edit := _mixed_coverage_edit(request, calendar, text.dates)
-    ):
-        return edit
+    if not waived and (edit := text.mixed_file_edit) is not None:
+        if isinstance(edit, extract.UnreadableClause):
+            return response("unavailable", UNAVAILABLE)
+        return _mixed_coverage_edit(request, calendar, edit)
     if (not request.state.topic or request.state.browse) and text.filter_only:
         return _browse_plan(request, text.filters)
     if text.empty_query:
@@ -3172,7 +3170,7 @@ async def _plan(
         update={"query": text.query, "pending": text.pending}
     )
     original = _distance_free_request(raw_original)
-    calendar = text.dates.calendar
+    calendar = text.calendar
     scope_search = False
     if not waived:
         scoped, scope_search = (
@@ -3315,8 +3313,9 @@ async def _plan(
 
 def _search_instead(request, calendar, reason, response, *, notice=None):
     within_budget = format_parse_within_budget(request.query)
-    if within_budget and extract.filter_only(request):
-        return _browse_plan(request, extract.read_filters(request))
+    text = extract.read_text(request)
+    if within_budget and text.filter_only:
+        return _browse_plan(request, text.filters)
     if notice is None:
         notice = _search_first_notice(request, calendar, reason)
     state = request.state
