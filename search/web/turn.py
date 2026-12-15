@@ -11,6 +11,7 @@ from search.api.conversation.contract import (
     CatalogTurnPlan,
     ClarificationOptions,
     OverviewRequest,
+    SearchState,
     TRACE_ONLY,
     cross_field_alternatives,
     displayed_choice_answer,
@@ -46,14 +47,8 @@ def _commit(session, result, query):
             or unresolved_reference(query) == "option_reference"
         ):
             query = result.state.topic
-    elif result.status == "clarification_required":
-        _commit_question(session, result, query)
-    elif (
-        session.pending_choice
-        and unresolved_reference(query) != "option_reference"
-        and selected_option(query, session.pending_choice.options) is None
-    ):
-        session.pending_choice = None
+    else:
+        _commit_unresolved(session, result, query)
     session.condition_choices = result.condition_choices
     session.version += 1
     session.overview, session.overview_version = None, None
@@ -73,6 +68,25 @@ def _commit(session, result, query):
     if result.status == "ok" and search is not None and search.relevant_count:
         session.overview = _overview_request(search, query)
         session.overview_version = session.version
+
+
+def _commit_unresolved(session, result, query):
+    if result.topic_withdrawn:
+        session.state = result.state
+        session.pending, session.pending_choice = None, None
+        session.retrieval_text, session.topic_generation = None, None
+        session.previous_dataset_ids, session.focused_dataset_id = (), None
+        if source := grounded_choice_source(result.plan, query, None):
+            session.pending = source
+            session.pending_choice = result.plan.clarification
+    elif result.status == "clarification_required":
+        _commit_question(session, result, query)
+    elif (
+        session.pending_choice
+        and unresolved_reference(query) != "option_reference"
+        and selected_option(query, session.pending_choice.options) is None
+    ):
+        session.pending_choice = None
 
 
 def _is_catalog_turn(result):
@@ -146,6 +160,13 @@ def _choice_reply(session, data):
     data["query"], data["pending"] = displayed_choice_answer(
         query, session.pending, session.pending_choice.options, session.state
     )
+    if (
+        not session.state.has_search
+        and session.state != SearchState()
+        and data["query"] in session.pending_choice.options
+    ):
+        # A selected replacement can refine the conditions held for it.
+        data["state"]["topic"] = data["query"]
 
 
 def _upstream_problem(error, problem):

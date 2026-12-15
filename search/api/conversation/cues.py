@@ -20,6 +20,7 @@ from search.api.conversation.calendar import (
 )
 from search.api.conversation.contract import (
     NUMBER_WORD,
+    _split_clauses,
     format_replacement,
     stated_formats,
 )
@@ -429,7 +430,7 @@ _VERSION_EXCLUSION = re.compile(
 )
 _RECENCY_SEARCH_START = re.compile(
     rf"^(?:(?:[請请]|[幫帮]我|(?:我)?想(?:要)?|要)\s*)*"
-    rf"(?:(?:找找|[尋寻]找|{_SEARCH_VERB}|查查?)\s*|"
+    rf"(?P<lookup>(?:找找|[尋寻]找|{_SEARCH_VERB}|查查?)\s*|"
     r"(?:please\s+)?(?:find|search for|look for|show me|give me)\s+)?"
     r"(?:the\s+)?",
     re.I,
@@ -510,6 +511,12 @@ _CLUE_FILLER = re.compile(
 )
 _TOPIC_SWITCH = re.compile(
     r"^(?:不要[這这][個个]了\s*[,、。]\s*)?(?:改找|[換换]找|改查)\s*"
+)
+_WITHDRAW_TOPIC = re.compile(
+    r"(?:(?:please\s+)?(?:drop|skip|forget(?: about)?|never mind"
+    r"|I no longer (?:need|want))\s+(?:the\s+)?(?P<en>.+)"
+    r"|(?P<zh>.+?)\s*(?:不用了|不要了|算了|不查了))",
+    re.I,
 )
 _SWITCH_CLAUSE_BREAK = re.compile(r"[,、;。!?]|\.(?![a-zA-Z0-9])")
 _RETAIN_CONDITIONS = re.compile(
@@ -1191,6 +1198,69 @@ def topic_switch_target(query, topic):
     rest = target.replace(topic, "", 1) if topic else target
     if _condition_target(rest) is None and searchable_clue(rest):
         return target.strip()
+    return None
+
+
+@dataclass(frozen=True)
+class TopicWithdrawal:
+    replacement: str | None
+
+
+def _unquoted_topic(text):
+    return _TITLE_OR_QUOTE.sub(lambda quote: quote[0][1:-1], text).casefold()
+
+
+def contains_topic(text, topic):
+    """Match a retired subject in a proposed topic, including quoted titles."""
+    key = re.escape(_unquoted_topic(topic))
+    return bool(
+        text
+        and re.search(
+            rf"(?<![a-z0-9]){key}(?![a-z0-9])", _unquoted_topic(text)
+        )
+    )
+
+
+def _withdrawal_replacement(clauses, topic):
+    if any(_DEFERRED_LOOKUP.search(_without_quoted_text(c)) for c in clauses):
+        return None
+    for clause in clauses:
+        target = topic_switch_target(clause, topic)
+        if target is None:
+            lookup = _RECENCY_SEARCH_START.match(clause)
+            if not lookup["lookup"] and not clause.endswith(("就好", "即可")):
+                continue
+            target = re.sub(
+                r"\s+instead$", "", clause[lookup.end() :], flags=re.I
+            )
+        target = _SWITCH_REQUEST_END.sub("", target).strip()
+        if (
+            not contains_topic(target, topic)
+            and not _condition_target(target)
+            and searchable_clue(target)
+        ):
+            return target
+    return None
+
+
+def topic_withdrawal(query, topic):
+    """Recognize an explicit instruction to drop the committed subject."""
+    if not topic:
+        return None
+    parts = list(_split_clauses(query, mask=_without_quoted_text(query)))
+    for index in range(0, len(parts), 2):
+        clause = without_distance(parts[index].strip())
+        if index + 1 < len(parts) and parts[index + 1] == "?":
+            continue
+        match = _WITHDRAW_TOPIC.fullmatch(clause)
+        if match is None:
+            continue
+        operand = (match["en"] or match["zh"]).strip().removeprefix("的")
+        if _unquoted_topic(operand) == _unquoted_topic(
+            topic
+        ) and not _condition_target(operand):
+            clauses = [part.strip() for part in parts[index + 2 :: 2]]
+            return TopicWithdrawal(_withdrawal_replacement(clauses, topic))
     return None
 
 

@@ -208,6 +208,100 @@ class PreparedTurn:
     followup_notice: str | None = None
 
 
+def _withdrawal(request):
+    if isinstance(request, TurnRequest):
+        return cues.topic_withdrawal(request.query, request.state.topic)
+    return None
+
+
+def _retired_subject(state):
+    return state.model_copy(update={"topic": "", "place_anchor": None})
+
+
+def _withdrawal_question(response):
+    return response(
+        "clarification_required",
+        MESSAGES["missing_topic"],
+        reason="missing_topic",
+    )
+
+
+def _retire_topic(result, request):
+    return result.model_copy(
+        update={
+            "state": _retired_subject(request.state),
+            "topic_withdrawn": True,
+        }
+    )
+
+
+def _withdrawal_reply(result, request, response):
+    if result.status != "clarification_required":
+        return result
+    detail = result.plan.clarification if result.plan else None
+    if not (
+        isinstance(detail, ClarificationOptions)
+        and all(
+            not cues.contains_topic(option, request.state.topic)
+            for option in detail.options
+        )
+    ):
+        result = _withdrawal_question(response)
+    return _retire_topic(result, request)
+
+
+def _checked_topic(planned, request, withdrawal, response):
+    if isinstance(planned, TurnResponse):
+        return _withdrawal_reply(planned, request, response)
+    topic = request.state.topic
+    if planned.plan.topic and not cues.contains_topic(
+        planned.plan.topic, topic
+    ):
+        if planned.calendar and cues.contains_topic(
+            planned.calendar.lunar_fallback_query, topic
+        ):
+            return replace(
+                planned,
+                calendar=replace(planned.calendar, lunar_fallback_query=None),
+            )
+        return planned
+    if withdrawal.replacement is None:
+        return _retire_topic(_withdrawal_question(response), request)
+    return replace(
+        planned,
+        plan=replace_plan_topic(planned.plan, withdrawal.replacement),
+        calendar=replace(planned.calendar, lunar_fallback_query=None)
+        if planned.calendar
+        else None,
+        english=(),
+        followup_notice=None,
+    )
+
+
+def _checked_commit(planned, request, response, supports_place):
+    withdrawal = _withdrawal(request)
+    if withdrawal:
+        planned = _checked_topic(planned, request, withdrawal, response)
+    if isinstance(planned, TurnResponse):
+        return planned, planned
+    result = commit_search(
+        planned.plan,
+        request,
+        response,
+        planned.calendar,
+        supports_place,
+        clears_all=_CLEAR_ALL.fullmatch,
+        unavailable=UNAVAILABLE,
+        time_omission=_time_omission,
+    )
+    if withdrawal:
+        if isinstance(result, TurnResponse):
+            result = _withdrawal_reply(result, request, response)
+        elif cues.contains_topic(result.state.topic, request.state.topic):
+            result = _retire_topic(_withdrawal_question(response), request)
+    return planned, result
+
+
 class UnreadablePlan(Exception):
     """The planner gave no readable plan, also when asked again."""
 
@@ -4770,27 +4864,18 @@ class ConversationEngine:
                         limits,
                         session,
                     )
-                    if isinstance(planned, TurnResponse):
-                        return planned
                     stage = "state_application"
-                    committed = commit_search(
-                        planned.plan,
-                        request,
-                        response,
-                        planned.calendar,
-                        self.search.supports_place,
-                        clears_all=_CLEAR_ALL.fullmatch,
-                        unavailable=UNAVAILABLE,
-                        time_omission=_time_omission,
+                    checked, committed = _checked_commit(
+                        planned, request, response, self.search.supports_place
                     )
                     if isinstance(committed, TurnResponse):
                         return committed
                     plan, state = committed.plan, committed.state
                     applied = plan
                     notices = condition_notices.for_turn(
-                        planned.notices,
+                        checked.notices,
                         state,
-                        planned.calendar,
+                        checked.calendar,
                         request,
                         committed.area_omission,
                         plan=plan,
@@ -4804,16 +4889,16 @@ class ConversationEngine:
                         session,
                         plan,
                         state,
-                        planned.english,
+                        checked.english,
                         notices,
-                        planned.followup_notice,
+                        checked.followup_notice,
                         response,
                         timing,
                         request_deadline,
                         capture_replay,
-                        exact_ids,
-                        lunar_query=planned.calendar.lunar_fallback_query
-                        if planned.calendar
+                        exact_ids if checked is planned else (),
+                        lunar_query=checked.calendar.lunar_fallback_query
+                        if checked.calendar
                         else None,
                     )
             except UnreadablePlan as unreadable:
@@ -5051,14 +5136,14 @@ class ConversationEngine:
         )
 
     async def plain(self, request, request_id, arrived, deadline, key=None):
-        """Search the latest text with no model, condition or state change.
+        """Search the latest text with no model or applied conditions.
 
         A bare answer to a pending range order or time question searches
         that question's text instead; see plain_text.
 
         Only the CPU index and embedding services run: no scope check,
         planner, reranker or overview. The reply keeps the request's state,
-        so the next turn continues from the last applied conditions.
+        apart from retiring an explicitly withdrawn subject.
 
         :param key: the request's network key, else its client key; each
             key runs one plain search at a time. None is not limited.
@@ -5117,29 +5202,39 @@ class ConversationEngine:
     ):
         """Run one plain search; reason "none" means the line was full."""
 
-        def response(status, message, search=None, *, clarification=None):
+        withdrawal = _withdrawal(request)
+
+        def response(status, message, search=None, *, reason=reason):
             timing["total"] = round((time.monotonic() - start) * 1000, 3)
+            retired = withdrawal is not None and status != "unavailable"
             return TurnResponse(
                 status=status,
                 message=message,
-                state=request.state,
+                state=_retired_subject(request.state)
+                if retired
+                else request.state,
+                topic_withdrawn=retired,
                 search=search,
-                reason=clarification or (reason if search else "none"),
+                reason=reason,
                 timing_ms=timing,
                 revision=self.settings.revision,
             )
 
+        if withdrawal and withdrawal.replacement is None:
+            return _withdrawal_question(response)
         original = plain_text(request)
         reference = unresolved_reference(request.query)
         if reference and not request.state.has_search:
             return response(
                 "clarification_required",
                 MESSAGES[reference],
-                clarification="unsupported_condition",
+                reason="unsupported_condition",
             )
         text = places.without_distance(original) or original
         if reference and request.state.topic:
             text = request.state.topic
+        if withdrawal:
+            text = withdrawal.replacement
         plain_request = _distance_free_request(request)
         try:
             query = RetrievalRequest(query=text, top_k=request.top_k)
@@ -5154,12 +5249,12 @@ class ConversationEngine:
                 "conversation_failed request_id=%s stage=plain_search",
                 request_id,
             )
-            return response("unavailable", UNAVAILABLE)
+            return response("unavailable", UNAVAILABLE, reason="none")
         timing.update(
             {"search_" + k: v for k, v in result["timing_ms"].items()}
         )
         if search.status != "ok":
-            return response("unavailable", UNAVAILABLE)
+            return response("unavailable", UNAVAILABLE, reason="none")
         message = MESSAGES["degraded" if reason == "none" else reason]
         message += _plain_omissions(
             original, plain_request.query, request.query, reference

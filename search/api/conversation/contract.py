@@ -822,10 +822,10 @@ _CLAUSE_PARTS = re.compile(
 )
 
 
-def _split_clauses(text):
+def _split_clauses(text, *, mask=None):
     """Split outside quoted text, keeping separators for reconstruction."""
     start = 0
-    for match in _CLAUSE_PARTS.finditer(text):
+    for match in _CLAUSE_PARTS.finditer(text if mask is None else mask):
         if len(match[0]) == 1:
             yield text[start : match.start()]
             yield match[0]
@@ -2564,9 +2564,11 @@ class VersionResource(StrictModel):
 
 class TurnResponse(StrictModel):
     _stage_trace: dict | None = PrivateAttr(default=None)
-    # degraded: the line could not take the turn, so a plain search of the
-    # latest text ran instead, with no conditions, reranking or overview,
-    # and the state is unchanged.
+    # Degraded replies carry a plain search without reranking or overview.
+    # An explicit withdrawal can retire the previous subject in either path.
+    topic_withdrawn: bool = Field(
+        default=False, exclude_if=lambda value: not value
+    )
     status: Literal[
         "ok", "rejected", "clarification_required", "unavailable", "degraded"
     ]
@@ -2646,6 +2648,7 @@ class TurnResponse(StrictModel):
 
 # Private response fields the website removes before replying to the browser.
 TRACE_ONLY = {
+    "topic_withdrawn": True,
     "plan": True,
     "catalog_record_id": True,
     "search": {"rerank_scores": True},
