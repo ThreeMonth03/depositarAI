@@ -43,7 +43,7 @@ spec:
     - metadata:
         name: data-{{ $claim }}
       spec:
-        storageClassName: {{ required "local storage class required" $.Values.storage.className }}
+        storageClassName: {{ $.Values.storage.className | quote }}
         accessModes: [ReadWriteOnce]
         resources:
           requests:
@@ -85,6 +85,10 @@ spec:
         {{- $_ := set $contract "cpu" (required "CPU-only container limit required" (get $cpuLimits $name)) }}
         {{- if eq $name "opensearch-search" }}
         {{- $_ := set $contract.env "action.auto_create_index" "false" }}
+        {{- with $.Values.inputs.catalogSnapshot }}
+        {{- $_ := set $contract.env "path.repo" "/run/catalog-snapshot" }}
+        {{- $_ := set $contract.mounts "catalogSnapshot" "/run/catalog-snapshot" }}
+        {{- end }}
         {{- else if eq $name "antibot" }}
         {{- /* The pinned Anubis uses slog; request records include raw headers. */}}
         {{- $_ := set $contract.env "SLOG_LEVEL" "ERROR+1" }}

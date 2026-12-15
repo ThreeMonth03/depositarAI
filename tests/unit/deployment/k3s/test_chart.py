@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shlex
 import shutil
+from string import Template
 import subprocess
 import tempfile
 import time
@@ -948,6 +949,100 @@ class CPUShadowTests(unittest.TestCase):
             invalid = helm(*options, "--set", "indexOnly=true")
             self.assertNotEqual(0, invalid.returncode)
             self.assertIn("indexOnly requires", invalid.stderr)
+
+    def test_cpu_shadow_static_claims_match_the_volume_template(self):
+        result = helm("-f", str(CPU_VALUES))
+        self.assertEqual(0, result.returncode, result.stderr)
+        template = Template((DEPLOY / "k3s/shadow-volume.yaml.in").read_text())
+        claims = {}
+        for item in yaml.safe_load_all(result.stdout):
+            if item["kind"] != "StatefulSet":
+                continue
+            spec = item["spec"]
+            (claim,) = spec["volumeClaimTemplates"]
+            self.assertEqual("", claim["spec"]["storageClassName"])
+            self.assertEqual(["ReadWriteOnce"], claim["spec"]["accessModes"])
+            name = f"{claim['metadata']['name']}-{item['metadata']['name']}-0"
+            claims[name] = claim["spec"]["resources"]["requests"]["storage"]
+            if item["metadata"]["name"] != "opensearch-search":
+                continue
+            pod = spec["template"]["spec"]
+            self.assertEqual(1000, pod["securityContext"]["runAsUser"])
+            self.assertEqual(1000, pod["securityContext"]["runAsGroup"])
+            (index,) = pod["containers"]
+            self.assertIn(
+                {"name": "path.repo", "value": "/run/catalog-snapshot"},
+                index["env"],
+            )
+            for volume in pod["volumes"]:
+                if "persistentVolumeClaim" not in volume:
+                    continue
+                reference = volume["persistentVolumeClaim"]
+                self.assertTrue(reference["readOnly"])
+                self.assertTrue(
+                    next(
+                        mount["readOnly"]
+                        for mount in index["volumeMounts"]
+                        if mount["name"] == volume["name"]
+                    )
+                )
+                claims[reference["claimName"]] = "1Gi"
+        self.assertEqual(
+            {
+                "data-challenge-public-edge-0",
+                "data-index-opensearch-search-0",
+                "data-quota-quota-redis-0",
+                "data-sessions-session-redis-0",
+                "shadow-catalog-dictionary",
+                "shadow-catalog-snapshot",
+            },
+            claims.keys(),
+        )
+        for claim_name, size in claims.items():
+            with self.subTest(claim=claim_name):
+                pv, pvc = yaml.safe_load_all(
+                    template.substitute(
+                        SHADOW_PV=f"pv-{claim_name}",
+                        SHADOW_CLAIM=claim_name,
+                        SHADOW_CAPACITY=size,
+                        SHADOW_PATH=f"/fixture/{claim_name}",
+                        SHADOW_NODE_HOSTNAME="fixture-node",
+                    )
+                )
+                self.assertEqual(
+                    pv["metadata"]["name"], pvc["spec"]["volumeName"]
+                )
+                self.assertEqual(pvc["metadata"], pv["spec"]["claimRef"])
+                self.assertEqual(
+                    "Retain", pv["spec"]["persistentVolumeReclaimPolicy"]
+                )
+                self.assertEqual("Directory", pv["spec"]["hostPath"]["type"])
+                self.assertEqual("", pv["spec"]["storageClassName"])
+                self.assertEqual("", pvc["spec"]["storageClassName"])
+                self.assertEqual(["ReadWriteOnce"], pv["spec"]["accessModes"])
+                self.assertEqual(["ReadWriteOnce"], pvc["spec"]["accessModes"])
+                self.assertEqual(size, pv["spec"]["capacity"]["storage"])
+                self.assertEqual(
+                    size, pvc["spec"]["resources"]["requests"]["storage"]
+                )
+                (term,) = pv["spec"]["nodeAffinity"]["required"][
+                    "nodeSelectorTerms"
+                ]
+                self.assertEqual(
+                    [
+                        {
+                            "key": "kubernetes.io/hostname",
+                            "operator": "In",
+                            "values": ["fixture-node"],
+                        }
+                    ],
+                    term["matchExpressions"],
+                )
+        invalid = helm(
+            "-f", str(CPU_VALUES), "--set", "storage.className=local-path"
+        )
+        self.assertNotEqual(0, invalid.returncode)
+        self.assertIn("requires pre-bound claims", invalid.stderr)
 
     def test_cpu_shadow_uses_only_the_existing_tls_nodeport(self):
         result = helm("-f", str(CPU_VALUES), "--set", "route.enabled=true")

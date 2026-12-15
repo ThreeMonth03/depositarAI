@@ -5,6 +5,12 @@
 {{- if not (kindIs "bool" .Values.cpuOnly) -}}
 {{- fail "cpuOnly must be a boolean" -}}
 {{- end -}}
+{{- if and (not .Values.cpuOnly) (empty .Values.storage.className) -}}
+{{- fail "local storage class required" -}}
+{{- end -}}
+{{- if and .Values.cpuOnly (ne .Values.storage.className "") -}}
+{{- fail "CPU shadow requires pre-bound claims with an empty storage class" -}}
+{{- end -}}
 {{- if not (kindIs "bool" .Values.route.enabled) -}}
 {{- fail "route.enabled must be a boolean" -}}
 {{- end -}}
@@ -137,7 +143,7 @@ timeoutSeconds: 5
 {{- define "shadow.input" -}}
 {{- $name := required (printf "reference required for inputs.%s" .key) (get .root.Values.inputs .key) -}}
 - name: {{ .key | kebabcase }}
-  {{- if has .key (list "modelCache" "catalogBundle" "catalogDictionary") }}
+  {{- if has .key (list "modelCache" "catalogBundle" "catalogDictionary" "catalogSnapshot") }}
   persistentVolumeClaim:
     claimName: {{ $name | quote }}
     readOnly: true

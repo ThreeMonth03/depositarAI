@@ -224,6 +224,79 @@ helm template shadow deploy/k3s/chart --namespace depositarai-shadow \
   --set route.enabled=false
 ```
 
+<a id="k3s-cpu-shadow-storage"></a>
+
+### CPU 影子環境的儲存與映像
+
+`deploy/k3s/values-shadow-cpu.yaml` 保留 UI、隔離入口、Redis 和 OpenSearch。
+以唯讀 OpenSearch 查詢驗證 catalog 檢索。所有容器以 **UID 1000、GID 1000**
+執行，包含 `web`、`web-nginx`、`opensearch-search`、`session-redis`、
+`quota-redis`、`public-edge`、`public-entry` 和 `antibot`。前三個產品映像
+預設為 `1000:1000`。Redis 與入口容器使用 chart 指定的執行身分和啟動命令。
+依掛載檢查該身分可讀設定、字典與封存，可寫獨立的資料目錄。
+
+用 `deploy/k3s/shadow-volume.yaml.in` 為下表的每個 claim 產生一對 PV/PVC。
+`SHADOW_PV` 是本次專用的 PV 名稱，`SHADOW_CLAIM` 是表中名稱，
+`SHADOW_CAPACITY` 是經容量檢查的 Kubernetes quantity，`SHADOW_PATH` 是
+既有的獨立本機目錄，`SHADOW_NODE_HOSTNAME` 是該節點實際的
+`kubernetes.io/hostname` label 值。以 `envsubst` 代入後保存為私人檔案。
+每個 PV 都有 `Retain`、明確的節點 affinity 和 `Directory` 類型，
+兩端都指定空白 storage class 並互相預綁。`hostPath` 的容量宣告不提供配額，
+以 `findmnt`、`df`、`df -i` 及適用的檔案系統配額核對實際可用空間。
+拒絕 Ceph、NFS 和現役掛載目錄的重用或重疊（#479）。
+
+| Claim | 目錄屬性 |
+| --- | --- |
+| `data-index-opensearch-search-0` | `1000:1000`，0700，空目錄 |
+| `data-sessions-session-redis-0` | `1000:1000`，0700，空目錄 |
+| `data-quota-quota-redis-0` | `1000:1000`，0700，空目錄 |
+| `data-challenge-public-edge-0` | `1000:1000`，0700，空目錄 |
+| `shadow-catalog-dictionary` | `root:1000`，目錄 0550，檔案 0440 |
+| `shadow-catalog-snapshot` | `root:1000`，目錄 0550，檔案 0440 |
+
+以上 claim 名稱對應預設 CPU profile。所有 PV/PVC 都使用 `hostPath` 支援的
+`ReadWriteOnce`。字典與封存以 Pod 的 `readOnly` 設定和目錄權限限制寫入。
+StatefulSet PVC 的容量必須符合各 claim template。使用通過 catalog 完成及 query 驗證的
+slot。將 slot 的字典與其來源清單核對後複製到獨立目錄。索引輸入使用同一
+slot 的 OpenSearch filesystem snapshot repository 封存，以既有封存收據核對
+版本、bundle、manifest、實體 index 和逐檔雜湊。拒絕缺件、連結、未驗證輸入，
+以及執行中 OpenSearch 的 data 目錄。封存與字典都以唯讀 PVC 掛載。OpenSearch
+仍需寫入獨立的資料 PVC 來還原索引並管理節點狀態。
+參見 [OpenSearch snapshot 與還原](https://docs.opensearch.org/latest/tuning-your-cluster/availability-and-recovery/snapshots/snapshot-restore/)。
+
+依實際渲染結果去重後，每個映像以現役收據的 repository 和 digest 匯出一次。
+以下變數由私人映像清單提供。`K3S_REPOSITORY` 使用 chart 映像在 CRI 的完整
+repository 名稱（含 registry，官方 Docker Hub 映像亦含 `library`）。匯入前
+比對現役容器的 `.Image`、Docker 的 `.Descriptor.digest` 及封存的 OCI
+descriptor，拒絕會被覆寫的既有 ref。對於只有符合的既有 ref，重新驗證後沿用。
+
+```bash
+set -euo pipefail
+umask 077
+test "$(docker image inspect --format '{{.Descriptor.digest}}' "$DOCKER_REPOSITORY@$DIGEST")" = "$DIGEST"
+docker save -o "$IMAGE_ARCHIVE" "$DOCKER_REPOSITORY@$DIGEST"
+tar -xOf "$IMAGE_ARCHIVE" index.json | jq -e --arg digest "$DIGEST" '
+  (.manifests | length) == 1 and .manifests[0].digest == $digest and
+  ((.manifests[0].annotations // {}) |
+    has("io.containerd.image.name") or has("org.opencontainers.image.ref.name") | not)
+' >/dev/null
+blob="blobs/sha256/${DIGEST#sha256:}"
+test "$(tar -xOf "$IMAGE_ARCHIVE" "$blob" | sha256sum | cut -d ' ' -f 1)" = "${DIGEST#sha256:}"
+k3s ctr -n k8s.io images import --local --base-name "$K3S_REPOSITORY" \
+  --digests --platform "$NODE_PLATFORM" "$IMAGE_ARCHIVE"
+k3s ctr -n k8s.io images ls | awk -v ref="$K3S_REPOSITORY@$DIGEST" -v digest="$DIGEST" '
+  $1 == ref && $3 == digest { ok=1 } END { exit !ok }
+'
+k3s ctr -n k8s.io images check --quiet "name==$K3S_REPOSITORY@$DIGEST" |
+  grep -Fx "$K3S_REPOSITORY@$DIGEST"
+k3s crictl inspecti "$K3S_REPOSITORY@$DIGEST" >/dev/null
+```
+
+`docker save` 的外層 index 必須指向原始 digest，且不得帶可變映像名稱。
+匯入後保留 digest、已解包檢查和 CRI 查詢的證據。撤回時確認工作負載已離開，
+以 `k3s ctr -n k8s.io images rm` 移除本次新增的完整 digest refs，清理由本次
+建立的封存，並再次核對原有映像清單。參見 [Docker image save](https://docs.docker.com/reference/cli/docker/image/save/)。
+
 <a id="k3s-preflight"></a>
 
 ### 在複製或停機前執行預檢
@@ -737,8 +810,9 @@ rm -f -- "$CPU_STATE/cordon.done"
    phase2_window "$SHADOW_RESTORE_SECONDS" "$SHADOW_RESTORE_VERIFY_SECONDS" "$SHADOW_RESTORE_ROLLBACK_SECONDS"
    ```
 
-   兩項檢查通過後，才用已驗證的封存副本還原 index 和字典，只寫入剛通過預檢的來源。
-   核對還原結果後才建立專用 namespace、預綁儲存與私有設定，
+   兩項檢查通過後，才依 [CPU 影子環境的儲存與映像](#k3s-cpu-shadow-storage)
+   準備已驗證的 snapshot repository 與字典副本。
+   核對副本後才建立專用 namespace、預綁儲存與私有設定，
    並標記資料節點。依管理者流程匯入映像，匯入前也先用三項預算執行 `phase2_window`。
    所有 claims 必須與預先核對的 PV 綁定，其他新增或不明的綁定一律停止。
 
@@ -754,8 +828,14 @@ rm -f -- "$CPU_STATE/cordon.done"
 
 4. **只啟動索引，通過唯讀驗收後再啟動 UI。** 以同一 Helm release 先啟動
    OpenSearch，確認 Pod 的 data 和 dictionary volume 仍綁定正確的實體來源。
-   使用授權的本機 port-forward 和私有 CA 連線，核對實體 index 名稱、文件
-   清單和封存相符。若 write block 尚未設定，先驗證隔離身分，再用
+   使用授權的本機 port-forward、私有 CA 與影子管理身分連線。只在確認影子
+   目的端後註冊 `type: fs` 的 `shadow-sealed` repository，將 `location` 指向
+   `/run/catalog-snapshot` 並設定 `readonly: true`。以 `GET /_snapshot/shadow-sealed/<snapshot>`
+   核對 `SUCCESS`、實體 index、來源收據和零失敗 shards。對該 snapshot 執行
+   `POST /_snapshot/shadow-sealed/<snapshot>/_restore?wait_for_completion=true`，
+   body 指定唯一的 `indices`，以及 `include_global_state: false`、
+   `include_aliases: false`、`partial: false`。核對零失敗 shards、實體 index、
+   文件數及向量內容與封存相符。若 write block 尚未設定，先驗證隔離身分，再用
    `mutate 60 360 660 curl` 對該副本執行 `PUT /<index>/_block/write`。重讀
    `GET /<index>/_settings?flat_settings=true`，要求 `index.blocks.write=true`。
    核對查詢使用者、角色與 mapping。角色只能對這個實體 index 執行

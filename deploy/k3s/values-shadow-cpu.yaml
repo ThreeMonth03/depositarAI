@@ -1,4 +1,12 @@
 # Isolated catalog retrieval and UI routing rehearsal.
 cpuOnly: true
+identity:
+  uid: 1000
+  gid: 1000
+inputs:
+  catalogDictionary: shadow-catalog-dictionary
+  catalogSnapshot: shadow-catalog-snapshot
+storage:
+  className: ""
 route:
   enabled: false

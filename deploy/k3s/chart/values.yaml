@@ -22,6 +22,7 @@ inputs:
   catalogBundle: ""
   catalogSettings: ""
   catalogDictionary: ""
+  catalogSnapshot: ""
   catalogTLS: ""
   queryBinding: ""
   queryCredentials: ""
