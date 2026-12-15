@@ -1,9 +1,11 @@
 """Exercise the Read stage with synthetic conversation turns."""
 
 from dataclasses import FrozenInstanceError
+from functools import cached_property
 from itertools import product
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 from pydantic import ValidationError
 
@@ -17,7 +19,15 @@ from search.api.conversation.contract import (
 
 from search.api.conversation.engine import ConversationEngine
 from search.api.shared.config import Settings
-from search.tests.fixtures import ConversationFixture
+from search.tests.fixtures import PLAN, ConversationFixture
+
+
+_EXCLUDED_REVERSED_RANGES = (
+    "Exclude 2025 to 2024 H1",
+    "Exclude 2025 to 2024 Q1",
+    "排除2025年到2024年上半年",
+    "排除2025年到2024年第1季",
+)
 
 
 class ReadTests(unittest.TestCase):
@@ -126,6 +136,19 @@ class ReadTests(unittest.TestCase):
             "請寫一首詩，只要 .tiff 檔案",
             "April 2019 to May 2023",
             "2019 年至 2023 年",
+            "May 2023 to April 2019",
+            "2025 年至 2024 年",
+            "August to May",
+            "8 月到 5 月",
+            "2024 年到 2025 年上半年",
+            "2025 年到 2024 年第 1 季",
+            "2024 Q1 to 2025 Q4",
+            "2025 H2 to 2024 H1",
+            "2024 年下半年",
+            "2024 年第 4 季",
+            "first half of 2024",
+            "first quarter of 2024",
+            *_EXCLUDED_REVERSED_RANGES,
             "after 9999",
             "民國 0 年",
             "2019-02-30",
@@ -152,18 +175,58 @@ class ReadTests(unittest.TestCase):
                     extract.read(request).text,
                     extract.read_text(request),
                 ):
-                    self.assertIs(text.clauses, text.clauses)
-                    self.assertIs(text.dates, text.dates)
-                    self.assertIs(text.files, text.files)
-                    self.assertIs(text.mixed_file_edit, text.mixed_file_edit)
-                    for item in text.filters:
-                        self.assertIs(item.date, item.date)
-                        self.assertIs(item.period, item.period)
+                    self.assert_cached_fields(text)
                     self.assertEqual(not text.query, text.empty_query)
-                    self.assertIsInstance(text.filter_only, bool)
-                    self.assertIsInstance(text.distance, bool)
-                    self.assertIs(text.area_update, text.area_update)
-                    self.assertIs(text.updated_object, text.updated_object)
+
+    def assert_cached_fields(self, text):
+        filters = text.filters
+        groups = (text, text.dates, text.files)
+        if not isinstance(filters, extract.Unreadable):
+            groups += filters
+        for group in groups:
+            for name, descriptor in vars(type(group)).items():
+                if isinstance(descriptor, cached_property):
+                    self.assertIs(getattr(group, name), getattr(group, name))
+
+    def test_partial_year_guard_skips_rejected_or_non_time_wording(self):
+        with patch.object(extract, "_civil_bounds") as bounds:
+            for query in (
+                *_EXCLUDED_REVERSED_RANGES,
+                "整理 2024 年上半年",
+                "整理 2024 年第 1 季",
+            ):
+                with self.subTest(query=query):
+                    self.assertIsNone(self.read_text(query).dates.part_year)
+        bounds.assert_not_called()
+        self.assertEqual(
+            ("2024-01-01", "2024-06-30"),
+            self.read_text("2024年上半年").dates.part_year,
+        )
+
+    def test_parser_failures_are_cached_as_unreadable_evidence(self):
+        cases = (
+            ("closed_range_edit", "orchard surveys", None, "closed_switch"),
+            (
+                "format_replacement",
+                "only PDF",
+                "files",
+                "standalone_replacement",
+            ),
+            ("literal_search_time", "2024年", "filters", "period"),
+        )
+        for parser, query, group, field in cases:
+            with self.subTest(field=field):
+                text = self.read_text(query)
+                evidence = getattr(text, group) if group else text
+                if group == "filters":
+                    evidence = evidence[0]
+                error = ValueError("synthetic parse error")
+                with patch.object(extract, parser, side_effect=error) as read:
+                    result = getattr(evidence, field)
+                    self.assertIsInstance(result, extract.Unreadable)
+                    self.assertIs(error, result.error)
+                    self.assertIs(result, getattr(evidence, field))
+                read.assert_called_once()
 
     def test_read_records_empty_and_unreadable_fields(self):
         empty = TurnRequest(query="fixture").model_copy(update={"query": ""})
@@ -265,3 +328,81 @@ class ReadOrderingTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(
                         ["scope"], [op for op, _, _ in self.backend.calls]
                     )
+
+    async def test_excluded_reversed_ranges_keep_search_and_notice(self):
+        self.backend.plan = {**PLAN, "action": "refine", "topic": None}
+        for query in _EXCLUDED_REVERSED_RANGES:
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                request = TurnRequest(
+                    query=query,
+                    state={
+                        "topic": "orchard surveys",
+                        "time": {"start": "2021", "end": "2021"},
+                    },
+                )
+                result = await self.engine.turn(request, "excluded-range")
+                self.assertEqual("ok", result.status)
+                self.assertEqual(request.state.time, result.state.time)
+                self.assertIn(
+                    "未套用的條件：排除 2024～2025 年。", result.notices
+                )
+                operations = [op for op, _, _ in self.backend.calls]
+                self.assertEqual(
+                    ["scope", "conversation_plan"], operations[:2]
+                )
+                self.assertIn("retrieve", operations)
+
+    async def test_excluded_reversed_ranges_keep_shown_record_scope(self):
+        for query, decision in product(
+            _EXCLUDED_REVERSED_RANGES, ("unsafe", "out_of_scope")
+        ):
+            with self.subTest(query=query, decision=decision):
+                self.backend.calls.clear()
+                self.backend.scope = {"decision": decision}
+                request = TurnRequest(
+                    query=query,
+                    state={
+                        "topic": "orchard surveys",
+                        "time": {"start": "2021", "end": "2021"},
+                    },
+                    previous_dataset_ids=[
+                        "00000000-0000-0000-0000-000000000001"
+                    ],
+                )
+                result = await self.engine.turn(
+                    request, "shown-excluded-range"
+                )
+                reason = "unsafe" if decision == "unsafe" else "off_topic"
+                self.assertEqual(
+                    ("rejected", reason), (result.status, result.reason)
+                )
+                self.assertEqual(
+                    ["scope"], [op for op, _, _ in self.backend.calls]
+                )
+
+    async def test_unreadable_followup_switch_is_consumed_after_scope(self):
+        request = TurnRequest(query="orchard surveys")
+        with patch.object(
+            extract, "_read_closed_switch", side_effect=ValueError("synthetic")
+        ) as read:
+            self.backend.scope = {"decision": "unsafe"}
+            result = await self.engine.turn(request, "unsafe")
+            self.assertEqual(
+                ("rejected", "unsafe"), (result.status, result.reason)
+            )
+            self.assertEqual(
+                ["scope"], [op for op, _, _ in self.backend.calls]
+            )
+            read.assert_not_called()
+
+            self.backend.scope = {"decision": "search"}
+            self.backend.calls.clear()
+            result = await self.engine.turn(request, "unreadable")
+            self.assertEqual(
+                ("unavailable", "none"), (result.status, result.reason)
+            )
+            self.assertEqual(
+                ["scope"], [op for op, _, _ in self.backend.calls]
+            )
+            read.assert_called_once()
