@@ -42,6 +42,7 @@ class SearchImageHardeningTests(unittest.TestCase):
                 "!web/src/privacy/",
                 "!web/src/privacy/page.tsx",
                 "!web/src/privacy/policy.ts",
+                "!web/src/privacy/observability.json",
                 "!web/src/assets/",
                 "!web/src/assets/search-symbol.svg",
                 "!web/src/assets/search-logo.svg",
