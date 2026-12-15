@@ -353,7 +353,6 @@ class RuntimeDependencyTests(unittest.TestCase):
         self.assertEqual([], copy_sources(test_stage))
         self.assertEqual("", production.strip())
         self.assertIn("COPY search/ /app/search/\n", sources)
-        self.assertIn("RUN rm -f /app/" + lock + "\n", sources)
         self.assertIn(
             "COPY --from=sources /app/search/ /app/search/\n", runtime
         )

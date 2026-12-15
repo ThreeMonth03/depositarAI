@@ -11,6 +11,41 @@ if [[ -n "${CI_API_BUILDER:-}" ]]; then
 fi
 python3 -B scripts/ci/registry.py build "${build_cache[@]}" -f deploy/docker/api/Dockerfile -t depositar-search-conversation:ci .
 bash scripts/ci/runtime-imports.sh depositar-search-conversation:ci conversation
+docker run --rm --runtime runc --network none --read-only --cap-drop ALL \
+  --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+  --cpus 2 --memory 2g --pids-limit 96 --entrypoint /usr/local/bin/python \
+  depositar-search-conversation:ci -I -B -c '
+import json
+from pathlib import Path
+
+print(json.dumps(sorted(
+    str(path)
+    for root in (Path("/app"), Path("/tmp"))
+    for path in root.rglob("*")
+    if path.is_symlink() or not path.is_dir()
+)))
+' | python3 -B -c '
+import json
+import sys
+
+from search.operations.deployment.source_bundle import RECIPES
+
+locks = {
+    "search/api/requirements.lock": "/tmp/api.lock",
+    "search/api/requirements-haystack.lock": "/tmp/haystack.lock",
+}
+expected = {
+    locks.get(path, "/app/" + path)
+    for path in RECIPES["conversation-api"]["inputs"]
+}
+actual = set(json.load(sys.stdin))
+if actual != expected:
+    raise SystemExit(
+        f"production payload differs: missing={sorted(expected - actual)}, "
+        f"extra={sorted(actual - expected)}"
+    )
+print(f"production payload matched: {len(actual)} paths")
+'
 docker run --rm --network none --read-only --cap-drop ALL \
   --security-opt no-new-privileges \
   --mount "type=bind,src=$project_dir/search/tests/test_runtime_tls_defaults.py,dst=/app/search/tests/test_runtime_tls_defaults.py,readonly" \

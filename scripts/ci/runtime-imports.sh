@@ -93,6 +93,7 @@ if role == "reranker":
 if role == "conversation":
     for relative in ("catalog/admin.py", "catalog/journal.py",
                      "catalog/session.py", "catalog/transport.py",
+                     "api/requirements.lock", "api/requirements-haystack.lock",
                      "api/requirements-test.lock", "tests", "trace", "web"):
         path = search_root / relative
         assert not (path.exists() or path.is_symlink()), "non-API files in query image"

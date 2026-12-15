@@ -4,7 +4,9 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HAYSTACK_TELEMETRY_ENABLED=false HAYSTACK_CONTENT_TRACING_ENABLED=false
 FROM base AS sources
 COPY search/ /app/search/
-RUN rm -f /app/search/api/requirements-test.lock
+RUN rm -f /app/search/api/requirements.lock \
+    /app/search/api/requirements-haystack.lock \
+    /app/search/api/requirements-test.lock
 
 FROM base AS runtime
 COPY search/api/requirements.lock /tmp/api.lock
