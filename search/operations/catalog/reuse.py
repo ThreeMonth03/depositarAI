@@ -736,7 +736,7 @@ def routed_lookup(client, candidate, active):
         Path(active["bundle_path"]),
         expected_manifest_sha256=active["manifest"],
     )
-    index = catalog_index(bundle.bundle_id)
+    index = catalog_index(bundle.bundle_id, active.get("generation"))
     settings = projection._ok(client, "GET", "/" + index)[index]["settings"]
     _require(schema._settings(settings["index"]).get("blocks.write") == "true")
     targets = {row["dataset_id"]: row for row in candidate.documents}

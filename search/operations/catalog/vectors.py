@@ -82,7 +82,9 @@ def _inputs(context, runtime):
         "profile": reuse._profile(context),
         "runtime_sha256": execution.digest_record(runtime),
         "document_count": context["plan"]["document_count"],
-        "index": catalog_index(context["bundle"].bundle_id),
+        "index": catalog_index(
+            context["bundle"].bundle_id, context.get("generation")
+        ),
     }
 
 
@@ -382,10 +384,12 @@ def _write(
     bundle = context["bundle"]
     intents = context["root"] / "write-intents"
     limit = passes * DOCUMENTS_PER_BATCH
+    generation = context.get("generation")
     if "service" in context:
-        if _blocked(client(), catalog_index(bundle.bundle_id)):
+        if _blocked(client(), catalog_index(bundle.bundle_id, generation)):
             result = writer.verify_blocked(
-                client(), bundle, recipe=digest, intent_root=intents
+                client(), bundle, recipe=digest, intent_root=intents,
+                generation=generation,
             )
             return result, True
         if existing:
@@ -400,6 +404,7 @@ def _write(
         embed=writer.slot_embedding(context, runtime, deadline),
         limit=limit,
         deadline=deadline,
+        generation=generation,
     )
     return result, False
 

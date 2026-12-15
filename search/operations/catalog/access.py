@@ -15,10 +15,14 @@ import secrets
 
 from search.serialization import strict_json
 from search.catalog.bundle import CatalogBundle
-from search.catalog.index_name import CATALOG_INDEX_PREFIX
+from search.catalog.index_name import (
+    CATALOG_INDEX_PREFIX,
+    QUERY_USER,
+    scoped_query_user,
+)
 from search.catalog.policy import MAX_DOCUMENTS
 from search.operations.catalog import projection
-from search.operations.catalog.transport import OFF_INDEX, QUERY_USER
+from search.operations.catalog.transport import OFF_INDEX
 from search.operations.shared import private_io
 from search.planning import index_filters as filters
 
@@ -329,7 +333,7 @@ def _verify(client, bundle, index, root, fd, password, user, *, created):
 def verify_access(client, bundle, index, private_root, *, scoped=False):
     """Verify a completed binding and permissions without rotating or
     provisioning."""
-    user = f"{USER}_{bundle.bundle_id}" if scoped else USER
+    user = scoped_query_user(index) if scoped else USER
     expected = _binding(bundle, index, user)
     root = Path(private_root)
     fd = private_io.open_directory(root)
@@ -350,7 +354,7 @@ def provision_access(client, bundle, index, private_root, *, scoped=False):
     recovery.
     Binding publication happens only after remote readback and denial probes.
     """
-    user = f"{USER}_{bundle.bundle_id}" if scoped else USER
+    user = scoped_query_user(index) if scoped else USER
     expected = _binding(bundle, index, user)
     root = Path(private_root)
     fd = private_io.open_directory(root)

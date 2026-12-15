@@ -23,7 +23,12 @@ import ssl
 import threading
 import time
 
-from search.catalog.index_name import DIRECT_INDEX, PHYSICAL_INDEX
+from search.catalog.index_name import (
+    DIRECT_INDEX,
+    DIRECT_INDEX_ID,
+    PHYSICAL_INDEX,
+    QUERY_USER,
+)
 from search.serialization import strict_json
 from search.operations.shared import bounded_json, phase_timer, private_io
 from search.operations.shared.bounded_http import AbortableConnection
@@ -40,8 +45,7 @@ TOTAL_SECONDS = 600
 INDEX = PHYSICAL_INDEX
 OFF_INDEX = "/depositar-authorization-probe/_search"
 SECURITY = "/_plugins/_security/api/"
-QUERY_USER = "depositar_filtered"
-QUERY_USERS = QUERY_USER + r"(?:_[0-9a-f]{64})?"
+QUERY_USERS = rf"{QUERY_USER}(?:_{DIRECT_INDEX_ID})?"
 
 
 class TransportError(ValueError):

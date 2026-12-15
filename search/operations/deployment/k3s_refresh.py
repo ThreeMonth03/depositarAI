@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from search.catalog import embedding
 from search.catalog.bundle import CatalogBundle
-from search.catalog.index_name import catalog_index
+from search.catalog.index_name import catalog_index, scoped_query_user
 from search.operations import refresh
 from search.operations.catalog import (
     access,
@@ -75,6 +75,10 @@ def name(slot):
     return API if slot == "seed" else f"{API}-{slot}"
 
 
+def release_index(release):
+    return catalog_index(release["bundle_id"], release.get("generation"))
+
+
 class Cluster:
     def __init__(self, config, deadline):
         self.prefix = [
@@ -87,8 +91,8 @@ class Cluster:
         self.key = read_secret(Path(config["api_key"]))
         self.deadline = deadline
 
-    def call(self, *args, body=None):
-        seconds = remaining(self.deadline, 35)
+    def call(self, *args, body=None, timeout=35):
+        seconds = remaining(self.deadline, timeout)
         run = subprocess.run(
             self.prefix + list(args),
             input=None if body is None else json.dumps(body),
@@ -99,8 +103,13 @@ class Cluster:
         )
         return strict_json(run.stdout) if args[-2:] == ("-o", "json") else None
 
-    def get(self, kind, *args):
-        return self.call("get", kind, *args, "-o", "json")
+    def get(self, kind, *args, timeout=35):
+        return self.call("get", kind, *args, "-o", "json", timeout=timeout)
+
+    def service(self, uid, *, timeout=35):
+        service = self.get("service", API, timeout=timeout)
+        check(service["metadata"]["uid"] == uid)
+        return service
 
     def endpoints(self, service):
         slices = self.get(
@@ -119,7 +128,7 @@ class Cluster:
         [(_uid, peer)] = self.endpoints(service)
         return peer
 
-    def probe(self, peer, release, *, ready=False):
+    def probe(self, peer, release):
         origin = f"http://{IPv4Address(peer)}:8000"
         headers = (("Authorization", "Bearer " + self.key),)
         transport = UrllibTransport()
@@ -135,8 +144,7 @@ class Cluster:
         version = get("/v1/version")
         check(version["revision"] == release["revision"])
         check(version["catalog_manifest_sha256"] == release["manifest"])
-        if ready:
-            verify_ready(get("/readyz"), release["documents"])
+        verify_ready(get("/readyz"), release["documents"])
 
     def target(self, release):
         [pod] = self.get("pods", "-l", f"{SLOT}={release['slot']}")["items"]
@@ -149,20 +157,24 @@ class Cluster:
         )
         return pod["metadata"]["uid"], pod["status"]["podIP"]
 
-    def verify_route(self, release):
+    def verify_route(self, release, uid):
         target = self.target(release)
-        service = self.get("service", API)
-        check(service["spec"]["selector"][SLOT] == release["slot"])
         while True:
+            service = self.service(uid)
+            check(service["spec"]["selector"][SLOT] == release["slot"])
             if self.endpoints(API) == [target]:
                 try:
                     self.probe(service["spec"]["clusterIP"], release)
-                    return
                 except (OSError, ValueError):
                     pass
+                else:
+                    service = self.service(uid)
+                    check(service["spec"]["selector"][SLOT] == release["slot"])
+                    remaining(self.deadline, 1)
+                    return
             time.sleep(remaining(self.deadline, 0.5))
 
-    def switch(self, service, old, new):
+    def switch(self, service, old, new, *, timeout=35):
         check(service["spec"]["selector"][SLOT] == old)
         meta = service["metadata"]
         patch = [
@@ -193,6 +205,7 @@ class Cluster:
             json.dumps(patch),
             "-o",
             "json",
+            timeout=timeout,
         )
 
     def create(self, kind, object_name, **fields):
@@ -237,7 +250,9 @@ def stage(cluster, cfg, active, candidate, bundle, work):
         vector_chunk_count=candidate["chunks"],
         known_id=candidate["known_id"],
     )
-    context = backend.service_context(service)
+    context = backend.service_context(
+        service, generation=candidate["generation"]
+    )
     result = vectors.build(
         None,
         context,
@@ -260,7 +275,7 @@ def stage(cluster, cfg, active, candidate, bundle, work):
     status, _ = projection.request(
         client,
         "POST",
-        f"/{catalog_index(active['bundle_id'])}/_search",
+        f"/{release_index(active)}/_search",
         {"size": 0},
         username=proof["binding"]["username"],
         password=password,
@@ -322,30 +337,40 @@ def deploy(cluster, claim, active, candidate, binding, password):
     )
     cluster.create("Deployment", new, spec=spec)
     cluster.call("rollout", "status", "deployment/" + new, "--timeout=30s")
-    cluster.probe(cluster.target(candidate)[1], candidate, ready=True)
+    cluster.probe(cluster.target(candidate)[1], candidate)
 
 
-def recover(cluster, state, save):
+def recover(cluster, state, save, seed_index):
     pending, active = state["pending"], state["active"]
-    service = cluster.get("service", API)
-    check(service["metadata"]["uid"] == state["service_uid"])
-    slot = service["spec"]["selector"][SLOT]
-    check(slot in {pending["slot"], active["slot"]})
-    # Fence a timed-out forward patch even if its write is still queued.
-    cluster.switch(service, slot, active["slot"])
-    cluster.verify_route(active)
-    state["previous"] = state.pop("pending")
+    uid = state["service_uid"]
+    for attempt in range(3):
+        try:
+            service = cluster.service(uid, timeout=5)
+            slot = service["spec"]["selector"][SLOT]
+            check(slot in {pending["slot"], active["slot"]})
+            # Even a no-op selector change fences a queued forward patch.
+            cluster.switch(service, slot, active["slot"], timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            if attempt == 2:
+                raise
+        else:
+            break
+    cluster.verify_route(active, uid)
+    if release_index(pending) not in {seed_index, release_index(active)}:
+        state["previous"] = pending
+    del state["pending"]
     save()
 
 
-def retire(cluster, cfg, previous, active, root):
+def retire(cluster, cfg, state, root):
+    previous, active = state.get("previous"), state["active"]
     if not previous or previous["slot"] == "seed":
         return
-    check(
-        previous["slot"] != active["slot"]
-        and previous["bundle_id"] != active["bundle_id"]
-    )
-    cluster.verify_route(active)
+    index = release_index(previous)
+    if index == release_index(cfg["seed"]):
+        return
+    check(previous["slot"] != active["slot"] and index != release_index(active))
+    cluster.verify_route(active, state["service_uid"])
     old = name(previous["slot"])
     cluster.call(
         "delete",
@@ -360,12 +385,11 @@ def retire(cluster, cfg, previous, active, root):
     check(not cluster.get("pods", "-l", f"{SLOT}={previous['slot']}")["items"])
     for kind in ("configmap", "secret"):
         cluster.call("delete", kind, old, "--ignore-not-found", "-o", "name")
-    index = catalog_index(previous["bundle_id"])
     client = admin(
         cluster, cfg, cluster.peer("opensearch-search"), retired_index=index
     )
     for kind in ("rolesmapping", "internalusers", "roles"):
-        user = f"{access.USER}_{previous['bundle_id']}"
+        user = scoped_query_user(index)
         status, _ = client.request(
             "DELETE", access.SECURITY_PATH + kind + "/" + user
         )
@@ -380,7 +404,7 @@ def retire(cluster, cfg, previous, active, root):
 def refresh_once(cluster, cfg, state, save, root, revision, deadline):
     active = state["active"]
     check(active["revision"] == revision)
-    cluster.verify_route(active)
+    cluster.verify_route(active, state["service_uid"])
     cache = root / "cache"
     report = sync.sync(
         cache,
@@ -401,12 +425,14 @@ def refresh_once(cluster, cfg, state, save, root, revision, deadline):
     bundle = CatalogBundle.load(
         bundle_path, expected_manifest_sha256=report["manifest_sha256"]
     )
+    generation = uuid4().hex[:16]
     candidate = dict(
         bundle_id=bundle.bundle_id,
+        generation=generation,
         manifest=bundle.manifest_sha256,
         bundle_path=str(bundle_path),
         revision=revision,
-        slot=bundle.bundle_id[:16],
+        slot=generation,
         documents=len(bundle.documents),
         chunks=sum(
             len(chunks.split(row["content"])) for row in bundle.documents
@@ -415,7 +441,9 @@ def refresh_once(cluster, cfg, state, save, root, revision, deadline):
     )
     check(bundle_path == cache / "bundles" / ("sha256-" + bundle.bundle_id))
     check(candidate["slot"] != active["slot"])
-    retire(cluster, cfg, state.get("previous"), active, root)
+    seed_index = release_index(cfg["seed"])
+    check(release_index(candidate) not in {seed_index, release_index(active)})
+    retire(cluster, cfg, state, root)
     state.update(previous=None, pending=candidate)
     save()
     work = root / candidate["slot"]
@@ -427,14 +455,12 @@ def refresh_once(cluster, cfg, state, save, root, revision, deadline):
         deploy(
             cluster, cfg["cache_claim"], active, candidate, binding, password
         )
-        service = cluster.get("service", API)
-        check(service["metadata"]["uid"] == state["service_uid"])
+        service = cluster.service(state["service_uid"])
         save()
         remaining(deadline - VERIFY_RESERVE, VERIFY_RESERVE)
         cluster.deadline = deadline - ROLLBACK_RESERVE
         cluster.switch(service, active["slot"], candidate["slot"])
-        cluster.verify_route(candidate)
-        remaining(cluster.deadline, ROLLBACK_RESERVE)
+        cluster.verify_route(candidate, state["service_uid"])
         state.update(active=state.pop("pending"), previous=active)
         try:
             save()
@@ -443,7 +469,7 @@ def refresh_once(cluster, cfg, state, save, root, revision, deadline):
             raise
     except BaseException:
         cluster.deadline = deadline
-        recover(cluster, state, save)
+        recover(cluster, state, save, seed_index)
         raise
     return {
         "status": "refreshed",
@@ -482,7 +508,7 @@ def run(cfg, *, rollback=False):
                 "service_uid": cluster.get("service", API)["metadata"]["uid"],
             }
         if rollback:
-            recover(cluster, state, save)
+            recover(cluster, state, save, release_index(cfg["seed"]))
             return {"status": "rolled_back"}
         check("pending" not in state)
         today = now.date().isoformat()

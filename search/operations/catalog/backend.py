@@ -1156,10 +1156,11 @@ def _prepare_or_load(
         os.close(state_fd)
 
 
-def service_context(service):
+def service_context(service, *, generation=None):
     """Load the sealed bundle for a caller-verified Kubernetes runtime."""
     return dict(
         service=service,
+        generation=generation,
         plan=service,
         bundle=CatalogBundle.load(
             storage.real_path(Path(service["bundle"])),
