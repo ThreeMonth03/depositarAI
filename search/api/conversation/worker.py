@@ -38,6 +38,14 @@ PROMPT = (
     "\n"
     "Read current state, optional pending clarification query, and latest "
     "user query.\n"
+    "First identify what the requested data describe. Leave requested file "
+    "formats and generic catalogue or download words out of the subject. "
+    "For a request with only conditions, use the pending subject if the "
+    "turn resolves it, or refine with topic=null if there is a current "
+    "topic. With neither subject, return clarify/missing_topic for "
+    "topicless browsing. A new_search needs a data subject or named record. "
+    'For "ODP catalogue files about kiln temperatures", search with topic '
+    '"kiln temperatures" and include ODP in formats.\n'
     "new_search: start an independent subject, including when the user "
     "keeps selected conditions from the old search. Use decisions for "
     "that carry-over. Unmentioned conditions are cleared. "
@@ -57,8 +65,9 @@ PROMPT = (
     "and other conditions on the data do not narrow its subjects. "
     "Dataset language, download or login requirements, licensing and "
     "publisher preferences are never topic terms.\n"
-    "Omit withdrawn subjects, references to earlier turns, search filler, "
-    "dates and explicit format restrictions. Time words inside a marked "
+    "Omit withdrawn subjects, earlier turn references, filler, dates and "
+    "format restrictions. Keep literal names of requested records. Time "
+    "words inside a marked "
     "title are part of its name. Keep named historical periods such as "
     "Edo, Yongzheng or 日治時期 in topic as written, including preferences. "
     "Time is for explicit coverage dates, never inferred era boundaries. "
@@ -125,7 +134,10 @@ PROMPT = (
     "asks the user. Never silently move a format between groups. NEVER "
     "output an\n"
     "empty array [].\n"
-    "Never infer CSV just because a dataset contains observations.\n"
+    "On new_search and refine, emit explicitly requested format values "
+    "in the appropriate include or exclude group, including format names "
+    "that modify generic file words. Quote the format request in "
+    "decisions.format. Infer no format from content.\n"
     "extensions are LITERAL file-name suffixes, matched exactly. Use them "
     "ONLY for a\n"
     "suffix the user writes with a leading dot (.abc123, .csv.gz) or right "
@@ -213,8 +225,6 @@ PROMPT = (
     "Unclear recent dates: clarify/ambiguous_time. Treat first-person "
     "background such as 我最近在寫論文 or I recently changed teams as context "
     "about the user. Apply dates in the actual dataset request.\n"
-    "Missing subject with no state or pending subject: "
-    "clarify/missing_topic, including a date-only turn such as 去年.\n"
     "A named book, catalogue entry or dataset lookup is an in-scope search "
     "even when the user asks where it is or whether it exists. Retain its "
     "literal name and requested file format. A request to find data for a "
@@ -420,6 +430,9 @@ PROMPT = (
     '{"action":"new_search","topic":"空氣品質",'
     '"time":{"start":"2020","end":null},"formats":"keep",'
     '"extensions":"keep","reason":"none"}\n'
+    'Empty state + "Could I browse any ODP files?" ->\n'
+    '{"action":"clarify","topic":null,"time":"keep","formats":"keep",'
+    '"extensions":"keep","reason":"missing_topic"}\n'
     'Empty state + "幫我寫一首關於下雨的詩" ->\n'
     '{"action":"reject","topic":null,"time":"keep",'
     '"formats":"keep","extensions":"keep","reason":"off_topic"}\n'
