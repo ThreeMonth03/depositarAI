@@ -677,7 +677,11 @@ def _browse_plan(request):
                 [text for text, _, _ in intervals]
             )
         )
-    topic = None if previous.topic else " ".join(place_words) or None
+    topic = (
+        _join_fallback_topic(place_words, separator=" ") or None
+        if not previous.topic
+        else None
+    )
     plan = TurnPlan(
         action="refine" if previous.has_search else "new_search",
         topic=topic,
@@ -688,7 +692,7 @@ def _browse_plan(request):
         reason="none",
     )
     if file_clauses:
-        plan, omitted = _browse_formats(", ".join(file_clauses), base, plan)
+        plan, omitted = _browse_formats(",".join(file_clauses), base, plan)
         notices.extend(omitted)
     plan, omitted = _browse_extensions(plan, *extensions)
     notices.extend(omitted)
@@ -1874,7 +1878,7 @@ def _file_fallback_topic(query):
     """Keep the current search subject when a file question blocks planning."""
     if file_request_residual(query) is None:
         return ""
-    return ", ".join(
+    return _join_fallback_topic(
         file_request_residual(clause) or clause
         for clause in _query_clauses(query)
         if not (
@@ -3010,6 +3014,36 @@ def _query_clauses(query):
     )
 
 
+def _join_fallback_topic(clauses, *, separator=", "):
+    """Keep the leading whole clauses within the plan's topic limit."""
+    parts = []
+    length = 0
+    for clause in clauses:
+        clause = " ".join(unicodedata.normalize("NFKC", clause).split())
+        if not clause:
+            continue
+        length += len(clause) + (len(separator) if parts else 0)
+        if length > MAX_QUERY_CHARS:
+            if parts:
+                break
+            # A lone long clause should still leave a searchable subject.
+            prefix = clause[:MAX_QUERY_CHARS]
+            if clause[MAX_QUERY_CHARS] != " " and not prefix.endswith(" "):
+                prefix = prefix.rpartition(" ")[0] or prefix
+            return prefix.rstrip()
+        parts.append(clause)
+    return separator.join(parts)
+
+
+def _bounded_fallback_topic(topic):
+    if not topic:
+        return None
+    topic = " ".join(unicodedata.normalize("NFKC", topic).split())
+    if len(topic) > MAX_QUERY_CHARS:
+        topic = _join_fallback_topic(_query_clauses(topic))
+    return topic or None
+
+
 def _topic_before_condition(query):
     """Keep separately stated filters out of the literal fallback topic."""
     subjects = [
@@ -3017,7 +3051,9 @@ def _topic_before_condition(query):
         for text in _query_clauses(query)
         if cues.searchable_clue(text) and not _CONDITION_CLAUSE.match(text)
     ]
-    return _file_fallback_topic(query) or ", ".join(subjects) or query
+    return (
+        _file_fallback_topic(query) or _join_fallback_topic(subjects) or query
+    )
 
 
 def _answered_direction(reply, request, calendar, options):
@@ -3035,6 +3071,7 @@ def _answered_direction(reply, request, calendar, options):
 
 
 def _literal_clue_plan(request, calendar, topic):
+    topic = _bounded_fallback_topic(topic)
     interval = closed_replacement_period(request.query, calendar)
     stated = stated_format_edit(request.query, include_standard=True)
     formats = (
@@ -3584,7 +3621,7 @@ def _search_instead(request, calendar, reason, response, *, notice=None):
         operands = []
     if not subjects and not state.has_search:
         subjects, operands = _legacy_pending_clauses(request, operands)
-    topic = ", ".join(subjects)
+    topic = _join_fallback_topic(subjects)
     if state.has_search:
         if not (state.browse or _switches_topic(request)):
             topic = ""
@@ -3662,7 +3699,7 @@ def _fallback_plan(request, calendar, topic, operands):
     if not format_parse_within_budget(request.query):
         return base.model_copy(update={"formats": "keep"})
     if operands:
-        query = ", ".join(operands)
+        query = ",".join(operands)
         plan = _browse_plan(request.model_copy(update={"query": query})).plan
         if plan.time:
             base = with_confirmed_time(base, (plan.time.start, plan.time.end))
