@@ -4,13 +4,11 @@ import re
 
 from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.contract import checked_query
-from search.planning.predicates import date_bounds
 
-from . import cues, places
+from . import cues
 from .calendar import (
     compares_quantities,
     exclusion_lower_bound,
-    quantity_only_evidence,
     stated_date_literals,
     stated_record_counts,
     stated_years,
@@ -18,11 +16,9 @@ from .calendar import (
     without_titles,
 )
 from .contract import (
-    MESSAGES,
     _split_clauses,
     omitted_file_formats,
     stated_format_conditions,
-    stated_formats,
 )
 
 
@@ -103,158 +99,7 @@ def satisfied_lower_bound(state, calendar, query):
     return None
 
 
-def for_turn(
-    cue_notices,
-    state,
-    calendar,
-    request,
-    area_omission,
-    *,
-    plan,
-    committed_notices,
-    distance_omitted,
-):
-    """Report the omissions from the decisions that ran."""
-    decisions = plan.decisions if plan else None
-    range_notices = _range_notices(calendar, state.time)
-    if decisions:
-        notices = _decision_notices(
-            plan,
-            state,
-            request,
-            area_omission,
-            lunar_fallback=bool(calendar and calendar.lunar_fallback_query),
-        )
-        if decisions.time and decisions.format and decisions.place:
-            date_notices = cue_notices if calendar and calendar.reason else ()
-            return list(
-                dict.fromkeys(
-                    (
-                        *date_notices,
-                        *committed_notices,
-                        *notices,
-                        *range_notices,
-                    )
-                )
-            )
-        cue_notices = (*cue_notices, *notices)
-    notices = [*cue_notices, *committed_notices]
-    query = places.without_distance(request.query)
-    if not (decisions and decisions.place):
-        _legacy_place_notices(notices, state, area_omission, distance_omitted)
-    if not (decisions and decisions.time):
-        notices.extend(_legacy_time_notices(state, calendar))
-    if calendar is None:
-        return notices
-    notices.extend(range_notices)
-    query = calendar.condition_text or query
-    notices = list(dict.fromkeys(notices))
-    if not (decisions and decisions.format):
-        notices = _named_format_notices(notices, query)
-    if len(notices) > 4:
-        notices[3:] = ["".join(notices[3:])]
-    return _add_stated_notices(
-        notices, state, calendar, query, decisions=decisions
-    )
-
-
-def _legacy_place_notices(notices, state, omission, distance_omitted):
-    if omission:
-        notices.append(omitted_notice([omission]))
-    elif not state.place and distance_omitted():
-        notices.append(omitted_notice([DISTANCE_CONDITION]))
-    if state.place and not state.browse:
-        label = places.area_label(state.place)
-        notices.insert(0, f"已套用地區：{label}。")
-
-
-def _legacy_time_notices(state, calendar):
-    if state.unapplied_time or (calendar and calendar.lunar_fallback_query):
-        return [MESSAGES["lunar_time_unapplied"]]
-    return calendar.notices if calendar and not calendar.assumed_range else ()
-
-
-def _range_notices(calendar, interval):
-    if (
-        not calendar
-        or not calendar.assumed_range
-        or not interval
-        or not interval.start
-        or not interval.end
-    ):
-        return ()
-    first, last = calendar.assumed_range
-    if (
-        date_bounds(first)[0] == date_bounds(interval.start)[0]
-        and date_bounds(last)[1] == date_bounds(interval.end)[1]
-    ):
-        return calendar.notices
-    return ()
-
-
-def _decision_notices(plan, state, request, area_omission, *, lunar_fallback):
-    decisions = plan.decisions
-    previous = request.state
-    missing, notices = _decision_time_notices(
-        plan, state, request, lunar_fallback=lunar_fallback
-    )
-    if decisions.format and decisions.format.operation in {"set", "relax"}:
-        missing.extend(_unapplied_file_decision(plan, state, previous))
-    if decisions.place and area_omission:
-        missing.append(area_omission)
-    labels = list(dict.fromkeys(value for value in missing if value))
-    if labels:
-        notices.append(omitted_notice(labels))
-    return notices
-
-
-def _decision_time_notices(plan, state, request, *, lunar_fallback):
-    decision = plan.decisions.time
-    missing = list(plan.decisions.unsupported)
-    if decision is None:
-        return missing, []
-    lunar = state.unapplied_time if plan.time_op == "lunar" else None
-    if lunar or lunar_fallback:
-        labels = {lunar.text} if lunar else set()
-        # An amount misread as a date can still be an explicit numeric limit.
-        if not quantity_only_evidence(request.query, decision.text):
-            labels.add(decision.text)
-        missing = [label for label in missing if label not in labels]
-        return missing, [MESSAGES["lunar_time_unapplied"]]
-    if (
-        not plan.period_selection
-        and decision.operation in {"set", "relax"}
-        and not quantity_only_evidence(
-            request.query, decision.text, incidental_only=True
-        )
-        and (
-            not state.time
-            or decision.operation == "relax"
-            and state.time == request.state.time
-        )
-    ):
-        missing.append(decision.text)
-    return missing, []
-
-
-def _unapplied_file_decision(plan, state, previous):
-    decision = plan.decisions.format
-    text = decision.text or ""
-    if omitted := omitted_file_formats(text):
-        return omitted
-    if decision.operation == "relax":
-        before = previous.formats, previous.extensions
-        after = state.formats, state.extensions
-        return [text] if before == after else []
-    present = set()
-    if state.formats:
-        present.update(state.formats.include + state.formats.exclude)
-    if named := stated_formats(text):
-        return [text] if named - present else []
-    return [text] if plan.formats == plan.extensions == "keep" else []
-
-
-def _named_format_notices(notices, query):
+def named_format_notices(notices, query):
     omitted = omitted_file_formats(query)
     if not omitted:
         return notices
@@ -304,7 +149,7 @@ def cross_period_words(query):
     return [(query[start:end], years) for start, end, years in spans]
 
 
-def _add_stated_notices(notices, state, calendar, query, *, decisions=None):
+def add_stated_notices(notices, state, calendar, query, *, decisions=None):
     clauses = [
         clause.strip()
         for clause in list(_split_clauses(query))[::2]

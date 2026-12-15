@@ -9,6 +9,9 @@ from search.reranker.contract import MAX_BATCH_METRICS
 
 from .schemas import StrictModel
 from .stages import (
+    Action,
+    ConditionOutcome,
+    LEGACY_TURN_STAGES,
     MAX_EXCERPT,
     MAX_DRAFT_SOURCES,
     MAX_OVERVIEW_CANDIDATES,
@@ -72,6 +75,53 @@ class RerankCall(StrictModel):
     batches: list[RerankBatch] = Field(max_length=MAX_BATCH_METRICS)
 
 
+PlanningField = Literal["time", "formats", "extensions", "place", CatalogField]
+
+
+PlanningAction = Annotated[Action, Field(strict=False)]
+Outcome = Annotated[ConditionOutcome, Field(strict=False)]
+
+
+class CheckedPlan(StrictModel):
+    action: PlanningAction
+    fields: list[PlanningField] = Field(max_length=7)
+
+
+class CommittedState(StrictModel):
+    action: PlanningAction
+    has_topic: bool
+    browse: bool
+    outcomes: dict[
+        Literal[PlanningField, "unsupported", "unapplied_time"],
+        Annotated[list[Outcome], Field(max_length=5)],
+    ] = Field(max_length=9)
+
+
+class PlanningTrace(StrictModel):
+    Read: (
+        list[
+            Literal[
+                "text",
+                "pending",
+                "condition_row",
+                "map_area",
+                "language",
+                "date",
+            ]
+        ]
+        | None
+    ) = Field(default=None, exclude_if=lambda value: value is None)
+    Propose: PlanningAction | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    Check: CheckedPlan | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    Commit: CommittedState | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+
 class TurnStages(StrictModel):
     model_calls: ModelCalls = Field(
         default_factory=dict, exclude_if=lambda value: not value
@@ -82,6 +132,9 @@ class TurnStages(StrictModel):
         exclude_if=lambda value: not value,
     )
     status: dict[StageName, Status]
+    planning: PlanningTrace | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     discarded_catalog_fields: list[
         Literal[CatalogField, "catalog_pairing"]
     ] = Field(
@@ -104,7 +157,7 @@ class TurnStages(StrictModel):
     @field_validator("status")
     @staticmethod
     def complete_status(value):
-        if set(value) != set(TURN_STAGES):
+        if set(value) not in (set(TURN_STAGES), LEGACY_TURN_STAGES):
             raise ValueError("missing stage status")
         return value
 

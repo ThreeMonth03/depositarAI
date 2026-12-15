@@ -138,6 +138,7 @@ if [[ "$phase" == host-core ]]; then
 fi
 phase_started=$SECONDS
 python3 -m unittest -v "${unittest_timing[@]}" \
+  search.tests.test_conversation_rule_registry \
   search.tests.test_catalog_bundle \
   search.tests.test_retrieval_results \
   search.tests.test_scope \

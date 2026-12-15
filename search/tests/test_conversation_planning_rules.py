@@ -8,6 +8,8 @@ from pydantic import ValidationError
 from search.api.conversation.check import language as language_check
 from search.api.retrieval.engine import RetrievalEngine
 from search.api.shared import catalog
+from search.api.shared.backend import BackendFailure, BackendTimeout
+from search.api.shared.stages import STAGE_TRACE_HEADER
 from search.catalog.bundle import CatalogBundle
 from search.reranker.contract import rank_scores
 from search.tests.fixtures import (
@@ -20,6 +22,7 @@ from search.tests.fixtures import (
     include,
     report,
 )
+from search.trace.replay import _first_failure
 from search.web.public_reply import browser_turn
 
 
@@ -94,11 +97,17 @@ class PlanningRuleTests(unittest.TestCase):
             patch.object(RetrievalEngine, "supports_place", True)
         )
 
-    def turn(self, query, **body):
+    def turn(self, query, *, expected_http_status=200, **body):
         self.backend.calls.clear()
         response = self.fixture.turn(query=query, **body)
-        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(
+            expected_http_status, response.status_code, response.text
+        )
         return response.json()
+
+    def traced_turn(self, query, *, expected_http_status=200):
+        with patch.dict(self.fixture.headers, {STAGE_TRACE_HEADER: "1"}):
+            return self.turn(query, expected_http_status=expected_http_status)
 
     def calls(self, operation):
         return [
@@ -450,6 +459,70 @@ class PlanningRuleTests(unittest.TestCase):
                 self.assertEqual(retrieves, len(self.calls("rerank")))
                 self.assert_pdf_browse(reply)
         self.assertEqual(1, load.call_count)
+
+    def test_browse_fallback_traces_the_returned_catalog_state(self):
+        self.browse_catalog()
+        self.backend.plan = {
+            **PLAN,
+            "topic": "可下載",
+            "formats": include("PDF"),
+        }
+        reply = self.traced_turn(FILE_QUERY)
+        self.assertEqual(1, len(self.calls("retrieve")))
+        self.assert_pdf_browse(reply)
+        self.assertEqual(
+            {
+                "action": reply["plan"]["action"],
+                "has_topic": False,
+                "browse": True,
+                "outcomes": {"formats": ["filter"]},
+            },
+            reply["stage_trace"]["planning"]["Commit"],
+        )
+
+    def test_planning_backend_failures_keep_replay_attribution(self):
+        backend_call = self.backend.call
+        for operation, error, stage, status, http_status in (
+            ("scope", BackendFailure, "Check", "unavailable", 503),
+            ("conversation_plan", BackendFailure, "Propose", "degraded", 200),
+            ("conversation_plan", BackendTimeout, "Propose", "degraded", 200),
+        ):
+            with self.subTest(operation=operation, error=error):
+
+                async def fail(selected, payload, timeout):
+                    if selected == operation:
+                        raise error("fixture planning failure")
+                    return await backend_call(selected, payload, timeout)
+
+                with (
+                    patch.object(self.backend, "call", side_effect=fail),
+                    self.assertLogs(
+                        "search.api.conversation.engine", "WARNING"
+                    ),
+                ):
+                    reply = self.traced_turn(
+                        "Find mock pinwheel torque records",
+                        expected_http_status=http_status,
+                    )
+                self.assertEqual(status, reply["status"])
+                trace = reply["stage_trace"]
+                self.assertEqual("failed", trace["status"][stage])
+                self.assertEqual("planning", _first_failure(trace, None))
+
+    def test_place_list_omission_is_traced_with_the_original_notice(self):
+        self.backend.plan = {**PLAN, "topic": "紙飛船測試資料"}
+        reply = self.traced_turn("查中和區和永和區的紙飛船測試資料")
+        self.assertEqual("ok", reply["status"])
+        self.assertIsNone(reply["state"].get("place"))
+        for place in ("中和區", "永和區"):
+            self.assertIn(place, reply["retrieval_text"]["query"])
+        self.assertEqual(
+            ["未套用的條件：地區（中和區、永和區）。"], reply["notices"]
+        )
+        self.assertEqual(
+            {"place": ["dropped_with_notice"]},
+            reply["stage_trace"]["planning"]["Commit"]["outcomes"],
+        )
 
     def test_language_prefix_is_missing_from_pre_planner_browse(self):
         load = self.browse_catalog()

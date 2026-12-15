@@ -53,7 +53,7 @@ class CLITests(unittest.TestCase):
         self,
     ):
         first, second = event_v5(1), fixtures.event_v7(2)
-        first["stages"]["status"].update(planning="failed", rerank="failed")
+        first["stages"]["status"].update(Read="failed", rerank="failed")
         self.store.append(first)
         self.store.append(second)
         trace = StageTrace()
