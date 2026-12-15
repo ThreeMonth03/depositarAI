@@ -42,6 +42,22 @@ storage:
   index: 32Gi
   sessions: 512Mi
   quota: 512Mi
+# Cutover keeps the staged index claim in the existing release.
+cutover:
+  enabled: false
+  publicOrigin: ""
+  nodeName: ""
+  gpuEnabled: false
+  redisEnabled: false
+  office:
+    # Precheck starts the origin with Pod port 8443 for loopback port-forward.
+    precheck: false
+    enabled: false
+    bindAddress: ""
+    bindPort: ""
+    vmCIDR: ""
+    settings: ""
+    tls: ""
 route:
   enabled: false
   tlsSecret: ""

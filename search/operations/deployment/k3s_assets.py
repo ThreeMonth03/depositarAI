@@ -4,7 +4,11 @@ from dataclasses import replace
 from ipaddress import IPv4Address, ip_network
 
 from search.operations.config import native_gateway_network
-from search.operations.deployment import composition, session_store
+from search.operations.deployment import (
+    composition,
+    edge_tls_config,
+    session_store,
+)
 from search.operations.deployment.public_entry import profile
 from search.operations.deployment.public_entry.antibot import (
     NETWORK,
@@ -130,22 +134,66 @@ fi
     )
 
 
-def render(config, *, dns_service_ip, internal_cidrs):
-    """Return data for the three ConfigMaps. TLS and secrets stay separate."""
+def render(
+    config,
+    *,
+    dns_service_ip,
+    internal_cidrs,
+    office_peer=None,
+    client_fingerprints=None,
+):
+    """Render private settings, optionally including the mTLS office origin."""
     if (
-        config.public_origin not in (ORIGIN, CPU_ORIGIN)
+        (
+            office_peer is None
+            and config.public_origin not in (ORIGIN, CPU_ORIGIN)
+        )
         or not config.native_gateway_subnet
         or config.edge_tls_subnet
         or not config.antibot_enabled
-        or not config.trusted_proxy_cidrs
+        or (office_peer is None and not config.trusted_proxy_cidrs)
+        or (office_peer is None and client_fingerprints is not None)
         or not internal_cidrs
     ):
         raise ValueError("k3s_native_shadow_profile_required")
     dns = str(IPv4Address(dns_service_ip))
     networks = tuple(str(ip_network(cidr)) for cidr in internal_cidrs)
+    office = {}
+    if office_peer is not None:
+        if config.public_origin == CPU_ORIGIN:
+            raise ValueError("k3s_office_requires_product_profile")
+        origin = edge_tls_config.render_origin(
+            config.public_origin,
+            office_peer,
+            client_fingerprints,
+            LOOPBACK,
+            8080,
+        )
+        office["officeOriginSettings"] = {
+            "nginx.conf": origin.decode("utf-8"),
+            "client-fingerprint.js": edge_tls_config.origin_script().decode(
+                "utf-8"
+            ),
+        }
+        config = replace(config, trusted_proxy_cidrs=(f"{LOOPBACK}/32",))
     plan = profile.render_public_entry(config)
+    entry = _edge_assets(config, plan, networks, dns)
+    if office:
+        nginx = _replace(
+            entry["antibot-nginx.conf"],
+            "listen 8080;",
+            f"listen {LOOPBACK}:8080;",
+        )
+        entry["antibot-nginx.conf"] = _replace(
+            nginx,
+            "geo $realip_remote_addr $entry_audit_peer {\n"
+            "        default 0;\n",
+            "geo $realip_remote_addr $entry_audit_peer {\n"
+            f"        default 0;\n        {LOOPBACK}/32 1;\n",
+        )
     return {
-        "entrySettings": _edge_assets(config, plan, networks, dns),
+        **office,
+        "entrySettings": entry,
         "gatewaySettings": _gateway_settings(config),
         "sessionsSettings": {
             "start.sh": (

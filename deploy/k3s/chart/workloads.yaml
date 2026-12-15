@@ -12,6 +12,7 @@ web:
     WEB_SESSION_REDIS_HOST: session-redis
     WEB_SESSION_REDIS_PASSWORD_FILE: /run/secrets/session_redis_password
     WEB_EDGE_SECRET_FILE: /run/secrets/public_edge_key
+  privateInputs: [queryCredentials, sessionsCredentials, entryCredentials]
   mounts:
     queryCredentials:
       api_key: /run/secrets/api_key
@@ -32,6 +33,7 @@ conversation-api:
     SEARCH_API_MANIFEST_SHA256: '{{ .Values.identity.manifest }}'
     SEARCH_API_BUNDLE_PATH: '/catalog/sha256-{{ .Values.identity.bundle }}'
     SEARCH_API_EMBEDDING_MANIFEST_SHA256: '{{ .Values.identity.embeddingManifest }}'
+  privateInputs: [queryCredentials, queryBinding]
   mounts:
     catalogBundle: '/catalog/sha256-{{ .Values.identity.bundle }}'
     queryCredentials:
@@ -189,7 +191,7 @@ quota-redis:
     entryCredentials:
       redis-password: /run/secrets/redis-password
 public-edge:
-  image: nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5
+  image: &nginx_image nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5
   cpu: 500m
   memory: 64Mi
   port: 8080
@@ -273,3 +275,23 @@ antibot:
       antibot-policy.yaml: /etc/anubis/policy.yaml
     entryCredentials:
       antibot-signing-key: /run/secrets/antibot-signing-key
+
+office-origin:
+  image: *nginx_image
+  cpu: 250m
+  memory: 64Mi
+  port: 8443
+  tcp: true
+  tmp: 32Mi
+  command: [nginx]
+  args: [-c, /run/edge-tls/nginx.conf, -g, daemon off;]
+  scratch:
+    office-nginx-cache: [32Mi, /var/cache/nginx]
+  mounts:
+    officeOriginSettings:
+      nginx.conf: /run/edge-tls/nginx.conf
+      client-fingerprint.js: /run/edge-tls/client-fingerprint.js
+    officeOriginTLS:
+      server.crt: /run/edge-tls/server.crt
+      server.key: /run/edge-tls/server.key
+      vm-ca.crt: /run/edge-tls/vm-ca.crt

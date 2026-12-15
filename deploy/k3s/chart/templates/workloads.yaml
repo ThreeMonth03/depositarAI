@@ -8,6 +8,13 @@
   "quota-redis" (list "quota-redis")
   "public-edge" (list "public-edge" "public-entry" "antibot")
   "opensearch-search" (list "opensearch-search" "ollama-embedding") }}
+{{- $cutover := .Values.cutover }}
+{{- if $cutover.enabled }}
+{{- $_ := set $groups "opensearch-search" (list "opensearch-search") }}
+{{- if or $cutover.office.precheck $cutover.office.enabled }}
+{{- $_ := set $groups "public-edge" (append (get $groups "public-edge") "office-origin") }}
+{{- end }}
+{{- end }}
 {{- $storage := dict "opensearch-search" "index"
                       "session-redis" "sessions" "quota-redis" "quota" }}
 {{- if .Values.cpuOnly }}
@@ -27,9 +34,15 @@
   "web-nginx" "100m" "session-redis" "100m" "quota-redis" "100m"
   "public-edge" "100m" "public-entry" "200m" "antibot" "100m" "fixture-search" "100m" }}
 {{- $cpuAuthority := "depositarai.test:30443" }}
+{{- $cutoverCPU := dict "scope-model" "500m" "answer-model" "500m"
+  "reranker" "500m" "filtered-embedding" "1" "opensearch-search" "1" }}
+{{- $prewarmCPU := dict "opensearch-search" "750m" "filtered-embedding" "500m"
+  "conversation-api" "200m" "web" "100m" "web-nginx" "100m"
+  "public-edge" "50m" "public-entry" "200m" "antibot" "100m" }}
 {{- range $group, $containers := $groups }}
 {{- $primary := get $contracts $group }}
 {{- $claim := get $storage $group }}
+{{- $privateFiles := and (not $.Values.cpuOnly) $primary.privateInputs }}
 {{- $inputs := dict }}
 ---
 apiVersion: apps/v1
@@ -39,7 +52,13 @@ metadata:
   labels:
     {{- include "shadow.selector" $group | nindent 4 }}
 spec:
-  replicas: 1
+  {{- $replicas := 1 }}
+  {{- if $cutover.enabled }}
+  {{- if or (and $primary.gpu (not $cutover.gpuEnabled)) (and (has $group (list "session-redis" "quota-redis")) (not $cutover.redisEnabled)) }}
+  {{- $replicas = 0 }}
+  {{- end }}
+  {{- end }}
+  replicas: {{ $replicas }}
   {{- if $claim }}
   serviceName: {{ $group }}-peer
   persistentVolumeClaimRetentionPolicy: {whenDeleted: Retain, whenScaled: Retain}
@@ -71,19 +90,63 @@ spec:
         fsGroup: {{ $.Values.identity.gid }}
         seccompProfile: {type: RuntimeDefault}
       nodeSelector:
-        {{- if $primary.gpu }}
+        {{- if and $cutover.enabled $primary.gpu }}
+        depositarai-gpu-handoff: approved
+        depositarai-gpu-product: approved
+        {{- else if $primary.gpu }}
         depositarai-gpu: {{ required "GPU node label required" $.Values.placement.gpuNodeLabel | quote }}
         {{- else }}
         depositarai-data: {{ required "data node label required" $.Values.placement.dataNodeLabel | quote }}
         {{- end }}
       {{- if $primary.gpu }}
-      runtimeClassName: {{ required "GPU runtime class required" $.Values.placement.gpuRuntimeClass }}
+      runtimeClassName: {{ ternary "depositarai-nvidia" $.Values.placement.gpuRuntimeClass $cutover.enabled | required "GPU runtime class required" }}
+      {{- end }}
+      {{- if $cutover.enabled }}
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchFields:
+                  - key: metadata.name
+                    operator: In
+                    values: [{{ $cutover.nodeName | quote }}]
+      {{- end }}
+      {{- if $privateFiles }}
+      initContainers:
+        {{- include "shadow.privateFiles" (dict "root" $ "name" $group "contract" $primary) | nindent 8 }}
       {{- end }}
       containers:
         {{- range $name := $containers }}
         {{- $contract := deepCopy (get $contracts $name) }}
         {{- if and (not $.Values.cpuOnly) (has $name (list "web" "conversation-api")) }}
         {{- $_ := set $contract.env "DEPOSITAR_APP_EVENTS_RAW_TEXT" (ternary "1" "0" $.Values.rawQuestionEvents) }}
+        {{- end }}
+        {{- if $cutover.enabled }}
+        {{- if eq $name "opensearch-search" }}
+        {{- $_ := set $contract.env "action.auto_create_index" "false" }}
+        {{- end }}
+        {{- with (get $cutoverCPU $name) }}
+        {{- $_ := set $contract "cpuRequest" . }}
+        {{- end }}
+        {{- if and (not $cutover.gpuEnabled) (not $cutover.redisEnabled) }}
+        {{- with (get $prewarmCPU $name) }}
+        {{- $_ := set $contract "cpu" . }}
+        {{- $_ := set $contract "cpuRequest" . }}
+        {{- end }}
+        {{- end }}
+        {{- if eq $name "web" }}
+        {{- $_ := set $contract.env "WEB_NATIVE_PUBLIC_ORIGIN" $cutover.publicOrigin }}
+        {{- else if eq $name "public-edge" }}
+        {{- $host := get (urlParse $cutover.publicOrigin) "host" }}
+        {{- $_ := set $contract "exec" (list "wget" "-q" "-O" "/dev/null" (printf "--header=Host: %s" $host) "http://127.0.0.1:8080/_edge_healthz") }}
+        {{- else if eq $name "public-entry" }}
+        {{- $_ := set $contract.env "SHADOW_AUTHORITY" (get (urlParse $cutover.publicOrigin) "host") }}
+        {{- else if eq $name "antibot" }}
+        {{- $_ := set $contract.env "REDIRECT_DOMAINS" (get (urlParse $cutover.publicOrigin) "host") }}
+        {{- $_ := set $contract.env "SLOG_LEVEL" "ERROR+1" }}
+        {{- else if and (eq $name "office-origin") $cutover.office.enabled }}
+        {{- $_ := set $contract "hostPort" (int $cutover.office.bindPort) }}
+        {{- end }}
         {{- end }}
         {{- if $.Values.cpuOnly }}
         {{- $_ := set $contract "cpu" (required "CPU-only container limit required" (get $cpuLimits $name)) }}
@@ -98,6 +161,7 @@ spec:
         {{- $_ := set $contract.env "REDIRECT_DOMAINS" $cpuAuthority }}
         {{- else if eq $name "web" }}
         {{- $contract = mergeOverwrite $contract (get $contracts "fixture-web") }}
+        {{- $_ := unset $contract "privateInputs" }}
         {{- $_ := set $contract.env "DEPOSITAR_APP_EVENTS" "0" }}
         {{- $_ := set $contract.env "WEB_NATIVE_PUBLIC_ORIGIN" (printf "https://%s" $cpuAuthority) }}
         {{- else if eq $name "public-edge" }}
@@ -114,6 +178,10 @@ spec:
         {{- end }}
         {{- end }}
       volumes:
+        {{- if $privateFiles }}
+        - name: private-files
+          emptyDir: {medium: Memory, sizeLimit: 1Mi}
+        {{- end }}
         {{- range $name := $containers }}
         {{- $contract := get $contracts $name }}
         {{- if and $.Values.cpuOnly (eq $name "web") }}
@@ -127,8 +195,20 @@ spec:
         {{- end }}
         {{- end }}
         {{- range $key, $_ := $inputs }}
+        {{- if eq $key "officeOriginSettings" }}
+        - name: office-origin-settings
+          configMap:
+            name: {{ required "office origin ConfigMap required" $cutover.office.settings | quote }}
+        {{- else if eq $key "officeOriginTLS" }}
+        - name: office-origin-tls
+          secret:
+            secretName: {{ required "office origin TLS Secret required" $cutover.office.tls | quote }}
+            defaultMode: 288
+        {{- else }}
         {{- include "shadow.input" (dict "root" $ "key" $key) | nindent 8 }}
         {{- end }}
+        {{- end }}
+{{- if not (and $cutover.enabled (eq $group "public-edge")) }}
 ---
 apiVersion: v1
 kind: Service
@@ -139,6 +219,7 @@ spec:
     {{- include "shadow.selector" $group | nindent 4 }}
   ports:
     - {name: service, port: {{ $primary.port }}}
+{{- end }}
 {{- if and $.Values.cpuOnly (not $.Values.indexOnly) (eq $group "opensearch-search") }}
 ---
 apiVersion: v1

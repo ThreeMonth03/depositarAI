@@ -37,7 +37,16 @@ spec:
             cap in ['ALL', 'SYS_ADMIN', 'SYS_MODULE', 'SYS_RAWIO', 'SYS_PTRACE']))
   validations:
     - expression: >-
-        request.namespace == 'depositarai-gpu-plugin' &&
+        (request.namespace == 'depositarai-gpu-plugin' ||
+         (request.namespace == 'depositarai-shadow' &&
+          params.metadata.?labels[?'depositarai-gpu-product'].orValue('') == 'approved' &&
+          object.spec.?nodeSelector[?'depositarai-gpu-product'].orValue('') == 'approved' &&
+          object.spec.?runtimeClassName.orValue('') == 'depositarai-nvidia' &&
+          !object.spec.?automountServiceAccountToken.orValue(true) &&
+          object.spec.?initContainers.orValue([]).size() == 0 &&
+          object.spec.containers.size() == 1 &&
+          object.spec.containers[0].name in ['scope-model', 'answer-model', 'reranker'] &&
+          !variables.productHostAccess)) &&
         params.metadata.?labels[?'depositarai-gpu-handoff'].orValue('') == 'approved' &&
         object.spec.?nodeSelector[?'depositarai-gpu-handoff'].orValue('') == 'approved' &&
         (object.spec.?nodeName.orValue('') == params.metadata.name ||
@@ -47,8 +56,22 @@ spec:
           variables.nodeTerms[0].?matchFields.orValue([]).exists(f,
             f.key == 'metadata.name' && f.operator == 'In' &&
             f.?values.orValue([]) == [params.metadata.name])))
-      message: GPU and host access require the plugin namespace and the approved handoff node.
+      message: GPU or host access requires an approved namespace and handoff node.
   variables:
+    - name: productHostAccess
+      expression: >-
+        object.spec.?hostNetwork.orValue(false) ||
+        object.spec.?hostPID.orValue(false) || object.spec.?hostIPC.orValue(false) ||
+        object.spec.?securityContext.?windowsOptions.?hostProcess.orValue(false) ||
+        object.spec.?resourceClaims.orValue([]).size() > 0 ||
+        object.spec.?volumes.orValue([]).exists(v, has(v.hostPath)) ||
+        (dyn(object.spec.containers) + dyn(object.spec.?initContainers.orValue([]))).exists(c,
+            c.?securityContext.?privileged.orValue(false) ||
+            c.?securityContext.?windowsOptions.?hostProcess.orValue(false) ||
+            c.?securityContext.?capabilities.?add.orValue([]).size() > 0 ||
+            c.?volumeDevices.orValue([]).size() > 0 ||
+            c.?ports.orValue([]).exists(p, p.?hostPort.orValue(0) > 0)) ||
+        object.spec.?ephemeralContainers.orValue([]).size() > 0
     # The DaemonSet controller pins each Pod to one node using matchFields.
     - name: nodeTerms
       expression: >-

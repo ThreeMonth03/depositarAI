@@ -5,7 +5,7 @@
 {{- if not (kindIs "bool" .Values.cpuOnly) -}}
 {{- fail "cpuOnly must be a boolean" -}}
 {{- end -}}
-{{- if and (not .Values.cpuOnly) (empty .Values.storage.className) -}}
+{{- if and (not .Values.cpuOnly) (not .Values.cutover.enabled) (empty .Values.storage.className) -}}
 {{- fail "local storage class required" -}}
 {{- end -}}
 {{- if and .Values.cpuOnly (ne .Values.storage.className "") -}}
@@ -26,6 +26,7 @@
 {{- if and .Values.rawQuestionEvents (not .Values.sourceLogExpiryReady) -}}
 {{- fail "rawQuestionEvents requires verified node source log expiry" -}}
 {{- end -}}
+{{- include "shadow.checkCutover" . }}
 {{- range $key, $value := .Values.identity -}}
   {{- if eq $key "embeddingManifest" -}}
     {{- continue -}}
@@ -43,6 +44,45 @@
 {{- end -}}
 {{- end -}}
 
+{{- define "shadow.checkCutover" -}}
+{{- $c := .Values.cutover -}}
+{{- range list $c.enabled $c.gpuEnabled $c.redisEnabled $c.office.enabled $c.office.precheck -}}
+{{- if not (kindIs "bool" .) -}}
+{{- fail "cutover switches must be booleans" -}}
+{{- end -}}
+{{- end -}}
+{{- if and (not $c.enabled) (or $c.gpuEnabled $c.redisEnabled $c.office.enabled $c.office.precheck) -}}
+{{- fail "cutover switches require the cutover profile" -}}
+{{- end -}}
+{{- if $c.enabled -}}
+{{- if or .Values.cpuOnly .Values.indexOnly .Values.route.enabled (ne .Values.storage.className "") -}}
+{{- fail "cutover requires pre-bound claims and no shadow route" -}}
+{{- end -}}
+{{- if not (regexMatch "^https://[a-zA-Z0-9.-]+(:[0-9]+)?$" $c.publicOrigin) -}}
+{{- fail "cutover requires its HTTPS public origin" -}}
+{{- end -}}
+{{- if not (regexMatch "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$" $c.nodeName) -}}
+{{- fail "cutover requires the approved node name" -}}
+{{- end -}}
+{{- if and $c.office.precheck $c.office.enabled -}}
+{{- fail "office precheck and production entry are mutually exclusive" -}}
+{{- end -}}
+{{- if $c.office.enabled -}}
+{{- if or (not $c.redisEnabled) (not $c.gpuEnabled) -}}
+{{- fail "office entry requires GPU and state workloads enabled" -}}
+{{- end -}}
+{{- $ipv4 := "([1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5]|0)" -}}
+{{- $ipv4 = printf "%s(\\.%s){3}" $ipv4 $ipv4 -}}
+{{- if or (eq $c.office.bindAddress "0.0.0.0") (not (regexMatch (printf "^%s$" $ipv4) $c.office.bindAddress)) (not (regexMatch (printf "^%s/32$" $ipv4) $c.office.vmCIDR)) -}}
+{{- fail "office entry requires an explicit bind address and a single VM peer" -}}
+{{- end -}}
+{{- if or (not (regexMatch "^[1-9][0-9]{0,4}$" (toString $c.office.bindPort))) (gt (int $c.office.bindPort) 65535) -}}
+{{- fail "office entry requires a valid bind port" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "shadow.selector" -}}
 app.kubernetes.io/name: depositarai-shadow
 app.kubernetes.io/component: {{ . }}
@@ -53,6 +93,9 @@ app.kubernetes.io/component: {{ . }}
 {{- if $c.exec }}
 exec:
   command: {{ $c.exec | toJson }}
+{{- else if $c.tcp }}
+tcpSocket:
+  port: {{ $c.port }}
 {{- else }}
 httpGet:
   path: {{ $c.http }}
@@ -67,7 +110,7 @@ periodSeconds: 10
 timeoutSeconds: 5
 {{- end -}}
 
-{{- define "shadow.container" -}}
+{{- define "shadow.image" -}}
 {{- $root := .root -}}
 {{- $name := .name -}}
 {{- $c := .contract -}}
@@ -78,9 +121,43 @@ timeoutSeconds: 5
 {{- end -}}
 {{- if not (regexMatch "^[^[:space:]@]+@sha256:[a-f0-9]{64}$" (toString $image)) -}}
 {{- fail (printf "an immutable image reference is required for %s" $name) -}}
-{{- end }}
+{{- end -}}
+{{- $image | quote -}}
+{{- end -}}
+
+{{- define "shadow.privateFiles" -}}
+- name: private-files
+  image: {{ include "shadow.image" . }}
+  imagePullPolicy: Never
+  command: [/bin/sh, -ec]
+  args: ["install -m 0400 -- /projected/* /private-files/"]
+  env:
+    - {name: NVIDIA_VISIBLE_DEVICES, value: "void"}
+  resources:
+    requests: {cpu: 25m, memory: 16Mi}
+    limits: {cpu: 25m, memory: 16Mi}
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities: {drop: [ALL]}
+  volumeMounts:
+    - {name: private-files, mountPath: /private-files}
+    {{- range $volume := .contract.privateInputs }}
+    {{- range $key, $target := get $.contract.mounts $volume }}
+    - name: {{ $volume | kebabcase }}
+      mountPath: /projected/{{ base $target }}
+      subPath: {{ $key }}
+      readOnly: true
+    {{- end }}
+    {{- end }}
+{{- end -}}
+
+{{- define "shadow.container" -}}
+{{- $root := .root -}}
+{{- $name := .name -}}
+{{- $c := .contract }}
 - name: {{ $name }}
-  image: {{ $image | quote }}
+  image: {{ include "shadow.image" . }}
   imagePullPolicy: Never
   {{- if .sidecar }}
   restartPolicy: Always
@@ -93,7 +170,12 @@ timeoutSeconds: 5
   {{- end }}
   {{- if $c.port }}
   ports:
-    - {name: service, containerPort: {{ $c.port }}}
+    - name: service
+      containerPort: {{ $c.port }}
+      {{- with $c.hostPort }}
+      hostPort: {{ . }}
+      hostIP: {{ $root.Values.cutover.office.bindAddress | quote }}
+      {{- end }}
   {{- end }}
   env:
     {{- if $c.gpu }}
@@ -107,7 +189,7 @@ timeoutSeconds: 5
     {{- end }}
   resources:
     requests:
-      cpu: {{ $c.cpu | quote }}
+      cpu: {{ default $c.cpu $c.cpuRequest | quote }}
       memory: {{ $c.memory }}
       {{- if $c.gpu }}
       nvidia.com/gpu: {{ $c.gpu }}
@@ -137,9 +219,15 @@ timeoutSeconds: 5
     {{- range $volume, $mount := $c.mounts }}
     {{- if kindIs "map" $mount }}
     {{- range $key, $target := $mount }}
+    {{- if has $volume (default (list) $c.privateInputs) }}
+    - name: private-files
+      mountPath: {{ $target }}
+      subPath: {{ base $target }}
+    {{- else }}
     - name: {{ $volume | kebabcase }}
       mountPath: {{ $target }}
       subPath: {{ $key }}
+    {{- end }}
       readOnly: true
     {{- end }}
     {{- else }}
