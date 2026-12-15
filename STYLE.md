@@ -75,6 +75,11 @@ python3 scripts/ci/complexity.py --report /absolute/private/complexity.json
 低信心結果可供人工整理，不能直接作為刪除依據。工具只看靜態名稱引用，
 整個功能是否仍被產品使用，須另查入口、動態載入與部署來源。
 
+CI 執行 100% 信心門檻的 Vulture 檢查。大規模移除程式碼後（例如 k3s 切換後
+退役 Compose 部署程式，見 [#710](https://github.com/ThreeMonth03/depositarAI/issues/710)），
+手動以 60% 信心門檻完整掃描 `search/` 與 `scripts/` 並逐筆審核。
+2026-12-15 的掃描結果共 238 筆，其中 1 筆確認為未使用的程式碼。
+
 ## 註解與 docstring
 
 程式名稱與結構描述做了什麼；註解補上原因、不變量或無法由型別表達的限制。
