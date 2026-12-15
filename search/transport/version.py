@@ -20,4 +20,6 @@
 # 15: exact publisher, data type and language filters, facets, and TIFF.
 # 16: cards can carry a separately inferred language.
 # 17: cards can carry the publisher's language labels.
-CONVERSATION_CONTRACT_VERSION = 17
+# 18: degraded text searches commit their literal query and clear conditions.
+#     The BFF preserves a displayed choice's literal reply for fallback.
+CONVERSATION_CONTRACT_VERSION = 18

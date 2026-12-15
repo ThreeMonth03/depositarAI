@@ -36,7 +36,6 @@ from search.api.conversation.contract import (
 )
 from search.api.conversation.engine import (
     ConversationEngine,
-    plain_text,
 )
 from search.api.conversation.extract import added_period, literal_refinement
 from search.api.retrieval.schemas import FormatCondition
@@ -1319,7 +1318,7 @@ class CalendarEngineTests(unittest.TestCase):
                 )
                 self.assertNotIn("time", retrieval["conditions"])
 
-    def test_civil_guess_crossing_title_is_safe_but_backend_errors_still_fail(
+    def test_civil_guess_crossing_title_preserves_failure_boundaries(
         self,
     ):
         self.backend.plan = {
@@ -1359,16 +1358,30 @@ class CalendarEngineTests(unittest.TestCase):
             bounded.retrieval_text.query.startswith(normalize_query(query))
         )
 
-        for operation in ("conversation_plan", "retrieve"):
+        for operation, status in (
+            ("conversation_plan", "degraded"),
+            ("retrieve", "unavailable"),
+        ):
             with self.subTest(operation=operation):
                 self.backend.calls.clear()
                 self.backend.fail = operation
                 failed = self.turn(query, state=state)
-                self.assertEqual("unavailable", failed.status)
-                self.assertEqual(state, failed.state)
+                self.assertEqual(status, failed.status)
+                self.assertEqual(
+                    SearchState(topic=query)
+                    if status == "degraded"
+                    else state,
+                    failed.state,
+                )
                 self.assertIn(
                     operation, [op for op, _, _ in self.backend.calls]
                 )
+                if status == "degraded":
+                    self.assertEqual("plan_unavailable", failed.reason)
+                    self.assertIsNone(failed.plan)
+                    self.assertEqual(
+                        {}, self.backend.calls[-1][1]["conditions"]
+                    )
 
     def test_clearing_time_or_new_topic_removes_lunar_words(self):
         old = SearchState(
@@ -1388,7 +1401,9 @@ class CalendarEngineTests(unittest.TestCase):
             self.assertIsNone(result.state.unapplied_time)
             self.assertNotIn(MESSAGES["lunar_time_unapplied"], result.notices)
 
-    def test_legacy_calendar_reason_is_unavailable_and_preserves_state(self):
+    def test_legacy_calendar_reason_searches_plainly_and_drops_conditions(
+        self,
+    ):
         self.backend.plan = {
             **PLAN,
             "action": "clarify",
@@ -1401,13 +1416,18 @@ class CalendarEngineTests(unittest.TestCase):
             formats=CSV_ONLY,
         )
         result = self.turn("用傳統陰陽合曆限定日期範圍", state=state)
-        self.assertEqual(result.status, "unavailable")
-        self.assertIsNone(result.search)
-        self.assertEqual(result.state, state)
+        self.assertEqual(result.status, "degraded")
+        self.assertEqual(result.reason, "plan_unavailable")
+        self.assertIsNone(result.plan)
+        self.assertIsNone(result.search.applied_conditions)
+        self.assertEqual(
+            result.state, SearchState(topic="用傳統陰陽合曆限定日期範圍")
+        )
         self.assertEqual(
             [call[0] for call in self.backend.calls],
-            ["scope", "conversation_plan"],
+            ["scope", "conversation_plan", "conversation_plan", "retrieve"],
         )
+        self.assertEqual({}, self.backend.calls[-1][1]["conditions"])
 
     def test_lunar_subject_reaches_normal_search(self):
         self.backend.plan = {**PLAN, "topic": "農曆文化"}
@@ -1825,9 +1845,3 @@ class AddedTimeTests(unittest.TestCase):
         result = self.turn("再加上 2020 年", state=SearchState(topic="河川"))
         self.assertEqual("ok", result.status)
         self.assertEqual("2020", result.state.time.start)
-
-    def test_a_plain_search_for_a_yes_reads_the_current_subject(self):
-        request = TurnRequest(
-            query="是", state=self.STATE, pending="再加上 2020 年"
-        )
-        self.assertEqual("河川", plain_text(request))

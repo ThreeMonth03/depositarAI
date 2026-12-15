@@ -1692,6 +1692,8 @@ DatasetId = Annotated[
 
 class TurnRequest(StrictModel):
     query: str = Field(min_length=1, max_length=512)
+    # The BFF supplies the literal reply when it resolves a displayed choice.
+    submitted_query: str | None = Field(default=None, exclude=True)
     map_area: MapArea | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -1725,7 +1727,7 @@ class TurnRequest(StrictModel):
             raise ValueError("scope override requires an initial search")
         return self
 
-    @field_validator("query", "pending", "record_question")
+    @field_validator("query", "submitted_query", "pending", "record_question")
     @classmethod
     def query_text(cls, value):
         return checked_query(value) if value is not None else None
@@ -2564,9 +2566,8 @@ class VersionResource(StrictModel):
 
 class TurnResponse(StrictModel):
     _stage_trace: dict | None = PrivateAttr(default=None)
-    # degraded: the line could not take the turn, so a plain search of the
-    # latest text ran instead, with no conditions, reranking or overview,
-    # and the state is unchanged.
+    # degraded: the planner was absent, so the latest text ran through CPU
+    # search alone. New replies commit the literal topic with retrieval_text.
     status: Literal[
         "ok", "rejected", "clarification_required", "unavailable", "degraded"
     ]
@@ -3104,10 +3105,11 @@ def _plan_branch(base, action, reasons, relative_only):
 
 MESSAGES = {
     "degraded": (
-        "目前搜尋人數較多，本輪改用一般搜尋，未套用條件或產生 AI 摘要。"
+        "目前搜尋人數較多，本輪以原文搜尋。"
+        "這則訊息中的條件未套用，也未產生 AI 摘要。"
     ),
     "plan_unavailable": (
-        "本輪以原文搜尋，未套用條件或產生 AI 摘要。可以換個說法再試。"
+        "本輪以原文搜尋。這則訊息中的條件未套用，也未產生 AI 摘要。"
     ),
     "lunar_time_unapplied": (
         "未套用農曆日期篩選。若要限定期間，請輸入國曆日期或起訖範圍。"

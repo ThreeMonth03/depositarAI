@@ -33,7 +33,6 @@ const zhTW = {
   exclusionUnsupported: "目前不支援排除地點，結果可能包含這些地點。",
   filtersOmitted: (label: string) => `未套用：${label}`,
   dismissOmission: (label: string) => `清除未套用提示：${label}`,
-  nextSearchKeeps: (label: string) => `下次搜尋沿用：${label}`,
   appliedAreaNotice: (label: string) => `已套用地區：${label}。`,
   keptConditions: (label: string) => `目前保留：${label}`,
   lunarQuery: (text: string) => `農曆日期只作文字搜尋：${text}`,
@@ -63,7 +62,6 @@ const zhTW = {
   mapResultCounts: (box: boolean, visible: number, unknown: number) =>
     `本輪結果 · ${box ? "框選範圍內" : "縣市範圍內"} ${visible} 筆 · 位置未知 ${unknown} 筆`,
   loadMoreResults: "載入更多結果",
-  degradedConditions: "一般搜尋，未套用條件",
   noConfirmedConditions: "沒有結果能確認符合條件",
   unconfirmedConditions: "列出的資料仍待確認是否符合條件",
   insufficientVisibleEvidence: "顯示的資料都缺少足夠資訊。",

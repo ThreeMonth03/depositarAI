@@ -206,20 +206,28 @@ class ConversationBoundaryTests(unittest.TestCase):
                 [c[0] for c in self.fixture.backend.calls], ["scope"]
             )
 
-    def test_invalid_model_plan_never_reaches_retrieval_or_commits_state(self):
+    def test_invalid_model_plan_never_applies_its_fields(self):
         self.fixture.backend.plan["model_data"] = "PRIVATE"
         with self.assertLogs(
             "search.api.conversation.engine", level="WARNING"
         ):
             response = self.fixture.turn(state={"topic": "河川"})
-        self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.json()["state"]["topic"], "河川")
-        self.assertIsNone(response.json()["search"])
-        self.assertNotIn("PRIVATE", response.text)
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
         self.assertEqual(
-            [c[0] for c in self.fixture.backend.calls],
-            ["scope", "conversation_plan"],
+            ("degraded", "plan_unavailable"),
+            (result["status"], result["reason"]),
         )
+        self.assertEqual(result["state"]["topic"], "找氣候資料")
+        self.assertIsNone(result["plan"])
+        self.assertIsNone(result["search"]["applied_conditions"])
+        self.assertNotIn("PRIVATE", response.text)
+        calls = self.fixture.backend.calls
+        self.assertEqual(
+            [c[0] for c in calls],
+            ["scope", "conversation_plan", "conversation_plan", "retrieve"],
+        )
+        self.assertEqual({}, calls[-1][1]["conditions"])
 
     def test_only_canonical_paths_and_declared_methods_are_supported(self):
         for method, path in (

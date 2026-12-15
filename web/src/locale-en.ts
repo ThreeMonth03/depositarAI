@@ -61,7 +61,6 @@ const en: Messages = {
     "Location exclusions aren’t supported. Results may include these places.",
   filtersOmitted: (label: string) => `Not applied: ${label}`,
   dismissOmission: (label: string) => `Dismiss notice: ${label}`,
-  nextSearchKeeps: (label: string) => `Kept for your next search: ${label}`,
   appliedAreaNotice: (label: string) => `Applied area: ${label}.`,
   keptConditions: (label: string) => `Still applied: ${label}`,
   lunarQuery: (text: string) => `Lunar date searched as text: ${text}`,
@@ -94,7 +93,6 @@ const en: Messages = {
   mapResultCounts: (box: boolean, visible: number, unknown: number) =>
     `${visible} in the ${box ? "drawn area" : "selected city or county"} · ${unknown} with unknown locations`,
   loadMoreResults: "Load more results",
-  degradedConditions: "General search with no filters applied",
   noConfirmedConditions: "No results could be confirmed against the filters",
   unconfirmedConditions: "These results may match your filters",
   insufficientVisibleEvidence:

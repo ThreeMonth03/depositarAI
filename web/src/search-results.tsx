@@ -422,7 +422,6 @@ function omittedConditionNames(result: TurnResult): string[] {
   const m = getMessages();
   const names = new Set<string>();
   const notices = [...(result.notices ?? [])];
-  if (result.status === "degraded") notices.push(result.message);
   for (const notice of notices) {
     for (const [, values] of notice.matchAll(
       /(?:^|。)未套用的條件：([^。]+)/g,
@@ -455,7 +454,6 @@ function conditionCaption(
   const omitted = omittedConditionNames(result);
   if (omitted.length > 0)
     return m.filtersOmitted(omitted.join(m.listSeparator));
-  if (result.status === "degraded") return m.degradedConditions;
   if (applied === undefined) return m.conditionsUnknown;
   if (!unconfirmed) return null;
   return search?.condition_counts?.match === 0
@@ -483,6 +481,12 @@ function ResultNotices({
   const m = useMessages();
   const locale = useLocale();
   const [dismissed, setDismissed] = useState(false);
+  if (result.status === "degraded")
+    return (
+      <div className="result-notices">
+        <p className="turn-notice">{result.message}</p>
+      </div>
+    );
   const places = new Set<string>();
   const notices = (result.notices ?? [])
     .map((notice) =>
@@ -569,14 +573,13 @@ function AboutResult({
   if (!search) return null;
   const applied = search.applied_conditions;
   const caption = conditionCaption(result, unconfirmed);
-  const lunar = result.status !== "degraded" && state.unapplied_time;
+  const lunar = state.unapplied_time;
   const generalOrder = search.warnings.some(
     (warning) => warning === "general_order" || warning.startsWith("rerank_"),
   );
   const kept = [state.topic, ...stateParts(state)].filter(Boolean);
-  const unknown = result.status !== "degraded" && applied === undefined;
+  const unknown = applied === undefined;
   const hasDetails =
-    result.status === "degraded" ||
     (unknown && kept.length > 0) ||
     lunar ||
     result.notices?.length ||
@@ -599,12 +602,7 @@ function AboutResult({
       <details className="diagnostics">
         <summary>{m.aboutResults}</summary>
         <div className="result-details">
-          {result.status === "degraded" ? (
-            <>
-              <p>{result.message}</p>
-              {kept.length > 0 && <p>{m.nextSearchKeeps(kept.join(" · "))}</p>}
-            </>
-          ) : unknown ? (
+          {unknown ? (
             <>
               {caption !== m.conditionsUnknown && (
                 <p>{m.sentenceEnd(m.conditionsUnknown)}</p>

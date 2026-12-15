@@ -1386,7 +1386,9 @@ class ConversationHTTPTests(unittest.TestCase):
                 self.assertEqual("degraded", result["status"])
                 self.assertEqual("plan_unavailable", result["reason"])
                 self.assertIsNone(result["plan"])
-                self.assertEqual(state, result["state"])
+                self.assertEqual(
+                    SearchState(topic=query).model_dump(), result["state"]
+                )
                 first, retry, retrieve = result["operations"]
                 self.assertEqual("conversation_plan", first[0])
                 self.assertEqual("conversation_plan", retry[0])
@@ -1410,15 +1412,27 @@ class ConversationHTTPTests(unittest.TestCase):
                 self.backend.calls.clear()
                 self.backend.plan = {**PLAN, **extras}
                 response = self.send(query="找氣候資料", state=state)
-                self.assertEqual(503, response.status_code)
+                self.assertEqual(200, response.status_code)
                 value = response.json()
-                self.assertEqual("unavailable", value["status"])
-                self.assertIsNone(value["plan"])
-                self.assertEqual(state, value["state"])
                 self.assertEqual(
-                    ["scope", "conversation_plan"],
+                    ("degraded", "plan_unavailable"),
+                    (value["status"], value["reason"]),
+                )
+                self.assertIsNone(value["plan"])
+                self.assertEqual(
+                    SearchState(topic="找氣候資料").model_dump(),
+                    value["state"],
+                )
+                self.assertEqual(
+                    [
+                        "scope",
+                        "conversation_plan",
+                        "conversation_plan",
+                        "retrieve",
+                    ],
                     [op for op, _, _ in self.backend.calls],
                 )
+                self.assertEqual({}, self.backend.calls[-1][1]["conditions"])
 
     def assert_compiled_unicode_search(self, topic, expected, localized):
         self.backend.calls.clear()
@@ -1455,10 +1469,14 @@ class ConversationHTTPTests(unittest.TestCase):
             "topic_zh": localized,
         }
         response = self.send(query="Find river datasets", state=state)
-        self.assertEqual(503, response.status_code)
-        self.assertEqual(state, response.json()["state"])
+        self.assertEqual(200, response.status_code)
+        self.assertEqual("degraded", response.json()["status"])
         self.assertEqual(
-            ["scope", "conversation_plan"],
+            SearchState(topic="Find river datasets").model_dump(),
+            response.json()["state"],
+        )
+        self.assertEqual(
+            ["scope", "conversation_plan", "conversation_plan", "retrieve"],
             [op for op, _, _ in self.backend.calls],
         )
 
@@ -3123,7 +3141,7 @@ class ConversationHTTPTests(unittest.TestCase):
         )
         self.assertFalse(version["persistent_memory"])
         self.assertFalse(version["generated_answers"])
-        self.assertEqual(version["conversation_contract_version"], 17)
+        self.assertEqual(version["conversation_contract_version"], 18)
 
     def test_ready_failure_does_not_echo_or_become_cached_success(self):
         self.backend.fail = "ready"
@@ -7320,7 +7338,6 @@ class ConversationHTTPTests(unittest.TestCase):
     def test_failures_do_not_commit_plan(self):
         for stage, planned in (
             ("scope", False),
-            ("conversation_plan", False),
             ("retrieve", True),
             ("condition_states", True),
         ):
@@ -7351,7 +7368,7 @@ class ConversationHTTPTests(unittest.TestCase):
         self.assertIn("planner_incomplete", " ".join(logs.output))
         value = response.json()
         self.assertEqual(
-            ("degraded", "plan_unavailable", {"topic": "河川"}),
+            ("degraded", "plan_unavailable", {"topic": "找氣候資料"}),
             (
                 value["status"],
                 value["reason"],
@@ -7417,9 +7434,7 @@ class ConversationHTTPTests(unittest.TestCase):
             ("degraded", "plan_unavailable"),
             (value["status"], value["reason"]),
         )
-        self.assertEqual(
-            SearchState.model_validate(state).model_dump(), value["state"]
-        )
+        self.assertEqual(SearchState(topic=query).model_dump(), value["state"])
         self.assertIsNotNone(value["search"])
         self.assertEqual(
             ["scope", "conversation_plan", "conversation_plan", "retrieve"],

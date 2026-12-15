@@ -1139,7 +1139,7 @@ class WebHTTPTests(unittest.TestCase):
         engine = ConversationEngine(settings, ConversationFixture())
         with (
             patch.object(FairQueue, "claim", side_effect=Busy("full")),
-            patch.object(engine, "plain") as plain,
+            patch.object(engine.search, "plain_search") as plain,
         ):
             with self.assertRaises(Busy):
                 asyncio.run(
@@ -1597,24 +1597,25 @@ class WebHTTPTests(unittest.TestCase):
             "publisher": "clear",
             "language": include("英文"),
         }
-        invalid = self.turn(query=query, version=2)
-        self.assertEqual(503, invalid.status_code, invalid.text)
-        self.assertEqual(applied, self.store.get(self.token).state)
-        self.assertNotIn("retrieve", [op for op, _, _ in backend.calls])
-
-        backend.plan = refine
-        backend.calls.clear()
-        reply = self.reference_turn(query, 2)
-        self.assertEqual(applied, reply.state)
-        self.assertEqual(applied, self.store.get(self.token).state)
+        invalid = self.reference_turn(query, 2, status="degraded")
+        plain = SearchState(topic=query.replace("，", ","))
+        self.assertEqual(plain, invalid.state)
+        self.assertEqual(plain, self.store.get(self.token).state)
+        self.assertIn("年份或時間範圍、檔案格式、發布者", invalid.message)
         (retrieval,) = [
             payload for op, payload, _ in backend.calls if op == "retrieve"
         ]
-        self.assertEqual(
-            applied.publisher.model_dump(),
-            retrieval["conditions"]["publisher"],
-        )
-        self.assertNotIn("language", retrieval["conditions"])
+        self.assertEqual({}, retrieval["conditions"])
+
+        backend.plan = refine
+        backend.calls.clear()
+        reply = self.reference_turn(query, 3)
+        self.assertEqual(plain, reply.state)
+        self.assertEqual(plain, self.store.get(self.token).state)
+        (retrieval,) = [
+            payload for op, payload, _ in backend.calls if op == "retrieve"
+        ]
+        self.assertEqual({}, retrieval["conditions"])
 
     def reference_turn(self, query, version, status="ok"):
         response = self.client.post(

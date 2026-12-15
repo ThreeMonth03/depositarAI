@@ -70,7 +70,6 @@ from .calendar import (
     corrected_pending,
     date_edit_text,
     literal_interval,
-    ordered_range,
     range_text,
     reversed_range_message,
     uncertain_date_text,
@@ -192,6 +191,10 @@ class PlanningInputs:
 
 class UnreadablePlan(Exception):
     """The planner gave no readable plan, also when asked again."""
+
+
+class PlannerUnavailable(Exception):
+    """The initial planner call could not supply a proposal."""
 
 
 # A clause adding a date or range to the current time.
@@ -348,25 +351,6 @@ def _unbounded_time_waiver(request):
             )
         )
     )
-
-
-def plain_text(request):
-    """The text a plain search reads in place of a bare answer.
-
-    Range confirmations and time waivers read the pending text or the
-    committed topic. Legacy range exclusions use the original wording.
-    Other replies are read as written.
-    """
-    confirmed, bounds, _ = confirmed_range(request)
-    if bounds is not None:
-        if ordered_range(request.pending) is None:
-            return request.state.topic or request.query
-        return confirmed.query
-    if confirmed is not request:
-        return confirmed.query
-    if request.pending and cues.waives_time(request.query):
-        return request.pending
-    return request.query
 
 
 def _closed_question(request):
@@ -975,6 +959,44 @@ def _use_retried_topic(first, retried, subjects):
     return {**first, "topic": plan.topic, "topic_zh": None}
 
 
+async def _first_proposal(call, payload):
+    try:
+        return await call("conversation_plan", payload, PLAN_TIMEOUT_S)
+    except (BackendFailure, Busy, TimeoutError) as error:
+        raise PlannerUnavailable from error
+
+
+def _read_proposal(output, model=PlannerTurnPlan):
+    """Give malformed adapter replies the worker's bounded retry policy."""
+    code = output.get("error") if isinstance(output, dict) else None
+    if code in (*UNREADABLE_PLANS, *_EXTENSION_ERRORS):
+        return output
+    try:
+        if code == "planner_reversed_time":
+            Interval.model_validate(output.get("time"))
+        else:
+            model.model_validate(output)
+    except ValidationError:
+        return {"error": "planner_invalid_output"}
+    return output
+
+
+async def _retry_proposal(call, payload, timeout, first):
+    try:
+        return await call(
+            "conversation_plan",
+            payload,
+            timeout,
+            timed="conversation_plan_retry",
+        )
+    except BackendFailure:
+        return first
+    except (Busy, TimeoutError):
+        if first.get("error") in UNREADABLE_PLANS:
+            return first
+        raise
+
+
 async def _planner_output(
     planning_request,
     found,
@@ -998,14 +1020,13 @@ async def _planner_output(
     output = (
         initial
         if initial is not None
-        else await call(
-            "conversation_plan", planning_request.model_dump(), PLAN_TIMEOUT_S
-        )
+        else await _first_proposal(call, planning_request.model_dump())
     )
     elapsed += clock() - started
     output, missing = decision_evidence.ground_decisions(
         output, planning_request, sources
     )
+    output = _read_proposal(output)
     budget = deadline - clock() - PLAIN_RESERVE_S
     if budget < MIN_RETRY_S:
         return output, []
@@ -1022,14 +1043,10 @@ async def _planner_output(
         request_id,
         payload["retry_after"] or "independent_place_exclusion",
     )
-    try:
-        retried = await call(
-            "conversation_plan",
-            payload,
-            min(PLAN_TIMEOUT_S, budget),
-            timed="conversation_plan_retry",
-        )
-    except BackendFailure:
+    retried = await _retry_proposal(
+        call, payload, min(PLAN_TIMEOUT_S, budget), output
+    )
+    if retried is output:
         return output, []
     retried, _ = decision_evidence.ground_decisions(
         retried, planning_request, sources
@@ -1049,7 +1066,7 @@ async def _planner_output(
         return output, []
     if payload["retry_after"] == INITIAL_CONDITION_RETRY:
         return _initial_retry_result(output, retried, planning_request)
-    return retried, []
+    return _read_proposal(retried), []
 
 
 def _initial_retry_result(first, retried, request):
@@ -2623,7 +2640,9 @@ async def _search_answer(request, result, outside_preferred_area):
         return result
     notices = list(result.notices)
     followup = result.followup_notice
-    if cues.version_exclusion(getattr(request, "query", "")):
+    if isinstance(request, TurnRequest) and cues.version_exclusion(
+        request.query
+    ):
         followup = "已排除可從目錄辨識的指定版本。"
     if (
         isinstance(request, TurnRequest)
@@ -2660,26 +2679,6 @@ async def _search_answer(request, result, outside_preferred_area):
             else result.comparison_visible_count,
         }
     )
-
-
-def _plain_omissions(original, cleaned, query, reference):
-    message = (
-        condition_notices.stated_condition_notice(cleaned, SearchState()) or ""
-    )
-    area, omission, _ = places.resolve_area(original)
-    if area or omission == "地區篩選" or places.distance_evidence(original):
-        label = condition_notices.DISTANCE_CONDITION
-        if area and area.startswith("region:"):
-            label = "地區篩選"
-        if is_area_preference(area):
-            label = "地區優先排序"
-        message += condition_notices.omitted_notice([omission or label])
-    calendar = calendar_text(cleaned or original)
-    if calendar.reason:
-        message += _date_omission(calendar, cleaned or original)
-    if terms := [query] if reference else relative_literals(cleaned):
-        message += condition_notices.omitted_notice(terms)
-    return message
 
 
 class ConversationEngine:
@@ -2772,6 +2771,11 @@ class ConversationEngine:
             and not format_parse_within_budget(request.pending)
         ):
             request = request.model_copy(update={"pending": None})
+        plain_query = (
+            request.submitted_query or request.query
+            if isinstance(request, TurnRequest)
+            else request.query
+        )
         request = _resume_choice_turn(request)
         result = await self._search_turn(
             request,
@@ -2781,7 +2785,10 @@ class ConversationEngine:
             arrived,
             session,
             capture_replay,
+            plain_query,
         )
+        if result.status == "degraded":
+            return result
         result = _with_file_contents_notice(request, result)
         remaining = TURN_DEADLINE_S - (time.monotonic() - arrived)
         try:
@@ -2927,9 +2934,12 @@ class ConversationEngine:
             **shown,
         )
         started = asyncio.get_running_loop().time()
-        output = await call(
-            "conversation_plan", planning.model_dump(), PLAN_TIMEOUT_S
-        )
+        output = await _first_proposal(call, planning.model_dump())
+        if isinstance(output, dict) and output.get("action") in (
+            "ask_about_identified_record",
+            "needs_file_contents",
+        ):
+            output = _read_proposal(output, CatalogTurnPlan)
         return (
             output,
             admitted,
@@ -3148,24 +3158,6 @@ class ConversationEngine:
             preplanned=preplanned,
         )
 
-    async def _plain_after_busy(
-        self, request, request_id, arrived, deadline, key, busy
-    ):
-        # An edit needs its conditions, and an override needs a fresh verdict.
-        if (
-            isinstance(request, (ConditionEditRequest, ChoiceTurn))
-            or request.scope_override
-            or places.manual_area(request, _CLEAR_ALL.fullmatch)
-            or (request.state.topic and cues.requests_code(request.query))
-            or (request.state.topic and cues.requests_file_rows(request.query))
-            or _CLEAR_ALL.fullmatch(request.query)
-        ):
-            raise busy
-        LOGGER.warning(
-            "conversation_degraded request_id=%s cause=%s", request_id, busy
-        )
-        return await self.plain(request, request_id, arrived, deadline, key)
-
     async def _search_periods(
         self, plan, state, request, request_id, response, notices
     ):
@@ -3222,6 +3214,30 @@ class ConversationEngine:
             else None,
         )
 
+    async def _admit_turn(self, request, request_id, client, network, stack):
+        """Keep the CPU fallback under the existing per-source bound."""
+        try:
+            await stack.enter_async_context(self.slots.claim(client, network))
+        except Busy as busy:
+            if (
+                isinstance(request, ConditionEditRequest)
+                or request.scope_override
+            ):
+                raise
+            LOGGER.warning(
+                "conversation_degraded request_id=%s cause=%s",
+                request_id,
+                busy,
+            )
+            key = client if network is None else network
+            if key in self.plain_keys:
+                raise Busy("plain search already running") from None
+            if key is not None:
+                self.plain_keys.add(key)
+                stack.callback(self.plain_keys.discard, key)
+            return True
+        return False
+
     async def _search_turn(
         self,
         request,
@@ -3231,32 +3247,23 @@ class ConversationEngine:
         arrived,
         session,
         capture_replay,
+        plain_query,
     ):
         request_deadline = arrived + TURN_DEADLINE_S
         deadline = asyncio.get_running_loop().time() + (
             request_deadline - time.monotonic()
         )
         async with AsyncExitStack() as admitted:
-            try:
-                await admitted.enter_async_context(
-                    self.slots.claim(client, network)
-                )
-            except Busy as busy:
-                return await self._plain_after_busy(
-                    request,
-                    request_id,
-                    arrived,
-                    deadline,
-                    client if network is None else network,
-                    busy,
-                )
+            queue_busy = await self._admit_turn(
+                request, request_id, client, network, admitted
+            )
             start = time.monotonic()
             timing = {"queue": round((start - arrived) * 1000, 3)}
-            stage = "scope"
+            stage = "plain_search" if queue_busy else "scope"
             exact_ids = None
             limits = (
                 _condition_limits(places.without_distance(request.query))
-                if isinstance(request, TurnRequest)
+                if isinstance(request, TurnRequest) and not queue_busy
                 else ConditionLimits()
             )
 
@@ -3330,6 +3337,10 @@ class ConversationEngine:
             applied = None
             try:
                 async with asyncio.timeout_at(deadline):
+                    if queue_busy:
+                        return await self._plain(
+                            request, plain_query, request_id, timing, response
+                        )
                     # Latest request must stay intact. Context only helps
                     # classify a
                     # short follow-up; it does not confer trust on the latest
@@ -3398,14 +3409,15 @@ class ConversationEngine:
                         if planned.calendar
                         else None,
                     )
-            except UnreadablePlan as unreadable:
-                LOGGER.warning(
-                    "conversation_degraded request_id=%s cause=%s",
-                    request_id,
-                    unreadable,
-                )
+            except (UnreadablePlan, PlannerUnavailable) as error:
                 return await self._unplanned(
-                    request, request_id, deadline, start, timing, response
+                    request,
+                    plain_query,
+                    request_id,
+                    deadline,
+                    timing,
+                    response,
+                    error,
                 )
             except InvalidCatalogCondition:
                 raise
@@ -3421,6 +3433,8 @@ class ConversationEngine:
                 KeyError,
                 TimeoutError,
             ) as error:
+                if queue_busy and isinstance(error, Busy):
+                    raise
                 # No query, model output, credentials or exception text in
                 # logs.
                 LOGGER.warning(
@@ -3610,9 +3624,9 @@ class ConversationEngine:
             omit_dataset=omit_dataset,
             literal_query=getattr(request, "query", None),
             exact_ids=exact_ids,
-            exclude_version=cues.version_exclusion(
-                getattr(request, "query", "")
-            ),
+            exclude_version=cues.version_exclusion(request.query)
+            if isinstance(request, TurnRequest)
+            else None,
         )
         result["context_used"] = normalize_context(
             request.context.model_dump() if request.context else None
@@ -3668,118 +3682,77 @@ class ConversationEngine:
             followup_notice=followup,
         )
 
-    async def plain(self, request, request_id, arrived, deadline, key=None):
-        """Search the latest text with no model, condition or state change.
-
-        A bare answer to a pending range order or time question searches
-        that question's text instead; see plain_text.
-
-        Only the CPU index and embedding services run: no scope check,
-        planner, reranker or overview. The reply keeps the request's state,
-        so the next turn continues from the last applied conditions.
-
-        :param key: the request's network key, else its client key; each
-            key runs one plain search at a time. None is not limited.
-        :raises Busy: when plain searches are at capacity or the key already
-            runs one; nothing ran.
-        """
-        if key in self.plain_keys:
-            raise Busy("plain search already running")
-        if key is not None:
-            self.plain_keys.add(key)
-        try:
-            start = time.monotonic()
-            timing = {"queue": round((start - arrived) * 1000, 3)}
-            return await self._plain(
-                request, request_id, deadline, start, timing
-            )
-        finally:
-            self.plain_keys.discard(key)
-
     async def _unplanned(
-        self, request, request_id, deadline, start, timing, response
+        self, request, query, request_id, deadline, timing, response, error
     ):
-        """Search the user's own text after the planner gave no readable plan.
-
-        The same plain search as for a full line, within the turn's own
-        deadline; its reason tells the two apart. The turn already ran, so
-        a plain search without room is unavailable, not busy.
-        """
-        if places.manual_area(request, _CLEAR_ALL.fullmatch):
-            return response("unavailable", UNAVAILABLE)
-        try:
-            return await self._plain(
-                request,
-                request_id,
-                deadline,
-                start,
-                timing,
-                "plan_unavailable",
-            )
-        except Busy:
+        if isinstance(error, UnreadablePlan):
             LOGGER.warning(
-                "conversation_failed request_id=%s stage=plain_search",
+                "conversation_degraded request_id=%s cause=%s",
                 request_id,
+                error,
             )
-            timing["total"] = round((time.monotonic() - start) * 1000, 3)
-            return TurnResponse(
-                status="unavailable",
-                message=UNAVAILABLE,
-                state=request.state,
-                timing_ms=timing,
-                revision=self.settings.revision,
+        else:
+            LOGGER.warning(
+                "conversation_failed request_id=%s"
+                " stage=conversation_plan kind=%s",
+                request_id,
+                type(error.__cause__).__name__,
             )
+        try:
+            async with asyncio.timeout_at(deadline):
+                return await self._plain(
+                    request,
+                    query,
+                    request_id,
+                    timing,
+                    response,
+                    reason="plan_unavailable",
+                )
+        except (
+            Busy,
+            BackendFailure,
+            ValueError,
+            TypeError,
+            KeyError,
+            TimeoutError,
+        ) as error:
+            LOGGER.warning(
+                "conversation_failed request_id=%s stage=plain_search kind=%s",
+                request_id,
+                type(error).__name__,
+            )
+            return response("unavailable", UNAVAILABLE)
 
     async def _plain(
-        self, request, request_id, deadline, start, timing, reason="none"
+        self, request, text, request_id, timing, response, *, reason="none"
     ):
-        """Run one plain search; reason "none" means the line was full."""
-
-        def response(status, message, search=None, *, clarification=None):
-            timing["total"] = round((time.monotonic() - start) * 1000, 3)
-            return TurnResponse(
-                status=status,
-                message=message,
-                state=request.state,
-                search=search,
-                reason=clarification or (reason if search else "none"),
-                timing_ms=timing,
-                revision=self.settings.revision,
-            )
-
-        original = plain_text(request)
-        reference = unresolved_reference(request.query)
-        if reference and not request.state.has_search:
-            return response(
-                "clarification_required",
-                MESSAGES[reference],
-                clarification="unsupported_condition",
-            )
-        text = places.without_distance(original) or original
-        if reference and request.state.topic:
-            text = request.state.topic
-        plain_request = _distance_free_request(request)
-        try:
-            query = RetrievalRequest(query=text, top_k=request.top_k)
-            async with asyncio.timeout_at(deadline):
-                result = await self.search.plain_search(query, request_id)
-            result["context_used"] = normalize_context(
-                request.context.model_dump() if request.context else None
-            )
-            search = RetrievalResponse.model_validate(result)
-        except (BackendFailure, ValueError, TypeError, KeyError, TimeoutError):
+        query = RetrievalRequest(query=text, top_k=request.top_k)
+        result = await self.search.plain_search(query, request_id)
+        result["context_used"] = normalize_context(
+            request.context.model_dump() if request.context else None
+        )
+        search = RetrievalResponse.model_validate(result)
+        timing.update({"search_" + k: v for k, v in search.timing_ms.items()})
+        if search.status != "ok":
             LOGGER.warning(
                 "conversation_failed request_id=%s stage=plain_search",
                 request_id,
             )
             return response("unavailable", UNAVAILABLE)
-        timing.update(
-            {"search_" + k: v for k, v in result["timing_ms"].items()}
-        )
-        if search.status != "ok":
-            return response("unavailable", UNAVAILABLE)
         message = MESSAGES["degraded" if reason == "none" else reason]
-        message += _plain_omissions(
-            original, plain_request.query, request.query, reference
+        dropped = [
+            "年份或時間範圍" if field == "time" else label
+            for field, label in _CLEARED_CONDITIONS
+            if getattr(request.state, field)
+        ]
+        if dropped:
+            message += f"上一輪的{'、'.join(dropped)}沒有沿用。"
+        message += "如需套用條件，請使用條件列。"
+        return response(
+            "degraded",
+            message,
+            SearchState(topic=text),
+            search,
+            reason=reason,
+            retrieval_text=RetrievalText(query=text),
         )
-        return response("degraded", message, search)
