@@ -132,7 +132,7 @@ API = (
     )
     | _paths(
         "search/api/conversation/check/",
-        "__init__.py action.py files.py time.py",
+        "__init__.py action.py files.py place.py time.py",
     )
     | _paths(
         "search/api/retrieval/",

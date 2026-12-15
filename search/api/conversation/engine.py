@@ -40,6 +40,7 @@ from . import notices as condition_notices
 from .extract import read_planning_value as _read_value
 from .check import action as action_check
 from .check import files as files_check
+from .check import place as place_check
 from .check import time as time_check
 from .condition_state import (
     ChoiceTurn,
@@ -654,7 +655,9 @@ def _initial_condition_notices(request, reason, plan=None):
                     [condition_notices.DISTANCE_CONDITION]
                 )
             ]
-            if _distance_omitted(request)
+            if place_check.distance_omitted(
+                request, None, _pending_distance_query
+            )
             else []
         )
     if _UPDATE_DATE.search(request.query):
@@ -1145,7 +1148,7 @@ def _cue_plan(request, plan, clauses, response):
     """
     found = clauses.cues
     current = plan.topic if plan.topic is not None else request.state.topic
-    topic = cues.without_places(current, found.places)
+    topic = place_check.without_exclusions(current, clauses)
     if found.language:
         topic = cues.without_language(topic)
     topic_zh = plan.topic_zh if topic == current else None
@@ -1272,20 +1275,9 @@ def _with_topic_zh(plan, topic_zh):
     return TurnPlan.model_validate({**plan.model_dump(), "topic_zh": topic_zh})
 
 
-def _distance_omitted(request, text=None):
-    distance = (
-        _read_value(text.distance)
-        if text is not None and text.original_query == request.query
-        else places.distance_evidence(request.query)
-    )
-    if distance:
-        return True
-    if not isinstance(request, TurnRequest) or not request.pending:
-        return False
+def _pending_distance_query(request):
     resumed, _, _ = confirmed_range(_resumable(request))
-    return places.distance_evidence(
-        extract.cue_text(resumed, waived_time(resumed))
-    )
+    return extract.cue_text(resumed, waived_time(resumed))
 
 
 def _resumable(request):
@@ -1562,11 +1554,7 @@ def _apply_grounded_subject_and_place(plan, planning_request):
     if isinstance(plan, TurnResponse) or not plan.decisions:
         return plan
     patch = action_check.subject_action(plan)
-    place = plan.decisions.place
-    if place and place.reference == "record":
-        patch["place_evidence"] = decision_evidence.record_place_evidence(
-            place, planning_request
-        )
+    patch.update(place_check.record_anchor_patch(plan, planning_request))
     return plan.model_copy(update=patch)
 
 
@@ -1677,26 +1665,6 @@ def _distance_free_request(request):
             "pending": places.without_distance(request.pending or "") or None,
         }
     )
-
-
-def _keep_nearby_refinement(plan, request, raw, clauses):
-    """A bare place change has no new time or file conditions."""
-    if (
-        isinstance(plan, TurnPlan)
-        and request.state.topic
-        and not request.pending
-        and request.query != raw.query
-        and clauses.place_replacement
-    ):
-        plan = plan.model_copy(
-            update={
-                "action": "refine",
-                "formats": "keep",
-                "extensions": "keep",
-            }
-        )
-        return carried_time(plan, request.state)
-    return plan
 
 
 def _clue_fallback(reply, request, calendar, scope_search, clauses):
@@ -1916,32 +1884,6 @@ def _partial_condition_fallback(output, request, scope_search, files):
     )
 
 
-def _preserve_search_subject(request, plan, text):
-    if isinstance(request, ChoiceTurn) or request.pending:
-        return plan
-    query, previous = request.query, request.state.topic
-    topic = plan.topic
-    if previous and (update := _read_value(text.area_update)):
-        topic = places.area_update_topic(query, previous, topic, update)
-        plan = plan.model_copy(update={"action": "refine"})
-    elif previous and (plan.time_op == "set" or plan.formats != "keep"):
-        if updated := _read_value(text.updated_object):
-            topic = updated
-            plan = plan.model_copy(update={"action": "refine"})
-    current = topic or previous
-    if current:
-        missing = [
-            era
-            for era in _read_value(text.clauses).historic_eras
-            if era.casefold() not in current.casefold()
-        ]
-        if missing:
-            topic = " ".join((current, *missing))
-    if topic != plan.topic and topic and len(topic) <= MAX_QUERY_CHARS:
-        return replace_plan_topic(plan, topic)
-    return plan
-
-
 async def _grounded_search(
     checked,
     request,
@@ -1958,7 +1900,7 @@ async def _grounded_search(
     clauses = _read_value(text.clauses)
     found = clauses.cues
     if not (plan.decisions and plan.decisions.subject):
-        plan = _preserve_search_subject(request, plan, text)
+        plan = place_check.preserve_search_subject(request, plan, text)
     if plan.topic == request.query and (
         topic := files_check.fallback_topic(request.query)
     ):
@@ -2027,7 +1969,7 @@ def _prepare_decided_plan(
     if isinstance(plan, TurnResponse):
         return plan
     if not (plan.decisions and plan.decisions.subject):
-        legacy = _keep_nearby_refinement(
+        legacy = place_check.keep_nearby_refinement(
             plan, request, raw, _read_value(text.clauses)
         )
         plan = _keep_decided_operands(plan, legacy)
@@ -2375,7 +2317,9 @@ def _search_first_notice(request, calendar, reason):
         return [_time_omission(request)]
     if reason == "location_not_supported":
         if request.query and not (
-            _distance_omitted(request)
+            place_check.distance_omitted(
+                request, None, _pending_distance_query
+            )
             or places.without_distance(request.query) != request.query
         ):
             return []
@@ -3443,6 +3387,7 @@ class ConversationEngine:
                         response,
                         planned.calendar,
                         self.search.supports_place,
+                        check_area=place_check.checked_area,
                         clears_all=_CLEAR_ALL.fullmatch,
                         unavailable=UNAVAILABLE,
                         time_omission=_time_omission,
@@ -3459,11 +3404,12 @@ class ConversationEngine:
                         committed.area_omission,
                         plan=plan,
                         committed_notices=committed.notices,
-                        distance_omitted=lambda: _distance_omitted(
+                        distance_omitted=lambda: place_check.distance_omitted(
                             request,
                             planned.evidence.text
                             if planned.evidence
                             else None,
+                            _pending_distance_query,
                         ),
                     )
                     stage = "retrieval_pipeline"

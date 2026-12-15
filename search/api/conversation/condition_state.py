@@ -365,32 +365,23 @@ def commit_search(
     calendar,
     supports_place,
     *,
+    check_area,
     clears_all,
     unavailable,
     time_omission,
 ) -> CommittedSearch | TurnResponse:
     committed = _applied_state(plan, request, calendar, time_omission)
     plan, state = committed.plan, committed.state
-    listed = places.listed_place(request, state, supports_place)
-    if listed is not None:
-        area_state = listed
-    elif plan.decisions and plan.decisions.place and not request.map_area:
-        area_state = places.decided_place(
-            plan,
-            request,
-            state,
-            supports_place,
-            keeps_condition=keeps_condition,
-        )
-    else:
-        area_state = places.legacy_place(
-            request,
-            state,
-            response,
-            supports_place,
-            clears_all=clears_all,
-            unavailable=unavailable,
-        )
+    area_state = check_area(
+        plan,
+        request,
+        state,
+        response,
+        supports_place,
+        keeps_condition=keeps_condition,
+        clears_all=clears_all,
+        unavailable=unavailable,
+    )
     if isinstance(area_state, TurnResponse):
         return area_state
     state, area_omission = area_state
