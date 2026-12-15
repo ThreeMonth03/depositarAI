@@ -372,6 +372,38 @@ class AssetsTests(unittest.TestCase):
             "127.0.0.1:9443 $http_authorization;", edge["antibot-nginx.conf"]
         )
         self.assertIn("depositarai.test:30443", edge["apisix.yaml"])
+        start = data["sessionsSettings"]["start.sh"]
+        self.assertTrue(
+            start.endswith(session_store.START.split("umask 077\n")[1])
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "data"
+            store.mkdir()
+            check = start.split("increment=", 1)[0].replace(
+                "/data", str(store)
+            )
+            command = ["/bin/sh", "-ec", check]
+            self.assertEqual(
+                0, subprocess.run(command, check=False).returncode
+            )
+            aof = store / session_store.AOF_DIR
+            manifest = aof / session_store.AOF_MANIFEST
+            self.assertEqual(
+                f"file {session_store.AOF_INITIAL_LOG} seq 1 type i\n",
+                manifest.read_text(),
+            )
+            increment = aof / session_store.AOF_INITIAL_LOG
+            self.assertEqual(b"", increment.read_bytes())
+            increment.write_bytes(b"retained")
+            self.assertEqual(
+                0, subprocess.run(command, check=False).returncode
+            )
+            self.assertEqual(b"retained", increment.read_bytes())
+            manifest.unlink()
+            self.assertNotEqual(
+                0, subprocess.run(command, check=False).returncode
+            )
+            self.assertFalse(manifest.exists())
 
     def test_native_assets_require_private_route_inputs(self):
         config = private_plans(self)

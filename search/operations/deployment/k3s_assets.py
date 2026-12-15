@@ -107,6 +107,29 @@ def _gateway_settings(config):
     return {"active.conf": active}
 
 
+def _fixture_session_start():
+    aof = session_store.AOF_DIR
+    manifest = session_store.AOF_MANIFEST
+    initial_log = session_store.AOF_INITIAL_LOG
+    bootstrap = f"""# Seed a new fixture volume before Redis starts.
+aof=/data/{aof}
+if [ ! -e "$aof" ] && [ ! -L "$aof" ]; then
+    test -z "$(ls -A /data)"
+    pending=$(mktemp -d /data/.session-aof.XXXXXX)
+    trap 'rm -f "$pending/{initial_log}" "$pending/{manifest}"
+          rmdir "$pending"' EXIT
+    : > "$pending/{initial_log}"
+    printf '%s\n' 'file {initial_log} seq 1 type i' > "$pending/{manifest}"
+    mv -nT "$pending" "$aof"
+    test ! -e "$pending"
+    trap - EXIT
+fi
+"""
+    return session_store.START.replace(
+        "umask 077\n", "umask 077\n" + bootstrap, 1
+    )
+
+
 def render(config, *, dns_service_ip, internal_cidrs):
     """Return data for the three ConfigMaps. TLS and secrets stay separate."""
     if (
@@ -125,7 +148,11 @@ def render(config, *, dns_service_ip, internal_cidrs):
         "entrySettings": _edge_assets(config, plan, networks, dns),
         "gatewaySettings": _gateway_settings(config),
         "sessionsSettings": {
-            "start.sh": session_store.START,
+            "start.sh": (
+                _fixture_session_start()
+                if config.public_origin == CPU_ORIGIN
+                else session_store.START
+            ),
             "redis.conf": session_store.CONFIG,
         },
     }

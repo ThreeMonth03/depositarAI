@@ -809,6 +809,8 @@ rm -f -- "$CPU_STATE/cordon.done"
    準備目錄與映像。核對節點、目錄與 refs 後才建立專用 namespace、
    預綁儲存與私有設定，並標記資料節點。
    所有 claims 必須與預先核對的 PV 綁定，其他新增或不明的綁定一律停止。
+   CPU fixture 的 session 設定只在全空的資料卷建立初始 AOF。保留卷已有
+   資料時應完整保留，缺少 manifest 時維持拒絕啟動。
 
    ```bash
    mutate 60 480 360 kubectl create namespace depositarai-shadow
