@@ -9,8 +9,8 @@ x-runtime: &runtime
   security_opt: [no-new-privileges:true]
   pids_limit: 64
   logging:
-    driver: json-file
-    options: {max-size: 5m, max-file: "3"}
+    driver: journald
+    options: {tag: "{{.Name}}"}
 
 services:
   web:

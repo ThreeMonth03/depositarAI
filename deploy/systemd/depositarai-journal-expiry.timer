@@ -1,0 +1,10 @@
+[Unit]
+Description=Expire product container logs even when the host is idle
+
+[Timer]
+OnCalendar=hourly
+AccuracySec=1min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

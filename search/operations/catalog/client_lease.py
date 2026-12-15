@@ -499,10 +499,13 @@ def _service_plan(lease, compose):
         or policy._memory_bytes(expected["memswap_limit"]) != 2 * 1024**3
         or not _number(expected["pids_limit"], 96)
         or expected["logging"]
-        != {
-            "driver": "json-file",
-            "options": {"max-size": "5m", "max-file": "3"},
-        }
+        not in (
+            {"driver": "journald", "options": {"tag": "{{.Name}}"}},
+            {
+                "driver": "json-file",
+                "options": {"max-size": "5m", "max-file": "3"},
+            },
+        )
         or policy._tmpfs(expected["tmpfs"])
         != policy._tmpfs(["/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777"])
         or expected["image"] != lease["api_image_id"]

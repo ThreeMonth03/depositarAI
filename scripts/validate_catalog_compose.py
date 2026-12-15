@@ -484,10 +484,31 @@ def assert_resources_and_health(service: Mapping[str, Any], name: str) -> None:
     )
     require(service.get("init") is True, f"{name}: init must be enabled")
 
+    assert_logging(name, service)
+
+    health = as_mapping(service.get("healthcheck"), f"{name}: healthcheck")
+    require(
+        not health.get("disable", False),
+        f"{name}: healthcheck must be enabled",
+    )
+    test = health.get("test")
+    require(
+        test and test != ["NONE"], f"{name}: healthcheck command is required"
+    )
+    for key in ("interval", "timeout", "retries"):
+        require(
+            health.get(key) not in (None, "", 0),
+            f"{name}: healthcheck {key} is required",
+        )
+
+
+def assert_logging(name: str, service: Mapping[str, Any]) -> None:
     logging = as_mapping(service.get("logging"), f"{name}: logging")
+    if logging == {"driver": "journald", "options": {"tag": "{{.Name}}"}}:
+        return
     require(
         logging.get("driver") == "json-file",
-        f"{name}: json-file logging is required",
+        f"{name}: expected journald or the legacy json-file driver",
     )
     options = as_mapping(logging.get("options"), f"{name}: logging options")
     size = SIZE.fullmatch(str(options.get("max-size") or ""))
@@ -504,21 +525,6 @@ def assert_resources_and_health(service: Mapping[str, Any], name: str) -> None:
     require(
         1 <= max_files <= 10, f"{name}: log max-file must be between 1 and 10"
     )
-
-    health = as_mapping(service.get("healthcheck"), f"{name}: healthcheck")
-    require(
-        not health.get("disable", False),
-        f"{name}: healthcheck must be enabled",
-    )
-    test = health.get("test")
-    require(
-        test and test != ["NONE"], f"{name}: healthcheck command is required"
-    )
-    for key in ("interval", "timeout", "retries"):
-        require(
-            health.get(key) not in (None, "", 0),
-            f"{name}: healthcheck {key} is required",
-        )
 
 
 def assert_catalog_volume_name(name: Any) -> None:

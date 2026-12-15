@@ -22,7 +22,12 @@ from search.operations.deployment import composition, edge_tls_config, tls
 from search.operations.deployment.session_store import (
     REDIS_IMAGE as REDIS_IMAGE,
 )
-from search.operations.shared import namespace, network_pool, private_io
+from search.operations.shared import (
+    namespace,
+    network_pool,
+    private_io,
+    redis_retention,
+)
 from search.serialization import strict_json
 from search.web.origin import NATIVE_PUBLIC_VERSION
 from .antibot import INGRESS, NETWORK, pinned_edge, render_antibot
@@ -791,7 +796,11 @@ printf 'user default off\\nuser gateway on #%s ~plugin-limit-count:"""
     """-@all +auth +ping +eval +evalsha +pttl +set +incrby\\n' "$digest" > /"""
     """tmp/users.acl
 unset password digest
-""" + START_GUARD + START_COMMAND + "exec redis-server /etc/redis/redis.conf\n"
+"""
+    + START_GUARD
+    + START_COMMAND
+    + redis_retention.START_REWRITE
+    + "exec redis-server /etc/redis/redis.conf\n"
 )
 
 REDIS_CONFIG = """bind 0.0.0.0
@@ -1317,10 +1326,7 @@ def render_public_entry(config, *, uid=None, gid=None, sealed_ingress=None):
         "cap_drop": ["ALL"],
         "security_opt": ["no-new-privileges:true"],
         "restart": "unless-stopped",
-        "logging": {
-            "driver": "json-file",
-            "options": {"max-size": "5m", "max-file": "2"},
-        },
+        "logging": {"driver": "journald", "options": {"tag": "{{.Name}}"}},
     }
     compose = {
         "name": PROJECT,
@@ -1425,7 +1431,7 @@ def render_public_entry(config, *, uid=None, gid=None, sealed_ingress=None):
                             'REDISCLI_AUTH="$(cat /run/secrets/'
                             'redis-password)" redis-cli '
                             "--no-auth-warning --user gateway ping | "
-                            "grep -qx PONG"
+                            "grep -qx PONG && " + redis_retention.REWRITE_READY
                         ),
                     ],
                     "interval": "5s",

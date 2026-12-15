@@ -1,6 +1,9 @@
 prepared: false
 cpuOnly: false
 indexOnly: false
+# Set only after verifying the scheduled node-side source log cleanup.
+sourceLogExpiryReady: false
+rawQuestionEvents: false
 placement:
   dataNodeLabel: ""
   gpuNodeLabel: ""
@@ -37,7 +40,6 @@ storage:
   index: 32Gi
   sessions: 512Mi
   quota: 512Mi
-  challenge: 256Mi
 route:
   enabled: false
   tlsSecret: ""

@@ -1,0 +1,10 @@
+[Unit]
+Description=Expire CRI source logs even when the cluster is idle
+
+[Timer]
+OnCalendar=daily
+AccuracySec=1min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -15,7 +15,7 @@ from search.operations.config import (
     validate_session_project,
 )
 from search.operations.deployment import runtime_docker
-from search.operations.shared import namespace, network_pool
+from search.operations.shared import namespace, network_pool, redis_retention
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.restart import host
 from search.operations.shared import private_io
@@ -50,10 +50,12 @@ AOF_ENTRY = re.compile(
 HEALTH = [
     "CMD-SHELL",
     'REDISCLI_AUTH="$(cat ' + SECRET_TARGET + ')" '
-    "redis-cli --no-auth-warning --user sessions ping | grep -qx PONG",
+    "redis-cli --no-auth-warning --user sessions ping | grep -qx PONG && "
+    + redis_retention.REWRITE_READY,
 ]
 
-START = """#!/bin/sh
+START = (
+    """#!/bin/sh
 set -eu
 umask 077
 # Provisioning seeds the first manifest. A restart must have one already.
@@ -76,8 +78,10 @@ user sessions on #%s \
 +llen +lpush +rpop\n' "$digest" \
 > /tmp/users.acl
 unset password digest
-exec redis-server /run/session-store/redis.conf
 """
+    + redis_retention.START_REWRITE
+    + "exec redis-server /run/session-store/redis.conf\n"
+)
 
 CONFIG = f"""bind 0.0.0.0
 port 6379

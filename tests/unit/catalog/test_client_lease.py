@@ -234,8 +234,8 @@ def evidence(
                 "MaximumRetryCount": 0,
             },
             "LogConfig": {
-                "Type": "json-file",
-                "Config": {"max-size": "5m", "max-file": "3"},
+                "Type": service["logging"]["driver"],
+                "Config": service["logging"]["options"],
             },
             "Tmpfs": {"/tmp": "rw,noexec,nosuid,nodev,size=64m,mode=1777"},
             "Ulimits": None,

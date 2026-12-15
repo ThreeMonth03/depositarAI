@@ -11,6 +11,12 @@
 {{- if or (not (kindIs "bool" .Values.indexOnly)) (and .Values.indexOnly (or (not .Values.cpuOnly) .Values.route.enabled)) -}}
 {{- fail "indexOnly requires the CPU rehearsal with its route disabled" -}}
 {{- end -}}
+{{- if or (not (kindIs "bool" .Values.rawQuestionEvents)) (not (kindIs "bool" .Values.sourceLogExpiryReady)) -}}
+{{- fail "rawQuestionEvents and sourceLogExpiryReady must be booleans" -}}
+{{- end -}}
+{{- if and .Values.rawQuestionEvents (not .Values.sourceLogExpiryReady) -}}
+{{- fail "rawQuestionEvents requires verified node source log expiry" -}}
+{{- end -}}
 {{- range $key, $value := .Values.identity -}}
   {{- if eq $key "embeddingManifest" -}}
     {{- continue -}}

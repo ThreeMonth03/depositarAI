@@ -240,7 +240,19 @@ def _adaptive_after_restart():
     state.unlink()
     retained, _ = _admitted("GET", "/api/access", cookie)
     assert retained == subject, "ordinary pass survives the policy restart"
-    renewed, _ = _redeem(*pending, 24 * 3600)
+    query, challenge_cookie = pending
+    with _request(
+        "GET", PASS_PATH + query, cookie=challenge_cookie
+    ) as response:
+        response.read()
+        assert response.status == 503, (
+            "pending proof after restart",
+            response.status,
+        )
+        assert not any(
+            PASS_NAME.fullmatch(name) for name in _response_cookies(response)
+        ), "lost challenge must not issue a pass"
+    renewed, _ = _solve(24 * 3600)
     _admitted("GET", "/api/access", _cookie_header(renewed))
 
 

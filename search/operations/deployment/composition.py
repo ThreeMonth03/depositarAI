@@ -247,10 +247,7 @@ def _runtime(uid, gid, *, cpus, memory, pids, gpu=False):
         "mem_limit": memory,
         "memswap_limit": memory,
         "pids_limit": pids,
-        "logging": {
-            "driver": "json-file",
-            "options": {"max-size": "5m", "max-file": "3"},
-        },
+        "logging": {"driver": "journald", "options": {"tag": "{{.Name}}"}},
         "tmpfs": ["/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777"],
     }
 

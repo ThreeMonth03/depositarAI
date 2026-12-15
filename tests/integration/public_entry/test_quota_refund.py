@@ -126,7 +126,9 @@ class QuotaRefundRuntimeTests(unittest.TestCase):
 
     def test_real_redis_release_never_creates_or_underflows_counters(self):
         (script,) = RELEASE.findall(PLUGIN.read_text(encoding="utf-8"))
-        (rules,) = re.findall(r"(-@all [^\\]+)\\n", REDIS_START)
+        (rules,) = re.findall(
+            r"user gateway on #[^\\\n]*?(-@all [^\\\n]+)\\n", REDIS_START
+        )
         prefix = "plugin-limit-count:v1:/routes/turn:1:"
         # Run as the gateway's own restricted Redis user.
         shell = """set -eu

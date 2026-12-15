@@ -107,10 +107,8 @@ services:
       retries: 30
       start_period: 90s
     logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: "5"
+      driver: journald
+      options: {tag: "{{.Name}}"}
 
   ollama-embedding:
     network_mode: service:opensearch-search
@@ -154,10 +152,8 @@ services:
       retries: 15
       start_period: 30s
     logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: "5"
+      driver: journald
+      options: {tag: "{{.Name}}"}
 
 volumes:
   catalog-index:

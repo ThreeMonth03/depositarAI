@@ -60,6 +60,26 @@ class ChartTests(unittest.TestCase):
             item["data"] for item in cls.items if item["kind"] == "ConfigMap"
         )
 
+    def test_grafana_bounds_local_request_derived_copies(self):
+        (grafana,) = (
+            container
+            for workload in self.items
+            if workload["kind"] == "StatefulSet"
+            for container in workload["spec"]["template"]["spec"]["containers"]
+            if container["name"] == "grafana"
+        )
+        env = {entry["name"]: entry.get("value") for entry in grafana["env"]}
+        expected = {
+            "GF_QUERY_HISTORY_ENABLED": "false",
+            "GF_SNAPSHOTS_ENABLED": "false",
+            "GF_ANNOTATIONS_DASHBOARD_MAX_AGE": "7d",
+            "GF_ANNOTATIONS_API_MAX_AGE": "7d",
+            "GF_UNIFIED_ALERTING_STATE_HISTORY_ANNOTATIONS_MAX_AGE": "7d",
+            "GF_UNIFIED_ALERTING_NOTIFICATION_LOG_RETENTION": "5d",
+            "GF_DATABASE_URL": "sqlite3://?_pragma=secure_delete(ON)",
+        }
+        self.assertEqual({key: env[key] for key in expected}, expected)
+
     def test_strict_vendored_schemas(self):
         schema = CHART / "schemas/{{.ResourceKind}}{{.KindSuffix}}.json"
         result = command(

@@ -174,6 +174,33 @@ def plan_services(config):
 
 
 class AssetsTests(unittest.TestCase):
+    def test_rendered_redis_assets_schedule_rewrite_with_aof_enabled(self):
+        with patch.object(
+            profile.tls, "certificate_serial", return_value="AA"
+        ):
+            assets = k3s_assets.render(
+                private_plans(self),
+                dns_service_ip="203.0.113.53",
+                internal_cidrs=["203.0.113.0/25"],
+            )
+        for settings, start in (
+            ("sessionsSettings", "start.sh"),
+            ("entrySettings", "redis-start.sh"),
+        ):
+            with self.subTest(settings=settings):
+                self.assertIn(
+                    "persistence bgrewriteaof", assets[settings][start]
+                )
+                self.assertIn("sleep 3600", assets[settings][start])
+                self.assertIn(
+                    "aof_last_bgrewrite_status:ok", assets[settings][start]
+                )
+                self.assertIn("appendonly yes", assets[settings]["redis.conf"])
+                self.assertIn(
+                    "appendfsync always", assets[settings]["redis.conf"]
+                )
+                self.assertIn('save ""', assets[settings]["redis.conf"])
+
     def test_native_assets_keep_tls_and_quota_policy(self):
         config = private_plans(self)
         with patch.object(
@@ -504,6 +531,103 @@ class HelmTests(unittest.TestCase):
             )
             self.assertNotIn("edge", self.containers)
 
+    def test_rendered_compose_request_path_uses_journald(self):
+        services = plan_services(private_plans(self))
+        for relative in (
+            "compose/compose.search-web.yaml",
+            "edge-tls/native.compose.json",
+            "edge-tls/vm.compose.json",
+        ):
+            with self.subTest(compose=relative):
+                for service in yaml.safe_load((DEPLOY / relative).read_text())[
+                    "services"
+                ].values():
+                    self.assertEqual(service["logging"]["driver"], "journald")
+        for role in (
+            "web",
+            "conversation-api",
+            "web-nginx",
+            "public-entry",
+            "public-edge",
+            "opensearch-search",
+            "ollama-embedding",
+        ):
+            with self.subTest(role=role):
+                self.assertEqual(
+                    services[role]["logging"]["driver"], "journald"
+                )
+        self.assertEqual(services["antibot"]["logging"]["driver"], "none")
+
+    def test_idle_expiry_is_scheduled_independently_of_writers(self):
+        units = DEPLOY / "systemd"
+        for name, schedule in (
+            ("journal", "hourly"),
+            ("k3s", "daily"),
+            ("trace", "hourly"),
+        ):
+            with self.subTest(timer=name):
+                timer = (
+                    units / f"depositarai-{name}-expiry.timer"
+                ).read_text()
+                self.assertIn(f"OnCalendar={schedule}\n", timer)
+                self.assertIn("Persistent=true\n", timer)
+        self.assertIn(
+            "--rotate --vacuum-time=6d",
+            (units / "depositarai-journal-expiry.service").read_text(),
+        )
+        self.assertIn(
+            "MaxRetentionSec=6day",
+            (units / "depositarai-journal.conf").read_text(),
+        )
+        self.assertIn(
+            "copytruncate\n    rotate 0",
+            (units / "depositarai-k3s-expiry.logrotate").read_text(),
+        )
+        self.assertIn(
+            "-mmin +1440",
+            (units / "depositarai-k3s-expiry.service").read_text(),
+        )
+        self.assertIn(
+            "scripts/search_traces.py prune --root ",
+            (units / "depositarai-trace-expiry.service.example").read_text(),
+        )
+
+    def test_raw_questions_require_node_expiry(self):
+        rejected = helm("--set", "rawQuestionEvents=true")
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn(
+            "requires verified node source log expiry", rejected.stderr
+        )
+        enabled = helm(
+            "--set", "rawQuestionEvents=true,sourceLogExpiryReady=true"
+        )
+        self.assertEqual(enabled.returncode, 0, enabled.stderr)
+        raw = {
+            container["name"]: container["env"]
+            for obj in yaml.safe_load_all(enabled.stdout)
+            if obj["kind"] == "Deployment"
+            for container in obj["spec"]["template"]["spec"]["containers"]
+            if container["name"] in {"web", "conversation-api"}
+        }
+        for name in ("web", "conversation-api"):
+            _, container = self.containers[name]
+            self.assertIn(
+                {"name": "DEPOSITAR_APP_EVENTS_RAW_TEXT", "value": "0"},
+                container["env"],
+            )
+            self.assertIn(
+                {"name": "DEPOSITAR_APP_EVENTS_RAW_TEXT", "value": "1"},
+                raw[name],
+            )
+
+    def test_redis_rollout_checks_recent_rewrite(self):
+        for role in ("session-redis", "quota-redis"):
+            _, container = self.containers[role]
+            self.assertIn(
+                "/tmp/aof-rewritten -maxdepth 0 -type f -mmin -120",
+                container["readinessProbe"]["exec"]["command"][-1],
+            )
+
     def test_stateful_claims_are_retained_and_peers_are_sidecars(self):
         for obj in self.objects:
             if obj["kind"] != "StatefulSet":
@@ -682,7 +806,7 @@ class CPUShadowTests(unittest.TestCase):
         (edge,) = (
             item
             for item in objects
-            if item["kind"] == "StatefulSet"
+            if item["kind"] == "Deployment"
             and item["metadata"]["name"] == "public-edge"
         )
         (antibot,) = (

@@ -493,8 +493,8 @@ class AntibotRuntimeTests(unittest.TestCase):
                     )
                 )
                 self.assertEqual(recovered["status"], 200)
-                self.assertTrue(
-                    (private / "antibot-data" / "anubis.bdb").is_file()
+                self.assertFalse(
+                    (private / "antibot-data" / "anubis.bdb").exists()
                 )
             except AssertionError as error:
                 logs = self.compose(

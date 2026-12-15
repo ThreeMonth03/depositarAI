@@ -164,7 +164,7 @@ session-redis:
   exec:
     - /bin/sh
     - -ec
-    - 'REDISCLI_AUTH="$(cat /run/secrets/session_redis_password)" redis-cli --no-auth-warning --user sessions ping | grep -qx PONG'
+    - 'REDISCLI_AUTH="$(cat /run/secrets/session_redis_password)" redis-cli --no-auth-warning --user sessions ping | grep -qx PONG && test -n "$(find /tmp/aof-rewritten -maxdepth 0 -type f -mmin -120 -print 2>/dev/null)"'
   mounts:
     data-sessions: /data
     sessionsSettings: /run/session-store
@@ -180,7 +180,7 @@ quota-redis:
   exec:
     - /bin/sh
     - -ec
-    - 'REDISCLI_AUTH="$(cat /run/secrets/redis-password)" redis-cli --no-auth-warning --user gateway ping | grep -qx PONG'
+    - 'REDISCLI_AUTH="$(cat /run/secrets/redis-password)" redis-cli --no-auth-warning --user gateway ping | grep -qx PONG && test -n "$(find /tmp/aof-rewritten -maxdepth 0 -type f -mmin -120 -print 2>/dev/null)"'
   mounts:
     data-quota: /data
     entrySettings:
@@ -269,7 +269,6 @@ antibot:
     METRICS_BIND: 127.0.0.1:9090
     GOMAXPROCS: "1"
   mounts:
-    data-challenge: /data
     entrySettings:
       antibot-policy.yaml: /etc/anubis/policy.yaml
     entryCredentials:

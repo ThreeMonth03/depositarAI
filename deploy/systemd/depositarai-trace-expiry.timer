@@ -1,0 +1,10 @@
+[Unit]
+Description=Expire consented product trace sessions
+
+[Timer]
+OnCalendar=hourly
+AccuracySec=1min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

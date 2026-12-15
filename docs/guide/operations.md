@@ -9,6 +9,126 @@
 文件描述來源提供的操作；GitHub `main` 不代表正在服務的版本。確認網站能力時，
 須核對實際 release 與所綁定的 catalog；候選程式、資料或測試完成，都不會自動切換線上服務。
 
+<a id="source-data-expiry"></a>
+
+## Source and app-side data expiry
+
+The inventory describes idle behavior before these controls. The central
+collection policy is 180 days for IP-bearing access and abuse events, 365
+days for raw Q&A, and 395 days for aggregate metrics. Confirm the effective
+central settings separately before enabling collection.
+
+| Copy | Previous idle lifetime | Retention after activation |
+| --- | --- | --- |
+| API stdout | Docker and CRI rotated by size. No age limit. | Docker journal under 7 days. k3s source logs under 4 days. |
+| BFF stdout, including masked analysis events | Same as API stdout. | Same as API stdout. |
+| Ingress stdout, including office VM, TLS frontends, public edge, APISIX and web gateway | Size-only rotation. A host using journald inherits its journal settings. | Same as API stdout. Apply the timer on each hop. |
+| Raw question field when enabled | Same source logfile as the turn event. No separate expiry. | Source log deadlines apply. Collection still uses the separate Q&A policy. |
+| Session Redis AOF and RDB-format AOF bases | Session keys normally expire after 30 minutes, snapshots after 10 minutes, and trace allowances after 24 hours. Expired values can stay in the files indefinitely. | Hourly rewrite while healthy. Retire stopped stores with their data. |
+| Quota Redis AOF and RDB-format AOF bases | Counter TTLs expire logically. Old payloads and keys have no on-disk age limit. | Same rewrite and retirement rules as session Redis. |
+| Consented trace files | Default 7-day expiry. A living writer prunes on its own. A stopped writer leaves existing files indefinitely. | Independent hourly sweep based on each session's recorded expiry. |
+| Anubis challenge database | Logical ticket expiry. The bbolt file and its freed pages can survive restarts indefinitely. | In-memory TTLs. A restart clears outstanding challenge state and may require a new challenge. |
+| Grafana local observations | Alert annotations, optional dashboard snapshots and query history can persist on the claim. | Seven-day annotation policy and five-day notification log. Disable query history and snapshots. Clean old SQLite data during migration. |
+| Loki claims after removal | Retained. Compaction stops and the files can remain indefinitely. | Delete at workload retirement. |
+| Prometheus claims after removal | Retained. TSDB expiry stops and the files can remain indefinitely. | Delete at workload retirement. |
+
+Catalog inputs, model caches, static assets, deployment settings and
+source-bound receipts are operational material. The product does not write
+search history into these locations. The read-only app container roots
+leave request scratch data in memory-backed mounts. APISIX sends request
+audit output to stdout. Keep query slow logs and request audit indexing
+disabled in OpenSearch. Docker catalog and model process stdout follows
+the journal settings. The current k3s chart has no trace volume or OTLP
+trace backend. Alloy batches in memory and does not configure a disk WAL.
+Session and trace payloads are the interactive files under
+the private deploy roots. Operator exports, crash dumps and backups must
+follow the original record's expiry and are not part of the managed
+collection pipeline.
+
+### Activate and verify the timers
+
+- **Docker.** On each Docker host, install
+  `deploy/systemd/depositarai-journal.conf` as a journald
+  `journald.conf.d` drop-in. In the approved operator window, reload it
+  by restarting journald. Install and enable
+  `depositarai-journal-expiry.timer` with its matching service.
+  The journal settings and vacuum apply host-wide. Confirm that
+  forwarding destinations and backups apply the same deadline or omit
+  these messages. Use the downtime update procedure to recreate the
+  managed containers with the new logger, including shared services,
+  verifying `HostConfig.LogConfig.Type=journald` with `docker inspect`.
+  Check the timer and query recent and older entries by
+  `CONTAINER_ID_FULL`, including retired IDs. The hourly service rotates
+  before vacuuming so an idle active journal can expire.
+- **k3s.** On every participating node, install
+  `depositarai-k3s-expiry.logrotate` as `k3s-expiry.logrotate` in the
+  service's configuration directory and enable
+  `depositarai-k3s-expiry.timer` with its matching service. Keep kubelet's
+  built-in size caps. Confirm the standard CRI pod log root and the
+  namespace patterns match the release and observability workloads.
+  Verify an active and a stopped fixture lose their old CRI records on
+  the next scheduled pass. The daily pass discards active file contents
+  in place and removes older kubelet archives. A following reader may
+  have a gap during truncation and reconnect. Confirm synthetic records
+  still reach the collector after the pass. Set `sourceLogExpiryReady=true`
+  only after these checks. `rawQuestionEvents=true` then enables the raw
+  field on both producers in the full chart.
+- **Redis.** Re-render and recreate both stores with their revised
+  startup assets. Keep the existing AOF data only through the approved
+  offline migration. The Compose session store verifies its sealed
+  startup assets, so use a separately provisioned session store in a
+  maintenance window or the coordinated session-store migration.
+  Verify the recent rewrite marker through readiness and confirm old
+  AOF segments disappear after an idle rewrite. The two-hour readiness
+  threshold reports missed rewrites. Resolve rewrite failures or retire
+  the affected data before the deadline. Automatic standalone RDB
+  snapshots are disabled. Inventory and remove legacy standalone dumps
+  and migration snapshots after verifying the serving store.
+- **Traces.** For each configured trace directory, including those of
+  stopped writers, install an instance of the trace expiry service
+  example with the same owner, pinned source, Python environment and
+  trace root as the writer. Enable the matching hourly timer under that
+  owner. Pass the same private `--limits` file if the deployment overrides
+  trace limits. The default seven-day logical expiry may take another
+  hourly sweep to remove files. Verify a seeded expired fixture is
+  deleted after the writer stops. Investigate prune failures and remove
+  expired damaged records in the private root after verifying ownership.
+
+Check timer results after the first run and after a restart, and monitor
+successful execution. After an offline interval run the expiry services
+before reopening collection or serving a retained store.
+
+### Retire a workload and its copies
+
+1. Record the exact release, container IDs and storage objects privately.
+   Stop the retired writers and confirm that no active deployment mounts
+   their data. Remove the old Docker containers, including stopped
+   `json-file` containers, and check that their log files are gone.
+   Keep the journal and CRI timers enabled until their remaining records
+   have expired. Remove older forwarded or exported copies as well.
+2. Delete each retired Redis data directory or its PVC, standalone dumps,
+   obsolete Anubis data and migration copies after cutover verification.
+   During a temporary stop, restore expiry within the same deadline or
+   discard the store. The previous Anubis StatefulSet claim can be
+   deleted after the in-memory replacement is serving. Scale down the old
+   StatefulSet before upgrading it to the Deployment to avoid two challenge
+   writers sharing the same Service. Keep the trace
+   timer enabled if the trace directory still holds unexpired sessions.
+   Otherwise delete the retired directory and remove its timer.
+3. Before removing or indefinitely scaling down Loki or Prometheus, record
+   their claim-to-PV mapping and the reclaim policy. After removing the
+   writer, delete its exact claims during the same maintenance window
+   using `kubectl -n "$namespace" delete pvc "$claim"` for each recorded
+   claim. Include the Q&A and access claims even when only log collection
+   was disabled. Check that the bound volume and its backing storage
+   have been deleted. With a `Retain` reclaim policy, the storage
+   administrator must also delete the backing data and the remaining PV
+   object. Deleting a release, PVC, or PV object alone is insufficient
+   evidence of physical cleanup. Include Grafana alert state and any
+   operator snapshots for the retired collectors in the storage check.
+   Delete any legacy Compose observability volumes by their recorded
+   names after verifying they are detached.
+
 <a id="k3s-offline-prep"></a>
 
 ## k3s 測試站的離線準備
@@ -900,7 +1020,7 @@ Docker 儲存探針和 `model_volume` 驗證會建立、啟動並清除短暫的
 | 公開額度 Redis AOF、RDB 與重寫遺留檔 | 512 MiB 啟動及重寫預算，每檔 112 MiB 上限 | 舊資料與重寫所需空間超過預算時拒絕啟動。AOF 無法繼續寫入時，公開額度檢查拒絕新請求。 |
 | 共用 session Redis AOF、RDB 與重寫暫存 | 512 MiB 維運預算 | 檢查自動重寫與剩餘磁碟空間，安排維護。 |
 | 模型快取的已發布世代與同步暫存 | 64 GiB 維運預算 | 檢查容器引用與回退需求，安排清理。 |
-| Anubis 挑戰資料庫 | 256 MiB | 下一次 bbolt 擴張會超過上限時即告警。資料庫無法擴充時，需新增狀態的挑戰會失敗。 |
+| 舊版 Anubis 挑戰資料庫 | 256 MiB | 新版使用記憶體。確認新入口啟用後，依[資料退役流程](#source-data-expiry)刪除舊資料庫。 |
 | 公開入口版本封存 | 64 MiB | 拒絕建立新封存，現役入口繼續運行。 |
 | 公開入口準備暫存 | 16 MiB | 拒絕新的準備。 |
 | 公開入口模式歷史、首次準備暫存 | 各 4 MiB | 進入維護前須同時容納本次和恢復紀錄。退出維護如需騰出空間，會先保留現役及上一筆紀錄並清理其餘歷史。 |
@@ -3090,7 +3210,7 @@ docker compose --file "$old_entry_compose" ps --all
 在同一個 state root 遷移且原資料完整時，沿用原入口設定與金鑰。將停止後的舊目錄
 移到其他私有位置，讓新命令重新準備 `public-entry/`。先執行上節的
 `prepare-public-entry`，再將封存目錄中
-`redis-data/` 與啟用防爬時的 `antibot-data/` 內容複製到新準備的對應目錄，
+`redis-data/` 內容複製到新準備的對應目錄，
 保留所有者和權限。沿用對應的 Redis 密碼、訪客與 Anubis 簽章金鑰和配額設定。
 確認新的 Compose 專案尚未建立容器，再明確允許載入原資料。
 

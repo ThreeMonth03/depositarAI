@@ -101,6 +101,24 @@ def _labels(lease, role, source):
     }
 
 
+LEGACY_LOGGING = {
+    "driver": "json-file",
+    "options": {"max-size": "5m", "max-file": "3"},
+}
+JOURNAL_LOGGING = {"driver": "journald", "options": {"tag": "{{.Name}}"}}
+
+
+def preserve_legacy_logging(compose, sealed):
+    """Verify historical services against their exact sealed driver."""
+    for role, service in compose["services"].items():
+        previous = sealed["services"].get(role, {}).get("logging")
+        if (
+            service.get("logging") == JOURNAL_LOGGING
+            and previous == LEGACY_LOGGING
+        ):
+            service["logging"] = previous
+
+
 def _service_limits(api, web, embedding):
     user = re.fullmatch(
         r"([1-9][0-9]{0,9}):([1-9][0-9]{0,9})", str(api["user"])
@@ -128,11 +146,7 @@ def _service_limits(api, web, embedding):
             or policy._memory_bytes(service["mem_limit"]) != memory
             or policy._memory_bytes(service["memswap_limit"]) != memory
             or not _integer(service["pids_limit"], pids)
-            or service["logging"]
-            != {
-                "driver": "json-file",
-                "options": {"max-size": "5m", "max-file": "3"},
-            }
+            or service["logging"] not in (JOURNAL_LOGGING, LEGACY_LOGGING)
             or policy._tmpfs(service["tmpfs"]) != policy._tmpfs(tmpfs)
             or type(service["image"]) is not str
             or policy.IMAGE_ID.fullmatch(service["image"]) is None

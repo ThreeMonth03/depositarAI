@@ -47,8 +47,8 @@
         "bind": {"create_host_path": false}
       }],
       "logging": {
-        "driver": "json-file",
-        "options": {"max-size": "5m", "max-file": "2"}
+        "driver": "journald",
+        "options": {"tag": "{{.Name}}"}
       }
     }
   }

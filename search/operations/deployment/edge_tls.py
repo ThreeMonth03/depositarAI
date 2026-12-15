@@ -313,11 +313,9 @@ def _create_arguments(plan, directory, network, intent):
         "--env",
         "NVIDIA_VISIBLE_DEVICES=void",
         "--log-driver",
-        "json-file",
+        "journald",
         "--log-opt",
-        "max-size=5m",
-        "--log-opt",
-        "max-file=2",
+        "tag={{.Name}}",
     ]
     for target, source in _mounts(directory).items():
         args += ["--mount", f"type=bind,src={source},dst={target},readonly"]
