@@ -19,7 +19,7 @@ from ..calendar import (
     quantity_only_evidence,
     time_qualifier,
 )
-from ..condition_state import (
+from ..commit import (
     carried_time,
     keeps_condition,
     effective_date_bounds,

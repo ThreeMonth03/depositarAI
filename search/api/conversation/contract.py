@@ -55,6 +55,7 @@ from ..retrieval.schemas import (
     RetrievalResponse,
     RetrievalText,
 )
+from ..shared.stages import Action
 from ..shared.schemas import StrictModel
 from .calendar import (
     calendar_text,
@@ -2097,20 +2098,20 @@ class TurnPlan(StrictModel):
         self.formats = canonical_format_edit(self.formats)
         self.extensions = canonical_format_edit(self.extensions)
         allowed = {
-            "new_search": {"none"},
-            "refine": {"none"},
-            "clarify": {
+            Action.NEW_SEARCH: {"none"},
+            Action.CONTINUE: {"none"},
+            Action.CLARIFY: {
                 "ambiguous_time",
                 "missing_topic",
                 "unsupported_condition",
                 "location_not_supported",
             },
-            "reject": {"off_topic", "unsafe"},
+            Action.REJECT: {"off_topic", "unsafe"},
         }
         if self.reason not in allowed[self.action]:
             raise ValueError("action reason mismatch")
         self.check_clarification()
-        if self.action in {"clarify", "reject"} and (
+        if self.action in {Action.CLARIFY, Action.REJECT} and (
             self.topic is not None
             or self.topic_zh is not None
             or self.time_op != "keep"
@@ -2122,9 +2123,11 @@ class TurnPlan(StrictModel):
             or self.place_evidence is not None
         ):
             raise ValueError("non-search cannot change state")
-        if self.browse and (self.action != "new_search" or self.topic):
+        if self.browse and (self.action != Action.NEW_SEARCH or self.topic):
             raise ValueError("browse requires a topicless new search")
-        if self.action == "new_search" and not (self.topic or self.browse):
+        if self.action == Action.NEW_SEARCH and not (
+            self.topic or self.browse
+        ):
             raise ValueError("new search needs topic")
         return self
 
@@ -2136,7 +2139,7 @@ class TurnPlan(StrictModel):
             if self.clarification == "month"
             else "missing_topic"
         )
-        if self.action != "clarify" or self.reason != reason:
+        if self.action != Action.CLARIFY or self.reason != reason:
             raise ValueError("clarification kind conflicts with action/reason")
 
     def apply(self, previous):
@@ -2144,11 +2147,11 @@ class TurnPlan(StrictModel):
             raise ValueError(
                 "relative time must be resolved before state application"
             )
-        if self.action not in {"new_search", "refine"}:
+        if self.action not in {Action.NEW_SEARCH, Action.CONTINUE}:
             raise ValueError("not an executable plan")
         state = (
             SearchState(browse=self.browse)
-            if self.action == "new_search"
+            if self.action == Action.NEW_SEARCH
             else previous.model_copy(deep=True)
         )
         if self.topic is not None:

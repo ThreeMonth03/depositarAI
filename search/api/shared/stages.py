@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
+from enum import StrEnum
 import re
 from threading import Lock
 import time
@@ -29,6 +30,23 @@ ModelMetric = Literal[
 MAX_MODEL_CALLS = 32
 MAX_STAGE_BYTES = 64 * 1024
 MAX_OVERVIEW_RESPONSE_BYTES = 16 * 1024
+
+
+class Action(StrEnum):
+    NEW_SEARCH = "new_search"
+    CONTINUE = "refine"
+    ASK_SHOWN_RECORD = "ask_about_identified_record"
+    CLARIFY = "clarify"
+    REJECT = "reject"
+
+
+class ConditionOutcome(StrEnum):
+    FILTER = "filter"
+    RANK_ONLY = "rank_only"
+    KEYWORD = "keyword"
+    DROPPED_WITH_NOTICE = "dropped_with_notice"
+    KEEP_PREVIOUS = "keep_previous"
+
 
 StageName = Literal[
     "planning",

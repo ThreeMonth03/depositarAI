@@ -10,7 +10,9 @@ from search.catalog.formats import EXTENSION_FORMATS
 from search.catalog.regions import current_place_code, lookup_query_place
 from search.catalog import spatial
 from search.planning.conditions import FORMATS, is_area_preference, is_map_area
+from ..shared.stages import ConditionOutcome
 from . import cues
+from .check import ConditionResult
 from .decisions import MAX_SHOWN_TITLE_CHARS, PlaceAnchor, ShownPlace
 from .calendar import number
 from .contract import (
@@ -560,9 +562,12 @@ def listed_place(request, state, supported):
     names = tuple(areas)
     topic = state.topic.casefold()
     missing = " ".join(name for name in names if name.casefold() not in topic)
-    return _place_result(
-        with_keyword(state, missing), None, None
-    ), PlaceNotice(f"未套用的條件：地區（{'、'.join(names)}）。")
+    omission = ConditionResult(
+        "place",
+        ConditionOutcome.DROPPED_WITH_NOTICE,
+        (f"地區（{'、'.join(names)}）",),
+    )
+    return _place_result(with_keyword(state, missing), None, None), omission
 
 
 def ambiguous_keyword(query, choices=()):

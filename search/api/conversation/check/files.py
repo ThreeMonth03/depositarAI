@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from .. import cues, extract
 from .. import notices as condition_notices
 from ..calendar import date_operand, stated_civil_periods
-from ..condition_state import (
+from ..commit import (
     ChoiceTurn,
     closed_replacement_period,
     keeps_condition,

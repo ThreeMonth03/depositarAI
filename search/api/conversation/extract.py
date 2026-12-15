@@ -35,7 +35,7 @@ from .calendar import (
     time_wording,
     without_titles,
 )
-from .condition_state import (
+from .commit import (
     closed_replacement_period,
     initial_topic,
     pending_half_year,

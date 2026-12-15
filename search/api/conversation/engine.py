@@ -43,11 +43,14 @@ from .check import files as files_check
 from .check import language as language_check
 from .check import place as place_check
 from .check import time as time_check
-from .condition_state import (
+from .commit import (
     ChoiceTurn,
     carried_time,
     closed_replacement_period,
+    clear_all_notice,
     commit_search,
+    finish_search,
+    plain_search,
     initial_topic,
     replace_plan_topic,
     with_confirmed_time,
@@ -2350,16 +2353,6 @@ _CLEAR_ALL = re.compile(
 _CLEAR_ALL_SUBJECT = re.compile(
     r"^(?:看|改找|查找|搜尋|查詢|找)\s*(?:全部|所有)?\s*"
 )
-_CLEARED_CONDITIONS = (
-    ("place", "地區"),
-    ("time", "時間"),
-    ("unapplied_time", "農曆日期"),
-    ("formats", "檔案格式"),
-    ("extensions", "副檔名"),
-    ("publisher", "發布者"),
-    ("data_type", "資料類型"),
-    ("language", "語言"),
-)
 
 
 async def _clear_all_plan(request, command, call, response, translate):
@@ -2392,16 +2385,9 @@ async def _clear_all_plan(request, command, call, response, translate):
     plan, english = await language_check.translated_plan(
         request, plan, cues.read(topic), translate
     )
-    labels = [
-        label
-        for field, label in _CLEARED_CONDITIONS
-        if getattr(request.state, field)
-    ]
-    removed = "、".join(labels)
-    notice = (
-        f"已清除的條件：{removed}。" if removed else "目前沒有已套用的條件。"
+    return PreparedTurn(
+        plan=plan, english=english, notices=[clear_all_notice(request.state)]
     )
-    return PreparedTurn(plan=plan, english=english, notices=[notice])
 
 
 def _closed_search_edit(request, calendar):
@@ -3317,15 +3303,12 @@ class ConversationEngine:
                         return committed
                     plan, state = committed.plan, committed.state
                     applied = plan
-                    notices = condition_notices.for_turn(
-                        planned.notices,
-                        state,
-                        planned.calendar,
+                    notices, _ = finish_search(
+                        committed,
                         request,
-                        committed.area_omission,
-                        plan=plan,
-                        committed_notices=committed.notices,
-                        distance_omitted=lambda: place_check.distance_omitted(
+                        planned.calendar,
+                        planned.notices,
+                        lambda: place_check.distance_omitted(
                             request,
                             planned.evidence.text
                             if planned.evidence
@@ -3684,19 +3667,11 @@ class ConversationEngine:
                 request_id,
             )
             return response("unavailable", UNAVAILABLE)
-        message = MESSAGES["degraded" if reason == "none" else reason]
-        dropped = [
-            "年份或時間範圍" if field == "time" else label
-            for field, label in _CLEARED_CONDITIONS
-            if getattr(request.state, field)
-        ]
-        if dropped:
-            message += f"上一輪的{'、'.join(dropped)}沒有沿用。"
-        message += "如需套用條件，請使用條件列。"
+        state, message, _ = plain_search(text, request.state, reason)
         return response(
             "degraded",
             message,
-            SearchState(topic=text),
+            state,
             search,
             reason=reason,
             retrieval_text=RetrievalText(query=text),

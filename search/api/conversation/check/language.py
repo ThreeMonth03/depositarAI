@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 from .. import cues
 from .. import notices as condition_notices
-from ..condition_state import ChoiceTurn
+from ..commit import ChoiceTurn
 from ..contract import (
     CatalogConditionPlan,
     CatalogEdit,
