@@ -3007,8 +3007,14 @@ Anubis 的 fast 挑戰對一般瀏覽器使用難度 4。非瀏覽器 User-Agent
 Grafana 從 `deploy/config/public-entry/abuse-alerts.yaml` 載入同一份警示規則。
 資料來源 UID 是 `observability-access`，以 `job="public-edge"` 接收入口的
 決策記錄，按規則產生警示。請先在私有 Grafana 設定通知接收端。
-`observability_access` 預設關閉。啟用後，最外層產品入口會另外寫入來源位址與
-User-Agent。只在資料保存政策核准、接收與存取限制就緒後啟用。
+即使 `observability_access` 關閉，收集器仍會轉送以代碼記錄的重複查詢
+（`abuse_signal`）、封鎖決策及抽樣的 `rate_limit` 拒絕。
+`observability_access` 預設關閉。啟用後，入口會另外寫入來源位址與 User-Agent。
+只在資料保存政策核准、接收與存取限制就緒後啟用。
+
+Grafana 每分鐘合計上一分鐘的速率與連線拒絕樣本，每筆樣本計一次，不使用累計值
+推估總請求數。達到 12 筆並持續 2 分鐘才發出警示，讓短暫的實驗室尖峰有時間消退。
+限流、額度及封鎖回應共用每分鐘 120 筆的抽樣預算。此警示只向通知接收端送出事件。
 
 在準備入口前，維護者在私人入口設定核准正常與收緊兩組額度。正常組使用既有的
 頂層設定。收緊組在 `tightened_quotas` 內填寫 `quota_per_guest`、

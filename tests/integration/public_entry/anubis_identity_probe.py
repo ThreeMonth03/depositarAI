@@ -631,14 +631,17 @@ def _saturation():
     ) as response:
         assert response.status == 403, response.status
         response.read()
+    rejected = []
     for _ in range(24):
         with _request(
             "GET", "/api/access", cookie=cookie, extra=extra
         ) as response:
             assert response.status == 429, response.status
+            rejected.append(_audit_id(response))
             error = json.load(response)["error"]
             assert error == {"code": "rate_limited", "retry_after_seconds": 5}
     _admitted("GET", "/api/access", cookie)
+    print(json.dumps(rejected))
 
 
 def _version_transition(action, has_max_age):

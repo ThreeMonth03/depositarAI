@@ -38,3 +38,34 @@ groups:
                   type: query
         annotations:
           summary: 'Public entry abuse signals for {{ $labels.rule }}'
+      - uid: depositar-edge-burst
+        title: Sustained public entry admission rejections
+        condition: B
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: observability-access
+            relativeTimeRange: {from: 60, to: 0}
+            model:
+              refId: A
+              queryType: instant
+              expr: >-
+                sum(count_over_time({job="public-edge",event="rate_limit"}
+                | json blocked="blocked" | blocked="0" | __error__="" [1m]))
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange: {from: 0, to: 0}
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [11]}
+                  operator: {type: and}
+                  query: {params: [B]}
+                  reducer: {type: last, params: []}
+                  type: query
+        annotations:
+          summary: Sustained rate or connection rejections at the public edge

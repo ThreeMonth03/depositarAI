@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 from socket import create_connection, socket
 import ssl
 import subprocess
@@ -265,11 +266,34 @@ class RealAnubisIdentityTests(AnubisRuntimeFixture):
         )
 
     def test_global_rate_saturation_does_not_block_visitors(self):
-        self.compose(
+        result = self.compose(
             "exec", "-T", "probe", "python", "-B", "/probe.py", "saturation"
         )
+        rejected = set(json.loads(result.stdout))
         lines = self.compose("logs", "--no-log-prefix", "public-edge")
+        events = [
+            json.loads(line)
+            for line in lines.stdout.splitlines()
+            if line.startswith("{")
+        ]
+        samples = [
+            event
+            for event in events
+            if event.get("request_id") in rejected
+            and event["event"] == "rate_limit"
+        ]
+        self.assertTrue(samples)
+        for event in samples:
+            self.assertEqual(event["blocked"], "0")
+            self.assertGreater(event["sample_count"], 0)
+            self.assertNotIn("client_ip", event)
         self.assertNotIn('"event":"abuse_block_started"', lines.stdout)
+        if shutil.which("alloy") and shutil.which("loki"):
+            from tests.integration.public_entry.test_abuse_alerts import (
+                AbuseAlertFixture,
+            )
+
+            AbuseAlertFixture(self).check_shared_saturation(samples[0])
 
     def test_anubis_version_switch_keeps_pass_and_renews_challenge(self):
         def switch(image):
