@@ -9,8 +9,8 @@ x-runtime: &runtime
   security_opt: [no-new-privileges:true]
   pids_limit: 64
   logging:
-    driver: journald
-    options: {tag: "{{.Name}}"}
+    driver: local
+    options: {max-size: "10m", max-file: "3"}
 
 services:
   web:

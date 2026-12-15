@@ -36,6 +36,7 @@ oss_policy_anubis_targets=(
   "$anubis_module.NativePublicKeepaliveTests"
   "$anubis_module.NativePublicTraceTests"
   "$anubis_module.OfficeAbuseTests"
+  "$anubis_module.OfficeAnubisLoggingMutationTests"
   "$anubis_module.OfficeRollbackAuditTests"
   "$anubis_module.RealAnubisIdentityTests"
   "$anubis_module.SSHReverseOfficeEdgeTests"

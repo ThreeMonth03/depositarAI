@@ -59,6 +59,10 @@ def snapshot(root, webs=(), *, project=DEFAULT_SESSION_PROJECT):
             "Memory": profile["mem_limit"],
             "MemorySwap": profile["memswap_limit"],
             "PidsLimit": profile["pids_limit"],
+            "LogConfig": {
+                "Type": "local",
+                "Config": {"max-size": "10m", "max-file": "3"},
+            },
         },
         "Mounts": [
             {
@@ -252,6 +256,37 @@ class SessionStoreTests(unittest.TestCase):
             self.assertEqual(password.stat().st_ino, inode)
             self.assertTrue(checkpoint.is_file())
 
+    def test_offline_logging_migration_preserves_aof_and_password(self):
+        aof = self.provision() / session_store.AOF_INITIAL_LOG
+        aof.write_bytes(b"fixture AOF")
+        password = self.root / session_store.PASSWORD
+        original_password = password.read_bytes()
+        compose = session_store._config(self.root)
+        seal = self.root / "compose.json"
+        seal.write_bytes(
+            private_io.canonical(session_store._legacy_logging(compose))
+        )
+        rows, network = snapshot(self.root)
+        with self.assertRaises(session_store.SessionStoreError):
+            session_store.ensure(self.store, self.docker)
+        (self.root / "identity.json").unlink()
+        with (
+            mock.patch.object(
+                session_store, "_inventory", return_value=([], set())
+            ),
+            mock.patch.object(
+                session_store, "_observe", return_value=(rows, network)
+            ),
+            mock.patch.object(session_store.network_pool, "provision"),
+            mock.patch.object(session_store, "_start") as start,
+        ):
+            session_store.ensure(self.store, self.docker)
+        start.assert_called_once()
+        self.assertEqual(seal.read_bytes(), private_io.canonical(compose))
+        self.assertEqual(session_store.recorded(self.release), IDENTITY)
+        self.assertEqual(password.read_bytes(), original_password)
+        self.assertEqual(aof.read_bytes(), b"fixture AOF")
+
     def test_first_provisioning_refuses_unsafe_lock_directory(self):
         self.runtime.chmod(0o755)
         with self.assertRaises(session_store.SessionStoreError):
@@ -360,15 +395,17 @@ class SessionStoreTests(unittest.TestCase):
         self.assertFalse((self.root / "compose.json").exists())
 
     def test_proof_refuses_unknown_network_peers_and_published_port(self):
-        for kind in ("peer", "port", "image"):
+        for kind in ("peer", "port", "image", "max-size", "max-file"):
             with self.subTest(kind=kind):
                 rows, network = snapshot(self.root)
                 if kind == "peer":
                     network["Containers"]["9" * 64] = {}
                 elif kind == "port":
                     rows[0]["HostConfig"]["PortBindings"] = {"6379/tcp": [{}]}
-                else:
+                elif kind == "image":
                     rows[0]["Image"] = "sha256:" + "8" * 64
+                else:
+                    rows[0]["HostConfig"]["LogConfig"]["Config"].pop(kind)
                 with (
                     mock.patch.object(
                         session_store, "recorded", return_value=IDENTITY

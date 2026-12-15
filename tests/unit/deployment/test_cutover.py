@@ -22,6 +22,7 @@ from search.operations.catalog.client_lease import lease_digest
 from search.operations.deployment import (
     composition,
     cutover,
+    edge_tls,
     inference,
     teardown,
 )
@@ -60,6 +61,57 @@ class VmDowntimeTests(unittest.TestCase):
         self.marker = self.root / cutover.edge_tls_config.VM_MAINTENANCE_FILE
         self.origin = "https://search.example.test"
         self.command = ["synthetic-cutover"]
+        self.logging = {
+            "Type": "local",
+            "Config": {"max-size": "10m", "max-file": "3"},
+        }
+        self.docker = self.enterContext(
+            patch.object(cutover.runtime_docker, "Docker")
+        ).return_value
+        self.docker.call.side_effect = self.inspect_listener
+
+    def inspect_listener(self, arguments):
+        identifier = "f" * 64
+        if arguments[0] == "ps":
+            return (identifier + "\n").encode()
+        self.assertEqual(
+            arguments,
+            [
+                "container",
+                "inspect",
+                "--format",
+                "[{{json .HostConfig.LogConfig}},{{json .Mounts}}]",
+                identifier,
+            ],
+        )
+        return json.dumps(
+            [
+                self.logging,
+                [
+                    {
+                        "Type": "bind",
+                        "Source": str(self.root.resolve()),
+                        "Destination": cutover.edge_tls_config.DIRECTORY,
+                        "RW": False,
+                    }
+                ],
+            ]
+        ).encode()
+
+    def vm_cli(self, action, *options):
+        argv = [
+            "edge_tls.py",
+            action,
+            "--vm-dir",
+            str(self.root),
+            *options,
+            "--",
+            *self.command,
+        ]
+        error = io.StringIO()
+        with patch.object(sys, "argv", argv), redirect_stderr(error):
+            result = edge_tls.main()
+        return result, error.getvalue().strip()
 
     def run_downtime(self, restore_at=None):
         cutover.vm_downtime(
@@ -117,6 +169,58 @@ class VmDowntimeTests(unittest.TestCase):
             self.run_downtime()
         run.assert_not_called()
         self.assertTrue(self.marker.exists())
+
+    def test_hot_switch_refuses_each_missing_rotation_option(self):
+        for missing in ("max-size", "max-file"):
+            with self.subTest(missing=missing):
+                value = self.logging["Config"].pop(missing)
+                with patch.object(cutover.subprocess, "run") as run:
+                    self.assertEqual(
+                        self.vm_cli("vm-switch-gateway"),
+                        (1, "vm_listener_logging_policy_invalid"),
+                    )
+                run.assert_not_called()
+                self.logging["Config"][missing] = value
+        self.assertFalse(self.marker.exists())
+
+    def test_hot_switch_rechecks_listener_before_completing(self):
+        def lose_option(command, *, check):
+            self.assertEqual(self.docker.call.call_count, 2)
+            self.logging["Config"].pop("max-file")
+
+        with patch.object(cutover.subprocess, "run") as run:
+            self.assertEqual(self.vm_cli("vm-switch-gateway"), (0, ""))
+            run.assert_called_once_with(self.command, check=True)
+            self.assertEqual(self.docker.call.call_count, 4)
+            self.docker.call.reset_mock()
+            run.side_effect = lose_option
+            self.assertEqual(
+                self.vm_cli("vm-switch-gateway"),
+                (1, "vm_listener_logging_policy_invalid"),
+            )
+
+    def test_legacy_listener_requires_explicit_downtime_rollback(self):
+        # Effective LogConfig from the pre-rotation office VM Compose file.
+        self.logging = {"Type": "journald", "Config": {"tag": "{{.Name}}"}}
+        downtime = ("vm-downtime", "--public-origin", self.origin)
+        refused = (1, "vm_listener_logging_policy_invalid")
+        with (
+            patch.object(cutover.subprocess, "run") as run,
+            patch.object(cutover, "_verify_vm_maintenance"),
+        ):
+            self.assertEqual(self.vm_cli("vm-switch-gateway"), refused)
+            run.assert_not_called()
+            self.assertEqual(self.vm_cli(*downtime), refused)
+            self.assertTrue(self.marker.exists())
+            self.assertEqual(
+                self.vm_cli(*downtime, "--rollback-to-legacy"), (0, "")
+            )
+            self.assertFalse(self.marker.exists())
+            self.logging["Config"]["tag"] = "unexpected"
+            self.assertEqual(
+                self.vm_cli(*downtime, "--rollback-to-legacy"), refused
+            )
+            self.assertTrue(self.marker.exists())
 
 
 class CutoverTests(unittest.TestCase):

@@ -205,6 +205,18 @@ def _assets(compose):
     }
 
 
+def _legacy_logging(compose):
+    logging = {"driver": "journald", "options": {"tag": "{{.Name}}"}}
+    service = {**compose["services"][SERVICE], "logging": logging}
+    return {**compose, "services": {SERVICE: service}}
+
+
+def _compose_seal(fd):
+    return private_io.read_file(
+        fd, "compose.json", mode=0o600, max_bytes=MAX_RECORD_BYTES
+    )
+
+
 def _verify_assets(root, fd, compose):
     for name, value in _assets(compose).items():
         _require(
@@ -363,6 +375,11 @@ def _container(row, service, network, project, *, running, ready):
         and host["Memory"] == service["mem_limit"]
         and host["MemorySwap"] == service["memswap_limit"]
         and host["PidsLimit"] == service["pids_limit"]
+        and host.get("LogConfig")
+        == {
+            "Type": service["logging"]["driver"],
+            "Config": service["logging"]["options"],
+        }
         and not host.get("PublishAllPorts")
         and not host.get("PortBindings")
     )
@@ -425,25 +442,37 @@ def _config(root, project=DEFAULT_SESSION_PROJECT):
     return render(root, os.geteuid(), os.getegid(), project=project)
 
 
-def recorded(release):
-    """Read the immutable product store identity from the release's mount."""
+def _recorded(release, *, allow_legacy_logging=False):
     root = root_for(release)
     fd = private_io.open_directory(root)
     try:
-        _verify_assets(root, fd, _config(root, release_project(release)))
-        return _identity(fd)
+        compose = _config(root, release_project(release))
+        if allow_legacy_logging and _compose_seal(fd) != private_io.canonical(
+            compose
+        ):
+            compose = _legacy_logging(compose)
+        _verify_assets(root, fd, compose)
+        return compose, _identity(fd)
     finally:
         os.close(fd)
 
 
-def verify(release, rows, network, webs):
+def recorded(release):
+    """Read the immutable product store identity from the release's mount."""
+    return _recorded(release)[1]
+
+
+def verify(release, rows, network, webs, *, allow_legacy_logging=False):
     """Prove the store plus precisely the expected BFF peers."""
     try:
-        root = root_for(release)
-        project = release_project(release)
-        identity = recorded(release)
+        if allow_legacy_logging:
+            compose, identity = _recorded(release, allow_legacy_logging=True)
+        else:
+            identity = recorded(release)
+            compose = _config(root_for(release), release_project(release))
+        project = compose["name"]
         _verify(
-            _config(root, project),
+            compose,
             rows,
             network,
             {web["Id"] for web in webs},
@@ -506,6 +535,21 @@ def _provision(root, fd, compose):
         os.close(data)
     _verify_assets(root, fd, compose)
     _verify_aof(fd)
+
+
+def _migrate_logging(root, fd, compose):
+    legacy = _legacy_logging(compose)
+    if _compose_seal(fd) != private_io.canonical(legacy):
+        return
+    _verify_assets(root, fd, legacy)
+    _verify_aof(fd)
+    private_io.write_file(
+        fd,
+        "compose.json",
+        private_io.canonical(compose),
+        replace=True,
+        max_bytes=MAX_RECORD_BYTES,
+    )
 
 
 def _start(docker, root, *, pull_missing):
@@ -661,6 +705,8 @@ def _ensure(root, fd, docker, project, *, pull_missing, reserved):
 def _provision_runtime(root, fd, docker, project, pull_missing, reserved):
     existing = observe_existing(docker, root, project)
     compose = _config(root, project)
+    if existing is None and "compose.json" in os.listdir(fd):
+        _migrate_logging(root, fd, compose)
     _provision(root, fd, compose)
     if existing is None:
         with network_pool.provision(docker.call, compose, reserved=reserved):

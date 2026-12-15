@@ -1803,6 +1803,40 @@ class OfficeAuditFixture(OfficeGatewayFixture):
             (request_id, event, route),
         )
 
+    def _assert_anubis_request_logging_is_suppressed(self):
+        identifier = self.compose("ps", "-q", "antibot").stdout.strip()
+        logging = self.command(
+            [
+                "docker",
+                "inspect",
+                "--format",
+                "{{json .HostConfig.LogConfig}}",
+                identifier,
+            ]
+        ).stdout.strip()
+        self.assertEqual(
+            json.loads(logging),
+            {"Type": "local", "Config": {"max-size": "10m", "max-file": "3"}},
+        )
+
+        logs = self.command(["docker", "logs", identifier])
+        self.assertFalse(logs.stdout or logs.stderr, "Anubis emitted logs")
+
+
+class OfficeAnubisLoggingMutationTests(OfficeAuditFixture):
+    @classmethod
+    def configure_website(cls, root, services):
+        super().configure_website(root, services)
+        services["antibot"]["environment"]["SLOG_LEVEL"] = "ERROR"
+
+    def test_error_level_fails_the_privacy_assertion(self):
+        self.public_probe("office-audit-invalid-proof")
+        with self.assertRaisesRegex(AssertionError, "Anubis emitted logs"):
+            self._assert_anubis_request_logging_is_suppressed()
+        identifier = self.compose("ps", "-q", "antibot").stdout.strip()
+        logs = self.command(["docker", "logs", identifier])
+        self.assertIn('"msg":"challenge failed"', logs.stderr)
+
 
 class OfficeAbuseTests(OfficeAuditFixture):
     @classmethod
@@ -1869,23 +1903,6 @@ class OfficeAbuseTests(OfficeAuditFixture):
             self.assertRegex(record["source"], r"^[0-9a-f]{32}$")
         return record.get("source")
 
-    def _assert_anubis_log_is_disabled(self):
-        identifier = self.compose("ps", "-q", "antibot").stdout.strip()
-        driver = self.command(
-            [
-                "docker",
-                "inspect",
-                "--format",
-                "{{.HostConfig.LogConfig.Type}}",
-                identifier,
-            ]
-        ).stdout.strip()
-        self.assertEqual(driver, "none")
-        self.assertEqual(
-            self.command(["docker", "logs", identifier], check=False).stdout,
-            "",
-        )
-
     def test_classifies_apisix_rejections(self):
         ids = json.loads(self.public_probe("office-audit-apisix").stdout)
         rows = {"public-entry": self._service_records("public-entry")}
@@ -1897,6 +1914,7 @@ class OfficeAbuseTests(OfficeAuditFixture):
 
     def test_classifies_anubis_proof_responses(self):
         ids = json.loads(self.public_probe("office-audit-proofs").stdout)
+        self._assert_anubis_request_logging_is_suppressed()
         rows = {"public-edge": self._service_records("public-edge")}
         for event, status in (
             ("challenge_passed", 302),
@@ -1954,7 +1972,6 @@ class OfficeAbuseTests(OfficeAuditFixture):
         self._assert_application_record(
             rows["release-a"], edge, "request", "health"
         )
-        self._assert_anubis_log_is_disabled()
 
     def _assert_listener_overload(self, rows, ids):
         self._assert_edge_record(

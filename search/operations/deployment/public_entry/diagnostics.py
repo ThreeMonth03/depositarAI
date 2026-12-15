@@ -81,7 +81,8 @@ SUMMARY_FORMAT = (
     "{{if .State.Health}}{{range $i, $check := .State.Health.Log}}"
     '{{if $i}},{{end}}{"exit_code":{{json $check.ExitCode}},'
     '"finished_at_utc":{{json $check.End}}}{{end}}{{end}}],'
-    '"ports":{{json .NetworkSettings.Ports}}}'
+    '"ports":{{json .NetworkSettings.Ports}},'
+    '"logging":{{json .HostConfig.LogConfig}}}'
 )
 
 
@@ -258,7 +259,7 @@ def _service_logs(role, identifier, runner):
     return {"status": "captured", "events": events[-LOG_EVENTS:]}
 
 
-def _inspect_services(target, runner, *, include_logs):
+def service_rows(target, runner):
     compose = target["compose"]
     configs = compose["services"]
     ids = (
@@ -299,6 +300,12 @@ def _inspect_services(target, runner, *, include_logs):
         or any(row["project"] != compose["name"] for row in rows)
     ):
         raise ValueError
+    return services
+
+
+def _inspect_services(target, runner, *, include_logs):
+    services = service_rows(target, runner)
+    configs = target["compose"]["services"]
     summary = {
         role: _service(row, configs[role]) for role, row in services.items()
     }

@@ -28,6 +28,7 @@ from search.operations.shared import (
     private_io,
     redis_retention,
 )
+from search.operations.shared.container_logging import logging_config
 from search.serialization import strict_json
 from search.web.origin import NATIVE_PUBLIC_VERSION
 from .antibot import INGRESS, NETWORK, pinned_edge, render_antibot
@@ -1382,7 +1383,7 @@ def render_public_entry(config, *, uid=None, gid=None, sealed_ingress=None):
         "cap_drop": ["ALL"],
         "security_opt": ["no-new-privileges:true"],
         "restart": "unless-stopped",
-        "logging": {"driver": "journald", "options": {"tag": "{{.Name}}"}},
+        "logging": logging_config(),
     }
     compose = {
         "name": PROJECT,

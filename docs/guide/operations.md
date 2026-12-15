@@ -20,10 +20,10 @@ central settings separately before enabling collection.
 
 | Copy | Previous idle lifetime | Retention after activation |
 | --- | --- | --- |
-| API stdout | Docker and CRI rotated by size. No age limit. | Docker journal under 7 days. k3s active CRI log expiry is tracked in #710. |
+| API stdout | Docker and CRI rotated by size. No age limit. | Docker rotates at 10 MB and keeps three files. k3s active CRI log expiry is tracked in #710. |
 | BFF stdout, including masked analysis events | Same as API stdout. | Same as API stdout. |
-| Ingress stdout, including office VM, TLS frontends, public edge, APISIX and web gateway | Size-only rotation. A host using journald inherits its journal settings. | Same as API stdout. Apply the timer on each hop. |
-| Raw question field when enabled | Same source logfile as the turn event. No separate expiry. | Source log deadlines apply. Collection still uses the separate Q&A policy. |
+| Ingress stdout, including office VM, TLS frontends, public edge, APISIX and web gateway | Size-only rotation. | Same as API stdout on both hosts. |
+| Raw question field when enabled | Same source logfile as the turn event. No separate expiry. | Source log rotation applies. Collection still uses the separate Q&A policy. |
 | Session Redis AOF and RDB-format AOF bases | Session keys normally expire after 30 minutes, snapshots after 10 minutes, and trace allowances after 24 hours. Expired values can stay in the files indefinitely. | Hourly rewrite while healthy. Retire stopped stores with their data. |
 | Quota Redis AOF and RDB-format AOF bases | Counter TTLs expire logically. Old payloads and keys have no on-disk age limit. | Same rewrite and retirement rules as session Redis. |
 | Consented trace files | Default 7-day expiry. A living writer prunes on its own. A stopped writer leaves existing files indefinitely. | Independent hourly sweep based on each session's recorded expiry. |
@@ -38,39 +38,46 @@ search history into these locations. The read-only app container roots
 leave request scratch data in memory-backed mounts. APISIX sends request
 audit output to stdout. Keep query slow logs and request audit indexing
 disabled in OpenSearch. Docker catalog and model process stdout follows
-the journal settings. The current k3s chart has no trace volume or OTLP
+the same container rotation policy. The current k3s chart has no trace volume or OTLP
 trace backend. Alloy batches in memory and does not configure a disk WAL.
 Session and trace payloads are the interactive files under
 the private deploy roots. Operator exports, crash dumps and backups must
 follow the original record's expiry and are not part of the managed
 collection pipeline. Use the [trace export expiry procedure](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SEARCH_TRACES.md#trace-export-expiry) for raw and quality exports.
 
-### Activate and verify the timers
+### Activate and verify retention
 
 <a id="compose-retention-gate"></a>
 
 For Compose, complete the Docker and Redis checks, and the trace check
-if capture is configured. Install and verify the timers before starting
-app writers. Stage recreated containers behind closed ingress, use only
+if capture is configured. Verify the user trace timer before starting
+trace writers. Stage recreated containers behind closed ingress, use only
 synthetic checks, and verify the logging driver and Redis readiness
 before allowing requests, enabling capture, or attaching a collector.
 Keep collection closed if any check fails.
 
-- **Docker.** On each Docker host, install
-  `deploy/systemd/depositarai-journal.conf` as a journald
-  `journald.conf.d` drop-in. In the approved operator window, reload it
-  by restarting journald. Install and enable
-  `depositarai-journal-expiry.timer` with its matching service.
-  The journal settings and vacuum apply host-wide. Confirm that
-  forwarding destinations and backups apply the same deadline or omit
-  these messages. Use the downtime update procedure to recreate the
-  managed containers with the new logger, including shared services,
-  verifying `HostConfig.LogConfig.Type=journald` with `docker inspect`.
-  Check `systemctl is-enabled` and `systemctl is-active` for the timer,
-  start the matching service once and confirm `Result=success`. Query
-  recent and older entries by
-  `CONTAINER_ID_FULL`, including retired IDs. The hourly service rotates
-  before vacuuming so an idle active journal can expire.
+- **Docker.** Check the rendered service configuration before starting
+  replacements on either host. Each managed container must use
+  `logging.driver: local` with `max-size: "10m"` and `max-file: "3"`.
+  Recreate the managed containers, including shared services, in the
+  downtime window. Set `container_ids` to the exact serving container IDs
+  for the host, including shared services and both office TLS containers.
+  Verify their effective settings before reopening ingress. Short-lived
+  helpers use `none` and keep no logs. A retained rollback-only catalog slot
+  uses its original checkout and sealed policy until retirement.
+
+  ```bash
+  set -o pipefail
+  docker inspect --format '{{json .HostConfig.LogConfig}}' "${container_ids[@]}" |
+    jq -es 'length > 0 and all(.[]; .Type == "local" and
+      .Config["max-size"] == "10m" and .Config["max-file"] == "3")'
+  ```
+
+  The retained log budget is 30 MB per container before compression.
+  Allow for a final log record past each rotation threshold and temporary
+  compression space. Idle logs can remain until the container is removed.
+  Apply the expiry policy to forwarded copies and backups. For rollback,
+  retain the earlier checkout and verify the exact sealed Compose policy.
 - **k3s archives.** On participating nodes, install and enable
   `depositarai-k3s-expiry.timer` with its matching service to remove aged
   kubelet archives in the listed namespaces. Leave
@@ -78,9 +85,9 @@ Keep collection closed if any check fails.
   until the active CRI log bound and collector pass cutover checks in #710.
 - **Redis.** Re-render and recreate both stores with their revised
   startup assets. Keep the existing AOF data only through the approved
-  offline migration. The Compose session store verifies its sealed
-  startup assets, so use a separately provisioned session store in a
-  maintenance window or the coordinated session-store migration.
+  [offline migration](#session-redis-logging-migration), with one writer
+  per role. The public quota Redis follows the stopped-state copy in
+  [public-entry resealing](#rerender-native-public-entry).
   Verify the recent rewrite marker through readiness and confirm old
   AOF segments disappear after an idle rewrite. Session snapshot references
   expire after ten idle minutes, including legacy lists given a TTL on the
@@ -90,13 +97,20 @@ Keep collection closed if any check fails.
   the affected data before the deadline. Automatic standalone RDB
   snapshots are disabled. Inventory and remove legacy standalone dumps
   and migration snapshots after verifying the serving store.
-- **Traces.** For each trace root, including stopped writers' roots,
-  install a system service and timer with matching, distinct basenames.
-  Use the trace expiry example with `User=` set to the writer's owner,
-  its pinned source, Python environment, trace root and any private
-  `--limits` overrides. Enable and start the timer with `systemctl enable
-  --now` so it runs across logout and reboot. Check enablement and confirm
-  the service removes a synthetic expired session with the writer stopped.
+- **Traces.** As the operator who owns the trace root, install the
+  `depositarai-trace-expiry.service.example` and matching timer from
+  `deploy/systemd` as user units in `~/.config/systemd/user/`. Save the
+  example as a `.service` and keep the timer's basename identical.
+  Use a distinct pair for each trace root, including roots of stopped
+  writers. Set `ExecStart` to the pinned source, Python environment, own
+  trace root and any private `--limits` overrides. Follow the user-unit
+  procedure with `systemctl --user daemon-reload` and
+  `systemctl --user enable --now "$trace_timer"`. Verify the existing user
+  manager stays available after logout and starts at boot. Check with
+  `systemctl --user is-enabled "$trace_timer"` and
+  `systemctl --user is-active "$trace_timer"`. Run the matching service with
+  `systemctl --user start "$trace_service"` and confirm it removes a
+  synthetic expired session with the writer stopped.
   The default seven-day expiry may take another hourly sweep to remove
   files. On `trace_prune_skipped`, inspect the affected root privately
   that hour. Verify ownership and remove damaged data by its original
@@ -110,10 +124,9 @@ before reopening collection or serving a retained store.
 
 1. Record the exact release, container IDs and storage objects privately.
    Stop the retired writers and confirm that no active deployment mounts
-   their data. Remove the old Docker containers, including stopped
-   `json-file` containers, and check that their log files are gone.
-   Keep the journal and archive timers enabled until their remaining records
-   have expired. Remove older forwarded or exported copies as well.
+   their data. Remove the retired Docker containers and confirm their
+   Docker log files are gone. Keep the k3s archive timer enabled until its
+   remaining records expire. Remove older forwarded or exported copies.
 2. Delete each retired Redis data directory or its PVC, standalone dumps,
    obsolete Anubis data and migration copies after cutover verification.
    During a temporary stop, restore expiry within the same deadline or
@@ -2212,8 +2225,10 @@ catalog 版本；它不略過相容性或收據檢查。
 cli build-images
 cli start-release
 cli prepare-gateway
-cli switch-gateway
 ```
+
+接著在產品主機執行 `cli switch-gateway`。使用辦公室 VM 的站點須由 VM 執行
+[保留 listener 的快速切換](#office-vm-hot-switch)。
 
 - `start-release` 讀取目前路由中的舊版本自己的封存紀錄，兩個版本的 API 一起核對；
   舊版本、gateway 與其啟用時的紀錄須完全不變，新版本只登記自己的網路。兩者須共用
@@ -2239,7 +2254,7 @@ cli switch-gateway
 - 新版本啟動與驗收期間，舊版本的搜尋與新版本的驗收共用模型，回應會暫時變慢。
 - 回退期間以並行部署的反向切換為主要回退方式。待命 release 和它使用的 catalog
   slot 都須持續執行。從支援兩種 catalog 配方的新版 clean checkout，用相容的
-  產品設定執行 `cli switch-gateway`。
+  產品設定執行 `cli switch-gateway`。辦公室 VM 使用[同一個 VM 檢查](#office-vm-hot-switch)。
   checkout 的 Git 歷史須包含待命 release 的 commit。
   指令依待命版本的封存紀錄核對映像、catalog lease、查詢證明和 gateway 綁定，
   支援切回 Fess 建置的 `time-format-v8` slot。完成後可用同一命令再切回新版。
@@ -2257,6 +2272,22 @@ cli switch-gateway
 
 切換或回退驗收成功後，依[切換版本後更新單元](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md#切換版本後更新單元)
 更新每日 refresh。
+
+<a id="office-vm-hot-switch"></a>
+
+### 保留辦公室 VM listener 的快速切換
+
+正向、反向及 `--resume`／`--abort` 均從 VM 的新版 checkout 執行下列指令。
+`switch_steps` 是產品主機腳本，須在相容的 checkout 用對應設定執行 `cli switch-gateway`。
+
+```sh
+python3 scripts/edge_tls.py vm-switch-gateway --vm-dir "${EDGE_TLS_VM_DIR:?}" \
+  -- ssh "$product_host" bash -se < "${switch_steps:?}"
+```
+
+VM 在主機命令前後核對綁定此世代目錄的同一個運行中 listener。有效 `LogConfig` 須為
+`local`、`max-size=10m` 和 `max-file=3`。核對失敗時回傳非零狀態，並指出
+`vm_listener_unverified`、`vm_listener_logging_policy_invalid` 或 `vm_listener_changed`。
 
 <a id="failed-release-cleanup"></a>
 
@@ -2861,11 +2892,28 @@ catalog 也要停止。保留容器及收據後，從已路由 checkout 和設�
   cli stop-gateway --for-update
   cli stop-release --release OLD_RELEASE_SLOT
   cli stop-inference --inference OLD_INFERENCE_SLOT
+  # 首次套用日誌輪替時，在此執行下方 Session Redis 停機遷移。
   cli start-inference
   cli start-release
   cli prepare-gateway
   cli activate-gateway
   ```
+
+  <a id="session-redis-logging-migration"></a>
+
+  首次套用輪替時，停止所有使用 Session Redis 的 release 後，暫停其他部署與回復操作。
+  以產品操作帳號，用 `state_root/sessions/compose.json` 執行
+  `docker compose --env-file /dev/null -f "$sessions/compose.json" down`。
+  `sessions` 為上述檔案的父目錄。確認舊 Redis 容器及 session bridge 已移除，再把
+  整個 `sessions/` 複製到 state root 外的私有備份，保留檔案權限。將原
+  `identity.json` 移至同一私有備份區。`start-release` 只在專案無容器與網路、
+  舊封存只差日誌策略且 AOF 驗證通過時，更新 Compose 並登記新 Redis。原密碼與 AOF
+  留在原路徑。確認兩個 Redis 的 readiness 後再恢復流量。
+
+  回退時同樣先停止所有 release 與入口寫入，再用現行封存移除 Session Redis 容器與
+  bridge。移出目前的 `identity.json`，從備份恢復舊 `compose.json`，保留現有
+  AOF 和密碼。用原 checkout 的 `start-release` 重建並登記舊策略的 Redis。
+  公開配額 Redis 亦在停止後向目標入口世代傳遞資料。每個角色只啟動一個 writer。
 
   有公開路由變更時，在 `prepare-gateway` 前完成目標版本的入口準備。
   Gateway 啟用成功且私有網站正常後，若前面停用了 native 公開入口且目標版本仍使用它，
@@ -3009,7 +3057,7 @@ cli retire-images
 `recovery_reasons=["gateway_switch_open", ...]`；其他 gateway 與 release 命令都會
 拒絕，`switch-gateway` 也不會自動重試。程序被 Ctrl-C 或強制終止時，操作收據
 還停在 `started`，處理方式相同。先決定由哪個版本服務，再從支援兩種
-catalog 配方的新版 clean checkout 執行對應命令。
+catalog 配方的新版 clean checkout 執行對應命令。辦公室 VM 使用[同一個 VM 檢查](#office-vm-hot-switch)。
 
 ```sh
 # 完成切換，服務切換日誌中的目標版本
@@ -3326,13 +3374,17 @@ ssh -N -L "$loopback_ipv4:18083:$loopback_ipv4:18083" "$product_ssh"
 #### 停機前進入維護並解除共用網路
 
 辦公室 VM 先依[部署 VM](#deploy-office-edge-vm)安裝支援維護頁的版本。停機更新時保持 VM
-的 HTTPS listener、origin 與 SSH 反向轉送運行。從 VM 用部署帳號執行 `vm-downtime`，
-把下方解除入口、[停機更新](#release-downtime-sequence)和[恢復](#restore-native-public-entry)
-的步驟放入操作者準備的主機端流程。流程中每一步失敗都須讓整個命令以非零狀態結束。
+的 HTTPS listener、origin 與 SSH 反向轉送運行。首次套用輪替時，依
+[VM 部署](#deploy-office-edge-vm)在維護狀態下重建 listener，並將本節主機更新與驗證
+放入 `office_retention_steps`。主機步驟須在維護期間執行 `stop-origin`，
+以核准世代執行 `start-origin`，並將新 origin 的容器 ID 加入主機輪替驗證。
+回退亦使用維護窗口與目標 checkout 重建兩端並核對該世代的有效策略。
+日後保留 listener 時，以 `vm-downtime` 執行解除入口、[停機更新](#release-downtime-sequence)
+及[恢復](#restore-native-public-entry)。任何步驟失敗均須傳回非零狀態。
 以下使用既有的操作 SSH 登入。`update_steps` 需包含私有網站驗證及
 `up-public-entry`。`retention_steps` 是重建後在產品主機執行的
-[Compose 保存期限檢查](#compose-retention-gate)，須包含適用的計時器、容器
-`journald` driver 和兩個 Redis 的近期 rewrite readiness 驗證。任何檢查失敗
+[Compose 保存期限檢查](#compose-retention-gate)，須核對容器的 `local` driver、
+兩個輪替選項、適用的使用者 trace timer 及兩個 Redis 的近期 rewrite readiness。任何檢查失敗
 均須傳回非零狀態。
 
 ```sh
@@ -3372,7 +3424,7 @@ gateway 的共用網路連線。保留入口設定、Compose 封存、憑證、�
 
 #### 重新產生公開入口
 
-升級或回退改變公開路由或 Anubis 策略時，在部署中用目標 checkout 重新產生入口封存。
+升級或回退改變公開路由、Anubis 策略或容器日誌設定時，在部署中用目標 checkout 重新產生入口封存。
 先通過 [入口儲存預檢](#public-entry-storage-preflight) 並進入維護，停止入口容器並
 解除共用網路。將停止後的 `public-entry/` 移到私有保留位置。在目標 checkout
 執行下列命令，並依[保留狀態流程](#retire-legacy-public-entry)將 Redis 和 Anubis
@@ -3410,9 +3462,11 @@ python3 scripts/depositarai.py up-public-entry \
 
 入口內部健康與私有網站驗證通過後，仍須完成重建後的
 [Compose 保存期限檢查](#compose-retention-gate)。主機端啟動與保存期限檢查均成功
-結束後，`vm-downtime` 才會解除 VM 維護，原 listener 接續轉送。若命令失敗或中斷，
+結束後，`vm-downtime` 核對現役 listener 的有效日誌策略再解除維護。
+缺少輪替選項時回報 `vm_listener_logging_policy_invalid`。若命令失敗或中斷，
 VM 保留維護頁。查明原因後，用同一個 `vm-downtime` 執行剩下的步驟，或包住
-[回復舊版本](#downtime-recovery)和保存期限檢查，全部成功後再解除。其他外層 HTTPS
+[回復舊版本](#downtime-recovery)和該版本封存的保存設定檢查，全部成功後再解除。
+回到輪替前的 VM 世代時，須使用[明確的舊世代回退程序](#office-vm-legacy-rollback)。其他外層 HTTPS
 代理依原操作恢復轉送。`https_ca` 指向客戶端驗證外層 HTTPS 的測試 CA 憑證，
 `public_origin` 從入口設定取得。
 
@@ -3466,6 +3520,23 @@ Docker Engine 29 可能不發布只接 internal 網路的入口埠。若入口�
 這個入口運行並用 `switch-gateway` 雙向切換，包含相容的較舊 release。若停機回退至
 同契約的 release，使用支援新 bridge 的 checkout 恢復這份入口封存。回退到不同的
 native 或 mTLS 契約時，依[停機回退順序](#rollback-office-edge-tls)重建相容的入口封存。
+
+<a id="office-vm-legacy-rollback"></a>
+
+#### 回退到輪替前的 VM 世代
+
+以原始 checkout 重建已封存的舊 listener，啟動前在舊世代目錄的 `maintenance` 寫入 `unknown`。
+讓 `EDGE_TLS_VM_DIR` 指向該目錄，並從新版 VM checkout 執行下列命令。
+`rollback_steps` 是產品主機的回復及目標世代保存設定檢查腳本。
+
+```sh
+python3 scripts/edge_tls.py vm-downtime --vm-dir "${EDGE_TLS_VM_DIR:?}" \
+  --public-origin "$public_origin" --ca-file "$office_ca" \
+  --rollback-to-legacy -- ssh "$product_host" bash -se < "${rollback_steps:?}"
+```
+
+主機命令成功後，僅在此明確回退流程接受完整的舊策略
+`{"Type":"journald","Config":{"tag":"{{.Name}}"}}`。核對通過才解除維護。
 
 <a id="office-entry-smoke"></a>
 
@@ -4014,11 +4085,10 @@ stream 到容器內 TLS listener 的連線時限為一秒。該 HTTP listener �
 已開啟的搜尋頁換算為瀏覽器當地時間。沒有估計值或估計時間已過時，頁面顯示稍後恢復，
 `Retry-After` 提示等待 60 秒。已開啟的搜尋頁會保留失敗的搜尋文字，供使用者手動重送。
 
-依 [Compose 保存期限流程](#compose-retention-gate)先安裝並驗證計時器。若有現役
-入口，先讓它進入維護並確認停止轉送。尚未支援維護頁的現役入口須先停用對外監聽。
-`office_retention_steps` 指向操作者準備的檢查腳本。該腳本須從核准來源
-確認新 VM 的 HTTPS 回應維護狀態，驗證 VM 容器的 `journald` driver 和計時器，並在
-產品主機完成適用的重建後保存期限檢查。任何檢查失敗均須傳回非零狀態。
+依 [Compose 保存期限流程](#compose-retention-gate)檢查兩台主機的容器輪替設定。
+若有現役入口，先讓它進入維護並確認停止轉送。尚未支援維護頁的現役入口須先停用對外監聽。
+`office_retention_steps` 指向操作者準備的檢查腳本。該腳本須從核准來源確認新 VM 的
+HTTPS 回應維護狀態，並在產品主機完成適用的重建後保存期限檢查。任何檢查失敗均須傳回非零狀態。
 
 <a id="office-vm-start-gate"></a>
 
@@ -4035,10 +4105,20 @@ office_vm_compose() {
     -f deploy/edge-tls/vm.ssh-reverse.compose.yaml "$@"
 }
 office_vm_start_with_retention() (
+  set -o pipefail
   : "${EDGE_TLS_VM_DIR:?}" "${office_retention_steps:?}" &&
   umask 077 &&
   printf '%s\n' unknown > "$EDGE_TLS_VM_DIR/maintenance" &&
+  "$@" config --format json |
+    jq -e '(.services | length > 0) and all(.services[].logging;
+      .driver == "local" and .options["max-size"] == "10m"
+      and .options["max-file"] == "3")' >/dev/null &&
   "$@" up -d --pull never &&
+  edge_id=$("$@" ps -q edge) || return
+  docker inspect --format '{{json .HostConfig.LogConfig}}' "${edge_id:?}" |
+    jq -e '.Type == "local" and .Config["max-size"] == "10m"
+      and .Config["max-file"] == "3"' >/dev/null ||
+    { printf '%s\n' vm_listener_logging_policy_invalid >&2; return 1; }
   bash -se < "$office_retention_steps" &&
   rm -- "$EDGE_TLS_VM_DIR/maintenance"
 )

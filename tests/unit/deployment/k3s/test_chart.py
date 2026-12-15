@@ -716,8 +716,12 @@ class HelmTests(unittest.TestCase):
             )
             self.assertNotIn("edge", self.containers)
 
-    def test_rendered_compose_request_path_uses_journald(self):
+    def test_each_managed_service_has_local_rotation(self):
         services = plan_services(private_plans(self))
+        expected = {
+            "driver": "local",
+            "options": {"max-size": "10m", "max-file": "3"},
+        }
         for relative in (
             "compose/compose.search-web.yaml",
             "edge-tls/native.compose.json",
@@ -727,26 +731,14 @@ class HelmTests(unittest.TestCase):
                 for service in yaml.safe_load((DEPLOY / relative).read_text())[
                     "services"
                 ].values():
-                    self.assertEqual(service["logging"]["driver"], "journald")
-        for role in (
-            "web",
-            "conversation-api",
-            "web-nginx",
-            "public-entry",
-            "public-edge",
-            "opensearch-search",
-            "ollama-embedding",
-        ):
+                    self.assertEqual(service["logging"], expected)
+        for role, service in services.items():
             with self.subTest(role=role):
-                self.assertEqual(
-                    services[role]["logging"]["driver"], "journald"
-                )
-        self.assertEqual(services["antibot"]["logging"]["driver"], "none")
+                self.assertEqual(service["logging"], expected)
 
     def test_idle_expiry_is_scheduled_independently_of_writers(self):
         units = DEPLOY / "systemd"
         for name, schedule in (
-            ("journal", "hourly"),
             ("k3s", "daily"),
             ("trace", "hourly"),
         ):
@@ -757,13 +749,9 @@ class HelmTests(unittest.TestCase):
                 self.assertIn(f"OnCalendar={schedule}\n", timer)
                 self.assertIn("Persistent=true\n", timer)
                 self._enable_timer(name)
-        self.assertIn(
-            "--rotate --vacuum-time=6d",
-            (units / "depositarai-journal-expiry.service").read_text(),
-        )
-        self.assertIn(
-            "MaxRetentionSec=6day",
-            (units / "depositarai-journal.conf").read_text(),
+        self.assertNotIn(
+            "\nUser=",
+            (units / "depositarai-trace-expiry.service.example").read_text(),
         )
         self.assertIn(
             "scripts/search_traces.py prune --root ",
@@ -773,12 +761,13 @@ class HelmTests(unittest.TestCase):
     def _enable_timer(self, name):
         unit = f"depositarai-{name}-expiry.timer"
         with tempfile.TemporaryDirectory() as tmp:
-            units = Path(tmp) / "etc/systemd/system"
+            scope = ["--global"] if name == "trace" else []
+            units = Path(tmp) / "etc/systemd" / ("user" if scope else "system")
             units.mkdir(parents=True)
             (units / "timers.target").touch()
             shutil.copyfile(DEPLOY / "systemd" / unit, units / unit)
             result = subprocess.run(
-                ["systemctl", "--root", tmp, "enable", unit],
+                ["systemctl", *scope, "--root", tmp, "enable", unit],
                 capture_output=True,
                 text=True,
                 timeout=5,

@@ -98,6 +98,10 @@ class OriginRunner(FakeRunner):
             "Status": "created",
             "Mounts": row["Mounts"],
         }
+        self.logging = {
+            "Type": "local",
+            "Config": {"max-size": "10m", "max-file": "3"},
+        }
         self.named = ""
         self.actions = []
 
@@ -111,6 +115,8 @@ class OriginRunner(FakeRunner):
 
     def docker(self, argv):
         action = tuple(argv[:2])
+        if argv[2:4] == ["--format", "{{json .HostConfig.LogConfig}}"]:
+            return json.dumps(self.logging)
         read = {
             ("container", "ls"): lambda: self.named,
             ("image", "inspect"): lambda: IMAGE,
@@ -644,7 +650,14 @@ class VmRunbookTests(unittest.TestCase):
         fixture = r"""
 python3() { [[ "$1 $2" == 'scripts/edge_tls.py render-vm' ]]; }
 docker() {
-  [[ "$*" == "$FIXTURE_COMPOSE pull" ]] && return 0
+  case "$*" in
+    "$FIXTURE_COMPOSE pull") return 0 ;;
+    "$FIXTURE_COMPOSE config --format json")
+      printf '%s\n' "$FIXTURE_RENDERED"; return 0 ;;
+    "$FIXTURE_COMPOSE ps -q edge") printf '%s\n' edge-id; return 0 ;;
+    "inspect --format {{json .HostConfig.LogConfig}} edge-id")
+      printf '%s\n' "$FIXTURE_INSPECTED"; return 0 ;;
+  esac
   [[ "$*" == "$FIXTURE_COMPOSE up -d --pull never" &&
      "$EDGE_TLS_VM_DIR" == "$FIXTURE_VM_DIR" &&
      $(<"$EDGE_TLS_VM_DIR/maintenance") == unknown ]] || return 98
@@ -678,25 +691,43 @@ docker() {
                 "FIXTURE_VM_DIR": str(vm_dir),
             }
             marker = vm_dir / edge.VM_MAINTENANCE_FILE
-            for startup_rc, retention_rc, events in (
-                (12, 0, ["up"]),
-                (0, 23, ["up", "retention"]),
-                (0, 0, ["up", "retention"]),
+            for stage, missing, expected_rc, events in (
+                ("render", "max-size", 1, []),
+                ("render", "max-file", 1, []),
+                ("startup", None, 12, ["up"]),
+                ("inspect", "max-size", 1, ["up"]),
+                ("inspect", "max-file", 1, ["up"]),
+                ("retention", None, 23, ["up", "retention"]),
+                ("ready", None, 0, ["up", "retention"]),
             ):
-                with self.subTest(startup=startup_rc, retention=retention_rc):
+                with self.subTest(stage=stage, option=missing):
+                    options = {"max-size": "10m", "max-file": "3"}
+                    rendered = {"driver": "local", "options": options.copy()}
+                    inspected = {"Type": "local", "Config": options.copy()}
+                    if stage == "render":
+                        rendered["options"].pop(missing)
+                    if stage == "inspect":
+                        inspected["Config"].pop(missing)
                     marker.unlink(missing_ok=True)
                     result = subprocess.run(
                         ["bash", "-c", fixture + setup + recipe],
                         env={
                             **env,
-                            "FIXTURE_STARTUP_RC": str(startup_rc),
-                            "FIXTURE_RETENTION_RC": str(retention_rc),
+                            "FIXTURE_STARTUP_RC": (
+                                "12" if stage == "startup" else "0"
+                            ),
+                            "FIXTURE_RETENTION_RC": (
+                                "23" if stage == "retention" else "0"
+                            ),
+                            "FIXTURE_RENDERED": json.dumps(
+                                {"services": {"edge": {"logging": rendered}}}
+                            ),
+                            "FIXTURE_INSPECTED": json.dumps(inspected),
                         },
                         capture_output=True,
                         text=True,
                         check=False,
                     )
-                    expected_rc = startup_rc or retention_rc
                     self.assertEqual(result.returncode, expected_rc, result)
                     self.assertEqual(result.stdout.splitlines(), events)
                     self.assertEqual(marker.exists(), bool(expected_rc))
@@ -936,6 +967,28 @@ class EdgeOriginTests(unittest.TestCase):
             ValueError, "^edge_tls_connection_budget_invalid$"
         ):
             edge_tls.start(self.root, generation, self.runner.docker)
+        self.assertEqual(self.runner.actions, [])
+
+    def test_start_and_switch_reject_missing_origin_rotation(self):
+        self.runner.named = CPU_ID
+        for key in ("max-size", "max-file"):
+            with self.subTest(option=key):
+                options = self.runner.logging["Config"]
+                value = options.pop(key)
+                with self.assertRaisesRegex(
+                    ValueError, "origin_logging_policy"
+                ):
+                    edge_tls.start(
+                        self.root, self.generation_dir.name, self.runner.docker
+                    )
+                with self.assertRaisesRegex(
+                    ValueError, "origin_logging_policy"
+                ):
+                    with edge_tls.switch_origin(
+                        self.root, str(SUBNET), self.runner.docker
+                    ):
+                        self.fail("origin logging was not verified")
+                options[key] = value
         self.assertEqual(self.runner.actions, [])
 
     def interrupt_create(self):

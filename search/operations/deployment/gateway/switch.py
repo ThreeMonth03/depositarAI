@@ -103,6 +103,7 @@ OWN_CODES = frozenset(
             "http_probe_invalid",
             "journal_changed",
             "journal_open",
+            "origin_logging_policy_invalid",
             "pointer_changed",
             "product_state_invalid",
             "release_changed",
@@ -353,7 +354,9 @@ def _hold_origin(guard, root, subnet, docker):
 
     try:
         guard.enter_context(edge_tls.switch_origin(root, subnet, command))
-    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+    except (OSError, ValueError, TypeError, KeyError, RecursionError) as error:
+        if error.args == ("edge_tls_origin_logging_policy_invalid",):
+            _require(False, "origin_logging_policy_invalid")
         _require(False, "incompatible_boundary")
 
 

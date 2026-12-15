@@ -126,8 +126,8 @@ receives a different ID from an older BFF through the legacy frontend.
 The public proxies suppress native Nginx request error logs. The public edge
 records Anubis decisions under the request ID it forwards to Anubis, including
 the authorization subrequest. Anubis v1.29.0 can include the raw source
-address, path and User-Agent in error-level request logs. Its managed
-container uses Docker's `none` logging driver. Use the public edge records
+address, path and User-Agent in error-level request logs. The Anubis
+logging threshold suppresses these events. Use the public edge records
 for incident lookup. Connection failures before HTTP, including the VM
 socket budget and failed TLS handshakes, may have no HTTP request ID.
 See the [pinned Anubis request logger](https://github.com/TecharoHQ/anubis/blob/v1.29.0/internal/log.go).
@@ -135,13 +135,11 @@ See the [pinned Anubis request logger](https://github.com/TecharoHQ/anubis/blob/
 Restrict these logs to maintainers and designated incident responders with
 approved read access on the service hosts or log collector.
 
-Managed Docker containers on the request path use journald. The operator
-installs the journal drop-in and the hourly rotation and vacuum timer on
-every Docker host, including the office edge. This host-wide policy uses
-`MaxRetentionSec=6day` with hourly rotation. Inspect the effective driver,
-timer results and oldest entry, including retired container IDs, before
-enabling Compose collection. k3s active CRI log expiry is a cutover
-prerequisite tracked in #710.
+Managed Docker containers use the `local` driver on both hosts with
+`max-size=10m` and `max-file=3` (30 MB per container before compression,
+plus logging overhead). Rotation is size-based. Verify both options on the
+recreated containers before enabling Compose collection. k3s active CRI log
+expiry is a cutover prerequisite tracked in #710.
 
 Follow the [source expiry and retirement runbook](docs/guide/operations.md#source-data-expiry)
 for existing size-rotated containers, trace directories, Redis stores and

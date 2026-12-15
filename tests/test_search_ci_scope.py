@@ -1170,6 +1170,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "test_classifies_apisix_rejections",
             "public_entry.test_anubis_identity.OfficeAbuseTests."
             "test_joins_edge_events_and_real_application_records",
+            "public_entry.test_anubis_identity.OfficeAnubisLoggingMutationTests."
+            "test_error_level_fails_the_privacy_assertion",
             "public_entry.test_anubis_identity.OfficeRollbackAuditTests."
             "test_can_follow_browser_id_after_bff_rollback",
             "public_entry.test_anubis_identity.SSHReverseOfficeEdgeTests."
@@ -1302,7 +1304,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         )
 
     def test_oss_policy_shards_partition_runtime_ids_and_common_checks(self):
-        expected_sizes = {"anubis": 25, "native": 9, "runtime": 12}
+        expected_sizes = {"anubis": 26, "native": 9, "runtime": 12}
         full, full_calls, _ = self.run_website_gate("cold", suite="oss-policy")
         self.assertEqual(0, full.returncode, full.stderr)
         selected = Counter()

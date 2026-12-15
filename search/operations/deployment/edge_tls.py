@@ -19,7 +19,7 @@ from search.operations.deployment import (
 )
 from search.operations.deployment.gpu import contract, snapshot
 from search.operations.deployment.source_bundle import NGINX_BASE
-from search.operations.shared import private_io
+from search.operations.shared import container_logging, private_io
 from search.serialization import canonical_json, strict_json
 
 
@@ -318,10 +318,10 @@ def _create_arguments(plan, directory, network, intent):
         "--env",
         "NVIDIA_VISIBLE_DEVICES=void",
         "--log-driver",
-        "journald",
-        "--log-opt",
-        "tag={{.Name}}",
+        container_logging.logging_config()["driver"],
     ]
+    for key, value in container_logging.logging_config()["options"].items():
+        args += ["--log-opt", f"{key}={value}"]
     for target, source in _mounts(directory).items():
         args += ["--mount", f"type=bind,src={source},dst={target},readonly"]
     return [*args, "--entrypoint", tls.ENTRYPOINT, plan["image"], *tls.ARGS]
@@ -378,6 +378,20 @@ def _container_settings(command, record, plan, network, *, created=False):
             peer["NetworkID"] == record["network"]
             and peer["IPAddress"] == str(network[2])
         )
+
+
+def _verify_origin_logging(command, identifier):
+    logging = command(
+        [
+            "container",
+            "inspect",
+            "--format",
+            "{{json .HostConfig.LogConfig}}",
+            identifier,
+        ]
+    )
+    if strict_json(logging.encode()) != container_logging.inspect_config():
+        raise ValueError("edge_tls_origin_logging_policy_invalid")
 
 
 def _proof(command, collect, state, record, plan):
@@ -456,6 +470,7 @@ def switch_origin(state_root, subnet, command):
                     and _named_container(command, running=True)
                     == record["container"]
                 )
+                _verify_origin_logging(command, record["container"])
                 _proof(command, collect, state, record, plan)
             private_io.verify_directory(fd, state)
             yield
@@ -591,6 +606,7 @@ def start(state_root, generation, command):
             )
         else:
             _require(record["container"] == named)
+        _verify_origin_logging(command, record["container"])
         command(["container", "start", record["container"]])
         command(
             [
@@ -684,6 +700,24 @@ def _native_config(options):
     print(_sha(config))
 
 
+def _vm_cutover_arguments(commands):
+    switch = commands.add_parser(
+        "vm-switch-gateway", help="switch behind the retained VM listener"
+    )
+    downtime = commands.add_parser("vm-downtime")
+    for operation in (switch, downtime):
+        operation.add_argument("--vm-dir", type=Path, required=True)
+        operation.add_argument("command", nargs=argparse.REMAINDER)
+    downtime.add_argument("--public-origin", required=True)
+    downtime.add_argument("--ca-file", type=Path)
+    downtime.add_argument("--restore-at", help="ISO 8601 time with offset")
+    downtime.add_argument(
+        "--rollback-to-legacy",
+        action="store_true",
+        help="require the pre-rotation VM listener policy before reopening",
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
@@ -720,12 +754,7 @@ def main():
     vm.add_argument("--origin-name", required=True)
     vm.add_argument("--origin-address", required=True)
     vm.add_argument("--origin-port", type=int, required=True)
-    downtime = commands.add_parser("vm-downtime")
-    downtime.add_argument("--vm-dir", type=Path, required=True)
-    downtime.add_argument("--public-origin", required=True)
-    downtime.add_argument("--ca-file", type=Path)
-    downtime.add_argument("--restore-at", help="ISO 8601 time with offset")
-    downtime.add_argument("command", nargs=argparse.REMAINDER)
+    _vm_cutover_arguments(commands)
     inventory = commands.add_parser(
         "inventory-vm", help="report VM certificate expiry and key metadata"
     )
@@ -736,6 +765,8 @@ def main():
     try:
         if options.action == "inventory-vm":
             return _vm_inventory(options.vm_dir)
+        if options.action in ("vm-downtime", "vm-switch-gateway"):
+            return _vm_cutover(options)
         _operate(options)
     except (
         tls.ConnectionBudgetError,
@@ -783,8 +814,6 @@ def _operate(options):
                 hsts=options.hsts,
             )
         )
-    elif options.action == "vm-downtime":
-        _vm_downtime(options)
     elif options.action == "prepare-origin":
         from search.operations.deployment.public_entry.profile import (
             load_public_entry_config,
@@ -814,16 +843,25 @@ def _operate(options):
             stop(options.state_root, command)
 
 
-def _vm_downtime(options):
-    from search.operations.deployment.cutover import vm_downtime
+def _vm_cutover(options):
+    from search.operations.deployment import cutover
 
     command = options.command
     if len(command) < 2 or command[0] != "--":
-        raise ValueError("vm_downtime_command_required")
-    vm_downtime(
-        options.vm_dir,
-        options.public_origin,
-        command[1:],
-        restore_at=options.restore_at,
-        ca_file=options.ca_file,
-    )
+        raise ValueError("vm_cutover_command_required")
+    try:
+        if options.action == "vm-switch-gateway":
+            cutover.vm_switch_gateway(options.vm_dir, command[1:])
+        else:
+            cutover.vm_downtime(
+                options.vm_dir,
+                options.public_origin,
+                command[1:],
+                restore_at=options.restore_at,
+                ca_file=options.ca_file,
+                rollback_to_legacy=options.rollback_to_legacy,
+            )
+    except cutover.VmListenerError as error:
+        print(error, file=sys.stderr)
+        return 1
+    return 0
