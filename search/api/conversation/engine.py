@@ -206,6 +206,7 @@ class PreparedTurn:
     calendar: CalendarText | None = None
     notices: Sequence[str] = ()
     followup_notice: str | None = None
+    file_browse_unverified: bool = False
 
 
 class UnreadablePlan(Exception):
@@ -737,7 +738,7 @@ def _browse_extensions(plan, includes, excludes):
 
 
 def _catalog_subject(settings, phrases, *, partial=False):
-    """Check for literal subject evidence in eligible titles, slugs or tags."""
+    """Check eligible titles, slugs and tags, or return None if unavailable."""
     try:
         bundle = sealed_bundle(settings)
         withdrawn = withdrawals(settings).ids
@@ -802,16 +803,21 @@ def _file_browse_candidate(request, topic, found):
 
 
 async def _planner_file_browse(request, output, settings, found):
+    """Return a browse candidate and whether subject verification failed."""
     if output.get("reason") != "missing_topic" and not (
         output.get("action") == "refine" and not output.get("topic")
     ):
-        return None
+        return None, False
     if match := _file_browse_candidate(request, "", found):
         candidate, subjects = match
-        if not await asyncio.to_thread(_catalog_subject, settings, subjects):
+        verified = await asyncio.to_thread(
+            _catalog_subject, settings, subjects
+        )
+        if verified is False:
             PlannerTurnPlan.model_validate(output)
-            return candidate
-    return None
+            return candidate, False
+        return None, verified is None
+    return None, False
 
 
 def _closed_filter_scope(raw, request):
@@ -3372,6 +3378,21 @@ def _with_dataset_language(plan, code):
     )
 
 
+def _with_recovered_language(turn, code):
+    if code is None:
+        return turn
+    try:
+        return replace(turn, plan=_with_dataset_language(turn.plan, code))
+    except ValidationError:
+        return replace(turn, notices=[*turn.notices, _language_omission(code)])
+
+
+def _language_omission(code):
+    return condition_notices.omitted_notice(
+        [{"eng": "英文", "zho": "中文"}[code]]
+    )
+
+
 def _prepare_decided_plan(
     plan, request, raw, original, planning_request, waived
 ):
@@ -3529,6 +3550,7 @@ async def _plan(
     calendar = inputs[1]
     subjects = cues.research_subjects(request.query, pending=request.pending)
     retry_notices, clue_notices = [], []
+    file_browse_unverified = False
     if plan is None:
         evidence = (raw_original.query,)
         if confirmed is None and not waived:
@@ -3549,9 +3571,10 @@ async def _plan(
             output, request, scope_search
         ):
             return partial
-        if browse := await _planner_file_browse(
+        browse, file_browse_unverified = await _planner_file_browse(
             request, output, settings, found
-        ):
+        )
+        if browse:
             return replace(
                 browse, plan=_with_dataset_language(browse.plan, language)
             )
@@ -3598,7 +3621,9 @@ async def _plan(
         translate,
     )
     if isinstance(grounded, TurnResponse):
-        return _recover_condition_question(grounded, request, response)
+        return _recover_condition_question(
+            grounded, request, response, file_browse_unverified, language
+        )
     plan, english, notices = grounded
     calendar, notices = _lunar_fallback(calendar, notices, raw_original.query)
     return PreparedTurn(
@@ -3606,6 +3631,7 @@ async def _plan(
         english=english,
         calendar=calendar,
         notices=notices + _cue_notices(found, waived),
+        file_browse_unverified=file_browse_unverified,
     )
 
 
@@ -3735,7 +3761,9 @@ def _search_first_notice(request, calendar, reason):
     return []
 
 
-def _recover_condition_question(result, request, response):
+def _recover_condition_question(
+    result, request, response, file_browse_unverified=False, language=None
+):
     """Turn an admitted condition question into the best executable search."""
     if (
         not isinstance(result, TurnResponse)
@@ -3761,21 +3789,30 @@ def _recover_condition_question(result, request, response):
         and not request.state.has_search
     ):
         return result
-    if request.state.topic and cues.asks_file_contents(request.query):
-        return _search_instead(
-            request,
-            _calendar_for_search(request.query),
-            result.reason,
-            response,
-            notice=[],
-        )
-    return _search_instead(
+    notice = (
+        []
+        if request.state.topic and cues.asks_file_contents(request.query)
+        else _fallback_omission(result.message, request)
+    )
+    recovered = _search_instead(
         request,
         _calendar_for_search(request.query),
         result.reason,
         response,
-        notice=_fallback_omission(result.message, request),
+        notice=notice,
     )
+    if not file_browse_unverified:
+        return recovered
+    if isinstance(recovered, PreparedTurn):
+        recovered = replace(recovered, file_browse_unverified=True)
+        return _with_recovered_language(recovered, language)
+    if language:
+        return recovered.model_copy(
+            update={
+                "notices": [*recovered.notices, _language_omission(language)]
+            }
+        )
+    return recovered
 
 
 def _fallback_omission(message, request):
@@ -4812,6 +4849,7 @@ class ConversationEngine:
                         request_deadline,
                         capture_replay,
                         exact_ids,
+                        file_browse_unverified=planned.file_browse_unverified,
                         lunar_query=planned.calendar.lunar_fallback_query
                         if planned.calendar
                         else None,
@@ -4927,14 +4965,15 @@ class ConversationEngine:
             or state.unapplied_time
             or isinstance(plan, CatalogConditionPlan)
         ):
-            return None
+            return None, False
         if match := _file_browse_candidate(
             request, state.topic, cues.read(request.query)
         ):
             candidate, subjects = match
-            if not await asyncio.to_thread(
+            verified = await asyncio.to_thread(
                 _catalog_subject, self.settings, subjects, partial=True
-            ):
+            )
+            if verified is False:
                 result = await self._browse_results(
                     request,
                     request_id,
@@ -4944,8 +4983,9 @@ class ConversationEngine:
                     response,
                 )
                 if result.status == "ok":
-                    return result
-        return None
+                    return result, False
+            return None, verified is None
+        return None, False
 
     async def _execute_search(
         self,
@@ -4964,6 +5004,7 @@ class ConversationEngine:
         exact_ids,
         *,
         lunar_query,
+        file_browse_unverified,
     ):
         if state.browse:
             return await self._browse_results(
@@ -5032,10 +5073,18 @@ class ConversationEngine:
                 UNAVAILABLE,
                 plan=plan,
             )
-        if browse := await self._browse_below_relevance(
-            request, request_id, plan, search, state, notices, response
-        ):
-            return browse
+        # Keep the ordinary search if planning already lacked catalog evidence.
+        if not file_browse_unverified:
+            (
+                browse,
+                file_browse_unverified,
+            ) = await self._browse_below_relevance(
+                request, request_id, plan, search, state, notices, response
+            )
+            if browse:
+                return browse
+        if file_browse_unverified:
+            search.warnings.append("file_browse_verification_unavailable")
         search = await self._link_resources(
             request, search, plan.resource_target, state
         )
