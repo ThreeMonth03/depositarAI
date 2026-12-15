@@ -1,0 +1,369 @@
+"""Pin conversation planning rules through the public turn endpoint."""
+
+import unittest
+from unittest.mock import patch
+
+from search.api.retrieval.engine import RetrievalEngine
+from search.api.shared import catalog
+from search.catalog.bundle import CatalogBundle
+from search.reranker.contract import rank_scores
+from search.tests.fixtures import (
+    IDS,
+    PLAN,
+    ConversationFixture,
+    ConversationHTTPFixture,
+    browse_bundle,
+    formats,
+    include,
+)
+
+
+TOPIC = "河堤接縫巡查"
+FILE_QUERY = "找可下載 PDF 檔"
+MISSING_TOPIC = {
+    **PLAN,
+    "action": "clarify",
+    "topic": None,
+    "reason": "missing_topic",
+}
+TIME = {"start": "1992", "end": "1996"}
+COVERAGE = {"start": "1992-01-01", "end": "1996-12-31"}
+COUNTY = "county:10017010"
+
+
+def anchor(key):
+    return {"key": key, "source": "turn", "confidence": "verified"}
+
+
+def decision(operation, text, source="turn"):
+    return {"operation": operation, "source": source, "text": text}
+
+
+def retained_state(place=COUNTY):
+    return {
+        "topic": TOPIC,
+        "place": place,
+        "place_anchor": anchor(place),
+        "time": TIME,
+        "formats": formats(["CSV"]),
+        "extensions": formats(["csv"]),
+        "unapplied_time": None,
+    }
+
+
+def refinement(*, time=None, time_edit=None, place_edit=None):
+    return {
+        **PLAN,
+        "action": "refine",
+        "topic": None,
+        "time_op": "set" if time else "keep",
+        "time": time,
+        "decisions": {
+            "subject": decision("keep", "topic", "previous"),
+            "time": time_edit or decision("keep", "time", "previous"),
+            "format": decision("keep", "formats", "previous"),
+            "place": place_edit or decision("keep", "place", "previous"),
+        },
+    }
+
+
+class LowScoreBackend(ConversationFixture):
+    async def call(self, operation, payload, timeout):
+        result = await super().call(operation, payload, timeout)
+        if operation == "rerank":
+            return rank_scores([-15.0] * len(payload["passages"]))
+        return result
+
+
+class PlanningRuleTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = ConversationHTTPFixture(self, LowScoreBackend())
+        self.backend = self.fixture.backend
+        self.enterContext(
+            patch.object(RetrievalEngine, "supports_place", True)
+        )
+
+    def turn(self, query, **body):
+        self.backend.calls.clear()
+        response = self.fixture.turn(query=query, **body)
+        self.assertEqual(200, response.status_code, response.text)
+        return response.json()
+
+    def calls(self, operation):
+        return [
+            payload for op, payload, _ in self.backend.calls if op == operation
+        ]
+
+    def assert_retrieval(self, reply, conditions):
+        self.assertEqual(
+            [conditions],
+            [payload["conditions"] for payload in self.calls("retrieve")],
+        )
+        applied = reply["search"]["applied_conditions"]
+        if "time" in conditions:
+            self.assertEqual(
+                conditions["time"],
+                {key: applied["time"][key] for key in ("start", "end")},
+            )
+        else:
+            self.assertIsNone(applied["time"])
+        self.assertEqual(
+            {key: value for key, value in conditions.items() if key != "time"},
+            {
+                key: value
+                for key, value in applied.items()
+                if value is not None and key != "time"
+            },
+        )
+
+    def test_time_relaxation_requires_both_prior_bounds(self):
+        for text, start, end, accepted, compiled in (
+            ("1994 年", "1994", "1994", False, COVERAGE),
+            ("1994 年至 1998 年", "1994", "1998", False, COVERAGE),
+            ("1990 年至 1994 年", "1990", "1994", False, COVERAGE),
+            ("1994 年起", "1994", None, False, COVERAGE),
+            (
+                "1990 年起",
+                "1990",
+                None,
+                True,
+                {"start": "1990-01-01", "end": None},
+            ),
+        ):
+            with self.subTest(text=text):
+                previous = retained_state()
+                candidate = {"start": start, "end": end}
+                change = decision("relax", text)
+                self.backend.plan = refinement(
+                    time=candidate, time_edit=change
+                )
+                reply = self.turn(
+                    f"請放寬原先的資料涵蓋期間，改以{text}", state=previous
+                )
+                self.assertEqual("ok", reply["status"])
+                plan = reply["plan"]
+                self.assertEqual("refine", plan["action"])
+                self.assertEqual(change, plan["decisions"]["time"])
+                self.assertEqual(
+                    ("set", candidate) if accepted else ("keep", None),
+                    (plan["time_op"], plan["time"]),
+                )
+                self.assertEqual(
+                    {**previous, "time": candidate if accepted else TIME},
+                    reply["state"],
+                )
+                self.assert_retrieval(
+                    reply,
+                    {
+                        "time": compiled,
+                        "place": COUNTY,
+                        "formats": previous["formats"],
+                        "extensions": previous["extensions"],
+                    },
+                )
+                self.assertEqual(
+                    [] if accepted else [f"未套用的條件：{text}。"],
+                    reply["notices"],
+                )
+
+    def test_place_relaxation_requires_a_containing_area(self):
+        radius = "radius:120.2000000,23.1500000,2.000000"
+        for old, text, expected, notices in (
+            (
+                radius,
+                "座標 (23.16, 120.21) 半徑 7 公里內",
+                radius,
+                ["未套用的條件：座標 (23.16, 120.21) 半徑 7 公里內。"],
+            ),
+            (
+                radius,
+                "座標 (23.15, 120.2) 半徑 7 公里內",
+                "radius:120.2000000,23.1500000,7.000000",
+                [],
+            ),
+            (
+                "region:南部",
+                "臺南市",
+                "region:南部",
+                ["未套用的條件：臺南市。"],
+            ),
+            ("county:67000360", "臺南市", "county:67000", []),
+        ):
+            with self.subTest(old=old, text=text):
+                previous = retained_state(old)
+                self.backend.plan = refinement(
+                    place_edit={**decision("relax", text), "role": "area"}
+                )
+                reply = self.turn(f"請放寬巡查範圍到{text}", state=previous)
+                self.assertEqual("ok", reply["status"])
+                plan = reply["plan"]
+                self.assertEqual("refine", plan["action"])
+                self.assertEqual("keep", plan["time_op"])
+                self.assertEqual(
+                    "relax", plan["decisions"]["place"]["operation"]
+                )
+                self.assertEqual(text, plan["decisions"]["place"]["text"])
+                self.assertEqual(
+                    {
+                        **previous,
+                        "place": expected,
+                        "place_anchor": anchor(expected),
+                    },
+                    reply["state"],
+                )
+                self.assert_retrieval(
+                    reply,
+                    {
+                        "time": COVERAGE,
+                        "place": expected,
+                        "formats": previous["formats"],
+                        "extensions": previous["extensions"],
+                    },
+                )
+                self.assertEqual(notices, reply["notices"])
+
+    def test_language_prefix_replaces_include_and_clears_exclude(self):
+        previous = {
+            **retained_state(),
+            "language": formats(["fra"], exclude=["eng", "zho"]),
+        }
+        self.backend.plan = refinement()
+        for language, code in (("英文", "eng"), ("中文", "zho")):
+            with self.subTest(language=language):
+                reply = self.turn(f"找{language}的{TOPIC}", state=previous)
+                self.assertEqual("ok", reply["status"])
+                plan = reply["plan"]
+                self.assertEqual("refine", plan["action"])
+                self.assertEqual("keep", plan["time_op"])
+                self.assertEqual(
+                    include(code, exclude="clear"), plan["language"]
+                )
+                self.assertEqual(
+                    ["找" + TOPIC],
+                    [
+                        call["query"]
+                        for call in self.calls("conversation_plan")
+                    ],
+                )
+                group = formats([code])
+                self.assertEqual(
+                    {**previous, "language": group}, reply["state"]
+                )
+                self.assert_retrieval(
+                    reply,
+                    {
+                        "time": COVERAGE,
+                        "place": COUNTY,
+                        "formats": previous["formats"],
+                        "extensions": previous["extensions"],
+                        "language": group,
+                    },
+                )
+                self.assertEqual([], reply["notices"])
+
+    def browse_catalog(self, *, verification_fails=False):
+        bundle = browse_bundle()
+        for identifier, metadata in bundle.condition_metadata.items():
+            metadata["language"] = ["zho" if identifier == IDS[3] else "eng"]
+        catalog.clear()
+        self.addCleanup(catalog.clear)
+        return self.enterContext(
+            patch.object(
+                CatalogBundle,
+                "load",
+                side_effect=[OSError("fixture verification failed"), bundle]
+                if verification_fails
+                else None,
+                return_value=bundle,
+            )
+        )
+
+    def assert_pdf_browse(self, reply, *, code=None):
+        self.assertEqual("ok", reply["status"])
+        plan = reply["plan"]
+        self.assertEqual("new_search", plan["action"])
+        self.assertTrue(plan["browse"])
+        self.assertIsNone(plan["topic"])
+        self.assertEqual(("keep", None), (plan["time_op"], plan["time"]))
+        self.assertEqual(include("PDF"), plan["formats"])
+
+        pdf = formats(["PDF"])
+        state = {
+            "topic": "",
+            "browse": True,
+            "time": None,
+            "formats": pdf,
+            "extensions": None,
+            "unapplied_time": None,
+        }
+        applied = {
+            "time": None,
+            "place": None,
+            "formats": pdf,
+            "extensions": None,
+        }
+        ids = [IDS[3], IDS[1], IDS[0], IDS[4]]
+        if code:
+            self.assertEqual(include(code, exclude="clear"), plan["language"])
+            state["language"] = applied["language"] = formats([code])
+            ids.remove(IDS[3])  # The newest PDF is labeled zho.
+        else:
+            self.assertNotIn("language", plan)
+        self.assertEqual(state, reply["state"])
+        search = reply["search"]
+        self.assertEqual("catalog-selection", search["ranking"])
+        self.assertEqual(applied, search["applied_conditions"])
+        self.assertEqual(ids, [card["dataset_id"] for card in search["cards"]])
+        self.assertEqual([], reply["notices"])
+
+    def test_planner_browses_when_literal_catalog_verification_is_unknown(
+        self,
+    ):
+        load = self.browse_catalog(verification_fails=True)
+        self.backend.plan = MISSING_TOPIC
+        # Suspected defect (F12): unknown verification is treated as no match.
+        reply = self.turn(FILE_QUERY)
+        self.assertEqual(2, load.call_count)
+        self.assertEqual(1, len(self.calls("conversation_plan")))
+        self.assertEqual([], self.calls("retrieve"))
+        self.assert_pdf_browse(reply)
+
+    def test_low_relevance_browses_when_catalog_verification_is_unknown(self):
+        load = self.browse_catalog(verification_fails=True)
+        self.backend.plan = {
+            **PLAN,
+            "topic": "可下載",
+            "formats": include("PDF"),
+        }
+        # Suspected defect (F12): unknown becomes no match after ranking.
+        reply = self.turn(FILE_QUERY)
+        self.assertEqual(2, load.call_count)
+        self.assertEqual(1, len(self.calls("conversation_plan")))
+        self.assertEqual(
+            [{"formats": formats(["PDF"])}],
+            [payload["conditions"] for payload in self.calls("retrieve")],
+        )
+        self.assertEqual(1, len(self.calls("rerank")))
+        self.assert_pdf_browse(reply)
+
+    def test_language_prefix_is_missing_from_pre_planner_browse(self):
+        load = self.browse_catalog()
+        # Suspected defect (P17): the prefix is dropped silently and the
+        # browse returns a PDF in another language.
+        reply = self.turn("找英文的 PDF")
+        self.assertEqual(1, load.call_count)
+        self.assertEqual([], self.calls("conversation_plan"))
+        self.assertEqual([], self.calls("retrieve"))
+        self.assert_pdf_browse(reply)
+
+    def test_language_prefix_survives_planner_browse_early_return(self):
+        load = self.browse_catalog()
+        self.backend.plan = MISSING_TOPIC
+        reply = self.turn("找英文的可下載 PDF 檔")
+        self.assertEqual(1, load.call_count)
+        self.assertEqual(
+            [FILE_QUERY],
+            [call["query"] for call in self.calls("conversation_plan")],
+        )
+        self.assertEqual([], self.calls("retrieve"))
+        self.assert_pdf_browse(reply, code="eng")
