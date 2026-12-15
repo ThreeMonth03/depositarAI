@@ -1,0 +1,8 @@
+disable:
+  - servicelb
+  - local-storage
+kubelet-arg:
+  - cpu-manager-policy=static
+  - reserved-cpus=0-15
+  - cpu-manager-policy-options=strict-cpu-reservation=true
+  - cgroup-root=/depositaraipods

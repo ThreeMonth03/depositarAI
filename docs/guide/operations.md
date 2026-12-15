@@ -115,8 +115,11 @@ python3 -m search.operations.deployment.k3s_preflight \
 
 ### 需要管理者的步驟
 
-1. 已完成。主機管理者已安裝單節點 k3s `v1.36.7+k3s1`，主機與叢集設定記錄於
-   [#710](https://github.com/ThreeMonth03/depositarAI/issues/710#issuecomment-7686543082)。
+1. 主機管理者安裝單節點 k3s `v1.36.7+k3s1`，第一階段的 k3s 設定須含
+   `disable: [servicelb, local-storage]`。既有叢集若仍有 local-path provisioner，
+   先盤點全部 PV／PVC 並確認沒有依賴，再於核准窗口停用。第二階段只用預綁
+   的 `Retain` PV，禁止動態佈建。進入第二階段前，確認 provisioner、其
+   ClusterRole 和預設的 local-path StorageClass 都已移除。
 2. 主機與叢集管理者配置 NVIDIA runtime、RuntimeClass 和 device plugin。
    保留候選使用的整張 GPU，驗證實際分配和 Docker 共存的硬體隔離。
 3. 儲存管理者配置本地磁碟、配額、節點 affinity 與 PV 保留策略。為模型、
@@ -190,28 +193,299 @@ mutate() {
 
 步驟 1 前記錄現役的固定基線。每一步開始前、操作中和結束後，比對兩個
 現役健康探測、release/catalog/GPU `status`、相同現役 embedding 探測的
-最近五分鐘 p95 和失敗率、宿主 `/proc/pressure/cpu` 的 `some avg60`。
-以 `python3 "$LIVE_SOURCE/scripts/depositarai.py" --config "$LIVE_CONFIG" status`
-取回現役身分及 ownership 證據。
+最近五分鐘 p95 和失敗率。以
+`python3 "$LIVE_SOURCE/scripts/depositarai.py" --config "$LIVE_CONFIG" status`
+核對現役身分及 ownership。允許唯讀觀測，禁止改動現役狀態。Docker 觀測
+允許 `ps`、`logs`、`inspect`、`stats --no-stream`、`version`、
+`info`，並可執行部署 receipt 指定的探測。臨時容器的建立、啟動與清理
+只適用於上面點名的 `status`。其他 Docker 狀態變更一律禁止。
+embedding 探測可使用清單內的 Docker 查詢。
+[協調者的操作授權](https://github.com/ThreeMonth03/depositarAI/issues/710#issuecomment-7725235759)
+
 使用相同探測流量和樣本規則，每窗至少 20 筆 embedding 請求，失敗及逾時都
 納入分母。觀測不足、健康探測失敗、現役身分改變、延遲超過基線 125% 或
-增加超過 250 ms、失敗率達 1% 或高出基線 1 個百分點、CPU 壓力達 5% 或
-高出基線 2 個百分點時停止。達到任一條件就取消後續步驟，從最近變更開始
-按反序回復，再用相同探測確認現役恢復到門檻內。
+增加超過 250 ms、失敗率達 1% 或高出基線 1 個百分點時停止。達到任一
+停止條件就取消後續步驟，從最近變更開始按反序回復，再用相同探測確認現役
+恢復到門檻內。
+
+EL9 預設關閉 PSI。啟用前，以 `LC_ALL=C mpstat -P 0-15 1 60`
+在基線及各步驟前後各量 60 秒，取 16 顆邏輯 CPU 的平均 `%idle`。
+低於 80% 或比基線下降超過 10 個百分點即停止。主機管理者在下次核准
+重開機加入 `psi=1`，重開機確認 CPU PSI 可讀後重採基線，恢復以
+`some avg60` 達 5% 或比基線高 2 個百分點為停止線。兩種模式都繼續
+做下列 cgroup CPU 用量與 affinity 檢查。
 
 影子 requests/limits 各 1.85 核，metrics 穩態 requests 0.20 核、limits
 2 核（每 Pod init 與應用取較大值）。合計新增 2.05 核 requests、3.85 核
 limits，GPU 外掛保持零 Pod。**現有 k3s 服務、影子及 metrics 合計最多 3
-核 requests，總 CPU 硬上限為 16 核（CPU 16–31），實際用量停止線為 6
-核。** 已有系統 Pod 可能沒有容器 CPU limit，因此逐步加總全叢集非終止 Pod
-requests（含 init、overhead），以實測的 CPU 遮罩核對合計硬上限。
-逐一核對 k3s、containerd、shim 和所有執行中的系統／影子／metrics
-容器 host PID 的有效 CPU affinity 都在 16–31。可用
-`systemctl show --property=MainPID --value k3s` 和 `k3s crictl inspect`
-取得 PID，使用 `taskset -apc "$PID"` 檢查全部 threads。以各互不重複
-cgroup 的 CPU time 增量計入現有工作與 k3s 宿主行程，60 秒平均達 6 核、
-超出 requests 預算或有未確認的 CPU 遮罩時停止。CPU placement 只限制
-可執行範圍，現役探測仍須每步通過。
+核 requests，步驟 3 起只使用 CPU 16–31，實際用量停止線為 6 核。**
+逐步加總所有非終止 Pod requests（含 init、overhead）。從 k3s service 與
+Pod 根 cgroup 各讀取 `cpu.stat` 的 `usage_usec`，間隔約 60 秒以兩邊
+的增量總和除以實際經過的微秒數，得到平均使用核數。每棵子樹只計一次。
+用量達 6 核、requests 超出預算或有未確認的 CPU 遮罩時停止。
+使用 `cgroup.procs` 盤點 k3s service 子樹內的 k3s、containerd 與 shim，
+逐一用 `taskset -apc "$PID"` 核對所有 threads 都在 16–31。
+第 1、2 步只在不新增 Pod、且由協調者核准並記錄所有既有系統 Pod 的
+遮罩時，才允許這些既有 Pod 使用 0–15。步驟 3 起包含 pause 的完整
+Pod CPU 預檢必須通過。
+
+#### GPU 外掛權限預檢
+
+步驟 1 前先盤點授權，再於步驟 2 建立 namespace 後、套用資源前重做。
+檢查外掛 namespace 內的 Pod、workload、ConfigMap 和 ServiceAccount
+寫入（含子資源）、Pod binding、已註冊節點的 `nodes`／`nodes/status`
+patch 和 update（含適用的萬用字元），以及 RuntimeClass 寫入。用 ClusterRoleBinding 與 RoleBinding 查出所有相關 subject，完整
+回報每個未信任的身分與無法解析的 binding，再決定是否停止。
+
+- 明確信任 `system:masters` Group，以及 `system:admin`、
+  `system:k3s-supervisor`、`system:kube-controller-manager`、
+  `system:kube-scheduler`、`k3s-cloud-controller-manager` User。
+- `kube-system` 的 controller ServiceAccount 只可由同名
+  `system:controller:<name>` ClusterRoleBinding 授權。binding 必須
+  指向同名 ClusterRole 且有 `kubernetes.io/bootstrapping=rbac-defaults`
+  label。任何 namespace 的額外 binding 或任何 Pod 使用該帳號都停止。
+- `kube-system` 的 `helm-*` ServiceAccount 要以 HelmChart 的名稱與 UID
+  核對同一 chart 擁有該帳號及使用它的安裝 Job。信任須同時符合三項條件：
+  沒有 Running 或 Pending Pod 使用、沒有對應的 legacy token Secret、
+  沒有殘留的已完成 Pod（Succeeded 或 Failed）。狀態不明也停止。
+  安裝 Job 再次執行時，等它完成後由管理者移除其 Pod，再重新查核。
+
+以管理者核准的唯讀 inventory 權限收集資料。`ACCESS_ROOT` 指向 mode 0700
+的私人目錄。定義以下 Bash 函式，每次執行都在新目錄留存原始盤點和完整
+報告。Secret 查詢只保留 token 的 type 與帳號 annotation。
+
+```sh
+phase2_access() (
+  set -euo pipefail
+  umask 077
+  audit_dir=$(mktemp -d "$ACCESS_ROOT/audit.XXXXXXXX")
+  audit_get() { kubectl --request-timeout=15s get "$@" -o json; }
+  for kind in nodes clusterroles clusterrolebindings; do
+    audit_get "$kind" > "$audit_dir/$kind.json"
+  done
+  for kind in pods roles rolebindings serviceaccounts; do
+    audit_get "$kind" -A > "$audit_dir/$kind.json"
+  done
+  audit_get helmcharts.helm.cattle.io,jobs.batch -n kube-system > "$audit_dir/helm.json"
+  audit_get secrets -n kube-system --field-selector=type=kubernetes.io/service-account-token |
+    jq -e '{items: [.items[] | {type, metadata: {annotations: {
+      "kubernetes.io/service-account.name": .metadata.annotations["kubernetes.io/service-account.name"]
+    }}}]}' > "$audit_dir/tokens.json"
+  printf 'Private audit: %s\n' "$audit_dir"
+  python3 -m search.operations.deployment.k3s_access "$audit_dir" > "$audit_dir/report.json"
+  test "$(kubectl -n depositarai-gpu-plugin auth can-i create pods \
+    --as=system:serviceaccount:kube-system:local-path-provisioner)" = no
+)
+```
+
+預檢會評估整份 RBAC 清單。確認只有一個註冊節點，盤點期間凍結 RBAC 和
+安裝 Job 的變更。拒絕時，將完整清單留在私人紀錄，用 API 的
+`kubectl auth can-i` 核對相關身分、資源與動詞。權限來源或盤點不明時停止。
+
+#### 步驟 3 前的 Pod CPU 設定與回復
+
+由主機管理者在已核准的窗口執行。Kubernetes v1.36 的
+`strict-cpu-reservation` 自 v1.35 即為 GA。與 `static`、
+`reserved-cpus=0-15` 搭配時，共享池從 16–31 開始，BestEffort、
+Burstable 及使用共享池的 Guaranteed 容器都只能排到這個範圍。
+獨占配置也只能從 16–31 分配。[Kubernetes v1.36 CPU Manager 文件](https://v1-36.docs.kubernetes.io/docs/tasks/administer-cluster/cpu-management-policies/)
+
+v1.36 的 CPU Manager 更新 workload 容器 cpuset，CRI sandbox 的
+pause 行程沿用 Pod cgroup。只改 CPU Manager 仍可能讓 pause 跑到 0–15。
+kubelet 會管理自己的 `kubepods.slice`。在其上一層建立專用的 systemd
+父 slice，透過 kubelet 的 `cgroup-root` 把 Pod 子樹放入其中。
+父 slice 的 `AllowedCPUs=16-31` 同時約束 sandbox 和 workload，且
+由 k3s unit 的依賴確保每次啟動前已建立。
+[v1.36 CPU Manager reconcile](https://github.com/kubernetes/kubernetes/blob/v1.36.7/pkg/kubelet/cm/cpumanager/cpu_manager.go#L449)
+與 [sandbox 資源設定](https://github.com/kubernetes/kubernetes/blob/v1.36.7/pkg/kubelet/kuberuntime/kuberuntime_sandbox_linux.go#L44)。
+
+- *`準備。`* 確認 systemd cgroup driver、cgroup v2、CPU 0–31 online、
+  k3s 正在執行、只有一個 Ready 節點、現役探測通過及第 2 步維持休眠。
+  從實效的 k3s service 參數與設定取得 `K3S_CONFIG` 及 CRI Unix endpoint
+  `K3S_RUNTIME_ENDPOINT`，用 shim 的 `-namespace` 核對 `K3S_RUNTIME_NAMESPACE`。
+  從 kubelet 啟動參數確認實效的 `--root-dir`，將 checkpoint 完整路徑填入
+  `CPU_CHECKPOINT`，預設為 `/var/lib/kubelet/cpu_manager_state`。從 cgroup v2
+  掛載及現有 Pod 核對原本的 Pod 根，記下其路徑和新 slice 預期的 cgroup
+  路徑 `CPU_SLICE_CGROUP`，啟動後與 systemd 的 `ControlGroup` 核對。
+  確認新 slice 尚未使用，兩個新增 unit 檔皆不存在，並在 checkpoint 同一
+  檔案系統的私人目錄 `CPU_BACKUP` 內建立本次紀錄。先確認 drain 的中斷
+  範圍、DaemonSet／static Pod 以及可拋棄的 `emptyDir`。
+- *`套用。`` 預先將版本庫中的 `phase2.yaml` 合併到暫存檔 `PHASE2_CONFIG*，
+  保留既有 disable 項目及其他 kubelet 參數，移除衝突的同名參數。
+  `HOST_ASSETS` 指向三個 unit／設定來源檔的目錄，`SYSTEM_UNIT_DIR` 和
+  `K3S_DROPIN_DIR` 指向實效的 systemd unit 和 k3s drop-in 目錄。
+  保留原有 `CPUAffinity`。以 `phase2_window` 確認重啟、驗證與回復預算後，
+  逐一執行下列 Bash 步驟，遇錯即停。每個 `.done` 記號在步驟成功後寫入。
+  若指令中斷或回傳失敗，先比對實際狀態與備份，將已發生的變更補記，再回復。
+
+```sh
+set -euo pipefail
+umask 077
+test ! -e "$SYSTEM_UNIT_DIR/depositaraipods.slice"
+test ! -e "$K3S_DROPIN_DIR/phase2-slice.conf"
+K3S_CONFIG=$(realpath -e -- "$K3S_CONFIG")
+CPU_STATE=$(mktemp -d "$CPU_BACKUP/cpu.XXXXXXXX")
+kubectl get node "$K3S_NODE" -o json |
+  jq -er '(.spec.unschedulable // false) | tostring' > "$CPU_STATE/unschedulable"
+printf '%s\n' "$CPU_CHECKPOINT" > "$CPU_STATE/checkpoint-path"
+if test -f "$CPU_CHECKPOINT"; then
+  touch "$CPU_STATE/checkpoint-present"
+fi
+cp -a -- "$K3S_CONFIG" "$CPU_STATE/k3s-config.yaml"
+cpu_done() { touch "$CPU_STATE/$1.done"; }
+
+recorded_unschedulable=$(cat "$CPU_STATE/unschedulable") || exit 1
+case "$recorded_unschedulable" in
+  true) ;;
+  false)
+    kubectl cordon "$K3S_NODE"
+    cpu_done cordon ;;
+  *)
+    printf '%s\n' 'Invalid recorded node schedulability' >&2
+    exit 1 ;;
+esac
+kubectl drain "$K3S_NODE" --ignore-daemonsets --delete-emptydir-data --timeout="$DRAIN_TIMEOUT"
+cpu_done drain
+systemctl stop k3s
+cpu_done stop
+cp -- "$PHASE2_CONFIG" "$K3S_CONFIG"
+cpu_done config
+install -m 0644 "$HOST_ASSETS/depositaraipods.slice" "$SYSTEM_UNIT_DIR/depositaraipods.slice"
+cpu_done slice
+if test ! -d "$K3S_DROPIN_DIR"; then
+  install -d -m 0755 "$K3S_DROPIN_DIR"
+  cpu_done dropin-dir
+fi
+install -m 0644 "$HOST_ASSETS/phase2-slice.conf" "$K3S_DROPIN_DIR/phase2-slice.conf"
+cpu_done dropin
+systemctl daemon-reload
+if test -f "$CPU_STATE/checkpoint-present"; then
+  mv -- "$CPU_CHECKPOINT" "$CPU_STATE/before-checkpoint"
+  cpu_done checkpoint
+else
+  test ! -e "$CPU_CHECKPOINT"
+fi
+cpu_done start-attempted
+systemctl start k3s
+cpu_done start
+```
+
+- *`驗證。`* 確認 k3s active、kubelet 的節點 Lease 已更新、節點 Ready
+  及 checkpoint 為 `policyName=static`。`defaultCpuSet` 應為 16–31 扣除
+  獨占配置。確認父 slice 的 `EffectiveCPUs` 為 16–31，且現役探測通過後，
+  僅在原先可排程時解除 cordon，讓 drain 驅逐的系統 Pods 能重新排程。
+  確認系統 Pods 恢復、外掛仍為零，再執行 CPU 預檢。把新 Pod 根填入
+  `K3S_POD_CGROUP`。舊 Pod 根仍存在時，追加
+  `--pod-cgroup` 傳入舊根。預檢走訪指定 Pod 子樹及符合 endpoint／namespace
+  的 containerd shim 後代，再用 CRI 的 sandbox 和 workload 清單核對 live
+  PID。行程樹與 cgroup 掃描找到的每個 PID 都會檢查，且 CRI 列出的每個執行中物件
+  都必須對應到可解析的存活 PID。
+  每個 thread 的遮罩須落在 16–31，所有盤點行程都須位於新 Pod 樹，
+  缺少 PID、清單空白或前後盤點不一致即停止。若舊 sandbox 仍在原樹，
+  由操作者用下面的 CRI 清理方法讓控制器以新 cgroup 重建並重驗。
+  無法通過就回復。新增影子 Pod 前須通過預檢，重開機後也重做。
+
+```sh
+systemctl show depositaraipods.slice --property=EffectiveCPUs
+python3 -m search.operations.deployment.k3s_preflight --pod-affinity \
+  --runtime-endpoint "$K3S_RUNTIME_ENDPOINT" \
+  --runtime-namespace "$K3S_RUNTIME_NAMESPACE" --pod-cgroup "$K3S_POD_CGROUP"
+```
+
+- *回復。* 使用同一份 `CPU_STATE`，依記號回復已發生的變更。每項回復成功後才
+  清除對應記號。遇錯即停，修正問題後用原變數與同一份紀錄重跑。若仍有
+  `start-attempted.done`，API 可用時先確保節點 cordoned，再以套用時的條件 drain。
+  確認 k3s 已停止後才還原設定及 checkpoint。若在首次停止 k3s 前就失敗，
+  跳過所有主機回復步驟。保留已存在的原始設定和與本次無關的 drop-ins。
+  drain 所驅逐的 Pod 由控制器重建，已丟棄的 `emptyDir` 無法還原。
+
+```sh
+set -euo pipefail
+cpu_has() { test -f "$CPU_STATE/$1.done"; }
+CPU_CHECKPOINT=$(cat "$CPU_STATE/checkpoint-path")
+if cpu_has start-attempted; then
+  service_state=$(systemctl show k3s --property=ActiveState --value)
+  case "$service_state" in
+    inactive|failed) ;;
+    active|activating|deactivating|reloading) systemctl stop k3s ;;
+    *) exit 1 ;;
+  esac
+fi
+if cpu_has config; then
+  cp -a -- "$CPU_STATE/k3s-config.yaml" "$K3S_CONFIG"
+  rm -- "$CPU_STATE/config.done"
+fi
+if cpu_has dropin; then
+  rm -f -- "$K3S_DROPIN_DIR/phase2-slice.conf"
+  rm -- "$CPU_STATE/dropin.done"
+fi
+if cpu_has dropin-dir; then
+  if test -e "$K3S_DROPIN_DIR" || test -L "$K3S_DROPIN_DIR"; then
+    rmdir -- "$K3S_DROPIN_DIR"
+  fi
+  rm -- "$CPU_STATE/dropin-dir.done"
+fi
+if test -f "$CPU_STATE/before-checkpoint" ||
+   { cpu_has start-attempted && test ! -e "$CPU_STATE/checkpoint-present"; }; then
+  if test -e "$CPU_CHECKPOINT"; then
+    mv -- "$CPU_CHECKPOINT" "$CPU_STATE/phase2-checkpoint"
+  fi
+  if test -f "$CPU_STATE/before-checkpoint"; then
+    mv -- "$CPU_STATE/before-checkpoint" "$CPU_CHECKPOINT"
+  fi
+fi
+rm -f -- "$CPU_STATE/checkpoint.done"
+# Retire the phase-2 start marker before the original service can write a checkpoint.
+rm -f -- "$CPU_STATE/start-attempted.done"
+if cpu_has stop; then
+  systemctl daemon-reload
+  systemctl start k3s
+  rm -- "$CPU_STATE/stop.done"
+fi
+```
+
+`systemctl stop k3s` 後，containerd shim 與其 sandbox 仍可能存活，且
+drain 會略過 DaemonSet 與 static Pods。以原設定啟動 k3s 來恢復 CRI，
+期間保留新 slice，節點維持 cordoned。從新 slice 的整棵子樹盤點所有
+PID，用同一 endpoint 的 `k3s crictl pods`、`ps -a`、`inspectp` 與
+`inspect` 對應到仍在新 slice 的 sandbox ID。逐一核對 Pod 身分及當下
+PID（含工作容器），只對已確認的舊 sandbox 執行 `stopp`、`rmp`，等待
+控制器或 static Pod 來源以原 cgroup 重建。任何 PID 無法歸屬時保留
+slice 並停止回復。只使用該 k3s CRI，不對主機或其他 runtime 批次終止
+行程。[k3s 停止行為](https://docs.k3s.io/upgrades/killall)
+
+本次建立過 slice 時，核對 `CPU_SLICE_CGROUP` 指向實效的 cgroup v2
+掛載位置。只有 `cgroup.events` 顯示 `populated 0`（包含所有後代），
+或該路徑已不存在且 unit inactive，才可退役。確認 kubelet Lease 本次
+已更新、節點 Ready、現存 Pod 回到原 Pod 樹、外掛仍休眠且現役探測通過後，
+才執行下列回復尾段。再核對系統 Pods 和現役探測，暫停步驟 3。
+
+```sh
+set -euo pipefail
+if test -f "$CPU_STATE/slice.done"; then
+  test "$(stat -f -c %T -- "$(dirname -- "$CPU_SLICE_CGROUP")")" = cgroup2fs
+  slice_state=$(systemctl show depositaraipods.slice --property=ActiveState --value)
+  if test -d "$CPU_SLICE_CGROUP"; then
+    test "$(awk '$1 == "populated" { print $2 }' "$CPU_SLICE_CGROUP/cgroup.events")" = 0
+  else
+    test "$slice_state" = inactive
+  fi
+  if test "$slice_state" != inactive; then
+    systemctl stop depositaraipods.slice
+  fi
+  rm -f -- "$SYSTEM_UNIT_DIR/depositaraipods.slice"
+  systemctl daemon-reload
+  rm -- "$CPU_STATE/slice.done"
+fi
+case "$(cat "$CPU_STATE/unschedulable")" in
+  true) kubectl cordon "$K3S_NODE" ;;
+  false) kubectl uncordon "$K3S_NODE" ;;
+  *) exit 1 ;;
+esac
+rm -f -- "$CPU_STATE/cordon.done"
+```
+
+#### 並行驗收步驟
 
 1. **先裝叢集 GPU admission gate。** 預檢所有 namespace 的待排程與現存 Pod，
    無 NVIDIA runtime、privileged、宿主裝置或 hostPath Pod 才繼續。確認只有
@@ -222,6 +496,7 @@ cgroup 的 CPU time 增量計入現有工作與 k3s 宿主行程，60 秒平均�
 
    ```bash
    test "$(kubectl get nodes -o json | jq -er '.items | length')" -eq 1
+   phase2_access
    mutate 60 360 300 kubectl apply -f deploy/k3s/gpu/admission.yaml
    kubectl get validatingadmissionpolicy depositarai-gpu-handoff -o yaml
    kubectl get validatingadmissionpolicybinding depositarai-gpu-handoff
@@ -249,9 +524,9 @@ cgroup 的 CPU time 增量計入現有工作與 k3s 宿主行程，60 秒平均�
    依序移除本次建立的 binding 與 policy。
 
 2. **安裝休眠 GPU 外掛。** 建立專用 namespace，限制該 namespace 的 Pod、
-   workload、ConfigMap 和 ServiceAccount 寫入權限給叢集管理者。Pod binding
-   權限只交給預設 scheduler，節點標記與 RuntimeClass 也由叢集管理者控制。
-   核對節點沒有交接 label，GPU capacity／allocatable 仍空或零，再裝外掛。
+   workload、ConfigMap 和 ServiceAccount 寫入、Pod binding、節點標記及
+   RuntimeClass 權限給權限預檢中的信任身分。核對節點沒有交接 label，
+   GPU capacity／allocatable 仍空或零，再裝外掛。
    此窗口不建立交接 ConfigMap，不標記 GPU 節點。DaemonSet 的 desired、
    current、ready 應全為零，Pod 清單應為空。撤回時用 `kubectl delete`
    移除此步的 DaemonSet、RuntimeClass 和空 namespace。
@@ -260,12 +535,16 @@ cgroup 的 CPU time 增量計入現有工作與 k3s 宿主行程，60 秒平均�
    gated_nodes=$(kubectl get nodes -l depositarai-gpu-handoff -o name)
    test -z "$gated_nodes"
    mutate 60 420 360 kubectl create namespace depositarai-gpu-plugin
+   phase2_access
    mutate 60 360 300 kubectl apply -f deploy/k3s/gpu/runtime-class.yaml -f deploy/k3s/gpu/device-plugin.yaml
    kubectl -n depositarai-gpu-plugin get daemonset,pods
    kubectl get nodes -o 'custom-columns=CAPACITY:.status.capacity.nvidia\.com/gpu,ALLOCATABLE:.status.allocatable.nvidia\.com/gpu'
    ```
 
-3. **先渲染並核對實體儲存。** 以 [Helm 與隔離資源](#k3s-helm-inputs)
+3. **先通過 Pod CPU 預檢，再渲染並核對實體儲存。**
+   在核准窗口依上節完成 CPU 設定、重啟與驗證。起動影子、metrics 或新增
+   其他 Pod 前，重跑 `--pod-affinity`，並在每步驗證時檢查新 Pod。
+   以 [Helm 與隔離資源](#k3s-helm-inputs)
    的輸入格式準備只供演練使用的 values、PVC/PV、Secrets 和 ConfigMaps。
    使用 `https://depositarai.test:30443` 的 private native profile 產出
    entry、gateway 和 sessions 設定。先渲染以下兩個階段，保留私人 manifests
