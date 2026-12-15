@@ -2783,12 +2783,19 @@ ssh -N -L "$loopback_ipv4:18083:$loopback_ipv4:18083" "$product_ssh"
 的 HTTPS listener、origin 與 SSH 反向轉送運行。從 VM 用部署帳號執行 `vm-downtime`，
 把下方解除入口、[停機更新](#release-downtime-sequence)和[恢復](#restore-native-public-entry)
 的步驟放入操作者準備的主機端流程。流程中每一步失敗都須讓整個命令以非零狀態結束。
-以下使用既有的操作 SSH 登入。產品主機上的腳本需包含私有網站驗證及 `up-public-entry`。
+以下使用既有的操作 SSH 登入。`update_steps` 需包含私有網站驗證及
+`up-public-entry`。`retention_steps` 是重建後在產品主機執行的
+[Compose 保存期限檢查](#compose-retention-gate)，須包含適用的計時器、容器
+`journald` driver 和兩個 Redis 的近期 rewrite readiness 驗證。任何檢查失敗
+均須傳回非零狀態。
 
 ```sh
 python3 scripts/edge_tls.py vm-downtime --vm-dir "$EDGE_TLS_VM_DIR" \
   --public-origin "$public_origin" --ca-file "$office_ca" \
-  --restore-at "$estimated_restore_at" -- ssh "$product_host" bash -se < "$update_steps"
+  --restore-at "$estimated_restore_at" -- bash -ec '
+    ssh "$1" bash -se < "$2" &&
+    ssh "$1" bash -se < "$3"
+  ' vm-update "$product_host" "$update_steps" "${retention_steps:?}"
 ```
 
 `EDGE_TLS_VM_DIR` 指向目前運行的私有世代目錄。VM 必須能用公眾主機名連回自己的 HTTPS
@@ -2855,11 +2862,13 @@ python3 scripts/depositarai.py up-public-entry \
 若已[重新產生入口](#rerender-native-public-entry)並複製舊資料，請從目標 checkout
 執行同一命令並加上 `--reuse-stopped-state`。
 
-`up-public-entry` 通過入口內部健康與網站檢查、主機端命令成功結束後，`vm-downtime`
-會解除 VM 維護，原 listener 接續轉送。若命令失敗或中斷，VM 保留維護頁。查明原因後，用
-同一個 `vm-downtime` 執行剩下的步驟，或包住[回復舊版本](#downtime-recovery)的步驟，驗證
-成功後再解除。其他外層 HTTPS 代理依原操作恢復轉送。`https_ca` 指向客戶端驗證外層 HTTPS
-的測試 CA 憑證，`public_origin` 從入口設定取得。
+入口內部健康與私有網站驗證通過後，仍須完成重建後的
+[Compose 保存期限檢查](#compose-retention-gate)。主機端啟動與保存期限檢查均成功
+結束後，`vm-downtime` 才會解除 VM 維護，原 listener 接續轉送。若命令失敗或中斷，
+VM 保留維護頁。查明原因後，用同一個 `vm-downtime` 執行剩下的步驟，或包住
+[回復舊版本](#downtime-recovery)和保存期限檢查，全部成功後再解除。其他外層 HTTPS
+代理依原操作恢復轉送。`https_ca` 指向客戶端驗證外層 HTTPS 的測試 CA 憑證，
+`public_origin` 從入口設定取得。
 
 ```sh
 public_origin=$(jq -er '.public_origin | strings' "$entry_config") &&
@@ -3432,7 +3441,14 @@ stream 到容器內 TLS listener 的連線時限為一秒。該 HTTP listener �
 已開啟的搜尋頁換算為瀏覽器當地時間。沒有估計值或估計時間已過時，頁面顯示稍後恢復，
 `Retry-After` 提示等待 60 秒。已開啟的搜尋頁會保留失敗的搜尋文字，供使用者手動重送。
 
+依 [Compose 保存期限流程](#compose-retention-gate)先安裝並驗證計時器。若有現役
+入口，先讓它進入維護並確認停止轉送。尚未支援維護頁的現役入口須先停用對外監聽。
+在新 VM 世代寫入維護標記後才啟動容器，讓入口只回維護頁。`office_retention_steps` 指向操作者準備的檢查腳本。該腳本須從核准來源
+確認新 VM 的 HTTPS 回應維護狀態，驗證 VM 容器的 `journald` driver 和計時器，並在
+產品主機完成適用的重建後保存期限檢查。任何檢查失敗均須傳回非零狀態。
+
 ```bash
+: "${office_retention_steps:?}"
 umask 077
 export EDGE_TLS_UID="$(id -u)" EDGE_TLS_GID="$(id -g)"
 export EDGE_TLS_VM_DIR EDGE_TLS_VM_BIND EDGE_TLS_PUBLIC_PORT
@@ -3445,7 +3461,10 @@ python3 scripts/edge_tls.py render-vm --public-origin "$public_origin" \
   --origin-name "$origin_dns" --origin-address "$origin_address" \
   --origin-port "$origin_port" "${office_allow[@]}" > "$EDGE_TLS_VM_DIR/nginx.conf" &&
 docker compose -f deploy/edge-tls/vm.compose.json pull &&
-docker compose -f deploy/edge-tls/vm.compose.json up -d --pull never
+printf '%s\n' unknown > "$EDGE_TLS_VM_DIR/maintenance" &&
+docker compose -f deploy/edge-tls/vm.compose.json up -d --pull never &&
+bash -se < "$office_retention_steps" &&
+rm -- "$EDGE_TLS_VM_DIR/maintenance"
 ```
 
 先用 `curl --cacert "$office_ca" "$public_origin/healthz"` 驗證整條 HTTPS 路徑，
@@ -3765,8 +3784,16 @@ VM 憑證私鑰才能通過主機驗證。
    用 `systemctl --user status depositar-edge-tls-reverse.service` 和
    `journalctl --user -u depositar-edge-tls-reverse.service` 查啟動結果。在 VM 用
    `ss -ltn` 核對轉送埠只聽 IPv4 loopback。若監聽在其他位址，立即停用服務並
-   檢查 SSH 政策。核對通過後，在 VM 執行
-   `EDGE_TLS_VM_DIR="$reverse_vm_dir" office_vm_compose up -d --pull never`。
+   檢查 SSH 政策。核對通過後，沿用 [VM 部署](#deploy-office-edge-vm)的保存期限
+   檢查腳本和維護標記，在 VM 執行：
+
+   ```bash
+   : "${office_retention_steps:?}"
+   printf '%s\n' unknown > "$reverse_vm_dir/maintenance" &&
+   EDGE_TLS_VM_DIR="$reverse_vm_dir" office_vm_compose up -d --pull never &&
+   bash -se < "$office_retention_steps" &&
+   rm -- "$reverse_vm_dir/maintenance"
+   ```
 
 6. 依 [VM 驗收](#deploy-office-edge-vm)確認 HTTPS、Secure cookie、搜尋與來源配額。
    在測試入口的排定時段停用並重啟 SSH 轉送，依

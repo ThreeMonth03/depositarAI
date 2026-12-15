@@ -39,14 +39,25 @@ KUBERNETES_VERSION = "1.36.0"
 def rewrite_fixture(root, script):
     data = root / "data"
     data.mkdir()
-    (data / "appendonlydir").mkdir()
-    manifest = data / "appendonlydir/appendonly.aof.manifest"
-    manifest.write_text("keep")
-    active = data / f"temp-rewriteaof-bg-{os.getpid()}.aof"
-    orphan = data / "temp-rewriteaof-99999999.aof"
-    for path in (active, orphan):
+    aof_dir = data / "appendonlydir"
+    aof_dir.mkdir()
+    manifest = aof_dir / "appendonly.aof.manifest"
+    segment = aof_dir / "appendonly.aof.1.incr.aof"
+    manifest.write_text(f"file {segment.name} seq 1 type i\n")
+    segment.write_text("keep")
+    active = data / "temp-rewriteaof-bg-99999998.aof"
+    orphans = [
+        data / "temp-rewriteaof-99999999.aof",
+        data / f"temp-rewriteaof-bg-{os.getpid()}.aof",
+    ]
+    for path in (active, segment, *orphans):
         path.touch()
         os.utime(path, (1, 1))
+    proc = root / "proc"
+    reused = proc / str(os.getpid())
+    reused.mkdir(parents=True)
+    (reused / "status").write_text("Name:\tfixture\nPPid:\t1\n")
+    (proc / "99999998").mkdir()
     migration_ttl = next(
         (
             line.split("=", 1)[1]
@@ -57,11 +68,16 @@ def rewrite_fixture(root, script):
     )
     script = script[script.index("rm -f /tmp/aof-rewritten") :]
     script = script[: script.index("exec redis-server")]
-    script = script.replace("/tmp/", f"{root}/").replace("/data ", f"{data} ")
+    script = (
+        script.replace("/tmp/", f"{root}/")
+        .replace("/data ", f"{data} ")
+        .replace("/proc/", f"{proc}/")
+    )
     stubs = r"""
 set -eu
 snapshot_ttl_ms=$1
 rewrite_calls=$2
+printf "Name:\tredis-server\nPPid:\t%s\n" "$$" > "$3"
 redis-cli() {
     shift 3
     printf '%s\n' "$*" >> "$rewrite_calls"
@@ -92,13 +108,14 @@ sleep() {
             "aof-test",
             migration_ttl,
             str(calls),
+            str(proc / "99999998/status"),
         ],
         capture_output=True,
         text=True,
         timeout=10,
         check=False,
     )
-    return result, calls, root / "aof-rewritten", manifest, active, orphan
+    return result, calls, root / "aof-rewritten", manifest, active, orphans
 
 
 def cpu_millicores(quantity):
@@ -260,7 +277,7 @@ class AssetsTests(unittest.TestCase):
                 self.subTest(settings=settings),
                 tempfile.TemporaryDirectory() as tmp,
             ):
-                result, calls, marker, manifest, active, orphan = (
+                result, calls, marker, manifest, active, orphans = (
                     rewrite_fixture(Path(tmp), assets[settings][start])
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -272,9 +289,13 @@ class AssetsTests(unittest.TestCase):
                 self.assertEqual(calls.read_text().splitlines(), attempt * 2)
                 self.assertEqual(result.stdout.splitlines(), ["3600", "3600"])
                 self.assertTrue(marker.is_file())
-                self.assertEqual(manifest.read_text(), "keep")
+                segment = manifest.with_name("appendonly.aof.1.incr.aof")
+                self.assertEqual(
+                    manifest.read_text(), f"file {segment.name} seq 1 type i\n"
+                )
+                self.assertEqual(segment.read_text(), "keep")
                 self.assertTrue(active.is_file())
-                self.assertFalse(orphan.exists())
+                self.assertFalse(any(orphan.exists() for orphan in orphans))
                 self.assertIn("appendonly yes", assets[settings]["redis.conf"])
                 self.assertIn(
                     "appendfsync always", assets[settings]["redis.conf"]

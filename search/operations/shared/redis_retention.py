@@ -38,19 +38,27 @@ printf 'user aof-maintenance on #%s -@all +bgrewriteaof +info%s\n' \
         return 1
     }
     clean_orphans() {
+        # Manifest-owned segments live in /data/appendonlydir. Redis manages
+        # those files. Only its rewrite child owns the root-level temp names.
         find /data -maxdepth 1 -type f -name 'temp-rewriteaof-*.aof' \
             -mmin +120 -exec sh -c '
+                redis_pid=$1
+                shift
                 for file do
                     pid=${file##*/temp-rewriteaof-}
                     pid=${pid#bg-}
                     pid=${pid%.aof}
                     case "$pid" in ""|*[!0-9]*) continue;; esac
-                    # Size-triggered rewrites can still be running.
-                    if [ ! -d "/proc/$pid" ]; then
-                        rm -f -- "$file" || exit 1
+                    status=$(cat "/proc/$pid/status" 2>/dev/null) || status=
+                    if printf "%s\n" "$status" |
+                       grep -qx "Name:[[:space:]]*redis-server" &&
+                       printf "%s\n" "$status" |
+                       grep -qx "PPid:[[:space:]]*$redis_pid"; then
+                        continue
                     fi
+                    rm -f -- "$file" || exit 1
                 done
-            ' sh {} +
+            ' sh "$$" {} +
     }
     sleep 5
     while :; do

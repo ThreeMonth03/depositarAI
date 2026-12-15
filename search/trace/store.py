@@ -394,10 +394,15 @@ class TraceStore:
 
     def prune(self):
         removed = skipped = 0
-        with files.locked_root(
-            self.root, self.limits.max_sessions, verify_names=False
-        ) as root:
-            for name in files.names(root, self.limits.max_sessions + 1):
+        with (
+            files.locked_root(
+                self.root, self.limits.max_sessions, verify_names=False
+            ) as root,
+            os.scandir(root) as entries,
+        ):
+            # The admission cap must not block recovery of an oversized root.
+            for entry in entries:
+                name = entry.name
                 if name == ".trace.lock":
                     continue
                 try:
