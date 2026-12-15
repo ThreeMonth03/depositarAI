@@ -1,4 +1,4 @@
-"""Bounded operator HTTPS to one previously verified OpenSearch container IP.
+"""Bounded operator HTTPS to a catalog OpenSearch peer.
 
 The host orchestrator must bind the IP and CA to sealed Docker/catalog evidence
 before constructing this client. This component does not discover Docker peers,
@@ -127,9 +127,15 @@ def _query_security_resource(path):
     )
 
 
-def _operation(method, path):
+def _operation(method, path, shadow_index=None):
     if type(method) is not str or type(path) is not str or len(path) > 256:
         raise TransportError("catalog_transport_operation_invalid")
+    if shadow_index is not None:
+        suffix = r"(?:/_(?:mapping|mget|search|bulk|refresh|block/write))?"
+        if not re.fullmatch("/" + re.escape(shadow_index) + suffix, path):
+            raise TransportError("catalog_transport_operation_invalid")
+        if method == "PUT" and path == f"/{shadow_index}/_block/write":
+            return
     allowed = (
         method == "GET"
         and (
@@ -192,8 +198,7 @@ class _PinnedHTTPSConnection(AbortableConnection, http.client.HTTPSConnection):
         self._init_abortable()
 
     def connect(self):
-        # No DNS, tunnel or proxy path. The fixed hostname remains the TLS SNI
-        # and certificate hostname, independently of the selected Docker IP.
+        # Use the fixed TLS hostname independently of the selected peer.
         raw = socket.create_connection((self._peer, PORT), self.timeout)
         try:
             self._publish_channel(raw)
@@ -217,8 +222,14 @@ class OpenSearchClient:
         clock=time.monotonic,
         budget_seconds=TOTAL_SECONDS,
         deadline=None,
+        shadow_index=None,
     ):
-        self._peer = _peer(peer)
+        self._shadow_index = shadow_index
+        if shadow_index is not None and (
+            peer != HOST or not re.fullmatch(DIRECT_INDEX, shadow_index)
+        ):
+            raise TransportError("catalog_transport_peer_invalid")
+        self._peer = _peer(peer) if shadow_index is None else HOST
         if (
             type(ca_pem) is not bytes
             or not 1 <= len(ca_pem) <= MAX_CA_BYTES
@@ -256,7 +267,7 @@ class OpenSearchClient:
 
     def projection_worker_settings(self):
         """Pass on the pinned endpoint, TLS material and absolute deadline."""
-        if self._clock is not time.monotonic:
+        if self._shadow_index is not None or self._clock is not time.monotonic:
             return None
         self._remaining()
         return self._peer, self._ca_pem, self._admin_password, self._deadline
@@ -278,7 +289,7 @@ class OpenSearchClient:
         self, method, path, payload, username, password, ndjson
     ):
         """Validate an operation and return encoded body and auth bytes."""
-        _operation(method, path)
+        _operation(method, path, self._shadow_index)
         if (username is None) != (password is None):
             raise TransportError("catalog_transport_credentials_invalid")
         if username is None:

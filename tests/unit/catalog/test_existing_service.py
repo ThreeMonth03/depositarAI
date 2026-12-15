@@ -1,0 +1,433 @@
+"""Run the staging CLI on the private-website catalog at the HTTP boundary."""
+
+from contextlib import redirect_stderr, redirect_stdout
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import tarfile
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+from search.catalog import embedding
+from search.catalog.index_name import catalog_index
+from search.operations import cli
+from search.operations.catalog import (
+    chunks,
+    execution,
+    projection,
+    reuse,
+    transport,
+    writer,
+)
+from search.tests.language_fixture import language_bundle
+from search.tests.sealed_catalog_fixture import SealedCatalogFixture, _record
+from search.transport.http import HTTPResponse, UrllibTransport
+from tests.unit.catalog.fixtures import host_context
+from tests.unit.catalog.test_direct_writer import Index, SHARDS, VECTOR
+from tests.unit.catalog.test_reuse import write_record
+from tests.unit.catalog.test_transport import Response
+
+
+class ShadowIndex(Index):
+    def __init__(self, bundle):
+        super().__init__(bundle)
+        self.calls = []
+        self.persist_block = True
+
+    def request(self, method, path, payload, **options):
+        self.calls.append((method, path))
+        if path.endswith("/_block/write"):
+            if self.persist_block:
+                self.definition["settings"]["index"]["blocks.write"] = "true"
+            return 200, {"acknowledged": True, "shards_acknowledged": True}
+        if path.endswith("/_search") and "ids" in payload["query"]:
+            identifiers = payload["query"]["ids"]["values"]
+            hits = [
+                self.row(key) for key in identifiers if key in self.documents
+            ]
+            return 200, {
+                "_shards": SHARDS,
+                "timed_out": False,
+                "hits": {
+                    "total": {"relation": "eq", "value": len(hits)},
+                    "hits": hits,
+                },
+            }
+        return super().request(method, path, payload, **options)
+
+
+class Wire:
+    def __init__(self, index):
+        self.index = index
+        self.sock = self
+
+    def request(self, method, path, *, body, headers):
+        ndjson = headers["Content-Type"] == "application/x-ndjson"
+        payload = (
+            (body.decode() if ndjson else json.loads(body)) if body else None
+        )
+        status, result = self.index.request(
+            method, path, payload, ndjson=ndjson
+        )
+        self.response = Response(json.dumps(result).encode(), status=status)
+
+    def getresponse(self):
+        return self.response
+
+    def settimeout(self, timeout):
+        assert timeout > 0
+
+    def abort(self):
+        raise AssertionError("unexpected HTTP timeout")
+
+    def finish(self):
+        pass
+
+
+class StagingTests(unittest.TestCase):
+    def prepare(self, fixture, *, omit_first=False):
+        self.addCleanup(fixture.close)
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        bundle = fixture.bundle
+        self.source = cli.ROOT
+        revision = os.environ.get("CI_CATALOG_STAGING_REVISION", "a" * 40)
+        archive = self.source / ".source.tar"
+        if not archive.exists():
+            self.source = root / "source"
+            self.source.mkdir()
+            archive = self.source / archive.name
+            (self.source / "source.txt").write_bytes(b"source fixture\n")
+            with tarfile.open(
+                archive, "w", pax_headers={"comment": revision}
+            ) as stream:
+                stream.add(self.source / "source.txt", arcname="source.txt")
+        slot = root / f"{bundle.bundle_id[:12]}-{revision[:12]}"
+        slot.mkdir(mode=0o700)
+        cache = root / "vector-cache"
+        state = root / "work"
+        state.mkdir(mode=0o700)
+        inputs = {
+            "revision": revision,
+            "source_archive_sha256": hashlib.sha256(
+                archive.read_bytes()
+            ).hexdigest(),
+            "project": "opensearch-search",
+            "manifest_sha256": fixture.manifest_sha256,
+            "bundle_id": bundle.bundle_id,
+            "bundle": str(fixture.path),
+            "donor_root": str(slot),
+            "donor_cache": str(cache),
+            "state": str(state),
+            "known_id": bundle.documents[0]["dataset_id"],
+            "document_count": len(bundle.documents),
+            "vector_chunk_count": sum(
+                len(chunks.split(row["content"])) for row in bundle.documents
+            ),
+            "embedding": {
+                embedding.CATALOG_MANIFEST: embedding.MODEL_DIGEST,
+                "services": {
+                    "ollama-embedding": {
+                        "image": embedding.IMAGE,
+                        "environment": {
+                            "CUDA_VISIBLE_DEVICES": "-1",
+                            "NVIDIA_VISIBLE_DEVICES": "void",
+                            "DEPOSITAR_EMBEDDING_MODEL": embedding.MODEL,
+                        },
+                    }
+                },
+            },
+            "ca": str(root / "ca"),
+            "password": str(root / "password"),
+        }
+        Path(inputs["ca"]).write_text("fixture CA")
+        Path(inputs["password"]).write_text("a" * 64 + "\n")
+        self.input_path = root / "inputs.json"
+        self.responses = []
+        self.index = ShadowIndex(bundle)
+        self.export_donor(bundle, slot, cache, inputs, omit_first)
+        self.input_path.write_text(json.dumps(inputs))
+
+    def export_donor(self, bundle, slot, cache, inputs, omit_first):
+        index = Index(bundle)
+        recipe = "f" * 64
+        scan = writer.write_documents(
+            lambda: index,
+            bundle,
+            recipe=recipe,
+            intent_root=slot / "intents",
+            donor=lambda *_args: None,
+            embed=lambda texts: [VECTOR for _ in texts],
+            limit=len(bundle.documents),
+            deadline=time.monotonic() + 600,
+        )
+        context = host_context(
+            slot, bundle, bundle.manifest_sha256, len(bundle.documents)
+        )
+        compose = inputs["embedding"]
+        context["compose"] = compose
+        context["plan"].update(
+            revision=inputs["revision"],
+            bundle_path=inputs["bundle"],
+            compose_sha256=execution.digest_record(compose),
+        )
+        write_record(slot, "plan.json", context["plan"])
+        write_record(slot, "compose.json", compose)
+        write_record(
+            slot,
+            "catalog-build.json",
+            {
+                "profile": reuse._direct_profile(compose),
+                "recipe_sha256": recipe,
+                "vectors_sha256": scan["vectors_sha256"],
+            },
+        )
+        ready = self.query_evidence(context, scan, recipe)
+        reuse.export(
+            context,
+            index,
+            projection.verify_vectors(index, bundle, scan["index"]),
+            ready,
+        )
+        (slot / "vector-cache").rename(cache)
+        if omit_first:
+            self.omit_record(cache)
+        inputs["donor_manifest_sha256"] = hashlib.sha256(
+            (cache / "manifest.json").read_bytes()
+        ).hexdigest()
+
+    def query_evidence(self, context, scan, recipe):
+        root = context["root"] / "query-operations"
+        run_id = "1" * 32
+        (root / run_id).mkdir(mode=0o700, parents=True)
+        root.chmod(0o700)
+        identity = {
+            **execution.catalog_identity(context),
+            "vectors_sha256": scan["vectors_sha256"],
+            "recipe_sha256": recipe,
+        }
+        started = {"identity": identity, "run_id": run_id}
+        complete = {
+            "started_sha256": execution.digest_record(started),
+            "reports": {
+                "projection": {"vectors_sha256": scan["vectors_sha256"]}
+            },
+        }
+        write_record(root, "identity.json", identity)
+        write_record(root / run_id, "started.json", started)
+        write_record(root / run_id, "complete.json", complete)
+        return {
+            **started,
+            "complete_sha256": execution.digest_record(complete),
+        }
+
+    def omit_record(self, cache):
+        manifest, _ = reuse._read(cache / "manifest.json", mode=0o400)
+        record = cache / (manifest["entries"][0]["record_sha256"] + ".json")
+        manifest["record_bytes"] -= record.stat().st_size
+        manifest["entries"][0]["record_sha256"] = None
+        manifest["cached_count"] -= 1
+        manifest["skipped_size_limit_count"] += 1
+        record.unlink()
+        (cache / "manifest.json").unlink()
+        reuse._write(cache / "manifest.json", manifest, immutable=True)
+
+    def embedding(self, request, **_options):
+        self.responses.append(request)
+        if request.url.endswith("/api/tags"):
+            value = {
+                "models": [
+                    {"name": embedding.MODEL, "digest": embedding.MODEL_DIGEST}
+                ]
+            }
+        else:
+            body = json.loads(request.body)
+            self.assertEqual(0, body["options"]["num_gpu"])
+            self.assertTrue(body["input"][0].startswith("title: "))
+            value = {
+                "model": embedding.MODEL,
+                "embeddings": [VECTOR] * len(body["input"]),
+            }
+        return HTTPResponse(200, (), json.dumps(value).encode(), request.url)
+
+    def invoke(self):
+        def connection(peer, *, context, timeout):
+            self.assertEqual(transport.HOST, peer)
+            self.assertTrue(context.check_hostname)
+            self.assertGreater(timeout, 0)
+            return Wire(self.index)
+
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            patch.object(cli, "ROOT", self.source),
+            patch.object(transport.ssl, "SSLContext"),
+            patch.object(
+                transport, "_PinnedHTTPSConnection", side_effect=connection
+            ),
+            patch.object(UrllibTransport, "send", side_effect=self.embedding),
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            result = cli.main(
+                [
+                    "stage-catalog",
+                    "--existing-service",
+                    str(self.input_path),
+                    "--wall-seconds",
+                    "2400",
+                ]
+            )
+        return result, json.loads(out.getvalue() or err.getvalue())
+
+    def test_private_website_bundle_uses_the_writer_and_blocks_writes(self):
+        self.prepare(language_bundle())
+        result, report = self.invoke()
+        self.assertEqual(0, result, report)
+        self.assertEqual(
+            (8, 8, 8, 0),
+            tuple(
+                report[key]
+                for key in (
+                    "document_count",
+                    "vector_chunk_count",
+                    "reused_documents",
+                    "cache_misses",
+                )
+            ),
+        )
+        self.assertTrue(report["known_id_hit"])
+        self.assertTrue(report["write_block"])
+        self.assertEqual(
+            ["/api/tags"],
+            [
+                request.url.removeprefix("http://127.0.0.1:11434")
+                for request in self.responses
+            ],
+        )
+        self.index.calls.clear()
+        result, report = self.invoke()
+        self.assertEqual(0, result, report)
+        self.assertEqual(0, report["written_this_invocation"])
+        self.assertTrue(
+            all(
+                not path.endswith(("/_block/write", "/_bulk", "/_refresh"))
+                for _method, path in self.index.calls
+            )
+        )
+
+    def test_one_miss_in_website_fixture_refuses_before_contacting_services(
+        self,
+    ):
+        self.prepare(language_bundle(), omit_first=True)
+        result, report = self.invoke()
+        self.assertEqual(1, result, report)
+        self.assertEqual(
+            "catalog_shadow_cache_miss_limit", report["error_code"]
+        )
+        self.assertEqual([], self.index.calls + self.responses)
+
+    def test_exactly_five_percent_uses_the_cpu_embedding_path(self):
+        rows = [_record(i, f"staging-{i}") for i in range(20)]
+        self.prepare(SealedCatalogFixture(rows), omit_first=True)
+        result, report = self.invoke()
+        self.assertEqual(0, result, report)
+        self.assertEqual(19, report["reused_documents"])
+        self.assertEqual(1, report["computed_documents"])
+        self.assertTrue(self.responses[-1].url.endswith("/api/embed"))
+
+    def test_same_work_volume_excludes_a_second_writer(self):
+        self.prepare(language_bundle())
+        state = Path(json.loads(self.input_path.read_bytes())["state"])
+        with execution.operation_lock({"service": True, "root": state}):
+            result, report = self.invoke()
+        self.assertEqual(1, result, report)
+        self.assertEqual("BlockingIOError", report["error_type"])
+        self.assertEqual([], self.index.calls + self.responses)
+
+    def test_requested_revision_must_match_source_before_writer_entry(self):
+        self.prepare(language_bundle())
+        inputs = json.loads(self.input_path.read_bytes())
+        inputs["revision"] = "f" * 40
+        self.input_path.write_text(json.dumps(inputs))
+        result, report = self.invoke()
+        self.assertEqual(1, result, report)
+        self.assertEqual(
+            "catalog_shadow_source_mismatch", report["error_code"]
+        )
+        self.assertEqual([], self.index.calls + self.responses)
+
+    def test_same_commit_with_extra_source_is_refused(self):
+        self.prepare(language_bundle())
+        inputs = json.loads(self.input_path.read_bytes())
+        with tempfile.TemporaryDirectory() as path:
+            self.source = Path(path)
+            with tarfile.open(
+                self.source / ".source.tar",
+                "w",
+                pax_headers={"comment": inputs["revision"]},
+            ) as stream:
+                member = self.source / "source.txt"
+                member.touch()
+                stream.add(member, arcname=member.name)
+            archive = self.source / ".source.tar"
+            inputs["source_archive_sha256"] = hashlib.sha256(
+                archive.read_bytes()
+            ).hexdigest()
+            self.input_path.write_text(json.dumps(inputs))
+            (self.source / "extra.py").touch()
+            result, report = self.invoke()
+        self.assertEqual(1, result, report)
+        self.assertEqual(
+            "catalog_shadow_source_mismatch", report["error_code"]
+        )
+        self.assertEqual([], self.index.calls + self.responses)
+
+    def test_completion_requires_matching_counts_hit_and_read_back_block(self):
+        for issue, error in (
+            ("chunks", "catalog_shadow_baseline_mismatch"),
+            ("known_id", "catalog_projection_inventory_incomplete"),
+            ("block", "catalog_shadow_write_block_unverified"),
+        ):
+            with self.subTest(issue=issue):
+                self.prepare(language_bundle())
+                inputs = json.loads(self.input_path.read_bytes())
+                if issue == "chunks":
+                    inputs["vector_chunk_count"] += 1
+                elif issue == "known_id":
+                    inputs["known_id"] = "missing-fixture-id"
+                else:
+                    self.index.persist_block = False
+                self.input_path.write_text(json.dumps(inputs))
+                result, report = self.invoke()
+                self.assertEqual(1, result, report)
+                self.assertEqual(error, report["error_code"])
+                self.assertFalse(
+                    (Path(inputs["state"]) / "catalog-build.json").exists()
+                )
+
+    def test_only_shadow_service_and_exact_index_can_write_block(self):
+        path = "/" + catalog_index("b" * 64) + "/_block/write"
+        index = path.split("/")[1]
+        with patch.object(transport.ssl, "SSLContext"):
+            with self.assertRaisesRegex(ValueError, "peer_invalid"):
+                transport.OpenSearchClient(
+                    "external.test", b"CA", "a" * 64, shadow_index=index
+                )
+            client = transport.OpenSearchClient(
+                transport.HOST, b"CA", "a" * 64, shadow_index=index
+            )
+            for wrong in (
+                "/_bulk",
+                "/fess.search/_mapping",
+                "/" + catalog_index("c" * 64),
+            ):
+                with self.assertRaisesRegex(ValueError, "operation_invalid"):
+                    client.request("GET", wrong)
+            compose = transport.OpenSearchClient("172.30.0.2", b"CA", "a" * 64)
+            with self.assertRaisesRegex(ValueError, "operation_invalid"):
+                compose.request("PUT", path)

@@ -137,10 +137,15 @@ def _read_prepared(config, plan, bundle, repo_root, revision, runner):
 
 @contextmanager
 def operation_lock(context, *, recheck=False):
-    state = context["data"] / "state"
+    service = context.get("service")
+    state = context["root"] if service else context["data"] / "state"
     directory = private_io.open_directory(state)
     lock = None
     try:
+        if service:
+            fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield
+            return
         lock = os.open(
             "operations.lock",
             os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK,
@@ -638,16 +643,20 @@ def validate_storage_mounts(storage_proof, containers, *, context=None):
 
 def catalog_identity(context):
     plan = context["plan"]
-    return {
+    identity = {
         "schema_version": 1,
         "project": plan["project"],
         "revision": plan["revision"],
         "bundle_id": context["bundle"].bundle_id,
         "manifest_sha256": plan["manifest_sha256"],
-        "compose_sha256": plan["compose_sha256"],
-        "security_material_sha256": plan["security_material_sha256"],
         "active_changed": False,
     }
+    if "service" not in context:
+        identity.update(
+            compose_sha256=plan["compose_sha256"],
+            security_material_sha256=plan["security_material_sha256"],
+        )
+    return identity
 
 
 def require_runtime(context):

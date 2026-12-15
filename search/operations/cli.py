@@ -272,6 +272,11 @@ _CATALOG_RUNTIME_CODES = frozenset(
         "catalog_start_requires_explicit_recovery",
         "catalog_tmpfs_duplicate",
         "catalog_tmpfs_invalid",
+        "catalog_shadow_baseline_mismatch",
+        "catalog_shadow_cache_miss_limit",
+        "catalog_shadow_source_mismatch",
+        "catalog_shadow_known_id_unverified",
+        "catalog_shadow_write_block_unverified",
         "catalog_vector_budget_invalid",
         "catalog_vector_completion_evidence_missing",
         "catalog_vector_expected_inputs_invalid",
@@ -1405,6 +1410,7 @@ def parser():
         )
         if command == "stage-catalog":
             _update_staging_options(stage)
+            stage.add_argument("--existing-service", type=Path)
         stage.add_argument(
             "--snapshot",
             type=Path,
@@ -1537,6 +1543,13 @@ def _sync_report(lifecycle, config, options):
 
 
 def _stage_report(lifecycle, config, options):
+    if getattr(options, "existing_service", None) is not None:
+        return lifecycle.stage_catalog(
+            None,
+            repo_root=ROOT,
+            existing_service=options.existing_service,
+            wall_seconds=options.wall_seconds,
+        )
     stage = (
         lifecycle.stage_catalog
         if options.command == "stage-catalog"
@@ -1728,6 +1741,8 @@ def _update_report(lifecycle, config, options):
 
 
 def _load_runtime_config(product_config, options):
+    if getattr(options, "existing_service", None) is not None:
+        return None
     if options.command in {"doctor", "status"}:
         return product_config.load_config(
             options.config, repo_root=ROOT, inspect_tls=False
@@ -2005,6 +2020,15 @@ def _validate_admission_options(arguments, options):
 
 
 def _validate_options(arguments, options):
+    if getattr(options, "existing_service", None) is not None:
+        defaults = vars(arguments.parse_args(["stage-catalog"]))
+        extras = vars(options) | {
+            "existing_service": None,
+            "wall_seconds": 7200,
+        }
+        if extras != defaults:
+            arguments.error("--existing-service only accepts --wall-seconds")
+        return
     if options.command in {"doctor", "build-images"}:
         _validate_admission_options(arguments, options)
     if options.command == "doctor":

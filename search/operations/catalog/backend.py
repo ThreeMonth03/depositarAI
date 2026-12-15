@@ -21,10 +21,10 @@ from search.catalog import embedding
 from search.catalog.build import storage as build_storage
 from search.catalog.bundle import CatalogBundle
 from search.operations import model_mount, model_volume
-from search.operations.catalog import commands
+from search.operations.catalog import commands, policy
 from search.operations.config import ProductConfig, validate_config
 from search.operations.metadata import source as metadata_source, storage
-from search.operations.shared import private_io
+from search.operations.shared import private_io, source_identity
 
 
 PROJECT = re.compile(r"depositar-ai-catalog-[0-9a-f]{12}-[0-9a-f]{12}\Z")
@@ -1107,13 +1107,23 @@ def _prepare_or_load(
     runner,
     allow_create,
     catalog_revision=None,
+    service=None,
 ):
     """Share all sealed-source checks; readonly mode cannot create a slot."""
-    config, repo_root = _checked_request(config, repo_root, revision)
+    if service is None:
+        config, repo_root = _checked_request(config, repo_root, revision)
     bundle_path = storage.real_path(bundle_path)
     catalog = CatalogBundle.load(
         bundle_path, expected_manifest_sha256=manifest_sha256
     )
+    if service is not None:
+        return dict(
+            service=service,
+            plan=service,
+            bundle=catalog,
+            compose=service["embedding"],
+            root=Path(service["state"]),
+        )
     runner = commands.default_runner(repo_root) if runner is None else runner
     sources = _sealed_sources(repo_root, revision, runner)
     revision = _slot_revision(
@@ -1157,13 +1167,24 @@ def prepare(
     config,
     *,
     repo_root,
-    bundle_path,
-    manifest_sha256,
-    revision,
+    bundle_path=None,
+    manifest_sha256=None,
+    revision=None,
     runner=None,
     catalog_revision=None,
+    existing_service=None,
 ):
-    """Seal/bootstrap/render one new isolated slot; return a verified plan."""
+    """Prepare an isolated Compose slot or verify a mounted Service runtime."""
+    service = None
+    if existing_service is not None:
+        with existing_service.open("rb") as stream:
+            service = metadata_source.strict_json(stream.read(16385))
+        bundle_path = Path(service["bundle"])
+        manifest_sha256 = service["manifest_sha256"]
+        if not source_identity.verify_archive_revision(
+            repo_root, service["revision"], service["source_archive_sha256"]
+        ):
+            raise policy.RuntimeError("catalog_shadow_source_mismatch")
     return _prepare_or_load(
         config,
         repo_root=repo_root,
@@ -1173,6 +1194,7 @@ def prepare(
         runner=runner,
         allow_create=True,
         catalog_revision=catalog_revision,
+        service=service,
     )
 
 

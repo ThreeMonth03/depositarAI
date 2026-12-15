@@ -415,8 +415,8 @@ def _load_record(exported, entry, original):
     return {**native, "content_chunk_status": "done"}
 
 
-def _published(root, profile):
-    exported = root / "vector-cache"
+def _published(root, profile, *, exported=None, bundle=None):
+    exported = exported or root / "vector-cache"
     try:
         manifest, manifest_sha = _read(exported / "manifest.json", mode=0o400)
     except FileNotFoundError:
@@ -443,12 +443,13 @@ def _published(root, profile):
         and 1 <= len(manifest["entries"]) <= MAX_RECORDS
     )
     plan, _ = _read(root / "plan.json")
-    bundle = CatalogBundle.load(
+    bundle = bundle or CatalogBundle.load(
         Path(plan["bundle_path"]),
         expected_manifest_sha256=plan["manifest_sha256"],
     )
     _require(
-        root.name == bundle.bundle_id[:12] + "-" + plan["revision"][:12]
+        bundle.manifest_sha256 == plan["manifest_sha256"]
+        and root.name == bundle.bundle_id[:12] + "-" + plan["revision"][:12]
         and projection.same_json(
             manifest["source"],
             execution.catalog_identity({"plan": plan, "bundle": bundle}),
@@ -534,7 +535,7 @@ def _published(root, profile):
     if not _compatible_profile(profile, manifest["profile"]):
         return None
     return {
-        "root": root,
+        "exported": exported,
         "manifest": manifest,
         "manifest_sha256": manifest_sha,
         "titles": {key: row["title"] for key, row in documents.items()},
@@ -686,24 +687,34 @@ def _sources(context, profile):
 def donor_lookup(context):
     """Return vectors from a compatible donor with identical model inputs."""
     profile = _profile(context)
+    bundle = context["bundle"]
+    if service := context.get("service"):
+        donor = _published(
+            Path(service["donor_root"]),
+            profile,
+            exported=Path(service["donor_cache"]),
+            bundle=bundle,
+        )
+        _require(
+            donor is not None
+            and donor["manifest_sha256"] == service["donor_manifest_sha256"]
+        )
+        donors = [donor]
+    else:
+        donors = _sources(context, profile)
     titled = "document_template" in profile.get("request", {})
     titles = (
-        {
-            row["dataset_id"]: row["title"]
-            for row in context["bundle"].documents
-        }
+        {row["dataset_id"]: row["title"] for row in bundle.documents}
         if titled
         else {}
     )
     by_input = {}
-    for donor in _sources(context, profile):
+    for donor in donors:
         for entry in donor["manifest"]["entries"]:
             if entry["record_sha256"] is not None:
                 title = donor["titles"][entry["dataset_id"]] if titled else ""
                 key = (title or "none", entry["content_sha256"])
-                by_input.setdefault(key, []).append(
-                    (donor["root"] / "vector-cache", entry)
-                )
+                by_input.setdefault(key, []).append((donor["exported"], entry))
 
     def load(identifier, content):
         original = "".join(content)

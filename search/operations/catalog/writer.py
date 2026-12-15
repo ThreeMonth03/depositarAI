@@ -15,6 +15,7 @@ from search.operations.catalog.policy import RuntimeError
 from search.operations.catalog.transport import MAX_REQUEST_BYTES
 from search.operations.shared import private_io
 from search.planning import index_filters as filters
+from search.transport.http import UrllibTransport
 
 
 PAGE = 8
@@ -63,8 +64,10 @@ def _batched(iterable, limit):
         yield batch
 
 
-def _index(client, index, recipe, *, create=False):
+def _index(client, index, recipe, *, create=False, write_block=False):
     definition = schema.index_definition()
+    if write_block:
+        definition["settings"]["index"]["blocks.write"] = True
     definition["mappings"]["_meta"] = {"catalog_build_sha256": recipe}
     path = "/" + index
     status, value = projection.request(client, "GET", path)
@@ -296,8 +299,6 @@ sys.stdout.buffer.write(data)
 
 
 def slot_embedding(context, runtime, deadline):
-    container = runtime["container_ids"]["opensearch-search"]
-
     def request(path, payload):
         body = (
             "" if payload is None else private_io.canonical(payload).decode()
@@ -307,13 +308,20 @@ def slot_embedding(context, runtime, deadline):
             seconds > 0 and len(body.encode()) <= 2 * 1024**2,
             "catalog_direct_embedding_request_invalid",
         )
+        if "service" in context:
+            return embedding.json_request(
+                UrllibTransport(),
+                "http://127.0.0.1:11434" + path,
+                payload,
+                timeout=seconds,
+            )
         raw = commands.command_output(
             context["runner"],
             [
                 "docker",
                 "exec",
                 "-i",
-                container,
+                runtime["container_ids"]["opensearch-search"],
                 "python3",
                 "-I",
                 "-c",
@@ -422,6 +430,17 @@ def write_documents(
         os.close(fd)
 
 
+def verify_blocked(client, bundle, *, recipe, intent_root):
+    """Recheck the blocked index against its original intents."""
+    index = catalog_index(bundle.bundle_id)
+    _index(client, index, recipe, write_block=True)
+    fd = private_io.open_directory(intent_root)
+    try:
+        return _verified(client, bundle, index, Intents(fd, recipe), 0)
+    finally:
+        os.close(fd)
+
+
 def _build(client, bundle, intents, donor, embed, limit, deadline):
     index = catalog_index(bundle.bundle_id)
     _index(client(), index, intents.recipe, create=True)
@@ -459,9 +478,14 @@ def _build(client, bundle, intents, donor, embed, limit, deadline):
         projection.complete_shards(refresh),
         "catalog_direct_refresh_shards_invalid",
     )
+    result = _verified(verify, bundle, index, intents, written)
+    _index(verify, index, intents.recipe)
+    return result
+
+
+def _verified(client, bundle, index, intents, written):
     counters = {}
     proof = projection.verify_vectors(
-        verify, bundle, index, counters=counters, verify_payload=intents.verify
+        client, bundle, index, counters=counters, verify_payload=intents.verify
     )
-    _index(verify, index, intents.recipe)
     return {**proof, **counters, "written_this_invocation": written}

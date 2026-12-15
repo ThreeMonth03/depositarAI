@@ -1652,6 +1652,7 @@ def stage_catalog(
     max_passes=16,
     wall_seconds=7200,
     catalog_revision=None,
+    existing_service=None,
 ):
     """One locked staging invocation, not install/update, reconcile or
     activation.
@@ -1665,6 +1666,19 @@ def stage_catalog(
     Matching inventory receipts skip another import; vectors still revalidate
     private runtime, helper/admin evidence, full inventory and the journal.
     """
+    if existing_service is not None:
+        from search.operations.catalog import backend, vectors
+
+        context = backend.prepare(
+            config, repo_root=repo_root, existing_service=existing_service
+        )
+        result = vectors.build(
+            config, context, repo_root=repo_root, wall_seconds=wall_seconds
+        )
+        result.update(
+            operation="stage-catalog", source_revision=result["revision"]
+        )
+        return result
     _validate_stage_budget(max_passes, wall_seconds)
     source_revision = revision(repo_root)
     with staging_state(config, current_config, create=True) as store:
