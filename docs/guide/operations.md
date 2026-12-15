@@ -758,7 +758,9 @@ rm -f -- "$CPU_STATE/cordon.done"
    用網站 CI Python 環境執行下列指令並將 ConfigMap 加入私有 manifests。
    OpenSearch 憑證須包含 `127.0.0.1`。在 Security 設定中只對
    `depositar-shadow-fixture` 給 `shadow-seed` `indices_all`，給
-   `shadow-query` `indices:data/read/search*`，並將兩組密碼存入
+   `shadow-query` `indices:data/read/search*`。`shadow-seed` 另需
+   `indices:data/write/bulk` 作為 `cluster_permissions`，OpenSearch 的單筆
+   寫入也會檢查這個 transport action。將兩組密碼存入
    `shadow-fixture-credentials` Secret 的同名欄位。
 
    ```bash
