@@ -1,6 +1,4 @@
-"""Bounded, anonymous public metadata download; never fetch dataset
-resources.
-"""
+"""Read public dataset metadata from CKAN."""
 
 from __future__ import annotations
 
@@ -229,9 +227,7 @@ def _read_page(request, deadline):
             connection.abort()
 
 
-def fetch_page(after_id, rows, deadline):
-    remaining = _remaining(deadline)
-    request_deadline = deadline - max(0, remaining - REQUEST_TIMEOUT_SECONDS)
+def _page_request(after_id, rows):
     params = {
         "include_private": "false",
         "sort": "id asc",
@@ -241,7 +237,7 @@ def fetch_page(after_id, rows, deadline):
         # The previous page's validated CKAN UUID is a Solr range literal.
         params["fq"] = f"id:{{{after_id} TO *]"
     query = urllib.parse.urlencode(params)
-    request = urllib.request.Request(
+    return urllib.request.Request(
         ENDPOINT + "?" + query,
         headers={
             "Accept": "application/json",
@@ -250,6 +246,12 @@ def fetch_page(after_id, rows, deadline):
             "User-Agent": "depositar-public-metadata-sync/1",
         },
     )
+
+
+def fetch_page(after_id, rows, deadline):
+    remaining = _remaining(deadline)
+    request_deadline = deadline - max(0, remaining - REQUEST_TIMEOUT_SECONDS)
+    request = _page_request(after_id, rows)
     try:
         raw = _read_page(request, request_deadline)
     except ssl.SSLCertVerificationError:
@@ -413,18 +415,7 @@ def records_digest(records):
     return digest.hexdigest()
 
 
-def stable_download(deadline, fetch=None):
-    if fetch is None:
-        fetch = _paced_fetch()
-    first, first_check = collect(fetch, deadline)
-    checks = [first_check]
-    first_digest = records_digest(first)
-    try:
-        second, second_check = collect(fetch, deadline)
-    except (ValueError, OSError, http.client.HTTPException) as error:
-        error.count_checks = checks
-        raise
-    checks.append(second_check)
+def _compare_scans(first, first_digest, second, checks):
     for check in checks:
         _check_count(check, checks)
     if len(first) != len(second):
@@ -441,6 +432,21 @@ def stable_download(deadline, fetch=None):
             code="source_content_changed",
             count_checks=checks,
         )
+
+
+def stable_download(deadline, fetch=None):
+    if fetch is None:
+        fetch = _paced_fetch()
+    first, first_check = collect(fetch, deadline)
+    checks = [first_check]
+    first_digest = records_digest(first)
+    try:
+        second, second_check = collect(fetch, deadline)
+    except (ValueError, OSError, http.client.HTTPException) as error:
+        error.count_checks = checks
+        raise
+    checks.append(second_check)
+    _compare_scans(first, first_digest, second, checks)
     if time.monotonic() >= deadline:
         raise MetadataSourceError(
             "refresh deadline exceeded", code="timeout", count_checks=checks
