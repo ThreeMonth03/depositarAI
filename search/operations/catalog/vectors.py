@@ -5,15 +5,17 @@ import time
 from search.catalog.index_name import catalog_index
 from search.catalog.policy import SHA256_RE
 from search.operations.catalog import (
+    chunks,
     connection,
     execution,
     legacy_completion,
     projection,
     reuse,
+    schema,
     writer,
 )
 from search.operations.catalog.policy import CONTAINER_ID, RuntimeError
-from search.operations.catalog.transport import OpenSearchClient
+from search.operations.catalog.transport import HOST, OpenSearchClient
 from search.operations.shared import private_io
 
 
@@ -255,6 +257,7 @@ def build(
     wall_seconds=7200,
     expected_inputs_sha256=None,
 ):
+    existing_service = config is None
     validate_inputs_sha256(expected_inputs_sha256)
     if (
         type(max_passes) is not int
@@ -263,8 +266,12 @@ def build(
         or not MIN_BUILD_SECONDS <= wall_seconds <= 36000
     ):
         raise RuntimeError("catalog_vector_budget_invalid")
-    context = execution.load_context(
-        config, plan, repo_root=repo_root, runner=runner
+    context = (
+        plan
+        if existing_service
+        else execution.load_context(
+            config, plan, repo_root=repo_root, runner=runner
+        )
     )
     with execution.operation_lock(context):
         if "fess-search" in context["compose"]["services"]:
@@ -275,7 +282,10 @@ def build(
 
 
 def _build(context, passes, seconds, expected_digest):
-    runtime, images = execution.require_runtime(context)
+    service = context.get("service")
+    runtime, images = (
+        (service, None) if service else execution.require_runtime(context)
+    )
     identity = _inputs(context, runtime)
     digest = execution.digest_record(identity)
     if expected_digest is not None and expected_digest != digest:
@@ -284,29 +294,33 @@ def _build(context, passes, seconds, expected_digest):
     try:
         existing = _direct_gate(context, runtime)
     except FileNotFoundError:
-        pass
-    else:
+        existing = None
+    if existing is not None and not service:
         return {**existing, "passes_this_invocation": 0, "read_only": True}
+
+    bundle = context["bundle"]
+    donor = reuse.donor_lookup(context) if service else None
+    misses = _admit(bundle, donor, service) if service else 0
     peers = connection.peers(context, runtime, images)
+    index = identity["index"] if service else None
     admin, ca = connection.materials(context)
     deadline = time.monotonic() + seconds
+    # Compose counts donor discovery against the writer deadline.
+    if not service:
+        donor = reuse.donor_lookup(context)
 
-    def search_client():
+    def client():
         return OpenSearchClient(
-            peers["opensearch-search"], ca, admin, deadline=deadline
+            peers[HOST], ca, admin, deadline=deadline, shadow_index=index
         )
 
-    result = writer.write_documents(
-        search_client,
-        context["bundle"],
-        recipe=digest,
-        intent_root=root / "write-intents",
-        donor=reuse.donor_lookup(context),
-        embed=writer.slot_embedding(context, runtime, deadline),
-        limit=passes * DOCUMENTS_PER_BATCH,
-        deadline=deadline,
+    result, blocked = _write(
+        client, context, runtime, digest, donor, passes, deadline, existing
     )
-    if execution.require_runtime(context) != (runtime, images):
+    if service and result["status"] != "checkpoint":
+        _accept(service, client(), index, result, misses, blocked)
+        result.update(cache_misses=misses, known_id_hit=True, write_block=True)
+    if not service and execution.require_runtime(context) != (runtime, images):
         raise RuntimeError("catalog_vector_runtime_changed")
     if result["status"] == "checkpoint":
         return {
@@ -327,5 +341,78 @@ def _build(context, passes, seconds, expected_digest):
         "host_cleanup_verified": True,
         "completed_passes": 1,
     }
-    execution.write_record(root, COMPLETION, completion)
-    return {**completion, "passes_this_invocation": 1}
+    if existing is None:
+        execution.write_record(root, COMPLETION, completion)
+    return {**completion, "passes_this_invocation": int(existing is None)}
+
+
+def _admit(bundle, donor, service):
+    if len(bundle.documents) != service["document_count"]:
+        raise RuntimeError("catalog_shadow_baseline_mismatch")
+    # Pinned, content-addressed donor records cannot turn hits into misses.
+    misses = sum(
+        donor(row["dataset_id"], chunks.split(row["content"])) is None
+        for row in bundle.documents
+    )
+    if misses * 20 > len(bundle.documents):
+        raise RuntimeError("catalog_shadow_cache_miss_limit")
+    return misses
+
+
+def _write(
+    client, context, runtime, digest, donor, passes, deadline, existing
+):
+    bundle = context["bundle"]
+    intents = context["root"] / "write-intents"
+    limit = passes * DOCUMENTS_PER_BATCH
+    if "service" in context:
+        if _blocked(client(), catalog_index(bundle.bundle_id)):
+            result = writer.verify_blocked(
+                client(), bundle, recipe=digest, intent_root=intents
+            )
+            return result, True
+        if existing:
+            raise RuntimeError("catalog_shadow_write_block_unverified")
+        limit = len(bundle.documents)
+    result = writer.write_documents(
+        client,
+        bundle,
+        recipe=digest,
+        intent_root=intents,
+        donor=donor,
+        embed=writer.slot_embedding(context, runtime, deadline),
+        limit=limit,
+        deadline=deadline,
+    )
+    return result, False
+
+
+def _blocked(client, index):
+    status, value = projection.request(client, "GET", f"/{index}")
+    if status == 404:
+        return False
+    if status != 200 or value is None or set(value) != {index}:
+        raise RuntimeError("catalog_shadow_write_block_unverified")
+    settings = value[index]["settings"]["index"]
+    return schema._settings(settings).get("blocks.write") == "true"
+
+
+def _accept(inputs, client, index, result, misses, blocked):
+    if (
+        result["vector_chunk_count"] != inputs["vector_chunk_count"]
+        or result["computed_documents"] != misses
+    ):
+        raise RuntimeError("catalog_shadow_baseline_mismatch")
+    identifier = inputs["known_id"]
+    [hit] = projection._inventory_page(
+        client, index, 0, 1, query={"ids": {"values": [identifier]}}
+    )
+    if (hit["_index"], hit["_id"]) != (index, identifier):
+        raise RuntimeError("catalog_shadow_known_id_unverified")
+    if not blocked:
+        ack = projection._ok(client, "PUT", f"/{index}/_block/write")
+        required = ("acknowledged", "shards_acknowledged")
+        if not all(ack.get(key) is True for key in required):
+            raise RuntimeError("catalog_shadow_write_block_unverified")
+    if not _blocked(client, index):
+        raise RuntimeError("catalog_shadow_write_block_unverified")

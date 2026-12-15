@@ -19,6 +19,9 @@
 {{- end }}
 {{- if .Values.indexOnly }}
 {{- $groups = pick $groups "opensearch-search" }}
+{{- if .Values.catalogStaging.enabled }}
+{{- $_ := set $groups "opensearch-search" (list "opensearch-search") }}
+{{- end }}
 {{- end }}
 {{- $cpuLimits := dict "web" "150m" "opensearch-search" "1"
   "web-nginx" "100m" "session-redis" "100m" "quota-redis" "100m"
@@ -85,7 +88,9 @@ spec:
         {{- if $.Values.cpuOnly }}
         {{- $_ := set $contract "cpu" (required "CPU-only container limit required" (get $cpuLimits $name)) }}
         {{- if eq $name "opensearch-search" }}
+        {{- if not $.Values.catalogStaging.enabled }}
         {{- $_ := unset $contract.mounts "catalogDictionary" }}
+        {{- end }}
         {{- $_ := set $contract.env "action.auto_create_index" "false" }}
         {{- else if eq $name "antibot" }}
         {{- /* The pinned Anubis uses slog; request records include raw headers. */}}

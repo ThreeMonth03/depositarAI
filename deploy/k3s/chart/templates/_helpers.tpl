@@ -17,6 +17,9 @@
 {{- if or (not (kindIs "bool" .Values.indexOnly)) (and .Values.indexOnly (or (not .Values.cpuOnly) .Values.route.enabled)) -}}
 {{- fail "indexOnly requires the CPU rehearsal with its route disabled" -}}
 {{- end -}}
+{{- if or (not (kindIs "bool" .Values.catalogStaging.enabled)) (and .Values.catalogStaging.enabled (not .Values.indexOnly)) -}}
+{{- fail "catalogStaging requires the isolated indexOnly rehearsal" -}}
+{{- end -}}
 {{- if or (not (kindIs "bool" .Values.rawQuestionEvents)) (not (kindIs "bool" .Values.sourceLogExpiryReady)) -}}
 {{- fail "rawQuestionEvents and sourceLogExpiryReady must be booleans" -}}
 {{- end -}}
@@ -79,6 +82,9 @@ timeoutSeconds: 5
 - name: {{ $name }}
   image: {{ $image | quote }}
   imagePullPolicy: Never
+  {{- if .sidecar }}
+  restartPolicy: Always
+  {{- end }}
   {{- with $c.command }}
   command: {{ . | toJson }}
   {{- end }}

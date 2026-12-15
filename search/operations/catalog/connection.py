@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+from pathlib import Path
 import re
 
 from search.operations.catalog import execution, projection
@@ -21,6 +22,11 @@ def _secret(fd, name):
 
 def materials(context):
     """Read bounded sealed admin material into memory; never publish it."""
+    if service := context.get("service"):
+        with Path(service["password"]).open("rb") as secret:
+            admin = secret.read(66).decode("ascii").removesuffix("\n")
+        with Path(service["ca"]).open("rb") as ca_file:
+            return admin, ca_file.read(65537)
     secret_root = context["data"] / "secrets"
     ca_root = context["data"] / "opensearch/config"
     secret_fd = private_io.open_directory(secret_root)
@@ -41,6 +47,8 @@ def materials(context):
 
 
 def peers(context, runtime, images):
+    if "service" in context:
+        return {"opensearch-search": "opensearch-search"}
     return snapshot_peers(
         context,
         runtime,

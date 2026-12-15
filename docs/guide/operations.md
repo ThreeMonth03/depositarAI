@@ -180,9 +180,8 @@ Docker 轉送。實機並行、還原驗收與入口切換由管理者安排，�
 入口保留 public-edge、Anubis、APISIX、web-nginx，以及各自保留狀態的額度與
 session Redis。StatefulSet 會保留本地 claims；管理者仍須設定 PV 保留策略，
 並確保 Docker 和 k3s 的實體儲存、寫入權責與備份分開。辦公室入口與既有
-heartbeat 在 chart 之外，由各自的管理者維護。候選 catalog staging、
-vector build 與 refresh 在切流前另行驗收。以 Kubernetes Job 執行產品既有的
-catalog build 和 refresh，對照現役索引的文件數、向量 chunk 數與已知 ID 命中。
+heartbeat 在 chart 之外，由各自的管理者維護。依[正式 catalog 程序](#k3s-catalog-staging)在切流前完成
+catalog staging 與 vector build。定時 refresh 的切換另行驗收。
 
 使用以下程序準備私人輸入：
 
@@ -266,6 +265,145 @@ idle I/O 與 timeout。
 CRI 使用者已退場，再由協調者執行私有 `root-shadow-rollback.sh`。缺少清單的
 空根目錄可復原。尚未記錄的資料目錄只有在 root 擁有且為空時才可用
 `rmdir` 移除。清理記錄過的映像後，每次遞迴刪除前重新核對掛載與目錄識別。
+
+
+<a id="k3s-catalog-staging"></a>
+
+### 切換前在 k3s 建立正式 catalog
+
+這一步在隔離的 OpenSearch 建立正式索引。Job 呼叫產品的
+`stage-catalog --existing-service`，載入現役封存 bundle，沿用 Compose 的
+catalog writer、vector donor 驗證與 Ollama CPU embedding。每份文件只要有一個
+chunk 需要重算，就計為一份 miss。先驗證所有候選 donor，再計算比率。miss
+超過文件數的 5% 時，Job 在連線至 OpenSearch 或 embedding 服務前結束。
+正式索引供後續切換程序驗證與綁定，此步不啟動網站或切換路由。
+
+1. **固定同一代現役資料。** 在核可窗口從現役驗證紀錄取得 bundle ID、
+   manifest、embedding manifest、文件數、向量 chunk 數及現役已命中的一個
+   dataset ID。核對 active slot 及其已發布的 `vector-cache/manifest.json`，
+   取該檔的 SHA-256。開始前及驗收時比對現役 release/catalog 身分。
+   使用同一代的唯讀憑據或既有驗證證據進行比對。現役身分改變、缺少
+   已驗證的快取或無法確認基準時，停止並重取證據。安排在每日 refresh
+   窗口之外，全程維持現役索引與 Docker 的既有寫入權責。
+2. **準備隔離輸入。** 使用 [預綁 Retain PV 流程](#k3s-cpu-shadow-storage)。
+   非特權資料目錄由操作人員準備。核對每個實體來源與預綁 PVC，確認工作卷
+   及 OpenSearch data 有足夠的 bytes、inode 與有效配額。若 fixture 的
+   data claim 容量不足，先完成受審查的 shadow 儲存擴充或替換；保留備份
+   與回復用的 fixture PV。
+
+   | 欄位 | PVC 或 Secret 內容 |
+   | --- | --- |
+   | `inputs.catalogBundle` | 同一代已封存的 bundle 目錄本身，保留擁有者和封存模式。 |
+   | `inputs.catalogDictionary` | 產品配方使用的 OpenSearch 字典目錄。 |
+   | `inputs.modelCache` | 在 `embedding` 子目錄提供相同 manifest 的 Ollama 模型，唯讀。 |
+   | `catalogStaging.sourceClaim` | 已驗證 commit 的完整原始碼及同一份 `.source.tar`。 |
+   | `catalogStaging.evidenceClaim` | 以 donor slot 名作子目錄，只放 `plan.json`、`compose.json`、`catalog-build.json`、`query-operations/identity.json`，及 export manifest 指定那一次 run 的 `started.json`、`complete.json`。 |
+   | `catalogStaging.vectorCacheClaim` | 由協調者依私人 host checklist，把現役 slot 的 `vector-cache` 唯讀 bind 到專用 PV backing 目錄。 |
+   | `catalogStaging.workClaim` | 新建的 0700 目錄，保存 writer intents，失敗或重跑時保留。 |
+   | `catalogStaging.credentials` | 只有 shadow OpenSearch 的 `opensearch_admin_password`，採產品的 64 字元小寫十六進位格式。 |
+
+   在核可的原始碼 checkout 將同一個 `sourceRevision` 封存到空的
+   `STAGING_SOURCE_DIR`。將當場取得的封存 SHA-256 記入私人 values 的
+   `catalogStaging.sourceArchiveSHA256`，將目錄對應到 `sourceClaim`。
+
+   ~~~bash
+   (
+     set -euo pipefail
+     git archive --output="$STAGING_SOURCE_DIR/.source.tar" "$STAGING_SOURCE_REVISION"
+     sha256sum "$STAGING_SOURCE_DIR/.source.tar"
+     tar -xf "$STAGING_SOURCE_DIR/.source.tar" -C "$STAGING_SOURCE_DIR"
+   )
+   ~~~
+
+   來源與證據 PVC 唯讀。Job 核對封存 SHA-256 及 Git 記錄的 commit，再
+   比對掛載檔案的清單與內容。
+   保留證據原有的 0700 / 0600 模式，只複製表內
+   檔案。用 `catalogStaging.uid` 和 `catalogStaging.gid` 對應 donor
+   擁有者，確認封存 bundle、證據與工作目錄由同一 UID 持有。確認模型可讀，
+   唯讀 bind 及 PV 不會因通用的 owner 調整而改變現役快取。
+   用 shadow CA 簽發涵蓋 Service 名 `opensearch-search` 的 TLS 憑證。
+   Shadow 的 `admin` 只使用這次獨立的憑證，用於建索引、寫入、讀回及
+   設定 write block。使用既有、按 digest 匯入的 API 及 CPU embedding
+   映像，核對與 donor 相符的 embedding 映像及環境。
+3. **渲染並安裝暫停的 Job。** 在 CPU shadow values 後加私人 staging
+   values，設定 `cpuOnly`、`indexOnly` 及 `catalogStaging.enabled` 為
+   true，`route.enabled` 為 false。填妥 `identity.bundle`、
+   `identity.manifest`、`identity.embeddingManifest` 及
+   `catalogStaging` 的 source commit、donor slot、manifest SHA-256、
+   兩個基準數值、known ID 和 PVC/Secret 名稱。
+   保持 `catalogStaging.suspend=true`。使用核可的作業時間設定
+   `wallSeconds`，並預留 Pod 啟動、驗收及撤回時間。
+
+   ~~~sh
+   stage_chart() {
+     helm "$@" deploy/k3s/chart --namespace depositarai-shadow \
+       --kube-version 1.36.0 -f "$SHADOW_VALUES" \
+       -f deploy/k3s/values-shadow-cpu.yaml -f "$STAGING_VALUES"
+   }
+   stage_chart template shadow > "$PRIVATE_STAGING_RENDER"
+   stage_chart upgrade shadow
+   kubectl -n depositarai-shadow rollout status statefulset/opensearch-search \
+       --timeout="$SHADOW_READY_TIMEOUT"
+   ~~~
+
+   Job 保持暫停。先以同一個 staging Secret 經 shadow Service 驗證 TLS、
+   `admin` 與 `all_access` 角色。下方 `STAGING_SECRET` 使用私人 values 的
+   `catalogStaging.credentials`。保留 fixture PV 時，已初始化的 security
+   index 仍使用其中的密碼及角色設定。驗證失敗就維持暫停，先由協調者校正
+   shadow security index 或換用以該憑證初始化的隔離 PV，再重跑驗證。
+
+   在獨立終端把 shadow Service 暫時轉送到本機。CA 檔使用
+   `SHADOW_CA_FILE`，與 Job 的 `root-ca.pem` 相同。
+
+   ~~~sh
+   kubectl -n depositarai-shadow port-forward --address 127.0.0.1 service/opensearch-search 19200:9200
+   ~~~
+
+   ~~~bash
+   (
+     set +x
+     set -euo pipefail
+     password=$(kubectl -n depositarai-shadow get secret "$STAGING_SECRET" \
+       -o go-template='{{index .data "opensearch_admin_password"}}' | base64 --decode)
+     [[ "$password" =~ ^[a-f0-9]{64}$ ]]
+     printf 'user = "admin:%s"\n' "$password" \
+       | curl --disable --config - --fail --silent --show-error --max-time 10 --noproxy '*' \
+         --cacert "$SHADOW_CA_FILE" --connect-to opensearch-search:9200:127.0.0.1:19200 \
+         https://opensearch-search:9200/_plugins/_security/authinfo \
+       | jq -e '.user_name == "admin" and (.roles | index("all_access") != null)'
+   )
+   ~~~
+
+   只在驗證成功後結束 port-forward 並繼續啟動 gate。
+
+   核對 Job 沒有 Pod，StatefulSet 無 fixture writer，Service 沒有外部路由，
+   Job egress 只有 DNS 與同 namespace 的 OpenSearch。依
+   [CPU 與窗口 gate](#k3s-phase-2) 檢查預算、前後現役探測與 Pod CPU
+   preflight。Job 加 Ollama 合計 1.5 CPU，node 放置使用既有資料節點標籤，
+   CPU manager 將所有 Pod threads 限制於 16–31。完成 gate 才啟動：
+
+   ~~~sh
+   stage_chart upgrade shadow --set catalogStaging.suspend=false
+   kubectl -n depositarai-shadow get job/catalog-staging
+   kubectl -n depositarai-shadow logs job/catalog-staging -c catalog-staging
+   ~~~
+
+4. **驗收與收尾。** 保存 Job 的私有 JSON 結果與來源、現役基準和 Job
+   身分。Job 必須為 Complete，結果為 `vectors-complete`。確認
+   `document_count` 和 `vector_chunk_count` 分別等於同一個現役索引的數值，
+   `known_id_hit` 為 true，且 `write_block` 為 true。CLI 逐頁讀回全部
+   文件及 chunks、以 IDs search 驗證指定 ID，並讀回 OpenSearch 的
+   `index.blocks.write=true`。確認現役探測正常。保留 shadow data 與
+   字典 PVC 供後續流程使用，並維持 route 關閉。
+
+   Job 失敗或超時時停止切換，保留 Job logs、work PVC 與 shadow data。
+   重新核對相同來源、donor、基準和配額。若要繼續，刪除本次失敗的 Job，
+   等 Pod 終止後，以相同的私有 values 重建暫停的 Job，再通過啟動 gate。
+   CLI 會讀回同一份 intents，已封鎖的索引只做讀取驗證。需要更換資料代
+   或配方時，先保留舊卷並用新的隔離工作卷與 shadow index data claim。
+   要恢復 fixture rehearsal 時，用保留的 fixture 資料卷與原先 values。
+   協調者確認 staging Pod、PVC 及 PV 均已脫離 donor backing 目錄後，才
+   撤除唯讀 bind。
 
 <a id="k3s-preflight"></a>
 

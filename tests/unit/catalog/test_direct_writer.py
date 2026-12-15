@@ -163,6 +163,39 @@ class WriterTests(unittest.TestCase):
         self.index = Index(self.bundle)
         self.inputs = []
 
+    def test_compose_wall_budget_includes_donor_discovery(self):
+        context = {"root": self.intents.parent, "bundle": self.bundle}
+        clock = Mock()
+        clock.monotonic.return_value = 1000
+
+        def load_materials(_context):
+            clock.monotonic.return_value += 50
+            return "fixture-admin", b"fixture-ca"
+
+        def discover_donor(_context):
+            clock.monotonic.return_value += 200
+            return Mock()
+
+        def write_documents(*_args, deadline, **_kwargs):
+            self.assertEqual(2200, deadline - clock.monotonic())
+            return {"status": "checkpoint"}
+
+        with (
+            patch.object(vectors, "time", clock),
+            patch.object(vectors, "_inputs", return_value={}),
+            patch.object(
+                vectors, "_direct_gate", side_effect=FileNotFoundError
+            ),
+            patch.object(execution, "require_runtime", return_value=({}, {})),
+            patch.object(vectors.connection, "peers", return_value={}),
+            patch.object(vectors.connection, "materials", load_materials),
+            patch.object(reuse, "donor_lookup", discover_donor),
+            patch.object(writer, "slot_embedding"),
+            patch.object(writer, "write_documents", write_documents),
+        ):
+            report = vectors._build(context, 1, 2400, None)
+        self.assertEqual("checkpoint", report["status"])
+
     def build(self, *, limit=10):
         def embed(inputs):
             self.inputs.extend(inputs)
@@ -328,7 +361,7 @@ Intents(fd, "a" * 64).intend({"dataset_id": "fixture", "content": ["text"]})
         }
         sources = [
             {
-                "root": Path("/unused"),
+                "exported": Path("/unused/vector-cache"),
                 "manifest": {"entries": [entry]},
                 "titles": {row["dataset_id"]: row["title"]},
             }

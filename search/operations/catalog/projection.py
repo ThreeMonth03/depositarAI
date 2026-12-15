@@ -196,7 +196,9 @@ def page_size(index):
     return 8 if index.startswith(CATALOG_INDEX_PREFIX) else PAGE_SIZE
 
 
-def _inventory_page(client, index, start, count, *, full_source=False):
+def _inventory_page(
+    client, index, start, count, *, full_source=False, query=None
+):
     """One complete, untimed page of the index in URL order."""
     fields = list(SOURCE_FIELDS)
     if index.startswith(CATALOG_INDEX_PREFIX):
@@ -217,7 +219,7 @@ def _inventory_page(client, index, start, count, *, full_source=False):
             "track_total_hits": True,
             "seq_no_primary_term": True,
             "_source": True if full_source else fields,
-            "query": {"match_all": {}},
+            "query": {"match_all": {}} if query is None else query,
         },
     )
     require_complete_shards(response)

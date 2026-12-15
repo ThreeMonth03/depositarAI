@@ -31,6 +31,15 @@ docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /source \
     tests.unit.deployment.test_python_unused_gate \
     tests.unit.deployment.k3s.test_shadow_fixture \
     tests.unit.deployment.release.test_browser_contract
+# Use the hosted archive when supplied and the local source tree otherwise.
+staging_source="${CI_CATALOG_STAGING_SOURCE:-$project_dir}"
+docker run --rm --network none --read-only --cap-drop ALL \
+  --security-opt no-new-privileges --user "$(id -u):$(id -g)" --workdir /source \
+  --tmpfs /tmp:rw,nosuid,nodev,size=64m,mode=1777 \
+  --mount "type=bind,src=$staging_source,dst=/source,readonly" \
+  -e CI_CATALOG_STAGING_REVISION \
+  depositar-search-conversation:ci python -B -m unittest -v \
+    tests.unit.catalog.test_existing_service
 docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /source \
   --mount "type=bind,src=$project_dir,dst=/source,readonly" \
   depositar-search-api:ci bash scripts/ci/python-unused.sh

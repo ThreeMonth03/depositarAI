@@ -265,7 +265,14 @@ jobs:
         env:
           CI_API_BUILDER: ${{ steps.api-builder.outputs.name }}
           CI_API_LAYER_CACHE: ${{ runner.temp }}/depositar-api-layer-cache
-        run: bash scripts/search-ci.sh --phase api
+        run: |
+          set -euo pipefail
+          staging_source=$(mktemp -d "$RUNNER_TEMP/catalog-stage.XXXXXX")
+          trap 'rm -rf -- "$staging_source"' EXIT
+          git archive --output="$staging_source/.source.tar" HEAD
+          tar -xf "$staging_source/.source.tar" -C "$staging_source"
+          export CI_CATALOG_STAGING_REVISION=$(git rev-parse HEAD)
+          CI_CATALOG_STAGING_SOURCE="$staging_source" bash scripts/search-ci.sh --phase api
       - name: Export API BuildKit layers
         id: api-cache-export
         if: >-
