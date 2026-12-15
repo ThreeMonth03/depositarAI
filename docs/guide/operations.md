@@ -244,10 +244,22 @@ affinity 與雙向預綁。以 `findmnt`、`df`、`df -i` 及實際配額確認�
 | `data-quota-quota-redis-0` | 512Mi | `quota` |
 
 協調者執行審查過的 `root-shadow.sh` 建立目錄並確認目標檔案系統至少有
-20 GiB 可用空間。每個現役映像按收據中的 digest 從本機 Docker 串流匯入
-k3s，使用 CPU 30–31、nice 19、idle I/O 與 timeout。核對七個完整
-`repository@sha256:…` refs 後交給操作者。撤回前確認影子 Pod 和掛載均已
-退場，再由協調者使用 `root-shadow-rollback.sh` 處理本次記錄的目錄與 refs。
+20 GiB 可用空間。依現役收據中的完整 `repository@sha256:…` refs 準備映像，
+使用 CPU 30–31、nice 19、idle I/O 與 timeout。
+
+- 三個本機建置映像由 `docker save` 串流到
+  `k3s ctr -n k8s.io images import --local --base-name <repository> --digests -`。
+- Redis、nginx、APISIX 和 Anubis 使用
+  `k3s ctr -n k8s.io images pull <repository>@<index-digest>`。
+  Docker 的快取可能只有本機平台的內容，直接匯出多平台 index 會缺少 blobs，
+  而用 `docker save --platform` 匯出的 manifest digest 會不同。以 index digest
+  直接拉到 k3s 可保留現役 ref，之後 Pod 只使用已備妥的本機映像。
+
+操作前記錄本次新增的 refs。交給操作者前，在 k3s 的 `k8s.io` namespace
+逐一核對七個完整 refs 及其 target digest。將這些 refs 填入 CPU 演練的
+`images`，並在兩份渲染輸出比對。Redis 同一 ref 填入 `session-redis` 和
+`quota-redis`。nginx、APISIX、Anubis 分別填入 `public-edge`、
+`public-entry`、`antibot`。撤回前確認影子 Pod 和掛載均已退場，再由協調者使用 `root-shadow-rollback.sh` 處理本次記錄的目錄與 refs。
 
 <a id="k3s-preflight"></a>
 

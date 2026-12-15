@@ -811,6 +811,39 @@ class HelmTests(unittest.TestCase):
 
 
 class CPUShadowTests(unittest.TestCase):
+    def test_cpu_rehearsal_uses_the_prepared_public_refs(self):
+        images = {
+            name: f"example.test/{name}@sha256:{i:064x}"
+            for i, name in enumerate(
+                (
+                    "public-edge",
+                    "public-entry",
+                    "antibot",
+                    "session-redis",
+                    "quota-redis",
+                ),
+                1,
+            )
+        }
+        refs = [
+            item
+            for name, ref in images.items()
+            for item in ("--set-string", f"images.{name}={ref}")
+        ]
+        shadow = helm("-f", str(CPU_VALUES), *refs)
+        self.assertEqual(0, shadow.returncode, shadow.stderr)
+        containers = {
+            c["name"]: c["image"]
+            for obj in yaml.safe_load_all(shadow.stdout)
+            if obj["kind"] in {"Deployment", "StatefulSet"}
+            for c in obj["spec"]["template"]["spec"]["containers"]
+        }
+        self.assertEqual(images, {name: containers[name] for name in images})
+        ordinary = helm(*refs)
+        self.assertEqual(0, ordinary.returncode, ordinary.stderr)
+        for image in images.values():
+            self.assertNotIn(image, ordinary.stdout)
+
     def test_cpu_rehearsal_renders_without_an_embedding_manifest(self):
         values = yaml.safe_load(FIXTURE.read_text())
         del values["identity"]["embeddingManifest"]
