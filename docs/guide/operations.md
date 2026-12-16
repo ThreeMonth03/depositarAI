@@ -1382,13 +1382,22 @@ esac
 
 #### GPU 交接、暖機與演練
 
-以 [GPU 交接及歸還](#k3s-phase-2) 的裝置持有者盤點和歸還步驟操作。
-對同一份 RBAC inventory 執行 `k3s_access --cutover`，核對受保護 namespace
-與節點權限。server dry-run 確認一般 Pod 可建立，未批准 GPU 與宿主存取的
-product Pod 被拒。只在協調者核准、Compose inference 停止、四張卡完全
-無持有者後，建立 handoff ConfigMap，`uuid` 填四個完整 UUID（逗號分隔）。
-開啟 `depositarai-gpu-handoff=approved` 後核對外掛可見集合及四張 allocatable
-裝置，再加 `depositarai-gpu-product=approved` 並啟用 `cutover.gpuEnabled`。
+沿用 [GPU 交接及歸還](#k3s-phase-2) 的裝置持有者盤點。該節的單卡釋出
+流程適用於前一階段。正式切換前，由核准的維護者使用經審核的程序，確認
+目標與來源、執行 `k3s_access --cutover`，核對受保護 namespace 與節點
+權限。確認兩個 handoff label 與 ConfigMap 皆不存在，且外掛沒有 Pod，
+GPU allocatable 為零。先以 server dry-run 驗證物件變更，再將既有單卡
+admission policy 與 DaemonSet 依核准內容升級至產品 policy 與支援四卡的
+外掛。更新 policy 與 binding 後，分別以 server dry-run 確認一般 Pod
+可建立，且未獲批准的宿主存取 Pod 由指定 policy 拒絕。兩項皆通過才能
+升級外掛。核對升級後的物件身分、規格與核准紀錄，確認外掛仍未排程。
+任何檢查失敗即停止切換。
+
+三個 Compose inference 容器退出後，在兩個 label 仍未設定時建立已核准的
+handoff ConfigMap，`uuid` 填四個完整 UUID（逗號分隔）。隨即盤點四張卡，
+確認全數無持有者後立即加上 `depositarai-gpu-handoff=approved`。核對
+外掛可見集合及四張 allocatable 裝置，再加
+`depositarai-gpu-product=approved` 並啟用 `cutover.gpuEnabled`。
 從 kubelet PodResources List 與 Pod 裝置視圖核對 scope/answer/reranker
 各 1/2/1 張的 UUID、型號和 VRAM。
 
@@ -1546,8 +1555,9 @@ release 的 API 映像。Deployment 首次增加不可變 selector，須在流�
    manifest 及所列 AOF 段複製到仍停用的對應 k3s 資料卷，核對 checksum。
    Compose 原始 AOF 留在原位。啟用 `cutover.redisEnabled`，比對各 store
    的 key 數。沿用既有 session、guest 和 challenge 簽名材料。
-3. 確認三個 Docker inference 容器皆已退出，GPU holder 盤點為空，才執行
-   上述 GPU 交接、暖機與私有入口預檢。關閉 port-forward。依私有清冊比對
+3. 確認三個 Docker inference 容器皆已退出。依上述順序建立 handoff
+   ConfigMap、盤點四張卡並立即套用 handoff label，再執行暖機與私有入口
+   預檢。關閉 port-forward。依私有清冊比對
    Docker origin 容器、程序與 publish 規則，停用並保留該容器。核對同埠的
    精確位址與 wildcard socket 均已釋放，且 Docker 或 CNI publish 規則無
    殘留。切到正式設定，啟用 `cutover.office.enabled`。比對實際 k3s
@@ -1566,16 +1576,25 @@ release 的 API 映像。Deployment 首次增加不可變 selector，須在流�
 1. 關閉 k3s 新請求與 promotion，排空既有請求和寫入。停排程並處理
    pending。停用正式 hostPort，確認紀錄中的 k3s Pod、CRI sandbox、
    精確位址與 wildcard socket、CNI 規則都已釋放。
-2. 停用 k3s GPU consumers 並確認皆已離開且無法重建。依序移除 product、
-   handoff label，確認 GPU 外掛 Pod 及其 CRI 程序已退出。自最後一次退出
-   起等至少 **300 秒**，再確認沒有 allocation 或 GPU holder，才啟動
-   Docker。外掛或持有者狀態不明時維持 Docker 停止。
+2. 停用 k3s GPU consumers 並確認 Pods 與執行中的 CRI 容器和 sandbox
+   皆已離開且無法重建。執行核准的固定名稱清理，先核對專用 namespace
+   的身分，再依序移除 product、handoff label，刪除外掛 DaemonSet、
+   handoff ConfigMap、專用 namespace、admission binding 和 policy。
+   已不存在的物件可略過。重跑同一程序可接續部分完成的清理，完成前須
+   讀回確認兩個 label 和上述物件皆已移除。節點失去 Ready 或主機重開機時，
+   由維護者手動重啟 k3s，核對目標與核准紀錄後執行同一清理程序。
+   確認外掛 Pod 與 CRI 容器和 sandbox 已退出。從最後一次確認退出起
+   等至少 **300 秒**；若在外掛啟動前中止，從確認外掛從未啟動且目前
+   不存在時起算。寬限期後再次確認 allocation 與 GPU holder 皆為空，
+   才啟動 Docker。外掛或持有者狀態不明時維持 Docker 停止。
 3. 停止 k3s Redis。以原始 Compose AOF 恢復切換前的狀態，捨棄 k3s
    接手後的寫入。依清冊的相依順序啟動原容器 IDs。若某個保留容器啟動失敗，
    確認其已停止，再以該服務原始 release 的 Compose 設定和本機映像復原。
    在暖機前先等兩個 Ollama 的 `/api/tags` HTTP 200 或 Docker health。
-4. 核對精確的 Docker origin 容器與 publish 規則、GPU 暖機及原始
-   release/catalog。解除 VM 維護後立即從同一 VM 路徑重跑瀏覽器搜尋並確認
+4. 核對 Docker origin 的實際 listener 位址與埠、持有該 socket 的程序，
+   以及 Docker publish 規則的所有者，三者皆須與清冊相符。檢查 GPU 暖機
+   及原始 release/catalog 後才解除 VM 維護，立即從同一 VM 路徑重跑
+   瀏覽器搜尋並確認
    兩條 heartbeat，通過才恢復原 Compose timer。保留兩端 claims 與
    Compose 安裝，直到兩次成功 k3s 排程 refresh、#710 AC-5 的恢復驗證
    及保存窗口和退役均獲批准。
