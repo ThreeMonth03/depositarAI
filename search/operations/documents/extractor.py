@@ -44,7 +44,7 @@ ERROR_CODES = frozenset(
 )
 BASE_IMAGE = (
     "eclipse-temurin:21-jdk-jammy@sha256:"
-    "4e61d0b3471137e239397789661f6adeaf8db9adcfae45916b22f628c8a32dc0"
+    "22f88be5b263ffcbe2e2d70eeea13478a6010736146194f0bfb7f68d91d5bbf1"
 )
 LEGACY_BASE_IMAGE = (
     "ghcr.io/codelibs/fess:15.8.0@sha256:"
@@ -55,6 +55,21 @@ LEGACY_SOURCE_IDENTITIES = frozenset(
     {
         "e33a7d83454ed1cd120d3cafae6e7459076b610b86ccc2bb530b6c61e8bf2a1c",
         "6f053634cd38d18354400359767a114c7e6673cab908748c0dbfbb8e2c00cb6c",
+    }
+)
+# Keep checkpoints and completed profiles bound to their original Temurin
+# recipe. Runtime image verification still requires the current base.
+_PREVIOUS_TEMURIN_IMAGE = (
+    "eclipse-temurin:21-jdk-jammy@sha256:"
+    "4e61d0b3471137e239397789661f6adeaf8db9adcfae45916b22f628c8a32dc0"
+)
+_PREVIOUS_TEMURIN_SOURCES = frozenset(
+    {
+        "13ba82d17737b51434643ca7ec5cd0dd3760dcb9872a25174ec056023022ffa1",
+        "0e4502990f8f24333b294f067150ecf666c6ce74bc1087d2f0cd4ecad8ff74d8",
+        "2e916131d36794c2a19910cb1bdc38edb4e32b5c4750c6c81e7e80de3a4a6699",
+        "14d004eba3344be74916056cfc721c111791ebdef50df4ee95c1c3cb728807b7",
+        "35246e60b0fda2eaa4e0a39ea9b63e4142189349f67938f97ca25ecc02e09dc7",
     }
 )
 SUPPORTED_ENCODINGS = frozenset({"utf-8", "utf-8-sig", "utf-16", "cp950"})
@@ -85,6 +100,15 @@ _REPORT_KEYS = frozenset(
         "may_require_ocr",
     }
 )
+
+
+def receipt_base_image(source_sha256):
+    """Return the base image recorded by the specified extractor recipe."""
+    if source_sha256 in LEGACY_SOURCE_IDENTITIES:
+        return LEGACY_BASE_IMAGE
+    if source_sha256 in _PREVIOUS_TEMURIN_SOURCES:
+        return _PREVIOUS_TEMURIN_IMAGE
+    return BASE_IMAGE
 
 
 class ExtractorError(ValueError):

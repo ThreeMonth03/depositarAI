@@ -563,7 +563,9 @@ class HelmTests(unittest.TestCase):
                         image.rsplit(":", 1)[0], override.split("@")[0]
                     )
                     image = override
-                self.assertEqual(image, container["image"])
+                # k3s rolls Redis independently of retained Compose releases.
+                if role not in {"session-redis", "quota-redis"}:
+                    self.assertEqual(image, container["image"])
                 self.assertEqual("Never", container["imagePullPolicy"])
                 reservations = original.get("deploy", {}).get("resources", {})
                 devices = reservations.get("reservations", {}).get(
@@ -851,6 +853,23 @@ class HelmTests(unittest.TestCase):
                 {"name": "DEPOSITAR_APP_EVENTS_RAW_TEXT", "value": "1"},
                 raw[name],
             )
+
+    def test_both_redis_statefulsets_use_patched_pinned_image(self):
+        image = (
+            "redis:8.4.10-alpine@sha256:"
+            "0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45"
+        )
+        for role in ("session-redis", "quota-redis"):
+            with self.subTest(role=role):
+                (obj,) = (
+                    obj
+                    for obj in self.objects
+                    if obj["kind"] == "StatefulSet"
+                    and obj["metadata"]["name"] == role
+                )
+                (container,) = obj["spec"]["template"]["spec"]["containers"]
+                self.assertEqual(image, container["image"])
+                self.assertEqual("Never", container["imagePullPolicy"])
 
     def test_redis_rollout_checks_recent_rewrite(self):
         for role in ("session-redis", "quota-redis"):

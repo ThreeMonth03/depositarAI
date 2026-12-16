@@ -692,6 +692,36 @@ class BatchTests(unittest.TestCase):
             legacy, json.loads((legacy_state / "tool.json").read_bytes())
         )
 
+    def test_previous_temurin_checkpoint_keeps_its_receipt(self):
+        previous = dict(
+            IMAGE,
+            base_image=(
+                "eclipse-temurin:21-jdk-jammy@sha256:"
+                "4e61d0b3471137e239397789661f6adeaf8db9adcfae45916b22f628c8a32dc0"
+            ),
+            source_sha256=(
+                "13ba82d17737b51434643ca7ec5cd0dd3760dcb9872a25174ec056023022ffa1"
+            ),
+        )
+        with (
+            patch.object(
+                extractor,
+                "source_identity",
+                return_value=previous["source_sha256"],
+            ),
+            patch.object(extractor, "build_image", return_value=previous),
+        ):
+            self.prepare()
+            self.run_batch(max_resources=1)
+        self.assertEqual(
+            1, batches.status(self.state, self.plan_sha)["profile_count"]
+        )
+        with self.assertRaisesRegex(batches.BatchError, "tool_changed"):
+            self.run_batch()
+        self.assertEqual(
+            previous, json.loads((self.state / "tool.json").read_bytes())
+        )
+
     def test_terminal_run_still_requires_matching_bundle_and_recipe(self):
         self.prepare()
         self.run_batch()

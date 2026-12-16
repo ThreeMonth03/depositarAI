@@ -141,6 +141,8 @@ jobs:
             --image-src "$source" --platform linux/amd64 --scanners vuln \
             --no-progress --timeout 18m --ignorefile '' --list-all-pkgs=false \
             --format json --output "$report.json" "$image"
+          # The rollback-only Compose scan keeps its full JSON and gate.
+          if [[ "$IMAGE_NAME" == compose-redis ]]; then exit 0; fi
           actionable="$RUNNER_TEMP/actionable.json"
           /usr/bin/python3 -B -m scripts.ci.container_scan actionable \
             "$IMAGE_NAME" "$report.json" "$actionable" --date "$scan_date"

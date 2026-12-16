@@ -11,7 +11,8 @@ from pathlib import Path
 ALLOWLIST = Path("scripts/ci/container-allowlist.json")
 GATE_SEVERITIES = {"HIGH", "CRITICAL"}
 # The reranker has many more results than the other runtime images.
-SARIF_SHARDS = {"reranker": 4, "reranker-base": 4}
+# Keep the rollback-only Compose target in the gate and raw scan artifacts.
+SARIF_SHARDS = {"reranker": 4, "reranker-base": 4, "compose-redis": 0}
 
 
 def exception_keys(group):

@@ -1,4 +1,4 @@
-FROM eclipse-temurin:21-jdk-jammy@sha256:4e61d0b3471137e239397789661f6adeaf8db9adcfae45916b22f628c8a32dc0 AS temurin
+FROM eclipse-temurin:21-jdk-jammy@sha256:22f88be5b263ffcbe2e2d70eeea13478a6010736146194f0bfb7f68d91d5bbf1 AS temurin
 
 # Hosted builds can override this empty context with previously shipped JARs.
 FROM scratch AS extractor-jar-cache

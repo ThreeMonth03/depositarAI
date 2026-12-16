@@ -334,11 +334,7 @@ def _tool(descriptor, plan):
     except FileNotFoundError:
         return None
     source_sha256 = plan["extractor_source_sha256"]
-    base_image = (
-        extractor.LEGACY_BASE_IMAGE
-        if source_sha256 in extractor.LEGACY_SOURCE_IDENTITIES
-        else extractor.BASE_IMAGE
-    )
+    base_image = extractor.receipt_base_image(source_sha256)
     if (
         type(value) is not dict
         or set(value) != {"image_id", "source_sha256", "base_image"}

@@ -38,6 +38,10 @@ class ScopeTests(unittest.TestCase):
             ("deploy/docker/web-nginx/Dockerfile.dockerignore", {"web-nginx"}),
             ("deploy/docker/opensearch/.dockerignore", {"opensearch-search"}),
             ("deploy/docker/extractor/log4j2.xml", {"resource-extractor"}),
+            (
+                "search/operations/deployment/session_store.py",
+                {"compose-redis"},
+            ),
         )
         for path, expected in cases:
             with self.subTest(path=path):
@@ -143,7 +147,9 @@ class ScopeTests(unittest.TestCase):
     def test_skipped_sarif_keeps_each_trivy_category_including_shards(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "skipped.sarif"
-            container_scan.skipped_sarif(path, ["web", "reranker"])
+            container_scan.skipped_sarif(
+                path, ["web", "reranker", "compose-redis"]
+            )
             report = json.loads(path.read_text())
         self.assertEqual(report["version"], "2.1.0")
         self.assertEqual(
