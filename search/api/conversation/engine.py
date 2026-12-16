@@ -971,7 +971,9 @@ async def _planner_output(
         retried, planning_request, sources
     )
     if payload["retry_after"] == DECISION_RETRY:
-        repaired = decision_evidence.repair_decisions(output, retried, missing)
+        repaired = decision_evidence.repair_decisions(
+            output, retried, missing, sources[0]
+        )
         return decision_evidence.ground_decisions(
             repaired, planning_request, sources
         )[0], []
@@ -1471,13 +1473,17 @@ def _check_plan(
     if isinstance(plan, TurnResponse):
         return plan
     if limits.formats:
-        return limits.apply(plan, request.state), []
+        return limits.apply(plan, request.state), [], False
+    format_recovered = False
     if (
         plan.decisions
         and plan.decisions.format
         and plan.decisions.format.operation in {"keep", "clear"}
     ):
-        plan, unapplied = files_check.decision_format(plan, request), False
+        plan, format_recovered = files_check.decision_format(
+            plan, request, format_sources[0]
+        )
+        unapplied = False
     else:
         plan, unapplied = files_check.checked_formats(
             plan, request, format_sources
@@ -1505,7 +1511,7 @@ def _check_plan(
         _time_omission,
         _date_omission,
     )
-    return plan, notices + suffix_notices + time_notices
+    return plan, notices + suffix_notices + time_notices, format_recovered
 
 
 def _date_omission(calendar, query):
@@ -1784,7 +1790,7 @@ async def _grounded_search(
 ):
     if isinstance(checked, TurnResponse):
         return checked
-    plan, notices = checked
+    plan, notices, format_recovered = checked
     clauses = _read_value(text.clauses)
     found = clauses.cues
     if not (plan.decisions and plan.decisions.subject):
@@ -1813,6 +1819,9 @@ async def _grounded_search(
         and plan.decisions.format.operation == "relax"
     ):
         plan = files_check.relaxed_files(plan, request.state)
+    if format_recovered and plan.decisions:
+        decisions = plan.decisions.model_copy(update={"format": None})
+        plan = plan.model_copy(update={"decisions": decisions})
     plan, omitted = _complete_research_plan(plan, subjects)
     plan, english = await language_check.translated_plan(
         request, plan, found, translate

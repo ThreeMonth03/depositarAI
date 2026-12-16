@@ -1383,6 +1383,25 @@ def stated_format_edit(query, *, include_standard=False):
     return None
 
 
+def grounded_format_inclusion(edit, query):
+    """Verify a proposed inclusion against the current turn alone."""
+    if isinstance(edit, dict):
+        try:
+            edit = FormatEdit.model_validate(edit)
+        except ValueError:
+            return None
+    if not isinstance(edit, FormatEdit) or not isinstance(
+        edit.include, IncludeEdit
+    ):
+        return None
+    if _group_commands((query,), "formats").get("include"):
+        return None
+    written = stated_format_edit(query, include_standard=True)
+    if written and set(written["values"]) == set(edit.include.values):
+        return IncludeEdit(**written)
+    return None
+
+
 def _format_spellings(query):
     mentioned = set(omitted_file_formats(query))
     stated = stated_formats(query)

@@ -9,6 +9,7 @@ from ..calendar import (
     stated_years,
     without_titles,
 )
+from ..contract import grounded_format_inclusion
 from ..decisions import (
     ConditionDecisions,
     PlaceAnchor,
@@ -184,7 +185,7 @@ DECISION_OPERANDS = {
 }
 
 
-def repair_decisions(first, retried, missing):
+def repair_decisions(first, retried, missing, query):
     if not isinstance(retried, dict) or retried.get("action") != first.get(
         "action"
     ):
@@ -200,7 +201,25 @@ def repair_decisions(first, retried, missing):
                     repaired[operand] = retried[operand]
     if decisions:
         repaired["decisions"] = decisions
+    _repair_format_inclusion(repaired, first, retried, query)
     return repaired
+
+
+def _repair_format_inclusion(repaired, first, retried, query):
+    decision = repaired.get("decisions", {}).get("format", {})
+    if decision.get("operation") not in {"keep", "clear"}:
+        return
+    if grounded_format_inclusion(repaired.get("formats"), query):
+        return
+    for proposal in (first, retried):
+        if include := grounded_format_inclusion(
+            proposal.get("formats"), query
+        ):
+            repaired["formats"] = {
+                "include": include.model_dump(),
+                "exclude": "keep",
+            }
+            return
 
 
 def record_place_evidence(decision, request):

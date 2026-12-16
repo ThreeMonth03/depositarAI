@@ -33,6 +33,7 @@ from ..contract import (
     file_request_residual,
     file_request_words,
     format_parse_within_budget,
+    grounded_format_inclusion,
     literal_format_patch,
     names_extension,
     names_recoverable_file_format,
@@ -300,7 +301,7 @@ def keep_decided_files(original, legacy):
     )
 
 
-def decision_format(plan, request):
+def decision_format(plan, request, query):
     decision = plan.decisions.format
     if keeps_condition(plan, decision) and plan.action == "refine":
         patch = {"formats": "keep", "extensions": "keep"}
@@ -311,7 +312,15 @@ def decision_format(plan, request):
         }
     else:
         patch = {"formats": "clear", "extensions": "clear"}
-    return TurnPlan.model_validate({**plan.model_dump(), **patch})
+    include = grounded_format_inclusion(plan.formats, query)
+    if include:
+        # Other file groups still use the checked keep/clear decision.
+        old = patch["formats"]
+        exclude = old["exclude"] if isinstance(old, dict) else old
+        patch["formats"] = FormatEdit(include=include, exclude=exclude)
+    return TurnPlan.model_validate({**plan.model_dump(), **patch}), bool(
+        include
+    )
 
 
 def replacement_patch(current, replacement):

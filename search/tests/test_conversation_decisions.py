@@ -1027,7 +1027,7 @@ class DecisionTests(unittest.TestCase):
             },
         }
         repaired = decision_evidence.repair_decisions(
-            first, retried, ("time",)
+            first, retried, ("time",), f"{BUS} 2024"
         )
         self.assertEqual(BUS, repaired["topic"])
         self.assertEqual(
@@ -1037,6 +1037,94 @@ class DecisionTests(unittest.TestCase):
             decision("set", "2024"), repaired["decisions"]["time"]
         )
         self.assertEqual(coverage("2024"), repaired["time"])
+
+    def test_grounded_formats_survive_conflicting_file_decisions(self):
+        topic = "wetland observations"
+        query = f"Find {topic} in both CSV and PDF"
+        expected = formats(["CSV", "PDF"], mode="all")
+        for operation in ("keep", "clear"):
+            with self.subTest(operation=operation):
+                result = self.run_turn(
+                    query,
+                    subject=topic,
+                    file=decision(operation, "CSV and PDF"),
+                    plan={"formats": include("CSV", "PDF")},
+                )
+                self.assertEqual(topic, result["state"]["topic"])
+                self.assertEqual(expected, result["state"]["formats"])
+                self.assertEqual(
+                    expected, result["search"]["applied_conditions"]["formats"]
+                )
+
+    def test_evidence_retry_retains_a_grounded_format_operand(self):
+        topic = "water-quality station observations"
+        query = f"Find {topic} in CSV"
+        first = {
+            **PLAN,
+            "topic": topic,
+            "decisions": {
+                "subject": decision("set", topic),
+                "format": decision("clear", topic),
+            },
+        }
+        original = self.fixture.backend.call
+        for operation in ("clear", "set"):
+            with self.subTest(operation=operation):
+                retried = {
+                    **first,
+                    "topic": "a different subject",
+                    "formats": include("CSV"),
+                    "decisions": {"format": decision(operation, "CSV")},
+                }
+
+                async def respond(name, payload, timeout, retry=retried):
+                    if name == "conversation_plan" and payload["retry_after"]:
+                        return retry
+                    return await original(name, payload, timeout)
+
+                self.fixture.backend.plan = first
+                with patch.object(self.fixture.backend, "call", respond):
+                    reply = self.fixture.turn(query=query)
+                result = reply.json()
+                self.assertEqual("ok", result["status"])
+                self.assertEqual(topic, result["state"]["topic"])
+                self.assertEqual(formats(["CSV"]), result["state"]["formats"])
+
+    def test_format_conflict_respects_current_turn_evidence(self):
+        topic = "stream station surveys"
+        for query in (
+            f"Find {topic}. Any format.",
+            f'Find {topic} titled "CSV Field Notes"',
+            f"Find {topic}, preferably CSV",
+            f"Find {topic}, exclude CSV",
+            f"Find {topic} as .csv",
+            f"Find {topic} in CSV. Clear format filters.",
+        ):
+            with self.subTest(query=query):
+                result = self.run_turn(
+                    query,
+                    subject=topic,
+                    file=decision("clear", topic),
+                    plan={"formats": include("CSV")},
+                )
+                self.assertEqual("ok", result["status"])
+                self.assertIsNone(result["state"]["formats"])
+
+    def test_recovered_format_keeps_the_checked_suffix_edit(self):
+        query = "Downloadable PDF maps"
+        result = self.run_turn(
+            query,
+            state={
+                "topic": WEATHER,
+                "formats": formats(["CSV"]),
+                "extensions": formats(["csv"]),
+            },
+            file=decision("clear", query),
+            plan={"formats": include("PDF")},
+        )
+        self.assertEqual("ok", result["status"])
+        self.assertEqual(formats(["PDF"]), result["state"]["formats"])
+        self.assertIsNone(result["state"]["extensions"])
 
     def test_rejections_do_not_commit_decisions(self):
         for query, verdict in (
