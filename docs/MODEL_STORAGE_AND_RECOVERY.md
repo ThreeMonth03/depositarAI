@@ -64,7 +64,7 @@ project's source terms do not supersede the model terms.
 
 | Role | Upstream source |
 |---|---|
-| Scope | [Mistral Ministral 3 8B Instruct 2512](https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512-GGUF) |
+| Scope | [Merged rank-16 QLoRA for Ministral 3 8B Instruct 2512](https://github.com/ThreeMonth03/depositarAI-research/blob/4e61594e30fd97ab2729d91843c4d2eeb2abb915/scopeft/MODEL_CARD.md) |
 | Planner | [OpenAI gpt-oss-20b](https://huggingface.co/openai/gpt-oss-20b) |
 | Embedding | [Google EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2) and the [pinned text-only Q8_0 GGUF](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/blob/6ea3e3a309d12a4779cfda98b8c19800d2d5da71/embeddinggemma-2-Q8_0.gguf) |
 | Reranker | [Pinned NVIDIA llama-nemotron-rerank-1b-v2 revision](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/tree/828765652b05bd439c9789d2a6d093db1caa1443) |
@@ -75,24 +75,34 @@ and file digests in the source.
 
 ### Obtain Ollama model files
 
-Scope and planner use manifests and blobs from the Ollama Registry. The
-embedding model uses a pinned text-only GGUF from the local cache. You can
-prepare all files in fresh private directories without starting Ollama or
-using a GPU.
+Import the pinned scope and embedding GGUFs from local files and download
+the planner from the Ollama Registry. You can prepare all files in fresh
+private directories without starting Ollama or using a GPU.
 
 | Role | Ollama model | Predeployment checks |
 |---|---|---|
-| Scope | `ministral-3:8b-instruct-2512-q4_K_M` | `fetch`, `copy`, and `doctor --deep` |
+| Scope | `ministral-3:ac8-r16-q4-k-m` | Import the local GGUF, then run `copy` and `doctor --deep`. |
 | Planner | `gpt-oss:20b` | `fetch`, `copy`, and `doctor --deep` |
 | Embedding | `embeddinggemma-2:270m-q8-local` | Import from the local GGUF and run `doctor --deep`. |
 
 Upstream tags such as `gpt-oss:20b` can move. This checkout uses the original
 manifests in `deploy/models/ollama/` and checks their SHA-256 against the
-source pins. `fetch` downloads config and layer blobs by digest from the
-official Ollama Registry, checks each file's size and SHA-256, and retains
-the license layers. Downloads use HTTPS and go only to the Registry and the
-Ollama blob CDN allowlisted by the tool. Keep using the current pin if an
-upstream tag moves. Validate the new model's quality before changing a pin.
+source pins. `fetch` obtains the planner blobs and the scope model's shared
+template, parameters, and license layers by digest from the official Ollama
+Registry. It checks every file's size and SHA-256. Downloads use HTTPS and
+go only to the Registry and the Ollama blob CDN allowlisted by the tool.
+Keep using the current pin if an upstream tag moves. Validate the new
+model's quality before changing a pin.
+
+Set `scope_gguf` to the absolute path of the merged
+`ministral-r16-q4_k_m.gguf`. Use a standalone 5,198,393,184-byte file
+with SHA-256 digest
+`d98cbb86f1f4de79201085a29dbd1ffd80d3eeb8e455dbc6d29c8a6098c01c5e`.
+`fetch` rebuilds the AC-8 serving store from the pinned config and manifest
+and preserves the manifest SHA-256
+`2bd1edd5e3312f8f7de0bba1ab4ddf5ca60e90b8e9c5122c45f31f1f82fd252d`.
+`deploy/models/ollama/ministral-3/Modelfile` records the same template, parser,
+and model defaults. Product scope requests set `num_ctx=4096`.
 
 Set `embedding_gguf` to the absolute path of the cached text-only GGUF. The
 file is 309,855,456 bytes and has SHA-256 digest
@@ -109,7 +119,8 @@ separate directories shown here, then run the commands in order.
 
 ```sh
 install -d -m 0700 -- "$ollama_download_root" "$embedding_model_root"
-python3 scripts/prepare_search_models.py fetch --destination "$ollama_download_root"
+python3 scripts/prepare_search_models.py fetch \
+  --source "$scope_gguf" --destination "$ollama_download_root"
 python3 scripts/prepare_search_models.py fetch --model-set embedding \
   --source "$embedding_gguf" \
   --destination "$embedding_model_root"

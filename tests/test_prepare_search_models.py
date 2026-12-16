@@ -2,15 +2,16 @@
 weights.
 """
 
-from contextlib import contextmanager
 import hashlib
 import io
 import json
 import os
-from pathlib import Path
+import re
 import tempfile
-from threading import Event
 import unittest
+from contextlib import contextmanager
+from pathlib import Path
+from threading import Event
 from unittest.mock import ANY, MagicMock, Mock, patch
 
 from scripts import prepare_search_models as models
@@ -108,6 +109,39 @@ class ModelFetchTests(unittest.TestCase):
             models.fetch(self.stage, open_blob=opener)
         opener.assert_not_called()
         self.assertEqual(list(self.stage.iterdir()), [])
+
+    def test_api_fetch_imports_scope_gguf_and_reuses_base_registry_layers(
+        self,
+    ):
+        shared_layer = b"example template"
+        scope = models.SCOPE_MODEL
+        self.pins[scope] = self.write_manifest(
+            scope, self.config, self.weights, shared_layer
+        )
+        scope_manifest = self.manifests / (models._model_path(scope) + ".json")
+        scope_manifest.with_suffix(".config.json").write_bytes(self.config)
+        del self.pins[self.model]
+        source = self.root / "scope.gguf"
+        opener = Mock()
+        with patch.object(
+            models, "SCOPE_WEIGHTS_DIGEST", self.digest(self.weights)
+        ):
+            source.write_bytes(b"!" + self.weights[1:])
+            with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                models.fetch(self.stage, source=source, open_blob=opener)
+            opener.assert_not_called()
+            self.assertFalse((self.stage / "manifests").exists())
+
+            source.write_bytes(self.weights)
+            opener.return_value = blob_response(BlobResponse(shared_layer))
+            staged = models.fetch(self.stage, source=source, open_blob=opener)
+
+        opener.assert_called_once_with(
+            models.SCOPE_BASE_REGISTRY_MODEL, self.digest(shared_layer), ANY
+        )
+        copied = self.root / "copied"
+        models.prepare(self.stage, copied)
+        self.assertEqual(models.verify(copied), {"schema": 1, **staged})
 
     def test_local_embedding_import_checks_weights_and_both_manifests(self):
         params = b'{"num_ctx":2048}'
@@ -295,6 +329,52 @@ class RegistryTests(unittest.TestCase):
                 self.assertEqual(
                     hashlib.sha256(path.read_bytes()).hexdigest(), pin
                 )
+
+    def test_scope_modelfile_matches_pinned_layers(self):
+        scope = models.PINNED_MANIFESTS / models.SCOPE_MODEL.replace(":", "/")
+        manifest = json.loads(scope.with_suffix(".json").read_bytes())
+        config = scope.with_suffix(".config.json").read_bytes()
+        recipe = scope.with_name("Modelfile").read_bytes()
+        match = re.fullmatch(
+            rb"FROM \./ministral-r16-q4_k_m\.gguf\n"
+            rb'TEMPLATE """(.*?)"""\n'
+            rb'LICENSE """(.*?)"""\n'
+            rb'PARSER """([^"]+)"""\n'
+            rb"((?:PARAMETER [^\n]+\n)+)",
+            recipe,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match)
+        template, license_text, parser, parameter_lines = match.groups()
+        parameters = {}
+        for line in parameter_lines.decode().splitlines():
+            _, key, value = line.split(maxsplit=2)
+            self.assertNotIn(key, parameters)
+            parameters[key] = json.loads(value)
+        params = (
+            json.dumps(parameters, sort_keys=True, separators=(",", ":"))
+            + "\n"
+        ).encode()
+
+        layers = {entry["mediaType"]: entry for entry in manifest["layers"]}
+        for data, descriptor in (
+            (config, manifest["config"]),
+            (template, layers["application/vnd.ollama.image.template"]),
+            (license_text, layers["application/vnd.ollama.image.license"]),
+            (params, layers["application/vnd.ollama.image.params"]),
+        ):
+            with self.subTest(layer=descriptor["mediaType"]):
+                self.assertEqual(len(data), descriptor["size"])
+                self.assertEqual(
+                    "sha256:" + hashlib.sha256(data).hexdigest(),
+                    descriptor["digest"],
+                )
+        settings = json.loads(config)
+        self.assertEqual(parser.decode(), settings["parser"])
+        self.assertEqual(
+            [entry["digest"] for entry in manifest["layers"]],
+            settings["rootfs"]["diff_ids"],
+        )
 
     def test_registry_redirect_only_to_allowed_https_hosts(self):
         cdn = "dd20bb891979d25aebc8bec07b2b3bbc.r2.cloudflarestorage.com"

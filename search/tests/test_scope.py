@@ -199,9 +199,9 @@ class ScopeAdapterTests(unittest.TestCase):
         self.assertEqual(verdict["exact_ids"], [identifier])
 
     def test_current_model_identities_prompt_and_schema_are_pinned(self):
-        self.assertEqual("ministral-3:8b-instruct-2512-q4_K_M", SCOPE_MODEL)
+        self.assertEqual("ministral-3:ac8-r16-q4-k-m", SCOPE_MODEL)
         self.assertEqual(
-            "1922accd5827ebe6829e536369195db25eaf664528dc66206d646ea3bb386b71",
+            "2bd1edd5e3312f8f7de0bba1ab4ddf5ca60e90b8e9c5122c45f31f1f82fd252d",
             SCOPE_MODEL_DIGEST,
         )
         self.assertEqual((4096, 64), (SCOPE_NUM_CTX, SCOPE_NUM_PREDICT))
