@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["aiConcurrency"],
+  "properties": {
+    "aiConcurrency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_inflight_turns",
+        "scope_slots",
+        "answer_slots",
+        "scope_ollama_parallel",
+        "answer_ollama_parallel"
+      ],
+      "properties": {
+        "max_inflight_turns": {"type": "integer", "minimum": 1, "maximum": 4},
+        "scope_slots": {"type": "integer", "minimum": 1, "maximum": 2},
+        "answer_slots": {"type": "integer", "minimum": 1, "maximum": 2},
+        "scope_ollama_parallel": {"type": "integer", "minimum": 1, "maximum": 2},
+        "answer_ollama_parallel": {"type": "integer", "minimum": 1, "maximum": 2}
+      }
+    }
+  }
+}
