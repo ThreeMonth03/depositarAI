@@ -155,22 +155,20 @@ def date_and_format_search(
 ):
     if request.state.topic or request.pending or calendar.reason:
         return None
-    if plan.browse:
-        return None
-    if extract.coverage_subject(calendar.query):
+    if extract.coverage_subject(calendar.query, browse=True):
         return None
     stated = stated_format_edit(request.query, include_standard=True)
     time_patch = time_check.date_and_format_patch(text, calendar)
-    if not stated:
-        return None
     if not time_patch["time"]:
         ranges = tuple(stated_range_parts(calendar.query))
-        if len(ranges) != 1:
-            return None
-        _, _, (start, end) = ranges[0]
-        if date_bounds(start)[0] > date_bounds(end)[1]:
-            return None
-        time_patch.update(time_op="set", time=Interval(start=start, end=end))
+        if len(ranges) == 1 and ranges[0][2]:
+            start, end = ranges[0][2]
+            if date_bounds(start)[0] <= date_bounds(end)[1]:
+                time_patch.update(
+                    time_op="set", time=Interval(start=start, end=end)
+                )
+    if not (stated or time_patch["time"]):
+        return None
     exclude = (
         plan.formats.exclude
         if isinstance(plan.formats, FormatEdit)
@@ -193,7 +191,9 @@ def date_and_format_search(
             **time_patch,
             "formats": FormatEdit(
                 include=IncludeEdit(**stated), exclude=exclude
-            ),
+            )
+            if stated
+            else plan.formats,
             "decisions": decisions,
             "reason": "none",
             "clarification": None,
@@ -520,14 +520,37 @@ _SUFFIX_EDIT = re.compile(
 )
 
 
-def _suffix_operation(clause):
+_SUFFIX_MEMBER = re.compile(
+    r"把?\s*(?P<zh>\.[a-z0-9]+)\s*(?:從|从)(?:接受的|允許的|包含的)"
+    r"副[檔档]名(?:中)?(?:移除|拿掉)"
+    r"|(?:remove|drop)\s+(?P<en>\.[a-z0-9]+)\s+from\s+"
+    r"(?:the\s+)?(?:accepted|allowed|included)\s+(?:suffixes|extensions)",
+    re.I,
+)
+_SUFFIX_ADD_OPTION = re.compile(
+    r"副[檔档]名(?:可|可以)?(?:再)?(?:加|加入)\s*(\.[a-z0-9]+)"
+    r"(?:\s*作為選項)?",
+    re.I,
+)
+_SUFFIX_NOUN = re.compile(
+    r"\s+(?:file\s+)?(?:suffix|extension)$|(?:的)?副[檔档]名$", re.I
+)
+
+
+def _suffix_operation(clause, *, checked=True):
     clause = unicodedata.normalize("NFKC", clause).strip().rstrip(" .!?。")
+    if checked and (member := _SUFFIX_MEMBER.fullmatch(clause)):
+        return "remove", "any", ([member["zh"] or member["en"]], False)
+    if checked and (addition := _SUFFIX_ADD_OPTION.fullmatch(clause)):
+        return "add", "any", ([addition[1]], False)
     if match := _SUFFIX_EDIT.match(clause):
-        return (
-            match.lastgroup,
-            "any",
-            extension_filter_operand(clause[match.end() :]),
-        )
+        payload = clause[match.end() :]
+        if checked and match.lastgroup == "withdraw":
+            payload = _SUFFIX_NOUN.sub("", payload)
+            payload = re.sub(
+                r"^(?:the\s+)?(?:files ending in\s+)?", "", payload, flags=re.I
+            )
+        return match.lastgroup, "any", extension_filter_operand(payload)
     stripped, count = _SUFFIX_ALL.subn("", clause)
     operand = extension_filter_operand(stripped)
     return "set", "all" if count else "any", operand
@@ -535,7 +558,9 @@ def _suffix_operation(clause):
 
 def closed_suffix_edit(query):
     clauses = tuple(extract.file_edit_clauses(query))
-    return bool(clauses) and all(_suffix_operation(c)[2] for c in clauses)
+    return bool(clauses) and all(
+        _suffix_operation(c, checked=False)[2] for c in clauses
+    )
 
 
 def _suffix_patch(operation, mode, operand, current):
@@ -545,6 +570,14 @@ def _suffix_patch(operation, mode, operand, current):
     if operation == "withdraw":
         remaining = [value for value in excluded if value not in values]
         return {"exclude": remaining or "clear"}
+    if operation == "remove":
+        include = current.include if current else ()
+        remaining = [value for value in include if value not in values]
+        return {
+            "include": {"mode": current.mode, "values": remaining}
+            if remaining
+            else "clear"
+        }
     if negated or operation == "replace":
         if operation != "replace":
             values = [*excluded, *values]

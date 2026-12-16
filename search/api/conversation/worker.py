@@ -18,7 +18,7 @@ from .contract import (
     compile_model_plan,
     model_plan_schema,
 )
-from . import catalog_answers, overview, translation
+from . import catalog_answers, extract, overview, translation
 from .calendar import calendar_text, without_titles
 from .time import RELATIVE_POLICY, relative_literals
 from ..retrieval.worker import RetrievalBackend, run as retrieval_run
@@ -653,6 +653,22 @@ def _planner_user_message(request, excluded_state):
     return json.dumps(request.model_dump(exclude=excluded), ensure_ascii=False)
 
 
+def _compile_search_proposal(raw, request):
+    if (
+        isinstance(raw, dict)
+        and raw.get("action") == "new_search"
+        and raw.get("topic") == ""
+        and not (request.state.has_search or request.pending)
+        and not extract.coverage_subject(
+            extract.calendar_for_search(request.query).query, browse=True
+        )
+    ):
+        raw = {**raw, "topic": None}
+        if isinstance(raw.get("decisions"), dict):
+            raw["decisions"] = {**raw["decisions"], "subject": None}
+    return compile_model_plan(raw)
+
+
 def plan(payload):
     request = PlanRequest.model_validate(payload)
     clock = normalize_context(
@@ -714,9 +730,8 @@ def plan(payload):
     if result["status"] != "ok":
         return {"error": "planner_incomplete"}
     try:
-        plan = compile_model_plan(
-            strict_json(result["visible_output"].encode())
-        )
+        raw = strict_json(result["visible_output"].encode())
+        plan = _compile_search_proposal(raw, request)
         output = plan.model_dump()
         if plan.action in {"new_search", "refine"}:
             # Required on the live wire. A legacy capture can omit this key.

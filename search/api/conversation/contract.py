@@ -757,10 +757,28 @@ def _replacement_match(text):
     return _REPLACE_FORMATS.fullmatch(edit) if edit else None
 
 
+_REPLACE_NAMED_FORMAT = re.compile(
+    rf"replace\s+{_FORMAT_ITEM}\s+with\s+(?P<value>{_FORMAT_ITEM})"
+    r"(?:\s+as\s+the\s+only\s+(?:file\s+)?format)?",
+    re.I,
+)
+_REMOVE_INCLUDED_FORMAT = re.compile(
+    rf"(?:從|从)?(?:可接受的|接受的)?(?:檔案)?格式(?:裡|內|中|清單)?"
+    rf"(?:拿掉|移除|去掉)\s*(?P<zh>{_FORMAT_ITEM})"
+    rf"|(?:remove|drop)\s+(?P<en>{_FORMAT_ITEM})\s+from\s+"
+    r"(?:the\s+)?(?:accepted|allowed|required|included)\s+(?:file\s+)?formats?",
+    re.I,
+)
+
+
 def _required_format_replacement(query, *, require_explicit_mode=False):
-    match = _REPLACE_FORMATS.fullmatch(
-        _file_format_text(query).rstrip(" .!?。")
-    )
+    text = _file_format_text(query).rstrip(" .!?。")
+    if named := _REPLACE_NAMED_FORMAT.fullmatch(text):
+        return {
+            "mode": "any",
+            "values": sorted(stated_formats(named["value"])),
+        }
+    match = _REPLACE_FORMATS.fullmatch(text)
     if match is None or (require_explicit_mode and match["joined"]):
         return None
     return {
@@ -819,7 +837,9 @@ def _file_group_command(scope):
     group = r"(?:包含|[必需]要|required|排除|exclude(?:d)?)"
     return re.compile(
         rf"\s*(?:[請请]\s*)?(?:(?:這|这)(?:次|回)\s*)?"
-        rf"(?P<before>{operation})?\s*(?:the\s+|{_PREVIOUS_GROUP}\s*)?"
+        rf"(?:用|(?:use|for)\s+(?:the\s+)?)?"
+        rf"(?P<before>{operation})?\s*(?:(?:the|those)\s+|"
+        rf"{_PREVIOUS_GROUP}\s*)?"
         rf"(?P<leading>{group})?\s*{scope}\s*"
         rf"(?(leading)|(?P<trailing>{group})?)"
         rf"\s*(?:限制|[條条]件|filters?)?\s*"
@@ -1519,6 +1539,22 @@ def _format_replacement_sources(texts):
     return None, texts
 
 
+def _format_removal(text, current):
+    if current and current.include:
+        for clause in _split_clauses(_file_format_text(text)):
+            if match := _REMOVE_INCLUDED_FORMAT.fullmatch(clause.strip()):
+                values = stated_formats(match["zh"] or match["en"])
+                remaining = [
+                    value for value in current.include if value not in values
+                ]
+                return (
+                    {"mode": current.mode, "values": remaining}
+                    if remaining
+                    else "clear"
+                )
+    return None
+
+
 def checked_format_edit(plan, state, texts):
     """Apply explicit group edits with the same limits as a planned edit."""
     current = state.formats if plan.action == "refine" else None
@@ -1528,7 +1564,8 @@ def checked_format_edit(plan, state, texts):
         else (None, texts)
     )
     add = (
-        _format_addition(texts[0], current)
+        _format_removal(texts[0], current)
+        or _format_addition(texts[0], current)
         if plan.action == "refine"
         else None
     )
@@ -1579,6 +1616,7 @@ def literal_format_patch(clause, state):
         inclusion
         or _required_format_replacement(text)
         or _format_addition(text, state.formats)
+        or _format_removal(text, state.formats)
         or _EXCLUSION_EDIT.fullmatch(text)
         or _group_commands((clause,), "formats")
     ):

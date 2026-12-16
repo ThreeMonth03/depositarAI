@@ -98,7 +98,8 @@ _RELATIVE_PREFIX = re.compile(
 _RELATIVE_SUFFIX = re.compile(r"\s*(?:前|後|后|來|来|內|内)")
 # The whole text between two dates of one range: 2025年到2020年, 2020-2025年.
 _RANGE_LINK = re.compile(
-    r"\s*(?:起\s*)?(?:到|至|~|〜|—|–|-|\b(?:back\s+to|to|through|until)\b)\s*",
+    r"\s*(?:起\s*)?(?:倒推到|到|至|~|〜|—|–|-|"
+    r"\b(?:(?:back|down)\s+to|to|through|until)\b)\s*",
     re.I,
 )
 # Short classifiers can also begin a subject after a bare calendar year.
@@ -1243,7 +1244,10 @@ def _reversed_range(query):
             earlier = _range_endpoint(query, second, first)
         except ValueError:
             continue
-        if query[first.end() : second.start()].strip().lower() == "back to":
+        connector = " ".join(
+            query[first.end() : second.start()].lower().split()
+        )
+        if connector in {"back to", "down to"}:
             later, earlier = _stated_range_bounds(query, first, second) or (
                 None,
                 None,

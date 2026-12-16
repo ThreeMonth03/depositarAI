@@ -1139,6 +1139,14 @@ def _model_plan(output, request, request_id, waived, response, calendar, text):
     """Validate the planner output, or return the reply it decides."""
     failed = _planner_error(output, request_id, response)
     if failed is not None:
+        if failed.reason == "reversed_time" and calendar.assumed_range:
+            corrected = files_check.date_and_format_search(
+                request,
+                _literal_clue_plan(request, calendar, None),
+                calendar,
+                text,
+            )
+            return corrected or failed
         return failed
     plan = action_check.validate_proposal(output)
     if plan.action != "reject":

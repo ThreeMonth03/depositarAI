@@ -420,7 +420,12 @@ def _checked_decision_time(
     decision = plan.decisions.time
     if plan.period_selection is not None:
         return without_time(plan), []
-    if keeps_condition(plan, decision):
+    if keeps_condition(plan, decision) or (
+        plan.action == "new_search"
+        and plan.time
+        and plan.time == request.state.time
+        and decision.operation == "set"
+    ):
         return carried_time(plan, request.state), []
     if decision.operation == "clear":
         if inputs.evidence.grounds_time_clear(decision.text):

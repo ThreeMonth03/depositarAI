@@ -493,12 +493,24 @@ _COVERAGE_WORDS = re.compile(
 )
 
 
-def coverage_subject(query):
+_BROWSE_WORDS = re.compile(
+    r"所涵[蓋盖]|可(?:以|供)?下[載载]|可用|下[載载]|提供|只列|只收|只接受"
+    r"|所|的|限|從|从|倒推到|涵蓋|期間|年份"
+    r"|\b(?:all|whatever|available|anything|downloadable|downloads?|list|"
+    r"inclusive|required|require|only|provided|its|will|do|please|fine|"
+    r"as|is|are|use|span|down\s+to)\b",
+    re.I,
+)
+
+
+def coverage_subject(query, *, browse=False):
     """Find subject text after removing civil dates and file operands."""
     for match, _ in reversed(tuple(stated_coverage_dates(query))):
         query = query[: match.start()] + " " + query[match.end() :]
     residual = file_request_residual(query)
     text = _COVERAGE_WORDS.sub(" ", query if residual is None else residual)
+    if browse and not cues.titled_lookup(query, title_only=True):
+        text = _BROWSE_WORDS.sub(" ", text)
     parts = map(file_request_words, query_clauses(text))
     return " ".join(
         part for part in parts if any(char.isalpha() for char in part)
