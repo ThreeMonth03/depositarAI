@@ -1,17 +1,16 @@
 """Select product image scans against the checked-out PR merge commit."""
 
-from fnmatch import fnmatchcase
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
+from fnmatch import fnmatchcase
+from pathlib import Path
 
 import yaml
 
 from scripts.ci import container_inventory, container_scan
-from search.operations.deployment.source_bundle import RECIPES
-
+from search.operations.deployment.source_bundle import reviewed_recipes
 
 FULL_SCAN_PATHS = {
     ".github/workflows/container-images.yml",
@@ -41,10 +40,10 @@ def matches(pattern, path):
     return pattern.count("/") == path.count("/") and fnmatchcase(path, pattern)
 
 
-def build_changed(image, paths):
+def build_changed(image, paths, recipes):
     dockerfile = image["dockerfile"]
     name = image["name"]
-    recipe = RECIPES.get(name, {})
+    recipe = recipes.get(name, {})
     exact = {dockerfile, dockerfile + ".dockerignore"}
     exact.update(EXTRA_INPUTS.get(name, ()))
     exact.update(recipe.get("inputs", ()))
@@ -55,9 +54,9 @@ def build_changed(image, paths):
     )
 
 
-def image_changed(image, paths, old_pins):
+def image_changed(image, paths, old_pins, recipes):
     if "dockerfile" in image:
-        return build_changed(image, paths)
+        return build_changed(image, paths, recipes)
     if image["path"] == str(container_inventory.CHART):
         return old_pins is not None and (
             old_pins.get(image["name"]) != image["pin"]
@@ -70,7 +69,12 @@ def required_images(images, paths, old_pins=None):
     """Return the inventory rows with changed build or registry inputs."""
     if paths is None or not FULL_SCAN_PATHS.isdisjoint(paths):
         return images
-    return [image for image in images if image_changed(image, paths, old_pins)]
+    recipes = reviewed_recipes()
+    return [
+        image
+        for image in images
+        if image_changed(image, paths, old_pins, recipes)
+    ]
 
 
 def git(cwd, *arguments):

@@ -136,6 +136,29 @@ def check_api_context(root: Path) -> None:
     )
 
 
+def check_product_context(name: str, root: Path) -> None:
+    """Compare a BuildKit context export with its committed inventory."""
+    recipe = source_bundle.RECIPES[name]
+    ignore = ROOT / (recipe["dockerfile"] + ".dockerignore")
+    expected = source_bundle.inventory_paths(ignore.read_bytes())
+    files = {
+        path.relative_to(root).as_posix(): path
+        for path in root.rglob("*")
+        if path.is_symlink() or not path.is_dir()
+    }
+    if files.keys() != expected:
+        missing = sorted(expected - files.keys())
+        extra = sorted(files.keys() - expected)
+        raise SystemExit(f"{name} context differs: {missing=}, {extra=}")
+    for relative, path in files.items():
+        if (
+            path.is_symlink()
+            or path.read_bytes() != (ROOT / relative).read_bytes()
+        ):
+            raise SystemExit(f"{name} context bytes differ: {relative}")
+    print(f"{name} context inventory matched: {len(files)} files")
+
+
 class RuntimeDependencyTests(unittest.TestCase):
     def test_runtime_dependencies_pin_versions_and_wheel_sha256(self) -> None:
         for relative in set(RUNTIME_LOCKS.values()):
@@ -191,7 +214,7 @@ class RuntimeDependencyTests(unittest.TestCase):
                 self.assertIn("--require-hashes", source)
 
     def test_sealed_recipes_include_every_local_copy_input(self) -> None:
-        for name, recipe in source_bundle.RECIPES.items():
+        for name, recipe in source_bundle.reviewed_recipes().items():
             if name == "conversation-api":
                 # The BuildKit inventory checks the API context in CI.
                 continue
@@ -202,6 +225,9 @@ class RuntimeDependencyTests(unittest.TestCase):
             for source in copy_sources(dockerfile.read_text(encoding="utf-8")):
                 with self.subTest(image=name, source=source):
                     copied = set()
+                    if source == ".":
+                        # The BuildKit export covers the whole-context COPY.
+                        continue
                     for path in ROOT.glob(source):
                         candidates = (
                             path.rglob("*") if path.is_dir() else (path,)
@@ -279,6 +305,7 @@ class RuntimeDependencyTests(unittest.TestCase):
     ):
         metadata = "search/api/retrieval/metadata.py"
         results = "search/api/retrieval/results.py"
+        recipes = source_bundle.reviewed_recipes()
         for service in ("conversation-api", "web"):
             with self.subTest(service=service):
                 for shared in (
@@ -286,13 +313,11 @@ class RuntimeDependencyTests(unittest.TestCase):
                     "search/api/conversation/decisions.py",
                     "search/api/shared/dates.py",
                 ):
-                    self.assertIn(
-                        shared, source_bundle.RECIPES[service]["inputs"]
-                    )
+                    self.assertIn(shared, recipes[service]["inputs"])
         self.assertIn(
             results, source_bundle.RECIPES["conversation-api"]["inputs"]
         )
-        self.assertNotIn(results, source_bundle.RECIPES["web"]["inputs"])
+        self.assertNotIn(results, recipes["web"]["inputs"])
 
     def test_api_test_target_cannot_supply_test_files_to_production(
         self,

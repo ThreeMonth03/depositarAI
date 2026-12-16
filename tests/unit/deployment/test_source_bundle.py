@@ -345,11 +345,6 @@ class SourceBundlePlanTests(unittest.TestCase):
             "search/transport/new.py",
             "search/planning/new.py",
             "search/reranker/new.py",
-            "search/web/new.py",
-            "web/src/private.ts",
-            "web/src/search/private.ts",
-            "web/src/new.tsx",
-            "web/src/new.css",
         ):
             with self.subTest(path=path):
                 tree = copy.deepcopy(self.tree)
@@ -370,6 +365,21 @@ class SourceBundlePlanTests(unittest.TestCase):
             "object": "c" * 40,
         }
         self.assertNotIn("search/api/unused/private.py", self.plan()["files"])
+
+    def test_unlisted_browser_and_web_inputs_stay_out_of_sealed_sources(self):
+        paths = (
+            "web/src/private.ts",
+            "web/src/search/private.ts",
+            "search/web/new.py",
+        )
+        self.tree.update(fixture_tree(dict.fromkeys(paths, b"unlisted")))
+        self.assertTrue(self.plan()["files"].keys().isdisjoint(paths))
+
+    def test_context_inventory_rejects_nonliteral_rules(self):
+        for rule in ("!web/*.ts", "!web/src/", "!web/../out", "!web//secret"):
+            with self.subTest(rule=rule):
+                with self.assertRaises(bundle.SourceBundleError):
+                    bundle.inventory_paths(f"**\n{rule}\n".encode())
 
     def test_committed_closure_rejects_extra_and_missing_raw_bytes(self):
         for change in ("extra", "missing"):

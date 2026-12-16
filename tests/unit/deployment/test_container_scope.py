@@ -26,7 +26,8 @@ class ScopeTests(unittest.TestCase):
         cases = (
             ("docs/guide/development.md", set()),
             ("web/tests/privacy.spec.ts", set()),
-            ("web/src/added.tsx", {"web-nginx"}),
+            ("web/src/main.tsx", {"web-nginx"}),
+            ("web/src/added.tsx", set()),
             ("web/src-other/added.tsx", set()),
             ("web/src/assets/unused.ts", set()),
             ("web/src/search/public-fields.json", {"web", "web-nginx"}),
@@ -106,7 +107,7 @@ class ScopeTests(unittest.TestCase):
                 )
 
             git("init", "--initial-branch=base")
-            old = repo / "web/src/example.ts"
+            old = repo / "web/src/main.tsx"
             old.parent.mkdir(parents=True)
             old.write_text("export {};\n")
             git("add", ".")
@@ -127,7 +128,7 @@ class ScopeTests(unittest.TestCase):
             }
             self.assertEqual(
                 container_scope.changed_paths(repo, base, head),
-                {"web/src/example.ts", "docs/example.ts"},
+                {"web/src/main.tsx", "docs/example.ts"},
             )
             self.assertEqual(
                 [
