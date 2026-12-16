@@ -102,7 +102,7 @@ OpenSearch 索引資料使用 catalog project 專用的 Docker local volume。�
 OpenSearch 保持 authentication／TLS，查詢身分與管理身分分開。
 Bootstrap 核對字典雜湊後，以唯讀掛載供文字分析器使用。
 初始化與重建期間皆須維持安全模組啟用。索引遺失時見
-[從零重建](../MODEL_STORAGE_AND_RECOVERY.md#從零重建)。
+[從零重建](../MODEL_STORAGE_AND_RECOVERY.md#rebuild-from-scratch)。
 
 CPU Ollama 所在的 catalog 私有網路與 OpenSearch 相同。建置器使用容器
 實際位址，並再核對模型 manifest SHA-256。兩個服務的 ports 都保留在私有網路。
