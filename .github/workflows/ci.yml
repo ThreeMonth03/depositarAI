@@ -36,7 +36,7 @@ jobs:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
         with:
           path: ${{ runner.temp }}/depositar-pip
-          key: ${{ runner.os }}-${{ runner.arch }}-pip-${{ steps.python.outputs.version }}-${{ hashFiles('search/api/requirements-test.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-pip-${{ steps.python.outputs.version }}-${{ hashFiles('search/api/requirements-test.lock', 'scripts/ci/requirements-lint.lock') }}
       - name: Install only the locked Python lint tools
         env:
           PIP_CACHE_DIR: ${{ runner.temp }}/depositar-pip

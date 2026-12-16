@@ -84,8 +84,10 @@ Format only files affected by your change. The Ruff version is pinned in
 `search/api/requirements-test.lock`. With the pinned tools installed, run
 `make lint` and `make format` as needed. These commands load
 `ruff.toml` explicitly to keep Ruff’s existing target defaults. Run
-`lint-imports --no-cache` with the pinned Import Linter installed to check the
-dependency contracts in `pyproject.toml`.
+`bash scripts/ci/python-lint.sh install-ci` in a virtual environment to
+install the additional tools pinned in `scripts/ci/requirements-lint.lock`.
+Then run `lint-imports --no-cache` to check the dependency contracts in
+`pyproject.toml`.
 
 Ruff checks unused imports and locals. Vulture checks high-confidence unused
 parameters and unreachable code. With the test lock installed, you can run
