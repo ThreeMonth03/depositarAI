@@ -1641,15 +1641,15 @@ class GPUPluginTests(unittest.TestCase):
         self.assertRegex(plugin["image"], r"@sha256:[a-f0-9]{64}$")
         self.assertEqual(plugin["imagePullPolicy"], "Never")
         self.assertFalse(plugin["securityContext"]["privileged"])
-        (visible,) = (
-            var
-            for var in plugin["env"]
-            if var["name"] == "NVIDIA_VISIBLE_DEVICES"
-        )
-        key = visible["valueFrom"]["configMapKeyRef"]
-        self.assertEqual(
-            key, {"name": "depositarai-gpu-handoff", "key": "uuid"}
-        )
+        env = {var["name"]: var for var in plugin["env"]}
+        for name in (
+            "NVIDIA_VISIBLE_DEVICES",
+            "DEPOSITARAI_APPROVED_GPU_UUIDS",
+        ):
+            self.assertEqual(
+                env[name]["valueFrom"]["configMapKeyRef"],
+                {"name": "depositarai-gpu-handoff", "key": "uuid"},
+            )
 
     def test_plugin_refuses_to_register_an_unapproved_visible_set(self):
         root = DEPLOY / "k3s/gpu/device-plugin.yaml"
@@ -1676,7 +1676,11 @@ class GPUPluginTests(unittest.TestCase):
             with self.subTest(allowed=allowed, seen=seen):
                 result = subprocess.run(
                     [shell, flag, script],
-                    env={"NVIDIA_VISIBLE_DEVICES": allowed, "SEEN": seen},
+                    env={
+                        "NVIDIA_VISIBLE_DEVICES": "void",
+                        "DEPOSITARAI_APPROVED_GPU_UUIDS": allowed,
+                        "SEEN": seen,
+                    },
                     capture_output=True,
                     timeout=5,
                     check=False,

@@ -1393,10 +1393,18 @@ admission policy 與 DaemonSet 依核准內容升級至產品 policy 與支援�
 升級外掛。核對升級後的物件身分、規格與核准紀錄，確認外掛仍未排程。
 任何檢查失敗即停止切換。
 
+以主機上的 jq 1.6 執行 GPU package 與兩支切換腳本的查詢。清理 node label
+時用 `$node_label` 傳入名稱，避開 jq 的 `label` 關鍵字。兩支腳本都須為操作
+帳號匯出登入工作階段的 `XDG_RUNTIME_DIR` 及 `DBUS_SESSION_BUS_ADDRESS`，
+讓 root 的 `systemd-run` 啟動後能操作使用者的服務。
+
 三個 Compose inference 容器退出後，在兩個 label 仍未設定時建立已核准的
 handoff ConfigMap，`uuid` 填四個完整 UUID（逗號分隔）。隨即盤點四張卡，
-確認全數無持有者後立即加上 `depositarai-gpu-handoff=approved`。核對
-外掛可見集合及四張 allocatable 裝置，再加
+確認全數無持有者後立即加上 `depositarai-gpu-handoff=approved`。
+外掛以同一個 ConfigMap key 設定供 NVIDIA runtime 注入的 `NVIDIA_VISIBLE_DEVICES` 和
+`DEPOSITARAI_APPROVED_GPU_UUIDS`。外掛用後者比對 `nvidia-smi` 的 UUID
+集合。DaemonSet rollout 後，最多等待 60 秒，直到 capacity 與 allocatable
+皆為四張，再加
 `depositarai-gpu-product=approved` 並啟用 `cutover.gpuEnabled`。
 從 kubelet PodResources List 與 Pod 裝置視圖核對 scope/answer/reranker
 各 1/2/1 張的 UUID、型號和 VRAM。
@@ -1550,7 +1558,9 @@ release 的 API 映像。Deployment 首次增加不可變 selector，須在流�
 
 1. 完成 [refresh 與保存期限檢查](#k3s-refresh-retention)、CPU prewarm 和
    mTLS 預檢。暫停 Compose refresh，關閉新請求入口並排空既有請求及寫入。
-   依相依順序停用 Compose 服務，保留容器、配置與 catalog 供復原。
+   從保留容器的 `HostConfig.NetworkMode` 與 Compose `depends_on` 推導
+   復原順序，namespace owner 比共用該 namespace 的容器先啟動。
+   依復原順序的反向停用 caller，保留容器、配置與 catalog。
 2. 確認兩個 Compose Redis 各自完成 AOF rewrite，再正常停止。將各自的
    manifest 及所列 AOF 段複製到仍停用的對應 k3s 資料卷，核對 checksum。
    Compose 原始 AOF 留在原位。啟用 `cutover.redisEnabled`，比對各 store
@@ -1590,7 +1600,8 @@ release 的 API 映像。Deployment 首次增加不可變 selector，須在流�
 3. 停止 k3s Redis。以原始 Compose AOF 恢復切換前的狀態，捨棄 k3s
    接手後的寫入。依清冊的相依順序啟動原容器 IDs。若某個保留容器啟動失敗，
    確認其已停止，再以該服務原始 release 的 Compose 設定和本機映像復原。
-   在暖機前先等兩個 Ollama 的 `/api/tags` HTTP 200 或 Docker health。
+   在暖機前最多等 180 秒，確認各 Ollama 的 `/api/tags` HTTP 200 且 Docker
+   health 為 healthy。暖機探測遇到 transport deadline 時重試一次。
 4. 核對 Docker origin 的實際 listener 位址與埠、持有該 socket 的程序，
    以及 Docker publish 規則的所有者，三者皆須與清冊相符。檢查 GPU 暖機
    及原始 release/catalog 後才解除 VM 維護，立即從同一 VM 路徑重跑

@@ -25,15 +25,13 @@ spec:
             - -ec
             - |
               uuid='GPU-[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}'
-              case "$NVIDIA_VISIBLE_DEVICES" in
-                *[!a-fA-F0-9GPU,-]*|'') exit 1 ;;
-              esac
-              if ! printf '%s\n' "$NVIDIA_VISIBLE_DEVICES" |
+              if ! printf '%s\n' "$DEPOSITARAI_APPROVED_GPU_UUIDS" |
                 grep -Eq "^${uuid}((,${uuid}){3})?$"; then
                 echo "One or four approved whole GPU UUIDs are required" >&2
                 exit 1
               fi
-              approved=$(printf '%s\n' "$NVIDIA_VISIBLE_DEVICES" | tr ',' '\n' | sort)
+              approved=$(printf '%s\n' "$DEPOSITARAI_APPROVED_GPU_UUIDS" | tr ',' '\n' | sort) ||
+                { echo "Cannot sort approved GPU UUIDs" >&2; exit 1; }
               if [ "$approved" != "$(printf '%s\n' "$approved" | sort -u)" ]; then
                 echo "Duplicate GPU UUID in the approved handoff" >&2
                 exit 1
@@ -46,6 +44,11 @@ spec:
               exec /usr/bin/nvidia-device-plugin
           env:
             - name: NVIDIA_VISIBLE_DEVICES
+              valueFrom:
+                configMapKeyRef:
+                  name: depositarai-gpu-handoff
+                  key: uuid
+            - name: DEPOSITARAI_APPROVED_GPU_UUIDS
               valueFrom:
                 configMapKeyRef:
                   name: depositarai-gpu-handoff
