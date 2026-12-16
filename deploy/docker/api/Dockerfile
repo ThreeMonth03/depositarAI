@@ -3,10 +3,18 @@ FROM scratch AS context-inventory
 COPY . /ctx/
 
 FROM python:3.13.18-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 AS base
-# Apply the Bookworm security update until the pinned Python base includes it.
+# Apply the Bookworm security updates until the pinned Python base includes them.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         login=1:4.13.1+dfsg1-0+deb12u1 passwd=1:4.13.1+dfsg1-0+deb12u1 \
+        bsdutils=1:2.38.1-5+deb12u4 libblkid1=2.38.1-5+deb12u4 \
+        libmount1=2.38.1-5+deb12u4 libsmartcols1=2.38.1-5+deb12u4 \
+        libuuid1=2.38.1-5+deb12u4 mount=2.38.1-5+deb12u4 \
+        util-linux=2.38.1-5+deb12u4 util-linux-extra=2.38.1-5+deb12u4 \
+        libc-bin=2.36-9+deb12u15 libc6=2.36-9+deb12u15 \
+        libpam-modules=1.5.2-6+deb12u3 libpam-modules-bin=1.5.2-6+deb12u3 \
+        libpam-runtime=1.5.2-6+deb12u3 libpam0g=1.5.2-6+deb12u3 \
+        libzstd1=1.5.4+dfsg2-5+deb12u1 zlib1g=1:1.2.13.dfsg-1+deb12u1 \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HAYSTACK_TELEMETRY_ENABLED=false HAYSTACK_CONTENT_TRACING_ENABLED=false
@@ -35,3 +43,7 @@ RUN --mount=type=bind,source=search/api/requirements-test.lock,target=/tmp/test.
 USER 1000:1000
 
 FROM runtime AS production
+# Package installation is complete. Omit pip and its bundled bootstrap wheel.
+USER 0:0
+RUN python -m pip uninstall -y pip && rm -rf /usr/local/lib/python3.13/ensurepip
+USER 1000:1000

@@ -308,7 +308,10 @@ class RuntimeDependencyTests(unittest.TestCase):
         self.assertIn("target=/tmp/test.lock,readonly", test_stage)
         self.assertIn("--require-hashes", test_stage)
         self.assertEqual([], copy_sources(test_stage))
-        self.assertEqual("", production.strip())
+        self.assertEqual([], copy_sources(production))
+        self.assertNotIn("--mount", production)
+        self.assertNotIn(lock, production)
+        self.assertIn("python -m pip uninstall -y pip", production)
         for path in copy_sources(runtime):
             with self.subTest(path=path):
                 self.assertNotEqual("search/api", path.rstrip("/"))

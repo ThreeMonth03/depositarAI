@@ -1,76 +1,5 @@
 [
   {
-    "images": ["conversation-api", "web"],
-    "expires": "2026-12-27",
-    "reason": "Python 3.13.18 still inherits these fixable Bookworm findings. The deployment coordinator will review the remaining Debian fixes in #761 before expiry.",
-    "packages": [
-      {"type": "debian", "name": "bsdutils", "version": "1:2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "libblkid1", "version": "2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "libc-bin", "version": "2.36-9+deb12u14", "advisories": [
-        "CVE-2026-136270"
-      ]},
-      {"type": "debian", "name": "libc6", "version": "2.36-9+deb12u14", "advisories": [
-        "CVE-2026-136270"
-      ]},
-      {"type": "debian", "name": "libmount1", "version": "2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "libpam-modules", "version": "1.5.2-6+deb12u2", "advisories": [
-        "CVE-2025-6020"
-      ]},
-      {"type": "debian", "name": "libpam-modules-bin", "version": "1.5.2-6+deb12u2", "advisories": [
-        "CVE-2025-6020"
-      ]},
-      {"type": "debian", "name": "libpam-runtime", "version": "1.5.2-6+deb12u2", "advisories": [
-        "CVE-2025-6020"
-      ]},
-      {"type": "debian", "name": "libpam0g", "version": "1.5.2-6+deb12u2", "advisories": [
-        "CVE-2025-6020"
-      ]},
-      {"type": "debian", "name": "libsmartcols1", "version": "2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "libuuid1", "version": "2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "libzstd1", "version": "1.5.4+dfsg2-5", "advisories": [
-        "CVE-2026-124851"
-      ]},
-      {"type": "debian", "name": "mount", "version": "2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "util-linux", "version": "2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "util-linux-extra", "version": "2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "zlib1g", "version": "1:1.2.13.dfsg-1", "advisories": [
-        "CVE-2026-85091"
-      ]}
-    ]
-  },
-  {
-    "images": ["conversation-api", "web"],
-    "expires": "2026-12-27",
-    "reason": "These exact pip-vendored versions are used for package installation. The API and web startup traces and runtime import review did not load them. Recheck with the deployment coordinator in #761 before expiry.",
-    "packages": [
-      {"type": "python-pkg", "name": "msgpack", "version": "1.1.2", "advisories": [
-        "CVE-2026-114613", "GHSA-6v7p-g79w-8964"
-      ]},
-      {"type": "python-pkg", "name": "setuptools", "version": "70.3.0", "advisories": [
-        "CVE-2025-47273"
-      ]},
-      {"type": "python-pkg", "name": "urllib3", "version": "2.7.0", "advisories": [
-        "CVE-2026-97687", "CVE-2026-97689"
-      ]}
-    ]
-  },
-  {
     "images": ["filtered-embedding"],
     "expires": "2027-01-27",
     "reason": "Ollama 0.40.22 leaves the same two fixable findings. Keep the runtime that produced the catalog vectors until a patched runtime passes embedding parity for query vectors. Reassess in #761.",
@@ -85,8 +14,8 @@
   },
   {
     "images": ["opensearch-base", "opensearch-search"],
-    "expires": "2026-12-27",
-    "reason": "OpenSearch 3.10.1 still inherits these fixable package findings. Track a patched upstream image and catalog rollout in #761.",
+    "expires": "2027-01-10",
+    "reason": "The published OpenSearch 3.10.1 image still carries these Amazon Linux packages. A patched base needs catalog, TLS and query parity in #761.",
     "packages": [
       {"type": "amazon", "name": "expat", "version": "2.8.3-1.amzn2023.0.1", "advisories": [
         "CVE-2026-102633", "CVE-2026-113351", "CVE-2026-115506",
@@ -149,8 +78,8 @@
   },
   {
     "images": ["public-edge", "web-nginx"],
-    "expires": "2026-12-27",
-    "reason": "The pinned Nginx images still inherit these Alpine BusyBox findings. Review a fixed Alpine image and the gateway and TLS checks in #761.",
+    "expires": "2027-01-10",
+    "reason": "The stable nginx refresh and mainline image both retain the three Alpine BusyBox findings. Recheck upstream and the gateway and TLS fixtures in #761.",
     "packages": [
       {"type": "alpine", "name": "busybox", "version": "1.37.0-r31", "advisories": [
         "CVE-2026-140044"
@@ -165,8 +94,8 @@
   },
   {
     "images": ["public-entry"],
-    "expires": "2026-12-27",
-    "reason": "APISIX 3.21.0 still inherits these fixable Debian package findings. Review a patched APISIX image and the routing, quota and mTLS checks in #761.",
+    "expires": "2027-01-10",
+    "reason": "The published APISIX Debian image still carries these packages. The Ubuntu and Red Hat candidates add blockers and need entry parity in #761.",
     "packages": [
       {"type": "debian", "name": "bsdutils", "version": "1:2.38.1-5+deb12u3", "advisories": [
         "CVE-2026-53613"
@@ -220,8 +149,8 @@
   },
   {
     "images": ["reranker"],
-    "expires": "2026-12-27",
-    "reason": "These findings are specific to the reranker Python runtime. Review fixes with the pinned model and Pascal score parity in #761 before the exception expires.",
+    "expires": "2027-01-10",
+    "reason": "The reranker Python fixes need score and warmup parity with the pinned model on Pascal, tracked in #761.",
     "packages": [
       {"type": "python-pkg", "name": "transformers", "version": "4.57.6", "advisories": [
         "CVE-2026-4372", "CVE-2026-5241", "CVE-2026-9856"
@@ -230,8 +159,8 @@
   },
   {
     "images": ["reranker", "reranker-base"],
-    "expires": "2026-12-27",
-    "reason": "The CUDA 12.6 base is the remaining published PyTorch line that supports Pascal. Review the remaining fixes against Pascal support and score parity in #761 before the exception expires.",
+    "expires": "2027-01-10",
+    "reason": "Newer PyTorch runtime images use CUDA 13. The deployed Pascal cards need a patched CUDA 12.6 image with score and warmup parity in #761.",
     "packages": [
       {"type": "python-pkg", "name": "certifi", "version": "2026.6.17", "advisories": [
         "CVE-2026-144304"
@@ -537,28 +466,6 @@
     ]
   },
   {
-    "images": ["resource-extractor"],
-    "expires": "2026-12-27",
-    "reason": "Remaining base OS packages need a refreshed Temurin digest and repeat PDF and CSV extraction parity checks. Track the next extractor base review in #756.",
-    "packages": [
-      {"type": "ubuntu", "name": "apt", "version": "2.4.14", "advisories": [
-        "CVE-2026-109518"
-      ]},
-      {"type": "ubuntu", "name": "libapt-pkg6.0", "version": "2.4.14", "advisories": [
-        "CVE-2026-109518"
-      ]},
-      {"type": "ubuntu", "name": "libc-bin", "version": "2.35-0ubuntu3.15", "advisories": [
-        "CVE-2026-136270"
-      ]},
-      {"type": "ubuntu", "name": "libc6", "version": "2.35-0ubuntu3.15", "advisories": [
-        "CVE-2026-136270"
-      ]},
-      {"type": "ubuntu", "name": "locales", "version": "2.35-0ubuntu3.15", "advisories": [
-        "CVE-2026-136270"
-      ]}
-    ]
-  },
-  {
     "images": ["scope-model"],
     "expires": "2027-01-27",
     "reason": "Ollama 0.40.22 still ships the affected Ubuntu packages. Reassess a patched inference image with Pascal and response parity checks in #761.",
@@ -624,8 +531,8 @@
   },
   {
     "images": ["public-entry"],
-    "expires": "2026-12-27",
-    "reason": "APISIX still inherits the Bookworm shadow packages fixed in 1:4.13.1+dfsg1-0+deb12u1. The gateway does not run login, passwd or AccountsService. Track an updated APISIX image in #761.",
+    "expires": "2027-01-10",
+    "reason": "Fixed Bookworm shadow packages are available. Applying them to APISIX requires a derived gateway image and routing, quota and mTLS parity in #761.",
     "packages": [
       {"type": "debian", "name": "login", "version": "1:4.13+dfsg1-1+deb12u2", "advisories": [
         "CVE-2026-150246"
@@ -637,8 +544,8 @@
   },
   {
     "images": ["antibot"],
-    "expires": "2026-12-27",
-    "reason": "The fixed golang.org/x/net 0.64.0 needs an Anubis rebuild with challenge cookie, proof and rollback checks at the public entry. Track it in #761.",
+    "expires": "2027-01-10",
+    "reason": "Anubis 1.29.0 and the published main image still contain the affected x/net version. A rebuild needs challenge and pass compatibility in #761.",
     "packages": [
       {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.62.0", "advisories": [
         "CVE-2026-97044", "CVE-2026-97047"
@@ -647,8 +554,8 @@
   },
   {
     "images": ["filtered-embedding", "scope-model"],
-    "expires": "2026-12-27",
-    "reason": "The fixed Go 1.26.12 and golang.org/x/net 0.64.0 need a patched Ollama runtime that passes embedding and response parity on Pascal GPUs. The runtime serves only private cluster callers. Track it in #761.",
+    "expires": "2027-01-10",
+    "reason": "Ollama 0.40.23-rc2 still carries these Go findings. A patched runtime needs Pascal inference and stored-vector parity in #761.",
     "packages": [
       {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.63.0", "advisories": [
         "CVE-2026-97044", "CVE-2026-97047"
@@ -660,8 +567,8 @@
   },
   {
     "images": ["opensearch-base", "opensearch-search"],
-    "expires": "2026-12-27",
-    "reason": "OpenSearch 3.10.1 inherits Amazon Linux python3 3.9.25-1.amzn2023.0.11, fixed in 0.12. The search runtime does not invoke the system Python. Track a patched upstream image and catalog rollout in #761.",
+    "expires": "2027-01-10",
+    "reason": "Amazon Linux has fixed these Python packages. The published OpenSearch image still uses the affected versions and a rebuilt base needs catalog and rollback checks in #761.",
     "packages": [
       {"type": "amazon", "name": "python3", "version": "3.9.25-1.amzn2023.0.11", "advisories": [
         "CVE-2026-15806", "CVE-2026-17084", "CVE-2026-18503", "CVE-2026-19672"
