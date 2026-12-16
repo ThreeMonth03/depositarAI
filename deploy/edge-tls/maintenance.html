@@ -28,6 +28,8 @@
     margin: 0;
     min-height: 100vh;
     display: grid;
+    /* Give the space below the card more of the available height. */
+    grid-template-rows: 1fr auto 1.8fr;
     place-items: center;
     padding: 1rem;
     color: var(--ink);
@@ -35,6 +37,7 @@
     font: 1rem/1.65 system-ui, sans-serif;
   }
   main {
+    grid-row: 2;
     width: min(100%, 34rem);
     padding: clamp(1.5rem, 6vw, 3rem);
     background: var(--surface);
