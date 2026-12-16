@@ -177,7 +177,7 @@ web-nginx:
     gatewaySettings: /etc/nginx/k3s
     gatewayTLS: /run/secrets/local-tls
 session-redis:
-  image: &redis_image redis:8.4.2-alpine@sha256:e1b6db24cb4fdd89f4bc9be09f671ea3bec92fbd7042554f76c34aa2be9b59ad
+  image: &redis_image redis:8.4.10-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
   cpu: 500m
   memory: 192Mi
   port: 6379
