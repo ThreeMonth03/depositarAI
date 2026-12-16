@@ -168,7 +168,9 @@ class AntibotTests(unittest.TestCase):
         verify = nginx.split("location @verify {", 1)[1].split(
             "\n        }", 1
         )[0]
-        self.assertIn("proxy_pass $antibot/?redir=/;", verify)
+        self.assertIn(
+            "proxy_pass $antibot/?redir=$entry_verify_target;", verify
+        )
         self.assertNotIn("$args", verify)
         self.assertNotIn("$request_body", verify)
         self.assertNotIn("location = /auth/", nginx)

@@ -19,11 +19,16 @@ function loadEnglish() {
   return englishCatalog;
 }
 
-function preferredLocale(): Locale {
+export function getRequestedLocale(): Locale | undefined {
   const requested = new URLSearchParams(globalThis.location?.search).get(
     "lang",
   );
-  if (requested === "en" || requested === "zh-TW") return requested;
+  return requested === "en" || requested === "zh-TW" ? requested : undefined;
+}
+
+function preferredLocale(): Locale {
+  const requested = getRequestedLocale();
+  if (requested) return requested;
   try {
     const stored = localStorage.getItem(storageKey);
     if (stored === "en" || stored === "zh-TW") return stored;

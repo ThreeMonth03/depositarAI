@@ -112,6 +112,12 @@ http {
         default @method_not_allowed;
         GET @verify;
     }
+    # Only a supported locale can select a fixed, query-encoded home URL.
+    map $args $entry_verify_target {
+        default /;
+        ~^lang=en$ /%3Flang%3Den;
+        ~^lang=zh-TW$ /%3Flang%3Dzh-TW;
+    }
     map $request_method $entry_anubis_route {
         default @method_not_allowed;
         GET @anubis;
@@ -261,11 +267,10 @@ http {
 <h1>搜尋服務維護中</h1><p>請稍後重新載入此頁。</p></main></html>';
         }
         location @verify {
-            # The target is fixed. User query parameters never choose a redirect.
             set $entry_anubis_call 1;
             proxy_intercept_errors on;
             error_page 500 502 503 504 = @unavailable;
-            proxy_pass $antibot/?redir=/;
+            proxy_pass $antibot/?redir=$entry_verify_target;
         }
         location @anubis {
             set $entry_anubis_call $entry_anubis_endpoint;

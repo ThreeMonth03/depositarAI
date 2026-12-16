@@ -24,18 +24,21 @@ async function stubVerification(
   respond?: (route: Route) => Promise<void>,
 ) {
   const visits: string[] = [];
-  await page.route("**/verify", (route) => {
-    const url = new URL(route.request().url());
-    visits.push(url.pathname + url.search);
-    if (respond) return respond(route);
-    return route.fulfill({
-      status: 302,
-      headers: {
-        Location: "/",
-        "Set-Cookie": "test_challenge=passed; Path=/; SameSite=Lax",
-      },
-    });
-  });
+  await page.route(
+    (url) => url.pathname === "/verify",
+    (route) => {
+      const url = new URL(route.request().url());
+      visits.push(url.pathname + url.search);
+      if (respond) return respond(route);
+      return route.fulfill({
+        status: 302,
+        headers: {
+          Location: url.search === "?lang=en" ? "/?lang=en" : "/",
+          "Set-Cookie": "test_challenge=passed; Path=/; SameSite=Lax",
+        },
+      });
+    },
+  );
   return visits;
 }
 
@@ -94,6 +97,7 @@ test("first access verifies in the same tab and accepts the first search", async
 
   await page.goto("/");
   await expect(input(page)).toBeEnabled();
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
   expect(visits).toEqual(["/verify"]);
   expect(calls).toEqual(["/api/access", "/api/access"]);
   expect(context.pages()).toEqual([page]);
@@ -113,6 +117,23 @@ test("first access verifies in the same tab and accepts the first search", async
     "/api/turn",
   ]);
   expect(context.pages()).toEqual([page]);
+});
+
+test("an explicit English URL survives first-visit verification", async ({
+  page,
+}) => {
+  const visits = await stubVerification(page);
+  await page.route("**/api/access", (route) =>
+    route.request().headers().cookie?.includes("test_challenge=passed")
+      ? route.fulfill({ json: anonymousAccess })
+      : requireVerification(route),
+  );
+
+  await page.goto("/?lang=en");
+  await expect(page.getByRole("textbox")).toBeEnabled();
+  expect(visits).toEqual(["/verify?lang=en"]);
+  await expect(page).toHaveURL(/\/\?lang=en$/);
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
 });
 
 test("a refused follow-up stays visible until the user chooses to verify and replays once", async ({

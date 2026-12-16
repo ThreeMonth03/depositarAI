@@ -1,3 +1,5 @@
+import { getRequestedLocale } from "../locale";
+
 const redirectKey = "depositar.verification.redirectedAt";
 const textKey = "depositar.verification.query";
 const replayKeyPrefix = "depositar.verification.replay.";
@@ -43,7 +45,10 @@ export function startVerification(
     // Without a tab-scoped cooldown an automatic redirect could loop.
     if (automatic) return "blocked";
   }
-  window.location.replace("/verify");
+  const requestedLocale = getRequestedLocale();
+  window.location.replace(
+    requestedLocale ? `/verify?lang=${requestedLocale}` : "/verify",
+  );
   return "leaving";
 }
 
