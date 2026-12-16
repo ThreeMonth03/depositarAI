@@ -3,15 +3,15 @@ patch, then existing retrieval/reranking.
 """
 
 import asyncio
+import logging
+import re
+import time
+import unicodedata
 from collections import OrderedDict
 from collections.abc import Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field, replace
 from functools import cached_property
-import logging
-import re
-import time
-import unicodedata
 
 from pydantic import ValidationError
 
@@ -25,10 +25,16 @@ from search.planning.predicates import (
     date_bounds,
 )
 
+from ..retrieval.engine import RetrievalEngine
+from ..retrieval.schemas import (
+    RetrievalRequest,
+    RetrievalResponse,
+    RetrievalText,
+)
 from ..shared.admission import Busy, FairQueue, ScoreSession
 from ..shared.backend import BackendFailure, observe_stage
-from ..shared.stages import Action
 from ..shared.catalog import sealed_bundle, withdrawals
+from ..shared.stages import Action
 from . import (
     catalog_answers,
     cues,
@@ -38,7 +44,25 @@ from . import (
     propose,
 )
 from . import notices as condition_notices
-from .extract import read_planning_value as _read_value
+from .calendar import (
+    CalendarText,
+    calendar_text,
+    closed_date_range,
+    closed_range_edit,
+    compares_quantities,
+    corrected_pending,
+    covering_range,
+    date_edit_text,
+    period_touches,
+    range_text,
+    reversed_range_message,
+    series_followup,
+    series_title_period,
+    stated_civil_periods,
+    time_wording,
+    uncertain_date_text,
+    without_titles,
+)
 from .check import action as action_check
 from .check import evidence as decision_evidence
 from .check import files as files_check
@@ -49,44 +73,18 @@ from .commit import (
     ChoiceTurn,
     PreparedTurn,
     carried_time,
-    closed_replacement_period,
     clear_all_notice,
+    closed_replacement_period,
     commit_search,
     finish_search,
+    initial_topic,
     plain_search,
     record_commit,
     record_search_commit,
-    initial_topic,
     replace_plan_topic,
     with_confirmed_time,
     without_time,
 )
-from .execute import shown_record
-from .execute.search import execute_search, state_query as _state_query
-from .calendar import (
-    covering_range,
-    period_touches,
-    CalendarText,
-    calendar_text,
-    closed_date_range,
-    closed_range_edit,
-    compares_quantities,
-    corrected_pending,
-    date_edit_text,
-    range_text,
-    reversed_range_message,
-    uncertain_date_text,
-    series_followup,
-    series_title_period,
-    stated_civil_periods,
-    time_wording,
-    without_titles,
-)
-from .time import (
-    relative_literals,
-    time_only,
-)
-from .translation import checked_forms, needs_translation
 from .contract import (
     MESSAGES,
     UNAVAILABLE,
@@ -97,22 +95,23 @@ from .contract import (
     FormatConflict,
     FormatEdit,
     IncludeEdit,
-    InvalidCatalogCondition,
-    SetCatalogCondition,
     Interval,
-    PlanRequest,
+    InvalidCatalogCondition,
     PlannerTurnPlan,
+    PlanRequest,
     SearchState,
+    SetCatalogCondition,
     TurnPlan,
     TurnRequest,
     TurnResponse,
-    unresolved_reference,
     _civil_bounds,
+    _group_commands,
     _split_clauses,
     apply_format_edit,
+    carries_time,
     choose_formats,
+    clears_files,
     cross_field_alternatives,
-    extension_filter_operand,
     file_format_filter,
     format_parse_within_budget,
     literal_format_patch,
@@ -123,14 +122,18 @@ from .contract import (
     request_extension_operand,
     resume_choice,
     stated_format_edit,
+    unresolved_reference,
     without_file_description,
 )
-from ..retrieval.engine import RetrievalEngine
-from ..retrieval.schemas import (
-    RetrievalRequest,
-    RetrievalResponse,
-    RetrievalText,
+from .execute import shown_record
+from .execute.search import execute_search
+from .execute.search import state_query as _state_query
+from .extract import read_planning_value as _read_value
+from .time import (
+    relative_literals,
+    time_only,
 )
+from .translation import checked_forms, needs_translation
 
 LOGGER = logging.getLogger(__name__)
 # From arrival, including any wait for a slot; below the website's deadline.
@@ -504,6 +507,10 @@ async def _planner_file_browse(request, output, settings, text):
     return None, False
 
 
+def _closed_file_edit(query):
+    return clears_files(query) or files_check.closed_suffix_edit(query)
+
+
 def _closed_filter_scope(raw, request):
     if not request.query and places.distance_evidence(raw.query):
         return True
@@ -511,6 +518,8 @@ def _closed_filter_scope(raw, request):
     return (
         not request.state.topic
         and _read_value(extract.read_text(request).filter_only)
+        or request.state.has_search
+        and _closed_file_edit(query)
         or request.state.has_search
         and extract.coverage_file_clauses(
             extract.calendar_for_search(request.query)
@@ -1264,7 +1273,7 @@ def _explicit_refinement(request, calendar, text):
     if (
         time_op is None
         and formats is None
-        and not _read_value(files.clears_files)
+        and not _closed_file_edit(request.query)
     ):
         return None
     return TurnPlan(
@@ -1277,49 +1286,27 @@ def _explicit_refinement(request, calendar, text):
     )
 
 
-_ADD_SUFFIX = re.compile(r"^(?:add\b|加上|加入|增列)\s*", re.I)
-
-
 def _edit_coverage_files(plan, state, clauses):
-    includes, excludes, formats, omitted = [], [], [], []
-    suffix_clauses = []
-    additions = False
+    suffixes, formats, omitted = [], [], []
     for clause in clauses:
-        add = _ADD_SUFFIX.match(clause)
-        text = clause[add.end() :] if add else clause
-        if operand := extension_filter_operand(text.rstrip(" .!?。")):
-            values, negated = operand
-            suffix_clauses.append(clause)
-            (excludes if negated else includes).extend(
-                value.removeprefix(".") for value in values
-            )
-            additions |= bool(add and not negated)
-        elif file_format_filter(clause):
+        if names_extension(clause) or _group_commands((clause,), "extensions"):
+            suffixes.append(clause)
+        elif file_format_filter(clause) or literal_format_patch(clause, state):
             formats.append(clause)
         else:
-            omitted.append(
-                f"副檔名 {clause}" if names_extension(clause) else clause
-            )
-    previous = state.extensions
-    if previous and additions:
-        includes = [*previous.include, *includes]
-    if previous and excludes:
-        excludes = [*previous.exclude, *excludes]
-    checked = files_check.browse_extensions(
-        plan,
-        includes,
-        excludes,
-        mode=previous.mode if previous and additions else "any",
-        previous=previous,
-    )
-    plan, notices = checked.plan, []
-    if checked.invalid_values:
-        omitted.extend(suffix_clauses)
+            omitted.append(clause)
+    if suffixes:
+        request = TurnRequest(query=", ".join(suffixes), state=state)
+        checked = files_check.check_extensions(plan, request, (request.query,))
+        plan = checked.plan
+        omitted.extend(checked.omitted_clauses)
+        if plan.extensions == "keep" and not checked.omitted_clauses:
+            omitted.extend(f"副檔名 {clause}" for clause in suffixes)
+    notices = []
     if formats:
-        plan, unread = files_check.browse_formats(
+        plan, notices = files_check.browse_formats(
             ", ".join(formats), state, plan
         )
-        notices.extend(unread)
     if omitted:
         notices.append(condition_notices.other_clause_notice(omitted))
     return plan, notices
@@ -1491,7 +1478,7 @@ async def _series_refinement(request, settings):
 def _apply_grounded_subject_and_place(plan, planning_request):
     if isinstance(plan, TurnResponse) or not plan.decisions:
         return plan
-    patch = action_check.subject_action(plan)
+    patch = action_check.subject_action(plan, planning_request)
     patch.update(place_check.record_anchor_patch(plan, planning_request))
     return plan.model_copy(update=patch)
 
@@ -1851,12 +1838,12 @@ async def _grounded_search(
     )
 
 
-def _prepare_decided_plan(
-    plan, request, raw, original, planning_request, waived, text
+async def _prepare_decided_plan(
+    plan, request, raw, original, planning_request, waived, text, translate
 ):
     if isinstance(plan, TurnResponse):
         return plan
-    if plan.browse:
+    if plan.browse and not request.state.topic:
         return _apply_grounded_subject_and_place(plan, planning_request)
     if not (plan.decisions and plan.decisions.subject):
         legacy = place_check.keep_nearby_refinement(
@@ -1864,7 +1851,7 @@ def _prepare_decided_plan(
         )
         plan = _keep_decided_operands(plan, legacy)
     plan = _apply_grounded_subject_and_place(plan, planning_request)
-    plan = _ground_action(plan, request, text)
+    plan = await _ground_action(plan, request, text, translate)
     if request.state.browse:
         plan = action_check.browse_followup(plan, request, text)
     if not (plan.decisions and plan.decisions.time):
@@ -1874,57 +1861,131 @@ def _prepare_decided_plan(
     return plan
 
 
-def _ground_action(plan, request, text):
-    if _switches_topic(request):
-        topic = _read_value(text.clauses).topic_switch
-        if plan.topic and plan.topic in (topic or ""):
-            topic = plan.topic
-        if not plan.topic and request.state.topic in (topic or ""):
+async def _ground_action(plan, request, text, translate):
+    clauses = _read_value(text.clauses)
+    cue = _switches_topic(request, clauses)
+    # The full switch cue deliberately stops at explicit continuity wording.
+    if not cue and clauses.retained_switch and plan.action == "refine":
+        if clauses.carries_time and plan.decisions and plan.decisions.subject:
+            cue = True
+        elif cues.retains_conditions(request.query):
             return plan
-        return plan.model_copy(update={"action": "new_search", "topic": topic})
-    if (
-        request.state.topic
-        and not request.pending
-        and _read_value(text.filter_only)
-    ):
-        return plan.model_copy(
-            update={"action": "refine", "topic": None, "topic_zh": None}
-        )
-    return plan
+    grounded = action_check.ground_topic(plan, request, text, switch_cue=cue)
+    if grounded.topic or not plan.topic or plan.topic == request.state.topic:
+        return grounded
+    residual = extract.topic_residual(text)
+    english = needs_translation(plan.topic)
+    if not residual or english == needs_translation(residual):
+        return grounded
+    forms = await translate(plan.topic)
+    if english and forms:
+        plan = language_check.with_topic_zh(plan, forms[0])
+    return action_check.ground_topic(
+        plan, request, text, switch_cue=cue, forms=forms
+    )
 
 
 def _switch_base(request, plan):
+    """Expose only conditions explicitly carried into the new search."""
+    decisions = plan.decisions
+    kept = {
+        field
+        for field in ("time", "format", "place")
+        if (decision := getattr(decisions, field, None))
+        and decision.operation == "keep"
+        and decision.source == "turn"
+        and decision.text != plan.topic
+    }
+    if carries_time(request.query):
+        kept.add("time")
     if (
-        isinstance(request, TurnRequest)
-        and getattr(plan, "action", None) == "new_search"
-        and _switches_topic(request)
+        decisions
+        and decisions.place
+        and decisions.place.reference == "previous"
     ):
-        return request.model_copy(update={"state": SearchState()})
-    return request
+        kept.add("place")
+    if "keep" in _group_commands((request.query,), "formats").values():
+        kept.add("format")
+    if "keep" in _group_commands((request.query,), "extensions").values():
+        kept.add("extensions")
+    remainder = request.query.replace(plan.topic or "", "", 1)
+    if cues.retains_conditions(remainder):
+        kept.update(_lexical_carries(remainder))
+    if places.relative_location(request.query):
+        kept.add("place")
+    state = SearchState()
+    for group in kept:
+        for name in {
+            **decision_evidence.STATE_FIELD_IDS,
+            "format": ("formats",),
+            "extensions": ("extensions",),
+        }[group]:
+            setattr(state, name, getattr(request.state, name))
+    return request.model_copy(update={"state": state})
+
+
+def _lexical_carries(query):
+    # Older plans may have operands without per-field decisions.
+    for group, names in (
+        ("time", r"日期|年[份代]|[時时]間|期[間间]"),
+        ("format", r"格式"),
+    ):
+        if re.search(names, query):
+            yield group
+
+
+def _check_search_request(request, plan):
+    switch_topic = (
+        isinstance(plan, TurnPlan)
+        and isinstance(request, TurnRequest)
+        and not isinstance(request, ChoiceTurn)
+        and bool(request.state.topic or _switches_topic(request))
+        and plan.action == "new_search"
+    )
+    if switch_topic:
+        request = _switch_base(request, plan)
+    return request, switch_topic
+
+
+def _switch_commit_base(request, plan):
+    base = _switch_base(request, plan)
+    if places.relative_location(request.query):
+        base.state.topic = request.state.topic
+    return base
 
 
 def _guard_coverage_edit(planned, request):
     if not isinstance(request, TurnRequest) or not request.state.has_search:
         return planned
-    if _switches_topic(request) or request.pending:
+    if planned.switch_topic or _switches_topic(request) or request.pending:
         return planned
     edit = time_check.coverage_edit_guard(request.query, request.state.time)
     if edit is None:
         return planned
     interval, clause = edit
     plan = without_time(planned.plan).model_copy(
-        update={
-            "action": "refine",
-            "topic": None,
-            "topic_zh": None,
-            "browse": False,
-            "time_op": "set" if interval else "keep",
-            "time": interval,
-        }
+        update={"time_op": "set" if interval else "keep", "time": interval}
     )
-    notices = (
-        [] if interval else [condition_notices.other_clause_notice([clause])]
-    )
+    notices = []
+    if any(part != clause for part in extract.query_clauses(request.query)):
+        date_notice = (
+            _date_omission(planned.calendar, request.query)
+            if planned.calendar
+            else _time_omission(request)
+        )
+        notices = [
+            notice
+            for notice in planned.notices
+            if notice not in {date_notice, _time_omission(request)}
+        ]
+    if plan.decisions and plan.decisions.time:
+        plan = plan.model_copy(
+            update={
+                "decisions": plan.decisions.model_copy(update={"time": None})
+            }
+        )
+    if not interval:
+        notices.append(condition_notices.other_clause_notice([clause]))
     return replace(planned, plan=plan, calendar=None, notices=notices)
 
 
@@ -2118,7 +2179,7 @@ async def _plan(
             scope_search,
             clauses,
         )
-        plan = _prepare_decided_plan(
+        plan = await _prepare_decided_plan(
             plan,
             request,
             raw,
@@ -2126,6 +2187,7 @@ async def _plan(
             inputs.request,
             waived,
             text,
+            translate,
         )
     sources = files_check.format_sources(
         original,
@@ -2133,7 +2195,7 @@ async def _plan(
         confirmed is not None or waived,
         calendar,
     )
-    request = _switch_base(request, plan)
+    request, switch_topic = _check_search_request(request, plan)
     with observe_stage("Check"):
         checked = _check_plan(
             plan,
@@ -2176,6 +2238,7 @@ async def _plan(
         calendar=calendar,
         notices=notices + _cue_notices(found, waived),
         file_browse_unverified=file_browse_unverified,
+        switch_topic=switch_topic,
         evidence=evidence,
     )
 
@@ -3089,7 +3152,9 @@ class ConversationEngine:
             planned = _guard_coverage_edit(planned, request)
             committed = commit_search(
                 planned.plan,
-                _switch_base(request, planned.plan),
+                _switch_commit_base(request, planned.plan)
+                if planned.switch_topic
+                else request,
                 turn.response,
                 planned.calendar,
                 self.search.supports_place,

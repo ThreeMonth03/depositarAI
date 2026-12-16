@@ -3,10 +3,10 @@ never a transcript or a model summary.
 """
 
 import copy
-from dataclasses import dataclass
-from datetime import date
 import re
 import unicodedata
+from dataclasses import dataclass
+from datetime import date
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -17,18 +17,11 @@ from pydantic import (
     model_validator,
 )
 
-from search.planning.conditions import (
-    MAP_AREA,
-    PLACE_KEY,
-    checked_map_area,
-    is_map_area,
-)
 from search.catalog.formats import (
     EXTENSION_FORMATS,
     MAX_EXTENSION_CHARS,
     literal_extension,
 )
-from search.planning.contract import checked_query
 from search.catalog.policy import CATALOG_FIELDS, catalog_label
 from search.catalog.resources import (
     MAX_RESOURCE_NAME_CHARS,
@@ -37,13 +30,19 @@ from search.catalog.resources import (
 )
 from search.planning.conditions import (
     ADDED_FORMATS,
-    FORMATS,
     FORMAT_SPELLINGS,
+    FORMATS,
+    MAP_AREA,
+    PLACE_KEY,
     FormatName,
+    checked_map_area,
+    is_map_area,
 )
+from search.planning.contract import checked_query
 from search.planning.predicates import (
     MAX_CATALOG_VALUES,
 )
+
 from ..retrieval.schemas import (
     CatalogCondition,
     CatalogConditions,
@@ -55,8 +54,9 @@ from ..retrieval.schemas import (
     RetrievalResponse,
     RetrievalText,
 )
-from ..shared.stages import Action
+from ..shared.dates import Interval as Interval
 from ..shared.schemas import StrictModel
+from ..shared.stages import Action
 from .calendar import (
     calendar_text,
     fiscal_year_offset,
@@ -64,17 +64,16 @@ from .calendar import (
     range_text,
     stated_civil_periods,
 )
-from .time import RelativeTime, literal_spec, relative_literals
 from .decisions import (
+    STATE_FIELD_IDS,
     ConditionDecisions,
     PeriodSelection,
     PlaceAnchor,
     ShownPeriod,
     ShownPlace,
     decision_schema_definitions,
-    STATE_FIELD_IDS,
 )
-from ..shared.dates import Interval as Interval
+from .time import RelativeTime, literal_spec, relative_literals
 
 
 class LunarTime(StrictModel):
@@ -679,7 +678,7 @@ _EXCLUSION_EDIT = _exclusion_edit(_FORMAT_LIST, whole_clause=True)
 _EXCLUSION_BOUNDARY = re.compile(
     rf"(?:^|[,;。!?]|[資资]料(?:集)?|[紀記]錄|{_FORMAT_ITEM}|"
     r"[並并且和跟與与]|以及|同時|同时|"
-    r"\b(?:and|but|plus|also|data|datasets?|records?)\b)\s*$",
+    r"\b(?:and|but|plus|also|only|data|datasets?|records?)\b)\s*$",
     re.I,
 )
 _QUOTED = re.compile(
@@ -795,16 +794,16 @@ _COVERAGE_REQUEST = re.compile(
 )
 _FORMAT_SCOPE = (
     r"(?:(?:[檔档]案|[資资]料)?格式|[檔档]案[類类]型|"
-    r"\b(?:formats?|file types?)\b)"
+    r"\b(?:(?:file )?formats?|file types?)\b)"
 )
 _KEEP_FILE_GROUP = (
     r"沿用|保留|照[舊旧]|(?:維持|维持|保持)(?:\s*(?:原[樣样]|不[變变]))?"
-    r"|不[變变]|\b(?:keep|retain)\b"
+    r"|不[變变]|同[樣样]|\b(?:keep|retain|same)\b"
 )
 _CLEAR_FILE_GROUP = r"不限(?:制)?|取消|清除|移除|解除|\b(?:clear|remove)\b"
 _TIME_SCOPE = (
     r"(?:(?:涵[蓋盖])?(?:日[期子]|時間|时间|年份|年代|期間|期间)"
-    r"|涵[蓋盖]年|\b(?:dates?|time)\b)"
+    r"|涵[蓋盖]年|\b(?:dates?|time|years?)\b)"
 )
 _PREVIOUS_GROUP = r"(?:剛才|刚才|剛剛|刚刚|原本|原[來来]|先前|之前)的?"
 _FILE_GROUPS = ("include", "exclude")
@@ -1442,16 +1441,15 @@ def required_format_edit(query):
     """Read an affirmative file requirement independently of the topic."""
     clauses = []
     for clause in _split_clauses(_file_format_text(query)):
-        clause = clause.strip()
-        if (
-            re.search(
-                r"\b(?:not\s+only|do not require|don['’]t require)\b|不只",
-                clause,
-                re.I,
-            )
-            or (_FORMAT_PREFERENCE.search(clause))
-            or next(_exclusion_clauses(clause), None)
-        ):
+        clause = _mask_file_edits(
+            clause,
+            ((edit.span(), True) for edit in _exclusion_clauses(clause)),
+        ).strip()
+        if re.search(
+            r"\b(?:not\s+only|do not require|don['’]t require)\b|不只",
+            clause,
+            re.I,
+        ) or (_FORMAT_PREFERENCE.search(clause)):
             continue
         if only_file_format(clause):
             clauses.append(clause)

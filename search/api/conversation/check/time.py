@@ -9,29 +9,34 @@ from search.planning.predicates import date_bounds
 from .. import cues, extract
 from ..calendar import (
     closed_range_edit,
-    literal_interval,
-    covering_range,
-    period_touches,
     coverage_cutoff,
     coverage_start,
+    covering_range,
     date_edit_text,
     exclusion_lower_bound,
+    literal_interval,
+    period_touches,
     quantity_only_evidence,
     time_qualifier,
 )
 from ..commit import (
     carried_time,
-    keeps_condition,
     effective_date_bounds,
+    keeps_condition,
     single_closed_year,
     with_confirmed_time,
     without_time,
 )
-from ..contract import MESSAGES, Interval, LunarTime, TurnPlan, TurnResponse
-from ..contract import carries_time
-from ..time import resolve_relative
+from ..contract import (
+    MESSAGES,
+    Interval,
+    LunarTime,
+    TurnPlan,
+    TurnResponse,
+    carries_time,
+)
+from ..time import resolve_relative, time_only
 from . import evidence as decision_evidence
-
 
 _KEEP_WHOLE_YEAR = re.compile(
     r"(?:仍|繼續|继续)?\s*(?:保留|沿用|維持|维持)\s*"
@@ -77,19 +82,19 @@ _UNSAFE_PERIOD_EDIT = re.compile(
 
 def coverage_edit_guard(query, previous):
     """Return a checked single-bound edit or the unrepresentable clause."""
-    from ..calendar import date_operand, stated_range_parts
+    from ..calendar import stated_range_parts
 
     for clause in extract.query_clauses(query):
         if match := _BOUND_EDIT.fullmatch(clause):
             value = match["value"] or match["literal"]
-            operand = date_operand(value, value)
-            if not operand or not previous:
+            bounds = literal_interval(value)
+            if not bounds or not previous or not time_only(value):
                 return None, clause
             start = match["start"] or match["first"]
             try:
                 return Interval(
-                    start=operand.start if start else previous.start,
-                    end=previous.end if start else operand.end,
+                    start=bounds[0] if start else previous.start,
+                    end=previous.end if start else bounds[1],
                 ), clause
             except ValidationError:
                 return None, clause
@@ -417,10 +422,14 @@ def _checked_decision_time(
         return without_time(plan), []
     if keeps_condition(plan, decision):
         return carried_time(plan, request.state), []
-    if decision.operation in {"keep", "clear"}:
-        return without_time(plan), []
-    if plan.time and plan.time.role != "coverage":
-        return without_time(plan), []
+    if decision.operation == "clear":
+        if inputs.evidence.grounds_time_clear(decision.text):
+            return without_time(plan), []
+        return carried_time(plan, request.state), []
+    if decision.operation == "keep" or (
+        plan.time and plan.time.role != "coverage"
+    ):
+        return carried_time(plan, request.state), []
     if inputs.calendar.lunar_date and plan.time_op == "set":
         return _apply_decision_time(
             plan, request, inputs, confirmed, response, time_omission
@@ -437,12 +446,11 @@ def _checked_decision_time(
             MESSAGES["ambiguous_time"],
             reason="ambiguous_time",
         )
-    if plan.time_op == "keep":
-        return without_time(plan), []
-    if plan.time_op == "set" and not _stated_time_operand(
-        sources, decision.text or ""
+    if plan.time_op == "keep" or (
+        plan.time_op == "set"
+        and not _stated_time_operand(sources, decision.text or "")
     ):
-        return without_time(plan), []
+        return carried_time(plan, request.state), []
     return _apply_decision_time(
         plan, request, inputs, confirmed, response, time_omission
     )

@@ -1,8 +1,8 @@
 """Apply search plans and validate the conditions committed for retrieval."""
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-import re
 from typing import TYPE_CHECKING
 
 from pydantic import Field
@@ -12,7 +12,8 @@ from search.planning.conditions import is_area_preference
 from search.planning.predicates import MAX_DAY, MIN_DAY, date_bounds
 
 from ..shared.stages import ConditionOutcome, current_trace, record_planning
-from . import cues, notices as condition_notices, places
+from . import cues, places
+from . import notices as condition_notices
 from .calendar import (
     CalendarText,
     english_month_text,
@@ -46,12 +47,12 @@ from .contract import (
     _split_clauses,
     apply_format_edit,
     choose_formats,
+    literal_format_patch,
     omitted_file_formats,
     stated_formats,
     unsupported_format_only,
 )
 from .time import relative_literals, stated_day_offset
-
 
 if TYPE_CHECKING:
     from .extract import TurnEvidence
@@ -67,6 +68,7 @@ class PreparedTurn:
     notices: Sequence[str] = ()
     followup_notice: str | None = None
     file_browse_unverified: bool = False
+    switch_topic: bool = False
     evidence: "TurnEvidence | None" = None
 
 
@@ -561,6 +563,11 @@ def _decision_results(plan, state, request, area_omission, *, lunar_fallback):
         plan, state, request, lunar_fallback=lunar_fallback
     )
     omitted = []
+    unsupported = [
+        label
+        for label in unsupported
+        if _unapplied_format_edit(label, state, request.state) is not False
+    ]
     if unsupported:
         omitted.append(_omitted("unsupported", unsupported))
     if any(dates):
@@ -595,6 +602,7 @@ def _decision_time_results(plan, state, request, *, lunar_fallback):
         )
         and (
             not state.time
+            or plan.time_op == "keep"
             or decision.operation == "relax"
             and state.time == request.state.time
         )
@@ -608,6 +616,10 @@ def _unapplied_file_decision(plan, state, previous):
     text = decision.text or ""
     if omitted := omitted_file_formats(text):
         return omitted
+    if (
+        unapplied := _unapplied_format_edit(text, state, previous)
+    ) is not None:
+        return [text] if unapplied else []
     if decision.operation == "relax":
         before = previous.formats, previous.extensions
         after = state.formats, state.extensions
@@ -618,6 +630,35 @@ def _unapplied_file_decision(plan, state, previous):
     if named := stated_formats(text):
         return [text] if named - present else []
     return [text] if plan.formats == plan.extensions == "keep" else []
+
+
+def _unapplied_format_edit(text, state, previous):
+    """Compare only the file groups explicitly edited by the clause."""
+    try:
+        edit = literal_format_patch(text, previous)
+        if edit is None or edit == "keep":
+            return None
+        expected = apply_format_edit(previous.formats, edit)
+    except (FormatConflict, ValueError):
+        return True
+    groups = ("include", "exclude", "mode")
+    if edit != "clear":
+        groups = tuple(
+            name
+            for name in groups
+            if getattr(edit, "include" if name == "mode" else name) != "keep"
+        )
+    return any(
+        _file_group_value(expected, name)
+        != _file_group_value(state.formats, name)
+        for name in groups
+        if name != "mode" or expected and expected.include
+    )
+
+
+def _file_group_value(condition, name):
+    value = getattr(condition, name, None)
+    return value if name == "mode" else frozenset(value or ())
 
 
 def _applied_conditions(plan, state, previous, lunar_fallback):

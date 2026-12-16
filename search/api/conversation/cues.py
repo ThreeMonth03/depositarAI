@@ -4,19 +4,21 @@ The patterns frame requests for scope and planning, recover literal topic
 words and identify wording that needs a notice or a clarification.
 """
 
-from dataclasses import dataclass
 import re
 import unicodedata
+from dataclasses import dataclass
 
 from search.api.conversation.calendar import (
     BOOK_TITLE,
-    QUOTED_TITLE as _TITLE_OR_QUOTE,
     english_month_text,
     literal_interval,
     stated_record_counts,
     stated_years,
     time_wording,
     without_titles,
+)
+from search.api.conversation.calendar import (
+    QUOTED_TITLE as _TITLE_OR_QUOTE,
 )
 from search.api.conversation.contract import (
     NUMBER_WORD,
@@ -29,9 +31,9 @@ from search.api.conversation.time import (
     time_only,
 )
 from search.catalog.formats import EXTENSION_FORMATS
+from search.planning.conditions import FORMATS
 
 from .check import language_cues
-from search.planning.conditions import FORMATS
 
 # Question or operation wording only: a dataset request may name a statistic
 # ("平均雨量資料") without asking for its value.
@@ -494,7 +496,7 @@ _TOPIC_SWITCH = re.compile(
 )
 _SWITCH_CLAUSE_BREAK = re.compile(r"[,、;。!?]|\.(?![a-zA-Z0-9])")
 _RETAIN_CONDITIONS = re.compile(
-    r"沿用|照[舊旧]|保留|維持|维持|不[變变]|原[樣样]"
+    r"沿用|照[舊旧]|保留|維持|维持|不[變变]|原[樣样]|照之前"
     r"|(?:之前|先前|上次|前次|原[本先])[^,。;]{0,30}(?:一[樣样]|相同|一致)"
 )
 _SWITCH_CONDITION_SUFFIX = re.compile(r"\s*的?\s*(?:版本?|[資资]料(?:集)?)$")
@@ -1151,6 +1153,10 @@ def topic_switch_target(query, topic):
     if _condition_target(rest) is None and searchable_clue(rest):
         return target.strip()
     return None
+
+
+def retains_conditions(query):
+    return bool(_RETAIN_CONDITIONS.search(_without_quoted_text(query)))
 
 
 def switches_topic(query, topic):

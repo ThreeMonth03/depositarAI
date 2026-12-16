@@ -424,9 +424,13 @@ function omittedConditionNames(result: TurnResult): string[] {
   const notices = [...(result.notices ?? [])];
   for (const notice of notices) {
     for (const [, values] of notice.matchAll(
-      /(?:^|。)未套用的條件：([^。]+)/g,
+      /(?:^|。)未套用的條件：((?:「[^」]*」|“[^”]*”|"[^"]*"|[^。「“"])+)/g,
     )) {
-      values.split("、").forEach((value) => names.add(omittedLabel(value, m)));
+      for (const [value] of values.matchAll(
+        /(?:「[^」]*」|“[^”]*”|"[^"]*"|[^、「“"])+/g,
+      )) {
+        names.add(omittedLabel(value, m));
+      }
     }
     // Older notices may describe the category without supplying its values.
     for (const [label, name] of [

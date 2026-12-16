@@ -6,12 +6,14 @@ from dataclasses import dataclass
 
 from pydantic import ValidationError
 
+from search.planning.predicates import date_bounds
+
 from .. import cues, extract
 from .. import notices as condition_notices
 from ..calendar import (
     date_operand,
     stated_civil_periods,
-    stated_coverage_dates,
+    stated_range_parts,
 )
 from ..commit import (
     ChoiceTurn,
@@ -26,6 +28,7 @@ from ..contract import (
     FormatConflict,
     FormatEdit,
     IncludeEdit,
+    Interval,
     SearchState,
     TurnPlan,
     TurnRequest,
@@ -147,22 +150,6 @@ def matches_catalog_subject(phrases, bundle, withdrawn, *, partial):
     )
 
 
-_COVERAGE_WORDS = re.compile(
-    r"涵[蓋盖]|覆[蓋盖]|[調调]出|[瀏浏][覽览]|副[檔档]名|至|到|"
-    r"\b(?:browse|fetch|pull up|covers?|covering|coverage|"
-    r"from|back to|through|between|until|during)\b",
-    re.I,
-)
-
-
-def _coverage_subject(query):
-    for match, _ in reversed(tuple(stated_coverage_dates(query))):
-        query = query[: match.start()] + " " + query[match.end() :]
-    residual = file_request_residual(query)
-    residual = file_request_words(_COVERAGE_WORDS.sub(" ", residual or ""))
-    return "" if residual in {"查", "為", "查 為"} else residual
-
-
 def date_and_format_search(
     request, plan, calendar, text: extract.TextEvidence
 ):
@@ -170,12 +157,20 @@ def date_and_format_search(
         return None
     if plan.browse:
         return None
-    if _coverage_subject(calendar.query):
+    if extract.coverage_subject(calendar.query):
         return None
     stated = stated_format_edit(request.query, include_standard=True)
     time_patch = time_check.date_and_format_patch(text, calendar)
-    if not (stated and time_patch["time"]):
+    if not stated:
         return None
+    if not time_patch["time"]:
+        ranges = tuple(stated_range_parts(calendar.query))
+        if len(ranges) != 1:
+            return None
+        _, _, (start, end) = ranges[0]
+        if date_bounds(start)[0] > date_bounds(end)[1]:
+            return None
+        time_patch.update(time_op="set", time=Interval(start=start, end=end))
     exclude = (
         plan.formats.exclude
         if isinstance(plan.formats, FormatEdit)
@@ -483,12 +478,12 @@ def check_extensions(plan, request, sources):
             plan.model_copy(update={"extensions": "keep"}) if wrong else plan
         )
         literals = literal_extension_edits(
-            base, request.state, extract.filter_clauses(sources[0])
+            base, request.state, extract.file_edit_clauses(sources[0])
         )
         if literals is not None:
             return ExtensionCheck(
                 literals.plan,
-                unconfirmed=wrong,
+                unconfirmed=wrong and any(map(names_extension, values)),
                 omitted_clauses=literals.omitted_clauses,
             )
     if wrong:
@@ -538,6 +533,11 @@ def _suffix_operation(clause):
     return "set", "all" if count else "any", operand
 
 
+def closed_suffix_edit(query):
+    clauses = tuple(extract.file_edit_clauses(query))
+    return bool(clauses) and all(_suffix_operation(c)[2] for c in clauses)
+
+
 def _suffix_patch(operation, mode, operand, current):
     values, negated = operand
     values = [value.removeprefix(".") for value in values]
@@ -555,6 +555,16 @@ def _suffix_patch(operation, mode, operand, current):
     return {"include": {"mode": mode, "values": list(dict.fromkeys(values))}}
 
 
+def _planned_suffix_values(edit):
+    excluded = edit.exclude if isinstance(edit.exclude, list) else ()
+    included = edit.include
+    return set(excluded) | (
+        set(included.values)
+        if isinstance(included, ExtensionInclude)
+        else set()
+    )
+
+
 def literal_extension_edits(plan, state, clauses):
     current = state.extensions if plan.action == "refine" else None
     keep = {"include": "keep", "exclude": "keep"}
@@ -569,7 +579,10 @@ def literal_extension_edits(plan, state, clauses):
             operation == "set"
             and mode == "any"
             and not operand[1]
-            and plan.extensions != "keep"
+            and isinstance(plan.extensions, ExtensionEdit)
+            and _planned_suffix_values(plan.extensions).intersection(
+                value.removeprefix(".") for value in operand[0]
+            )
         ):
             continue
         patch = _suffix_patch(operation, mode, operand, current)
