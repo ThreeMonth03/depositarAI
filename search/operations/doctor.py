@@ -99,11 +99,11 @@ def _ollama_files(directory: Path, pins: dict[str, str]) -> dict:
     """Hash small pinned manifests; check all referenced artifacts and
     sizes.
     """
-    from scripts.prepare_search_models import (
+    from search.catalog import embedding
+    from search.operations.models.preparation import (
         embedding_manifest_paths,
         verified_bytes,
     )
-    from search.catalog import embedding
     from search.serialization import strict_json
 
     files = {}
@@ -151,7 +151,7 @@ def _ollama_files(directory: Path, pins: dict[str, str]) -> dict:
 
 
 def _api_models(directory: Path, deep: bool) -> None:
-    from scripts.prepare_search_models import checked_file, plan
+    from search.operations.models.preparation import checked_file, plan
 
     # Production pin authority remains the adapters used by the existing
     # helper.
@@ -163,8 +163,8 @@ def _api_models(directory: Path, deep: bool) -> None:
 
 
 def _embedding_model(directory: Path, deep: bool) -> None:
-    from scripts.prepare_search_models import checked_file
     from search.catalog.embedding import MODEL, MODEL_DIGEST
+    from search.operations.models.preparation import checked_file
 
     files = _ollama_files(directory, {MODEL: MODEL_DIGEST})
     if deep:
@@ -173,7 +173,7 @@ def _embedding_model(directory: Path, deep: bool) -> None:
 
 
 def _reranker_model(directory: Path, deep: bool) -> None:
-    from scripts.prepare_search_models import checked_file
+    from search.operations.models.preparation import checked_file
     from search.reranker.model import MODEL_HASHES
 
     for name, expected in MODEL_HASHES.items():

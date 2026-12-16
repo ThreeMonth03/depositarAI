@@ -202,7 +202,7 @@ class RuntimeDockerTests(unittest.TestCase):
             '    "search.operations.deployment.gateway.activation",\n'
             '    "search.operations.deployment.inference_runtime",\n'
             '    "search.operations.deployment.gpu",\n'
-            '    "scripts.prepare_search_models",\n'
+            '    "search.operations.models.preparation",\n'
             '    "torch", "fastapi", "django", "rest_framework", '
             '"adrf", "pydantic",\n'
             "):\n"

@@ -9,24 +9,24 @@ continues, so client termination is not proof of daemon cancellation.
 
 from __future__ import annotations
 
-from contextlib import ExitStack, contextmanager
 import copy
 import hashlib
 import os
-from pathlib import Path
 import re
 import subprocess
 import tempfile
 import time
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
 
-from scripts import prepare_search_models, search_model_source
+from scripts import search_model_source
 from search.operations import doctor, model_integrity, model_volume
 from search.operations.config import ProductConfig
 from search.operations.deployment import (
     composition,
     inference_runtime,
-    source_bundle,
     runtime_docker,
+    source_bundle,
 )
 from search.operations.deployment.gpu import collect as gpu_collect
 from search.operations.deployment.images import authority as image_authority
@@ -34,11 +34,10 @@ from search.operations.deployment.images import build as image_build
 from search.operations.deployment.runtime_docker import (
     InferenceError,
 )
-from search.operations.shared import network_pool, private_io
-from search.operations.shared import phase_timer
+from search.operations.models import preparation as prepare_search_models
+from search.operations.shared import network_pool, phase_timer, private_io
 from search.operations.shared.source_identity import require_clean_revision
 from search.operations.state import StateStore
-
 
 MAX_SLOTS = 16
 MAX_MODEL_FILES = 32

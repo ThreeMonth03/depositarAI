@@ -4,22 +4,21 @@ pins.
 
 from __future__ import annotations
 
-from contextlib import ExitStack
 import copy
 import io
 import json
 import os
-from pathlib import Path
 import stat
 import subprocess
 import tarfile
 import tempfile
 import unittest
+from contextlib import ExitStack
+from pathlib import Path
 from unittest import mock
 
-from scripts import prepare_search_models
-from search.catalog.build import builder, identity
 from search.catalog import embedding as embedding_policy
+from search.catalog.build import builder, identity
 from search.catalog.bundle import ARTIFACT_NAMES, MANIFEST_NAME, CatalogBundle
 from search.operations import doctor
 from search.operations.deployment import composition, source_bundle
@@ -27,11 +26,11 @@ from search.operations.deployment.images import build as image_build
 from search.operations.deployment.payload import archive as image_archive
 from search.operations.deployment.payload import plan as package_plan
 from search.operations.deployment.payload import restore as product_restore
+from search.operations.models import preparation as prepare_search_models
 from search.operations.shared import private_io
 from search.reranker import model as reranker_model
 from tests.unit.deployment.payload.fixtures import FakeDocker, record
 from tests.unit.operations.test_metadata_sync import dataset
-
 
 ROOT = Path(__file__).resolve().parents[4]
 APP_PATHS = {role: "fixture/" + role + ".py" for role in image_build.SERVICES}

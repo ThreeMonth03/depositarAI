@@ -1,17 +1,17 @@
 """Keep private multi-batch IO bounded and ordinary diagnostics sanitized."""
 
-from contextlib import redirect_stderr, redirect_stdout
 import copy
 import io
 import json
 import os
-from pathlib import Path
 import stat
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
-from scripts import check_search_batches as cli
+from search.operations.evaluation import batches as cli
 from tests.unit.quality.test_batches import (
     full_fixture,
     make_record,

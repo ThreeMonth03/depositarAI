@@ -3,26 +3,20 @@
 from __future__ import annotations
 
 import hashlib
-from contextlib import nullcontext
-import importlib.util
 import io
 import json
 import os
-from pathlib import Path
 import subprocess
 import tarfile
 import tempfile
 import unittest
+from contextlib import nullcontext
+from pathlib import Path
 from unittest import mock
 
+from search.operations.shared import source_artifact as artifact
 
 ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = ROOT / "scripts/ci/source_artifact.py"
-spec = importlib.util.spec_from_file_location(
-    "depositar_source_artifact", SCRIPT
-)
-artifact = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(artifact)
 
 
 class SourceArtifactTests(unittest.TestCase):

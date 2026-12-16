@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import hashlib
 
-from scripts import prepare_search_models, validate_catalog_compose
+from scripts import validate_catalog_compose
 from search.catalog import embedding
 from search.catalog.bundle import ARTIFACT_NAMES, MANIFEST_NAME
 from search.operations.catalog import execution as catalog_execution
 from search.operations.deployment import composition, source_bundle
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.payload import contract
+from search.operations.models import preparation as prepare_search_models
 from search.operations.shared import private_io
-
 
 CATALOG_ROLES = (
     "opensearch-search",

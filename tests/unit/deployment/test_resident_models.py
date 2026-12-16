@@ -3,19 +3,19 @@ authority.
 """
 
 import hashlib
-from contextlib import ExitStack, suppress
-from dataclasses import replace
 import os
-from pathlib import Path
 import tempfile
 import time
 import unittest
+from contextlib import ExitStack, suppress
+from dataclasses import replace
+from pathlib import Path
 from unittest import mock
 
-from scripts.prepare_search_models import embedding_manifest_paths
 from search.operations import model_cache, model_integrity
 from search.operations.config import GPUConfig, ModelDigests, ProductConfig
 from search.operations.deployment import inference
+from search.operations.models.preparation import embedding_manifest_paths
 from search.operations.shared import phase_timer, private_io
 
 

@@ -15,7 +15,6 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import search_jobs
 from search.operations.jobs import (
     archive,
     identity,
@@ -23,6 +22,7 @@ from search.operations.jobs import (
     sources,
 )
 from search.operations.jobs import archive_receipt as receipt
+from search.operations.jobs import cli as search_jobs
 from search.operations.jobs.pueue import ENVIRONMENT, JobError
 from search.operations.shared import private_io
 

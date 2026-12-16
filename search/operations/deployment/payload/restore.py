@@ -6,22 +6,20 @@ which a later installer must revalidate. This is never installed authority.
 
 from __future__ import annotations
 
-from contextlib import ExitStack, contextmanager
 import hashlib
 import os
-from pathlib import Path
 import stat
 import sys
 import time
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
 
-from scripts.ci import source_artifact
 from search.catalog.bundle import ARTIFACT_NAMES, MANIFEST_NAME, CatalogBundle
 from search.operations.deployment import source_bundle
+from search.operations.deployment.images import build as image_build
 from search.operations.deployment.payload import archive, contract
 from search.operations.deployment.payload import plan as package_plan
-from search.operations.deployment.images import build as image_build
-from search.operations.shared import private_io
-
+from search.operations.shared import private_io, source_artifact
 
 ROOT = Path(__file__).resolve().parents[4]
 ERROR_CODES = frozenset(
@@ -467,8 +465,8 @@ def _stream(root_fd, name, record, snapshot, output=None):
 
 def _models(root, manifest):
     try:
-        from scripts.prepare_search_models import PINS
         from search.operations import doctor
+        from search.operations.models.preparation import PINS
         from search.reranker.model import MODEL_HASHES
 
         expected = manifest["models"]["files"]

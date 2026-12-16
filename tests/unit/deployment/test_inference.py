@@ -4,26 +4,26 @@ Docker/GPU.
 
 from __future__ import annotations
 
-from contextlib import ExitStack, contextmanager, suppress
-from dataclasses import replace
 import hashlib
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from contextlib import ExitStack, contextmanager, suppress
+from dataclasses import replace
+from pathlib import Path
 from unittest import mock
 
-from scripts.prepare_search_models import embedding_manifest_paths
 from search.operations.config import GPUConfig
 from search.operations.deployment import composition, inference, runtime_docker
 from search.operations.deployment.images import build as image_build
+from search.operations.models.preparation import embedding_manifest_paths
 from search.operations.shared import private_io
 from search.operations.state import locked_state
+from tests.unit.deployment.images.fixtures import ImageStagingFixture
 from tests.unit.deployment.network_fixtures import NetworkCommands
 from tests.unit.deployment.test_composition import UUIDS
-from tests.unit.deployment.images.fixtures import ImageStagingFixture
 from tests.unit.deployment.test_inference_runtime import snapshot
 
 
