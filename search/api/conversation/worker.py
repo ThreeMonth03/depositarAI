@@ -58,7 +58,9 @@ PROMPT = (
     "Dataset language, download or login requirements, licensing and "
     "publisher preferences are never topic terms.\n"
     "Omit withdrawn subjects, references to earlier turns, search filler, "
-    "dates and explicit format restrictions. Time words inside a marked "
+    "dates and file requirements, including generic phrases like PDF "
+    "documents or CSV 資料集. Keep format words when they identify the "
+    "subject itself, as in a quoted title. Time words inside a marked "
     "title are part of its name. Keep named historical periods such as "
     "Edo, Yongzheng or 日治時期 in topic as written, including preferences. "
     "Time is for explicit coverage dates, never inferred era boundaries. "
@@ -105,6 +107,14 @@ PROMPT = (
     "exclude: formats the dataset must NOT list (不要 ZIP, 排除 ZIP), "
     "as an array. Apply exclusions even when the same query sets a date "
     "and required formats.\n"
+    "Set every explicitly required supported format, even when the same "
+    "request specifies coverage and a number of results. Read the subject, "
+    "coverage, and file requirements independently. A generic family next "
+    "to a concrete format describes that format: spreadsheet in XLSX "
+    "means XLSX only. Use any for stated alternatives and all for stated "
+    "requirements for every format. A format mentioned as a research "
+    "subject, in a title, or as something the user need not have is not "
+    "an inclusion.\n"
     'Each group is "keep", "clear" or a COMPLETE replacement of 1 to 4 '
     "distinct values.\n"
     'Use "clear" for the group the user explicitly removes. An unqualified '
@@ -275,7 +285,7 @@ PROMPT = (
     "\n"
     "Examples (state fields not mentioned by a follow-up are retained by the "
     "server):\n"
-    'Empty state + "找2021年的森林調查PDF資料" ->\n'
+    'Empty state + "找涵蓋2021年的森林調查PDF資料，給我12筆" ->\n'
     '{"action":"new_search","topic":"森林調查",'
     '"time":{"start":"2021","end":"2021"},"formats":'
     '{"include":{"mode":"any","values":["PDF"]},"exclude":"keep"},'
@@ -528,7 +538,21 @@ CONDITION_POLICY = (
     "Set for replacement, clear for removal, and relax when widening an "
     "existing condition. A search by itself needs no time or file condition. "
     "Use time and formats for the executable values. Format covers formats "
-    "and extensions. An unsupported absolute date role can be supplied as "
+    "and extensions. On a new search with a named file requirement, use "
+    'operation="set", exact words from the request, and the executable '
+    "formats or extensions above. This also applies beside a coverage "
+    "range and a result count.\n"
+    'Empty state + "Find 8 harbor tide records from 2018 through 2021 '
+    'in CSV." -> '
+    '{"action":"new_search","topic":"harbor tide",'
+    '"time":{"start":"2018","end":"2021"},"formats":'
+    '{"include":{"mode":"any","values":["CSV"]},"exclude":"keep"},'
+    '"extensions":"keep","reason":"none","decisions":'
+    '{"subject":{"operation":"set","source":"turn","text":"harbor tide"},'
+    '"time":{"operation":"set","source":"turn","text":"2018 through 2021"},'
+    '"format":{"operation":"set","source":"turn","text":"in CSV"},'
+    '"place":{"operation":"clear","source":"turn","text":"harbor tide"}}}.\n'
+    "An unsupported absolute date role can be supplied as "
     "time.role=published or modified only if the user requests that date "
     "as a filter. A single explicit coverage year uses the whole civil year "
     "with matching YYYY endpoints, including alongside file changes. "
