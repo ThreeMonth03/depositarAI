@@ -38,13 +38,15 @@ class ClusterCallTests(unittest.TestCase):
         key = root / "key"
         key.write_text(KEY)
         key.chmod(0o600)
+        self.pods_path = root / "pods.json"
         kubectl = root / "kubectl"
         kubectl.write_text(
             "#!/bin/sh\n"
-            'case "$5" in\n'
-            "  get) printf '%s' '{\"name\": \"目錄\"}' ;;\n"
-            "  create) cat ;;\n"
-            "  rollout) printf '%s' 'complete' ;;\n"
+            'case "$5:$6" in\n'
+            '  get:pods) cat "${0%/*}/pods.json" ;;\n'
+            "  get:*) printf '%s' '{\"name\": \"目錄\"}' ;;\n"
+            "  create:*) cat ;;\n"
+            "  rollout:*) printf '%s' 'complete' ;;\n"
             "  *) printf '%s' 'kubectl failed' >&2; exit 1 ;;\n"
             "esac\n",
             encoding="utf-8",
@@ -68,6 +70,51 @@ class ClusterCallTests(unittest.TestCase):
             self.cluster.call("delete", "service", "fixture")
         self.assertEqual(error.exception.returncode, 1)
         self.assertEqual(error.exception.stderr, b"kubectl failed")
+
+    @staticmethod
+    def pod(uid, address, *, terminating=False):
+        metadata = {"uid": uid}
+        if terminating:
+            metadata["deletionTimestamp"] = "2026-12-16T00:00:00Z"
+        return {
+            "metadata": metadata,
+            "status": {
+                "podIP": address,
+                "conditions": [{"type": "Ready", "status": "True"}],
+            },
+        }
+
+    def set_pods(self, *pods):
+        self.pods_path.write_text(json.dumps({"items": pods}))
+
+    def test_target_ignores_terminating_pod(self):
+        self.set_pods(
+            self.pod("old", "192.0.2.10", terminating=True),
+            self.pod("new", "192.0.2.11"),
+        )
+        self.assertEqual(
+            self.cluster.target({"slot": "seed"}), ("new", "192.0.2.11")
+        )
+
+    def test_target_rejects_two_live_pods(self):
+        self.set_pods(
+            self.pod("first", "192.0.2.10"),
+            self.pod("second", "192.0.2.11"),
+        )
+        with self.assertRaisesRegex(
+            ValueError, "^k3s_refresh_verification_failed$"
+        ):
+            self.cluster.target({"slot": "seed"})
+
+    def test_target_rejects_zero_live_pods(self):
+        terminating = self.pod("old", "192.0.2.10", terminating=True)
+        for pods in ((), (terminating,)):
+            with self.subTest(pod_count=len(pods)):
+                self.set_pods(*pods)
+                with self.assertRaisesRegex(
+                    ValueError, "^k3s_refresh_verification_failed$"
+                ):
+                    self.cluster.target({"slot": "seed"})
 
 
 class RefreshTests(unittest.TestCase):
