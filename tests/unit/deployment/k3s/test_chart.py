@@ -23,6 +23,7 @@ from search.operations.deployment import composition, k3s_assets, session_store
 from search.operations.deployment.public_entry import profile
 from search.planning import index_filters
 from search.secrets import read_secret
+from search.transport.concurrency import AIConcurrency
 from search.web.origin import validate_origin
 from tests.unit.deployment.test_composition import (
     INFERENCE_SOURCE,
@@ -1327,6 +1328,77 @@ class CutoverChartTests(unittest.TestCase):
             "cutover.publicOrigin=https://office.example.test,placement.gpuNodeLabel=",
             *settings,
         )
+
+    def test_ai_concurrency_only_changes_expected_workload_environment(self):
+        def render(capacity):
+            result = self.render(
+                "--set",
+                "cutover.gpuEnabled=true,cutover.refreshSlot=seed",
+                *(
+                    arg
+                    for key, value in capacity.plan().items()
+                    for arg in ("--set", f"aiConcurrency.{key}={value}")
+                ),
+            )
+            self.assertEqual(0, result.returncode, result.stderr)
+            return {
+                (obj["kind"], obj["metadata"]["name"]): obj
+                for obj in yaml.safe_load_all(result.stdout)
+                if obj is not None
+            }
+
+        default = render(AIConcurrency())
+        for capacity in (
+            AIConcurrency(max_inflight_turns=2),
+            AIConcurrency(2, answer_slots=2, answer_ollama_parallel=2),
+            AIConcurrency(4, 2, 2, 2, 2),
+        ):
+            with self.subTest(capacity=capacity):
+                changed = render(capacity)
+                expected = {
+                    "conversation-api": capacity.api_environment(),
+                    **{
+                        role: {"OLLAMA_NUM_PARALLEL": str(parallel)}
+                        for role in ("scope-model", "answer-model")
+                        if (parallel := capacity.ollama_parallel(role)) > 1
+                    },
+                }
+                for role, env in expected.items():
+                    spec = changed["Deployment", role]["spec"]["template"]
+                    (container,) = spec["spec"]["containers"]
+                    values = {
+                        entry["name"]: entry["value"]
+                        for entry in container["env"]
+                    }
+                    self.assertEqual(env, {name: values[name] for name in env})
+                    if role == "conversation-api":
+                        container["env"] = [
+                            entry
+                            for entry in container["env"]
+                            if entry["name"] not in env
+                        ]
+                    else:
+                        for entry in container["env"]:
+                            if entry["name"] == "OLLAMA_NUM_PARALLEL":
+                                entry["value"] = "1"
+                self.assertEqual(default, changed)
+
+    def test_ai_concurrency_rejects_invalid_settings(self):
+        for option in (
+            "max_inflight_turns=0",
+            "max_inflight_turns=5",
+            "max_inflight_turns=1.5",
+            "answer_slots=true",
+            "answer_slots=2",
+            "scope_slots=2",
+            "scope_ollama_parallel=3",
+            "answer_ollama_parallel=0",
+            "unknown=1",
+        ):
+            with self.subTest(option=option):
+                result = self.render("--set", f"aiConcurrency.{option}")
+                self.assertNotEqual(0, result.returncode)
+                self.assertRegex(result.stderr, r"aiConcurrency|slot count")
 
     def test_scope_startup_and_readiness_require_pinned_serving_model(self):
         result = self.render("--set", "cutover.gpuEnabled=true")

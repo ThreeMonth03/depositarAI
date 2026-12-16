@@ -9,6 +9,10 @@
   "public-edge" (list "public-edge" "public-entry" "antibot")
   "opensearch-search" (list "opensearch-search" "ollama-embedding") }}
 {{- $cutover := .Values.cutover }}
+{{- $ai := .Values.aiConcurrency }}
+{{- if or (gt (int $ai.scope_slots) (int $ai.scope_ollama_parallel)) (gt (int $ai.answer_slots) (int $ai.answer_ollama_parallel)) }}
+{{- fail "each AI model slot count must be at most its Ollama parallelism" }}
+{{- end }}
 {{- if $cutover.enabled }}
 {{- $_ := set $groups "opensearch-search" (list "opensearch-search") }}
 {{- if or $cutover.office.precheck $cutover.office.enabled }}
@@ -127,6 +131,17 @@ spec:
         {{- $contract := deepCopy (get $contracts $name) }}
         {{- if and (not $.Values.cpuOnly) (has $name (list "web" "conversation-api")) }}
         {{- $_ := set $contract.env "DEPOSITAR_APP_EVENTS_RAW_TEXT" (ternary "1" "0" $.Values.rawQuestionEvents) }}
+        {{- end }}
+        {{- if eq $name "conversation-api" }}
+        {{- range $key, $value := dict "SEARCH_API_TURN_SLOTS" $ai.max_inflight_turns "SEARCH_API_SCOPE_SLOTS" $ai.scope_slots "SEARCH_API_ANSWER_SLOTS" $ai.answer_slots }}
+        {{- if gt (int $value) 1 }}
+        {{- $_ := set $contract.env $key (toString $value) }}
+        {{- end }}
+        {{- end }}
+        {{- else if eq $name "scope-model" }}
+        {{- $_ := set $contract.env "OLLAMA_NUM_PARALLEL" (toString $ai.scope_ollama_parallel) }}
+        {{- else if eq $name "answer-model" }}
+        {{- $_ := set $contract.env "OLLAMA_NUM_PARALLEL" (toString $ai.answer_ollama_parallel) }}
         {{- end }}
         {{- if $cutover.enabled }}
         {{- if eq $name "opensearch-search" }}

@@ -4,6 +4,13 @@ indexOnly: false
 # Set only after verifying the scheduled node-side source log cleanup.
 sourceLogExpiryReady: false
 rawQuestionEvents: false
+# Match the AI concurrency contract in the product configuration.
+aiConcurrency:
+  max_inflight_turns: 1
+  scope_slots: 1
+  answer_slots: 1
+  scope_ollama_parallel: 1
+  answer_ollama_parallel: 1
 placement:
   dataNodeLabel: ""
   gpuNodeLabel: ""
