@@ -1,10 +1,10 @@
 """Same-origin website API. Browser tokens are not GPU service credentials."""
 
 import asyncio
-from contextlib import asynccontextmanager, nullcontext
-from hmac import compare_digest
 import json
 import re
+from contextlib import asynccontextmanager, nullcontext
+from hmac import compare_digest
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -14,6 +14,18 @@ from pydantic import Field, TypeAdapter, ValidationError, field_validator
 from rest_framework.exceptions import MethodNotAllowed
 from rest_framework.response import Response
 
+from search.api.conversation.contract import (
+    MAX_CONDITION_YEAR,
+    MAX_FORMAT_VALUES,
+    MIN_CONDITION_YEAR,
+    ConditionEditRequest,
+    ConditionValue,
+    MapArea,
+    OverviewLanguage,
+    RepeatCondition,
+    SetCondition,
+    TurnRequest,
+)
 from search.api.shared.admission import (
     SEARCH_SLOTS,
     SEARCH_WAITING,
@@ -21,6 +33,7 @@ from search.api.shared.admission import (
     FairQueue,
     Slots,
 )
+from search.api.shared.schemas import StrictModel
 from search.http.abuse import (
     RequestAudit,
     SourcePseudonyms,
@@ -28,29 +41,20 @@ from search.http.abuse import (
     identify_source,
     mark_event,
 )
-from search.http.application import application
 from search.http.app_events import configured_events, observe_turn
+from search.http.application import application
 from search.http.body import bounded_body, replay_body
 from search.http.responses import asgi_response, json_response
 from search.http.views import APIView
-from search.serialization import strict_json
-from search.secrets import read_secret
-from search.api.shared.schemas import StrictModel
-from search.api.conversation.contract import (
-    ConditionEditRequest,
-    ConditionValue,
-    MAX_CONDITION_YEAR,
-    MAX_FORMAT_VALUES,
-    MapArea,
-    MIN_CONDITION_YEAR,
-    RepeatCondition,
-    SetCondition,
-    TurnRequest,
-)
 from search.planning.clock import normalize_context
-from search.planning.contract import checked_query
 from search.planning.conditions import FORMATS
+from search.planning.contract import checked_query
 from search.planning.predicates import MAX_CATALOG_VALUES
+from search.secrets import read_secret
+from search.serialization import strict_json
+from search.trace.contract import NOTICE_VERSION, CaptureChoice, WithdrawChoice
+from search.trace.worker import TraceSink
+
 from .identity import (
     QUOTA_REFUND,
     AccessIdentity,
@@ -69,11 +73,9 @@ from .origin import (
     NATIVE_PUBLIC_VERSION,
     OPERATOR_PREFIX,
 )
+from .public_reply import browser_turn, filter_headers, public_fields
 from .sessions import CommittedTurn, SessionError, Sessions
 from .site_notice import public_notice
-from .public_reply import browser_turn, filter_headers, public_fields
-from search.trace.contract import NOTICE_VERSION, CaptureChoice, WithdrawChoice
-from search.trace.worker import TraceSink
 from .trace import SearchTrace, allowance_key, utc_now
 from .turn import admitted_overview, admitted_turn
 from .upstream import Upstream, WebSettings
@@ -224,6 +226,7 @@ def _condition_headers(session, sessions, revision):
 
 class UserOverview(StrictModel):
     version: int = Field(ge=1, le=20)
+    locale: OverviewLanguage | None = None
 
 
 # The API's waiting line is the only queue. This cap only keeps open turn
@@ -1051,6 +1054,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                     overview_line,
                     problem,
                     trace=trace,
+                    locale=payload.locale,
                     client=store.client_key(session),
                     network=store.network_key(
                         request.scope["state"]["access"].network

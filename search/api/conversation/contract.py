@@ -2683,6 +2683,8 @@ class BrowserTurnResponse(TurnResponse):
 
 
 MAX_OVERVIEW_DATASETS = 5
+MAX_OVERVIEW_SENTENCE_CHARS = 200
+OverviewLanguage = Literal["zh-TW", "en"]
 
 
 class OverviewRequest(StrictModel):
@@ -2694,6 +2696,20 @@ class OverviewRequest(StrictModel):
     """
 
     query: str = Field(min_length=1, max_length=512)
+    # The website sends the interface locale and, for a resolved follow-up,
+    # the original wording. The API selects the worker's output language.
+    locale: OverviewLanguage | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    submitted_query: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=512,
+        exclude_if=lambda value: value is None,
+    )
+    output_language: OverviewLanguage | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     catalog_manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     dataset_ids: list[DatasetId] = Field(
         min_length=1, max_length=MAX_OVERVIEW_DATASETS
@@ -2706,10 +2722,10 @@ class OverviewRequest(StrictModel):
         exclude_if=lambda value: value is None,
     )
 
-    @field_validator("query")
+    @field_validator("query", "submitted_query")
     @classmethod
     def query_text(cls, value):
-        return checked_query(value)
+        return checked_query(value) if value is not None else None
 
     @field_validator("dataset_ids")
     @classmethod
@@ -2731,7 +2747,7 @@ class OverviewRequest(StrictModel):
 
 
 class OverviewSentence(StrictModel):
-    text: str = Field(min_length=1, max_length=200)
+    text: str = Field(min_length=1, max_length=MAX_OVERVIEW_SENTENCE_CHARS)
     # 1-based positions in OverviewRequest.dataset_ids.
     sources: list[int] = Field(min_length=1, max_length=3)
 
