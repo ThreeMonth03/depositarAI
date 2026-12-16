@@ -6,9 +6,12 @@ Conversational search for public datasets in the depositar catalog.
 
 ## Screenshots
 
+The screenshots show the default Traditional Chinese interface. Add
+`?lang=en` to the address to switch to English.
+
 ![Home page with the dataset search box and example searches](docs/assets/readme/home.png)
 
-![Search results with applied filters, an AI summary, and cited dataset cards](docs/assets/readme/results.png)
+![Results for a search about historical maps and old photos of Tainan, with an AI summary, filters and a cited dataset card](docs/assets/readme/results.png)
 
 ## Features
 

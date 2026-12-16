@@ -3,15 +3,24 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { argv } from "node:process";
 
-const [baseUrl, outputDir, query, ...extra] = argv.slice(2);
-if (!baseUrl || !outputDir || !query?.trim() || extra.length) {
+const labels = {
+  "zh-TW": { composer: "搜尋或追問", submit: "送出搜尋", overview: "AI 摘要" },
+  en: {
+    composer: "Search or ask a follow-up",
+    submit: "Search",
+    overview: "AI summary",
+  },
+};
+const [baseUrl, outputDir, query, lang = "zh-TW", ...extra] = argv.slice(2);
+if (!baseUrl || !outputDir || !query?.trim() || !labels[lang] || extra.length) {
   throw new Error(
-    'Usage: node web/acceptance/readme-screenshots.mjs BASE_URL OUTPUT_DIR "DEMO QUERY"',
+    'Usage: node web/acceptance/readme-screenshots.mjs BASE_URL OUTPUT_DIR "DEMO QUERY" [zh-TW|en]',
   );
 }
+const text = labels[lang];
 
 const url = new URL(baseUrl);
-url.searchParams.set("lang", "en");
+url.searchParams.set("lang", lang);
 
 const viewport = { width: 1280, height: 800 };
 const maxBytes = 300_000;
@@ -23,31 +32,31 @@ try {
   const page = await browser.newPage({
     viewport,
     colorScheme: "light",
-    locale: "en",
+    locale: lang,
     reducedMotion: "reduce",
   });
 
   await page.goto(url.href);
   const language = page.locator("html");
   const composer = page.getByRole("textbox", {
-    name: "Search or ask a follow-up",
+    name: text.composer,
   });
-  await expect(language).toHaveAttribute("lang", "en");
+  await expect(language).toHaveAttribute("lang", lang);
   await expect(composer).toBeEditable({ timeout: 30_000 });
   const home = await page.screenshot(shot);
 
   await composer.fill(query.trim());
-  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await page.getByRole("button", { name: text.submit, exact: true }).click();
   const results = page.locator(".results").last();
   await expect(results.locator(".result-card:visible").first()).toBeVisible({
     timeout: resultTimeout,
   });
   // Citations appear only after the overview has been checked and rendered.
-  const summary = results.getByRole("region", { name: "AI summary" });
+  const summary = results.getByRole("region", { name: text.overview });
   await expect(summary.locator(".overview-cite").first()).toBeVisible({
     timeout: resultTimeout,
   });
-  await expect(language).toHaveAttribute("lang", "en");
+  await expect(language).toHaveAttribute("lang", lang);
   const result = await page.screenshot(shot);
 
   const screenshots = [
