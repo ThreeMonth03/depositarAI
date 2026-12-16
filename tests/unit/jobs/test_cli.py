@@ -1,16 +1,16 @@
 """Protect the jobs CLI boundary without registry or daemon operations."""
 
 import builtins
-from contextlib import ExitStack, redirect_stderr, redirect_stdout
 import io
-from pathlib import Path
 import subprocess
 import sys
 import unittest
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
-from scripts import search_jobs
 from search.operations.jobs import archive, queue
+from search.operations.jobs import cli as search_jobs
 from search.operations.jobs.pueue import JobError
 
 
@@ -96,7 +96,7 @@ class BlockArchive(importlib.abc.MetaPathFinder):
             raise AssertionError("unexpected archival import")
 
 sys.meta_path.insert(0, BlockArchive())
-from scripts import search_jobs
+from search.operations.jobs import cli as search_jobs
 assert "search.operations.jobs.archive" not in sys.modules
 """
         result = subprocess.run(

@@ -2,14 +2,14 @@
 codes.
 """
 
-from contextlib import redirect_stdout
 import io
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
 
-from scripts import check_search_quality as cli
+from search.operations.evaluation import quality as cli
 from search.quality import contract
 from tests.unit.quality.fixtures import capture, plan_for, turn
 

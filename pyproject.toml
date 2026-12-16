@@ -12,13 +12,17 @@ requires-python = ">=3.12"
 [project.scripts]
 depositarai = "search.operations.cli:main"
 build-search-catalog = "search.catalog.build.cli:main"
-check-search-batches = "scripts.check_search_batches:main"
-check-search-quality = "scripts.check_search_quality:main"
+prepare-search-models = "search.operations.models.cli:main"
+search-jobs = "search.operations.jobs.cli:main"
+search-traces = "search.trace.cli:main"
+
+# Offline search evaluation.
+check-search-batches = "search.operations.evaluation.batches:main"
+check-search-quality = "search.operations.evaluation.quality:main"
+
+# Deployment and k3s.
 edge-tls = "search.operations.deployment.edge_tls:main"
 k3s-refresh = "search.operations.deployment.k3s_refresh:main"
-prepare-search-models = "scripts.prepare_search_models:main"
-search-jobs = "scripts.search_jobs:main"
-search-traces = "search.trace.cli:main"
 share-search-backend = "search.operations.deployment.candidate.controller:main"
 
 [tool.setuptools]
