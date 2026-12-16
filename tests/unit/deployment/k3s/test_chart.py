@@ -942,7 +942,7 @@ class CatalogStagingChartTests(unittest.TestCase):
             )
         self.assert_mounts(pod, cli)
         self.assert_network(objects, spec)
-        self.assert_inputs(objects, pod, embed)
+        self.assert_inputs(objects, pod, embed, embedding_cpu=3)
 
     def assert_mounts(self, pod, cli):
         volumes = {volume["name"]: volume for volume in pod["volumes"]}
@@ -1002,10 +1002,18 @@ class CatalogStagingChartTests(unittest.TestCase):
         )
         self.assertNotIn("public-edge", by_name)
 
-    def assert_inputs(self, objects, pod, embed):
+    def assert_inputs(self, objects, pod, embed, *, embedding_cpu):
         (settings,) = [doc for doc in objects if doc["kind"] == "ConfigMap"]
         self.assertTrue(settings["immutable"])
         inputs = json.loads(settings["data"]["inputs.json"])
+        self.assertEqual(embedding_cpu, inputs["embedding_cpu"])
+        for resource in ("requests", "limits"):
+            self.assertEqual(
+                str(embedding_cpu), embed["resources"][resource]["cpu"]
+            )
+            self.assertEqual(
+                "500m", pod["containers"][0]["resources"][resource]["cpu"]
+            )
         embedding = inputs["embedding"]["services"]["ollama-embedding"]
         self.assertEqual(embed["image"], embedding["image"])
         self.assertEqual(
@@ -1019,6 +1027,29 @@ class CatalogStagingChartTests(unittest.TestCase):
                 for mount in pod["containers"][0]["volumeMounts"]
             },
         )
+
+    def test_embedding_cpu_override_updates_quota_and_writer_threads(self):
+        result = self.render("--set", "catalogStaging.embeddingCPU=2")
+        self.assertEqual(0, result.returncode, result.stderr)
+        objects = list(yaml.safe_load_all(result.stdout))
+        (job,) = [doc for doc in objects if doc["kind"] == "Job"]
+        pod = job["spec"]["template"]["spec"]
+        (embed,) = pod["initContainers"]
+        self.assert_inputs(objects, pod, embed, embedding_cpu=2)
+
+    def test_rejects_invalid_embedding_cpu(self):
+        for option, value in (
+            ("--set", "0"),
+            ("--set", "4"),
+            ("--set", "1.5"),
+            ("--set-string", "2"),
+        ):
+            with self.subTest(option=option, value=value):
+                result = self.render(
+                    option, f"catalogStaging.embeddingCPU={value}"
+                )
+                self.assertNotEqual(0, result.returncode, result.stdout)
+                self.assertIn("catalogStaging.embeddingCPU", result.stderr)
 
     def test_requires_index_only_and_distinct_prebound_claims(self):
         for flag in (

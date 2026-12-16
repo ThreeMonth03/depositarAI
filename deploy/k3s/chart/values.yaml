@@ -79,6 +79,7 @@ catalogStaging:
   documentCount: 0
   vectorChunkCount: 0
   knownID: ""
+  embeddingCPU: 3
   wallSeconds: 7200
   sourceClaim: ""
   evidenceClaim: ""

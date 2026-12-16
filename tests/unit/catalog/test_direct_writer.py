@@ -624,7 +624,14 @@ class ContractTests(unittest.TestCase):
         with patch.object(client, "json_request", side_effect=send):
             self.assertEqual([vector], client.embed(["水質"]))
         self.assertEqual(
-            ["task: search result | query: 水質"], calls[-1][1]["input"]
+            {
+                "input": ["task: search result | query: 水質"],
+                "model": embedding.MODEL,
+                "truncate": False,
+                "options": {"num_gpu": 0, "num_thread": 8},
+                "keep_alive": -1,
+            },
+            calls[-1][1],
         )
         properties = schema.index_definition()["mappings"]["properties"]
         vector_mapping = properties[filters.VECTOR_PATH]["properties"][
