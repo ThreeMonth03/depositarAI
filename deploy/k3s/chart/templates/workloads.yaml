@@ -226,6 +226,10 @@ spec:
           secret:
             secretName: {{ required "office origin TLS Secret required" $cutover.office.tls | quote }}
             defaultMode: 288
+        {{- else if and (eq $group "public-edge") (eq $key "entrySettings") $.Values.countryCollector.entrySettings }}
+        - name: entry-settings
+          configMap:
+            name: {{ $.Values.countryCollector.entrySettings | quote }}
         {{- else }}
         {{- include "shadow.input" (dict "root" $ "key" $key) | nindent 8 }}
         {{- end }}

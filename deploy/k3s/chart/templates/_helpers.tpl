@@ -26,6 +26,13 @@
 {{- if and .Values.rawQuestionEvents (not .Values.sourceLogExpiryReady) -}}
 {{- fail "rawQuestionEvents requires verified node source log expiry" -}}
 {{- end -}}
+{{- $country := .Values.countryCollector -}}
+{{- $dnsLabel := "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" -}}
+{{- if or $country.namespace $country.release $country.entrySettings -}}
+{{- if or (not .Values.cutover.enabled) (not (regexMatch $dnsLabel $country.namespace)) (not (regexMatch $dnsLabel $country.release)) (not (regexMatch $dnsLabel $country.entrySettings)) -}}
+{{- fail "countryCollector requires cutover, the observability namespace and release, and the entry ConfigMap" -}}
+{{- end -}}
+{{- end -}}
 {{- include "shadow.checkCutover" . }}
 {{- range $key, $value := .Values.identity -}}
   {{- if eq $key "embeddingManifest" -}}

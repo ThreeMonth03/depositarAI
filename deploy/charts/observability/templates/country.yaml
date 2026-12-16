@@ -1,0 +1,42 @@
+{{- if .Values.collectCountry }}
+{{- $name := include "observability.name" . }}
+{{- $selector := printf "%s\napp.kubernetes.io/component: alloy" (include "observability.selector" .Release.Name) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-country
+data:
+  country.alloy: |
+    {{- .Files.Get "files/country.alloy" | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-country
+spec:
+  selector:
+    {{- $selector | nindent 4 }}
+  ports:
+    - {name: country, port: 1514, protocol: UDP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-country
+spec:
+  podSelector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ default .Release.Namespace .Values.productNamespace | quote }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: depositarai-shadow
+              app.kubernetes.io/component: public-edge
+      ports:
+        - {port: 1514, protocol: UDP}
+{{- end }}

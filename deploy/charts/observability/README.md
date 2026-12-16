@@ -89,6 +89,17 @@ is empty.
   variable for both producers and requires `sourceLogExpiryReady=true`.
   Set it after source-log expiry and access controls pass the operations
   checklist.
+- For aggregate-only country collection, set `collectCountry=true` on this
+  release. Render the entry settings with `country_collector` set to
+  `<observability-release>-obs-country.<observability-namespace>.svc`, then
+  set `countryCollector.entrySettings` to the resulting ConfigMap,
+  `countryCollector.namespace` to the observability namespace, and
+  `countryCollector.release` to the observability release. The
+  namespace-scoped UDP channel carries only a sampled public address or a
+  marker for a private source. Alloy resolves each observation in memory,
+  increments the country counter and discards the input. The country panel
+  uses `private/unknown` for observations without a country. Leave
+  `observability_access` off for this mode.
 - [PR #736](https://github.com/ThreeMonth03/depositarAI/pull/736) supplies
   the access-event producer and the `observability_access` switch.
   Once storage and source-log retention are verified and raw access

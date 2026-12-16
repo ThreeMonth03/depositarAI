@@ -276,6 +276,24 @@ def plan_services(config):
 
 
 class AssetsTests(unittest.TestCase):
+    def test_country_destination_requires_service_and_raw_access_off(self):
+        marker = "    access_log /dev/stdout abuse_sampled if=$abuse_keep;\n"
+        destination = "fixture-obs-country.observability.svc"
+        result = k3s_assets.enable_country_observations(marker, destination)
+        self.assertIn('1 "-";', result)
+        self.assertIn("~^health: 0;", result)
+        self.assertIn(
+            "log_format country_observation '$country_address';", result
+        )
+        with self.assertRaisesRegex(ValueError, "raw_access_off"):
+            k3s_assets.enable_country_observations(
+                "access_log /dev/stdout abuse_traffic;\n" + marker, destination
+            )
+        with self.assertRaisesRegex(ValueError, "service_invalid"):
+            k3s_assets.enable_country_observations(
+                marker, destination + "; off"
+            )
+
     def test_office_origin_terminates_mtls_and_trusts_only_the_sidecar(self):
         config = replace(
             private_plans(self), public_origin="https://office.example.test"
@@ -797,6 +815,7 @@ class HelmTests(unittest.TestCase):
             for pod, remove in (
                 ("depositarai-shadow_api", True),
                 ("depositarai-metrics_prometheus", True),
+                ("depositarai-observability_alloy", True),
                 ("kube-system_traefik-test", True),
                 ("default_foreign", False),
             ):
@@ -1346,6 +1365,56 @@ class CutoverChartTests(unittest.TestCase):
             "--set-string",
             "cutover.publicOrigin=https://office.example.test,placement.gpuNodeLabel=",
             *settings,
+        )
+
+    def test_country_egress_only_allows_the_named_collector(self):
+        result = self.render(
+            "--set",
+            "countryCollector.namespace=obs,countryCollector.release=test,"
+            "countryCollector.entrySettings=country-entry",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        objects = {
+            item["metadata"]["name"]: item
+            for item in yaml.safe_load_all(result.stdout)
+            if item["kind"] in {"Deployment", "StatefulSet", "NetworkPolicy"}
+        }
+        for workload, expected in (
+            ("public-edge", "country-entry"),
+            ("quota-redis", "test-entry-settings"),
+        ):
+            volumes = objects[workload]["spec"]["template"]["spec"]["volumes"]
+            (entry,) = [
+                volume
+                for volume in volumes
+                if volume["name"] == "entry-settings"
+            ]
+            self.assertEqual(entry["configMap"]["name"], expected)
+        policy = objects["public-edge-to-country"]["spec"]
+        self.assertEqual(
+            policy["podSelector"]["matchLabels"][
+                "app.kubernetes.io/component"
+            ],
+            "public-edge",
+        )
+        (egress,) = policy["egress"]
+        self.assertEqual(egress["ports"], [{"port": 1514, "protocol": "UDP"}])
+        (peer,) = egress["to"]
+        self.assertEqual(
+            peer["namespaceSelector"]["matchLabels"],
+            {"kubernetes.io/metadata.name": "obs"},
+        )
+        self.assertEqual(
+            peer["podSelector"]["matchLabels"],
+            {
+                "app.kubernetes.io/name": "depositarai-observability",
+                "app.kubernetes.io/instance": "test",
+                "app.kubernetes.io/component": "alloy",
+            },
+        )
+        self.assertNotEqual(
+            self.render("--set", "countryCollector.namespace=obs").returncode,
+            0,
         )
 
     def test_ai_concurrency_only_changes_expected_workload_environment(self):

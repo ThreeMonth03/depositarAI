@@ -1,5 +1,6 @@
 """Render private ConfigMap data from the existing native-entry plans."""
 
+import re
 from dataclasses import replace
 from ipaddress import IPv4Address, ip_network
 
@@ -15,7 +16,6 @@ from search.operations.deployment.public_entry.antibot import (
     pinned_edge,
 )
 
-
 ORIGIN = "https://depositarai.test"
 CPU_ORIGIN = f"{ORIGIN}:30443"
 LOOPBACK = "127.0.0.1"
@@ -25,6 +25,49 @@ def _replace(text, old, new):
     if text.count(old) != 1:
         raise ValueError("k3s_asset_contract_changed")
     return text.replace(old, new, 1)
+
+
+def enable_country_observations(nginx, collector):
+    """Send sampled addresses to the in-memory country counter."""
+    label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    if not re.fullmatch(rf"{label}\.{label}\.svc", collector):
+        raise ValueError("k3s_country_collector_service_invalid")
+    if "access_log /dev/stdout abuse_traffic" in nginx:
+        raise ValueError("k3s_country_observations_require_raw_access_off")
+
+    # Map private and shared networks before sending the observation.
+    directives = """    geo $remote_addr $country_nonpublic {
+        default 0;
+        0.0.0.0/8 1;
+        10.0.0.0/8 1;
+        100.64.0.0/10 1;
+        127.0.0.0/8 1;
+        169.254.0.0/16 1;
+        172.16.0.0/12 1;
+        192.168.0.0/16 1;
+        ::/127 1;
+        fc00::/7 1;
+        fe80::/10 1;
+    }
+    map $country_nonpublic $country_address {
+        default $remote_addr;
+        1 "-";
+    }
+    map "$audit_route:$abuse_keep" $country_keep {
+        default 0;
+        ~^health: 0;
+        ~:1$ 1;
+    }
+    log_format country_observation '$country_address';
+"""
+    destination = f"syslog:server={collector}:1514,tag=country"
+    observation_log = (
+        f"    access_log {destination} country_observation if=$country_keep;\n"
+    )
+    sampled_log = "    access_log /dev/stdout abuse_sampled if=$abuse_keep;\n"
+    return _replace(
+        nginx, sampled_log, directives + observation_log + sampled_log
+    )
 
 
 def _edge_assets(config, plan, internal_cidrs, dns):
@@ -141,6 +184,7 @@ def render(
     internal_cidrs,
     office_peer=None,
     client_fingerprints=None,
+    country_collector=None,
 ):
     """Render private settings, optionally including the mTLS office origin."""
     if (
@@ -190,6 +234,10 @@ def render(
             "        default 0;\n",
             "geo $realip_remote_addr $entry_audit_peer {\n"
             f"        default 0;\n        {LOOPBACK}/32 1;\n",
+        )
+    if country_collector is not None:
+        entry["antibot-nginx.conf"] = enable_country_observations(
+            entry["antibot-nginx.conf"], country_collector
         )
     return {
         **office,

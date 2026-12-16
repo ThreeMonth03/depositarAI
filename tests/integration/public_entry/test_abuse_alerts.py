@@ -1,20 +1,19 @@
 """Run the shipped abuse queries against local Alloy and Loki."""
 
-from http.client import HTTPConnection
 import json
-from pathlib import Path
 import shutil
-from socket import socket
 import subprocess
 import tempfile
 import time
 import unittest
+from http.client import HTTPConnection
+from pathlib import Path
+from socket import SOCK_DGRAM, socket
 from urllib.parse import urlencode
 
 import yaml
 
 from tests.integration.public_entry.test_challenge_edge import render_plan
-
 
 ROOT = Path(__file__).resolve().parents[3]
 CHART = ROOT / "deploy/charts/observability"
@@ -74,7 +73,7 @@ def request(port, path, payload=None):
 
 
 class AbuseAlertFixture:
-    def __init__(self, case, *, collector=None, country_db=None):
+    def __init__(self, case, *, collector=None, country_db=None, country=None):
         self.case = case
         root = Path(case.enterContext(tempfile.TemporaryDirectory()))
         self.processes = []
@@ -92,6 +91,15 @@ class AbuseAlertFixture:
             pipeline = pipeline.replace("/geoip/country.mmdb", str(country_db))
             pipeline = pipeline.replace(
                 "http://fixture-obs-qa:3100", f"http://127.0.0.1:{self.qa}"
+            )
+
+        if country:
+            with socket(type=SOCK_DGRAM) as listener:
+                listener.bind(("127.0.0.1", 0))
+                self.country_port = listener.getsockname()[1]
+            country = country.replace("/geoip/country.mmdb", str(country_db))
+            pipeline += country.replace(
+                "0.0.0.0:1514", f"127.0.0.1:{self.country_port}"
             )
 
         for host in ("__OBS_NAME__", "fixture-obs"):

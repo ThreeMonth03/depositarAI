@@ -8,6 +8,9 @@ app.kubernetes.io/instance: {{ . -}}
 {{- end -}}
 
 {{- define "observability.check" -}}
+{{- if or (not (kindIs "bool" .Values.collectCountry)) (and .Values.collectCountry (not .Values.collectLogs)) -}}
+  {{- fail "collectCountry must be a boolean and requires log collection" -}}
+{{- end -}}
 {{- if not (kindIs "bool" .Values.collectLogs) -}}
   {{- fail "collectLogs must be a boolean" -}}
 {{- end -}}

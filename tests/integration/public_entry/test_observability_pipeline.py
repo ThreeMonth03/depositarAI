@@ -1,14 +1,15 @@
 """Exercise the product's event schemas through the rendered Alloy pipeline."""
 
-from collections import Counter
-from io import StringIO
 import json
 import os
-from pathlib import Path
 import re
-from string import Template
 import time
 import unittest
+from collections import Counter
+from io import StringIO
+from pathlib import Path
+from socket import SOCK_DGRAM, socket
+from string import Template
 from urllib.parse import urlencode
 
 import yaml
@@ -18,6 +19,7 @@ from search.http.app_events import (
     InteractionEvent,
     TurnEvent,
 )
+from search.operations.deployment.k3s_assets import enable_country_observations
 from tests.integration.public_entry.test_abuse_alerts import (
     ALLOY,
     LOKI,
@@ -166,11 +168,11 @@ def metric_samples(raw, name):
     ALLOY and LOKI and HELM, "local Alloy, Loki and Helm needed"
 )
 class ProducerCollectorTests(unittest.TestCase):
-    def rendered_fixture(self):
+    def rendered_fixture(self, *, country=False):
         country_db = Path(os.environ["OBSERVABILITY_FIXTURE_MMDB"]).resolve(
             strict=True
         )
-        result = render()
+        result = render("--set", f"collectCountry={str(country).lower()}")
         self.assertEqual(result.returncode, 0, result.stderr)
         items = list(yaml.safe_load_all(result.stdout))
         assert_prometheus_retention(self, items, "13926MB")
@@ -181,7 +183,59 @@ class ProducerCollectorTests(unittest.TestCase):
             for obj in items
             if obj["kind"] == "ConfigMap" and "config.alloy" in obj["data"]
         )
-        return AbuseAlertFixture(self, collector=config, country_db=country_db)
+        country_config = next(
+            (
+                obj["data"]["country.alloy"]
+                for obj in items
+                if obj["kind"] == "ConfigMap"
+                and "country.alloy" in obj["data"]
+            ),
+            None,
+        )
+        return AbuseAlertFixture(
+            self,
+            collector=config,
+            country_db=country_db,
+            country=country_config,
+        )
+
+    def test_country_observations_are_counted_without_retaining_records(self):
+        remote = "81.2.69.142"  # GB in the pinned synthetic test database.
+        fixture = self.rendered_fixture(country=True)
+        edge = enable_country_observations(
+            render_plan()["assets"]["antibot-nginx.conf"],
+            "fixture-obs-country.observability.svc",
+        )
+        self.assertIn(
+            "syslog:server=fixture-obs-country.observability.svc", edge
+        )
+        self.assertNotIn("access_log /dev/stdout abuse_traffic", edge)
+        start = time.time_ns() - 24 * 3600 * SECOND
+        with socket(type=SOCK_DGRAM) as sender:
+            for address in (remote, remote, "-"):
+                packet = f"<190>Dec 16 12:00:00 fixture country: {address}"
+                sender.sendto(
+                    packet.encode(), ("127.0.0.1", fixture.country_port)
+                )
+
+        def counts():
+            _, raw = request(fixture.metrics, "/metrics")
+            return metric_samples(
+                raw.decode(), "depositar_country_requests_total"
+            )
+
+        def labels(country):
+            return (
+                ("component_id", "loki.process.country"),
+                ("component_path", "/"),
+                ("country", country),
+                ("job", "public-edge-country"),
+            )
+
+        expected = {labels("GB"): 2, labels("private/unknown"): 1}
+        fixture.wait_for(lambda: counts() == expected)
+        self.assertEqual(loki_records(fixture.loki, start), Counter())
+        self.assertEqual(loki_records(fixture.qa, start), Counter())
 
     def test_producer_records_reach_their_retention_layer_once(self):
         fixture = self.rendered_fixture()
