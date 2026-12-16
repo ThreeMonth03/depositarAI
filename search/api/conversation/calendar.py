@@ -1243,6 +1243,11 @@ def _reversed_range(query):
             earlier = _range_endpoint(query, second, first)
         except ValueError:
             continue
+        if query[first.end() : second.start()].strip().lower() == "back to":
+            later, earlier = _stated_range_bounds(query, first, second) or (
+                None,
+                None,
+            )
         if (
             later
             and earlier
@@ -1517,6 +1522,11 @@ _ENGLISH_MONTH_RANGE = re.compile(
 _ENGLISH_MONTH_DATE = re.compile(
     rf"(?P<month>{_MONTH_WORD})\s+(?P<year>{_MONTH_YEAR})", re.I
 )
+_ENGLISH_DAY_DATE = re.compile(
+    rf"(?<![\w/-])(?P<day>[0-9]{{1,2}})\s+"
+    rf"(?P<month>{_MONTH_WORD})\s+(?P<year>{_MONTH_YEAR})",
+    re.I,
+)
 _ENGLISH_YEAR_ENDPOINT = rf"(?<![\w/-]){_MONTH_YEAR}(?![\w/-])"
 _ENGLISH_RANGE_CONNECTOR = r"\s+(?:through|to|until)\s+|\s*[–—]\s*"
 _ENGLISH_MIXED_RANGE = re.compile(
@@ -1546,10 +1556,16 @@ def _english_mixed_endpoint(text):
 
 @lru_cache(maxsize=32)
 def english_month_text(query):
-    """Give explicit month names the same date tokens as numeric months."""
+    """Give explicit English dates the same tokens as numeric dates."""
     unquoted = _ENGLISH_DATE_QUOTES.sub(
         lambda match: " " * len(match[0]), without_titles(query)
     )
+    if days := list(_ENGLISH_DAY_DATE.finditer(unquoted)):
+        for match in reversed(days):
+            month = _english_month_value(match["month"], match["year"])
+            literal = f"{month}-{int(match['day']):02d}"
+            query = query[: match.start()] + literal + query[match.end() :]
+        return english_month_text(query)
     edits, ranges = [], []
     for match in _ENGLISH_MONTH_RANGE.finditer(unquoted):
         first = match["first_year"] or match["last_year"]

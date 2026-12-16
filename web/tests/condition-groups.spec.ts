@@ -448,7 +448,9 @@ test("shows one disclosure for omitted conditions and none for applied filters",
     literal: {
       ...confirmed,
       reply: {
-        notices: ["未套用的條件：" + "VERY-LONG-FORMAT".repeat(10) + "。"],
+        notices: [
+          "未套用的條件：Change the lower coverage bound for the selected records to 2042-11-29。",
+        ],
       },
     },
   });
@@ -489,15 +491,29 @@ test("shows one disclosure for omitted conditions and none for applied filters",
     /未套用的條件：JSON/,
   ]);
 
-  await ask(page, "literal");
-  const longCaption = notice(page).locator(".condition-caption");
-  await expect(longCaption).toHaveCSS("white-space", "nowrap");
-  await expect(
-    notice(page).getByText("關於這次結果", { exact: true }),
-  ).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
-    320,
-  );
+  for (const locale of ["zh-TW", "en"]) {
+    const width = locale === "en" ? 375 : 320;
+    await page.setViewportSize({ width, height: 780 });
+    await page.goto("/?lang=" + locale);
+    if (locale === "en") {
+      await page
+        .getByRole("textbox", { name: "Search or ask a follow-up" })
+        .fill("literal");
+      await page.getByRole("button", { name: "Search", exact: true }).click();
+    } else {
+      await ask(page, "literal");
+    }
+    const caption = notice(page).locator(".condition-caption");
+    await expect(caption).toContainText("2042-11-29");
+    await expect(caption).toHaveCSS("white-space", "normal");
+    await expect(notice(page).locator("summary")).toBeVisible();
+    expect(
+      await caption.evaluate((node) => node.scrollWidth <= node.clientWidth),
+    ).toBe(true);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(width);
+  }
 });
 
 test("mixed results are grouped, and the summary separates the filters", async ({

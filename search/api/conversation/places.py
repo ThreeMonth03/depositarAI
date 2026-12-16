@@ -949,6 +949,10 @@ def _place_result(state, area, anchor):
 
 
 def decided_place(plan, request, state, supported, *, keeps_condition):
+    if supported and not request.state.has_search:
+        if plan.decisions.place.operation in {"keep", "clear"}:
+            if result := _browse_area(request.query, state):
+                return result
     outcome = _apply_place_decision(
         plan, request, state, supported, keeps_condition
     )

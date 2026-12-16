@@ -310,7 +310,7 @@ _OFFICE_SUFFIX = (
     r"\s*(?:的(?=\s*(?:[版檔档]|[文表]件|有[嗎吗]|[/,;。!?]|$))|"
     r"[版檔档]|格式|[紀記纪记][錄录]|[文表]件|表格|"
     r"\b(?:format|files?|documents?|records?|spreadsheets?|workbooks?)\b|"
-    r"[/,;。!?]|$)"
+    r"[/,;。!?)）]|$)"
 )
 _OFFICE_WORD = (
     rf"(?:EXCEL|WORD)(?={_OFFICE_SUFFIX})"
@@ -375,7 +375,7 @@ def _format_evidence(text):
         zip(mentions, mentions[1:], strict=False)
     ):
         between = text[first.end() : second.start()].strip()
-        if between and not (
+        if between not in {"", ")"} and not (
             between == "(" and text[second.end() :].lstrip().startswith(")")
         ):
             continue
@@ -1402,8 +1402,8 @@ def without_file_description(query):
     text = _file_format_text(query).strip()
     if not (stated_formats(text) or omitted_file_formats(text)):
         return query
-    text = _FORMAT_WORD.sub(" ", _NAMED_OTHER_FORMAT.sub(" ", text))
-    text = _OTHER_FORMAT.sub(" ", text)
+    text = _OTHER_FORMAT.sub(" ", _NAMED_OTHER_FORMAT.sub(" ", text))
+    text = _FORMAT_WORD.sub(" ", text)
     return " ".join(_FILE_DESCRIPTION.sub(" ", text).split()).strip(
         " ,。.!?;:以及與和"
     )
@@ -1427,6 +1427,37 @@ def stated_format_edit(query, *, include_standard=False):
             "values": sorted(values),
         }
     return None
+
+
+_REQUIRED_FORMAT = re.compile(
+    rf"(?:\b(?:only|require|must (?:be|have))\s+|只[要收需]|須為|格式[為为])"
+    rf"\s*{_FORMAT_LIST}|{_FORMAT_LIST}\s+(?:files?\s+)?only\b|"
+    rf"\bin\s+(?:{_FORMAT_ITEM}\s+or\s+in\s+)*{_FORMAT_LIST}"
+    r"(?=\s*(?:format\b|[.!?,;]|$))",
+    re.I,
+)
+
+
+def required_format_edit(query):
+    """Read an affirmative file requirement independently of the topic."""
+    clauses = []
+    for clause in _split_clauses(_file_format_text(query)):
+        clause = clause.strip()
+        if (
+            re.search(
+                r"\b(?:not\s+only|do not require|don['’]t require)\b|不只",
+                clause,
+                re.I,
+            )
+            or (_FORMAT_PREFERENCE.search(clause))
+            or next(_exclusion_clauses(clause), None)
+        ):
+            continue
+        if only_file_format(clause):
+            clauses.append(clause)
+        elif match := _REQUIRED_FORMAT.search(clause):
+            clauses.append(match[0])
+    return stated_format_edit(",".join(clauses), include_standard=True)
 
 
 def _format_spellings(query):
@@ -1478,13 +1509,6 @@ def discard_mistaken_format_extensions(plan, texts):
     )
 
 
-def _merge_exclusions(planned, current, clauses):
-    values = current.exclude if planned == "keep" and current else []
-    if isinstance(planned, list):
-        values = planned
-    return _apply_exclusion_clauses(values, clauses) or "clear"
-
-
 def _format_replacement_sources(texts):
     latest, *pending = texts
     if replacement := _required_format_replacement(latest):
@@ -1533,8 +1557,16 @@ def checked_format_edit(plan, state, texts):
         if not exclusions and "exclude" not in commands:
             edit["exclude"] = "keep"
     if exclusions:
-        edit["exclude"] = _merge_exclusions(
-            edit["exclude"], current, exclusions
+        values = (
+            current.exclude
+            if current and commands.get("exclude") != "clear"
+            else []
+        )
+        proposed = edit["exclude"]
+        if isinstance(proposed, list) and set(values) <= set(proposed):
+            values = proposed
+        edit["exclude"] = (
+            _apply_exclusion_clauses(values, exclusions) or "clear"
         )
     return _checked_format_groups(plan, edit)
 

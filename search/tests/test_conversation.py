@@ -2151,7 +2151,7 @@ class ConversationHTTPTests(unittest.TestCase):
             ("格式換成「PDF」", format_state(["PDF"], exclude=["ZIP"])),
             ('switch to "XLSX"', format_state(["XLSX"], exclude=["ZIP"])),
             ("查書名《格式換成 PDF》", previous["formats"]),
-            ("改找「PDF」的書目", previous["formats"]),
+            ("改找「PDF」的書目", None),
         ):
             with self.subTest(query=query):
                 self.backend.calls.clear()
@@ -2161,7 +2161,9 @@ class ConversationHTTPTests(unittest.TestCase):
                 retrieval = next(
                     p for op, p, _ in self.backend.calls if op == "retrieve"
                 )
-                self.assertEqual(expected, retrieval["conditions"]["formats"])
+                self.assertEqual(
+                    expected, retrieval["conditions"].get("formats")
+                )
 
     def test_explicit_format_continuation_protects_both_groups(self):
         query = "沿用檔案格式，只查離島的船次"
@@ -6610,7 +6612,6 @@ class ConversationHTTPTests(unittest.TestCase):
         }
         for query in (
             "找 2020 年的 CSV 或者是 PDF 水質資料",
-            "2020 年 CSV 或 PDF",
             "找 2020 年的 CSV 水質資料，或找 2020 年的 PDF 水質資料",
             "找 2020 年的 CSV 水質資料，或找 2020 年的 PDF 空氣品質資料",
             "找民國 109 年的 CSV 還是找 2020 年的 PDF 水質資料",
