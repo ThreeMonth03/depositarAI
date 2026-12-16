@@ -24,6 +24,10 @@
 {{- if or (not (kindIs "bool" $stage.suspend)) (not (regexMatch "^[0-9]{3,5}$" (toString $stage.wallSeconds))) (lt (int $stage.wallSeconds) 2400) (gt (int $stage.wallSeconds) 36000) }}
 {{- fail "catalog staging requires a boolean suspend and 2400–36000 wallSeconds" }}
 {{- end }}
+{{- if or (typeIs "string" $stage.embeddingCPU) (not (regexMatch "^[1-3]$" (toString $stage.embeddingCPU))) }}
+{{- fail "catalogStaging.embeddingCPU must be an integer from 1 to 3" }}
+{{- end }}
+{{- $embeddingCPU := int $stage.embeddingCPU }}
 {{- $bundle := printf "/catalog/sha256-%s" .Values.identity.bundle }}
 {{- $claims := list .Values.inputs.catalogBundle .Values.inputs.catalogDictionary .Values.inputs.modelCache $stage.sourceClaim $stage.evidenceClaim $stage.vectorCacheClaim $stage.workClaim }}
 {{- if ne (len (uniq $claims)) (len $claims) }}
@@ -37,6 +41,7 @@
   "manifest_sha256" .Values.identity.manifest
   "donor_manifest_sha256" $stage.donorManifest
   "embedding" (dict "x-depositar-embedding-manifest-sha256" $manifest "services" (dict "ollama-embedding" (dict "image" $ollamaImage "environment" $env)))
+  "embedding_cpu" $embeddingCPU
   "bundle" $bundle
   "donor_root" (printf "/catalog/evidence/%s" $slot)
   "donor_cache" "/catalog/vector-cache"
@@ -46,7 +51,7 @@
   "document_count" (int $stage.documentCount)
   "vector_chunk_count" (int $stage.vectorChunkCount)
   "known_id" (required "catalogStaging.knownID is required" $stage.knownID) }}
-{{- $_ := set $ollama "cpu" "1" }}
+{{- $_ := set $ollama "cpu" $embeddingCPU }}
 apiVersion: v1
 kind: ConfigMap
 metadata:

@@ -333,12 +333,38 @@ class StagingTests(unittest.TestCase):
 
     def test_exactly_five_percent_uses_the_cpu_embedding_path(self):
         rows = [_record(i, f"staging-{i}") for i in range(20)]
+        rows[0]["notes"] = "雨" * 8000
         self.prepare(SealedCatalogFixture(rows), omit_first=True)
+        # Tune the writer after pinning the donor built with the same profile.
+        inputs = json.loads(self.input_path.read_bytes())
+        inputs["embedding_cpu"] = 2
+        self.input_path.write_text(json.dumps(inputs))
         result, report = self.invoke()
         self.assertEqual(0, result, report)
         self.assertEqual(19, report["reused_documents"])
         self.assertEqual(1, report["computed_documents"])
-        self.assertTrue(self.responses[-1].url.endswith("/api/embed"))
+        payloads = [
+            json.loads(request.body)
+            for request in self.responses
+            if request.url.endswith("/api/embed")
+        ]
+        self.assertEqual([8, 3], [len(body["input"]) for body in payloads])
+        self.assertEqual(
+            [2, 2], [body["options"]["num_thread"] for body in payloads]
+        )
+
+    def test_routed_writer_keeps_default_embedding_request(self):
+        self.responses = []
+        context = {"service": {"active": True}, "compose": {}}
+        texts = ["title: example | text: chunk"] * 9
+        with patch.object(UrllibTransport, "send", side_effect=self.embedding):
+            embed = writer.slot_embedding(context, {}, time.monotonic() + 200)
+            self.assertEqual(9, len(list(embed(texts))))
+        _, request = self.responses
+        self.assertEqual(
+            embedding.request_payload(texts, truncate=True),
+            json.loads(request.body),
+        )
 
     def test_same_work_volume_excludes_a_second_writer(self):
         self.prepare(language_bundle())
