@@ -51,13 +51,15 @@ def read(output, model=PlannerTurnPlan):
     return output
 
 
-async def retry(call, payload, timeout, first):
+async def retry(
+    call, payload, timeout, first, *, timed="conversation_plan_retry"
+):
     try:
         return await _call(
             call,
             payload,
             timeout,
-            timed="conversation_plan_retry",
+            timed=timed,
         )
     except BackendFailure:
         return first

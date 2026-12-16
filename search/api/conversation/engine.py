@@ -108,7 +108,6 @@ from .contract import (
     _group_commands,
     _split_clauses,
     apply_format_edit,
-    carries_time,
     choose_formats,
     clears_files,
     cross_field_alternatives,
@@ -940,6 +939,7 @@ async def _planner_output(
     *,
     initial=None,
     elapsed=0,
+    repaired=False,
 ):
     """Ask the planner, with at most one retry within the turn's budget.
 
@@ -960,7 +960,7 @@ async def _planner_output(
     )
     output = propose.read(output)
     budget = deadline - clock() - PLAIN_RESERVE_S
-    if budget < MIN_RETRY_S:
+    if repaired or budget < MIN_RETRY_S:
         return output, []
     payload = _retry_payload(output, planning_request, found, subjects)
     if payload is None:
@@ -1888,29 +1888,23 @@ async def _ground_action(plan, request, text, translate):
 def _switch_base(request, plan):
     """Expose only conditions explicitly carried into the new search."""
     decisions = plan.decisions
-    kept = {
-        field
-        for field in ("time", "format", "place")
-        if (decision := getattr(decisions, field, None))
-        and decision.operation == "keep"
-        and decision.source == "turn"
-        and decision.text != plan.topic
-    }
-    if carries_time(request.query):
-        kept.add("time")
+    remainder = request.query.replace(plan.topic or "", "", 1)
+    kept = set()
+    for decision_field, group in (
+        ("time", "time"),
+        ("format", "formats"),
+        ("extensions", "extensions"),
+    ):
+        if "keep" in _switch_group_commands(
+            request.query, remainder, decisions, decision_field, group
+        ):
+            kept.add(decision_field)
     if (
         decisions
         and decisions.place
         and decisions.place.reference == "previous"
     ):
         kept.add("place")
-    if "keep" in _group_commands((request.query,), "formats").values():
-        kept.add("format")
-    if "keep" in _group_commands((request.query,), "extensions").values():
-        kept.add("extensions")
-    remainder = request.query.replace(plan.topic or "", "", 1)
-    if cues.retains_conditions(remainder):
-        kept.update(_lexical_carries(remainder))
     if places.relative_location(request.query):
         kept.add("place")
     state = SearchState()
@@ -1924,14 +1918,21 @@ def _switch_base(request, plan):
     return request.model_copy(update={"state": state})
 
 
-def _lexical_carries(query):
-    # Older plans may have operands without per-field decisions.
-    for group, names in (
-        ("time", r"日期|年[份代]|[時时]間|期[間间]"),
-        ("format", r"格式"),
+def _switch_group_commands(query, remainder, decisions, field, group):
+    commands = _group_commands((query, remainder), group)
+    decision = getattr(decisions, field, None)
+    if (
+        not commands
+        and decision
+        and decision.operation in {"keep", "set"}
+        and decision.source == "turn"
+        and any(
+            clause.lstrip().startswith(decision.text)
+            for clause in _split_clauses(extract.without_titles(query))
+        )
     ):
-        if re.search(names, query):
-            yield group
+        return _group_commands((decision.text,), group).values()
+    return commands.values()
 
 
 def _check_search_request(request, plan):
@@ -2140,6 +2141,7 @@ async def _plan(
             quotations,
             initial=preplanned[0] if preplanned is not None else None,
             elapsed=preplanned[3] if preplanned is not None else 0,
+            repaired=preplanned is not None and preplanned[4],
         )
         output = action_check.recover_retained_switch(
             output, request, scope_search, clauses
@@ -2876,6 +2878,13 @@ class ConversationEngine:
             preplanned = await shown_record.plan_shown_record(
                 self.settings, resumed, shown, scope, call
             )
+            budget = (
+                deadline - asyncio.get_running_loop().time() - PLAIN_RESERVE_S
+            )
+            if budget >= MIN_RETRY_S:
+                preplanned = await shown_record.repair_search(
+                    preplanned, call, min(budget, propose.PLAN_TIMEOUT_S)
+                )
             with observe_stage("Check"):
                 routed = await shown_record.route_shown_record(
                     self.settings,

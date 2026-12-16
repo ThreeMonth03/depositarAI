@@ -165,7 +165,7 @@ def ground_topic(plan, request, text, *, switch_cue, forms=()):
     candidates = tuple(map(_topic_words, (plan.topic, plan.topic_zh, *forms)))
     committed = tuple(_committed_topics(request))
     grounded = any(_topic_contains(residual, words) for words in candidates)
-    if switch_cue and any(
+    if (switch_cue or plan.action == "refine") and any(
         _topic_contains(residual + prior, candidates[0]) for prior in committed
     ):
         grounded = True
