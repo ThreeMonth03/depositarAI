@@ -516,6 +516,38 @@ test("shows one disclosure for omitted conditions and none for applied filters",
   }
 });
 
+test("wraps a quoted omission without cutting its operand at punctuation", async ({
+  page,
+}) => {
+  const operation =
+    "Add both .tar。待確認、.extra-long-suffix-for-field-notes-and-observations";
+  await page.setViewportSize({ width: 320, height: 760 });
+  await mockTurns(page, {
+    quoted: {
+      cards: [card("quoted", { time: "match" })],
+      applied_conditions: applied("2020-01-01", "2025-12-31"),
+      condition_counts: { match: 1, unknown: 0, outside: 0, not_checked: 0 },
+      reply: {
+        notices: [`未套用的條件：「${operation}」。`],
+      },
+    },
+  });
+  await page.goto("/");
+  await ask(page, "quoted");
+  const caption = notice(page).locator(".condition-caption");
+  await expect(caption).toBeVisible();
+  await expect(caption).toHaveText(`未套用：「${operation}」`);
+  expect(
+    await caption.evaluate((node) => {
+      const text = document.createRange();
+      text.selectNodeContents(node);
+      return (
+        text.getClientRects().length > 1 && node.scrollWidth <= node.clientWidth
+      );
+    }),
+  ).toBe(true);
+});
+
 test("mixed results are grouped, and the summary separates the filters", async ({
   page,
 }) => {
