@@ -57,7 +57,26 @@ scope-model: &ollama_gpu
       mkdir -p /tmp/ollama-models &&
       ln -snf /models/blobs /models/manifests /tmp/ollama-models &&
       exec ollama serve
-  exec: [ollama, list]
+  exec:
+    - /bin/sh
+    - -ec
+    - |
+      model=$1
+      digest=$2
+      manifest="${OLLAMA_MODELS:?}/manifests/registry.ollama.ai/library/${model%:*}/${model#*:}"
+      printf '%s  %s\n' "$digest" "$manifest" | sha256sum --check --quiet
+      # Ollama list reports only the first 12 hex digits of the manifest digest.
+      models=$(ollama list)
+      if ! printf '%s\n' "$models" | awk -v name="$model" -v digest="$digest" '
+        $1 == name && $2 == substr(digest, 1, 12) { found = 1 }
+        END { exit !found }
+      '; then
+        printf 'Ollama does not list %s with digest %s\n' "$model" "$digest" >&2
+        exit 1
+      fi
+    - scope-model-probe
+    - ministral-3:ac8-r16-q4-k-m
+    - 2bd1edd5e3312f8f7de0bba1ab4ddf5ca60e90b8e9c5122c45f31f1f82fd252d
   env:
     HOME: /tmp/ollama-home
     OLLAMA_HOST: "0.0.0.0:11434"
@@ -73,6 +92,7 @@ scope-model: &ollama_gpu
 answer-model:
   <<: *ollama_gpu
   gpu: 2
+  exec: [ollama, list]
 reranker:
   gpu: 1
   cpu: "8"
