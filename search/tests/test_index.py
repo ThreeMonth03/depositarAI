@@ -5,37 +5,42 @@ import importlib.util
 import json
 import sys
 import tempfile
+import unittest
 from pathlib import Path
 from threading import Event
 from time import monotonic, sleep
 from types import MappingProxyType, SimpleNamespace
-import unittest
 from unittest.mock import Mock, patch
 
 from search import eligibility
 from search.api.retrieval import index
 from search.api.retrieval.query import retrieval_query
-from search.api.shared import backend
-from search.api.shared.stages import capture_stages
 from search.api.retrieval.results import ValidatedSearch
+from search.api.shared import backend, backend_contract
+from search.api.shared.stages import capture_stages
 from search.catalog import embedding, spatial
 from search.catalog.build import builder
 from search.catalog.bundle import CatalogBundle
-from search.catalog.metadata import normalize_package
 from search.catalog.index_name import catalog_index
-from search.transport.http import HTTPResponse
+from search.catalog.metadata import normalize_package
 from search.catalog.policy import (
     CATALOG_LABEL,
     CATALOG_SEARCH_ROLE,
     CATALOG_VIRTUAL_HOST,
 )
 from search.planning import index_filters
-from search.tests.fixtures import IDS, CONDITIONS, report
-from search.tests.fixtures import condition_document, formats
-from search.tests.language_fixture import language_bundle, language_report
 from search.planning.conditions import classify_parts, validate_conditions
 from search.planning.predicates import project
+from search.tests.fixtures import (
+    CONDITIONS,
+    IDS,
+    condition_document,
+    formats,
+    report,
+)
+from search.tests.language_fixture import language_bundle, language_report
 from search.tests.sealed_catalog_fixture import evaluate
+from search.transport.http import HTTPResponse
 
 INDEX = "fess.20260917120000"
 
@@ -525,16 +530,18 @@ class IndexBoundaryTests(unittest.TestCase):
 
         client.embedding_transport = SimpleNamespace(send=send)
         with patch.object(
-            backend, "time", SimpleNamespace(monotonic=lambda: clock[0])
+            backend_contract,
+            "time",
+            SimpleNamespace(monotonic=lambda: clock[0]),
         ):
-            deadline = backend.CallDeadline(3)
+            deadline = backend_contract.CallDeadline(3)
             self.assertEqual(
                 [[1.0] * 768], deadline.run(client.embed, ["水質"])
             )
             self.assertEqual([3, 0.5], bounds)
             bounds.clear()
-            with self.assertRaises(backend.BackendTimeout):
-                backend.CallDeadline(2).run(client.embed, ["水質"])
+            with self.assertRaises(backend_contract.BackendTimeout):
+                backend_contract.CallDeadline(2).run(client.embed, ["水質"])
             self.assertEqual([2], bounds)
 
     def test_cards_use_sealed_coverage_without_index_or_query_date_inference(
@@ -910,7 +917,7 @@ class WithdrawnRecallTests(unittest.TestCase):
                 client, "_search", side_effect=slow_search
             ) as mock:
                 start = monotonic()
-                backend.CallDeadline(backend.RETRIEVAL_TIMEOUT_S).run(
+                backend_contract.CallDeadline(backend.RETRIEVAL_TIMEOUT_S).run(
                     pipeline.retrieve,
                     client,
                     queries,
@@ -942,7 +949,7 @@ class WithdrawnRecallTests(unittest.TestCase):
 
         with patch.object(client, "_recall", side_effect=recall):
             self.addCleanup(release.set)
-            fused, branches = backend.CallDeadline(1).run(
+            fused, branches = backend_contract.CallDeadline(1).run(
                 pipeline.retrieve,
                 client,
                 ["rain"],

@@ -7,19 +7,19 @@ import importlib
 import importlib.util
 import threading
 import time
-from types import SimpleNamespace
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from search.api.shared import backend as backend_module
 from search.api.shared import catalog
-from search.api.shared.config import Settings
 from search.api.shared.backend import (
     MAX_WORKER_BYTES,
     BackendFailure,
     BackendTimeout,
     LocalBackend,
 )
+from search.api.shared.config import Settings
 
 
 class StubBackend(LocalBackend):
@@ -135,7 +135,10 @@ class LocalBackendTests(unittest.IsolatedAsyncioTestCase):
 class BackendDispatchTests(unittest.TestCase):
     def test_api_and_retrieval_load_settings_per_call(self):
         for name, cls in (
-            ("search.api.worker", LocalBackend),
+            (
+                "search.api.worker",
+                importlib.import_module("search.api.worker").APIBackend,
+            ),
             (
                 "search.api.retrieval.worker",
                 importlib.import_module(

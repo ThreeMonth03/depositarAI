@@ -5,34 +5,42 @@ authority for actual work. Uncertain execution leaves a durable intent that
 blocks subsequent jobs, including after a daemon crash.
 """
 
-from contextlib import contextmanager
 import fcntl
 import hashlib
 import os
-from pathlib import Path
 import pwd
 import re
 import shlex
 import stat
 import time
 import uuid
+from contextlib import contextmanager
+from pathlib import Path
 
 from search.operations.shared import namespace, private_io
 from search.serialization import strict_json
 
 from . import execution, profiles
+from .archive_receipt import verify_archived
+from .identity import (
+    JOB_ID,
+    MAX_RECORD,
+    REVISION,
+    SHA256,
+    TERMINAL,
+    common_directory,
+    digest,
+    launcher,
+    path,
+    read,
+    task,
+)
 from .namespace import check_transport
-from .pueue import ENVIRONMENT, JobError, MAX_OUTPUT, Pueue, command, require
+from .pueue import ENVIRONMENT, MAX_OUTPUT, JobError, Pueue, command, require
 from .sources import restore_modes
 
-
 ROOT = Path(__file__).resolve().parents[3]
-SHA256 = re.compile(r"[0-9a-f]{64}\Z")
-REVISION = re.compile(r"[0-9a-f]{40}\Z")
-JOB_ID = re.compile(r"[0-9a-f]{32}\Z")
 NAME = re.compile(r"[a-z][a-z0-9-]{0,47}\Z")
-MAX_RECORD = 64 * 1024
-TERMINAL = frozenset({"completed", "partial", "checkpoint", "cancelled"})
 
 
 def registry_path():
@@ -45,10 +53,6 @@ def registry_path():
 
 def host_identity():
     return hashlib.sha256(Path("/etc/machine-id").read_bytes()).hexdigest()
-
-
-def digest(value):
-    return hashlib.sha256(private_io.canonical(value)).hexdigest()
 
 
 def queue_identity(registry):
@@ -64,33 +68,6 @@ def no_archive_intent(root):
     except FileNotFoundError:
         return
     raise JobError("job_archive_recovery_required")
-
-
-def path(value):
-    require(
-        type(value) is str
-        and value.isascii()
-        and all(ord(character) >= 32 for character in value),
-        "path_invalid",
-    )
-    result = Path(value)
-    require(
-        result.is_absolute() and result.resolve() == result, "path_invalid"
-    )
-    return result
-
-
-def read(filename, *, raw=False, maximum=MAX_RECORD):
-    filename = path(str(filename))
-    fd = private_io.open_directory(filename.parent)
-    try:
-        encoded = private_io.read_file(
-            fd, filename.name, mode=0o600, max_bytes=maximum
-        )
-        private_io.verify_directory(fd, filename.parent)
-        return encoded if raw else strict_json(encoded)
-    finally:
-        os.close(fd)
 
 
 def write(filename, value, *, replace=False):
@@ -119,23 +96,6 @@ def revision(source):
         "source_dirty_or_invalid",
     )
     return head.stdout.decode("ascii").strip()
-
-
-def common_directory(source):
-    result = command(
-        [
-            "git",
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-C",
-            source,
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-common-dir",
-        ]
-    )
-    require(result.returncode == 0, "source_invalid")
-    return path(result.stdout.decode("ascii").strip())
 
 
 def load_registry(filename=None):
@@ -258,43 +218,8 @@ def job_root(registry, identifier):
     require(len(locations) == 1, "archive_duplicate_job")
     name, directory = locations[0]
     if name == "archive":
-        from .archive import verify_archived
-
         verify_archived(registry, identifier, directory)
     return directory
-
-
-def launcher(registry, identifier):
-    return [
-        "/usr/bin/python3",
-        "-I",
-        "-S",
-        "-B",
-        str(Path(registry["operator_source"]) / "scripts/search_jobs.py"),
-        "execute",
-        "--job",
-        identifier,
-    ]
-
-
-def task(registry, identifier, state, task_id):
-    value = state["tasks"].get(str(task_id))
-    require(
-        type(value) is dict
-        and value.get("label") == "depositarai-" + identifier
-        and value.get("command") == shlex.join(launcher(registry, identifier))
-        and value.get("path") == registry["root"],
-        "task_identity_changed",
-    )
-    require(
-        value.get("envs")
-        in (
-            ENVIRONMENT,
-            {**ENVIRONMENT, "PUEUE_GROUP": "heavy", "PUEUE_WORKER_ID": "0"},
-        ),
-        "task_environment_changed",
-    )
-    return next(iter(value["status"]))
 
 
 def queue_state(registry):

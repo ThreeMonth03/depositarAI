@@ -4,11 +4,18 @@ interfaces.
 
 import hashlib
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from search.operations.jobs import archive, profiles, queue, sources
+from search.operations.jobs import (
+    archive,
+    identity,
+    profiles,
+    queue,
+    sources,
+)
+from search.operations.jobs import archive_receipt as receipt
 from search.operations.jobs.pueue import JobError
 from search.operations.shared import private_io
 from search.quality.contract import plan_digest
@@ -129,7 +136,7 @@ class ArchiveIntegrationTests(unittest.TestCase):
             queue.verified_evidence(registry, identifier), inventory
         )
         self.assertEqual(
-            archive.verify_archived(registry, identifier, saved)["files"],
+            receipt.verify_archived(registry, identifier, saved)["files"],
             inventory,
         )
         for name, raw in before.items():
@@ -253,7 +260,7 @@ class ArchiveIntegrationTests(unittest.TestCase):
             "revision": fixture.revision,
             "inode": [1, 2],
             "repository_sha256": queue.digest(
-                str(queue.common_directory(fixture.repo))
+                str(identity.common_directory(fixture.repo))
             ),
         }
         artifact = {
@@ -272,7 +279,7 @@ class ArchiveIntegrationTests(unittest.TestCase):
         # Git.
         with (
             patch.object(archive, "_source", return_value=(proof, True)),
-            patch.object(archive, "_git", side_effect=git),
+            patch.object(receipt, "git", side_effect=git),
             patch.object(sources, "preserve_bundle", return_value=artifact),
             patch.object(sources, "verify_bundle", return_value=artifact),
         ):

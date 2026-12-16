@@ -221,6 +221,7 @@ class SharedBackendTests(unittest.TestCase):
             for relative in (
                 *request_policy.SOURCE_FILES,
                 request_policy.MODEL_SLOT_SOURCE,
+                request_policy.BACKEND_CONTRACT_SOURCE,
             ):
                 target = source / relative
                 target.parent.mkdir(parents=True, exist_ok=True)

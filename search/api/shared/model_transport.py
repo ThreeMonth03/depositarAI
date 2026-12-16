@@ -12,7 +12,8 @@ import urllib.parse
 from search.model_policy import MAX_REQUEST_BYTES, OLLAMA_BASE_URL
 from search.serialization import strict_json
 from search.transport.http import HTTPResponse, UrllibTransport
-from .backend import current_deadline
+
+from .backend_contract import current_deadline
 from .model_slots import send_model
 from .peers import service_address
 

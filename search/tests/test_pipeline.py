@@ -2,18 +2,19 @@
 boundary.
 """
 
+import unittest
 from concurrent.futures import ThreadPoolExecutor
 from threading import BoundedSemaphore, Event, get_ident
-import unittest
 from unittest.mock import patch
+
+from search.api.retrieval import pipeline
+from search.api.retrieval.pipeline import retrieve, retrieve_with_embedding
 from search.api.shared.backend import (
     BackendFailure,
     BackendTimeout,
-    CallDeadline,
 )
+from search.api.shared.backend_contract import CallDeadline
 from search.api.shared.stages import capture_stages
-from search.api.retrieval import pipeline
-from search.api.retrieval.pipeline import retrieve, retrieve_with_embedding
 
 
 class PipelineTests(unittest.TestCase):

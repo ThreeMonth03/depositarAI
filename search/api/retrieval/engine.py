@@ -1,36 +1,37 @@
 """Retrieve verified state and filter candidates before bounded ranking."""
 
-from search.catalog.errors import BundleError
-from search.catalog.query import normalize_query
-
 import asyncio
+import contextvars
+import hashlib
+import json
+import re
+import time
+import unicodedata
 from collections import Counter, OrderedDict
 from concurrent.futures import Future
 from contextlib import nullcontext
-import contextvars
 from datetime import date
-import hashlib
 from itertools import zip_longest
-import json
 from pathlib import Path
-import re
 from threading import Thread
-import time
-import unicodedata
 
-from .results import RANKING, ValidatedSearch, add_card_area
-
+from search.catalog.errors import BundleError
 from search.catalog.policy import (
     CATALOG_FIELDS,
     MAX_FACET_OPTIONS,
     effective_languages,
 )
+from search.catalog.query import normalize_query
+from search.eligibility import EligibilityError
 from search.planning.conditions import (
     is_area_preference,
     is_map_area,
     validate_conditions,
 )
 from search.planning.predicates import combine
+from search.request_policy import (
+    runtime_request_policy_sha256,
+)
 from search.reranker.contract import (
     LOCK_WAIT_S,
     MAX_CANDIDATES,
@@ -45,10 +46,8 @@ from search.reranker.contract import (
     validate_ranking,
     validate_request,
 )
-from search.eligibility import EligibilityError
-from search.request_policy import (
-    runtime_request_policy_sha256,
-)
+
+from ..shared import catalog
 from ..shared.admission import (
     PLAIN_SEARCH_SLOTS,
     PUBLIC_PLAIN_SLOTS,
@@ -57,16 +56,17 @@ from ..shared.admission import (
 )
 from ..shared.backend import (
     RETRIEVAL_TIMEOUT_S,
+    observe_stage,
+)
+from ..shared.backend_contract import (
     BackendBusy,
     BackendFailure,
     BackendTimeout,
     before_rerank_deadline,
-    observe_stage,
 )
-from ..shared import catalog
 from ..shared.catalog import withdrawals
 from ..shared.stages import current_trace, stage_status
-
+from .results import RANKING, ValidatedSearch, add_card_area
 
 # True while a plain search runs: CPU retrieval in its own slots, never the
 # reranker. A context variable leaves search() in the form the shared

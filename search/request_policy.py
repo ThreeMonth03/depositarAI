@@ -32,6 +32,7 @@ SOURCE_FILES = (
     "search/api/shared/peers.py",
     "search/serialization.py",
 )
+BACKEND_CONTRACT_SOURCE = "search/api/shared/backend_contract.py"
 MODEL_SLOT_SOURCE = "search/api/shared/model_slots.py"
 MODEL_FIELDS = (
     "SCOPE_MODEL",
@@ -1072,7 +1073,86 @@ def _source_ast(path):
     return ast.parse(raw)
 
 
-def _model_slot_policy(root, worker):
+def _relocated_import(tree, module, level, names):
+    expected = sorted((name, None) for name in names)
+    return _one(
+        node
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom)
+        and node.module == module
+        and node.level == level
+        and sorted((alias.name, alias.asname) for alias in node.names)
+        == expected
+    )
+
+
+def _project_local_backend(root, trees):
+    """Read the relocated adapter using the reviewed wire representation."""
+    backend = trees["search/api/shared/backend.py"]
+    worker = trees["search/api/worker.py"]
+    engine = trees[_RETRIEVAL_ENGINE]
+    contract = _source_ast(root / BACKEND_CONTRACT_SOURCE)
+    errors = ("BackendBusy", "BackendFailure", "BackendTimeout")
+    backend_names = (*errors, "CallDeadline", "rerank_deadline")
+    worker_names = (
+        "BackendBusy",
+        "BackendTimeout",
+        "CallDeadline",
+        "current_deadline",
+    )
+    engine_names = (*errors, "before_rerank_deadline")
+    contract_import = _relocated_import(
+        backend, "backend_contract", 1, backend_names
+    )
+    worker_import = _relocated_import(
+        worker, "shared.backend", 1, ("LocalBackend",)
+    )
+    worker_contract = _relocated_import(
+        worker, "shared.backend_contract", 1, worker_names
+    )
+    settings = _relocated_import(worker, "shared.config", 1, ("Settings",))
+    _relocated_import(
+        engine, "shared.backend_contract", 2, engine_names
+    ).module = "shared.backend"
+    _module_bindings(backend, (), backend_names, ())
+    _module_bindings(
+        worker,
+        ((ast.ClassDef, "APIBackend"),),
+        ("LocalBackend", "Settings", *worker_names),
+        (),
+    )
+
+    composition = _named(worker.body, ast.ClassDef, "APIBackend")
+    expected = ast.parse(
+        "class APIBackend(LocalBackend):\n"
+        "    def dispatch(self, operation, payload):\n"
+        "        return run(operation, payload, Settings.from_environment())"
+    )
+    _require(_ast_sha256([composition]) == _ast_sha256(expected.body))
+    worker.body.remove(composition)
+    worker.body.remove(settings)
+    worker.body.remove(worker_contract)
+    worker_import.names.extend(worker_contract.names)
+
+    adapter = _named(backend.body, ast.ClassDef, "LocalBackend")
+    dispatch = _named(adapter.body, ast.FunctionDef, "dispatch")
+    _project_deadline_statements(
+        dispatch,
+        "raise NotImplementedError",
+        "from search.api.worker import run\n"
+        "from search.api.shared.config import Settings\n"
+        "return run(operation, payload, Settings.from_environment())",
+    )
+    backend.body.remove(contract_import)
+
+    # The adapter and contract both import the same context manager.
+    manager = _relocated_import(contract, "contextlib", 0, ("contextmanager",))
+    _relocated_import(backend, "contextlib", 0, ("contextmanager",))
+    _module_bindings(contract, (), ("contextmanager",), ())
+    backend.body.extend(node for node in contract.body if node is not manager)
+
+
+def _model_slot_policy(root, worker, *, relocated):
     if not any(
         isinstance(node, ast.ImportFrom)
         and node.module == "shared.model_slots"
@@ -1091,11 +1171,30 @@ def _model_slot_policy(root, worker):
         ]
     )
     _module_bindings(worker, (), ("send_model",), ())
-    return {
-        "model_slots_sha256": _ast_sha256(
-            [_source_ast(root / MODEL_SLOT_SOURCE)]
-        )
-    }
+    slots = _source_ast(root / MODEL_SLOT_SOURCE)
+    if relocated:
+        _relocated_import(
+            slots,
+            "backend_contract",
+            1,
+            ("BackendBusy", "BackendTimeout", "current_deadline"),
+        ).module = "backend"
+        for name, module in (("logging", "heapq"), ("time", "threading")):
+            statement = _one(
+                node
+                for node in slots.body
+                if isinstance(node, ast.Import)
+                and [(item.name, item.asname) for item in node.names]
+                == [(name, None)]
+            )
+            previous = _one(
+                node
+                for node in slots.body
+                if isinstance(node, ast.ImportFrom) and node.module == module
+            )
+            slots.body.remove(statement)
+            slots.body.insert(slots.body.index(previous) + 1, statement)
+    return {"model_slots_sha256": _ast_sha256([slots])}
 
 
 def _planner_chat(call, generate):
@@ -1137,6 +1236,9 @@ def _projection(root):
     trees = {
         relative: _source_ast(root / relative) for relative in SOURCE_FILES
     }
+    relocated = (root / BACKEND_CONTRACT_SOURCE).exists()
+    if relocated:
+        _project_local_backend(root, trees)
     policy = trees[SOURCE_FILES[0]]
     constants = {
         name: ast.literal_eval(_assignment(policy.body, name))
@@ -1219,7 +1321,9 @@ def _projection(root):
         "reranker": _reranker(trees[SOURCE_FILES[6]].body),
         "transport_sha256": _ast_sha256(methods),
         **_reranker_wire_policies(trees),
-        **_model_slot_policy(root, trees["search/api/worker.py"]),
+        **_model_slot_policy(
+            root, trees["search/api/worker.py"], relocated=relocated
+        ),
     }
 
 

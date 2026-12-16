@@ -4,17 +4,15 @@ import json
 import time
 
 from search.api.shared.identifiers import verified_public_keys
-from search.scope import OllamaScopeClassifier
 from search.model_policy import (
     OLLAMA_BASE_URL,
     PLANNER_MODEL,
     PLANNER_MODEL_DIGEST,
 )
-
 from search.reranker.contract import (
     DEADLINE_HEADER,
-    MAX_RESPONSE_BYTES,
     MAX_BATCH_METRICS,
+    MAX_RESPONSE_BYTES,
     METRICS_HEADER,
     MODEL_REVISION,
     REQUEST_DEADLINE_S,
@@ -22,20 +20,30 @@ from search.reranker.contract import (
     validate_order,
     validate_request,
 )
-from .shared.model_slots import send_model
-from .shared.model_transport import ModelTransport
-from .shared.peers import service_address
+from search.scope import OllamaScopeClassifier
 from search.serialization import strict_json
-from .shared.backend import (
+from search.transport.http import HTTPRequest, UrllibTransport
+
+from .shared.backend import LocalBackend
+from .shared.backend_contract import (
     BackendBusy,
     BackendTimeout,
     CallDeadline,
-    LocalBackend,
     current_deadline,
 )
 from .shared.catalog import public_keys, sealed_bundle, withdrawals
-from .shared.stages import current_trace, MAX_MODEL_CALLS
-from search.transport.http import HTTPRequest, UrllibTransport
+from .shared.config import Settings
+from .shared.model_slots import send_model
+from .shared.model_transport import ModelTransport
+from .shared.peers import service_address
+from .shared.stages import MAX_MODEL_CALLS, current_trace
+
+
+class APIBackend(LocalBackend):
+    """Dispatch local calls through the base API worker."""
+
+    def dispatch(self, operation, payload):
+        return run(operation, payload, Settings.from_environment())
 
 
 def run(operation, payload, settings):

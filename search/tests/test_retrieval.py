@@ -1283,7 +1283,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         fake = SimpleNamespace(monotonic=lambda: clock[0])
         with (
             patch("search.api.retrieval.engine.time", fake),
-            patch("search.api.shared.backend.time", fake),
+            patch("search.api.shared.backend_contract.time", fake),
             patch(
                 "search.api.retrieval.engine.asyncio",
                 SimpleNamespace(sleep=pause, timeout=asyncio.timeout),
