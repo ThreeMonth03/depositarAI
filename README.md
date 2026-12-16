@@ -1,53 +1,83 @@
 # depositar AI
 
-Find depositar datasets in natural language, then refine your topic, time range,
-and file formats in conversation.
+Conversational search for public datasets in the depositar catalog.
 
-Search results appear as dataset cards with descriptions, resource formats, and
-links to the original records. Follow up with "Use 2020 to 2024 instead" or
-"CSV only" to refine the current search.
+[![CI](https://github.com/ThreeMonth03/depositarAI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ThreeMonth03/depositarAI/actions/workflows/ci.yml)
 
-Search mainly uses dataset metadata. Maintainers can prepare selected CSV column
-names and bounded PDF text excerpts offline, then add them to the catalog and
-make them available by indexing and activating that catalog. Cards identify the
-source files. Searches cover the active catalog. The service supports dataset
-discovery and keeps conditions for the current search session. For CSV row
-queries, file calculations, and questions about dataset contents, use the
-original resources. See the [search guide](docs/guide/using-search.md) for
-details.
+## Screenshots
 
-The data source is public metadata from [depositar](https://data.depositar.io).
-This independent search interface is unaffiliated with depositar and has no
-official endorsement. Check each original dataset page for its terms of use.
+![Home page with the dataset search box and example searches](docs/assets/readme/home.png)
 
-The repository excludes model weights. Obtain the pinned versions before
-deployment and follow each model's
-[upstream licence and terms](docs/MODEL_STORAGE_AND_RECOVERY.md#%E6%A8%A1%E5%9E%8B%E5%8F%96%E5%BE%97).
+![Search results with applied filters, an AI summary, and cited dataset cards](docs/assets/readme/results.png)
 
-## Start here
+## Features
 
-| Task | Read |
-|---|---|
-| Learn what the product does and how to use it | [Handbook](docs/guide/index.md), [search guide](docs/guide/using-search.md) |
-| Run it on your own host | [Deployment and operations](docs/guide/operations.md) |
-| Understand how components work together | [Architecture](docs/guide/architecture.md) |
-| Change code or documentation | [Development guide](docs/guide/development.md), [contributing](CONTRIBUTING.md) |
+- Describe a research topic in natural language to find datasets in the depositar catalog.
+- Refine the coverage period, resource formats, or area with follow-up messages.
+- Read an AI overview grounded in the displayed dataset cards, with links to its sources.
+- Filter by area using a city or county, a rectangle on the map, or coordinates.
+- Use the interface in Traditional Chinese (zh-TW, the default) or English (`?lang=en`).
+- Browser verification and search quotas protect the service from abuse.
 
-The web and search back ends can run separately. The search API is reachable
-through a restricted private connection. Maintainers provide the test URL. To
-deploy on your own host, start with
-[host and product configuration](docs/guide/operations.md#prepare-product-host),
-then follow [first private activation](docs/guide/operations.md#first-private-activation).
-See the [development guide](docs/guide/development.md#preview-handbook) for
-documentation preview and checks.
+## How it works
 
-## Source code
+```mermaid
+flowchart LR
+    Browser["Browser · React website"] --> Edge["Public edge · Anubis + APISIX"]
+    Edge --> Web["Nginx website gateway + Django BFF"]
+    Web --> API["Conversation API"]
+    API --> Lexical["OpenSearch · lexical retrieval"]
+    API --> Vector["OpenSearch · vector retrieval"]
+    Lexical --> RRF["Haystack RRF"]
+    Vector --> RRF
+    RRF --> Rank["Reranker"]
+    Rank --> Cards["Dataset cards"]
+    Cards --> Web
+    Cards --> Overview["Local LLM · checked AI overview"]
+    Overview --> Web
+    Depositar["depositar metadata"] --> Refresh["Catalog refresh"]
+    Refresh --> Lexical
+    Refresh --> Vector
+```
 
-`web/` contains the React and TypeScript frontend. `search/api/` and
-`search/web/` use Django and Django REST Framework for the search API and web
-service. `search/operations/` contains data preparation and deployment tools.
-[deploy/](deploy/README.md) contains deployment assets.
+## Models
 
-See the [search source map](search/README.md) for component responsibilities,
-the [style guide](STYLE.md) for code and documentation conventions, and the
-[technical reference](docs/REFERENCE.md) for API, operations, and design details.
+| Role | Pinned model | Upstream licence or terms |
+| --- | --- | --- |
+| Scope classification | Mistral Ministral 3 8B Instruct 2512 (`ministral-3:8b-instruct-2512-q4_K_M`) | [Apache 2.0 and usage terms](https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512-GGUF#license) |
+| Conversation planning and AI overview | OpenAI gpt-oss-20b (`gpt-oss:20b`) | [Apache 2.0](https://huggingface.co/openai/gpt-oss-20b/blob/main/LICENSE) |
+| Text embeddings | Google EmbeddingGemma 2, text-only 270M Q8_0 (`embeddinggemma-2:270m-q8-local`) | [Apache 2.0 in the model card](https://huggingface.co/google/embeddinggemma-2) |
+| Reranking | NVIDIA `llama-nemotron-rerank-1b-v2` (`828765652b05`) | [OpenMDW 1.1](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/LICENSE), [model card and Llama terms](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/README.md#licenseterms-of-use) |
+
+Model weights are not included. Follow
+[model storage and recovery](docs/MODEL_STORAGE_AND_RECOVERY.md) to obtain
+and verify the pinned files before deployment.
+
+## Status
+
+depositar AI runs on a private test deployment. Public access has yet to open.
+
+## Documentation
+
+| Topic | Handbook | Reference |
+| --- | --- | --- |
+| Use depositar AI | [Get started](docs/guide/index.md), [search guide](docs/guide/using-search.md) | [Documentation index](docs/README.md) |
+| Deploy and operate | [Operations guide](docs/guide/operations.md) | [Deployment assets](deploy/README.md), [model storage and recovery](docs/MODEL_STORAGE_AND_RECOVERY.md) |
+| Understand the system | [Architecture](docs/guide/architecture.md) | [Conversation API](docs/API.md), [technical reference](docs/REFERENCE.md) |
+| Develop and contribute | [Development guide](docs/guide/development.md), [preview the handbook](docs/guide/development.md#preview-handbook) | [Contributing](CONTRIBUTING.md), [style guide](STYLE.md), [search source map](search/README.md) |
+
+## Data source and disclaimer
+
+depositar AI uses public metadata from [depositar](https://data.depositar.io).
+It is an independent search interface with no official affiliation or
+endorsement. The original dataset pages provide each dataset's terms of use.
+
+The active catalog contains dataset metadata and may include selected CSV
+column names and bounded PDF text excerpts prepared offline. Dataset cards
+identify the source files. Use the original resources to query rows or
+calculate from the data. The [search guide](docs/guide/using-search.md)
+describes search scope and temporary conversation state.
+
+## Licence
+
+This repository does not include a licence file.
