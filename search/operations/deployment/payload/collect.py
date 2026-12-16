@@ -8,7 +8,6 @@ It never starts services, includes runtime credentials, or activates a release.
 
 from __future__ import annotations
 
-import hashlib
 import tempfile
 from pathlib import Path
 
@@ -22,12 +21,9 @@ from search.operations.deployment import (
 from search.operations.deployment.images import authority as image_evidence
 from search.operations.deployment.payload import export
 from search.operations.deployment.payload import plan as package_plan
-from search.operations.shared import private_io, source_artifact
+from search.operations.shared import source_artifact
+from search.operations.shared.digests import canonical_json_sha256
 from search.operations.shared.source_identity import require_clean_revision
-
-
-def _digest(value):
-    return hashlib.sha256(private_io.canonical(value)).hexdigest()
 
 
 def _source(repo_root, revision, runner):
@@ -70,9 +66,9 @@ def _asset_records(paths, *, maximum):
 def _image_summary(revision, sources, inspected):
     return {
         "revision": revision,
-        "source_sha256": _digest(sources),
+        "source_sha256": canonical_json_sha256(sources),
         "image_id": inspected["Id"],
-        "image_environment_sha256": _digest(
+        "image_environment_sha256": canonical_json_sha256(
             source_bundle.parse_image_environment(
                 inspected["Config"].get("Env")
             )
@@ -126,7 +122,7 @@ def _catalog_images(context):
         result[role] = {
             "image_id": image["Id"],
             "reference": reference,
-            "image_environment_sha256": _digest(
+            "image_environment_sha256": canonical_json_sha256(
                 source_bundle.parse_image_environment(
                     image["Config"].get("Env")
                 )
@@ -266,7 +262,7 @@ def package_product(
                     "bundle_id": context["bundle"].bundle_id,
                     "manifest_sha256": catalog_plan["manifest_sha256"],
                     "compose_sha256": catalog_plan["compose_sha256"],
-                    "image_receipt_sha256": _digest(receipt),
+                    "image_receipt_sha256": canonical_json_sha256(receipt),
                 },
             )
             _source(repo_root, revision, source_runner)

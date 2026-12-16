@@ -1,12 +1,12 @@
 """Read job receipts and verify job, task and source identities."""
 
-import hashlib
 import os
 import re
 import shlex
 from pathlib import Path
 
 from search.operations.shared import private_io
+from search.operations.shared.digests import canonical_json_sha256
 from search.serialization import strict_json
 
 from .pueue import ENVIRONMENT, command, require
@@ -19,7 +19,7 @@ TERMINAL = frozenset({"completed", "partial", "checkpoint", "cancelled"})
 
 
 def digest(value):
-    return hashlib.sha256(private_io.canonical(value)).hexdigest()
+    return canonical_json_sha256(value)
 
 
 def path(value):

@@ -4,22 +4,22 @@ extraction.
 
 from __future__ import annotations
 
-from contextlib import contextmanager
-from functools import partial
 import fcntl
 import gzip
 import hashlib
 import io
 import json
 import os
-from pathlib import Path
 import re
 import stat
+from contextlib import contextmanager
+from functools import partial
+from pathlib import Path
 
 from search.catalog.bundle import CatalogBundle
 from search.operations.metadata.source import strict_json
 from search.operations.shared import private_io
-
+from search.operations.shared.digests import canonical_json_sha256
 
 MAX_RESOURCES = 20
 MAX_RECORD_BYTES = 512 * 1024
@@ -53,7 +53,7 @@ class ProfileError(ValueError):
 
 
 def digest(value):
-    return hashlib.sha256(private_io.canonical(value)).hexdigest()
+    return canonical_json_sha256(value)
 
 
 def _external_root(path):

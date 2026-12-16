@@ -2,17 +2,17 @@
 storage.
 """
 
-from contextlib import ExitStack, contextmanager
-from functools import partial
 import fcntl
 import hashlib
 import os
 import re
 import stat
+from contextlib import ExitStack, contextmanager
+from functools import partial
 
 from search.operations.shared import private_io
+from search.operations.shared.digests import canonical_json_sha256
 from search.serialization import strict_json
-
 
 MAX_FILE_BYTES = 16 * 1024**2
 MAX_RECORD_BYTES = 8192
@@ -35,7 +35,7 @@ class CacheError(ValueError):
 
 
 def key_for(identity):
-    return hashlib.sha256(private_io.canonical(identity)).hexdigest()
+    return canonical_json_sha256(identity)
 
 
 def _verify_lock(descriptor, held, expected):

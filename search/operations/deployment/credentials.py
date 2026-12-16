@@ -14,9 +14,9 @@ import os
 import re
 import secrets
 
-from search.serialization import strict_json
 from search.operations.config import ProductConfig
 from search.operations.shared import bounded_json, private_io
+from search.operations.shared.digests import canonical_json_sha256
 from search.operations.shared.source_identity import require_clean_revision
 from search.operations.state import (
     StateStore,
@@ -24,7 +24,7 @@ from search.operations.state import (
     migrated_credential_binding,
     operation_receipts,
 )
-
+from search.serialization import strict_json
 
 STARTED = "api-key-started.json"
 COMPLETED = "api-key-complete.json"
@@ -42,7 +42,7 @@ class CredentialError(ValueError):
 
 
 def _digest(value):
-    return hashlib.sha256(private_io.canonical(value)).hexdigest()
+    return canonical_json_sha256(value)
 
 
 def _record(descriptor, name):

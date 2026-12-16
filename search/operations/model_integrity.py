@@ -1,6 +1,5 @@
 """Identify complete model trees by relative names and file contents."""
 
-from contextlib import ExitStack, contextmanager
 import hashlib
 import json
 import os
@@ -8,6 +7,7 @@ import select
 import signal
 import stat
 import threading
+from contextlib import ExitStack, contextmanager
 
 from scripts import search_model_source as source
 from search.operations.config import (
@@ -16,8 +16,8 @@ from search.operations.config import (
     require_local_storage,
 )
 from search.operations.shared import private_io
+from search.operations.shared.digests import canonical_json_sha256
 from search.serialization import canonical_json, strict_json
-
 
 MANIFEST = "manifest.json"
 MAX_MANIFEST_BYTES = 8 * 1024 * 1024
@@ -272,7 +272,7 @@ def model_manifest(root):
 
 
 def manifest_digest(manifest):
-    return hashlib.sha256(canonical_json(manifest)).hexdigest()
+    return canonical_json_sha256(manifest)
 
 
 def manifest_digests(manifests):

@@ -36,6 +36,7 @@ from search.operations.deployment.runtime_docker import (
 )
 from search.operations.models import preparation as prepare_search_models
 from search.operations.shared import network_pool, phase_timer, private_io
+from search.operations.shared.digests import canonical_json_sha256
 from search.operations.shared.source_identity import require_clean_revision
 from search.operations.state import StateStore
 
@@ -49,10 +50,6 @@ PROJECT_PREFIX = "depositar-ai-"
 # The refusal that names another recorded slot holding the GPUs. The CLI
 # prints its validated ``inference_slot_to_stop`` with the code.
 SLOT_HOLDS_GPU = "inference_recorded_slot_holds_gpu"
-
-
-def _digest(value):
-    return hashlib.sha256(private_io.canonical(value)).hexdigest()
 
 
 def _equal(actual, expected, code):
@@ -466,7 +463,7 @@ def _host_model_files(
                 ):
                     raise InferenceError("inference_model_file_changed")
 
-        verify.file_identity_sha256 = _digest(
+        verify.file_identity_sha256 = canonical_json_sha256(
             {
                 "schema_version": 1,
                 "files": sorted(
@@ -536,12 +533,13 @@ def _runtime_identity(compose, model_plan, authority, images):
             "inference_source_sha256"
         ],
         "project": compose["name"],
-        "compose_sha256": _digest(compose),
-        "model_manifest_sha256": _digest(model_plan),
+        "compose_sha256": canonical_json_sha256(compose),
+        "model_manifest_sha256": canonical_json_sha256(model_plan),
         "source_manifest_sha256": authority["source_manifest_sha256"],
         "image_ids": {name: value["Id"] for name, value in images.items()},
         "image_config_sha256": {
-            name: _digest(value["Config"]) for name, value in images.items()
+            name: canonical_json_sha256(value["Config"])
+            for name, value in images.items()
         },
         "active_changed": False,
     }
