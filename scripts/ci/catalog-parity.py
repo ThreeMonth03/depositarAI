@@ -4,22 +4,18 @@
 import argparse
 import json
 import re
-from pathlib import Path
-import sys
 import time
+from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
-from search.catalog.bundle import CatalogBundle  # noqa: E402
-from search.catalog.index_name import (  # noqa: E402
+from search.catalog.bundle import CatalogBundle
+from search.catalog.index_name import (
     LEGACY_INDEX,
     catalog_index,
     valid_catalog_index,
 )
-from search.operations.catalog import chunks, projection  # noqa: E402
-from search.operations.catalog.transport import OpenSearchClient  # noqa: E402
-from search.planning import index_filters as filters  # noqa: E402
-
+from search.operations.catalog import chunks, projection
+from search.operations.catalog.transport import OpenSearchClient
+from search.planning import index_filters as filters
 
 TEXT = ("title", "content", "important_content")
 SAMPLES = (

@@ -1046,7 +1046,13 @@ class SearchCIStyleInvocationTests(unittest.TestCase):
         for action, arguments in zip(("check", "format"), calls):
             with self.subTest(action=action):
                 index = arguments.index("ruff")
-                expected = ["ruff", action, "--no-cache"]
+                expected = [
+                    "ruff",
+                    action,
+                    "--config",
+                    "ruff.toml",
+                    "--no-cache",
+                ]
                 if action == "format":
                     expected.append("--check")
                 self.assertEqual(

@@ -18,7 +18,6 @@ import re
 import secrets
 import socket
 import stat
-import sys
 import time
 from concurrent.futures import Future
 from contextlib import contextmanager, suppress
@@ -26,23 +25,22 @@ from pathlib import Path
 from threading import Thread, Timer
 from urllib.parse import urljoin, urlsplit
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-from scripts import search_model_source  # noqa: E402
-from search.catalog import embedding  # noqa: E402
-from search.model_policy import (  # noqa: E402
+from scripts import search_model_source
+from search.catalog import embedding
+from search.model_policy import (
     PLANNER_MODEL,
     PLANNER_MODEL_DIGEST,
     SCOPE_MODEL,
     SCOPE_MODEL_DIGEST,
     SCOPE_WEIGHTS_DIGEST,
 )
-from search.operations.shared import private_io  # noqa: E402
-from search.operations.shared.bounded_http import (  # noqa: E402
+from search.operations.shared import private_io
+from search.operations.shared.bounded_http import (
     AbortableConnection,
 )
-from search.serialization import strict_json  # noqa: E402
+from search.serialization import strict_json
 
+ROOT = Path(__file__).resolve().parents[1]
 PINS = {SCOPE_MODEL: SCOPE_MODEL_DIGEST, PLANNER_MODEL: PLANNER_MODEL_DIGEST}
 RECEIPT = "verified-models.json"
 PINNED_MANIFESTS = ROOT / "deploy/models/ollama"

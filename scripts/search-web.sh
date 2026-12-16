@@ -67,11 +67,11 @@ if [[ "$has_trace_output" == yes ]]; then
   compose+=(-f deploy/compose/compose.search-web.traces.yaml)
 fi
 if [[ "$command" == up || "$command" == config ]]; then
-  "${compose[@]}" config --format json | python3 scripts/validate_search_web.py "${policy[@]}"
+  "${compose[@]}" config --format json | python3 -m scripts.validate_search_web "${policy[@]}"
 fi
 verify_access() {
   if [[ "$mode" == intranet-http ]]; then
-    "${compose[@]}" config --format json | python3 scripts/validate_search_web.py --intranet
+    "${compose[@]}" config --format json | python3 -m scripts.validate_search_web --intranet
   fi
 }
 case "$command" in

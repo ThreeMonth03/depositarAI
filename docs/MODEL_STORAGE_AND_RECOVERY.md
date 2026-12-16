@@ -119,14 +119,14 @@ separate directories shown here, then run the commands in order.
 
 ```sh
 install -d -m 0700 -- "$ollama_download_root" "$embedding_model_root"
-python3 scripts/prepare_search_models.py fetch \
+python3 -m scripts.prepare_search_models fetch \
   --source "$scope_gguf" --destination "$ollama_download_root"
-python3 scripts/prepare_search_models.py fetch --model-set embedding \
+python3 -m scripts.prepare_search_models fetch --model-set embedding \
   --source "$embedding_gguf" \
   --destination "$embedding_model_root"
-python3 scripts/prepare_search_models.py copy \
+python3 -m scripts.prepare_search_models copy \
   --source "$ollama_download_root" --destination "$api_model_root"
-python3 scripts/prepare_search_models.py verify --destination "$api_model_root"
+python3 -m scripts.prepare_search_models verify --destination "$api_model_root"
 ```
 
 If a download is interrupted, rerun its `fetch` in the same directory.
@@ -151,7 +151,7 @@ To evaluate C1, import the verified C1 Q8_0 GGUF into a fresh cache directory
 with mode `0700`.
 
 ```sh
-python3 scripts/prepare_search_models.py fetch --model-set embedding-c1 \
+python3 -m scripts.prepare_search_models fetch --model-set embedding-c1 \
   --source "$c1_gguf" --destination "$c1_embedding_root"
 ```
 

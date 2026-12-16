@@ -1,6 +1,7 @@
 # 搜尋正確性與排序檢視
 
-使用 `scripts/check_search_quality.py` 離線核對已取得的搜尋回應。工具重用產品的
+依[開發指南](../guide/development.md)安裝目前 checkout，再使用
+`check-search-quality` 離線核對已取得的搜尋回應。工具重用產品的
 日期與條件判定，不呼叫 HTTP、模型或 Docker，也不建立索引。適合在修改對話、
 metadata 或排序程式前，保存同一組查詢的可重跑基準。
 
@@ -20,8 +21,8 @@ metadata 或排序程式前，保存同一組查詢的可重跑基準。
 將 `private_dir` 設為存放品質擷取、題組與報告的私有目錄。
 
 ```bash
-python3 scripts/check_search_quality.py --plan tests/fixtures/search-quality.json
-python3 scripts/check_search_quality.py \
+check-search-quality --plan tests/fixtures/search-quality.json
+check-search-quality \
   --plan tests/fixtures/search-quality.json --input "$private_dir/search-capture.json"
 ```
 
@@ -40,7 +41,7 @@ python3 scripts/check_search_quality.py \
 也可以只核對一份自行擷取的回應：
 
 ```bash
-python3 scripts/check_search_quality.py --input "$private_dir/search-capture.json"
+check-search-quality --input "$private_dir/search-capture.json"
 ```
 
 JSON 報告寫到 stdout。退出碼 `0` 表示計畫格式有效或回應檢查通過，
@@ -50,12 +51,12 @@ JSON 報告寫到 stdout。退出碼 `0` 表示計畫格式有效或回應檢查
 
 ## 合併多批擷取
 
-`scripts/check_search_batches.py` 先核對各批收據，再使用同一套 evaluator 評估完整
+`check-search-batches` 先核對各批收據，再使用同一套 evaluator 評估完整
 題組。輸入為完整 plan、各批原始 subplan，以及包含 `run.json`、`capture.json`、
 `outcomes.json` 的私有目錄；一個 case 的完整對話只能屬於一批。
 
 ```bash
-python3 scripts/check_search_batches.py \
+check-search-batches \
   --plan "$private_dir/full-plan.json" \
   --batch "$private_dir/batch-a.json" "$private_dir/capture-a" \
   --batch "$private_dir/batch-b.json" "$private_dir/capture-b" \

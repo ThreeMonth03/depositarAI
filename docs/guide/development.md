@@ -5,6 +5,22 @@ working directory. Find the component that owns the behavior, run targeted
 checks first, and then run the affected CI gates. Documentation and structural
 cleanup can usually be checked without starting a model.
 
+## Set up the Python checkout
+
+With Python 3.12 or newer, create and activate a virtual environment outside
+the repository. From the repository root, install the current checkout.
+
+```sh
+python3 -m venv /absolute/private/depositarai-dev
+. /absolute/private/depositarai-dev/bin/activate
+python -m pip install -e . --no-deps
+```
+
+Install runtime and test dependencies from the existing service locks for
+the checks you run. Use the editable environment for console commands such
+as `depositarai --help` and `check-search-quality --help`. Pinned operator
+and image launchers continue to use their own source trees.
+
 ## Find the relevant source and tests
 
 | Change | Source | Tests |
@@ -66,7 +82,10 @@ python3 -B -m unittest tests.unit.deployment.test_product_module_boundaries -v
 Use four spaces, double quotes, and Ruff's 79-character line limit for Python.
 Format only files affected by your change. The Ruff version is pinned in
 `search/api/requirements-test.lock`. With the pinned tools installed, run
-`ruff check` and `ruff format --check` as needed.
+`make lint` and `make format` as needed. These commands load
+`ruff.toml` explicitly to keep Ruff’s existing target defaults. Run
+`lint-imports --no-cache` with the pinned Import Linter installed to check the
+dependency contracts in `pyproject.toml`.
 
 Ruff checks unused imports and locals. Vulture checks high-confidence unused
 parameters and unreachable code. With the test lock installed, you can run

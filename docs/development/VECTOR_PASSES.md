@@ -49,7 +49,7 @@ catalog_cli "$NEW_SOURCE" "$COLD_CONFIG" prepare-query
 `query-ready`，且重用版的 `reused_documents` 大於零，空快取版全部為 computed。
 
 ```sh
-python3 scripts/ci/catalog-parity.py "$PARITY_SETTINGS" "$BUNDLE" "$MANIFEST_SHA256"
+python3 -m scripts.ci.catalog-parity "$PARITY_SETTINGS" "$BUNDLE" "$MANIFEST_SHA256"
 ```
 
 `PARITY_SETTINGS` 使用私有 JSON，包含 `old`、`reused`、`fresh`。

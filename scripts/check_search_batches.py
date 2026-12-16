@@ -7,15 +7,10 @@ import argparse
 import json
 import os
 from pathlib import Path
-import sys
-
-if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from search.operations.shared import private_io
 from search.quality import batches
 from search.serialization import strict_json
-
 
 MAX_PLAN_BYTES = 64 * 1024
 

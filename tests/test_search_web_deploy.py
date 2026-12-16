@@ -675,7 +675,8 @@ class IntranetDeploymentTests(unittest.TestCase):
     ):
         command = [
             "python3",
-            str(ROOT / "scripts/validate_search_web.py"),
+            "-m",
+            "scripts.validate_search_web",
             "--intranet",
             "--prepare-access",
         ]

@@ -6,16 +6,11 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-import sys
-
-if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from search.catalog.bundle import CatalogBundle
 from search.catalog.errors import BundleError
 from search.quality import contract, evaluator
 from search.serialization import strict_json
-
 
 MAX_INPUT_BYTES = 8 * 1024 * 1024
 
