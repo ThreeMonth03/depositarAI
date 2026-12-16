@@ -1,12 +1,13 @@
 """Offline cutover regressions for the daily k3s refresh."""
 
-from datetime import datetime, timezone
 import json
-from pathlib import Path
+import os
 import subprocess
-from tempfile import TemporaryDirectory
 import time
 import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import DEFAULT, patch
 from urllib.parse import urlsplit
 
@@ -18,16 +19,55 @@ from search.operations.deployment import k3s_refresh as refresh
 from search.operations.metadata import sync
 from search.transport.http import HTTPResponse, UrllibTransport
 from tests.unit.catalog.test_access import AccessClient
-from tests.unit.catalog.test_existing_service import ShadowIndex, VECTOR
+from tests.unit.catalog.test_existing_service import VECTOR, ShadowIndex
 from tests.unit.operations.metadata.fixtures import keyset_page
 from tests.unit.operations.test_metadata_sync import dataset
-
 
 SERVICE_IP = "10.91.0.10"
 POD_IP = "10.91.0.11"
 REVISION = "1" * 40
 KEY = "a" * 64
 EXTENT_A, EXTENT_B = [121, 25], [139.7, 35.6]
+
+
+class ClusterCallTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        key = root / "key"
+        key.write_text(KEY)
+        key.chmod(0o600)
+        kubectl = root / "kubectl"
+        kubectl.write_text(
+            "#!/bin/sh\n"
+            'case "$5" in\n'
+            "  get) printf '%s' '{\"name\": \"目錄\"}' ;;\n"
+            "  create) cat ;;\n"
+            "  rollout) printf '%s' 'complete' ;;\n"
+            "  *) printf '%s' 'kubectl failed' >&2; exit 1 ;;\n"
+            "esac\n",
+            encoding="utf-8",
+        )
+        kubectl.chmod(0o700)
+        self.enterContext(patch.dict(os.environ, PATH=f"{root}:{os.defpath}"))
+        config = {"api_key": str(key), "kubeconfig": "fixture"}
+        self.cluster = refresh.Cluster(config, time.monotonic() + 10)
+
+    def test_reads_and_writes_json(self):
+        body = {"name": "目錄"}
+        self.assertEqual(self.cluster.get("service", "fixture"), body)
+        self.assertEqual(
+            self.cluster.call("create", "-f", "-", "-o", "json", body=body),
+            body,
+        )
+        self.assertIsNone(self.cluster.call("rollout", "status"))
+
+    def test_preserves_subprocess_failure(self):
+        with self.assertRaises(subprocess.CalledProcessError) as error:
+            self.cluster.call("delete", "service", "fixture")
+        self.assertEqual(error.exception.returncode, 1)
+        self.assertEqual(error.exception.stderr, b"kubectl failed")
 
 
 class RefreshTests(unittest.TestCase):

@@ -1532,6 +1532,8 @@ release 的 API 映像。Deployment 首次增加不可變 selector，須在流�
 已封存的 bundle 子目錄。確認索引卷能容納 seed、active 與 standby 三代，
 並為 cache 設磁碟配額。每月檢查 cache；在 128 次收據上限前暫停排程，
 依私有備份流程封存 cache，保留 active/standby bundle、最新觀測及其證據。
+On a node without filesystem quotas, use a fixed-size local filesystem image
+and require its mount before starting the refresh service.
 
 - 從同一份 staging 收據填私有 JSON 的 `seed` 欄位 `bundle_id`、
   `manifest`（manifest SHA-256）、`vectors_sha256`、`documents`、
