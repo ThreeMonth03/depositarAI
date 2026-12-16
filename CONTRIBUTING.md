@@ -149,6 +149,17 @@ python3 -I -S -B scripts/ci/contribution.py \
   --input "$issue_event"
 ```
 
+## Adopting a trained model
+
+Every adoption or deployment of a trained model version must satisfy the
+[research adoption rules](https://github.com/ThreeMonth03/depositarAI-research/blob/main/CONTRIBUTING.md#proposing-a-trained-model-for-adoption).
+This applies to first adoption, model swaps and activation of an
+already-staged checkpoint. The product proposal must link the research
+model card, data card and evaluation report with the complete metric table
+for the model type. Record the exact checkpoint SHA-256, the base or
+incumbent artifact identity and the serving artifact SHA-256 when it
+differs from the training checkpoint.
+
 ## Finish and close
 
 Reconcile every required Plan outcome with an acceptance criterion and actual,
