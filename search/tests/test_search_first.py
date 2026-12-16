@@ -569,6 +569,31 @@ class SearchFirstHTTPTests(unittest.TestCase):
                     value["notices"],
                 )
 
+    def test_range_exclusion_crosses_punctuation_inside_parentheses(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "蝴蝶監測",
+            "time_op": "set",
+            "time": {"start": "2014", "end": "2023-05"},
+            "formats": include("CSV"),
+        }
+        for query in (
+            "Find butterfly counts, CSV only; skip (for instance, at parks) "
+            "May 2023 through 2014 observations.",
+            "找蝴蝶監測資料，只要 CSV，不用收錄（像是，路線調查）"
+            "2023年5月回溯至2014年的紀錄。",
+        ):
+            with self.subTest(query=query):
+                result = self.search(query)
+                applied = result["search"]["applied_conditions"]
+                self.assertIsNone(applied["time"])
+                self.assertIsNone(result["state"]["time"])
+                self.assertEqual(["CSV"], applied["formats"]["include"])
+                self.assertEqual(
+                    ["未套用的條件：排除 2014 年～2023 年 5 月。"],
+                    result["notices"],
+                )
+
     def test_mixed_suffix_and_coverage_edits_keep_the_committed_search(self):
         state = {
             "topic": "港灣溶氧",

@@ -1340,6 +1340,7 @@ def ordered_range(query: str) -> RangeCorrection | None:
 _RANGE_CLAUSE_BREAK = re.compile(
     r"[,，、;；。!?！？]|\.(?=\s)|\bbut\b|但是?", re.I
 )
+_PARENTHETICAL = re.compile(r"\([^()]*\)|（[^（）]*）")
 _RANGE_TAIL_JOIN = re.compile(
     r"[且並并和跟與与]|以及|同時|同时|\b(?:and|or|plus|also)\b", re.I
 )
@@ -1360,11 +1361,18 @@ _RANGE_EXCLUSION_SUFFIX = re.compile(
 )
 
 
+def _range_clause_text(text):
+    return _PARENTHETICAL.sub(
+        lambda match: _RANGE_CLAUSE_BREAK.sub(" ", match[0]),
+        without_titles(text),
+    )
+
+
 def _excluded_range(before, after):
     # Negation may govern the records or coverage named around the dates.
     # A separate clause can exclude a file format while keeping the dates.
-    before = _RANGE_CLAUSE_BREAK.split(without_titles(before))[-1]
-    after = _RANGE_CLAUSE_BREAK.split(without_titles(after), maxsplit=1)[0]
+    before = _RANGE_CLAUSE_BREAK.split(_range_clause_text(before))[-1]
+    after = _RANGE_CLAUSE_BREAK.split(_range_clause_text(after), maxsplit=1)[0]
     before = re.split(
         r"\band\s+(?=(?:use|set|keep|include|limit|change|show|find|list)\b)",
         before,
