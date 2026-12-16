@@ -3449,6 +3449,32 @@ embedding 保留 30 秒。API 記錄 `model_completion_unconfirmed`、`role` 與
 再降低 Ollama 平行度與在途輪次。每一組值配置相符的 state。全部回到 1 時
 可使用原本的單槽 state 與設定，設定檔可省略 `ai_concurrency` 區塊。
 
+<a id="k3s-ai-concurrency"></a>
+
+### k3s AI 搜尋併發
+
+在 Helm values 的 `aiConcurrency` 區塊使用上表相同的五個欄位、預設值與範圍。
+`conversation-api` 接收三個 API 槽數，scope 與 answer 各自接收 Ollama 平行度。
+所有欄位維持 1 時，產生的工作負載設定與原設定相同。
+
+| 設定 | k3s 來源與現行行為 |
+| --- | --- |
+| 在途輪次、scope 與 answer API 槽 | `aiConcurrency`，各預設 1。重排與 embedding 的槽及 readiness 優先序由 API 程式維持。 |
+| Ollama 平行度與等待線 | scope 和 answer 的 `OLLAMA_NUM_PARALLEL` 由 `aiConcurrency` 控制。Ollama 的 `OLLAMA_MAX_QUEUE`、`OLLAMA_MAX_LOADED_MODELS` 都維持 1，scope 和 answer 保持常駐。 |
+| 模型 context | 請求政策明確傳送 `num_ctx`，scope 為 4,096，規劃、翻譯及摘要用的 answer 為 16,384。維持同一政策以比較延遲、品質和每卡 VRAM。 |
+| 公平隊列、入場及降級 | 由現行 API 與 BFF 程式執行。沿用前節的等待位、期限、公開與私有保留位，以及純搜尋與摘要上限。 |
+| 配額 | BFF 及 session store 執行站內 session 與輪次上限。入口的訪客、來源網路及全站配額與時間窗，由既有入口設定和 quota Redis 執行。用實際核准的入口設定核對各層配額。 |
+
+先留存同一路由、catalog 和模型的單使用者基線。使用 Helm 原子升級，一次提高
+在途輪次，或成對調整一個 runner 的平行度與 API 槽數。每次驗證有效路由、
+工作負載差異及未納入變更的 Pod 身分。scope 和 answer 使用 Recreate，
+調整對應 runner 時須預留重載及暖機時間。以實際路由指向的 API 工作負載為準。
+如果 refresh 已切到另一個 catalog slot，先取得符合該 slot 的維護及回復方案。
+保留升級前的 Helm revision，驗證失敗即回退並確認入口恢復。
+
+依測試站量測選定正式值之後，更新本節的在途輪次、模型槽數、Ollama 平行度、
+每卡 VRAM 餘裕，以及等待隊列、降級門檻與配額的容量依據。
+
 ## 管理共用模型的後端權責
 
 準備共用模型的開發候選前，先登記已驗證的模型服務與現役 API。
