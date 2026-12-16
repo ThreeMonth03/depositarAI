@@ -167,7 +167,7 @@ network 與 exact peers、實際 loopback 搜尋及 reset，最後才發布 acti
 正常入口使用 loopback 18083 埠；分段命令保留作診斷及明確的分段操作。
 它不接管既有啟用或已開始的應用準備流程，也不安裝主機軟體或下載模型。
 獨立 CPU 前端則使用 `scripts/search-web.sh`，連接既有 HTTPS Conversation API，
-入口使用 loopback 18081 埠；兩者的用途與設定見[網站服務設定](../SEARCH_WEBSITE.md#選擇執行入口)。
+入口使用 loopback 18081 埠；兩者的用途與設定見[網站服務設定](../SEARCH_WEBSITE.md#choose-a-runtime-entry-point)。
 
 完整產品的 `install`／`update`／`rollback` CLI 尚未提供。
 `package-product` 匯出交付素材；`restore-product` 核對素材及還原來源，

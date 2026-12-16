@@ -2657,7 +2657,7 @@ GPU ownership 快照會檢查執行中的 Redis 及 Compose 封存的 session st
 
 使用站台操作手冊列出的回退版本，並核對 release、catalog 與 `status` 相符。
 切換前確認現役與回退版本的網頁都能讀取精簡的
-[網站 HTTP 契約](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/SEARCH_WEBSITE.md#瀏覽器-http-契約)。
+[網站 HTTP 契約](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/SEARCH_WEBSITE.md#browser-http-contract)。
 已開啟的頁面沿用同一個 token 搜尋、復原與匯出；回退期間回應採回退版本的格式。
 
 若 session 遺失、已到期或 schema 不相容，介面會保留既有畫面並提示「新搜尋」。

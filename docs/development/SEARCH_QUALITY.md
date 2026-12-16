@@ -94,7 +94,7 @@ digest；詳細報告含 case、卡片與來源身分，寫入指定的 `0600` �
 | 欄位 | 內容 |
 |---|---|
 | `query` | 當輪實際送出的文字，使用產品的 512 字及文字驗證；不以正規化後文字替換計畫中的原文。 |
-| `expected` | 必填 `{time, formats, retain_topic}`；time 是 `{start, end}` 或 `null`，formats 是 `null` 或 `{mode, include, exclude}` 格式群組（見 [API](../API.md#格式條件)），舊的格式陣列一律拒絕；可另加 `extensions`（`null` 或同形狀的副檔名群組，見 [API](../API.md#副檔名條件)），省略時視為 `null`；retain_topic 表示應保留上一輪已提交的主題。另見下表。 |
+| `expected` | 必填 `{time, formats, retain_topic}`；time 是 `{start, end}` 或 `null`，formats 是 `null` 或 `{mode, include, exclude}` 格式群組（見 [API](../API.md#format-conditions)），舊的格式陣列一律拒絕；可另加 `extensions`（`null` 或同形狀的副檔名群組，見 [API](../API.md#extension-conditions)），省略時視為 `null`；retain_topic 表示應保留上一輪已提交的主題。另見下表。 |
 | `response` | 私有評測 BFF `/_depositar_operator/api/turn` 的 JSON 回應，包含 `version`、`result` 與實際 `context_used`；HTTP 錯誤也保留其回應 JSON。不要保存 Authorization、session token、cookie 或請求 headers。 |
 | `source_metadata` | 以回傳 `dataset_id` 為 key，內容取自相同 catalog manifest 的 `bundle.condition_metadata`；至少包含原有的 `temporal`、`bbox`、`resource_formats`。新 catalog 另有逐資源的 `resource_evidence`（宣告格式、字面副檔名、網頁連結與內容辨識），用於判斷格式與副檔名資訊是否完整；較舊的擷取只有 `resource_declared_formats` 時只依宣告格式判斷，副檔名資訊一律不完整；兩者都缺少時視為不完整，排除條件只會得到 `unknown`。卡片的 `condition_parts` 也須與這份來源逐項相符。 |
 
@@ -263,7 +263,7 @@ Reranker 分數會隨查詢與 metadata 的語言改變。量測使用 26 組平
 ### 實機翻譯的效果
 
 實機上規劃模型對英文主題的 `topic_zh` 幾乎都留空，所以改由 API 在規劃後另做一次
-只翻譯主題的呼叫（見[結果相關性](../API.md#結果相關性)）。以下在測試站現役
+只翻譯主題的呼叫（見[結果相關性](../API.md#result-relevance)）。以下在測試站現役
 release 上量測，翻譯與排序都用正式模型：翻譯為規劃模型 `gpt-oss:20b`，reranker
 revision `828765652b05`，門檻 −2.0。每組候選是英文查詢經產品檢索取得的 20 筆，
 也就是網站實際排序的候選（未加條件）。三種方式評分同一批候選：
@@ -346,7 +346,7 @@ metadata 的排序與用譯文多找的候選（見下節），不改變主題�
 只有英文 metadata 的資料與中文主題字詞不同，向量也常不夠接近，兩路檢索都找不到；
 反過來，英文主題也找不到只有中文 metadata 的資料。另一個缺口在合併：每路各取
 20 筆，RRF 合併後只留前 20 筆，大約是每路各自的前 10 名，只在一路排第 11 名以後的
-資料就到不了 reranker。現在的作法（見[結果相關性](../API.md#結果相關性)）是：
+資料就到不了 reranker。現在的作法（見[結果相關性](../API.md#result-relevance)）是：
 
 - 中文主題另譯成英文（直譯加最多兩個同義詞或縮寫），英文主題沿用 `topic_zh`；
   每個說法都查兩路，所有排名以相同權重 RRF 合併。

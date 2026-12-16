@@ -1,27 +1,43 @@
-# 網站互動設計
+# Website interaction design
 
-本頁說明網站的呈現及互動規則。品牌素材見
-[品牌說明](SEARCH_WEBSITE_BRANDING.md)，實際 HTTP 契約見[網站設定](SEARCH_WEBSITE.md)。
+See [website branding](SEARCH_WEBSITE_BRANDING.md) for assets and
+[website configuration](SEARCH_WEBSITE.md) for the HTTP contract.
 
-## 現行介面
+## Current interface
 
-- 首頁以自然語言搜尋框為主，提供河川水質、氣候變遷、土地利用和颱風路徑四個主題。
-  公眾入口以瀏覽器驗證建立訪客身分。
-- 首頁與結果頁右上角依序提供「探索 depositar」、「說明」與「新搜尋」。
-  「說明」在同一應用程式內切換到 `/help`，依章節收錄搜尋方式、條件、訪客使用限制、資料與隱私及測試紀錄。
-  返回搜尋時恢復當前對話、輸入草稿與捲動位置。
-- 搜尋預設最多載入 10 筆。最新一輪載入 10 筆，且沒有低於相關性門檻的結果時，清單底部提供「載入更多結果」。未評估相關性時，載滿 10 筆也會提供此按鈕。
-  按下後以已套用的條件再搜尋，最多顯示 20 筆，並計入一次搜尋額度。
-- 結果以標題、原始描述、提供單位、格式、資料集連結為主。
-  長描述可展開，較早輪次結果可收合，完整資料仍在本次頁面記憶體。
-- 已納入索引的 CSV 欄位與 PDF 摘錄附檔案來源連結；每個資料集仍是一張卡片。
-  CSV 欄位以原生展開區呈現，PDF 顯示文字節錄；不稱為「命中理由」。
-- 有套用條件時，結果依「符合條件」與「條件待確認」分組並附筆數，組內保留排序；
-  待確認的卡片寫出哪個條件無法確認及缺少的資訊，沒有任何確定符合時在結果上方說明。
-  已套用的條件標籤與提示放在清單上方。有該輪專屬的說明時，可展開「關於這次結果」。
-  最新一輪的工具列可下載 CSV 或 JSON 結果清單。
-- 等待畫面顯示真實經過秒數與骨架。
-- 搜尋完成的提示依卡片數目顯示，卡片預覽取原始描述。有可用的 AI 摘要時，
-  引用編號會連到對應的卡片。
+- The home page centers on a natural-language search box and suggests four
+  topics: river water quality, climate change, land use, and typhoon tracks.
+  The public entry verifies the browser to establish a visitor identity.
+- In the top right of the home and results pages, the header shows
+  “探索 depositar” (Explore depositar), “說明” (Help), and “新搜尋” (New search),
+  in that order. Help opens `/help` within the app. Its sections cover search,
+  conditions, visitor limits, data and privacy, and voluntary test records.
+  Returning to search restores the conversation, draft input, and scroll
+  position.
+- By default, search loads up to 10 results. The latest turn shows
+  “載入更多結果” (Load more results) at the bottom when it returns 10 results and
+  none fall below the relevance threshold. The button also appears when
+  relevance was unevaluated and all 10 slots were filled. Loading more reruns
+  the search with the applied conditions, displays up to 20 results, and
+  counts toward the search quota.
+- Each card shows the title, original description, provider, formats, and
+  dataset link. Readers can expand long descriptions and collapse results
+  from earlier turns. The full results stay in page memory.
+- Indexed CSV columns and PDF excerpts include links to the source files.
+  Each dataset still has one card. CSV columns use a native expandable
+  section and PDFs show an excerpt. Both are presented as source material.
+- When conditions apply, the page groups cards under “符合條件” (Matches
+  conditions) and “條件待確認” (Conditions unconfirmed). Each group shows its
+  count and preserves the result order. Unconfirmed cards name the condition
+  and the information needed to verify it. If no results are confirmed
+  matches, the page says so above the list.
+- Applied condition chips and notices appear above the list. Readers can
+  expand “關於這次結果” (About these results) when a turn has a specific
+  explanation. The latest turn's toolbar exports results in CSV or JSON.
+- While a search runs, the page shows the actual elapsed seconds and a
+  skeleton layout.
+- The completion message reflects the number of cards. Card previews use the
+  original descriptions. When an AI overview is available, its citation
+  numbers link to the corresponding cards.
 
-搜尋結果和 AI 摘要分別以 JSON 回應。
+Search results and the AI overview arrive in separate JSON responses.

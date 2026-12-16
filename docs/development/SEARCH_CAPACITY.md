@@ -85,7 +85,7 @@ reranker，排序以有上限的等待與重問排隊，見
 瀏覽器無法偽造，詳見[公眾入口的配額語意](PUBLIC_ACCESS.md#控制範圍與配額語意)。
 `/api/overview` 沒有計數器，AI 摘要遇到 `busy` 時在所有模式都自動重試。
 額度、送出頻率、session 已滿與 `session_busy` 不自動重送。
-私有搜尋的連線中斷與 502／503 依[網站的輪次核對流程](../SEARCH_WEBSITE.md#暫存狀態與錯誤處理)復原。
+私有搜尋的連線中斷與 502／503 依[網站的輪次核對流程](../SEARCH_WEBSITE.md#session-state-and-error-handling)復原。
 
 ## 調整
 

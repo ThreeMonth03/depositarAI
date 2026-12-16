@@ -1,125 +1,152 @@
-# 網站服務設定與 HTTP 契約
+# Search website configuration and HTTP contract
 
-本頁供維護 React 網站、Nginx 與 CPU 網站後端（BFF）的人查閱。使用者操作見
-[搜尋指南](guide/using-search.md)；元件與資料流見[架構概覽](guide/architecture.md)，
-catalog、模型及服務平面的分工見[私有 runtime](development/PRIVATE_RUNTIME.md)。
-網站後端使用 Django／DRF 與 ADRF，呼叫私有 Conversation API；瀏覽器不持有
-服務 key，也不直接連線模型。React 靜態檔由 Nginx 提供，BFF 只提供健康檢查與
-`/api/` 端點。BFF 只有 POST 接受 body；其他方法的 body 必須為空。
+This reference covers the React website, Nginx, and the CPU backend for
+frontend (BFF). See the [search guide](guide/using-search.md) for user
+instructions, the [architecture](guide/architecture.md) for components and
+data flow, and the [private runtime](development/PRIVATE_RUNTIME.md) for
+catalog, model, and service responsibilities.
 
-## 選擇執行入口
+The BFF uses Django REST Framework and ADRF to call the private Conversation
+API. The browser has no service key or direct access to the models. Nginx
+serves the React files. The BFF serves health checks and `/api/` endpoints.
+See the [browser HTTP contract](#browser-http-contract) for request bodies.
 
-| 用途 | 入口與前提 |
+## Choose a runtime entry point
+
+| Use | Entry point and prerequisites |
 |---|---|
-| 完整產品私有試用 | 主機、GPU、模型及產品設定備妥後，依[部署指南](guide/operations.md)執行 `up-private`，串接 catalog 準備與首次啟用；入口是 `127.0.0.1:18083`。 |
-| 開發用獨立 CPU 前端 | `bash scripts/search-web.sh up` 只建立網站與 Nginx，連到操作者核准的 HTTPS Conversation API；入口是 `127.0.0.1:18081`。 |
-| 辦公室 HTTPS | [VM 邊緣入口](guide/operations.md#office-edge-tls)連至主機上的公眾入口，跟隨現役 release。 |
-| 開發用實驗室 HTTP 試用 | `SEARCH_WEB_MODE=intranet-http bash scripts/search-web.sh up` 使用獨立 project、RFC1918 IP 與專用連接埠，並限制明確的實驗室來源 CIDR。 |
+| Private trial of the full product | Prepare the host, GPU, models, and product configuration. Follow the [operations guide](guide/operations.md) and run `up-private` to prepare the catalog and activate the private loopback entry. |
+| Standalone CPU frontend for development | `bash scripts/search-web.sh up` builds the BFF and Nginx and connects them to an operator-approved HTTPS Conversation API. The entry binds to loopback. |
+| Office HTTPS | The [VM edge](guide/operations.md#office-edge-tls) connects to the public entry on the host and follows the active release. |
+| Lab HTTP trial | `SEARCH_WEB_MODE=intranet-http bash scripts/search-web.sh up` uses a separate project, an RFC1918 address, a dedicated port, and an explicit list of allowed lab CIDRs. |
 
-分段命令保留作診斷及明確的分段操作，前置條件見
-[產品 CLI 參考](development/PRODUCT_LIFECYCLE.md)。
-公開訪客驗證與額度管理由選用的[公眾入口](development/PUBLIC_ACCESS.md)負責。
-獨立前端綁定於 loopback。
+The staged commands support diagnosis and manual operation. See the
+[product CLI reference](development/PRODUCT_LIFECYCLE.md) for prerequisites.
+The optional [public entry](development/PUBLIC_ACCESS.md) manages visitor
+verification and quotas.
 
-## 開發用獨立 CPU 前端
+## Standalone CPU frontend for development
 
-用於開發時分開執行網站與測試上游。開發主機需要 Docker／Compose、已提交且經 review 的來源，以及可存取的私有
-HTTPS Conversation API。後端必須提供 `/v1/turn`、接受對應服務 key，TLS 憑證
-須受前端容器信任。VPN／私網路由與 ACL 由主機或網路管理者核准；本工具不建立
-VPN、不修改防火牆，也不提供外層 TLS。
+Use this mode to run the website separately from the test upstream. The
+development host needs Docker Compose, a committed and reviewed source
+revision, and access to a private HTTPS Conversation API. The API must
+serve `/v1/turn`, accept the corresponding service key, and present a TLS
+certificate trusted by the frontend container. Host or network
+administrators approve VPN or private routing and ACLs. They also manage
+firewall and outer TLS configuration.
 
-複製[前端設定範本](../deploy/env/.env.search-web.example)到 Git 外的私有檔案，
-再填入以下必要欄位，私有 CA 則依需要設定。預設設定檔是 checkout 根目錄的 `.env.search-web`；也可由
-`SEARCH_WEB_ENV_FILE` 指定。
+Copy the [frontend template](../deploy/env/.env.search-web.example) to a
+private file outside Git. Set the required fields below and provide a private
+CA as needed. The default configuration file is `.env.search-web` at the
+checkout root. Use `SEARCH_WEB_ENV_FILE` to select a different file.
 
-| 欄位 | 填寫方式 |
+| Field | Value |
 |---|---|
-| `WEB_UID`、`WEB_GID` | 執行前端的非 root 數字 UID／GID；此使用者須可讀取服務 key。 |
-| `WEB_API_KEY_FILE` | 已存在的私有服務 key 檔之絕對路徑；將 key 檔單獨唯讀掛入 BFF。 |
-| `WEB_ORIGIN` | 瀏覽器實際使用的完整 origin；SSH tunnel 使用 `http://127.0.0.1:18081`。 |
-| `WEB_UPSTREAM` | 操作者核准的 HTTPS API origin，例如 `https://private-api.example.org`；不可加路徑、帳密、query 或 fragment。 |
-| `WEB_UPSTREAM_CA_FILE` | 選填；私有簽發者的 PEM CA certificate／bundle 絕對路徑。省略或留空時沿用公開 CA；只提供公開憑證，不放 TLS private key。 |
+| `WEB_UID`, `WEB_GID` | Numeric non-root UID and GID for the frontend. The user must be able to read the service key. |
+| `WEB_API_KEY_FILE` | Absolute path to an existing private service key file. Mount it read-only in the BFF. |
+| `WEB_ORIGIN` | Exact browser origin. For an SSH tunnel, use the local loopback URL with the forwarded port. |
+| `WEB_UPSTREAM` | Operator-approved HTTPS API origin, for example `https://api.example.test`. Omit the path, credentials, query, and fragment. |
+| `WEB_UPSTREAM_CA_FILE` | Optional absolute path to a private issuer's PEM CA certificate or bundle. Omit it or leave it empty to use the public trust store. Supply only the public certificate. |
 
-不需要 API env、catalog bundle、模型路徑或 GPU 設定。前端服務不分配 GPU，
-也不啟動 Conversation API、Fess 或 OpenSearch。
+This mode needs no API env file, catalog bundle, model paths, or GPU
+configuration. It allocates no GPU and starts only the frontend services.
 
 ```sh
 cd /absolute/path/to/depositarAI
 cp deploy/env/.env.search-web.example /absolute/path/private/search-web.env
 chmod 600 /absolute/path/private/search-web.env
-# 編輯上述五個欄位，並備妥可讀取的私有服務 key。
+# Set the fields above and make the private service key readable by the BFF.
 export SEARCH_WEB_ENV_FILE=/absolute/path/private/search-web.env
 bash scripts/search-web.sh config
 bash scripts/search-web.sh up
 bash scripts/search-web.sh status
 ```
 
-設定檔擁有上述欄位的值，shell 中同名環境變數不覆寫它們。
-[啟動腳本](../scripts/search-web.sh)先 render Compose 並拒絕非 HTTPS 上游、
-額外後端或不安全掛載，再以 `git archive HEAD` 建立兩個版本化前端映像。
-Nginx 映像包含 React build，Django BFF 映像只包含網站 API；兩者使用同一個 Git
-revision，並由同一份 Compose 啟動。更新或回退時一起選用同一版本的兩個映像，
-期間可短暫中斷；BFF 重啟會清除 RAM 中的搜尋 session，使用者需開始新搜尋。
-只有 Nginx 發布 `127.0.0.1:18081`，BFF 不發布 port。上游 client 驗證 TLS、
-不跟隨 redirect，也不採用環境中的代理設定。
+The file supplies these settings. Environment variables with the same names
+do not override it. The [launcher](../scripts/search-web.sh) renders Compose
+and rejects non-HTTPS upstreams, extra backends, and unsafe mounts. It then
+uses `git archive HEAD` to build two versioned frontend images. The Nginx image
+contains the React build. The Django BFF image contains only the website API.
+Build both from the same Git revision and start them with the same Compose
+configuration. Update or roll back both together. A BFF restart clears
+in-memory sessions, so users must start a new search. Nginx alone publishes
+the template's loopback listener. The upstream client verifies TLS, rejects
+redirects, and ignores environment proxy settings.
 
-網站更新仍使用 `up`：先建置同一 Git 版本的兩個映像，再暫停入口，交給 Compose
-重建 BFF 與 Nginx，等待 API 和首頁健康檢查。更新期間會短暫無法存取。
-需要回退時，選回上一個已驗證的 Git commit，以原設定重新執行 `up`；保留舊映像，
-不要在故障處理前清除它們。此操作不更新私有搜尋 API、模型或索引。
+Run `up` to update the website. It builds both images at the same revision,
+pauses the entry point, recreates the BFF and Nginx, and waits for API and home
+page health checks. The entry is briefly unavailable. To roll back, select
+the previous verified commit and rerun `up` with the original settings.
+Keep the old images until troubleshooting is complete. This procedure updates
+the website independently of the private API, models, and indexes.
 
-私有 API 由產品部署流程管理。API 契約改動時，先暫停外部入口，再協調更新 API
-與採用對應契約的 BFF；完成搜尋驗證後才恢復入口。回退同樣須配對 API 與 BFF，
-不能只切回網站映像；BFF 會拒絕不符合契約的上游回應並回報 503。
+The product deployment manages the private API. For a contract change, pause
+external access, update the API and matching BFF, verify search, and restore
+access. Rollbacks also require a matching API and BFF. The BFF rejects
+incompatible upstream replies with 503.
 
-若私有 HTTPS API 使用內部 CA，在上述設定檔另加：
+If the private HTTPS API uses a private CA, add this setting.
 
 ```dotenv
 WEB_UPSTREAM_CA_FILE=/absolute/path/private/search-web/upstream-ca.pem
 ```
 
-啟動腳本會自動加入私有 CA 的 Compose 設定，將此檔案唯讀掛載為
-`/run/certs/upstream-ca.pem`，不把憑證寫入映像，也不建立不存在的 host 路徑。
-BFF 以明確的 SSLContext 將私有 CA 加入原本的公開信任庫，仍驗證憑證鏈與上游
-hostname；不支援關閉 TLS 驗證。檔案不存在、無法讀取或不是有效 PEM 憑證時，BFF 啟動
-失敗。`SSL_CERT_FILE`、`SSL_CERT_DIR` 與 `HTTPS_PROXY` 等環境變數不取代此設定。
-CA 檔須可由 `WEB_UID` 讀取；服務 key 另須由相同 UID 擁有，權限為 `0400` 或 `0600`。
-更新 CA 內容後須重新啟動 BFF，才會載入新的信任憑證。
-若部署帳號使用 UID／GID `1003`，請將 `WEB_UID=1003`、`WEB_GID=1003`，
-並確認服務 key 的擁有者也是 `1003`。容器 `/healthz` 成功只代表網站程序可用，仍須
-另做一次實際搜尋確認私有 API 的 TLS、key 與模型連線。
+The launcher adds the private CA to Compose and mounts the existing file
+read-only at `/run/certs/upstream-ca.pem`. The image contains no copy of the
+certificate. The BFF adds the private CA to the public trust store with an
+explicit SSLContext and always verifies the certificate chain and upstream
+hostname. A missing, unreadable, or invalid PEM file prevents startup.
+`SSL_CERT_FILE`, `SSL_CERT_DIR`, and `HTTPS_PROXY` do not override the CA
+setting. The CA file must be readable by `WEB_UID`. That UID must own the
+service key file, with mode `0400` or `0600`. Restart the BFF after changing
+the CA to load the new certificates.
 
-在自己的電腦建立 tunnel，將 `user@server` 換成前端主機：
+For example, if the deployment account uses UID and GID `1003`, set
+`WEB_UID=1003` and `WEB_GID=1003` and ensure that UID `1003` owns the service
+key. A successful container `/healthz` confirms the website process is
+available. Run a real search to verify private API TLS, the key, and model
+connectivity.
+
+Open an SSH tunnel from your computer. Set `frontend_port` to the loopback
+port published by the frontend, and replace `user@server` with your SSH
+destination.
 
 ```sh
 ssh -N -o ExitOnForwardFailure=yes \
-  -L 127.0.0.1:18081:127.0.0.1:18081 user@server
+  -L "127.0.0.1:${frontend_port}:127.0.0.1:${frontend_port}" user@server
 ```
 
-需要跳板時加上 `-J user@jump-host`。瀏覽器開啟 `http://127.0.0.1:18081`，
-使用這個完整 origin；`http://localhost:18081` 不符合上述同源設定。
-loopback 仍可由伺服器本機使用者存取。
-若使用外層 HTTPS 入口，將 `WEB_ORIGIN` 改為該入口的 origin，並另行管理反向代理。
+For a jump host, add `-J user@jump-host`. Open
+`http://127.0.0.1:<frontend_port>` in the browser, substituting the forwarded
+port. Use that exact origin in `WEB_ORIGIN`. The name `localhost` would have
+a different origin. Users on the server can still access its loopback
+listener. If you use an outer HTTPS entry, set `WEB_ORIGIN` to that origin
+and manage the reverse proxy separately.
 
-停止前端時，使用相同設定檔執行：
+Stop the frontend with the same configuration file.
 
 ```sh
 bash scripts/search-web.sh down
 ```
 
-此命令移除前端 project 的容器與自有網路；後端 API 與資料由其原生命週期管理。
-這個入口只部署 CPU 前端，沒有 `local`、`filtered` 或 `remote` 模式參數。
+This removes the frontend project's containers and its own network. The
+backend API and data follow their own lifecycle. The launcher deploys only
+the CPU frontend and takes no `local`, `filtered`, or `remote` mode parameter.
 
-## 實驗室 HTTP 入口
+## Lab HTTP entry
 
-此模式供已核准網段內的試用。瀏覽器使用 HTTP，不需要憑證；傳輸不加密。
-BFF 到測試上游使用經驗證的 HTTPS。入口沿用上述兩個 CPU 容器，使用獨立的
-`depositar-search-intranet` project，與 `depositar-search-web` 的設定及資源分離。
-不修改或重載主機 Apache、其他站台、主機防火牆，也不需要新增 DNS 名稱。
+Use this mode for trials on an approved network. Browser traffic uses
+unencrypted HTTP and needs no certificate. The BFF uses verified HTTPS for
+the test upstream. The entry uses the same two CPU containers under the
+`depositar-search-intranet` project, with separate settings and resources
+from `depositar-search-web`. Existing Apache instances, other websites, host
+firewalls, and DNS require no changes.
 
-需要 Docker Compose 2.24.4 以上。先確認開發主機的指定私有 IP 可由實驗室到達，
-且專用連接埠未被使用。不要選用其他服務的 80、443 或既有 demo port。
-將[內網範本](../deploy/env/.env.search-web-intranet.example)複製到 Git 外的私有目錄：
+Use Docker Compose 2.24.4 or later. Confirm that the designated private
+address on the development host is reachable from the lab and that the
+dedicated port is free. Choose a port separate from standard web services
+and existing demos. Copy the [intranet template](../deploy/env/.env.search-web-intranet.example)
+to a private directory outside Git.
 
 ```sh
 mkdir -m 700 /absolute/path/private/intranet
@@ -127,15 +154,16 @@ cp deploy/env/.env.search-web-intranet.example /absolute/path/private/intranet/w
 chmod 600 /absolute/path/private/intranet/web.env
 ```
 
-除原有 UID、GID、服務 key、HTTPS 上游與選填 CA 外，填寫：
+Set the UID, GID, service key, HTTPS upstream, and optional CA as above.
+Also set these fields.
 
-| 欄位 | 用途 |
+| Field | Value |
 |---|---|
-| `WEB_BIND_IP` | VM 已有的 RFC1918 IPv4，僅綁此位址。 |
-| `WEB_PORT` | 未被使用的 1024–65535 專用連接埠。 |
-| `WEB_ORIGIN` | 必須與上述位址、連接埠完全一致，例如 `http://10.20.30.40:18082`。 |
-| `WEB_ALLOWED_CIDRS` | 管理者核准的 RFC1918 IPv4 來源 CIDR，以逗號分隔，例如 `10.20.30.0/24,10.20.40.8/32`。 |
-| `WEB_ACCESS_FILE` | 私有目錄內 `intranet-allow.conf` 的絕對路徑；父目錄須已存在。 |
+| `WEB_BIND_IP` | An existing RFC1918 IPv4 address on the VM. The entry binds only to that address. |
+| `WEB_PORT` | An unused dedicated port in the range 1024–65535. |
+| `WEB_ORIGIN` | Exact HTTP origin combining `WEB_BIND_IP` and `WEB_PORT`. |
+| `WEB_ALLOWED_CIDRS` | Administrator-approved RFC1918 IPv4 source CIDRs, separated by commas. |
+| `WEB_ACCESS_FILE` | Absolute path to `intranet-allow.conf` in an existing private directory. |
 
 ```sh
 export SEARCH_WEB_MODE=intranet-http
@@ -143,47 +171,65 @@ export SEARCH_WEB_ENV_FILE=/absolute/path/private/intranet/web.env
 bash scripts/search-web.sh config
 bash scripts/search-web.sh up
 bash scripts/search-web.sh status
-# 回退時只移除此獨立入口；同樣保留上述 mode 與 env。
+# Use the same mode and env file to roll back this entry by itself.
 bash scripts/search-web.sh down
 ```
 
-`config` 和 `up` 會先驗證完整 Compose，再產生明確允許、其餘拒絕的 Nginx
-來源規則；非機密的 CIDR 規則檔設為 `0444`，父目錄維持私有。只有容器本機健康檢查另允許 loopback。
-父目錄必須是目前帳號持有的 `0700`；完整祖先目錄只接受 root 或目前帳號持有，
-一般祖先不得讓 group／other 寫入。可信任 owner 的 sticky 祖先可容納可信任帳號
-持有的下一層目錄。Symlink、特殊檔、hardlink 或 owner／權限不符時拒絕產生／驗證政策，
-不自動修正既有權限。`0444` 讓不同 UID 的非 root 容器仍能讀取非機密規則。
+`config` and `up` validate the full Compose configuration before writing
+Nginx rules. The rules allow only the approved sources and make a loopback
+exception for health checks inside the container. The nonsecret CIDR file
+uses mode `0444` so non-root containers with different UIDs can read it.
+The current account must own its parent directory, with mode `0700`. All
+ancestors must belong to root or the current account. Ordinary ancestors
+must forbid group and other writes. A sticky ancestor with a trusted owner
+may contain a child directory owned by a trusted account. Symlinks, special
+files, hardlinks, and invalid ownership or permissions prevent policy
+generation and validation. Correct existing permissions separately.
 
-`up` 在 build 後及容器建立前只讀複驗政策；原生前端部署與回退也在 stop／up
-邊界重驗。政策不符時不繼續 up。原子替換 host 檔案不會熱更新正在執行的 Nginx；
-相同政策不重寫檔案，變更政策仍須正常部署並核對容器內的內容。
+`up` revalidates the policy read-only after the build and before creating
+containers. Native frontend deployments and rollbacks also check at the
+`stop` and `up` boundaries. `up` aborts if the policy fails verification.
+An atomic host file replacement does not reload a running Nginx instance.
+Identical policies leave the file intact. Deploy changed policies normally
+and verify the content inside the container.
 
-此流程須從 Docker 主機操作可信任的本機 daemon，並在部署存續期間維持路徑保護。
-Host 檢查不會認證 remote daemon 或不同 mount／UID mapping 下的同名路徑。
-目前帳號、root 及主機／儲存管理者仍屬可信任者；檢查依賴儲存系統確實執行
-Linux POSIX 權限、ACL mask 與 sticky 語意。事後讀取 mounted file 不能證明服務
-啟動前毫無暴露，也不代表 Nginx 已重新載入政策。
+Run this flow from the Docker host against a trusted local daemon. Keep
+the paths protected throughout deployment. The host check applies only to
+its view of the paths and cannot authenticate a remote daemon or different
+mount or UID mapping. The current account, root, and host and storage
+administrators are trusted. Verification depends on storage enforcing Linux
+POSIX permissions, ACL masks, and sticky bit semantics. A later read of a
+mounted file cannot establish what was exposed before startup or whether
+Nginx reloaded the policy.
 
-規則使用直接 TCP peer，不採信瀏覽器送來的 `X-Forwarded-For`。
-若網路設備改寫來源，須先核對實際路由，不要將 Docker 網段或所有來源加入白名單。
-變更 CIDR 後重新執行 `up`，讓入口重新載入規則。
+The rules use the direct TCP peer address and ignore `X-Forwarded-For` from
+browsers. If network equipment rewrites the source, verify the actual route
+before configuring the allowlist. Keep Docker subnets and blanket allow
+rules out of it. Rerun `up` after changing a CIDR to reload the rules.
 
-`WEB_ACCESS_MODE=intranet-http` 只由此 Compose override 開啟；一般入口仍保留
-原有 HTTP loopback／HTTPS 規則，BFF 仍精確比對 Origin。前端的畫面訊息 ID
-不依賴 HTTPS 環境限定的瀏覽器 API；搜尋 token 的產生方式保持不變。
+Only this Compose override enables `WEB_ACCESS_MODE=intranet-http`. Other
+entries follow the existing HTTP loopback or HTTPS rules. The BFF always
+requires an exact Origin match when checking the header. Frontend message
+IDs work without HTTPS-only browser APIs. Search tokens use the same
+generation mechanism.
 
-新入口驗收須從實驗室實際電腦開啟完整 `WEB_ORIGIN`，確認首頁、首問、追問與
-重設；再從未核准的來源確認拒絕，並比較舊站網址及容器身分。容器 healthy
-不等同於完成實驗室網路或搜尋驗收。新 BFF 必須與現役 API 使用相同介面版本；
-不可將新版 BFF 直接接到舊版 API，應使用已驗證的相容來源版本。
+For acceptance, open the exact `WEB_ORIGIN` from a lab computer and verify
+the home page, first query, follow-up, and reset. Confirm denial from an
+unapproved source and compare the old site's URL and container identity.
+A healthy container only verifies the process. Test lab reachability and
+search separately. Connect the new BFF only to an active API with the same
+contract version, using a verified compatible source revision.
 
-## 獨立開發入口的瀏覽器驗收
+## Browser acceptance for the standalone frontend
 
-本機或透過開發入口的 SSH tunnel 可執行[獨立 browser 驗收](../web/acceptance/run-private-runtime.mjs)。
-它固定只送一輪「台灣空氣品質資料」搜尋，再清除 session；沒有模型查詢重試。
-此流程不加入一般 fixture CI。先在 `web/` 安裝 lockfile 指定的開發套件，準備 Chromium，
-先透過私有 release 探針及映像紀錄核對前端、BFF 與 API 來源版本，
-再用下方方式算出瀏覽器應看到的資料版號：
+Run the [standalone browser acceptance launcher](../web/acceptance/run-private-runtime.mjs)
+locally or through the frontend's SSH tunnel. It submits one fixed smoke
+query, then clears the session. It never retries a model query. This flow
+runs separately from fixture CI. Install the locked development packages
+in `web/` and prepare Chromium. Check frontend, BFF, and API source revisions
+using the private release probe and image records. Use
+[data version lookup](#look-up-a-data-version) to compute the version you
+expect the browser to show and supply it below.
 
 ```sh
 cd /absolute/path/to/depositarAI/web
@@ -194,84 +240,109 @@ export DEPOSITAR_PRIVATE_RUNTIME_OUTPUT="$acceptance_parent/result"
 node acceptance/run-private-runtime.mjs
 ```
 
-輸出父目錄須由執行帳號擁有且為 0700，`result` 不可已存在。使用 launcher 可在
-Playwright 清理目錄之前拒絕舊輸出，保留原有證據。驗收核對資料版號、非空結果卡片（關聯較弱的結果須展開後全部可見）、
-桌面與手機版、清除 session 及瀏覽器錯誤。私有輸出含截圖與瀏覽器驗收紀錄。
+The operator must own the output parent directory, with mode `0700`.
+`result` must be absent. The launcher rejects an existing output before
+Playwright can clean the directory. Acceptance verifies the data version,
+nonempty results, every weaker card after expansion, desktop and mobile
+layouts, session clearing, and browser errors. The private output contains
+screenshots and the browser acceptance record.
 
-## 網站後端設定
+## Website backend configuration
 
-設定由 [WebSettings](../search/web/upstream.py)驗證；正常產品 release 由生命週期
-建立設定；獨立前端則由 Compose 傳入。
+[WebSettings](../search/web/upstream.py) validates the settings. The product
+lifecycle supplies them for a managed release. Compose supplies them for a
+standalone frontend.
 
-| 設定 | 契約 |
+| Setting | Contract |
 |---|---|
-| `WEB_ORIGIN` | 完整且精確的 origin，不能有帳密、路徑、query 或 fragment。HTTPS 可用於外層入口；預設 HTTP 只接受 `127.0.0.1`，明確的 `intranet-http` 模式另接受核准的 RFC1918 IPv4 與專用 port。 |
-| `WEB_UPSTREAM` | 固定的私有 API origin，不接受路徑、帳密、query 或 fragment。HTTP 唯一例外是同 Docker 網路的 `http://conversation-api:8000`；其他來源必須 HTTPS。 |
-| `WEB_UPSTREAM_CA_FILE` | 選填的容器內 CA 檔絕對路徑，僅供 HTTPS 上游使用；獨立前端由啟動腳本固定為 `/run/certs/upstream-ca.pem`。 |
-| `/run/secrets/api_key` | BFF 呼叫 `/v1/turn` 的服務 key，獨立前端由 `WEB_API_KEY_FILE` 唯讀掛入；遵守[私有 key 檔驗證](../search/secrets.py)，不得交給瀏覽器。 |
-| `SOURCE_REVISION` | 啟動腳本與映像記錄 BFF 的來源版本，供私有 release 探針核對。 |
-| `WEB_EDGE_SECRET_FILE` | 選用公眾入口的身分驗證設定。啟用後核對入口 subject 與 edge key，session 綁定訪客身分；由公眾入口流程管理。 |
+| `WEB_ORIGIN` | Exact origin without credentials, path, query, or fragment. Outer entries may use HTTPS. By default, HTTP accepts only `127.0.0.1`. Explicit `intranet-http` mode also accepts an approved RFC1918 IPv4 address and dedicated port. |
+| `WEB_UPSTREAM` | Fixed private API origin without path, credentials, query, or fragment. HTTPS is required except for the exact Conversation API service origin on its shared Docker network. |
+| `WEB_UPSTREAM_CA_FILE` | Optional absolute CA file path inside the container, for HTTPS upstreams only. The standalone launcher sets it to `/run/certs/upstream-ca.pem`. |
+| `/run/secrets/api_key` | BFF service key for `/v1/turn`, mounted read-only from `WEB_API_KEY_FILE` in the standalone deployment. Follow [private key file validation](../search/secrets.py). Keep the key on the backend. |
+| `SOURCE_REVISION` | The launcher and image record the BFF source revision for private release probes. |
+| `WEB_EDGE_SECRET_FILE` | Optional public entry identity verification. When enabled, verify the entry subject and edge key and bind the session to the visitor identity. The public entry flow manages this setting. |
 
-模型分工由 runtime 管理。對話 planner 的參數主要定義於
-[LocalPlanner](../search/planning/model.py)：`num_ctx=16384`、`num_predict=2048`、
-`temperature=0`、`seed=11`；[Conversation worker](../search/api/conversation/worker.py)
-指定 `think=low` 與模型常駐。調整參數應修改其 owner，不在網站另建一套設定。
+The runtime assigns model roles. [LocalPlanner](../search/planning/model.py)
+defines `num_ctx=16384`, `num_predict=2048`, `temperature=0`, and `seed=11`.
+The [conversation worker](../search/api/conversation/worker.py) specifies
+`think=low` and model residency. Change parameters at their owning component
+to keep one source of configuration.
 
-## 瀏覽器 HTTP 契約
+## Browser HTTP contract
 
-網站 API 由 [BFF app](../search/web/app.py)提供；私有 `POST /v1/turn` 與 `POST /v1/overview` 使用服務 key，
-不經網站 Nginx 公開。網站 session 的 Bearer token 與這個 key 是兩種不同憑證。
+The [BFF app](../search/web/app.py) serves the website API. Website Nginx
+exposes BFF endpoints only. Private `POST /v1/turn` and `POST /v1/overview`
+use a service key. The website session Bearer token is a separate
+credential.
 
-| 請求 | 輸入與回應 |
+| Request | Input and response |
 |---|---|
-| `GET /api/access` | 回報使用模式、身分和訪客額度政策。 |
-| `POST /api/session` | 預設 body 為 `{}`；回傳臨時 `token`、初始 `version=0`、`expires_in`、`max_turns` 與擷取狀態。 |
-| `GET /api/session` | 帶臨時 Bearer token，回報自己的擷取／刪除 metadata。私有搜尋以 `X-Search-Turn: <version>:<attempt>` 核對原輪次，也可在同一標頭以逗號分隔最多四個同輪次的候選。已提交時，只有符合其中一個候選才回傳結果或版本。仍在執行會回 429 `busy`。未提交時，以第一個候選回報 `status: "failed"` 或 204 和 `X-Search-Turn-Status: not_admitted`。 |
-| `PATCH /api/session` | 帶臨時 Bearer token，body 僅接受 `{"capture":false}`；回報停止／刪除狀態並保留搜尋 session，可在 turn 尚未結束時使用。 |
-| `POST /api/turn` | 帶臨時 Bearer token 與下方 JSON；回傳下一個 `version`、`result` 及實際 `context_used`。 |
-| `POST /api/overview` | 帶臨時 Bearer token 與 `{"version":N}`，N 必須是最近一輪回傳的 `version`；回傳該輪相關結果的 AI 摘要。每輪只能要求一次；沒有相關結果、已要求過或版本不是最新時回 `409 overview_unavailable`，忙碌時回 `429 busy` 並可重試。不改變搜尋 session。 |
-| `DELETE /api/session` | 帶臨時 Bearer token，清除本次搜尋；不需 JSON body。 |
+| `GET /api/access` | Returns access mode, identity, and visitor quota policy. |
+| `POST /api/session` | Defaults to a body of `{}`. Returns a temporary `token`, initial `version=0`, `expires_in`, `max_turns`, and capture status. |
+| `GET /api/session` | Takes a temporary Bearer token and returns the caller's capture and deletion metadata. Private search uses `X-Search-Turn: <version>:<attempt>` to reconcile the original turn. The header can list up to four comma-separated candidates for the same turn. A committed turn returns the result or version only if one candidate matches. A running turn returns 429 `busy`. For an uncommitted turn, the response uses the first candidate and returns `status: "failed"` or 204 with `X-Search-Turn-Status: not_admitted`. |
+| `PATCH /api/session` | Takes a temporary Bearer token and accepts only `{"capture":false}`. Reports stop or deletion status and keeps the search session. Available while a turn is running. |
+| `POST /api/turn` | Takes a temporary Bearer token and the JSON below. Returns the next `version`, the `result`, and actual `context_used`. |
+| `POST /api/overview` | Takes a temporary Bearer token and `{"version":N}`, where N is the latest turn's `version`. Accepts an optional `locale` (`zh-TW` or `en`), which the BFF forwards to the private API. Returns an AI overview of that turn's relevant results. Each turn allows one overview. With no relevant results, a duplicate request, or a stale version, returns `409 overview_unavailable`. `429 busy` permits a retry. The search session stays intact. |
+| `DELETE /api/session` | Takes a temporary Bearer token and clears the current search. Send an empty body. |
 
-帶 `Accept: application/json; depositar-access=3` 的存取查詢會回報
-`trace_policy`。私有入口也可使用 `X-Depositar-Access-Version: 3`。
-`GET /trace-policy.json` 提供同一份入口政策，無需訪客身分。政策包含從伺服器
-TTL 換算的 `retention_days`、可用狀態及已設定的刪除信箱。
-公開入口的設定條件見[公開入口額度](development/SEARCH_TRACES.md#公開入口額度)。
+Access queries with `Accept: application/json; depositar-access=3` return
+`trace_policy`. Private entry points also accept `X-Depositar-Access-Version: 3`.
+`GET /trace-policy.json` provides the same entry policy without requiring
+visitor identity. The policy includes `retention_days` derived from the
+server TTL, availability, and the configured deletion email address. See
+[public entry quotas](development/SEARCH_TRACES.md#%E5%85%AC%E9%96%8B%E5%85%A5%E5%8F%A3%E9%A1%8D%E5%BA%A6) for configuration.
 
-在建立新 session 時提交 `{"capture":true,"notice_version":"search-trace-v3"}`。
-公開來源額度用完、擷取 session 已滿或擷取不可用時，分別以
-`trace.capture_status` 回報 `visitor_limit`、`session_limit` 或 `unavailable`，
-並依一般流程建立對話。如果一般對話也無法建立，回傳原有的 session 錯誤，
-另帶一個表示未開始擷取的 `trace` 狀態。
+Send `{"capture":true,"notice_version":"search-trace-v3"}` when creating a
+new session. If the public source quota is exhausted, capture sessions are
+full, or capture is unavailable, `trace.capture_status` returns
+`visitor_limit`, `session_limit`, or `unavailable`, respectively, and the
+normal conversation flow continues. If the normal session also cannot be
+created, the response returns the existing session error with a `trace`
+status indicating that capture did not start.
+
+The query in this example is “River water quality observations.”
 
 ```json
 {"query":"河川水質觀測資料","version":0,"top_k":5,"timezone":"Asia/Taipei"}
 ```
 
-- `/api/*` 不接受 query string；重複的 Origin、Host、Authorization、Content-Length
-  或 Content-Type 會被拒絕。Origin 須精確符合 `WEB_ORIGIN`；唯讀的
-  `GET /api/access`、`GET /api/session` 可省略 Origin，有帶錯誤 Origin 仍會拒絕。
-- POST／PATCH 需 `application/json`、正確的 `Content-Length`，不接受 Content-Encoding。
-  body 最多 4,096 bytes、讀取上限 5 秒；拒絕重複 JSON key 與 NaN／Infinity 常數。
-- `query` 是 1–512 字元的單一搜尋問題，另經查詢字元驗證；`top_k` 是整數 1–20，
-  預設 5；`version` 是整數 0–20；`timezone` 最多 64 字元，預設 `Asia/Taipei`，須通過 IANA 時區驗證。
-  未知欄位一律拒絕，不能由請求選擇模型、工具、上游網址或生成參數。
-- BFF 加入當下 UTC 參考時間；回應 `context_used` 含實際參考日期與時區。
-  型別見[前端 API 型別](../web/src/api.ts)及[私有對話契約](API.md)。
+- `/api/*` rejects query strings and duplicate Origin, Host, Authorization,
+  Content-Length, or Content-Type headers. Origin must exactly match
+  `WEB_ORIGIN`. Read-only `GET /api/access` and `GET /api/session` can omit it.
+  An incorrect Origin is always rejected.
+- POST and PATCH require `application/json` and a correct `Content-Length`.
+  The BFF rejects Content-Encoding. Bodies are limited to 4,096 bytes and
+  read within 5 seconds. Duplicate JSON keys and NaN or Infinity are rejected.
+- `query` is one search question of 1–512 characters and must pass query
+  character validation. `top_k` is an integer from 1 to 20 and defaults to 5.
+  `version` is an integer from 0 to 20. `timezone` is an IANA time zone of
+  up to 64 characters and defaults to `Asia/Taipei`. Unknown fields are
+  rejected. A request cannot select a model, tool, upstream URL, or
+  generation parameters.
+- The BFF supplies the current UTC reference time. The response's
+  `context_used` contains the actual reference date and time zone. See the
+  [frontend API types](../web/src/api.ts) and [private API contract](API.md).
 
-網站回應與下載共用[公開欄位清單](../web/src/search/public-fields.json)。
-搜尋與復原回應可附 `result.search.data_version`，格式為 `data-` 加上 24 位小寫
-十六進位字元。匯出時使用同一個資料版號。網站顯示整輪耗時 `result.timing_ms.total`，
-單位為毫秒。分階段計時可從私有 API 或同意式 trace 取得。
-排序降級原因統一以 `rerank_fallback` 表示，網站顯示「本輪使用一般搜尋順序」。
+Website responses and downloads use the same
+[public field list](../web/src/search/public-fields.json). Search and
+recovery responses can include `result.search.data_version`, formatted as
+`data-` followed by 24 lowercase hexadecimal characters. Exports use the
+same version. The website displays `result.timing_ms.total` in milliseconds.
+Phase timings are available from the private API or consented traces.
+All ranking fallback reasons use `rerank_fallback`. The website shows
+“本輪使用一般搜尋順序” (This turn used the default search order).
 
-### 資料版號查回方式
+### Look up a data version
 
-先依回報的網站和接收時間縮小範圍，再從私有 release 紀錄取得該時段可能服務的
-catalog manifest SHA-256 及採用的服務密鑰版本。在有權讀取對應 BFF 密鑰檔的
-私有環境，以相同函式為各個候選 manifest 算出版號並比對。匹配後，以該份 release
-紀錄查回 catalog 快照、API 和 BFF 的來源版本。相同密鑰及 catalog 的多個 release
-會共用版號，仍需用時間和部署紀錄辨別。密鑰輪替後，舊版號需比對當時的密鑰版本。
+Narrow the search by site and the time the report was received. Use private
+release records to find the catalog manifest SHA-256 and service key version
+for each possible release. In a private environment authorized to read the
+matching BFF key file, compute and compare the data version for each candidate
+manifest. Use the matching release record to look up the catalog snapshot and
+the API and BFF source revisions. Releases with the same key and catalog share
+a data version, so use timestamps and deployment records to tell them apart.
+After key rotation, match an older data version using the key in use at the
+time.
 
 ```python
 from pathlib import Path
@@ -282,86 +353,126 @@ from search.web.public_reply import data_version
 print(data_version(manifest_sha256, read_secret(Path(service_key_file))))
 ```
 
-將 `manifest_sha256` 與 `service_key_file` 設為該私有 release 的對應值。
-HMAC-SHA-256 使用十六進位解碼後的服務密鑰，訊息為
-`depositar-public-data-v1:` 接 manifest 的 ASCII 字元。取輸出的頭 24 個
-十六進位字元。若沒有有效的 manifest 或密鑰，回應會省略資料版號。
+Set `manifest_sha256` and `service_key_file` to the matching release values.
+HMAC-SHA-256 uses the hex-decoded service key and an ASCII message consisting
+of `depositar-public-data-v1:` followed by the manifest digest. Keep the first
+24 hexadecimal characters of the output. The response omits the data
+version if either the manifest or the key is invalid or absent.
 
-release 驗收與候選評測從私有 loopback 閘道、BFF 容器或核准的容器內網請求
-`/_depositar_operator/api/session`、`/_depositar_operator/api/turn` 及
-`/_depositar_operator/api/overview`。公眾入口與獨立網站入口拒絕這些路徑。
-API 版本與 catalog 也可由有服務密鑰的營運工具透過私有 `GET /v1/version` 核對。
+Release acceptance and candidate evaluation call
+`/_depositar_operator/api/session`, `/_depositar_operator/api/turn`, and
+`/_depositar_operator/api/overview` from the private loopback gateway,
+the BFF container, or an approved container network. Public and standalone
+website entries deny these paths. Operations tools with the service key can
+also query private `GET /v1/version` to verify the API version and catalog.
 
-瀏覽器會在採用成功回應前驗證 session、版本及畫面實際使用的結果欄位。
-HTTP 200 與 TypeScript 型別宣告不能取代這項執行期檢查；格式錯誤的回應不提交
-session 或版本，也不渲染損壞的結果。新增而未使用的回應欄位可保留，避免把
-後端的相容擴充當作錯誤。這是前端的消費邊界，完整業務驗證仍由 API 負責。
+Before adopting a successful response, the browser validates the session,
+version, and fields used in the interface at runtime. On a malformed reply,
+it leaves the session and version intact and skips rendering the result.
+It accepts unused response fields for additive compatibility. The API
+performs full business validation.
 
-## 暫存狀態與錯誤處理
+## Session state and error handling
 
-[Sessions](../search/web/sessions.py)使用 RAM，不設聊天資料庫。預設為
-30 分鐘絕對有效期、不因追問續期，最多 20 輪；每個 BFF process 最多 1,000 個 session。
-啟用入口身分時，每個 owner 最多 2 個 session；匿名模式每個來源網段最多 20 個。狀態只含主題／時間／格式等條件
-與最多一筆待澄清輸入。BFF 重啟會清空；前端對話及結果也只放在頁面記憶體，
-不寫 localStorage／sessionStorage，重新整理便開始新搜尋。
+[Sessions](../search/web/sessions.py) live in memory. By default, they
+expire after 30 minutes regardless of follow-ups and allow up to 20 turns.
+Each BFF process can hold up to 1,000 sessions. With entry identity enabled,
+each owner can have two sessions. Anonymous access allows up to 20 sessions
+per source network. State holds search conditions such as topic, time, and
+formats, plus up to one pending clarification. A BFF restart clears it.
+The frontend keeps conversations and results in page memory alone.
+Refreshing the page starts a new search.
 
-瀏覽器的存取確認、搜尋訊息、session 版本、到期與重設統一由
-[`useSearchSession`](../web/src/search/session.ts)管理；畫面負責呈現狀態及
-對話訊息。到期會清除本次搜尋與參考時間；先前請求的延遲成功或
-失敗都不再改寫搜尋狀態，也不觸發重送。
+[`useSearchSession`](../web/src/search/session.ts) manages browser access
+confirmation, search messages, session versions, expiration, and reset.
+The interface renders state and conversation messages. Expiration clears the
+search and its reference time. Late successes or failures from previous
+requests can neither change the current state nor trigger retries.
 
-每輪帶上前次回傳的 `version`。同 session 的競爭請求或舊版本不能覆寫新狀態；
-正常回應（包括拒絕或澄清）會前進版本，拒絕不污染既有條件。
-503／上游失敗不提交條件或版本。新搜尋會刪除舊 session，到期狀態另由定期清理回收。
+Each turn sends the previous response's `version`. Concurrent or stale
+requests cannot overwrite newer state. A normal reply advances the version
+even for a rejection or clarification. A rejection leaves existing conditions
+intact. A 503 or upstream failure commits neither conditions nor a version.
+A new search deletes the old session, and periodic cleanup removes expired
+sessions.
 
-| HTTP／情況 | 客戶端處理 |
+| HTTP status or condition | Client behavior |
 |---|---|
-| `/api/access` 回 401 | 顯示「暫時無法確認使用狀態」，可按「重新確認」。 |
-| 搜尋請求回 401、409、410 | 顯示搜尋已到期或狀態不同步，請開始新搜尋。 |
-| 429 `busy` | 服務暫時無法接受這輪搜尋。依 `Retry-After` 加上有上限的隨機延遲後自動重試。私有搜尋使用新的 attempt，公眾入口會退回 busy 請求計入的額度。 |
-| 其他 429 | session 容量、`session_busy`、頻率或額度限制；顯示原因，由使用者稍候再送出。 |
-| 400／411／413／415／422 | 修正請求格式、長度、欄位或時區。 |
-| 私有搜尋遇到網路中斷、沒有錯誤碼的 502 或 503 | 顯示重新連線狀態。核對原輪次及 attempt，已提交就取回結果，只有確認從未受理才在約 10 秒內啟動重送。首輪起採有上限的指數退避與隨機延遲。重送後使用正常的搜尋期限，再次失聯時仍核對原 attempt。若 BFF 回報處理中，超過重送期限仍會繼續唯讀核對。 |
-| 503 `upstream_unavailable` | 保留既有搜尋條件，提供手動重試。 |
-| 409 `attempt_capacity` | 本輪的 attempt 紀錄已滿。當次手動送出可用舊格式再送一次，既有 attempt 仍受防重複保護。 |
-| 維護模式、額度或頻率限制 | 顯示錯誤，等候使用者處理。 |
-| 重試結束或無法確認本輪 | 確認未提交時，可手動重試同一輪並建立新的 attempt。無法確認時須開始新搜尋。 |
+| `/api/access` returns 401 | Shows “暫時無法確認使用狀態” (Unable to verify access right now) and offers “重新確認” (Check again). |
+| Search returns 401, 409, or 410 | Reports that the search expired or is out of sync and asks the user to start a new search. |
+| 429 `busy` | Retries automatically after `Retry-After` plus bounded jitter. Private search uses a new attempt, and the public entry refunds the busy request's quota charge. |
+| Other 429 | For session capacity, `session_busy`, rate, or quota limits, shows the cause and lets the user retry later. |
+| 400, 411, 413, 415, or 422 | Correct the request format, length, fields, or time zone. |
+| Private search disconnects or returns 502 or 503 without an error code | Shows reconnection status and checks the original turn and attempt. It fetches a committed result. If the server confirms the request was never admitted, it can retry within about 10 seconds. Starting with the first turn, retries use bounded exponential backoff and jitter. After resubmission, use the normal search deadline and keep reconciling the original attempt on another disconnect. If the BFF still reports a running turn, keep polling read-only after the retry deadline. |
+| 503 `upstream_unavailable` | Keeps existing conditions and offers a manual retry. |
+| 409 `attempt_capacity` | The attempt record for this turn is full. A manual submission can retry once in the older format. Existing attempts retain duplicate protection. |
+| Maintenance mode, quota, or rate limit | Shows the error and waits for the user to act. |
+| Retries exhausted or outcome unknown | A manual retry with a new attempt is available if the turn is confirmed uncommitted. If the outcome remains unknown, start a new search. |
 
-[前端錯誤策略](../web/src/api.ts)在所有模式自動重送搜尋與 AI 摘要的 `busy`。
-接近等待期限時，額外隨機延遲會縮短，為服務端指定的等待時間保留重試機會。
-公眾入口依 HTTP 請求預留額度，因此網路中斷與 502／503 不會觸發公眾搜尋的自動重送。
-支援重新連線的私有搜尋 POST 使用 `X-Search-Turn: v2:<version>:<attempt>`。
-BFF 取得執行權時會原子記下 attempt。上游以 `busy` 拒絕執行時，BFF 在釋放仍持有的執行權時一併移除該次登記。其餘已執行或狀態不明的識別碼保存到提交、重設或到期。
-若舊版 BFF 拒絕 v2 標頭，首次送出可改用舊格式；該請求後續只核對結果。
-舊版回傳的 204 缺少從未受理的標頭，因此瀏覽器只提供手動重試。若 POST 使用舊格式，即使新版 BFF 的查核有從未受理的標頭，也保留實際送出的 attempt。查核會帶上目前與最近最多三個待確認的 attempt，在一次唯讀請求內查核，請求期限為 10 秒。舊版 BFF 拒絕候選清單時，瀏覽器退回共用 10 秒預算的逐一查核。
-BFF 不排隊，只限制同時開著的上游請求，
-由私有 API 的有上限隊伍決定順序；容量、身分鍵與重試上限見[搜尋容量](development/SEARCH_CAPACITY.md)。
-BFF 上游請求總期限 125 秒、回應最多 256 KiB；Nginx 等待上游 130 秒，
-瀏覽器請求期限 135 秒。縮短外層期限時，要考慮本輪完成狀態不確定的處理。
+The [frontend error policy](../web/src/api.ts) automatically retries
+`busy` for search and AI overviews in every mode. Near the wait deadline,
+it reduces added jitter to leave time for the server-specified wait.
+The public entry reserves quota per HTTP request, so public searches
+require manual action after a disconnect, 502, or 503.
 
-## 呈現、資源與維護
+Private search POSTs that support reconnection use
+`X-Search-Turn: v2:<version>:<attempt>`. The BFF records the attempt
+atomically when it takes execution ownership. If the upstream returns
+`busy`, the BFF removes that attempt when it releases ownership, provided it
+still owns the turn. It retains other started or uncertain attempts until
+commit, reset, or expiry.
 
-資料集文字以純文字呈現；連結只接受 `https://data.depositar.io/dataset/` 下的網址，
-拒絕帳密與非預設 port。網站的 CSP 限定同源 script／connect、禁止嵌入，並設定
-`no-store`、`nosniff`、`no-referrer` 與停用地理位置等權限；style 仍允許 inline。
-Nginx 只接受靜態檔的 GET／HEAD，提供正確 MIME；缺檔回 404，其他方法回 405，
-不將未知 `/api/` 路徑改送首頁，也不公開隱藏檔或靜態根目錄外的檔案。
-[Nginx 設定](../deploy/config/web-nginx/website.conf)拒絕 `/v1/` 並限制請求大小；公眾頻率與額度由 APISIX 管理。
-access log 只記 request ID、method、status 與耗時，不記 IP、輸入、URL arguments、
-Authorization 或 session token。Uvicorn 不開 access log；新增記錄時須保留這個界線。
+If an older BFF rejects the v2 header, the initial submission can fall back
+to the older format. Later requests for that submission only check its result.
+A 204 from the older BFF lacks the never-admitted header, so the browser
+offers only manual retry. For a POST in the older format, the browser keeps
+the actual attempt even if a newer BFF's reconciliation includes that header.
+A read-only check reconciles the current attempt and up to three recent
+unconfirmed attempts in one request with a 10-second deadline. If an older
+BFF rejects the candidate list, the browser checks them individually within
+the same 10-second budget.
 
-| 獨立前端服務 | GPU | CPU 上限 | RAM 上限 |
+The BFF limits concurrent open upstream requests. The private API's bounded
+queue determines execution order. See [search capacity](development/SEARCH_CAPACITY.md)
+for capacity, identity keys, and retry limits. The BFF's total upstream
+deadline is 125 seconds and its response limit is 256 KiB. Nginx waits up to
+130 seconds and the browser deadline is 135 seconds. Account for turns with
+an uncertain outcome before reducing outer deadlines.
+
+## Rendering, resources, and maintenance
+
+The website renders dataset text as plain text. It accepts links under
+`https://data.depositar.io/dataset/` and rejects credentials and nondefault
+ports. CSP restricts scripts and connections to the same origin and blocks
+embedding. The website also sets `no-store`, `nosniff`, and `no-referrer`
+and disables permissions such as geolocation. Inline styles are allowed.
+Nginx accepts GET and HEAD for static files and serves the correct MIME type.
+Missing files return 404 and unsupported methods return 405. Unknown
+`/api/` paths never fall through to the home page, and Nginx hides dotfiles
+and paths outside the static root.
+[Nginx configuration](../deploy/config/web-nginx/website.conf) blocks `/v1/`
+and limits request size. APISIX manages public rates and quotas. Access
+logs contain only request ID, method, status, and duration. Uvicorn access
+logs are disabled. Keep IP addresses, input, URL arguments, Authorization,
+and session tokens out of new logging.
+
+| Standalone frontend service | GPU | CPU limit | RAM limit |
 |---|---:|---:|---:|
-| Django BFF | 0 | 1 核 | 512 MiB |
-| 網站 Nginx 與 React 靜態檔 | 0 | 0.5 核 | 64 MiB |
+| Django BFF | 0 | 1 core | 512 MiB |
+| Website Nginx and React static files | 0 | 0.5 cores | 64 MiB |
 
-這些是前端 Compose 容器上限；模型與檢索資源由後端 runtime 管理。網站不提供
-任意 tool／SQL、PDF／CSV 內文問答或空間距離篩選。時間與格式條件在 OpenSearch
-檢索候選前套用。私有 API 以 `filter_scope` 回報 `index_prefilter` 或 `none`。
-未知 metadata 可能保留並標記；不能把空結果解讀為整個資料庫
-沒有符合資料。條件及候選範圍見[私有 API 契約](API.md)。
+These are the frontend Compose container limits. The backend runtime
+manages model and retrieval resources. The website excludes arbitrary
+tools and SQL, questions over PDF or CSV file contents, and spatial
+distance filtering. OpenSearch applies time and format conditions before
+selecting candidates. The private API returns `filter_scope` as
+`index_prefilter` or `none`. Results can retain records with unconfirmed
+metadata. An empty candidate set does not rule out matches elsewhere in
+the catalog. See the [private API contract](API.md).
 
-修改網站後使用 `make search-web-ci` 檢查 HTTP 契約、後端、格式、建置與真實
-Nginx／BFF／API browser 流程；預設執行全部網站套件。模型品質需另以實際模型評估，
-fixture 的成功不能代替準確度。使用範圍與日期細節由[搜尋指南](guide/using-search.md)
-說明，網站體驗提案另見[UX 設計](SEARCH_WEBSITE_UX.md)。
+After changing the website, run `make search-web-ci` for the HTTP contract,
+backend, formatting, build, and browser flows through Nginx, the BFF, and
+the API. By default it runs all website suites. Assess model quality
+separately with real model runs. See the [search guide](guide/using-search.md)
+for scope and dates and the [interaction design](SEARCH_WEBSITE_UX.md) for
+website behavior.

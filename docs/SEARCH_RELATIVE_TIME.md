@@ -1,44 +1,55 @@
-# 相對日期：理解與運算分開
+# Relative dates
 
-LLM 辨識使用者引用的相對期間，程式驗證後計算絕對日期。相關來源位於
-`search/api/conversation/time.py` 與 conversation engine；API clock 契約見
-[私有 API](API.md)。
+The model identifies the relative period in the user's wording. The code
+validates the phrase and computes absolute dates. See
+`search/api/conversation/time.py` and the conversation engine for
+implementation and the [private API](API.md) for the clock contract.
 
 ```text
-「找最近三年水質資料」
-  → 模型選取原文片語，輸出 rolling / year / 3
-  → 程式驗證文字、種類、單位、數量與參考時間
-  → 計算絕對區間 → 檢索、篩選及排序
+找最近三年水質資料 (Find water quality data from the past three years)
+  → The model selects a phrase from the input and returns rolling / year / 3
+  → The code validates the text, kind, unit, count, and reference time
+  → Compute the absolute interval, then retrieve, filter, and rank
 ```
 
-## 日期慣例
+## Date conventions
 
-| 類型 | 例子 | 計算 |
+| Kind | Examples | Calculation |
 |---|---|---|
-| rolling | 最近三年、過去一個月 | 從參考日向前推 N 年／月；無效月底夾到當月末日。 |
-| rolling | 過去 N 天／N 週 | 含今天，共 N 天／7N 天。 |
-| calendar | 去年、今年、上個月、上週、昨天 | 完整曆年／月／週／日；一週為週一至週日。 |
-| to_date | 今年截至今天、本月至今 | 本期第一天至參考日。 |
+| rolling | `最近三年` (the past three years), `過去一個月` (the past month) | Count back N years or months from the reference date. Clamp an invalid day to the last day of the target month. |
+| rolling | `過去 N 天` (the past N days), `過去 N 週` (the past N weeks) | Include today, for a total of N or 7N days. |
+| calendar | `去年` (last year), `今年` (this year), `上個月` (last month), `上週` (last week), `昨天` (yesterday) | Use the full calendar year, month, week, or day. Weeks run Monday through Sunday. |
+| to_date | `今年截至今天` (year to date), `本月至今` (month to date) | Use the first day of the current period through the reference date. |
 
-起訖日皆 inclusive，套用到資料涵蓋期間。「最近一年」、「去年」與「今年截至
-今天」有不同範圍；介面顯示實際日期，讓使用者確認。
+The start and end dates are inclusive and apply to the period the dataset
+covers. For example, `最近一年` (the past year), `去年` (last year), and
+`今年截至今天` (year to date) span different dates. The interface shows the
+actual dates so users can confirm them.
 
-## 驗證與多輪行為
+## Validation across turns
 
-唯一錨點是經驗證的 `context.reference_time` 與 IANA `timezone`。BFF 每輪提供
-當下 UTC 時間；沒有 clock 時要求澄清，不偷用模型訓練日期或主機時間。
+The sole time reference is the validated `context.reference_time` and IANA
+`timezone`. The BFF supplies the current UTC time for each turn. With no
+clock, the engine asks for clarification.
 
-模型引用的片語必須來自本輪輸入。原文「三」卻輸出 2、錯誤單位／種類、複合
-期間或不完整引用都不能執行。生成 schema 將可選文字限制在本輪偵測到的片語，
-engine 仍做最終驗證，不能只信任生成格式。
+The phrase must come from the current input. The engine rejects a mismatch
+such as returning 2 for `三` (three), the wrong unit or kind, a compound
+period, or an incomplete quote. The generation schema restricts the model
+to phrases detected in the current turn. The engine validates the result.
 
-「最近三年半」等未支援修飾不截掉後半後近似搜尋。支援文法是封閉集合，
-未知表達仍可能有語意辨識風險；不宣稱完整理解任意自然語言。
+The engine leaves unsupported qualifiers intact. For example, it cannot
+approximate `最近三年半` (the past three and a half years) by discarding the
+fraction. The grammar supports a fixed set of expressions, and unfamiliar
+wording may be misinterpreted.
 
-Session 保存解析後的絕對日期。下一輪只改 CSV，即使 clock 跨年也不滑動舊期間；
-明確重新說「去年」才重新解析。舊 pending 的相對片語不能覆蓋新主題。
-農曆依[文字搜尋規則](SEARCH_LUNAR_TEXT_SEARCH.md)處理，不使用國曆計算器換算。
+The session stores the resolved absolute dates. A follow-up that only changes
+the format to CSV keeps the previous dates, even across a new year. A new
+explicit request for `去年` (last year) resolves it again. A relative phrase
+in an old pending question cannot override a new topic.
+[Lunar dates use text search](SEARCH_LUNAR_TEXT_SEARCH.md).
 
-修改時以 `search/tests/test_conversation_time.py` 及相關 conversation tests 檢查
-跨年、閏年、月底、時區、缺少 clock、格式追問及取消限制；網站流程另跑
-`make search-web-ci`。日期正確性與檢索相關性分開評估。
+When changing these rules, use `search/tests/test_conversation_time.py` and
+related conversation tests to cover year boundaries, leap years, month ends,
+time zones, missing clocks, format follow-ups, and removing date restrictions.
+Run `make search-web-ci` for the website flow. Assess date correctness and
+retrieval relevance separately.
