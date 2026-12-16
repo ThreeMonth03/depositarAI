@@ -1,11 +1,10 @@
 """Closed committed-source contexts for the four reviewed product images.
 
-This is neither an image builder nor a release/runtime proof. The pure planner
-accepts a Git tree and committed bytes, never the working tree. Dockerfile and
-deny-all ignore *bytes* are reviewed pins; this module deliberately does not
-interpret arbitrary Docker syntax. New COPY inputs or build recipes require an
-explicit contract review. Scope/answer/query-embedding registry images and the
-separately verified catalog build are outside this module.
+The planner seals reviewed Dockerfiles and their committed build inputs.
+Exact deny-all inventories supply the web, browser and reranker paths. The
+older API recipe still pins its ignore bytes and lists its inputs. New
+COPY inputs or build recipes require an explicit contract review. This
+module covers the four product images built from the repository.
 
 ``source_sha256`` is SHA256 of ``private_io.canonical(service_source_map)``.
 The
@@ -96,29 +95,6 @@ AREA_TABLES = _paths(
     "search/catalog/geo_data/",
     "areas.json regions.json boundaries-0.json.gz.b85",
 )
-WEB_CONTRACT = (
-    _paths("search/", "__init__.py serialization.py secrets.py")
-    | _paths("search/transport/", "__init__.py http.py")
-    | CATALOG_QUERY
-    | {"search/catalog/spatial.py", "search/catalog/geo_data/areas.json"}
-    | _paths("search/api/", "__init__.py")
-    | _paths(
-        "search/api/conversation/",
-        "__init__.py calendar.py contract.py cues.py decisions.py time.py",
-    )
-    | _paths("search/api/conversation/check/", "__init__.py language_cues.py")
-    | _paths("search/api/retrieval/", "__init__.py metadata.py schemas.py")
-    | _paths(
-        "search/api/shared/",
-        "__init__.py admission.py dates.py schemas.py stages.py "
-        "stage_contract.py",
-    )
-    | _paths(
-        "search/planning/",
-        "__init__.py clock.py conditions.py contract.py predicates.py",
-    )
-    | _paths("search/reranker/", "__init__.py contract.py")
-)
 API = (
     _paths(
         "search/api/",
@@ -165,48 +141,6 @@ PLANNING = _paths(
 RERANKER_PY = _paths(
     "search/reranker/", "__init__.py contract.py model.py server.py"
 )
-RERANKER = RERANKER_PY | {"search/reranker/requirements.lock"}
-PUBLIC_FIELDS = "web/src/search/public-fields.json"
-WEB = _paths(
-    "search/web/",
-    "__init__.py app.py identity.py interactions.py origin.py "
-    "redis_sessions.py public_reply.py session_limits.py sessions.py "
-    "trace.py turn.py upstream.py site_notice.py requirements.lock",
-)
-TRACE_RUNTIME = _paths(
-    "search/trace/",
-    "__init__.py limits.py contract.py files.py store.py worker.py",
-) | _paths(
-    "search/operations/", "__init__.py shared/__init__.py shared/private_io.py"
-)
-ASSETS = (
-    _paths(
-        "web/",
-        "package.json package-lock.json index.html tsconfig.json "
-        "vite.config.ts",
-    )
-    | _paths(
-        "web/src/",
-        "api.ts bootstrap.ts condition-tools.tsx env.d.ts main.tsx "
-        "locale.ts locale-en.ts locale-zh-tw.ts "
-        "search-access.tsx search-feedback.tsx search-help.tsx "
-        "search-progress.tsx search-results.tsx styles.css trace-choice.tsx "
-        "map-search.tsx map-canvas.tsx map-area.ts map.css",
-    )
-    | _paths(
-        "web/src/search/", "session.ts export.ts summary.ts verification.ts"
-    )
-    | _paths(
-        "web/public/",
-        "robots.txt 404.html social-preview.png .well-known/security.txt",
-    )
-    | _paths("web/src/privacy/", "page.tsx policy.ts observability.json")
-    | {PUBLIC_FIELDS}
-    | _paths(
-        "web/src/assets/",
-        "search-symbol.svg search-logo.svg basemap.json.gz map-areas.json",
-    )
-)
 API_PATTERNS = (
     "search/http/*.py",
     "search/transport/*.py",
@@ -222,7 +156,7 @@ API_PATTERNS = (
 )
 
 # Only these reviewed Dockerfile/ignore versions are understood. Changing a
-# pinned recipe without reviewing COPY closure, modes and base pins fails shut.
+# pinned Dockerfile without reviewing COPY closure and bases fails shut.
 RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
@@ -251,60 +185,21 @@ RECIPES = {
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
-        "dockerfile_sha256": "536c3199cc35e440373a980cff3687d6"
-        "1740709ef7dd953cb40f6736237d089c",
-        "dockerignore_sha256": "10d0ece77fefd6619b9e7c754e1db442"
-        "68b5f45d06df6dcb828c680f5f577a8f",
+        "dockerfile_sha256": "ab90ee24b50f8f709ba681c43f556f25"
+        "0d13ea6df69fcdb7e94f7a533983fa2a",
         "bases": (PYTHON_BASE,),
-        "inputs": WEB_CONTRACT
-        | HTTP
-        | WEB
-        | TRACE_RUNTIME
-        | {PUBLIC_FIELDS, "search/api/requirements.lock"},
-        "patterns": (
-            "search/http/*.py",
-            "search/web/*.py",
-        ),
     },
     "reranker": {
         "dockerfile": "deploy/docker/reranker/Dockerfile",
-        "dockerfile_sha256": "a66b3b5db09779f8b2aae355fcb33091"
-        "0555cb577b691d05c492ef6aedd5a8f7",
-        "dockerignore_sha256": "e4df1b2f5daa54a9afffe57c615a7870"
-        "4701a3312d6dc4cc3ea3642a9212fda4",
+        "dockerfile_sha256": "4904c0ca9307db7be856130c19b6d0c1"
+        "d9ceb6c9be3d49c9d84ef7da21732855",
         "bases": (RERANKER_BASE,),
-        "inputs": RERANKER
-        | {
-            "search/__init__.py",
-            "search/serialization.py",
-            "search/secrets.py",
-            "search/catalog/__init__.py",
-            # Only the resource-context contract. Format evidence lives in
-            # catalog/formats.py so its rules never restart the GPU model.
-            "search/catalog/resources.py",
-        },
-        "patterns": ("search/reranker/*.py",),
     },
     "web-nginx": {
         "dockerfile": "deploy/docker/web-nginx/Dockerfile",
-        "dockerfile_sha256": "2e1cc191f965cd4d528c8e478359d022"
-        "a936dd255adeb1c2c2ba58a40e3b0112",
-        "dockerignore_sha256": "9d6d249de196d5e4a2c29a5c494024a8"
-        "a96ba4280854af3dcfa916822f5c86b9",
+        "dockerfile_sha256": "6d7c8e83b36e8f50175f12f7d60a078d"
+        "e956e37d22f59f4ebea19c1b61cb3b6d",
         "bases": (NODE_BASE, NGINX_BASE),
-        "inputs": ASSETS
-        | _paths(
-            "deploy/config/web-nginx/",
-            "nginx.conf http.conf website.conf intranet-allow.conf "
-            "website-server.conf website-static.conf public-website.conf "
-            "website-private.conf",
-        ),
-        "patterns": (
-            "web/src/*.ts",
-            "web/src/*.tsx",
-            "web/src/*.css",
-            "web/src/search/*.ts",
-        ),
     },
 }
 
@@ -382,6 +277,57 @@ def _path(value):
         or any(character in value for character in "\x00\r\n\t\\")
     ):
         raise SourceBundleError("source_bundle_path_invalid")
+
+
+def inventory_paths(raw):
+    """Read a deny-all inventory containing only literal file exceptions."""
+    try:
+        patterns = [
+            line
+            for line in raw.decode("ascii").split("\n")
+            if line and not line.startswith("#")
+        ]
+    except (AttributeError, UnicodeError):
+        raise SourceBundleError("source_bundle_inventory_invalid") from None
+    if not patterns or patterns[0] != "**":
+        raise SourceBundleError("source_bundle_inventory_invalid")
+    paths = set()
+    for pattern in patterns[1:]:
+        if (
+            re.fullmatch(r"!(?:[.a-zA-Z0-9_-]+/)+[.a-zA-Z0-9_-]+", pattern)
+            is None
+        ):
+            raise SourceBundleError("source_bundle_inventory_invalid")
+        path = pattern[1:]
+        _path(path)
+        paths.add(path)
+    if not paths or len(paths) != len(patterns) - 1:
+        raise SourceBundleError("source_bundle_inventory_invalid")
+    return frozenset(paths)
+
+
+def reviewed_recipes(recipes=None, *, read_ignore=None):
+    """Resolve exact inventories for the selected operator or Git revision."""
+    if recipes is None:
+        recipes = RECIPES
+    root = Path(__file__).resolve().parents[3]
+    resolved = {}
+    for name, recipe in recipes.items():
+        if "inputs" not in recipe:
+            path = recipe["dockerfile"] + ".dockerignore"
+            raw = (
+                (root / path).read_bytes()
+                if read_ignore is None
+                else read_ignore(path)
+            )
+            recipe = {
+                **recipe,
+                "inputs": inventory_paths(raw),
+                "patterns": (),
+                "dockerignore_sha256": hashlib.sha256(raw).hexdigest(),
+            }
+        resolved[name] = recipe
+    return resolved
 
 
 def _matches(path, pattern):
@@ -537,7 +483,7 @@ def plan_source_bundle(
     authority;
     the host must authenticate the revision/tree before staging or building.
     """
-    recipes = RECIPES if recipes is None else recipes
+    recipes = reviewed_recipes(recipes)
     _revision(revision)
     selected = _closure(tracked_tree, recipes)
     if type(committed_sources) is not dict or set(committed_sources) != set(
@@ -576,7 +522,9 @@ def _verified_plan(plan):
         raise SourceBundleError("source_bundle_plan_invalid")
     if type(plan["schema_version"]) is not int or plan["schema_version"] != 1:
         raise SourceBundleError("source_bundle_plan_invalid")
-    recipes = plan.recipes if type(plan) is _HistoricalPlan else RECIPES
+    recipes = (
+        plan.recipes if type(plan) is _HistoricalPlan else reviewed_recipes()
+    )
     expected = _plan(plan["revision"], plan["files"], recipes)
     # Canonical comparison distinguishes True from 1 and excludes loose numeric
     # equality in caller-supplied records or manifest fields.
@@ -952,12 +900,22 @@ def _committed_sources(git, revision, *, operator_revision=None):
             raise SourceBundleError("source_bundle_revision_not_ancestor")
     tree = git.tree(revision)
     recipes = RECIPES if revision == checkout else _git_recipes(git, tree)
-    sources, total = {}, 0
-    for path in _closure(tree, recipes):
-        raw = git.raw(
+    inventories = {}
+
+    def read_source(path):
+        return git.raw(
             ["git", "-C", str(git.repo), "show", revision + ":" + path],
             max_bytes=MAX_FILE_BYTES,
         )
+
+    def read_inventory(path):
+        inventories[path] = read_source(path)
+        return inventories[path]
+
+    recipes = reviewed_recipes(recipes, read_ignore=read_inventory)
+    sources, total = {}, 0
+    for path in _closure(tree, recipes):
+        raw = inventories[path] if path in inventories else read_source(path)
         total += len(raw)
         if total > MAX_TOTAL_BYTES:
             raise SourceBundleError("source_bundle_total_byte_limit")

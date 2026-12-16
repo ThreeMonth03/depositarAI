@@ -26,16 +26,17 @@ def blob(raw):
 
 
 def fixture_sources():
+    reviewed = source_bundle.reviewed_recipes()
     selected = set().union(
         *(
             recipe["inputs"]
             | {recipe["dockerfile"], recipe["dockerfile"] + ".dockerignore"}
-            for recipe in source_bundle.RECIPES.values()
+            for recipe in reviewed.values()
         )
     )
     recipes = {
         path
-        for recipe in source_bundle.RECIPES.values()
+        for recipe in reviewed.values()
         for path in (
             recipe["dockerfile"],
             recipe["dockerfile"] + ".dockerignore",

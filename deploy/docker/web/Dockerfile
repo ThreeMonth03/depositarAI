@@ -1,3 +1,6 @@
+FROM scratch AS context-inventory
+COPY . /ctx/
+
 FROM python:3.13.18-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3
 # Apply the Bookworm security updates until the pinned Python base includes them.
 RUN apt-get update \
@@ -24,35 +27,10 @@ RUN dpkg --purge libsqlite3-0 libncursesw6 \
     && rm /usr/local/lib/python3.13/lib-dynload/_sqlite3.*.so \
           /usr/local/lib/python3.13/lib-dynload/_curses.*.so \
           /usr/local/lib/python3.13/lib-dynload/_curses_panel.*.so
-COPY search/__init__.py search/serialization.py search/secrets.py /app/search/
-COPY search/transport/__init__.py search/transport/http.py /app/search/transport/
-COPY search/catalog/__init__.py search/catalog/errors.py search/catalog/formats.py \
-    search/catalog/policy.py search/catalog/query.py search/catalog/resources.py \
-    search/catalog/spatial.py /app/search/catalog/
-COPY search/catalog/geo_data/areas.json /app/search/catalog/geo_data/
-COPY search/api/__init__.py /app/search/api/
-COPY search/api/conversation/__init__.py search/api/conversation/calendar.py \
-    search/api/conversation/contract.py search/api/conversation/cues.py \
-    search/api/conversation/decisions.py search/api/conversation/time.py /app/search/api/conversation/
-COPY search/api/conversation/check/__init__.py search/api/conversation/check/language_cues.py \
-    /app/search/api/conversation/check/
-COPY search/api/retrieval/__init__.py search/api/retrieval/metadata.py \
-    search/api/retrieval/schemas.py /app/search/api/retrieval/
-COPY search/api/shared/__init__.py search/api/shared/admission.py \
-    search/api/shared/dates.py search/api/shared/schemas.py search/api/shared/stages.py \
-    search/api/shared/stage_contract.py /app/search/api/shared/
-COPY search/planning/__init__.py search/planning/clock.py \
-    search/planning/conditions.py search/planning/contract.py \
-    search/planning/predicates.py /app/search/planning/
-COPY search/reranker/__init__.py search/reranker/contract.py /app/search/reranker/
-COPY search/http /app/search/http/
-COPY search/operations/__init__.py /app/search/operations/
-COPY search/operations/shared/__init__.py \
-    search/operations/shared/private_io.py /app/search/operations/shared/
-COPY search/trace/__init__.py search/trace/limits.py search/trace/contract.py \
-    search/trace/files.py search/trace/store.py search/trace/worker.py /app/search/trace/
-COPY search/web /app/search/web/
-COPY web/src/search/public-fields.json /app/web/src/search/
+RUN --mount=type=bind,from=context-inventory,source=/ctx/search,target=/sources \
+    cp -a /sources/. /app/search/ \
+    && rm /app/search/api/requirements.lock
+COPY web/src/search/ /app/web/src/search/
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
 LABEL io.depositar.ai.public-entry.version="4"

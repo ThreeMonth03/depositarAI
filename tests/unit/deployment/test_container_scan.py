@@ -36,6 +36,19 @@ class InventoryTests(unittest.TestCase):
             for service in services.values():
                 self.assertIn(service["image"], pins)
 
+    def test_product_image_findings_point_to_the_pinned_runtime_base(self):
+        recipes = container_inventory.source_bundle.RECIPES
+        for image in container_inventory.inventory():
+            name = image["name"]
+            if name not in recipes:
+                continue
+            with self.subTest(image=name):
+                rows = Path(image["path"]).read_text().splitlines()
+                self.assertEqual(
+                    ["FROM", recipes[name]["bases"][-1]],
+                    rows[image["line"] - 1].split()[:2],
+                )
+
     def test_policy_entries_use_inventory_names(self):
         names = {item["name"] for item in container_inventory.inventory()}
         policy = container_scan.exceptions(container_scan.ALLOWLIST)

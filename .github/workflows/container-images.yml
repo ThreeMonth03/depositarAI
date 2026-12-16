@@ -95,6 +95,20 @@ jobs:
           python3 -B scripts/ci/registry.py build --platform linux/amd64 \
             --iidfile "$RUNNER_TEMP/image.id" --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
             "${options[@]}" -f "$DOCKERFILE" "$BUILD_CONTEXT"
+      - name: Verify copied build context inventory
+        if: matrix.name == 'web' || matrix.name == 'web-nginx' || matrix.name == 'reranker'
+        run: |
+          set -euo pipefail
+          python3 -B scripts/ci/registry.py build --target context-inventory \
+            --output "type=local,dest=$RUNNER_TEMP/image-context" -f "$DOCKERFILE" "$BUILD_CONTEXT"
+          python3 -B -c '
+          import sys
+          from pathlib import Path
+
+          from tests.unit.deployment.test_runtime_dependencies import check_product_context
+
+          check_product_context(sys.argv[1], Path(sys.argv[2]))
+          ' "$IMAGE_NAME" "$RUNNER_TEMP/image-context/ctx"
       - name: Collect shipped extractor JARs and report their digests
         if: matrix.name == 'resource-extractor'
         id: extractor-jars

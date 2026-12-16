@@ -15,14 +15,23 @@ EXTRACTOR = Path("deploy/docker/extractor/Dockerfile")
 PIN = re.compile(r"[^@\s]+@sha256:[a-f0-9]{64}")
 
 
-def built(name, dockerfile, context=".", target=""):
+def built(name, dockerfile, context=".", target="", *, base=None):
+    line = 1
+    if base is not None:
+        line = next(
+            n
+            for n, row in enumerate(
+                Path(dockerfile).read_text().splitlines(), 1
+            )
+            if row.split()[:2] == ["FROM", base]
+        )
     return {
         "name": name,
         "dockerfile": str(dockerfile),
         "context": str(context),
         "target": target,
         "path": str(dockerfile),
-        "line": 1,
+        "line": line,
     }
 
 
@@ -54,6 +63,7 @@ def inventory():
             name,
             recipe["dockerfile"],
             target="production" if name == "conversation-api" else "",
+            base=recipe["bases"][-1],
         )
         for name, recipe in source_bundle.RECIPES.items()
     }

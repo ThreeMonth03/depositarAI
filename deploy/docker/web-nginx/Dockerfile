@@ -2,17 +2,14 @@ FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66f
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
-COPY web/index.html web/tsconfig.json web/vite.config.ts ./
-COPY web/src ./src
-COPY web/public ./public
+COPY web/ ./
 RUN npm run build
 
+FROM scratch AS context-inventory
+COPY . /ctx/
+
 FROM nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5
-COPY deploy/config/web-nginx/nginx.conf deploy/config/web-nginx/http.conf \
-    deploy/config/web-nginx/website.conf deploy/config/web-nginx/website-private.conf \
-    deploy/config/web-nginx/website-server.conf \
-    deploy/config/web-nginx/website-static.conf deploy/config/web-nginx/public-website.conf \
-    deploy/config/web-nginx/intranet-allow.conf /etc/nginx/
+COPY deploy/config/web-nginx/ /etc/nginx/
 COPY --from=assets /web/dist /app/web-dist/
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION

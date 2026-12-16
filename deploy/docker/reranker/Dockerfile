@@ -1,4 +1,8 @@
 # Pinned CUDA 12.6 runtime for the Pascal reranker.
+
+FROM scratch AS context-inventory
+COPY . /ctx/
+
 FROM pytorch/pytorch:2.14.1-cuda12.6-cudnn9-runtime@sha256:1262abc856a428933c0477b4be87079173a0b087b7691c47fcb396b7b5775c56
 USER root
 COPY search/reranker/requirements.lock /tmp/reranker-requirements.lock
@@ -8,9 +12,7 @@ RUN /usr/bin/python3 -m venv --system-site-packages --without-pip /opt/conda \
     --require-hashes --only-binary=:all: -r /tmp/reranker-requirements.lock \
     && /opt/conda/bin/python -m pip check
 WORKDIR /app
-COPY search/__init__.py search/serialization.py search/secrets.py /app/search/
-COPY search/reranker /app/search/reranker/
-COPY search/catalog/__init__.py search/catalog/resources.py /app/search/catalog/
+COPY search/ /app/search/
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
 # Use eager CUDA kernels for Pascal without compiling on the read-only root.
