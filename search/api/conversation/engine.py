@@ -996,7 +996,7 @@ def _initial_retry_result(first, retried, request):
             return retried, []
         return first, []
     plan = PlannerTurnPlan.model_validate(retried)
-    if not cues.searchable_clue(plan.topic):
+    if not (plan.browse or cues.searchable_clue(plan.topic)):
         return first, []
     return retried, _initial_condition_notices(request, first["reason"], plan)
 
@@ -1081,6 +1081,8 @@ def _cue_plan(request, plan, clauses, response):
 
     Record the edited topic in the plan so it replays to the reply's state.
     """
+    if plan.browse:
+        return plan
     found = clauses.cues
     current = plan.topic if plan.topic is not None else request.state.topic
     topic = place_check.without_exclusions(current, found)
@@ -1787,7 +1789,9 @@ async def _grounded_search(
     plan, notices = checked
     clauses = _read_value(text.clauses)
     found = clauses.cues
-    if not (plan.decisions and plan.decisions.subject):
+    if plan.browse and (topic := clauses.titled_lookup or ", ".join(subjects)):
+        plan = replace_plan_topic(plan, topic)
+    if not (plan.browse or plan.decisions and plan.decisions.subject):
         plan = place_check.preserve_search_subject(request, plan, text)
     if plan.topic == request.query and (
         topic := files_check.fallback_topic(request.query)
@@ -1813,6 +1817,14 @@ async def _grounded_search(
         and plan.decisions.format.operation == "relax"
     ):
         plan = files_check.relaxed_files(plan, request.state)
+    if plan.browse:
+        if not plan.has_browse_filter:
+            return response(
+                "clarification_required",
+                MESSAGES["missing_topic"],
+                reason="missing_topic",
+            )
+        return plan, (), notices + fallback_notices + extension_notices
     plan, omitted = _complete_research_plan(plan, subjects)
     plan, english = await language_check.translated_plan(
         request, plan, found, translate
@@ -1829,6 +1841,8 @@ def _prepare_decided_plan(
 ):
     if isinstance(plan, TurnResponse):
         return plan
+    if plan.browse:
+        return _apply_grounded_subject_and_place(plan, planning_request)
     if not (plan.decisions and plan.decisions.subject):
         legacy = place_check.keep_nearby_refinement(
             plan, request, raw, _read_value(text.clauses)

@@ -105,6 +105,11 @@ PROMPT = (
     "exclude: formats the dataset must NOT list (不要 ZIP, 排除 ZIP), "
     "as an array. Apply exclusions even when the same query sets a date "
     "and required formats.\n"
+    "Set every explicitly required supported format, even beside coverage "
+    "and a result count. A generic family next to a concrete format "
+    "describes that format: spreadsheet in XLSX means XLSX only. Treat PDF "
+    "documents and CSV 資料集 as file requirements. Keep optional formats "
+    "and formats that name the subject out of inclusions.\n"
     'Each group is "keep", "clear" or a COMPLETE replacement of 1 to 4 '
     "distinct values.\n"
     'Use "clear" for the group the user explicitly removes. An unqualified '
@@ -270,8 +275,9 @@ PROMPT = (
     "searches.\n"
     "Searching for datasets about cybersecurity/programming is allowed.\n"
     'For clarify/reject: topic=null, time="keep", formats="keep".\n'
-    "For executable searches reason=none. For new_search supply nonempty "
-    "topic.\n"
+    "For executable searches reason=none. With no stated subject and a "
+    "coverage or file requirement, use new_search with topic=null and set "
+    "the time, formats or extensions.\n"
     "\n"
     "Examples (state fields not mentioned by a follow-up are retained by the "
     "server):\n"
@@ -512,7 +518,8 @@ CONDITION_POLICY = (
     "for time, formats or extensions for format, place or place_anchor "
     "for place. Use previous only to keep on a continuation. "
     "For an independent topic use new_search and set the subject. "
-    "Clear every unmentioned condition with the new subject's quote. "
+    "For a subjectless new_search set decisions.subject to null. "
+    "Clear unmentioned conditions with a quote from the query. "
     "Keep an old condition on a new topic only when the user asks to "
     "retain it. Quote the retention words, never the word keep unless it "
     "actually occurs. On a continuation without a value for a field, clear "
@@ -613,8 +620,8 @@ RETRY_NOTES = {
         "apply supported, unambiguous condition values. Leave unsupported "
         "or ambiguous filters out of the topic and their fields. Do not "
         "guess dates, expand a place description into a spatial filter, "
-        "or drop a supported date or format. Clarify/missing_topic if "
-        "there is no subject. Keep unsafe refusals.\n"
+        "or drop a supported date or format. If only supported conditions "
+        "are stated, set them with topic=null. Keep unsafe refusals.\n"
     ),
     "planner_incomplete_topic": (
         "\nProgram note: the first attempt omitted a subject of an explicit "

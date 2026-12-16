@@ -121,6 +121,8 @@ def decision_schema_definitions(definitions, state_fields):
                 )
                 turn["properties"]["operation"] = {"enum": operations}
             variants = [turn]
+            if action == "new_search" and field == "subject":
+                variants.append({"type": "null"})
             available = [
                 field_id for field_id in ids if field_id in state_fields
             ]
