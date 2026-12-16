@@ -1,22 +1,30 @@
-# 網站識別與素材
+# Website branding and assets
 
-網站以本專案繪製的文件與放大鏡圖示代表資料搜尋，搭配 **depositar AI** 字樣。
-「探索 depositar」連到 depositar 公開資料站。網站的圖示屬於本專案的獨立識別。
+The website pairs the **depositar AI** wordmark with a document and magnifying
+glass icon drawn for this project. “探索 depositar” (Explore depositar) opens
+the public depositar data site. The icon identifies this project independently.
 
-## 視覺規則
+## Visual rules
 
-- 淺色與深色主題跟隨系統設定。首頁使用淡綠色光暈，資料集連結使用品牌色粗體，
-  滑鼠移入時加上底線。
-- 首頁將完整圖示、產品名與一行用途說明置於搜尋框上方。對話開始後，頁首顯示較小的
-  完整圖示與產品名，手機也保留「說明」與「新搜尋」。
-- 網頁圖示沿用文件與放大鏡圖形。
-- 首頁連結的輔助名稱為「depositar AI 首頁」；裝飾圖片使用空白 alt，避免重複朗讀。
+- Light and dark themes follow the system setting. The home page uses a pale
+  green glow. Dataset links use bold type in the brand color and show an
+  underline on hover.
+- The home page places the full icon, product name, and a one-line description
+  above the search box. Once a conversation starts, the header shows a smaller
+  version of the full icon and the product name. “說明” (Help) and “新搜尋”
+  (New search) remain visible on mobile.
+- The favicon uses the same document and magnifying glass.
+- The home link uses the accessible name “depositar AI 首頁” (depositar AI home).
+  Decorative images use empty alt text to avoid duplicate announcements.
 
-## 素材與封裝
+## Assets and packaging
 
-`web/src/assets/search-symbol.svg` 是首頁、對話頁首與分頁共用的圖示。
-產品名以 HTML 文字和系統字型呈現。
+`web/src/assets/search-symbol.svg` supplies the icon for the home page,
+conversation header, and browser tab. The product name uses HTML text and
+system fonts.
 
-素材隨 Vite 建置成帶 hash 的同源靜態檔。修改時不加入 script、外部引用或事件處理器，
-也不放寬 CSP。瀏覽器測試檢查同源載入、SVG MIME、淺色和深色的對比及手機版面；
-完整介面設計見 [UX 說明](SEARCH_WEBSITE_UX.md)。
+Vite builds the assets into same-origin static files with hashed filenames.
+Keep the assets free of scripts, external references, and event handlers,
+and keep the existing CSP restrictions. Browser tests cover same-origin
+loading, the SVG MIME type, light and dark contrast, and the mobile layout.
+See the [interaction design](SEARCH_WEBSITE_UX.md).

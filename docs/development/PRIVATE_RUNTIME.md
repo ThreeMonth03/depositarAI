@@ -102,7 +102,7 @@ OpenSearch 索引資料使用 catalog project 專用的 Docker local volume。�
 OpenSearch 保持 authentication／TLS，查詢身分與管理身分分開。
 Bootstrap 核對字典雜湊後，以唯讀掛載供文字分析器使用。
 初始化與重建期間皆須維持安全模組啟用。索引遺失時見
-[從零重建](../MODEL_STORAGE_AND_RECOVERY.md#從零重建)。
+[從零重建](../MODEL_STORAGE_AND_RECOVERY.md#rebuild-from-scratch)。
 
 CPU Ollama 所在的 catalog 私有網路與 OpenSearch 相同。建置器使用容器
 實際位址，並再核對模型 manifest SHA-256。兩個服務的 ports 都保留在私有網路。
@@ -167,7 +167,7 @@ network 與 exact peers、實際 loopback 搜尋及 reset，最後才發布 acti
 正常入口使用 loopback 18083 埠；分段命令保留作診斷及明確的分段操作。
 它不接管既有啟用或已開始的應用準備流程，也不安裝主機軟體或下載模型。
 獨立 CPU 前端則使用 `scripts/search-web.sh`，連接既有 HTTPS Conversation API，
-入口使用 loopback 18081 埠；兩者的用途與設定見[網站服務設定](../SEARCH_WEBSITE.md#選擇執行入口)。
+入口使用 loopback 18081 埠；兩者的用途與設定見[網站服務設定](../SEARCH_WEBSITE.md#choose-a-runtime-entry-point)。
 
 完整產品的 `install`／`update`／`rollback` CLI 尚未提供。
 `package-product` 匯出交付素材；`restore-product` 核對素材及還原來源，

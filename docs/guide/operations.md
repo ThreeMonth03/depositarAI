@@ -1639,7 +1639,7 @@ and require its mount before starting the refresh service.
   絕對路徑。Python 3.9 上的 `product_operation_failed` 搭配 `TypeError` 時，先確認
   直譯器版本。隔離演練也須確認其實際執行檔及標準函式庫來自獨立的環境。
 - 準備四張互不重疊的 GPU：scope 使用一張、planner 使用兩張、reranker 使用一張。
-- 依[模型取得](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#模型取得)
+- 依[模型取得](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#obtain-models)
   準備專用模型目錄。主機檔案系統要容納下載暫存、模型副本與 metadata；Docker daemon
   的本機檔案系統另外要容納映像與索引。兩處都要確認操作者的配額及可用空間。
   共用儲存回報的可用空間不代表個人配額。空間不足時，在可持久保留且由本機 Docker
@@ -2131,7 +2131,7 @@ repository 的 `main` 並記錄 `git rev-parse HEAD` 的完整 SHA。設定、st
    python3 scripts/depositarai.py --config "$product_config" build-images
    ```
 
-2. 依[模型手冊](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#模型取得)
+2. 依[模型手冊](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#obtain-models)
    執行 `fetch`，以固定 manifest 依摘要下載 API 與 embedding 模型。接著以 `copy`
    及 `verify` 準備 API 快取，並取得固定版本的 reranker。純私有網站的產品 API key
    由 `prepare-secrets` 產生，catalog 的安全素材由 `prepare-index` 準備。公眾入口的
@@ -2657,7 +2657,7 @@ GPU ownership 快照會檢查執行中的 Redis 及 Compose 封存的 session st
 
 使用站台操作手冊列出的回退版本，並核對 release、catalog 與 `status` 相符。
 切換前確認現役與回退版本的網頁都能讀取精簡的
-[網站 HTTP 契約](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/SEARCH_WEBSITE.md#瀏覽器-http-契約)。
+[網站 HTTP 契約](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/SEARCH_WEBSITE.md#browser-http-contract)。
 已開啟的頁面沿用同一個 token 搜尋、復原與匯出；回退期間回應採回退版本的格式。
 
 若 session 遺失、已到期或 schema 不相容，介面會保留既有畫面並提示「新搜尋」。
@@ -2824,7 +2824,7 @@ cli prepare-query
 
 保留兩套 checkout、產品設定、模型 volume、catalog slot 與原始收據。
 新配置使用獨立的 `state_root` 和已核對的
-[本機 EmbeddingGemma 2 快取](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#取得-ollama-模型檔)。
+[本機 EmbeddingGemma 2 快取](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#obtain-ollama-model-files)。
 每個模型 volume 的名稱綁定內容 digest。使用固定快照及原有 profile 參數，
 依[原始碼建置](#first-build-from-source)準備新 slot，並安排冷建避開每日 refresh。
 

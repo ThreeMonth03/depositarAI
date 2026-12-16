@@ -1,82 +1,127 @@
-# 私有對話搜尋 API
+# Private conversation search API
 
-網站後端與其他可信後端以 `POST /v1/turn` 呼叫搜尋服務。瀏覽器使用
-[網站 HTTP 契約](SEARCH_WEBSITE.md#瀏覽器-http-契約)，不直接取得這裡的 service key。
-完整產品的啟動與路由由[產品 CLI](development/PRODUCT_LIFECYCLE.md)管理。
+The website backend and other trusted backends call the search service
+through `POST /v1/turn`. Browsers use the
+[website HTTP contract](SEARCH_WEBSITE.md#browser-http-contract) and do
+not receive the private service key. The
+[product CLI](development/PRODUCT_LIFECYCLE.md) manages startup and routing
+for the full product.
 
-BFF 依[公開欄位清單](../web/src/search/public-fields.json)投影瀏覽器回應。
-搜尋與復原回應可附公開資料版號 `result.search.data_version` 與整輪耗時
-`result.timing_ms.total`（毫秒）。私有 API 可提供來源版本、catalog 雜湊與分階段計時。
+The BFF projects browser responses using the
+[public field list](../web/src/search/public-fields.json). Search and recovery
+responses can include the public data version `result.search.data_version`
+and total turn time in milliseconds as `result.timing_ms.total`. The private
+API can report source revisions, catalog hashes, and phase timings.
 
-API factory 是 `search.api.conversation.app:create_app`。條件檢索是內部模組，
-不另外提供單輪或 planned HTTP 服務；不接受任意模型、工具或上游 URL。
-HTTP 層使用 Django／DRF，非同步工作由 ADRF view 呼叫既有對話與檢索服務。
+The API factory is `search.api.conversation.app:create_app`. Condition-based
+retrieval is internal. The service has no separate single-turn or planned HTTP
+endpoint and accepts no arbitrary model, tool, or upstream URL. The HTTP layer
+uses Django and DRF, with ADRF views calling the conversation and retrieval
+services asynchronously.
 
-## 連線與驗證
+## Connection and authentication
 
-網站後端在主機內使用 release 的私有 API origin。辦公室流量由
-[VM 邊緣入口](guide/operations.md#office-edge-tls)送到主機的網站入口。每個 API 請求帶上
-`Authorization: Bearer <service-key>`，key 只存在可信後端的私有檔案。
+The website backend uses the release's private API origin on the host.
+The [VM edge](guide/operations.md#office-edge-tls) forwards office traffic to
+the website entry on the host. Each API request carries
+`Authorization: Bearer <service-key>`. Keep the key in a private file on
+trusted backends.
 
-| 端點 | 用途 |
+| Endpoint | Purpose |
 |---|---|
-| `GET /healthz` | 不需 key，只表示 HTTP process 存活。 |
-| `GET /readyz` | 檢查依賴；需 key。模型或 reranker 的狀態須讀取回應，不能只看 HTTP 200。 |
-| `GET /v1/version` | 回報來源 revision、catalog manifest、filter scope 及功能旗標；需 key。 |
-| `POST /v1/turn` | 執行一輪搜尋或條件調整；需 key。 |
-| `POST /v1/overview` | 為一輪已回傳的相關資料集產生附引用的簡短摘要；需 key。 |
+| `GET /healthz` | Confirms the HTTP process is alive. Requires no key. |
+| `GET /readyz` | Checks dependencies and requires a key. Read the response body to check model or reranker status even when HTTP status is 200. |
+| `GET /v1/version` | Reports the source revision, catalog manifest, filter scope, and feature flags. Requires a key. |
+| `POST /v1/turn` | Runs one search or condition edit. Requires a key. |
+| `POST /v1/overview` | Produces a short cited overview of relevant datasets returned in a search turn. Requires a key. |
 
-端點使用表列的精確路徑，不加結尾斜線；通過驗證後，其他路徑回404。
+Use the exact paths shown, with no trailing slash. Once authenticated,
+other paths return 404.
 
-搜尋在 API 內排隊：一次執行一輪，其餘依到達順序在有上限的隊伍中等待，
-每個 client 最多一個位置。網站以 `X-Depositar-Client: <64 位小寫 hex>` 傳入
-它自行產生的不透明 client 鍵；格式不符回 400。其他可信呼叫端可以省略，
-省略者共用同一個位置。公眾入口回報來源網段時，網站另以
-`X-Depositar-Client-Network: <64 位小寫 hex>` 傳入網段的不透明鍵，同一網段只占
-一個等待位置；格式不符同樣回 400。隊伍收不下或等待逾時時，可退回 `degraded` 一般搜尋。
-等待時間計入 120 秒總期限，回應的 `timing_ms.queue` 是排隊毫秒數。容量、身分鍵與調整方式見[搜尋容量](development/SEARCH_CAPACITY.md)。
-JSON 內容以 UTF-8 解碼；只有 POST 接受 body，其他方法的 body 必須為空。
+The API runs one search turn at a time. Other turns wait in a bounded FIFO
+queue, with at most one place per client. The website sends an opaque client
+key it generates in `X-Depositar-Client` as 64 lowercase hexadecimal
+characters. Invalid values return 400. Other trusted callers may omit the
+header and share one queue place. When the public entry reports the source
+network, the website also passes its opaque key in
+`X-Depositar-Client-Network` as 64 lowercase hexadecimal characters. Each
+network gets at most one waiting place. Invalid values return 400 here too.
+If the queue is full or a wait expires, the API may use `degraded` plain
+search. Queue time counts toward the 120-second total deadline and appears
+in milliseconds in `timing_ms.queue`. See
+[search capacity](development/SEARCH_CAPACITY.md) for capacity, identity keys,
+and tuning. JSON uses UTF-8. Only POST accepts a body, and all other methods
+require an empty body.
 
-API 不提供公開 Swagger UI；request／response 型別以
-[conversation/contract.py](../search/api/conversation/contract.py)為準，
-檢索結果型別位於 [retrieval/schemas.py](../search/api/retrieval/schemas.py)。
+The API provides no public Swagger UI. See
+[conversation/contract.py](../search/api/conversation/contract.py) for request
+and response types and [retrieval/schemas.py](../search/api/retrieval/schemas.py)
+for retrieval result types.
 
-API 與 BFF 共用嚴格的回應型別。變更契約時，兩者須協調切換；回退也須選回
-對應的 API 與 BFF。不要只更新其中一端，再把回應驗證失敗當成暫時網路問題。
+The API and BFF share strict response types. Deploy or roll back the pair
+together when changing the contract. Treat response validation failures
+after a one-sided update as a contract mismatch.
 
-`/v1/version` 的整數 `conversation_contract_version` 目前為 `18`，表示使用目前的
-`TurnRequest`／`TurnResponse`（第 11 版加入 `degraded` 狀態，第 12 版在卡片的
-`temporal_coverage` 加入 `source`）：格式、發布者、資料類型和語言使用下述的 `{mode, include, exclude}` 群組，
-資料集卡片必須包含 `temporal_coverage`、`resource_context` 與 `condition_parts`，
-有發布者語言標籤的卡片另有 `language` 字串陣列，例如 `["eng", "nld"]`。
-網站優先顯示這些標籤，將 `zho` 與 `eng` 分別顯示為中文與英文，其餘沿用原標籤，
-並以 `、` 串接多個值。只有推測值時，卡片使用 `inferred_language`（`zho` 或 `eng`），
-網站加上「推測：」。語言未知時兩個欄位都省略。
-契約 18 的 BFF 解析對話選項後，可用 `submitted_query` 保留使用者的原始回覆。
-降級搜尋使用這段原文，成功後以空白條件提交新的搜尋狀態。
-`/v1/turn` 的回應大小上限以 1 MiB 為基準，額外計入卡片 `language` 欄位的 UTF-8 JSON 位元組。
-搜尋結果必須包含 `relevant_count`（見下方「結果相關性」），並提供
-`POST /v1/overview`（見下方「AI 摘要」，`/v1/version` 的 `dataset_overview` 為 `true`）。
-回合結果另有 `plan`（含檢索與排序用的中文主題 `topic_zh`）與搜尋的 `rerank_scores`
-（見下方「測試紀錄用欄位」），網站只把它們寫入使用者同意的測試紀錄，不回傳給
-瀏覽器。
-`eligibility` 回報目前套用的撤下清單 `{version, sha256, count}`；清單無法讀取時
-`/v1/version` 回 503，搜尋與摘要回 `unavailable`，不會改用舊清單。撤下的資料集
-不會出現在卡片或摘要中，見[資料新鮮度與撤下](development/DATA_FRESHNESS.md)。
-相容的網站更新可以使用不同的 source revision；破壞性 wire 契約變更須同時調整
-此版本、BFF 的 `io.depositar.ai.conversation.version` 映像標記及入口驗證。
-版本檢查只讀取診斷資訊，不執行模型，也不代替實際搜尋與追問驗收。
+The integer `conversation_contract_version` in `/v1/version` is currently
+`18` and identifies the current `TurnRequest` and `TurnResponse`. Version 11
+added `degraded`. Version 12 added `source` to card `temporal_coverage`.
+Format, publisher, data type, and language use the `{mode, include, exclude}`
+groups below. Dataset cards must include `temporal_coverage`,
+`resource_context`, and `condition_parts`. Cards with publisher language
+labels also have a `language` array of strings, for example `["eng", "nld"]`.
+The website prefers these labels. In zh-TW it shows `zho` as “中文” (Chinese)
+and `eng` as “英文” (English). Other labels are shown as supplied, and the
+list uses `、` (ideographic comma) as its separator. If there is only an
+inferred value, the card uses `inferred_language` (`zho` or `eng`) and the
+website adds “推測：” (Inferred). When language is unknown, both fields are
+omitted.
 
-新版 BFF 以 `X-Depositar-Clarification: 1` 要求可選的 `plan.clarification`。
-省略標頭或接到舊版 API 時，回應使用 v14 的基本欄位。確認過的澄清選項保存在
-BFF，用於解析下一輪的選項名稱或順序。BFF 核對保存的選項順序，只有原句能還原
-選項時才把答案轉為序號，並將序號與原句送給 API。
-簡單的主題二選一、指定主題的格式選擇和既有主題的格式替換可恢復規劃。
-API 以原句中的主題及選中的條件規劃，並在檢索前核對套用結果。其他明寫的答案
-保留原文和待回答的文字，交給規劃器。無法還原的序號會請使用者重述條件，
-舊版 API 收到序號也會請使用者重述。
+A BFF using contract 18 can preserve the user's original answer as
+`submitted_query` when it resolves a choice. Degraded search uses that
+original text. On success, it commits a new search state with empty
+conditions.
 
-## 一輪請求
+The `/v1/turn` response size limit starts at 1 MiB, with an extra allowance
+for the UTF-8 JSON bytes of the cards' `language` fields. Search results
+include `relevant_count` (see [result relevance](#result-relevance)), and the
+API offers `POST /v1/overview` (see [AI overview](#ai-overview)), signaled by
+`dataset_overview` set to `true` in `/v1/version`. Turn results also include
+`plan`, with `topic_zh` for retrieval and ranking, and the search's
+`rerank_scores` (see [test capture fields](#test-capture-fields)). The website
+uses them only in consented test captures and omits them from browser replies.
+
+`eligibility` reports the current takedown list as `{version, sha256, count}`.
+If the list cannot be read, `/v1/version` returns 503, and search and overview
+return `unavailable` without falling back to an old list. Removed datasets
+stay out of cards and overviews. See
+[data freshness and takedowns](development/DATA_FRESHNESS.md).
+
+Compatible website releases can use different source revisions. A breaking
+wire change must update this version, the BFF image label
+`io.depositar.ai.conversation.version`, and entry validation together.
+Version checks read diagnostics only. Verify live search and follow-ups
+separately.
+
+A newer BFF requests optional `plan.clarification` with
+`X-Depositar-Clarification: 1`. If the header is absent or the API is older,
+the response uses the base v14 fields. The BFF stores validated clarification
+choices to resolve the next reply by name or position. It checks the saved
+order and converts an answer to an ordinal only when it can recover the
+choice from the original wording. It sends both the ordinal and original
+text to the API.
+
+Planning can resume for simple choices between two topics, format choices
+with an explicit topic, and format replacements for an existing topic.
+The API plans with the topic in the original wording and the chosen
+condition, then checks the applied result before retrieval. Other explicit
+answers go to the planner with their original text and pending question.
+If an ordinal cannot be resolved, the service asks the user to restate the
+condition. Older APIs also ask for a restatement when they receive an ordinal.
+
+## Turn request
+
+In the following example, the query means “River water quality observations,
+CSV only.”
 
 ```json
 {
@@ -88,351 +133,532 @@ API 以原句中的主題及選中的條件規劃，並在檢索前核對套用�
 }
 ```
 
-| 欄位 | 規則 |
+| Field | Rule |
 |---|---|
-| `query` | 必填，1–512 字元的單一問題；另驗證控制字元與查詢內容。 |
-| `state` | 前一輪回傳的結構化條件，首次省略即可；不是聊天 transcript。 |
-| `pending` | 前輪待澄清輸入或 null，最多 512 字元；由可信後端保存。 |
-| `context` | 當輪的 offset-aware RFC3339 時間與 IANA 時區；相對日期需要可信參考時間。 |
-| `top_k` | 整數 1–20，預設 5，表示最多回傳幾張卡片。 |
+| `query` | Required. One question of 1–512 characters, subject to control character and query validation. |
+| `state` | Structured conditions returned by the previous turn. Omit on the first turn. |
+| `pending` | Previous input awaiting clarification, up to 512 characters, or null. The trusted backend stores it. |
+| `context` | Offset-aware RFC3339 time and an IANA time zone for this turn. Relative dates require a trusted reference time. |
+| `top_k` | Maximum cards to return, as an integer from 1 to 20. Defaults to 5. |
 
-未知欄位一律拒絕。完整請求 body 上限為 16,384 bytes，以容納工具列送出的目錄條件
-編輯與已套用的搜尋狀態。需 `application/json` 與正確的 `Content-Length`，不接受
-壓縮、重複 JSON key、NaN／Infinity 或 query string。
-讀取 body 最多 5 秒；先驗證 service key，再處理輸入。
+Unknown fields are rejected. The request body limit is 16,384 bytes to
+accommodate toolbar catalog field edits and applied search state. Send
+`application/json` with a correct `Content-Length`. The API rejects compression,
+duplicate JSON keys, NaN, Infinity, and query strings. It authenticates the
+service key before processing input and reads the body within 5 seconds.
 
-時間條件比對資料涵蓋期間的重疊，不是 metadata 修改日。日期依原始精度視為一段
-範圍，例如 `2022` 是 2022-01-01～2022-12-31。兩端都有日期時，開始日最晚不晚於
-查詢結束、結束日最早不早於查詢開始，就是 `match`。已知的一端（開始或結束）整段
-精度範圍都在查詢期間內時，資料涵蓋該日期，即使另一端未提供或較粗略也是 `match`：
-查詢 2022 年時，涵蓋 `2022-02`～未提供為 `match`；查詢 2022 年 6 月時，
-`2022`～未提供仍為 `unknown`，因為 2022 年不一定含 6 月。已知不符合的候選不會
-補回來湊足 `top_k`；日期資訊不足的候選可能保留並標為 `unknown`。資源檔名中有
-宣告期間以外、但在查詢期間內的年份時，宣告期間不能證明不符，時間條件標為 `unknown`；
-查詢期間外的檔名年份不影響結果，檔名年份也不會讓條件變成符合，規則見
-[資料新鮮度](development/DATA_FRESHNESS.md#身分與分類)。兩端日期都未提供時，
-標題寫明的民國年期間（例如「111年度」、「108~109年度」、「114年5月」）代替涵蓋期間，
-依上述規則判為 `match`、`outside` 或 `unknown`；有任一端日期時不讀標題。曆法、相對日期
-與澄清規則見[搜尋說明](guide/using-search.md)。
-規劃器要求清除時間條件時，API 會在本輪輸入中驗證取消指令的原文。缺少可驗證的
-依據時保留已提交的條件，繼續搜尋。
+Time conditions match overlap with the period the data covers. The metadata
+modification date plays no role. Each date represents a range at its original
+precision. For example, `2022` spans 2022-01-01 through 2022-12-31. With both
+endpoints present, the result is `match` if the latest possible start is on
+or before the query end and the earliest possible end is on or after the
+query start. A known start or end whose entire precision range falls inside
+the query period also yields `match`, even when the other endpoint is
+missing or less precise. For a query for 2022, coverage from `2022-02` with no
+end gives `match`. For a query for June 2022, coverage from `2022` with no
+end gives `unknown`, because the data may not cover June.
 
-### 格式條件
+The API excludes known nonmatches even when fewer than `top_k` candidates
+remain. It may retain candidates with insufficient date information as
+`unknown`. A resource filename year inside the query period but outside the
+declared period prevents the declared period from proving a nonmatch, so the
+time condition becomes `unknown`. Filename years outside the query period
+have no effect. A filename year alone cannot establish a match. See
+[data freshness](development/DATA_FRESHNESS.md#%E8%BA%AB%E5%88%86%E8%88%87%E5%88%86%E9%A1%9E).
 
-`formats` 是 `null`（不篩格式）或一個資料集層級的群組，最多各 4 個白名單格式：
+If both endpoints are absent, an explicit ROC period in the title stands in
+for coverage, such as “111年度” (ROC year 111, 2022), “108~109年度” (ROC years
+108–109, 2019–2020), or “114年5月” (May 2025). Apply the same rules to decide
+`match`, `outside`, or `unknown`. A single declared endpoint is enough to
+skip the title fallback. See the [search guide](guide/using-search.md) for
+calendar, relative date, and clarification rules.
+
+When the planner asks to clear a time condition, the API looks for the
+cancellation in the current input. If it cannot verify it, search continues
+with the committed time condition.
+
+### Format conditions
+
+`formats` is `null` (no format filter) or a dataset-level group with up to
+four allowlisted formats per list.
 
 ```json
 {"mode": "any", "include": ["CSV", "JSON"], "exclude": ["ZIP"]}
 ```
 
-| 部分 | 符合 | 已知不符 | 無法確認 |
+| Part | Match | Known nonmatch | Unknown |
 |---|---|---|---|
-| `include` + `any` | 有其中任一格式 | 格式資訊完整且全部都沒有 | 其餘 |
-| `include` + `all` | 每種都有 | 格式資訊完整且至少缺一種 | 其餘 |
-| `exclude` | 格式資訊完整且都沒有 | 有其中任一格式 | 其餘 |
+| `include` + `any` | At least one requested format is present. | Format information is complete and none are present. | All other cases. |
+| `include` + `all` | Every requested format is present. | Format information is complete and at least one format is absent. | All other cases. |
+| `exclude` | Format information is complete and none of the excluded formats are present. | At least one excluded format is present. | All other cases. |
 
-「有」指任一資源的宣告格式、字面副檔名或內容辨識顯示該格式；各來源的規則見
-[資料新鮮度](development/DATA_FRESHNESS.md#身分與分類)。例如宣告為 `SHP` 的
-`.zip` 資源同時符合 `SHP` 與 `ZIP`，`exclude: ["ZIP"]` 也會排除它。「沒有某格式」只在每個資源
-的格式都已確認時成立；格式空白又沒有可辨識檔名、MIME、`DATA`／`OTHER` 等泛稱或
-零資源都算資訊不完整。影片、地圖瀏覽頁等網頁連結不是下載檔，不會讓資料集變成
-無法確認。各部分與時間條件以 AND 合併：
-任一部分已知不符就排除，否則任一部分無法確認時標為 `unknown`。`include` 只有
-一個值時，`all` 一律正規化為 `any`；同一格式不能同時出現在兩組。
+A format is present when any resource's declared format, literal file
+extension, or recognized content supports it. See
+[data freshness](development/DATA_FRESHNESS.md#%E8%BA%AB%E5%88%86%E8%88%87%E5%88%86%E9%A1%9E) for rules by source.
+A `.zip` resource declared as `SHP` matches both `SHP` and `ZIP`, and
+`exclude: ["ZIP"]` excludes it. A format is known to be absent only once
+all resource formats are confirmed. Information is incomplete when the dataset has no resources, or when a
+resource has a generic format such as `DATA` or `OTHER`, or a blank format
+with neither a recognizable filename nor a recognizable MIME type. Web links such as video or map viewer pages are excluded
+from the download-format completeness check.
 
-「要有 CSV 也要有 PDF」、「CSV 和 PDF 都要」、「同時有 CSV 和 PDF」、
-「both CSV and PDF」這類明說每種都要的固定說法套用 `all`：模型列出的 `include`
-恰好是這些格式卻寫成 `any` 時，API 改為 `all`，回報的 `plan` 也是改過的版本。
-只列出格式（「有 CSV 和 PDF 的資料」）或「任一即可」時照模型的判斷。
+Combine these parts and time conditions with AND. Exclude any known
+nonmatch. Otherwise an unconfirmed part yields `unknown`. A single
+`include` value normalizes `all` to `any`. A format cannot appear in both
+lists.
 
-追問時，模型對 `include` 與 `exclude` 各自選擇保留、清除或整組取代；要加減單一
-格式時重述整組。同一格式同時要與不要時，略過衝突的格式編輯並附提示。
-沿用的值只作為原群組的依據。格式替換指令可用引號標出格式值，書名號內的文字
-仍作為書名使用。
+Fixed expressions that explicitly require every listed format use `all`.
+Examples include “要有 CSV 也要有 PDF” (must have CSV and also PDF),
+“CSV 和 PDF 都要” (need both CSV and PDF), “同時有 CSV 和 PDF” (has CSV and PDF
+at the same time), and “both CSV and PDF”. If the model's `include` lists
+exactly those formats with `any`, the API changes it to `all` and returns the
+adjusted `plan`. A bare list such as “有 CSV 和 PDF 的資料” (data with CSV and
+PDF), or “任一即可” (either is fine), keeps the model's decision.
 
-### 副檔名條件
+For follow-ups, the model can keep, clear, or replace `include` and
+`exclude` independently. Restate the complete list to add or remove a
+single format. If a format is both requested and excluded, skip the
+conflicting edit and show a notice. Retained values support only their
+original groups. A replacement instruction can quote format values. Text
+inside book-title marks still represents a title.
 
-`extensions` 是 `null`（不篩副檔名）或與格式相同形狀的群組，比對資源檔名的字面
-副檔名，不限白名單：
+### Extension conditions
+
+`extensions` is `null` (no extension filter) or a group shaped like the
+format group. It matches literal filename extensions outside the format
+allowlist as well as within it.
 
 ```json
 {"mode": "any", "include": ["abc123", "csv.gz"], "exclude": ["zip"]}
 ```
 
-值必須是正規形式：小寫英數字、不含開頭的點，最多三段、每段 1–16 字元，例如
-`csv.gz`；每組最多 4 個值，其他寫法回 422。比對是索引中固定欄位的完全相符，
-不做前綴、萬用字元或模糊比對：`.xabc123` 不符合 `abc123`，`monitoring.csv.gz`
-同時有 `csv.gz` 與 `gz`，但沒有 `csv`。`include`／`exclude` 的三值規則與格式相同；
-「沒有某副檔名」只在每個資源都有可信檔名或屬於可辨識網頁連結時成立，檔名取自
-URL 路徑，不讀查詢參數或 MIME。外部連結的尾碼不代表已知檔案格式時（例如 DOI
-編號或 `.php`），該資源沒有可信檔名，「有」與「沒有」都無法確認，規則見
-[資料新鮮度](development/DATA_FRESHNESS.md#身分與分類)。副檔名與格式、時間條件以
-AND 合併，卡片的 `condition_parts` 另列 `extensions`。
+Values must be canonical lowercase alphanumeric strings with no leading dot.
+They may contain up to three segments of 1–16 characters each, as in
+`csv.gz`. Each list accepts up to four values. Invalid forms return 422.
+Matching is exact against fixed index fields, with no prefix, wildcard, or
+fuzzy match. `.xabc123` does not match `abc123`. `monitoring.csv.gz` matches
+`csv.gz` and `gz`, and does not match `csv`.
 
-模型只能抄寫使用者在本輪或待澄清文字中寫出的副檔名：帶點（`.abc123`），或不帶點、
-緊接在「副檔名」、extension 等字之後的清單。字與第一個值之間只能有空白、冒號、等號、
-「是／為／不是／要／不要／只要」或 is；多個值以逗號、頓號、斜線、「和／與／及／或」
-或 and／or 分隔，例如「副檔名不要 zip、rar」。句中其他位置的裸字不算，例如
-「我要 CSV 格式的資料，副檔名不要 .zip」只寫出 `zip`；「副檔名要 csv，不要 zip」的
-`zip` 也須再寫「副檔名」或帶點。追問時可沿用已提交的值。超量、不合法或無法在
-原句中確認的副檔名編輯會略過，其他可確認的條件照常套用。重複值只保留一次。
+`include` and `exclude` follow the same three-valued rules as formats.
+An extension is known to be absent only when every resource has a trusted
+filename or is an identifiable web link. Filenames come from the URL path
+alone. An external link with a suffix that does not identify a known file
+type, such as a DOI identifier or `.php`, has no trusted filename, so neither
+presence nor absence can be confirmed. See
+[data freshness](development/DATA_FRESHNESS.md#%E8%BA%AB%E5%88%86%E8%88%87%E5%88%86%E9%A1%9E). Combine extensions
+with format and time conditions using AND. Cards list `extensions` separately
+in `condition_parts`.
 
-`CSV`、`PDF` 等不帶點的格式名稱屬於格式條件。
+The model can copy extensions only from the current or pending input.
+Use a leading dot, as in `.abc123`, or a list of bare extensions immediately
+after a word such as “副檔名” (file extension) or “extension”. Only whitespace,
+colons, equals signs, and these words may appear before the first value:
+“是” (is), “為” (is), “不是” (is not), “要” (include), “不要” (exclude),
+“只要” (only), or “is”. Separate multiple values by commas, ideographic
+commas, slashes, “和” (and), “與” (and), “及” (and), “或” (or), “and”, or “or”.
+For example, “副檔名不要 zip、rar” means “exclude the extensions zip and rar”.
+Bare words elsewhere do not count. In “我要 CSV 格式的資料，副檔名不要 .zip”
+(CSV data without the .zip extension), only `zip` is stated as an extension.
+In “副檔名要 csv，不要 zip” (extension csv, no zip), mark `zip` with a dot or
+repeat “副檔名” (file extension) before it. Follow-ups may keep committed
+values. Skip extension edits that exceed limits, are invalid, or cannot
+be confirmed from the input. Apply other confirmed conditions. Deduplicate
+extension values.
 
-### 目錄欄位條件
+Bare format names such as `CSV` and `PDF` are format conditions.
 
-`publisher`、`data_type`、`language` 分別比對資料集目錄中的發布計畫或機構名稱、
-資料類型及語言。群組形狀同格式，`mode` 固定為 `any`，包含中任一選項命中即可；
-排除列表任一命中即移除該筆。不同欄位一併套用。目錄未填欄位的資料集無法命中包含
-條件，仍可通過該欄位的排除條件。每組最多四個值。
+### Catalog field conditions
 
-這三種條件只透過下方的型別化編輯設定。打字搜尋沿用一般文字搜尋與既有的詞彙
-處理。規劃 worker 嚴格拒絕含額外欄位的模型回覆，回報 `planner_invalid_output`。
-API 在時間預算足夠時重試一次。規劃呼叫失敗或仍無可用提案（包括 adapter 提案違反契約）時，
-若剩餘預算內有 CPU 一般搜尋名額，就以本輪原文執行一般搜尋。搜尋成功回 HTTP 200
-`degraded`（`reason` 為 `plan_unavailable`），以本輪原文為新主題，清除條件，並在
-`message` 的一則通知中列出未沿用的欄位。若無法取得名額或 CPU 搜尋失敗，回
-HTTP 503 `unavailable`，保留已提交狀態。
-格式白名單的 `TIFF` 涵蓋宣告的 TIFF／TIF 與相應檔名；字面副檔名 `.tiff` 和 `.tif`
-仍分別比對。
+`publisher`, `data_type`, and `language` match the publishing project or
+organization, data type, and language in the dataset catalog. They use the
+format group shape with `mode` fixed at `any`. Any included value qualifies,
+and any excluded value removes the record. Apply the fields together.
+A dataset with a missing catalog field cannot match an inclusion for that
+field, but can pass its exclusion. Each list accepts up to four values.
 
-`search.facets` 提供本輪卡片的 `publisher`、`data_type` 和 `language` 各值及筆數，
-例如 `"publisher": [{"value":"研究機構","count":2}]`。同一資料集對每個值最多計一次。
-每欄最多回傳 32 個選項，依筆數排序，三欄共用 48 KiB 的大小預算。
-已選值優先保留，可能為零筆。其餘選項只列出回傳卡片中有命中的值。
-回覆接近大小上限時，先減少未選選項，再縮減已選值在私有 API 中的重複文字。
-私有回覆的 `{"selected":0,"count":2}` 以欄位的 `applied_conditions` 包含列表接排除列表、
-從零開始取值，BFF 會還原成完整的 `value`。若移除 facet 後的回覆仍超過 BFF 上限，
-才會省略排序較後卡片的部分資源預覽或格式標籤。
-較早保存的回覆可能省略此欄位。
+Set these three conditions through the typed edits below. Free-text search
+uses the usual text search and vocabulary rules. The planning worker
+rejects extra fields in a model response with `planner_invalid_output`.
+The API retries once if time permits. If the call fails or still yields no
+usable plan, including an adapter proposal that violates the contract, the
+API uses the current turn's original wording for plain CPU search if it
+can secure a slot within the remaining budget. On success it returns HTTP
+200 `degraded` with `reason` set to `plan_unavailable`, commits the original
+wording as the new topic, and clears conditions. One notice in `message`
+lists the fields that did not carry over. If it cannot get a slot or CPU
+search fails, it returns HTTP 503 `unavailable` and keeps the committed state.
 
-### 從結果頁調整條件
+The format allowlist's `TIFF` covers declared TIFF or TIF formats and their
+matching filenames. Literal extensions `.tiff` and `.tif` match separately.
 
-網站在搜尋回覆的 `X-Search-Condition-Tools` 標頭提供本輪條件 ID、可選格式、每組格式數
-上限、目錄欄位每組值數上限、可選年份與本輪逐組搜尋的 `choices`（各含 `id`、`label`）。瀏覽器沿用
-`POST /api/turn`，送出目前的 `version` 與單一
-`edit`。移除使用 `{"op":"remove","id":"…"}`；修改使用
-`{"op":"update","id":"…","value":{…}}`；新增使用 `{"op":"add","value":{…}}`。
-逐組搜尋使用 `{"op":"choose","id":"…"}`，一次套用該選項的時間與格式。
-「載入更多結果」使用 `{"op":"repeat"}`，在請求的外層帶 `top_k: 20`。
-這項操作沿用已提交的搜尋文字與全部條件，跳過規劃模型，並計入一次搜尋額度。
-BFF 先比對請求與當前 session 的輪次。輪次衝突回 HTTP 409 `session_changed`。
-編輯帶 ID 時，BFF 從已提交的狀態查找 ID，查無對應條件回 HTTP 422
-`invalid_condition_id`。不合法或衝突的值回 `invalid_condition_edit`。
-私有頁面遇到連線中斷或輪次衝突時，用原輪次和 attempt 核對。已提交就讀回結果和
-條件 ID。確認尚未提交時，可用原 attempt 重送。
+`search.facets` reports values and counts for `publisher`, `data_type`, and
+`language` in the current cards. For example,
+`"publisher": [{"value":"研究機構","count":2}]` reports two cards for
+“研究機構” (Research institution). A dataset counts at most once per value.
+Each field returns up to 32 options ordered by count. The three fields share
+a 48 KiB budget. Keep selected values first, even at zero count. Other
+options must occur in returned cards.
 
-- 時間使用 `group: "time"` 和 `start_year`、`end_year` 兩個欄位，年份為
-  1900–2100 的整數。可留一端為 `null`。設定起訖年份時，分別套用該年的
-  1 月 1 日與 12 月 31 日。已有時間時修改原條件。
-- 格式使用 `group: "formats_include"` 或 `"formats_exclude"` 和白名單
-  `values`。包含群組另帶 `mode: "any" | "all"`。修改取代該組，新增把值
-  加入該組並沿用既有群組模式。移除清除整組，因此也適用於「任一格式」。
-- 發布者、資料類型和語言使用上列欄位名加上 `_include` 或 `_exclude`，
-  帶目前 catalog 的正式 `values`，由 API 逐值驗證。API 對不存在的編輯值回
-  422 `invalid_request`，網站回 422 `invalid_condition_edit`。
-  三個欄位的 JSON 群組合計最多 3,500 個 UTF-8 位元組，包含已套用的值。
-  超過上限時，工具列會提示減少選取的標籤。
-- 已套用的副檔名群組可用 ID 移除。
+When the response nears the size limit, drop unselected options first,
+then compact repeated selected values in the private reply. The private
+form `{"selected":0,"count":2}` indexes the field's `applied_conditions`
+inclusion list followed by its exclusion list, starting at zero. The BFF
+restores the full `value`. If the reply still exceeds the BFF limit after
+facets are removed, omit some resource previews or format labels from
+lower-ranked cards. Older saved responses can omit this field.
 
-可信 BFF 向 `POST /v1/turn` 傳送 `edit`、`state`、`context` 和 `top_k`。
-移除以伺服器解析的 `group` 代替 ID，修改已核對 ID 的群組後只傳值。
-逐組搜尋由 BFF 查出當輪的 `choice`，並傳送經驗證的 `{time, format}`。
-API 重新驗證並直接使用型別化編輯。條件調整沿用搜尋的排隊、額度與重試規則，
-成功檢索後才提交狀態。忙碌回覆為 `429 busy`，讓呼叫端重送同一個編輯。
-成功回覆的私有 `retrieval_text` 保存主查詢詞及已採用的替代詞。BFF 在後續編輯
-帶回這組文字，檢索與重排使用相同輸入。缺少此欄位的舊 session，使用已提交的主題
-及尚未解析的農曆文字作為主查詢詞。BFF 的瀏覽器回覆只包含公開欄位。
+### Edit conditions from results
 
-## 回應與狀態
+The website sends `X-Search-Condition-Tools` on the search reply with
+condition IDs for the current turn, selectable formats, per-group format
+and catalog field value limits, available years, and per-group search
+`choices` with each `id` and `label`. The browser uses `POST /api/turn` with
+the current `version` and one `edit`. Remove with
+`{"op":"remove","id":"…"}`, update with `{"op":"update","id":"…","value":{…}}`,
+or add with `{"op":"add","value":{…}}`. For a per-group search, use
+`{"op":"choose","id":"…"}` to apply that choice's time and format together.
+“載入更多結果” (Load more results) uses `{"op":"repeat"}` and outer
+`top_k: 20`. It reuses the committed search text and all conditions, skips
+the planning model, and counts toward the search quota.
 
-回應包含 `status`、`message`、`state`、`reason`、`revision`、`notices`、
-`timing_ms`，以及有執行搜尋時的 `search`。`state` 是下一輪可沿用的條件。
+The BFF checks the requested turn against the session's current turn.
+A conflict returns HTTP 409 `session_changed`. When the edit includes an
+ID, the BFF looks it up in committed state and returns HTTP 422
+`invalid_condition_id` if missing. Invalid or conflicting values return
+`invalid_condition_edit`. On a private page, reconcile the original turn
+and attempt after a disconnect or turn conflict. Read back the result and
+condition IDs if committed. If confirmed uncommitted, the client can
+resubmit the original attempt.
 
-`notices` 最多四則，由伺服器產生，日期與格式值以標準名稱表示；呼叫端應在結果上方
-原樣顯示。明寫的格式值未套用時，回覆會逐一列在「未套用的條件」中。
-API 會將規劃的日期界線及格式值與本輪文字和已提交條件比對。支援的格式寫法包括
-「逗號分隔」與 `comma-separated values`（CSV），以及「Excel 格式」（XLSX）。
+- Time uses `group: "time"` and the fields `start_year` and `end_year`.
+  Years are integers from 1900 to 2100. One endpoint may be `null`. When set,
+  the start and end use January 1 and December 31 of their respective years.
+  An edit modifies the existing time condition if present.
+- Formats use `group: "formats_include"` or `"formats_exclude"` and
+  allowlisted `values`. An inclusion group also carries `mode: "any" | "all"`.
+  An update replaces the group. An add appends values and keeps the current
+  mode. A removal clears the full group, including a group in `any` mode.
+- Publisher, data type, and language use the field names above with
+  `_include` or `_exclude` and canonical catalog `values`. The API validates
+  each value against the current catalog. For absent values, it returns
+  422 `invalid_request` and the website returns 422 `invalid_condition_edit`.
+  The combined JSON groups for the three fields allow up to 3,500 UTF-8
+  bytes, including applied values. The toolbar asks the user to remove some
+  selections when that limit is exceeded.
+- An applied extension group can be removed by ID.
 
-檢索前，API 依原文核對期間。起訖顛倒時採用調整後的順序並顯示期間。
-無效日期或無法確認的期間會略過，其他可確認的條件仍會套用。
+The trusted BFF sends `edit`, `state`, `context`, and `top_k` to
+`POST /v1/turn`. For removal, it resolves the ID to a server-side `group`.
+For updates to an ID-checked group, it sends only the values. For a per-group
+search, the BFF looks up the turn's `choice` and sends the validated
+`{time, format}`.
 
-新會話只輸入格式、日期或地區也會搜尋，例如 `pdf`、`2020年` 或「臺南」。
-這類回覆的 `state.topic` 為空，`state.browse` 為 `true`，結果依目錄最後更新
-時間由新到舊排列。可在條件列修改篩選，也可在下一輪加入搜尋主題。
+The API revalidates and applies the typed edit directly. Edits use the same
+queue, quota, and retry rules as search and commit state only after
+successful retrieval. A `429 busy` response lets the caller resubmit the
+same edit.
 
-民國與日本年號以算術換成西元。明治、大正、昭和、平成、令和接受元年、阿拉伯數字
-和漢字數字。同一區間的後端年份可省略前端明寫的日本年號。交接年中的兩個年號
-年份可對應同一西元年。日須落在該年號有效期內，月須與該年號有效期重疊。
-未標記農曆的月、日按國曆解讀。明寫年月（含 `YYYY/MM` 及月份在前的寫法）
-時，起訖皆以 `YYYY-MM` 提交，檢索使用該月第一天與最後一天。
+The successful private reply includes `retrieval_text`, containing the
+primary query and accepted alternatives. The BFF sends it back with later
+edits so retrieval and reranking use the same inputs. For older sessions
+without this field, use the committed topic and any unresolved lunar text
+as the primary query. Browser replies contain only public fields.
 
-明寫農曆日期時，若規劃器提出國曆區間，API 會保留農曆日期或完整的農曆範圍
-作為檢索詞。無法從原文擷取一段符合長度限制的日期時，改用本輪原文檢索。
-這兩種情況都會提示「未套用農曆日期篩選」。
+## Responses and state
 
-`refine` 從已提交的搜尋條件開始，可用來更正同一搜尋的主題。`new_search`
-從空白條件開始，可帶入本輪明確要求沿用的條件。規劃器原樣重述已提交的條件時，
-視為沿用。格式編輯會核對值、包含或排除的方向，以及格式模式。
-格式和副檔名各有包含與排除兩組，可分別沿用、清除或替換。排除詞可置於值之前或
-之後，例如「不要 CSV 格式」和「CSV 格式的不要」。
-只有非搜尋請求缺少必要對象，或使用者明確要求先選擇再搜尋時，才顯示追問。
-選項須有原句依據。先前版本已保存的待澄清輸入可繼續使用。相對時間依本輪參考
-時鐘換算，無法換算的時間不套用。
+Responses include `status`, `message`, `state`, `reason`, `revision`,
+`notices`, and `timing_ms`, plus `search` when the turn ran a search.
+Pass `state` back as the conditions for the next turn.
 
-例如問數值、比較或計算的問題會照資料主題搜尋，並附
-「這裡不直接回答數值或比較；以下是可能含有相關數據的資料集。」資料集語言
-（「英文資料集」）與地點排除（「除了台北市以外」、「不是台北的」）不是可套用的條件：
-照其餘主題和支援的條件搜尋，並在「未套用的條件」列出語言或要排除的地名，
-被排除的地名與只表示語言的主題詞不留在 `state.topic`；移除後沒有主題時回
-`missing_topic`。若規劃因不支援的條件而要求澄清，API 可略去獨立的地點排除子句
-（例如「空氣品質資料（不含台北）」的括號部分）並在本輪期限內重試一次。括號候選須
-完整配對，內容須是詞表中的地名排除。書名號及成對引號內的文字不作為重試候選。
+The server produces up to four `notices` using standard names for dates and
+formats. Display them verbatim above the results. Explicit format values
+that were skipped appear individually under “未套用的條件” (Unapplied conditions).
+The API checks planned date boundaries and format values against the current
+text and committed conditions. Accepted format wording includes “逗號分隔”
+(comma separated) and `comma-separated values` for CSV, and “Excel 格式”
+(Excel format) for XLSX.
 
-API 可在規劃主題後補上以「和、與、及、以及、頓號」明確並列的短名詞片語。例如
-「找河川水質與地下水水質資料」規劃成「河川水質」時，可補上「地下水水質」。
-每個缺項都須清楚來自同一主題子句，至多五個漢字，且不含地名、條件或請求用語。
-任何缺項不符合規則，或補詞結果未通過契約驗證時，沿用原本的規劃與條件處理。
-補詞只更新檢索主題，時間、格式及未套用條件仍以原句和規劃結果為準。
+Before retrieval, the API checks the period against the original text.
+Reversed endpoints are reordered and the corrected period is shown.
+Invalid dates and periods that cannot be verified are skipped. Other
+confirmed conditions still apply.
 
-新搜尋若要找「A 跟 B 的關係」，規劃同時保留兩個主題和研究地區。後文若另指定
-本輪要找的資料，依該範圍搜尋。時間、格式等補充條件仍適用於本輪的主題。
-規劃漏掉主題時，本輪期限內可重試一次，沿用原規劃的時間和格式。未取得完整主題時，
-API 依上述短詞限制補詞，用補完後的主題搜尋並更新主題標籤。其餘缺項列在
-「未套用的條件」。相對期間由伺服器依參考時區的本地日期換算，規劃只需讀取該日期。
+A new session can browse by format, date, or area alone, for example `pdf`,
+`2020年` (year 2020), or “臺南” (Tainan). In these responses `state.topic` is
+empty and `state.browse` is `true`. Results are sorted from the most recently
+updated catalog records to the oldest. Users can edit filters in the
+condition bar or add a topic in the next turn.
 
-「不要 2020 年以前的」這類獨立時間子句套用起日；接續既有搜尋時取兩段期間的交集，
-若沒有交集則保留既有期間並附提示。句尾明寫「時間不限」會清除這項時間限制。
-「不是」、「不在」只在地名緊接其後、且地名後是「的」或句子結束時算排除，所以
-「不是台北市政府發布的」不算。「最好有測站經緯度」這類非必要的偏好也不是條件，
-附「未套用偏好條件…」；同一子句寫出格式、副檔名或時間時不附，因為那可能是會套用
-的條件。這些判斷是固定的字詞規則，不做地理解析。紀年換算與農曆文字也以此說明。
+Convert ROC and Japanese era years to CE arithmetically. Supported Japanese
+eras are Meiji, Taishō, Shōwa, Heisei, and Reiwa. They accept “元年” (first
+year), Arabic digits, and Chinese numerals. In a range, the end year can omit
+the Japanese era explicitly given at the start. Two era years can refer to
+the same CE year at a transition. A day must fall inside the era and a month
+must overlap it. Interpret unmarked months and days in the Gregorian
+calendar. For an explicit month and year, including `YYYY/MM` or
+month-first forms, submit both endpoints as `YYYY-MM` and use the first and
+last day of that month for retrieval.
 
-文字搜尋的明確行政區篩選以 `county:` 加行政區代碼表示。五碼為縣市，
-八碼為指定鄉鎮市區。`near:` 加代碼則包含鄰近地區。
+If the planner proposes a Gregorian interval for an explicit lunar date,
+the API keeps the lunar date or full lunar range as retrieval text. If it
+cannot extract a date within the length limit, it retrieves using the
+full current input. Both cases show “未套用農曆日期篩選” (Lunar date filter
+not applied).
 
-問的是已顯示的檔案內容時，回覆會說明檔案內容須查原始檔案。
-有可搜尋的主題時顯示相關資料集。只提到「這個檔案」而沒有可辨識資料集或主題時，
-回 `clarification_required`，並保留已提交的狀態。
+`refine` starts from the committed conditions and can correct the topic
+of the same search. `new_search` starts with empty conditions and can carry
+over conditions explicitly requested in the current turn. The planner
+retains a condition if it restates it unchanged. Format edits are checked
+for values, inclusion or exclusion direction, and group mode. Formats and
+extensions have separate inclusion and exclusion groups that can each be
+kept, cleared, or replaced. Exclusion wording can precede or follow the
+value, as in “不要 CSV 格式” (exclude CSV format) and “CSV 格式的不要” (leave
+out CSV-formatted results).
 
-只有指向先前條件或無法辨識的選項時，例如「改回上一版」，保留目前可辨識的搜尋
-條件並附提示。明寫「改成 CSV」會替換包含格式，沿用主題、時間與排除清單。
-「沿用剛才的年份與格式」可在換主題時保留兩種條件。「不限副檔名」會取消副檔名
-限制。「格式限 CSV 排除 ZIP」可同時套用兩組格式條件，「取消 ZIP 排除」會移除該項。
+A clarification appears only when a non-search request lacks a necessary
+object or the user explicitly asks to choose before searching. Choices
+must be grounded in the original wording. Pending clarification input
+saved by older versions can still be used. Convert relative dates using
+the current turn's reference clock and skip periods that cannot be resolved.
 
-`state.time` 只有一段連續期間。同一主題的細化若未提到時間，沿用已提交的篩選。
-追加日期時，重疊或相鄰的期間可合成一段。如果期間之間有空檔，保留原期間，
-略過新增的日期並繼續搜尋。同輪明寫的其他篩選仍可套用。
-「2000–2010 但不要 2009」搜尋 2000～2010 年，並說明無法排除單一年份。
+Questions about numbers, comparisons, or calculations search for the data
+topic and show “這裡不直接回答數值或比較；以下是可能含有相關數據的資料集。”
+(This service does not directly answer numeric or comparison questions.
+These datasets may contain relevant data.) Free-text requests for dataset
+language, such as “英文資料集” (English-language datasets), and location
+exclusions, such as “除了台北市以外” (except Taipei City) or “不是台北的”
+(excluding Taipei), are unapplied conditions. Search for the remaining topic
+and supported conditions, and list the language or excluded place under
+“未套用的條件” (Unapplied conditions). Excluded places and
+language-only words are removed from `state.topic`. If no topic remains,
+return `missing_topic`. If the planner asks for clarification due to an
+unsupported condition, the API may omit a separate location exclusion
+clause and retry once within the turn deadline. For example, it can omit
+the parenthetical part of “空氣品質資料（不含台北）” (air quality data excluding
+Taipei). Parentheses must balance, and the content must match a location
+exclusion in the vocabulary. Text inside book-title marks or paired quotes
+is ineligible for this retry.
 
-資料涵蓋截止條件（「資料涵蓋截至 2018 年底」）會採用明寫的起日。同一主題的
-細化也可沿用已提交的起日。兩者都沒有時使用開放起日。截止日含當日。
-同一輪只套用一組扁平條件。「2023 年的 PDF 或 2024 年的 CSV」會搜尋
-2023～2024 年內列有 PDF 或 CSV 的資料，並在 `condition_warning` 說明可能出現其他組合。
-各分支都有可確認的國曆期間與格式時，API 在 `condition_choices` 回傳逐組搜尋選項。
-BFF 將選項綁定於該 session 和輪次，瀏覽器使用標頭中的選項 ID 選定一組。
+After planning the topic, the API can add short noun phrases explicitly
+joined with “和” (and), “與” (and), “及” (and), “以及” (as well as), or an
+ideographic comma. For example, if “找河川水質與地下水水質資料” (find river and
+groundwater quality data) yields only “河川水質” (river water quality), it
+can add “地下水水質” (groundwater quality). Each missing phrase must come
+from the same topic clause, contain up to five Han characters, and contain
+no place name, condition, or request wording. If any missing phrase fails
+these rules, or the expanded plan fails contract validation, use the original
+plan and condition handling. Expansion changes the retrieval topic only.
+Time, formats, and unapplied conditions still depend on the original
+wording and plan.
 
-只說「最近」而沒有範圍時，略過該時間條件並附提示。同一句另有「近十年」等
-到今天為止的期間時使用明寫的期間。說自己近況的「最近」不算搜尋時間條件。
+For a new search such as “A 跟 B 的關係” (the relationship between A and B),
+keep both topics and the study area in the plan. If the text then specifies
+what data to find in this turn, search within that scope. Additional time
+and format conditions apply to the turn's topic. If the planner omits a
+topic, it can retry once within the turn deadline and keep the original
+plan's time and formats. If the topic is still incomplete, the API applies
+the short-phrase rules above and updates the topic label to match the
+expanded search. Other missing parts appear under “未套用的條件” (Unapplied
+conditions). The server resolves relative periods from the local date in
+the reference time zone. The plan only needs that date.
 
-| `status` | 呼叫端處理 |
+A separate time clause like “不要 2020 年以前的” (exclude anything before
+2020) sets the start date. In a follow-up, intersect that period with the
+existing one. If they do not overlap, keep the existing period and show a
+notice. An explicit “時間不限” (no time limit) at the end of the sentence
+clears the time restriction. “不是” (is not) and “不在” (outside) count as
+exclusions only when a place name immediately follows and is followed by
+“的” (a modifier ending) or the end of the sentence. For example,
+“不是台北市政府發布的” (not published by the Taipei City Government) fails
+that rule. An optional preference such as “最好有測站經緯度” (prefer station
+coordinates) produces “未套用偏好條件…” (Preference not applied…). Omit that
+notice if the same clause names a format, extension, or time, as it may
+be an applied condition. These checks use fixed wording rules and perform
+no geographic resolution. The same notices cover era conversion and lunar
+text.
+
+In text search, use `county:` plus an administrative code for an explicit
+area filter. Five digits identify a county or city. Eight digits identify a
+township, city, or district. Use `near:` plus the code to include neighbors.
+
+For questions about the contents of a displayed file, the response directs
+the user to the source file. Show related datasets if there is a searchable
+topic. A reference to “這個檔案” (this file) alone, without an identifiable
+dataset or topic, returns `clarification_required` and keeps the committed
+state.
+
+A reference to old conditions or an unrecognized choice, such as
+“改回上一版” (switch back to the previous version), keeps the current
+recognizable conditions and adds a notice. “改成 CSV” (change to CSV)
+replaces the format inclusion and keeps the topic, time, and exclusion list.
+“沿用剛才的年份與格式” (keep the previous years and formats) can carry both
+conditions over to a new topic. “不限副檔名” (any extension) clears the
+extension filter. “格式限 CSV 排除 ZIP” (CSV format only, exclude ZIP) applies
+both format groups. “取消 ZIP 排除” (stop excluding ZIP) removes that
+exclusion.
+
+`state.time` contains one contiguous period. A same-topic refinement with no
+mention of time keeps the committed period. An additional date can be merged
+if the periods overlap or touch. If there is a gap, the search keeps the
+original period and omits the addition. Other explicit filters from the turn
+can still apply. “2000–2010 但不要 2009” (2000–2010 except 2009) searches
+2000–2010 and explains that one year cannot be excluded.
+
+An upper coverage limit such as “資料涵蓋截至 2018 年底” (data coverage
+through the end of 2018) uses the explicit start if supplied. A same-topic
+refinement may use the committed start. If neither exists, the start is
+open. The end date is inclusive.
+
+A turn applies one flat set of conditions. “2023 年的 PDF 或 2024 年的 CSV”
+(PDFs for 2023 or CSVs for 2024) searches 2023–2024 for records listing PDF
+or CSV. `condition_warning` explains that other combinations can appear.
+When each branch has a confirmed Gregorian period and format, the API
+returns separate search options in `condition_choices`. The BFF binds them
+to that session and turn. The browser selects one by its ID from the header.
+
+“最近” (recently) without a range is skipped with a notice. If the same
+sentence also gives a period ending today, such as “近十年” (the past ten
+years), use that explicit period. Ignore “最近” (lately) when it describes
+the speaker's circumstances.
+
+| `status` | Caller behavior |
 |---|---|
-| `ok` | 顯示 `search.cards` 與已套用條件；零張卡片仍可能是正常結果。 |
-| `clarification_required` | 顯示問題，保存待澄清輸入；不要自行猜測條件。 |
-| `rejected` | 顯示拒絕原因，沿用回傳的既有條件。 |
-| `unavailable` | 暫時無法完成，HTTP 503；不要提交這一輪狀態。 |
-| `degraded` | 隊伍收不下這輪（`reason` 為 `none`），或沒有可用的規劃提案（`plan_unavailable`），改以本輪原文執行一般搜尋。只有文字與向量檢索，`applied_conditions`、`relevant_count` 與 `plan` 為 `null`。回傳的 `state` 以原文為新主題，清除先前條件。網站直接顯示 `message`，列出未沿用的欄位，並引導使用者操作條件列。 |
+| `ok` | Show `search.cards` and applied conditions. Zero cards can be a successful result. |
+| `clarification_required` | Show the question and keep the pending input for clarification. |
+| `rejected` | Show the reason and retain the returned conditions. |
+| `unavailable` | The turn could not finish, HTTP 503. Leave committed state intact. |
+| `degraded` | The queue could not accept the turn (`reason` is `none`) or no usable plan was available (`plan_unavailable`). Run plain search with the original text using only text and vector retrieval. `applied_conditions`, `relevant_count`, and `plan` are `null`. Returned `state` uses the original text as the new topic and clears prior conditions. The website displays `message` verbatim to list the dropped fields and direct the user to the condition bar. |
 
-規劃模型的輸出不完整或不符格式時，API 在同一輪內再問一次，並以固定說明告訴模型
-第一次的錯誤類型；第二次的輸出照同樣規則驗證，不把無效輸出修補成條件。重試只在
-120 秒期限扣掉一般搜尋所需的時間後仍夠用時進行，逾時也算失敗。仍失敗時，可回上表的
-`degraded`（`plan_unavailable`）。模型服務忙碌、無法連線或呼叫逾時時也使用一般搜尋。
-若已獲對話名額但一般搜尋的名額已滿，回 503 `unavailable`。
+For incomplete or malformed planner output, the API can retry once in the
+same turn using fixed instructions that describe the first error type.
+Validate the second output by the same rules. Invalid output is never
+repaired into conditions. Retry only if there is enough of the 120-second
+deadline left after reserving time for plain search. A timeout counts as
+failure. If planning still fails, the API can return `degraded` with
+`plan_unavailable`. A busy, unreachable, or timed-out model also falls
+back to plain search. If a turn was admitted but plain search capacity is
+exhausted, return 503 `unavailable`.
 
-`search` 包含資料集卡片、解析／套用條件、實際參考時間、排序及降級資訊。
-需要澄清時，使用對話層的 `status`、`message` 與 `reason`；不另在檢索結果保存
-澄清或答案物件。是否提供生成式回答等功能，由 `/v1/version` 的功能旗標表示。
-每次搜尋都透過 OpenSearch 進行文字及向量檢索，兩路在截斷候選前套用同一組時間、格式、副檔名及目錄欄位條件，
-也都排除[撤下](development/DATA_FRESHNESS.md#撤下清單)的資料集，
-再以 Haystack RRF 合併候選。成功套用條件時，`filter_scope` 為 `index_prefilter`；
-沒有條件時為 `none`。每路檢索及合併候選都有上限，不能宣稱找齊所有符合條件的
-資料。`condition_counts` 只計本輪候選，不能當成整個 catalog 的命中數。
+`search` includes dataset cards, parsed and applied conditions, the actual
+reference time, ranking, and fallback details. For clarifications use the
+conversation-level `status`, `message`, and `reason`. Retrieval results
+contain no separate clarification or answer object. Feature flags on
+`/v1/version` report capabilities such as generative answers.
 
-每路最多取 20 筆。RRF 依兩路名次合併，合併後的前 20 筆大約是每路的前一半，只有
-一路排在後段的資料（例如只有關鍵字命中、排第 17 名）會被截掉。因此啟用 reranker
-時，API 取合併後最多 40 筆，每次最多 20 筆分次送 reranker，依分數合併後保留前
-20 筆作為本輪候選；`candidate_count` 與 `condition_counts` 只計保留的候選。
-Reranker 未執行或故障時，保留合併順序的前 20 筆，與只取 20 筆相同；一般搜尋
-（`degraded`）不送 reranker，只取 20 筆。
+Each search uses OpenSearch text and vector retrieval. Both paths apply the
+same time, format, extension, and catalog field conditions before truncating
+candidates. Both exclude datasets on the
+[takedown list](development/DATA_FRESHNESS.md#%E6%92%A4%E4%B8%8B%E6%B8%85%E5%96%AE). Haystack RRF then
+combines the candidates. `filter_scope` is `index_prefilter` when conditions
+are applied and `none` when absent. Each path and the combined candidate set
+are bounded. `condition_counts` refers only to this turn's candidates.
 
-`ranking` 為 `opensearch-haystack-rrf`，已啟用的 reranker 完成重排後為
-`nvidia-rerank`。Reranker 故障時保留 RRF 排序並回報降級，呼叫端應查看
-`rerank_status`／warnings。查詢不經過 Fess；Fess 負責資料匯入、inventory
-與向量管理工作。
+Each path retrieves up to 20 results, and RRF merges them by rank. The first
+20 after fusion are roughly the top half from each path. A dataset found
+only near the bottom of one path, such as a keyword-only result at rank 17,
+can be lost. With reranking enabled, take up to 40 fused candidates and
+send them to the reranker in batches of at most 20. Merge by score and keep
+the top 20 as the turn's candidates. `candidate_count` and
+`condition_counts` count only the retained candidates. If the reranker
+does not run or fails, keep the first 20 in fused order. Plain search
+(`degraded`) retrieves only 20 and skips the reranker.
 
-重排序的排隊、忙碌重試與推論共用同一個單調時鐘截止點。推論以最多 4 筆候選的
-micro-batch 使用共用槽。首次取槽後，排序器檢查所有批次的估計耗時是否落在剩餘
-預算內，每批開始前也檢查該批的估計耗時是否落在當時的剩餘預算內。單批估時上限為
-3 秒。整組估時持續拒絕請求達 30 秒時，允許一次只套用單批檢查的探測請求。
-逾時或取消會移除該請求的排隊工作。
-已開始的 GPU forward 會持有推論槽直到該批返回，因此該請求最多再占用
-一個 micro-batch 的執行時間。若 CUDA 卡住，程序仍由 watchdog 終止並依容器重啟
-策略復原。其他請求保留自己的候選與分數。本輪仍能回覆時，重排序逾時以
-`rerank_timeout` 回報降級。
+`ranking` is `opensearch-haystack-rrf` or `nvidia-rerank` after a successful
+rerank. If the reranker fails, keep RRF order and report the fallback.
+Check `rerank_status` and warnings. Queries bypass Fess, which handles
+imports, inventory, and vector management.
 
-### 結果相關性
+Reranker queueing, busy retries, and inference share one monotonic deadline.
+Inference uses a shared slot and micro-batches of up to four candidates.
+After acquiring the first slot, the reranker checks whether the estimated
+time for all batches fits the remaining budget. It also checks each batch
+against the remaining time before starting it. The estimate for a single
+batch is capped at 3 seconds. If aggregate estimates have rejected requests
+for 30 seconds, allow one probe that checks only individual batches. Timeout
+or cancellation removes queued work for that request.
 
-Reranker 為每筆候選回傳分數。分數至少為 −10.0，且距同輪候選最高分至多 8.0，
-才會依分數列為相關結果。已驗證的精確查找或主題佐證也可以讓首張卡片列為相關。
-在同一組內，條件確定符合的結果排在待確認之前，其餘依 reranker 順序排列。
-`relevant_count` 是回傳卡片中列為相關的筆數，因此前 `relevant_count` 張卡片
-是相關結果，之後是關聯較弱的結果。API 不會因為門檻刪除結果；網站預設收合關聯較弱的
-結果，由使用者按按鈕展開。
-沒有實際套用 reranker 分數時（停用、故障或舊版 reranker），值為 `null`。
+A GPU forward pass already in progress holds its slot until the batch
+returns, up to one more micro-batch of runtime for that request. If CUDA
+hangs, the watchdog terminates the process and the container restart
+policy recovers it. Other requests keep their own candidates and scores.
+When the current turn can still return a result, a reranker timeout is
+reported as `rerank_timeout`.
 
-查詢與 metadata 使用不同語言時，兩者字詞不同、向量也常不夠接近，兩路檢索都不易
-找到；即使找到，同樣相關的資料分數也明顯較低，常落在門檻之下。因此 API 在規劃
-之後另做一次只翻譯搜尋主題的短模型呼叫：
+### Result relevance
 
-- 主題不是以中文書寫時（漢字沒有多於英文字詞、假名與韓文字），取得繁體中文說法
-  `topic_zh`；須通過查詢檢查且以中文為主，否則不用。
-- 主題以中文書寫時，取得英文說法：第一個是直譯，另外最多兩個是英文 metadata
-  常用的同義詞、學名或縮寫。每個都須通過查詢檢查、只含可列印的 ASCII 且至少
-  一個字母；直譯不合格時全部不用，其餘不合格或重複的個別略過。
+The reranker scores each candidate. To count as relevant by score, a
+candidate needs at least −10.0 and must be within 8.0 of the highest score
+in that turn. A verified exact lookup or supporting topic evidence can also
+make the first card relevant. Within a group, confirmed condition matches
+precede unconfirmed results. The remaining order follows the reranker.
 
-兩路檢索都再以這些說法各查一次（最多三個，連原主題共四組），所有排名以 RRF
-合併。排序時，標題、標籤與描述的語言與主題不同的候選改用譯文評分（中文主題用
-英文直譯，其他主題用 `topic_zh`），其餘候選仍用原主題，再依分數合併成同一排序；
-同義詞與縮寫只用於檢索，不用於評分。翻譯失敗、超過 15 秒或結果不合格
-時，該輪照原主題檢索與排序，搜尋照常完成。
-API 依工作階段世代隔離查詢快取與診斷資料。同一工作階段內沿用主題的修正（例如
-`CSV only`）可重用其翻譯。重設由工作階段儲存推進世代，各 API 使用每輪所屬的
-世代存取快取。到期會清除快取，未指定有效工作階段的請求獨立處理。
-英文說法不在回合結果中回報。
-含地點排除或資料語言字詞的回合不翻譯，因為無法確認譯文不含被排除的字詞。
-量測見[跨語言相關門檻](development/SEARCH_QUALITY.md#跨語言相關門檻)與
-[跨語言檢索](development/SEARCH_QUALITY.md#跨語言檢索)。
+`relevant_count` is the number of relevant returned cards. The first
+`relevant_count` cards are relevant, followed by weaker results. The cutoff
+does not remove cards. The website collapses the weaker results by default
+and offers a button to expand them. When no reranker scores were applied
+because the reranker was disabled, failed, or was an older version, the
+value is `null`.
 
-| `relevant_count` | 呼叫端處理 |
+A query and metadata in different languages often share few words and have
+less similar vectors. Both retrieval paths can miss records, and records
+that are equally relevant can score lower across languages. After planning,
+the API makes a short model call to translate only the search topic.
+
+- For topics where Han characters do not outnumber English words, kana,
+  and Korean characters, request a Traditional Chinese `topic_zh`. Use it
+  only if it passes query checks and is predominantly Chinese.
+- For topics written in Chinese, request a direct English translation and
+  up to two synonyms, scientific names, or abbreviations common in English
+  metadata. Each must pass query checks, use only printable ASCII, and
+  contain at least one letter. Reject all forms if the direct translation
+  fails. Skip individually invalid or duplicate alternatives.
+
+Both retrieval paths run once per accepted wording, for up to three
+additional queries and four including the original, then combine all
+rankings with RRF. When a candidate's title, tags, and description are in
+a different language from the original topic, score it against the direct
+English translation for Chinese topics or `topic_zh` for other topics.
+Score other candidates against the original topic, then merge by score.
+Synonyms and abbreviations are solely for retrieval. If translation fails,
+exceeds 15 seconds, or is invalid, use the original topic for retrieval and
+ranking and complete the search.
+
+Search caches and diagnostics are isolated by session generation. A
+correction that keeps the topic in the same session, such as `CSV only`,
+may reuse the translation. The session store advances the generation on
+reset. The API uses the generation attached to each turn for cache access.
+Expiration clears the cache. A request without a valid session is handled
+independently. The turn response omits English alternatives.
+
+The API skips translation for turns containing location exclusions or
+dataset language terms because it cannot verify that translations leave
+excluded terms out. See the measurements for the
+[cross-language relevance threshold](development/SEARCH_QUALITY.md#%E8%B7%A8%E8%AA%9E%E8%A8%80%E7%9B%B8%E9%97%9C%E9%96%80%E6%AA%BB)
+and [cross-language retrieval](development/SEARCH_QUALITY.md#%E8%B7%A8%E8%AA%9E%E8%A8%80%E6%AA%A2%E7%B4%A2).
+
+| `relevant_count` | Caller behavior |
 |---|---|
-| `null` | 只依排序顯示，不判斷相關性。 |
-| `0`，有卡片 | 先說明沒有找到明顯相關的資料，建議換個說法或放寬條件；卡片都是關聯較弱的結果。 |
-| 小於卡片數 | 第 `relevant_count` 張之後是關聯較弱的結果，與相關結果分開標示，例如預設收合。 |
+| `null` | Show cards in ranked order without a relevance judgment. |
+| `0`, with cards | Explain that no clearly relevant data was found and suggest rephrasing or relaxing the conditions. Treat all cards as weaker results. |
+| Less than the number of cards | Separate cards after position `relevant_count` as weaker results, for example by collapsing them by default. |
 
-分帶使用 #499 開發集的人工相關性判分校準。更換 reranker 模型版本時須重新校準。
+The cutoffs are calibrated with human relevance judgments on the #499
+development set. Recalibrate when the reranker model version changes.
 
-### 測試紀錄用欄位
+### Test capture fields
 
-這兩個欄位讓同意的測試紀錄能重放每一輪，並保留重新校準門檻所需的分數；
-網站（BFF）回應瀏覽器前會移除它們。
+These two fields let consented test captures replay turns and retain scores
+for threshold recalibration. The BFF removes them before replying to the
+browser.
 
-| 欄位 | 內容 |
+| Field | Contents |
 |---|---|
-| `plan` | 本輪回覆所依據、已驗證的 plan（相對時間已換成日期）。成功時，把它套用到請求的 state 就得到回覆的 state；套用後檢索失敗時仍回報它，但 state 不變；格式條件衝突時是無法套用的版本；模型決定拒絕或澄清時是模型的決定。以下情況為 `null`：模型提出 plan 之前就由規則結束或失敗；模型的 plan 被規則改為澄清（例如尚無主題卻要求修正、相對時間無法換算或與明確日期衝突、移除農曆文字後沒有主題）；套用 plan 之前發生錯誤。測試紀錄會把這些回合的 plan 列為 unavailable。`status` 為 `ok` 時必有新搜尋或修正的 plan。規則調整過模型的 plan 時（例如回覆「不限時間」而清除時間、從主題移除被排除的地名、把明說都要的格式改為 `all`），回報調整後的版本。 `topic_zh` 是上述翻譯的結果，只用於該輪檢索與排序，不寫入 state；較早的紀錄沒有此欄位時視為 `null`。 |
-| `search.rerank_scores` | 每張卡片的 reranker 分數，依卡片順序；沒有分數時為 `null`。有分數時，`relevant_count` 等於分數達到門檻的卡片數。 |
+| `plan` | The validated plan behind the reply, with relative times converted to dates. On success, applying it to the request state produces the response state. If retrieval fails after application, the reply still includes it and keeps the original state. For conflicting formats it reports the plan that could not be applied. When the model chooses rejection or clarification, it reports that decision. The value is `null` when rules end the turn or it fails before a model proposal, rules turn the model's plan into a clarification, or an error prevents application. Examples of rule-driven clarification include refining without a topic, a relative date that cannot be resolved or conflicts with an explicit date, and no remaining topic after lunar text is removed. The capture records these plans as unavailable. An `ok` turn always has a new-search or refinement plan. When rules adjust a model plan, return the adjusted version. Examples include clearing time after “不限時間” (no time limit), removing an excluded place from the topic, and changing an explicit requirement for all formats to `all`. `topic_zh` is the translation described above and is used only for retrieval and ranking in that turn. It does not enter state. In older captures, a missing `topic_zh` is treated as `null`. |
+| `search.rerank_scores` | Reranker scores in card order, or `null` if there are no scores. With scores, `relevant_count` is the number of cards that reach the threshold. |
 
-每張 card 的 `temporal_coverage` 來自同一 sealed catalog 的資料涵蓋欄位，
-與查詢年份無關，也不使用建立或更新日期補值：
+Each card's `temporal_coverage` comes from the same sealed catalog. It
+reports the data's coverage independent of the query dates, without
+substituting the creation or modification date.
 
 ```json
 {
@@ -445,28 +671,35 @@ API 依工作階段世代隔離查詢快取與診斷資料。同一工作階段�
 }
 ```
 
-`start`／`end` 為原始精度的日期字串或 `null`，保留年、月或日，不補造缺失端點。
-`status` 描述這兩個日期欄位的品質，與本次查詢的 `condition_status` 分開。
-`source` 說明日期的來源：`metadata` 是資料集宣告的涵蓋期間；`title` 表示兩端都未
-宣告，改用標題中的民國年期間（例如「114年5月」為 `2025-05`），此時 `status`
-必為 `complete`，時間條件也依這段期間判斷。介面應標明期間取自標題。較早的紀錄
-沒有 `source` 時視為 `metadata`。
-`condition_parts` 依本次已套用的條件逐項給出 `match` 或 `unknown`，例如
-`{"time": "match", "formats": "unknown"}`；合併結果必須等於 `condition_status`，
-未套用條件時為 `{}`。介面據此標示「格式待確認」等，而非只說部分條件未確認。
+`start` and `end` are date strings at their original year, month, or day
+precision, or `null` when missing. `status` reports the quality of these
+fields independently of the query's `condition_status`. `source` describes
+the date provenance. `metadata` is the declared coverage. `title` uses a
+period from ROC dates in the title because both declared dates are absent,
+for example “114年5月” (May 2025) becomes `2025-05`. With `title`, set
+`status` to `complete` and match time conditions against that period. The
+interface should identify the title as the source. Treat a missing
+`source` in older captures as `metadata`.
 
-| `status` | 含義 |
+`condition_parts` gives `match` or `unknown` for each applied condition,
+for example `{"time": "match", "formats": "unknown"}`. The combined result
+must equal `condition_status`. With no conditions it is `{}`. Use it to
+name the uncertain condition, for example “格式待確認” (Format unconfirmed).
+
+| `status` | Meaning |
 |---|---|
-| `complete` | 兩端日期可解析且順序合理；不代表整個查詢期間都有觀測資料。 |
-| `partial` | 僅提供一端有效日期；缺少結束日不代表持續更新至今。 |
-| `absent` | 兩端都未提供。 |
-| `invalid` | 無法依支援的日期格式判讀，或區間順序不合理；呼叫端應顯示無法判讀，不宣稱涵蓋期間。 |
+| `complete` | Both dates parse and are in order. This alone makes no claim about observations throughout the query period. |
+| `partial` | Only one valid endpoint is given. An absent end date gives no evidence that updates continue. |
+| `absent` | Neither endpoint was supplied. |
+| `invalid` | The dates do not parse in a supported format or occur in an invalid order. Show that coverage is unreadable and omit a coverage claim. |
 
-此欄位為必要契約。採用此版本時，conversation API、BFF 與 frontend 須配套更新；
-回退也使用對應版本，不能將新版結果交給舊版嚴格 schema。
+This is a required field. Update or roll back the conversation API, BFF, and
+frontend together so they use the same strict schema.
 
-每張 card 的 `resource_context` 是必要陣列，最多三筆；沒有選取的可用摘要時為 `[]`。
-每筆只有 `resource_id`、`name`、`format`、`url`、`columns` 與 `excerpt`：
+Each card has a required `resource_context` array with up to three entries,
+or `[]` when no usable preview was selected. Entries contain only
+`resource_id`, `name`, `format`, `url`, `columns`, and `excerpt`.
+The example name means “Water quality observations.”
 
 ```json
 {
@@ -481,154 +714,249 @@ API 依工作階段世代隔離查詢快取與診斷資料。同一工作階段�
 }
 ```
 
-CSV 僅提供欄名，最多 32 個、每個 128 字元、合計 2,048 字元；不將資料列值加入索引。
-PDF 的 `columns` 為空，`excerpt` 是同一份正規化索引文字的前 320 字元。
-檔名最多 160 字元，連結固定指向該資料集的 depositar 資源頁，不公開原下載 URL。
-欄位與摘錄提供可核對的來源，不能當成模型已證明的命中理由或完整檔案內容。
-來源雜湊、抽取器身分與取得時間留在 sealed catalog 的私有 provenance，不送入卡片。
-條件篩選仍依 dataset metadata；檔案文字不覆寫時間涵蓋欄位。
+CSV provides up to 32 column names, with up to 128 characters each and
+2,048 characters in total. The index omits row values. For PDFs, `columns`
+is empty and `excerpt` is the first 320 characters of the same normalized
+text used in the index. Filenames are at most 160 characters. Links go to
+the dataset's depositar resource page and keep original download URLs
+private. Column names and excerpts provide verifiable source material.
+They do not establish why a model matched a result or represent the full
+file contents. The source digest, extractor identity, and retrieval time
+stay in the sealed catalog's private provenance. Filters use dataset
+metadata. Text extracted from files cannot override temporal coverage.
 
-| HTTP | 處理方式 |
+| HTTP | Caller behavior |
 |---|---|
-| 400／408／411／413／415／422 | 修正格式、長度、欄位或時區；不要原樣重送。 |
-| 401 | 檢查後端 key，不把 key 或驗證細節交給瀏覽器。 |
-| 429 | 隊伍收不下這輪，同時一般搜尋的名額也已滿，或同一網段（沒有網段時同一 client）已有一般搜尋在跑；這輪一定沒有開始，可依 `Retry-After` 秒數再送，並限制重試次數。一般搜尋仍有容量時，成功回 200 `degraded`。開始後才失去容量時回 503 `unavailable`。 |
-| 503 | 依賴或本輪工作不可用；保留原本狀態，稍後再試。 |
-| 500、連線中斷或無法解析回應 | 記錄 request ID；完成狀態不確定時，由上層開始新搜尋。 |
+| 400, 408, 411, 413, 415, or 422 | Correct the format, length, field, or time zone before retrying. |
+| 401 | Check the backend key and keep the key and authentication details out of browser responses. |
+| 429 | The queue rejected the turn and plain search was also full, or a plain search for that network, or client when no network is given, was running. The turn has not started. Retry after the number of seconds in `Retry-After`, with a bounded retry count. When plain search has capacity, success returns 200 `degraded`. Losing capacity after the turn starts returns 503 `unavailable`. |
+| 503 | A dependency or the turn is unavailable. Keep existing state and retry later. |
+| 500, dropped connection, or unreadable response | Record the request ID. If the outcome is uncertain, the calling layer starts a new search. |
 
-錯誤 envelope 含 `error.code`、`error.message` 與 `request_id`；回應 header
-另有 `X-Request-ID`。不要依賴自由文字判斷錯誤，也不要記錄 service key 或完整輸入。
-API 本身不保存 session；網站的版本衝突、到期與 session 所有權由 BFF 管理。
+The error envelope contains `error.code`, `error.message`, and `request_id`.
+The response also includes `X-Request-ID`. Use the code when handling errors.
+Keep the service key and full input out of logs. The BFF manages session
+version conflicts, expiry, and ownership. The private API is sessionless.
 
-## AI 摘要
+## AI overview
 
-`POST /v1/overview` 用 1～3 句話說明一輪搜尋找到的相關資料集各自包含什麼，
-每句都附上引用。它只整理 catalog 中的 metadata，不回答使用者背後的問題。
+`POST /v1/overview` uses one to three sentences to describe what the
+relevant datasets from a search turn contain. Every sentence cites its
+sources. The overview summarizes catalog metadata and does not answer the
+underlying question.
+
+In the request below, the query means “Green Island water quality” and
+the manifest digest placeholder represents 64 hexadecimal characters.
 
 ```json
 {"query":"綠島水質","catalog_manifest_sha256":"<64 位 hex>","dataset_ids":["<uuid>","<uuid>"]}
 ```
 
-- `dataset_ids` 是該輪前 `relevant_count` 張卡片（最多 5 筆，不可重複），依卡片順序。
-  API 只從自己已驗證的 catalog 讀取這些資料集的 metadata；呼叫端不能傳入標題或描述。
-  格式錯誤回 422；manifest 不符或資料集不在 catalog 中時，不呼叫模型，回
-  `unavailable`。
-- 這些資料集已被判定為相關，所以輸出格式要求模型至少寫一句，不能回傳空清單。
-- 驗證模型草稿後，若仍少於三句，API 依候選順序從尚未被引用的資料集補上備援句。
-  備援句引用 catalog 的原文標題與已知檔案格式，並通過與模型句相同的驗證。
-  標題只允許文字、空格和少數標點，如連字號、括號、逗號、冒號、句點和引號。
-  缺少已知檔案格式、標題疑似含聯絡資訊或憑證，或備援句驗證失敗時，會略過該筆。
-- 模型輸出視為不可信。每句必須引用 1～3 個輸入資料集；含換行、網址、Markdown、
-  HTML 或「資料集 N」編號的句子會被丟棄，模型自行加上的 `[1]`、`(1)` 等引用標記
-  會被移除。句中的數字必須出現在所引用資料集的 metadata 中，否則整句丟棄，不會
-  改寫內容。兩個字以上的中文數字依數值比對，例如「一九七七」等於 1977、「四十八」
-  等於 48；metadata 中的中文數字也一樣換算。Big5 5,401 個常用字以外的漢字（罕用字或 Big5 沒有的簡體字）也必須出現
-  在所引用的 metadata 中，以擋下模型把標題字寫成相似罕用字的錯誤。
-- 回傳的 `text` 就是受檢的文字，網站原樣顯示，引用編號只來自 `sources`。移除模型的
-  引用標記後，全形標點（例如「，」）保留原寬度，其他字元都換成 NFKC 形式，例如
-  「ＣＳＶ」變成「CSV」、「④」變成「4」。檢查讀同一份文字，只把全形標點視為對應的
-  半形標點，所以全形網址與數字一樣會被擋下。正規化後仍出現引用狀標記（例如「⑵」
-  變成「(2)」）、含控制或格式字元（例如雙向文字覆寫、零寬字元），或 NFKC 會改變
-  標點寬度以外內容的句子，整句丟棄，以免讀者看到未經檢查的數字或文字。
-- 每句的內容必須出自所引用資料集的輸入 metadata：標題、組織、描述、涵蓋期間、
-  檔名年份、格式、標籤，以及資源名稱、欄名與摘錄。比對前先移除數字（含中文
-  數字）、格式名稱、「公里」「毫米」等單位，以及描述用語：連接詞如「的」「與」、
-  說明用語如「提供」「涵蓋」「記錄」，和指出欄位種類的「資訊」「項目」「日期」
-  「地點」「數值」等。剩下的內容單位中，Unicode 詞須出現在 metadata，漢字須與相鄰字
-  組成 metadata 中也有的兩字片段。至少 80% 的內容單位要找得到，且不能連續 4 個以上
-  找不到，否則整句丟棄；不呼叫模型。比對不分大小寫，「台」與「臺」視為相同，英文
-  複數字尾 s 不計；沒有內容單位的句子只受其他檢查。這是字面比對：同義改寫與翻譯可能
-  被丟棄，例如 metadata 欄名只有 `dissolvedOxygen`，句子寫「溶解氧」；metadata 本身
-  寫錯的敘述仍可能通過，一兩個沒有出處的字詞也可能留在長句中；metadata 只有中文時，
-  英文句子通常會被丟棄。
-- 摘要描述資料集，不對讀者或模型說話：含「你」「您」「請」「忽略」「無視」「務必」
-  或 you、your、please、ignore、disregard 的句子整句丟棄（「申請」「邀請」「聲請」
-  「聘請」「請求」「請願」「請假」不算）。metadata 中這樣寫的句子（以句號、問號、
-  驚嘆號、分號或換行分開）不算依據，裡面的字詞與數字都不能支持摘要。
-- 句中提到的已知格式名稱必須有引用資料集的格式清單支持，引用多筆時出現在其中一筆即可。
-  比對涵蓋副檔名和固定別名，忽略大小寫及全半形差異，例如
-  JPG／JPEG、CSV／逗號分隔值／comma-separated values、PDF／可攜式文件格式、URL／網址。
-  CKAN 的格式標籤可以含「檔案」、file 等通用字樣。括號內須是單一已知編碼或明確封裝格式。
-  `csv (utf-8)` 支持 CSV，`Shapefile (ZIP)` 支持外層的 ZIP。含否定或轉檔附註的
-  標籤（例如 `CSV (not supported)`、`CSV (converted to Parquet)`）不足以作為格式
-  證據。URL 或「網址」作為格式名稱時才要求格式證據，例如「網址格式」、
-  「CSV、網址」或直接否定有這項格式。「可由網址下載」的網址用語按一般內容核對。
-  同一子句（以逗號、分號或句末標點
-  分開）出現格式名稱或「格式」，以及「只」「僅」「唯一」「沒有」「不含」「不提供」
-  或 only、no、not、without 等排他或否定用語時，整句丟棄。「無」只在後接格式名稱、
-  英數字、「其他」「任何」「格式」或「法」時才算否定，因此「無人機」「無脊椎」不受影響。
-- metadata 記載的起訖無法證明逐年觀測或仍在更新。明說「至今」「迄今」「持續」
-  「每年」「連續觀測」或 ongoing、continuous、annually 等的句子整句丟棄。
-  「自 X 年起」「X 年以來」、since X 等開放式起點，僅在每筆引用都有可讀的涵蓋起訖，
-  且從涵蓋起年開始的檔名年份沒有可見缺年或晚於涵蓋終年時保留。
-  提示詞把 `coverage.end` 為 `null` 解釋為未記錄結束。
-- 每筆輸入另有 `file_years`：資源檔名中的年份，由小到大最多 12 個，規則見
-  [資料新鮮度](development/DATA_FRESHNESS.md#身分與分類)。有界的西元日期區間要有同一筆
-  引用的依據，可用涵蓋欄位的起訖或標題、描述中明列的區間。兩端各依宣稱的年、月、日精度
-  核對，例如「2020 年 7 月至 2021 年 6 月」也可用日級資料佐證，但只有年級資料時不足以
-  支持月份。僅宣稱年級區間時，也可用檔名支持區間內的每一年。明列的涵蓋範圍可以照述，
-  即使檔名年份缺漏或檔名是報告出版年。若只有 2007、2008、2023、2024、2025 等零散
-  年份，可描述「有 2007–2008 年與 2023–2025 年的檔案」，合成「2007–2025 年」會被
-  丟棄。區間偵測辨識 1800–2199 的西元年份、常見數字分隔符號，以及中文年月日，如
-  「2023 年 3 月 20 日至 26 日」。其他數字與用詞仍需通過字面依據檢查。
-- 日期區間先按前項核對兩端精度與來源。由宣告範圍、標題或描述中的明列區間佐證時，
-  該區間直接通過檔名年份檢查。其餘年份若由宣告範圍、標題（含 catalog 已換算的民國年）
-  或描述、摘錄等欄位的既有數字核對佐證，也可通過。只靠檔名佐證的年份僅可用於描述
-  檔案或檔名的子句。比對其餘年份的數字時略過資源名稱和談及檔案的子句。
-  「2025Q1」在檔名年份檢查中視為 2025 年。
-- 摘要只描述資料集，不回答問題：比較結論（「比較好」、「優於」、better than）與
-  以數值陳述的統計量（「平均雨量為 2500 毫米」）即使數字有出處也整句丟棄。
-  `query` 是在問數值、比較或計算時，日期以外的數字也一律丟棄。
-- 回應的 `status` 為 `ok`（`sentences` 至少一句）、`none`（沒有通過檢查的句子，
-  HTTP 200）或 `unavailable`（模型失敗、逾時或請求的資料集不可用，HTTP 503）。
-  `sentences[].sources` 是 `dataset_ids` 中的 1-based 位置，已排序且不重複。
-- 摘要與搜尋共用同一個本機模型，但使用各自的 admission slot，所以摘要不會讓下一輪
-  搜尋回 429；兩者在模型伺服器排隊。單次期限 30 秒。
+The private request also accepts optional `locale`, `submitted_query`,
+and `output_language`. Both language fields accept `zh-TW` and `en`. The
+BFF can pass the interface locale and the original wording of a resolved
+follow-up as `submitted_query`. Without an explicit `output_language`, the
+API selects English for an English interface or a request that passes the
+same language test used for catalog replies. Otherwise it uses the supplied
+locale when present. The request language check uses `submitted_query` when
+available and falls back to `query`.
 
-### 測試站摘要驗證計數
+- `dataset_ids` contains the first `relevant_count` cards, up to five
+  without duplicates, in card order. The API reads metadata only from
+  its own verified catalog. The caller cannot provide titles or
+  descriptions. A malformed request returns 422. If the manifest does
+  not match or a dataset is missing from the catalog, return `unavailable`
+  without calling the model.
+- The output schema requires at least one sentence because the requested
+  datasets have already qualified as relevant.
+- If fewer than three sentences remain after validation, the API can add
+  fallback sentences in candidate order from datasets that have no citation
+  yet. Use the original catalog title and known formats, and validate them
+  under the same rules as model sentences. Titles may include text, spaces,
+  and limited punctuation such as hyphens, parentheses, commas, colons,
+  periods, and quotation marks. Skip fallbacks with no known formats,
+  titles that appear to contain contact details or credentials, or a failed
+  validation.
+- Treat model output as untrusted. Each sentence must cite one to three
+  input datasets. Drop a sentence with a newline, URL, Markdown, HTML, or
+  a numbered label like “資料集 N” (Dataset N). Strip model-added citation
+  markers such as `[1]` and `(1)`. Discard the whole sentence if a number
+  does not occur in its cited metadata. Match multi-character Chinese
+  numerals by value in both the sentence and metadata, as in “一九七七”
+  (1977) and “四十八” (48). Han characters outside the 5,401 common Big5
+  characters, including rare characters and simplified characters not in
+  Big5, must also occur in the cited metadata. This catches title
+  characters replaced with similar-looking rare characters.
+- Return the validated text in `text` and render it verbatim. Sentences
+  are limited to 200 characters, including spaces and title quotes. The
+  Traditional Chinese prompt targets 80 characters. English prose may
+  include verbatim quoted excerpts from cited dataset titles. Citation
+  numbers come only from `sources`. After model citation markers are
+  removed, preserve the width of fullwidth punctuation, such as `，`
+  (fullwidth comma), and normalize other characters to NFKC. For example,
+  `ＣＳＶ` becomes `CSV`, and `④` becomes `4`. Validation reads the same
+  text and treats fullwidth punctuation as its narrow equivalent, so
+  fullwidth URLs and numbers are checked too. Discard sentences with
+  remaining citation-like markers such as `⑵` becoming `(2)`, control or
+  format characters such as bidi overrides or zero-width characters, or
+  NFKC changes beyond punctuation width. This prevents unvalidated text
+  or numbers from appearing in the overview.
+- Ground each sentence in the cited input metadata, which includes titles,
+  organizations, descriptions, coverage, years in filenames, formats, tags,
+  resource names, column names, and excerpts. Before matching, remove numbers (including
+  Chinese numerals), format names, and units such as “公里” (kilometers)
+  and “毫米” (millimeters). Also remove descriptive wording, for example
+  “的” (of or possessive marker), “與” (and), “提供” (provides), “涵蓋”
+  (covers), “記錄” (records), and field terms such as “資訊” (information),
+  “項目” (items), “日期” (date), “地點” (location), and “數值” (numeric value).
+  For the remaining units, Unicode words must occur in metadata and Han
+  characters must form adjacent two-character fragments found in the
+  metadata. Discard a sentence if less than 80% of its units are supported
+  or if four or more consecutive units are unsupported. The check is
+  deterministic, case-insensitive, treats “台” and “臺” as equivalent forms
+  of the same character (*tái*), and ignores the English plural suffix
+  `s`. A sentence with no content units still has to pass the other checks.
+  Literal matching may reject paraphrases and translations. For example,
+  “溶解氧” (dissolved oxygen) can fail if the metadata only contains
+  `dissolvedOxygen`. Inaccurate statements in metadata can pass, and a
+  long sentence can retain one or two unsupported terms. English prose
+  still needs supporting metadata even when a cited title is quoted verbatim.
+- Drop sentences addressed to the reader or model. Examples of rejected
+  wording are “你” (you), “您” (you, polite), “請” (please), “忽略” (ignore),
+  “無視” (disregard), “務必” (be sure to), and `you`, `your`, `please`,
+  `ignore`, or `disregard`. Exceptions include “申請” (apply), “邀請”
+  (invite), “聲請” (petition), “聘請” (hire), “請求” (request), “請願”
+  (petition), and “請假” (request leave). Metadata sentences with the same
+  addressed wording provide no evidence for their terms or numbers.
+  Split them at periods, question marks, exclamation marks, semicolons,
+  or newlines.
+- A known format named in the sentence must occur in the format list of
+  at least one cited dataset. Matching includes extensions and fixed
+  aliases and ignores case and character width. Examples include JPG and
+  JPEG, CSV and “逗號分隔值” (comma-separated values), PDF and “可攜式文件格式”
+  (Portable Document Format), and URL and “網址” (web address). CKAN format
+  labels may include generic words such as “檔案” (file) or `file`. A
+  parenthetical qualifier must be a single known encoding or an explicit
+  container format. `csv (utf-8)` supports CSV and `Shapefile (ZIP)` supports
+  the outer ZIP. Labels with negation or conversion notes such as
+  `CSV (not supported)` or `CSV (converted to Parquet)` provide no format
+  evidence. URL or “網址” (web address) requires format evidence when used
+  as a format name, as in “網址格式” (URL format), “CSV、網址” (CSV and URL),
+  or an explicit denial of that format. In “可由網址下載” (download from a
+  URL), the URL wording follows ordinary content checks.
+- Drop a sentence when the same clause contains a format name or “格式”
+  (format) and exclusivity or negation such as “只” (only), “僅” (only),
+  “唯一” (sole), “沒有” (does not have), “不含” (excludes), “不提供” (does not
+  provide), or `only`, `no`, `not`, or `without`. Split clauses on commas,
+  semicolons, or sentence-ending punctuation. “無” (no) counts only before a
+  format name, alphanumeric characters, “其他” (other), “任何” (any), “格式”
+  (format), or “法” (way, as in cannot). Terms such as “無人機” (drone)
+  and “無脊椎” (invertebrate) are unaffected.
+- Metadata start and end dates do not establish annual observations or
+  ongoing updates. Drop explicit claims such as “至今” (through today),
+  “迄今” (to date), “持續” (ongoing), “每年” (every year), “連續觀測”
+  (continuous observations), `ongoing`, `continuous`, or `annually`.
+  Open-ended starts such as “自 X 年起” (starting in year X),
+  “X 年以來” (since year X), or “since X” require readable start and end
+  coverage in every citation. From the first coverage year, the filename
+  years must show no visible gaps or years beyond the end of coverage.
+  The prompt treats `coverage.end` of `null` as an unrecorded end date.
+- Each input also includes `file_years`, up to 12 resource filename years
+  in ascending order. See [data freshness](development/DATA_FRESHNESS.md#%E8%BA%AB%E5%88%86%E8%88%87%E5%88%86%E9%A1%9E).
+  A bounded Gregorian range must be supported by one citation, using
+  coverage endpoints or an explicit range in that dataset's title or
+  description. Check each endpoint at the claimed year, month, or day
+  precision. For example, day-level coverage can support July 2020 through
+  June 2021. Year-level coverage cannot support those months. A claim
+  limited to years can also use filenames that cover every year in the
+  range. An explicit coverage range can be restated even when filenames
+  have gaps or represent report publication years. With only scattered
+  years such as 2007, 2008, 2023, 2024, and 2025, a sentence can describe
+  files for 2007–2008 and 2023–2025. A single range of 2007–2025 fails.
+  Range detection recognizes CE years 1800–2199, common numeric separators,
+  and Chinese year, month, and day expressions such as
+  “2023 年 3 月 20 日至 26 日” (March 20–26, 2023). Other numbers and terms
+  still require literal grounding.
+- Check the endpoint precision and source of each range first. A range
+  supported by declared coverage or an explicit title or description
+  range passes the filename-year check directly. Other years can pass
+  through explicit numbers in declared coverage, titles (including ROC
+  years already converted by the catalog), descriptions, or excerpts.
+  Years supported only by filenames are allowed only in clauses about
+  files or filenames. When checking other year claims, ignore resource
+  names and clauses about files. The filename-year check interprets
+  “2025Q1” as 2025.
+- Discard sentences that draw comparative conclusions, such as “比較好”
+  (better), “優於” (outperforms), or “better than”, or report a numeric
+  statistic such as “平均雨量為 2500 毫米” (average rainfall is 2500 mm),
+  even when the number occurs in a citation. For a numeric, comparison,
+  or calculation `query`, discard all numbers other than dates.
+- Response `status` is `ok` with at least one sentence in `sentences`,
+  `none` when no sentence passes (HTTP 200), or `unavailable` on model
+  failure, timeout, or missing requested datasets (HTTP 503).
+  `sentences[].sources` contains sorted, unique 1-based positions in
+  `dataset_ids`.
+- Search and overview share one local model and use separate admission
+  slots. An overview cannot cause the next search to return 429. Both
+  queue at the model server. The overview deadline is 30 seconds.
 
-在測試站確認本輪使用的 `conversation-api` 容器，將容器名稱填入 `api_container`。
-一次測一題，在發出摘要請求前與回應後分別記下 UTC 時間，填入 `start_utc` 和
-`end_utc`，再讀取這個時段的伺服器 log：
+### Test-site overview validation counts
+
+On the test site, identify the `conversation-api` container serving the
+turn and set `api_container` to its name. Test one query at a time. Set
+`start_utc` and `end_utc` to the UTC times immediately before the overview
+request and after its reply, then read the server log for that interval.
 
 ```sh
 docker logs --since "$start_utc" --until "$end_utc" "$api_container" 2>&1 \
   | sed -n 's/^[^{]*\({"event":"overview_validation",.*\)$/\1/p'
 ```
 
-每次完成模型草稿驗證會寫一筆 INFO 事件。`input_sentences` 是模型輸出陣列的項目數，
-`kept_sentences` 是通過的模型草稿數，兩者相減即移除數。`removed_by_reason` 按每句
-遇到的第一個拒絕原因計數，只列非零項目。空摘要回 `none` 時也有事件。
-無法取得或解析成有效陣列的模型回應沒有計數事件。公開 API 回應維持原格式。
+Each completed validation of a model draft emits one INFO event.
+`input_sentences` counts model array items and `kept_sentences` counts draft
+sentences that passed. Subtract the latter from the former for the removed
+count. `removed_by_reason` counts the first rejection reason per sentence
+and reports only nonzero counts. An empty overview with status `none` still
+emits an event. A missing model response or one that cannot be parsed as a
+valid array produces no count event. The public response format stays the
+same.
 
-若摘要還有空位，服務依候選順序，從尚未引用的資料集補最多兩句中文備援，
-並排在模型句子之後。只在可補句時讀取 catalog 明列的資料語言，辨識完整語言碼後，
-再驗證含有語言標籤的句子。語言未記載、無法辨識或讀取失敗時，使用「資料集」。
-[自願搜尋測試紀錄](development/SEARCH_TRACES.md) 保存逐句判定、備援來源及最後引用情形。
+If the overview has room, the service adds up to two fallback sentences
+in the selected language from uncited datasets in candidate order after
+the model sentences. It reads explicit catalog language tags only when
+it can add a fallback, recognizes full language codes, and validates the
+sentence with its localized language label. If the dataset language is
+absent, unknown, or unreadable, it uses “資料集” (dataset) in zh-TW or
+“Dataset” in English. [Voluntary search captures](development/SEARCH_TRACES.md)
+retain sentence decisions, fallback sources, and final citations.
 
-| 代碼 | 判定 |
+| Code | Reason |
 | --- | --- |
-| `sentence_limit` | 超過三句的候選項目 |
-| `invalid_sentence` | 項目結構、文字型別或引用不符 |
-| `unsafe_normalization` | 正規化會改變受檢內容，或含殘留引用狀標記、隱藏字元 |
-| `invalid_text` | 文字長度、句末、純文字格式或資料集編號不符 |
-| `addressed_text` | 對讀者或模型說話 |
-| `answers_request` | 給出答案、比較結論或未允許的數值 |
-| `unsupported_time` | 日期、連續性或檔名年份缺乏所需依據 |
-| `unsupported_number` | 一般數字缺乏依據 |
-| `unsupported_character` | 罕用字缺乏依據 |
-| `unsupported_format` | 格式缺乏依據，或格式說法含排他或否定用語 |
-| `unsupported_content` | 字面依據比例不足或連續缺少依據的片段過長 |
+| `sentence_limit` | Candidate exceeds the three-sentence limit. |
+| `invalid_sentence` | Invalid item structure, text type, or citations. |
+| `unsafe_normalization` | Normalization changes validated content, or citation-like markers or hidden characters remain. |
+| `invalid_text` | Invalid length, sentence ending, plain-text format, or numbered dataset label. |
+| `addressed_text` | Addresses the reader or model. |
+| `answers_request` | Answers the question, makes a comparison, or gives a disallowed numeric value. |
+| `unsupported_time` | Lacks the required evidence for dates, continuity, or filename years. |
+| `unsupported_number` | Lacks evidence for a general numeric value. |
+| `unsupported_character` | Lacks evidence for a rare character. |
+| `unsupported_format` | Lacks format evidence, or uses exclusive or negative format wording. |
+| `unsupported_content` | Too little literal support or too long a run of unsupported content. |
 
-事件只有固定名稱、原因代碼與計數。句子、查詢、卡片資料、引用和任何識別碼都留在事件之外。
-若同一時段看到多筆事件，請在沒有其他摘要請求的時段重測該題。
+Events contain only fixed names, reason codes, and counts. They omit
+sentences, queries, card data, citations, and identifiers. If several
+events fall in the window, repeat the test while no other overviews run.
 
-## 呈現與資料權限
+## Rendering and data permissions
 
-所有 title、snippet 與 metadata 都當成不可信文字，以文字 escaping 呈現。
-資料集連結只接受核准的 depositar HTTPS 路徑。搜尋使用公開 metadata 快照，
-不代表來源目前的 ACL；其他系統整合時，須在顯示前核對資料仍可見。
+Treat all titles, snippets, and metadata as untrusted and escape them as
+text. Dataset links must use approved depositar HTTPS paths. Search uses a
+public metadata snapshot. Integrations must verify that data are still
+visible under the source ACLs before displaying them.
 
-模型只協助判斷意圖、整理條件，以及為已回傳的資料集產生經檢查、附引用的摘要。
-服務不執行任意工具、不生成自由答案，
-可搜尋已納入 catalog 的 CSV 欄位及 PDF 文字節錄；不提供檔案內文問答、永久對話記憶或地理距離篩選。
+The model helps determine intent, arrange conditions, and draft validated,
+cited overviews of returned datasets. The service can search CSV columns
+and PDF excerpts already included in the catalog. Arbitrary tools,
+free-form answers, questions about full file contents, persistent
+conversation memory, and geographic distance filters are outside this API.

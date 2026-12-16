@@ -1,18 +1,22 @@
-# 農曆查詢：保留文字，不猜國曆日期
+# Lunar dates in text search
 
-服務支援農曆主題與文字搜尋，不提供農曆日期換算。農曆期間保存在
-`SearchState.unapplied_time`，並在介面標示未套用日期篩選。
+The service searches lunar topics and phrases as text. It stores the lunar
+period in `SearchState.unapplied_time` and tells the user that no date filter
+was applied.
 
-| 輸入 | 行為 |
+| Input | Behavior |
 |---|---|
-| 農曆文化研究、國農曆對照表 | 當作研究主題，不因包含農曆字眼攔截。 |
-| 農曆三月的交通資料 | 搜尋交通與原始農曆文字，不套用模型猜測的國曆日期。 |
-| 從 2024 年水質 CSV 改成農曆區間 | 保留水質及 CSV，移除舊日期，改存未套用的農曆文字。 |
-| 接著只要 PDF | 只改格式，保留農曆文字與提示。 |
-| 補充完整國曆日期／起訖範圍 | 套用國曆條件，清除農曆文字與提示。 |
-| 取消時間限制或明確換題 | 清除原農曆期間。 |
+| `農曆文化研究` (research on lunar-calendar culture) or `國農曆對照表` (Gregorian–lunar calendar conversion table) | Search for the research topic. |
+| `農曆三月的交通資料` (transportation data for the third lunar month) | Search for transportation and the original lunar phrase. Leave the date filter unset. |
+| Change a 2024 water quality CSV search to a lunar period | Keep water quality and CSV, remove the old dates, and store the unapplied lunar phrase. |
+| Follow up with PDF only | Change the format and keep the lunar phrase and notice. |
+| Supply a complete Gregorian date or range | Apply the Gregorian condition and clear the lunar phrase and notice. |
+| Remove the time constraint or explicitly change the topic | Clear the original lunar period. |
 
-## 狀態與驗證
+## State and validation
+
+In this example, `交通` means transportation, and `農曆三月` means the third
+lunar month.
 
 ```json
 {
@@ -23,16 +27,22 @@
 }
 ```
 
-`time` 與 `unapplied_time` 不能同時非空。農曆文字只參與文字／語意檢索，不傳入
-metadata 日期篩選。它必須是本輪或待澄清問題的原文片段，最多 128 字元。
-明確農曆日期若被模型輸出為國曆區間，程式拒絕該計畫並保留原狀態。
+At most one of `time` and `unapplied_time` can be non-null. The lunar phrase
+is used for text and semantic retrieval only. It must be a verbatim span of
+up to 128 characters from the current or pending query. If the model returns
+a Gregorian interval for an explicitly lunar date, the engine rejects the
+plan and keeps the original state.
 
-不支援的日期不等於惡意輸入；用途與安全檢查仍先執行，缺少主題時仍可澄清。
-農曆文字不能混進永久 topic，否則使用者補國曆日期後會留下錯誤限制。
+Scope and safety checks run first. When the topic is missing, the engine can
+still ask for clarification. Keep the lunar phrase out of the persistent
+topic so that a later Gregorian date can replace it cleanly.
 
-搜尋結果可能為空，也不能保證找齊符合該農曆期間的資料。介面須持續顯示
-「僅文字搜尋」與未套用日期的提示，不能讓格式追問看起來已完成換算。
+Results may be empty or incomplete for the requested lunar period. The
+interface continues to show “僅文字搜尋” (Text search only) and the notice that
+no date filter was applied, including after format-only follow-ups.
 
-型別與執行規則見 [conversation contract](../search/api/conversation/contract.py)
-及 conversation engine。修改時檢查 `search/tests/test_conversation*.py`
-與 `make search-web-ci`，涵蓋主題誤擋、日期替換、格式追問及國曆補充。
+See the [conversation contract](../search/api/conversation/contract.py) and
+conversation engine for types and execution rules. When changing this
+behavior, check `search/tests/test_conversation*.py` and run
+`make search-web-ci` to cover false rejections of topics, date replacement,
+format follow-ups, and subsequent Gregorian dates.

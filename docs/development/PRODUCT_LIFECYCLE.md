@@ -237,7 +237,7 @@ state 的 `sync-failure-<操作 ID>.json`，包含固定代碼及摘要，並在
 `sync` 的下載範圍是公開 dataset／resource metadata；CSV 欄名與 PDF 節錄需走上述
 離線摘要流程。Metadata snapshot 不能證明來源現在仍公開；已撤下或轉私有的資料集由
 [撤下清單](DATA_FRESHNESS.md)立即排除，不必重建。主機或儲存遺失時依
-[從零重建](../MODEL_STORAGE_AND_RECOVERY.md#從零重建)處理。
+[從零重建](../MODEL_STORAGE_AND_RECOVERY.md#rebuild-from-scratch)處理。
 
 全新的 `prepare-index` 會由 sealed source 建置 password-hash helper，將固定來源
 qualified tag 與 immutable image ID 成對傳給內部 bootstrap helper。操作者使用

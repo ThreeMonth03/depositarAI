@@ -50,7 +50,7 @@ BM25 和向量各保存每個查詢說法的原生候選與分數，用說法序
 - `invalid_sources` 表示模型提報的引用不合法，包括超出該輪候選數的序號。
 - `unsupported_content` 表示有字面依據的比例不足。`unsupported_fragment` 表示
   整句字面依據比例達標，但連續缺少依據的片段過長。其他原因見
-  [摘要驗證計數](../API.md#測試站摘要驗證計數)。
+  [摘要驗證計數](../API.md#test-site-overview-validation-counts)。
 - `kept` 是保留的模型句。以 `metadata_fallback` 標記的項目只記錄備援引用，
   可用這兩種判定的筆數計算可見摘要中備援句的比例。
 - `all_removed` 表示模型草稿全數遭拒。若備援補出摘要，階段狀態為 `executed`，
@@ -111,7 +111,7 @@ wrapper 只讀專用 env file 的設定，不採外層 shell 的 `WEB_TRACE_*` �
 配置目錄時才加入 `compose.search-web.traces.yaml`，容器內固定掛載到
 獨立 BFF 的 trace 掛載點。這是唯一新增的可寫 bind；容器根目錄、API key、選填 CA
 與其他輸入維持唯讀。移除 `WEB_TRACE_DIRECTORY` 即恢復關閉擷取的設定。
-設定驗證不啟停服務；更新開發映像使用[獨立開發前端](../SEARCH_WEBSITE.md#開發用獨立-cpu-前端)的 `up`。
+設定驗證不啟停服務；更新開發映像使用[獨立開發前端](../SEARCH_WEBSITE.md#standalone-cpu-frontend-for-development)的 `up`。
 新來源合併不代表現役服務已啟用。
 
 | env file 選項 | 預設值 | 預算 |
