@@ -146,8 +146,14 @@ class Cluster:
         verify_ready(get("/readyz"), release["documents"])
 
     def target(self, release):
-        [pod] = self.get("pods", "-l", f"{SLOT}={release['slot']}")["items"]
-        check(not pod["metadata"].get("deletionTimestamp"))
+        items = self.get("pods", "-l", f"{SLOT}={release['slot']}")["items"]
+        pods = [
+            pod
+            for pod in items
+            if not pod["metadata"].get("deletionTimestamp")
+        ]
+        check(len(pods) == 1)
+        pod = pods[0]
         check(
             any(
                 c["type"] == "Ready" and c["status"] == "True"
