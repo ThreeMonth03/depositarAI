@@ -1,4 +1,9 @@
 FROM python:3.13.18-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3
+# Apply the Bookworm security update until the pinned Python base includes it.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        login=1:4.13.1+dfsg1-0+deb12u1 passwd=1:4.13.1+dfsg1-0+deb12u1 \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY search/api/requirements.lock /tmp/api.lock

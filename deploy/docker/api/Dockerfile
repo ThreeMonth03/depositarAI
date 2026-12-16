@@ -3,6 +3,11 @@ FROM scratch AS context-inventory
 COPY . /ctx/
 
 FROM python:3.13.18-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 AS base
+# Apply the Bookworm security update until the pinned Python base includes it.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        login=1:4.13.1+dfsg1-0+deb12u1 passwd=1:4.13.1+dfsg1-0+deb12u1 \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HAYSTACK_TELEMETRY_ENABLED=false HAYSTACK_CONTENT_TRACING_ENABLED=false
 FROM base AS sources

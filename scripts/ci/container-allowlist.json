@@ -607,9 +607,9 @@
     ]
   },
   {
-    "images": ["conversation-api", "public-entry", "web"],
+    "images": ["public-entry"],
     "expires": "2026-12-27",
-    "reason": "Debian published shadow 1:4.13.1+dfsg1-0+deb12u1 on 2026-12-16. These images do not run login, passwd or AccountsService. Refresh the Bookworm base pins in #761 before expiry.",
+    "reason": "APISIX still inherits the Bookworm shadow packages fixed in 1:4.13.1+dfsg1-0+deb12u1. The gateway does not run login, passwd or AccountsService. Track an updated APISIX image in #761.",
     "packages": [
       {"type": "debian", "name": "login", "version": "1:4.13+dfsg1-1+deb12u2", "advisories": [
         "CVE-2026-150246"
