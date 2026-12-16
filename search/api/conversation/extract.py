@@ -1,9 +1,9 @@
 """Read literal evidence for one conversation turn."""
 
-from dataclasses import dataclass, field
-from functools import cached_property
 import re
 import unicodedata
+from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Callable, TypeVar
 
 from search.catalog.errors import UnsafeQuery
@@ -13,8 +13,6 @@ from search.planning.predicates import TEXT_FORMATS, date_bounds
 
 from ..shared.stages import current_trace, record_planning
 from . import cues, places
-from .check import evidence as decision_evidence
-from .check import language_cues
 from .calendar import (
     CalendarText,
     calendar_text,
@@ -27,23 +25,25 @@ from .calendar import (
     explicit_quantity_years,
     literal_interval,
     lunar_date_text,
-    stated_years,
     search_calendar,
     stated_civil_periods,
     stated_coverage_dates,
     stated_month_ranges,
     stated_range_parts,
+    stated_years,
     time_wording,
     without_titles,
 )
+from .check import evidence as decision_evidence
+from .check import language_cues
 from .commit import (
     closed_replacement_period,
     initial_topic,
     pending_half_year,
 )
 from .contract import (
-    MIN_CONDITION_YEAR,
     MAX_CONDITION_YEAR,
+    MIN_CONDITION_YEAR,
     ConditionEdit,
     ConditionEditRequest,
     ConditionFormatEdit,
@@ -53,6 +53,7 @@ from .contract import (
     TurnRequest,
     _civil_bounds,
     _split_clauses,
+    carries_formats,
     carries_time,
     clears_files,
     dated_format_replacement,
@@ -76,7 +77,6 @@ from .time import (
     stated_calendar_offsets,
     time_only,
 )
-
 
 _NARRATIVE_RECENT = re.compile(
     r"(?:^|(?<=[,.;!?。、\s])|(?<=我|們|们|師|师|授))最近"
@@ -313,8 +313,9 @@ _COVERAGE_EDIT_SPLIT = re.compile(
     r"\s*(?:[;；]|[,，、](?!\s*\.)|"
     r"(?:(?:\band\b|\bbut\b|\bplus\b|\balso\b|[並并]且?|且|以及)\s*)"
     r"(?=(?:keep|retain|only|exclude|excluding|without|except|drop|omit|"
-    r"do not|don['’]t|add|include|change|switch|set)\b"
-    r"|只要|保留|排除|剔除|不要|不含|加上|加入|增列|[改換换]|[將将]時間|把時間))\s*",
+    r"do not|don['’]t|add|include|change|switch|set|withdraw|undo|lift)\b"
+    r"|只要|保留|排除|剔除|不要|不含|加上|加入|增列|(?:取消|解除)排除"
+    r"|[改換换]|[將将]時間|把時間))\s*",
     re.I,
 )
 
@@ -460,6 +461,11 @@ _CONDITION_CLAUSE = re.compile(
 )
 
 
+def file_edit_clauses(query):
+    for clause in filter_clauses(query):
+        yield from _COVERAGE_EDIT_SPLIT.split(clause)
+
+
 def query_clauses(query):
     return (
         part.strip()
@@ -472,6 +478,45 @@ def committed_year(time):
     if time and time.start and time.end and time.start[:4] == time.end[:4]:
         return time.start[:4]
     return None
+
+
+_COVERAGE_WORDS = re.compile(
+    r"涵[蓋盖]|覆[蓋盖]|[調调]出|[瀏浏][覽览]|副[檔档]名|"
+    r"(?:日期|年份|年度|期間|期间|範圍|范围|時間|时间|"
+    r"[紀记記]錄|[清列][單单]|[資资]料(?:集)?|[檔档]案)"
+    r"(?:範圍|范围)?(?:[為为]|是)?(?=\W|$)"
+    r"|(?<![\u3400-\u9fff])(?:查|為|为|由|自|至|到)(?![\u3400-\u9fff])"
+    r"|\b(?:browse|fetch|pull up|covers?|covering|coverage|"
+    r"from|back to|through|between|until|during|years?|dates?|"
+    r"period|range|spanning|spans?)\b",
+    re.I,
+)
+
+
+def coverage_subject(query):
+    """Find subject text after removing civil dates and file operands."""
+    for match, _ in reversed(tuple(stated_coverage_dates(query))):
+        query = query[: match.start()] + " " + query[match.end() :]
+    residual = file_request_residual(query)
+    text = _COVERAGE_WORDS.sub(" ", query if residual is None else residual)
+    parts = map(file_request_words, query_clauses(text))
+    return " ".join(
+        part for part in parts if any(char.isalpha() for char in part)
+    )
+
+
+def topic_residual(text):
+    """Remove recognized condition clauses before checking proposed words."""
+    return " ".join(
+        coverage_subject(clause.text)
+        for clause in read_planning_value(text.filters)
+        if not (
+            clause.is_filter
+            or carries_time(clause.text)
+            or carries_formats(clause.text)
+            or clears_files(clause.text)
+        )
+    )
 
 
 def join_fallback_topic(clauses, *, separator=", "):

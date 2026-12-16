@@ -2186,7 +2186,12 @@ class ConversationHTTPTests(unittest.TestCase):
                 value = self.send(query=query, state=previous).json()
                 self.assertEqual("ok", value["status"], value)
                 self.assertEqual(action, value["plan"]["action"])
-                self.assertEqual("離島的船次", value["state"]["topic"])
+                topic = (
+                    "港口交通 離島的船次"
+                    if action == "refine"
+                    else "離島的船次"
+                )
+                self.assertEqual(topic, value["state"]["topic"])
                 self.assertEqual(time, value["state"]["time"])
                 self.assertEqual(
                     previous["formats"], value["state"]["formats"]
@@ -8061,7 +8066,7 @@ class CalendarCommitTests(unittest.TestCase):
             (
                 "找砂洲分布，至少 2460 筆",
                 {},
-                None,
+                {"start": "1880-01-01", "end": "2025-12-31"},
                 "至少 2460 筆",
             ),
             (

@@ -17,6 +17,18 @@ from search.tests.fixtures import (
     formats as file_group,
 )
 
+FOLLOWUP_STATE = {
+    "topic": "stream ecology",
+    "time": {"start": "2018", "end": "2022"},
+    "formats": file_group(["CSV"], exclude=["ZIP"]),
+    "extensions": file_group(["tab", "rdf"], "all", ["bak", "log"]),
+    "place": "county:67000",
+}
+
+
+def decision(operation, text):
+    return {"operation": operation, "source": "turn", "text": text}
+
 
 class SearchFirstHTTPTests(unittest.TestCase):
     def setUp(self):
@@ -49,6 +61,275 @@ class SearchFirstHTTPTests(unittest.TestCase):
         self.assertEqual("none", value["reason"])
         self.assertIsNotNone(value["search"])
         return value
+
+    def test_independent_grounded_topics_switch_without_a_cue(self):
+        for query, topic in (
+            ("I'd like municipal libraries this time.", "municipal libraries"),
+            ("What is available for vegetable prices?", "vegetable prices"),
+            ("這回想看看公園設施。", "公園設施"),
+            ("有沒有住宅租金的統計？", "住宅租金"),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": topic,
+                    "time_op": "set",
+                    "time": FOLLOWUP_STATE["time"],
+                    "formats": include("CSV"),
+                }
+                reply = self.search(query, state=FOLLOWUP_STATE)
+                self.assertEqual(topic, reply["retrieval_text"]["query"])
+                self.assertIsNone(reply["search"]["applied_conditions"])
+                self.assertIsNone(reply["state"]["time"])
+                self.assertIsNone(reply["state"]["formats"])
+                self.assertIsNone(reply["state"].get("place"))
+
+    def test_switch_can_ground_the_planner_topics_translated_form(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "building permits",
+            "time_op": "set",
+            "time": FOLLOWUP_STATE["time"],
+        }
+        self.backend.translation = {"topic_zh": "建築執照"}
+        reply = self.search("我想看看建築執照。", state=FOLLOWUP_STATE)
+        self.assertEqual("building permits", reply["state"]["topic"])
+        self.assertEqual("建築執照", reply["retrieval_text"]["query_zh"])
+        self.assertIsNone(reply["state"]["time"])
+
+    def test_refinement_searches_the_focus_with_the_current_filters(self):
+        for query, focus in (
+            ("Only the headwater ones.", "headwater"),
+            ("Make it just the spawning records.", "spawning"),
+            ("只要洄游的那些。", "洄游"),
+            ("只看有石斑魚的紀錄。", "石斑魚"),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "refine",
+                    "topic": focus,
+                    "decisions": {
+                        "subject": decision("set", focus),
+                        "unsupported": [focus],
+                    },
+                }
+                reply = self.search(query, state=FOLLOWUP_STATE)
+                self.assertEqual(
+                    f"stream ecology {focus}", reply["retrieval_text"]["query"]
+                )
+                for name in ("time", "formats", "place", "extensions"):
+                    self.assertEqual(
+                        FOLLOWUP_STATE[name], reply["state"][name]
+                    )
+                self.assertNotIn(focus, " ".join(reply["notices"]))
+
+    def test_switch_carries_the_named_conditions(self):
+        for query, topic, years, formats in (
+            (
+                "How about school enrollment, same years and format?",
+                "school enrollment",
+                "same years",
+                "same years and format",
+            ),
+            ("也看看海岸侵蝕，同樣年份。", "海岸侵蝕", "同樣年份", None),
+        ):
+            with self.subTest(query=query):
+                decisions = {"time": decision("keep", years)}
+                if formats:
+                    decisions["format"] = decision("keep", formats)
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": topic,
+                    "decisions": decisions,
+                }
+                reply = self.search(query, state=FOLLOWUP_STATE)
+                self.assertEqual(topic, reply["retrieval_text"]["query"])
+                self.assertEqual(
+                    FOLLOWUP_STATE["time"], reply["state"]["time"]
+                )
+                self.assertEqual(
+                    FOLLOWUP_STATE["formats"] if formats else None,
+                    reply["state"]["formats"],
+                )
+                self.assertIsNone(reply["state"].get("place"))
+                self.assertIsNone(reply["state"]["extensions"])
+
+    def test_a_condition_operand_cannot_become_the_topic(self):
+        self.backend.plan = {
+            **PLAN,
+            "topic": "PDF",
+            "formats": include("PDF"),
+        }
+        reply = self.search(
+            "Use PDF files for these results.", state=FOLLOWUP_STATE
+        )
+        self.assertEqual(FOLLOWUP_STATE["topic"], reply["state"]["topic"])
+        self.assertEqual(["PDF"], reply["state"]["formats"]["include"])
+        self.assertEqual(FOLLOWUP_STATE["time"], reply["state"]["time"])
+
+    def test_subjectless_coverage_and_format_keep_the_topic_empty(self):
+        for query, fragment, start, end, fmt in (
+            (
+                "Browse datasets spanning 2017 through 2019 in PDF.",
+                "spanning",
+                "2017",
+                "2019",
+                "PDF",
+            ),
+            (
+                "瀏覽日期範圍為民國108年的檔案，只要 CSV。",
+                "的檔案",
+                "2019",
+                "2019",
+                "CSV",
+            ),
+            (
+                "Could you list coverage records between 2018 and 2020,"
+                " JSON files only?",
+                "coverage records",
+                "2018",
+                "2020",
+                "JSON",
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": fragment,
+                    "time_op": "set",
+                    "time": {"start": start, "end": end},
+                    "formats": include(fmt),
+                }
+                reply = self.search(query)
+                self.assertEqual("", reply["state"]["topic"])
+                self.assertTrue(reply["state"]["browse"])
+                applied = reply["search"]["applied_conditions"]
+                self.assertEqual(start + "-01-01", applied["time"]["start"])
+                self.assertEqual(end + "-12-31", applied["time"]["end"])
+                self.assertEqual(file_group([fmt]), applied["formats"])
+
+    def test_setup_applies_both_directions_of_each_file_group(self):
+        for query, topic, format_name, suffixes in (
+            (
+                "Find lichens, PDF only but exclude ZIP, both .tab and"
+                " .rdf and exclude .bak.",
+                "lichens",
+                "PDF",
+                ["tab", "rdf"],
+            ),
+            (
+                "找地衣分布，只要 CSV 並排除 ZIP，"
+                "同時有 .rdf 和 .tab 且排除 .bak。",
+                "地衣分布",
+                "CSV",
+                ["rdf", "tab"],
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": topic,
+                    "formats": {"include": "keep", "exclude": ["ZIP"]},
+                    "extensions": include(*suffixes),
+                }
+                reply = self.search(query)
+                applied = reply["search"]["applied_conditions"]
+                self.assertEqual(
+                    file_group([format_name], exclude=["ZIP"]),
+                    applied["formats"],
+                )
+                self.assertEqual(
+                    file_group(suffixes, "all", ["bak"]), applied["extensions"]
+                )
+
+    def test_suffix_withdrawal_and_mixed_edits_use_committed_lists(self):
+        for query, included, excluded in (
+            ("Undo the exclusion of .bak.", ["tab", "rdf"], ["log"]),
+            (
+                "解除排除 .bak 並加入 .json。",
+                ["tab", "rdf", "json"],
+                ["log"],
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": "archive files",
+                    "extensions": "clear",
+                }
+                reply = self.search(query, state=FOLLOWUP_STATE)
+                self.assertEqual(
+                    file_group(included, "all", excluded),
+                    reply["search"]["applied_conditions"]["extensions"],
+                )
+                self.assertEqual(
+                    FOLLOWUP_STATE["topic"], reply["state"]["topic"]
+                )
+
+    def test_closed_file_clears_search_after_scope_false_refusal(self):
+        self.backend.scope = {"decision": "out_of_scope"}
+        for query, group in (
+            ("Clear the file formats.", "formats"),
+            ("清除副檔名限制。", "extensions"),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {**PLAN, "topic": "unrelated"}
+                reply = self.search(query, state=FOLLOWUP_STATE)
+                self.assertIsNone(reply["state"][group])
+                sibling = "formats" if group == "extensions" else "extensions"
+                self.assertEqual(
+                    FOLLOWUP_STATE[sibling], reply["state"][sibling]
+                )
+
+    def test_notice_uses_the_result_of_independent_edits(self):
+        for date_edit, replacement in (
+            ("Move the end date to spring 2034", "Change to PDF"),
+            ("結束日期改成 2034 年的春天", "改成 PDF"),
+        ):
+            with self.subTest(date_edit=date_edit):
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "refine",
+                    "topic": None,
+                    "time_op": "set",
+                    "time": {"start": "2034-03", "end": "2034-05"},
+                    "formats": include("PDF"),
+                    "decisions": {
+                        "time": decision("set", date_edit),
+                        "format": decision("set", replacement),
+                        "unsupported": [replacement],
+                    },
+                }
+                reply = self.search(
+                    f"{date_edit}; {replacement}.", state=FOLLOWUP_STATE
+                )
+                self.assertEqual(
+                    FOLLOWUP_STATE["time"], reply["state"]["time"]
+                )
+                self.assertEqual(["PDF"], reply["state"]["formats"]["include"])
+                notices = " ".join(reply["notices"])
+                self.assertIn(date_edit, notices)
+                self.assertNotIn("PDF", notices)
+
+    def test_suffix_limit_names_only_the_operation_that_did_not_apply(self):
+        values = ["tab", "rdf", "xml", "dat"]
+        state = {**FOLLOWUP_STATE, "extensions": file_group(values, "all")}
+        add = "Add .gml"
+        self.backend.plan = {
+            **PLAN,
+            "topic": None,
+            "action": "refine",
+            "decisions": {
+                "format": decision("set", "Change to PDF"),
+                "unsupported": ["Change to PDF"],
+            },
+        }
+        reply = self.search(f"Change to PDF; {add}.", state=state)
+        self.assertEqual(state["extensions"], reply["state"]["extensions"])
+        self.assertEqual(["PDF"], reply["state"]["formats"]["include"])
+        self.assertIn(add, " ".join(reply["notices"]))
+        self.assertNotIn("PDF", " ".join(reply["notices"]))
 
     def test_day_first_reversed_exclusion_is_never_applied_as_coverage(self):
         for query, topic in (

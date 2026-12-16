@@ -1,5 +1,7 @@
 """Check search actions after the planner proposes them."""
 
+import re
+
 from search.catalog.policy import CATALOG_FIELDS
 
 from ...shared.stages import (
@@ -15,6 +17,7 @@ from ..contract import (
     PlannerTurnPlan,
     TurnPlan,
     TurnResponse,
+    file_request_words,
 )
 
 
@@ -101,6 +104,148 @@ def topic_switch_plan(plan, request, text: extract.TextEvidence):
     return plan
 
 
+_TOPIC_WORD = re.compile(r"[\u3400-\u9fff]+|[^\W_]+", re.UNICODE)
+
+
+def _topic_words(topic):
+    # Han runs have no written word boundaries. Keep the whole run for
+    # grounding and use its adjacent pairs only to check topic overlap.
+    cleaned = file_request_words(cues._normalized(topic or ""))
+    return tuple(
+        word
+        for word in _TOPIC_WORD.findall(cleaned.replace("臺", "台").casefold())
+        if any(char.isalpha() for char in word)
+    )
+
+
+def _topic_contains(words, candidate):
+    return bool(candidate) and all(
+        word in words
+        or (
+            "\u3400" <= word[0] <= "\u9fff"
+            and any(word in part for part in words)
+        )
+        for word in candidate
+    )
+
+
+def _overlap_words(words):
+    for word in words:
+        if "\u3400" <= word[0] <= "\u9fff" and len(word) > 1:
+            yield from (word[i : i + 2] for i in range(len(word) - 1))
+        else:
+            yield word
+
+
+def _committed_topics(request):
+    yield _topic_words(request.state.topic)
+    previous = request.previous_search
+    if previous and previous.query == request.state.topic:
+        yield _topic_words(previous.query_zh)
+        yield from map(_topic_words, previous.query_en)
+
+
+def ground_topic(plan, request, text, *, switch_cue, forms=()):
+    """Resolve the topic relationship before checking independent filters."""
+    old = request.state.topic
+    if not old or isinstance(request, ChoiceTurn):
+        return plan
+    clauses = extract.read_planning_value(text.clauses)
+    if request.pending and plan.action == "refine" and not switch_cue:
+        return plan
+    if extract.read_planning_value(text.area_update):
+        return plan.model_copy(update={"action": "refine"})
+    if clauses.place_replacement:
+        return plan
+    if switch_cue and not plan.topic and clauses.topic_switch:
+        if old in clauses.topic_switch:
+            return plan
+        plan = replace_plan_topic(plan, clauses.topic_switch)
+    residual = _topic_words(extract.topic_residual(text))
+    candidates = tuple(map(_topic_words, (plan.topic, plan.topic_zh, *forms)))
+    committed = tuple(_committed_topics(request))
+    grounded = any(_topic_contains(residual, words) for words in candidates)
+    if switch_cue and any(
+        _topic_contains(residual + prior, candidates[0]) for prior in committed
+    ):
+        grounded = True
+    same = any(words and words in committed for words in candidates)
+    return _related_topic(
+        plan,
+        old,
+        candidates,
+        committed,
+        grounded and not same,
+        switch_cue=switch_cue,
+    )
+
+
+def _related_topic(plan, old, candidates, committed, grounded, *, switch_cue):
+    if not grounded or not plan.topic:
+        return plan.model_copy(
+            update={
+                "action": "refine",
+                "topic": None,
+                "topic_zh": None,
+                "browse": False,
+            }
+        )
+    if switch_cue or (
+        plan.action == "new_search" and _independent(candidates, committed)
+    ):
+        return plan.model_copy(update={"action": "new_search"})
+    topic = (
+        _refined_topic(plan, old, candidates, committed)
+        if plan.action == "refine"
+        else plan.topic
+    )
+    if plan.decisions and plan.decisions.unsupported:
+        decisions = plan.decisions
+        labels = [
+            label
+            for label in decisions.unsupported
+            if not any(
+                _topic_contains(words, _topic_words(label))
+                for words in candidates
+            )
+        ]
+        plan = plan.model_copy(
+            update={
+                "decisions": decisions.model_copy(
+                    update={"unsupported": labels}
+                )
+            }
+        )
+    return plan.model_copy(
+        update={
+            "action": "refine",
+            "topic": topic,
+            "topic_zh": plan.topic_zh if topic == plan.topic else None,
+        }
+    )
+
+
+def _independent(candidates, committed):
+    old = {word for words in committed for word in _overlap_words(words)}
+    return all(
+        old.isdisjoint(_overlap_words(words))
+        and not any(_topic_contains(words, prior) for prior in committed)
+        for words in candidates
+    )
+
+
+def _refined_topic(plan, old, candidates, committed):
+    if any(
+        _topic_contains(words, prior)
+        for words in candidates
+        for prior in committed
+    ):
+        return plan.topic
+    focus = plan.topic
+    joined = extract.join_fallback_topic((old, focus), separator=" ")
+    return focus if joined == old else joined
+
+
 def browse_followup(plan, request, text: extract.TextEvidence):
     if plan.topic and plan.action == "new_search":
         return plan.model_copy(update={"action": "refine"})
@@ -177,9 +322,9 @@ def recover_condition_question(reply, request, text: extract.TextEvidence):
     )
 
 
-def subject_action(plan):
+def subject_action(plan, request):
     decision = plan.decisions.subject
-    if decision is None:
+    if decision is None or request.state.topic:
         return {}
     if decision.operation == "keep":
         return {"action": "refine", "topic": None, "topic_zh": None}

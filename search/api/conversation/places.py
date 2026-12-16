@@ -526,13 +526,10 @@ def area_list_operand(query):
 
 def _area_list_query(request):
     query = request.query
-    if request.state.topic:
-        parts = _CLAUSE_BREAK.split(query)
-        for index in range(len(parts) - 1, -1, -1):
-            if cues.topic_switch_target(
-                parts[index].strip(), request.state.topic
-            ):
-                return ", ".join(parts[index:])
+    parts = _CLAUSE_BREAK.split(query)
+    for index in range(len(parts) - 1, -1, -1):
+        if cues.topic_switch_target(parts[index].strip(), request.state.topic):
+            return ", ".join(parts[index:])
     return query
 
 
