@@ -36,7 +36,7 @@ class ReplayConnection(source._PageConnection):
         self.replay.now += 0.125
         if outcome == "timeout":
             raise TimeoutError("synthetic response timeout")
-        if outcome in {"403", "503"}:
+        if outcome in {"403", "404", "503"}:
             return Response(b"", [], status=int(outcome))
         count, results = {
             "page": (1, [dataset()]),

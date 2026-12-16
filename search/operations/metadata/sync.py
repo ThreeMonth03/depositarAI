@@ -13,9 +13,10 @@ seconds with retries enabled or 730 seconds without them. The overall
 budget adds 95 seconds for local work. A caller's deadline can shorten
 either budget.
 
-By default, each online sync verifies two matching full scans. An
-explicit TTL can reuse verified metadata. An offline snapshot bypasses
-the download and TTL. Sync stages the result for review.
+Each online sync verifies two full scans, with direct checks for bounded
+membership differences. An explicit TTL can reuse verified metadata.
+An offline snapshot bypasses the download and TTL. Sync stages the result
+for review.
 """
 
 from __future__ import annotations
@@ -74,6 +75,9 @@ RETRYABLE_CODES = CONSISTENCY_RETRY_CODES | frozenset(
     }
 )
 MAX_TTL_SECONDS = 7 * 86400
+ONLINE_CONSISTENCY = frozenset(
+    {"two_matching_full_scans", "two_reconciled_full_scans"}
+)
 ROOT = Path(__file__).resolve().parents[3]
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 MARKER = {
@@ -392,7 +396,7 @@ def _validate_observation(value, latest, checked_at):
             raise ObservationError(
                 "metadata observation is in the future", code="clock_future"
             )
-        consistent = latest["source_consistency"] == "two_matching_full_scans"
+        consistent = latest["source_consistency"] in ONLINE_CONSISTENCY
     else:
         consistent = (
             value["started_at"] is None and value["completed_at"] is None
@@ -501,7 +505,7 @@ def _verified_latest(root, root_fd, folders, checked_at):
         or not math.isfinite(value["fetched_at"])
         or type(value["source_consistency"]) is not str
         or value["source_consistency"]
-        not in {"two_matching_full_scans", "offline_not_checked"}
+        not in ONLINE_CONSISTENCY | {"offline_not_checked"}
         or type(value["document_count"]) is not int
         or not 1 <= value["document_count"] <= policy.MAX_ROWS
     ):
@@ -641,13 +645,18 @@ class _Download:
         self.retry = retry
         self.retry_reasons = []
         self.count_checks = None
+        self.reconciliation = source.Reconciliation()
 
     def acquire(self, fetch):
         while True:
             started = time.monotonic()
             try:
                 records, interval, self.count_checks = (
-                    source.observed_download(self.deadline, fetch)
+                    source.observed_download(
+                        self.deadline,
+                        fetch,
+                        reconciliation=self.reconciliation,
+                    )
                 )
                 return records, interval
             except (ValueError, OSError, HTTPException) as error:
@@ -771,6 +780,11 @@ def _stage_snapshot(
         interval = (None, None)
     _check_deadline(deadline)
     _verify_cache_directories(root, root_fd, folders, run_id, run_fd)
+    reconciled = download.reconciliation.confirmed
+    if reconciled:
+        storage.write_record(
+            run_fd, "reconciliation.json", {"ids": reconciled}
+        )
     ordered = sorted(
         ((metadata.normalize_package(item, {})[0], item) for item in records),
         key=lambda pair: pair[0],
@@ -804,9 +818,13 @@ def _stage_snapshot(
         "bundle_id": catalog.bundle_id,
         "manifest_sha256": catalog.manifest_sha256,
         "fetched_at": source.operator_time(),
-        "source_consistency": "two_matching_full_scans"
-        if snapshot is None
-        else "offline_not_checked",
+        "source_consistency": (
+            "offline_not_checked"
+            if snapshot is not None
+            else "two_reconciled_full_scans"
+            if reconciled
+            else "two_matching_full_scans"
+        ),
         "document_count": len(catalog.documents),
         "source_observation": _observation(
             "complete_online" if snapshot is None else "unknown_offline",

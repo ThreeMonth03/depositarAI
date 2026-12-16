@@ -222,6 +222,7 @@
         "end",
         "two_records_count_3",
         "end",
+        "404",
         "one_record_count_7",
         "end",
         "page",
@@ -261,48 +262,56 @@
             "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100&fq=id%3A%7B00000000-0000-4000-8000-000000000002+TO+%2A%5D",
             "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100&fq=id%3A%7B00000000-0000-4000-8000-000000000002+TO+%2A%5D HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
           ],
-          ["jitter", 2.0, 120, 150],
-          ["sleep", 2.0, 135.0],
+          ["sleep", 2.0, 0.5],
           [
             "request",
-            137.0,
-            167.0,
-            "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100",
-            "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100 HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
+            2.5,
+            32.5,
+            "https://data.depositar.io/api/3/action/package_show?id=00000000-0000-4000-8000-000000000002",
+            "GET /api/3/action/package_show?id=00000000-0000-4000-8000-000000000002 HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
           ],
-          ["sleep", 137.125, 0.5],
+          ["jitter", 2.625, 120, 150],
+          ["sleep", 2.625, 135.0],
           [
             "request",
             137.625,
             167.625,
-            "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100&fq=id%3A%7B00000000-0000-4000-8000-000000000001+TO+%2A%5D",
-            "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100&fq=id%3A%7B00000000-0000-4000-8000-000000000001+TO+%2A%5D HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
+            "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100",
+            "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100 HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
           ],
           ["sleep", 137.75, 0.5],
           [
             "request",
             138.25,
             168.25,
-            "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100",
-            "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100 HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
+            "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100&fq=id%3A%7B00000000-0000-4000-8000-000000000001+TO+%2A%5D",
+            "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100&fq=id%3A%7B00000000-0000-4000-8000-000000000001+TO+%2A%5D HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
           ],
           ["sleep", 138.375, 0.5],
           [
             "request",
             138.875,
             168.875,
+            "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100",
+            "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100 HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
+          ],
+          ["sleep", 139.0, 0.5],
+          [
+            "request",
+            139.5,
+            169.5,
             "https://data.depositar.io/api/3/action/package_search?include_private=false&sort=id+asc&rows=100&fq=id%3A%7B00000000-0000-4000-8000-000000000001+TO+%2A%5D",
             "GET /api/3/action/package_search?include_private=false&sort=id+asc&rows=100&fq=id%3A%7B00000000-0000-4000-8000-000000000001+TO+%2A%5D HTTP/1.1\r\nHost: data.depositar.io:443\r\nAccept: application/json\r\nAccept-encoding: identity\r\nConnection: close\r\nUser-agent: depositar-public-metadata-sync/1\r\n\r\n"
           ],
-          ["jitter", 139.0, 240, 270]
+          ["jitter", 139.625, 240, 270]
         ],
         "exit_status": 1,
         "stdout": "",
-        "stderr": "{\"schema_version\": 1, \"status\": \"failed\", \"code\": \"product_operation_failed\", \"error_type\": \"MetadataDownloadError\", \"active_changed\": false, \"error_code\": \"source_count_changed\", \"error_description\": \"The dataset count changed during download.\", \"retry_count\": 1, \"retry_reasons\": [{\"attempt\": 1, \"error_code\": \"source_count_changed\", \"elapsed_seconds\": 2.0}], \"source_count_checks\": [{\"scanned_count\": 1, \"min_delta\": 0, \"max_delta\": 6, \"tolerance\": 5}, {\"scanned_count\": 1, \"min_delta\": 0, \"max_delta\": 0, \"tolerance\": 5}]}\n",
+        "stderr": "{\"schema_version\": 1, \"status\": \"failed\", \"code\": \"product_operation_failed\", \"error_type\": \"MetadataDownloadError\", \"active_changed\": false, \"error_code\": \"source_count_changed\", \"error_description\": \"The dataset count changed during download.\", \"retry_count\": 1, \"retry_reasons\": [{\"attempt\": 1, \"error_code\": \"source_count_changed\", \"elapsed_seconds\": 2.625}], \"source_count_checks\": [{\"scanned_count\": 1, \"min_delta\": 0, \"max_delta\": 6, \"tolerance\": 5}, {\"scanned_count\": 1, \"min_delta\": 0, \"max_delta\": 0, \"tolerance\": 5}]}\n",
         "receipts": {
           "cache.json": "{\"endpoint\":\"https://data.depositar.io/api/3/action/package_search\",\"kind\":\"depositar-public-metadata-cache\",\"schema_version\":1}\n",
           "runs/00000000000000000000000000000001/started.json": "{\"run_id\":\"00000000000000000000000000000001\",\"schema_version\":2}\n",
-          "runs/00000000000000000000000000000001/failure.json": "{\"error_description\":\"The dataset count changed during download.\",\"error_type\":\"MetadataSourceError\",\"failure_code\":\"source_count_changed\",\"live_index_modified\":false,\"promotion_allowed\":false,\"retry_count\":1,\"retry_reasons\":[{\"attempt\":1,\"elapsed_seconds\":2.0,\"error_code\":\"source_count_changed\"}],\"schema_version\":2,\"source_count_checks\":[{\"max_delta\":6,\"min_delta\":0,\"scanned_count\":1,\"tolerance\":5},{\"max_delta\":0,\"min_delta\":0,\"scanned_count\":1,\"tolerance\":5}],\"status\":\"quarantined\"}\n"
+          "runs/00000000000000000000000000000001/failure.json": "{\"error_description\":\"The dataset count changed during download.\",\"error_type\":\"MetadataSourceError\",\"failure_code\":\"source_count_changed\",\"live_index_modified\":false,\"promotion_allowed\":false,\"retry_count\":1,\"retry_reasons\":[{\"attempt\":1,\"elapsed_seconds\":2.625,\"error_code\":\"source_count_changed\"}],\"schema_version\":2,\"source_count_checks\":[{\"max_delta\":6,\"min_delta\":0,\"scanned_count\":1,\"tolerance\":5},{\"max_delta\":0,\"min_delta\":0,\"scanned_count\":1,\"tolerance\":5}],\"status\":\"quarantined\"}\n"
         }
       }
     }

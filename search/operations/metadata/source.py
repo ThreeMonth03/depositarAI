@@ -24,6 +24,16 @@ MAX_PAGE_BYTES = 8 * 1024**2
 PAGE_ROWS = 100
 REQUEST_TIMEOUT_SECONDS = 30
 REQUEST_INTERVAL_SECONDS = 0.5
+MAX_DISPUTED_IDS = 10
+PROFILE_SOURCE_FIELDS = (
+    "id",
+    "url",
+    "format",
+    "size",
+    "last_modified",
+    "hash",
+    "metadata_modified",
+)
 
 
 class MetadataSourceError(ValueError):
@@ -33,6 +43,14 @@ class MetadataSourceError(ValueError):
         super().__init__(message)
         self.code = code
         self.count_checks = count_checks
+
+
+class Reconciliation:
+    """Keep direct lookup decisions across attempts of one download."""
+
+    def __init__(self):
+        self.unconfirmed = set()
+        self.confirmed = []
 
 
 def operator_time():
@@ -236,9 +254,13 @@ def _page_request(after_id, rows):
     if after_id is not None:
         # The previous page's validated CKAN UUID is a Solr range literal.
         params["fq"] = f"id:{{{after_id} TO *]"
+    return _action_request(ENDPOINT, params)
+
+
+def _action_request(endpoint, params):
     query = urllib.parse.urlencode(params)
     return urllib.request.Request(
-        ENDPOINT + "?" + query,
+        endpoint + "?" + query,
         headers={
             "Accept": "application/json",
             "Accept-Encoding": "identity",
@@ -249,9 +271,19 @@ def _page_request(after_id, rows):
 
 
 def fetch_page(after_id, rows, deadline):
+    return _fetch_result(_page_request(after_id, rows), deadline)
+
+
+def _fetch_package(identifier, deadline):
+    endpoint = ENDPOINT.rsplit("/", 1)[0] + "/package_show"
+    return _fetch_result(
+        _action_request(endpoint, {"id": identifier}), deadline
+    )
+
+
+def _fetch_result(request, deadline):
     remaining = _remaining(deadline)
     request_deadline = deadline - max(0, remaining - REQUEST_TIMEOUT_SECONDS)
-    request = _page_request(after_id, rows)
     try:
         raw = _read_page(request, request_deadline)
     except ssl.SSLCertVerificationError:
@@ -281,10 +313,10 @@ def _decode_page(raw):
     return result
 
 
-def _paced_fetch():
+def _paced_fetches():
     next_request = -math.inf
 
-    def fetch(after_id, rows, deadline):
+    def fetch(request, *args, deadline):
         nonlocal next_request
         wait = next_request - time.monotonic()
         if next_request >= deadline:
@@ -294,11 +326,18 @@ def _paced_fetch():
         if wait > 0:
             time.sleep(wait)
         try:
-            return fetch_page(after_id, rows, deadline)
+            return request(*args, deadline)
         finally:
             next_request = time.monotonic() + REQUEST_INTERVAL_SECONDS
 
-    return fetch
+    return (
+        lambda after_id, rows, deadline: fetch(
+            fetch_page, after_id, rows, deadline=deadline
+        ),
+        lambda identifier, deadline: fetch(
+            _fetch_package, identifier, deadline=deadline
+        ),
+    )
 
 
 def _page_items(page, rows):
@@ -415,28 +454,83 @@ def records_digest(records):
     return digest.hexdigest()
 
 
-def _compare_scans(first, first_digest, second, checks):
+def _stored_record(item):
+    _, _, corpus = metadata.normalize_package(item, {})
+    # Profile reuse also consults source fields before text normalization.
+    resources = sorted(
+        canonical([resource.get(field) for field in PROFILE_SOURCE_FIELDS])
+        for resource in item.get("resources") or ()
+    )
+    return canonical(corpus), resources
+
+
+def _confirm_record(identifier, scanned, show, refused, unconfirmed):
+    unconfirmed.add(identifier)
+    try:
+        # Normalization enforces active, public dataset admission and identity.
+        confirmed = _stored_record(show(identifier))
+    except (ValueError, OSError, http.client.HTTPException):
+        raise refused from None
+    if confirmed != _stored_record(scanned):
+        raise MetadataSourceError(
+            "CKAN dataset details differ from the scan",
+            code="source_content_changed",
+            count_checks=refused.count_checks,
+        )
+    unconfirmed.discard(identifier)
+
+
+def _compare_scans(first, first_digest, second, checks, show, unconfirmed):
     for check in checks:
         _check_count(check, checks)
-    if len(first) != len(second):
-        raise MetadataSourceError(
-            "CKAN count changed between complete scans",
-            code="source_count_changed",
-            count_checks=checks,
-        )
-    # Strict ID order and the full-record digest verify both membership and
-    # metadata, including changes that leave the dataset count unchanged.
-    if first_digest != records_digest(second):
+    if len(first) == len(second) and first_digest == records_digest(second):
+        return first, []
+
+    left, right = (
+        {row["id"].casefold(): row for row in rows} for rows in (first, second)
+    )
+    if any(
+        canonical(left[key]) != canonical(right[key])
+        for key in left.keys() & right.keys()
+    ):
         raise MetadataSourceError(
             "CKAN metadata changed between complete scans",
             code="source_content_changed",
             count_checks=checks,
         )
+    disputed = sorted(left.keys() ^ right.keys())
+    union = left | right
+    refused = MetadataSourceError(
+        "CKAN membership could not be confirmed",
+        code="source_count_changed"
+        if len(left) != len(right)
+        else "source_content_changed",
+        count_checks=checks,
+    )
+    if show is None or not 1 <= len(disputed) <= MAX_DISPUTED_IDS:
+        raise refused
+    for key in disputed:
+        _confirm_record(key, union[key], show, refused, unconfirmed)
+    records = sorted(union.values(), key=lambda row: row["id"])
+    if (
+        len(records) > policy.MAX_ROWS
+        or sum(len(canonical(row)) + 1 for row in records)
+        > policy.MAX_EXPANDED_BYTES
+    ):
+        raise refused
+    return records, disputed
 
 
-def stable_download(deadline, fetch=None):
+def stable_download(deadline, fetch=None, *, reconciliation=None):
+    if reconciliation is None:
+        reconciliation = Reconciliation()
+    show = None
     if fetch is None:
-        fetch = _paced_fetch()
+        fetch, fetch_package = _paced_fetches()
+
+        def show(identifier):
+            return fetch_package(identifier, deadline)
+
     first, first_check = collect(fetch, deadline)
     checks = [first_check]
     first_digest = records_digest(first)
@@ -446,18 +540,33 @@ def stable_download(deadline, fetch=None):
         error.count_checks = checks
         raise
     checks.append(second_check)
-    _compare_scans(first, first_digest, second, checks)
+    records, disputed = _compare_scans(
+        first, first_digest, second, checks, show, reconciliation.unconfirmed
+    )
+    if reconciliation.unconfirmed and any(
+        row["id"].casefold() in reconciliation.unconfirmed for row in records
+    ):
+        raise MetadataSourceError(
+            "CKAN scan contains a record that failed direct verification",
+            code="source_content_changed",
+            count_checks=checks,
+        )
     if time.monotonic() >= deadline:
         raise MetadataSourceError(
             "refresh deadline exceeded", code="timeout", count_checks=checks
         )
-    return first, checks
+    if disputed:
+        checks[-1]["reconciled_ids"] = len(disputed)
+    reconciliation.confirmed = disputed
+    return records, checks
 
 
-def observed_download(deadline, fetch=None):
+def observed_download(deadline, fetch=None, *, reconciliation=None):
     """Return verified records, observation interval and count checks."""
     started = operator_time()
-    records, checks = stable_download(deadline, fetch)
+    records, checks = stable_download(
+        deadline, fetch, reconciliation=reconciliation
+    )
     completed = operator_time()
     if completed < started:
         raise MetadataSourceError(

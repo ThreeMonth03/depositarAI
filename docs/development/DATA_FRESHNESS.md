@@ -9,7 +9,7 @@ catalog，以及已知的撤下如何不必重建 catalog 就生效。命令細�
 
 | 資料 | 更新方式 | 最長預期延遲 |
 |---|---|---|
-| Dataset／resource metadata | `refresh-catalog` 每日排程：`sync` 匿名完整掃描兩次並一致後封存；搜尋文件有變更時在新 slot 重建 catalog，在旁邊啟動新 release 後切換 gateway（見[每日更新 catalog](#每日更新-catalog)） | 正常排程約 1 天 16 分鐘加一次執行時間，合計約 36 小時 16 分鐘內；例外見[最長延遲](#最長延遲) |
+| Dataset／resource metadata | `refresh-catalog` 每日排程：`sync` 匿名完整掃描兩次，核對後封存；搜尋文件有變更時在新 slot 重建 catalog，在旁邊啟動新 release 後切換 gateway（見[每日更新 catalog](#每日更新-catalog)） | 正常排程約 1 天 16 分鐘加一次執行時間，合計約 36 小時 16 分鐘內；例外見[最長延遲](#最長延遲) |
 | CSV 欄名、PDF 節錄 | 離線 `profile-resources` 擷取。每日同步沿用現役 catalog 內符合來源身分的摘要 | 新摘要須在離線擷取後隨 catalog 上線。每日同步依來源 metadata 核對身分 |
 | Metadata TTL cache | `cache_ttl_seconds`，0–3600 秒 | 只重用先前觀測，不代表重新查過來源 |
 | 撤下清單（自動） | `check-visibility`，範例 timer 每小時一次 | 設定上限約 70 分鐘（見下） |
@@ -95,6 +95,19 @@ dataset UUID 下的同一 resource ID，須有一致的下載 URL、大小、檔
 
 ### 安全規則
 
+- 兩次掃描各自檢查筆數容差，兩次都掃到的資料集必須有相同的完整 metadata。
+  如果唯一的差別是有 1–10 筆資料集只出現在其中一次，`sync` 會依 UUID 逐筆匿名
+  查詢 `package_show`，沿用掃描的請求間隔和時限。每筆都須是公開且有效的 dataset，
+  而且與掃描取得的同一筆資料一致，才會依原順序合併封存。查無資料、已撤下、
+  轉為私有或內容不符，都會讓該次掃描組失敗。在同次同步中，即使後續兩輪都掃到
+  這筆資料，也須再次逐筆查證成功，才可收錄。
+- 逐筆查詢比對 catalog 建置時儲存的正規化內容，包括身分、標題、描述、備註、
+  作者與維護者、組織、標籤與群組、關鍵字、語言、資料類型、授權、時間、空間、
+  資源與推導欄位。也比對沿用資源摘要所需的原始欄位（`id`、`url`、`format`、
+  `size`、`last_modified`、`hash`、`metadata_modified`）。資料集與資源的
+  `tracking_summary` 會隨 CKAN 查詢方式不同，不影響比對。
+  成功時，`source_count_checks` 的第二筆檢查以 `reconciled_ids` 記錄查證筆數。
+  查證的 UUID 存在該次執行目錄的私有 `reconciliation.json`。
 - 每日同步遇到暫時性來源錯誤或掃描不一致時，最多重試兩次。每次都從頭完成兩次
   掃描並比對結果。掃描不一致時，第一次重試隨機等待 120–150 秒，第二次等待
   240–270 秒。扣除等待後須有足夠時間完成一組掃描，才會重試。其他暫時性錯誤
@@ -288,8 +301,8 @@ journal。`steps` 列出每步的結果（含失敗）與秒數，`diff` 是新�
 | `error_code` | `sync` 失敗後的處理 |
 |---|---|
 | `source_page_missing` | CKAN 回傳空頁，但仍回報有剩餘資料。重試後仍出現時保留既有 catalog，檢查來源分頁 |
-| `source_count_changed` | CKAN 回報筆數超出容許差異，或兩次掃描取得的筆數不同。從 metadata 收據的 `source_count_checks` 查看已完成掃描的差異，並等下次排程重取 |
-| `source_content_changed` | 兩次掃描取得的資料集 ID 或 metadata 不同。等下次排程重取，反覆失敗時查來源更新時段與分頁一致性 |
+| `source_count_changed` | CKAN 回報筆數超出容差，或掃描筆數不同且無法確認缺少的資料集。從 metadata 收據的 `source_count_checks` 查看已完成掃描的差異，並等下次排程重取 |
+| `source_content_changed` | 共用資料集的內容不同、逐筆查詢的內容不符，或掃描筆數相同但無法確認不同的資料集。反覆失敗時查來源更新時段與分頁一致性 |
 | `timeout`、`source_http_5xx`、`source_connection_failed` | 檢查剩餘更新時限、來源可用性及網路。短暫故障可等下次排程 |
 | `source_http_status`、`source_http_headers` | 檢查 HTTP 狀態、重新導向、媒體類型、壓縮與回應長度 |
 | `source_tls_certificate` | 檢查來源憑證、主機信任鏈與時鐘 |

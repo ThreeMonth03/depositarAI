@@ -145,7 +145,8 @@ gateway 一定停止。所有結果的 `runtime_verified` 都是 `false`，不�
 亦可使用 JSONL；離線快照不發下載請求，也不使用 TTL cache。沒有 `--snapshot` 時，
 從固定公開來源匿名下載，依 CKAN ID 遞增且排除上一頁最後一筆，直到取得
 `count=0` 的空頁。空頁回報仍有剩餘資料時，該次下載以 `source_page_missing` 失敗。
-兩次獨立掃描的 ID 與完整 metadata 都必須一致。每秒最多兩個請求。
+兩次獨立掃描都找到的資料須完全一致。最多 10 筆只出現在一輪的資料可逐筆查證，
+詳見[每日同步規則](DATA_FRESHNESS.md#安全規則)。每秒最多兩個請求。
 `--force` 略過設定的 TTL，
 不略過下載、資料或 digest 檢查。每日自動更新見[每日更新 catalog](#每日更新-catalog)。
 
@@ -188,7 +189,7 @@ python3 scripts/depositarai.py --config "$product_config" sync \
 `added`／`missing`／`changed` 列出資料身分與變動欄位。`missing` 只表示新快照
 沒有該 UUID，不推論已刪除、轉私有或暫時不可見；大量缺漏與筆數異常增長另附
 review reasons。所有結果固定 `promotion_allowed=false`，不自動改寫 active index。
-兩次完整下載一致也不提供 CKAN server-side transaction；離線快照會標為
+線上同步是在一段時間內核對資料，離線快照會標為
 `source_consistency=offline_not_checked`。
 
 新寫入的 metadata `latest.json`、result 與 failure receipt 使用 schema 2。
@@ -202,11 +203,12 @@ failure receipt 保留最近一次有完整掃描的下載嘗試所取得的筆�
 收據以 `scanned_count`、`min_delta`、`max_delta`、`tolerance` 記錄每次掃描。
 非空頁回報的 `count` 少於該頁結果筆數時，立即以 `source_incomplete` 結束。
 兩輪都完整時才檢查筆數容差，容許差異為 5 筆或該輪掃描筆數的 0.5%（取較大值）。
-超出範圍或兩次掃描的實得筆數不同，回報 `source_count_changed`。
+超出範圍，或兩次掃描的實得筆數不同且缺項無法查證，回報 `source_count_changed`。
+逐筆查證成功時，`source_consistency` 為 `two_reconciled_full_scans`。
 
 | 欄位／觀測種類 | 時間語意 |
 |---|---|
-| `complete_online` | `started_at` 至 `completed_at` 包含兩次一致的完整掃描。 |
+| `complete_online` | `started_at` 至 `completed_at` 包含兩次完整掃描，以及需要的逐筆查證。 |
 | `unknown_offline` | 離線輸入的原始觀測時間未知，起訖為 `null`。 |
 | `unknown_legacy` | 舊 schema 1 immutable receipt 沒有此證據，起訖為 `null`。 |
 | `fetched_at` | 保留本地載入／建包完成時間；TTL 重用不更新。 |
