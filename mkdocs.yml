@@ -1,17 +1,17 @@
-site_name: depositarAI 使用手冊
-site_description: 搜尋資料、部署維護與開發指南
+site_name: depositar AI Handbook
+site_description: Search datasets, deploy and operate depositar AI, and contribute to development.
 docs_dir: docs/guide
 
 nav:
-  - 首頁: index.md
-  - 搜尋資料: using-search.md
-  - 部署與維護: operations.md
-  - 架構概覽: architecture.md
-  - 開發與文件: development.md
+  - Home: index.md
+  - Search Datasets: using-search.md
+  - Deployment and Operations: operations.md
+  - Architecture: architecture.md
+  - Development: development.md
 
 theme:
   name: material
-  language: zh-TW
+  language: en
   font: false
   features:
     - navigation.sections

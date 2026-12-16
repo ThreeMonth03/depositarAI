@@ -1,28 +1,41 @@
-# depositar AI 使用指南
+# depositar AI handbook
 
-depositar AI 幫助你用自然語言尋找 depositar 的公開資料集。從研究主題出發，再透過追問調整資料涵蓋時間與格式，逐步找到值得進一步查看的資料。
+Use natural language to find public datasets in the depositar catalog. Start
+with a research topic and follow up to refine the data coverage period or file
+formats.
 
-## 開始探索
+## Get started
 
-1. 開啟網站，輸入想了解的主題，例如「找河川水質觀測資料」。公開入口需要驗證時，會在同一分頁完成驗證，再回到搜尋頁。
-2. 查看搜尋條件與資料集卡片，再試著追問「只要 CSV」或「改成 2024 年」。
-3. 點資料集標題，到原始頁面閱讀說明、確認授權及取得資料。
+1. Open the search page and enter a topic, such as "Find samples of urban tree
+   inventories." If the public edge asks you to verify your browser, complete
+   the check in the same tab to return to search.
+2. Review the search conditions and dataset cards. Try "CSV only" or
+   "Change the year to 2024" to refine the search.
+3. Select a dataset title to read the description, check its licence, and access
+   the data on the original page.
 
-[閱讀完整搜尋說明](using-search.md)
+[Read the search guide](using-search.md)
 
-## 搜尋的是什麼
+## What search covers
 
-搜尋內容以資料集的標題、描述、組織與資源格式等中繼資料為主。維護者也可離線準備選取的 CSV 欄名與 PDF 有界文字節錄，加入 catalog、建立索引並啟用。網站只搜尋目前啟用的內容；有摘要時，卡片會顯示檔案來源。沒有顯示節錄不代表原檔沒有相關內容。網站不查詢任意 CSV 資料列、不做檔案計算或一般問答。
+Search primarily uses dataset metadata such as titles, descriptions,
+organizations, and resource formats. Maintainers can prepare selected CSV
+column names and bounded PDF text excerpts offline, then index and activate
+them as part of the catalog. Search uses the active catalog. Cards identify
+the source file when an excerpt is available. Check the original file for
+other relevant content or to query CSV rows, perform calculations, or answer
+questions about the data.
 
-同一次搜尋可延續條件，方便反覆調整。這些條件是暫存狀態；開始「新搜尋」或重新整理頁面後，會從頭開始，不建立永久對話記憶。
+Follow-up turns retain the conditions in the current search. Select **New
+search** or reload the page to start over. Search state is temporary.
 
-## 依照你的需要閱讀
+## Find the right guide
 
-| 想做的事 | 閱讀這一頁 |
+| Task | Guide |
 | --- | --- |
-| 找資料、調整條件、理解搜尋結果 | [搜尋資料](using-search.md) |
-| 準備環境、啟動與維護服務 | [部署與維護](operations.md) |
-| 了解網站、API、資料與模型如何配合 | [架構概覽](architecture.md) |
-| 修改程式、維護文件、在本機預覽指南 | [開發與文件](development.md) |
+| Find data, refine conditions, and read results | [Search datasets](using-search.md) |
+| Prepare the environment, start services, and maintain them | [Deployment and operations](operations.md) |
+| Understand the roles of the website, API, data, and models | [Architecture](architecture.md) |
+| Change code, maintain documentation, and preview the handbook | [Development](development.md) |
 
-也可以直接到 [depositar 公開資料站](https://data.depositar.io) 瀏覽資料集。
+You can also browse datasets directly on [depositar](https://data.depositar.io).
