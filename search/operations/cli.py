@@ -274,6 +274,7 @@ _CATALOG_RUNTIME_CODES = frozenset(
         "catalog_tmpfs_invalid",
         "catalog_shadow_baseline_mismatch",
         "catalog_shadow_cache_miss_limit",
+        "catalog_shadow_embedding_cpu_invalid",
         "catalog_shadow_source_mismatch",
         "catalog_shadow_known_id_unverified",
         "catalog_shadow_write_block_unverified",

@@ -30,6 +30,7 @@ IMAGE = (
     "8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd"
 )
 DIMENSIONS = 768
+DEFAULT_NUM_THREADS = 8
 MAX_EMBED_INPUTS = 128
 QUERY_PREFIX = "task: search result | query: "
 DOCUMENT_TEMPLATE = "title: {title} | text: {content}"
@@ -57,12 +58,12 @@ def document_text(title, content):
     return DOCUMENT_TEMPLATE.format(title=title or "none", content=content)
 
 
-def request_payload(texts, *, truncate):
+def request_payload(texts, *, truncate, num_thread=DEFAULT_NUM_THREADS):
     return {
         "model": MODEL,
         "input": texts,
         "truncate": truncate,
-        "options": {"num_gpu": 0, "num_thread": 8},
+        "options": {"num_gpu": 0, "num_thread": num_thread},
     }
 
 

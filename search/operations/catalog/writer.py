@@ -335,22 +335,43 @@ def slot_embedding(context, runtime, deadline):
         )
         return strict_json(raw.encode())
 
-    return SlotEmbedding(
-        request, embedding.catalog_manifest(context["compose"])
-    )
+    manifest = embedding.catalog_manifest(context["compose"])
+    service = context.get("service", {})
+    if "donor_manifest_sha256" in service:
+        # Previously rendered staging Jobs give the sidecar one CPU.
+        num_thread = service.get("embedding_cpu", 1)
+        _require(
+            type(num_thread) is int and 1 <= num_thread <= 3,
+            "catalog_shadow_embedding_cpu_invalid",
+        )
+        return SlotEmbedding(
+            request, manifest, num_thread=num_thread, max_inputs=8
+        )
+    return SlotEmbedding(request, manifest)
 
 
 class SlotEmbedding:
-    def __init__(self, request, expected=None):
+    def __init__(
+        self,
+        request,
+        expected=None,
+        *,
+        num_thread=embedding.DEFAULT_NUM_THREADS,
+        max_inputs=embedding.MAX_EMBED_INPUTS,
+    ):
         self.request = request
+        self.num_thread = num_thread
+        self.max_inputs = max_inputs
         embedding.verify_model(self.request("/api/tags", None), expected)
 
     def __call__(self, inputs):
-        for group in _batched(inputs, embedding.MAX_EMBED_INPUTS):
+        for group in _batched(inputs, self.max_inputs):
             yield from embedding.decode(
                 self.request(
                     "/api/embed",
-                    embedding.request_payload(group, truncate=True),
+                    embedding.request_payload(
+                        group, truncate=True, num_thread=self.num_thread
+                    ),
                 ),
                 len(group),
             )
