@@ -95,9 +95,8 @@ class Cluster:
         seconds = remaining(self.deadline, timeout)
         run = subprocess.run(
             self.prefix + list(args),
-            input=None if body is None else json.dumps(body),
+            input=None if body is None else json.dumps(body).encode("utf-8"),
             capture_output=True,
-            text=True,
             timeout=seconds,
             check=True,
         )
