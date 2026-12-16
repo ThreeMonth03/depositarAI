@@ -58,18 +58,23 @@ def _needs_search_repair(output, admitted, planning):
         return False
     if not isinstance(output, dict):
         return False
+    query = planning.query
+    if periods.adjacent_request(query):
+        return False
     action = output.get("action")
     if action == "clarify":
         return output.get("reason") in {
             "missing_topic",
             "unsupported_condition",
         } and not output.get("clarification")
-    query = planning.query
+    rank = output.get("record_rank")
     return action in {
         "ask_about_identified_record",
         "needs_file_contents",
     } and not (
-        planning.record_question
+        rank is not None
+        and all(row.rank != rank for row in planning.shown_records)
+        or planning.record_question
         or periods.refers_to_shown(query, planning.shown_records)
         or cues.refers_to_known_item(query)
         or cues.asks_file_contents(query)
@@ -96,11 +101,12 @@ async def repair_search(preplanned, call, timeout):
         )
     except (Busy, TimeoutError):
         candidate = output
-    if isinstance(candidate, dict) and candidate.get("action") in {
-        "new_search",
-        "refine",
-    }:
-        output = propose.read(candidate)
+    candidate = propose.read(candidate)
+    if candidate.get("action") in {"new_search", "refine"} or (
+        candidate.get("action") == "reject"
+        and candidate.get("reason") == "unsafe"
+    ):
+        output = candidate
     return (
         output,
         admitted,

@@ -1,9 +1,9 @@
 """Regression replays from the live-model candidate on main at 47b1c335."""
 
-from collections import deque
 import json
-from pathlib import Path
 import unittest
+from collections import deque
+from pathlib import Path
 from unittest.mock import patch
 
 from search.api.conversation import engine, worker

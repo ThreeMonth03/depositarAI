@@ -6,10 +6,17 @@ import json
 
 from search.catalog.policy import CATALOG_FIELDS
 from search.planning.clock import normalize_context
-from search.planning.model import LocalPlanner
 from search.planning.conditions import FORMATS, is_area_preference, is_map_area
-from ..shared.config import Settings
+from search.planning.model import LocalPlanner
 from search.serialization import strict_json
+
+from ..retrieval.worker import RetrievalBackend
+from ..retrieval.worker import run as retrieval_run
+from ..shared.config import Settings
+from ..shared.model_transport import ModelTransport
+from ..shared.stages import record_model_call
+from . import catalog_answers, extract, overview, translation
+from .calendar import calendar_text, without_titles
 from .contract import (
     InvalidModelExtensions,
     PlanRequest,
@@ -18,13 +25,8 @@ from .contract import (
     compile_model_plan,
     model_plan_schema,
 )
-from . import catalog_answers, extract, overview, translation
-from .calendar import calendar_text, without_titles
-from .time import RELATIVE_POLICY, relative_literals
-from ..retrieval.worker import RetrievalBackend, run as retrieval_run
 from .decisions import STATE_FIELD_IDS
-from ..shared.model_transport import ModelTransport
-from ..shared.stages import record_model_call
+from .time import RELATIVE_POLICY, relative_literals
 
 PROMPT = (
     "You are a bounded multi-turn search planner for depositar PUBLIC "

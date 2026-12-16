@@ -121,6 +121,7 @@ from .contract import (
     request_extension_operand,
     resume_choice,
     stated_format_edit,
+    stated_formats,
     unresolved_reference,
     without_file_description,
 )
@@ -1913,6 +1914,10 @@ def _switch_base(request, plan):
         and decisions.place.reference == "previous"
     ):
         kept.add("place")
+    if cues.retains_conditions(remainder):
+        kept.update(_lexical_carries(remainder))
+    if _carries_named_format(request, decisions):
+        kept.add("format")
     if places.relative_location(request.query):
         kept.add("place")
     state = SearchState()
@@ -1941,6 +1946,29 @@ def _switch_group_commands(query, remainder, decisions, field, group):
     ):
         return _group_commands((decision.text,), group).values()
     return commands.values()
+
+
+def _lexical_carries(query):
+    for group, names in (
+        ("time", r"日期|年[份代]|[時时]間|期[間间]"),
+        ("format", r"格式"),
+    ):
+        if re.search(names, query):
+            yield group
+
+
+def _carries_named_format(request, decisions):
+    decision = decisions.format if decisions else None
+    current = request.state.formats
+    if not current or not decision or decision.operation != "keep":
+        return False
+    quote = decision.text
+    return (
+        decision.source == "turn"
+        and quote in extract.without_titles(request.query)
+        and re.match(r"只(?:看|用|要)\s*原[來来本]的?\s*", quote)
+        and set(current.include) == stated_formats(quote)
+    )
 
 
 def _check_search_request(request, plan):

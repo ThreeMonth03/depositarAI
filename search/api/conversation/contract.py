@@ -821,7 +821,7 @@ _KEEP_FILE_GROUP = (
 _CLEAR_FILE_GROUP = r"不限(?:制)?|取消|清除|移除|解除|\b(?:clear|remove)\b"
 _TIME_SCOPE = (
     r"(?:(?:涵[蓋盖])?(?:日[期子]|時間|时间|年份|年代|期間|期间)"
-    r"|涵[蓋盖]年|\b(?:dates?|time|years?)\b)"
+    r"|涵[蓋盖]年|\b(?:coverage|dates?|time|years?)\b)"
 )
 _PREVIOUS_GROUP = r"(?:剛才|刚才|剛剛|刚刚|原本|原[來来]|先前|之前)的?"
 _FILE_GROUPS = ("include", "exclude")
@@ -926,7 +926,8 @@ def _group_target(text):
 
 def _clause_group_commands(clause):
     restated = re.fullmatch(
-        r"(.+?)\s*(?:跟|與|与)\s*(?:前次|上次)\s*(?:一致|相同)", clause
+        r"(.+?)\s*(?:跟|與|与)\s*(?:前次|上次|剛才|刚才)\s*(?:一致|相同)",
+        clause,
     )
     if restated:
         clause = "保留" + restated[1]

@@ -167,7 +167,7 @@ def date_and_format_search(
                 time_patch.update(
                     time_op="set", time=Interval(start=start, end=end)
                 )
-    if not (stated or time_patch["time"]):
+    if not time_patch["time"] and (not stated or text.has_raw_time):
         return None
     exclude = (
         plan.formats.exclude
