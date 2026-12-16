@@ -1195,7 +1195,7 @@ class RefreshTests(unittest.TestCase):
             patch.object(time, "monotonic", side_effect=lambda: now),
             patch.object(time, "sleep", side_effect=wait) as sleep,
             patch.object(
-                sync.random, "uniform", side_effect=[0.75, 1.75]
+                sync.random, "uniform", side_effect=[135, 1.75]
             ) as jitter,
         ):
             report = lifecycle.refresh_catalog(self.config, fetch=fetch)
@@ -1220,10 +1220,10 @@ class RefreshTests(unittest.TestCase):
             {call.args[2] for call in fetch.call_args_list},
         )
         self.assertEqual(
-            [(0.5, 1), (1, 2)], [call.args for call in jitter.call_args_list]
+            [(120, 150), (1, 2)], [call.args for call in jitter.call_args_list]
         )
         self.assertEqual(
-            [(0.75,), (1.75,)], [call.args for call in sleep.call_args_list]
+            [(135,), (1.75,)], [call.args for call in sleep.call_args_list]
         )
         self.assertEqual(2, report["steps"][1]["retry_count"])
         result = (

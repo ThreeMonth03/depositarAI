@@ -6,14 +6,17 @@ the next, including across the two scans. Each request gets up to
 30 seconds, limited by the remaining download time.
 
 When retries are enabled, a retryable failure can restart both scans
-up to twice, with jittered backoff of 0.5–1 second and then 1–2 seconds.
-All attempts and their waits share a 730-second download budget. The
-overall budget is 825 seconds, with 95 seconds reserved for local work.
-A caller's deadline can shorten either budget.
+up to twice. A mismatch waits 120–150 seconds before the first retry or
+240–270 seconds before the second. Other retryable failures wait 0.5–1
+second or 1–2 seconds. The download and all waits have up to 1150
+seconds with retries enabled or 730 seconds without them. The overall
+budget adds 95 seconds for local work. A caller's deadline can shorten
+either budget.
 
-By default, each online sync verifies two matching full scans. An
-explicit TTL can reuse verified metadata. An offline snapshot bypasses
-the download and TTL. Sync stages the result for review.
+Each online sync verifies two full scans, with direct checks for bounded
+membership differences. An explicit TTL can reuse verified metadata.
+An offline snapshot bypasses the download and TTL. Sync stages the result
+for review.
 """
 
 from __future__ import annotations
@@ -50,22 +53,31 @@ from search.operations.shared import private_io
 
 
 MAX_RUNS = 128
-MAX_RETRIES = 2
-# Three 192s double scans, up to 3s of backoff, and 67s of local work,
-# with at least 25% headroom in each budget.
+CONSISTENCY_RETRY_DELAYS = ((120, 150), (240, 270))
+MAX_RETRIES = len(CONSISTENCY_RETRY_DELAYS)
+FULL_SCAN_PAIR_SECONDS = 192
+# Keep the existing download and local-build allowances, with room for
+# both waits when a scheduled scan pair disagrees.
 DOWNLOAD_BUDGET_SECONDS = 730
+RETRY_DOWNLOAD_BUDGET_SECONDS = DOWNLOAD_BUDGET_SECONDS + sum(
+    upper for _, upper in CONSISTENCY_RETRY_DELAYS
+)
 LOCAL_BUILD_BUDGET_SECONDS = 95
-RETRYABLE_CODES = frozenset(
+CONSISTENCY_RETRY_CODES = frozenset(
+    {"source_count_changed", "source_content_changed"}
+)
+RETRYABLE_CODES = CONSISTENCY_RETRY_CODES | frozenset(
     {
         "timeout",
         "source_page_missing",
-        "source_count_changed",
-        "source_content_changed",
         "source_http_5xx",
         "source_connection_failed",
     }
 )
 MAX_TTL_SECONDS = 7 * 86400
+ONLINE_CONSISTENCY = frozenset(
+    {"two_matching_full_scans", "two_reconciled_full_scans"}
+)
 ROOT = Path(__file__).resolve().parents[3]
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 MARKER = {
@@ -384,7 +396,7 @@ def _validate_observation(value, latest, checked_at):
             raise ObservationError(
                 "metadata observation is in the future", code="clock_future"
             )
-        consistent = latest["source_consistency"] == "two_matching_full_scans"
+        consistent = latest["source_consistency"] in ONLINE_CONSISTENCY
     else:
         consistent = (
             value["started_at"] is None and value["completed_at"] is None
@@ -493,7 +505,7 @@ def _verified_latest(root, root_fd, folders, checked_at):
         or not math.isfinite(value["fetched_at"])
         or type(value["source_consistency"]) is not str
         or value["source_consistency"]
-        not in {"two_matching_full_scans", "offline_not_checked"}
+        not in ONLINE_CONSISTENCY | {"offline_not_checked"}
         or type(value["document_count"]) is not int
         or not 1 <= value["document_count"] <= policy.MAX_ROWS
     ):
@@ -633,13 +645,18 @@ class _Download:
         self.retry = retry
         self.retry_reasons = []
         self.count_checks = None
+        self.reconciliation = source.Reconciliation()
 
     def acquire(self, fetch):
         while True:
             started = time.monotonic()
             try:
                 records, interval, self.count_checks = (
-                    source.observed_download(self.deadline, fetch)
+                    source.observed_download(
+                        self.deadline,
+                        fetch,
+                        reconciliation=self.reconciliation,
+                    )
                 )
                 return records, interval
             except (ValueError, OSError, HTTPException) as error:
@@ -677,13 +694,17 @@ class _Download:
             or retries >= MAX_RETRIES
         ):
             return False
-        # Equal jitter over 0.5–1s then 1–2s. Keep the original deadline.
-        maximum = 2**retries
-        delay = random.uniform(maximum / 2, maximum)
-        if time.monotonic() + delay >= self.deadline:
+        if code in CONSISTENCY_RETRY_CODES:
+            delay = random.uniform(*CONSISTENCY_RETRY_DELAYS[retries])
+            reserve = FULL_SCAN_PAIR_SECONDS
+        else:
+            maximum = 2**retries
+            delay = random.uniform(maximum / 2, maximum)
+            reserve = 0
+        if time.monotonic() + delay + reserve >= self.deadline:
             return False
         time.sleep(delay)
-        return time.monotonic() < self.deadline
+        return time.monotonic() + reserve < self.deadline
 
 
 def _check_deadline(deadline):
@@ -759,6 +780,11 @@ def _stage_snapshot(
         interval = (None, None)
     _check_deadline(deadline)
     _verify_cache_directories(root, root_fd, folders, run_id, run_fd)
+    reconciled = download.reconciliation.confirmed
+    if reconciled:
+        storage.write_record(
+            run_fd, "reconciliation.json", {"ids": reconciled}
+        )
     ordered = sorted(
         ((metadata.normalize_package(item, {})[0], item) for item in records),
         key=lambda pair: pair[0],
@@ -792,9 +818,13 @@ def _stage_snapshot(
         "bundle_id": catalog.bundle_id,
         "manifest_sha256": catalog.manifest_sha256,
         "fetched_at": source.operator_time(),
-        "source_consistency": "two_matching_full_scans"
-        if snapshot is None
-        else "offline_not_checked",
+        "source_consistency": (
+            "offline_not_checked"
+            if snapshot is not None
+            else "two_reconciled_full_scans"
+            if reconciled
+            else "two_matching_full_scans"
+        ),
         "document_count": len(catalog.documents),
         "source_observation": _observation(
             "complete_online" if snapshot is None else "unknown_offline",
@@ -1243,7 +1273,11 @@ def sync(
     )  # Refuse bad active identity before any network request.
     routed_bundle = (Path(baseline[0]), before) if carry_profiles else None
     started = time.monotonic()
-    download_deadline = started + DOWNLOAD_BUDGET_SECONDS
+    download_deadline = started + (
+        RETRY_DOWNLOAD_BUDGET_SECONDS
+        if retry_source
+        else DOWNLOAD_BUDGET_SECONDS
+    )
     deadline = download_deadline + LOCAL_BUILD_BUDGET_SECONDS
     if outer_deadline is not None:
         deadline = min(deadline, outer_deadline)

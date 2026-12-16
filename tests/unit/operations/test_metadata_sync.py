@@ -255,10 +255,16 @@ class CatalogSyncTests(unittest.TestCase):
             return self.fetch(after_id, rows, deadline)
 
         with (
-            patch.object(syncer.random, "uniform", return_value=1_000),
+            patch.object(syncer.time, "monotonic", return_value=1000.0),
+            patch.object(syncer.random, "uniform", return_value=0.75),
             self.assertRaises(source.MetadataSourceError) as caught,
         ):
-            syncer.sync(self.cache, fetch=fetch, retry_source=True)
+            syncer.sync(
+                self.cache,
+                fetch=fetch,
+                retry_source=True,
+                outer_deadline=1000.5,
+            )
         self.assertEqual("timeout", caught.exception.code)
         self.assertEqual(previous, self.pointer().read_bytes())
         failure = next((self.cache / "runs").glob("*/failure.json"))
@@ -333,6 +339,96 @@ class CatalogSyncTests(unittest.TestCase):
             receipt["source_count_checks"],
         )
         self.assertEqual(previous, self.pointer().read_bytes())
+
+    def test_spaced_retries_wait_for_two_matching_scans(self):
+        now = 1000.0
+        changed = [dataset(1, metadata_modified="2026-12-16"), self.rows[1]]
+        scans = iter(
+            [
+                self.rows,
+                self.rows[:1],
+                self.rows,
+                changed,
+                self.rows,
+                self.rows,
+            ]
+        )
+        records = []
+
+        def fetch(after_id, rows, deadline):
+            nonlocal now, records
+            self.assertFalse(self.pointer().exists())
+            self.assertEqual(2140.0, deadline)
+            if after_id is None:
+                records = next(scans)
+            now += 48
+            return keyset_page(records, after_id, rows)
+
+        def wait(seconds):
+            nonlocal now
+            now += seconds
+
+        with (
+            patch.object(syncer.time, "monotonic", side_effect=lambda: now),
+            patch.object(syncer.time, "sleep", side_effect=wait) as sleep,
+            patch.object(
+                syncer.random, "uniform", side_effect=lambda low, high: high
+            ) as jitter,
+        ):
+            report = syncer.sync(
+                self.cache,
+                fetch=fetch,
+                retry_source=True,
+                outer_deadline=2140.0,
+            )
+
+        self.assertEqual(
+            [(120, 150), (240, 270)],
+            [call.args for call in jitter.call_args_list],
+        )
+        self.assertEqual(
+            [(150,), (270,)], [call.args for call in sleep.call_args_list]
+        )
+        self.assertEqual(996.0, report["elapsed_seconds"])
+        self.assertEqual(
+            ["source_count_changed", "source_content_changed"],
+            [retry["error_code"] for retry in report["retry_reasons"]],
+        )
+        self.assertEqual(
+            self.rows, snapshots.load_source(report["snapshot_path"])
+        )
+        self.assertTrue(self.pointer().is_file())
+
+    def test_consistency_retry_requires_time_for_a_full_pair(self):
+        now = 1000.0
+        scans = iter([self.rows, self.rows[:1]])
+        records = []
+
+        def fetch(after_id, rows, deadline):
+            nonlocal now, records
+            self.assertEqual(1500.0, deadline)
+            if after_id is None:
+                records = next(scans)
+            now += 48
+            return keyset_page(records, after_id, rows)
+
+        with (
+            patch.object(syncer.time, "monotonic", side_effect=lambda: now),
+            patch.object(syncer.time, "sleep") as sleep,
+            patch.object(syncer.random, "uniform", return_value=120),
+            self.assertRaises(syncer.MetadataDownloadError) as caught,
+        ):
+            syncer.sync(
+                self.cache,
+                fetch=fetch,
+                retry_source=True,
+                outer_deadline=1500.0,
+            )
+
+        self.assertEqual("source_count_changed", caught.exception.code)
+        self.assertEqual(0, caught.exception.retry_count)
+        self.assertFalse(self.pointer().exists())
+        sleep.assert_not_called()
 
     def test_insert_or_delete_before_the_cursor_restarts_both_scans(self):
         initial = [dataset(i) for i in range(2, 103)]
