@@ -693,5 +693,54 @@
         "CVE-2026-85091"
       ]}
     ]
+  },
+  {
+    "images": ["conversation-api", "public-entry", "web"],
+    "expires": "2026-12-27",
+    "reason": "Debian published shadow 1:4.13.1+dfsg1-0+deb12u1 on 2026-12-16. These images do not run login, passwd or AccountsService. Refresh the Bookworm base pins in #761 before expiry.",
+    "packages": [
+      {"type": "debian", "name": "login", "version": "1:4.13+dfsg1-1+deb12u2", "advisories": [
+        "CVE-2026-150246"
+      ]},
+      {"type": "debian", "name": "passwd", "version": "1:4.13+dfsg1-1+deb12u2", "advisories": [
+        "CVE-2026-150246"
+      ]}
+    ]
+  },
+  {
+    "images": ["antibot"],
+    "expires": "2026-12-27",
+    "reason": "The fixed golang.org/x/net 0.64.0 needs an Anubis rebuild with challenge cookie, proof and rollback checks at the public entry. Track it in #761.",
+    "packages": [
+      {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.62.0", "advisories": [
+        "CVE-2026-97044", "CVE-2026-97047"
+      ]}
+    ]
+  },
+  {
+    "images": ["filtered-embedding", "scope-model"],
+    "expires": "2026-12-27",
+    "reason": "The fixed Go 1.26.12 and golang.org/x/net 0.64.0 need a patched Ollama runtime that passes embedding and response parity on Pascal GPUs. The runtime serves only private cluster callers. Track it in #761.",
+    "packages": [
+      {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.63.0", "advisories": [
+        "CVE-2026-97044", "CVE-2026-97047"
+      ]},
+      {"type": "gobinary", "name": "stdlib", "version": "v1.26.11", "advisories": [
+        "CVE-2026-97044", "CVE-2026-97047", "CVE-2026-97048", "CVE-2026-97049", "CVE-2026-97053"
+      ]}
+    ]
+  },
+  {
+    "images": ["opensearch-base", "opensearch-search"],
+    "expires": "2026-12-27",
+    "reason": "OpenSearch 3.10.1 inherits Amazon Linux python3 3.9.25-1.amzn2023.0.11, fixed in 0.12. The search runtime does not invoke the system Python. Track a patched upstream image and catalog rollout in #761.",
+    "packages": [
+      {"type": "amazon", "name": "python3", "version": "3.9.25-1.amzn2023.0.11", "advisories": [
+        "CVE-2026-15806", "CVE-2026-17084", "CVE-2026-18503", "CVE-2026-19672"
+      ]},
+      {"type": "amazon", "name": "python3-libs", "version": "3.9.25-1.amzn2023.0.11", "advisories": [
+        "CVE-2026-15806", "CVE-2026-17084", "CVE-2026-18503", "CVE-2026-19672"
+      ]}
+    ]
   }
 ]
