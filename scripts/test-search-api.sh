@@ -24,7 +24,7 @@ python3 -B scripts/ci/registry.py build "${build_cache[@]}" --target tests -f de
 # Product roots cover new modules and tests without a parallel file list.
 lint_roots=(search scripts tests deploy/docker)
 for lint_action in check format; do
-  lint_options=(--no-cache)
+  lint_options=(--config ruff.toml --no-cache)
   if [[ "$lint_action" == format ]]; then lint_options+=(--check); fi
   docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /source \
     --mount "type=bind,src=$project_dir,dst=/source,readonly" \

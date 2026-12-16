@@ -29,14 +29,16 @@ if [[ "$action" == install* ]]; then
 fi
 
 tool_policy versions
+# Load the policy explicitly so Ruff keeps its pre-packaging target defaults.
+ruff_options=(--config ruff.toml --no-cache)
 lint_roots=(search scripts tests deploy/docker)
 if [[ "$action" == format ]]; then
   recipe_paths=$(python3 -I -S -B scripts/ci/catalog-summary.py --paths)
-  python3 -I -B -m ruff format --no-cache \
+  python3 -I -B -m ruff format "${ruff_options[@]}" \
     --config "extend-exclude = $recipe_paths" "${lint_roots[@]}"
   exit
 fi
 
-python3 -I -B -m ruff check --no-cache "${lint_roots[@]}"
-python3 -I -B -m ruff format --check --no-cache "${lint_roots[@]}"
+python3 -I -B -m ruff check "${ruff_options[@]}" "${lint_roots[@]}"
+python3 -I -B -m ruff format --check "${ruff_options[@]}" "${lint_roots[@]}"
 bash scripts/ci/python-unused.sh

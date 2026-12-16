@@ -6,7 +6,9 @@ import json
 from pathlib import Path
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+# The pinned queue launcher runs this file with Python site disabled.
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from search.operations.jobs import queue
 from search.operations.jobs.pueue import JobError

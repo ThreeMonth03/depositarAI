@@ -143,7 +143,7 @@ browser_image='mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4a
 if (( run_common )); then
   python3 -m unittest "${unittest_timing[@]}" tests.test_search_web_deploy -v
   docker compose --env-file deploy/env/.env.search-web.example -f deploy/compose/compose.search-web.yaml \
-    config --format json | python3 scripts/validate_search_web.py
+    config --format json | python3 -m scripts.validate_search_web
   begin_phase python-images
   python3 -B scripts/ci/registry.py build --target tests -f deploy/docker/api/Dockerfile -t depositar-search-api:ci .
   python3 -B scripts/ci/registry.py build -f deploy/docker/api/Dockerfile -t depositar-search-conversation:ci .
@@ -171,7 +171,7 @@ if (( run_common )); then
     tests.unit.trace.test_contract -v
   begin_phase python-style
   for action in check format; do
-    options=(--no-cache)
+    options=(--config ruff.toml --no-cache)
     if [[ "$action" == format ]]; then options+=(--check); fi
     docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /app \
       --mount "type=bind,src=$project_dir/ruff.toml,dst=/app/ruff.toml,readonly" \
@@ -186,7 +186,7 @@ if (( run_common )); then
         search/tests/test_conversation.py search/tests/test_search_web.py search/tests/test_search_web_identity.py search/tests/web_fixture.py
   done
   for action in check format; do
-    options=(--no-cache)
+    options=(--config ruff.toml --no-cache)
     if [[ "$action" == format ]]; then options+=(--check); fi
     docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /app \
       --mount "type=bind,src=$project_dir/ruff.toml,dst=/app/ruff.toml,readonly" \

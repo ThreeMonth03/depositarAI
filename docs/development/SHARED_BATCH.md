@@ -202,7 +202,7 @@ checkpoint。回應內原有 `timing_ms` 保留原值，描述 API 提供的階�
 核對後再交給資料／搜尋品質維護者檢視或使用離線工具：
 
 ```bash
-python3 scripts/check_search_quality.py \
+check-search-quality \
   --plan "$private_dir/quality/cases.json" \
   --input "$private_dir/quality/run-001/capture.json"
 ```

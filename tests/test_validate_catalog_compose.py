@@ -2,23 +2,20 @@
 from __future__ import annotations
 
 import copy
-import sys
 import unittest
 from pathlib import Path
 from typing import Any, Callable
 
-
-PROJECT_DIR = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(PROJECT_DIR / "scripts"))
-
-from validate_catalog_compose import (  # noqa: E402
+from scripts import validate_catalog_compose as compose_policy
+from scripts.validate_catalog_compose import (
     OLLAMA_IMAGE,
     OPENSEARCH_BASE_IMAGE,
     OPENSEARCH_IMAGE,
     assert_exact_runtime_device_requests,
     validate,
 )
-import validate_catalog_compose as compose_policy  # noqa: E402
+
+PROJECT_DIR = Path(__file__).resolve().parents[1]
 
 
 DIGEST_B = "b" * 64

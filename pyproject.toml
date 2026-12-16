@@ -1,0 +1,73 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "depositarai"
+version = "0.0.0"
+description = "Dataset search and operator tooling for depositar"
+readme = "README.md"
+requires-python = ">=3.12"
+
+[project.scripts]
+depositarai = "search.operations.cli:main"
+build-search-catalog = "search.catalog.build.cli:main"
+check-search-batches = "scripts.check_search_batches:main"
+check-search-quality = "scripts.check_search_quality:main"
+edge-tls = "search.operations.deployment.edge_tls:main"
+k3s-refresh = "search.operations.deployment.k3s_refresh:main"
+prepare-search-models = "scripts.prepare_search_models:main"
+search-jobs = "scripts.search_jobs:main"
+search-traces = "search.trace.cli:main"
+share-search-backend = "search.operations.deployment.candidate.controller:main"
+
+[tool.setuptools]
+package-dir = {"" = "."}
+include-package-data = false
+
+[tool.setuptools.packages.find]
+include = ["search", "search.*", "scripts"]
+exclude = [
+    "search.corpus*",
+    "search.data*",
+    "search.index*",
+    "search.models*",
+    "search.secrets*",
+    "search.tests*",
+]
+
+[tool.importlinter]
+root_package = "search"
+
+[[tool.importlinter.contracts]]
+id = "shared-http"
+name = "Shared HTTP support cannot depend on product domains"
+type = "forbidden"
+source_modules = ["search.http"]
+forbidden_modules = [
+    "search.api",
+    "search.catalog",
+    "search.operations",
+    "search.planning",
+    "search.quality",
+    "search.reranker",
+    "search.trace",
+    "search.web",
+]
+
+[[tool.importlinter.contracts]]
+id = "runtime-operations"
+name = "Serving code cannot depend on deployment orchestration or the operator CLI"
+type = "forbidden"
+source_modules = ["search.api", "search.web"]
+forbidden_modules = [
+    "search.operations.deployment",
+    "search.operations.cli",
+]
+
+[[tool.importlinter.contracts]]
+id = "api-layers"
+name = "Conversation depends on retrieval and shared"
+type = "layers"
+containers = ["search.api"]
+layers = ["conversation", "retrieval", "shared"]

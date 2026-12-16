@@ -2,7 +2,6 @@
 
 import argparse
 import json
-from pathlib import Path
 import sys
 
 
@@ -15,7 +14,6 @@ def validate(config, *, intranet=False, prepare=False):
 
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--intranet", action="store_true")
     parser.add_argument("--prepare-access", action="store_true")

@@ -44,6 +44,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/depositar-lint"
           PATH="$RUNNER_TEMP/depositar-lint/bin:$PATH" \
             bash scripts/ci/python-lint.sh install-ci
+          "$RUNNER_TEMP/depositar-lint/bin/python" -m pip install -e . --no-deps
           echo "$RUNNER_TEMP/depositar-lint/bin" >> "$GITHUB_PATH"
       - name: Save pip downloads
         if: >-
@@ -65,7 +66,7 @@ jobs:
       - name: Check Python style and unused code
         run: make lint
       - name: Check Python import contracts
-        run: PYTHONPATH=. lint-imports .importlinter --no-cache
+        run: lint-imports --no-cache
       - name: Check Ruff import sorting on changed lines
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         env:
@@ -74,7 +75,7 @@ jobs:
         run: |
           [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
           git cat-file -e "$BASE_SHA^{commit}"
-          ruff check --no-cache --select I --exit-zero --output-format rdjson \
+          ruff check --config ruff.toml --no-cache --select I --exit-zero --output-format rdjson \
             search scripts tests deploy |
             reviewdog -f=rdjson -filter-mode=added -fail-level=any \
               -diff="git diff --no-ext-diff --no-color $BASE_SHA HEAD --"

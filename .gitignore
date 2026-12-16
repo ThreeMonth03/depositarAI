@@ -29,6 +29,7 @@
 # Operational measurements can include private deployment details and data.
 /docs/benchmarks/
 __pycache__/
+/depositarai.egg-info/
 *.pyc
 /.venv-docs/
 /site/
