@@ -40,6 +40,8 @@ before editing and make style improvements in focused batches.
   checks incrementally.
 
 Python lint uses Ruff and Vulture pinned in `search/api/requirements-test.lock`.
+The lint job installs its additional Python tools from
+`scripts/ci/requirements-lint.lock`.
 `ruff.toml` enables `E4`, `E7`, `E9`, `F`, `E501`, and flake8-bugbear (`B`).
 `B023` checks closures that capture loop variables. The first scan found 256
 hits that require individual review. Propose new rules separately and explain

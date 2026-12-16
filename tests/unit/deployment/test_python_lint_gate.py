@@ -33,6 +33,7 @@ class PythonLintGateTests(unittest.TestCase):
             "ruff.toml",
             "scripts/ci/python-lint.sh",
             "scripts/ci/lint_tool_policy.py",
+            "scripts/ci/requirements-lint.lock",
             "scripts/ci/python-unused.sh",
             "scripts/ci/catalog-summary.py",
             "search/api/requirements-test.lock",
@@ -459,10 +460,23 @@ class PythonLintGateTests(unittest.TestCase):
             "pathspec",
             "pyyaml",
         }
+        ci_lines = (ROOT / "scripts/ci/requirements-lint.lock").read_text()
+        ci_pins = [line for line in ci_lines.splitlines() if "==" in line]
+        local_pins = [
+            line
+            for line in lock_lines
+            if line.partition("==")[0] in local_tools
+        ]
+        self.assertEqual(
+            ci_tools, {line.partition("==")[0] for line in ci_pins}
+        )
+        self.assertFalse(
+            ci_tools & {line.partition("==")[0] for line in lock_lines}
+        )
         before = self.snapshot()
-        for mode, tools in (
-            ("install", local_tools),
-            ("install-ci", local_tools | ci_tools),
+        for mode, expected in (
+            ("install", local_pins),
+            ("install-ci", local_pins + ci_pins),
         ):
             with self.subTest(mode=mode):
                 ledger.unlink(missing_ok=True)
@@ -489,11 +503,6 @@ class PythonLintGateTests(unittest.TestCase):
                     ],
                     install["arguments"],
                 )
-                expected = [
-                    line
-                    for line in lock_lines
-                    if line.partition("==")[0] in tools
-                ]
                 self.assertEqual(
                     expected, install["requirements"].splitlines()
                 )
@@ -508,7 +517,7 @@ class PythonLintGateTests(unittest.TestCase):
 
     def test_ci_installer_refuses_missing_ci_pin_before_pip(self):
         ledger = self.pip_capture()
-        lock = self.root / "search/api/requirements-test.lock"
+        lock = self.root / "scripts/ci/requirements-lint.lock"
         lock.write_text(
             re.sub(r"(?m)^import-linter==[^\n]+\n", "", lock.read_text())
         )

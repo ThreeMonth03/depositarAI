@@ -11,14 +11,13 @@ Image environment values and Docker output remain in memory, never receipts.
 from __future__ import annotations
 
 import fcntl
-import hashlib
 import json
 import os
-from pathlib import Path
 import stat
 import subprocess
 import tempfile
 import time
+from pathlib import Path
 
 from search.operations.deployment import source_bundle
 from search.operations.shared import private_io
@@ -27,7 +26,7 @@ from search.operations.shared.bounded_process import (
     captured_pipes,
     valid_input,
 )
-
+from search.operations.shared.digests import canonical_json_sha256
 
 DOCKER_HOST = "unix:///var/run/docker.sock"
 MAX_OUTPUT_BYTES = 4 * 1024**2
@@ -52,7 +51,7 @@ class ImageBuildError(ValueError):
 
 def digest_record(value):
     """Hash the canonical bytes of an image evidence record."""
-    return hashlib.sha256(private_io.canonical(value)).hexdigest()
+    return canonical_json_sha256(value)
 
 
 def _json(raw):

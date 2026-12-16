@@ -21,16 +21,16 @@ import ast
 import fnmatch
 import hashlib
 import os
-from pathlib import Path, PurePosixPath
 import re
 import stat
 import subprocess
 import time
+from pathlib import Path, PurePosixPath
 
 from search.operations.shared import private_io
 from search.operations.shared.bounded_process import captured_pipes
+from search.operations.shared.digests import canonical_json_sha256
 from search.operations.shared.source_identity import require_clean_revision
-
 
 REVISION = re.compile(r"[0-9a-f]{40}\Z")
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -257,10 +257,6 @@ def _historical_recipes(raw):
     raise SourceBundleError("source_bundle_historical_recipes_invalid")
 
 
-def _digest(value):
-    return hashlib.sha256(private_io.canonical(value)).hexdigest()
-
-
 def _revision(value):
     if type(value) is not str or REVISION.fullmatch(value) is None:
         raise SourceBundleError("source_bundle_revision_invalid")
@@ -434,7 +430,7 @@ def _plan(revision, records, recipes):
             path: dict(records[path])
             for path in sorted(recipe["inputs"] | {dockerfile, dockerignore})
         }
-        digest = _digest(source_map)
+        digest = canonical_json_sha256(source_map)
         services[name] = {
             "dockerfile": dockerfile,
             "dockerignore": dockerignore,
@@ -455,7 +451,7 @@ def _plan(revision, records, recipes):
         "status": "source_plan_only",
         "revision": revision,
         "files": {path: dict(records[path]) for path in sorted(records)},
-        "source_map_sha256": _digest(records),
+        "source_map_sha256": canonical_json_sha256(records),
         "total_bytes": total,
         "services": services,
         "runtime_verified": False,
@@ -674,7 +670,7 @@ def _validate_built_image(expected, service, revision, image_id, inspection):
         "service": service,
         "source_sha256": expected["services"][service]["source_sha256"],
         "image_id": image_id,
-        "image_environment_sha256": _digest(environment),
+        "image_environment_sha256": canonical_json_sha256(environment),
     }
 
 

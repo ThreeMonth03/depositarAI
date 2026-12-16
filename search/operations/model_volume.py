@@ -1,23 +1,24 @@
 """Publish and admit local, content-addressed Docker model volumes."""
 
-from contextlib import contextmanager
-from contextvars import ContextVar
 import errno
 import fcntl
 import hashlib
-from http.client import HTTPException, HTTPResponse
 import os
-from pathlib import Path
 import re
 import socket
 import stat
 import subprocess
 import sys
 import time
-from types import SimpleNamespace
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
+from http.client import HTTPException, HTTPResponse
+from pathlib import Path
+from types import SimpleNamespace
 
-from search.operations import model_cache, model_integrity as integrity
+from search.operations import model_cache
+from search.operations import model_integrity as integrity
 from search.operations.config import (
     MODEL_ROLES,
     MODEL_VOLUME_NAME,
@@ -28,8 +29,8 @@ from search.operations.config import (
 )
 from search.operations.doctor import PROBE_IMAGE
 from search.operations.shared import private_io
+from search.operations.shared.digests import canonical_json_sha256
 from search.serialization import strict_json
-
 
 PUBLISHED = Path("/tmp/cache/models")
 STAGING = Path("/staging/cache")
@@ -481,14 +482,10 @@ def _publish(digests):
     return {"status": status}
 
 
-def _seal_digest(seal):
-    return hashlib.sha256(private_io.canonical(seal)).hexdigest()
-
-
 def _record_seal(cache_fd, path, digests):
     seal = {role: {} for role in MODEL_ROLES}
     with integrity.verified_generation(path, digests, seal=seal):
-        digest = _seal_digest(seal)
+        digest = canonical_json_sha256(seal)
         try:
             prior = os.stat(SEAL, dir_fd=cache_fd, follow_symlinks=False)
         except FileNotFoundError:
@@ -552,7 +549,7 @@ def _admit(action, digests):
     with integrity.verified_generation(
         PUBLISHED, digests, deep=action == "deep", seal=seal
     ) as (generation, manifests, roots, _):
-        if _seal_digest(seal) != expected:
+        if canonical_json_sha256(seal) != expected:
             raise integrity.ModelIntegrityError(
                 "product_model_cache_inventory_mismatch"
             )

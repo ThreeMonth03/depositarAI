@@ -8,14 +8,14 @@ active-index writes, live promotion or global Docker changes are provided.
 
 from __future__ import annotations
 
-from contextlib import contextmanager
 import copy
 import fcntl
 import hashlib
 import os
-from pathlib import Path
 import re
 import stat
+from contextlib import contextmanager
+from pathlib import Path
 
 from search.catalog.bundle import CatalogBundle
 from search.operations import model_mount, model_volume
@@ -24,16 +24,20 @@ from search.operations.catalog.policy import (
     CONTAINER_ID,
     IMAGE_ID,
     LABEL_PREFIX,
-    RuntimeError as RuntimeError,
     validate_runtime,
 )
-from search.operations.metadata import source as metadata_source, storage
+from search.operations.catalog.policy import (
+    RuntimeError as RuntimeError,
+)
+from search.operations.metadata import source as metadata_source
+from search.operations.metadata import storage
 from search.operations.shared import private_io
+from search.operations.shared.digests import canonical_json_sha256
 from search.operations.shared.source_identity import require_clean_revision
 
 
 def digest_record(value):
-    return hashlib.sha256(private_io.canonical(value)).hexdigest()
+    return canonical_json_sha256(value)
 
 
 def registry_digest(reference):

@@ -6,15 +6,11 @@ route. Old single-client entry points stay strict; this explicit phase verifies
 both complete clients against the actual unfiltered networks.
 """
 
-from contextlib import contextmanager
-from dataclasses import replace
 import argparse
 import copy
 import fcntl
-import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import select
 import shutil
@@ -23,9 +19,13 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
+from dataclasses import replace
+from pathlib import Path
 
 from search.catalog import embedding
-from search.operations import config as product_config, lifecycle
+from search.operations import config as product_config
+from search.operations import lifecycle
 from search.operations.deployment import composition
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.provider import (
@@ -39,17 +39,18 @@ from search.operations.deployment.release import (
 from search.operations.deployment.release import probe as release_probe
 from search.operations.deployment.release import runtime
 from search.operations.shared import private_io
+from search.operations.shared.digests import canonical_json_sha256
 from search.operations.shared.source_identity import require_clean_revision
 from search.operations.state import StateStore
 from search.planning.contract import checked_query
-from search.serialization import strict_json
-from . import catalog
 from search.request_policy import (
     SharedRequestPolicyError,
     validate_shared_request_policy,
 )
-from .probe import SharedBackendProbeError
+from search.serialization import strict_json
 
+from . import catalog
+from .probe import SharedBackendProbeError
 
 ROOT = Path(__file__).resolve().parents[4]
 FIELDS = {
@@ -82,7 +83,7 @@ def require(value, code):
 
 
 def digest(value):
-    return hashlib.sha256(private_io.canonical(value)).hexdigest()
+    return canonical_json_sha256(value)
 
 
 def path(value):

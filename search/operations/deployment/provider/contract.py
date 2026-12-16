@@ -1,11 +1,10 @@
 """Closed provider records; saved dictionaries never prove a live runtime."""
 
-import hashlib
-from pathlib import PurePosixPath
 import re
+from pathlib import PurePosixPath
 
 from search.operations.shared import private_io
-
+from search.operations.shared.digests import canonical_json_sha256
 
 MAX_BYTES = 1024 * 1024
 HEX40 = re.compile(r"[0-9a-f]{40}\Z")
@@ -89,7 +88,7 @@ def require(value, code="record_invalid"):
 
 
 def digest(value):
-    return hashlib.sha256(private_io.canonical(value)).hexdigest()
+    return canonical_json_sha256(value)
 
 
 def closed(value, fields):
