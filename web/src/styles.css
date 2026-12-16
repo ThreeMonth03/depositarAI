@@ -1295,12 +1295,7 @@ button:disabled {
 
 .condition-caption {
   margin: 0;
-}
-
-.condition-notice:not(:has(.diagnostics[open])) .condition-caption {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 @supports selector(details::details-content) {
