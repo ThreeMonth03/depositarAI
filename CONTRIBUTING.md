@@ -149,6 +149,14 @@ python3 -I -S -B scripts/ci/contribution.py \
   --input "$issue_event"
 ```
 
+## Adopting a trained model
+
+A product PR that swaps a trained model (for example, `SCOPE_MODEL` or the
+embedding model) must give the exact checkpoint SHA-256 and link its model
+card, data card and evaluation report in the research repository. The report
+must include the complete metric table for that model type as specified in
+the [research adoption rules](https://github.com/ThreeMonth03/depositarAI-research/blob/main/CONTRIBUTING.md#proposing-a-trained-model-for-adoption).
+
 ## Finish and close
 
 Reconcile every required Plan outcome with an acceptance criterion and actual,
