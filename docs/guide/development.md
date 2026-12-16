@@ -192,6 +192,30 @@ The build writes to `site/`. Keep both `site/` and `.venv-docs/` out of
 commits. These commands run locally. Update the `mkdocs.yml` navigation
 when adding a page, and use relative links between pages inside the guide.
 
+## Capture README screenshots
+
+Install the locked web dependencies and the Playwright Chromium browser.
+From the repository root, pass the site URL, output directory, and one
+approved demo query as three arguments.
+
+```sh
+(cd web && npm ci --ignore-scripts --no-audit --no-fund && npx playwright install chromium)
+node web/acceptance/readme-screenshots.mjs "$BASE_URL" docs/assets/readme "$DEMO_QUERY"
+```
+
+Use a local dev or fixture server when testing the script. For the README,
+use the coordinator's approved product instance and a query checked against
+the evaluation sets. Pick a query with visible dataset cards and an AI
+summary with citations. The script waits for both before taking the results
+shot. It captures English UI in light mode at 1280 × 800.
+
+The script writes `home.png` and `results.png`, prints their sizes, and exits
+with an error if either reaches 300 KB (300,000 bytes). The web dependencies
+do not include a PNG optimizer. For an oversized shot, choose a simpler demo
+result or optimize the saved PNG with available tooling, then verify that it
+is under the limit. Before committing, inspect both images for private
+infrastructure identifiers, private data, and evaluation content.
+
 ## Write for the reader
 
 Give readers their task, prerequisites, and next step. Document commands and
