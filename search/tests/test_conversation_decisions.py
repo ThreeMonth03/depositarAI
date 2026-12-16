@@ -1,34 +1,40 @@
 """State transactions driven by independently grounded planner decisions."""
 
 import asyncio
-from types import SimpleNamespace
 import unittest
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from pydantic import ValidationError
+
 from search.api.conversation import engine
-from search.api.conversation.check import evidence as decision_evidence
 from search.api.conversation.calendar import date_operand
+from search.api.conversation.check import evidence as decision_evidence
 from search.api.conversation.contract import (
     MESSAGES,
     PlanRequest,
     SearchState,
+    compile_model_plan,
     model_plan_schema,
 )
 from search.api.retrieval.engine import RetrievalEngine, public_conditions
 from search.api.retrieval.index import area_filter
+from search.api.shared import catalog
 from search.api.shared.dates import Interval
 from search.catalog import spatial
+from search.catalog.bundle import CatalogBundle
 from search.catalog.query import normalize_query
 from search.tests.fixtures import (
+    IDS,
     PLAN,
     ConversationHTTPFixture,
+    browse_bundle,
     condition_document,
     formats,
     include,
     result,
 )
 from search.tests.sealed_catalog_fixture import evaluate
-
 
 WEATHER = "LTSER-Feitsui 福山站林內氣象站"
 BUS = "臺南公車路線站牌資料"
@@ -79,6 +85,13 @@ class DecisionTests(unittest.TestCase):
         self.fixture = ConversationHTTPFixture(self)
         self.enterContext(
             patch.object(RetrievalEngine, "supports_place", True)
+        )
+
+    def use_browse_catalog(self):
+        catalog.clear()
+        self.addCleanup(catalog.clear)
+        self.enterContext(
+            patch.object(CatalogBundle, "load", return_value=browse_bundle())
         )
 
     def run_turn(
@@ -249,6 +262,7 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual([MESSAGES["lunar_time_unapplied"]], result["notices"])
 
     def test_first_turn_date_and_format_use_both_filters(self):
+        self.use_browse_catalog()
         date = "民國109年2月29日"
         for fmt, suffix, file in (
             ("CSV", "資料集", decision("keep", "找")),
@@ -267,7 +281,8 @@ class DecisionTests(unittest.TestCase):
                     },
                 )
                 self.assertEqual("ok", result["status"], result)
-                self.assertNotIn(fmt, result["state"]["topic"])
+                self.assertEqual("", result["state"]["topic"])
+                self.assertTrue(result["state"]["browse"])
                 self.assertEqual(
                     coverage("2020-02-29"), result["state"]["time"]
                 )
@@ -293,6 +308,7 @@ class DecisionTests(unittest.TestCase):
                 )
 
     def test_format_noun_before_date_remains_a_format_condition(self):
+        self.use_browse_catalog()
         date = "民國105年9月3日"
         day = "2016-09-03"
         for query, subject, quoted, fmt in (
@@ -308,7 +324,7 @@ class DecisionTests(unittest.TestCase):
                     plan={"time_op": "set", "time": coverage(day)},
                 )
                 self.assertEqual("ok", result["status"], result)
-                self.assertEqual("資料", result["state"]["topic"])
+                self.assertEqual("", result["state"]["topic"])
                 self.assertEqual(coverage(day), result["state"]["time"])
                 self.assertEqual(
                     formats([fmt]),
@@ -316,6 +332,7 @@ class DecisionTests(unittest.TestCase):
                 )
 
     def test_date_and_format_recovery_keeps_grounded_extension(self):
+        self.use_browse_catalog()
         date = "民國108年4月7日"
         day = "2019-04-07"
         result = self.run_turn(
@@ -331,12 +348,165 @@ class DecisionTests(unittest.TestCase):
             },
         )
         self.assertEqual("ok", result["status"], result)
-        self.assertEqual("資料", result["state"]["topic"])
+        self.assertEqual("", result["state"]["topic"])
         self.assertEqual(coverage(day), result["state"]["time"])
         applied = result["search"]["applied_conditions"]
         self.assertEqual(formats(["CSV"]), applied["formats"])
         self.assertEqual(formats(["csv"]), result["state"]["extensions"])
         self.assertEqual(formats(["csv"]), applied["extensions"])
+
+    def test_subjectless_planner_proposal_browses_newest_matches(self):
+        self.use_browse_catalog()
+        for query, dates, file in (
+            (
+                "麻煩列出涵蓋2019年至2021年的PDF資料集，主題不限。",
+                "2019年至2021年",
+                "PDF資料集",
+            ),
+            (
+                "Across all subjects, list PDF documents with coverage "
+                "from 2019 through 2021.",
+                "2019 through 2021",
+                "PDF documents",
+            ),
+        ):
+            with self.subTest(query=query):
+                self.fixture.backend.calls.clear()
+                interval = {"start": "2019", "end": "2021"}
+                self.fixture.backend.plan = compile_model_plan(
+                    {
+                        "action": "new_search",
+                        "topic": None,
+                        "time": interval,
+                        "formats": include("PDF"),
+                        "reason": "none",
+                        "decisions": {
+                            "subject": None,
+                            "time": decision("set", dates),
+                            "format": decision("set", file),
+                            "place": decision("clear", file),
+                        },
+                    }
+                ).model_dump()
+                reply = self.fixture.turn(query=query).json()
+                self.assertEqual("ok", reply["status"], reply)
+                self.assertEqual("", reply["state"]["topic"])
+                self.assertTrue(reply["state"]["browse"])
+                self.assertEqual(interval, reply["state"]["time"])
+                self.assertEqual(formats(["PDF"]), reply["state"]["formats"])
+                search = reply["search"]
+                self.assertEqual("catalog-selection", search["ranking"])
+                self.assertEqual(
+                    [IDS[3], IDS[1], IDS[0], IDS[4]],
+                    [card["dataset_id"] for card in search["cards"]],
+                )
+                self.assertEqual(
+                    {
+                        "time": {
+                            "start": "2019-01-01",
+                            "end": "2021-12-31",
+                            "field": "data_coverage",
+                            "relation": "overlaps",
+                            "endpoints": "inclusive",
+                        },
+                        "formats": formats(["PDF"]),
+                        "extensions": None,
+                        "place": None,
+                    },
+                    search["applied_conditions"],
+                )
+                self.assertEqual([], reply["notices"])
+                operations = [op for op, _, _ in self.fixture.backend.calls]
+                self.assertEqual(1, operations.count("conversation_plan"))
+                self.assertNotIn("retrieve", operations)
+
+    def test_topicless_planner_contract_needs_conditions_and_no_subject(self):
+        base = {
+            "action": "new_search",
+            "topic": None,
+            "time": "keep",
+            "formats": "keep",
+            "reason": "none",
+        }
+        for fields in (
+            {"time": coverage("2020")},
+            {"formats": include("PDF")},
+            {"extensions": include("pdf")},
+        ):
+            with self.subTest(fields=fields):
+                self.assertTrue(compile_model_plan({**base, **fields}).browse)
+        for fields in (
+            {},
+            {"time": "clear", "formats": "clear"},
+            {"formats": {"include": "clear", "exclude": "keep"}},
+            {"formats": include("PDF", exclude=["PDF"])},
+            {
+                "formats": include("PDF"),
+                "decisions": {"subject": decision("set", "PDF research")},
+            },
+        ):
+            with (
+                self.subTest(fields=fields),
+                self.assertRaises(ValidationError),
+            ):
+                compile_model_plan({**base, **fields})
+
+    def test_condition_retry_can_return_topicless_search(self):
+        request = PlanRequest(query="List any PDF documents for 2020.")
+        first = {"reason": "unsupported_condition"}
+        retried = {
+            **PLAN,
+            "topic": None,
+            "browse": True,
+            "time_op": "set",
+            "time": coverage("2020"),
+            "formats": include("PDF"),
+        }
+        result, _ = engine._initial_retry_result(first, retried, request)
+        self.assertEqual(retried, result)
+
+    def test_topic_and_file_controls_keep_relevance(self):
+        interval = {"start": "2019", "end": "2021"}
+        for topic, wording, edit, expected in (
+            ('"PDF Accessibility"', "", "keep", None),
+            ("PDF accessibility research", "", "keep", None),
+            ("wetland maps", "PDF is optional", "keep", None),
+            ("CSV adoption", "", "keep", None),
+            (
+                "wetland maps",
+                "require both PDF and CSV",
+                include("PDF", "CSV", mode="all"),
+                formats(["PDF", "CSV"], mode="all"),
+            ),
+            (
+                "wetland maps",
+                "exclude ZIP",
+                {"include": "keep", "exclude": ["ZIP"]},
+                formats(exclude=["ZIP"]),
+            ),
+            ("wetland maps", "", "keep", None),
+        ):
+            with self.subTest(topic=topic, wording=wording):
+                self.fixture.backend.calls.clear()
+                query = f"Find {topic} covering 2019 through 2021. {wording}"
+                result = self.run_turn(
+                    query.strip(),
+                    subject=topic,
+                    time=decision("set", "2019 through 2021"),
+                    file=decision("set", wording) if expected else None,
+                    plan={
+                        "time_op": "set",
+                        "time": interval,
+                        "formats": edit,
+                    },
+                )
+                self.assertEqual("ok", result["status"], result)
+                self.assertEqual(topic, result["state"]["topic"])
+                self.assertEqual(interval, result["state"]["time"])
+                self.assertEqual(expected, result["state"]["formats"])
+                self.assertFalse(result["state"].get("browse"))
+                operations = [op for op, _, _ in self.fixture.backend.calls]
+                self.assertIn("retrieve", operations)
 
     def test_range_and_result_count_leave_explicit_format_intact(self):
         interval = {"start": "2013", "end": "2016"}
@@ -483,10 +653,11 @@ class DecisionTests(unittest.TestCase):
         )
 
     def test_english_format_phrase_modifiers_keep_explicit_formats(self):
+        self.use_browse_catalog()
         day = "2019-04-07"
         for subject, expected_topic, expected_formats in (
-            ("CSV documents only", "資料", ["CSV"]),
-            ("CSV documents and PDF documents", "資料", ["CSV", "PDF"]),
+            ("CSV documents only", "", ["CSV"]),
+            ("CSV documents and PDF documents", "", ["CSV", "PDF"]),
             ("CSV documents about dune erosion", "dune erosion", []),
         ):
             with self.subTest(subject=subject):

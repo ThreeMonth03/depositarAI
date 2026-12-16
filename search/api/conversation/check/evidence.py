@@ -54,6 +54,8 @@ def ground_decisions(output, request, sources):
     fields["place"] = _ground_place(fields["place"], request, sources[0])
     unsupported = _grounded_omissions(raw.unsupported, request, sources)
     missing = tuple(name for name in STATE_FIELD_IDS if fields[name] is None)
+    if checked.get("browse"):
+        missing = tuple(name for name in missing if name != "subject")
     if len(missing) == len(STATE_FIELD_IDS):
         checked.pop("decisions")
     else:

@@ -151,6 +151,8 @@ def date_and_format_search(
 ):
     if request.state.topic or request.pending or not calendar.exact_context:
         return None
+    if plan.browse:
+        return None
     head, tail = calendar.exact_context
     if any(
         cues.searchable_clue(without_format_phrase_words(text))
@@ -167,8 +169,6 @@ def date_and_format_search(
         stated := stated_format_edit(request.query, include_standard=True)
     ):
         return None
-    # Retrieval takes a nonempty query. Use the generic dataset noun when
-    # the request supplies filters and leaves the subject open.
     time_patch = time_check.date_and_format_patch(text, calendar)
     exclude = (
         plan.formats.exclude
@@ -186,7 +186,8 @@ def date_and_format_search(
         {
             **plan.model_dump(),
             "action": "new_search",
-            "topic": "資料",
+            "topic": None,
+            "browse": True,
             "topic_zh": None,
             **time_patch,
             "formats": FormatEdit(

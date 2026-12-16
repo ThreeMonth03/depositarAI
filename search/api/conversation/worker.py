@@ -58,9 +58,7 @@ PROMPT = (
     "Dataset language, download or login requirements, licensing and "
     "publisher preferences are never topic terms.\n"
     "Omit withdrawn subjects, references to earlier turns, search filler, "
-    "dates and file requirements, including generic phrases like PDF "
-    "documents or CSV 資料集. Keep format words when they identify the "
-    "subject itself, as in a quoted title. Time words inside a marked "
+    "dates and explicit format restrictions. Time words inside a marked "
     "title are part of its name. Keep named historical periods such as "
     "Edo, Yongzheng or 日治時期 in topic as written, including preferences. "
     "Time is for explicit coverage dates, never inferred era boundaries. "
@@ -107,14 +105,11 @@ PROMPT = (
     "exclude: formats the dataset must NOT list (不要 ZIP, 排除 ZIP), "
     "as an array. Apply exclusions even when the same query sets a date "
     "and required formats.\n"
-    "Set every explicitly required supported format, even when the same "
-    "request specifies coverage and a number of results. Read the subject, "
-    "coverage, and file requirements independently. A generic family next "
-    "to a concrete format describes that format: spreadsheet in XLSX "
-    "means XLSX only. Use any for stated alternatives and all for stated "
-    "requirements for every format. A format mentioned as a research "
-    "subject, in a title, or as something the user need not have is not "
-    "an inclusion.\n"
+    "Set every explicitly required supported format, even beside coverage "
+    "and a result count. A generic family next to a concrete format "
+    "describes that format: spreadsheet in XLSX means XLSX only. Treat PDF "
+    "documents and CSV 資料集 as file requirements. Keep optional formats "
+    "and formats that name the subject out of inclusions.\n"
     'Each group is "keep", "clear" or a COMPLETE replacement of 1 to 4 '
     "distinct values.\n"
     'Use "clear" for the group the user explicitly removes. An unqualified '
@@ -280,12 +275,13 @@ PROMPT = (
     "searches.\n"
     "Searching for datasets about cybersecurity/programming is allowed.\n"
     'For clarify/reject: topic=null, time="keep", formats="keep".\n'
-    "For executable searches reason=none. For new_search supply nonempty "
-    "topic.\n"
+    "For executable searches reason=none. With no stated subject and a "
+    "coverage or file requirement, use new_search with topic=null and set "
+    "the time, formats or extensions.\n"
     "\n"
     "Examples (state fields not mentioned by a follow-up are retained by the "
     "server):\n"
-    'Empty state + "找涵蓋2021年的森林調查PDF資料，給我12筆" ->\n'
+    'Empty state + "找2021年的森林調查PDF資料" ->\n'
     '{"action":"new_search","topic":"森林調查",'
     '"time":{"start":"2021","end":"2021"},"formats":'
     '{"include":{"mode":"any","values":["PDF"]},"exclude":"keep"},'
@@ -522,7 +518,8 @@ CONDITION_POLICY = (
     "for time, formats or extensions for format, place or place_anchor "
     "for place. Use previous only to keep on a continuation. "
     "For an independent topic use new_search and set the subject. "
-    "Clear every unmentioned condition with the new subject's quote. "
+    "For a subjectless new_search set decisions.subject to null. "
+    "Clear unmentioned conditions with a quote from the query. "
     "Keep an old condition on a new topic only when the user asks to "
     "retain it. Quote the retention words, never the word keep unless it "
     "actually occurs. On a continuation without a value for a field, clear "
@@ -538,21 +535,7 @@ CONDITION_POLICY = (
     "Set for replacement, clear for removal, and relax when widening an "
     "existing condition. A search by itself needs no time or file condition. "
     "Use time and formats for the executable values. Format covers formats "
-    "and extensions. On a new search with a named file requirement, use "
-    'operation="set", exact words from the request, and the executable '
-    "formats or extensions above. This also applies beside a coverage "
-    "range and a result count.\n"
-    'Empty state + "Find 8 harbor tide records from 2018 through 2021 '
-    'in CSV." -> '
-    '{"action":"new_search","topic":"harbor tide",'
-    '"time":{"start":"2018","end":"2021"},"formats":'
-    '{"include":{"mode":"any","values":["CSV"]},"exclude":"keep"},'
-    '"extensions":"keep","reason":"none","decisions":'
-    '{"subject":{"operation":"set","source":"turn","text":"harbor tide"},'
-    '"time":{"operation":"set","source":"turn","text":"2018 through 2021"},'
-    '"format":{"operation":"set","source":"turn","text":"in CSV"},'
-    '"place":{"operation":"clear","source":"turn","text":"harbor tide"}}}.\n'
-    "An unsupported absolute date role can be supplied as "
+    "and extensions. An unsupported absolute date role can be supplied as "
     "time.role=published or modified only if the user requests that date "
     "as a filter. A single explicit coverage year uses the whole civil year "
     "with matching YYYY endpoints, including alongside file changes. "
@@ -637,8 +620,8 @@ RETRY_NOTES = {
         "apply supported, unambiguous condition values. Leave unsupported "
         "or ambiguous filters out of the topic and their fields. Do not "
         "guess dates, expand a place description into a spatial filter, "
-        "or drop a supported date or format. Clarify/missing_topic if "
-        "there is no subject. Keep unsafe refusals.\n"
+        "or drop a supported date or format. If only supported conditions "
+        "are stated, set them with topic=null. Keep unsafe refusals.\n"
     ),
     "planner_incomplete_topic": (
         "\nProgram note: the first attempt omitted a subject of an explicit "

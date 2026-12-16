@@ -2188,6 +2188,19 @@ class TurnPlan(StrictModel):
         if self.action != Action.CLARIFY or self.reason != reason:
             raise ValueError("clarification kind conflicts with action/reason")
 
+    @property
+    def has_browse_filter(self):
+        for edit, kind in (
+            (self.formats, FormatCondition),
+            (self.extensions, ExtensionCondition),
+        ):
+            try:
+                if apply_format_edit(None, edit, kind):
+                    return True
+            except FormatConflict:
+                continue
+        return self.time_op in {"set", "relative"}
+
     def apply(self, previous):
         if self.relative_time is not None:
             raise ValueError(
@@ -2222,6 +2235,16 @@ class PlannerTurnPlan(TurnPlan):
 
     topic: str | None = Field(max_length=256)
     formats: Literal["keep", "clear"] | FormatEdit
+
+    @model_validator(mode="after")
+    def topicless_search_needs_conditions(self):
+        if self.browse and (
+            self.decisions
+            and self.decisions.subject
+            or not self.has_browse_filter
+        ):
+            raise ValueError("browse needs conditions and no subject decision")
+        return self
 
 
 class CatalogConditionPlan(TurnPlan):
@@ -2866,10 +2889,11 @@ class ModelTurnPlan(StrictModel):
     resource_target: ResourceTarget | None = None
 
     def compile(self):
-        return TurnPlan.model_validate(
+        return PlannerTurnPlan.model_validate(
             {
                 "action": self.action,
                 "topic": self.topic,
+                "browse": self.action == "new_search" and self.topic is None,
                 "decisions": self.decisions,
                 "period_selection": self.period_selection,
                 "reason": self.reason,
@@ -3141,12 +3165,6 @@ def _plan_branch(base, action, reasons, relative_only):
     fields["reason"] = {"type": "string", "enum": reasons}
     if action != "clarify":
         del fields["clarification"]
-    if action == "new_search":
-        fields["topic"] = {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 256,
-        }
     if relative_only and action in {"new_search", "refine"}:
         fields["time"] = {
             "anyOf": [
