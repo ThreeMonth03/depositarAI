@@ -1,49 +1,52 @@
 """Stage pinned Ollama blobs, or copy and verify the two API models.
 
-Fetch uses checked-in manifests and can resume in a private staging directory.
+Fetch uses checked-in manifests and a local scope GGUF, and can resume in a
+private staging directory.
 Copy requires a new destination and records the verified model inventory.
 """
 
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import Future
-from contextlib import contextmanager, suppress
 import fcntl
 import hashlib
 import http.client
 import io
 import json
 import os
-from pathlib import Path
 import re
 import secrets
 import socket
 import stat
 import sys
-from threading import Thread, Timer
 import time
+from concurrent.futures import Future
+from contextlib import contextmanager, suppress
+from pathlib import Path
+from threading import Thread, Timer
 from urllib.parse import urljoin, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from scripts import search_model_source  # noqa: E402
 from search.catalog import embedding  # noqa: E402
 from search.model_policy import (  # noqa: E402
-    SCOPE_MODEL,
-    SCOPE_MODEL_DIGEST,
     PLANNER_MODEL,
     PLANNER_MODEL_DIGEST,
+    SCOPE_MODEL,
+    SCOPE_MODEL_DIGEST,
+    SCOPE_WEIGHTS_DIGEST,
 )
-from search.serialization import strict_json  # noqa: E402
 from search.operations.shared import private_io  # noqa: E402
 from search.operations.shared.bounded_http import (  # noqa: E402
     AbortableConnection,
 )
-from scripts import search_model_source  # noqa: E402
+from search.serialization import strict_json  # noqa: E402
 
 PINS = {SCOPE_MODEL: SCOPE_MODEL_DIGEST, PLANNER_MODEL: PLANNER_MODEL_DIGEST}
 RECEIPT = "verified-models.json"
 PINNED_MANIFESTS = ROOT / "deploy/models/ollama"
+SCOPE_BASE_REGISTRY_MODEL = "ministral-3:8b-instruct-2512-q4_K_M"
 REGISTRY = "registry.ollama.ai"
 BLOB_HOSTS = {
     REGISTRY,
@@ -392,6 +395,17 @@ def _fetch_blob(root, relative, model, item, open_blob):
             time.sleep(min(attempt, _remaining(deadline)))
 
 
+def _stage_local_blob(root, name, item, source):
+    _stage_file(
+        root,
+        name,
+        item,
+        lambda output: checked_file(
+            source, item["sha256"], item["bytes"], output
+        ),
+    )
+
+
 def import_embedding(source, destination, *, c1=False):
     """Stage the local Q8_0 GGUF under the pinned Ollama model identity."""
     model, expected = embedding.MODEL, embedding.MODEL_DIGEST
@@ -416,24 +430,27 @@ def import_embedding(source, destination, *, c1=False):
     with search_model_source.open_private_root(destination) as root:
         fcntl.flock(root.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         for name, item in blobs.items():
-            _stage_file(
-                root,
-                name,
-                item,
-                lambda output: checked_file(
-                    sources[name], item["sha256"], item["bytes"], output=output
-                ),
-            )
+            _stage_local_blob(root, name, item, sources[name])
         manifests = dict.fromkeys(embedding_manifest_paths(model), manifest)
         for name, item in manifests.items():
             _stage_file(root, name, item, lambda output: output.write(raw))
     return {"models": {model: expected}, "files": blobs | manifests}
 
 
-def fetch(destination, *, open_blob=_registry_blob):
+def _scope_blob_sources(path, records, source):
+    if source is None:
+        raise ValueError("API model fetch requires --source LOCAL_SCOPE_GGUF")
+    config = next(iter(records))
+    weights = "blobs/sha256-" + SCOPE_WEIGHTS_DIGEST
+    if weights not in records:
+        raise ValueError("scope weights pin mismatch")
+    return {config: path.with_suffix(".config.json"), weights: source}
+
+
+def fetch(destination, *, source=None, open_blob=_registry_blob):
     """Stage a model set from verified manifests and blobs."""
     pins = PINS
-    manifests, blobs, blob_models = {}, {}, {}
+    manifests, blobs, blob_models, local_files = {}, {}, {}, {}
     for model, expected in pins.items():
         path = PINNED_MANIFESTS / (_model_path(model) + ".json")
         raw = verified_bytes(path, expected)
@@ -441,13 +458,21 @@ def fetch(destination, *, open_blob=_registry_blob):
             raw,
             {"sha256": expected, "bytes": len(raw)},
         )
-        for name, record in _blob_records(raw):
+        records = dict(_blob_records(raw))
+        registry_model = model
+        if model == SCOPE_MODEL:
+            local_files.update(_scope_blob_sources(path, records, source))
+            registry_model = SCOPE_BASE_REGISTRY_MODEL
+        for name, record in records.items():
             _add_blob(blobs, name, record)
-            blob_models.setdefault(name, model)
+            blob_models.setdefault(name, registry_model)
     with search_model_source.open_private_root(destination) as root:
         fcntl.flock(root.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         for name, record in blobs.items():
-            _fetch_blob(root, name, blob_models[name], record, open_blob)
+            if name in local_files:
+                _stage_local_blob(root, name, record, local_files[name])
+            else:
+                _fetch_blob(root, name, blob_models[name], record, open_blob)
         for name, (raw, record) in manifests.items():
             _stage_file(root, name, record, lambda output: output.write(raw))
     manifest_records = {
@@ -615,8 +640,6 @@ def main():
         embed = args.model_set in {"embedding", "embedding-c1"}
         if embed and args.source is None:
             parser.error("--model-set embedding requires --source LOCAL_GGUF")
-        if not embed and args.source is not None:
-            parser.error("API model fetch uses the checked-in manifests")
         try:
             receipt = (
                 import_embedding(
@@ -625,7 +648,7 @@ def main():
                     c1=args.model_set == "embedding-c1",
                 )
                 if embed
-                else fetch(args.destination)
+                else fetch(args.destination, source=args.source)
             )
         except (OSError, ValueError) as error:
             parser.exit(1, f"fetch failed: {error}\n")

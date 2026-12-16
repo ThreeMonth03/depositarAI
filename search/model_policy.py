@@ -1,9 +1,12 @@
 """Pinned model identities and fixed request policy for the current product."""
 
 OLLAMA_BASE_URL = "http://127.0.0.1:11435"
-SCOPE_MODEL = "ministral-3:8b-instruct-2512-q4_K_M"
+SCOPE_MODEL = "ministral-3:ac8-r16-q4-k-m"
 SCOPE_MODEL_DIGEST = (
-    "1922accd5827ebe6829e536369195db25eaf664528dc66206d646ea3bb386b71"
+    "2bd1edd5e3312f8f7de0bba1ab4ddf5ca60e90b8e9c5122c45f31f1f82fd252d"
+)
+SCOPE_WEIGHTS_DIGEST = (
+    "d98cbb86f1f4de79201085a29dbd1ffd80d3eeb8e455dbc6d29c8a6098c01c5e"
 )
 SCOPE_NUM_CTX = 4_096
 SCOPE_NUM_PREDICT = 64

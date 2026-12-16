@@ -1419,7 +1419,10 @@ Deployment 每個最多等 120 秒。`status.observedGeneration` 須追上
 
 GPU Deployment 就緒後，先依 namespace、Pod 和容器合併 kubelet PodResources
 List 按 NUMA node 回報的裝置列，再核對 scope/answer/reranker 各 1/2/1 張，
-並與 Pod 裝置視圖比對 UUID、型號及 VRAM。從 conversation API Pod 檢查
+並與 Pod 裝置視圖比對 UUID、型號及 VRAM。Scope Pod 的 startup 與 readiness
+probe 都會核對唯讀 model cache 中的 scope manifest SHA-256，並確認 Ollama
+列出相符的模型名稱與 ID。只有舊版 scope 模型的 cache 會讓 rollout 停在未就緒。
+從 conversation API Pod 檢查
 scope 和 answer 的 Ollama `/api/tags` 都回 HTTP 200，再執行產品暖機。
 `GPU_GATE_SECONDS` 以最終切換的剩餘時間為上限，涵蓋最多 45 秒的 Ollama
 就緒等待、暖機、authenticated readiness、rerank 和現場核對。

@@ -206,10 +206,10 @@ class SharedRequestPolicyTests(unittest.TestCase):
     ):
         for before, after in (
             (
-                'SCOPE_MODEL = "ministral-3:8b-instruct-2512-q4_K_M"',
+                'SCOPE_MODEL = "ministral-3:ac8-r16-q4-k-m"',
                 'SCOPE_MODEL = "other"',
             ),
-            ('"1922accd', '"ffffaccd'),
+            ('"2bd1edd5', '"ffffedd5'),
             ("SCOPE_NUM_CTX = 4_096", "SCOPE_NUM_CTX = 8_192"),
             ("SCOPE_NUM_PREDICT = 64", "SCOPE_NUM_PREDICT = 128"),
             ('PLANNER_MODEL = "gpt-oss:20b"', 'PLANNER_MODEL = "other"'),
@@ -280,8 +280,12 @@ class SharedRequestPolicyTests(unittest.TestCase):
 
     @unittest.skipUnless((ROOT / ".git").exists(), "requires source history")
     def test_fixed_final_channel_framing_pairs_with_legacy_planner(self):
-        # Compare planners on the same model-slot and reranker policies.
+        # Isolate planner framing by giving both fixtures the current pins.
         self.load_revision(self.baseline, "2751e795")
+        model_policy = "search/model_policy.py"
+        shutil.copyfile(
+            self.candidate / model_policy, self.baseline / model_policy
+        )
         self.assertEqual("compatible", self.invoke()["status"])
 
     def test_final_channel_framing_rejects_request_drift(self):

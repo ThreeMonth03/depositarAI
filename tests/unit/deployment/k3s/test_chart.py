@@ -1,35 +1,35 @@
 """Offline Helm render, strict Kubernetes validation and Compose parity."""
 
-from dataclasses import replace
-from hashlib import sha256
 import json
 import os
-from pathlib import Path
 import shlex
 import shutil
 import subprocess
 import tempfile
-from types import SimpleNamespace
 import time
 import unittest
+from dataclasses import replace
+from hashlib import sha256
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import yaml
 
 from search.api.retrieval.index import load_binding
 from search.catalog.index_name import catalog_index
-from search.planning import index_filters
-from search.secrets import read_secret
+from search.model_policy import SCOPE_MODEL, SCOPE_MODEL_DIGEST
 from search.operations.deployment import composition, k3s_assets, session_store
 from search.operations.deployment.public_entry import profile
+from search.planning import index_filters
+from search.secrets import read_secret
 from search.web.origin import validate_origin
 from tests.unit.deployment.test_composition import (
-    catalog,
     INFERENCE_SOURCE,
-    product,
     REVISION,
+    catalog,
+    product,
 )
-
 
 ROOT = Path(__file__).resolve().parents[4]
 DEPLOY = ROOT / "deploy"
@@ -1327,6 +1327,76 @@ class CutoverChartTests(unittest.TestCase):
             "cutover.publicOrigin=https://office.example.test,placement.gpuNodeLabel=",
             *settings,
         )
+
+    def test_scope_startup_and_readiness_require_pinned_serving_model(self):
+        result = self.render("--set", "cutover.gpuEnabled=true")
+        self.assertEqual(0, result.returncode, result.stderr)
+        deployment = next(
+            item
+            for item in yaml.safe_load_all(result.stdout)
+            if item["kind"] == "Deployment"
+            and item["metadata"]["name"] == "scope-model"
+        )
+        self.assertEqual(1, deployment["spec"]["replicas"])
+        (container,) = deployment["spec"]["template"]["spec"]["containers"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            model, tag = SCOPE_MODEL.split(":")
+            repository = f"manifests/registry.ollama.ai/library/{model}"
+            manifests = root / repository
+            manifests.mkdir(parents=True)
+            pins = DEPLOY / "models/ollama" / model
+            incumbent = "8b-instruct-2512-q4_K_M"
+            base = (pins / f"{incumbent}.json").read_bytes()
+            (manifests / incumbent).write_bytes(base)
+            pinned = (pins / f"{tag}.json").read_bytes()
+            base_list = (
+                f"NAME    ID    SIZE    MODIFIED\n"
+                f"{model}:{incumbent}    {sha256(base).hexdigest()[:12]}"
+            )
+            scope_list = (
+                f"{base_list}\n{SCOPE_MODEL}    {SCOPE_MODEL_DIGEST[:12]}"
+            )
+            ollama = root / "ollama"
+            ollama.write_text(
+                '#!/bin/sh -e\ntest "$*" = list\n'
+                'printf "%s\\n" "$OLLAMA_LIST"\n'
+            )
+            ollama.chmod(0o700)
+            candidate = manifests / tag
+            for name, manifest, listing, ready in (
+                ("incumbent only", b"", base_list, False),
+                ("wrong manifest digest", pinned + b"\n", scope_list, False),
+                ("tag missing from serving list", pinned, base_list, False),
+                (
+                    "wrong digest in serving list",
+                    pinned,
+                    f"{base_list}\n{SCOPE_MODEL}    {'0' * 12}",
+                    False,
+                ),
+                ("pinned tag and digest", pinned, scope_list, True),
+            ):
+                if manifest:
+                    candidate.write_bytes(manifest)
+                for probe in ("startupProbe", "readinessProbe"):
+                    with self.subTest(probe=probe, cache=name):
+                        check = subprocess.run(
+                            container[probe]["exec"]["command"],
+                            env={
+                                **os.environ,
+                                "OLLAMA_MODELS": tmp,
+                                "OLLAMA_LIST": listing,
+                                "PATH": f"{tmp}:{os.environ['PATH']}",
+                            },
+                            capture_output=True,
+                            text=True,
+                            timeout=5,
+                            check=False,
+                        )
+                        self.assertEqual(
+                            ready, check.returncode == 0, check.stderr
+                        )
 
     def test_refresh_slot_routes_to_one_generation_without_changing_seed(self):
         result = self.render(
