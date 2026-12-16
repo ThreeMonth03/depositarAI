@@ -594,6 +594,97 @@ class SearchFirstHTTPTests(unittest.TestCase):
                     result["notices"],
                 )
 
+    def test_mixed_period_and_suffix_edits_preserve_untouched_groups(self):
+        state = {
+            "topic": "候鳥環誌",
+            "time": {"start": "2017", "end": "2018"},
+            "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]},
+            "extensions": {
+                "mode": "all",
+                "include": ["dat", "tab"],
+                "exclude": ["bak"],
+            },
+        }
+        self.backend.plan = {**PLAN, "topic": "農地租約", "formats": "clear"}
+        for query in (
+            "For these results, switch the coverage to June 2024 through "
+            "2015; add .tsv; files under 3 MB; omit .log.",
+            "請把涵蓋期間調整為2024年6月到2015年，加入 .tsv，"
+            "檔案小於 3 MB，剔除 .log。",
+        ):
+            with self.subTest(query=query):
+                result = self.search(query, state=state)
+                self.assertEqual(state["topic"], result["state"]["topic"])
+                applied = result["search"]["applied_conditions"]
+                self.assertEqual(state["formats"], applied["formats"])
+                self.assertEqual(
+                    {
+                        "mode": "all",
+                        "include": ["dat", "tab", "tsv"],
+                        "exclude": ["bak", "log"],
+                    },
+                    applied["extensions"],
+                )
+                self.assertEqual(
+                    ("2015-01-01", "2024-06-30"),
+                    (applied["time"]["start"], applied["time"]["end"]),
+                )
+                omitted = [n for n in result["notices"] if "未套用" in n]
+                self.assertEqual(1, len(omitted))
+                self.assertIn("3 MB", omitted[0])
+                self.assertNotIn(".log", omitted[0])
+
+    def test_mixed_disjoint_coverage_addition_keeps_prior_period(self):
+        state = {"topic": "海鳥遷徙", "time": {"start": "2010", "end": "2011"}}
+        self.backend.plan = {**PLAN, "topic": "農地租約", "formats": "clear"}
+        for query in (
+            "Add 2015 through 2016; exclude .bak.",
+            "加入2015年至2016年；排除 .bak。",
+        ):
+            with self.subTest(query=query):
+                result = self.search(query, state=state)
+                self.assertEqual(state["topic"], result["state"]["topic"])
+                self.assertEqual(state["time"], result["state"]["time"])
+                applied = result["search"]["applied_conditions"]
+                self.assertEqual(["bak"], applied["extensions"]["exclude"])
+                self.assertTrue(
+                    any(
+                        "未套用" in n and "2015" in n
+                        for n in result["notices"]
+                    )
+                )
+
+    def test_mixed_touching_coverage_addition_keeps_both_periods(self):
+        state = {"topic": "海鳥遷徙", "time": {"start": "2012", "end": "2014"}}
+        self.backend.plan = {**PLAN, "topic": "農地租約", "formats": "clear"}
+        result = self.search(
+            "Add 2015 through 2016; exclude .bak.", state=state
+        )
+        self.assertEqual(state["topic"], result["state"]["topic"])
+        self.assertEqual(
+            {"start": "2012", "end": "2016"}, result["state"]["time"]
+        )
+        self.assertEqual(
+            ["bak"],
+            result["search"]["applied_conditions"]["extensions"]["exclude"],
+        )
+        self.assertEqual([], result["notices"])
+
+    def test_mixed_suffix_conflict_notices_the_unapplied_edit(self):
+        extensions = {"mode": "any", "include": ["dat"], "exclude": []}
+        state = {"topic": "salinity monitoring", "extensions": extensions}
+        result = self.search(
+            "Set coverage to 2017 through 2020; exclude .dat.",
+            state=state,
+        )
+        self.assertEqual(state["topic"], result["state"]["topic"])
+        self.assertEqual(extensions, result["state"]["extensions"])
+        self.assertEqual(
+            {"start": "2017", "end": "2020"}, result["state"]["time"]
+        )
+        self.assertEqual(1, len(result["notices"]))
+        self.assertIn("exclude .dat", result["notices"][0])
+
     def test_mixed_suffix_and_coverage_edits_keep_the_committed_search(self):
         state = {
             "topic": "港灣溶氧",

@@ -492,18 +492,19 @@ def coverage_extensions(plan, request, calendar):
     return browse_extensions(plan, includes, excludes)
 
 
-def browse_extensions(plan, includes, excludes):
+def browse_extensions(plan, includes, excludes, *, mode="any", previous=None):
     if not (includes or excludes):
         return ExtensionCheck(plan)
     try:
         edit = ExtensionEdit(
             include=ExtensionInclude(
-                mode="any", values=list(dict.fromkeys(includes))
+                mode=mode, values=list(dict.fromkeys(includes))
             )
             if includes
             else "keep",
             exclude=list(dict.fromkeys(excludes)) if excludes else "keep",
         )
-    except ValidationError:
+        apply_format_edit(previous, edit, ExtensionCondition)
+    except (FormatConflict, ValidationError):
         return ExtensionCheck(plan, invalid_values=(*includes, *excludes))
     return ExtensionCheck(plan.model_copy(update={"extensions": edit}))

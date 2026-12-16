@@ -1278,13 +1278,17 @@ _ADD_SUFFIX = re.compile(r"^(?:add\b|加上|加入|增列)\s*", re.I)
 
 def _edit_coverage_files(plan, state, clauses):
     includes, excludes, formats, omitted = [], [], [], []
+    suffix_clauses = []
     additions = False
     for clause in clauses:
         add = _ADD_SUFFIX.match(clause)
         text = clause[add.end() :] if add else clause
-        if operand := extension_filter_operand(text):
+        if operand := extension_filter_operand(text.rstrip(" .!?。")):
             values, negated = operand
-            (excludes if negated else includes).extend(values)
+            suffix_clauses.append(clause)
+            (excludes if negated else includes).extend(
+                value.removeprefix(".") for value in values
+            )
             additions |= bool(add and not negated)
         elif file_format_filter(clause):
             formats.append(clause)
@@ -1297,7 +1301,16 @@ def _edit_coverage_files(plan, state, clauses):
         includes = [*previous.include, *includes]
     if previous and excludes:
         excludes = [*previous.exclude, *excludes]
-    plan, notices = _browse_extensions(plan, includes, excludes)
+    checked = files_check.browse_extensions(
+        plan,
+        includes,
+        excludes,
+        mode=previous.mode if previous and additions else "any",
+        previous=previous,
+    )
+    plan, notices = checked.plan, []
+    if checked.invalid_values:
+        omitted.extend(suffix_clauses)
     if formats:
         plan, unread = files_check.browse_formats(
             ", ".join(formats), state, plan
@@ -1308,13 +1321,25 @@ def _edit_coverage_files(plan, state, clauses):
     return plan, notices
 
 
+def _coverage_edit_interval(bounds, previous, addition):
+    if not bounds:
+        return None
+    if addition and previous:
+        if not period_touches(previous, bounds):
+            return None
+        bounds = covering_range(previous, bounds)
+    return Interval(start=bounds[0], end=bounds[1])
+
+
 def _mixed_coverage_edit(request, calendar, edit):
-    written, clauses = edit
+    written, clauses, addition = edit
     bounds = tuple(sorted(written, key=date_bounds)) if written else None
-    interval = None
-    if bounds and not calendar.reason:
-        interval = Interval(start=bounds[0], end=bounds[1])
-    else:
+    interval = (
+        _coverage_edit_interval(bounds, request.state.time, addition)
+        if not calendar.reason
+        else None
+    )
+    if interval is None:
         calendar = replace(
             calendar, reason=calendar.reason or "ambiguous_time"
         )
