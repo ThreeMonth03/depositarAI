@@ -338,6 +338,150 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual(formats(["csv"]), result["state"]["extensions"])
         self.assertEqual(formats(["csv"]), applied["extensions"])
 
+    def test_range_and_result_count_leave_explicit_format_intact(self):
+        interval = {"start": "2013", "end": "2016"}
+        for query, topic, date, file, fmt in (
+            (
+                "給我9筆海岸地形紀錄，2013年至2016年，檔案要KML",
+                "海岸地形",
+                "2013年至2016年",
+                "檔案要KML",
+                "KML",
+            ),
+            (
+                "Show 7 glacier inventory records covering 2013 to 2016 "
+                "with PDF files.",
+                "glacier inventory",
+                "2013 to 2016",
+                "with PDF files",
+                "PDF",
+            ),
+        ):
+            with self.subTest(query=query):
+                result = self.run_turn(
+                    query,
+                    subject=topic,
+                    time=decision("set", date),
+                    file=decision("set", file),
+                    plan={
+                        "time_op": "set",
+                        "time": interval,
+                        "formats": include(fmt),
+                    },
+                )
+                self.assertEqual("ok", result["status"])
+                self.assertEqual(topic, result["state"]["topic"])
+                self.assertEqual(interval, result["state"]["time"])
+                self.assertEqual(formats([fmt]), result["state"]["formats"])
+                applied = result["search"]["applied_conditions"]
+                self.assertEqual("2013-01-01", applied["time"]["start"])
+                self.assertEqual("2016-12-31", applied["time"]["end"])
+                self.assertEqual(formats([fmt]), applied["formats"])
+                self.assertEqual([], result["notices"])
+
+    def test_concrete_format_narrows_an_adjacent_spreadsheet_family(self):
+        for topic, phrase, query, fmt in (
+            (
+                "潮間帶樣區",
+                "試算表 XLSX",
+                "找2017至2019年的潮間帶樣區，檔案要試算表 XLSX",
+                "XLSX",
+            ),
+            (
+                "soil moisture",
+                "CSV spreadsheets",
+                "Find soil moisture records from 2017 to 2019 "
+                "in CSV spreadsheets.",
+                "CSV",
+            ),
+            (
+                "river discharge",
+                "spreadsheet (XLSX)",
+                "Find river discharge records in spreadsheet (XLSX) format.",
+                "XLSX",
+            ),
+        ):
+            for proposed in ((fmt,), ("CSV", "XLSX")):
+                with self.subTest(query=query, proposed=proposed):
+                    result = self.run_turn(
+                        query,
+                        subject=topic,
+                        file=decision("set", phrase),
+                        plan={"formats": include(*proposed)},
+                    )
+                    self.assertEqual("ok", result["status"])
+                    self.assertEqual(topic, result["state"]["topic"])
+                    expected = formats([fmt])
+                    self.assertEqual(expected, result["state"]["formats"])
+                    self.assertEqual(
+                        expected,
+                        result["search"]["applied_conditions"]["formats"],
+                    )
+
+    def test_spreadsheet_narrowing_respects_format_decisions(self):
+        topic = "wetland maps"
+        for query, subject, evidence in (
+            (
+                "Find wetland maps. I don't require XLSX spreadsheets.",
+                topic,
+                "I don't require XLSX spreadsheets",
+            ),
+            (
+                "Find research about the XLSX spreadsheet file specification.",
+                "XLSX spreadsheet file specification",
+                "XLSX spreadsheet file specification",
+            ),
+            (
+                "Find files for 'XLSX Spreadsheet Studio'.",
+                "'XLSX Spreadsheet Studio'",
+                "'XLSX Spreadsheet Studio'",
+            ),
+        ):
+            with self.subTest(query=query):
+                result = self.run_turn(
+                    query,
+                    subject=subject,
+                    file=decision("clear", evidence),
+                    plan={"formats": include("CSV", "XLSX")},
+                )
+                self.assertEqual("ok", result["status"])
+                self.assertIsNone(result["state"]["formats"])
+
+        for proposed in (["XLSX", "PDF"], ["CSV", "XLSX", "PDF"]):
+            with self.subTest(proposed=proposed):
+                result = self.run_turn(
+                    "Find wetland maps with XLSX spreadsheets and PDF, "
+                    "both are required, and exclude ZIP.",
+                    subject=topic,
+                    file=decision("set", "XLSX spreadsheets and PDF"),
+                    plan={
+                        "formats": {
+                            "include": {"mode": "all", "values": proposed},
+                            "exclude": ["ZIP"],
+                        },
+                    },
+                )
+                expected = formats(
+                    ["XLSX", "PDF"], mode="all", exclude=["ZIP"]
+                )
+                self.assertEqual(expected, result["state"]["formats"])
+                self.assertEqual(
+                    expected, result["search"]["applied_conditions"]["formats"]
+                )
+
+        result = self.run_turn(
+            "繼續查潮位圖，清除必要格式，保留排除格式",
+            state={
+                "topic": "潮位圖",
+                "formats": formats(["XLSX"], exclude=["ZIP"]),
+            },
+            file=decision("set", "清除必要格式，保留排除格式"),
+            plan={"formats": "clear"},
+        )
+        self.assertEqual(
+            formats([], exclude=["ZIP"]), result["state"]["formats"]
+        )
+
     def test_english_format_phrase_modifiers_keep_explicit_formats(self):
         day = "2019-04-07"
         for subject, expected_topic, expected_formats in (

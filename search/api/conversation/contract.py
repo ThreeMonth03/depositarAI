@@ -357,14 +357,60 @@ def format_parse_within_budget(text):
 
 def stated_formats(text):
     """Read recognized format words, with their canonical spelling."""
+    stated, _ = _format_evidence(text)
+    return stated
+
+
+def _format_evidence(text):
     text = _EXTENSION_LIST.sub(" ", _file_format_text(text).casefold())
-    words = (
-        re.sub(r"[-\s]+", " ", match[0].upper())
+    # An adjacent member specifies the family, as in "XLSX spreadsheet".
+    # Parentheses around one term can also mark this relationship.
+    mentions = [
+        (match, set(_format_values(re.sub(r"[-\s]+", " ", match[0].upper()))))
         for match in _FORMAT_WORD.finditer(text)
-    )
-    return {name for word in words for name in _format_values(word)} | {
-        match[1].upper() for match in _FORMAT_PLURAL.finditer(text)
-    }
+    ]
+    narrowed = set()
+    alternatives = set()
+    for index, ((first, left), (second, right)) in enumerate(
+        zip(mentions, mentions[1:], strict=False)
+    ):
+        between = text[first.end() : second.start()].strip()
+        if between and not (
+            between == "(" and text[second.end() :].lstrip().startswith(")")
+        ):
+            continue
+        if right < left:
+            narrowed.add(index)
+            alternatives.update(left - right)
+        if left < right:
+            narrowed.add(index + 1)
+            alternatives.update(right - left)
+    stated = {
+        value
+        for index, (_, values) in enumerate(mentions)
+        if index not in narrowed
+        for value in values
+    } | {match[1].upper() for match in _FORMAT_PLURAL.finditer(text)}
+    return stated, alternatives - stated
+
+
+def narrow_adjacent_format_inclusion(plan, state, texts):
+    """Remove alternatives authorized only by an adjacent family word."""
+    edit = plan.formats
+    if not isinstance(edit, FormatEdit) or not isinstance(
+        edit.include, IncludeEdit
+    ):
+        return None
+    _, alternatives = _format_evidence(texts[0])
+    values = [
+        value for value in edit.include.values if value not in alternatives
+    ]
+    if not values or values == edit.include.values:
+        return None
+    include = edit.include.model_copy(update={"values": values})
+    formats = edit.model_copy(update={"include": include})
+    narrowed = plan.model_copy(update={"formats": formats})
+    return None if ungrounded_formats(narrowed, state, texts) else narrowed
 
 
 def _format_values(word):

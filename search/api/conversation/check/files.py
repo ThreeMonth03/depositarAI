@@ -1,8 +1,8 @@
 """Check proposed formats and extensions against Read and prior state."""
 
-from dataclasses import dataclass
 import re
 import unicodedata
+from dataclasses import dataclass
 
 from pydantic import ValidationError
 
@@ -36,6 +36,7 @@ from ..contract import (
     literal_format_patch,
     names_extension,
     names_recoverable_file_format,
+    narrow_adjacent_format_inclusion,
     omitted_file_formats,
     only_file_format,
     request_extension_operand,
@@ -48,8 +49,8 @@ from ..contract import (
     without_format_phrase_words,
 )
 from ..extract import read_planning_value as _read_value
-from . import time as time_check
 from . import evidence as decision_evidence
+from . import time as time_check
 
 
 @dataclass(frozen=True)
@@ -379,8 +380,14 @@ def checked_formats(plan, request, sources):
 
 
 def _ground_named_formats(plan, request, sources):
-    omitted = omitted_file_formats(sources[0])
     wrong = ungrounded_formats(plan, request.state, sources)
+    if wrong and not (request.state.has_search or request.pending):
+        narrowed = narrow_adjacent_format_inclusion(
+            plan, request.state, sources
+        )
+        if narrowed is not None:
+            return narrowed
+    omitted = omitted_file_formats(sources[0])
     written = stated_format_edit(
         sources[0],
         include_standard=bool(omitted)
