@@ -522,8 +522,11 @@ CONDITION_POLICY = (
     "Clear unmentioned conditions with a quote from the query. "
     "Keep an old condition on a new topic only when the user asks to "
     "retain it. Quote the retention words, never the word keep unless it "
-    "actually occurs. On a continuation without a value for a field, clear "
-    "it with a quote from query. Drop withdrawn pending restrictions. "
+    "actually occurs. On a continuation keep each unmentioned condition "
+    "and clear a condition only when the user removes it. A coverage edit "
+    "can also edit filename extensions. Keep the subject and unchanged "
+    "file groups, and set each stated edit. Drop withdrawn pending "
+    "restrictions. "
     'With 2021 coverage and CSV, "Switch to tree inventories, same year" -> '
     '{"action":"new_search","topic":"tree inventories","time":"keep",'
     '"formats":"keep","extensions":"keep","reason":"none","decisions":'

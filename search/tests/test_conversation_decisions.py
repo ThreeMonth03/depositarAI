@@ -508,6 +508,76 @@ class DecisionTests(unittest.TestCase):
                 operations = [op for op, _, _ in self.fixture.backend.calls]
                 self.assertIn("retrieve", operations)
 
+    def test_file_controls_preserve_grounded_groups(self):
+        state = {
+            "topic": "aquifer monitoring",
+            "formats": formats(["KML"], exclude=["ZIP"]),
+        }
+        for query, topic, file, edit, expected in (
+            (
+                "Please do not require PDF for these results",
+                None,
+                decision("clear", "do not require PDF"),
+                include("PDF"),
+                None,
+            ),
+            (
+                "Find studies on CSV encoding",
+                "CSV encoding",
+                decision("clear", "studies on CSV encoding"),
+                include("CSV"),
+                None,
+            ),
+            (
+                "Look up 'KML Map Studio'",
+                "'KML Map Studio'",
+                decision("clear", "Look up 'KML Map Studio'"),
+                include("KML"),
+                None,
+            ),
+            (
+                "Clear the required formats",
+                None,
+                decision("clear", "Clear the required formats"),
+                include("KML"),
+                formats(exclude=["ZIP"]),
+            ),
+            (
+                "Exclude PDF files",
+                None,
+                decision("set", "Exclude PDF files"),
+                {"include": "keep", "exclude": ["PDF", "ZIP"]},
+                formats(["KML"], exclude=["PDF", "ZIP"]),
+            ),
+            (
+                "Search aquifer monitoring, PDF and CSV are both required",
+                "aquifer monitoring",
+                decision("set", "PDF and CSV are both required"),
+                include("PDF", "CSV", mode="all"),
+                formats(["PDF", "CSV"], mode="all"),
+            ),
+            (
+                "Search aquifer monitoring, either PDF or CSV",
+                "aquifer monitoring",
+                decision("set", "either PDF or CSV"),
+                include("PDF", "CSV"),
+                formats(["PDF", "CSV"]),
+            ),
+        ):
+            with self.subTest(query=query):
+                result = self.run_turn(
+                    query,
+                    state=state if topic is None else None,
+                    subject=topic,
+                    file=file,
+                    plan={"formats": edit},
+                )
+                self.assertEqual("ok", result["status"])
+                self.assertEqual(
+                    topic or state["topic"], result["state"]["topic"]
+                )
+                self.assertEqual(expected, result["state"]["formats"])
+
     def test_range_and_result_count_leave_explicit_format_intact(self):
         interval = {"start": "2013", "end": "2016"}
         for query, topic, date, file, fmt in (

@@ -399,7 +399,7 @@ def _single_coverage_edit(request):
         if period and period.start and period.end
         else None
     )
-    return bounds, clauses
+    return bounds, tuple(clauses), False
 
 
 def coverage_edit_clauses(request, calendar):
@@ -407,7 +407,8 @@ def coverage_edit_clauses(request, calendar):
         return None
     if not names_extension(request.query):
         return None
-    ranges = tuple(stated_range_parts(request.query))
+    query = _COVERAGE_RANGE_PREFIX.sub("", request.query, count=1)
+    ranges = tuple(stated_range_parts(query))
     if not ranges:
         return _single_coverage_edit(request)
     if len(ranges) != 1:
@@ -417,12 +418,13 @@ def coverage_edit_clauses(request, calendar):
     if any(not (names_extension(c) or file_format_filter(c)) for c in leading):
         return None
     intro = date_edit_text(intro.strip().rstrip(":："))
-    if not _COVERAGE_EDIT_INTRO.fullmatch(intro):
+    addition = bool(re.fullmatch(_ADD_BEFORE, intro, re.I))
+    if not addition and not _COVERAGE_EDIT_INTRO.fullmatch(intro):
         return None
     after = _COVERAGE_TAIL_JOIN.sub("", after.strip(), count=1)
     clauses = [c for c in (*leading, *_COVERAGE_EDIT_SPLIT.split(after)) if c]
     if any(map(names_extension, clauses)):
-        return bounds, clauses
+        return bounds, tuple(clauses), addition
     return None
 
 
@@ -775,7 +777,7 @@ class TextEvidence:
     def mixed_file_edit(
         self,
     ) -> (
-        tuple[tuple[str, str] | None, tuple[str, ...]]
+        tuple[tuple[str, str] | None, tuple[str, ...], bool]
         | UnreadableClause
         | Unreadable
         | None
@@ -783,11 +785,7 @@ class TextEvidence:
         calendar = self.calendar
         if isinstance(calendar, Unreadable):
             return calendar
-        edit = coverage_edit_clauses(self._request, calendar)
-        if edit is None or isinstance(edit, UnreadableClause):
-            return edit
-        bounds, clauses = edit
-        return bounds, tuple(clauses)
+        return coverage_edit_clauses(self._request, calendar)
 
     @_read_field
     def filters(self) -> tuple[FilterClause, ...]:
