@@ -11,8 +11,17 @@ app.kubernetes.io/instance: {{ . -}}
 {{- if not (kindIs "bool" .Values.collectLogs) -}}
   {{- fail "collectLogs must be a boolean" -}}
 {{- end -}}
-{{- if and (not .Values.collectLogs) .Values.grafana.alertRulesConfigMap -}}
+{{- if not (kindIs "bool" .Values.grafana.provisionAbuseAlerts) -}}
+  {{- fail "grafana.provisionAbuseAlerts must be a boolean" -}}
+{{- end -}}
+{{- if and .Values.grafana.provisionAbuseAlerts .Values.grafana.alertRulesConfigMap -}}
+  {{- fail "select bundled Grafana abuse rules or an external rules ConfigMap" -}}
+{{- end -}}
+{{- if and (not .Values.collectLogs) (or .Values.grafana.provisionAbuseAlerts .Values.grafana.alertRulesConfigMap) -}}
   {{- fail "the provisioned Grafana alerts require log collection" -}}
+{{- end -}}
+{{- if or (not (kindIs "string" .Values.productNamespace)) (and .Values.productNamespace (not (regexMatch "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" (toString .Values.productNamespace)))) -}}
+  {{- fail "productNamespace must be empty or a Kubernetes namespace name" -}}
 {{- end -}}
 {{- if not .Values.grafana.credentialsSecret -}}
   {{- fail "an existing Grafana credentials secret is required" -}}

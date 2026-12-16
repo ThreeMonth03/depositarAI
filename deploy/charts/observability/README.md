@@ -1,8 +1,10 @@
 # Product observability
 
-Include this chart in the k3s release namespace when storage, source-log
-expiry and authorized Grafana access are ready. The chart uses ClusterIP
-services and accepts internal observability traffic through a NetworkPolicy.
+For k3s product collection, install a separate release in a private
+observability namespace. The product namespace has a default-deny egress
+policy. A separate release lets Alloy reach the Kubernetes API and the
+observability services without opening product-pod egress. The chart uses
+ClusterIP services and accepts ingress from its own release pods.
 Use authenticated Kubernetes port forwarding for Grafana access or have the
 administrator provision an authenticated private route. Grafana access
 includes both restricted Loki data sources.
@@ -55,11 +57,31 @@ for the runtime log copies and cutover verification.
 
 ## Inputs and handoff
 
+The k3s metrics-only values render Prometheus and Grafana for stack
+self-monitoring. To prepare the full k3s profile, render
+`deploy/k3s/values-observability.yaml` against a separate release and set
+`productNamespace` to the product namespace. For example:
+
+```sh
+helm template "$OBS_RELEASE" deploy/charts/observability \
+  --namespace "$OBS_NAMESPACE" --kube-version "$KUBE_VERSION" \
+  -f deploy/k3s/values-observability.yaml -f "$OBS_SITE_VALUES" \
+  --set-string "productNamespace=$PRODUCT_NAMESPACE"
+```
+
+Provision bounded claims, the GeoIP claim and a Grafana credential secret
+in the observability namespace. The Helm operator needs permission to
+manage one Role and RoleBinding in the product namespace. Alloy runs in the
+observability namespace and uses that Role to discover product pods and
+read their logs. Kubernetes RBAC grants these reads at namespace scope.
+The collector's pod selector and container filter limit what it ingests.
+The chart uses its release namespace for discovery if `productNamespace`
+is empty.
+
 - Preload the digest-pinned images into the on-premises runtime. The chart
   uses `imagePullPolicy: Never`. Use a site values file to select the bounded
   storage class, product pod label selector, and existing Grafana credentials
-  secret with an `admin-password` key. Alloy watches only the release namespace
-  and reads the selected product containers' logs.
+  secret with an `admin-password` key.
 - For the raw Q&A policy, enable `DEPOSITAR_APP_EVENTS_RAW_TEXT=1` on the
   API and BFF producers when collecting unmasked question text. The separate
   analysis fields mask recognized email, phone and Taiwanese national ID
@@ -68,15 +90,18 @@ for the runtime log copies and cutover verification.
   Set it after source-log expiry and access controls pass the operations
   checklist.
 - [PR #736](https://github.com/ThreeMonth03/depositarAI/pull/736) supplies
-  the access-event producer and the `observability_access` switch. The
-  retention PR is rebased after #736 merges. Once the storage and privacy
-  controls are ready, set `observability_access=true` in the phase 3 entry
+  the access-event producer and the `observability_access` switch.
+  Once storage and source-log retention are verified and raw access
+  collection has been approved, set `observability_access=true` in the entry
   renderer to collect client access and country totals. The geographic
   filter metric counts turns with an applied place.
-- Optionally provide `grafana.alertRulesConfigMap` containing the provisionable
-  rules from `deploy/config/public-entry/abuse-alerts.yaml`. It uses the
-  `observability-access` data source and needs a private notification contact.
-  Keep logs and query text out of notifications and acceptance evidence.
+- The full k3s profile sets `grafana.provisionAbuseAlerts=true` and mounts
+  the bundled rules. They use the `observability-access` data source and
+  accept pseudonymous abuse events with raw access collection disabled.
+  Configure a private notification contact and keep raw records and query
+  text out of notifications and acceptance evidence. Sites that manage
+  their own rule file can use `grafana.alertRulesConfigMap` with bundled
+  rules disabled.
 
 ## Country database update
 

@@ -2,7 +2,7 @@ discovery.kubernetes "product" {
   role = "pod"
 
   namespaces {
-    names = [sys.env("POD_NAMESPACE")]
+    names = [sys.env("PRODUCT_NAMESPACE")]
   }
 
   selectors {

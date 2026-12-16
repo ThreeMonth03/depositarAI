@@ -5,7 +5,7 @@ on:
     paths:
       - 'deploy/charts/observability/**'
       - 'deploy/k3s/values-metrics.yaml'
-      - 'deploy/config/public-entry/abuse-alerts.yaml'
+      - 'deploy/k3s/values-observability.yaml'
       - 'deploy/config/public-entry/antibot/**'
       - 'search/http/**'
       - 'search/api/requirements.lock'
@@ -54,6 +54,10 @@ jobs:
           "$RUNNER_TEMP/helm" lint --strict deploy/charts/observability \
             --namespace depositarai-metrics --kube-version 1.36.0 \
             -f deploy/k3s/values-metrics.yaml
+          "$RUNNER_TEMP/helm" lint --strict deploy/charts/observability \
+            --namespace fixture-observability --kube-version 1.36.0 \
+            -f deploy/k3s/values-observability.yaml \
+            --set-string productNamespace=fixture-product
       - name: Validate with networking disabled
         run: |
           sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" -- \
