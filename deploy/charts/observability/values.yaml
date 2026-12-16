@@ -1,4 +1,6 @@
 collectLogs: true
+# Count ephemeral country observations from the product entry.
+collectCountry: false
 storageClassName: observability-quota
 productPodSelector: app.kubernetes.io/name=depositarai-shadow
 # Read product logs in this namespace. Empty uses the release namespace.

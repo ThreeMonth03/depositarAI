@@ -4,6 +4,11 @@ indexOnly: false
 # Set only after verifying the scheduled node-side source log cleanup.
 sourceLogExpiryReady: false
 rawQuestionEvents: false
+# Optional egress for entry settings rendered with country observations.
+countryCollector:
+  namespace: ""
+  release: ""
+  entrySettings: ""
 # Match the AI concurrency contract in the product configuration.
 aiConcurrency:
   max_inflight_turns: 1

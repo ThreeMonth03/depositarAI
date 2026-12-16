@@ -102,3 +102,29 @@ spec:
       ports:
         - {port: 8443, protocol: TCP}
 {{- end }}
+{{- with .Values.countryCollector }}
+{{- if .namespace }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: public-edge-to-country
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "shadow.selector" "public-edge" | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .namespace | quote }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: depositarai-observability
+              app.kubernetes.io/instance: {{ .release | quote }}
+              app.kubernetes.io/component: alloy
+      ports:
+        - {port: 1514, protocol: UDP}
+{{- end }}
+{{- end }}

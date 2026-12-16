@@ -1,0 +1,44 @@
+// Resolve the address in memory and discard the observation after counting.
+loki.source.syslog "country" {
+  listener {
+    address = "0.0.0.0:1514"
+    protocol = "udp"
+    syslog_format = "rfc3164"
+    labels = { job = "public-edge-country" }
+  }
+  forward_to = [loki.process.country.receiver]
+}
+
+loki.process "country" {
+  forward_to = []
+
+  stage.regex {
+    expression = "^(?P<ip>[0-9A-Fa-f:.]+)$"
+  }
+
+  stage.geoip {
+    db = "/geoip/country.mmdb"
+    db_type = "country"
+    source = "ip"
+  }
+
+  stage.template {
+    source = "geoip_country_code"
+    template = "{{ if regexMatch \"^[A-Z]{2}$\" (default \"\" .Value) }}{{ .Value }}{{ else }}private/unknown{{ end }}"
+  }
+
+  stage.labels {
+    values = { country = "geoip_country_code" }
+  }
+
+  stage.metrics {
+    metric.counter {
+      name = "country_requests_total"
+      prefix = "depositar_"
+      description = "Public-edge request observations by country"
+      match_all = true
+      action = "inc"
+      max_idle_duration = "24h"
+    }
+  }
+}

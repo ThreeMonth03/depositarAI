@@ -237,6 +237,43 @@ class PolicyTests(unittest.TestCase):
 
 @unittest.skipUnless(HELM and KUBECONFORM, "offline Helm tools required")
 class ChartTests(unittest.TestCase):
+    def test_country_collection_changes_only_the_collector_workload(self):
+        def items(*options):
+            result = render(*options, namespace="fixture-observability")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return {
+                (entry["kind"], entry["metadata"]["name"]): entry
+                for entry in yaml.safe_load_all(result.stdout)
+            }
+
+        before = items("--set", "productNamespace=fixture-product")
+        after = items(
+            "--set", "productNamespace=fixture-product,collectCountry=true"
+        )
+        changes = {key for key in before if before[key] != after[key]}
+        self.assertEqual(changes, {("Deployment", "fixture-obs-alloy")})
+        self.assertEqual(
+            after.keys() - before.keys(),
+            {
+                ("ConfigMap", "fixture-obs-country"),
+                ("Service", "fixture-obs-country"),
+                ("NetworkPolicy", "fixture-obs-country"),
+            },
+        )
+        policy = after["NetworkPolicy", "fixture-obs-country"]["spec"][
+            "ingress"
+        ][0]
+        self.assertEqual(policy["ports"], [{"port": 1514, "protocol": "UDP"}])
+        (peer,) = policy["from"]
+        self.assertEqual(
+            peer["namespaceSelector"]["matchLabels"],
+            {"kubernetes.io/metadata.name": "fixture-product"},
+        )
+        self.assertEqual(
+            peer["podSelector"]["matchLabels"]["app.kubernetes.io/component"],
+            "public-edge",
+        )
+
     @classmethod
     def setUpClass(cls):
         result = render()

@@ -53,6 +53,9 @@ spec:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/config.yaml") $ | sha256sum }}
         {{- if eq $component "alloy" }}
+        {{- if $.Values.collectCountry }}
+        checksum/country: {{ $.Files.Get "files/country.alloy" | sha256sum }}
+        {{- end }}
         checksum/geoip: {{ $.Values.geoip.sha256 }}
         {{- end }}
     spec:
@@ -109,7 +112,7 @@ spec:
             - --config.file=/etc/obs/prometheus.yaml
             - --storage.tsdb.path=/data
           {{- else if eq $component "alloy" }}
-          args: [run, --disable-reporting, "--server.http.listen-addr=:12345", --storage.path=/data, /etc/obs/config.alloy]
+          args: [run, --disable-reporting, "--server.http.listen-addr=:12345", --storage.path=/data, {{ ternary "/etc/obs" "/etc/obs/config.alloy" $.Values.collectCountry }}]
           env:
             - name: PRODUCT_NAMESPACE
               {{- if $.Values.productNamespace }}
@@ -181,7 +184,14 @@ spec:
         - name: tmp
           emptyDir: {sizeLimit: 64Mi}
         - name: config
+          {{- if and (eq $component "alloy") $.Values.collectCountry }}
+          projected:
+            sources:
+              - configMap: {name: {{ $name }}-config}
+              - configMap: {name: {{ $name }}-country}
+          {{- else }}
           configMap: {name: {{ $name }}-config}
+          {{- end }}
         {{- if eq $component "alloy" }}
         - name: data
           emptyDir: {sizeLimit: 128Mi}
