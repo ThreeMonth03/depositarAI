@@ -8,7 +8,7 @@ from ...shared.stages import (
     record_planning,
     stage_status,
 )
-from .. import extract
+from .. import cues, extract
 from ..commit import ChoiceTurn, carried_time, replace_plan_topic
 from ..contract import (
     MESSAGES,
@@ -151,10 +151,16 @@ def recover_condition_question(reply, request, text: extract.TextEvidence):
     if (
         not isinstance(reply, TurnResponse)
         or reply.status != "clarification_required"
-        or reply.reason == "catalog_reference"
     ):
         return False
     clauses = extract.read_planning_value(text.clauses)
+    if reply.reason == "catalog_reference":
+        return bool(
+            request.state.topic
+            and cues.refinement_subject(request.query)
+            and not clauses.known_item
+            and not clauses.file_contents
+        )
     if clauses.defers_search or (
         not request.state.has_search
         and (

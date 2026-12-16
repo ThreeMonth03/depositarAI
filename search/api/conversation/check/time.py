@@ -56,6 +56,58 @@ def literal_time_patch(clause, previous):
     )
 
 
+_BOUND_EDIT = re.compile(
+    r"^(?:please\s+)?(?:change|move|set|shift|update)\s+(?:only\s+)?(?:the\s+)?"
+    r"(?:(?:coverage|date|time)\s+)?(?:(?P<start>start|lower)|end|upper)"
+    r"(?:\s+(?:date|bound|boundary))?\s+to\s+(?P<value>.+)"
+    r"|^(?:請\s*)?(?:只\s*)?(?:把|將|将)?\s*(?:涵蓋|覆蓋|期間|時間)?"
+    r"(?:(?P<first>起始|開始|下限)|結束|終止|上限)(?:日期|日|時間)?"
+    r"\s*(?:改[到成為为]|調整[到成為为]|設[為为])\s*(?P<literal>.+)",
+    re.I,
+)
+_UNSAFE_PERIOD_EDIT = re.compile(
+    r"\b(?:overlap(?:s|ping)?|disjoint|separate (?:coverage |date )?window|"
+    r"(?:extend|expand|adjust|broaden|include|incorporate|bring in|take in)"
+    r"\b.{0,55}\b(?:coverage|period|date range|observations from))\b"
+    r"|重[疊叠]|交[集疊叠]|不相[連连]|(?:涵[蓋盖]|期間|範圍).{0,12}"
+    r"(?:往[前後后]|納[入进進]|延[長长伸]|追加|一併|一起算)",
+    re.I,
+)
+
+
+def coverage_edit_guard(query, previous):
+    """Return a checked single-bound edit or the unrepresentable clause."""
+    from ..calendar import date_operand, stated_range_parts
+
+    for clause in extract.query_clauses(query):
+        if match := _BOUND_EDIT.fullmatch(clause):
+            value = match["value"] or match["literal"]
+            operand = date_operand(value, value)
+            if not operand or not previous:
+                return None, clause
+            start = match["start"] or match["first"]
+            try:
+                return Interval(
+                    start=operand.start if start else previous.start,
+                    end=previous.end if start else operand.end,
+                ), clause
+            except ValidationError:
+                return None, clause
+        added = extract.added_period(clause)
+        if not added and extract._ADDED_TIME.fullmatch(clause):
+            added = next(
+                (bounds for _, _, bounds in stated_range_parts(clause)), None
+            )
+        if added and previous and not period_touches(previous, added):
+            return None, clause
+        if _UNSAFE_PERIOD_EDIT.search(clause) and (
+            re.search(r"(?<!\d)[12]\d{3}(?!\d)", clause)
+            or extract.time_wording(clause)
+        ):
+            return None, clause
+    return None
+
+
 def _relative_plan(request, plan, calendar, text, relative_cues, response):
     """Resolve grounded relative intent before calendar adaptation."""
     if plan.relative_time is not None:
@@ -569,7 +621,7 @@ def keep_decided_time(original, legacy):
 
 
 def date_and_format_patch(text: extract.TextEvidence, calendar):
-    interval = text.closed_period(calendar)
+    interval = text.closed_period(calendar) or text.whole_date_operand
     return {
         "time_op": "set" if interval else "keep",
         "time": interval,

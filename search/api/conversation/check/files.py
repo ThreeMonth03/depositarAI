@@ -8,7 +8,11 @@ from pydantic import ValidationError
 
 from .. import cues, extract
 from .. import notices as condition_notices
-from ..calendar import date_operand, stated_civil_periods
+from ..calendar import (
+    date_operand,
+    stated_civil_periods,
+    stated_coverage_dates,
+)
 from ..commit import (
     ChoiceTurn,
     closed_replacement_period,
@@ -25,7 +29,9 @@ from ..contract import (
     SearchState,
     TurnPlan,
     TurnRequest,
+    _group_commands,
     apply_format_edit,
+    canonical_format_edit,
     checked_file_groups,
     checked_format_edit,
     discard_mistaken_format_extensions,
@@ -40,13 +46,14 @@ from ..contract import (
     omitted_file_formats,
     only_file_format,
     request_extension_operand,
+    required_format_edit,
     stated_format_conditions,
     stated_format_edit,
     stated_format_mode,
     ungrounded_extensions,
     ungrounded_formats,
     unsupported_format_only,
-    without_format_phrase_words,
+    without_file_description,
 )
 from ..extract import read_planning_value as _read_value
 from . import evidence as decision_evidence
@@ -58,6 +65,7 @@ class ExtensionCheck:
     plan: TurnPlan
     unconfirmed: bool = False
     invalid_values: tuple[str, ...] = ()
+    omitted_clauses: tuple[str, ...] = ()
 
 
 def browse_formats(clause, state, plan):
@@ -139,37 +147,35 @@ def matches_catalog_subject(phrases, bundle, withdrawn, *, partial):
     )
 
 
-_COVERAGE_DATE_INTRO = re.compile(
-    r"(?:涵[蓋盖]|覆[蓋盖]|\b(?:covers?|covering|coverage(?:\s+on)?))"
-    r"\s*[:：]?\s*$",
+_COVERAGE_WORDS = re.compile(
+    r"涵[蓋盖]|覆[蓋盖]|[調调]出|[瀏浏][覽览]|副[檔档]名|至|到|"
+    r"\b(?:browse|fetch|pull up|covers?|covering|coverage|"
+    r"from|back to|through|between|until|during)\b",
     re.I,
 )
+
+
+def _coverage_subject(query):
+    for match, _ in reversed(tuple(stated_coverage_dates(query))):
+        query = query[: match.start()] + " " + query[match.end() :]
+    residual = file_request_residual(query)
+    residual = file_request_words(_COVERAGE_WORDS.sub(" ", residual or ""))
+    return "" if residual in {"查", "為", "查 為"} else residual
 
 
 def date_and_format_search(
     request, plan, calendar, text: extract.TextEvidence
 ):
-    if request.state.topic or request.pending or not calendar.exact_context:
+    if request.state.topic or request.pending or calendar.reason:
         return None
     if plan.browse:
         return None
-    head, tail = calendar.exact_context
-    if any(
-        cues.searchable_clue(without_format_phrase_words(text))
-        for text in (
-            _COVERAGE_DATE_INTRO.sub("", head),
-            tail,
-            plan.topic or "",
-        )
-    ):
+    if _coverage_subject(calendar.query):
         return None
-    if not text.whole_date_operand:
-        return None
-    if not (
-        stated := stated_format_edit(request.query, include_standard=True)
-    ):
-        return None
+    stated = stated_format_edit(request.query, include_standard=True)
     time_patch = time_check.date_and_format_patch(text, calendar)
+    if not (stated and time_patch["time"]):
+        return None
     exclude = (
         plan.formats.exclude
         if isinstance(plan.formats, FormatEdit)
@@ -275,6 +281,18 @@ def fallback_topic(query):
     )
 
 
+def topic_without_file_requirement(request, plan):
+    if plan.topic == request.query:
+        return fallback_topic(request.query)
+    if (
+        plan.topic
+        and not request.state.has_search
+        and required_format_edit(request.query)
+    ):
+        return without_file_description(plan.topic)
+    return None
+
+
 def format_sources(
     original: TurnRequest, planning_request, answered, calendar
 ):
@@ -305,15 +323,12 @@ def keep_decided_files(original, legacy):
 def decision_format(plan, request):
     decision = plan.decisions.format
     if keeps_condition(plan, decision) and plan.action == "refine":
-        patch = {"formats": "keep", "extensions": "keep"}
+        edit = "keep"
     elif keeps_condition(plan, decision):
-        patch = {
-            field: replacement_patch(None, getattr(request.state, field))
-            for field in ("formats", "extensions")
-        }
+        edit = replacement_patch(None, request.state.formats)
     else:
-        patch = {"formats": "clear", "extensions": "clear"}
-    return TurnPlan.model_validate({**plan.model_dump(), **patch})
+        edit = "keep"
+    return TurnPlan.model_validate({**plan.model_dump(), "formats": edit})
 
 
 def replacement_patch(current, replacement):
@@ -370,7 +385,22 @@ def _file_filter_relaxes(before, after):
 
 
 def checked_formats(plan, request, sources):
-    plan = _ground_named_formats(plan, request, sources)
+    written = required_format_edit(sources[0]) if not request.pending else None
+    decision = plan.decisions.format if plan.decisions else None
+    if written and (
+        not request.state.has_search or plan.action == "new_search"
+    ):
+        edit = FormatEdit(include=IncludeEdit(**written), exclude="keep")
+        plan = plan.model_copy(update={"formats": edit})
+    elif decision and decision.operation in {"keep", "clear"}:
+        if (
+            decision.operation == "clear"
+            and "do not require" in sources[0].lower()
+        ):
+            return plan.model_copy(update={"formats": "clear"}), False
+        plan = decision_format(plan, request)
+    else:
+        plan = _ground_named_formats(plan, request, sources)
     if ungrounded_formats(plan, request.state, sources):
         plan = plan.model_copy(update={"formats": "keep"})
         plan = checked_file_groups(plan, request.state, sources, "formats")
@@ -447,11 +477,25 @@ def check_extensions(plan, request, sources):
     values = (*sources, request.pending or "")
     if ungrounded_extensions(plan, request.state, values):
         plan = discard_mistaken_format_extensions(plan, values)
-        if ungrounded_extensions(plan, request.state, values):
-            cleared = plan.model_copy(update={"extensions": "keep"})
+    wrong = ungrounded_extensions(plan, request.state, values)
+    if not _group_commands(sources, "extensions"):
+        base = (
+            plan.model_copy(update={"extensions": "keep"}) if wrong else plan
+        )
+        literals = literal_extension_edits(
+            base, request.state, extract.filter_clauses(sources[0])
+        )
+        if literals is not None:
             return ExtensionCheck(
-                cleared, unconfirmed=any(map(names_extension, values))
+                literals.plan,
+                unconfirmed=wrong,
+                omitted_clauses=literals.omitted_clauses,
             )
+    if wrong:
+        cleared = plan.model_copy(update={"extensions": "keep"})
+        return ExtensionCheck(
+            cleared, unconfirmed=any(map(names_extension, values))
+        )
     if (
         not (request.state.has_search or request.pending)
         and plan.extensions == "keep"
@@ -464,6 +508,91 @@ def check_extensions(plan, request, sources):
     return ExtensionCheck(
         checked_file_groups(plan, request.state, sources, "extensions")
     )
+
+
+_SUFFIX_ALL = re.compile(
+    r"^(?:with\s+)?both\s+|^(?:同[時时]|必須|必须)(?:有|包含)?\s*|"
+    r"\s*(?:都[要需](?:有)?|全部都要|are all required)$",
+    re.I,
+)
+_SUFFIX_EDIT = re.compile(
+    r"^(?:(?P<add>add\b|(?:再)?加[上入]|增列)"
+    r"|(?P<replace>only exclude|只排除|排除(?:清單|清单)?改[成為为]"
+    r"|replace (?:the )?(?:excluded|blocked) (?:extensions?|suffixes) with)"
+    r"|(?P<withdraw>(?:withdraw|remove|undo|lift) (?:the )?exclusion"
+    r"(?: of| on| for)?\b|(?:取消|解除|移除)\s*排除))\s*",
+    re.I,
+)
+
+
+def _suffix_operation(clause):
+    clause = unicodedata.normalize("NFKC", clause).strip().rstrip(" .!?。")
+    if match := _SUFFIX_EDIT.match(clause):
+        return (
+            match.lastgroup,
+            "any",
+            extension_filter_operand(clause[match.end() :]),
+        )
+    stripped, count = _SUFFIX_ALL.subn("", clause)
+    operand = extension_filter_operand(stripped)
+    return "set", "all" if count else "any", operand
+
+
+def _suffix_patch(operation, mode, operand, current):
+    values, negated = operand
+    values = [value.removeprefix(".") for value in values]
+    excluded = current.exclude if current else []
+    if operation == "withdraw":
+        remaining = [value for value in excluded if value not in values]
+        return {"exclude": remaining or "clear"}
+    if negated or operation == "replace":
+        if operation != "replace":
+            values = [*excluded, *values]
+        return {"exclude": list(dict.fromkeys(values))}
+    if operation == "add" and current and current.include:
+        values = [*current.include, *values]
+        mode = current.mode
+    return {"include": {"mode": mode, "values": list(dict.fromkeys(values))}}
+
+
+def literal_extension_edits(plan, state, clauses):
+    current = state.extensions if plan.action == "refine" else None
+    keep = {"include": "keep", "exclude": "keep"}
+    edits, omitted = {}, []
+    for clause in clauses:
+        operation, mode, operand = _suffix_operation(clause)
+        if not operand:
+            if operation != "set" and names_extension(clause):
+                omitted.append(clause)
+            continue
+        if (
+            operation == "set"
+            and mode == "any"
+            and not operand[1]
+            and plan.extensions != "keep"
+        ):
+            continue
+        patch = _suffix_patch(operation, mode, operand, current)
+        try:
+            current = apply_format_edit(
+                current, ExtensionEdit(**{**keep, **patch}), ExtensionCondition
+            )
+        except (FormatConflict, ValidationError):
+            omitted.append(clause)
+        else:
+            edits.update(patch)
+    if not (edits or omitted):
+        return None
+    if edits and not omitted and isinstance(plan.extensions, ExtensionEdit):
+        keep = plan.extensions.model_dump()
+    plan = plan.model_copy(
+        update={
+            "extensions": canonical_format_edit(
+                ExtensionEdit(**{**keep, **edits})
+            )
+        }
+    )
+    return ExtensionCheck(plan, omitted_clauses=tuple(omitted))
 
 
 def coverage_extensions(plan, request, calendar):

@@ -440,9 +440,11 @@ def _browse_plan(request, filters):
             ",".join(file_clauses), base, plan
         )
         notices.extend(omitted)
-    plan, omitted = _browse_extensions(plan, *extensions)
-    notices.extend(omitted)
-    return PreparedTurn(plan=plan, notices=notices)
+    checked = files_check.literal_extension_edits(
+        plan, base, (clause.text for clause in filters if clause.extension)
+    ) or files_check.browse_extensions(plan, *extensions)
+    notices.extend(_extension_notices(checked))
+    return PreparedTurn(plan=checked.plan, notices=notices)
 
 
 def _browse_extensions(plan, includes, excludes):
@@ -451,6 +453,8 @@ def _browse_extensions(plan, includes, excludes):
 
 
 def _extension_notices(checked):
+    if checked.omitted_clauses:
+        return [condition_notices.other_clause_notice(checked.omitted_clauses)]
     if checked.unconfirmed:
         return _unconfirmed_extension_notices()
     if checked.invalid_values:
@@ -1499,16 +1503,9 @@ def _check_plan(
         return plan
     if limits.formats:
         return limits.apply(plan, request.state), []
-    if (
-        plan.decisions
-        and plan.decisions.format
-        and plan.decisions.format.operation in {"keep", "clear"}
-    ):
-        plan, unapplied = files_check.decision_format(plan, request), False
-    else:
-        plan, unapplied = files_check.checked_formats(
-            plan, request, format_sources
-        )
+    plan, unapplied = files_check.checked_formats(
+        plan, request, format_sources
+    )
     notices = (
         [
             condition_notices.omitted_notice(
@@ -1609,6 +1606,8 @@ def _clue_fallback(reply, request, calendar, scope_search, clauses):
         or not isinstance(reply, TurnResponse)
         or reply.plan is None
         or reply.plan.action != "clarify"
+        or request.state.topic
+        and cues.refinement_subject(request.query)
     ):
         return reply, []
     if reply.plan.reason in OPTIONAL_CONDITIONS and initial_topic(request):
@@ -1818,24 +1817,15 @@ async def _grounded_search(
         plan = replace_plan_topic(plan, topic)
     if not (plan.browse or plan.decisions and plan.decisions.subject):
         plan = place_check.preserve_search_subject(request, plan, text)
-    if plan.topic == request.query and (
-        topic := files_check.fallback_topic(request.query)
-    ):
+    if (
+        topic := files_check.topic_without_file_requirement(request, plan)
+    ) and topic != plan.topic:
         plan = replace_plan_topic(plan, topic)
     plan = _cue_plan(request, plan, clauses, response)
     if isinstance(plan, TurnResponse):
         return plan
-    extension_notices = []
-    if not (
-        plan.decisions
-        and plan.decisions.format
-        and plan.decisions.format.operation in {"keep", "clear"}
-    ):
-        extensions = files_check.check_extensions(plan, request, sources)
-        plan, extension_notices = (
-            extensions.plan,
-            _extension_notices(extensions),
-        )
+    extensions = files_check.check_extensions(plan, request, sources)
+    plan, extension_notices = extensions.plan, _extension_notices(extensions)
     if (
         plan.decisions
         and plan.decisions.format
@@ -1874,6 +1864,7 @@ def _prepare_decided_plan(
         )
         plan = _keep_decided_operands(plan, legacy)
     plan = _apply_grounded_subject_and_place(plan, planning_request)
+    plan = _ground_action(plan, request, text)
     if request.state.browse:
         plan = action_check.browse_followup(plan, request, text)
     if not (plan.decisions and plan.decisions.time):
@@ -1881,6 +1872,60 @@ def _prepare_decided_plan(
             plan, original, waived, extract.read_text(original)
         )
     return plan
+
+
+def _ground_action(plan, request, text):
+    if _switches_topic(request):
+        topic = _read_value(text.clauses).topic_switch
+        if plan.topic and plan.topic in (topic or ""):
+            topic = plan.topic
+        if not plan.topic and request.state.topic in (topic or ""):
+            return plan
+        return plan.model_copy(update={"action": "new_search", "topic": topic})
+    if (
+        request.state.topic
+        and not request.pending
+        and _read_value(text.filter_only)
+    ):
+        return plan.model_copy(
+            update={"action": "refine", "topic": None, "topic_zh": None}
+        )
+    return plan
+
+
+def _switch_base(request, plan):
+    if (
+        isinstance(request, TurnRequest)
+        and getattr(plan, "action", None) == "new_search"
+        and _switches_topic(request)
+    ):
+        return request.model_copy(update={"state": SearchState()})
+    return request
+
+
+def _guard_coverage_edit(planned, request):
+    if not isinstance(request, TurnRequest) or not request.state.has_search:
+        return planned
+    if _switches_topic(request) or request.pending:
+        return planned
+    edit = time_check.coverage_edit_guard(request.query, request.state.time)
+    if edit is None:
+        return planned
+    interval, clause = edit
+    plan = without_time(planned.plan).model_copy(
+        update={
+            "action": "refine",
+            "topic": None,
+            "topic_zh": None,
+            "browse": False,
+            "time_op": "set" if interval else "keep",
+            "time": interval,
+        }
+    )
+    notices = (
+        [] if interval else [condition_notices.other_clause_notice([clause])]
+    )
+    return replace(planned, plan=plan, calendar=None, notices=notices)
 
 
 async def _turn_planner_context(settings, request, plan, preplanned):
@@ -2088,6 +2133,7 @@ async def _plan(
         confirmed is not None or waived,
         calendar,
     )
+    request = _switch_base(request, plan)
     with observe_stage("Check"):
         checked = _check_plan(
             plan,
@@ -2255,6 +2301,13 @@ def _recover_condition_question(
     text = text or extract.read_text(request)
     if not action_check.recover_condition_question(result, request, text):
         return result
+    if request.state.topic and (
+        topic := cues.refinement_subject(
+            next(extract.query_clauses(request.query), "")
+        )
+    ):
+        plan = _literal_clue_plan(request, _read_value(text.calendar), topic)
+        return PreparedTurn(plan=plan.model_copy(update={"action": "refine"}))
     clauses = _read_value(text.clauses)
     notice = (
         []
@@ -3033,9 +3086,10 @@ class ConversationEngine:
         turn.stage = "state_application"
         request = turn.request
         with observe_stage("Commit"):
+            planned = _guard_coverage_edit(planned, request)
             committed = commit_search(
                 planned.plan,
-                request,
+                _switch_base(request, planned.plan),
                 turn.response,
                 planned.calendar,
                 self.search.supports_place,

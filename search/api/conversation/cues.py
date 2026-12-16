@@ -488,7 +488,9 @@ _CLUE_FILLER = re.compile(
     re.IGNORECASE,
 )
 _TOPIC_SWITCH = re.compile(
-    r"^(?:不要[這这][個个]了\s*[,、。]\s*)?(?:改找|[換换]找|改查)\s*"
+    r"^(?:(?:不要[這这][個个]了\s*[,、。]\s*)?(?:改找|[換换]找|改查)\s*"
+    r"|(?:please\s+)?(?:switch to|search instead for|look instead for)\s+)",
+    re.I,
 )
 _SWITCH_CLAUSE_BREAK = re.compile(r"[,、;。!?]|\.(?![a-zA-Z0-9])")
 _RETAIN_CONDITIONS = re.compile(
@@ -1154,6 +1156,22 @@ def topic_switch_target(query, topic):
 def switches_topic(query, topic):
     """Recognize explicit topic replacements without a carry-over request."""
     return topic_switch_target(query, topic) is not None
+
+
+_REFINEMENT_SUBJECT = re.compile(
+    r"^(?:請\s*)?(?:只看|只查|聚焦(?:在|於)?|縮小(?:到|至)|"
+    r"(?:(?:please\s+)?(?:focus on|narrow (?:it |the search )?to|"
+    r"more specifically)\b))\s*[:,]?\s*(.+)",
+    re.I,
+)
+
+
+def refinement_subject(query):
+    if match := _REFINEMENT_SUBJECT.fullmatch(query):
+        subject = match[1].strip()
+        if searchable_clue(subject):
+            return subject
+    return None
 
 
 def _subject_clause(query):

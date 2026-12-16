@@ -102,7 +102,7 @@ class ReadTests(unittest.TestCase):
         chinese = self.read_text("改查果園清冊", state=state)
         english = self.read_text("switch to orchard inventories", state=state)
         self.assertEqual("果園清冊", chinese.clauses.topic_switch)
-        self.assertIsNone(english.clauses.topic_switch)
+        self.assertEqual("orchard inventories", english.clauses.topic_switch)
         for query in ("retain the time filter", "時間條件保留"):
             with self.subTest(query=query):
                 self.assertTrue(self.read_text(query).clauses.carries_time)

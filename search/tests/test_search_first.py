@@ -13,6 +13,9 @@ from search.tests.fixtures import (
     include,
     ranked_with_digests,
 )
+from search.tests.fixtures import (
+    formats as file_group,
+)
 
 
 class SearchFirstHTTPTests(unittest.TestCase):
@@ -74,6 +77,308 @@ class SearchFirstHTTPTests(unittest.TestCase):
                 self.assertIn(
                     "排除 2019 年 5 月 10 日～2020 年 11 月 27 日",
                     " ".join(reply["notices"]),
+                )
+
+    def test_explicit_subject_switch_starts_with_empty_filters(self):
+        state = {
+            "topic": "海草調查",
+            "time": {"start": "2018", "end": "2022"},
+            "formats": file_group(["CSV"]),
+            "extensions": file_group(["txt"], exclude=["gz"]),
+            "place": "county:67000",
+        }
+        for query, topic, format_name in (
+            ("改找候鳥遷徙", "候鳥遷徙", None),
+            ("Switch to grouse counts, PDF only", "grouse counts", "PDF"),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "refine",
+                    "topic": topic,
+                    "time_op": "set",
+                    "time": state["time"],
+                    "formats": include("CSV"),
+                    "extensions": include("txt"),
+                    "decisions": {
+                        field: {
+                            "operation": "keep",
+                            "source": "turn",
+                            "text": topic,
+                        }
+                        for field in ("time", "format", "place")
+                    },
+                }
+                reply = self.search(query, state=state)
+                self.assertEqual(topic, reply["state"]["topic"])
+                for field in ("time", "extensions", "place"):
+                    self.assertIsNone(reply["state"].get(field))
+                expected = file_group([format_name]) if format_name else None
+                self.assertEqual(expected, reply["state"]["formats"])
+                applied = reply["search"]["applied_conditions"] or {}
+                self.assertEqual(expected, applied.get("formats"))
+
+    def test_admitted_topical_refinement_searches_after_a_planner_question(
+        self,
+    ):
+        state = {
+            "topic": "river fish",
+            "time": {"start": "2018", "end": "2022"},
+            "formats": file_group(["CSV"]),
+        }
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "missing_topic",
+            "clarification": "identifying_detail",
+        }
+        for query, topic in (
+            ("聚焦在洄游魚類", "洄游魚類"),
+            ("Narrow the search to lamprey counts", "lamprey counts"),
+        ):
+            with self.subTest(query=query):
+                reply = self.search(query, state=state)
+                self.assertEqual(topic, reply["state"]["topic"])
+                self.assertEqual(state["time"], reply["state"]["time"])
+                self.assertEqual(state["formats"], reply["state"]["formats"])
+
+    def test_file_edits_apply_to_the_named_committed_group(self):
+        state = {
+            "topic": "hillside drainage",
+            "formats": file_group(["CSV"], exclude=["PDF"]),
+            "extensions": file_group(["txt", "rdf"], "all", ["gz"]),
+        }
+        for query, include_values, exclude_values, clear_format in (
+            ("排除 .zip", ["txt", "rdf"], ["gz", "zip"], False),
+            ("Exclude .tar", ["txt", "rdf"], ["gz", "tar"], False),
+            ("再加入 .xml", ["txt", "rdf", "xml"], ["gz"], False),
+            ("Add .json", ["txt", "rdf", "json"], ["gz"], False),
+            ("取消排除 .gz", ["txt", "rdf"], [], False),
+            ("Withdraw the exclusion of .gz", ["txt", "rdf"], [], False),
+            ("只排除 .tar", ["txt", "rdf"], ["tar"], False),
+            ("Only exclude .zip", ["txt", "rdf"], ["zip"], False),
+            ("清除格式", ["txt", "rdf"], ["gz"], True),
+            ("Clear the formats", ["txt", "rdf"], ["gz"], True),
+            ("清除副檔名", [], [], False),
+            ("Clear the extensions", [], [], False),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "refine",
+                    "topic": None,
+                    "decisions": {
+                        "format": {
+                            "operation": "clear",
+                            "source": "turn",
+                            "text": query,
+                        }
+                    },
+                }
+                reply = self.search(query, state=state)
+                expected = (
+                    file_group(include_values, "all", exclude_values)
+                    if include_values
+                    else None
+                )
+                self.assertEqual(expected, reply["state"]["extensions"])
+                self.assertEqual(
+                    None if clear_format else state["formats"],
+                    reply["state"]["formats"],
+                )
+                applied = reply["search"]["applied_conditions"] or {}
+                self.assertEqual(expected, applied.get("extensions"))
+
+    def test_topical_coverage_keeps_explicit_format_without_file_keywords(
+        self,
+    ):
+        for query, topic, start, end in (
+            ("找海岸風力 2017 年的資料，只要 PDF", "海岸風力", "2017", "2017"),
+            (
+                "Find reed surveys covering 2017, PDF files only",
+                "reed surveys",
+                "2017",
+                "2017",
+            ),
+            (
+                "查沙丘侵蝕 2023 年至 2015 年，只要 PDF",
+                "沙丘侵蝕",
+                "2015",
+                "2023",
+            ),
+            (
+                "Find dune erosion from 2023 back to 2015, PDF only",
+                "dune erosion",
+                "2015",
+                "2023",
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": f"{topic} PDF format",
+                    "time_op": "set",
+                    "time": {"start": start, "end": end},
+                    "decisions": {
+                        "format": {
+                            "operation": "keep",
+                            "source": "turn",
+                            "text": "PDF",
+                        }
+                    },
+                }
+                reply = self.search(query)
+                self.assertEqual(
+                    {"start": start, "end": end}, reply["state"]["time"]
+                )
+                self.assertEqual(
+                    file_group(["PDF"]), reply["state"]["formats"]
+                )
+                self.assertEqual(topic, reply["state"]["topic"])
+                self.assertNotIn("PDF", reply["retrieval_text"]["query"])
+                self.assertEqual(
+                    ["PDF"],
+                    reply["search"]["applied_conditions"]["formats"][
+                        "include"
+                    ],
+                )
+
+    def test_coverage_and_format_browse_requires_subject_evidence(self):
+        for query, invented_topic, names in (
+            ("調出 2018 年的 PDF 資料", "調出", ("PDF",)),
+            (
+                "Browse records with coverage in 2018, PDF files only",
+                "records",
+                ("PDF",),
+            ),
+            ("2018 年 CSV 或 PDF", "水質", ("CSV", "PDF")),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": invented_topic,
+                    "formats": include(*names),
+                }
+                reply = self.search(query)
+                self.assertTrue(reply["state"].get("browse"))
+                self.assertEqual("", reply["state"]["topic"])
+                self.assertEqual(file_group(names), reply["state"]["formats"])
+                self.assertEqual(
+                    "2018-01-01",
+                    reply["search"]["applied_conditions"]["time"]["start"],
+                )
+
+    def test_rare_coverage_edits_preserve_ungrounded_bounds(self):
+        window = {"start": "2017", "end": "2022"}
+        format_group = file_group(["PDF"])
+        state = {
+            "topic": "dune migration",
+            "time": window,
+            "formats": format_group,
+        }
+        for query, proposed, expected, omitted in (
+            ("能否把期間往前延伸到 2012 年的那批？", "2012", window, "2012"),
+            (
+                "Extend the coverage to take in the 2012 observations",
+                "2012",
+                window,
+                "2012",
+            ),
+            ("再加上 2008 年至 2009 年", "2008", window, "2009"),
+            ("Add 2008 through 2009", "2008", window, "2009"),
+            ("排掉和 2019 年重疊的資料", "2019", window, "2019"),
+            ("Exclude datasets overlapping 2019", "2019", window, "2019"),
+            (
+                "只把開始日期改到 2018 年",
+                "2018",
+                {"start": "2018", "end": "2022"},
+                None,
+            ),
+            (
+                "Set only the start date to 2018",
+                "2018",
+                {"start": "2018", "end": "2022"},
+                None,
+            ),
+            ("把開始日期改到 2024 年", "2024", window, "2024"),
+            ("Move the start date to 2024", "2024", window, "2024"),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "refine",
+                    "topic": None,
+                    "time_op": "set",
+                    "time": {"start": proposed, "end": proposed},
+                    "decisions": {
+                        "time": {
+                            "operation": "set",
+                            "source": "turn",
+                            "text": proposed,
+                        }
+                    },
+                }
+                reply = self.search(query, state=state)
+                self.assertEqual(expected, reply["state"]["time"])
+                self.assertEqual(state["formats"], reply["state"]["formats"])
+                if omitted:
+                    self.assertEqual(1, len(reply["notices"]))
+                    self.assertIn(omitted, reply["notices"][0])
+
+    def test_spreadsheet_family_after_alias_stays_concrete(self):
+        for query, topic in (
+            ("查夜市分布，只要 XLSX (Excel) 試算表", "夜市分布"),
+            (
+                "Find night market locations, XLSX (Excel) spreadsheets only",
+                "night market locations",
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": topic,
+                    "formats": include("XLSX", "CSV"),
+                }
+                reply = self.search(query)
+                self.assertEqual(
+                    file_group(["XLSX"]), reply["state"]["formats"]
+                )
+
+    def test_setup_keeps_area_formats_and_an_independent_all_of_suffix_group(
+        self,
+    ):
+        for query, topic in (
+            (
+                "找魚類調查，臺南，CSV 格式，副檔名 .txt 和 .rdf 都要",
+                "魚類調查",
+            ),
+            (
+                "Find fish surveys, Tainan, in CSV format,"
+                " with both .txt and .rdf",
+                "fish surveys",
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": topic,
+                    "extensions": include("txt", "rdf"),
+                    "decisions": {
+                        field: {
+                            "operation": "clear",
+                            "source": "turn",
+                            "text": topic,
+                        }
+                        for field in ("format", "place")
+                    },
+                }
+                reply = self.search(query)
+                applied = reply["search"]["applied_conditions"] or {}
+                self.assertEqual("county:67000", applied.get("place"))
+                self.assertEqual(file_group(["CSV"]), applied["formats"])
+                self.assertEqual(
+                    file_group(["txt", "rdf"], "all"), applied["extensions"]
                 )
 
     def test_pdf_first_and_topic_next_preserve_the_format(self):
