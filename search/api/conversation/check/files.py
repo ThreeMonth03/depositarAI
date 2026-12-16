@@ -1,8 +1,8 @@
 """Check proposed formats and extensions against Read and prior state."""
 
-from dataclasses import dataclass
 import re
 import unicodedata
+from dataclasses import dataclass
 
 from pydantic import ValidationError
 
@@ -49,8 +49,8 @@ from ..contract import (
     without_format_phrase_words,
 )
 from ..extract import read_planning_value as _read_value
-from . import time as time_check
 from . import evidence as decision_evidence
+from . import time as time_check
 
 
 @dataclass(frozen=True)

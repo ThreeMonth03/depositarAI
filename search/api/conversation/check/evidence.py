@@ -11,9 +11,9 @@ from ..calendar import (
 )
 from ..contract import grounded_format_inclusion
 from ..decisions import (
+    STATE_FIELD_IDS,
     ConditionDecisions,
     PlaceAnchor,
-    STATE_FIELD_IDS,
     check_decision,
 )
 from ..time import relative_literals
