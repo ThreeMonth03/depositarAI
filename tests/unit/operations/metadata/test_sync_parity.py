@@ -133,7 +133,7 @@ def replay_sync(responses, outer_deadline):
 
 
 class MetadataSyncParityTests(unittest.TestCase):
-    def test_sync_matches_the_recorded_main_transcript(self):
+    def test_sync_matches_the_recorded_transcript(self):
         fixture = json.loads(FIXTURE.read_text())["cases"]
         self.assertTrue(fixture)
         for name, case in fixture.items():

@@ -6,10 +6,12 @@ the next, including across the two scans. Each request gets up to
 30 seconds, limited by the remaining download time.
 
 When retries are enabled, a retryable failure can restart both scans
-up to twice, with jittered backoff of 0.5–1 second and then 1–2 seconds.
-All attempts and their waits share a 730-second download budget. The
-overall budget is 825 seconds, with 95 seconds reserved for local work.
-A caller's deadline can shorten either budget.
+up to twice. A mismatch waits 120–150 seconds before the first retry or
+240–270 seconds before the second. Other retryable failures wait 0.5–1
+second or 1–2 seconds. The download and all waits have up to 1150
+seconds with retries enabled or 730 seconds without them. The overall
+budget adds 95 seconds for local work. A caller's deadline can shorten
+either budget.
 
 By default, each online sync verifies two matching full scans. An
 explicit TTL can reuse verified metadata. An offline snapshot bypasses
@@ -50,17 +52,23 @@ from search.operations.shared import private_io
 
 
 MAX_RUNS = 128
-MAX_RETRIES = 2
-# Three 192s double scans, up to 3s of backoff, and 67s of local work,
-# with at least 25% headroom in each budget.
+CONSISTENCY_RETRY_DELAYS = ((120, 150), (240, 270))
+MAX_RETRIES = len(CONSISTENCY_RETRY_DELAYS)
+FULL_SCAN_PAIR_SECONDS = 192
+# Keep the existing download and local-build allowances, with room for
+# both waits when a scheduled scan pair disagrees.
 DOWNLOAD_BUDGET_SECONDS = 730
+RETRY_DOWNLOAD_BUDGET_SECONDS = DOWNLOAD_BUDGET_SECONDS + sum(
+    upper for _, upper in CONSISTENCY_RETRY_DELAYS
+)
 LOCAL_BUILD_BUDGET_SECONDS = 95
-RETRYABLE_CODES = frozenset(
+CONSISTENCY_RETRY_CODES = frozenset(
+    {"source_count_changed", "source_content_changed"}
+)
+RETRYABLE_CODES = CONSISTENCY_RETRY_CODES | frozenset(
     {
         "timeout",
         "source_page_missing",
-        "source_count_changed",
-        "source_content_changed",
         "source_http_5xx",
         "source_connection_failed",
     }
@@ -677,13 +685,17 @@ class _Download:
             or retries >= MAX_RETRIES
         ):
             return False
-        # Equal jitter over 0.5–1s then 1–2s. Keep the original deadline.
-        maximum = 2**retries
-        delay = random.uniform(maximum / 2, maximum)
-        if time.monotonic() + delay >= self.deadline:
+        if code in CONSISTENCY_RETRY_CODES:
+            delay = random.uniform(*CONSISTENCY_RETRY_DELAYS[retries])
+            reserve = FULL_SCAN_PAIR_SECONDS
+        else:
+            maximum = 2**retries
+            delay = random.uniform(maximum / 2, maximum)
+            reserve = 0
+        if time.monotonic() + delay + reserve >= self.deadline:
             return False
         time.sleep(delay)
-        return time.monotonic() < self.deadline
+        return time.monotonic() + reserve < self.deadline
 
 
 def _check_deadline(deadline):
@@ -1243,7 +1255,11 @@ def sync(
     )  # Refuse bad active identity before any network request.
     routed_bundle = (Path(baseline[0]), before) if carry_profiles else None
     started = time.monotonic()
-    download_deadline = started + DOWNLOAD_BUDGET_SECONDS
+    download_deadline = started + (
+        RETRY_DOWNLOAD_BUDGET_SECONDS
+        if retry_source
+        else DOWNLOAD_BUDGET_SECONDS
+    )
     deadline = download_deadline + LOCAL_BUILD_BUDGET_SECONDS
     if outer_deadline is not None:
         deadline = min(deadline, outer_deadline)
