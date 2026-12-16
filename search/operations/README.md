@@ -85,7 +85,7 @@ package does not load host configuration or start services.
 Keep security checks at their actual trust boundaries rather than merging
 similar-looking catalog, gateway and public-entry validators.
 
-File and package names follow the [naming rules](../../STYLE.md#檔案與目錄命名).
+File and package names follow the [naming rules](../../STYLE.md#file-and-directory-names).
 
 Tests are split into [operations](../../tests/unit/operations/),
 [catalog](../../tests/unit/catalog/) and [deployment](../../tests/unit/deployment/)

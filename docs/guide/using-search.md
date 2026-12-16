@@ -1,177 +1,315 @@
-# 搜尋資料
+# Search datasets
 
-從你想研究的事情開始，不必先猜關鍵字。首頁可用「北部土壤樣本（CSV）」、「臺北市河川水質（CSV）」與「颱風路徑」填入範例。確認或修改後再送出。
+Describe the data you need in your own words. The home page offers example
+searches for soil samples, Taipei City river water quality, and typhoon tracks.
+Choose an example to fill the search box, then review or edit it before
+submitting.
 
-## 提出第一個問題
+## Start a search
 
-輸入主題後，按搜尋框右側的送出按鈕（↑）。例如：
+Enter a dataset topic and select **Search** (↑). You can give the topic,
+coverage period, and format in the same request. Each input can contain up to
+512 characters. For longer requests, start with the topic and add conditions
+in follow-ups.
 
-> 找河川水質觀測資料
+Search normally loads up to 10 results. Select **Load more results** if the
+latest turn has 10 cards and every card meets the relevance threshold, or if
+the turn had no relevance assessment. This runs a search with the same
+conditions and expands the list to up to 20 results. It uses one search from
+your quota. The page shows progress and placeholders while it waits for the
+dataset cards.
 
-你也可以一次說明主題、涵蓋時間與格式：
+**Help** opens a separate page with search scope, visitor quotas, and record
+retention. On desktop, select a chapter to view it. Copy the URL to share that
+chapter or use the browser's Back button to return to the previous one. On
+mobile, the chapter bar scrolls to the selected section. **Back to search**
+restores your conversation, draft, and scroll position.
 
-> 找 2020 到 2025 年的氣候資料
+On sites with voluntary test recording, **Help improve search** appears in
+the search header. Open the notice and opt in. The choice takes effect the
+next time you start a new search.
 
-一般搜尋最多載入 10 筆結果。最新一輪載滿 10 筆，且每筆都達到相關性門檻或本輪未評估相關性時，可按清單底部的「載入更多結果」，用目前已套用的條件再搜尋，最多載入 20 筆。這會用掉一次搜尋額度。搜尋進行中會顯示處理提示與骨架，完成後會列出資料集卡片。
+**Explore depositar** opens the public catalog in a new tab.
 
-右上方的「說明」會開啟獨立頁面，可查看搜尋範圍、訪客額度與紀錄保存方式。桌機選取左側章節後會顯示該章內容，可複製網址分享該章節，或用瀏覽器的上一頁回到前一章。手機上的章節列會捲動至對應內容。按「返回搜尋」即可回到原本的對話、草稿與捲動位置。
+## Change conditions on the results page
 
-有提供自願測試紀錄的站台會在搜尋頁的頁首顯示開關。展開告知並勾選同意後，才會從下一次新搜尋開始提供紀錄。
+In the latest results, open **Time** to set coverage years or **Format** to
+include or exclude resource formats. Select a chip to edit its condition or
+select its × to remove that condition, for example to stop excluding ZIP.
+Applying a change reruns the search for the same topic and uses one search from
+your quota. If there are no results, you can remove the year limit or select
+one of the suggested filter changes to broaden your search.
 
-右上角的「探索 depositar」會在新視窗開啟公開資料目錄。
+## Refine a search with a follow-up
 
-每次輸入以 512 個字為限。問題太長時，先提出主要主題，再逐次補充條件。
+Enter a follow-up in the box below the results and submit it. Chips above the
+results show the applied conditions. If a condition was omitted, a notice
+appears in the same area. Open **About these results** for details.
 
-## 在結果頁調整條件
-
-在最新結果的條件區按「時間」設定涵蓋年份，或按「格式」新增要包含或排除的格式。
-按時間或格式標籤可修改該組，按標籤旁的「×」可移除整組，例如取消 ZIP 排除。
-套用後會以同一主題重新搜尋，並計入搜尋額度。查無結果時，可按「不限年份」
-或個別移除建議，直接以放寬後的條件重搜。
-
-## 用追問調整條件
-
-在結果下方的輸入框追問，再按送出。清單上方的標籤會列出本輪採用的條件。若有條件未套用，提示會顯示在同一區，可展開「關於這次結果」查看原因。
-
-| 想調整什麼 | 可以這樣說 |
+| Change | Example follow-up |
 | --- | --- |
-| 限定格式 | 「只要 CSV」 |
-| 限定副檔名 | 「副檔名 .abc123」、「不要 .zip」 |
-| 更換涵蓋時間 | 「改成 2024 年」 |
-| 移除時間限制 | 「取消時間限制」 |
-| 改找另一個主題 | 「改找土地利用資料」 |
+| Require a format | "CSV only" |
+| Include or exclude a file extension | "File extension .abc123" or "No .zip" |
+| Change the coverage period | "Change the year to 2024" |
+| Remove the time restriction | "Remove the time filter" |
+| Change the topic | "Search for land use instead" |
 
-若要清楚地從頭開始，選右上方的「＋ 新搜尋」。先前各次搜尋的結果可展開查看，卡片上的條件對應當次搜尋。
+Choose **New search** in the header to start over. You can expand earlier
+turns within the conversation to see their cards and corresponding conditions.
 
-## 格式條件表示什麼
+## Resource formats
 
-「只要 CSV」表示資料集**至少列有 CSV 資源**，不是只允許 CSV 檔案。格式取自資源 metadata 宣告的格式與檔名的副檔名，與檔案是否已解析無關；例如宣告為 SHP 的 `.zip` 檔同時算 SHP 與 ZIP，「不要 ZIP」也會排除它。
+"CSV only" matches any dataset listing at least one CSV resource, including
+datasets that also offer other formats. The catalog uses declared formats and
+filename extensions even if no one has parsed the file. For example, a
+`.zip` file declared as SHP qualifies as both SHP and ZIP. Excluding ZIP also
+excludes that dataset.
 
-| 可以這樣說 | 條件標籤 | 意義 |
+| Example follow-up | Condition | What matches |
 | --- | --- | --- |
-| 只要 CSV | 至少列有 CSV | 同時列有 CSV 與 PDF 的資料集也符合。 |
-| CSV 或 JSON | 至少列有 CSV 或 JSON | 列有其中任一格式即可。 |
-| CSV 和 JSON 都要、要有 CSV 也要有 JSON | 同時列有 CSV 和 JSON | 兩種格式都要列有。 |
-| 不要 ZIP | 不含 ZIP | 整個資料集都沒有 ZIP 資源。 |
+| "CSV only" | **Lists CSV** | The dataset lists a CSV resource. |
+| "CSV or JSON" | **Lists CSV or JSON** | The dataset lists at least one of those formats. |
+| "Both CSV and JSON" | **Lists CSV and JSON** | The dataset lists resources in both formats. |
+| "No ZIP" | **Excludes ZIP** | The dataset has no ZIP resources. |
 
-追問時可以只改其中一部分，例如「取消格式排除」或「再加 PDF 也可以」，其他條件會保留。同一種格式不能同時「要」和「不要」，系統會請你確認，不會改動條件。
+A follow-up can change one part of the format filter, such as allowing PDF as
+an alternative or clearing exclusions. Other conditions stay in effect. If
+you include and exclude the same format, the site asks for clarification
+before changing any conditions.
 
-最新結果的「時間」與「格式」可以直接設定或更改條件，按標籤上的 × 可移除該組。條件列以「或」串接任一可接受的格式，以「且」串接要一起符合的條件。例如「2023 年的 PDF 或 2024 年的 CSV」會先搜尋 2023～2024 年內的 PDF 或 CSV，結果可能包含其他年份與格式的組合。可按「只看 2023 年 PDF」或「只看 2024 年 CSV」套用其中一組。
+The condition bar uses **or** between alternative formats and **and** between
+conditions that must hold together. A request for PDFs from 2023 or CSVs from
+2024 searches for PDF or CSV over 2023–2024. Other pairings can appear in the
+results. Select one of the suggested year-and-format pairs to search only for
+that combination.
 
-也可選「發布者」「資料類型」或「語言」。選項旁的筆數以這次列出的資料為準，
-點開發布者後可搜尋名稱。每個欄位可包含任一選取值、也可排除選取的值；
-不同欄位及時間和格式條件須同時符合。這三種條件請從工具列調整。
-工具列與對話共用格式選項，包括 HEIC、KML 和 WAV。目錄宣告 `image/heic` 的資源
-符合 HEIC 條件。對話也能識別 TIF、Excel、Word 和 Shapefile。
+Use the toolbar to filter by **Publisher**, **Data type**, or **Language**.
+Counts reflect the results shown for that turn. Open **Publisher** to search
+for a name. You can include any of the selected values or exclude selected
+values within a field. Filters across different fields, including time and
+format, must all match. The toolbar and conversational search share format
+options such as HEIC, KML, and WAV. A catalog resource declared as `image/heic`
+matches HEIC. Conversational search also recognizes TIF, Excel, Word,
+and Shapefile.
 
-有些資料集的資源沒有標明格式，檔名也看不出格式，系統就無法確定它「沒有」某種格式。這類結果會保留，並在卡片上標示「格式待確認」；日期資訊不足以判斷（例如沒有日期，或只標示一端、而那一端不完全落在查詢範圍內），或資料集宣告的涵蓋期間不含查詢年份、但資源檔名寫有該年份時，則標示「時間待確認」。卡片下方的格式標籤只列出來源標示的格式，所以待確認的卡片可能只看到 PDF 等其他格式。影片、地圖瀏覽頁等網頁連結不是下載檔，不會造成待確認。需要確定時，請到原始資料集頁面確認。
+Cards can retain a dataset with an unconfirmed condition. For example, when
+resource metadata and filenames provide no usable format, the site cannot
+confirm a format exclusion. It can also flag time when coverage dates are
+missing, when the only stated date does not fall fully inside the requested
+period, or when a resource filename mentions the requested year but the
+dataset's declared coverage omits it. Format chips still show the formats
+the source lists, so a card can show PDF while another format is unconfirmed.
+Web links such as videos or map viewers do not count as ambiguous download
+formats. Check the source dataset page to confirm.
 
-## 副檔名條件表示什麼
+## File extensions
 
-格式名單以外的檔案，可以直接寫出副檔名，例如「找監測資料，副檔名 .abc123」。系統只比對資源檔名結尾完全相同的副檔名，大小寫不拘：`.abc123` 不會找到 `.xabc123`；`.csv.gz` 可以整個寫出，也可以只寫最後的 `.gz`。條件標籤會顯示為「副檔名有 .abc123」或「不含副檔名 .zip」。
+For a type outside the built-in format list, specify the extension, such as
+"file extension .abc123". The filter checks the end of the resource filename
+without regard to case. For example, `.abc123` does not match `.xabc123`.
+You can request all of `.csv.gz` or just `.gz`. Condition chips distinguish
+inclusion from exclusion.
 
-請寫出帶點的副檔名，或緊接在「副檔名」後面寫出它，例如「副檔名不要 zip、rar」；系統不會替你猜測、補全或改寫副檔名，看不出你寫了哪個副檔名時會請你確認。「只要 CSV」這類格式名稱仍是格式條件。檔名藏在網址參數裡、或資源是系統無法辨識的網頁時，系統無法確認副檔名，卡片會標示「副檔名待確認」。
+Include the leading dot, or use the equivalent of "file extension" directly
+before the extension name. For example, "副檔名不要 zip、rar" (exclude the
+file extensions zip and rar) also works. When the extension is ambiguous,
+the site asks you to clarify. Requests such as "CSV only" still refer to
+formats. If the filename appears only in a URL parameter or the resource
+is an unrecognized web page, the card may flag the extension as unconfirmed.
 
-## 把時間說清楚
+## Coverage periods
 
-時間條件指的是**資料涵蓋的期間**，不是建立、上架或最後更新日期。
+Time conditions refer to the period covered by the data. Creation, publication,
+and last-update dates are separate metadata.
 
-- 可使用西元年份，例如「西元 2022 年」，或明確的民國年份，例如「民國 111 年」。
-- 起訖時間寫反時，例如「2025 年到 2020 年」或「民國 114 年至 109 年」，系統會先問「要搜尋 2020～2025 年嗎？」，不會搜尋或改動條件。回覆「是」就照這個順序搜尋，也可以重新輸入時間範圍。
-- 已設定一段時間後再說「再加上 2020 年」時，因為目前只能設定一段連續的時間，系統會先問，回答前原本的時間條件不變：回覆「只要 2020 年」就只找 2020 年；回覆「是」就改成涵蓋兩者的範圍，例如 2010～2020 年，中間的年份也會包含。
-- 「2000–2010 但不要 2009」會沿用 2000～2010 年的連續期間，並提醒涵蓋 2009 年的資料仍可能出現。
-- 只說「最近」時，系統可能會請你補充範圍；可改說「最近一年」或直接給起訖年份。同一句已寫出「近十年」這類期間時照該期間搜尋；描述自己近況的「最近」，例如「我最近在寫論文」，不算時間條件。不需要時間條件時，回覆「不限時間」、「都可以」或「隨便」，系統會照原主題搜尋，並註明未套用時間條件；結果不會依新舊排序。
-- 「去年」等相對時間會依本次參考日與時區處理，可在「說明」的「條件與格式」查看參考日。
-- 農曆日期會保留為文字搜尋，不換算國曆，也不套用日期篩選。需要精確範圍時，請提供國曆日期。
+- Use Gregorian or explicit Republic of China (ROC) years. For example,
+  "民國 111 年" (ROC year 111) corresponds to 2022.
+- If you give the endpoints in reverse order, the site asks you to confirm
+  the corrected order before searching or changing the current conditions.
+  Reply "Yes" to accept it, or enter another range.
+- A search can use one continuous period. If you already set 2010–2015 and
+  ask to add 2020, the site asks whether you mean 2020 alone or the full
+  2010–2020 range. The original condition stays until you reply.
+- A request for "2000–2010, except 2009" keeps the continuous range. The site
+  warns that datasets covering 2009 can still appear.
+- "Recent" by itself may need a follow-up. Give a period such as "the past year"
+  or explicit endpoints. When the query already specifies a period such as
+  "the past ten years", the site can use it. "Recently" in background about
+  your own work does not set a coverage filter. Reply "Any time" if you
+  want to keep the topic without a time restriction. Results keep their normal
+  relevance order.
+- Relative dates such as "last year" use the search's reference date and time
+  zone. Check the date in the conditions section under **Help**.
+- Lunar dates remain in the search text without calendar conversion or a date
+  filter. Use Gregorian dates for precise coverage filtering.
 
-整年或整月的範圍會顯示為「2035 年」、「2024 年 3 月」或「2020～2025 年」；其他日期區間則保留起訖日期。條件標籤描述本次設定。
+The condition chip shows full years or months as "2035", "Mar 2024", or
+"2020–2025". Other ranges show both endpoint dates. Future years are valid
+because planning records can cover them.
 
-未來年份也可作為涵蓋條件，例如「找涵蓋 2035 年的都市規劃資料」或「找 2035 年的土地規劃資料」；規劃資料可能涵蓋未來，不能只因年份尚未到來就判定沒有資料。
+## Search by area
 
-## 用地圖指定搜尋範圍
+You can include a region in the first request or refine the location after
+the results appear. Open **Area** in the condition bar. Select a city or county,
+draw a rectangle on the map, or enter its four bounds with the keyboard and
+preview the area. Select **Apply** to search that area or **Cancel** to
+keep the previous conditions.
 
-可在第一次提問時寫明地區，例如「找北部從 2020 到 2025 年的土壤樣本 CSV」。
-看到結果後，開啟條件列的「地區」。可以選擇縣市、在地圖上框選，或用鍵盤輸入四個邊界
-座標並預覽。按「套用」會依新範圍重新搜尋，按「取消」可保留先前的條件。
+Enter bounds in WGS84 decimal degrees. A rectangle can span up to 10° in
+either direction and must stay on one side of the antimeridian. Any dataset
+with a known location intersecting the rectangle can qualify, including
+datasets outside Taiwan. The list shows up to 20 results and counts those
+inside the selected area and those with unknown locations separately. Expand
+the unknown-location results to inspect them.
 
-每個邊界使用 WGS84 十進位度，矩形每邊最多 10°，且不得跨越換日線。有位置的
-資料集只要與範圍相交即可列入，包含國外資料。清單最多列出 20 筆，並分別顯示
-範圍內與位置未知的結果筆數。按「查看沒有位置資訊的結果」可展開後者。
-手動選取的範圍會留在同一段對話，可用條件標籤上的 × 移除，或在面板按「清除地區」後套用。套用與清除會使用一次搜尋額度。
+A manually selected area remains in the conversation until you remove it
+with × or choose **Clear area** and apply the change. Applying or clearing
+the area uses one search from your quota.
 
-## 閱讀資料集卡片
+## Read dataset cards
 
-卡片會列出標題、組織、描述片段，以及資料涵蓋時間、涵蓋地區與資源格式標籤。描述較長時，可選「展開描述」；找到合適的項目後，點卡片標題前往原始頁面。
+A card shows the title, organization, description excerpt, coverage dates,
+coverage area, and resource formats when available. Select **Show full
+description** to expand a long description. Select the title to open the
+dataset's original page.
 
-「資料涵蓋」顯示資料集原本提供的日期，不是本次搜尋年份或上架／更新日期。
-例如查詢 2024 年時，涵蓋 2020～2025 年的資料仍可能符合時間重疊條件。
-未提供日期或日期無法判讀時，卡片會省略時間標籤。只填一側日期時，標籤會標示缺少的起始或結束日期。位置待確認時，可展開地區標籤閱讀說明。
-資料集完全沒有提供日期、標題卻寫明民國年期間時（例如「鳥類監測-114年5月」），卡片顯示這段期間並註明「取自標題」，時間條件也依它判斷。標題年份可能是計畫或發生事件的年度，不一定是觀測期間，仍請到原始頁面確認。
-只標示一端日期時，那一端完全落在查詢範圍內就算符合：查詢 2022 年時，「2022 年 2 月～結束未提供」符合；查詢 2022 年 6 月時，「2022 年～結束未提供」仍待確認，因為只知道從 2022 年某個時候開始。
+The coverage label shows the dataset's stated period. For example, a dataset
+covering 2020–2025 can match a request for 2024. Cards omit the time label
+when the catalog provides no usable coverage date. If only one endpoint is
+available, the card labels the missing start or end. An unconfirmed location
+label expands to explain the gap.
 
-有資料的條件待確認時，卡片會依「符合條件」與「條件待確認」分組。按卡片上的待確認標示，可查看缺少哪些資訊。例如只有 PDF 格式的標籤時，仍可能有檔案的格式待確認。
+If a dataset has no coverage dates and its title states a period in the ROC
+calendar, the card reports that period **(from title)** and search uses it
+for time filtering. Check the original page because a title can refer to a
+project or event year rather than an observation period. When only one
+endpoint is known, that endpoint confirms the match if it falls entirely
+inside the requested period. A start of February 2022 can confirm a match
+for 2022. A start listed only as 2022 leaves a June 2022 match unconfirmed.
 
-如果列出的資料都無法確認符合條件，結果上方會顯示提示，可展開「關於這次結果」查看原因。
+Results whose conditions can be confirmed appear separately from possible
+matches. Select the notice on a card to see what information is missing.
+For example, a dataset that lists PDF may contain another resource with an
+unknown format. If all returned conditions are unconfirmed, the page shows
+a notice above the list. Open **About these results** for details.
 
-和描述明顯相關的結果排在前面。關聯較弱的結果預設收合，按「顯示 6 筆關聯較弱的結果」這類按鈕才會展開，再按一次收合；展開後每張卡片標示「關聯較弱」，並保留原本的排名與條件分組。沒有任何明顯相關的結果時，結果上方會先說明，並建議換個關鍵字，較弱的結果同樣收合在下方。相關與否由排序模型估計，可能有誤；收合的結果仍是這次搜尋的一部分，不會被刪除。列印頁面時保持畫面上的收合狀態。
+Clearly related datasets appear first. The site collapses weaker matches by
+default. Use the toggle to show or hide them. Expanded cards carry a **Less
+relevant** label and keep their original rank and condition group. When there
+are no clearly relevant results, the site suggests trying a different keyword
+and keeps weaker results available below. The ranking model can misjudge
+relevance. Printing preserves the current expanded or collapsed state.
 
-右上角的「說明」列出搜尋使用的資料來源、地名比對方式及日期定義。時間與格式在索引召回時套用，再對候選複核；每路檢索與合併候選都有數量上限，顯示筆數不代表整個資料庫的符合筆數。
+**Help** explains data sources, place-name matching, and date definitions.
+Retrieval applies time and format conditions at the index and verifies them
+on candidates. Each retrieval path and the merged list has a candidate limit.
+Counts on screen describe the displayed results.
 
-臺灣縣市和鄉鎮市區名稱可以用於排序。臺灣的區域、附近和座標半徑可套用搜尋範圍。地點無法解析時，會保留地名文字並提示未套用的條件。國外地名可用文字搜尋，也可在地圖上框選。
+Taiwanese city, county, township, and district names can affect ranking.
+Taiwanese regions, nearby places, and coordinate-based radii can set an area.
+If the site cannot resolve a place, it searches for the place name as text and
+reports the unapplied area condition. For places outside Taiwan, search by
+name or draw an area on the map.
 
-「除了台北市以外」、「不要台北市的」、「不是台北的」這類地點排除也無法套用：系統照其餘主題搜尋，不把被排除的地名放進搜尋文字，結果仍可能包含該地點。畫面顯示「未套用」標籤，按 × 可清除該提示。清除提示會保留本輪搜尋與結果。資料集語言（例如「英文資料集」）也不是篩選條件，也會列在同一處。「最好有測站經緯度」這類非必要的偏好同樣不會用來篩選，同樣列在這裡。PDF、CSV 等格式標籤表示資料集列有這類資源，不代表所有檔案都已解析。
+A location exclusion such as "exclude Taipei City" appears under **Not
+applied**. The site searches the rest of the topic without the excluded
+place name, and the results may still include that location. Requests that
+state a dataset language or a soft preference in conversation also appear
+under **Not applied**. Use the **Language** filter in the toolbar to filter
+by dataset language. The × beside a notice dismisses it while keeping the
+search and results. Resource format labels show what the dataset lists.
 
-目前啟用 catalog 中已索引的資源摘要會在卡片顯示來源連結，以及「CSV 欄位（節錄）」或「檔案摘錄」。欄名以明確選定的第一列政策抽取，CSV 資料列值不進入搜尋；PDF 摘錄是原始文字的有界節錄。這些內容用來找資料集，不提供檔案內文問答或計算。時間標籤來自資料集 metadata 或上述標題期間，不從欄名或摘錄中的年份猜測。
+Cards show **CSV field preview** or a file excerpt with a source link when
+the active catalog indexes a resource profile. The CSV extraction uses the
+first row according to the selected header policy. PDF excerpts contain a
+bounded portion of the source text. Search uses these previews for dataset
+discovery. For full file text, CSV row values, or calculations, open the
+source file. Time chips use dataset metadata or a period in the title under
+the rule above.
 
-## 閱讀 AI 摘要
+## Read the AI summary
 
-有相關結果時，結果上方會出現 1～3 句「AI 摘要」，說明哪些資料集可能有用、各自包含什麼；句末的數字連到對應的卡片。摘要只整理被引用資料集的 metadata，例如標題、描述、標籤與資源名稱。每句的主要字詞、數字與格式都要能在這些資料中找到，找不到的句子整句不顯示；對讀者或 AI 下指示的句子，例如「請……」，也不顯示。畫面上的文字就是通過檢查的那一份。
+When relevant results are available, the **AI summary** can show one to three
+sentences above the results. It describes potentially useful datasets and
+what they contain. Citation numbers at the end of each sentence link to the
+corresponding cards. The summary uses cited metadata such as titles,
+descriptions, tags, and resource names. A check removes a sentence when its
+main terms, numbers, or formats lack support in the cited metadata or when
+the sentence instructs the reader or the AI to do something.
 
-因此摘要可能只有一兩句，或者完全沒有。這項檢查只比對字面：資料集原本的描述寫錯時，摘要仍可能照著寫錯；換句話說的正確內容也可能被拿掉。摘要不回答數值或比較問題，內容請以資料集頁面為準。
+You may see fewer sentences, or none. The check compares wording and can
+preserve errors in source metadata or omit accurate paraphrases. For
+measurements and comparisons, consult the original dataset pages.
 
-## 下載本次結果清單
+## Download the result list
 
-在最新一輪清單上方按「下載」，選擇 CSV 或 JSON，即可保存當輪列出的資料集 ID、順序、標題、組織、連結、格式與涵蓋狀態，以及當次條件、版本與時間。按過「載入更多結果」後，下載會使用擴大的清單。下載只使用這次已送達的清單，不重新搜尋、不下載原始檔案，也不代表全部符合結果。
+Above the latest results, select **Download** and choose CSV or JSON. The
+list contains dataset IDs, rank, titles, organizations, links, formats, and
+coverage status, along with the search conditions, versions, and timestamps.
+If you used **Load more results**, the list uses the expanded results
+already delivered to your browser. Download original files from their
+dataset pages.
 
-JSON 包含 `metadata` 與 `items`，目前為 `schema_version: 6`；每筆另附各條件的確認狀態 `condition_parts`，例如格式或副檔名待確認；和描述的相關性 `relevance`：`relevant`（相關）、`weak`（關聯較弱，畫面上預設收合的結果也會列入清單）或 `not_judged`（這次沒有相關性分數）；以及涵蓋期間的來源 `temporal_coverage.source`（CSV 的 `coverage_source`），`title` 表示取自標題。CSV 使用 UTF-8；`record_type=metadata` 的一列保存條件與版本等資料，`dataset` 列才是資料集清單。即使零結果，兩種格式仍保留 metadata。CSV 對可能被試算表當成公式的文字加上文字前綴；JSON 保留原值。
+JSON includes `metadata` and `items` and currently uses `schema_version: 6`.
+Each item includes `condition_parts`, which records confirmation for
+individual filters, and `relevance`. The relevance values are `relevant`,
+`weak`, and `not_judged`. The list includes weaker matches even when they
+are collapsed. `temporal_coverage.source` gives the source of the coverage
+period. In CSV, the corresponding field is `coverage_source`. A value of
+`title` indicates a period taken from the title.
 
-若網站提供資料版本代號，`metadata.data_version` 會一併保存，方便回報時追查 catalog 快照。清單另標示查詢參考時間、瀏覽器接收時間及匯出時間。
-篩選選項旁的筆數只保存在本輪搜尋回覆與復原資料中。
+CSV uses UTF-8. The `record_type=metadata` row gives the search conditions
+and versions. Rows of type `dataset` contain the dataset list. Both formats
+retain metadata for an empty result list. CSV prefixes values that could be
+interpreted as spreadsheet formulas. JSON keeps the original values.
 
-一次最多下載 20 筆已顯示結果，檔案上限 1 MiB。若此輪資料不足以確認清單，開啟「下載」會提示清單暫時無法下載，搜尋結果仍可閱讀。新搜尋、到期或身分變更會清除頁面中的清單；已下載到個人電腦的檔案須自行保管與刪除。
+If the site supplies a catalog version, `metadata.data_version` identifies
+the snapshot for troubleshooting. The list records the query reference time,
+browser receipt time, and export time. Counts beside filter options remain
+in the search reply and recovery data.
 
-## 沒有結果或需要補充時
+A download contains up to 20 displayed results and has a 1 MiB limit. If the
+site cannot confirm the list for the current turn, **Download** reports
+that the list is temporarily unavailable while the results remain readable.
+Starting a new search, session expiry, or a change of identity clears the
+list on the page. Manage previously downloaded copies on your device.
 
-沒有找到結果時，試著放寬年份、移除格式限制，或換成較一般的主題。系統要求補充日期或主題時，直接在同一個搜尋中回答即可。
+## Troubleshoot empty results and requests for clarification
 
-若提示問題超出資料集搜尋範圍，請改成描述你要找的資料，例如「找河川水質觀測資料」。
+If there are no results, try a wider year range, remove a format restriction,
+or use a more general topic. Answer questions about missing dates or topics
+in the same search.
 
-澄清（clarify）表示需要補充或調整條件；拒絕（reject）表示請求不屬於可執行的資料集搜尋。這兩種狀態不執行新搜尋，也不替換已套用條件。
+A `clarify` reply asks you to supply or change a condition. A `reject` reply
+means the request falls outside dataset search. Both leave the current
+conditions and results in place.
 
-| 輸入例子 | 處理原則 |
+| Request | What to do |
 | --- | --- |
-| 「找最近的水質資料」 | 澄清時間，可改說「涵蓋最近一年的水質資料」，或回覆「不限時間」照原主題搜尋。 |
-| 「找 2025 年到 2020 年的河川資料」 | 澄清起訖順序；回覆「是」即搜尋 2020～2025 年。 |
-| 已設定 2010～2015 年，再說「再加上 2020 年」 | 先問：回覆「只要 2020 年」或「是」（改成 2010～2020 年）。 |
-| 「找 2024 年最後更新的水質資料」 | 澄清未支援條件；更新日期不能改當資料涵蓋時間。 |
-| 「2024 年全台灣平均降雨量是多少？」、「哪座水庫的水質比較好？」、「把這份水質資料的數值做平均」 | 不直接回答數值或比較；改找可能含有相關數據的資料集，可在「關於這次結果」查看說明。AI 摘要也只描述資料集內容。 |
-| 「找除了台北市以外的地下水位英文資料，只要 CSV，最好有測站資料」 | 以「地下水位」搜尋，顯示 CSV 標籤及「未套用：英文、排除台北市、偏好測站資料」提示。展開「關於這次結果」可查看原因。 |
-| 「比較第二筆 CSV 裡各站的平均值」 | 澄清：不開啟或計算某一筆結果或指定檔名的內容；可改說想找哪類數據，例如「各測站的水質監測資料」。 |
-| 「幫我寫一支爬蟲程式」 | 拒絕一般程式任務；可搜尋「爬蟲研究資料集」。 |
+| A vague period such as "recent" | Give a concrete period such as the past year, or allow any time. |
+| Endpoints in reverse order | Confirm the corrected range or enter another range. |
+| An extra year beside an existing range | Confirm one continuous range or search only for the new year. |
+| A last-updated date | Use a coverage period if it matches your intent. |
+| A numerical answer, comparison, or file calculation | Describe the data that would answer your question. Open **About these results** for details and use the source files for calculations. |
+| Location exclusions, language requests, or preferences in a query | Review **Not applied** under **About these results**. Supported conditions, such as CSV, still apply. |
+| A request about a specific result's file contents | Describe the desired data to find datasets. Open the source file to inspect or calculate from it. |
+| An unrelated task such as writing a program | Change the request to a topic for dataset search. |
 
-| 畫面提示 | 下一步 |
+| What the page reports | Next step |
 | --- | --- |
-| 正在等候搜尋名額 | 同時搜尋的人較多；網站會在提示的秒數後自動重送，不需重新輸入。還沒開始的搜尋不計入額度。 |
-| 連線中斷，正在重新連線… | 私有搜尋只有在確認從未受理時，才會在約 10 秒內自動重送。正在處理的搜尋會繼續查核，完成後取回結果。確認未提交時，可按「重試這次搜尋」。 |
-| 一般搜尋，未套用條件 | 摘要列出已辨識的未套用條件。展開「關於這次結果」可查看原因與保留的條件。忙碌時可稍後重送；若無法辨識條件，可換個說法。 |
-| 服務忙碌、連線已滿或送出頻率較高 | 稍候，再按「重試這次搜尋」或重新送出。 |
-| AI 搜尋額度已用完、本小時的搜尋次數已用完 | 等提示的時間過後再試；仍可到 [depositar 公開資料站](https://data.depositar.io) 瀏覽。 |
-| 你所在網路共用的搜尋次數已用完 | 同一網路（例如同一學校或公司）的訪客共用這個額度；稍後再試。 |
-| 正在驗證瀏覽器… | 搜尋頁還沒有對話時，網站會在同一分頁自動啟動驗證。兩分鐘內驗證完成並回到首頁，存取檢查通過後，會自動送出暫存的查詢一次。超時或失敗會將查詢放回輸入框。 |
-| 需要重新完成瀏覽器驗證 | 原有對話、結果與未套用的條件會留在畫面上。按「重新驗證」才會離開，驗證後從新搜尋開始。 |
-| 無法完成瀏覽器驗證 | 確認瀏覽器允許 cookie 與 JavaScript，再按「重新驗證」。若網站提示無法暫存查詢，可以取消。 |
-| 搜尋到期、狀態不同步或連線中斷 | 選擇「＋ 新搜尋」，重新提出條件。 |
+| Waiting for a search slot | The site resubmits after the displayed delay. A search that has yet to start does not consume quota. |
+| Connection lost and reconnecting | Private search retries within about 10 seconds only after confirming the request was never accepted. Accepted searches remain under review until the results are available. If the site confirms that the request was never submitted, choose **Try this search again**. |
+| Keyword search with conditions omitted | Open **About these results** to see which conditions were omitted and why. Try again when the service is less busy, or rephrase an unrecognized condition. |
+| Service busy, connection limit reached, or requests too frequent | Wait, then choose **Try this search again** or resubmit. |
+| AI or hourly quota used up | Wait for the displayed time, or browse [depositar](https://data.depositar.io). |
+| Shared network quota used up | Visitors on the same network, such as a school or company, share this quota. Try again later. |
+| **Verifying your browser…** | Verification starts in the same tab if there is no conversation. If it finishes and the access check passes within two minutes, the site submits the saved query once. On timeout or failure, it restores the query to the input box. |
+| Browser verification is needed again | The existing conversation, results, and omitted conditions remain visible. Choose **Verify again** to leave the page, then start a new search after verification. |
+| Browser verification failed | Enable cookies and JavaScript, then choose **Verify again**. If the site cannot save the draft, you can cancel. |
+| Search expired, fell out of sync, or lost its connection | Choose **New search** and enter your conditions again. |
 
-一次搜尋的條件暫存 30 分鐘，最多 20 輪。重新整理頁面也會重新開始；若要保留找到的資料，可下載本次清單或另存原始資料集網址。
+Search state lasts up to 30 minutes with a limit of 20 turns. Reloading the
+page starts a new search. To keep your findings, download the result list
+or save links to the original dataset pages.
 
-[回到首頁](index.md) · [了解搜尋架構](architecture.md)
+[Handbook home](index.md) · [Architecture](architecture.md)

@@ -1,70 +1,92 @@
-# 架構概覽
+# Architecture
 
-depositar AI 將網站互動、搜尋處理與資料準備分開。使用者只需透過網站提出問題；網站後端（BFF）負責暫存條件，私有搜尋 API 再協調資料檢索與本機模型。
+depositar AI separates website interaction, search processing, and data
+preparation. Users submit searches through the website. Its backend for
+frontend (BFF) maintains temporary search conditions. The private
+Conversation API coordinates retrieval and calls local models.
 
-網站後端與搜尋 API 使用 Django／Django REST Framework；HTTP view 處理請求與回應，
-對話、條件與檢索邏輯由獨立的 Python 模組負責。ADRF 提供非同步 view，讓模型與
-上游請求保留既有的逾時及取消行為。兩個服務共用 HTTP 基礎設定，分別維持網站
-身分與私有服務憑證的存取邊界。
+The BFF and Conversation API use Django and Django REST Framework. HTTP views
+handle requests and responses, while separate Python modules handle
+conversation, conditions, and retrieval. Async views use ADRF to preserve
+timeouts and cancellation for model calls and other upstream requests. Both
+services share HTTP infrastructure. The BFF handles browser identity and the
+Conversation API uses private service credentials.
 
-## 一次搜尋如何完成
+## How one search works
 
-**瀏覽器介面 → 網站後端 → 私有搜尋 API → 檢索服務與本機模型 → 資料集卡片**
+1. The React website sends a question or follow-up through the website gateway
+   to the BFF.
+2. The BFF retrieves the temporary search state, including the topic, coverage
+   period, and formats.
+3. The Conversation API interprets the current turn and validates its conditions.
+   It asks for clarification if the request is ambiguous.
+4. OpenSearch applies the same time and format filters to lexical and vector
+   retrieval before returning candidates.
+5. Haystack uses reciprocal rank fusion (RRF) to combine the ranked lists. The
+   configured reranker reorders candidates before the API returns dataset cards.
+6. In a separate request, the Conversation API asks the local LLM to summarize
+   eligible cards and checks the overview against their metadata.
 
-1. 使用者輸入問題或追問。網站把本次訊息送到網站後端。
-2. 網站後端取得這次搜尋的暫存條件，例如主題、涵蓋時間與格式。
-3. 搜尋 API 理解本輪意圖，檢查條件是否能處理；有歧義時，先請使用者補充。
-4. 搜尋 API 將同一組時間與格式條件交給 OpenSearch 的文字及向量檢索，先篩選再取候選。
-5. Haystack RRF 合併兩路候選；已啟用的 reranker 接著重排，回傳資料集卡片。
+## Component responsibilities
 
-這些是不同服務的責任，不要求瀏覽器直接存取模型或資料庫。
-
-## 各部分負責什麼
-
-| 元件 | 責任 |
+| Component | Responsibility |
 | --- | --- |
-| React 網站介面 | 輸入問題、顯示處理進度、條件標籤與各次搜尋結果。 |
-| 網站入口與 BFF | 由 Nginx 接收網站請求；BFF 管理暫存搜尋狀態、呼叫私有 API，處理瀏覽器與 API 之間的互動。 |
-| 對話搜尋 API | 理解新搜尋與追問、檢查時間及格式條件、協調檢索與排序。 |
-| OpenSearch 與 Haystack | OpenSearch 保存索引並執行有界文字／向量檢索，Haystack RRF 合併候選排序。 |
-| Catalog 建置工具 | 切分封存文字、透過 CPU Ollama 建立向量，並用 OpenSearch bulk 寫入及回讀完整文件。 |
-| 本機模型與 reranker | 協助判斷搜尋意圖、整理條件與重排候選資料。 |
+| React website | Accepts queries and displays progress, condition chips, and results for each turn. |
+| Website gateway and BFF | Nginx serves and proxies website requests. The BFF manages temporary search state and calls the private API on the browser's behalf. |
+| Conversation API | Interprets new searches and follow-ups, validates conditions, and coordinates retrieval and ranking. |
+| OpenSearch and Haystack | OpenSearch stores the catalog index and runs bounded lexical and vector retrieval. Haystack RRF combines rankings. |
+| Catalog build tools | Split archived text, generate embeddings through CPU Ollama, and use the OpenSearch bulk API to write and verify complete documents. |
+| Local models and reranker | Interpret search intent, organize conditions, reorder candidates, and generate card-grounded overviews. |
 
-瀏覽器呼叫網站的 `/api/session`、`/api/turn` 與 `/api/overview`；網站後端再呼叫私有的 `/v1/turn` 與 `/v1/overview`。服務憑證由後端持有，不交給瀏覽器。
+The browser calls the website's `/api/session`, `/api/turn`, and
+`/api/overview`. The BFF calls the private `/v1/turn` and `/v1/overview`
+endpoints. Only server-side components hold service credentials.
 
-## 資料從哪裡來
+## Where the data comes from
 
-資料準備與線上搜尋各階段的分工如下：
-
-| 階段 | 產出與邊界 |
+| Stage | Output and boundary |
 | --- | --- |
-| Metadata 同步 | `sync` 下載公開 metadata 或讀取快照；可匯入本次明確選取的既有資源摘要，不下載或解析資源原檔。 |
-| 離線摘要準備 | `profile-resources` 處理選取的 CSV 欄名與 PDF 有界文字；摘要完成後仍須明確匯入 catalog。 |
-| 候選 catalog | 封存 metadata 與摘要，再匯入隔離索引並建立向量；準備完成不會自動替換線上資料。 |
-| 線上啟用 | 維護者完成對應版本的啟用流程後，API 才搜尋所綁定 catalog 的已索引內容。 |
+| Metadata sync | `sync` downloads public metadata or reads a snapshot. It can import selected existing resource profiles. Source file downloads and parsing happen separately. |
+| Offline resource profiling | `profile-resources` extracts selected CSV column names and bounded PDF text. Import the resulting profiles explicitly. |
+| Candidate catalog | Archive metadata and profiles, import them into an isolated index, and generate vectors. The live catalog stays in place during preparation. |
+| Activation | The API searches the index bound to its release after a maintainer activates that release. |
 
-網站不會在每次提問時重新爬取資料站、下載或解析原檔。
+Search results reflect the active snapshot. Cards can flag conditions that
+source metadata cannot confirm. Check the original dataset page for download
+availability, fields, and terms of use.
 
-因此，搜尋結果反映的是該快照中的資訊。套用條件時，若來源資訊不足以確認條件，卡片可能會提醒使用者確認；資料是否可下載、有哪些欄位及如何使用，仍應以原始資料集頁面為準。
+The index primarily contains dataset descriptions and resource metadata. The
+same catalog includes selected CSV column names and PDF text with their source
+records. Lexical retrieval, vector retrieval, and the reranker use those bounded
+excerpts and return results at dataset granularity. Time and place conditions
+are derived independently of resource text.
 
-索引以資料集描述與資源中繼資料為主。選取的 CSV 欄名與 PDF 文字連同來源紀錄封入同一份 catalog；文字／向量檢索與 reranker 共用這些有界內容，仍以資料集為結果單位。搜尋不從檔案文字推斷時間及地點條件。
+See [resource profiling](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/RESOURCE_PROFILES.md)
+for selection, caching, archiving, and rebuilding.
 
-[準備資源摘要](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/RESOURCE_PROFILES.md)說明選取、快取、封存與重新建置流程。
+## Temporary search state and edge access
 
-## 暫存條件與入口存取
+The BFF stores conditions and outstanding clarification prompts for the next
+turn. Native releases use shared Redis for short-lived search state. Compatible
+releases and supported service restarts can preserve that state. Start with
+fresh conditions after a new search or session expiry.
 
-BFF 保留本次搜尋所需的條件與待補充問題，方便下一輪追問。Native release 使用共用 Redis 短期保存搜尋狀態，可在相容版本與受支援的服務重啟間延續。開始新搜尋或 session 到期後，須重新建立條件。
+At the public edge, Anubis verifies browsers and APISIX enforces per-client,
+source-network, and site-wide limits. The BFF binds each search session to the
+visitor's identity.
 
-對外公開的網站以 Anubis 驗證訪客瀏覽器，由 APISIX 管理個人、來源網段與全站額度。BFF 將搜尋 session 綁定到訪客身分。
+Keep models, retrieval services, and administrative operations behind the
+website edge. See [deployment and operations](operations.md).
 
-模型、檢索服務與管理操作保留在後端邊界內。部署時應透過網站入口提供服務，詳見[部署與維護](operations.md)。
+## Maintenance
 
-## 維護時的分工
+Maintenance workflows handle data updates, indexing, model preparation, and
+service startup. Search requests use the active runtime and catalog.
 
-資料更新、索引建立、模型準備與服務啟動由維護流程處理；使用者搜尋不會觸發部署或修復工作。這讓網站互動與管理操作能各自維護，也避免搜尋請求直接操作基礎設施。
+A daily `refresh-catalog` job can sync sources and activate a validated
+catalog. See [daily catalog refresh](operations.md#catalog-daily-refresh) for
+installation and troubleshooting.
 
-`refresh-catalog` 可由每日排程同步來源並換上通過驗收的新 catalog。安裝及故障處理從[每日更新 catalog](operations.md#catalog-daily-refresh)開始。
+See [development](development.md) for website, API, and data workflow changes.
 
-想修改介面、API 或資料流程，可從[開發與文件](development.md)選擇對應入口。
-
-[回到首頁](index.md) · [閱讀搜尋說明](using-search.md)
+[Handbook home](index.md) · [Search datasets](using-search.md)

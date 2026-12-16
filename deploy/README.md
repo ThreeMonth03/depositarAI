@@ -1,73 +1,86 @@
-# 部署資產
+# Deployment assets
 
-完整產品使用 [部署指南](../docs/guide/operations.md) 的 `scripts/depositarai.py`。
-維護者提供一份 `product.json`，工具依 catalog、inference、release 和 gateway 的責任
-產生 Compose；不用自行挑選或拼接 YAML。
+Use `scripts/depositarai.py` as described in the
+[deployment and operations guide](../docs/guide/operations.md). Provide a
+`product.json` configuration. The CLI generates Compose definitions for the
+catalog, inference services, release, and gateway.
 
-辦公室 HTTPS 請依 [VM 邊緣設定](../docs/guide/operations.md#office-edge-tls)轉送到主機。
-開發用 CPU 網站可依[網站設定](../docs/SEARCH_WEBSITE.md)執行 `scripts/search-web.sh`。
+For office HTTPS, follow the
+[VM edge setup](../docs/guide/operations.md#office-edge-tls) to forward traffic
+to the product host. For CPU-only website development, follow the
+[website configuration](../docs/SEARCH_WEBSITE.md) for `scripts/search-web.sh`.
 
-## 部署元件對照表
+## Deployment components
 
-[`web/`](../web/) 是 React app，建置後由 `web-nginx` 提供靜態檔並代理網站 API。
-[`search/web/`](../search/web/) 是 Django BFF，以 Compose 服務 `web` 執行，負責網站 API
-與搜尋 session。
+[`web/`](../web/) contains the React app. `web-nginx` serves the built static
+assets and proxies website API calls. [`search/web/`](../search/web/) contains
+the Django BFF. It runs as the `web` Compose service and manages the website
+API and search sessions.
 
-表中的產品設定以 [product.json 範本](env/product.example.json)為入口，產品 Compose 由
-[composition.py](../search/operations/deployment/composition.py)依元件產生。開發用 CPU
-網站使用 [search-web.sh](../scripts/search-web.sh)、[基礎 Compose](compose/compose.search-web.yaml)
-與[環境範本](env/.env.search-web.example)，依用途加上同目錄的 overlays。
+Start with the [product.json example](env/product.example.json).
+[composition.py](../search/operations/deployment/composition.py) generates the
+product Compose definitions by component. The CPU development site uses
+[search-web.sh](../scripts/search-web.sh), the
+[base Compose file](compose/compose.search-web.yaml), and the
+[environment example](env/.env.search-web.example). Choose overlays from
+the same Compose directory as needed.
 
-| 元件 | 映像配方 | Compose 與設定 | Python 維護入口 |
+| Component | Image recipe | Compose and configuration | Operator code |
 |---|---|---|---|
-| Conversation API | [API Dockerfile](docker/api/Dockerfile)，預設 `production`，CI 使用 `tests` | 產生的產品 release Compose，API 環境設定見 [config.py](../search/api/shared/config.py) | [composition.py](../search/operations/deployment/composition.py) 產生，[release/controller.py](../search/operations/deployment/release/controller.py) 控制 |
-| `web`（Django BFF） | [BFF Dockerfile](docker/web/Dockerfile) | 產生的產品 release Compose 或 [CPU 網站 Compose](compose/compose.search-web.yaml)，使用各自的產品或開發設定 | [composition.py](../search/operations/deployment/composition.py) 產生產品設定，[validate_search_web.py](../scripts/validate_search_web.py) 驗證開發 Compose |
-| `web-nginx`（靜態檔與代理） | [Nginx Dockerfile](docker/web-nginx/Dockerfile)，包含 React app 建置 | 產生的產品 gateway Compose 或 [CPU 網站 Compose](compose/compose.search-web.yaml)，使用 [Nginx 設定](config/web-nginx/) | [composition.py](../search/operations/deployment/composition.py) 產生產品設定，[gateway/activation.py](../search/operations/deployment/gateway/activation.py) 啟用 |
-| Reranker | [Reranker Dockerfile](docker/reranker/Dockerfile) | 產生的 inference Compose，模型由產品設定指定 | [composition.py](../search/operations/deployment/composition.py) 產生，[inference.py](../search/operations/deployment/inference.py) 控制 |
-| Ollama 模型服務 | Compose 使用固定的上游映像 | 產生的 inference 與 release Compose，以及 [catalog Compose](compose/compose.catalog.yaml)，使用[模型 manifests](models/ollama/) | [composition.py](../search/operations/deployment/composition.py)、[catalog/backend.py](../search/operations/catalog/backend.py) |
-| OpenSearch 與 CPU Ollama | [OpenSearch Dockerfile](docker/opensearch/Dockerfile) | [Catalog Compose](compose/compose.catalog.yaml)、[OpenSearch 設定](config/opensearch/) | [Catalog bootstrap](../scripts/bootstrap-catalog.sh) |
-| 文件 extractor | [Extractor Dockerfile](docker/extractor/Dockerfile) | 單次容器工作，使用[記錄設定](docker/extractor/log4j2.xml)及工作參數 | [documents/extractor.py](../search/operations/documents/extractor.py) 建置及執行擷取 |
-| 網站 session Redis | 固定的上游 Redis 映像 | Compose 與 Redis 設定由工具產生 | [session_store.py](../search/operations/deployment/session_store.py) 產生及控制 |
-| 公開入口（APISIX、Anubis、配額 Redis） | 固定的上游映像 | 產生的入口 Compose、[設定範本](env/public-entry.example.json)與[入口設定](config/public-entry/) | [public_entry/profile.py](../search/operations/deployment/public_entry/profile.py) 和 [antibot.py](../search/operations/deployment/public_entry/antibot.py) 產生，[host.py](../search/operations/deployment/public_entry/host.py) 控制 |
-| 辦公室 HTTPS 代理 | Compose 使用固定的上游映像 | [主機 Compose](edge-tls/native.compose.json)、[VM Compose](edge-tls/vm.compose.json)與[邊緣設定](edge-tls/) | [edge_tls_config.py](../search/operations/deployment/edge_tls_config.py) 產生設定，[edge_tls.py](../search/operations/deployment/edge_tls.py) 管理主機端 |
+| Conversation API | [API Dockerfile](docker/api/Dockerfile), targets `production` by default and `tests` in CI | Generated release Compose, with API settings in [config.py](../search/api/shared/config.py) | [composition.py](../search/operations/deployment/composition.py) generates configuration, [release/controller.py](../search/operations/deployment/release/controller.py) controls releases |
+| `web` (Django BFF) | [BFF Dockerfile](docker/web/Dockerfile) | Generated release Compose or [CPU website Compose](compose/compose.search-web.yaml), each with its own settings | [composition.py](../search/operations/deployment/composition.py) generates product configuration, [validate_search_web.py](../scripts/validate_search_web.py) validates development Compose |
+| `web-nginx` (static assets and proxy) | [Nginx Dockerfile](docker/web-nginx/Dockerfile) builds the React app | Generated gateway Compose or [CPU website Compose](compose/compose.search-web.yaml), using the [Nginx configuration](config/web-nginx/) | [composition.py](../search/operations/deployment/composition.py) generates configuration, [gateway/activation.py](../search/operations/deployment/gateway/activation.py) activates it |
+| Reranker | [Reranker Dockerfile](docker/reranker/Dockerfile) | Generated inference Compose, with the model specified in the product configuration | [composition.py](../search/operations/deployment/composition.py) generates configuration, [inference.py](../search/operations/deployment/inference.py) controls inference services |
+| Ollama model service | Pinned upstream image | Generated inference and release Compose and [catalog Compose](compose/compose.catalog.yaml), with [model manifests](models/ollama/) | [composition.py](../search/operations/deployment/composition.py), [catalog/backend.py](../search/operations/catalog/backend.py) |
+| OpenSearch and CPU Ollama | [OpenSearch Dockerfile](docker/opensearch/Dockerfile) | [Catalog Compose](compose/compose.catalog.yaml), [OpenSearch configuration](config/opensearch/) | [Catalog bootstrap](../scripts/bootstrap-catalog.sh) |
+| Document extractor | [Extractor Dockerfile](docker/extractor/Dockerfile) | One-off container job with job arguments and [logging configuration](docker/extractor/log4j2.xml) | [documents/extractor.py](../search/operations/documents/extractor.py) builds and runs extraction |
+| Website session Redis | Pinned upstream Redis image | Generated Compose and Redis configuration | [session_store.py](../search/operations/deployment/session_store.py) generates configuration and controls the service |
+| Public edge (APISIX, Anubis, quota Redis) | Pinned upstream images | Generated edge Compose, [example profile](env/public-entry.example.json), and [edge configuration](config/public-entry/) | [public_entry/profile.py](../search/operations/deployment/public_entry/profile.py) and [antibot.py](../search/operations/deployment/public_entry/antibot.py) generate configuration, [host.py](../search/operations/deployment/public_entry/host.py) controls the services |
+| Office HTTPS proxy | Pinned upstream image | [Host Compose](edge-tls/native.compose.json), [VM Compose](edge-tls/vm.compose.json), and [edge configuration](edge-tls/) | [edge_tls_config.py](../search/operations/deployment/edge_tls_config.py) generates configuration, [edge_tls.py](../search/operations/deployment/edge_tls.py) manages the host side |
 
-這些是同一產品的服務分工。API、網站、資料庫與模型分開配置資源及憑證；
-搜尋只使用 Conversation API；條件檢索是它的內部模組。
+The API, website, databases, and model services have separate resources and
+credentials. All searches go through the Conversation API, which handles
+filtered retrieval internally.
 
-## 檔案放置
+## File locations
 
-- `docker/`：上述八種自建映像及各自的 build-context allowlist。
-- `compose/compose.catalog.yaml`：產品 catalog 準備流程仍使用的索引配置。
-- `compose/compose.search-web.yaml`：開發用 CPU 前端。
-- `env/`：產品、公眾入口、catalog 與開發前端的非私密範本。
-- `config/`：Nginx、OpenSearch 的設定。
+- `docker/` contains project-built image recipes and their build-context allowlists.
+- `compose/compose.catalog.yaml` defines index services for catalog preparation.
+- `compose/compose.search-web.yaml` defines the CPU development site.
+- `env/` contains non-secret product, public edge, catalog, and development examples.
+- `config/` contains Nginx and OpenSearch configuration.
 
-產品 runtime 由工具產生，不另維護單輪 API 或 local／filtered 網站組合。
-真實憑證、模型、索引與 runtime 資料保存在原始碼目錄之外。
+The CLI generates the runtime configuration for the conversational product.
+Keep real credentials, model weights, indexes, and runtime state outside the
+source tree.
 
-## 容器映像弱點掃描
+## Container image vulnerability scanning
 
-[Container image security](../.github/workflows/container-images.yml) 掃描 Linux amd64 的
-產品映像。CI 使用實際建置的 runtime image ID 與部署設定中的上游 digest。完整 Trivy
-JSON 附在各掃描工作，同一份結果也透過 SARIF 上傳 GitHub Code Scanning。
+[Container image security](../.github/workflows/container-images.yml) scans
+Linux amd64 product images. CI uses the built runtime image IDs and the
+upstream digests pinned in deployment configuration. Each scan job uploads
+the full Trivy JSON and sends results to GitHub Code Scanning as SARIF.
 
-有修正版本的 HIGH 或 CRITICAL 發現會阻擋 CI。
-[例外清單](../scripts/ci/container-allowlist.json) 逐一列出映像、套件類型、已安裝版本
-及公告 ID。每組共用一項理由和 UTC 到期日期，例外於該日期結束時失效。
-升級後請移除已解決的例外，並檢查新的固定 digest。
+Findings rated HIGH or CRITICAL block CI when a fix is available. The
+[exception list](../scripts/ci/container-allowlist.json) identifies the
+image, package type, installed version, and advisory ID. Each group shares
+a rationale and expires at the end of its listed UTC date. After upgrading,
+remove resolved exceptions and verify the new pinned digest.
 
-## 公開網站的中繼資料
+## Public website metadata
 
-公開入口把設定的 HTTPS authority 傳給 nginx。nginx 在服務首頁與
-`/.well-known/security.txt` 時，用該 authority 取代來源檔內的
-`depositarai.test`，讓 Open Graph 圖片網址及 security.txt 的 Canonical
-與公開網址一致。更新安全聯絡資料時，也請檢查 `Expires` 日期。
+The public edge passes the configured HTTPS authority to Nginx. When Nginx
+serves the home page or `/.well-known/security.txt`, it substitutes that
+authority for the source placeholder. This aligns the Open Graph image URL
+and the security.txt Canonical URL with the public URL. Check the `Expires`
+field when updating security contact information.
 
-公開入口直接把 `/robots.txt`、`/.well-known/security.txt` 與
-`/social-preview.png` 交給網站 gateway。Anubis v1.28.1 與 v1.29.0 的
-`SERVE_ROBOTS_TXT` 預設關閉，這三條路由也不執行 Anubis 驗證。請隨網站
-映像更新重新產生公開入口路由。
+The public edge routes `/robots.txt`, `/.well-known/security.txt`, and
+`/social-preview.png` directly to the website gateway. The routes bypass
+Anubis verification. The `SERVE_ROBOTS_TXT` setting defaults to off in Anubis
+v1.28.1 and v1.29.0. Regenerate public routes when updating the website image.
 
-若品牌圖示或名稱變更，安裝 librsvg 的 `rsvg-convert` 和 DejaVu Sans，
-從 repository 根目錄執行 `python3 scripts/generate_social_preview.py`，
-再提交重新產生的 `web/public/social-preview.png`。
+If the brand icon or name changes, install librsvg's `rsvg-convert` and
+DejaVu Sans. From the repository root, run
+`python3 scripts/generate_social_preview.py` and commit the regenerated
+`web/public/social-preview.png`.

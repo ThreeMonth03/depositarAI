@@ -2120,7 +2120,7 @@ repository 的 `main` 並記錄 `git rev-parse HEAD` 的完整 SHA。設定、st
    兩個命令都確實使用所選的 builder。
 
    如果產品 CLI 未使用指定的 builder，可依[來源封存建置範例](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PUBLIC_ACCESS.md#3-為獨立網站建置同一版本的前端與-bff)
-   和[映像目錄表](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/README.md#部署元件對照表)，
+   和[映像目錄表](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/README.md#deployment-components)，
    對同一個 revision 以 `docker buildx build --builder NAME --no-cache` 做獨立核對。
    使用專用標籤。OpenSearch 的 build args 可從本次 `prepare-index` 的
    `compose_file` 取得。OpenSearch 服務和密碼雜湊 helper 的 context 使用

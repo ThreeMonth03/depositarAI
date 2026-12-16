@@ -1,41 +1,86 @@
 # depositar AI
 
-用自然語言找尋 depositar 資料集，並在對話中逐步調整主題、時間與檔案格式。
+Conversational search for public datasets in the depositar catalog.
 
-搜尋結果以資料集卡片呈現，包含說明、資源格式與原始頁面連結。你可以接著說
-「改查 2020 到 2024 年」或「只要 CSV」，沿用目前條件繼續搜尋。
+[![CI](https://github.com/ThreeMonth03/depositarAI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ThreeMonth03/depositarAI/actions/workflows/ci.yml)
 
-搜尋以資料集 metadata 為主。維護者可離線準備選取的 CSV 欄名與 PDF 有界文字節錄，
-納入 catalog 並完成索引與啟用後供搜尋使用；卡片會顯示對應檔案來源。
-線上只搜尋目前啟用 catalog 中的內容，不提供任意 CSV 資料列查詢、檔案計算、
-一般問答或永久對話記憶。能力與限制見[搜尋指南](docs/guide/using-search.md)。
+## Screenshots
 
-以 [depositar](https://data.depositar.io) 公開 metadata 為資料來源；本專案為獨立的搜尋介面，
-不代表 depositar 官方產品或官方認可。資料使用條件請以原始資料集頁面為準。
+The screenshots show the default Traditional Chinese interface. Add
+`?lang=en` to the address to switch to English.
 
-模型權重不包含於此 repository；部署前須另行取得固定版本，並遵守各模型的
-[上游授權與使用條款](docs/MODEL_STORAGE_AND_RECOVERY.md#模型取得)。
+![Home page with the dataset search box and example searches](docs/assets/readme/home.png)
 
-## 從這裡開始
+![Results for a search about historical maps and old photos of Tainan, with an AI summary, filters and a cited dataset card](docs/assets/readme/results.png)
 
-| 你想做什麼 | 閱讀入口 |
-|---|---|
-| 了解產品與使用方式 | [產品手冊](docs/guide/index.md)、[搜尋指南](docs/guide/using-search.md) |
-| 在自己的主機執行 | [部署與維運](docs/guide/operations.md) |
-| 了解各元件如何合作 | [系統架構](docs/guide/architecture.md) |
-| 修改程式或文件 | [參與開發](docs/guide/development.md)、[Issue 與 PR 協作](CONTRIBUTING.md) |
+## Features
 
-網站與搜尋後端可分開部署；後端經由受限的私有連線提供 API。試用網址由維運者
-提供。自行部署請從[主機與產品設定](docs/guide/operations.md#prepare-product-host)
-開始，再依[首次私有啟用](docs/guide/operations.md#first-private-activation)操作。
-文件預覽與檢查見[開發指南](docs/guide/development.md#preview-handbook)。
+- Describe a research topic in natural language to find datasets in the depositar catalog.
+- Refine the coverage period, resource formats, or area with follow-up messages.
+- Read an AI overview grounded in the displayed dataset cards, with links to its sources.
+- Filter by area using a city or county, a rectangle on the map, or coordinates.
+- Use the interface in Traditional Chinese (zh-TW, the default) or English (`?lang=en`).
+- Browser verification and search quotas protect the service from abuse.
 
-## 原始碼
+## How it works
 
-`web/` 是 React／TypeScript 前端，`search/api/` 與 `search/web/` 使用
-Django／Django REST Framework 提供搜尋 API 和網站服務，
-`search/operations/` 負責資料準備與部署工具，[deploy/](deploy/README.md) 放置部署資產。
+```mermaid
+flowchart LR
+    Browser["Browser · React website"] --> Edge["Public edge · Anubis + APISIX"]
+    Edge --> Web["Nginx website gateway + Django BFF"]
+    Web --> API["Conversation API"]
+    API --> Lexical["OpenSearch · lexical retrieval"]
+    API --> Vector["OpenSearch · vector retrieval"]
+    Lexical --> RRF["Haystack RRF"]
+    Vector --> RRF
+    RRF --> Rank["Reranker"]
+    Rank --> Cards["Dataset cards"]
+    Cards --> Web
+    Cards --> Overview["Local LLM · checked AI overview"]
+    Overview --> Web
+    Depositar["depositar metadata"] --> Refresh["Catalog refresh"]
+    Refresh --> Lexical
+    Refresh --> Vector
+```
 
-詳細責任分工見 [程式目錄導覽](search/README.md)，程式與文件寫法見
-[維護規範](STYLE.md)。需要深入查看 API、維運設定或研究設計時，
-再查 [技術參考](docs/REFERENCE.md)。
+## Models
+
+| Role | Pinned model | Upstream licence or terms |
+| --- | --- | --- |
+| Scope classification | Mistral Ministral 3 8B Instruct 2512 (`ministral-3:8b-instruct-2512-q4_K_M`) | [Apache 2.0 and usage terms](https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512-GGUF#license) |
+| Conversation planning and AI overview | OpenAI gpt-oss-20b (`gpt-oss:20b`) | [Apache 2.0](https://huggingface.co/openai/gpt-oss-20b/blob/main/LICENSE) |
+| Text embeddings | Google EmbeddingGemma 2, text-only 270M Q8_0 (`embeddinggemma-2:270m-q8-local`) | [Apache 2.0 in the model card](https://huggingface.co/google/embeddinggemma-2) |
+| Reranking | NVIDIA `llama-nemotron-rerank-1b-v2` (`828765652b05`) | [OpenMDW 1.1](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/LICENSE), [model card and Llama terms](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/README.md#licenseterms-of-use) |
+
+Model weights are not included. Follow
+[model storage and recovery](docs/MODEL_STORAGE_AND_RECOVERY.md) to obtain
+and verify the pinned files before deployment.
+
+## Status
+
+depositar AI runs on a private test deployment. Public access has yet to open.
+
+## Documentation
+
+| Topic | Handbook | Reference |
+| --- | --- | --- |
+| Use depositar AI | [Get started](docs/guide/index.md), [search guide](docs/guide/using-search.md) | [Documentation index](docs/README.md) |
+| Deploy and operate | [Operations guide](docs/guide/operations.md) | [Deployment assets](deploy/README.md), [model storage and recovery](docs/MODEL_STORAGE_AND_RECOVERY.md) |
+| Understand the system | [Architecture](docs/guide/architecture.md) | [Conversation API](docs/API.md), [technical reference](docs/REFERENCE.md) |
+| Develop and contribute | [Development guide](docs/guide/development.md), [preview the handbook](docs/guide/development.md#preview-handbook) | [Contributing](CONTRIBUTING.md), [style guide](STYLE.md), [search source map](search/README.md) |
+
+## Data source and disclaimer
+
+depositar AI uses public metadata from [depositar](https://data.depositar.io).
+It is an independent search interface with no official affiliation or
+endorsement. The original dataset pages provide each dataset's terms of use.
+
+The active catalog contains dataset metadata and may include selected CSV
+column names and bounded PDF text excerpts prepared offline. Dataset cards
+identify the source files. Use the original resources to query rows or
+calculate from the data. The [search guide](docs/guide/using-search.md)
+describes search scope and temporary conversation state.
+
+## Licence
+
+This repository does not include a licence file.
