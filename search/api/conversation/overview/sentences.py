@@ -6,24 +6,26 @@ Drafts addressing a reader or answering with a value or comparison are
 removed. The checker drops failing drafts whole.
 """
 
-from collections import Counter
-from itertools import groupby
 import json
 import logging
 import re
 import unicodedata
+from collections import Counter
+from itertools import groupby
 
 from search.catalog.formats import EXTENSION_FORMATS
 from search.planning.conditions import FORMAT_SPELLINGS, MEDIA_TYPE_FORMATS
 from search.planning.predicates import date_bounds
 
 from ...shared.stages import MAX_OVERVIEW_CANDIDATES
+from ..calendar import english_month_text
+from ..contract import MAX_OVERVIEW_SENTENCE_CHARS
 
 # The API container routes this logger to its server log at INFO.
 LOGGER = logging.getLogger("uvicorn.error.overview")
 
 MAX_SENTENCES = 3
-MAX_SENTENCE_CHARS = 200
+MAX_SENTENCE_CHARS = MAX_OVERVIEW_SENTENCE_CHARS
 _LOG_REASON = {
     "invalid_sources": "invalid_sentence",
     "unsupported_fragment": "unsupported_content",
@@ -200,6 +202,9 @@ _HAN_YEAR = (
     r"|[一二兩]千[〇零一二三四五六七八九十百兩]{0,6})"
 )
 _GREGORIAN_YEAR = r"(?:1[89]|2[01])[0-9]{2}"
+_ENGLISH_DATE_POINT = re.compile(
+    rf"(?<![\w.-]){_GREGORIAN_YEAR}(?:-\d{{1,2}}){{1,2}}(?![\w-])"
+)
 _MEASUREMENT = (
     r"(?:[.,][0-9]+)?\s*(?:公[里尺分釐厘頃]|毫[米克]|[奈微]米|英尺"
     r"|平方|立方|[米筆件人個組條點份株隻]"
@@ -303,6 +308,10 @@ _ENGLISH_QUANTITY = (
     rf"\b(?:{_ENGLISH_CARDINAL})\b"
     rf"(?:[- ](?:and\s+)?(?:{_ENGLISH_CARDINAL})\b)*"
 )
+_ENGLISH_NUMBER = re.compile(
+    rf"{_ENGLISH_QUANTITY}(?!\s+of\b|[- ]stop\b)|\b(?:half|quarter)\b",
+    re.IGNORECASE,
+)
 _ARABIC_CARDINAL = r"(?:\d{1,3}(?:,\d{3})+|\d+)"
 _QUANTITY = re.compile(
     rf"[-+−]?{_ARABIC_CARDINAL}(?:\.\d+)?"
@@ -366,11 +375,14 @@ def _normalized(text):
 def _shown(text):
     """Remove model citations and normalize text while keeping the width
     of full-width punctuation."""
-    text = unicodedata.normalize("NFC", _CITATION.sub("", text))
+    return _normalize_display(_CITATION.sub("", text)).strip()
+
+
+def _normalize_display(text):
     return "".join(
         char if char in _WIDE_PUNCTUATION else _normalized(char)
-        for char in text
-    ).strip()
+        for char in unicodedata.normalize("NFC", text)
+    )
 
 
 def _read(shown):
@@ -710,6 +722,46 @@ def _without_quoted_titles(text, cited):
     return _TITLE_QUOTE.sub(mask, text)
 
 
+def _english_title_quotes(text, cited):
+    for match in _TITLE_QUOTE.finditer(text):
+        quoted = next(group for group in match.groups() if group is not None)
+        if any(
+            any(_label_spans(item.original_title, (quoted,))) for item in cited
+        ):
+            yield match
+
+
+def _english_display(raw, cited):
+    """Keep verified title excerpts verbatim in the displayed sentence."""
+    text = _CITATION.sub("", raw)
+    parts = []
+    start = 0
+    for match in _english_title_quotes(text, cited):
+        parts.extend(
+            (_normalize_display(text[start : match.start()]), match[0])
+        )
+        start = match.end()
+    parts.append(_normalize_display(text[start:]))
+    return "".join(parts).strip()
+
+
+def _english_rejection(text, cited):
+    prose = _omit_matches(text, _english_title_quotes(text, cited))
+    if not re.search(r"[A-Za-z]", prose) or any(
+        char.isalpha() and not unicodedata.name(char, "").startswith("LATIN ")
+        for char in prose
+    ):
+        return "invalid_text"
+    numbers = {match[0].lower() for match in _ENGLISH_NUMBER.finditer(prose)}
+    if numbers and numbers - {
+        match[0]
+        for item in cited
+        for match in _ENGLISH_NUMBER.finditer(item.folded)
+    }:
+        return "unsupported_number"
+    return None
+
+
 def _title_quantity_spans(text, title):
     # A title prefix can identify a dataset, as in PM2.5 or 一站式.
     # A station total needs the explicit title quotation.
@@ -927,18 +979,33 @@ def _plain_rejection(text, checked):
     return None
 
 
-def _grounding_rejection(checked, cited, question):
+def _english_dates_supported(text, cited):
+    points = set().union(*(item.date_points for item in cited))
+    return all(
+        tuple(map(int, _DATE_PART.findall(match[0]))) in points
+        for match in _ENGLISH_DATE_POINT.finditer(text)
+    )
+
+
+def _grounding_rejection(checked, cited, question, *, english=False):
     """Return the code for the first check with insufficient evidence.
 
     A sentence citing several datasets may use a number, format or word any
     of them has. A date range needs evidence from one dataset.
     """
+    if english:
+        checked, _ = english_month_text(checked)
     ranges = list(_date_ranges(checked))
     unquoted = _without_quoted_titles(checked, cited)
     if answers_request(unquoted, ranges, question, cited):
         return "answers_request"
     remaining = _text_without_supported_dates(checked, cited, ranges)
-    if remaining is None:
+    if remaining is None or (
+        english
+        and not _english_dates_supported(
+            _without_quoted_titles(remaining, cited), cited
+        )
+    ):
         return "unsupported_time"
     if _numbers(remaining) - set().union(*(item.numbers for item in cited)):
         return "unsupported_number"
@@ -950,7 +1017,10 @@ def _grounding_rejection(checked, cited, question):
         checked, formats, set().union(*(item.formats for item in cited))
     ):
         return "unsupported_format"
-    reason = _content_rejection(_omit_matches(checked, formats), cited)
+    content = _omit_matches(checked, formats)
+    if english:
+        content = _FILE_YEAR_PHRASE.sub(" ", content.rstrip(" .!?"))
+    reason = _content_rejection(content, cited)
     if (
         not reason
         and not question
@@ -966,7 +1036,7 @@ def _unsupported_record_total(text, cited):
     )
 
 
-def _checked_sentence(item, evidence, question):
+def _checked_sentence(item, evidence, question, *, english=False):
     if (
         type(item) is not dict
         or set(item) != {"text", "sources"}
@@ -981,9 +1051,15 @@ def _checked_sentence(item, evidence, question):
     if checked is None:
         return None, "unsafe_normalization"
     cited = [evidence[i - 1] for i in sources]
-    reason = _plain_rejection(text, checked) or _grounding_rejection(
-        checked, cited, question
-    )
+    if english:
+        text = _english_display(item["text"], cited)
+    reason = _plain_rejection(text, checked)
+    if reason is None and english:
+        reason = _english_rejection(text, cited)
+    if reason is None:
+        reason = _grounding_rejection(
+            checked, cited, question, english=english
+        )
     if reason is not None:
         return None, reason
     return {"text": text, "sources": sources}, None
@@ -1011,13 +1087,15 @@ def _candidates(value):
     return value["sentences"]
 
 
-def _check_candidates(candidates, evidence, question, trace):
+def _check_candidates(candidates, evidence, question, trace, *, english):
     sentences = []
     removed = Counter()
     if len(candidates) > MAX_SENTENCES:
         removed["sentence_limit"] = len(candidates) - MAX_SENTENCES
     for item in candidates[:MAX_SENTENCES]:
-        sentence, reason = _checked_sentence(item, evidence, question)
+        sentence, reason = _checked_sentence(
+            item, evidence, question, english=english
+        )
         if reason is None:
             sentences.append(sentence)
         else:

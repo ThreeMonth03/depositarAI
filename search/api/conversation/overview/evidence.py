@@ -110,6 +110,7 @@ class _Evidence(NamedTuple):
 
     text: str
     title: str
+    original_title: str
     columns: tuple[str, ...]
     record_totals: frozenset[str]
     numbers: set
@@ -252,6 +253,7 @@ def _evidence(item, conditions=None) -> _Evidence:
     return _Evidence(
         text=text,
         title=title.strip().lower(),
+        original_title=item.get("title", "").strip(),
         columns=tuple(
             normalized[column].strip().lower()
             for resource in resources
