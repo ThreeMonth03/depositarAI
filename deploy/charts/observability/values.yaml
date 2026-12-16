@@ -1,6 +1,8 @@
 collectLogs: true
 storageClassName: observability-quota
 productPodSelector: app.kubernetes.io/name=depositarai-shadow
+# Read product logs in this namespace. Empty uses the release namespace.
+productNamespace: ""
 
 metrics:
   retentionDays: 395
@@ -21,7 +23,8 @@ geoip:
 
 grafana:
   credentialsSecret: depositarai-observability-grafana
-  # Optional ConfigMap containing the public-entry abuse-alerts.yaml file.
+  provisionAbuseAlerts: false
+  # Optional external rules ConfigMap. Mutually exclusive with bundled rules.
   alertRulesConfigMap: ""
   quotaGiB: 2
 

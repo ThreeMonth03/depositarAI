@@ -1,0 +1,5 @@
+# Opt-in profile for a private release outside the product namespace.
+# Set productNamespace to the product release namespace in site values.
+collectLogs: true
+grafana:
+  provisionAbuseAlerts: true

@@ -3780,7 +3780,7 @@ Anubis 的 fast 挑戰對一般瀏覽器使用難度 4。非瀏覽器 User-Agent
 免除暫時封鎖的來源仍需通過 Anubis、限流及訪客額度。健康端點可直接探測。
 入口對限流和封鎖紀錄維護計數與抽樣，避免流量湧入時淹沒輪替日誌。
 
-Grafana 從 `deploy/config/public-entry/abuse-alerts.yaml` 載入同一份警示規則。
+完整的 k3s 觀測設定會在 Grafana 載入觀測 chart 內的警示規則。
 資料來源 UID 是 `observability-access`，以 `job="public-edge"` 接收入口的
 決策記錄，按規則產生警示。請先在私有 Grafana 設定通知接收端。
 即使 `observability_access` 關閉，收集器仍會轉送以代碼記錄的重複查詢

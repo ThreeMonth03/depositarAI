@@ -22,6 +22,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[4]
 CHART = ROOT / "deploy/charts/observability"
 METRICS_VALUES = ROOT / "deploy/k3s/values-metrics.yaml"
+PRODUCT_VALUES = ROOT / "deploy/k3s/values-observability.yaml"
 POLICY = {"metrics": 395, "qa": 365, "access": 180}
 HELM = shutil.which("helm")
 KUBECONFORM = shutil.which("kubeconform")
@@ -458,7 +459,7 @@ class ChartTests(unittest.TestCase):
         self.assertIn("abuse_signal", counted.split("|"))
 
     def test_optional_offline_configuration_validators(self):
-        environ = {**os.environ, "POD_NAMESPACE": "depositarai-shadow"}
+        environ = {**os.environ, "PRODUCT_NAMESPACE": "depositarai-shadow"}
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for name, content in self.files.items():
@@ -528,6 +529,7 @@ class MetricsOnlyTests(unittest.TestCase):
         for option in (
             "grafana.credentialsSecret=",
             "grafana.alertRulesConfigMap=fixture",
+            "grafana.provisionAbuseAlerts=true",
         ):
             with self.subTest(option=option):
                 self.assertNotEqual(
@@ -606,3 +608,135 @@ class MetricsOnlyTests(unittest.TestCase):
         self.assertEqual(
             [source["type"] for source in datasources], ["prometheus"]
         )
+
+
+@unittest.skipUnless(HELM and KUBECONFORM, "offline Helm tools required")
+class ProductProfileTests(unittest.TestCase):
+    def render_product(self, *args):
+        return render(
+            "-f",
+            str(PRODUCT_VALUES),
+            "--set-string",
+            "productNamespace=fixture-product",
+            *args,
+            kube_version="v1.36.7+k3s1",
+            namespace="fixture-observability",
+        )
+
+    def product_objects(self):
+        result = self.render_product()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return list(yaml.safe_load_all(result.stdout))
+
+    def test_strict_vendored_schemas(self):
+        result = self.render_product()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        schema = CHART / "schemas/{{.ResourceKind}}{{.KindSuffix}}.json"
+        checked = command(
+            KUBECONFORM,
+            "-strict",
+            "-schema-location",
+            str(schema),
+            input=result.stdout,
+        )
+        self.assertEqual(
+            checked.returncode, 0, checked.stdout + checked.stderr
+        )
+
+    def test_collector_can_only_read_logs_in_product_namespace(self):
+        objects = self.product_objects()
+        self.assertFalse(
+            any(obj["kind"].startswith("ClusterRole") for obj in objects)
+        )
+        by_kind = {obj["kind"]: obj for obj in objects}
+        account = by_kind["ServiceAccount"]["metadata"]
+        role = by_kind["Role"]
+        binding = by_kind["RoleBinding"]
+        self.assertNotIn("namespace", account)
+        for obj in (role, binding):
+            self.assertEqual(obj["metadata"]["namespace"], "fixture-product")
+        self.assertEqual(
+            binding["subjects"],
+            [
+                {
+                    "kind": "ServiceAccount",
+                    "name": account["name"],
+                    "namespace": "fixture-observability",
+                }
+            ],
+        )
+        self.assertEqual(binding["roleRef"]["name"], role["metadata"]["name"])
+        self.assertEqual(
+            role["rules"],
+            [
+                {
+                    "apiGroups": [""],
+                    "resources": ["pods"],
+                    "verbs": ["get", "list", "watch"],
+                },
+                {
+                    "apiGroups": [""],
+                    "resources": ["pods/log"],
+                    "verbs": ["get"],
+                },
+            ],
+        )
+        collector = by_kind["Deployment"]["spec"]["template"]["spec"]
+        self.assertEqual(collector["serviceAccountName"], account["name"])
+        self.assertEqual(
+            collector["containers"][0]["env"],
+            [{"name": "PRODUCT_NAMESPACE", "value": "fixture-product"}],
+        )
+        files = by_kind["ConfigMap"]["data"]
+        self.assertIn(
+            'names = [sys.env("PRODUCT_NAMESPACE")]', files["config.alloy"]
+        )
+
+    def test_dashboard_retention_and_bundled_alerts_are_mounted(self):
+        objects = self.product_objects()
+        files = next(
+            obj["data"] for obj in objects if obj["kind"] == "ConfigMap"
+        )
+        pod, grafana = workload(objects, "grafana")
+        mounts = {
+            mount.get("subPath"): mount for mount in grafana["volumeMounts"]
+        }
+        source = next(
+            v["configMap"] for v in pod["volumes"] if v["name"] == "config"
+        )
+        self.assertEqual(source["name"], "fixture-obs-config")
+        for name in ("product.json", "country.json", "abuse-alerts.yaml"):
+            self.assertIn(name, files)
+            self.assertEqual(mounts[name]["name"], "config")
+            self.assertTrue(mounts[name]["readOnly"])
+        self.assertEqual(
+            mounts["abuse-alerts.yaml"]["mountPath"],
+            "/etc/grafana/provisioning/alerting/abuse-alerts.yaml",
+        )
+        rules = yaml.safe_load(files["abuse-alerts.yaml"])["groups"][0][
+            "rules"
+        ]
+        sources = yaml.safe_load(files["datasources.yaml"])["datasources"]
+        self.assertIn(
+            "observability-access", {source["uid"] for source in sources}
+        )
+        self.assertEqual(
+            {rule["uid"]: rule["data"][0]["datasourceUid"] for rule in rules},
+            {
+                "depositar-edge-block": "observability-access",
+                "depositar-edge-burst": "observability-access",
+            },
+        )
+        assert_prometheus_retention(self, objects, "13926MB")
+        for layer in ("qa", "access"):
+            assert_loki_retention(self, objects, layer)
+
+    def test_rejects_invalid_namespace_and_conflicting_alert_sources(self):
+        for value in (
+            "productNamespace=other.ns",
+            "grafana.alertRulesConfigMap=ext",
+        ):
+            with self.subTest(value=value):
+                self.assertNotEqual(
+                    self.render_product("--set-string", value).returncode, 0
+                )

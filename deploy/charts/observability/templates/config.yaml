@@ -11,6 +11,10 @@ data:
   config.alloy: |
     {{- .Files.Get "files/collector.alloy" | replace "__OBS_NAME__" $name | replace "__PRODUCT_SELECTOR__" (toJson .Values.productPodSelector) | nindent 4 }}
   {{- end }}
+  {{- if .Values.grafana.provisionAbuseAlerts }}
+  abuse-alerts.yaml: |
+    {{- .Files.Get "files/abuse-alerts.yaml" | nindent 4 }}
+  {{- end }}
   prometheus.yaml: |
     global:
       scrape_interval: 15s

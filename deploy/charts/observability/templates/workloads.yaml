@@ -111,9 +111,13 @@ spec:
           {{- else if eq $component "alloy" }}
           args: [run, --disable-reporting, "--server.http.listen-addr=:12345", --storage.path=/data, /etc/obs/config.alloy]
           env:
-            - name: POD_NAMESPACE
+            - name: PRODUCT_NAMESPACE
+              {{- if $.Values.productNamespace }}
+              value: {{ $.Values.productNamespace | quote }}
+              {{- else }}
               valueFrom:
                 fieldRef: {fieldPath: metadata.namespace}
+              {{- end }}
           {{- else }}
           env:
             - name: GF_SECURITY_ADMIN_PASSWORD
@@ -146,7 +150,9 @@ spec:
             - {name: config, mountPath: /opt/dashboards/product.json, subPath: product.json, readOnly: true}
             - {name: config, mountPath: /opt/dashboards/country.json, subPath: country.json, readOnly: true}
             {{- end }}
-            {{- if $.Values.grafana.alertRulesConfigMap }}
+            {{- if $.Values.grafana.provisionAbuseAlerts }}
+            - {name: config, mountPath: /etc/grafana/provisioning/alerting/abuse-alerts.yaml, subPath: abuse-alerts.yaml, readOnly: true}
+            {{- else if $.Values.grafana.alertRulesConfigMap }}
             - {name: alerts, mountPath: /etc/grafana/provisioning/alerting, readOnly: true}
             {{- end }}
             {{- else }}

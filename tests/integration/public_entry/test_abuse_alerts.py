@@ -18,7 +18,7 @@ from tests.integration.public_entry.test_challenge_edge import render_plan
 
 ROOT = Path(__file__).resolve().parents[3]
 CHART = ROOT / "deploy/charts/observability"
-RULES = ROOT / "deploy/config/public-entry/abuse-alerts.yaml"
+RULES = CHART / "files/abuse-alerts.yaml"
 ALLOY = shutil.which("alloy")
 LOKI = shutil.which("loki")
 SECOND = 10**9
