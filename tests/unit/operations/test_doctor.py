@@ -958,10 +958,11 @@ class ModelPreflightTests(unittest.TestCase):
         self.digest = hashlib.sha256(self.manifest.read_bytes()).hexdigest()
 
     def test_light_ollama_hashes_manifest_but_only_stats_weights(self):
-        from scripts.prepare_search_models import checked_file
+        from search.operations.models.preparation import checked_file
 
         with mock.patch(
-            "scripts.prepare_search_models.checked_file", wraps=checked_file
+            "search.operations.models.preparation.checked_file",
+            wraps=checked_file,
         ) as verify:
             files = doctor._ollama_files(self.root, {"test:8b": self.digest})
         self.assertEqual(len(files), 2)
@@ -1003,10 +1004,10 @@ class ModelPreflightTests(unittest.TestCase):
             }
         }
         with mock.patch(
-            "scripts.prepare_search_models.plan", return_value=files
+            "search.operations.models.preparation.plan", return_value=files
         ) as plan:
             with mock.patch(
-                "scripts.prepare_search_models.checked_file"
+                "search.operations.models.preparation.checked_file"
             ) as verify:
                 doctor._api_models(self.root, False)
                 verify.assert_not_called()
@@ -1022,7 +1023,7 @@ class ModelPreflightTests(unittest.TestCase):
         pins = {"model.safetensors": "a" * 64, "custom.py": "b" * 64}
         with mock.patch("search.reranker.model.MODEL_HASHES", pins):
             with mock.patch(
-                "scripts.prepare_search_models.checked_file"
+                "search.operations.models.preparation.checked_file"
             ) as verify:
                 doctor._reranker_model(self.root, False)
                 verify.assert_called_once_with(code, "b" * 64, 4)

@@ -522,7 +522,7 @@ class HostToolBoundaryTests(unittest.TestCase):
     def test_host_json_consumers_do_not_import_api_configuration(self):
         for relative in (
             "scripts/depositarai.py",
-            "scripts/prepare_search_models.py",
+            "search/operations/models/preparation.py",
             "search/operations/cli.py",
         ):
             with self.subTest(tool=relative):
@@ -536,7 +536,7 @@ class HostToolBoundaryTests(unittest.TestCase):
 
     def test_model_and_metadata_tools_do_not_load_api_modules(self):
         for module in (
-            "scripts.prepare_search_models",
+            "search.operations.models.preparation",
             "search.operations.metadata.sync",
         ):
             with self.subTest(module=module):
@@ -574,7 +574,7 @@ class RuntimeDockerBoundaryTests(unittest.TestCase):
             "search.operations.deployment.gpu",
             "search.operations.lifecycle",
             "search.operations.doctor",
-            "scripts.prepare_search_models",
+            "search.operations.models.preparation",
             "scripts.search_model_source",
             "search.api",
             "search.planning.model",
@@ -677,7 +677,7 @@ class ImageAuthorityBoundaryTests(unittest.TestCase):
         ) + (
             "search.operations.lifecycle",
             "search.operations.doctor",
-            "scripts.prepare_search_models",
+            "search.operations.models.preparation",
             "scripts.search_model_source",
             "search.api",
             "search.planning.model",

@@ -37,7 +37,7 @@ exclude = [
 ]
 
 [tool.importlinter]
-root_package = "search"
+root_packages = ["search", "scripts"]
 
 [[tool.importlinter.contracts]]
 id = "shared-http"
@@ -71,3 +71,21 @@ name = "Conversation depends on retrieval and shared"
 type = "layers"
 containers = ["search.api"]
 layers = ["conversation", "retrieval", "shared"]
+
+[[tool.importlinter.contracts]]
+id = "operations-scripts"
+name = "Operations cannot import runnable scripts"
+type = "forbidden"
+source_modules = ["search.operations"]
+forbidden_modules = ["scripts"]
+# Remove these edges when #740 updates the byte-pinned catalog recipe.
+ignore_imports = [
+    "search.operations.catalog.execution -> scripts.search_model_source",
+    "search.operations.deployment.inference -> scripts.search_model_source",
+    "search.operations.deployment.payload.export -> scripts.search_model_source",
+    "search.operations.deployment.payload.plan -> scripts.validate_catalog_compose",
+    "search.operations.model_cache -> scripts.search_model_source",
+    "search.operations.model_integrity -> scripts.search_model_source",
+    "search.operations.model_volume -> scripts.search_model_source",
+    "search.operations.models.preparation -> scripts.search_model_source",
+]

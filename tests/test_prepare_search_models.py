@@ -14,8 +14,8 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import ANY, MagicMock, Mock, patch
 
-from scripts import prepare_search_models as models
 from search.operations import doctor
+from search.operations.models import preparation as models
 
 
 class BlobResponse(io.BytesIO):

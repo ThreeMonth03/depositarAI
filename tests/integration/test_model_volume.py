@@ -1,21 +1,26 @@
 """Exercise model volume admission and the CPU catalog lifecycle."""
 
-from dataclasses import replace
-from functools import partial
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
-from unittest.mock import patch
 import uuid
+from dataclasses import replace
+from functools import partial
+from pathlib import Path
+from unittest.mock import patch
 
-from scripts.prepare_search_models import embedding_manifest_paths
 from search.catalog import embedding
-from search.operations import lifecycle
-from search.operations import model_integrity, model_mount, model_volume, state
+from search.catalog.bundle import CatalogBundle
+from search.operations import (
+    lifecycle,
+    model_integrity,
+    model_mount,
+    model_volume,
+    state,
+)
 from search.operations.catalog import (
     access,
     backend,
@@ -28,11 +33,11 @@ from search.operations.config import ModelDigests, model_volume_name
 from search.operations.deployment.gpu import collect, snapshot
 from search.operations.deployment.release import runtime as release_runtime
 from search.operations.doctor import PROBE_IMAGE
+from search.operations.models.preparation import embedding_manifest_paths
 from search.operations.shared import private_io
-from search.catalog.bundle import CatalogBundle
-from tests.unit.catalog.test_access import AccessClient
-from tests.unit.catalog.test_direct_writer import Index, VECTOR
 from tests.unit.catalog import test_runtime as catalog_fixture
+from tests.unit.catalog.test_access import AccessClient
+from tests.unit.catalog.test_direct_writer import VECTOR, Index
 from tests.unit.catalog.volume_fixtures import embedding_inspect
 from tests.unit.deployment.release import test_runtime as release_fixture
 from tests.unit.operations.test_model_cache import ModelFixture

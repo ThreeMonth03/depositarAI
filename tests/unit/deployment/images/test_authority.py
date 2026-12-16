@@ -64,7 +64,7 @@ class ImageAuthorityBoundaryTests(unittest.TestCase):
             '    "search.operations.deployment.inference_runtime",\n'
             '    "search.operations.deployment.gpu",\n'
             '    "search.operations.doctor", "search.reranker.model",\n'
-            '    "scripts.prepare_search_models", "search.api",\n'
+            '    "search.operations.models.preparation", "search.api",\n'
             '    "torch", "fastapi", "django", "rest_framework", '
             '"adrf", "pydantic",\n'
             "):\n"

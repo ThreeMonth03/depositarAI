@@ -9,10 +9,9 @@ It never starts services, includes runtime credentials, or activates a release.
 from __future__ import annotations
 
 import hashlib
-from pathlib import Path
 import tempfile
+from pathlib import Path
 
-from scripts.ci import source_artifact
 from search.catalog.bundle import ARTIFACT_NAMES, MANIFEST_NAME
 from search.operations import doctor
 from search.operations.catalog import backend, execution, runtime
@@ -23,7 +22,7 @@ from search.operations.deployment import (
 from search.operations.deployment.images import authority as image_evidence
 from search.operations.deployment.payload import export
 from search.operations.deployment.payload import plan as package_plan
-from search.operations.shared import private_io
+from search.operations.shared import private_io, source_artifact
 from search.operations.shared.source_identity import require_clean_revision
 
 
