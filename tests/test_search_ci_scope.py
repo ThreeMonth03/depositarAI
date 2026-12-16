@@ -1982,10 +1982,11 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                         "search.tests.test_search_web_trace",
                         "search.tests.test_search_web_identity",
                         "search.tests.test_web_overview",
+                        "search.tests.test_overview_language",
                         "search.tests.test_local_backend",
                         "-v",
                     ],
-                    unit[-10:],
+                    unit[-11:],
                 )
                 if suite == "browser":
                     fixture = next(

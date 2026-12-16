@@ -210,11 +210,14 @@ def _overview(payload):
         raise BackendFailure("overview fixture failure")
     if not payload["query"].startswith("颱風路徑"):
         return {"status": "none", "sentences": [], "model_ms": 1.0}
+    text = (
+        "Both datasets contain observations of typhoon tracks."
+        if payload.get("output_language") == "en"
+        else "兩筆資料都整理了颱風路徑的觀測紀錄。"
+    )
     return {
         "status": "ok",
-        "sentences": [
-            {"text": "兩筆資料都整理了颱風路徑的觀測紀錄。", "sources": [1, 2]}
-        ],
+        "sentences": [{"text": text, "sources": [1, 2]}],
         "model_ms": 1.0,
     }
 

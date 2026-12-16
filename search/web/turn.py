@@ -8,10 +8,11 @@ from rest_framework.response import Response
 from search.api.conversation.calendar import ordered_range
 from search.api.conversation.contract import (
     MAX_OVERVIEW_DATASETS,
+    TRACE_ONLY,
     CatalogTurnPlan,
     ClarificationOptions,
+    OverviewLanguage,
     OverviewRequest,
-    TRACE_ONLY,
     cross_field_alternatives,
     displayed_choice_answer,
     format_parse_within_budget,
@@ -25,7 +26,9 @@ from search.planning.clock import normalize_context
 from search.web.upstream import UpstreamError
 
 
-def _commit(session, result, query):
+def _commit(session, result, query, *, submitted_query=None):
+    # A resolved choice or follow-up may replace the query with the topic.
+    submitted_query = submitted_query or query
     if _is_catalog_turn(result):
         _commit_catalog_turn(session, result, query)
         return
@@ -73,7 +76,7 @@ def _commit(session, result, query):
             result.status == "ok" and search is not None and bool(search.cards)
         )
     if result.status == "ok" and search is not None and search.relevant_count:
-        session.overview = _overview_request(search, query)
+        session.overview = _overview_request(search, query, submitted_query)
         session.overview_version = session.version
 
 
@@ -97,7 +100,7 @@ def _commit_catalog_turn(session, result, query):
     session.version += 1
 
 
-def _overview_request(search, query):
+def _overview_request(search, query, submitted_query):
     cards = search.cards[: min(search.relevant_count, MAX_OVERVIEW_DATASETS)]
     confirmed = None
     # A retrieval reply labels every card for the same applied conditions.
@@ -109,6 +112,7 @@ def _overview_request(search, query):
         ]
     return OverviewRequest(
         query=query,
+        submitted_query=submitted_query if submitted_query != query else None,
         catalog_manifest_sha256=search.catalog_manifest_sha256,
         dataset_ids=[card.dataset_id for card in cards],
         confirmed_sources=confirmed,
@@ -197,7 +201,12 @@ async def admitted_turn(
             reason = "result_unavailable"
             response = problem(503, "upstream_unavailable")
         else:
-            _commit(session, result, data.get("query", turn.query))
+            _commit(
+                session,
+                result,
+                data.get("query", turn.query),
+                submitted_query=turn.query,
+            )
             if not _is_catalog_turn(result):
                 _link_overview(session, snapshot)
             response = Response(
@@ -256,6 +265,7 @@ async def admitted_overview(
     problem,
     *,
     trace=None,
+    locale: OverviewLanguage | None = None,
     client=None,
     network=None,
 ):
@@ -266,7 +276,8 @@ async def admitted_overview(
     """
     if version != session.overview_version or session.overview is None:
         return problem(409, "overview_unavailable")
-    request, session.overview = session.overview, None
+    saved, session.overview = session.overview, None
+    request = saved.model_copy(update={"locale": locale})
     link = _overview_link(trace, session)
     try:
         async with line.claim(client, network):
@@ -281,12 +292,12 @@ async def admitted_overview(
                 options["network"] = network
             result = await upstream.overview(request.model_dump(), **options)
     except Busy as busy:
-        _restore_overview(session, version, request)
+        _restore_overview(session, version, saved)
         return problem(429, "busy", busy.retry_after)
     except UpstreamError as error:
         if error.status == 429:
             # Not admitted upstream: keep the request for a retry.
-            _restore_overview(session, version, request)
+            _restore_overview(session, version, saved)
         else:
             _finish_overview(trace, session, link, request, None)
         return _upstream_problem(error, problem)

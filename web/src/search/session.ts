@@ -40,7 +40,7 @@ import type {
 } from "../api";
 import { createResultExport } from "./export";
 import type { ResultExportSnapshot } from "./export";
-import { localize } from "../locale";
+import { getLocale, localize } from "../locale";
 import type { LocalizedText } from "../locale";
 import { isMapArea } from "../map-area";
 import {
@@ -901,6 +901,7 @@ export function useSearchSession(showHelp: boolean) {
   async function loadOverview(id: string) {
     const target = overviewTargets.current.get(id);
     if (!target) return;
+    const locale = getLocale();
     const ownerGeneration = generation.current;
     const isCurrent = () =>
       generation.current === ownerGeneration &&
@@ -911,7 +912,7 @@ export function useSearchSession(showHelp: boolean) {
         () =>
           request<unknown>(
             "/api/overview",
-            { version: target.version },
+            { version: target.version, locale },
             target.session.token,
             "POST",
             45_000,

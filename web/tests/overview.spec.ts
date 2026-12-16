@@ -39,6 +39,25 @@ test("summarizes relevant results with citations to their cards", async ({
   await expect(cards.nth(1)).toBeInViewport();
 });
 
+test("sends the interface locale and renders the English overview", async ({
+  page,
+}) => {
+  await page.goto("/?lang=en");
+  const sent = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === "/api/overview",
+  );
+  await page
+    .getByRole("textbox", { name: "Search or ask a follow-up" })
+    .fill("颱風路徑");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  expect((await sent).postDataJSON()).toEqual({ version: 1, locale: "en" });
+  const panel = page.getByRole("region", { name: "AI summary" });
+  await expect(panel).toContainText(
+    "Both datasets contain observations of typhoon tracks.",
+  );
+  await expect(panel.locator("a.overview-cite")).toHaveText(["1", "2"]);
+});
+
 for (const [device, viewport] of Object.entries({
   desktop: { width: 1280, height: 900 },
   mobile: { width: 390, height: 844 },
