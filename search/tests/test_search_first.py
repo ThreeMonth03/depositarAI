@@ -47,6 +47,35 @@ class SearchFirstHTTPTests(unittest.TestCase):
         self.assertIsNotNone(value["search"])
         return value
 
+    def test_day_first_reversed_exclusion_is_never_applied_as_coverage(self):
+        for query, topic in (
+            (
+                "查海鳥，只要 PDF，不用收錄 27 November 2020"
+                " back to 10 May 2019",
+                "海鳥",
+            ),
+            (
+                "Find seabirds, PDF only, not from 27 November 2020"
+                " back to 10 May 2019",
+                "seabirds",
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {
+                    **PLAN,
+                    "topic": topic,
+                    "time_op": "set",
+                    "time": {"start": "2019-05-10", "end": "2020-11-27"},
+                    "formats": include("PDF"),
+                }
+                reply = self.search(query)
+                self.assertIsNone(reply["state"]["time"])
+                self.assertEqual(["PDF"], reply["state"]["formats"]["include"])
+                self.assertIn(
+                    "排除 2019 年 5 月 10 日～2020 年 11 月 27 日",
+                    " ".join(reply["notices"]),
+                )
+
     def test_pdf_first_and_topic_next_preserve_the_format(self):
         # These are the three planner replies in the parent HTTP reproduction.
         for fields in ({"formats": include("PDF")}, {"formats": "keep"}, {}):
