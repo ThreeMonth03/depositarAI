@@ -151,11 +151,14 @@ python3 -I -S -B scripts/ci/contribution.py \
 
 ## Adopting a trained model
 
-A product PR that swaps a trained model (for example, `SCOPE_MODEL` or the
-embedding model) must give the exact checkpoint SHA-256 and link its model
-card, data card and evaluation report in the research repository. The report
-must include the complete metric table for that model type as specified in
-the [research adoption rules](https://github.com/ThreeMonth03/depositarAI-research/blob/main/CONTRIBUTING.md#proposing-a-trained-model-for-adoption).
+Every adoption or deployment of a trained model version must satisfy the
+[research adoption rules](https://github.com/ThreeMonth03/depositarAI-research/blob/main/CONTRIBUTING.md#proposing-a-trained-model-for-adoption).
+This applies to first adoption, model swaps and activation of an
+already-staged checkpoint. The product proposal must link the research
+model card, data card and evaluation report with the complete metric table
+for the model type. Record the exact checkpoint SHA-256, the base or
+incumbent artifact identity and the serving artifact SHA-256 when it
+differs from the training checkpoint.
 
 ## Finish and close
 
