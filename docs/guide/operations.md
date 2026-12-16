@@ -1228,6 +1228,10 @@ device holders，回復後重新核對 runtime、GPU ownership、模型暖機與
 及 server dry-run 前都檢查 UTC，避開 **20:05–20:45 UTC**。緊急復原可在
 排除時段繼續。記錄服務恢復時間，復原超過 30 分鐘記為 AC-4 未達標。
 
+2026-12-16 前四個窗口失敗後自動啟動復原，復原分別耗時 744、118、141、900 秒。
+第五個窗口的 14 個步驟全數通過，從封鎖入口至確認兩條 heartbeat 的停機
+時間為 173 秒。
+
 #### 先備妥 catalog 和 CPU 服務
 
 - 由協調者核可現役 Compose release 與 catalog 作為 staging 來源及 AC-4
@@ -1391,25 +1395,31 @@ admission policy 與 DaemonSet 依核准內容升級至產品 policy 與支援�
 外掛。更新 policy 與 binding 後，分別以 server dry-run 確認一般 Pod
 可建立，且未獲批准的宿主存取 Pod 由指定 policy 拒絕。兩項皆通過才能
 升級外掛。核對升級後的物件身分、規格與核准紀錄，確認外掛仍未排程。
-任何檢查失敗即停止切換。
+任何檢查失敗即停止切換。若復原已執行 GPU 清理，下個窗口須重新準備及
+核對一份未啟用的 GPU 套件。
 
-以主機上的 jq 1.6 執行 GPU package 與兩支切換腳本的查詢。清理 node label
-時用 `$node_label` 傳入名稱，避開 jq 的 `label` 關鍵字。兩支腳本都須為操作
-帳號匯出登入工作階段的 `XDG_RUNTIME_DIR` 及 `DBUS_SESSION_BUS_ADDRESS`，
-讓 root 的 `systemd-run` 啟動後能操作使用者的服務。
+清理 node label 時用 `$node_label` 傳入名稱，避開 jq 1.6 的 `label` 關鍵字。
+從協調者的 shell 啟動 root 切換或復原程序時，匯出操作帳號登入工作階段的
+`XDG_RUNTIME_DIR` 與 `DBUS_SESSION_BUS_ADDRESS`，供程序管理 user timer。
 
 三個 Compose inference 容器退出後，在兩個 label 仍未設定時建立已核准的
 handoff ConfigMap，`uuid` 填四個完整 UUID（逗號分隔）。隨即盤點四張卡，
 確認全數無持有者後立即加上 `depositarai-gpu-handoff=approved`。
-外掛以同一個 ConfigMap key 設定供 NVIDIA runtime 注入的 `NVIDIA_VISIBLE_DEVICES` 和
-`DEPOSITARAI_APPROVED_GPU_UUIDS`。外掛用後者比對 `nvidia-smi` 的 UUID
-集合。DaemonSet rollout 後，最多等待 60 秒，直到 capacity 與 allocatable
-皆為四張，再加
-`depositarai-gpu-product=approved` 並啟用 `cutover.gpuEnabled`。
-從 kubelet PodResources List 與 Pod 裝置視圖核對 scope/answer/reranker
-各 1/2/1 張的 UUID、型號和 VRAM。
+NVIDIA runtime 在 `mode=auto` 且有 CDI 規格時，注入裝置後會將外掛容器內的
+`NVIDIA_VISIBLE_DEVICES` 改為 `void`。外掛 wrapper 從同一個 ConfigMap key
+另取 `DEPOSITARAI_APPROVED_GPU_UUIDS`，與 `nvidia-smi` 回報的 UUID 集合
+比對。切換前用實際 NVIDIA runtime 驗證 wrapper。
+DaemonSet rollout 後，最多等待 60 秒，直到 capacity 與 allocatable 皆為
+四張，再加 `depositarai-gpu-product=approved` 並啟用 `cutover.gpuEnabled`。
 
-待三個 GPU Deployment 的 rollout 成功後，從 conversation API Pod 檢查
+Deployment 每個最多等 120 秒。`status.observedGeneration` 須追上
+`metadata.generation`，且總數與 updated、ready、available replica 數均須
+等於 `spec.replicas`。先前失敗留下的 `ProgressDeadlineExceeded` 會讓
+`kubectl rollout status` 立即失敗，因此 Deployment 用上述欄位判斷就緒。
+
+GPU Deployment 就緒後，先依 namespace、Pod 和容器合併 kubelet PodResources
+List 按 NUMA node 回報的裝置列，再核對 scope/answer/reranker 各 1/2/1 張，
+並與 Pod 裝置視圖比對 UUID、型號及 VRAM。從 conversation API Pod 檢查
 scope 和 answer 的 Ollama `/api/tags` 都回 HTTP 200，再執行產品暖機。
 `GPU_GATE_SECONDS` 以最終切換的剩餘時間為上限，涵蓋最多 45 秒的 Ollama
 就緒等待、暖機、authenticated readiness、rerank 和現場核對。
@@ -1493,11 +1503,8 @@ Compose 入口、API、catalog、Redis 和 timer，讓 k3s GPU 外掛與 consume
 `/api/tags` HTTP 200，或各自通過 Docker health。再執行一次性暖機，
 驗證 reranker、四卡 residency 與辦公室服務。留存從首次停止到服務恢復的時間。
 
-實測停止約 0.6 秒、持有者約 0.14 秒後清空、啟動命令約 1 秒。Ollama
-發現 GPU 約需 7 秒，scope 與 answer 載入約 4.9 與 6.6 秒，reranker
-約 21.5 秒就緒。冷啟約 30 秒是依上述步驟推估。首次探測過早而失敗，
-等就緒後重試成功。復原規劃可給 Ollama 就緒 45 秒、雙模型暖機 30 秒。
-整套 AC-4 在實際復原時量測。
+演練的冷啟依各步耗時推估約 30 秒。另演練 Compose caller 的停止、復原
+及辦公室搜尋，確認原 timer 恢復。
 
 <a id="k3s-refresh-retention"></a>
 
@@ -1559,12 +1566,15 @@ release 的 API 映像。Deployment 首次增加不可變 selector，須在流�
 1. 完成 [refresh 與保存期限檢查](#k3s-refresh-retention)、CPU prewarm 和
    mTLS 預檢。暫停 Compose refresh，關閉新請求入口並排空既有請求及寫入。
    從保留容器的 `HostConfig.NetworkMode` 與 Compose `depends_on` 推導
-   復原順序，namespace owner 比共用該 namespace 的容器先啟動。
+   復原順序，先啟動被依賴的容器與網路 namespace 的持有者。
    依復原順序的反向停用 caller，保留容器、配置與 catalog。
-2. 確認兩個 Compose Redis 各自完成 AOF rewrite，再正常停止。將各自的
-   manifest 及所列 AOF 段複製到仍停用的對應 k3s 資料卷，核對 checksum。
-   Compose 原始 AOF 留在原位。啟用 `cutover.redisEnabled`，比對各 store
-   的 key 數。沿用既有 session、guest 和 challenge 簽名材料。
+2. 正常停止兩個 Compose Redis，確認退出碼為 0、有正常關閉日誌及 AOF
+   manifest。若存在中斷複製的 pending 目錄，停止並先釐清狀態。先前已完成
+   的複製若留下舊副本，改名加上 UTC 時戳封存並保留。將完整 AOF 目錄複製
+   到仍停用的對應 k3s 資料卷，逐檔核對 checksum。Compose 原始 AOF 留在
+   原位。用同映像的隔離 Redis 讀取原始 AOF 的暫存副本，再啟用
+   `cutover.redisEnabled`，逐資料庫比對 key 數。沿用既有 session、guest
+   和 challenge 簽名材料。
 3. 確認三個 Docker inference 容器皆已退出。依上述順序建立 handoff
    ConfigMap、盤點四張卡並立即套用 handoff label，再執行暖機與私有入口
    預檢。關閉 port-forward。依私有清冊比對
@@ -1573,10 +1583,13 @@ release 的 API 映像。Deployment 首次增加不可變 selector，須在流�
    殘留。切到正式設定，啟用 `cutover.office.enabled`。比對實際 k3s
    origin Pod UID、CRI sandbox、節點及 CNI 規則與審核過的 hostPort。
 4. 確認 listener 後解除 VM 維護，立即從辦公室 VM 路徑執行一次真實
-   [瀏覽器搜尋](#office-entry-smoke)，並核對實際 peer 與入站請求。驗收
-   #708、#836 contract 18、#683 地圖、#736 入口、#771 AC-5 測試站
-   及 #714 保存期限，記錄現役版本和兩條 heartbeat。驗收失敗立即恢復
-   維護狀態並啟動復原。切換完成後只啟用 k3s refresh。
+   [瀏覽器搜尋](#office-entry-smoke)，確認有結果卡片，以回傳的 request ID
+   核對 origin 日誌。k3s 與 Compose origin 的來源欄位都是位址的雜湊值。
+   確認兩條 heartbeat。任一項失敗立即恢復維護狀態並啟動復原。
+   另依 #708、#836 contract 18、#683、#736、#771 AC-5 及 #714
+   驗收辦公室服務與保存期限，記錄現役版本。兩個 refresh 排程維持暫停，
+   待 AC-3 辦公室驗收與 refresh 的真實 readiness、pending 復原測試
+   完成後，只啟用 k3s refresh。
 5. #785 AC-5 另開核可窗口驗收 office origin 無法連線。從首次中斷起
    120 秒內驗證 502/504、雙語頁、Retry-After 及 API JSON，隨即恢復上一個
    已驗證 origin。300 秒內確認辦公室瀏覽器、API 及兩條 heartbeat 恢復。
@@ -1595,18 +1608,21 @@ release 的 API 映像。Deployment 首次增加不可變 selector，須在流�
    由維護者手動重啟 k3s，核對目標與核准紀錄後執行同一清理程序。
    確認外掛 Pod 與 CRI 容器和 sandbox 已退出。從最後一次確認退出起
    等至少 **300 秒**；若在外掛啟動前中止，從確認外掛從未啟動且目前
-   不存在時起算。寬限期後再次確認 allocation 與 GPU holder 皆為空，
-   才啟動 Docker。外掛或持有者狀態不明時維持 Docker 停止。
+   不存在時起算。每次重跑清理步驟後重新起算。寬限期後，確認 capacity
+   與 allocatable 為零，PodResources 與 GPU holder 盤點皆為空。kubelet
+   裝置 checkpoint 會把已刪除 Pod 的紀錄留到下次配置，僅計入 UID 仍
+   對應現存 Pod 的 GPU 項目。全部通過才啟動 Docker。
 3. 停止 k3s Redis。以原始 Compose AOF 恢復切換前的狀態，捨棄 k3s
    接手後的寫入。依清冊的相依順序啟動原容器 IDs。若某個保留容器啟動失敗，
    確認其已停止，再以該服務原始 release 的 Compose 設定和本機映像復原。
-   在暖機前最多等 180 秒，確認各 Ollama 的 `/api/tags` HTTP 200 且 Docker
-   health 為 healthy。暖機探測遇到 transport deadline 時重試一次。
+   啟動 API 及其相依服務後，最多等 180 秒，確認各 Ollama 的 Docker health
+   為 healthy 且 `ollama list` 成功。先執行一次模型探測暖機冷啟的 API，
+   再啟動其餘 caller 並進行辦公室驗證。探測遇到 transport deadline 時重試一次。
 4. 核對 Docker origin 的實際 listener 位址與埠、持有該 socket 的程序，
    以及 Docker publish 規則的所有者，三者皆須與清冊相符。檢查 GPU 暖機
    及原始 release/catalog 後才解除 VM 維護，立即從同一 VM 路徑重跑
-   瀏覽器搜尋並確認
-   兩條 heartbeat，通過才恢復原 Compose timer。保留兩端 claims 與
+   瀏覽器搜尋，核對回傳的 request ID 及兩條 heartbeat，通過才恢復原
+   Compose timer。保留兩端 claims 與
    Compose 安裝，直到兩次成功 k3s 排程 refresh、#710 AC-5 的恢復驗證
    及保存窗口和退役均獲批准。
 
