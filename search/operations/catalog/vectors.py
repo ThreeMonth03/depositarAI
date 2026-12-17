@@ -1,5 +1,6 @@
 """Build and read source-bound catalog completion under the slot lock."""
 
+import socket
 import time
 
 from search.catalog.index_name import catalog_index
@@ -17,7 +18,6 @@ from search.operations.catalog import (
 from search.operations.catalog.policy import CONTAINER_ID, RuntimeError
 from search.operations.catalog.transport import HOST, OpenSearchClient
 from search.operations.shared import private_io
-
 
 MAX_PASSES = 40
 MIN_BUILD_SECONDS = 2400
@@ -290,6 +290,7 @@ def build(
 
 def _build(context, passes, seconds, expected_digest, outer_deadline=None):
     service = context.get("service")
+    bootstrap = _bootstrap(service or {})
     runtime, images = (
         (service, None) if service else execution.require_runtime(context)
     )
@@ -309,19 +310,11 @@ def _build(context, passes, seconds, expected_digest, outer_deadline=None):
     peers = connection.peers(context, runtime, images)
     admin, ca = connection.materials(context)
     deadline = min(time.monotonic() + seconds, outer_deadline or float("inf"))
-    peer = peers.get(HOST)
     index = identity["index"] if service else None
     active = service.get("active") if service else None
-    if active:
-        peer = service["index_peer"]
-        donor = reuse.routed_lookup(
-            OpenSearchClient(peer, ca, admin, deadline=deadline),
-            bundle,
-            active,
-        )
-    else:
-        donor = reuse.donor_lookup(context)
-    misses = _admit(bundle, donor, service) if service else 0
+    peer = service["index_peer"] if active else peers.get(HOST)
+    donor = _donor(context, peer, ca, admin, deadline, bootstrap)
+    misses = _admit(bundle, donor, service, bootstrap) if service else 0
 
     def client():
         return OpenSearchClient(
@@ -365,9 +358,52 @@ def _build(context, passes, seconds, expected_digest, outer_deadline=None):
     return {**completion, "passes_this_invocation": int(existing is None)}
 
 
-def _admit(bundle, donor, service):
+def _bootstrap(service):
+    enabled = service.get("bootstrap", False)
+    override = service.get("allow_routed_bootstrap", False)
+    if (
+        type(enabled) is not bool
+        or type(override) is not bool
+        or (override and not enabled)
+        or (enabled and service.get("active") is not None)
+    ):
+        raise RuntimeError("catalog_shadow_bootstrap_options_invalid")
+    if not enabled or override:
+        return enabled
+    # ClusterIP DNS persists while a routed API is restarting. Require a
+    # working cluster resolver before accepting absence of the route Service.
+    try:
+        socket.getaddrinfo("kubernetes.default.svc.cluster.local.", 443)
+    except OSError:
+        raise RuntimeError("catalog_shadow_routing_unverified") from None
+    try:
+        socket.getaddrinfo(
+            "conversation-api.depositarai-shadow.svc.cluster.local.", 8000
+        )
+    except socket.gaierror as error:
+        if error.errno == socket.EAI_NONAME:
+            return True
+        raise RuntimeError("catalog_shadow_routing_unverified") from None
+    raise RuntimeError("catalog_shadow_routed_catalog_exists")
+
+
+def _donor(context, peer, ca, admin, deadline, bootstrap):
+    if bootstrap:
+        return lambda *_: None
+    if active := (context.get("service") or {}).get("active"):
+        return reuse.routed_lookup(
+            OpenSearchClient(peer, ca, admin, deadline=deadline),
+            context["bundle"],
+            active,
+        )
+    return reuse.donor_lookup(context)
+
+
+def _admit(bundle, donor, service, bootstrap):
     if len(bundle.documents) != service["document_count"]:
         raise RuntimeError("catalog_shadow_baseline_mismatch")
+    if bootstrap:
+        return len(bundle.documents)
     # Pinned, content-addressed donor records cannot turn hits into misses.
     misses = sum(
         donor(row["dataset_id"], chunks.split(row["content"])) is None

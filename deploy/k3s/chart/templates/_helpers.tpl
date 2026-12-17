@@ -1,6 +1,12 @@
 {{- define "shadow.check" -}}
-{{- if or (not (kindIs "bool" .Values.prepared)) (not .Values.prepared) (ne .Release.Namespace "depositarai-shadow") -}}
+{{- $stage := .Values.catalogStaging -}}
+{{- $bootstrap := and $stage.enabled (kindIs "bool" $stage.bootstrap) $stage.bootstrap -}}
+{{- $isolated := regexMatch "^depositarai-bootstrap-[a-z0-9]{1,16}$" .Release.Namespace -}}
+{{- if or (not (kindIs "bool" .Values.prepared)) (not .Values.prepared) (not (or (eq .Release.Namespace "depositarai-shadow") (and $bootstrap $isolated))) -}}
 {{- fail "the prepared release requires its dedicated shadow namespace" -}}
+{{- end -}}
+{{- if and $bootstrap (not $isolated) (lookup "v1" "Service" .Release.Namespace "conversation-api") -}}
+{{- fail "the recovery namespace already has an API Service; use an isolated bootstrap namespace" -}}
 {{- end -}}
 {{- if not (kindIs "bool" .Values.cpuOnly) -}}
 {{- fail "cpuOnly must be a boolean" -}}
@@ -17,7 +23,7 @@
 {{- if or (not (kindIs "bool" .Values.indexOnly)) (and .Values.indexOnly (or (not .Values.cpuOnly) .Values.route.enabled)) -}}
 {{- fail "indexOnly requires the CPU rehearsal with its route disabled" -}}
 {{- end -}}
-{{- if or (not (kindIs "bool" .Values.catalogStaging.enabled)) (and .Values.catalogStaging.enabled (not .Values.indexOnly)) -}}
+{{- if or (not (kindIs "bool" $stage.enabled)) (and $stage.enabled (not .Values.indexOnly)) -}}
 {{- fail "catalogStaging requires the isolated indexOnly rehearsal" -}}
 {{- end -}}
 {{- if or (not (kindIs "bool" .Values.rawQuestionEvents)) (not (kindIs "bool" .Values.sourceLogExpiryReady)) -}}

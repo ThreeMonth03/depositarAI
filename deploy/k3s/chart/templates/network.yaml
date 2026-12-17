@@ -64,6 +64,17 @@ spec:
       ports:
         - port: {{ get $ports $target }}
     {{- end }}
+    {{- if and (eq $source "catalog-staging") $.Values.catalogStaging.useLiveEmbedding }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: depositarai-shadow
+          podSelector:
+            matchLabels:
+              {{- include "shadow.selector" "filtered-embedding" | nindent 14 }}
+      ports:
+        - port: {{ get $ports "filtered-embedding" }}
+    {{- end }}
 {{- range $target := $targets }}
 ---
 apiVersion: networking.k8s.io/v1
