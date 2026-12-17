@@ -39,13 +39,15 @@ _SEPARATE_AXES = re.compile(
     rf"[東东][經经]\s*{_PAIR}[^0-9]{{0,8}}北[緯纬]\s*{_PAIR}"
 )
 _COORDINATES = re.compile(
-    rf"(?:座[標标]|[經经][緯纬]度|coordinates?)?\s*[([]?\s*"
-    rf"{_PAIR}\s*[,、]\s*{_PAIR}(?![\d.])",
+    r"(?:(?:座[標标]|[經经][緯纬]度|coordinates?)\s*+|(?<!\s)\s++|)"
+    rf"(?:[([]\s*+)?{_PAIR}\s*+[,、]\s*+{_PAIR}(?![\d.])",
     re.I,
 )
 _RADIUS = re.compile(
-    rf"(?P<amount>{cues._DISTANCE_NUMBER})"
-    r"\s*(?P<unit>公里|公尺|km\b|meters?\b|kilomet(?:er|re)s?\b)",
+    r"(?P<amount>(?:[+−-]\s*+|(?<!\s)\s++|)"
+    r"(?:(?<!\d)\d++(?:\.\d++)?|\.\d++"
+    rf"|(?<![{cues._DISTANCE_HAN}])[{cues._DISTANCE_HAN}]++))"
+    r"\s*+(?P<unit>公里|公尺|km\b|meters?\b|kilomet(?:er|re)s?\b)",
     re.I,
 )
 _PREFIX = re.compile(

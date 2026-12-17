@@ -277,9 +277,8 @@ _PLACE_CLAUSE = re.compile(
 _PARENTHESIZED_PLACE_CLAUSE = re.compile(
     _PLACE_CLAUSE_PATTERN.format(place=_KNOWN_PLACE), re.IGNORECASE
 )
-_DISTANCE_NUMBER = (
-    r"[+−-]?\s*(?:\d*\.\d+|\d+|[零〇一二兩两三四五六七八九十百千]+)"
-)
+_DISTANCE_HAN = "零〇一二兩两三四五六七八九十百千"
+_DISTANCE_NUMBER = rf"[+−-]?\s*(?:\d*\.\d+|\d+|[{_DISTANCE_HAN}]+)"
 _DISTANCE_AMOUNT = rf"(?:{_DISTANCE_NUMBER})\s*(?:公里|公尺)"
 _COORDINATE = r"[+-]?[0-9]{1,3}(?:\.[0-9]+)?"
 _DECIMAL_COORDINATE = r"[+-]?[0-9]{1,3}\.[0-9]+"

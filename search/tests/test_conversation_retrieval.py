@@ -24,6 +24,7 @@ from search.api.conversation.engine import (
 from search.api.conversation.notices import stated_condition_notice
 from search.api.conversation.places import (
     distance_evidence,
+    invalid_coordinate_radius,
     resolve_area,
     without_distance,
 )
@@ -1167,6 +1168,16 @@ class ColleagueSearchTests(unittest.TestCase):
                 start = time.perf_counter()
                 self.assertEqual(expected, distance_evidence(query))
                 self.assertLess(time.perf_counter() - start, 0.05)
+
+    def test_coordinate_radius_keeps_decimal_and_signed_values(self):
+        for query, invalid in (
+            ("座標 (25.05, 121.5)，半徑 .5 公里", False),
+            ("座標 (25.05, 121.5)，半徑 -2 公里", True),
+            ("半徑 -2 公里，查詢測站", False),
+            ("座標 (25.05, 121.5)，半徑 五十 公尺", False),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(invalid, invalid_coordinate_radius(query))
 
     def test_preference_resolves_only_plain_taiwan_areas(self):
         for query, expected in (
