@@ -53,7 +53,8 @@ _PREFIX = re.compile(
     r"找找|找|尋找|寻找|查查|查詢|查询|查|搜尋|搜索|"
     r"改成|改為|只要|僅限|限於|位於|來自|關於|在|從|的|\s)+"
 )
-_CLAUSE_BREAK = re.compile(r"[,，。！？?!;；:]")
+_CLAUSE_SEPARATOR = r",，。！？?!;；:"
+_CLAUSE_BREAK = re.compile(rf"[{_CLAUSE_SEPARATOR}]")
 _YEAR = re.compile(r"(?:民國\s*)?\d{2,4}\s*年\s*的?\s*")
 _FILE_FORMATS = frozenset((*FORMATS, *EXTENSION_FORMATS.values()))
 _AREA_PARENS = re.compile(r"[（(]([^）)]+)[）)]")
@@ -72,9 +73,13 @@ _EN_LABELS = {
     "southern": "南部",
     "eastern": "東部",
 }
-_NEAR_BEFORE = re.compile(rf"(?P<prefix>[^,，。！？?!;；:]*)\s*(?:{_NEAR})")
+_NEAR_BEFORE = re.compile(
+    rf"(?<![^{_CLAUSE_SEPARATOR}])(?P<prefix>[^{_CLAUSE_SEPARATOR}]*)"
+    rf"(?:{_NEAR})"
+)
 _ADJACENT_BEFORE = re.compile(
-    rf"(?P<prefix>[^,，。！？?!;；:]*?)\s*(?P<near>{_ADJACENT})"
+    rf"(?P<prefix>[^{_CLAUSE_SEPARATOR}]*?)(?P<near>{_ADJACENT})"
+    rf"|[^{_CLAUSE_SEPARATOR}]++"
 )
 _NEAREST = re.compile(r"最近\s*的?")
 _NEAREST_FEATURE = re.compile(
@@ -205,7 +210,8 @@ def _qualified_region(lead, tail):
     prefix = _YEAR.sub("", prefix)
     if not _QUALIFIER.fullmatch(prefix):
         return True
-    for qualifier in _AREA_PARENS.findall(tail):
+    last_close = max(tail.rfind(")"), tail.rfind("）"))
+    for qualifier in _AREA_PARENS.findall(tail, 0, last_close + 1):
         qualifier = qualifier.strip()
         if qualifier.upper() in _FILE_FORMATS:
             continue
@@ -292,6 +298,8 @@ def distance_evidence(text):
         if re.search(r"\d", match[0]) or _RADIUS.search(match[0]):
             return True
     for match in _ADJACENT_BEFORE.finditer(text):
+        if match["near"] is None:
+            continue
         anchor = _place_prefix(match["prefix"])
         if _named_anchor(anchor) or (
             match["near"] == "附近"

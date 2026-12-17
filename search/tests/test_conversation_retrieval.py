@@ -22,7 +22,11 @@ from search.api.conversation.engine import (
     ConversationEngine,
 )
 from search.api.conversation.notices import stated_condition_notice
-from search.api.conversation.places import resolve_area, without_distance
+from search.api.conversation.places import (
+    distance_evidence,
+    resolve_area,
+    without_distance,
+)
 from search.api.retrieval import index
 from search.api.retrieval.engine import RetrievalEngine
 from search.api.retrieval.schemas import (
@@ -1151,6 +1155,18 @@ class ColleagueSearchTests(unittest.TestCase):
             ("region:北部", None, ()),
             resolve_area("Find Northern Taiwan precipitation data (CSV)"),
         )
+
+    def test_nearby_cues_keep_clause_and_anchor_order(self):
+        for query, expected in (
+            ("找淡水區附近的測站", True),
+            ("測站資料；附近淡水區附近", True),
+            ("附近的資料", False),
+            ("測站、水文".ljust(MAX_QUERY_CHARS, "測"), False),
+        ):
+            with self.subTest(query=query):
+                start = time.perf_counter()
+                self.assertEqual(expected, distance_evidence(query))
+                self.assertLess(time.perf_counter() - start, 0.05)
 
     def test_preference_resolves_only_plain_taiwan_areas(self):
         for query, expected in (
