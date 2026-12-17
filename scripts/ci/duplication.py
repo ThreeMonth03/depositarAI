@@ -284,15 +284,20 @@ def check(repo: Path, base: str, *, prune: bool) -> int:
     listed = read_baseline(file.read_bytes())
     grew = not listed <= inherited
     allowed = listed & inherited
-    if prune and (remaining := allowed & head_counts) != listed:
+    remaining = allowed & head_counts
+    stale = bool(allowed - remaining)
+    if prune and remaining != listed:
         write_baseline(file, remaining)
     if grew and not prune:
         print(f"{BASELINE}:1-1")
+    if stale and not prune:
+        print(f"{BASELINE}:1-1")
+        print("Remove stale clone exceptions with --prune.", file=sys.stderr)
     findings = new_occurrences(touched, old, head_counts, allowed)
     for path, start, end in sorted(findings):
         display_path = path.replace("\n", "\\n").replace("\r", "\\r")
         print(f"{display_path}:{start}-{end}")
-    return int(bool(findings) or (grew and not prune))
+    return int(bool(findings) or ((grew or stale) and not prune))
 
 
 def main() -> int:

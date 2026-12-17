@@ -1,0 +1,148 @@
+# Source IDs select readers in exception_lifecycle.py.
+[[source]]
+name = "container"
+path = "scripts/ci/container-allowlist.json"
+kind = "temporary risk acceptance"
+issue = 913
+
+[[source]]
+name = "charts"
+path = "scripts/ci/chart-config-allowlist.json"
+kind = "temporary risk acceptance"
+issue = 913
+
+[[source]]
+name = "gitleaks"
+path = ".github/security/gitleaks-reviewed.json"
+kind = "confirmed false positive"
+issue = 913
+
+[[source]]
+name = "public-text"
+path = ".github/security/public-text-reviewed.json"
+kind = "confirmed false positive"
+issue = 913
+
+[[source]]
+name = "layout"
+path = "tests/unit/scripts_layout.toml"
+kind = "debt baseline"
+issue = 838
+
+[[source]]
+name = "jscpd"
+path = "scripts/ci/jscpd/baseline.json"
+kind = "debt baseline"
+issue = 838
+
+[[source]]
+name = "typecheck"
+path = ".basedpyright/baseline.json"
+kind = "debt baseline"
+issue = 894
+
+[[source]]
+name = "eslint-bulk"
+path = "web/eslint-suppressions.json"
+kind = "debt baseline"
+issue = 894
+
+[[source]]
+name = "ruff"
+path = "ruff.toml"
+kind = "debt baseline"
+issue = 913
+
+[[source]]
+name = "import-linter"
+path = "pyproject.toml"
+kind = "debt baseline"
+issue = 910
+
+[[source]]
+name = "noqa"
+path = "."
+kind = "confirmed policy exception"
+issue = 913
+
+[[source]]
+name = "eslint-disable"
+path = "."
+kind = "confirmed policy exception"
+issue = 913
+
+[[source]]
+name = "dependabot-holds"
+path = ".github/dependabot.yml"
+kind = "temporary risk acceptance"
+issue = 956
+
+[[source]]
+name = "dependabot-policy"
+path = ".github/dependabot.yml"
+kind = "confirmed policy exception"
+issue = 913
+reason = "Maintain the extractor JDK on LTS releases with a reviewed manual upgrade."
+
+[[source]]
+name = "dependabot-description"
+path = "scripts/ci/contribution.py"
+kind = "confirmed policy exception"
+issue = 913
+reason = "Dependabot regenerates its description. Verify identity, commits and labels instead."
+
+[[source]]
+name = "vulture"
+path = "scripts/ci/python-unused.sh"
+kind = "confirmed policy exception"
+issue = 838
+reason = "Standard library overrides must preserve the inherited keyword interface."
+
+[[source]]
+name = "yamllint-scope"
+path = ".yamllint.yml"
+kind = "confirmed policy exception"
+issue = 913
+reason = "Helm templates and the embedded Loki configuration are validated after rendering."
+
+[[source]]
+name = "eslint-scope"
+path = "web/eslint.config.js"
+kind = "confirmed policy exception"
+issue = 913
+reason = "The generated contract is checked using the schema exporter and its own tests."
+
+[[source]]
+name = "prettier-scope"
+path = "web/.prettierignore"
+kind = "confirmed policy exception"
+issue = 913
+reason = "Generated outputs use the formatting of the source generators."
+
+[[source]]
+name = "basedpyright-scope"
+path = "pyproject.toml"
+kind = "confirmed policy exception"
+issue = 894
+reason = "The type gate covers Python product code and scripts. The test suite has its own gate."
+
+[[source]]
+name = "typescript-scope"
+path = "web/tsconfig.json"
+kind = "confirmed policy exception"
+issue = 894
+reason = "Check product code while relying on dependency maintainers for their declarations."
+
+[[source]]
+name = "sarif-scope"
+path = "scripts/ci/container_scan.py"
+kind = "confirmed policy exception"
+issue = 710
+reason = "The Compose rollback target remains gated and in raw artifacts during retirement."
+
+[[source]]
+name = "knip-scope"
+path = "web/knip.json"
+kind = "confirmed policy exception"
+issue = 913
+reason = "Generated browser contract exports are validated by the schema generator."
