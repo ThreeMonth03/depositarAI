@@ -496,8 +496,8 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await expect(toolbar(page)).toBeVisible();
         await capture("conditions-results");
         const time = await openFilter(page, "Time");
-        await time.getByLabel("Start year").selectOption("2090");
         await time.getByLabel("End year").selectOption("2090");
+        await time.getByLabel("Start year").selectOption("2090");
         await time.getByRole("button", { name: "Apply" }).press("Enter");
         await expect(latest(page).locator(".result-total")).toContainText(
           "0 confirmed matches",
