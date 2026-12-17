@@ -269,10 +269,11 @@ if [[ "$suite" == all || "$suite" == browser ]]; then
       --mount "type=bind,src=$npm_cache_dir,dst=/tmp/npm" \
       --mount "type=bind,src=$browser_baseline/web,dst=/web" --workdir /web \
       "$node_image" bash -ec 'npm ci --ignore-scripts --no-audit --no-fund --prefer-offline && npm run build'
-    visual_baseline=(
-      --mount "type=bind,src=$browser_baseline/web/dist,dst=/visual-base,readonly"
-      -e DEPOSITAR_VISUAL_BASE_DIST=/visual-base
-    )
+    visual_baseline=(-e DEPOSITAR_VISUAL_BASE_DIST=/visual-base
+      --mount "type=bind,src=$browser_baseline/web/dist,dst=/visual-base,readonly")
+    if [[ ! -f "$browser_baseline/web/src/generated/public-schema.json" ]]; then
+      visual_baseline+=(-e DEPOSITAR_VISUAL_BASE_LEGACY_REPLY=1)
+    fi
   fi
   begin_phase browser
   docker run --rm --pull never --network "container:$ci_name-nginx" --ipc=private --shm-size=256m \
