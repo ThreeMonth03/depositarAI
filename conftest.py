@@ -1,8 +1,12 @@
 """Assign test tiers before pytest applies its marker filter."""
 
 import os
+from collections import Counter, defaultdict
+from unittest import TestCase
 
 import pytest
+from _pytest.mark import MarkMatcher
+from _pytest.mark.expression import Expression
 
 TIERS = frozenset({"unit", "integration", "image", "web"})
 UNIT_DIRS = {"catalog", "operations", "quality"}
@@ -21,6 +25,124 @@ DEDICATED = {
     "tests/unit/deployment/test_container_scope.py",
     "tests/unit/deployment/test_python_lint_gate.py",
 }
+
+TEST_TREES = ("tests/", "search/tests/")
+SHARED_SESSIONS = "search/tests/test_shared_sessions.py"
+# Mirror Make and CI selection. web/all also covers its narrower OSS shards.
+PYTEST_PROFILES = (
+    ("unit", "tests/", "unit"),
+    (
+        "integration/core",
+        TEST_TREES,
+        "host_search or (integration and not "
+        "(dedicated or host_runtime or host_contracts))",
+    ),
+    ("integration/contracts", TEST_TREES, "host_contracts"),
+    ("integration/runtime", "tests/", "host_runtime"),
+    ("image/checkout", "tests/", "api_checkout"),
+    ("image/search", "search/tests/", "image and not dedicated"),
+    ("web/contracts", "tests/test_search_web_deploy.py::", "web_contract"),
+    ("web/common", "search/tests/", "web_common"),
+    ("web/trace", "tests/unit/trace/", None),
+    (
+        "web/bootstrap",
+        "tests/unit/deployment/gateway/test_activation.py::"
+        "NativeBootstrapTests::",
+        None,
+    ),
+    ("duplication", "tests/unit/ci/", "duplication"),
+    ("web/intranet", "tests/integration/", "web_intranet"),
+    ("web/oss-policy-native", "tests/integration/", "oss_policy_native"),
+    (
+        "web/all",
+        "tests/integration/",
+        "oss_policy_anubis or oss_policy_runtime or "
+        "oss_gateway_a or oss_gateway_b",
+    ),
+)
+# Direct unittest runs in Make, standalone CI jobs and RESOURCE_PROFILES.md.
+UNITTEST_PROFILES = {
+    "image/runtime-tls": ("search/tests/test_runtime_tls_defaults.py",),
+    "image/catalog-staging": ("tests/unit/catalog/test_existing_service.py",),
+    "web/shared-sessions": (SHARED_SESSIONS,),
+    "lint": ("tests/unit/deployment/test_python_lint_gate.py",),
+    "container-images": (
+        "tests/unit/deployment/test_container_scan.py",
+        "tests/unit/deployment/test_container_scope.py",
+    ),
+    "k3s-offline": tuple(
+        f"tests/unit/deployment/k3s/test_{module}.py"
+        for module in (
+            "access",
+            "affinity",
+            "preflight",
+            "chart",
+            "visibility",
+            "runbook",
+        )
+    ),
+    "observability/chart": (
+        "tests/unit/deployment/observability/test_chart.py",
+    ),
+    "observability/pipeline": (
+        "tests/integration/public_entry/test_abuse_alerts.py",
+        "tests/integration/public_entry/test_observability_pipeline.py",
+    ),
+    "document-extractor": ("tests/integration/documents/test_extractor.py",),
+    "contribution": ("tests/unit/deployment/test_contribution.py",),
+}
+
+
+def matching_profiles(item, pytest_profiles):
+    path = item.nodeid.split("::", 1)[0]
+    matcher = MarkMatcher.from_markers(item.iter_markers())
+    for name, prefixes, expression in pytest_profiles:
+        if path == SHARED_SESSIONS and name in {"image/search", "web/common"}:
+            continue
+        if item.nodeid.startswith(prefixes) and (
+            expression is None or expression.evaluate(matcher)
+        ):
+            yield name
+    cls = getattr(item, "cls", None)
+    if cls is not None and issubclass(cls, TestCase):
+        for name, paths in UNITTEST_PROFILES.items():
+            if path in paths:
+                yield name
+
+
+def short_list(names):
+    names = sorted(names)
+    sample = ", ".join(names[:5])
+    return f"{sample} (+{len(names) - 5} more)" if len(names) > 5 else sample
+
+
+def check_test_profiles(items):
+    profiles = [
+        (name, prefixes, Expression.compile(marks) if marks else None)
+        for name, prefixes, marks in PYTEST_PROFILES
+    ]
+    counts = defaultdict(Counter)
+    uncovered = set()
+    for item in items:
+        matches = list(matching_profiles(item, profiles))
+        if not matches:
+            uncovered.add(item.nodeid)
+        for name in matches:
+            counts[name][item.nodeid] += 1
+
+    duplicates = [
+        f"{nodeid} ({name})"
+        for name, nodeids in counts.items()
+        for nodeid, count in nodeids.items()
+        if count > 1
+    ]
+    errors = []
+    if uncovered:
+        errors.append(f"Uncovered test IDs: {short_list(uncovered)}")
+    if duplicates:
+        errors.append(f"Duplicate test IDs: {short_list(duplicates)}")
+    if errors:
+        raise pytest.UsageError("\n".join(errors))
 
 
 def default_marks(path):
@@ -63,7 +185,7 @@ def pytest_addoption(parser):
     parser.addoption(
         "--check-test-tiers",
         action="store_true",
-        help="Require at least one collected test from each test module.",
+        help="Check module collection and test coverage by Make/CI profiles.",
     )
 
 
@@ -83,5 +205,6 @@ def pytest_collection_modifyitems(config, items):
         }
         missing = expected - tiers_by_path.keys()
         if missing:
-            names = ", ".join(str(path) for path in sorted(missing))
+            names = short_list(str(path) for path in missing)
             raise pytest.UsageError(f"No collected tests from {names}")
+        check_test_profiles(items)
