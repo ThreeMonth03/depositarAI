@@ -12,13 +12,13 @@ from types import MappingProxyType
 
 from search import eligibility
 from search.api.shared.identifiers import public_key_index
+from search.api.shared.schemas import DISPLAY_STRING_LIMITS
 from search.catalog.bundle import (
     MAX_ARTIFACT_EXPANDED_BYTES,
     CatalogBundle,
     _read_manifest,
     _secure_gzip_lines,
 )
-from search.catalog.metadata import STRING_LIMITS
 from search.serialization import strict_json
 
 _bundle_lock = threading.Lock()
@@ -109,7 +109,7 @@ def _display_editions(raw):
         value
         for field in ("version", "edition")
         if type(value := raw.get(field)) in (str, int)
-        and len(str(value)) <= STRING_LIMITS["list_item"]
+        and len(str(value)) <= DISPLAY_STRING_LIMITS["list_item"]
     )
 
 
@@ -118,11 +118,13 @@ def _display_resource(resource, raw):
         {
             **resource,
             "file_name": _display_string(
-                raw.get("file_name"), STRING_LIMITS["resource_name"]
+                raw.get("file_name"), DISPLAY_STRING_LIMITS["resource_name"]
             ),
             "edition": _display_editions(raw),
             "alternate_urls": tuple(
-                _display_string(raw.get(field), STRING_LIMITS["resource_url"])
+                _display_string(
+                    raw.get(field), DISPLAY_STRING_LIMITS["resource_url"]
+                )
                 for field in ("original_url", "ckan_url", "cache_url")
             ),
         }

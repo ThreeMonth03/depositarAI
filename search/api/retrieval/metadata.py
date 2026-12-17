@@ -6,7 +6,7 @@ import unicodedata
 from typing import Any, Mapping
 from urllib.parse import unquote, urlsplit
 
-from search.catalog.metadata import STRING_LIMITS
+from search.api.shared.schemas import DISPLAY_STRING_LIMITS
 from search.catalog.policy import MAX_CATALOG_LABEL, catalog_label
 from search.catalog.query import MAX_TOP_K
 from search.catalog.resources import (
@@ -224,7 +224,7 @@ def _summary_candidates(document, metadata):
         yield (
             field,
             _independent_text(
-                metadata.get(field), STRING_LIMITS[field], title
+                metadata.get(field), DISPLAY_STRING_LIMITS[field], title
             ),
         )
     for resource in metadata.get("resources", ()):
@@ -232,7 +232,7 @@ def _summary_candidates(document, metadata):
             "resource_description",
             _independent_text(
                 resource["description"],
-                STRING_LIMITS["resource_description"],
+                DISPLAY_STRING_LIMITS["resource_description"],
                 title,
                 resource["name"],
                 minimum=18,
@@ -257,7 +257,7 @@ def _summary_candidates(document, metadata):
 def derived_summary(document, metadata):
     """Use the first independent text in the catalog fallback order."""
     if _independent_text(
-        document["notes"], STRING_LIMITS["notes"], document["title"]
+        document["notes"], DISPLAY_STRING_LIMITS["notes"], document["title"]
     ):
         return None
     return next(
@@ -276,7 +276,7 @@ def file_urls(resource):
         stripped
         for url in (resource.get("url"), *resource.get("alternate_urls", ()))
         if isinstance(url, str)
-        and len(url) <= STRING_LIMITS["resource_url"]
+        and len(url) <= DISPLAY_STRING_LIMITS["resource_url"]
         and (stripped := url.strip())
     )
 
@@ -295,7 +295,7 @@ def _filenames(resources, urls=()):
         for resource in resources
         for name in (resource["name"], resource.get("file_name"))
         if isinstance(name, str)
-        and 0 < len(name) <= STRING_LIMITS["resource_name"]
+        and 0 < len(name) <= DISPLAY_STRING_LIMITS["resource_name"]
     )
     return [
         unicodedata.normalize("NFKC", name)
@@ -386,7 +386,7 @@ def card_presentation(document, metadata, coverage):
     )
     missing_links = [
         _ellipsize(
-            _display_text(row["name"], STRING_LIMITS["resource_name"]),
+            _display_text(row["name"], DISPLAY_STRING_LIMITS["resource_name"]),
             name_limit,
         )
         or "未命名資源"

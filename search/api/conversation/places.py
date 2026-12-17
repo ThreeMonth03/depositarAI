@@ -1,26 +1,27 @@
 """Extract spatial intent from the user's words and resolve pinned areas."""
 
-from dataclasses import dataclass
-from functools import lru_cache
 import os
 import re
+from dataclasses import dataclass
+from functools import lru_cache
 
-from search.catalog.query import MAX_QUERY_CHARS
-from search.catalog.formats import EXTENSION_FORMATS
-from search.catalog.regions import current_place_code, lookup_query_place
 from search.catalog import spatial
+from search.catalog.formats import EXTENSION_FORMATS
+from search.catalog.query import MAX_QUERY_CHARS
+from search.catalog.regions import current_place_code, lookup_query_place
 from search.planning.conditions import FORMATS, is_area_preference, is_map_area
+
 from ..shared.stages import ConditionOutcome
 from . import cues
-from .check import ConditionResult
-from .decisions import MAX_SHOWN_TITLE_CHARS, PlaceAnchor, ShownPlace
 from .calendar import number
+from .check import ConditionResult
 from .contract import (
     ConditionEditRequest,
     SearchState,
     _file_exclusion_evidence,
     _mask_file_edits,
 )
+from .decisions import MAX_SHOWN_TITLE_CHARS, PlaceAnchor, ShownPlace
 
 
 @dataclass(frozen=True)
