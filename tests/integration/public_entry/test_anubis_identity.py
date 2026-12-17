@@ -921,6 +921,7 @@ class NativePublicKeepaliveTests(NativePublicGatewayFixture):
                     self.fail("Anubis listener exposed on ingress")
 
 
+@pytest.mark.oss_policy_move_native
 class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
     @classmethod
     def profile_overrides(cls, root):
@@ -1395,6 +1396,7 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
 
 
 @pytest.mark.oss_policy_runtime
+@pytest.mark.oss_policy_move_gateway
 class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
     @contextmanager
     def monitor_office_edge(self):

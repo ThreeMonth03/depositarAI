@@ -317,6 +317,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
             "private-website-oss-policy",
             "private-website-oss-policy-native",
             "private-website-oss-policy-runtime",
+            "private-website-oss-gateway",
             "private-website-oss-gateway-b",
         ):
             self.assertLess(

@@ -58,6 +58,12 @@ case "$fixture_mode" in
     build_fixture=0
     if [[ "$suite" != oss-policy-common ]]; then run_common=0; fi
     phase_name=fixture-load
+    case "$suite" in
+      oss-policy-anubis) public_entry="$public_entry and not oss_policy_move_native" ;;
+      oss-policy-native) public_entry="$public_entry or oss_policy_move_native" ;;
+      oss-policy-runtime) public_entry="$public_entry and not oss_policy_move_gateway" ;;
+      oss-gateway-a) public_entry="$public_entry or oss_policy_move_gateway" ;;
+    esac
     ;;
   *) echo 'Invalid website fixture mode.' >&2; exit 64 ;;
 esac

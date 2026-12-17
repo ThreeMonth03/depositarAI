@@ -86,6 +86,7 @@ class NativeClient(HTTPSConnection):
     os.environ.get("DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME") == "1",
     "set DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME=1 to use isolated CPU Docker",
 )
+@pytest.mark.oss_policy_move_native
 class NativeFirstHopBudgetTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
