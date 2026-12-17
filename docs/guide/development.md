@@ -181,13 +181,21 @@ make test
 | --- | --- |
 | `make test` | Fast Python unit tests, with no Docker. |
 | `make test-integration` | Checkout contracts, catalog Compose validation and runtime fixtures. |
-| `make test-image` | API image builds, payload and runtime imports, and in-image Python tests. |
+| `make test-image` | Verify the API images, then run the API code tests using those images. |
 | `make test-web` | Website contracts, lint, build, OSS gateway, Redis and browser fixtures. |
 | `make lint` | Pinned Python lint, formatter and unused-code checks. |
 | `make ci` | All five local targets. |
 
 The integration, image and website targets require Docker and Compose.
 CI invokes the same targets and passes `SUITE` for its existing shards.
+To run the API stages separately on the same Docker engine, capture the two
+image IDs from verification and pass them to the code tests:
+
+```sh
+image_ids=$(make -s verify-api-images) &&
+  API_IMAGE_IDS="$image_ids" make test-api
+```
+
 Add tests to the existing test trees. The root conftest supplies a default
 tier by path. Legacy modules use pytest markers when their required fixture
 or shard differs from the directory default. CI checks that every module

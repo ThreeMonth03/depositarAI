@@ -17,6 +17,8 @@ shell_files=(
   scripts/ci/source-restore.sh
   scripts/bootstrap-catalog.sh
   scripts/search-lib.sh
+  scripts/ci/check-api-context.sh
+  scripts/ci/verify-api-images.sh
   scripts/test-search-api.sh
   scripts/search-web.sh
   scripts/test-search-web.sh

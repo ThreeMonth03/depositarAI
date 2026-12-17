@@ -1,5 +1,6 @@
 .DEFAULT_GOAL := help
-.PHONY: help lint check-embedded-programs format typecheck test test-integration test-image test-web ci
+.PHONY: help lint check-embedded-programs format typecheck test test-integration \
+  test-image verify-api-images test-api test-web ci
 
 help:
 	@printf '%s\n' \
@@ -7,7 +8,7 @@ help:
 	  'Product steps: make product-<command> CONFIG=/absolute/path/to/product.json' \
 	  'Start here: docs/guide/operations.md' \
 	  'Website development: docs/SEARCH_WEBSITE.md' \
-	  'Checks: test (no Docker), test-integration, test-image, test-web, lint, typecheck, ci' \
+	  'Checks: test (no Docker), test-integration, test-image, verify-api-images, test-api, test-web, lint, typecheck, ci' \
 	  'PR static checks: make static (see docs/guide/development.md for setup)' \
 	  'SUITE selects a shard in CI. See docs/guide/development.md.' \
 	  'Embedded programs: make check-embedded-programs' \
@@ -18,7 +19,7 @@ lint:
 
 check-embedded-programs:
 	python3 -B -m unittest -v tests.unit.ci.test_programs_in_strings
-	python3 -B -m scripts.ci.programs_in_strings --base "$${PROGRAMS_BASE:-origin/main}"
+	python3 -B -m scripts.ci.programs_in_strings --base "$${PROGRAMS_BASE:-$${BASE_SHA:-origin/main}}"
 
 format:
 	bash scripts/ci/python-lint.sh format
@@ -36,7 +37,7 @@ STATIC_TARGETS := static-lint static-types static-public-diff static-contributio
 export BASE_SHA PR_EVENT GITLEAKS_BINARY STATIC_SOURCE_DIR STATIC_CHART_DIR
 DOCS_PYTHON ?= python3
 
-static: $(STATIC_TARGETS)
+static: $(STATIC_TARGETS) check-embedded-programs
 
 static-lint:
 	uv lock --check --project dependencies --no-python-downloads
@@ -112,7 +113,7 @@ static-chart-policy:
 	python3 -B -m scripts.ci.chart_scan "$${STATIC_CHART_DIR:?Set STATIC_CHART_DIR}/chart-config.json"
 
 PYTEST = bash scripts/ci/run-pytest.sh
-export SUITE
+export SUITE API_IMAGE_IDS
 
 test:
 	$(PYTEST) tests -m unit
@@ -121,6 +122,14 @@ test-integration:
 	bash scripts/ci/test-integration.sh "$${SUITE:-all}"
 
 test-image:
+	@set -eu; \
+	  image_ids=$$($(MAKE) --no-print-directory -s verify-api-images); \
+	  $(MAKE) test-api API_IMAGE_IDS="$$image_ids"
+
+verify-api-images:
+	@bash scripts/ci/verify-api-images.sh
+
+test-api:
 	bash scripts/test-search-api.sh
 
 test-web:
