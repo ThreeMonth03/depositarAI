@@ -174,6 +174,12 @@ class AnubisRuntimeFixture(runtime_fixture.PublicEntryRuntimeFixture):
         services["public-entry"]["depends_on"]["public-frontend"] = {
             "condition": "service_started"
         }
+        # Check disposable startup promptly while preserving the probes and
+        # their steady-state cadence.
+        for role in ("quota-redis", "antibot", "public-edge", "public-entry"):
+            services[role]["healthcheck"].update(
+                start_period="20s", start_interval="1s"
+            )
 
     @classmethod
     def client_networks(cls):
