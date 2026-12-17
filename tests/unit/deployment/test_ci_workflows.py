@@ -1013,7 +1013,7 @@ CORE_JOBS = (
 CORE_PHASES = (
     ("core-host", "make test-integration SUITE=core"),
     ("core-host-contracts", "make test-integration SUITE=contracts"),
-    ("core-api", "make test-image"),
+    ("core-api", "make test-api"),
 )
 
 
@@ -1121,6 +1121,11 @@ class CoreAggregateTests(unittest.TestCase):
             self.assertLess(
                 block.index("SOURCE_GATE_OUTCOME"), block.index(phase)
             )
+        api = self.jobs["core-api"]
+        self.assertIn("API_IMAGE_IDS: ${{ steps.images.outputs.ids }}", api)
+        self.assertLess(
+            api.index("make -s verify-api-images"), api.index("make test-api")
+        )
         for block in (self.results, self.identity):
             self.assertEqual(
                 0, self.execute(block, self.environment()).returncode

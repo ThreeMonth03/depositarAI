@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help lint format typecheck test test-integration test-image test-web ci
+.PHONY: help lint format typecheck test test-integration test-image verify-api-images test-api test-web ci
 
 help:
 	@printf '%s\n' \
@@ -7,7 +7,7 @@ help:
 	  'Product steps: make product-<command> CONFIG=/absolute/path/to/product.json' \
 	  'Start here: docs/guide/operations.md' \
 	  'Website development: docs/SEARCH_WEBSITE.md' \
-	  'Checks: test (no Docker), test-integration, test-image, test-web, lint, typecheck, ci' \
+	  'Checks: test (no Docker), test-integration, test-image, verify-api-images, test-api, test-web, lint, typecheck, ci' \
 	  'SUITE selects a shard in CI. See docs/guide/development.md.' \
 	  'Explicit Python formatting: make format'
 
@@ -21,7 +21,7 @@ typecheck:
 	bash scripts/ci/python-typecheck.sh
 
 PYTEST = bash scripts/ci/run-pytest.sh
-export SUITE
+export SUITE API_IMAGE_IDS
 
 test:
 	$(PYTEST) tests -m unit
@@ -30,6 +30,14 @@ test-integration:
 	bash scripts/ci/test-integration.sh "$${SUITE:-all}"
 
 test-image:
+	@set -eu; \
+	  image_ids=$$($(MAKE) --no-print-directory -s verify-api-images); \
+	  $(MAKE) test-api API_IMAGE_IDS="$$image_ids"
+
+verify-api-images:
+	@bash scripts/ci/verify-api-images.sh
+
+test-api:
 	bash scripts/test-search-api.sh
 
 test-web:

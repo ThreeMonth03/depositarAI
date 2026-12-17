@@ -28,8 +28,8 @@ class PythonUnusedGateWiringTests(unittest.TestCase):
             encoding="utf-8"
         )
         for command in (
-            "depositar-search-api:ci bash scripts/ci/python-unused.sh",
-            "depositar-search-api:ci python -m pytest -v",
+            '"$test_image" bash scripts/ci/python-unused.sh',
+            '"$test_image" python -m pytest -v',
             "-m api_checkout",
         ):
             with self.subTest(command=command):

@@ -622,7 +622,7 @@ class PythonLintWorkflowTests(unittest.TestCase):
             "make test-integration SUITE=contracts",
             jobs["core-host-contracts"],
         )
-        self.assertIn("make test-image", jobs["core-api"])
+        self.assertIn("make test-api", jobs["core-api"])
         self.assertIn("permissions:\n  contents: read", source)
         for job in (
             "private-website-oss-policy",
