@@ -182,7 +182,7 @@ def _upstream_turn(payload, session, sessions, context):
             else None,
             previous_dataset_ids=list(session.previous_dataset_ids),
             relevant_dataset_ids=session.overview.dataset_ids
-            if session.overview
+            if session.can_overview(session.version)
             else [],
             focused_dataset_id=session.focused_dataset_id,
             record_question=session.record_question,

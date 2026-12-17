@@ -103,6 +103,19 @@ class Session:
     expires_at_ms: int = 0
     feedback: dict[str, FeedbackAction] = field(default_factory=dict)
 
+    def clear_overview(self):
+        self.overview = self.overview_version = self.overview_trace = None
+
+    def advance_turn(self):
+        self.version += 1
+        self.clear_overview()
+
+    def can_overview(self, version):
+        return (
+            self.version == self.overview_version == version
+            and self.overview is not None
+        )
+
     def reconcile(self, version, attempts, *, busy, admitted_attempts):
         if self.version == version:
             if busy:
@@ -369,7 +382,7 @@ class Sessions:
     @asynccontextmanager
     async def overview(self, token, owner, version):
         session = self.get(token, owner)
-        if session.overview_version != version:
+        if not session.can_overview(version):
             raise SessionError(409, "overview_unavailable")
         yield session
 
