@@ -1,19 +1,36 @@
 """Open and remove only validated private trace-owned files."""
 
-from contextlib import contextmanager
 import fcntl
 import os
-from pathlib import Path
 import re
 import stat
+from contextlib import contextmanager
+from pathlib import Path
 
 from search.operations.shared import private_io
 from search.serialization import strict_json
 
-
 SESSION_ID = re.compile(r"[0-9a-f]{32}")
 EVENT_NAME = re.compile(r"turn-([0-9]{3})\.json")
 MANIFEST_BYTES = 65536
+_GAP_STATUSES = {
+    "oversize",
+    "queue_full",
+    "session_limit",
+    "total_limit",
+    "unavailable",
+    "incomplete",
+    "shutdown",
+    "projection_invalid",
+}
+
+
+def valid_gap_turn(value: object) -> bool:
+    return type(value) is int and 1 <= value <= 100
+
+
+def is_gap_status(value: object) -> bool:
+    return value in _GAP_STATUSES
 
 
 def session_id(value):
@@ -138,19 +155,8 @@ def _gaps(value):
         if (
             type(gap) is not dict
             or set(gap) != {"turn", "status"}
-            or type(gap["turn"]) is not int
-            or not 1 <= gap["turn"] <= 100
-            or gap["status"]
-            not in {
-                "oversize",
-                "queue_full",
-                "session_limit",
-                "total_limit",
-                "unavailable",
-                "incomplete",
-                "shutdown",
-                "projection_invalid",
-            }
+            or not valid_gap_turn(gap["turn"])
+            or not is_gap_status(gap["status"])
         ):
             raise ValueError("trace_manifest_gap_invalid")
 

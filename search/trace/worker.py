@@ -1,12 +1,13 @@
 """Bound private trace IO behind finite, nonblocking in-memory admission."""
 
+import threading
+import time
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
-import threading
-import time
 
 from search.operations.shared.private_io import canonical
+
 from .contract import UNAVAILABLE_TRACE, OverviewUpdate, validate_event
 from .limits import TraceLimits
 from .store import TraceStore
@@ -175,25 +176,14 @@ class TraceSink:
 
     def note_gap(self, identifier, epoch, turn, code):
         """Retain finite payload-free gaps independently of the data queue."""
-        from .files import session_id
+        from .files import is_gap_status, session_id, valid_gap_turn
 
         session_id(identifier)
         if (
             type(epoch) is not int
             or epoch < 0
-            or type(turn) is not int
-            or not 1 <= turn <= 100
-            or code
-            not in {
-                "oversize",
-                "queue_full",
-                "session_limit",
-                "total_limit",
-                "unavailable",
-                "incomplete",
-                "shutdown",
-                "projection_invalid",
-            }
+            or not valid_gap_turn(turn)
+            or not is_gap_status(code)
         ):
             return "unavailable"
         if self.root is None:
