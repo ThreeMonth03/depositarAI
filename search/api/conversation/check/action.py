@@ -111,9 +111,10 @@ def _topic_words(topic):
     # Han runs have no written word boundaries. Keep the whole run for
     # grounding and use its adjacent pairs only to check topic overlap.
     cleaned = file_request_words(cues._normalized(topic or ""))
+    normalized = cleaned.replace("臺", "台").replace("的", "").casefold()
     return tuple(
         word
-        for word in _TOPIC_WORD.findall(cleaned.replace("臺", "台").casefold())
+        for word in _TOPIC_WORD.findall(normalized)
         if any(char.isalpha() for char in word)
     )
 
@@ -157,6 +158,9 @@ def ground_topic(plan, request, text, *, switch_cue, forms=()):
         return plan.model_copy(update={"action": "refine"})
     if clauses.place_replacement:
         return plan
+    if plan.action == "refine" and not plan.topic:
+        if focus := cues.refinement_subject(request.query):
+            plan = replace_plan_topic(plan, focus)
     if switch_cue and not plan.topic and clauses.topic_switch:
         if old in clauses.topic_switch:
             return plan
@@ -165,7 +169,7 @@ def ground_topic(plan, request, text, *, switch_cue, forms=()):
     candidates = tuple(map(_topic_words, (plan.topic, plan.topic_zh, *forms)))
     committed = tuple(_committed_topics(request))
     grounded = any(_topic_contains(residual, words) for words in candidates)
-    if switch_cue and any(
+    if (switch_cue or plan.action == "refine") and any(
         _topic_contains(residual + prior, candidates[0]) for prior in committed
     ):
         grounded = True

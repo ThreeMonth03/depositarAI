@@ -463,11 +463,17 @@ def finish_search(committed, request, calendar, cue_notices, distance_omitted):
         if labels := _omission_labels(omitted):
             notices.append(condition_notices.omitted_notice(labels))
         if decisions.time and decisions.format and decisions.place:
-            date_notices = cue_notices if calendar and calendar.reason else ()
+            carried_notices = (
+                notice
+                for notice in cue_notices
+                if calendar
+                and calendar.reason
+                or "目前無法依此篩選，未套用" in notice
+            )
             notices = list(
                 dict.fromkeys(
                     (
-                        *date_notices,
+                        *carried_notices,
                         *committed_notices,
                         *notices,
                         *range_notices,

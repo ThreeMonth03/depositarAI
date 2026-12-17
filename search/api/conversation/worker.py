@@ -602,6 +602,17 @@ VALUE_NOTE = (
 # For a second attempt in the same turn, named by the first attempt's
 # worker error; a fixed program note, never model or user text.
 RETRY_NOTES = {
+    "planner_search_repair": (
+        "\nOn this retry, interpret the latest turn as a request to find "
+        "public datasets. If it names a subject, return a search plan. "
+        "For an independent subject use new_search and copy its subject "
+        "words into topic. For a narrower focus within the current subject "
+        "use refine, copy the focus into topic, and keep untouched "
+        "conditions. In a search plan the topic must contain words from the "
+        "latest turn naming its subject or focus. Apply supported conditions "
+        "and label unsupported ones. If no subject is grounded, reject the "
+        "repair and keep unsafe refusals.\n"
+    ),
     "planner_condition_evidence": (
         "\nRecheck the four condition decisions. Copy quotes from this query "
         "exactly. Use state field IDs only when the field has a value and "
@@ -653,6 +664,24 @@ def _planner_user_message(request, excluded_state):
     return json.dumps(request.model_dump(exclude=excluded), ensure_ascii=False)
 
 
+def _compile_search_proposal(raw, request):
+    from . import extract
+
+    if (
+        isinstance(raw, dict)
+        and raw.get("action") == "new_search"
+        and raw.get("topic") == ""
+        and not (request.state.has_search or request.pending)
+        and not extract.coverage_subject(
+            extract.calendar_for_search(request.query).query, browse=True
+        )
+    ):
+        raw = {**raw, "topic": None}
+        if isinstance(raw.get("decisions"), dict):
+            raw["decisions"] = {**raw["decisions"], "subject": None}
+    return compile_model_plan(raw)
+
+
 def plan(payload):
     request = PlanRequest.model_validate(payload)
     clock = normalize_context(
@@ -696,6 +725,7 @@ def plan(payload):
             relative_only=bool(relative),
             relative_texts=relative,
             ranks=[record.rank for record in request.shown_records],
+            search_repair=request.retry_after == "planner_search_repair",
             period_positions=tuple(
                 row.position for row in request.shown_periods
             ),
@@ -714,9 +744,8 @@ def plan(payload):
     if result["status"] != "ok":
         return {"error": "planner_incomplete"}
     try:
-        plan = compile_model_plan(
-            strict_json(result["visible_output"].encode())
-        )
+        raw = strict_json(result["visible_output"].encode())
+        plan = _compile_search_proposal(raw, request)
         output = plan.model_dump()
         if plan.action in {"new_search", "refine"}:
             # Required on the live wire. A legacy capture can omit this key.

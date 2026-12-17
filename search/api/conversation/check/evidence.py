@@ -146,7 +146,7 @@ def explicit_coverage_year(request):
 
 
 def _grounded_subject(output, decision, previous, independent):
-    if decision is None:
+    if decision is None or output.get("browse"):
         return None
     if decision.operation == "keep":
         return decision if not independent and previous.topic else None

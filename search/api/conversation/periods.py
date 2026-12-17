@@ -72,7 +72,7 @@ _RANK = re.compile(
     rf"第\s*(?P<han>{NUMBER_WORD})\s*(?:[筆笔景]|[個个份]?(?:結果|结果|資料集))"
     r"|\b(?P<ordinal>first|second|third|fourth|fifth|\d+(?:st|nd|rd|th))"
     r"\s+(?:displayed\s+)?(?:card|record|result|dataset|scene)\b"
-    r"|\b(?:card|record|result|dataset)\s*#?\s*(?P<rank>\d+)\b",
+    r"|\b(?:card|record|result|dataset)\s*(?:#|number\s+)?\s*(?P<rank>\d+)\b",
     re.IGNORECASE,
 )
 _COMPARE = re.compile(

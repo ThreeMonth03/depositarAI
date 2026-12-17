@@ -5,6 +5,7 @@ import asyncio
 from search.catalog.errors import BundleError
 from search.eligibility import EligibilityError
 
+from ...shared.admission import Busy
 from .. import catalog_answers, cues, periods, propose
 from ..commit import PreparedTurn
 from ..contract import CatalogTurnPlan, PlanRequest, TurnPlan
@@ -48,13 +49,80 @@ async def plan_shown_record(settings, request, shown, admitted, call):
         admitted,
         planning,
         asyncio.get_running_loop().time() - started,
+        False,
+    )
+
+
+def _needs_search_repair(output, admitted, planning):
+    if not admitted[1] or not planning.state.topic or planning.pending:
+        return False
+    if not isinstance(output, dict):
+        return False
+    query = planning.query
+    if (
+        planning.record_question
+        or periods.adjacent_request(query)
+        or periods.refers_to_shown(query, planning.shown_records)
+    ):
+        return False
+    action = output.get("action")
+    if action == "clarify":
+        return output.get("reason") in {
+            "missing_topic",
+            "unsupported_condition",
+        } and output.get("clarification") in (None, "identifying_detail")
+    rank = output.get("record_rank")
+    return action in {
+        "ask_about_identified_record",
+        "needs_file_contents",
+    } and not (
+        rank is not None
+        and all(row.rank != rank for row in planning.shown_records)
+        or cues.refers_to_known_item(query)
+        or cues.asks_file_contents(query)
+    )
+
+
+async def repair_search(preplanned, call, timeout):
+    output, admitted, planning, elapsed, _ = preplanned
+    if not _needs_search_repair(output, admitted, planning):
+        return preplanned
+    start = asyncio.get_running_loop().time()
+    payload = planning.model_dump(
+        exclude={
+            "shown_records",
+            "shown_places",
+            "shown_periods",
+            "focused_record_rank",
+            "record_question",
+        }
+    )
+    payload["retry_after"] = "planner_search_repair"
+    try:
+        candidate = await propose.retry(
+            call, payload, timeout, output, timed="conversation_search_repair"
+        )
+    except (Busy, TimeoutError):
+        candidate = output
+    candidate = propose.read(candidate)
+    if candidate.get("action") in {"new_search", "refine"} or (
+        candidate.get("action") == "reject"
+        and candidate.get("reason") == "unsafe"
+    ):
+        output = candidate
+    return (
+        output,
+        admitted,
+        planning,
+        elapsed + asyncio.get_running_loop().time() - start,
+        True,
     )
 
 
 async def route_shown_record(
     settings, request, preplanned, call, response, *, catalog_evidence
 ):
-    output, _, planning, _ = preplanned
+    output, _, planning, _, _ = preplanned
     action = output.get("action") if isinstance(output, dict) else None
     decision = (
         CatalogTurnPlan.model_validate(output)
