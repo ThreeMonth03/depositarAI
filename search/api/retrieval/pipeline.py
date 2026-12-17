@@ -1,14 +1,12 @@
-"""Shared lexical/vector retrieval with the pinned upstream RRF component."""
+"""Shared lexical/vector retrieval and reciprocal rank fusion."""
 
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import copy_context
+from dataclasses import dataclass
 from math import ceil
 from threading import BoundedSemaphore
-
-from haystack import Document
-from haystack.components.joiners import DocumentJoiner
 
 from ..shared.backend import (
     MAX_WORKER_THREADS,
@@ -25,6 +23,7 @@ from ..shared.stages import current_trace, stage_status
 
 LOGGER = logging.getLogger(__name__)
 BRANCHES = ("lexical", "vector")
+_RRF_K = 61  # The RRF constant 60 plus one for zero-based ranks.
 # Leave deadline headroom for required recall and fusion.
 _VECTOR_BUDGET_S = 11
 # At most one optional arm per adapter thread. A timed-out exchange keeps
@@ -160,12 +159,39 @@ def _retrieve_hits(client, query, conditions, branch, vector, form, count):
     return hits
 
 
+@dataclass(frozen=True, slots=True)
+class _RankedHit:
+    id: str
+    score: float
+
+
+def _reciprocal_rank_fusion(
+    rankings: list[list[tuple[str, float]]], top_k: int | None
+) -> list[_RankedHit]:
+    if top_k is not None and top_k <= 0:
+        raise ValueError("top_k must be greater than 0.")
+    if not rankings:
+        return []
+
+    count = len(rankings)
+    # Retain the original floating-point operations, including empty lists.
+    weight = (1 / count) * count
+    scale = count / _RRF_K
+    scores: dict[str, float] = {}
+    for ranking in rankings:
+        for rank, (identifier, _) in enumerate(ranking):
+            scores[identifier] = scores.get(identifier, 0) + weight / (
+                _RRF_K + rank
+            )
+
+    # Every occurrence contributes. Stable sorting keeps first-seen ties.
+    hits = [_RankedHit(key, score / scale) for key, score in scores.items()]
+    return sorted(hits, key=lambda hit: hit.score, reverse=True)[:top_k]
+
+
 def _fuse(rankings, top_k, area_ids, *, reserve_unknown=False, exact_ids=()):
     preserve = area_ids or exact_ids
-    fusion = DocumentJoiner(
-        join_mode="reciprocal_rank_fusion", top_k=None if preserve else top_k
-    )
-    ranked = fusion.run(documents=rankings)["documents"]
+    ranked = _reciprocal_rank_fusion(rankings, None if preserve else top_k)
     if not preserve:
         return ranked
 
@@ -192,22 +218,12 @@ def _fuse_recall(client, queries, conditions, lexical, vector, top_k):
                 continue
             hits = source[query]
             found[branch].extend(identifier for identifier, _ in hits)
-            rankings.append(
-                [
-                    Document(id=identifier, score=score)
-                    for identifier, score in hits
-                ]
-            )
+            rankings.append(hits)
     if getattr(client, "exact_urls", ()):
         exact = client.exact_recall(queries[0], conditions)
         if exact:
             found["exact"] = [identifier for identifier, _ in exact]
-            rankings.append(
-                [
-                    Document(id=identifier, score=score)
-                    for identifier, score in exact
-                ]
-            )
+            rankings.append(exact)
     with observe_stage("rrf"):
         fused = _fuse(
             rankings,

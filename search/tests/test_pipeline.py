@@ -1,9 +1,9 @@
-"""Fuse the actual pinned Haystack component with an injected live-client
-boundary.
-"""
+"""Test fusion and retrieval with an injected client boundary."""
 
+import json
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import BoundedSemaphore, Event, get_ident
 from unittest.mock import patch
 
@@ -18,6 +18,18 @@ from search.api.shared.stages import capture_stages
 
 
 class PipelineTests(unittest.TestCase):
+    def test_fusion_matches_recorded_outputs(self):
+        # Recorded once with the former pinned joiner, version 3.1.1.
+        path = Path(__file__).with_name("fixtures") / "rrf.json"
+        for case in json.loads(path.read_text(encoding="utf-8")):
+            with self.subTest(case=case["case"]):
+                rows = pipeline._reciprocal_rank_fusion(
+                    case["rankings"], case["top_k"]
+                )
+                self.assertEqual(
+                    case["expected"], [[row.id, row.score] for row in rows]
+                )
+
     def test_exact_only_hit_reaches_reranking_in_fused_order(self):
         # Both ordinary branches agree on every hit, so an exact-only record
         # would fall past the candidate cutoff even with its own RRF vote.
