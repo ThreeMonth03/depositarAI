@@ -69,22 +69,20 @@ def is_fixable_high_or_critical(finding):
     )
 
 
-def needs_review(image, result, finding, allowlist, today):
-    if is_fixable_high_or_critical(finding):
-        return not has_exception(
-            finding_key(image, result, finding), allowlist, today
-        )
-    return finding["Severity"] == "CRITICAL"
+def blocks_gate(image, result, finding, allowlist, today):
+    return is_fixable_high_or_critical(finding) and not has_exception(
+        finding_key(image, result, finding), allowlist, today
+    )
 
 
 def actionable_report(image, report, allowlist, today):
-    """Copy the Trivy report with only findings for Code Scanning."""
+    """Copy the Trivy report with only findings that block the gate."""
     results = []
     for result in image_results(report):
         findings = [
             finding
             for finding in result.get("Vulnerabilities") or ()
-            if needs_review(image, result, finding, allowlist, today)
+            if blocks_gate(image, result, finding, allowlist, today)
         ]
         results.append({**result, "Vulnerabilities": findings})
     return {**report, "Results": results}

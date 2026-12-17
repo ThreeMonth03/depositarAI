@@ -189,7 +189,7 @@ jobs:
             --image-src "$source" --platform linux/amd64 --scanners vuln \
             --no-progress --timeout 18m --ignorefile '' --list-all-pkgs=false \
             --format json --output "$report.json" "$image"
-      - name: Prepare SARIF for findings that need a decision
+      - name: Prepare SARIF for findings that block the image gate
         if: matrix.name != 'compose-redis'
         env:
           SCAN_DATE: ${{ steps.report.outputs.scan_date }}
