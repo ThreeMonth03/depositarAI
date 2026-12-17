@@ -268,4 +268,4 @@ def _adjacent_search(
         if english
         else "目前顯示的資料集沒有該期資源，已搜尋其他資料集。"
     )
-    return PreparedTurn(plan=plan, notices=(notice,))
+    return PreparedTurn(plan=plan, notices=(notice,), switch_topic=True)

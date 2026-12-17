@@ -522,7 +522,7 @@ class DecisionTests(unittest.TestCase):
                 None,
                 decision("clear", "do not require PDF"),
                 include("PDF"),
-                None,
+                state["formats"],
             ),
             (
                 "Find studies on CSV encoding",

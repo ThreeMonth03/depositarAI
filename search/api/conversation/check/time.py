@@ -15,14 +15,19 @@ from ..calendar import (
     date_edit_text,
     exclusion_lower_bound,
     literal_interval,
+    modified_date_scope,
     period_touches,
     quantity_only_evidence,
+    range_text,
+    stated_date_literals,
+    stated_range_parts,
     time_qualifier,
 )
 from ..commit import (
     carried_time,
     effective_date_bounds,
     keeps_condition,
+    pending_half_year,
     single_closed_year,
     with_confirmed_time,
     without_time,
@@ -82,8 +87,6 @@ _UNSAFE_PERIOD_EDIT = re.compile(
 
 def coverage_edit_guard(query, previous):
     """Return a checked single-bound edit or the unrepresentable clause."""
-    from ..calendar import stated_range_parts
-
     for clause in extract.query_clauses(query):
         if match := _BOUND_EDIT.fullmatch(clause):
             value = match["value"] or match["literal"]
@@ -103,14 +106,101 @@ def coverage_edit_guard(query, previous):
             added = next(
                 (bounds for _, _, bounds in stated_range_parts(clause)), None
             )
-        if added and previous and not period_touches(previous, added):
-            return None, clause
+        if added and previous:
+            if not period_touches(previous, added):
+                return None, clause
+            start, end = covering_range(previous, added)
+            return Interval(start=start, end=end), clause
         if _UNSAFE_PERIOD_EDIT.search(clause) and (
             re.search(r"(?<!\d)[12]\d{3}(?!\d)", clause)
             or extract.time_wording(clause)
         ):
             return None, clause
     return None
+
+
+def _commit_period(request, plan, before, proposed, calendar):
+    query = request.query
+    if edit := coverage_edit_guard(query, before):
+        interval, clause = edit
+        return interval or before, None if interval else clause
+    if calendar.excluded_range:
+        if start := exclusion_lower_bound(calendar):
+            return _intersect_lower_bound(start, before), None
+        return before, "排除 " + range_text(*calendar.excluded_range)
+    if cues.before_final_time_clear(query) is not None or any(
+        cues.grounds_time_clear(query, clause)
+        for clause in extract.query_clauses(query)
+    ):
+        return None, None
+    if proposed is None:
+        return before, None
+    if bounds := calendar.assumed_range or pending_half_year(request):
+        return Interval(start=bounds[0], end=bounds[1]), None
+    if proposed == before:
+        return before, None
+    return _checked_endpoints(request, plan, before, proposed, calendar), None
+
+
+def _checked_endpoints(request, plan, before, proposed, calendar):
+    text = extract.read_text(request)
+    dates = extract.read_planning_value(text.dates)
+    if dates.relative:
+        return proposed
+    if not (proposed.start and proposed.end):
+        literals = [match for match, _ in stated_date_literals(calendar.query)]
+        if modified_date_scope(calendar.query, literals):
+            return proposed
+    interval = _civil_interval(request, plan, calendar, text, ())
+    if interval:
+        return interval
+    periods = extract.read_planning_value(dates.coverage_bounds)
+    return _grounded_endpoints(before, proposed, periods)
+
+
+def _grounded_endpoints(previous, proposed, periods):
+    endpoints = []
+    for index, field in enumerate(("start", "end")):
+        candidate = getattr(proposed, field)
+        if candidate and any(
+            date_bounds(candidate)[index] == bounds[index]
+            for bounds in periods
+        ):
+            endpoints.append(candidate)
+        else:
+            endpoints.append(getattr(previous, field, None))
+    if not any(endpoints):
+        return None
+    try:
+        return Interval(start=endpoints[0], end=endpoints[1])
+    except ValidationError:
+        return previous
+
+
+def commit_coverage(request, plan, before, proposed, calendar):
+    """Check changed endpoints and retain coverage on unresolved edits."""
+    if plan.lunar_time or plan.period_selection:
+        return proposed, []
+    calendar = calendar or extract.calendar_for_search(request.query)
+    if calendar.lunar_fallback_query:
+        return proposed, []
+    expected, omission = _commit_period(
+        request, plan, before, proposed, calendar
+    )
+    if expected == proposed or omission:
+        return expected, [omission] if omission else []
+    labels = []
+    for field, label in (("start", "起點"), ("end", "終點")):
+        value = getattr(proposed, field, None)
+        prior = getattr(before, field, None)
+        retained = getattr(expected, field, None)
+        if value != retained and value != prior:
+            labels.append(
+                f"設定涵蓋期間{label}為 {value}"
+                if value
+                else f"清除涵蓋期間{label} {prior}"
+            )
+    return expected, labels
 
 
 def _relative_plan(request, plan, calendar, text, relative_cues, response):
