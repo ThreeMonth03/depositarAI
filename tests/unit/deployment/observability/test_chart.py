@@ -24,6 +24,9 @@ CHART = ROOT / "deploy/charts/observability"
 METRICS_VALUES = ROOT / "deploy/k3s/values-metrics.yaml"
 PRODUCT_VALUES = ROOT / "deploy/k3s/values-observability.yaml"
 POLICY = {"metrics": 395, "qa": 365, "access": 180}
+API_ADDRESS = "10.123.45.67"
+API_PORT = 443
+COMPONENT = "app.kubernetes.io/component"
 HELM = shutil.which("helm")
 KUBECONFORM = shutil.which("kubeconform")
 spec = importlib.util.spec_from_file_location(
@@ -49,6 +52,8 @@ def render(*options, kube_version="1.34.0", namespace="depositarai-shadow"):
         kube_version,
         "--namespace",
         namespace,
+        "--set",
+        f"apiServer.address={API_ADDRESS},apiServer.port={API_PORT}",
         *options,
     )
 
@@ -144,6 +149,78 @@ def assert_grafana_retention(test, items, annotation_age="7d"):
     )
 
 
+def assert_egress(test, items, expected):
+    policies = {
+        item["metadata"]["name"].removeprefix("fixture-obs-"): item["spec"]
+        for item in items
+        if item["kind"] == "NetworkPolicy"
+        and (
+            "Egress" in item["spec"].get("policyTypes", [])
+            or "egress" in item["spec"]
+        )
+    }
+    test.assertEqual(
+        policies.pop("default-deny-egress"),
+        {"podSelector": {}, "policyTypes": ["Egress"], "egress": []},
+    )
+    test.assertEqual(policies.keys(), expected.keys())
+    for item in items:
+        if item["kind"] in {"Deployment", "StatefulSet"}:
+            role = item["metadata"]["name"].removeprefix("fixture-obs-")
+            labels = item["spec"]["template"]["metadata"]["labels"]
+            test.assertTrue(
+                observer_selector(role)["matchLabels"].items()
+                <= labels.items()
+            )
+    for name, (sources, rules) in expected.items():
+        with test.subTest(policy=name):
+            test.assertEqual(
+                policies[name],
+                {
+                    "podSelector": observer_selector(*sources),
+                    "policyTypes": ["Egress"],
+                    "egress": rules,
+                },
+            )
+
+
+def observer_selector(*components):
+    labels = {
+        "app.kubernetes.io/name": "depositarai-observability",
+        "app.kubernetes.io/instance": "fixture",
+    }
+    if len(components) == 1:
+        return {"matchLabels": labels | {COMPONENT: components[0]}}
+    return {
+        "matchLabels": labels,
+        "matchExpressions": [
+            {"key": COMPONENT, "operator": "In", "values": list(components)}
+        ],
+    }
+
+
+def local_egress(port, *components):
+    return {
+        "to": [{"podSelector": observer_selector(*components)}],
+        "ports": [{"port": port, "protocol": "TCP"}],
+    }
+
+
+DNS_EGRESS = {
+    "to": [
+        {
+            "namespaceSelector": {
+                "matchLabels": {"kubernetes.io/metadata.name": "kube-system"}
+            },
+            "podSelector": {"matchLabels": {"k8s-app": "kube-dns"}},
+        }
+    ],
+    "ports": [
+        {"port": 53, "protocol": protocol} for protocol in ("UDP", "TCP")
+    ],
+}
+
+
 def assert_loki_tenant_policy(test, items, pod, container, runtime_file, days):
     test.assertEqual(runtime_file, "/data/runtime/overrides.yaml")
     (init,) = (c for c in pod["initContainers"] if c["name"] == "verify-input")
@@ -237,6 +314,92 @@ class PolicyTests(unittest.TestCase):
 
 @unittest.skipUnless(HELM and KUBECONFORM, "offline Helm tools required")
 class ChartTests(unittest.TestCase):
+    def test_full_egress_has_only_cluster_destinations(self):
+        result = render(
+            "--set", "productNamespace=fixture-product,scrapeEligibility=true"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        assert_egress(
+            self,
+            list(yaml.safe_load_all(result.stdout)),
+            {
+                "dns-egress": (("grafana", "metrics", "alloy"), [DNS_EGRESS]),
+                "grafana-egress": (
+                    ("grafana",),
+                    [local_egress(9090, "metrics")],
+                ),
+                "loki-egress": (
+                    ("alloy", "grafana", "metrics"),
+                    [local_egress(3100, "qa", "access")],
+                ),
+                "alloy-api-egress": (
+                    ("alloy",),
+                    [
+                        {
+                            "to": [{"ipBlock": {"cidr": f"{API_ADDRESS}/32"}}],
+                            "ports": [{"port": API_PORT, "protocol": "TCP"}],
+                        }
+                    ],
+                ),
+                "metrics-egress": (
+                    ("metrics",),
+                    [local_egress(12345, "alloy"), self.conversation_egress()],
+                ),
+            },
+        )
+
+    def conversation_egress(self):
+        return {
+            "to": [
+                {
+                    "namespaceSelector": {
+                        "matchLabels": {
+                            "kubernetes.io/metadata.name": "fixture-product"
+                        }
+                    },
+                    "podSelector": {
+                        "matchLabels": {
+                            "app.kubernetes.io/name": "depositarai-shadow",
+                            COMPONENT: "conversation-api",
+                        }
+                    },
+                }
+            ],
+            "ports": [{"port": 8000, "protocol": "TCP"}],
+        }
+
+    def test_alloy_egress_rejects_missing_or_non_private_api_backend(self):
+        for value in (
+            "apiServer.address=",
+            "apiServer.address=0.0.0.0/0",
+            "apiServer.address=203.0.113.10",
+            "apiServer.address=10.123.45.999",
+            "apiServer.port=0",
+            "apiServer.port=65536",
+        ):
+            with self.subTest(value=value):
+                result = render("--set", value)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(value.partition("=")[0], result.stderr)
+
+    def test_grafana_keeps_external_tasks_disabled(self):
+        _, grafana = workload(self.items, "grafana")
+        env = {item["name"]: item.get("value") for item in grafana["env"]}
+        for setting in (
+            "GF_ANALYTICS_REPORTING_ENABLED",
+            "GF_ANALYTICS_CHECK_FOR_UPDATES",
+            "GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES",
+            "GF_PLUGINS_PLUGIN_ADMIN_ENABLED",
+            "GF_NEWS_NEWS_FEED_ENABLED",
+        ):
+            self.assertEqual(env[setting], "false", setting)
+        for setting in (
+            "GF_PLUGINS_PREINSTALL_DISABLED",
+            "GF_PLUGINS_PUBLIC_KEY_RETRIEVAL_DISABLED",
+            "GF_SECURITY_DISABLE_GRAVATAR",
+        ):
+            self.assertEqual(env[setting], "true", setting)
+
     def test_visibility_alert_scrapes_the_routed_service(self):
         result = render(
             "--set",
@@ -631,6 +794,28 @@ class MetricsOnlyTests(unittest.TestCase):
                     self.render_metrics("--set", option).returncode, 0
                 )
 
+    def test_metrics_only_egress_has_no_log_or_product_destinations(self):
+        result = self.render_metrics("--set", "apiServer.address=")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        assert_egress(
+            self,
+            list(yaml.safe_load_all(result.stdout)),
+            {
+                "dns-egress": (("grafana", "metrics"), [DNS_EGRESS]),
+                "grafana-egress": (
+                    ("grafana",),
+                    [local_egress(9090, "metrics")],
+                ),
+                "metrics-egress": (
+                    ("metrics",),
+                    [
+                        local_egress(3000, "grafana"),
+                        local_egress(9090, "metrics"),
+                    ],
+                ),
+            },
+        )
+
     def test_only_metrics_and_grafana_are_rendered(self):
         result = self.render_metrics()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -737,6 +922,15 @@ class ProductProfileTests(unittest.TestCase):
         self.assertEqual(
             checked.returncode, 0, checked.stdout + checked.stderr
         )
+
+    def test_product_scrape_egress_is_opt_in(self):
+        (policy,) = (
+            item["spec"]
+            for item in self.product_objects()
+            if item["kind"] == "NetworkPolicy"
+            and item["metadata"]["name"] == "fixture-obs-metrics-egress"
+        )
+        self.assertEqual(policy["egress"], [local_egress(12345, "alloy")])
 
     def test_collector_can_only_read_logs_in_product_namespace(self):
         objects = self.product_objects()

@@ -1,0 +1,132 @@
+{{- $name := include "observability.name" . -}}
+{{- $selector := include "observability.selector" .Release.Name -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-default-deny-egress
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress: []
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-dns-egress
+spec:
+  podSelector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: [grafana, metrics{{ if .Values.collectLogs }}, alloy{{ end }}]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-grafana-egress
+spec:
+  podSelector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+      app.kubernetes.io/component: grafana
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- $selector | nindent 14 }}
+              app.kubernetes.io/component: metrics
+      ports:
+        - {port: 9090, protocol: TCP}
+{{- if .Values.collectLogs }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-loki-egress
+spec:
+  podSelector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: [alloy, grafana, metrics]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- $selector | nindent 14 }}
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values: [qa, access]
+      ports:
+        - {port: 3100, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-alloy-api-egress
+spec:
+  podSelector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+      app.kubernetes.io/component: alloy
+  policyTypes: [Egress]
+  egress:
+    # The k3s policy sees the Kubernetes Service backend after DNAT.
+    - to:
+        - ipBlock:
+            cidr: {{ printf "%s/32" .Values.apiServer.address | quote }}
+      ports:
+        - {port: {{ int .Values.apiServer.port }}, protocol: TCP}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-metrics-egress
+spec:
+  podSelector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+      app.kubernetes.io/component: metrics
+  policyTypes: [Egress]
+  egress:
+{{- range $target, $port := ternary (dict "alloy" 12345) (dict "grafana" 3000 "metrics" 9090) .Values.collectLogs }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- $selector | nindent 14 }}
+              app.kubernetes.io/component: {{ $target }}
+      ports:
+        - {port: {{ $port }}, protocol: TCP}
+{{- end }}
+{{- if .Values.scrapeEligibility }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ default .Release.Namespace .Values.productNamespace | quote }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: depositarai-shadow
+              app.kubernetes.io/component: conversation-api
+      ports:
+        - {port: 8000, protocol: TCP}
+{{- end }}

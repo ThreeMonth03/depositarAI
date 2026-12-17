@@ -55,13 +55,15 @@ jobs:
       - name: Lint the observability chart
         run: |
           "$RUNNER_TEMP/helm" lint --strict deploy/charts/observability \
-            --namespace depositarai-shadow --kube-version 1.34.0
+            --namespace depositarai-shadow --kube-version 1.34.0 \
+            --set apiServer.address=10.123.45.67,apiServer.port=443
           "$RUNNER_TEMP/helm" lint --strict deploy/charts/observability \
             --namespace depositarai-metrics --kube-version 1.36.0 \
             -f deploy/k3s/values-metrics.yaml
           "$RUNNER_TEMP/helm" lint --strict deploy/charts/observability \
             --namespace fixture-observability --kube-version 1.36.0 \
             -f deploy/k3s/values-observability.yaml \
+            --set apiServer.address=10.123.45.67,apiServer.port=443 \
             --set-string productNamespace=fixture-product
       - name: Validate with networking disabled
         run: |

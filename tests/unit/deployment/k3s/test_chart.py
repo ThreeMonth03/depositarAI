@@ -2102,6 +2102,22 @@ class CutoverChartTests(unittest.TestCase):
 
 
 class GPUPluginTests(unittest.TestCase):
+    def test_gpu_namespace_denies_all_egress(self):
+        root = DEPLOY / "k3s/gpu"
+        daemon = yaml.safe_load((root / "device-plugin.yaml").read_text())
+        policy = yaml.safe_load((root / "network.yaml").read_text())
+        self.assertEqual(policy["kind"], "NetworkPolicy")
+        self.assertEqual(
+            policy["metadata"]["namespace"], daemon["metadata"]["namespace"]
+        )
+        self.assertEqual(
+            policy["spec"],
+            {"podSelector": {}, "policyTypes": ["Egress"], "egress": []},
+        )
+        pod = daemon["spec"]["template"]["spec"]
+        self.assertFalse(pod.get("hostNetwork"))
+        self.assertIs(pod["automountServiceAccountToken"], False)
+
     def test_gpu_admission_keeps_the_unlabeled_node_in_scope(self):
         manifest = DEPLOY / "k3s/gpu/admission.yaml"
         policy, binding = yaml.safe_load_all(manifest.read_text())

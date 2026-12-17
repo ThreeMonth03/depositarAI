@@ -6,6 +6,10 @@ productPodSelector: app.kubernetes.io/name=depositarai-shadow
 # Read product logs in this namespace. Empty uses the release namespace.
 productNamespace: ""
 scrapeEligibility: false
+# With collectLogs, set these from the private k3s Kubernetes Service EndpointSlice.
+apiServer:
+  address: ""
+  port: 0
 
 metrics:
   retentionDays: 395
