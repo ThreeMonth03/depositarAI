@@ -67,6 +67,7 @@ from .contract import (
     request_extension_operand,
     stated_format_edit,
     unresolved_reference,
+    without_file_description,
 )
 from .time import (
     durations,
@@ -377,6 +378,8 @@ def _single_coverage_edit(request):
     clauses = _COVERAGE_EDIT_SPLIT.split(request.query)
     reads = []
     for index, clause in enumerate(clauses):
+        if not clause and index == 0:
+            continue
         text = _COVERAGE_RANGE_PREFIX.sub("", date_edit_text(clause))
         calendar = _read_calendar(text, for_search=True)
         if calendar.reason == "unreadable":
@@ -495,22 +498,26 @@ _COVERAGE_WORDS = re.compile(
 
 _BROWSE_WORDS = re.compile(
     r"所涵[蓋盖]|可(?:以|供)?下[載载]|可用|下[載载]|提供|只列|只收|只接受"
+    r"|目錄(?:中|裡|內)?|清單|資料集|數據集|紀錄|檔案|格式(?:[為为]|是)?"
     r"|所|的|限|從|从|倒推到|涵蓋|期間|年份"
     r"|\b(?:all|whatever|available|anything|downloadable|downloads?|list|"
+    r"catalog(?:ue)?|datasets?|data sets?|records?|files?|entries|format|"
     r"inclusive|required|require|only|provided|its|will|do|please|fine|"
-    r"as|is|are|use|span|down\s+to)\b",
+    r"as|is|are|use|span|down\s+to|which|what|that|me|there|for|with|in|and)\b",
     re.I,
 )
 
 
 def coverage_subject(query, *, browse=False):
     """Find subject text after removing civil dates and file operands."""
+    if browse and cues.titled_lookup(query, title_only=True):
+        return query
     for match, _ in reversed(tuple(stated_coverage_dates(query))):
         query = query[: match.start()] + " " + query[match.end() :]
     residual = file_request_residual(query)
     text = _COVERAGE_WORDS.sub(" ", query if residual is None else residual)
-    if browse and not cues.titled_lookup(query, title_only=True):
-        text = _BROWSE_WORDS.sub(" ", text)
+    if browse:
+        text = _BROWSE_WORDS.sub(" ", without_file_description(text))
     parts = map(file_request_words, query_clauses(text))
     return " ".join(
         part for part in parts if any(char.isalpha() for char in part)

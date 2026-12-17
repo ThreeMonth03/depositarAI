@@ -87,6 +87,36 @@ def distance_omitted(
     return places.distance_evidence(pending_query(request))
 
 
+def commit_place(request, plan, base, candidate, supported):
+    place = candidate.place, candidate.place_anchor
+    previous = base.place, base.place_anchor
+    if place == previous:
+        return place, []
+    if candidate.browse and place[0] in places._standalone_areas(
+        request.query
+    ):
+        return place, []
+    decision = plan.decisions.place if plan.decisions else None
+    if (
+        request.map_area
+        or plan.place_evidence
+        or (decision and decision.operation in {"set", "relax"})
+    ):
+        return place, []
+    if supported and (
+        places._turn_area(request)[0]
+        or places._listed_areas(request.query)
+        or cues.place_replacement(request.query)
+        or places.relative_location(request.query)
+    ):
+        return place, []
+    value = place[0] or (place[1].key if place[1] else None)
+    if not value:
+        value = previous[0] or previous[1].key
+        return previous, [f"清除地區 {value}"]
+    return previous, [f"設定地區 {value}"]
+
+
 def checked_area(
     plan,
     request,

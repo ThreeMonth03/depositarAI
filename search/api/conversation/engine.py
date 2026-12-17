@@ -34,7 +34,7 @@ from ..retrieval.schemas import (
 from ..shared.admission import Busy, FairQueue, ScoreSession
 from ..shared.backend import BackendFailure, observe_stage
 from ..shared.catalog import sealed_bundle, withdrawals
-from ..shared.stages import Action
+from ..shared.stages import Action, ConditionOutcome
 from . import (
     catalog_answers,
     cues,
@@ -65,6 +65,7 @@ from .calendar import (
     uncertain_date_text,
     without_titles,
 )
+from .check import ConditionResult
 from .check import action as action_check
 from .check import evidence as decision_evidence
 from .check import files as files_check
@@ -2071,6 +2072,66 @@ def _switch_commit_base(request, plan):
     return base
 
 
+def _checked_commit(request, base, committed, calendar, supports_place):
+    if isinstance(request, (ConditionEditRequest, ChoiceTurn)) or (
+        _CLEAR_ALL.fullmatch(request.query)
+    ):
+        return committed, []
+    request, _, _ = confirmed_range(_resumable(request))
+    waived = waived_time(request)
+    file_query = (
+        request.query
+        if only_file_format(request.query)
+        else extract.cue_text(request, waived)
+    )
+    state = committed.state
+    time, date_misses = (
+        (None, [])
+        if waived and committed.plan.time_op == "clear"
+        else time_check.commit_coverage(
+            request, committed.plan, base.time, state.time, calendar
+        )
+    )
+    formats, format_misses = files_check.commit_file_group(
+        file_query, base, committed.plan, state.formats, "formats"
+    )
+    extensions, suffix_misses = files_check.commit_file_group(
+        file_query, base, committed.plan, state.extensions, "extensions"
+    )
+    (place, anchor), place_misses = place_check.commit_place(
+        request, committed.plan, base, state, supports_place
+    )
+    state = SearchState.model_validate(
+        {
+            **state.model_dump(),
+            "time": time,
+            "unapplied_time": state.unapplied_time if time is None else None,
+            "formats": formats,
+            "extensions": extensions,
+            "place": place,
+            "place_anchor": anchor,
+        }
+    )
+    omissions = tuple(
+        ConditionResult(
+            field, ConditionOutcome.DROPPED_WITH_NOTICE, tuple(labels)
+        )
+        for field, labels in (
+            ("time", date_misses),
+            ("formats", format_misses),
+            ("extensions", suffix_misses),
+            ("place", place_misses),
+        )
+        if labels
+    )
+    missed = list(
+        dict.fromkeys(label for result in omissions for label in result.labels)
+    )
+    return replace(
+        committed, state=state, omissions=(*committed.omissions, *omissions)
+    ), missed
+
+
 def _guard_coverage_edit(planned, request):
     if not isinstance(request, TurnRequest) or not request.state.has_search:
         return planned
@@ -2142,6 +2203,21 @@ def _before_planning(request, calendar, waived, response, text):
         text.filter_only
     ):
         return _browse_plan(request, _read_value(text.filters))
+    if (
+        not (waived or request.state.has_search or request.pending)
+        and text.has_raw_time
+        and stated_format_edit(request.query, include_standard=True)
+    ):
+        plan = _literal_clue_plan(request, calendar, None)
+        if browse := files_check.date_and_format_search(
+            request, plan, calendar, text
+        ):
+            return PreparedTurn(
+                plan=language_check.with_dataset_language(
+                    browse, text.language
+                ),
+                calendar=calendar,
+            )
     if text.empty_query:
         return _search_instead(
             request, calendar, "location_not_supported", response
@@ -3283,11 +3359,14 @@ class ConversationEngine:
         request = turn.request
         with observe_stage("Commit"):
             planned = _guard_coverage_edit(planned, request)
-            committed = commit_search(
-                planned.plan,
+            base = (
                 _switch_commit_base(request, planned.plan)
                 if planned.switch_topic
-                else request,
+                else request
+            )
+            committed = commit_search(
+                planned.plan,
+                base,
                 turn.response,
                 planned.calendar,
                 self.search.supports_place,
@@ -3298,6 +3377,13 @@ class ConversationEngine:
             )
             if isinstance(committed, TurnResponse):
                 return committed
+            committed, missed = _checked_commit(
+                request,
+                base.state,
+                committed,
+                planned.calendar,
+                self.search.supports_place,
+            )
             turn.applied = committed.plan
             notices, outcomes = finish_search(
                 committed,
@@ -3310,6 +3396,23 @@ class ConversationEngine:
                     _pending_distance_query,
                 ),
             )
+            if missed:
+                duplicates = {
+                    formatter([label])
+                    for label in missed
+                    for formatter in (
+                        condition_notices.other_clause_notice,
+                        condition_notices.omitted_notice,
+                    )
+                }
+                notices = [
+                    condition_notices.omitted_notice(missed),
+                    *(
+                        notice
+                        for notice in notices
+                        if notice not in duplicates
+                    ),
+                ]
         return committed, notices, outcomes
 
     async def _unplanned(

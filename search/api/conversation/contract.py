@@ -633,7 +633,8 @@ _REPLACE_FORMATS = re.compile(
     re.IGNORECASE,
 )
 _ADD_FORMATS = re.compile(
-    r"(?:(?P<required>(?:也|還|还)要有?)|(?:再|也|還|还)?\s*+(?:加上|加入))"
+    r"(?:(?P<required>(?:也|還|还)要有?)|(?:再|也|還|还)?\s*+(?:加上|加入)"
+    r"|(?:also\s+allow|add)\b)"
     rf"\s*+{_FORMAT_LIST}",
     re.IGNORECASE,
 )
@@ -1451,6 +1452,7 @@ def stated_format_edit(query, *, include_standard=False):
 
 
 _REQUIRED_FORMAT = re.compile(
+    rf"^(?:find|list|browse|show(?: me)?)\s+{_FORMAT_LIST}\s+datasets?\b|"
     rf"(?:\b(?:only|require|must (?:be|have))\s+|只[要收需]|須為|格式[為为])"
     rf"\s*{_FORMAT_LIST}|{_FORMAT_LIST}\s+(?:files?\s+)?only\b|"
     rf"\bin\s+(?:{_FORMAT_ITEM}\s+or\s+in\s+)*{_FORMAT_LIST}"
@@ -1619,7 +1621,7 @@ def literal_format_patch(clause, state):
         or _required_format_replacement(text)
         or _format_addition(text, state.formats)
         or _format_removal(text, state.formats)
-        or _EXCLUSION_EDIT.fullmatch(text)
+        or any(_exclusion_clauses(text))
         or _group_commands((clause,), "formats")
     ):
         return None

@@ -590,10 +590,12 @@ MAX_WAIVER_CHARS = 64
 
 _CLEAR_TIME = re.compile(
     r"(?:請\s*|请\s*)?(?:取消|移除|清除|去掉|不限|不限制)\s*"
-    r"(?:時間|时间|年份|日期|期間|期间)(?:\s*(?:範圍|范围|條件|条件|限制))?"
+    r"(?:涵[蓋盖])?(?:時間|时间|年份|日期|期間|期间)"
+    r"(?:\s*(?:範圍|范围|條件|条件|限制))?"
     r"|(?:時間|时间|年份|日期|期間|期间)\s*(?:不限|不限制)"
     r"|(?:please\s+)?(?:remove|clear|drop)\s+(?:the\s+)?"
-    r"(?:time|date|year)\s+(?:limit|range|filter|restriction)",
+    r"(?:coverage(?:\s+(?:limit|range|filter|restriction))?"
+    r"|(?:time|date|year)\s+(?:limit|range|filter|restriction))",
     re.IGNORECASE,
 )
 
@@ -1166,8 +1168,9 @@ def switches_topic(query, topic):
 
 
 _REFINEMENT_SUBJECT = re.compile(
-    r"^(?:請\s*)?(?:只看|只查|聚焦(?:在|於)?|縮小(?:到|至)|"
-    r"(?:(?:please\s+)?(?:focus on|narrow (?:it |the search )?to|"
+    r"^(?:請\s*)?(?:只看|只查|(?:改)?聚焦(?:在|於)?|縮小(?:到|至)|"
+    r"(?:(?:please\s+)?(?:(?:in|within) (?:this|that|the) search[ ,]+)?"
+    r"(?:focus on|narrow (?:it |the search )?to|"
     r"more specifically)\b))\s*[:,]?\s*(.+)",
     re.I,
 )

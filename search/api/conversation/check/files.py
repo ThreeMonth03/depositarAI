@@ -42,6 +42,7 @@ from ..contract import (
     file_request_residual,
     file_request_words,
     format_parse_within_budget,
+    format_replacement,
     literal_format_patch,
     names_extension,
     names_recoverable_file_format,
@@ -53,6 +54,7 @@ from ..contract import (
     stated_format_conditions,
     stated_format_edit,
     stated_format_mode,
+    stated_formats,
     ungrounded_extensions,
     ungrounded_formats,
     unsupported_format_only,
@@ -157,7 +159,9 @@ def date_and_format_search(
         return None
     if extract.coverage_subject(calendar.query, browse=True):
         return None
-    stated = stated_format_edit(request.query, include_standard=True)
+    stated = required_format_edit(request.query) or stated_format_edit(
+        request.query, include_standard=True
+    )
     time_patch = time_check.date_and_format_patch(text, calendar)
     if not time_patch["time"]:
         ranges = tuple(stated_range_parts(calendar.query))
@@ -557,7 +561,7 @@ def _suffix_operation(clause, *, checked=True):
 
 
 def closed_suffix_edit(query):
-    clauses = tuple(extract.file_edit_clauses(query))
+    clauses = tuple(filter(None, extract.file_edit_clauses(query)))
     return bool(clauses) and all(
         _suffix_operation(c, checked=False)[2] for c in clauses
     )
@@ -586,6 +590,159 @@ def _suffix_patch(operation, mode, operand, current):
         values = [*current.include, *values]
         mode = current.mode
     return {"include": {"mode": mode, "values": list(dict.fromkeys(values))}}
+
+
+def _literal_suffix_patch(clause, state):
+    operation, mode, operand = _suffix_operation(clause)
+    commands = _group_commands((clause,), "extensions")
+    patch = (
+        _suffix_patch(operation, mode, operand, state.extensions)
+        if operand
+        else {}
+    )
+    return (
+        ExtensionEdit(
+            **{"include": "keep", "exclude": "keep", **commands, **patch}
+        )
+        if commands or patch
+        else None
+    )
+
+
+def _file_clause_patch(clause, state, field):
+    clause = re.sub(r"^(?:另外|另請|另请)\s*", "", clause)
+    if field == "extensions":
+        return _literal_suffix_patch(clause, state)
+    if target := cues.condition_switch_target(clause):
+        clause = f"改成 {target}"
+    edit = literal_format_patch(clause, state)
+    if edit is not None:
+        return edit
+    if replacement := format_replacement(clause, allow_other_clauses=True):
+        return replacement
+    if written := required_format_edit(clause):
+        return FormatEdit(include=IncludeEdit(**written), exclude="keep")
+    return None
+
+
+def _file_proposal_matches(query, base, plan, proposed, field):
+    if proposed is None:
+        return False
+    before = getattr(base, field)
+    check = ungrounded_formats if field == "formats" else ungrounded_extensions
+    if check(plan, base, (query,)):
+        return False
+    if proposed == before:
+        return True
+    if before is None:
+        written = required_format_edit(query) if field == "formats" else None
+        return not written or set(proposed.include) == set(written["values"])
+    if field == "formats" and before.exclude == proposed.exclude:
+        if written := stated_format_edit(query, include_standard=True):
+            named = set(written["values"])
+            if named == set(proposed.include) and not named & stated_formats(
+                plan.topic or ""
+            ):
+                return (
+                    len(proposed.include) == 1
+                    or proposed.mode == written["mode"]
+                )
+    return (
+        set(before.include) <= set(proposed.include)
+        and set(before.exclude) <= set(proposed.exclude)
+        and (before.mode == proposed.mode or len(before.include) < 2)
+    )
+
+
+def _file_change_labels(field, before, proposed, retained):
+    """Name the proposed differences that were actually reverted."""
+    name = "格式" if field == "formats" else "副檔名"
+    labels = []
+    for group, operation in (("include", "納入"), ("exclude", "排除")):
+        initial = set(getattr(before, group, ()))
+        written = set(getattr(proposed, group, ()))
+        actual = set(getattr(retained, group, ()))
+        if added := written - actual - initial:
+            labels.append(f"{operation}{name} {' / '.join(sorted(added))}")
+        if removed := (initial & actual) - written:
+            labels.append(
+                f"撤回{operation}{name} {' / '.join(sorted(removed))}"
+            )
+    if proposed and retained and proposed.mode != retained.mode:
+        if len(proposed.include) > 1 or len(retained.include) > 1:
+            labels.append(f"變更{name}模式為 {proposed.mode}")
+    return labels
+
+
+def _commit_file_clauses(query, field):
+    for clause in extract.query_clauses(query):
+        if field == "formats" or _suffix_operation(clause)[2]:
+            yield clause
+        else:
+            yield from extract.file_edit_clauses(clause)
+
+
+def _apply_file_clauses(query, base, field, kind):
+    current = getattr(base, field)
+    state, missed = base, []
+    for clause in _commit_file_clauses(query, field):
+        try:
+            edit = _file_clause_patch(clause, state, field)
+            if edit is None:
+                continue
+            result = apply_format_edit(getattr(state, field), edit, kind)
+        except (FormatConflict, ValidationError):
+            missed.append(clause)
+        else:
+            state = state.model_copy(update={field: result})
+    if (
+        state.formats == base.formats
+        and field == "formats"
+        and base.has_search
+    ):
+        text = extract.read_text(TurnRequest(query=query, state=base))
+        if edit := _read_value(text.dated_replacement):
+            try:
+                return apply_format_edit(current, edit), missed
+            except FormatConflict:
+                missed.append(query)
+    return getattr(state, field), missed
+
+
+def commit_file_group(query, base, plan, proposed, field):
+    """Build each list by applying the evidence in source order."""
+    current = getattr(base, field)
+    if field == "formats":
+        if not format_parse_within_budget(query):
+            return current, []
+        try:
+            literal_format_patch(query, base)
+        except (FormatConflict, ValidationError):
+            return current, [query]
+    kind = FormatCondition if field == "formats" else ExtensionCondition
+    if current is None and _file_proposal_matches(
+        query, base, plan, proposed, field
+    ):
+        return proposed, []
+    retained, missed = _apply_file_clauses(query, base, field, kind)
+    if (
+        retained == current
+        and not missed
+        and _file_proposal_matches(query, base, plan, proposed, field)
+    ):
+        return proposed, []
+    differences = _file_change_labels(field, current, proposed, retained)
+    if (
+        not differences
+        and proposed
+        and retained
+        and (
+            set(proposed.include) == set(retained.include)
+            and set(proposed.exclude) == set(retained.exclude)
+        )
+    ):
+        retained = proposed
+    return retained, missed + differences
 
 
 def _planned_suffix_values(edit):
