@@ -1,171 +1,114 @@
 # Code map
 
-Use this map to find the source that owns each stage of a search request and
-the catalog it reads. Start with the reading order at the end if you are new
-to the repository. For local setup and check commands, see the
-[development guide](../guide/development.md).
+Use this map to follow a search from the browser to the returned dataset cards
+and AI overview, then trace the catalog that supplies their data. The
+[architecture guide](../guide/architecture.md#how-one-search-works) shows
+the full request flow.
 
-## 1. Public entry and abuse protection
+The [planned Python package rename](https://github.com/ThreeMonth03/depositarAI/issues/838)
+will move `search/` to `src/depositarai/` in one pass alongside a catalog recipe
+change. See the [catalog recipe work](https://github.com/ThreeMonth03/depositarAI/issues/740).
 
-On k3s, the office TLS origin hands requests to the edge nginx. The edge uses
-Anubis for the browser challenge and forwards allowed requests to APISIX.
-APISIX uses Redis-backed quotas for session creation and search turns.
-The chart groups the entry containers in one Pod and mounts their rendered
-configuration from ConfigMaps. A separate nginx serves the browser assets
-and forwards website API calls to the BFF.
+## Browser
 
-| Module path | Responsibility |
+| Source | What to look for |
 | --- | --- |
-| [deploy/k3s/chart/workloads.yaml](../../deploy/k3s/chart/workloads.yaml) | Lists the entry containers, ConfigMap mounts, and quota Redis workload. |
-| [deploy/k3s/chart/templates/workloads.yaml](../../deploy/k3s/chart/templates/workloads.yaml) | Renders the Pod groups and mounts for the selected release profile. |
-| [search/operations/deployment/k3s_assets.py](../../search/operations/deployment/k3s_assets.py) | Renders the private entry, office-origin, and website gateway ConfigMap data. |
-| [deploy/config/public-entry/antibot/nginx.conf.template](../../deploy/config/public-entry/antibot/nginx.conf.template) | Defines the edge's challenge and proxy routes. |
-| [deploy/config/public-entry/antibot/policy.json](../../deploy/config/public-entry/antibot/policy.json) | Defines the Anubis challenge policy. |
-| [search/operations/deployment/public_entry/profile.py](../../search/operations/deployment/public_entry/profile.py) | Renders APISIX routes and attaches admission and quota rules. |
-| [search/operations/deployment/public_entry/quota.py](../../search/operations/deployment/public_entry/quota.py) | Renders quota counters, rule selection, and refunds. |
+| [web/src/main.tsx](../../web/src/main.tsx) | The React search form and result view. |
+| [web/src/search/session.ts](../../web/src/search/session.ts) | The session hook that submits turns and requests overviews for eligible results. |
+| [web/src/api/turn.ts](../../web/src/api/turn.ts) | Turn submission, retry, and reconciliation against the browser API contract. |
 
-## 2. Website
+## Gateway
 
-The React client opens a search session, sends turns, and shows results and
-their overview. The Django backend for frontend (BFF) owns the session and
-accepts browser requests. It sends turns to the private conversation API and
-uses the saved search result to build a separate overview request.
-
-| Module path | Responsibility |
+| Source | What to look for |
 | --- | --- |
-| [web/src/main.tsx](../../web/src/main.tsx) | Starts the React app and renders the search page. |
-| [web/src/search/session.ts](../../web/src/search/session.ts) | Tracks browser access, session versions, messages, and reset. |
-| [web/src/api.ts](../../web/src/api.ts) | Sends browser requests, decodes responses, and classifies errors. |
-| [search/web/app.py](../../search/web/app.py) | Defines Django views for browser access, sessions, turns, and overviews. |
-| [search/web/turn.py](../../search/web/turn.py) | Commits admitted replies to the session and builds overview requests. |
-| [search/web/redis_sessions.py](../../search/web/redis_sessions.py) | Stores versioned session state in Redis. |
-| [search/web/upstream.py](../../search/web/upstream.py) | Calls the private API and validates replies before the BFF uses them. |
+| [deploy/k3s/chart/workloads.yaml](../../deploy/k3s/chart/workloads.yaml) | The k3s workloads for the office origin, edge Nginx, Anubis, APISIX, and website gateway. |
+| [search/operations/deployment/k3s_assets.py](../../search/operations/deployment/k3s_assets.py) | Configuration rendering for the office entry and the website gateway that forwards API requests to the BFF. |
+| [deploy/config/public-entry/antibot/nginx.conf.template](../../deploy/config/public-entry/antibot/nginx.conf.template) | The edge routes for browser challenges and requests forwarded to APISIX. |
 
-## 3. Conversation API
+See [public entry and quotas](PUBLIC_ACCESS.md).
 
-A turn enters the private Django API. The engine checks scope, handles direct
-edits, and asks the planner for a proposal when needed. It checks the proposed
-changes against the request and the prior state before committing search
-conditions. Retrieval runs keyword and vector queries in OpenSearch, fuses
-their ranks, and can rerank the candidates. The overview is a separate call
-that drafts sentences from returned datasets and checks each cited claim
-against the selected evidence.
+## Backend for frontend
 
-| Module path | Responsibility |
+| Source | What to look for |
 | --- | --- |
-| [search/api/conversation/app.py](../../search/api/conversation/app.py) | Exposes private turn and overview views and applies admission limits. |
-| [search/api/conversation/engine.py](../../search/api/conversation/engine.py) | Coordinates scope, planning, clarification, and turn execution. |
-| [search/scope.py](../../search/scope.py) | Calls the Ollama scope model and validates its classification. |
-| [search/api/conversation/worker.py](../../search/api/conversation/worker.py) | Sends the planning prompt and schema to the answer model. |
-| [search/api/conversation/propose.py](../../search/api/conversation/propose.py) | Calls the planner, parses proposals, and handles retries. |
-| [search/api/conversation/check/evidence.py](../../search/api/conversation/check/evidence.py) | Checks proposed changes against evidence from the turn. |
-| [search/api/conversation/commit.py](../../search/api/conversation/commit.py) | Applies checked changes to search state and records condition outcomes. |
-| [search/api/conversation/execute/search.py](../../search/api/conversation/execute/search.py) | Converts committed search state into retrieval requests. |
-| [search/api/retrieval/index.py](../../search/api/retrieval/index.py) | Loads the catalog's index binding and queries OpenSearch. |
-| [search/api/retrieval/pipeline.py](../../search/api/retrieval/pipeline.py) | Runs keyword and vector recall and combines ranks with reciprocal rank fusion. |
-| [search/api/retrieval/engine.py](../../search/api/retrieval/engine.py) | Checks result conditions, calls the reranker, and shapes results and facets. |
-| [search/api/conversation/overview/__init__.py](../../search/api/conversation/overview/__init__.py) | Selects evidence and coordinates model generation and sentence checks. |
-| [search/api/conversation/overview/sentences.py](../../search/api/conversation/overview/sentences.py) | Checks citations and claims about dates, formats, and dataset contents. |
-| [search/api/conversation/overview/reply.py](../../search/api/conversation/overview/reply.py) | Fills spare sentence slots from metadata and assembles the reply. |
+| [search/web/app.py](../../search/web/app.py) | Django views for browser sessions, turns, and overviews. |
+| [search/web/turn.py](../../search/web/turn.py) | Turn admission and session commits. The saved search supplies the separate overview request. |
+| [search/web/redis_sessions.py](../../search/web/redis_sessions.py) | Versioned session storage. |
+| [search/web/upstream.py](../../search/web/upstream.py) | Private Conversation API client and response validation. |
 
-## 4. Catalog
+See the [browser HTTP contract](../SEARCH_WEBSITE.md#browser-http-contract).
 
-The metadata sync reads depositar's public CKAN catalog and builds a bundle
-from a saved snapshot. Cleaning and enrichment produce search fields such
-as file formats, time coverage, and spatial extent. A separate extraction
-step prepares file excerpts, which the builder can include in search
-documents. The daily k3s refresh carries eligible file profiles forward,
-reviews changes, and builds a new index generation. It checks the candidate
-API before switching the Service selector and verifies the route after the
-switch. If promotion fails, it recovers the previous route.
+## Conversation engine
 
-| Module path | Responsibility |
+| Source | What to look for |
 | --- | --- |
-| [search/operations/metadata/source.py](../../search/operations/metadata/source.py) | Fetches and reconciles paged CKAN metadata within a bounded request budget. |
-| [search/operations/metadata/sync.py](../../search/operations/metadata/sync.py) | Locks the cache, stages snapshots, builds bundles, and reports changes. |
-| [search/catalog/metadata.py](../../search/catalog/metadata.py) | Cleans source fields and derives coverage, extent, and search conditions. |
-| [search/operations/documents/extractor.py](../../search/operations/documents/extractor.py) | Runs bounded extraction and validates the extractor output, including file excerpts. |
-| [search/operations/documents/enrichment.py](../../search/operations/documents/enrichment.py) | Imports verified profiles for a specific catalog snapshot. |
-| [search/catalog/build/builder.py](../../search/catalog/build/builder.py) | Assembles normalized records, search documents, and the bundle manifest. |
-| [search/catalog/build/normalize.py](../../search/catalog/build/normalize.py) | Turns normalized metadata and file excerpts into search document text. |
-| [search/catalog/embedding.py](../../search/catalog/embedding.py) | Defines the shared embedding model, request, and vector checks. |
-| [search/operations/catalog/chunks.py](../../search/operations/catalog/chunks.py) | Splits document text and validates its chunks and vectors. |
-| [search/operations/catalog/writer.py](../../search/operations/catalog/writer.py) | Writes keyword fields and vectors to OpenSearch, reusing verified vectors when possible. |
-| [search/operations/catalog/vectors.py](../../search/operations/catalog/vectors.py) | Runs the index build and checks the completed, write-blocked index. |
-| [deploy/systemd/depositarai-k3s-refresh.timer](../../deploy/systemd/depositarai-k3s-refresh.timer) | Schedules the k3s refresh once a day. |
-| [search/operations/deployment/k3s_refresh.py](../../search/operations/deployment/k3s_refresh.py) | Stages the candidate index and API, switches the Service, and recovers failed switches. |
+| [search/api/conversation/app.py](../../search/api/conversation/app.py) | The private turn and overview endpoints and their admission limits. |
+| [search/api/conversation/engine.py](../../search/api/conversation/engine.py) | `ConversationEngine` coordinates scope, direct edits, proposals, evidence checks, and clarification. |
+| [search/api/conversation/commit.py](../../search/api/conversation/commit.py) | Committed search conditions and the retrieval request. |
+| [search/api/conversation/execute/search.py](../../search/api/conversation/execute/search.py) | Execution of a committed search through retrieval. |
 
-## 5. Models and serving
+See the [conversation planning stages](CONVERSATION_PLANNING.md).
 
-Ollama serves the scope and answer models. Planning and overview generation use
-the answer model. A separate Ollama workload supplies embeddings for vector
-queries and the daily catalog writer. The reranker has its own HTTP server.
-The chart gives model workloads their service addresses, model mounts, and
-runtime settings. The workload template also renders the model Services
-and sets Ollama concurrency.
+## Retrieval
 
-| Module path | Responsibility |
+| Source | What to look for |
 | --- | --- |
-| [search/model_policy.py](../../search/model_policy.py) | Pins the planner model and scope model identities. |
-| [search/operations/models/preparation.py](../../search/operations/models/preparation.py) | Stages and verifies local Ollama artifacts against their digests. |
-| [search/api/shared/model_transport.py](../../search/api/shared/model_transport.py) | Sends bounded Ollama generation requests to the selected service. |
-| [search/reranker/server.py](../../search/reranker/server.py) | Serves reranker requests and manages the inference slot. |
-| [search/reranker/model.py](../../search/reranker/model.py) | Verifies model files and scores candidate passages. |
-| [deploy/k3s/chart/templates/_helpers.tpl](../../deploy/k3s/chart/templates/_helpers.tpl) | Renders containers, model mounts, and runtime settings from workload definitions. |
-| [deploy/k3s/chart/templates/network.yaml](../../deploy/k3s/chart/templates/network.yaml) | Limits which workloads can connect to the model services. |
+| [search/api/retrieval/engine.py](../../search/api/retrieval/engine.py) | `RetrievalEngine.search` coordinates candidate retrieval, ranking, and result cards. |
+| [search/api/retrieval/query.py](../../search/api/retrieval/query.py) | The OpenSearch queries and condition filters shared by keyword and vector recall. |
+| [search/api/retrieval/pipeline.py](../../search/api/retrieval/pipeline.py) | The keyword and vector recall branches and their reciprocal rank fusion. |
 
-## 6. Operations
+## Reranking
 
-The host and office heartbeats run outside the product chart. The notice
-command updates the k3s ConfigMap and restarts the web Deployment so
-the new Pods copy the notice file at startup. The separate observability chart has
-an opt-in k3s profile for log collection, metrics, and dashboards. Start
-with the product CLI to find the owner of an operator command.
-
-| Module path | Responsibility |
+| Source | What to look for |
 | --- | --- |
-| [scripts/depositarai.py](../../scripts/depositarai.py) | Starts the product CLI. |
-| [search/operations/cli.py](../../search/operations/cli.py) | Parses arguments and dispatches to the command's owning module. |
-| [search/operations/heartbeat/operator.py](../../search/operations/heartbeat/operator.py) | Manages the host and office heartbeat timers and reports their state. |
-| [search/operations/heartbeat/runner.py](../../search/operations/heartbeat/runner.py) | Runs site probes, delivers heartbeat results, and records delivery status. |
-| [search/operations/deployment/k3s_notice.py](../../search/operations/deployment/k3s_notice.py) | Shows or updates the notice ConfigMap and rolls the web Deployment after changes. |
-| [search/web/site_notice.py](../../search/web/site_notice.py) | Validates the notice file and exposes the active notice to the website. |
-| [deploy/k3s/values-observability.yaml](../../deploy/k3s/values-observability.yaml) | Enables the k3s log collection and dashboard profile. |
-| [deploy/charts/observability/templates/config.yaml](../../deploy/charts/observability/templates/config.yaml) | Renders collector, storage, metrics, and dashboard configuration. |
+| [search/api/retrieval/engine.py](../../search/api/retrieval/engine.py) | `rerank_candidates` groups candidates, combines reranker results, and retains fallback ordering when needed. |
+| [search/reranker/server.py](../../search/reranker/server.py) | The reranker HTTP handler and inference admission. |
+| [search/reranker/model.py](../../search/reranker/model.py) | The model that scores candidate passages. |
 
-Compose-era deployment code is legacy. Its removal is tracked in #710 AC-5.
+## AI overview
 
-## 7. Tests and CI
-
-Start with the fast `make test` tier. The Makefile and pytest tier markers give
-local runs and CI common entry points. Use the
-[development guide](../guide/development.md#check-your-changes) for dependency
-setup, the other targets, and their runtime requirements.
-
-| Module path | Responsibility |
+| Source | What to look for |
 | --- | --- |
-| [Makefile](../../Makefile) | Defines the fast and extended check targets used by maintainers and CI. |
-| [conftest.py](../../conftest.py) | Assigns pytest tiers by path or marker and checks module coverage when asked. |
-| [pyproject.toml](../../pyproject.toml) | Registers pytest tiers and suite markers. |
-| [.github/workflows/ci.yml](../../.github/workflows/ci.yml) | Runs the targets in CI and sets each job's scope. |
+| [search/api/conversation/overview/__init__.py](../../search/api/conversation/overview/__init__.py) | `generate` selects evidence and asks the answer model for a draft. |
+| [search/api/conversation/overview/evidence.py](../../search/api/conversation/overview/evidence.py) | Catalog evidence selected from the returned cards. |
+| [search/api/conversation/overview/sentences.py](../../search/api/conversation/overview/sentences.py) | Sentence and citation checks against that evidence. |
+| [search/api/conversation/overview/reply.py](../../search/api/conversation/overview/reply.py) | Overview admission, metadata fallback, and reply assembly. |
+
+See the [AI overview API](../API.md#ai-overview).
+
+## Catalog build
+
+| Source | What to look for |
+| --- | --- |
+| [search/operations/metadata/source.py](../../search/operations/metadata/source.py) | Paged CKAN metadata fetch and reconciliation. |
+| [search/operations/metadata/sync.py](../../search/operations/metadata/sync.py) | Snapshot staging, bundle construction, and change detection. |
+| [search/catalog/build/builder.py](../../search/catalog/build/builder.py) | Normalized catalog records, searchable documents, and the bundle manifest. |
+| [search/operations/catalog/vectors.py](../../search/operations/catalog/vectors.py) | Index build and acceptance checks for the completed, write-blocked index. |
+| [search/operations/catalog/writer.py](../../search/operations/catalog/writer.py) | OpenSearch bulk writes, embedding generation, and verified vector reuse. |
+
+See [offline resource profiling](RESOURCE_PROFILES.md) for the file evidence a
+bundle can include.
+
+## Catalog refresh
+
+| Source | What to look for |
+| --- | --- |
+| [deploy/systemd/depositarai-k3s-refresh.timer](../../deploy/systemd/depositarai-k3s-refresh.timer) | The daily k3s refresh schedule. |
+| [search/operations/deployment/k3s_refresh.py](../../search/operations/deployment/k3s_refresh.py) | `refresh_once` reviews sync changes, stages and probes the candidate, switches the serving Service, and restores the prior route on failure. |
+
+See the [k3s refresh runbook](../guide/operations.md#k3s-refresh-retention).
 
 ## Suggested reading order
 
-1. [deploy/k3s/chart/workloads.yaml](../../deploy/k3s/chart/workloads.yaml) for
-   the service layout and model dependencies.
-2. [web/src/main.tsx](../../web/src/main.tsx) for the user-facing search page.
-3. [search/web/app.py](../../search/web/app.py) for the browser-to-API boundary.
-4. [search/api/conversation/app.py](../../search/api/conversation/app.py) for
-   the private turn and overview endpoints.
-5. [search/api/conversation/engine.py](../../search/api/conversation/engine.py)
-   for the decisions and state changes in a turn.
-6. [search/api/retrieval/pipeline.py](../../search/api/retrieval/pipeline.py) for
-   how keyword and vector results come together.
-7. [search/api/conversation/overview/__init__.py](../../search/api/conversation/overview/__init__.py)
-   for how search results become a cited overview.
-8. [search/operations/metadata/sync.py](../../search/operations/metadata/sync.py)
-   for how source data becomes a catalog candidate.
-9. [search/operations/deployment/k3s_refresh.py](../../search/operations/deployment/k3s_refresh.py)
-   for how that candidate starts serving requests.
-10. [scripts/depositarai.py](../../scripts/depositarai.py) for the operator
-    command entry point.
+1. Trace a submission from [Browser](#browser) through [Gateway](#gateway) to
+   [Backend for frontend](#backend-for-frontend).
+2. Follow a turn in [Conversation engine](#conversation-engine) from its
+   private HTTP entry to the committed search conditions.
+3. Follow those conditions into [Retrieval](#retrieval) and [Reranking](#reranking)
+   to see how the cards are ordered.
+4. Follow a returned card into [AI overview](#ai-overview) to see how evidence
+   becomes a cited sentence.
+5. Follow source metadata into [Catalog build](#catalog-build) and
+   [Catalog refresh](#catalog-refresh) to see how a new index starts serving.
+
+For local setup and checks, see the [development guide](../guide/development.md).

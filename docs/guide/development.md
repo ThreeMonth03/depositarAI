@@ -24,7 +24,8 @@ and image launchers continue to use their own source trees.
 ## Find the relevant source and tests
 
 Follow the [code map](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CODE_MAP.md)
-to trace a request and see a suggested reading order.
+to follow a query from the browser to ranked results and an AI overview,
+then trace how the serving catalog is built and refreshed.
 
 | Change | Source | Tests |
 |---|---|---|
