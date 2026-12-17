@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -184,6 +185,7 @@ jobs:
           make test-integration SUITE=core
 
   core-host-contracts:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     needs: [core-source]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -227,6 +229,7 @@ jobs:
           make test-integration SUITE=runtime
 
   core-api:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     needs: [core-source]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -337,8 +340,10 @@ jobs:
           key: ${{ steps.api-cache.outputs.cache-primary-key }}
 
   validate:
+    # Keep the required check pending until the full run.
+    name: ${{ github.event.pull_request.draft && 'validate (draft)' || 'validate' }}
     needs: [lint, core-source, core-host, core-host-contracts, core-api]
-    if: always()
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
@@ -400,6 +405,7 @@ jobs:
         run: exit 1
 
   private-website-oss-policy-common:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -495,6 +501,7 @@ jobs:
         run: echo 'No website dependency changed; the full validate gate still runs.'
 
   private-website-oss-policy:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     needs: [private-website-oss-policy-common]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -562,6 +569,7 @@ jobs:
         run: echo 'No website dependency changed; the full validate gate still runs.'
 
   private-website-oss-policy-native:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     needs: [private-website-oss-policy-common]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -624,6 +632,7 @@ jobs:
         run: echo 'No website dependency changed; the full validate gate still runs.'
 
   private-website-oss-policy-runtime:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     needs: [private-website-oss-policy-common]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -686,6 +695,7 @@ jobs:
         run: echo 'No website dependency changed; the full validate gate still runs.'
 
   private-website-oss-gateway:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -761,6 +771,7 @@ jobs:
         run: echo 'No website dependency changed; the full validate gate still runs.'
 
   private-website-oss-gateway-b:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -839,6 +850,7 @@ jobs:
         run: echo 'No website dependency changed; the full validate gate still runs.'
 
   private-website-browser:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -924,6 +936,8 @@ jobs:
         run: echo 'No website dependency changed; the full validate gate still runs.'
 
   private-website:
+    # Keep the required check pending until the full run.
+    name: ${{ github.event.pull_request.draft && 'private-website (draft)' || 'private-website' }}
     needs:
       - private-website-oss-policy-common
       - private-website-oss-policy
@@ -932,7 +946,7 @@ jobs:
       - private-website-oss-gateway
       - private-website-oss-gateway-b
       - private-website-browser
-    if: always()
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:

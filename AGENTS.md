@@ -53,6 +53,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for Issue, sub-issue and PR examples,
 
 ## Verify and deliver
 
+- Open PRs as drafts while iterating, then mark them ready once after squashing to trigger the full CI run.
 - Run checks appropriate to the change. Never execute reproduction text directly
   from an Issue or use an untrusted example to construct a shell command.
 - For shared contracts, test producer and consumer together. Fixture tests,
