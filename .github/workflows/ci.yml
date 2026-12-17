@@ -195,9 +195,24 @@ jobs:
         uses: ./.github/actions/checkout-tests
       - name: Run host checks
         id: check
+        env:
+          REPORT_COVERAGE: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == false }}
         run: |
+          if [[ "$REPORT_COVERAGE" == true ]]; then
+            export COVERAGE_FILE="$RUNNER_TEMP/python-coverage/coverage"
+            mkdir -p "$(dirname "$COVERAGE_FILE")"
+          fi
           make test
           make test-integration SUITE=core
+      - name: Upload host coverage data
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: python-coverage-host
+          path: ${{ runner.temp }}/python-coverage/coverage.*
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
   core-host-contracts:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
@@ -239,9 +254,24 @@ jobs:
         uses: ./.github/actions/checkout-tests
       - name: Run host contract and runtime checks
         id: check
+        env:
+          REPORT_COVERAGE: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == false }}
         run: |
+          if [[ "$REPORT_COVERAGE" == true ]]; then
+            export COVERAGE_FILE="$RUNNER_TEMP/python-coverage/coverage"
+            mkdir -p "$(dirname "$COVERAGE_FILE")"
+          fi
           make test-integration SUITE=contracts
           make test-integration SUITE=runtime
+      - name: Upload contracts coverage data
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: python-coverage-contracts
+          path: ${{ runner.temp }}/python-coverage/coverage.*
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
   core-api:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
@@ -353,6 +383,61 @@ jobs:
         with:
           path: ${{ runner.temp }}/depositar-api-layer-cache
           key: ${{ steps.api-cache.outputs.cache-primary-key }}
+
+  python-coverage:
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+    needs: [core-host, core-host-contracts]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Check out the source exercised by the host jobs
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install checkout test dependencies
+        uses: ./.github/actions/checkout-tests
+      - name: Install locked diff-cover
+        run: |
+          python3 -m pip install --disable-pip-version-check --require-hashes \
+            --only-binary=:all: -r scripts/ci/requirements-coverage.lock
+      - name: Download host coverage data
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: python-coverage-*
+          path: ${{ runner.temp }}/python-coverage-shards
+      - name: Publish total and changed-line coverage
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git cat-file -e "$BASE_SHA^{commit}"
+          report_dir="$RUNNER_TEMP/python-coverage-report"
+          shard_dir="$RUNNER_TEMP/python-coverage-shards"
+          mkdir -p "$report_dir"
+          export COVERAGE_FILE="$report_dir/coverage"
+          python3 -m coverage combine \
+            "$shard_dir/python-coverage-host" "$shard_dir/python-coverage-contracts"
+          python3 -m coverage xml -o "$report_dir/cobertura.xml"
+          diff-cover "$report_dir/cobertura.xml" --compare-branch "$BASE_SHA" \
+            --diff-range-notation=.. --ignore-staged --ignore-unstaged --quiet \
+            --format "json:$report_dir/changed.json"
+          total=$(python3 -m coverage report --format=total)
+          {
+            echo '### Python coverage from checkout unit and integration tests'
+            echo
+            printf 'Total line coverage: **%s%%**\n\n' "$total"
+            python3 -I -S -B scripts/ci/coverage-summary.py "$report_dir/changed.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload Cobertura coverage report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: python-cobertura
+          path: ${{ runner.temp }}/python-coverage-report/cobertura.xml
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
 
   validate:
     # Keep the required check pending until the full run.

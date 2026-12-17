@@ -170,6 +170,24 @@ compatibility. Builder source and package boundaries are part of the manifest
 and data recipe. Changes to those inputs require a new catalog, import, and
 vector build even when the search documents stay the same.
 
+### Python coverage
+
+Full PR runs combine line coverage from the checkout unit and integration jobs.
+Open the CI run summary for total coverage and the percentage of executable
+changed lines covered. The run also provides a Cobertura XML artifact. The
+report has no minimum coverage threshold.
+
+To collect coverage locally, set `COVERAGE_FILE` to a path outside the
+checkout, then use the same Make targets. Combine the data from the tests
+you ran before reporting it.
+
+```sh
+export COVERAGE_FILE=/absolute/private/coverage
+make test
+python -m coverage combine
+python -m coverage report
+```
+
 ## CI scope
 
 Draft PRs run lint, source verification, and the core host unit job in CI.

@@ -131,3 +131,13 @@ markers = [
     "oss_gateway_a: first public gateway shard",
     "oss_gateway_b: second public gateway shard",
 ]
+
+
+[tool.coverage.run]
+relative_files = true
+source = ["."]
+
+[tool.coverage.report]
+include = ["search/**", "scripts/**"]
+omit = ["search/tests/**"]
+include_namespace_packages = true

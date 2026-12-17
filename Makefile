@@ -20,7 +20,7 @@ format:
 typecheck:
 	bash scripts/ci/python-typecheck.sh
 
-PYTEST = python3 -B -m pytest -v --durations=25
+PYTEST = bash scripts/ci/run-pytest.sh
 export SUITE
 
 test:
