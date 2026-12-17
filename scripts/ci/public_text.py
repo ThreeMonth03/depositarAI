@@ -21,6 +21,7 @@ PRIVATE_NETWORKS = tuple(
         "169.254.0.0/16",
     )
 )
+IPV6_LOOPBACK = IPv6Address("::1")
 EXAMPLE_DOMAINS = ("example.com", "example.org", "example.net")
 EXAMPLE_SUFFIXES = (
     ".test",
@@ -93,15 +94,16 @@ def _unapproved_email(line: str) -> bool:
     return False
 
 
-def _valid_host(host: str) -> bool:
+def _reviewable_host(host: str) -> bool:
+    host = host.removesuffix(".")
     try:
         if host.startswith("["):
-            IPv6Address(host[1:-1])
-        elif NUMERIC_HOST.fullmatch(host):
-            IPv4Address(host.removesuffix("."))
+            return IPv6Address(host[1:-1]) != IPV6_LOOPBACK
+        if NUMERIC_HOST.fullmatch(host):
+            return not IPv4Address(host).is_loopback
     except ValueError:
         return False
-    return True
+    return host.lower() != "localhost"
 
 
 def _nonstandard_host_port(line: str) -> bool:
@@ -111,7 +113,7 @@ def _nonstandard_host_port(line: str) -> bool:
             port <= 65535
             and port not in WEB_PORTS
             and not _example_domain(host)
-            and _valid_host(host)
+            and _reviewable_host(host)
         ):
             return True
     return False

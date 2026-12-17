@@ -296,6 +296,47 @@ class ContributionTests(unittest.TestCase):
                     ["public_text_private_ipv4 at line 1"],
                     public_text.body_issues(body),
                 )
+                self.assertEqual(
+                    [
+                        "public_text_private_ipv4 at line 1",
+                        "public_text_host_port at line 1",
+                    ],
+                    public_text.body_issues(f"Fixture uses `{address}:8080`."),
+                )
+
+    def test_public_text_accepts_loopback_host_ports(self):
+        for endpoint in (
+            "127.0.0.1:8080",
+            "127.255.255.254:8080",
+            "localhost:3000",
+            "LOCALHOST.:3000",
+            "[::1]:9090",
+            "[0:0:0:0:0:0:0:1]:9090",
+        ):
+            with self.subTest(endpoint=endpoint):
+                self.assertEqual(
+                    [], public_text.body_issues(f"http://{endpoint}/")
+                )
+
+    def test_public_text_flags_non_loopback_host_ports(self):
+        for host in (
+            "fixture-router",
+            "fixture.invalid",
+            "localhost.invalid",
+            "128.0.0.1",
+            "[::ffff:7f00:1]",
+        ):
+            with self.subTest(host=host):
+                self.assertEqual(
+                    ["public_text_host_port at line 1"],
+                    public_text.body_issues(f"http://{host}:8080/"),
+                )
+
+    def test_public_text_deny_list_applies_to_loopback(self):
+        self.assertEqual(
+            ["public_text_deny_list at line 1"],
+            public_text.body_issues("http://LOCALHOST:3000/", ("localhost",)),
+        )
 
     def test_public_text_accepts_examples_and_standard_web_ports(self):
         body = """Outside the guarded ranges: 172.15.255.255, 172.32.0.0,
