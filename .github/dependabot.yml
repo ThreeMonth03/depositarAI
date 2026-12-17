@@ -30,6 +30,10 @@ updates:
     allow:
       - dependency-name: eclipse-temurin
       - dependency-name: pytorch/pytorch
+    ignore:
+      # Move the JDK only between LTS releases, by hand (#897 review).
+      - dependency-name: eclipse-temurin
+        update-types: ["version-update:semver-major"]
     schedule:
       interval: monthly
     open-pull-requests-limit: 1
