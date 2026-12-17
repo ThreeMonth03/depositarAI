@@ -1671,14 +1671,34 @@ class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
     def assert_disabled_public_mode_reports_upgrade_required(self):
         web = self.composition["services"]["release-a"]
         web["environment"].pop("WEB_NATIVE_PUBLIC_ORIGIN")
+        self.check_incompatible_release()
+        web["entrypoint"] = ["python", "-I", "-S", "-m", "http.server", "8000"]
+        web["command"] = []
+        web["healthcheck"]["test"] = [
+            "CMD",
+            "python",
+            "-I",
+            "-S",
+            "-c",
+            "from http.client import HTTPConnection; "
+            "conn = HTTPConnection('127.0.0.1', 8000, timeout=2); "
+            "conn.request('GET', '/_depositar_public/v1/auth'); "
+            "assert conn.getresponse().status == 404",
+        ]
+        self.check_incompatible_release()
+
+    def check_incompatible_release(self):
         self.write_compose()
         self.compose(
             "up",
-            "--detach",
+            "--wait",
+            "--wait-timeout",
+            "30",
             "--no-deps",
             "--pull",
             "never",
             "release-a",
+            timeout=45,
         )
         self.compose(
             "exec",
@@ -1688,13 +1708,7 @@ class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
             "-B",
             "/probe.py",
             "incompatible",
-        )
-        web["entrypoint"] = ["python", "-I", "-S", "-m", "http.server", "8000"]
-        web["command"] = []
-        self.write_compose()
-        self.compose("up", "-d", "--no-deps", "--pull", "never", "release-a")
-        self.compose(
-            "exec", "-T", "probe", "python", "-B", "/probe.py", "incompatible"
+            timeout=40,
         )
 
     def assert_turn_counts(self, snapshot, expected):
