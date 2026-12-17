@@ -30,7 +30,6 @@ RUN dpkg --purge libsqlite3-0 libncursesw6 \
 RUN --mount=type=bind,from=context-inventory,source=/ctx/search,target=/sources \
     cp -a /sources/. /app/search/ \
     && rm /app/search/api/requirements.lock
-COPY web/src/search/ /app/web/src/search/
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
 LABEL io.depositar.ai.public-entry.version="4"

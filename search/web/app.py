@@ -73,7 +73,7 @@ from .origin import (
     NATIVE_PUBLIC_VERSION,
     OPERATOR_PREFIX,
 )
-from .public_reply import browser_turn, filter_headers, public_fields
+from .public_reply import browser_turn, filter_headers, public_reply
 from .sessions import CommittedTurn, SessionError, Sessions
 from .site_notice import public_notice
 from .trace import SearchTrace, allowance_key, utc_now
@@ -201,27 +201,32 @@ def _upstream_turn(payload, session, sessions, context):
         raise SessionError(422, "invalid_condition_edit") from None
 
 
-def _condition_headers(session, sessions, revision):
-    headers = {BFF_REVISION: revision}
+def _condition_tools(session, sessions):
+    return {
+        "ids": sessions.condition_ids(session),
+        "choices": [
+            {"id": key, "label": choice.label()}
+            for key, choice in sessions.condition_choice_ids(session).items()
+        ],
+        "formats": list(FORMATS),
+        "max_formats": MAX_FORMAT_VALUES,
+        "max_catalog_values": MAX_CATALOG_VALUES,
+        "min_year": MIN_CONDITION_YEAR,
+        "max_year": MAX_CONDITION_YEAR,
+    }
+
+
+def _turn_metadata(response, session, sessions, revision, *, operator):
+    response[BFF_REVISION] = revision
     if session.state.has_search:
-        headers[CONDITION_TOOLS] = json.dumps(
-            {
-                "ids": sessions.condition_ids(session),
-                "choices": [
-                    {"id": key, "label": choice.label()}
-                    for key, choice in sessions.condition_choice_ids(
-                        session
-                    ).items()
-                ],
-                "formats": FORMATS,
-                "max_formats": MAX_FORMAT_VALUES,
-                "max_catalog_values": MAX_CATALOG_VALUES,
-                "min_year": MIN_CONDITION_YEAR,
-                "max_year": MAX_CONDITION_YEAR,
-            },
-            separators=(",", ":"),
-        )
-    return headers
+        tools = _condition_tools(session, sessions)
+        if operator:
+            response[CONDITION_TOOLS] = json.dumps(
+                tools, separators=(",", ":")
+            )
+        else:
+            response.data["condition_tools"] = tools
+    return response
 
 
 class UserOverview(StrictModel):
@@ -269,7 +274,7 @@ _PROBLEM_EVENTS = {
 def problem(status, code, retry_after=2):
     mark_event(_PROBLEM_EVENTS.get(code))
     return Response(
-        public_fields("error", {"error": {"code": code}}),
+        public_reply("error", {"error": {"code": code}}),
         status=status,
         headers={"Cache-Control": "no-store", "Retry-After": str(retry_after)},
     )
@@ -318,7 +323,7 @@ def _empty_status(headers):
 
 def _boundary_problem(status, code):
     return JsonResponse(
-        public_fields("error", {"error": {"code": code}}),
+        public_reply("error", {"error": {"code": code}}),
         status=status,
         headers={"Cache-Control": "no-store", "Retry-After": "2"},
     )
@@ -434,7 +439,7 @@ class WebBoundary:
                 )
         if authorization_probe:
             return await json_response(
-                public_fields("health", {"status": "ok"}),
+                public_reply("health", {"status": "ok"}),
                 headers={
                     NATIVE_PUBLIC_HEADER: NATIVE_PUBLIC_VERSION,
                     "Cache-Control": "no-store",
@@ -547,13 +552,21 @@ class WebsiteView(APIView):
         )
         state = request.scope["state"]
         if state.get("operator"):
+            if (
+                isinstance(response, Response)
+                and response.data is not None
+                and "result" in response.data
+            ):
+                result = response.data["result"].copy()
+                result.pop("notice_details", None)
+                response.data = {**response.data, "result": result}
             return response
-        if response.data is not None:
+        if isinstance(response, Response) and response.data is not None:
             shape = self._response_shape(request, response)
             if shape == "turn":
                 response.data = browser_turn(response.data, state["key_file"])
             else:
-                response.data = public_fields(shape, response.data)
+                response.data = public_reply(shape, response.data)
         filter_headers(response.headers)
         return response
 
@@ -607,7 +620,15 @@ def _lookup_attempts(header):
 
 
 def _record_turn(
-    response, session, sessions, attempt, revision, payload, catalog_record_id
+    response,
+    session,
+    sessions,
+    attempt,
+    revision,
+    payload,
+    catalog_record_id,
+    *,
+    operator,
 ):
     if response.status_code != 200:
         return
@@ -621,8 +642,7 @@ def _record_turn(
         result["search_anyway"] = sessions.search_anyway_token(
             session, payload.query
         )
-    for name, value in _condition_headers(session, sessions, revision).items():
-        response[name] = value
+    _turn_metadata(response, session, sessions, revision, operator=operator)
     response.data["interaction"] = interaction_proofs(session, result)
     session.last_attempt = attempt[1] if attempt is not None else None
     session.last_turn = (
@@ -713,6 +733,7 @@ async def _turn(
                     revision,
                     payload,
                     catalog_record_id,
+                    operator=request.scope["state"].get("operator", False),
                 )
             return response
     except Busy:
@@ -803,15 +824,21 @@ async def _session_status(request, sessions, trace, upstream):
         return Response({"status": status, "trace": trace.status(session)})
     if reply is None or not await _can_replay(reply, upstream):
         return Response({"status": "committed", "version": session.version})
-    return Response(
+    response = Response(
         {
             "version": session.version,
             "result": reply.result,
             "context_used": reply.context_used,
             "trace": trace.status(session),
             "interaction": interaction_proofs(session, reply.result),
-        },
-        headers=_condition_headers(session, sessions, reply.revision),
+        }
+    )
+    return _turn_metadata(
+        response,
+        session,
+        sessions,
+        reply.revision,
+        operator=request.scope["state"].get("operator", False),
     )
 
 

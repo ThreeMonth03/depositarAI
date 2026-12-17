@@ -18,6 +18,8 @@ from typing import TypeVar, cast
 from search.planning.contract import checked_query
 from search.planning.predicates import date_bounds
 
+from .notice_codes import NoticeText, coded
+
 _Parser = Callable[[str], object]
 _ParserFunc = TypeVar("_ParserFunc", bound=_Parser)
 
@@ -774,7 +776,14 @@ def _normalize_civil_matches(query, matches, inferred=None):
             value = _checked_civil_value(match, era)
             if era == "roc" or era in _JAPANESE_ERAS:
                 notices.append(
-                    f"{match[0]}已換算為西元 {value}；月份與日期按國曆處理。"
+                    coded(
+                        "calendar_converted",
+                        f"{match[0]}已換算為西元 {value}；"
+                        "月份與日期按國曆處理。",
+                        value=match[0],
+                        date=value,
+                        inferred=False,
+                    )
                 )
             text = value + ("年" if len(value) == 4 else "")
             replacements.append((match.start(), match.end(), text))
@@ -1855,6 +1864,25 @@ def calendar_text(query, *, series_era=None, coverage_years=None):
     return replace(parsed, english_range=english_range)
 
 
+def corrected_range_notice(start, end):
+    return coded(
+        "range_corrected",
+        f"已改為 {range_text(start, end)}。",
+        start=start,
+        end=end,
+    )
+
+
+def _inferred_calendar_notice(notice: str) -> str:
+    text = notice.split("；", 1)[0] + "。"
+    if isinstance(notice, NoticeText) and notice.items:
+        params = notice.items[0].get("params", {})
+        return coded(
+            "calendar_converted", text, **{**params, "inferred": True}
+        )
+    return text
+
+
 def search_calendar(query, coverage_years):
     """Resolve the safe readings of a search period and describe any change."""
     calendar = calendar_text(query)
@@ -1874,7 +1902,7 @@ def search_calendar(query, coverage_years):
             condition_text=ordered.query,
             assumed_range=ordered.bounds,
             range_correction=ordered,
-            notices=(f"已改為 {range_text(*ordered.bounds)}。",),
+            notices=(corrected_range_notice(*ordered.bounds),),
         )
     if calendar.reason == "ambiguous_era":
         inferred = calendar_text(query, coverage_years=coverage_years)
@@ -1886,7 +1914,7 @@ def search_calendar(query, coverage_years):
                 if interval
                 else None,
                 notices=tuple(
-                    notice.split("；", 1)[0] + "。"
+                    _inferred_calendar_notice(notice)
                     for notice in inferred.notices
                 ),
             )

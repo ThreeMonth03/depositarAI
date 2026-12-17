@@ -668,10 +668,10 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         token = await self.start(self.a)
         first = await self.turn(self.a, token, 0, attempt="a" * 32)
         self.assertEqual(200, first.status_code, first.text)
-        tools = first.headers["X-Search-Condition-Tools"]
+        tools = first.json()["condition_tools"]
         reconciled = await self.reconcile(token)
-        self.assertEqual(tools, reconciled.headers["X-Search-Condition-Tools"])
-        edit = {"op": "remove", "id": json.loads(tools)["ids"]["time"]}
+        self.assertEqual(tools, reconciled.json()["condition_tools"])
+        edit = {"op": "remove", "id": tools["ids"]["time"]}
         second = await self.b.post(
             "/api/turn",
             json={"version": 1, "edit": edit},
@@ -693,9 +693,7 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
     async def test_concurrent_edits_recover_only_the_winning_attempt(self):
         token = await self.start(self.a)
         first = await self.turn(self.a, token, 0)
-        condition_id = json.loads(first.headers["X-Search-Condition-Tools"])[
-            "ids"
-        ]["time"]
+        condition_id = first.json()["condition_tools"]["ids"]["time"]
         winner, loser = "a" * 32, "b" * 32
         update = {
             "op": "update",
@@ -731,10 +729,6 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         )
         recovered = await self.reconcile(token, 1, winner)
         self.assertEqual(saved.json(), recovered.json())
-        self.assertEqual(
-            saved.headers["X-Search-Condition-Tools"],
-            recovered.headers["X-Search-Condition-Tools"],
-        )
         self.problem(
             await self.reconcile(token, 1, loser), 409, "session_changed"
         )
@@ -765,9 +759,7 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         )
         remove = {
             "op": "remove",
-            "id": json.loads(first.headers["X-Search-Condition-Tools"])["ids"][
-                "time"
-            ],
+            "id": first.json()["condition_tools"]["ids"]["time"],
         }
         reply = await self.edit(self.b, token, remove, "b" * 32)
         self.assertEqual(200, reply.status_code, reply.text)
@@ -1089,10 +1081,10 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(self.upstream_a, "turn", with_choice):
             first = await self.turn(self.a, token, 0, attempt="a" * 32)
         self.assertEqual(200, first.status_code, first.text)
-        tools = first.headers["X-Search-Condition-Tools"]
+        tools = first.json()["condition_tools"]
         recovered = await self.reconcile(token)
-        self.assertEqual(tools, recovered.headers["X-Search-Condition-Tools"])
-        (option,) = json.loads(tools)["choices"]
+        self.assertEqual(tools, recovered.json()["condition_tools"])
+        (option,) = tools["choices"]
         edit = {"op": "choose", "id": option["id"]}
         selected = await self.b.post(
             "/api/turn",
@@ -1128,7 +1120,14 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(b'"result":', state)
         self.assertEqual(
             set(committed.json()),
-            {"version", "result", "context_used", "trace", "interaction"},
+            {
+                "version",
+                "result",
+                "context_used",
+                "trace",
+                "interaction",
+                "condition_tools",
+            },
         )
         recovered = await self.b.get("/api/session", headers=headers)
         self.assertEqual(recovered.status_code, 200, recovered.text)
@@ -1868,7 +1867,7 @@ return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
             409,
             "attempt_failed",
         )
-        tools = json.loads(response.headers["X-Search-Condition-Tools"])
+        tools = response.json()["condition_tools"]
         edit = {"op": "remove", "id": tools["ids"]["time"]}
         updated = await self.edit(self.b, token, edit, "b" * 32)
         self.assertEqual(updated.status_code, 200, updated.text)

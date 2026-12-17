@@ -20,6 +20,7 @@ from search.api.conversation.contract import (
     selected_option,
     unresolved_reference,
 )
+from search.api.conversation.notice_codes import notice_details
 from search.api.shared.admission import Busy
 from search.http.abuse import mark_event
 from search.planning.clock import normalize_context
@@ -207,11 +208,16 @@ async def admitted_turn(
             )
             if not _is_catalog_turn(result):
                 _link_overview(session, snapshot)
+            projected = result.model_dump(exclude=TRACE_ONLY)
+            if not result.notice_details and (
+                details := notice_details(result)
+            ):
+                projected["notice_details"] = details
             response = Response(
                 {
                     "version": session.version,
                     # Plan and scores serve consented traces only.
-                    "result": result.model_dump(exclude=TRACE_ONLY),
+                    "result": projected,
                     "context_used": normalize_context(context),
                 }
             )

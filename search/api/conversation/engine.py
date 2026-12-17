@@ -52,6 +52,7 @@ from .calendar import (
     closed_range_edit,
     compares_quantities,
     corrected_pending,
+    corrected_range_notice,
     covering_range,
     date_edit_text,
     period_touches,
@@ -130,6 +131,7 @@ from .execute import shown_record
 from .execute.search import execute_search
 from .execute.search import state_query as _state_query
 from .extract import read_planning_value as _read_value
+from .notice_codes import NoticeText, coded
 from .time import (
     relative_literals,
     time_only,
@@ -644,7 +646,13 @@ def _initial_condition_notices(request, reason, plan=None):
                 [condition_notices.UNRESOLVED_PERIOD]
             )
         ]
-    return [f"未能完整套用「{request.query}」中的篩選條件。"]
+    return [
+        coded(
+            "conditions_partially_applied",
+            f"未能完整套用「{request.query}」中的篩選條件。",
+            value=request.query,
+        )
+    ]
 
 
 def _applied_format_clause(clause, plan):
@@ -806,7 +814,13 @@ def _literal_condition_limits(query):
     if excluded := _range_with_year_exclusion(query):
         bounds, year = excluded
         return ConditionLimits(
-            time=bounds, warning=MESSAGES["year_exclusion"].format(year=year)
+            time=bounds,
+            warning=coded(
+                "condition_warning",
+                MESSAGES["year_exclusion"].format(year=year),
+                kind="exclude_year",
+                year=int(year),
+            ),
         )
     if cross_field_alternatives(text):
         return _partial_condition_limits(text)
@@ -823,8 +837,12 @@ def _partial_condition_limits(text):
         )
     return ConditionLimits(
         time=time,
-        warning=MESSAGES["paired_conditions"]
-        + "這次先用能套用的條件搜尋，可將原本的條件分開查詢。",
+        warning=coded(
+            "condition_warning",
+            MESSAGES["paired_conditions"]
+            + "這次先用能套用的條件搜尋，可將原本的條件分開查詢。",
+            kind="partial",
+        ),
     )
 
 
@@ -834,9 +852,24 @@ def _condition_warning(limits):
     time = limits.time
     period = range_text(time.start, time.end)
     formats = " 或 ".join(limits.formats)
-    return (
+    alternatives = _extra_pairings(limits.choices)
+    extra = (
+        " 或".join(
+            f" {range_text(date, date)}的 {format}"
+            for date, format in alternatives
+        )
+        or "其他年份與格式的組合"
+    )
+    return coded(
+        "condition_warning",
         f"{limits.warning}這次先用 {period}、{formats} 搜尋，"
-        f"結果可能包含{_extra_pairings(limits.choices)}。"
+        f"結果可能包含{extra}。",
+        kind="paired",
+        period={"start": time.start, "end": time.end},
+        formats=limits.formats,
+        alternatives=[
+            {"date": date, "format": format} for date, format in alternatives
+        ],
     )
 
 
@@ -846,10 +879,11 @@ def _extra_pairings(choices):
         if first.time.start == first.time.end and (
             second.time.start == second.time.end
         ):
-            a = range_text(first.time.start, first.time.end)
-            b = range_text(second.time.start, second.time.end)
-            return f" {a}的 {second.format} 或 {b}的 {first.format}"
-    return "其他年份與格式的組合"
+            return [
+                (first.time.start, second.format),
+                (second.time.start, first.format),
+            ]
+    return []
 
 
 def _planner_error(output, request_id, response):
@@ -1062,10 +1096,17 @@ def _cue_notices(found, waived):
             ),
         ),
     ):
-        if values:
-            notices.append(
-                condition_notices.omitted_notice(values) + MESSAGES[key]
+        if not values:
+            continue
+        omitted = condition_notices.omitted_notice(values)
+        text = omitted + MESSAGES[key]
+        if key == "place_exclusion_unapplied":
+            text = coded(
+                key,
+                text,
+                labels=list(condition_notices.omission_labels(values)),
             )
+        notices.append(text)
     return notices
 
 
@@ -1142,12 +1183,24 @@ def _cue_plan(request, plan, clauses, response):
 def _clarification_message(plan):
     detail = plan.clarification
     if detail == "month":
-        return "要查哪個月份？請提供年份和月份，或回覆「不限時間」。"
+        return coded(
+            "clarification",
+            "要查哪個月份？請提供年份和月份，或回覆「不限時間」。",
+            kind="month",
+        )
     if detail == "identifying_detail":
-        return "要找哪一筆資料？請提供名稱、來源，或其他能辨識的線索。"
+        return coded(
+            "identifying_detail",
+            "要找哪一筆資料？請提供名稱、來源，或其他能辨識的線索。",
+        )
     if isinstance(detail, ClarificationOptions):
         options = "、".join(f"「{option}」" for option in detail.options)
-        return f"要先查哪一項？請選擇{options}。"
+        return coded(
+            "clarification",
+            f"要先查哪一項？請選擇{options}。",
+            kind="options",
+            options=detail.options,
+        )
     return None
 
 
@@ -1377,8 +1430,10 @@ def _mixed_coverage_edit(request, calendar, edit):
     plan, notices = _edit_coverage_files(plan, request.state, clauses)
     if calendar.reason:
         notices.append(_date_omission(calendar, request.query))
-    elif written != bounds and not calendar.assumed_range:
-        notices.append(f"已改為 {range_text(*bounds)}。")
+    elif (
+        bounds is not None and written != bounds and not calendar.assumed_range
+    ):
+        notices.append(corrected_range_notice(*bounds))
     return PreparedTurn(
         plan=plan,
         english=previous.query_en if previous else (),
@@ -1555,7 +1610,9 @@ def _date_omission(calendar, query):
         return condition_notices.omitted_notice([f"排除 {label}"])
     text = uncertain_date_text(query)
     if calendar.reason == "invalid_date":
-        return f"日期無效，未套用「{text}」。"
+        return coded(
+            "invalid_date", f"日期無效，未套用「{text}」。", value=text
+        )
     if calendar.reason == "ambiguous_time" and extract.has_bare_recent(query):
         return _time_omission_text(query)
     return (
@@ -1568,7 +1625,9 @@ def _date_omission(calendar, query):
 def _time_omission_text(query):
     words = "、".join(cues.bare_recency_words(query))
     if words:
-        return f"未套用的搜尋期間：{words}。"
+        return coded(
+            "period_unapplied", f"未套用的搜尋期間：{words}。", value=words
+        )
     return condition_notices.omitted_notice(
         [condition_notices.UNRESOLVED_PERIOD]
     )
@@ -2660,7 +2719,7 @@ async def _search_answer(request, result, outside_preferred_area):
     if isinstance(request, TurnRequest) and cues.version_exclusion(
         request.query
     ):
-        followup = "已排除可從目錄辨識的指定版本。"
+        followup = coded("version_excluded", "已排除可從目錄辨識的指定版本。")
     if (
         isinstance(request, TurnRequest)
         and MESSAGES["value_not_answered"] in notices
@@ -2749,6 +2808,12 @@ class _TurnContext:
             status == "ok" and search is not None and not followup_notice
         )
         self.timing["total"] = round((time.monotonic() - self.start) * 1000, 3)
+        if (
+            status == "clarification_required"
+            and message
+            and not isinstance(message, NoticeText)
+        ):
+            message = coded("clarification", message, kind=reason)
         return TurnResponse(
             status=status,
             message=message,

@@ -72,8 +72,10 @@ from .contract import (
     InvalidCatalogCondition,
     OverviewRequest,
     TurnRequest,
+    TurnResponse,
 )
 from .engine import ConversationEngine
+from .notice_codes import notice_details
 from .overview import OverviewEngine
 from .worker import ConversationBackend
 
@@ -390,8 +392,13 @@ class SlotSearch(PrivateView):
     def respond(self, value):
         if value.status == "degraded":
             mark_event("degraded")
+        data = value.model_dump()
+        if isinstance(value, TurnResponse) and (
+            details := notice_details(value)
+        ):
+            data["notice_details"] = details
         return Response(
-            value.model_dump(),
+            data,
             status=503 if value.status == "unavailable" else 200,
         )
 

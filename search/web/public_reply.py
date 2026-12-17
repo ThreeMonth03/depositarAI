@@ -1,50 +1,62 @@
 """Project browser response fields at the website boundary."""
 
 import hmac
-import json
-from pathlib import Path
 import re
+from typing import get_args
 
 from search.secrets import read_secret
-from search.serialization import strict_json
-
-
-_FIELDS = strict_json(
-    (
-        Path(__file__).resolve().parents[2]
-        / "web/src/search/public-fields.json"
-    ).read_bytes()
+from search.web.public_models import (
+    PublicAccess,
+    PublicCommittedTurn,
+    PublicHealth,
+    PublicModel,
+    PublicOverviewReply,
+    PublicProblem,
+    PublicSession,
+    PublicSessionStatus,
+    PublicTracePolicy,
+    PublicTurnReply,
+    PublicWarning,
 )
-_WARNINGS = _FIELDS["warningCodes"]
-_HEADERS = frozenset(_FIELDS["responseHeaders"])
-_CONDITION_TOOLS = "x-search-condition-tools"
+
+PUBLIC_RESPONSES: dict[str, type[PublicModel]] = {
+    "health": PublicHealth,
+    "access": PublicAccess,
+    "error": PublicProblem,
+    "session": PublicSession,
+    "sessionStatus": PublicSessionStatus,
+    "committed": PublicCommittedTurn,
+    "tracePolicy": PublicTracePolicy,
+    "turn": PublicTurnReply,
+    "overview": PublicOverviewReply,
+}
+_HEADERS = {
+    "allow",
+    "cache-control",
+    "content-type",
+    "retry-after",
+    "vary",
+    "x-depositar-quota-refund",
+    "x-search-turn-status",
+}
+_WARNINGS = dict.fromkeys(
+    (
+        "general_order",
+        "rerank_busy",
+        "rerank_timeout",
+        "rerank_unavailable",
+    ),
+    "rerank_fallback",
+) | {code: code for code in get_args(PublicWarning)}
 
 
-def _project(value, fields):
-    if isinstance(fields, str):
-        return _project(value, _FIELDS[fields])
-    if value is None:
-        return None
-    if fields is True:
-        return value if type(value) in (str, int, float, bool) else None
-    if isinstance(fields, list):
-        return (
-            [_project(item, fields[0]) for item in value]
-            if isinstance(value, list)
-            else None
-        )
-    if not isinstance(value, dict):
-        return None
-    return {
-        name: _project(value[name], child)
-        for name, child in fields.items()
-        if name in value
-    }
-
-
-def public_fields(name, value):
-    """Retain the named response shape, including nested fields."""
-    return _project(value, _FIELDS[name])
+def public_reply(name, value):
+    """Serialize only the selected model's public fields."""
+    return (
+        PUBLIC_RESPONSES[name]
+        .model_validate(value)
+        .model_dump(mode="json", exclude_unset=True)
+    )
 
 
 def filter_headers(headers):
@@ -52,16 +64,6 @@ def filter_headers(headers):
     for name in list(headers):
         if name.lower() not in _HEADERS:
             del headers[name]
-    if _CONDITION_TOOLS in headers:
-        try:
-            value = strict_json(headers[_CONDITION_TOOLS].encode("ascii"))
-            if not isinstance(value, dict):
-                raise ValueError("invalid condition tools")
-            headers[_CONDITION_TOOLS] = json.dumps(
-                public_fields("conditionTools", value), separators=(",", ":")
-            )
-        except (ValueError, RecursionError):
-            del headers[_CONDITION_TOOLS]
 
 
 def data_version(manifest, key):
@@ -101,10 +103,32 @@ def _browser_search(search, key_file):
     return search
 
 
+def _browser_notices(result):
+    details = result.pop("notice_details", None) or {}
+    for name in ("message", "followup_notice", "condition_warning"):
+        if name in result:
+            if name == "message" and result.get("reason") in {
+                "off_topic",
+                "unsafe",
+            }:
+                result[name] = {
+                    "code": result["reason"],
+                    "params": {},
+                    "text": result[name],
+                }
+            else:
+                result[name] = details.get(name) or {"text": result[name]}
+    if "notices" in result:
+        result["notices"] = details.get(
+            "notices", [{"text": text} for text in result["notices"]]
+        )
+
+
 def browser_turn(value, key_file):
     """Project a live or recovered reply without mutating its stored result."""
     result = value["result"].copy()
+    _browser_notices(result)
     search = result.get("search")
     if isinstance(search, dict):
         result["search"] = _browser_search(search, key_file)
-    return public_fields("turn", {**value, "result": result})
+    return public_reply("turn", {**value, "result": result})
