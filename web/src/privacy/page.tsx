@@ -33,8 +33,6 @@ export default function PrivacyPage() {
 
   function retentionLabel(key: RetentionKey) {
     const value = retention[key];
-    if ("files" in value)
-      return copy.logRotation(value.files, value.fileSizeMB);
     const { amount, unit } = value;
     const period = new Intl.NumberFormat(locale, {
       style: "unit",
@@ -60,18 +58,9 @@ export default function PrivacyPage() {
         <p className="privacy-intro">{copy.intro}</p>
         <div className="help-content">
           {copy.entries.map(
-            ({
-              id,
-              heading,
-              description,
-              storage,
-              access,
-              periods,
-              planned,
-            }) => (
+            ({ id, heading, description, storage, access, periods }) => (
               <section aria-labelledby={id} key={id}>
                 <h2 id={id}>{heading}</h2>
-                {planned && <p className="help-note">{copy.planned}</p>}
                 <p>{description}</p>
                 <p>{storage}</p>
                 {id === "test-records" && (
@@ -138,44 +127,38 @@ type Entry = {
   storage: string;
   access: string;
   periods: readonly { label: string; key: RetentionKey }[];
-  planned?: boolean;
 };
 
 type PrivacyCopy = {
   intro: string;
-  planned: string;
   access: string;
   contact: string;
   traceRetention: string;
   tracePolicyUnavailable: string;
   periodWithDays: (period: string, days: number) => string;
-  logRotation: (files: number, size: number) => string;
   entries: readonly Entry[];
 };
 
 const zhTW: PrivacyCopy = {
   intro:
-    "以下說明 depositar AI 為了提供搜尋、改善結果及維護服務所使用的資料。保存政策禁止永久保存資料。下方列出各項資料的預設設定，並標示尚未啟用的項目。",
-  planned: "待啟用",
+    "這裡說明 depositar AI 測試站為了提供搜尋、改善結果及維護服務，目前如何使用及保存資料，以及另行啟用國家或地區統計時的做法。網站在自有環境處理這些資料，沒有使用第三方分析服務。",
   access: "誰可以存取",
   contact: "搜尋到期或重新整理後，請將紀錄編號寄至下列信箱要求刪除。",
   traceRetention: "測試紀錄到期設定",
   tracePolicyUnavailable: "目前無法讀取測試紀錄的保存期限及刪除聯絡方式。",
   periodWithDays: (period, days) => `${period}（${days} 天）`,
-  logRotation: (files, size) => `每個容器最多 ${files} 個檔案，每個 ${size} MB`,
   entries: [
     {
       id: "search-events",
       heading: "搜尋、點擊與回饋",
       description:
-        "搜尋紀錄預設開啟。網站記錄提問、搜尋範圍和規劃判斷、套用的條件、回傳的資料集與順序、相關筆數、處理時間和結果狀態。搜尋服務也會記錄模型處理各階段的等候和執行時間。分析用的提問和條件會遮蔽符合電子郵件、電話及臺灣身分證字號格式的文字，其他內容仍可能辨認出個人。" +
-        (privacyPolicy.recordRawQuestions
-          ? "設定也會另存未遮蔽的提問原文。"
-          : "另存未遮蔽提問原文的設定預設關閉。"),
+        "網站與搜尋服務記錄每次搜尋或調整條件的時間、輸入類型、搜尋範圍及是否覆寫、規劃決定及原因、套用的條件、依順序回傳的資料集識別碼、相關結果筆數、各階段與整體處理時間、結果狀態及原因、HTTP 狀態，以及請求、對話和回合的識別資訊。" +
+        "分析用的提問及條件會遮蔽符合電子郵件、電話及臺灣身分證字號格式的內容。其餘文字仍可能辨認出個人。測試站的搜尋事件只存這份分析文字。",
       storage:
-        "點擊結果連結、選擇回答有沒有幫助，或標示一筆結果不相關時，網站也會記錄該動作，並在適用時記下資料集和排名。維護人員用請求與搜尋對話的識別碼串連事件，分析搜尋品質。網站伺服器和搜尋服務將事件寫入各自的容器日誌，舊檔依大小輪替。",
-      access: "有權讀取服務日誌的維護人員。",
-      periods: [{ label: "容器日誌輪替", key: "appLogs" }],
+        "點擊結果連結、選擇回答有沒有幫助，或標示結果不相關時，網站記錄時間、動作、對應的請求、搜尋對話和回合，以及適用的資料集識別碼與排名。變更回饋時也會記下先前的選項。" +
+        "搜尋、點擊和回饋事件寫入來源容器日誌，再集中保存到私有的 Loki 搜尋日誌。空間不足時會提早清除較舊的集中紀錄。漏記事件的計數另用於監控。",
+      access: "有權讀取來源或私有搜尋日誌的維護人員及系統管理人員。",
+      periods: [{ label: "集中保存期限", key: "qaLoki" }],
     },
     {
       id: "sessions",
@@ -183,7 +166,7 @@ const zhTW: PrivacyCopy = {
       description:
         "為了讓你追問或在連線中斷後取回剛完成的回覆，網站暫存搜尋條件、對話狀態、結果識別碼、最近一次回覆，以及用於管理對話的識別碼和同意狀態。追問個別資料集時，也可能暫存相關提問文字。",
       storage:
-        "受管理的部署把對話放在私有的 Redis 儲存服務，獨立網站也可在伺服器記憶體暫存。對話自建立起計時，取回回覆用的暫存也會隨對話到期。Redis 的磁碟寫入紀錄會在重寫後清除過期資料。",
+        "測試站把對話放在私有的 Redis 儲存服務，其中的提問文字不經遮蔽。對話自建立起計時，取回回覆用的暫存也會隨對話到期。Redis 正常運作時每小時重寫磁碟日誌，清除已過期的資料。",
       access:
         "你的瀏覽器可取用自己的有效對話。網站服務及有權管理儲存的維護人員可存取伺服器資料。",
       periods: [
@@ -195,7 +178,7 @@ const zhTW: PrivacyCopy = {
       id: "quotas",
       heading: "訪客額度",
       description:
-        "網站閘道按訪客、來源網段及全站計算搜尋提交和新對話的次數，讓大家能公平使用服務。網站用訪客 Cookie 辨認同一訪客，私有 Redis 計數只使用訪客及網段的代碼和時段。",
+        "網站閘道按訪客、來源網段及全站計算搜尋提交和新對話的次數，讓大家能公平使用服務。網站用訪客 Cookie 辨認同一訪客，私有 Redis 計數只使用訪客代碼、以金鑰從 IPv4 /24 或 IPv6 /48 算出的網段代碼，以及各自的時段。",
       storage:
         "計數在各自的固定時段結束時到期，磁碟上的舊計數在 Redis 重寫後清除。",
       access:
@@ -206,17 +189,28 @@ const zhTW: PrivacyCopy = {
       ],
     },
     {
-      id: "access-logs",
-      heading: "連線與驗證紀錄",
+      id: "cookies",
+      heading: "Cookie 與瀏覽器儲存",
       description:
-        "網站入口的 Nginx 和 APISIX 記錄請求識別碼、路由類別、狀態、處理時間，以及驗證、限流或額度結果。部分異常紀錄包含可短期比對的來源網段代碼。維護人員用這些紀錄追查錯誤和異常流量。",
+        "人機驗證會在瀏覽器儲存驗證編號，效期 30 分鐘。通過後會取得效期 24 小時的簽章通行 Cookie，內含驗證資訊和用來比對連線 IP 位址的雜湊。若驗證前的請求帶有來源頁面資訊，另有一個最長 1 分鐘的 Cookie，用於返回後還原該資訊。入口另用加密的訪客 Cookie 保存訪客代碼、額度群組和到期時間，從發出起最長有效 24 小時。" +
+        "驗證時，伺服器記憶體可暫存驗證資料、IP 位址、瀏覽器識別字串及來源頁面，效期 30 分鐘。",
       storage:
-        "Anubis 的容器日誌在受管理的部署中關閉，驗證結果由外層入口記錄。一般入口紀錄省略原始 IP 位址、瀏覽器識別資訊及完整網址。入口和網站閘道的容器日誌依大小輪替。",
-      access: "有權讀取服務日誌的維護人員及指定的事件處理人員。",
+        "瀏覽器會保存語言偏好直到清除。分頁可暫存公告已讀及驗證前未遮蔽的提問或草稿，回到搜尋頁時取出文字並清除。待重送標記只存識別碼和時間，有效 2 分鐘，使用後移除，也會在下次登記時清理過期標記。",
+      access: "你的瀏覽器和處理驗證、訪客額度的入口服務。",
+      periods: [],
+    },
+    {
+      id: "access-logs",
+      heading: "連線日誌",
+      description:
+        "入口及網站服務的連線紀錄包括請求識別碼、HTTP 狀態及處理時間，並依服務記錄事件類型與路由類別，或 HTTP 方法。部分紀錄含來源網段代碼、抽樣計數、封鎖標記或上游請求識別碼。網段代碼取自 IPv4 /24 或 IPv6 /48，以定期更換的金鑰計算。" +
+        "測試站的連線日誌省略原始 IP 位址、瀏覽器識別字串、完整網址、提問及 Cookie。",
+      storage:
+        "私有的 Loki 存取日誌集中保存部分限流、超額、驗證失敗、上游錯誤和異常流量紀錄。日誌達到儲存上限時，舊紀錄可能提早清除。",
+      access: "有權讀取來源或私有存取日誌的維護人員及指定的事件處理人員。",
       periods: [
-        { label: "外層入口及 APISIX 日誌輪替", key: "ingressLogs" },
-        { label: "網站閘道日誌輪替", key: "nativeGatewayLogs" },
-        { label: "來源代碼金鑰的更新週期", key: "sourceKey" },
+        { label: "集中保存期限", key: "accessLoki" },
+        { label: "來源代碼金鑰有效期", key: "sourceKey" },
       ],
     },
     {
@@ -233,57 +227,54 @@ const zhTW: PrivacyCopy = {
     {
       id: "abuse-audit",
       heading: "異常流量抽樣與暫時封鎖",
-      planned: !privacyPolicy.abuseAuditEnabled,
       description:
-        "入口會用短期計數辨識反覆驗證失敗、超額、重複提問及被判定不安全的請求。入口在記憶體中按 IP 位址計數，限流、超額或封鎖的請求採抽樣記錄。封鎖紀錄包含原因、請求識別碼、短期來源代碼及封鎖期限。判斷提問是否重複使用的是短期比對代碼。",
+        "入口在記憶體中用完整 IP 位址限制連線和請求速率，並抽樣記錄限流、超額或封鎖的請求。異常計數及封鎖以完整 IP 位址搭配驗證憑證的雜湊識別。入口另用有金鑰的短期代碼比對正規化後的提問。重複提問達到門檻時只產生訊號。驗證失敗、個別訪客超額或不安全拒絕達到各自門檻時可暫時封鎖該憑證。",
       storage:
-        "計數和封鎖狀態放在入口記憶體，抽樣與封鎖紀錄寫入入口容器日誌。若使用集中日誌，接收的封鎖紀錄及部分入口拒絕紀錄依存取日誌設定保存。",
-      access: "有權讀取入口日誌或私有日誌平台的維護人員及指定的事件處理人員。",
+        "計數和封鎖狀態留在記憶體。封鎖及重複提問訊號記錄規則、請求識別碼、用金鑰從完整 IP 位址算出的短期來源代碼，以及封鎖秒數。這些紀錄依連線日誌的期限保存。",
+      access: "入口服務，以及有權讀取相關日誌的維護人員和指定的事件處理人員。",
       periods: [
         { label: "抽樣計數有效期", key: "abuseSampling" },
-        { label: "異常計數有效期", key: "abuseCounters" },
+        { label: "異常計數最長有效期", key: "abuseCounters" },
         { label: "暫時封鎖期限", key: "abuseBlock" },
-        { label: "入口日誌輪替", key: "ingressLogs" },
       ],
     },
     {
-      id: "central-logs",
-      heading: "集中保存搜尋與存取紀錄",
-      planned: !privacyPolicy.observabilityEnabled,
+      id: "source-logs",
+      heading: "來源容器日誌",
       description:
-        "啟用集中收集後，私有的 Loki 日誌服務將分開保存逐筆搜尋、點擊與回饋事件，以及部分入口連線、拒絕與異常流量紀錄，供維護人員分析搜尋品質和調查異常流量。" +
-        (privacyPolicy.recordIpAndUserAgent
-          ? "啟用額外的連線收集時，入口將記錄原始 IP 位址及瀏覽器識別資訊，並以伺服器上的資料庫判斷國家或地區。"
-          : "原始 IP 位址及瀏覽器識別資訊須另行啟用收集。屆時，系統將使用伺服器上的資料庫判斷國家或地區。"),
+        "集中保存之外，搜尋事件和連線紀錄也留在產生它們的容器日誌。測試站的節點設定為每個容器最多 3 個檔案，每個 10 MiB。仍在寫入的檔案依大小輪替，沒有固定的天數上限。節點每天檢查產品容器的輪替封存，移除最後修改時間已超過 24 小時的檔案。辦公室入口的容器日誌另依大小輪替。",
       storage:
-        "集中保存的逐筆紀錄將依下列期限移除，空間不足時可能提早清除。集中保存的連線與異常流量紀錄到期後，國家或地區的觀測總數及其他彙整計數將依下方統計期限保存，不含原始 IP 位址。",
-      access: "獲准存取私有日誌平台的維護人員及指定的事件處理人員。",
-      periods: [
-        { label: "逐筆搜尋與回饋事件保存上限", key: "qaLoki" },
-        {
-          label: "連線與異常流量紀錄保存上限（含啟用時收集的 IP 位址）",
-          key: "accessLoki",
-        },
-      ],
+        "集中日誌的期限適用於其中的資料。來源容器日誌依上述的輪替和清理規則保存。",
+      access: "有權讀取服務主機或節點日誌的維護人員和指定的事件處理人員。",
+      periods: [],
     },
     {
       id: "metrics",
       heading: "用量與效能統計",
-      planned: !privacyPolicy.observabilityEnabled,
       description:
-        "啟用集中收集後，服務將彙整搜尋次數、拒絕原因、澄清次數、沒有結果或只有較不相關結果的比例、追問與地理條件的使用情形、處理時間、錯誤、漏記的事件及回饋。服務也將按類型統計部分入口拒絕、錯誤與異常流量事件。啟用入口連線收集時，也會統計各國家或地區觀測到的請求數。這些統計將省略提問文字、IP 位址及訪客識別碼。",
+        "服務統計搜尋回合、結果狀態、各類拒絕、需要澄清的次數、沒有結果或只有較不相關結果的比例、文字追問、已套用的地理條件、處理時間、漏記的事件、點擊和回饋。也會按類型統計選取的入口拒絕、錯誤及異常流量訊號。這些統計省略提問文字、IP 位址和訪客識別碼。",
       storage:
-        "啟用後，統計將依下列期限保存在私有的 Prometheus 服務。達到容量上限時，將先移除最舊的統計。",
-      access: "獲准使用私有監控儀表板的維護人員。",
-      periods: [{ label: "統計保存上限", key: "prometheus" }],
+        "統計保存在私有的 Prometheus。儲存達到上限時會提早移除較舊的統計。監控平台保留事件註記 7 天，告警通知紀錄 5 天。",
+      access: "有權使用私有監控儀表板或管理監控儲存的維護人員。",
+      periods: [{ label: "統計保存期限", key: "prometheus" }],
+    },
+    {
+      id: "country-counts",
+      heading: "國家或地區統計",
+      description:
+        "國家或地區統計另行啟用。啟用時，入口把符合抽樣規則的公用 IP 位址送給站內收集服務。私有來源只送固定標記，健康檢查不計。收集服務用本機資料庫查詢，增加各國家或地區的計數，隨即丟棄輸入。無法對應的觀測歸為「私有或未知」。",
+      storage:
+        "Prometheus 只保存各國家或地區的觀測請求數，不存逐筆 IP 位址或瀏覽器識別字串。限流等請求會抽樣，數字代表觀測到的請求，無法用來計算訪客人數。",
+      access:
+        "收集服務在記憶體處理位址。有權使用私有儀表板或管理儲存的維護人員可查看總數。",
+      periods: [{ label: "統計保存期限", key: "prometheus" }],
     },
   ],
 };
 
 const en: PrivacyCopy = {
   intro:
-    "This page explains what depositar AI collects to provide search, improve results, and keep the service running. Our retention policy prohibits permanent storage. The sections below list the default settings and mark features awaiting activation.",
-  planned: "Pending activation",
+    "This page explains what depositar AI collects to provide search, improve results, and keep the service running. This page covers the test site, including what happens if country or region counting is enabled. The site processes this data on its own infrastructure and uses no third-party analytics service.",
   access: "Who can access it",
   contact:
     "After the search expires or you reload, email the record ID to request deletion.",
@@ -291,21 +282,19 @@ const en: PrivacyCopy = {
   tracePolicyUnavailable:
     "The retention period and deletion contact are currently unavailable.",
   periodWithDays: (period, days) => `${period} (${days} days)`,
-  logRotation: (files, size) =>
-    `Up to ${files} files per container, ${size} MB each`,
   entries: [
     {
       id: "search-events",
       heading: "Searches, clicks and feedback",
       description:
-        "Search event logging is on by default. The site logs questions, search scope and planning decisions, filters, returned dataset IDs and order, relevant result counts, processing times and outcomes. The search service also logs queue and processing times for model calls. The analysis copy masks text that looks like email addresses, phone numbers or Taiwan national ID numbers in questions and filters. Other details may still identify someone. " +
-        (privacyPolicy.recordRawQuestions
-          ? "The setting also keeps a separate, unmasked copy of the question."
-          : "The option to keep a separate, unmasked copy of the question is off by default."),
+        "For each search or filter edit, the site and search service record the time, input type, scope and any scope override, planning decision and reason, filters applied, ordered dataset IDs, relevant result count, step and total timings, outcome and reason, HTTP status, and identifiers for the request, session and turn. " +
+        "The analysis copy masks text that matches email, phone or Taiwan national ID patterns in questions and filters. Other text may still identify someone. The test site's search events keep this analysis copy.",
       storage:
-        "When you click a result link, rate an answer or mark a result as irrelevant, the site logs the action and, when applicable, the dataset and its rank. Maintainers use request and search session IDs to link events and improve search. The web server and search service write these events to their container logs, which rotate by size.",
-      access: "Maintainers with permission to read service logs.",
-      periods: [{ label: "Container log rotation", key: "appLogs" }],
+        "When you click a result, rate an answer or mark a result as irrelevant, the site records the time, action, request, search session and turn, plus the dataset ID and rank when applicable. A change of rating also records the previous choice. " +
+        "Search, click and feedback events go to the source container logs and the private Loki search log. Older central records may be removed sooner if storage fills up. Counts of dropped events are used for monitoring.",
+      access:
+        "Maintainers and system operators with access to source or private search logs.",
+      periods: [{ label: "Central log retention", key: "qaLoki" }],
     },
     {
       id: "sessions",
@@ -313,7 +302,7 @@ const en: PrivacyCopy = {
       description:
         "The site temporarily keeps search filters, conversation state, result IDs, the latest reply, and session and consent information. This lets you ask follow-up questions or recover a completed reply after a connection drops. A follow-up about a specific dataset can also keep the related question text temporarily.",
       storage:
-        "Managed deployments hold sessions in a private Redis store. A standalone deployment can hold them in server memory. Expiry runs from session creation, and saved replies expire by the end of the session. Expired data is removed from the Redis disk log when Redis rewrites it.",
+        "The test site uses a private Redis store. Question text kept in the session is unmasked. Expiry runs from session creation, and saved replies expire by the end of the session. When healthy, Redis rewrites its disk log hourly to remove expired data.",
       access:
         "Your browser can access your own active session. The web service and maintainers with storage access can access the server data.",
       periods: [
@@ -325,7 +314,7 @@ const en: PrivacyCopy = {
       id: "quotas",
       heading: "Visitor quotas",
       description:
-        "The gateway counts search submissions and new sessions per visitor, source network and site so visitors can share capacity. The site uses a visitor cookie to recognize the same visitor. The private Redis counters use coded visitor and network identifiers and the time window.",
+        "The gateway counts search submissions and new sessions per visitor, source network and site so visitors can share capacity. The site uses a visitor cookie to recognize the same visitor. The private Redis counters use visitor codes, keyed codes for IPv4 /24 or IPv6 /48 prefixes, and the time window.",
       storage:
         "Counters expire at the end of their own fixed windows. Redis clears expired records from disk when it rewrites its disk log.",
       access:
@@ -339,18 +328,30 @@ const en: PrivacyCopy = {
       ],
     },
     {
-      id: "access-logs",
-      heading: "Connection and verification logs",
+      id: "cookies",
+      heading: "Cookies and browser storage",
       description:
-        "Nginx and APISIX at the site entrance record request IDs, route categories, status, timing, and verification, rate limit or quota outcomes. Some exceptional records include a short-lived code for the source network. Maintainers use this information to investigate errors and unusual traffic.",
+        "The browser gets a verification ID cookie for 30 minutes. After a successful check it gets a signed pass cookie for 24 hours. The pass holds verification details and a hash used to check the connecting IP address. If the verification request had a referrer, a cookie can hold it for up to one minute so it can be restored after the redirect. The gateway also keeps a visitor ID, quota group and expiry in an encrypted guest cookie, valid for up to 24 hours from issue. " +
+        "The verifier can hold challenge details, the IP address, browser identification string and referrer in server memory for 30 minutes.",
       storage:
-        "Anubis container logging is disabled in managed deployments. The outer gateway records challenge outcomes. Standard ingress logs omit raw IP addresses, browser identification strings and full URLs. Ingress and website gateway container logs rotate by size.",
+        "Your browser keeps your language choice until it is cleared. A tab can keep a notice dismissal and your unmasked question or draft during verification. The search page reads and removes the pending text when you return. A retry marker holds only an ID and timestamp. It is valid for two minutes and is removed when used or cleaned up when a new retry is registered.",
       access:
-        "Maintainers and designated incident responders with permission to read service logs.",
+        "Your browser and the gateway services that handle verification and visitor quotas.",
+      periods: [],
+    },
+    {
+      id: "access-logs",
+      heading: "Connection logs",
+      description:
+        "The gateway and website services log the request ID, HTTP status and elapsed time. Depending on the service, they also log an event type and route category or the HTTP method. Some records include a source network code, sample count, block flag or upstream request ID. The network code is calculated from an IPv4 /24 or IPv6 /48 prefix using a key that changes periodically. " +
+        "The test site's connection logs omit raw IP addresses, browser identification strings, full URLs, questions and cookies.",
+      storage:
+        "The private Loki access log keeps selected rate limits, quota denials, verification failures, upstream errors and abuse records. Older records may be removed sooner to stay within storage limits.",
+      access:
+        "Maintainers and designated incident responders with access to source or private access logs.",
       periods: [
-        { label: "Outer ingress and APISIX log rotation", key: "ingressLogs" },
-        { label: "Website gateway log rotation", key: "nativeGatewayLogs" },
-        { label: "Source pseudonym key rotation interval", key: "sourceKey" },
+        { label: "Central log retention", key: "accessLoki" },
+        { label: "Source code key lifetime", key: "sourceKey" },
       ],
     },
     {
@@ -367,52 +368,50 @@ const en: PrivacyCopy = {
     {
       id: "abuse-audit",
       heading: "Abuse sampling and temporary blocks",
-      planned: !privacyPolicy.abuseAuditEnabled,
       description:
-        "The gateway uses short-lived counters for repeated verification failures, quota violations, repeated questions and requests classified as unsafe. The gateway counts by IP address in memory and samples rate-limited, over-quota and blocked requests. A block record includes the reason, request ID, short-lived source code and block duration. A short-lived code is used to compare questions.",
+        "The gateway uses the full IP address in memory to limit connection and request rates and sample rate-limited, over-quota or blocked requests. Abuse counters and blocks use the full IP address together with a hash of the verification credential. A separate short-lived keyed code compares normalized questions. Repeated questions can trigger a signal. Repeated verification failures, individual quota denials or unsafe refusals can temporarily block that credential.",
       storage:
-        "The gateway keeps counters and blocks in memory and writes samples and block decisions to its container log. If central logging is enabled, forwarded block decisions and selected gateway denials follow the access log settings.",
+        "Counters and blocks stay in memory. A block or repeat-question event records the rule, request ID, short-lived keyed code derived from the full IP address, and block duration in seconds. These records follow the connection log retention periods.",
       access:
-        "Maintainers and designated incident responders with access to gateway logs or the private log service.",
+        "The gateway, and maintainers and designated incident responders with access to the relevant logs.",
       periods: [
         { label: "Sampling counter expiry", key: "abuseSampling" },
-        { label: "Abuse counter expiry", key: "abuseCounters" },
+        { label: "Longest abuse counter window", key: "abuseCounters" },
         { label: "Temporary block duration", key: "abuseBlock" },
-        { label: "Ingress log rotation", key: "ingressLogs" },
       ],
     },
     {
-      id: "central-logs",
-      heading: "Central search and access logs",
-      planned: !privacyPolicy.observabilityEnabled,
+      id: "source-logs",
+      heading: "Source container logs",
       description:
-        "Once centralized collection is enabled, the private Loki service will store individual search, click and feedback events separately from selected access, denial and abuse records. Maintainers will use them to improve search and investigate unusual traffic. " +
-        (privacyPolicy.recordIpAndUserAgent
-          ? "When additional access collection is enabled, the gateway will record raw IP addresses and browser identification strings and will use a local database to estimate the country or region."
-          : "Collecting raw IP addresses and browser identification strings requires a separate setting. When it is enabled, a local database will estimate the country or region."),
+        "Search events and connection records also stay in the container logs that produced them. The test site's nodes are configured for up to three 10 MiB files per container. Active files rotate by size and have no fixed age limit. A daily cleanup deletes rotated product log files that were last modified more than 24 hours ago. The office entrance keeps separate container logs that rotate by size.",
       storage:
-        "The central service will expire individual records according to the limits below and may delete them sooner when storage runs low. After centralized access and abuse records expire, request totals by country or region and other aggregate counts will still follow the statistics limit below. Those totals will omit raw IP addresses.",
+        "Central retention applies to the records stored in the central logs. Source files follow the rotation and cleanup described above.",
       access:
-        "Maintainers and designated incident responders with access to the private log service.",
-      periods: [
-        { label: "Individual Q&A and feedback records", key: "qaLoki" },
-        {
-          label:
-            "Access and abuse records, including IP addresses when collected",
-          key: "accessLoki",
-        },
-      ],
+        "Maintainers and designated incident responders with access to service host or node logs.",
+      periods: [],
     },
     {
       id: "metrics",
       heading: "Usage and performance statistics",
-      planned: !privacyPolicy.observabilityEnabled,
       description:
-        "Once centralized collection is enabled, the service will compile search totals, refusal reasons, clarification counts, rates of no results or only weak results, follow-ups, use of geographic filters, processing times, errors, dropped events and feedback. It will also count selected gateway denials, errors and abuse events by type. If gateway traffic collection is enabled, it will also count observed requests by country or region. These statistics will omit question text, IP addresses and visitor IDs.",
+        "The service counts search turns, outcomes, refusals by reason, clarification requests, rates of no results or only weak results, text follow-ups, geographic filters applied, processing times, dropped events, clicks and feedback. It also counts selected gateway denials, errors and abuse signals by type. These statistics omit question text, IP addresses and visitor IDs.",
       storage:
-        "Once enabled, the private Prometheus service will store these statistics for the period below. When storage reaches its limit, it will remove the oldest statistics first.",
-      access: "Maintainers with access to the private monitoring dashboard.",
-      periods: [{ label: "Statistics retention limit", key: "prometheus" }],
+        "The private Prometheus store may remove older statistics sooner to stay within its storage limit. The monitoring dashboard keeps event annotations for seven days and alert notification history for five days.",
+      access:
+        "Maintainers with access to the private dashboard or monitoring storage.",
+      periods: [{ label: "Statistics retention", key: "prometheus" }],
+    },
+    {
+      id: "country-counts",
+      heading: "Country or region counts",
+      description:
+        "Country counting has a separate switch. When enabled, the gateway sends sampled public IP addresses to an internal collector. It sends a fixed marker for private sources and skips health checks. The collector uses a local database to look up the country or region, adds one to the total and discards the input. Unmapped observations go into a private or unknown group.",
+      storage:
+        "Prometheus keeps totals by country or region. The country collection does not store individual IP addresses or browser identification strings. The gateway samples some traffic, such as rate-limited requests. The totals count request observations.",
+      access:
+        "The collector handles addresses in memory. Maintainers with access to the private dashboard or storage can see the totals.",
+      periods: [{ label: "Statistics retention", key: "prometheus" }],
     },
   ],
 };
