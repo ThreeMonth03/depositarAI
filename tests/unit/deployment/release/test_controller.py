@@ -891,7 +891,9 @@ class PrivateReleaseTests(unittest.TestCase):
             mock.patch.object(
                 lifecycle, "revision", source_identity.require_clean_revision
             ),
-            mock.patch.object(source_identity, "_runner", side_effect=git),
+            mock.patch.object(
+                source_identity, "run_captured_command", side_effect=git
+            ),
         ):
             self.assert_cleanup_refusal(engine, "product_source_dirty")
 

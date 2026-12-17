@@ -3,11 +3,10 @@ output.
 """
 
 import hashlib
-from pathlib import Path
 import re
 import subprocess
 import tarfile
-
+from pathlib import Path
 
 MAX_OUTPUT_BYTES = 64 * 1024
 # Runtime and every currently used operator helper, not research/data
@@ -32,12 +31,13 @@ SOURCE_PATHS = (
 )
 
 
-def _runner(argv, *, timeout):
+def run_captured_command(argv, *, timeout) -> subprocess.CompletedProcess[str]:
+    """Run a command with a timeout and return its unchecked text output."""
     return subprocess.run(
         argv,
         check=False,
-        text=True,
         capture_output=True,
+        text=True,
         timeout=timeout,
         stdin=subprocess.DEVNULL,
     )
@@ -65,7 +65,7 @@ def require_clean_revision(repo_root: Path, runner=None) -> str:
     production source is intentionally included rather than silently omitted
     from release.
     """
-    runner = _runner if runner is None else runner
+    runner = run_captured_command if runner is None else runner
     prefix = ["git", "-C", str(Path(repo_root))]
     revision = _output(runner, prefix + ["rev-parse", "HEAD"])
     if re.fullmatch(r"[0-9a-f]{40}", revision) is None:
