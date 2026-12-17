@@ -2,7 +2,8 @@ version = 1
 revision = 3
 requires-python = ">=3.9"
 resolution-markers = [
-    "python_full_version >= '3.10' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra != 'group-24-depositarai-dependencies-lint-ci' and extra != 'group-24-depositarai-dependencies-reranker' and extra != 'group-24-depositarai-dependencies-typecheck' and extra != 'group-24-depositarai-dependencies-web'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra != 'group-24-depositarai-dependencies-lint-ci' and extra != 'group-24-depositarai-dependencies-reranker' and extra != 'group-24-depositarai-dependencies-typecheck' and extra != 'group-24-depositarai-dependencies-web'",
+    "(python_full_version >= '3.10' and python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra != 'group-24-depositarai-dependencies-lint-ci' and extra != 'group-24-depositarai-dependencies-reranker' and extra != 'group-24-depositarai-dependencies-typecheck' and extra != 'group-24-depositarai-dependencies-web') or (python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra != 'group-24-depositarai-dependencies-lint-ci' and extra != 'group-24-depositarai-dependencies-reranker' and extra != 'group-24-depositarai-dependencies-typecheck' and extra != 'group-24-depositarai-dependencies-web')",
     "python_full_version < '3.10' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra != 'group-24-depositarai-dependencies-lint-ci' and extra != 'group-24-depositarai-dependencies-reranker' and extra != 'group-24-depositarai-dependencies-typecheck' and extra != 'group-24-depositarai-dependencies-web'",
     "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-docs'",
     "python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-docs'",
@@ -144,26 +145,36 @@ wheels = [
 ]
 
 [[package]]
-name = "certifi"
-version = "2026.7.22"
+name = "boolean-py"
+version = "5.0"
 source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version >= '3.10' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra != 'group-24-depositarai-dependencies-lint-ci' and extra != 'group-24-depositarai-dependencies-reranker' and extra != 'group-24-depositarai-dependencies-typecheck' and extra != 'group-24-depositarai-dependencies-web'",
-    "python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-docs'",
-    "python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-docs'",
-]
-sdist = { url = "https://files.pythonhosted.org/packages/a3/c2/24167ea9858356b47a87a50d39908bfdb72ceeefe0041586e704e5376b3a/certifi-2026.7.22.tar.gz", hash = "sha256:741e2c3b351ddf169a738da9f2c048608ff7f2c5cc02f1ebc6b118bb090d5d55", size = 138112, upload-time = "2026-07-22T03:35:12.644Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c4/cf/85379f13b76f3a69bca86b60237978af17d6aa0bc5998978c3b8cf05abb2/boolean_py-5.0.tar.gz", hash = "sha256:60cbc4bad079753721d32649545505362c754e121570ada4658b852a3a318d95", size = 37047, upload-time = "2025-04-03T10:39:49.734Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0b/a7/71ac2cff56fec219ed242bb11b8efb69fcc4bec75db06fb7bfe35de520e6/certifi-2026.7.22-py3-none-any.whl", hash = "sha256:62f22742b58a1a33014a2b6b706588a8d7e2a88ae7bd1a6ebe8c992928483775", size = 136983, upload-time = "2026-07-22T03:35:11.276Z" },
+    { url = "https://files.pythonhosted.org/packages/e5/ca/78d423b324b8d77900030fa59c4aa9054261ef0925631cd2501dd015b7b7/boolean_py-5.0-py3-none-any.whl", hash = "sha256:ef28a70bd43115208441b53a045d1549e2f0ec6e3d08a9d142cbc41c1938e8d9", size = 26577, upload-time = "2025-04-03T10:39:48.449Z" },
+]
+
+[[package]]
+name = "cachecontrol"
+version = "0.15.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "msgpack", marker = "python_full_version == '3.13.*' or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+    { name = "requests", marker = "python_full_version == '3.13.*' or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/f6/03/825d9b1cb14c5ca1ce4dec89fbb87ef87bdd5d45eb5bd96a463aa1ead457/cachecontrol-0.15.0.tar.gz", hash = "sha256:52157b539eb64d85c8c793660e86cf05cf95fad7b98c8ef6846e4a0ddffdb193", size = 31535, upload-time = "2026-11-16T20:48:41.99Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/8d/4b/fb590767eef526df867d79f1ebfaf737ce85365a752fa1f4cc428497da7d/cachecontrol-0.15.0-py3-none-any.whl", hash = "sha256:10b7ab4387355ad9361d5b89bc0f6758e48099017be173241c4e0f20d9e1dad2", size = 22333, upload-time = "2026-11-16T20:48:40.674Z" },
+]
+
+[package.optional-dependencies]
+filecache = [
+    { name = "filelock", marker = "python_full_version == '3.13.*' or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
 ]
 
 [[package]]
 name = "certifi"
 version = "2026.10.18"
 source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-]
 sdist = { url = "https://files.pythonhosted.org/packages/7e/eb/a2aa1ac3ea30dd3f30ca57f40232138b6b0040719316ecb85daf61167771/certifi-2026.10.18.tar.gz", hash = "sha256:b9995d97b64d0431a5af837d8ca8cd6238104d1f319f04bd93ea43124d6c861e", size = 135227, upload-time = "2026-10-18T16:21:07.655Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/08/ba/95dd616042484f7c83a06974388b37b837732740ee70bc5dc715b5fcd55a/certifi-2026.10.18-py3-none-any.whl", hash = "sha256:73191c47aaa79da394e8fee2dbc2ec827432cab56311122c9e47abf79e390f62", size = 134093, upload-time = "2026-10-18T16:21:06.276Z" },
@@ -222,7 +233,8 @@ name = "click"
 version = "8.1.8"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "python_full_version >= '3.10' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "(python_full_version >= '3.10' and python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux') or (python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux')",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/b9/2e/0090cbf739cee7d23781ad4b89a9894a41538e4fcf4c31dcdd705b78eb8b/click-8.1.8.tar.gz", hash = "sha256:ed53c9d8990d83c2a27deae68e4ee337473f6330c040a31d4225c9574d16096a", size = 226593, upload-time = "2024-12-21T18:38:44.339Z" }
 wheels = [
@@ -276,6 +288,30 @@ wheels = [
 ]
 
 [[package]]
+name = "cyclonedx-python-lib"
+version = "11.14.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "license-expression", marker = "python_full_version == '3.13.*' or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+    { name = "packageurl-python", marker = "python_full_version == '3.13.*' or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+    { name = "py-serializable", marker = "python_full_version == '3.13.*' or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+    { name = "sortedcontainers", marker = "python_full_version == '3.13.*' or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/db/01/8f498378c712632b3f4d022c464412831ebf3485516f3cbf0e8e1cf08062/cyclonedx_python_lib-11.14.0.tar.gz", hash = "sha256:c8b4bf9c27c560e501b2070bb3f2513b653d65351e8516ae88fe3788efda30b9", size = 1469729, upload-time = "2026-11-30T16:19:33.122Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/08/91/125e78ce5fc4727a42c66d13d5acfb43a0863a88b6db3d9c2759284f6fcd/cyclonedx_python_lib-11.14.0-py3-none-any.whl", hash = "sha256:c0ead422aba6888b749fa167e05fb08914d08eca54e68790099efd68637263f6", size = 539958, upload-time = "2026-11-30T16:19:31.582Z" },
+]
+
+[[package]]
+name = "defusedxml"
+version = "0.7.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/0f/d5/c66da9b79e5bdb124974bfe172b4daf3c984ebd9c2a06e2b8a4dc7331c72/defusedxml-0.7.1.tar.gz", hash = "sha256:1bb3032db185915b62d7c6209c5a8792be6a32ab2fedacc84e01b52c51aa3e69", size = 75520, upload-time = "2021-03-08T10:59:26.269Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/07/6c/aa3f2f849e01cb6a001cd8554a88d4c77c5c1a31c95bdf1cf9301e6d9ef4/defusedxml-0.7.1-py2.py3-none-any.whl", hash = "sha256:a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61", size = 25604, upload-time = "2021-03-08T10:59:24.45Z" },
+]
+
+[[package]]
 name = "depositarai-dependencies"
 version = "0.0.0"
 source = { virtual = "." }
@@ -292,7 +328,7 @@ api = [
 ]
 api-test = [
     { name = "asgi-lifespan", marker = "python_full_version == '3.13.*'" },
-    { name = "certifi", version = "2026.10.18", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.13.*'" },
+    { name = "certifi", marker = "python_full_version == '3.13.*'" },
     { name = "httpcore", marker = "python_full_version == '3.13.*'" },
     { name = "httpx", marker = "python_full_version == '3.13.*'" },
     { name = "hypothesis", marker = "python_full_version == '3.13.*'" },
@@ -304,11 +340,14 @@ api-test = [
     { name = "pyyaml", marker = "python_full_version == '3.13.*'" },
     { name = "sniffio", marker = "python_full_version == '3.13.*'" },
 ]
+audit = [
+    { name = "pip-audit", marker = "python_full_version == '3.13.*' or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+]
 checkout = [
     { name = "adrf", marker = "python_full_version == '3.13.*'" },
     { name = "anyio", marker = "python_full_version == '3.13.*'" },
     { name = "asgi-lifespan", marker = "python_full_version == '3.13.*'" },
-    { name = "certifi", version = "2026.10.18", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.13.*'" },
+    { name = "certifi", marker = "python_full_version == '3.13.*'" },
     { name = "coverage", marker = "python_full_version == '3.13.*'" },
     { name = "django", marker = "python_full_version == '3.13.*'" },
     { name = "djangorestframework", marker = "python_full_version == '3.13.*'" },
@@ -338,7 +377,7 @@ coverage-report = [
 docs = [
     { name = "babel", marker = "python_full_version >= '3.10'" },
     { name = "backrefs", marker = "python_full_version >= '3.10'" },
-    { name = "certifi", version = "2026.7.22", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
+    { name = "certifi", marker = "python_full_version >= '3.10'" },
     { name = "charset-normalizer", marker = "python_full_version >= '3.10'" },
     { name = "click", version = "8.1.8", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
     { name = "colorama", marker = "python_full_version >= '3.10'" },
@@ -410,7 +449,7 @@ typecheck = [
     { name = "yamllint", marker = "python_full_version == '3.13.*'" },
 ]
 web = [
-    { name = "certifi", version = "2026.10.18", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.13.*'" },
+    { name = "certifi", marker = "python_full_version == '3.13.*'" },
     { name = "httpcore", marker = "python_full_version == '3.13.*'" },
     { name = "httpx", marker = "python_full_version == '3.13.*'" },
     { name = "redis", marker = "python_full_version == '3.13.*'" },
@@ -438,10 +477,11 @@ api-test = [
     { name = "packaging", marker = "python_full_version == '3.13.*'", specifier = "==26.4" },
     { name = "pluggy", marker = "python_full_version == '3.13.*'", specifier = "==1.7.0" },
     { name = "pygments", marker = "python_full_version == '3.13.*'", specifier = "==2.21.0" },
-    { name = "pytest", marker = "python_full_version == '3.13.*'", specifier = "==9.0.2" },
+    { name = "pytest", marker = "python_full_version == '3.13.*'", specifier = "==9.0.3" },
     { name = "pyyaml", marker = "python_full_version == '3.13.*'", specifier = "==6.0.3" },
     { name = "sniffio", marker = "python_full_version == '3.13.*'", specifier = "==1.3.1" },
 ]
+audit = [{ name = "pip-audit", marker = "python_full_version == '3.13.*'", specifier = "==2.10.1" }]
 checkout = [
     { name = "adrf", marker = "python_full_version == '3.13.*'", specifier = "==0.1.14" },
     { name = "anyio", marker = "python_full_version == '3.13.*'", specifier = "==4.15.1" },
@@ -459,7 +499,7 @@ checkout = [
     { name = "pluggy", marker = "python_full_version == '3.13.*'", specifier = "==1.7.0" },
     { name = "pydantic", marker = "python_full_version == '3.13.*'", specifier = "==2.13.5" },
     { name = "pygments", marker = "python_full_version == '3.13.*'", specifier = "==2.21.0" },
-    { name = "pytest", marker = "python_full_version == '3.13.*'", specifier = "==9.0.2" },
+    { name = "pytest", marker = "python_full_version == '3.13.*'", specifier = "==9.0.3" },
     { name = "pyyaml", marker = "python_full_version == '3.13.*'", specifier = "==6.0.3" },
     { name = "redis", marker = "python_full_version == '3.13.*'", specifier = "==7.4.0" },
     { name = "ruff", marker = "python_full_version == '3.13.*'", specifier = "==0.12.12" },
@@ -477,7 +517,7 @@ coverage-report = [
 docs = [
     { name = "babel", marker = "python_full_version >= '3.10'", specifier = "==2.18.0" },
     { name = "backrefs", marker = "python_full_version >= '3.10'", specifier = "==6.2" },
-    { name = "certifi", marker = "python_full_version >= '3.10'", specifier = "==2026.7.22" },
+    { name = "certifi", marker = "python_full_version >= '3.10'", specifier = "==2026.10.18" },
     { name = "charset-normalizer", marker = "python_full_version >= '3.10'", specifier = "==3.5.2" },
     { name = "click", marker = "python_full_version >= '3.10'", specifier = "==8.1.8" },
     { name = "colorama", marker = "python_full_version >= '3.10'", specifier = "==0.4.6" },
@@ -497,13 +537,13 @@ docs = [
     { name = "pathspec", marker = "python_full_version >= '3.10'", specifier = "==1.1.1" },
     { name = "platformdirs", marker = "python_full_version >= '3.10'", specifier = "==4.4.0" },
     { name = "pygments", marker = "python_full_version >= '3.10'", specifier = "==2.21.0" },
-    { name = "pymdown-extensions", marker = "python_full_version >= '3.10'", specifier = "==10.21.3" },
+    { name = "pymdown-extensions", marker = "python_full_version >= '3.10'", specifier = "==11.0.1" },
     { name = "python-dateutil", marker = "python_full_version >= '3.10'", specifier = "==2.9.0.post0" },
     { name = "pyyaml", marker = "python_full_version >= '3.10'", specifier = "==6.0.3" },
     { name = "pyyaml-env-tag", marker = "python_full_version >= '3.10'", specifier = "==1.1" },
-    { name = "requests", marker = "python_full_version >= '3.10'", specifier = "==2.32.5" },
+    { name = "requests", marker = "python_full_version >= '3.10'", specifier = "==2.33.0" },
     { name = "six", marker = "python_full_version >= '3.10'", specifier = "==1.17.0" },
-    { name = "urllib3", marker = "python_full_version >= '3.10'", specifier = "==2.6.3" },
+    { name = "urllib3", marker = "python_full_version >= '3.10'", specifier = "==2.8.0" },
     { name = "watchdog", marker = "python_full_version >= '3.10'", specifier = "==6.0.0" },
 ]
 lint = [
@@ -671,7 +711,7 @@ name = "httpcore"
 version = "1.0.9"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "certifi", version = "2026.10.18", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.13.*'" },
+    { name = "certifi", marker = "python_full_version == '3.13.*'" },
     { name = "h11", marker = "python_full_version == '3.13.*'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/06/94/82699a10bca87a5556c9c59b5963f2d039dbd239f25bc2a63907a05a14cb/httpcore-1.0.9.tar.gz", hash = "sha256:6e34463af53fd2ab5d807f399a9b45ea31c3dfa2276f15a2c3f00afff6e176e8", size = 85484, upload-time = "2025-04-24T22:06:22.219Z" }
@@ -685,7 +725,7 @@ version = "0.28.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio", marker = "python_full_version == '3.13.*'" },
-    { name = "certifi", version = "2026.10.18", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.13.*'" },
+    { name = "certifi", marker = "python_full_version == '3.13.*'" },
     { name = "httpcore", marker = "python_full_version == '3.13.*'" },
     { name = "idna", version = "3.19", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.13.*'" },
 ]
@@ -758,7 +798,8 @@ name = "idna"
 version = "3.20"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "python_full_version >= '3.10' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra != 'group-24-depositarai-dependencies-lint-ci' and extra != 'group-24-depositarai-dependencies-reranker' and extra != 'group-24-depositarai-dependencies-typecheck' and extra != 'group-24-depositarai-dependencies-web'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra != 'group-24-depositarai-dependencies-lint-ci' and extra != 'group-24-depositarai-dependencies-reranker' and extra != 'group-24-depositarai-dependencies-typecheck' and extra != 'group-24-depositarai-dependencies-web'",
+    "(python_full_version >= '3.10' and python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra != 'group-24-depositarai-dependencies-lint-ci' and extra != 'group-24-depositarai-dependencies-reranker' and extra != 'group-24-depositarai-dependencies-typecheck' and extra != 'group-24-depositarai-dependencies-web') or (python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra != 'group-24-depositarai-dependencies-lint-ci' and extra != 'group-24-depositarai-dependencies-reranker' and extra != 'group-24-depositarai-dependencies-typecheck' and extra != 'group-24-depositarai-dependencies-web')",
     "python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-docs'",
     "python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-docs'",
 ]
@@ -810,6 +851,18 @@ wheels = [
 ]
 
 [[package]]
+name = "license-expression"
+version = "30.4.4"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "boolean-py", marker = "python_full_version == '3.13.*' or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/40/71/d89bb0e71b1415453980fd32315f2a037aad9f7f70f695c7cec7035feb13/license_expression-30.4.4.tar.gz", hash = "sha256:73448f0aacd8d0808895bdc4b2c8e01a8d67646e4188f887375398c761f340fd", size = 186402, upload-time = "2025-07-22T11:13:32.17Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/af/40/791891d4c0c4dab4c5e187c17261cedc26285fd41541577f900470a45a4d/license_expression-30.4.4-py3-none-any.whl", hash = "sha256:421788fdcadb41f049d2dc934ce666626265aeccefddd25e162a26f23bcbf8a4", size = 120615, upload-time = "2025-07-22T11:13:31.217Z" },
+]
+
+[[package]]
 name = "markdown"
 version = "3.9"
 source = { registry = "https://pypi.org/simple" }
@@ -823,7 +876,7 @@ name = "markdown-it-py"
 version = "4.3.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "mdurl", marker = "python_full_version >= '3.11'" },
+    { name = "mdurl", marker = "python_full_version == '3.13.*' or (python_full_version >= '3.11' and python_full_version < '3.13' and extra == 'group-24-depositarai-dependencies-api') or (python_full_version >= '3.11' and python_full_version < '3.13' and extra == 'group-24-depositarai-dependencies-api-test') or (python_full_version >= '3.11' and python_full_version < '3.13' and extra == 'group-24-depositarai-dependencies-checkout') or (python_full_version >= '3.11' and python_full_version < '3.13' and extra == 'group-24-depositarai-dependencies-coverage-report') or (python_full_version >= '3.11' and python_full_version < '3.13' and extra != 'group-24-depositarai-dependencies-docs') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-api') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-api-test') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-checkout') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-coverage-report') or (python_full_version >= '3.14' and extra != 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web') or (python_full_version < '3.13' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (python_full_version < '3.13' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (python_full_version < '3.13' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (python_full_version < '3.13' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/16/fc/cee2c45553c9a9bf77d8b0c391560c556d7ed756b1f0bb35eb5d48db09ea/markdown_it_py-4.3.0.tar.gz", hash = "sha256:91a58fa5b72c71a40cf7177250fd767480d7a2bb3ac426ccfb76fb90305fdaaa", size = 242701, upload-time = "2026-11-10T16:18:30.467Z" }
 wheels = [
@@ -862,7 +915,8 @@ name = "markupsafe"
 version = "3.0.4"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "python_full_version >= '3.10' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "(python_full_version >= '3.10' and python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux') or (python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux')",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/38/9b/e422a865e1d5d57d0e509b4e0bf1c1a70a7f6382c29a5aa428df994c8bc8/markupsafe-3.0.4.tar.gz", hash = "sha256:2e9ad7dd851bf45fab9f75cbff4cb493fee9979e8d8c7c9c3ee119022518edd6", size = 153777, upload-time = "2026-10-02T23:07:22.29Z" }
 wheels = [
@@ -976,6 +1030,33 @@ wheels = [
 ]
 
 [[package]]
+name = "msgpack"
+version = "1.2.4"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/cc/52/1ec7ead2c7528bf3d1db73e886fa4df10f9e6f0eb7854a448b7090cfcef7/msgpack-1.2.4.tar.gz", hash = "sha256:475c44e12f2a5de766a8448783f149c9b33f3f49b88953c6cd739a77d93c732c", size = 197764, upload-time = "2026-10-26T17:55:48.593Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a8/f3/d215252efd2befcac420b01889bb17a816194a2c59501a15f7b1136f6591/msgpack-1.2.4-cp310-cp310-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:85b79ed643cfde70672152b3d1aee438ca647c5d2ffb7dba7226689ee9f6f44b", size = 461803, upload-time = "2026-10-26T17:53:36.231Z" },
+    { url = "https://files.pythonhosted.org/packages/89/07/7861755bd759030c051ae238f578806e975dba0c9830be0c7f8998fbf26d/msgpack-1.2.4-cp310-cp310-musllinux_1_2_x86_64.whl", hash = "sha256:429329799c72335b0e37be65964ec5b89062e57fe7ad9ee779b886df5e34ddaf", size = 463319, upload-time = "2026-10-26T17:53:42.767Z" },
+    { url = "https://files.pythonhosted.org/packages/03/41/ed5517a107628f6f7f3a1f46f19de3aca979bd1fc95861cb56ce0e4bcc02/msgpack-1.2.4-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:a45ceb5f199d5e388f28b550ba881096a3740d4bda10e661d77f59d9a2e8187a", size = 480247, upload-time = "2026-10-26T17:53:51.211Z" },
+    { url = "https://files.pythonhosted.org/packages/b4/d2/2a4e254f8ee5d5dd5019bd9f99164d79704788dbe16d9d6de77fda4e6727/msgpack-1.2.4-cp311-cp311-musllinux_1_2_x86_64.whl", hash = "sha256:4e22c6571ab6ac9036da87d8a6fddb4baf86981844b480c0c60a4a4be417ee48", size = 479138, upload-time = "2026-10-26T17:53:57.918Z" },
+    { url = "https://files.pythonhosted.org/packages/1e/d9/f59bd841fc2fd2b74dc50ce85860a6a25f58e588dd48946aeaf2862cf990/msgpack-1.2.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:c4d5bbdbea8f5669b3a734d6c226772804fb120848f99cbe63a0ddee63b049c9", size = 475652, upload-time = "2026-10-26T17:54:07.414Z" },
+    { url = "https://files.pythonhosted.org/packages/80/8e/851415b1a9264e6abf64d8a9617d856769d59e247fb9470106f133aedbae/msgpack-1.2.4-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:cbb8a677da3e845713925e9a203b8a120b1e9da9989836890ba4a4a187902701", size = 470951, upload-time = "2026-10-26T17:54:13.764Z" },
+    { url = "https://files.pythonhosted.org/packages/c9/94/562e0733593a780c70b0b18994f30c205149f7f9f4efbe3e9b00b88612c5/msgpack-1.2.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:7fabd415c41e62006c6641fcdf5b3e866f581c4e11c58328c0d0f69584b9577d", size = 469262, upload-time = "2026-10-26T17:54:24.043Z" },
+    { url = "https://files.pythonhosted.org/packages/62/93/a7e507378f43e91415cb6fda47e0ded0c9de1618a1f4ac4f2887912a92dd/msgpack-1.2.4-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:9e73761fe9fc55a4e9d2df8e8f59b0979231af4dbf80b8bf90cd64c74173d779", size = 465764, upload-time = "2026-10-26T17:54:30.719Z" },
+    { url = "https://files.pythonhosted.org/packages/60/76/7f39f49cbcdaa4aafe64b4941b2640772dbdc1cac3a9332f4c9ba6994da9/msgpack-1.2.4-cp313-cp313-pyemscripten_2025_0_wasm32.whl", hash = "sha256:d088d1f552e129859db830692268747aba0a1ee3e6e0fe6344dbb3aab1df9f6c", size = 53615, upload-time = "2026-10-26T17:54:32.213Z" },
+    { url = "https://files.pythonhosted.org/packages/39/8f/bf975b5d2111e4954a0f8567fc6b60bab22c8766dd4fa509af1334c91a4f/msgpack-1.2.4-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:5d65b791ce4283e02b6267742ad540899155e1b32887b9cbdda47f38f5a076b5", size = 465078, upload-time = "2026-10-26T17:54:41.971Z" },
+    { url = "https://files.pythonhosted.org/packages/55/8e/4493bef4422730cfd3420b84094652fabd27ef8aadc8b443a8995b524d08/msgpack-1.2.4-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:f60de6ae13d4d2a12a483f15c5e47cb6fa2731aa32d92fb31178e2017d6574a8", size = 462009, upload-time = "2026-10-26T17:54:49.433Z" },
+    { url = "https://files.pythonhosted.org/packages/41/29/efdc3d1d09e4e0e45955b0aad559b4c1f5d908767c9fb1021990c52182a5/msgpack-1.2.4-cp314-cp314-pyemscripten_2026_0_wasm32.whl", hash = "sha256:06a0657a4110d563255006b7cb7147432f67827144e429c2cdb1c967548d1817", size = 53714, upload-time = "2026-10-26T17:54:50.753Z" },
+    { url = "https://files.pythonhosted.org/packages/a9/e2/383ece1c1b27c1ed322055fce8ab8972bc6d529ede881592065ce0c461bf/msgpack-1.2.4-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:55e6106d2d085af42b2de72efeb38ed255241a24b32295ca889707c1d679c442", size = 468726, upload-time = "2026-10-26T17:55:01.492Z" },
+    { url = "https://files.pythonhosted.org/packages/ac/8b/2af9bf378def33c24875f250421b0d0b1b06f72a1c2c3f964749fc4cdee1/msgpack-1.2.4-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:2b597bb01aff61d65e305c2cf2589c93c86609929d42d575bfc359f3c54ea8e1", size = 461910, upload-time = "2026-10-26T17:55:08.05Z" },
+    { url = "https://files.pythonhosted.org/packages/b0/54/890510a2c9841aff63258e085d15d4e140c7eef559d4da81ef2d2d867436/msgpack-1.2.4-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:e7ae8cf6012372cecb43016132d1b87ccc2ebb8ae5ab5078687399e82423386a", size = 466177, upload-time = "2026-10-26T17:55:18.351Z" },
+    { url = "https://files.pythonhosted.org/packages/6e/4b/86a5384112509a94ff6e20028aba6845138743effb7c6617e959ad1256ab/msgpack-1.2.4-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:0a1fd6c31952155b7cd01061288c70303e6554ae855244dfb38a897fd94f8749", size = 463407, upload-time = "2026-10-26T17:55:26.146Z" },
+    { url = "https://files.pythonhosted.org/packages/f4/cf/14db289e0ad531e22ce0f03284865f81d14fbc80bf3f79d3b1714bcf76cf/msgpack-1.2.4-cp315-cp315-pyemscripten_2026_5_wasm32.whl", hash = "sha256:b1f08ec826417e3c8dc3edadb50f38debba033af6cb849229f0eac72f80f2342", size = 53743, upload-time = "2026-10-26T17:55:27.497Z" },
+    { url = "https://files.pythonhosted.org/packages/16/46/e54af8d9a51fb562e068e69a0d75a51e9c2fedec49f911f888515f5477ab/msgpack-1.2.4-cp315-cp315t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:cfa86432bf329d6b976f5a00ad4c9064fd51736e4967a52526750236345cc2da", size = 470064, upload-time = "2026-10-26T17:55:36.615Z" },
+    { url = "https://files.pythonhosted.org/packages/05/d9/a19077d664c37319097e16ba8de14e6b3a2edcc8ee78a2069c0808e38960/msgpack-1.2.4-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:c50bac325dbf1a9c80e10da6dbd1100d7082f6b12e153084501e18e86cd3a037", size = 460421, upload-time = "2026-10-26T17:55:43.223Z" },
+]
+
+[[package]]
 name = "nodejs-wheel-binaries"
 version = "24.19.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1006,11 +1087,21 @@ wheels = [
 ]
 
 [[package]]
+name = "packageurl-python"
+version = "0.17.6"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/f5/d6/3b5a4e3cfaef7a53869a26ceb034d1ff5e5c27c814ce77260a96d50ab7bb/packageurl_python-0.17.6.tar.gz", hash = "sha256:1252ce3a102372ca6f86eb968e16f9014c4ba511c5c37d95a7f023e2ca6e5c25", size = 50618, upload-time = "2025-11-24T15:20:17.998Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b1/2f/c7277b7615a93f51b5fbc1eacfc1b75e8103370e786fd8ce2abf6e5c04ab/packageurl_python-0.17.6-py3-none-any.whl", hash = "sha256:31a85c2717bc41dd818f3c62908685ff9eebcb68588213745b14a6ee9e7df7c9", size = 36776, upload-time = "2025-11-24T15:20:16.962Z" },
+]
+
+[[package]]
 name = "packaging"
 version = "26.3"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "python_full_version >= '3.10' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra != 'group-24-depositarai-dependencies-lint-ci' and extra != 'group-24-depositarai-dependencies-reranker' and extra != 'group-24-depositarai-dependencies-typecheck' and extra != 'group-24-depositarai-dependencies-web'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra != 'group-24-depositarai-dependencies-lint-ci' and extra != 'group-24-depositarai-dependencies-reranker' and extra != 'group-24-depositarai-dependencies-typecheck' and extra != 'group-24-depositarai-dependencies-web'",
+    "(python_full_version >= '3.10' and python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra != 'group-24-depositarai-dependencies-lint-ci' and extra != 'group-24-depositarai-dependencies-reranker' and extra != 'group-24-depositarai-dependencies-typecheck' and extra != 'group-24-depositarai-dependencies-web') or (python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra != 'group-24-depositarai-dependencies-lint-ci' and extra != 'group-24-depositarai-dependencies-reranker' and extra != 'group-24-depositarai-dependencies-typecheck' and extra != 'group-24-depositarai-dependencies-web')",
     "python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-docs'",
     "python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-docs'",
 ]
@@ -1050,6 +1141,63 @@ wheels = [
 ]
 
 [[package]]
+name = "pip"
+version = "26.3.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/a0/8b/08f444d34df3d628402a0ab6ba23de930808fe69f56f4a6cd25aecbf7609/pip-26.3.1.tar.gz", hash = "sha256:ee241985dd691cdaad474d27452e5014a546fb24b174c8b6419f8b77792c6a79", size = 1934584, upload-time = "2026-12-10T06:47:35.631Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/81/58/267b69da183283de67d6f1567dca30b7725f556a5a96451a096e426097e4/pip-26.3.1-py3-none-any.whl", hash = "sha256:5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb", size = 1951159, upload-time = "2026-12-10T06:47:33.919Z" },
+]
+
+[[package]]
+name = "pip-api"
+version = "0.0.35"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pip", marker = "python_full_version == '3.13.*' or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/fc/08/47dfc28aa16ef0dbc38dd7c6e4fe24d124c3ed3a722a4a3e5021584a588c/pip_api-0.0.35.tar.gz", hash = "sha256:14dea05d7b3b68f4c7582213e3ae8932bbba8e1f754bf06b95263d5fa6ab4363", size = 123884, upload-time = "2026-09-08T19:35:12.876Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1d/2e/d424c5b5877be862dd9a2c8b7e9ddb13382bb25e132e6dd50cc09c0a7dde/pip_api-0.0.35-py3-none-any.whl", hash = "sha256:66990d0da25378555cbb538db79384bab92d4617c6350dfd7a2126ba2a3a9894", size = 123943, upload-time = "2026-09-08T19:35:11.537Z" },
+]
+
+[[package]]
+name = "pip-audit"
+version = "2.10.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cachecontrol", extra = ["filecache"], marker = "python_full_version == '3.13.*' or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+    { name = "cyclonedx-python-lib", marker = "python_full_version == '3.13.*' or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+    { name = "packaging", version = "26.3", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version == '3.13.*' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+    { name = "packaging", version = "26.4", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version == '3.13.*' and extra == 'group-24-depositarai-dependencies-api') or (python_full_version == '3.13.*' and extra == 'group-24-depositarai-dependencies-api-test') or (python_full_version == '3.13.*' and extra == 'group-24-depositarai-dependencies-checkout') or (python_full_version == '3.13.*' and extra == 'group-24-depositarai-dependencies-coverage-report') or (python_full_version == '3.13.*' and extra != 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+    { name = "pip-api", marker = "python_full_version == '3.13.*' or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+    { name = "pip-requirements-parser", marker = "python_full_version == '3.13.*' or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+    { name = "platformdirs", marker = "python_full_version == '3.13.*' or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+    { name = "requests", marker = "python_full_version == '3.13.*' or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+    { name = "rich", marker = "python_full_version == '3.13.*' or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+    { name = "tomli", marker = "python_full_version == '3.13.*' or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+    { name = "tomli-w", marker = "python_full_version == '3.13.*' or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/66/a4/f21d5f0a0edabcbce31560b73c7c5a6f72ae87af4236fd1069c8f59a353d/pip_audit-2.10.1.tar.gz", hash = "sha256:1eb4565d19ebe5d48996f4b770b4d2b32887e12cb12cfa637f1a064011b55ffc", size = 54275, upload-time = "2026-06-10T22:17:01.744Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a3/a7/b0c504148114047bd1bc9d97447453c6850ca176bb2f3c0038835994e8b7/pip_audit-2.10.1-py3-none-any.whl", hash = "sha256:99ef3f600a317c1945f1e89e227ef26e1c2d618429b8bd3fa6f4f7c440c4611a", size = 62023, upload-time = "2026-06-10T22:17:00.309Z" },
+]
+
+[[package]]
+name = "pip-requirements-parser"
+version = "32.0.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "packaging", version = "26.3", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version == '3.13.*' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+    { name = "packaging", version = "26.4", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version == '3.13.*' and extra == 'group-24-depositarai-dependencies-api') or (python_full_version == '3.13.*' and extra == 'group-24-depositarai-dependencies-api-test') or (python_full_version == '3.13.*' and extra == 'group-24-depositarai-dependencies-checkout') or (python_full_version == '3.13.*' and extra == 'group-24-depositarai-dependencies-coverage-report') or (python_full_version == '3.13.*' and extra != 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+    { name = "pyparsing", marker = "python_full_version == '3.13.*' or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/5e/2a/63b574101850e7f7b306ddbdb02cb294380d37948140eecd468fae392b54/pip-requirements-parser-32.0.1.tar.gz", hash = "sha256:b4fa3a7a0be38243123cf9d1f3518da10c51bdb165a2b2985566247f9155a7d3", size = 209359, upload-time = "2022-12-21T15:25:22.732Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/54/d0/d04f1d1e064ac901439699ee097f58688caadea42498ec9c4b4ad2ef84ab/pip_requirements_parser-32.0.1-py3-none-any.whl", hash = "sha256:4659bc2a667783e7a15d190f6fccf8b2486685b6dba4c19c3876314769c57526", size = 35648, upload-time = "2022-12-21T15:25:21.046Z" },
+]
+
+[[package]]
 name = "platformdirs"
 version = "4.4.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1065,6 +1213,18 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/bf/db/7fc19e6f2dc92a966727031389fc2e08b558f0f25eb7403c1119ad4713cd/pluggy-1.7.0.tar.gz", hash = "sha256:d1eaa46ebb595891b860ab086b4d09c8588af65ebd4361b8e8f4bb8920b90ba8", size = 123304, upload-time = "2026-10-15T09:50:58.343Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/40/9e/2b38731e0fc536806f16490e1a12d7f0dc2a1235aa8cc07bcc75416a7daa/pluggy-1.7.0-py3-none-any.whl", hash = "sha256:7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec", size = 27082, upload-time = "2026-10-15T09:50:56.808Z" },
+]
+
+[[package]]
+name = "py-serializable"
+version = "2.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "defusedxml", marker = "python_full_version == '3.13.*' or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/48/8c/cad9596066de835b304be48b0eefa30dae1834afae6e670805831cc05ea2/py_serializable-2.2.0.tar.gz", hash = "sha256:8e4fa02e8de819c0488ccdb69c2d3109274adcf224c02357fd8729cb12727aab", size = 52608, upload-time = "2026-11-06T13:43:39.943Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7e/56/94f6a9ac81193713e6be0d41c62d6b916b53c814c05d8b3a0d90976db0d6/py_serializable-2.2.0-py3-none-any.whl", hash = "sha256:2cce775abc5aac12115f9ff572a145c7276d04a770090334bd4e51ed9c782415", size = 23101, upload-time = "2026-11-06T13:43:38.593Z" },
 ]
 
 [[package]]
@@ -1122,20 +1282,29 @@ wheels = [
 
 [[package]]
 name = "pymdown-extensions"
-version = "10.21.3"
+version = "11.0.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "markdown", marker = "python_full_version >= '3.10'" },
     { name = "pyyaml", marker = "python_full_version >= '3.10'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/9e/26/d1015444da4d952a1ca487a236b522eb979766f0295a0bd0c5fc089989a9/pymdown_extensions-10.21.3.tar.gz", hash = "sha256:72cfcf55f07aea0d4af2c4f11dd4e52466ddfb1bb819673146398e0bd3a77354", size = 854140, upload-time = "2026-05-13T12:57:32.267Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/21/a9/5f0c535ba3b08fe09270c16808e053a968868242ecbd5676d4e3a488bf28/pymdown_extensions-11.0.1.tar.gz", hash = "sha256:dd2905ae6fc5b75582fafb139a1266ffc754705efa902aa50067fa7ff4f94ec0", size = 857113, upload-time = "2026-07-02T17:59:22.955Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/7e/85/545a951eecc270fcd688288c600017e2050a1aacb56c711d208586d3e470/pymdown_extensions-10.21.3-py3-none-any.whl", hash = "sha256:d7a5d08014fc571e80ca21dd6f854e31f94c489800350564d55d15b3c41e76b6", size = 269002, upload-time = "2026-05-13T12:57:30.296Z" },
+    { url = "https://files.pythonhosted.org/packages/d6/54/da572c98c0b77626a91b5d3b89f0231d8bff5125c225420908632f8b342d/pymdown_extensions-11.0.1-py3-none-any.whl", hash = "sha256:db3943a62bab7e03af1364f0c4083e64b91fb097675a4b6cceccfbe9a77e5eb2", size = 269455, upload-time = "2026-07-02T17:59:21.271Z" },
+]
+
+[[package]]
+name = "pyparsing"
+version = "3.3.4"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/c7/e0/19c8f1e51bdf2c0d288cf7a626aaec489fe1f523510b9a2844bbbc36b74e/pyparsing-3.3.4.tar.gz", hash = "sha256:dc235457bb2f8ec8dd7c902195634c4287a65c7a8cd616570a530538299fc260", size = 1058047, upload-time = "2026-12-16T03:21:24.356Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ec/8b/ce4d6756098c77d74e9a6d7c9c3f705d72c66f9e05f4af7a0305c6a2dbb3/pyparsing-3.3.4-py3-none-any.whl", hash = "sha256:908d480b884e4c8418067f47abf4c4a90ac920b2b4e9436d6ca18080337b2dac", size = 124815, upload-time = "2026-12-16T03:21:23.247Z" },
 ]
 
 [[package]]
 name = "pytest"
-version = "9.0.2"
+version = "9.0.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "iniconfig", marker = "python_full_version == '3.13.*'" },
@@ -1143,9 +1312,9 @@ dependencies = [
     { name = "pluggy", marker = "python_full_version == '3.13.*'" },
     { name = "pygments", marker = "python_full_version == '3.13.*'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d1/db/7ef3487e0fb0049ddb5ce41d3a49c235bf9ad299b6a25d5780a89f19230f/pytest-9.0.2.tar.gz", hash = "sha256:75186651a92bd89611d1d9fc20f0b4345fd827c41ccd5c299a868a05d70edf11", size = 1568901, upload-time = "2025-12-06T21:30:51.014Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7d/0d/549bd94f1a0a402dc8cf64563a117c0f3765662e2e668477624baeec44d5/pytest-9.0.3.tar.gz", hash = "sha256:b86ada508af81d19edeb213c681b1d48246c1a91d304c6c81a427674c17eb91c", size = 1572165, upload-time = "2026-04-07T17:16:18.027Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3b/ab/b3226f0bd7cdcf710fbede2b3548584366da3b19b5021e74f5bde2a8fa3f/pytest-9.0.2-py3-none-any.whl", hash = "sha256:711ffd45bf766d5264d487b917733b453d917afd2b0ad65223959f59089f875b", size = 374801, upload-time = "2025-12-06T21:30:49.154Z" },
+    { url = "https://files.pythonhosted.org/packages/d4/24/a372aaf5c9b7208e7112038812994107bc65a84cd00e0354a88c2c77a617/pytest-9.0.3-py3-none-any.whl", hash = "sha256:2c5efc453d45394fdd706ade797c0a81091eccd1d6e4bccfcd476e2b8e0ab5d9", size = 375249, upload-time = "2026-04-07T17:16:16.13Z" },
 ]
 
 [[package]]
@@ -1228,17 +1397,18 @@ wheels = [
 
 [[package]]
 name = "requests"
-version = "2.32.5"
+version = "2.33.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "certifi", version = "2026.7.22", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.12.*' or (python_full_version >= '3.10' and python_full_version < '3.12' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version >= '3.13' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
-    { name = "charset-normalizer", marker = "python_full_version == '3.12.*' or (python_full_version >= '3.10' and python_full_version < '3.12' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version >= '3.13' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+    { name = "certifi", marker = "(python_full_version >= '3.12' and python_full_version < '3.14') or (python_full_version >= '3.10' and python_full_version < '3.12' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+    { name = "charset-normalizer", marker = "(python_full_version >= '3.12' and python_full_version < '3.14') or (python_full_version >= '3.10' and python_full_version < '3.12' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+    { name = "idna", version = "3.19", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version == '3.13.*' and extra == 'group-24-depositarai-dependencies-api') or (python_full_version == '3.13.*' and extra == 'group-24-depositarai-dependencies-api-test') or (python_full_version == '3.13.*' and extra == 'group-24-depositarai-dependencies-checkout') or (python_full_version == '3.13.*' and extra == 'group-24-depositarai-dependencies-coverage-report') or (python_full_version == '3.13.*' and extra != 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
     { name = "idna", version = "3.20", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.12.*' or (python_full_version >= '3.10' and python_full_version < '3.12' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version >= '3.13' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
-    { name = "urllib3", marker = "python_full_version == '3.12.*' or (python_full_version >= '3.10' and python_full_version < '3.12' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version >= '3.13' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+    { name = "urllib3", marker = "(python_full_version >= '3.12' and python_full_version < '3.14') or (python_full_version >= '3.10' and python_full_version < '3.12' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (python_full_version < '3.10' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c9/74/b3ff8e6c8446842c3f5c837e9c3dfcfe2018ea6ecef224c710c85ef728f4/requests-2.32.5.tar.gz", hash = "sha256:dbba0bac56e100853db0ea71b82b4dfd5fe2bf6d3754a8893c3af500cec7d7cf", size = 134517, upload-time = "2025-08-18T20:46:02.573Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/34/64/8860370b167a9721e8956ae116825caff829224fbca0ca6e7bf8ddef8430/requests-2.33.0.tar.gz", hash = "sha256:c7ebc5e8b0f21837386ad0e1c8fe8b829fa5f544d8df3b2253bff14ef29d7652", size = 134232, upload-time = "2026-03-25T15:10:41.586Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1e/db/4254e3eabe8020b458f1a747140d32277ec7a271daf1d235b70dc0b4e6e3/requests-2.32.5-py3-none-any.whl", hash = "sha256:2462f94637a34fd532264295e186976db0f5d453d1cdd31473c85a6a161affb6", size = 64738, upload-time = "2025-08-18T20:46:00.542Z" },
+    { url = "https://files.pythonhosted.org/packages/56/5d/c814546c2333ceea4ba42262d8c4d55763003e767fa169adc693bd524478/requests-2.33.0-py3-none-any.whl", hash = "sha256:3324635456fa185245e24865e810cecec7b4caf933d7eb133dcde67d48cee69b", size = 65017, upload-time = "2026-03-25T15:10:40.382Z" },
 ]
 
 [[package]]
@@ -1246,8 +1416,8 @@ name = "rich"
 version = "15.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "markdown-it-py", marker = "python_full_version >= '3.11'" },
-    { name = "pygments", marker = "python_full_version >= '3.11'" },
+    { name = "markdown-it-py", marker = "python_full_version == '3.13.*' or (python_full_version >= '3.11' and python_full_version < '3.13' and extra == 'group-24-depositarai-dependencies-api') or (python_full_version >= '3.11' and python_full_version < '3.13' and extra == 'group-24-depositarai-dependencies-api-test') or (python_full_version >= '3.11' and python_full_version < '3.13' and extra == 'group-24-depositarai-dependencies-checkout') or (python_full_version >= '3.11' and python_full_version < '3.13' and extra == 'group-24-depositarai-dependencies-coverage-report') or (python_full_version >= '3.11' and python_full_version < '3.13' and extra != 'group-24-depositarai-dependencies-docs') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-api') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-api-test') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-checkout') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-coverage-report') or (python_full_version >= '3.14' and extra != 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web') or (python_full_version < '3.13' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (python_full_version < '3.13' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (python_full_version < '3.13' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (python_full_version < '3.13' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
+    { name = "pygments", marker = "python_full_version == '3.13.*' or (python_full_version >= '3.11' and python_full_version < '3.13' and extra == 'group-24-depositarai-dependencies-api') or (python_full_version >= '3.11' and python_full_version < '3.13' and extra == 'group-24-depositarai-dependencies-api-test') or (python_full_version >= '3.11' and python_full_version < '3.13' and extra == 'group-24-depositarai-dependencies-checkout') or (python_full_version >= '3.11' and python_full_version < '3.13' and extra == 'group-24-depositarai-dependencies-coverage-report') or (python_full_version >= '3.11' and python_full_version < '3.13' and extra != 'group-24-depositarai-dependencies-docs') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-api') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-api-test') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-checkout') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-coverage-report') or (python_full_version >= '3.14' and extra != 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (python_full_version < '3.11' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (python_full_version >= '3.14' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web') or (python_full_version < '3.13' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (python_full_version < '3.13' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (python_full_version < '3.13' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (python_full_version < '3.13' and extra != 'group-24-depositarai-dependencies-api' and extra != 'group-24-depositarai-dependencies-api-test' and extra != 'group-24-depositarai-dependencies-checkout' and extra != 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/c0/8f/0722ca900cc807c13a6a0c696dacf35430f72e0ec571c4275d2371fca3e9/rich-15.0.0.tar.gz", hash = "sha256:edd07a4824c6b40189fb7ac9bc4c52536e9780fbbfbddf6f1e2502c31b068c36", size = 230680, upload-time = "2026-04-12T08:24:00.75Z" }
 wheels = [
@@ -1356,6 +1526,15 @@ wheels = [
 ]
 
 [[package]]
+name = "tomli-w"
+version = "1.2.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/19/75/241269d1da26b624c0d5e110e8149093c759b7a286138f4efd61a60e75fe/tomli_w-1.2.0.tar.gz", hash = "sha256:2dd14fac5a47c27be9cd4c976af5a12d87fb1f0b4512f81d69cce3b35ae25021", size = 7184, upload-time = "2025-01-15T12:07:24.262Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c7/18/c86eb8e0202e32dd3df50d43d7ff9854f8e0603945ff398974c1d91ac1ef/tomli_w-1.2.0-py3-none-any.whl", hash = "sha256:188306098d013b691fcadc011abd66727d3c414c571bb01b1a174ba8c983cf90", size = 6675, upload-time = "2025-01-15T12:07:22.074Z" },
+]
+
+[[package]]
 name = "tqdm"
 version = "4.70.1"
 source = { registry = "https://pypi.org/simple" }
@@ -1408,11 +1587,11 @@ wheels = [
 
 [[package]]
 name = "urllib3"
-version = "2.6.3"
+version = "2.8.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/c7/24/5f1b3bdffd70275f6661c76461e25f024d5a38a46f04aaca912426a2b1d3/urllib3-2.6.3.tar.gz", hash = "sha256:1b62b6884944a57dbe321509ab94fd4d3b307075e0c2eae991ac71ee15ad38ed", size = 435556, upload-time = "2026-01-07T16:24:43.925Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e3/05/b17359e1cefb4f909b5e40b1b90a496d987258916dbbf88e842c729f510e/urllib3-2.8.0.tar.gz", hash = "sha256:63bf2ead4c879426ebf22ef2a781eeb4aa3b4ae798a0435506f8687fd5bb9b63", size = 458972, upload-time = "2026-09-15T19:29:36.253Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/39/08/aaaad47bc4e9dc8c725e68f9d04865dbcb2052843ff09c97b08904852d84/urllib3-2.6.3-py3-none-any.whl", hash = "sha256:bf272323e553dfb2e87d9bfd225ca7b0f467b919d7bbd355436d3fd37cb0acd4", size = 131584, upload-time = "2026-01-07T16:24:42.685Z" },
+    { url = "https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl", hash = "sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3", size = 135717, upload-time = "2026-09-15T19:29:34.577Z" },
 ]
 
 [[package]]
