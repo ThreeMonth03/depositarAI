@@ -59,11 +59,18 @@ _BOILERPLATE = frozenset(
         "tbd",
     )
 )
+_HAN_EDITION_DIGIT = "一二三四五六七八九十"
+_EDITION_DIGITS = rf"[0-9{_HAN_EDITION_DIGIT}]++"
+_EDITION_NUMBER = rf"{_EDITION_DIGITS}(?:\.\d++)*+"
+# Skip whole unlabelled numbers so the search never retries their suffixes.
+# Leave a decimal part next to Han digits to start a new candidate.
 _EDITION = re.compile(
+    r"(?P<label>"
     r"(?<![a-z0-9])(?:v(?:er(?:sion)?)?|rev(?:ision)?|ed(?:ition)?|release)"
-    r"[-_. ]*\d+(?:\.\d+)*[a-z]?(?![a-z0-9])|"
-    r"(?:第\s*)?[0-9一二三四五六七八九十]+(?:\.\d+)*(?:版|輯|期)|"
-    r"(?:版本|版次)\s*[:：]?\s*\d+(?:\.\d+)*"
+    r"[-_. ]*+\d+(?:\.\d+)*[a-z]?(?![a-z0-9])|"
+    rf"(?:第\s*+)?{_EDITION_NUMBER}(?:版|輯|期)|"
+    r"(?:版本|版次)\s*+(?:[:：]\s*+)?\d++(?:\.\d++)*+"
+    rf")|{_EDITION_DIGITS}(?:\.\d++(?![{_HAN_EDITION_DIGIT}]))*+"
 )
 _LANGUAGE_FIELD = b',"language":'
 MAX_TURN_LANGUAGE_BYTES = MAX_TOP_K * (
@@ -266,9 +273,11 @@ def derived_summary(document, metadata):
 def file_urls(resource):
     """Read actual file URLs, excluding a generated resource landing page."""
     return tuple(
-        url.strip()
+        stripped
         for url in (resource.get("url"), *resource.get("alternate_urls", ()))
-        if isinstance(url, str) and url.strip()
+        if isinstance(url, str)
+        and len(url) <= STRING_LIMITS["resource_url"]
+        and (stripped := url.strip())
     )
 
 
@@ -281,14 +290,17 @@ def _basename(url):
 
 
 def _filenames(resources, urls=()):
+    names = (
+        name
+        for resource in resources
+        for name in (resource["name"], resource.get("file_name"))
+        if isinstance(name, str)
+        and 0 < len(name) <= STRING_LIMITS["resource_name"]
+    )
     return [
         unicodedata.normalize("NFKC", name)
-        for name in (
-            *(resource["name"] for resource in resources),
-            *(resource.get("file_name") for resource in resources),
-            *map(_basename, urls),
-        )
-        if isinstance(name, str) and name
+        for name in (*names, *map(_basename, urls))
+        if name
     ]
 
 
@@ -299,7 +311,8 @@ def _filename_years(names, modified):
     modified = modified or "2098"
     years = set(file_years(names, modified))
     for name in names:
-        if period := title_coverage(name, modified):
+        # URL basenames can contain whitespace runs absent from sealed titles.
+        if period := title_coverage(" ".join(name.split()), modified):
             # A file name supplies only the years that it actually names.
             years.update(int(period[end][:4]) for end in ("start", "end"))
     return sorted(year for year in years if year <= 2099)
@@ -318,9 +331,10 @@ def _edition_labels(values):
 def _editions(document, metadata, resources, names):
     title = unicodedata.normalize("NFKC", document["title"])
     markers = (
-        match.group()
+        match["label"]
         for text in (title, *names)
         for match in _EDITION.finditer(text.casefold())
+        if match["label"] is not None
     )
     return _edition_labels(
         (
@@ -356,12 +370,15 @@ def _duplicate_key(document, metadata, coverage, urls, names, years):
 def card_presentation(document, metadata, coverage):
     """Project display evidence without changing published or ranked fields."""
     resources = metadata["resources"]
-    urls = sorted(
-        {url for resource in resources for url in file_urls(resource)}
-    )
+    resource_urls = [file_urls(resource) for resource in resources]
+    urls = sorted({url for links in resource_urls for url in links})
     names = _filenames(resources, urls)
     years = _filename_years(names, document["metadata_modified"])
-    missing = [resource for resource in resources if not file_urls(resource)]
+    missing = [
+        resource
+        for resource, links in zip(resources, resource_urls, strict=True)
+        if not links
+    ]
     # Keep one list entry per resource, including unnamed entries. Bound the
     # list's text budget independently of a dataset's resource count.
     name_limit = min(

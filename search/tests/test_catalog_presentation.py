@@ -114,6 +114,31 @@ class CatalogPresentationTests(unittest.TestCase):
         self.metadata["resources"][0]["url"] = ""
         self.assertNotIn("duplicate_key", self.presentation())
 
+    def test_duplicate_identity_uses_calendar_and_edition_names(self):
+        self.metadata["resources"] = [
+            {
+                "name": "測站",
+                "url": "https://example.test/file",
+                "description": "",
+            }
+        ]
+        key = self.presentation()["duplicate_key"]
+        for name, changes_key in (
+            ("測站 2.5", False),
+            ("測站第 2.5版", True),
+            ("測站版次： 2.5", True),
+            ("測站2021.csv", True),
+        ):
+            with self.subTest(name=name):
+                self.metadata["resources"][0]["name"] = name
+                self.assertEqual(
+                    changes_key, key != self.presentation()["duplicate_key"]
+                )
+        self.metadata["resources"][0]["name"] = "測站 3.2三期"
+        key = self.presentation()["duplicate_key"]
+        self.metadata["resources"][0]["name"] = "測站 2三期"
+        self.assertEqual(key, self.presentation()["duplicate_key"])
+
     def test_verified_bundle_supplies_separate_years_and_all_unlinked_rows(
         self,
     ):
@@ -154,6 +179,42 @@ class CatalogPresentationTests(unittest.TestCase):
             "filename_years",
             card_presentation(document, metadata[raw["id"]], specified),
         )
+
+    def test_verified_bundle_bounds_raw_display_fields(self):
+        raw = _record(1, "catalog-display")
+        raw["resources"].append(
+            {
+                "id": "resource-2",
+                "name": "歷年資料",
+                "file_name": "民國108年度.csv".ljust(
+                    STRING_LIMITS["resource_name"] + 1, "x"
+                ),
+                "url": "",
+                "original_url": "https://example.test/2021/".ljust(
+                    STRING_LIMITS["resource_url"] + 1, "x"
+                ),
+                "ckan_url": "https://example.test/records_2022.csv",
+                "edition": "x" * (STRING_LIMITS["list_item"] + 1),
+            }
+        )
+        fixture = SealedCatalogFixture([raw])
+        self.addCleanup(fixture.close)
+        document = fixture.bundle.documents[0]
+        coverage = card_coverage(fixture.bundle.condition_metadata[raw["id"]])
+        metadata = catalog_display_metadata(
+            fixture.path, fixture.manifest_sha256
+        )
+        display = metadata[raw["id"]]
+        row = display["resources"][1]
+        self.assertIsNone(row["file_name"])
+        self.assertIsNone(row["alternate_urls"][0])
+        self.assertEqual((), row["edition"])
+        start = time.perf_counter()
+        self.assertEqual(
+            [2022],
+            card_presentation(document, display, coverage)["filename_years"],
+        )
+        self.assertLess(time.perf_counter() - start, 0.05)
 
     def test_presentation_does_not_mutate_input(self):
         before = copy.deepcopy((self.document, self.metadata, self.coverage))
