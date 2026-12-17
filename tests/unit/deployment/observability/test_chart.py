@@ -445,7 +445,7 @@ class ChartTests(unittest.TestCase):
                 self.assertNotEqual(render("--set", option).returncode, 0)
 
     def test_dashboard_json_and_private_data_paths(self):
-        for file in ("product.json", "country.json"):
+        for file in ("product.json", "country.json", "defenses.json"):
             dashboard = json.loads(self.files[file])
             panels = dashboard["panels"]
             self.assertEqual(len({p["id"] for p in panels}), len(panels))
@@ -494,6 +494,22 @@ class ChartTests(unittest.TestCase):
         (counted,) = re.findall(r'\{event=~"([^"]+)"}', selectors)
         self.assertIn("abuse_signal", allowed.split("|"))
         self.assertIn("abuse_signal", counted.split("|"))
+
+    def test_defense_dashboard_totals_use_the_selected_window(self):
+        dashboard = json.loads(self.files["defenses.json"])
+        (window,) = dashboard["templating"]["list"]
+        self.assertEqual(window["query"].split(","), ["1h", "24h", "7d"])
+        self.assertEqual(window["name"], "window")
+        self.assertEqual(len(dashboard["panels"]), 5)
+        for panel in dashboard["panels"]:
+            self.assertIn(
+                panel["fieldConfig"]["defaults"]["unit"],
+                {"suffix: requests", "suffix: events"},
+            )
+            for target in panel["targets"]:
+                self.assertTrue(target["instant"])
+                self.assertFalse(target["range"])
+                self.assertIn("[${window}]", target["expr"])
 
     def test_optional_offline_configuration_validators(self):
         environ = {**os.environ, "PRODUCT_NAMESPACE": "depositarai-shadow"}
@@ -742,7 +758,12 @@ class ProductProfileTests(unittest.TestCase):
             v["configMap"] for v in pod["volumes"] if v["name"] == "config"
         )
         self.assertEqual(source["name"], "fixture-obs-config")
-        for name in ("product.json", "country.json", "abuse-alerts.yaml"):
+        for name in (
+            "product.json",
+            "country.json",
+            "defenses.json",
+            "abuse-alerts.yaml",
+        ):
             self.assertIn(name, files)
             self.assertEqual(mounts[name]["name"], "config")
             self.assertTrue(mounts[name]["readOnly"])

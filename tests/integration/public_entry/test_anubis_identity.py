@@ -1728,6 +1728,9 @@ class OfficeAuditFixture(OfficeGatewayFixture):
         for line in (logs.stdout + logs.stderr).splitlines():
             if line.startswith("{"):
                 row = json.loads(line)
+                if row.get("event") == "defense_count":
+                    self.assertEqual(row.keys(), {"event", "defense", "total"})
+                    self.assertIs(type(row["total"]), int)
                 rows.append(row)
                 line = self._audit_text(row, line)
             audit_text.append(line)
@@ -1871,7 +1874,7 @@ class OfficeAbuseTests(OfficeAuditFixture):
         matching = [
             row
             for row in rows[name]
-            if row["request_id"] == request_id and row["event"] == event
+            if row.get("request_id") == request_id and row["event"] == event
         ]
         self.assertEqual(len(matching), 1, (name, request_id, event))
         record = matching[0]

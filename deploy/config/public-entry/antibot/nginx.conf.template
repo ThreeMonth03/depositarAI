@@ -242,6 +242,10 @@ http {
             # Health is cheap and proves only this entry process is listening.
             return 200 '{"status":"ok"}';
         }
+        location = /_defense_metrics {
+            internal;
+            js_periodic abuse.publishCounts interval=60s;
+        }
         location = /_antibot_check {
             internal;
             proxy_pass_request_body off;

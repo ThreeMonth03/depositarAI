@@ -1088,6 +1088,7 @@ APISIX_AUDIT_HTTP = r"""
 lua_shared_dict depositar_audit_keys 32k;
 lua_shared_dict depositar_audit_samples 1m;
 lua_shared_dict depositar_audit_budget 32k;
+lua_shared_dict depositar_defense_counts 32k;
 map $depositar_audit_sample $audit_keep {
     0 0;
     default 1;

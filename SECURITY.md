@@ -91,7 +91,8 @@ process-local key lives in memory for up to 24 hours and is discarded on
 expiry or shutdown. A pseudonym can group requests during that key's lifetime.
 The API can be joined by request ID. Request-audit lines exclude source
 addresses, full paths, query strings, searches, cookies, tokens, authorization
-and model inputs or outputs.
+and model inputs or outputs. Fair queue rate-limit records can carry the fixed
+`admission_scope` value `visitor` or `network`.
 
 The API and BFF write separate search-quality events to stdout. See the
 [app event schema and settings](docs/development/app-events.md).

@@ -191,7 +191,13 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(json.dumps(value)[1:-1], raw)
         records = [json.loads(line) for line in raw.splitlines()]
         for record in records:
-            self.assertEqual(set(record) - {"source"}, ABUSE_FIELDS)
+            optional = {"source"}
+            if "admission_scope" in record:
+                scope = record["admission_scope"]
+                self.assertEqual(record["event"], "rate_limit")
+                self.assertIn(scope, {"visitor", "network"})
+                optional.add("admission_scope")
+            self.assertEqual(set(record) - optional, ABUSE_FIELDS)
             self.assertRegex(record["request_id"], r"^[0-9a-f]{32}$")
             self.assertGreaterEqual(record["duration_ms"], 0)
             if "source" in record:
@@ -628,6 +634,14 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             self.events("4" * 32), {"rate_limit", "busy", "request"}
+        )
+        self.assertEqual(
+            [
+                row["admission_scope"]
+                for row in self.records()
+                if row["event"] == "rate_limit"
+            ],
+            ["visitor", "visitor"],
         )
 
 

@@ -1,0 +1,81 @@
+{
+  "uid": "depositarai-defenses",
+  "title": "Defenses by layer",
+  "description": "Counts over the selected window ending at the dashboard time. Edge and entry aggregates update once per minute.",
+  "schemaVersion": 41,
+  "timezone": "utc",
+  "time": {"from":"now-24h","to":"now"},
+  "templating": {"list":[{"name":"window","label":"Window","type":"custom","query":"1h,24h,7d","current":{"text":"24h","value":"24h"}}]},
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Anubis and pass checks",
+      "description": "Challenge issues, proof outcomes and failed authorization checks. An access check can fail before the gateway evaluates a guest cookie.",
+      "datasource": {"type":"prometheus","uid":"observability-metrics"},
+      "gridPos": {"h":6,"w":12,"x":0,"y":0},
+      "fieldConfig": {"defaults":{"unit":"suffix: events","decimals":0},"overrides":[]},
+      "options": {"graphMode":"none","colorMode":"none","textMode":"value_and_name","reduceOptions":{"calcs":["lastNotNull"]}},
+      "targets": [
+        {"refId":"A","expr":"sum by (defense) (increase(depositar_defense_requests_count{defense=~\"challenge_.*\"}[${window}]))","legendFormat":"{{defense}}","datasource":{"type":"prometheus","uid":"observability-metrics"},"instant":true,"range":false},
+        {"refId":"B","expr":"sum ((increase(depositar_access_events_total{event=\"challenge_failed\"}[${window}]) or 0 * first_over_time(depositar_access_events_total{event=\"challenge_failed\"}[${window}])) + (first_over_time(depositar_access_events_total{event=\"challenge_failed\"}[${window}]) unless depositar_access_events_total{event=\"challenge_failed\"} offset ${window} or 0 * first_over_time(depositar_access_events_total{event=\"challenge_failed\"}[${window}])))","legendFormat":"Entry pass required","datasource":{"type":"prometheus","uid":"observability-metrics"},"instant":true,"range":false}
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Quota and rate denials",
+      "description": "Entry quota scopes are individual visitor, network and global site. Nginx reports one combined count for its local address and site limits. Fair admission distinguishes visitor and network. Those denials are included in the busy outcomes when the BFF returns 429.",
+      "datasource": {"type":"prometheus","uid":"observability-metrics"},
+      "gridPos": {"h":6,"w":12,"x":12,"y":0},
+      "fieldConfig": {"defaults":{"unit":"suffix: requests","decimals":0},"overrides":[]},
+      "options": {"graphMode":"none","colorMode":"none","textMode":"value_and_name","reduceOptions":{"calcs":["lastNotNull"]}},
+      "targets": [
+        {"refId":"A","expr":"sum by (defense) (increase(depositar_defense_requests_count{defense=~\"quota_.*|entry_rate_.*|edge_rate|anubis_rate\"}[${window}]))","legendFormat":"{{defense}}","datasource":{"type":"prometheus","uid":"observability-metrics"},"instant":true,"range":false},
+        {"refId":"B","expr":"sum by (defense) ((increase(depositar_app_defense_requests_total{defense=~\"bff_quota|fair_queue_rate(_visitor|_network)?\"}[${window}]) or 0 * first_over_time(depositar_app_defense_requests_total{defense=~\"bff_quota|fair_queue_rate(_visitor|_network)?\"}[${window}])) + (first_over_time(depositar_app_defense_requests_total{defense=~\"bff_quota|fair_queue_rate(_visitor|_network)?\"}[${window}]) unless depositar_app_defense_requests_total{defense=~\"bff_quota|fair_queue_rate(_visitor|_network)?\"} offset ${window} or 0 * first_over_time(depositar_app_defense_requests_total{defense=~\"bff_quota|fair_queue_rate(_visitor|_network)?\"}[${window}])))","legendFormat":"{{defense}}","datasource":{"type":"prometheus","uid":"observability-metrics"},"instant":true,"range":false}
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Temporary blocks and abuse signals",
+      "description": "Block starts and signals count individual decisions. Blocked requests count every rejection while a temporary block is active.",
+      "datasource": {"type":"prometheus","uid":"observability-metrics"},
+      "gridPos": {"h":6,"w":12,"x":0,"y":6},
+      "fieldConfig": {"defaults":{"unit":"suffix: events","decimals":0},"overrides":[]},
+      "options": {"graphMode":"none","colorMode":"none","textMode":"value_and_name","reduceOptions":{"calcs":["lastNotNull"]}},
+      "targets": [
+        {"refId":"A","expr":"sum by (event) ((increase(depositar_access_events_total{event=~\"abuse_block_started|abuse_signal\"}[${window}]) or 0 * first_over_time(depositar_access_events_total{event=~\"abuse_block_started|abuse_signal\"}[${window}])) + (first_over_time(depositar_access_events_total{event=~\"abuse_block_started|abuse_signal\"}[${window}]) unless depositar_access_events_total{event=~\"abuse_block_started|abuse_signal\"} offset ${window} or 0 * first_over_time(depositar_access_events_total{event=~\"abuse_block_started|abuse_signal\"}[${window}])))","legendFormat":"{{event}}","datasource":{"type":"prometheus","uid":"observability-metrics"},"instant":true,"range":false},
+        {"refId":"B","expr":"sum (increase(depositar_defense_requests_count{defense=\"blocked_requests\"}[${window}]))","legendFormat":"Blocked requests","datasource":{"type":"prometheus","uid":"observability-metrics"},"instant":true,"range":false}
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Busy and unavailable",
+      "description": "Busy includes fair queue and slot rejections. Unavailable includes service failures and capacity exhaustion without a busy response. Different hops can observe the same failure.",
+      "datasource": {"type":"prometheus","uid":"observability-metrics"},
+      "gridPos": {"h":6,"w":12,"x":12,"y":6},
+      "fieldConfig": {"defaults":{"unit":"suffix: requests","decimals":0},"overrides":[]},
+      "options": {"graphMode":"none","colorMode":"none","textMode":"value_and_name","reduceOptions":{"calcs":["lastNotNull"]}},
+      "targets": [
+        {"refId":"A","expr":"sum by (defense) ((increase(depositar_app_defense_requests_total{defense=~\"busy|unavailable|upstream_503\"}[${window}]) or 0 * first_over_time(depositar_app_defense_requests_total{defense=~\"busy|unavailable|upstream_503\"}[${window}])) + (first_over_time(depositar_app_defense_requests_total{defense=~\"busy|unavailable|upstream_503\"}[${window}]) unless depositar_app_defense_requests_total{defense=~\"busy|unavailable|upstream_503\"} offset ${window} or 0 * first_over_time(depositar_app_defense_requests_total{defense=~\"busy|unavailable|upstream_503\"}[${window}])))","legendFormat":"{{defense}}","datasource":{"type":"prometheus","uid":"observability-metrics"},"instant":true,"range":false},
+        {"refId":"B","expr":"sum by (event) ((increase(depositar_access_events_total{event=~\"upstream_503|unavailable\"}[${window}]) or 0 * first_over_time(depositar_access_events_total{event=~\"upstream_503|unavailable\"}[${window}])) + (first_over_time(depositar_access_events_total{event=~\"upstream_503|unavailable\"}[${window}]) unless depositar_access_events_total{event=~\"upstream_503|unavailable\"} offset ${window} or 0 * first_over_time(depositar_access_events_total{event=~\"upstream_503|unavailable\"}[${window}])))","legendFormat":"Entry {{event}}","datasource":{"type":"prometheus","uid":"observability-metrics"},"instant":true,"range":false},
+        {"refId":"C","expr":"sum (increase(depositar_defense_requests_count{defense=\"edge_unavailable\"}[${window}]))","legendFormat":"Edge unavailable","datasource":{"type":"prometheus","uid":"observability-metrics"},"instant":true,"range":false}
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Scope refusals by reason",
+      "description": "Rejected BFF turns grouped by the recorded refusal category.",
+      "datasource": {"type":"prometheus","uid":"observability-metrics"},
+      "gridPos": {"h":6,"w":24,"x":0,"y":12},
+      "fieldConfig": {"defaults":{"unit":"suffix: requests","decimals":0},"overrides":[]},
+      "options": {"graphMode":"none","colorMode":"none","textMode":"value_and_name","reduceOptions":{"calcs":["lastNotNull"]}},
+      "targets": [
+        {"refId":"A","expr":"sum by (refusal) ((increase(depositar_turns_total{outcome=\"rejected\"}[${window}]) or 0 * first_over_time(depositar_turns_total{outcome=\"rejected\"}[${window}])) + (first_over_time(depositar_turns_total{outcome=\"rejected\"}[${window}]) unless depositar_turns_total{outcome=\"rejected\"} offset ${window} or 0 * first_over_time(depositar_turns_total{outcome=\"rejected\"}[${window}])))","legendFormat":"{{refusal}}","datasource":{"type":"prometheus","uid":"observability-metrics"},"instant":true,"range":false}
+      ]
+    }
+  ]
+}

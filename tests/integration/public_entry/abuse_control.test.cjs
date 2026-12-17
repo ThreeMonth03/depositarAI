@@ -28,17 +28,25 @@ class Shared {
 }
 
 let policy;
+let published;
 beforeEach(() => {
     now = 0;
+    published = [];
     const shared = Object.fromEntries([
         "audit_keys", "abuse_blocks", "abuse_counts", "abuse_samples", "abuse_log_budget",
+        "defense_counts",
     ].map((name) => [name, new Shared()]));
     const source = process.env.DEPOSITAR_TEST_POLICY
         .replace('import hashes from "crypto";', "")
+        .replace('import fs from "fs";', "")
         .replace("export default", "policy =");
     const context = {
         Date: { now: () => now },
         Buffer, crypto: crypto.webcrypto, hashes: crypto, ngx: { shared },
+        fs: { appendFileSync: (path, text) => {
+            assert.equal(path, "/dev/stdout");
+            published = text.trim().split("\n").map(JSON.parse);
+        } },
         policy: null,
     };
     vm.runInNewContext(source, context);
@@ -85,6 +93,28 @@ const cases = [
     ["unsafe_refusal", 5,
         { ...successfulTurn, upstream_http_x_depositar_turn_signal: "unsafe" }],
 ];
+
+test("aggregate counts include requests discarded by the sampler", () => {
+    const kept = Array.from({ length: 65 }, () => request(limited).kept);
+    assert.deepEqual(kept.filter(Boolean), [1, 33, 65]);
+    request({ ...limited, audit_route: "health" });
+    request({ audit_event: "challenge", entry_anubis_call: "1", upstream_status: "403" });
+    request({ audit_event: "challenge_passed" });
+    request({ audit_event: "challenge_rejected" });
+    request({ audit_check_event: "challenge_failed" });
+    request({ upstream_http_x_depositar_admission: "rate_limit" });
+    policy.publishCounts();
+    const counts = Object.fromEntries(published.map(({ event, defense, total, ...rest }) => {
+        assert.equal(event, "defense_count");
+        assert.deepEqual(rest, {});
+        return [defense, total];
+    }));
+    assert.equal(counts.edge_rate, 65);
+    assert.equal(counts.challenge_issued, 1);
+    assert.equal(counts.challenge_passed, 1);
+    assert.equal(counts.challenge_rejected, 1);
+    assert.equal(counts.challenge_failed, 1);
+});
 
 for (const [rule, hits, response] of cases) {
     test(rule + " records one block and isolates credentials until expiry", () => {

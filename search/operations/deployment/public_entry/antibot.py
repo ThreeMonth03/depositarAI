@@ -93,7 +93,8 @@ def _abuse_assets(config):
     source = (
         base.removesuffix("export default { source };\n")
         + policy
-        + "\nexport default { source, blocked, record, sampled, subject };\n"
+        + "\nexport default { source, blocked, record, sampled, subject, "
+        "publishCounts };\n"
     )
     template = (ASSET_ROOT / "abuse-control.conf.template").read_text(
         encoding="utf-8"

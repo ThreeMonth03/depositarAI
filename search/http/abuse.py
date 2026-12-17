@@ -21,6 +21,10 @@ REQUEST_ID_HEADER = "X-Request-ID"
 _REQUEST_ID = b"x-request-id"
 _OBSERVE_TURN = b"x-depositar-observe-turn"
 _TURN_SIGNAL = b"x-depositar-turn-signal"
+_RATE_LIMIT_SCOPES = {
+    "rate_limit_visitor": "visitor",
+    "rate_limit_network": "network",
+}
 _EVENTS = frozenset(
     {
         "challenge",
@@ -128,6 +132,7 @@ class _Request:
     complete: bool = False
     observe_turn: bool = False
     turn_signal: str | None = None
+    admission_scope: str | None = None
 
     async def send(self, send, message):
         kind = message["type"]
@@ -166,6 +171,8 @@ class _Request:
             record = {"event": event, **fields}
             if self.source is not None and event != "request":
                 record["source"] = self.source
+            if event == "rate_limit" and self.admission_scope:
+                record["admission_scope"] = self.admission_scope
             _LOGGER.info(json.dumps(record, separators=(",", ":")))
 
     def log_failure(self, error):
@@ -221,7 +228,12 @@ def log_unhandled(error) -> None:
 def mark_event(event: str | None) -> None:
     """Record a classified outcome for this request, once per category."""
     request = _current.get()
-    if request is not None and event in _EVENTS:
+    if request is None:
+        return
+    if event in _RATE_LIMIT_SCOPES:
+        request.admission_scope = _RATE_LIMIT_SCOPES[event]
+        event = "rate_limit"
+    if event in _EVENTS:
         request.events.add(event)
 
 

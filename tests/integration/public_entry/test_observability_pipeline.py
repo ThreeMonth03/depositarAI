@@ -3,6 +3,8 @@
 import json
 import os
 import re
+import shutil
+import tempfile
 import time
 import unittest
 from collections import Counter
@@ -32,8 +34,40 @@ from tests.unit.deployment.observability.test_chart import (
     HELM,
     assert_loki_retention,
     assert_prometheus_retention,
+    command,
     render,
 )
+
+PROMTOOL = shutil.which("promtool")
+EDGE_TOTALS = {
+    "challenge_issued": 3,
+    "challenge_failed": 2,
+    "challenge_passed": 1,
+    "challenge_rejected": 2,
+    "challenge_retry": 1,
+    "challenge_error": 1,
+    "blocked_requests": 8,
+    "edge_rate": 7,
+    "anubis_rate": 1,
+    "edge_unavailable": 2,
+}
+ENTRY_TOTALS = {
+    "quota_individual": 2,
+    "quota_network": 4,
+    "quota_global": 3,
+    "quota_unknown": 1,
+    "entry_rate_network": 6,
+    "entry_rate_address": 3,
+}
+APP_TOTALS = {
+    "busy": 1,
+    "unavailable": 1,
+    "upstream_503": 1,
+    "bff_quota": 1,
+    "fair_queue_rate": 1,
+    "fair_queue_rate_visitor": 1,
+    "fair_queue_rate_network": 1,
+}
 
 
 def app_records(source, events):
@@ -164,6 +198,153 @@ def metric_samples(raw, name):
     }
 
 
+def snapshot_records(totals):
+    return [
+        {"event": "defense_count", "defense": defense, "total": value}
+        for defense, total in totals.items()
+        for value in (0, total)
+    ]
+
+
+def defense_records(case, request_id):
+    def audit(event, status, route="turn"):
+        return {"event": event, "status": status, "route": route}
+
+    turns = [
+        TurnEvent(
+            request_id,
+            "4" * 64,
+            "Synthetic question",
+            status="rejected",
+            reason=reason,
+        )
+        for reason in ("unsafe", "off_topic", "synthetic_other")
+    ]
+    return {
+        "public-edge": [
+            *edge_records(case, False, request_id),
+            *snapshot_records({**EDGE_TOTALS, "unlisted_fixture": 5}),
+        ],
+        "public-entry": [
+            *gateway_records(request_id),
+            *snapshot_records(ENTRY_TOTALS),
+        ],
+        "web": [
+            *app_records("bff", turns),
+            {
+                **audit("rate_limit", 429, "overview"),
+                "admission_scope": "visitor",
+            },
+            audit("rate_limit", 200, "overview"),
+            audit("busy", 429),
+            audit("upstream_503", 503),
+            audit("request", 503),
+            audit("request", 503, "health"),
+            audit("quota", 410),
+        ],
+        "web-nginx": [audit("upstream_503", 502)],
+        "conversation-api": [
+            {**audit("rate_limit", 429), "admission_scope": "network"},
+            audit("rate_limit", 429),
+        ],
+    }
+
+
+def defense_expectations():
+    return (
+        (
+            {
+                "defense": {
+                    k: v
+                    for k, v in EDGE_TOTALS.items()
+                    if k.startswith("challenge_")
+                }
+            },
+            {"": {"": 1}},
+        ),
+        (
+            {
+                "defense": {
+                    **ENTRY_TOTALS,
+                    "edge_rate": 7,
+                    "anubis_rate": 1,
+                }
+            },
+            {
+                "defense": {
+                    "bff_quota": 1,
+                    "fair_queue_rate": 1,
+                    "fair_queue_rate_visitor": 1,
+                    "fair_queue_rate_network": 1,
+                }
+            },
+        ),
+        (
+            {"event": {"abuse_block_started": 1, "abuse_signal": 1}},
+            {"": {"": 8}},
+        ),
+        (
+            {"defense": {"busy": 1, "unavailable": 1, "upstream_503": 1}},
+            {"event": {"upstream_503": 1, "unavailable": 1}},
+            {"": {"": 2}},
+        ),
+        ({"refusal": {"unsafe": 1, "off_topic": 1, "other": 1}},),
+    )
+
+
+def promql_series(metrics):
+    series = []
+    for name, samples in metrics.items():
+        for labels, value in samples.items():
+            selector = ",".join(
+                f"{key}={json.dumps(val)}" for key, val in labels
+            )
+            # Three bursts, two days, twelve hours and thirty minutes ago.
+            # Log-derived counters first appear with a nonzero value.
+            baseline = (
+                "0" if name == "depositar_defense_requests_count" else "_"
+            )
+            series.append(
+                {
+                    "series": f"{name}{{{selector}}}",
+                    "values": (
+                        f"{baseline}x3599 {value}x1079 "
+                        f"{2 * value}x344 {3 * value}x15"
+                    ),
+                }
+            )
+    return series
+
+
+def promql_expectations(dashboard):
+    queries = []
+    for panel, expectations in zip(
+        dashboard["panels"], defense_expectations(), strict=True
+    ):
+        for target, expected in zip(
+            panel["targets"], expectations, strict=True
+        ):
+            ((label, rows),) = expected.items()
+            for factor, window in enumerate(("1h", "24h", "7d"), 1):
+                expr = target["expr"].replace("${window}", window)
+                queries.append(
+                    {
+                        "expr": f"round({expr})",
+                        "eval_time": "7d",
+                        "exp_samples": [
+                            {
+                                "labels": "{" + f'{label}="{key}"' + "}"
+                                if label
+                                else "{}",
+                                "value": value * factor,
+                            }
+                            for key, value in rows.items()
+                        ],
+                    }
+                )
+    return queries
+
+
 @unittest.skipUnless(
     ALLOY and LOKI and HELM, "local Alloy, Loki and Helm needed"
 )
@@ -178,8 +359,8 @@ class ProducerCollectorTests(unittest.TestCase):
         assert_prometheus_retention(self, items, "13926MB")
         for layer in ("qa", "access"):
             assert_loki_retention(self, items, layer)
-        config = next(
-            obj["data"]["config.alloy"]
+        files = next(
+            obj["data"]
             for obj in items
             if obj["kind"] == "ConfigMap" and "config.alloy" in obj["data"]
         )
@@ -192,12 +373,83 @@ class ProducerCollectorTests(unittest.TestCase):
             ),
             None,
         )
-        return AbuseAlertFixture(
+        fixture = AbuseAlertFixture(
             self,
-            collector=config,
+            collector=files["config.alloy"],
             country_db=country_db,
             country=country_config,
         )
+        fixture.defense_dashboard = json.loads(files["defenses.json"])
+        return fixture
+
+    @unittest.skipUnless(PROMTOOL, "local promtool needed")
+    def test_defense_dashboard_queries(self):
+        fixture = self.rendered_fixture()
+        start = fixture.end - SECOND
+        for job, entries in defense_records(self, "3" * 32).items():
+            fixture.push(
+                [(start + i, event) for i, event in enumerate(entries)], job
+            )
+
+        metrics = self.defense_metric_samples(fixture)
+        path = (
+            Path(self.enterContext(tempfile.TemporaryDirectory()))
+            / "queries.yaml"
+        )
+        path.write_text(
+            yaml.safe_dump(
+                {
+                    "tests": [
+                        {
+                            "interval": "2m",
+                            "input_series": promql_series(metrics),
+                            "promql_expr_test": promql_expectations(
+                                fixture.defense_dashboard
+                            ),
+                        }
+                    ],
+                }
+            )
+        )
+        result = command(PROMTOOL, "test", "rules", str(path))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def defense_metric_samples(self, fixture):
+        amounts = {
+            "depositar_defense_requests_count": sum(EDGE_TOTALS.values())
+            + sum(ENTRY_TOTALS.values()),
+            "depositar_app_defense_requests_total": sum(APP_TOTALS.values()),
+            "depositar_access_events_total": 8,
+            "depositar_turns_total": 3,
+        }
+
+        def snapshot():
+            status, raw = request(fixture.metrics, "/metrics")
+            self.assertEqual(status, 200)
+            return {
+                name: metric_samples(raw.decode(), name) for name in amounts
+            }
+
+        fixture.wait_for(
+            lambda: all(
+                sum(samples.values()) >= amounts[name]
+                for name, samples in snapshot().items()
+            )
+        )
+        metrics = snapshot()
+        for name, expected in amounts.items():
+            samples = metrics[name]
+            self.assertEqual(sum(samples.values()), expected, samples)
+            if name in (
+                "depositar_defense_requests_count",
+                "depositar_app_defense_requests_total",
+            ):
+                for labels in samples:
+                    self.assertEqual(
+                        dict(labels).keys(),
+                        {"job", "defense", "component_id", "component_path"},
+                    )
+        return metrics
 
     def test_country_observations_are_counted_without_retaining_records(self):
         remote = "81.2.69.142"  # GB in the pinned synthetic test database.
