@@ -69,9 +69,9 @@ for the runtime log copies and cutover verification.
 The k3s metrics-only values render Prometheus and Grafana for stack
 self-monitoring. To prepare the full k3s profile, render
 `deploy/k3s/values-observability.yaml` against a separate release. Set
-`productNamespace` to the product namespace and set `apiServer.address` and
-`apiServer.port` in private site values to the single-node k3s API backend.
-Read the ready private IPv4 address and HTTPS port from the EndpointSlice
+`productNamespace` to the product namespace and set `apiServer.address` to
+the single-node k3s API backend address. Set `apiServer.port` to its HTTPS
+port. Read the ready unicast IPv4 address and port from the EndpointSlice
 for the `kubernetes` Service in the `default` namespace. The k3s policy
 matches the backend address and port after Service DNAT. Update the values
 if that endpoint changes. For example:

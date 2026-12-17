@@ -39,9 +39,11 @@ app.kubernetes.io/instance: {{ . -}}
 {{- end -}}
 {{- if .Values.collectLogs -}}
 {{- $octet := "(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])" -}}
-{{- $privateAddress := printf "^(10\\.%s|172\\.(1[6-9]|2[0-9]|3[01])|192\\.168)\\.%s\\.%s$" $octet $octet $octet -}}
-{{- if not (regexMatch $privateAddress (toString .Values.apiServer.address)) -}}
-  {{- fail "apiServer.address must be the private IPv4 backend of the Kubernetes Service" -}}
+{{- $address := toString .Values.apiServer.address -}}
+{{- $ipv4Host := printf "^%s\\.%s\\.%s\\.%s$" $octet $octet $octet $octet -}}
+{{- $excludedPrefix := "^(0|127|169\\.254|22[4-9]|23[0-9]|24[0-9]|25[0-5])\\." -}}
+{{- if or (not (regexMatch $ipv4Host $address)) (regexMatch $excludedPrefix $address) -}}
+  {{- fail "apiServer.address must be the single-node k3s API backend address (one unicast IPv4 host)" -}}
 {{- end -}}
 {{- $port := .Values.apiServer.port -}}
 {{- if or (not (regexMatch "^[1-9][0-9]{0,4}$" (toString $port))) (gt (int $port) 65535) -}}

@@ -314,9 +314,13 @@ class PolicyTests(unittest.TestCase):
 
 @unittest.skipUnless(HELM and KUBECONFORM, "offline Helm tools required")
 class ChartTests(unittest.TestCase):
-    def test_full_egress_has_only_cluster_destinations(self):
+    def test_full_egress_is_limited_to_required_destinations(self):
+        api_address, api_port = "203.0.113.10", 6443
         result = render(
-            "--set", "productNamespace=fixture-product,scrapeEligibility=true"
+            "--set",
+            "productNamespace=fixture-product,scrapeEligibility=true",
+            "--set",
+            f"apiServer.address={api_address},apiServer.port={api_port}",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         assert_egress(
@@ -336,8 +340,8 @@ class ChartTests(unittest.TestCase):
                     ("alloy",),
                     [
                         {
-                            "to": [{"ipBlock": {"cidr": f"{API_ADDRESS}/32"}}],
-                            "ports": [{"port": API_PORT, "protocol": "TCP"}],
+                            "to": [{"ipBlock": {"cidr": f"{api_address}/32"}}],
+                            "ports": [{"port": api_port, "protocol": "TCP"}],
                         }
                     ],
                 ),
@@ -368,12 +372,18 @@ class ChartTests(unittest.TestCase):
             "ports": [{"port": 8000, "protocol": "TCP"}],
         }
 
-    def test_alloy_egress_rejects_missing_or_non_private_api_backend(self):
+    def test_alloy_egress_rejects_invalid_api_backend(self):
         for value in (
             "apiServer.address=",
-            "apiServer.address=0.0.0.0/0",
-            "apiServer.address=203.0.113.10",
+            "apiServer.address=203.0.113.10/32",
             "apiServer.address=10.123.45.999",
+            "apiServer.address=0.0.0.0",
+            "apiServer.address=0.1.2.3",
+            "apiServer.address=127.0.0.1",
+            "apiServer.address=169.254.1.1",
+            "apiServer.address=224.0.0.0",
+            "apiServer.address=240.0.0.0",
+            "apiServer.address=255.255.255.255",
             "apiServer.port=0",
             "apiServer.port=65536",
         ):
