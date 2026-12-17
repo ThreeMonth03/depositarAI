@@ -870,6 +870,18 @@ class CalendarTextTests(unittest.TestCase):
         self.assertEqual("2020 年", range_text("2020", "2020"))
         self.assertEqual("2010～2020 年", range_text("2010", "2020"))
 
+    def test_short_gregorian_year_labels_remain_literal_dates(self):
+        for value in ("0001", "0111-01-01"):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    (value, value), literal_interval(range_text(value, value))
+                )
+
+    def test_displayed_range_separator_preserves_both_dates(self):
+        self.assertEqual(("2000", "2001"), literal_interval("2000～2001 年"))
+        bounds = ("0001-01", "9999-12-31")
+        self.assertEqual(bounds, literal_interval(range_text(*bounds)))
+
     def test_added_periods_are_short_replies_with_one_date(self):
         for query, expected in (
             ("再加上 2020 年", ("2020", "2020")),

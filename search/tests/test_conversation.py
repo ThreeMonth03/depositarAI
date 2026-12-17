@@ -7047,6 +7047,23 @@ class ConversationHTTPTests(unittest.TestCase):
             ),
         )
 
+    def test_full_administrative_name_resolves_the_official_district(self):
+        self.assertEqual(
+            ("county:67000330", ()),
+            area_planning.named_area("臺南市南區", "area"),
+        )
+
+    def test_full_administrative_name_answers_a_nearby_clarification(self):
+        pending = "找北區附近的道路資料"
+        area, _, choices = area_planning.resolve_area(pending)
+        self.assertIsNone(area)
+        self.assertIn("67000340", choices)
+        self.assertIn("67000050", choices)
+        self.assertEqual(
+            ("near:67000340", None, ()),
+            area_planning.resolve_area("台南市北區", pending),
+        )
+
     def test_distance_wording_is_omitted_from_planning_and_search(self):
         for query, cleaned, topic in (
             ("尋找苗栗附近的蒸發量", "尋找苗栗 蒸發量", "苗栗 蒸發量"),

@@ -350,6 +350,19 @@ def _administrative_text(text):
     return _EN_SEARCH_PREFIX.sub("", _place_prefix(text))
 
 
+def _query_area_codes(name):
+    codes = lookup_query_place(name)
+    if len(codes) <= 1:
+        return codes
+    # A full official name identifies the administrative area even when a
+    # locality in the same county shares its short name.
+    normalized = "".join(name.replace("台", "臺").split())
+    return (
+        tuple(code for code in codes if spatial.area_name(code) == normalized)
+        or codes
+    )
+
+
 def _administrative_prefix(text):
     name = _administrative_text(text)
     if match := cues._ENGLISH_PLACE.match(name):
@@ -359,19 +372,19 @@ def _administrative_prefix(text):
     if match := _ADMIN_PREFIX.match(name):
         ends = [suffix.end() for suffix in _ADMIN_SUFFIX.finditer(match[0])]
         for end in reversed(ends):
-            if codes := lookup_query_place(
+            if codes := _query_area_codes(
                 name[:end].translate(_TRADITIONAL_SUFFIX)
             ):
                 return codes, name[end:]
     if match := _NAMED_PLACE.match(name):
         tail = name[match.end() :]
         if not tail or tail.startswith(("的", " ")) or _PLACE_JOIN.match(tail):
-            return lookup_query_place(match[0]), tail
+            return _query_area_codes(match[0]), tail
     return (), ""
 
 
 def _english_admin(word):
-    codes = lookup_query_place(word)
+    codes = _query_area_codes(word)
     if not codes and (suffix := _EN_ADMIN_SUFFIX.search(word)):
         ending = "縣" if suffix[1].lower() == "county" else "市"
         codes = tuple(
@@ -709,7 +722,7 @@ def resolve_area(text, pending=None, *, anchor=None, topic=""):
             return "near:" + codes[0], None, ()
     if options:
         named = tuple(
-            code for code in lookup_query_place(text) if code in options
+            code for code in _query_area_codes(text) if code in options
         )
         if len(named) == 1:
             return "near:" + named[0], None, ()
@@ -766,7 +779,7 @@ def area_update(query):
     if not (match := _AREA_UPDATE.search(query)):
         return None
     name = match["place"]
-    codes = lookup_query_place(name) or lookup_query_place(f"{name}鄉")
+    codes = _query_area_codes(name) or _query_area_codes(f"{name}鄉")
     if len(codes) == 1:
         return name, "prefer:" + codes[0]
     return None
