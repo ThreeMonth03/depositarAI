@@ -1,11 +1,11 @@
 """Resolve catalog questions from bounded, snapshot-bound resource evidence."""
 
 import asyncio
-from dataclasses import dataclass
-from datetime import date
 import json
 import re
 import unicodedata
+from dataclasses import dataclass
+from datetime import date
 from typing import Literal
 
 from pydantic import Field, ValidationError
@@ -29,6 +29,7 @@ from search.serialization import strict_json
 from ..retrieval.metadata import (
     MISSING_LINK,
     SUMMARY_LABELS,
+    catalog_comparison_key,
     derived_summary,
     file_urls,
 )
@@ -150,14 +151,6 @@ def _terms(text):
     )
 
 
-def _key(text):
-    return "".join(
-        char
-        for char in unicodedata.normalize("NFKC", text).casefold()
-        if char.isalnum()
-    )
-
-
 def _valid_date(match):
     year, month, day = (
         int(match[key] or 1) for key in ("year", "month", "day")
@@ -179,7 +172,7 @@ def filename_version(name, legacy_date=None):
     version = next(iter(dates)) if len(dates) == 1 else None
     if not dates:
         version = legacy_date
-    family = _key(_TAG.sub("", _DATE.sub("", normalized)))
+    family = catalog_comparison_key(_TAG.sub("", _DATE.sub("", normalized)))
     return version, tag["tag"] if tag else None, family
 
 
@@ -467,7 +460,7 @@ def _named_resource(question, resources):
         row
         for row in resources
         if any(
-            len(_key(label)) >= 3
+            len(catalog_comparison_key(label)) >= 3
             and re.search(
                 rf"(?<![a-z0-9]){re.escape(label)}(?![a-z0-9])", text
             )
@@ -610,17 +603,20 @@ def render_answer(output, evidence, question, english):
 
 def _matches_target(row, role, fmt, canonical):
     fields = row.name, row.description
-    return (not role or any(role in _key(field) for field in fields)) and (
+    return (
+        not role
+        or any(role in catalog_comparison_key(field) for field in fields)
+    ) and (
         not fmt
-        or fmt == _key(row.format)
+        or fmt == catalog_comparison_key(row.format)
         or bool(canonical & stated_formats(row.format))
     )
 
 
 def resource_links(settings, cards, target, query):
-    role = _key(target.role or "")
-    fmt = _key(target.format or "")
-    query_key = _key(query)
+    role = catalog_comparison_key(target.role or "")
+    fmt = catalog_comparison_key(target.format or "")
+    query_key = catalog_comparison_key(query)
     canonical = stated_formats(target.format or "")
     if not (role or fmt) or target.role and not role:
         return {}

@@ -27,7 +27,6 @@ from search.tests.fixtures import (
 from search.web.sessions import Session
 from search.web.turn import _commit
 
-
 SETTINGS = Settings("a" * 40, "b" * 64, Path("/catalog"), Path("/unused"))
 
 
@@ -511,6 +510,28 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(2, len(reply.catalog_sources))
         self.assertIsNone(reply.search)
 
+    async def test_latest_groups_unicode_equivalent_resource_families(self):
+        latest = "STRASSE 河口 IF_2024-03.csv"
+        self.metadata[IDS[0]]["resources"] = (
+            resource(3, "Ｓtraße・河口 İ℉_2024-02.csv", "CSV"),
+            resource(4, latest, "CSV"),
+            resource(5, "其他_2024-04.csv", "CSV"),
+        )
+
+        def choose_first_edition(payload):
+            number = next(
+                row["number"]
+                for row in payload["resources"]
+                if "2024-02" in row["name"]
+            )
+            return selection((number, ["version_date"]), order="latest")
+
+        self.selection = choose_first_edition
+        reply = await self.turn("Show the latest edition of the river survey.")
+        self.assertEqual(
+            [latest], [link.name for link in reply.catalog_sources]
+        )
+
     async def test_search_targets_verified_resources_without_an_answer_call(
         self,
     ):
@@ -569,6 +590,17 @@ class ResourceMatchingTests(unittest.TestCase):
         ):
             with self.subTest(name=name):
                 self.assertEqual((day, tag), filename_version(name)[:2])
+
+    def test_filename_families_keep_unicode_comparison_key(self):
+        self.assertEqual(
+            filename_version("Ｓtraße・河口 İ℉_2024-02.csv"),
+            ("2024-02", None, "strasse河口ifcsv"),
+        )
+        self.assertEqual(
+            filename_version("STRASSE 河口 IF_2024-03.csv"),
+            ("2024-03", None, "strasse河口ifcsv"),
+        )
+        self.assertEqual(filename_version("！？"), (None, None, ""))
 
     def test_only_verified_resource_and_format_gain_a_landing_link(self):
         cards = [SimpleNamespace(dataset_id=IDS[0])]
