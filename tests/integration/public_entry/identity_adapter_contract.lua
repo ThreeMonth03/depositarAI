@@ -259,6 +259,7 @@ assert(coroutine.resume(pending) and coroutine.status(pending) == "suspended")
 
 local peer = {var = {remote_addr = "unix:"}}
 assert(limit(peer) == 429 and peer.depositar_admission_rejection == "quota")
+assert(ngx.shared.depositar_defense_counts:get("quota_unknown") == 1)
 ngx.status, ngx.var, ngx.header = 429, {}, {
     ["X-Individual-RateLimit-Remaining"] = 0,
     ["X-Global-RateLimit-Remaining"] = 0,
@@ -276,8 +277,22 @@ for _, scope in ipairs({"Individual", "Network", "Global"}) do
         ["X-" .. scope .. "-RateLimit-Remaining"] = 0,
     }
     assert(limit(client) == 429)
+    assert(ngx.shared.depositar_defense_counts:get("quota_" .. scope:lower()) == 1)
     admission.header_filter(nil, client)
     assert(ngx.header["X-Depositar-Admission"] == scope:lower() .. "_quota")
+end
+
+for _, rate in ipairs({
+    {key = "remote_addr", event = "entry_rate_address"},
+    {key = "http_x_depositar_client_network", event = "entry_rate_network"},
+}) do
+    local rate_limiter = {name = "limit-req", access = function() return 429 end}
+    local client = {plugins = {rate_limiter, {key = rate.key}}, var = {uri = "/api/turn"}}
+    admission.access(nil, client)
+    for _ = 1, 65 do
+        assert(client.plugins[1].access(client.plugins[2], client) == 429)
+    end
+    assert(ngx.shared.depositar_defense_counts:get(rate.event) == 65)
 end
 
 ngx.var, ngx.header = {}, {}

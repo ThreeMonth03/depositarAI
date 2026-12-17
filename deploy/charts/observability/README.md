@@ -45,6 +45,14 @@ access volume expires. They expire with the metrics layer after 13 months.
 The country dashboard represents observed requests, including throttled
 traffic samples.
 
+In Grafana, open **Defenses by layer** and select **1h**, **24h**, or **7d**
+in **Window**. Totals end at the dashboard's selected end time. Nginx and
+APISIX publish cumulative counts once per minute, including requests skipped by
+audit sampling. APISIX reports visitor, network, and site-wide quotas. Local
+Nginx limits share one total. App and gateway panels count observed outcomes,
+so collection gaps can affect totals and one request can appear at more than
+one layer. The dashboard works with raw access collection off.
+
 Create a storage class backed by individually bounded filesystems or quotas
 reported by the filesystem. Each mount is checked on startup against its
 budget. A normal local-path claim on a shared unbounded filesystem cannot
@@ -146,8 +154,9 @@ python3 -B -m unittest -v tests.integration.public_entry.test_abuse_alerts
 ```
 
 The producer fixture sends records from the application sink and rendered edge
-log formats through the chart's Alloy pipeline. With Helm, Alloy and Loki on
-PATH, use Python 3.13 with the locked API dependencies and PyYAML. Set
+log formats through the chart's Alloy pipeline. With Helm, Alloy, Loki,
+and promtool on PATH, use Python 3.13 with the locked API dependencies and
+PyYAML. The dashboard fixture evaluates each query against synthetic records. Set
 `OBSERVABILITY_FIXTURE_MMDB` to the synthetic country database pinned in the
 observability workflow.
 

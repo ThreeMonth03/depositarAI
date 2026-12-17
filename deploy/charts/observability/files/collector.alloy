@@ -16,7 +16,7 @@ discovery.relabel "containers" {
 
   rule {
     source_labels = ["__meta_kubernetes_pod_container_name"]
-    regex = "web|conversation-api|public-edge|public-entry"
+    regex = "web|conversation-api|web-nginx|public-edge|public-entry"
     action = "keep"
   }
 
@@ -37,6 +37,7 @@ loki.source.kubernetes "product" {
     loki.process.qa.receiver,
     loki.process.access.receiver,
     loki.process.quality_metrics.receiver,
+    loki.process.defense_metrics.receiver,
   ]
 }
 
@@ -355,6 +356,93 @@ loki.write "qa" {
   endpoint {
     url = "http://__OBS_NAME__-qa:3100/loki/api/v1/push"
     max_backoff_retries = 4
+  }
+}
+
+loki.process "defense_metrics" {
+  forward_to = []
+
+  stage.json {
+    expressions = {
+      event = "event",
+      route = "route",
+      status = "status",
+      defense = "defense",
+      total = "total",
+      admission_scope = "admission_scope || ''",
+    }
+  }
+
+  stage.labels {
+    values = { event = "event", route = "route", status = "status" }
+  }
+
+  stage.match {
+    selector = "{job=~\"public-edge|public-entry\",event=\"defense_count\"}"
+
+    stage.labels {
+      values = { defense = "defense" }
+    }
+
+    stage.match {
+      selector = "{event=\"defense_count\",defense!~\"edge_rate|blocked_requests|challenge_(failed|issued|passed|rejected|retry|error)|anubis_rate|edge_unavailable|quota_(individual|network|global|unknown)|entry_rate_(network|address)\"}"
+      action = "drop"
+    }
+
+    stage.label_keep {
+      values = ["job", "pod", "defense"]
+    }
+
+    stage.metrics {
+      metric.gauge {
+        name = "defense_requests_count"
+        prefix = "depositar_"
+        description = "Cumulative request counts published by the public edge and entry"
+        source = "total"
+        action = "set"
+        max_idle_duration = "24h"
+      }
+    }
+  }
+
+  stage.match {
+    selector = "{job=~\"web|conversation-api|web-nginx\",route=~\"turn|overview|session|static|other\",event=~\"rate_limit|quota|busy|request|upstream_503\"}"
+
+    stage.template {
+      source = "defense"
+      template = `
+        {{- if and (eq .job "web") (eq .event "request") (eq (int .status) 503) -}}unavailable
+        {{- else if and (eq .job "web") (eq .event "busy") (eq (int .status) 429) -}}busy
+        {{- else if and (eq .job "web") (eq .event "quota") -}}bff_quota
+        {{- else if and (ne .job "web-nginx") (eq .event "rate_limit") (eq (int .status) 429) -}}
+          fair_queue_rate{{ if regexMatch "^(visitor|network)$" .admission_scope }}_{{ .admission_scope }}{{ end -}}
+        {{- else if and (eq .job "web-nginx") (eq .event "upstream_503") -}}upstream_503
+        {{- else -}}other{{- end -}}`
+    }
+
+    stage.labels {
+      values = { defense = "defense" }
+    }
+
+    stage.match {
+      selector = "{defense=\"other\"}"
+      action = "drop"
+    }
+
+    stage.label_keep {
+      values = ["job", "pod", "defense"]
+    }
+
+    stage.metrics {
+      metric.counter {
+        name = "app_defense_requests_total"
+        prefix = "depositar_"
+        description = "Observed application and native gateway defense outcomes"
+        match_all = true
+        action = "inc"
+        max_idle_duration = "24h"
+      }
+    }
   }
 }
 

@@ -15,6 +15,28 @@ local _M = {
     },
 }
 local admission_events = { ["limit-req"] = "rate_limit", ["limit-count"] = "quota" }
+local defense_events = {
+    "quota_individual", "quota_network", "quota_global", "quota_unknown",
+    "entry_rate_network", "entry_rate_address",
+}
+
+local function publish_counts(premature)
+    if premature then return end
+    local output = io.open("/dev/stdout", "a")
+    if not output then return end
+    for _, name in ipairs(defense_events) do
+        output:write(string.format('{"event":"defense_count","defense":"%s","total":%d}\n',
+            name, ngx.shared.depositar_defense_counts:get(name) or 0))
+    end
+    output:close()
+end
+
+function _M.init()
+    if ngx.worker.id() == 0 then
+        assert(ngx.timer.at(0, publish_counts))
+        assert(ngx.timer.every(60, publish_counts))
+    end
+end
 
 function _M.check_schema(conf)
     return core.schema.check(_M.schema, conf)
@@ -58,6 +80,13 @@ local function observe_admission(plugin, outcome)
                         end
                     end
                 end
+                if ctx.var.uri ~= "/healthz" then
+                    local name = outcome == "quota"
+                        and "quota_" .. (ctx.depositar_quota_scope or "unknown")
+                        or (conf.key == "http_x_depositar_client_network"
+                            and "entry_rate_network" or "entry_rate_address")
+                    ngx.shared.depositar_defense_counts:incr(name, 1, 0)
+                end
             end
             return status, body
         end,
@@ -98,9 +127,8 @@ local function event(ctx)
         if ctx.depositar_challenge_failed then return "challenge_failed" end
         if status >= 500 then return "unavailable" end
         if status >= 400 then return "deny" end
-    elseif ngx.var.upstream_status == "503"
-        and not ngx.var.upstream_http_x_request_id then
-        return "upstream_503"
+    elseif status >= 500 and not ngx.var.upstream_http_x_request_id then
+        return ngx.var.upstream_status == "503" and "upstream_503" or "unavailable"
     end
     return "request"
 end

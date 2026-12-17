@@ -1,4 +1,11 @@
+import fs from "fs";
+
 const BLOCK_MS = 10 * 60 * 1000;
+const defenseEvents = [
+    "edge_rate", "blocked_requests", "challenge_failed", "challenge_issued",
+    "challenge_passed", "challenge_rejected", "challenge_retry",
+    "challenge_error", "anubis_rate", "edge_unavailable",
+];
 const rules = {
     challenge: [12, 120000],
     invalid_pass: [12, 120000],
@@ -110,6 +117,7 @@ function subject(r) {
 
 function sampled(r) {
     const v = r.variables;
+    countDefense(r);
     if (v.abuse_rule) return "1";
     const kind = v.abuse_rejected === "1" ? "block"
         : isLimited(r) || v.audit_event === "rate_limit" ? "rate"
@@ -124,4 +132,37 @@ function sampled(r) {
     const count = counts.incr(key, 1, 0, 120000);
     if (count % 32 !== 1 || ngx.shared.abuse_log_budget.incr(String(minute), 1, 0) > 120) return "0";
     return String(count);
+}
+
+// The log-phase variable is evaluated once even on a discarded sample.
+function countDefense(r) {
+    const v = r.variables;
+    if (v.audit_route === "health") return;
+    const counts = ngx.shared.defense_counts;
+    if (v.abuse_rejected === "1") counts.incr("blocked_requests", 1, 0);
+    if (v.limit_req_status === "REJECTED" || v.limit_conn_status === "REJECTED") {
+        counts.incr("edge_rate", 1, 0);
+    }
+    const check = v.audit_check_event;
+    if (check === "challenge_failed" || check === "challenge_error") {
+        counts.incr(check, 1, 0);
+    }
+    const outcome = v.audit_event;
+    if (outcome === "challenge" && v.entry_anubis_call === "1" && v.upstream_status === "403") {
+        counts.incr("challenge_issued", 1, 0);
+    } else if (/^challenge_(passed|rejected|retry|error)$/.test(outcome)) {
+        counts.incr(outcome, 1, 0);
+    } else if (outcome === "rate_limit" && /^[12]$/.test(v.entry_anubis_call)) {
+        counts.incr("anubis_rate", 1, 0);
+    } else if (outcome === "unavailable" && (!v.upstream_status || r.status === 502 || r.status === 504)) {
+        // APISIX supplies its audit ID even on upstream failures.
+        if (!v.upstream_http_x_request_id) counts.incr("edge_unavailable", 1, 0);
+    }
+}
+
+function publishCounts() {
+    const lines = defenseEvents.map((defense) => JSON.stringify({
+        event: "defense_count", defense, total: ngx.shared.defense_counts.get(defense) || 0,
+    }));
+    fs.appendFileSync("/dev/stdout", lines.join("\n") + "\n");
 }

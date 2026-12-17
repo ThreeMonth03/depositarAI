@@ -7,7 +7,9 @@ on:
       - 'deploy/k3s/values-metrics.yaml'
       - 'deploy/k3s/values-observability.yaml'
       - 'deploy/config/public-entry/antibot/**'
+      - 'deploy/config/public-entry/abuse.lua'
       - 'search/http/**'
+      - 'search/api/shared/admission.py'
       - 'search/api/requirements.lock'
       - 'search/api/requirements-haystack.lock'
       - 'search/operations/deployment/public_entry/**'
@@ -86,6 +88,12 @@ jobs:
             -p alloy-linux-amd64.zip
           gh release download v3.7.11 -R grafana/loki \
             -p loki-linux-amd64.zip
+          gh release download v3.17.0 -R prometheus/prometheus \
+            -p prometheus-3.17.0.linux-amd64.tar.gz
+          printf '%s  %s\n' 9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427 \
+            prometheus-3.17.0.linux-amd64.tar.gz | sha256sum -c -
+          tar -xzf prometheus-3.17.0.linux-amd64.tar.gz --strip-components=1 \
+            prometheus-3.17.0.linux-amd64/promtool
           printf '%s  %s\n' e4217fa90d5030aa2a1d4ea2b4300b0a4b54f9a11f5e81f2c83e6f1c80376e57 \
             alloy-linux-amd64.zip | sha256sum -c -
           printf '%s  %s\n' 85063c20203a7c1f24c2eaab3b057ae088a849118a1ee7828351785ce195af79 \

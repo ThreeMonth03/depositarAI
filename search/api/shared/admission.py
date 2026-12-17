@@ -147,10 +147,10 @@ class FairQueue:
         """
         key = DIRECT_CLIENT if client is None else client
         if key in self._clients:
-            raise self._throttled("client already admitted")
+            raise self._throttled("visitor", "client already admitted")
         waiter = self._networks.get(network)
         if waiter is not None and not waiter.done():
-            raise self._throttled("network already waiting")
+            raise self._throttled("network", "network already waiting")
         line = self._waiting_line(network)
         self._clients.add(key)
         try:
@@ -175,9 +175,9 @@ class FairQueue:
                 raise Busy("waiting line full", self.retry_after())
         return self._private if private else self._line
 
-    def _throttled(self, message):
+    def _throttled(self, scope, message):
         if self.observe is not None:
-            self.observe("rate_limit")
+            self.observe(f"rate_limit_{scope}")
         return Busy(message, self.retry_after())
 
     @asynccontextmanager

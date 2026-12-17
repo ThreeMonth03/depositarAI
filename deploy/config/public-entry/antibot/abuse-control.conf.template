@@ -3,6 +3,7 @@
     js_shared_dict_zone zone=abuse_blocks:256k type=number timeout=10m;
     js_shared_dict_zone zone=abuse_samples:1m type=number timeout=2m evict;
     js_shared_dict_zone zone=abuse_log_budget:32k type=number timeout=2m;
+    js_shared_dict_zone zone=defense_counts:32k type=number;
     js_set $abuse_retry abuse.blocked;
     js_set $abuse_rule abuse.record;
     js_set $abuse_sample abuse.sampled;

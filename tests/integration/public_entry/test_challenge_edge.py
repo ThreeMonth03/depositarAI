@@ -128,6 +128,13 @@ def render_fixture():
         ),
         ("    js_set $entry_invalid_headers entry.invalid;\n", ""),
         ("    js_set $entry_destination entry.destination;\n", ""),
+        (
+            "        location = /_defense_metrics {\n"
+            "            internal;\n"
+            "            js_periodic abuse.publishCounts interval=60s;\n"
+            "        }\n",
+            "",
+        ),
         ("js_import abuse from /etc/nginx/abuse.js;\n", ""),
         ("js_shared_dict_zone zone=audit_keys:32k timeout=24h;\n", ""),
         (
