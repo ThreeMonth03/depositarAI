@@ -946,6 +946,8 @@ def _notice_parser(commands):
     notice = commands.add_parser(
         "notice", help="manage a website announcement"
     )
+    notice.add_argument("--kubeconfig", help="kubeconfig for the k3s site")
+    notice.add_argument("--namespace", help="namespace of the k3s web site")
     actions = notice.add_subparsers(dest="notice_action", required=True)
     publish = actions.add_parser("set")
     for field in ("start", "end", "kind", "text"):
@@ -1912,6 +1914,11 @@ def _heartbeat_report(options):
 
 
 def _notice_report(options):
+    if options.kubeconfig is not None:
+        from search.operations.deployment import k3s_notice
+
+        return k3s_notice.command(options)
+
     from search.operations.config import load_config
     from search.web import site_notice
 
@@ -2023,6 +2030,33 @@ def _validate_admission_options(arguments, options):
         )
 
 
+def _validate_notice_options(arguments, options):
+    if options.kubeconfig is None and options.namespace is None:
+        if options.config is None:
+            arguments.error("notice requires --config or k3s options")
+    else:
+        if not options.kubeconfig or not options.namespace:
+            arguments.error("k3s notice requires --kubeconfig and --namespace")
+        if options.config is not None:
+            arguments.error("k3s notice does not use --config")
+
+
+def _validate_config_options(arguments, options):
+    independent = {
+        "restore-product",
+        "profile-resources",
+        *PUBLIC_COMMANDS,
+        *PROVIDER_COMMANDS,
+    }
+    if options.command == "notice":
+        _validate_notice_options(arguments, options)
+    elif options.command in independent:
+        if options.config is not None:
+            arguments.error(f"{options.command} does not use --config")
+    elif options.config is None and not _admission_mode(options):
+        arguments.error("--config is required for runtime commands")
+
+
 def _validate_options(arguments, options):
     if getattr(options, "existing_service", None) is not None:
         defaults = vars(arguments.parse_args(["stage-catalog"]))
@@ -2044,17 +2078,7 @@ def _validate_options(arguments, options):
         "check-public-entry-storage",
     }:
         _validate_public_entry_options(arguments, options)
-    independent = {
-        "restore-product",
-        "profile-resources",
-        *PUBLIC_COMMANDS,
-        *PROVIDER_COMMANDS,
-    }
-    if options.command in independent:
-        if options.config is not None:
-            arguments.error(f"{options.command} does not use --config")
-    elif options.config is None and not _admission_mode(options):
-        arguments.error("--config is required for runtime commands")
+    _validate_config_options(arguments, options)
     if (
         options.command in _CATALOG_REPORTS
         and getattr(options, "profile_baseline_bundle", None) is not None

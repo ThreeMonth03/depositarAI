@@ -27,6 +27,9 @@ ERROR_CODES = {
     "site_notice_invalid_text",
     "site_notice_invalid_time",
     "site_notice_invalid_window",
+    "site_notice_k3s_request_failed",
+    "site_notice_k3s_rollout_failed",
+    "site_notice_k3s_target_invalid",
     "site_notice_storage_invalid",
 }
 
@@ -84,20 +87,27 @@ def _validate(start, end, kind, text, now) -> tuple[SiteNotice, datetime]:
     )
 
 
+def read_record(encoded: bytes) -> SiteNotice | None:
+    """Validate a stored notice and return it until its end time."""
+    if not 1 <= len(encoded) <= MAX_BYTES:
+        raise ValueError("invalid notice record size")
+    raw = strict_json(encoded)
+    if (
+        type(raw) is not dict
+        or raw.keys() != SiteNotice.__annotations__.keys()
+    ):
+        raise ValueError("invalid notice record")
+    now = datetime.now(timezone.utc)
+    notice, end = _validate(**raw, now=now)
+    return notice if now < end else None
+
+
 def _read(directory: Path) -> SiteNotice | None:
     fd = private_io.open_directory(directory)
     try:
-        raw = strict_json(
+        return read_record(
             private_io.read_file(fd, FILENAME, mode=0o600, max_bytes=MAX_BYTES)
         )
-        if (
-            type(raw) is not dict
-            or raw.keys() != SiteNotice.__annotations__.keys()
-        ):
-            raise ValueError("invalid notice record")
-        now = datetime.now(timezone.utc)
-        notice, end = _validate(**raw, now=now)
-        return notice if now < end else None
     finally:
         os.close(fd)
 
@@ -110,16 +120,19 @@ def public_notice(directory: Path) -> SiteNotice | None:
         return None
 
 
-def _change(directory, action, options):
-    notice = None
-    if action == "set":
-        now = datetime.now(timezone.utc)
-        notice, end = _validate(
-            options.start, options.end, options.kind, options.text, now
-        )
-        if end <= now:
-            raise NoticeError("site_notice_invalid_window")
+def new_notice(options) -> SiteNotice:
+    """Normalize a notice whose end time is still in the future."""
+    now = datetime.now(timezone.utc)
+    notice, end = _validate(
+        options.start, options.end, options.kind, options.text, now
+    )
+    if end <= now:
+        raise NoticeError("site_notice_invalid_window")
+    return notice
 
+
+def _change(directory, action, options):
+    notice = new_notice(options) if action == "set" else None
     fd = private_io.open_directory(directory, create=action == "set")
     try:
         if notice is None:
@@ -152,4 +165,8 @@ def command(state_root: Path, options):
         raise
     except (OSError, ValueError, RecursionError):
         raise NoticeError("site_notice_storage_invalid") from None
+    return report(notice)
+
+
+def report(notice: SiteNotice | None):
     return {"schema_version": 1, "status": "ok", "notice": notice}

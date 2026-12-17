@@ -146,13 +146,15 @@ timeoutSeconds: 5
   image: {{ include "shadow.image" . }}
   imagePullPolicy: Never
   command: [/bin/sh, -ec]
-  {{- if .trace }}
+  {{- if .notice }}
   args:
     - |
       install -m 0400 -- /projected/* /private-files/
       install -d -m 0700 /private-files/site-notice
       chmod 00700 /private-files/site-notice
+      {{- if .trace }}
       install -m 0600 -- /trace-notice/* /private-files/site-notice/
+      {{- end }}
       if [ -f /notice/notice.json ]; then
         install -m 0600 -- /notice/notice.json /private-files/site-notice/
       fi
@@ -172,6 +174,8 @@ timeoutSeconds: 5
     - {name: private-files, mountPath: /private-files}
     {{- if .trace }}
     - {name: trace-notice, mountPath: /trace-notice, readOnly: true}
+    {{- end }}
+    {{- if .notice }}
     - {name: notice, mountPath: /notice, readOnly: true}
     {{- end }}
     {{- range $volume := .contract.privateInputs }}
@@ -248,6 +252,8 @@ timeoutSeconds: 5
     - name: search-traces
       mountPath: {{ $root.Values.trace.directory | quote }}
       subPath: records
+    {{- end }}
+    {{- if .notice }}
     - {name: private-files, mountPath: /site-notice, subPath: site-notice, readOnly: true}
     {{- end }}
     {{- range $volume, $scratch := $c.scratch }}
@@ -255,7 +261,7 @@ timeoutSeconds: 5
       mountPath: {{ index $scratch 1 }}
     {{- end }}
     {{- range $volume, $mount := $c.mounts }}
-    {{- if and $.trace (eq $volume "notice") }}
+    {{- if and $.notice (eq $volume "notice") }}
     {{- continue }}
     {{- end }}
     {{- if kindIs "map" $mount }}
