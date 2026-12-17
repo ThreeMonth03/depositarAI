@@ -61,7 +61,7 @@ def image_changed(image, paths, old_pins, recipes):
         return old_pins is not None and (
             old_pins.get(image["name"]) != image["pin"]
         )
-    # Standalone base scans follow the Dockerfiles that pin the bases.
+    # Other registry scans follow the files where their digests are pinned.
     return image["path"] in paths
 
 

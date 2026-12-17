@@ -2,10 +2,9 @@
 
 import hashlib
 import os
-from pathlib import Path
 import sys
 import time
-
+from pathlib import Path
 
 GIB = 1024**3
 MINIMUM_RETENTION_HOURS = 24
@@ -31,8 +30,8 @@ def verify_database(path, expected):
 def current_policy(path, default):
     if not path.exists():
         return default
-    token = path.read_text(encoding="ascii").split()[-1]
-    return min(default, max(MINIMUM_RETENTION_HOURS, int(token[:-1])))
+    duration = path.read_text(encoding="ascii").split()[-1]
+    return min(default, max(MINIMUM_RETENTION_HOURS, int(duration[:-1])))
 
 
 def policy(path, hours):

@@ -102,6 +102,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: catalog-staging
+  namespace: {{ .Release.Namespace | quote }}
 spec:
   suspend: {{ $stage.suspend }}
   parallelism: 1

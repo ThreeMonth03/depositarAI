@@ -30,12 +30,9 @@ jobs:
           set -euo pipefail
           gh release download v0.7.0 -R yannh/kubeconform \
             -p kubeconform-linux-amd64.tar.gz -D "$RUNNER_TEMP"
+          bash scripts/ci/install-helm.sh "$RUNNER_TEMP"
           (
             cd "$RUNNER_TEMP"
-            curl --proto '=https' -fsSLO https://get.helm.sh/helm-v3.21.4-linux-amd64.tar.gz
-            printf '%s  %s\n' 61f88ab166748cb19604d7884cb100ae9ccb13804ddeb98e08af167eacbb6a14 \
-              helm-v3.21.4-linux-amd64.tar.gz | sha256sum -c -
-            tar -xzf helm-v3.21.4-linux-amd64.tar.gz --strip-components=1 linux-amd64/helm
             printf '%s  %s\n' c31518ddd122663b3f3aa874cfe8178cb0988de944f29c74a0b9260920d115d3 \
               kubeconform-linux-amd64.tar.gz | sha256sum -c -
             tar -xzf kubeconform-linux-amd64.tar.gz kubeconform

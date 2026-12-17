@@ -1,10 +1,12 @@
 """Coverage and policy fixtures for the container scan."""
 
-from datetime import date
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from datetime import date
+from pathlib import Path
+
+import yaml
 
 from scripts.ci import container_inventory, container_scan
 from tests.unit.deployment.k3s.test_chart import plan_services, private_plans
@@ -17,7 +19,7 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(len(images), len(names))
         # The publisher submits the reports in one code scanning upload.
         self.assertLessEqual(
-            sum(container_scan.SARIF_SHARDS.get(name, 1) for name in names),
+            len(names - container_scan.SARIF_EXCLUDED_IMAGES),
             20,
         )
         pins = {image["pin"] for image in images if "pin" in image}
@@ -35,6 +37,27 @@ class InventoryTests(unittest.TestCase):
             services = json.loads(path.read_text())["services"]
             for service in services.values():
                 self.assertIn(service["image"], pins)
+
+    def test_observability_and_gpu_pins_match_the_shipped_sources(self):
+        images = {row["name"]: row for row in container_inventory.inventory()}
+        values = yaml.safe_load(container_inventory.OBSERVABILITY.read_text())
+        for name in ("alloy", "loki", "grafana", "prometheus", "python"):
+            with self.subTest(name=name):
+                row = images[f"observability-{name}"]
+                self.assertEqual(row["pin"], values["images"][name])
+                self.assert_pin_location(
+                    row, container_inventory.OBSERVABILITY
+                )
+        plugin = yaml.safe_load(container_inventory.GPU_PLUGIN.read_text())
+        (container,) = plugin["spec"]["template"]["spec"]["containers"]
+        row = images["gpu-device-plugin"]
+        self.assertEqual(row["pin"], container["image"])
+        self.assert_pin_location(row, container_inventory.GPU_PLUGIN)
+
+    def assert_pin_location(self, row, path):
+        self.assertEqual(row["path"], str(path))
+        line = path.read_text().splitlines()[row["line"] - 1]
+        self.assertIn(row["pin"], line)
 
     def test_product_image_findings_point_to_the_pinned_runtime_base(self):
         recipes = container_inventory.source_bundle.RECIPES
@@ -104,38 +127,44 @@ class PolicyTests(unittest.TestCase):
         )
         self.assertEqual(len(other_image), 2)
 
-        # Code Scanning uses the same exact key and expiry as the gate, but
-        # still receives findings outside the gate's severity and fix scope.
-        active_report = container_scan.actionable_report(
-            "web", report, {accepted: expiry}, expiry
-        )
-        self.assertEqual(
-            active_report["Results"][0]["Vulnerabilities"],
-            report["Results"][0]["Vulnerabilities"][2:],
-        )
-        self.assertEqual(len(report["Results"][0]["Vulnerabilities"]), 5)
-        self.assertEqual(
-            container_scan.actionable_report(
-                "web", report, {accepted: expiry}, date(2026, 12, 16)
-            ),
-            report,
-        )
-        self.assertEqual(
-            container_scan.actionable_report(
-                "other-image", report, {accepted: expiry}, expiry
-            ),
-            report,
-        )
-        other_type = {**report["Results"][0], "Type": "ubuntu"}
-        self.assertEqual(
-            container_scan.actionable_report(
-                "web",
-                {**report, "Results": [other_type]},
-                {accepted: expiry},
-                expiry,
-            )["Results"],
-            [other_type],
-        )
+    def test_sarif_policy_adds_critical_findings_without_a_fix(self):
+        high = {
+            "PkgName": "lib",
+            "InstalledVersion": "1.0",
+            "FixedVersion": "1.1",
+            "VulnerabilityID": "CVE-2099-1234",
+            "Severity": "HIGH",
+        }
+        critical = dict(high, Severity="CRITICAL", InstalledVersion="2.0")
+        unfixed = dict(critical, FixedVersion=" ", InstalledVersion="3.0")
+        medium = dict(high, Severity="MEDIUM", InstalledVersion="4.0")
+        no_fix_high = dict(high, FixedVersion=None, InstalledVersion="5.0")
+        vulnerabilities = [high, critical, unfixed, medium, no_fix_high]
+        result = {"Type": "debian", "Vulnerabilities": vulnerabilities}
+        report = {
+            "SchemaVersion": 2,
+            "ArtifactType": "container_image",
+            "Results": [result],
+        }
+        expiry = date(2026, 12, 15)
+        policy = {
+            container_scan.finding_key("web", result, finding): expiry
+            for finding in (high, unfixed)
+        }
+        original = json.dumps(report)
+        for image, today, findings in (
+            ("web", expiry, [critical, unfixed]),
+            ("web", date(2026, 12, 16), [high, critical, unfixed]),
+            ("other-image", expiry, [high, critical, unfixed]),
+        ):
+            with self.subTest(image=image, today=today):
+                filtered = container_scan.actionable_report(
+                    image, report, policy, today
+                )
+                self.assertEqual(
+                    filtered["Results"][0]["Vulnerabilities"], findings
+                )
+        self.assertEqual(json.dumps(report), original)
 
     def test_exception_requires_expiry_and_justification(self):
         waiver = {
@@ -195,26 +224,25 @@ class PolicyTests(unittest.TestCase):
             path.write_text(json.dumps({"runs": [run]}))
             container_scan.anchor_sarif("reranker", "Dockerfile", 2, path)
             concurrent_runs = json.loads(path.read_text())["runs"]
-        self.assertEqual(len(runs), 4)
-        self.assertEqual(
-            {run["automationDetails"]["id"] for run in runs},
-            {f"trivy/reranker-{index}/" for index in range(4)},
-        )
-        (result,) = [finding for run in runs for finding in run["results"]]
+        (run,) = runs
+        (upgraded_run,) = upgraded_runs
+        (concurrent_run,) = concurrent_runs
+        for category in (run, upgraded_run, concurrent_run):
+            self.assertEqual(
+                category["automationDetails"]["id"], "trivy/reranker/"
+            )
+        (result,) = run["results"]
         self.assertEqual(result["ruleId"], entry["ruleId"])
         self.assertEqual(result["ruleIndex"], 0)
         self.assertIn("primaryLocationLineHash", result["partialFingerprints"])
-        for run, upgraded_run in zip(runs, upgraded_runs, strict=True):
-            self.assertEqual(len(run["results"]), len(upgraded_run["results"]))
-            if upgraded_run["results"]:
-                self.assertEqual(
-                    upgraded_run["results"][0]["partialFingerprints"],
-                    result["partialFingerprints"],
-                )
+        (upgraded_result,) = upgraded_run["results"]
+        self.assertEqual(
+            upgraded_result["partialFingerprints"],
+            result["partialFingerprints"],
+        )
         fingerprints = [
             finding["partialFingerprints"]["primaryLocationLineHash"]
-            for run in concurrent_runs
-            for finding in run["results"]
+            for finding in concurrent_run["results"]
         ]
         self.assertEqual(len(fingerprints), 2)
         self.assertEqual(len(set(fingerprints)), 2)

@@ -43,6 +43,17 @@ class ScopeTests(unittest.TestCase):
             ("deploy/docker/opensearch/.dockerignore", {"opensearch-search"}),
             ("deploy/docker/extractor/log4j2.xml", {"resource-extractor"}),
             (
+                str(container_inventory.OBSERVABILITY),
+                {
+                    "observability-alloy",
+                    "observability-grafana",
+                    "observability-loki",
+                    "observability-prometheus",
+                    "observability-python",
+                },
+            ),
+            (str(container_inventory.GPU_PLUGIN), {"gpu-device-plugin"}),
+            (
                 "search/operations/deployment/session_store.py",
                 {"compose-redis"},
             ),
@@ -148,7 +159,7 @@ class ScopeTests(unittest.TestCase):
                 self.images,
             )
 
-    def test_skipped_sarif_keeps_each_trivy_category_including_shards(self):
+    def test_skipped_sarif_uses_same_trivy_categories_as_scanned_images(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "skipped.sarif"
             container_scan.skipped_sarif(
@@ -158,7 +169,7 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(report["version"], "2.1.0")
         self.assertEqual(
             [run["automationDetails"]["id"] for run in report["runs"]],
-            ["trivy/web-0/", *(f"trivy/reranker-{i}/" for i in range(4))],
+            ["trivy/web/", "trivy/reranker/"],
         )
         for run in report["runs"]:
             self.assertEqual(run["tool"]["driver"]["name"], "Trivy")
