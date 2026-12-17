@@ -136,7 +136,13 @@ vector build even when the search documents stay the same.
 
 ## CI scope
 
-The core CPU gate always runs in full. On PRs, `scripts/ci/changed-scope.py`
+Draft PRs run lint, source verification, and the core host unit job in CI.
+The required `validate` and `private-website` checks stay pending.
+Mark the PR ready for review to start full CI on the same commit.
+Later pushes to ready PRs, pushes to `main`, and manual CI runs also run
+the full job set. A newer run cancels an in-progress run for the same ref.
+
+On ready PRs, `scripts/ci/changed-scope.py`
 can skip specialized website steps when the entire diff is limited to
 documentation under `docs/`, `README.md`, or content edits to these tests.
 
@@ -168,7 +174,9 @@ for tracking.
 
 ### Container image scanning
 
-On a PR, Trivy compares the GitHub merge preview with the PR base. CI builds
+Container image scanning starts when a PR is marked ready for review or
+when a ready PR is opened, reopened, or updated. Trivy compares the GitHub
+merge preview with the PR base. CI builds
 or scans images when their inputs change, including the Dockerfile, effective
 build context, dependency locks, or image digests in deployment charts.
 Frontend assets packaged into the website image can trigger a `web-nginx`

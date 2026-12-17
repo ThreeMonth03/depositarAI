@@ -104,13 +104,67 @@ class TestInventoryTests(unittest.TestCase):
 
 
 class WorkflowSyntaxTests(unittest.TestCase):
-    def test_feature_updates_use_pr_ci_without_duplicate_push_runs(
-        self,
-    ) -> None:
-        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        self.assertIn("  push:\n    branches: [main]\n  pull_request:\n", ci)
-        self.assertIn("  workflow_dispatch:", ci)
-        self.assertNotIn("pull_request_target", ci)
+    def test_ci_and_image_security_recheck_prs_when_ready(self) -> None:
+        for name in ("ci.yml", "container-images.yml"):
+            with self.subTest(workflow=name):
+                source = (ROOT / ".github/workflows" / name).read_text(
+                    encoding="utf-8"
+                )
+                self.assertIn("  push:\n    branches: [main]\n", source)
+                self.assertIn(
+                    "  pull_request:\n"
+                    "    types: [opened, synchronize, reopened, "
+                    "ready_for_review]\n",
+                    source,
+                )
+                self.assertIn("  workflow_dispatch:", source)
+                self.assertIn("  cancel-in-progress: true", source)
+                self.assertNotIn("pull_request_target", source)
+
+    def test_draft_ci_gates_all_jobs_except_fast_feedback(self) -> None:
+        source = (ROOT / ".github/workflows/ci.yml").read_text()
+        jobs = SourcePackageWorkflowTests.jobs(source)
+        fast_jobs = {"lint", "core-source", "core-host"}
+        aggregates = {"validate", "private-website"}
+        full_run = (
+            "github.event_name != 'pull_request' || "
+            "github.event.pull_request.draft == false"
+        )
+        self.assertLessEqual(fast_jobs | aggregates, jobs.keys())
+        for name, job in jobs.items():
+            with self.subTest(job=name):
+                conditions = re.findall(r"(?m)^    if: (.+)$", job)
+                if name in fast_jobs:
+                    self.assertEqual([], conditions)
+                elif name in aggregates:
+                    self.assertEqual([f"always() && ({full_run})"], conditions)
+                    self.assertIn(
+                        "    name: ${{ github.event.pull_request.draft && "
+                        f"'{name} (draft)' || '{name}'" + " }}\n",
+                        job,
+                    )
+                else:
+                    self.assertEqual([full_run], conditions)
+
+    def test_draft_image_security_skips_inventory_and_its_dependents(self):
+        source = (ROOT / ".github/workflows/container-images.yml").read_text()
+        jobs = SourcePackageWorkflowTests.jobs(source)
+        self.assertEqual({"inventory", "scan", "publish"}, jobs.keys())
+        self.assertIn(
+            "    if: github.event_name != 'pull_request' || "
+            "github.event.pull_request.draft == false\n",
+            jobs["inventory"],
+        )
+        self.assertIn(
+            "    needs: inventory\n"
+            "    if: needs.inventory.outputs.images != '[]'\n",
+            jobs["scan"],
+        )
+        self.assertIn("    needs: [inventory, scan]\n", jobs["publish"])
+        self.assertIn(
+            "!cancelled() && needs.inventory.result == 'success' &&",
+            jobs["publish"],
+        )
 
     def test_literal_run_blocks_are_valid_bash(self) -> None:
         for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
@@ -1072,7 +1126,6 @@ class CoreAggregateTests(unittest.TestCase):
         for name, phase in CORE_PHASES:
             block = self.jobs[name]
             self.assertIn("needs: [core-source]", block)
-            self.assertNotRegex(block, r"(?m)^    if:")
             self.assertIn("gate_outcome: ${{ steps.check.outcome }}", block)
             check = next(
                 step
