@@ -85,14 +85,30 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(registry.pull_images([IMAGE]), 0)
         self.assert_attempts(2, [5])
 
+    def test_client_header_timeout_retries_same_digest(self):
+        self.docker_run.side_effect = [
+            (1, ""),
+            (
+                1,
+                "Error response from daemon: net/http: request canceled "
+                "while waiting for connection "
+                "(Client.Timeout exceeded while awaiting headers)\n",
+            ),
+            (0, ""),
+        ]
+        self.assertEqual(registry.pull_images([IMAGE]), 0)
+        self.assert_attempts(2, [5])
+
     def test_nontransient_errors_return_immediately(self):
         for error in (
             "digest mismatch\nunexpected HTTP status: 503\n",
+            "unauthorized\nClient.Timeout exceeded while awaiting headers\n",
             "filesystem layer verification failed for digest sha256:abcd\n",
             "manifest unknown\nconnection reset by peer\n",
             "manifest for image not found: manifest unknown\n",
             "pull access denied; denied: requested access is denied\n",
             "failed to connect to the Docker API: connection refused\n",
+            "Client.Timeout exceeded while reading the response body\n",
             "write /var/lib/docker: no space left on device\n",
         ):
             with self.subTest(error=error):
