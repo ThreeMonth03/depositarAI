@@ -66,6 +66,7 @@ from search.trace.store import TraceStore
 from search.trace.worker import TraceSink
 from search.web.app import create_app
 from search.web.sessions import TRACE_VISITOR_WINDOW, SessionError, Sessions
+from search.web.turn import admitted_overview
 from search.web.upstream import (
     MAX_TURN_RESPONSE_BYTES,
     Upstream,
@@ -1733,6 +1734,34 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assert_public_capture_off(
             "unavailable", configured=False, contact=DELETION_CONTACT
         )
+
+    def test_public_admission_is_shared_with_a_recorded_session(self):
+        client, _ = self.public_client(sink=self.sink)
+        with patch(
+            "search.web.app.admitted_overview", wraps=admitted_overview
+        ) as overview:
+            for capture in (False, True):
+                value, headers = self.session(
+                    client, capture=capture, headers=public_headers()
+                )
+                self.assertEqual(capture, value["trace"]["enabled"])
+                self.turn(client, headers).raise_for_status()
+                reply = client.post(
+                    "/api/overview", json={"version": 1}, headers=headers
+                )
+                self.assertEqual(409, reply.status_code, reply.text)
+
+        first, recorded = self.upstream.clients
+        self.assertEqual(first, recorded)
+        self.assertIsNotNone(first)
+        network, recorded_network = self.upstream.networks
+        self.assertEqual(network, recorded_network)
+        self.assertIsNotNone(network)
+        for call in overview.call_args_list:
+            self.assertEqual(first, call.kwargs["client"])
+            self.assertEqual(network, call.kwargs["network"])
+        first_cache, recorded_cache = self.upstream.session_keys
+        self.assertNotEqual(first_cache, recorded_cache)
 
     def test_public_capture_limit_survives_new_identity_and_session_reset(
         self,

@@ -389,6 +389,19 @@ class PublicTraceStoreTests(unittest.IsolatedAsyncioTestCase):
             session_redis_password_file=password,
         )
 
+    async def test_verified_owner_keeps_the_redis_admission_key(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = _session_store(self.settings(Path(directory)))
+            self.addAsyncCleanup(store.close)
+            owner = "guest:" + "a" * 64
+            ordinary = Session(0, owner=store._identity(owner))
+            recorded = Session(0, owner=owner)
+            self.assertNotEqual(ordinary.owner, recorded.owner)
+            self.assertEqual(
+                store.client_key(ordinary),
+                store.client_key(recorded, owner=owner),
+            )
+
     async def test_allowance_uses_operator_key_separate_from_redis_password(
         self,
     ):
