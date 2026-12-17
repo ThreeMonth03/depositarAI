@@ -575,7 +575,7 @@ HTTP 逾時、取消、本地 slot 釋放或停止入口，都不證明遠端 GP
 - `public_entry/quota_refund.lua`：只為網站證明未開始的 `busy` 退回同一請求預留的計數。
 - `public_entry/antibot.py` 與模板：防爬服務與外層代理設定。
 - `search/web/identity.py`／`sessions.py`：BFF 信任邊界、對話 owner 與 busy 證明；不維護另一份額度。
-- `web/src/api.ts`／`web/src/search/session.ts`／`web/src/search-access.tsx`：型別化契約、身分切換與明確恢復操作。
+- `web/src/api/`／`web/src/search/session.ts`／`web/src/search-access.tsx`：型別化契約、身分切換與明確恢復操作。
 
 現有 CPU 測試可驗證真實 APISIX、Redis 與 Anubis；所有測試服務
 使用獨立 Compose project、私有網路、不發布主機 port、不載入模型。瀏覽器整合使用

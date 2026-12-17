@@ -321,16 +321,23 @@ The query in this example is “River water quality observations.”
   generation parameters.
 - The BFF supplies the current UTC reference time. The response's
   `context_used` contains the actual reference date and time zone. See the
-  [frontend API types](../web/src/api.ts) and [private API contract](API.md).
+  [generated frontend types](../web/src/generated/public-types.ts) and [private API contract](API.md).
 
-Website responses and downloads use the same
-[public field list](../web/src/search/public-fields.json). Search and
+The [generated browser JSON Schema](../web/src/generated/public-schema.json)
+describes the website response bodies. Downloads use the displayed public fields.
+Search and
 recovery responses can include `result.search.data_version`, formatted as
 `data-` followed by 24 lowercase hexadecimal characters. Exports use the
 same version. The website displays `result.timing_ms.total` in milliseconds.
 Phase timings are available from the private API or consented traces.
 All ranking fallback reasons use `rerank_fallback`. The website shows
 “本輪使用一般搜尋順序” (This turn used the default search order).
+
+Live and recovered turns carry their editing controls in `condition_tools`.
+The browser renders system notices from `code` and `params` in the selected
+language. For example `{"code":"range_corrected","params":{"start":"2020","end":"2024"}}`
+describes a corrected date range. A `text` field carries fallback copy and
+free-form catalog answers.
 
 ### Look up a data version
 
@@ -409,7 +416,7 @@ sessions.
 | Maintenance mode, quota, or rate limit | Shows the error and waits for the user to act. |
 | Retries exhausted or outcome unknown | A manual retry with a new attempt is available if the turn is confirmed uncommitted. If the outcome remains unknown, start a new search. |
 
-The [frontend error policy](../web/src/api.ts) automatically retries
+The [frontend error policy](../web/src/api/errors.ts) automatically retries
 `busy` for search and AI overviews in every mode. Near the wait deadline,
 it reduces added jitter to leave time for the server-specified wait.
 The public entry reserves quota per HTTP request, so public searches
