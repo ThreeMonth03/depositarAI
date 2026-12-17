@@ -973,6 +973,112 @@ class CatalogStagingChartTests(unittest.TestCase):
             namespace=namespace,
         )
 
+    def test_ollama_model_roots_use_writable_scratch(self):
+        seen = set()
+        for rendered in (helm(), self.render()):
+            self.assertEqual(0, rendered.returncode, rendered.stderr)
+            for workload in yaml.safe_load_all(rendered.stdout):
+                if workload["kind"] not in {
+                    "Deployment",
+                    "StatefulSet",
+                    "Job",
+                }:
+                    continue
+                pod = workload["spec"]["template"]["spec"]
+                volumes = {volume["name"]: volume for volume in pod["volumes"]}
+                for container in (
+                    pod.get("initContainers", []) + pod["containers"]
+                ):
+                    env = {
+                        item["name"]: item["value"]
+                        for item in container.get("env", [])
+                    }
+                    if "OLLAMA_MODELS" not in env:
+                        continue
+                    name = container["name"]
+                    seen.add(name)
+                    with self.subTest(container=name):
+                        mounts = container["volumeMounts"]
+                        model_root = Path(env["OLLAMA_MODELS"])
+                        covering = [
+                            mount
+                            for mount in mounts
+                            if model_root.is_relative_to(mount["mountPath"])
+                        ]
+                        self.assertTrue(covering)
+                        scratch = max(
+                            covering, key=lambda mount: len(mount["mountPath"])
+                        )
+                        self.assertFalse(scratch.get("readOnly", False))
+                        self.assertIn("emptyDir", volumes[scratch["name"]])
+                        (cache,) = [
+                            mount
+                            for mount in mounts
+                            if mount["mountPath"] == "/models"
+                        ]
+                        self.assertTrue(cache["readOnly"])
+        self.assertEqual(
+            {
+                "scope-model",
+                "answer-model",
+                "filtered-embedding",
+                "ollama-embedding",
+            },
+            seen,
+        )
+
+    def test_embedding_starts_with_a_legacy_read_only_model_store(self):
+        rendered = self.render()
+        self.assertEqual(0, rendered.returncode, rendered.stderr)
+        (job,) = [
+            doc
+            for doc in yaml.safe_load_all(rendered.stdout)
+            if doc["kind"] == "Job"
+        ]
+        (embed,) = job["spec"]["template"]["spec"]["initContainers"]
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        cache = root / "cache"
+        (cache / "blobs").mkdir(parents=True)
+        (cache / "manifests").mkdir()
+        (cache / "manifests/fixture").write_text("legacy\n")
+        for path in (cache, cache / "blobs", cache / "manifests"):
+            path.chmod(0o555)
+            self.addCleanup(path.chmod, 0o755)
+
+        scratch = root / "scratch"
+        (root / "ollama").write_text(
+            "#!/bin/sh\n"
+            "set -eu\n"
+            '[ "$1" = serve ]\n'
+            'mkdir "$OLLAMA_MODELS/manifests-v2"\n'
+            'cat "$OLLAMA_MODELS/manifests/fixture"\n'
+        )
+        (root / "ollama").chmod(0o700)
+        env = {item["name"]: item["value"] for item in embed["env"]}
+        script = embed["args"][0].replace(env["OLLAMA_MODELS"], str(scratch))
+        script = script.replace("/models/blobs", str(cache / "blobs"))
+        script = script.replace("/models/manifests", str(cache / "manifests"))
+        result = subprocess.run(
+            [*embed["command"], script],
+            env={
+                **os.environ,
+                "PATH": f"{root}:{os.environ['PATH']}",
+                "OLLAMA_MODELS": str(scratch),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("legacy\n", result.stdout)
+        self.assertTrue((scratch / "manifests-v2").is_dir())
+        self.assertFalse((cache / "manifests-v2").exists())
+        self.assertEqual(cache / "blobs", (scratch / "blobs").resolve())
+        self.assertEqual(
+            cache / "manifests", (scratch / "manifests").resolve()
+        )
+
     def test_bootstrap_uses_the_same_job_without_donor_mounts(self):
         rendered = self.render(
             "--set",
