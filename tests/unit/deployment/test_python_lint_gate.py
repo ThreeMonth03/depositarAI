@@ -460,14 +460,22 @@ class PythonLintGateTests(unittest.TestCase):
             "pyyaml",
         }
         ci_lines = (ROOT / "scripts/ci/requirements-lint.lock").read_text()
-        ci_pins = [line for line in ci_lines.splitlines() if "==" in line]
+        locked_ci_pins = [
+            line for line in ci_lines.splitlines() if "==" in line
+        ]
+        ci_pins = [
+            line
+            for line in locked_ci_pins
+            if line.partition("==")[0] in ci_tools
+        ]
         local_pins = [
             line
             for line in lock_lines
             if line.partition("==")[0] in local_tools
         ]
         self.assertEqual(
-            ci_tools, {line.partition("==")[0] for line in ci_pins}
+            ci_tools | {"basedpyright", "nodejs-wheel-binaries"},
+            {line.partition("==")[0] for line in locked_ci_pins},
         )
         shared_pins = {
             line for line in lock_lines if line.partition("==")[0] in ci_tools

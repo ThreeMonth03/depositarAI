@@ -17,7 +17,7 @@ concurrency:
 jobs:
   lint:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Check out exact lint source
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -95,6 +95,21 @@ jobs:
         run: actionlint -color=false
       - name: Check literal deploy YAML syntax and duplicate keys
         run: yamllint --strict -c .yamllint.yml deploy
+
+      - name: Install checkout test dependencies
+        uses: ./.github/actions/checkout-tests
+      - name: Install locked type-check tools
+        run: |
+          python3 -m pip install --disable-pip-version-check --require-hashes \
+            --only-binary=:all: -r scripts/ci/requirements-lint.lock
+      - name: Check Python types and baseline
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          make typecheck
+          if [[ -n "$BASE_SHA" ]]; then
+            python3 -I -S -B scripts/ci/typecheck-baseline.py "$BASE_SHA"
+          fi
 
   core-source:
     runs-on: ubuntu-24.04
