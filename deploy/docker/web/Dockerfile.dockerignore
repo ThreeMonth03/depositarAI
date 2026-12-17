@@ -1,4 +1,6 @@
 **
+!dependencies/pyproject.toml
+!dependencies/uv.lock
 # The build context and committed-source inventory.
 !search/__init__.py
 !search/http/__init__.py
@@ -70,6 +72,4 @@
 !search/web/upstream.py
 !search/web/origin.py
 !search/web/public_reply.py
-!search/web/requirements.lock
-!search/api/requirements.lock
 !search/web/public_models.py

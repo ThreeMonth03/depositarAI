@@ -49,6 +49,10 @@ MAX_ENVIRONMENT_BYTES = 64 * 1024
 ENVIRONMENT_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}\Z")
 COMMAND_TIMEOUT_SECONDS = 15
 TOTAL_BUDGET_SECONDS = 180
+UV_BASE = (
+    "ghcr.io/astral-sh/uv:0.11.33@sha256:"
+    "77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7"
+)
 PYTHON_BASE = (
     "python:3.13.18-slim-bookworm@sha256:"
     "f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3"
@@ -98,7 +102,7 @@ AREA_TABLES = _paths(
 API = (
     _paths(
         "search/api/",
-        "__init__.py worker.py requirements.lock",
+        "__init__.py worker.py",
     )
     | _paths(
         "search/api/conversation/",
@@ -160,11 +164,11 @@ API_PATTERNS = (
 RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
-        "dockerfile_sha256": "718585e5b9134da17e564d7ed8f59e5b"
-        "b4f1426791d7828712f1f0e7e8fe68fa",
-        "dockerignore_sha256": "b950b953ee072d29072ae328c"
-        "a16c48add63a4a777a4a2cfecf135509ee2bc29",
-        "bases": (PYTHON_BASE,),
+        "dockerfile_sha256": "ddaff2791d85da283e5dbf614f87c8ed"
+        "2df32a0802ed8e0e713dcc9fb841972b",
+        "dockerignore_sha256": "f6533e0379c97168eb54af1f5"
+        "fe4ec889133e517791373de82aa2e29c716bf51",
+        "bases": (UV_BASE, PYTHON_BASE),
         "inputs": COMMON
         | HTTP
         | CATALOG_QUERY
@@ -175,6 +179,8 @@ RECIPES = {
         | PLANNING
         | RERANKER_PY
         | {
+            "dependencies/pyproject.toml",
+            "dependencies/uv.lock",
             "search/operations/__init__.py",
             "search/operations/shared/__init__.py",
             "search/operations/shared/runtime_probe.py",
@@ -184,15 +190,15 @@ RECIPES = {
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
-        "dockerfile_sha256": "37501df9f5fdc2d9e08c1de1355b2ea2"
-        "c1d07e134eb2ebdb1ba841ad2ad921d8",
-        "bases": (PYTHON_BASE,),
+        "dockerfile_sha256": "bebbe243b6f04630ca6f7925b6cda3aa"
+        "e9cfbb7ee1c7fd3b50d35826b34159a4",
+        "bases": (UV_BASE, PYTHON_BASE),
     },
     "reranker": {
         "dockerfile": "deploy/docker/reranker/Dockerfile",
-        "dockerfile_sha256": "4904c0ca9307db7be856130c19b6d0c1"
-        "d9ceb6c9be3d49c9d84ef7da21732855",
-        "bases": (RERANKER_BASE,),
+        "dockerfile_sha256": "4baaf1a1e3e5d2c5bdb54d3a68d707a4"
+        "c04f382fb4ef4d6c1fa4251babfe3786",
+        "bases": (UV_BASE, RERANKER_BASE),
     },
     "web-nginx": {
         "dockerfile": "deploy/docker/web-nginx/Dockerfile",

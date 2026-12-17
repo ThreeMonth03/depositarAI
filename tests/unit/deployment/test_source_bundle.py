@@ -141,8 +141,6 @@ class SourceBundlePlanTests(unittest.TestCase):
         sources = {path: (ROOT / path).read_bytes() for path in self.sources}
         tree = fixture_tree(sources)
         for path in (
-            "search/api/requirements.in",
-            "search/api/requirements-test.lock",
             ".env.private",
             "research/private-note.txt",
         ):
@@ -154,11 +152,11 @@ class SourceBundlePlanTests(unittest.TestCase):
         self.assertIn("web/src/search/verification.ts", website_sources)
         self.assertNotIn(".env.private", plan["files"])
         self.assertNotIn(
-            "search/reranker/requirements.lock",
+            "search/reranker/server.py",
             plan["services"]["web"]["source_map"],
         )
         self.assertEqual(
-            [bundle.PYTHON_BASE],
+            [bundle.UV_BASE, bundle.PYTHON_BASE],
             plan["services"]["web"]["base_images"],
         )
         self.assertEqual(
@@ -1079,7 +1077,9 @@ class SourceBundleStageTests(unittest.TestCase):
             with self.assertRaises(OSError) as closed:
                 os.fstat(descriptor)
             self.assertEqual(errno.EBADF, closed.exception.errno)
-        self.assertGreaterEqual(len(descriptors), 6)
+        first_path, second_path = map(Path, sorted(self.sources)[:2])
+        parents = set(first_path.parents) | set(second_path.parents)
+        self.assertEqual(2 + len(parents), len(descriptors))
         self.assertEqual(len(descriptors), len(set(descriptors)))
         self.assertEqual(1, len(written))
         context = self.destination / "context"

@@ -32,10 +32,10 @@ class PythonLintGateTests(unittest.TestCase):
             "ruff.toml",
             "scripts/ci/python-lint.sh",
             "scripts/ci/lint_tool_policy.py",
-            "scripts/ci/requirements-lint.lock",
+            "dependencies/pyproject.toml",
+            "dependencies/uv.lock",
             "scripts/ci/python-unused.sh",
             "scripts/ci/catalog-summary.py",
-            "search/api/requirements-test.lock",
         ):
             destination = self.root / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -359,12 +359,41 @@ class PythonLintGateTests(unittest.TestCase):
                 if path != self.root / "search/legacy.py":
                     shutil.move(path, self.root / "search/legacy.py")
 
+    def lint_export(self, *, ci=False):
+        command = [
+            "uv",
+            "export",
+            "--project",
+            "dependencies",
+            "--frozen",
+            "--no-python-downloads",
+            "--only-group",
+            "lint",
+        ]
+        if ci:
+            command += ["--only-group", "lint-ci"]
+        return subprocess.check_output(command, cwd=ROOT, text=True)
+
+    def substitute_lint_export(self, content):
+        resolved = self.directory / "requirements.txt"
+        resolved.write_text(content)
+        directory = self.directory / "uv-shim"
+        directory.mkdir(exist_ok=True)
+        shim = directory / "uv"
+        shim.write_text(f'#!/usr/bin/env bash\ncat -- "{resolved}"\n')
+        shim.chmod(0o700)
+        if not self.environment["PATH"].startswith(
+            str(directory) + os.pathsep
+        ):
+            self.environment["PATH"] = (
+                str(directory) + os.pathsep + self.environment["PATH"]
+            )
+
     def test_wrong_or_missing_tool_version_refuses_before_checks(self):
         for tool, replacement in (("ruff", "0"), ("vulture", None)):
             with self.subTest(tool=tool):
-                lock = ROOT / "search/api/requirements-test.lock"
-                source = lock.read_text()
-                pattern = rf"(?m)^{tool}==[^\n]+\n"
+                source = self.lint_export()
+                pattern = rf"(?m)^{tool}==[^\n]+\n(?:[ \t]+--hash=[^\n]+\n)+"
                 if replacement is None:
                     source = re.sub(pattern, "", source)
                 else:
@@ -373,7 +402,7 @@ class PythonLintGateTests(unittest.TestCase):
                         rf"\g<1>{replacement}",
                         source,
                     )
-                self.write("search/api/requirements-test.lock", source)
+                self.substitute_lint_export(source)
                 before = self.snapshot()
                 result = self.run_command("make", "lint")
                 self.assertNotEqual(0, result.returncode)
@@ -386,9 +415,8 @@ class PythonLintGateTests(unittest.TestCase):
         self.environment["PATH"] = (
             str(environment / "bin") + os.pathsep + self.environment["PATH"]
         )
-        lock = (ROOT / "search/api/requirements-test.lock").read_text()
         for name in ("ruff", "vulture"):
-            pinned = re.search(rf"(?m)^{name}==([^ ;]+)", lock)[1]
+            pinned = distribution(name).version
             self.write(
                 f"{name}-{pinned}.dist-info/METADATA",
                 f"Metadata-Version: 2.1\nName: {name}\nVersion: {pinned}\n",
@@ -436,15 +464,8 @@ class PythonLintGateTests(unittest.TestCase):
         )
         return ledger
 
-    def test_installer_selects_original_hashed_lines_without_api_packages(
-        self,
-    ):
+    def test_installer_uses_hashed_lint_export_without_api_packages(self):
         ledger = self.pip_capture()
-        lock_lines = (
-            (ROOT / "search/api/requirements-test.lock")
-            .read_text()
-            .splitlines()
-        )
         local_tools = {"ruff", "vulture", "tomli"}
         ci_tools = {
             "import-linter",
@@ -459,35 +480,10 @@ class PythonLintGateTests(unittest.TestCase):
             "pathspec",
             "pyyaml",
         }
-        ci_lines = (ROOT / "scripts/ci/requirements-lint.lock").read_text()
-        locked_ci_pins = [
-            line for line in ci_lines.splitlines() if "==" in line
-        ]
-        ci_pins = [
-            line
-            for line in locked_ci_pins
-            if line.partition("==")[0] in ci_tools
-        ]
-        local_pins = [
-            line
-            for line in lock_lines
-            if line.partition("==")[0] in local_tools
-        ]
-        self.assertEqual(
-            ci_tools | {"basedpyright", "nodejs-wheel-binaries"},
-            {line.partition("==")[0] for line in locked_ci_pins},
-        )
-        shared_pins = {
-            line for line in lock_lines if line.partition("==")[0] in ci_tools
-        }
-        self.assertEqual(
-            {line for line in ci_pins if line.startswith("pygments==")},
-            shared_pins,
-        )
         before = self.snapshot()
         for mode, expected in (
-            ("install", local_pins),
-            ("install-ci", local_pins + ci_pins),
+            ("install", local_tools),
+            ("install-ci", local_tools | ci_tools),
         ):
             with self.subTest(mode=mode):
                 ledger.unlink(missing_ok=True)
@@ -514,9 +510,18 @@ class PythonLintGateTests(unittest.TestCase):
                     ],
                     install["arguments"],
                 )
+                pins = install["requirements"].splitlines()
                 self.assertEqual(
-                    expected, install["requirements"].splitlines()
+                    expected, {line.split("==", 1)[0] for line in pins}
                 )
+                exported = re.sub(
+                    r"\\\n[ \t]+",
+                    "",
+                    self.lint_export(ci=mode == "install-ci"),
+                ).splitlines()
+                for line in pins:
+                    self.assertIn(line, exported)
+                    self.assertRegex(line, r" --hash=sha256:[a-f0-9]{64}$")
                 self.assertEqual(
                     [{"python_flags": ["-I", "-B"], "arguments": ["check"]}]
                     if mode == "install-ci"
@@ -528,9 +533,9 @@ class PythonLintGateTests(unittest.TestCase):
 
     def test_ci_installer_refuses_missing_ci_pin_before_pip(self):
         ledger = self.pip_capture()
-        lock = self.root / "scripts/ci/requirements-lint.lock"
-        lock.write_text(
-            re.sub(r"(?m)^import-linter==[^\n]+\n", "", lock.read_text())
+        pattern = r"(?m)^import-linter==[^\n]+\n(?:[ \t]+--hash=[^\n]+\n)+"
+        self.substitute_lint_export(
+            re.sub(pattern, "", self.lint_export(ci=True))
         )
         result = self.run_command(
             "bash", "scripts/ci/python-lint.sh", "install-ci"

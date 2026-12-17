@@ -84,12 +84,12 @@ python3 -B -m unittest tests.unit.deployment.test_product_module_boundaries -v
 ```
 
 Use four spaces, double quotes, and Ruff's 79-character line limit for Python.
-Format only files affected by your change. The Ruff version is pinned in
-`search/api/requirements-test.lock`. With the pinned tools installed, run
+Format only files affected by your change. The `lint` group pins Ruff and
+Vulture. With the pinned tools installed, run
 `make lint` and `make format` as needed. These commands load
 `ruff.toml` explicitly to keep Ruff’s existing target defaults. Run
 `bash scripts/ci/python-lint.sh install-ci` in a virtual environment to
-install the additional tools pinned in `scripts/ci/requirements-lint.lock`.
+install the additional tools from the `lint-ci` group.
 Then run `lint-imports --no-cache` to check the dependency contracts in
 `pyproject.toml`.
 
@@ -101,11 +101,14 @@ product callers, CLI commands, Docker inputs, and operations guides. Static
 analysis sees only some of these uses.
 
 Run Python type checking in a Python 3.13 virtual environment with the
-checkout test and lint locks installed.
+checkout test and type-check groups installed. Install pinned uv in the
+activated environment as shown below.
 
 ```sh
-python -m pip install --require-hashes -r scripts/ci/requirements-test.lock \
-  -r scripts/ci/requirements-lint.lock
+uv export --project dependencies --frozen --only-group checkout \
+  --only-group typecheck -o "$VIRTUAL_ENV/requirements.txt"
+python -m pip install --require-hashes --only-binary=:all: \
+  -r "$VIRTUAL_ENV/requirements.txt"
 make typecheck
 ```
 
@@ -136,7 +139,11 @@ environment. Use Python 3.13 on Linux x86-64 to match the locked wheels.
 
 ```sh
 python -m pip install -e . --no-deps
-python -m pip install --require-hashes -r scripts/ci/requirements-test.lock
+bash scripts/ci/install-uv.sh "$VIRTUAL_ENV/bin"
+uv export --project dependencies --frozen --only-group checkout \
+  -o "$VIRTUAL_ENV/requirements.txt"
+python -m pip install --require-hashes --only-binary=:all: \
+  -r "$VIRTUAL_ENV/requirements.txt"
 make test
 ```
 
@@ -230,7 +237,7 @@ directories and job logs in [Dependency graph → Dependabot](https://github.com
 | `.github/workflows/*.yml` | `uses:` entries pinned to full commit SHAs | Dependabot (`github-actions`) |
 | `deploy/docker/*/Dockerfile` | Base image tags and SHA-256 digests in `FROM` or the OpenSearch `ARG` default | Dependabot (`docker`) for the single-copy Eclipse Temurin and PyTorch pins. Review the other bases and their duplicate pins together each month. |
 | `deploy/k3s/chart/workloads.yaml`, `deploy/k3s/gpu/device-plugin.yaml`, `deploy/charts/observability/values.yaml`, catalog env defaults and edge Compose JSON | Upstream image tags and SHA-256 digests. Built product image digests are supplied with the release. | Update matching pins together in the monthly review. |
-| `search/api/requirements{,-test}.lock`, `search/{web,reranker}/requirements.lock`, `docs/requirements.lock`, `scripts/ci/requirements-lint.lock` | Exact pip versions and SHA-256 artifact hashes. Match the consumer's interpreter and platform, including the reranker base and the docs lock's hashed jieba sdist exception. | Review and update overlapping pins together. Checkout CI includes the API and website locks through `scripts/ci/requirements-test.lock`. Keep hash-checked installs. |
+| `dependencies/pyproject.toml`, `dependencies/uv.lock` | Exact Python package versions and SHA-256 artifact hashes. Groups bind each consumer to its interpreter and platform, including the reranker base and the handbook's hashed jieba source exception. | Dependabot (`uv`). Keep hash-checked installs. |
 | `scripts/ci/install-*.sh` and inline CI downloads | Compose, Gitleaks, Hadolint, actionlint, reviewdog, Docker Engine/CLI, containerd, Trivy and Helm versions with SHA-256 checksums. CI also pins runner images by digest. | Review monthly. Change the version and matching upstream checksum or digest together. |
 
 Review the extractor's Maven URL/checksum pairs and the API image's exact apt
@@ -270,6 +277,25 @@ The extractor build retries Maven connection errors and checksum failures
 during download. Each JAR must match its pinned Dockerfile SHA-256 before it
 enters the classpath. Build steps for compilation and runtime remain offline.
 
+### Python dependency lock
+
+`dependencies/pyproject.toml` holds separate groups for the API, website,
+reranker, handbook, lint, checkout tests, type checking and coverage reporting.
+The dependency project
+supports the handbook's Python 3.9 environment alongside the supported
+runtime interpreters. Install the pinned uv release with
+`scripts/ci/install-uv.sh` and run `uv lock --project dependencies` after
+editing the group pins. CI runs `uv lock --check --project dependencies`.
+
+Builds and CI export from `dependencies/uv.lock` with `uv export --frozen`
+and install with pip hash verification. Keep wheels required for Python
+packages and allow the existing hashed jieba source distribution for the
+handbook. Reranker installs only its supplemental packages. The other
+reranker packages are inherited from its pinned CUDA/PyTorch base.
+
+For a container base bump, review the release recipe and update its
+reviewed source hashes before test-site acceptance.
+
 <a id="preview-handbook"></a>
 
 ## Preview the handbook
@@ -279,7 +305,11 @@ and install the locked dependencies.
 
 ```sh
 python3 -m venv .venv-docs
-.venv-docs/bin/python -m pip install --require-hashes -r docs/requirements.lock
+bash scripts/ci/install-uv.sh .venv-docs/bin
+.venv-docs/bin/uv export --project dependencies --frozen --only-group docs \
+  -o .venv-docs/requirements.txt
+.venv-docs/bin/python -m pip install --require-hashes \
+  --only-binary=:all: --no-binary=jieba -r .venv-docs/requirements.txt
 .venv-docs/bin/python -m mkdocs serve
 ```
 

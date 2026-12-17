@@ -69,7 +69,7 @@ intranet 只由 `oss-policy-common` 執行。每組內的完整 module／class f
 來源不符或無法讀取 diff 時也完整執行。Core `validate` 始終執行。
 不要手動修改 scope output 來讓失敗的 suite 顯示 skipped。
 
-文件另有 `Documentation` workflow。它只在 `docs/guide/`、`docs/requirements.lock`、
+文件另有 `Documentation` workflow。它只在 `docs/guide/`、`dependencies/`、`scripts/ci/install-uv.sh`、
 `mkdocs.yml` 或文件 workflow 改動時做 MkDocs strict build；技術參考或程式變更
 未觸發這個 workflow，是正常的路徑選取。文件編輯入口見[開發指南](../guide/development.md)。
 

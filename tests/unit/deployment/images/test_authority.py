@@ -163,7 +163,7 @@ class CompletedImageAuthorityTests(unittest.TestCase):
     ):
         for path in (
             "search/reranker/server.py",
-            "search/reranker/requirements.lock",
+            "dependencies/uv.lock",
         ):
             with (
                 self.subTest(path=path),

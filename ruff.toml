@@ -1,4 +1,4 @@
-# Shared policy for the Ruff version pinned in requirements-test.lock.
+# Shared policy for the Ruff version pinned in dependencies/uv.lock.
 line-length = 79
 indent-width = 4
 
