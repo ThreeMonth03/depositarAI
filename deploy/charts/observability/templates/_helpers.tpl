@@ -14,6 +14,9 @@ app.kubernetes.io/instance: {{ . -}}
 {{- if not (kindIs "bool" .Values.collectLogs) -}}
   {{- fail "collectLogs must be a boolean" -}}
 {{- end -}}
+{{- if and .Values.scrapeEligibility .Values.grafana.alertRulesConfigMap -}}
+  {{- fail "scrapeEligibility requires the bundled Grafana rule mount" -}}
+{{- end -}}
 {{- if not (kindIs "bool" .Values.grafana.provisionAbuseAlerts) -}}
   {{- fail "grafana.provisionAbuseAlerts must be a boolean" -}}
 {{- end -}}

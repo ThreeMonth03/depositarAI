@@ -75,4 +75,5 @@ jobs:
               tests.unit.deployment.k3s.test_affinity \
               tests.unit.deployment.k3s.test_preflight \
               tests.unit.deployment.k3s.test_chart \
+              tests.unit.deployment.k3s.test_visibility \
               tests.unit.deployment.k3s.test_runbook

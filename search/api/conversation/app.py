@@ -1,17 +1,17 @@
 """Private conversation API with bounded, authenticated search turns."""
 
 import asyncio
-from contextlib import asynccontextmanager, nullcontext
 import re
+from contextlib import asynccontextmanager, nullcontext
 
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.urls import path, re_path
 from pydantic import TypeAdapter, ValidationError
 from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 
+from search.eligibility import CHECKED_AT, EligibilityError
 from search.http.abuse import mark_event
-from search.http.application import application
 from search.http.app_events import (
     EVENT_SESSION_HEADER,
     EVENT_SESSION_PATTERN,
@@ -19,8 +19,8 @@ from search.http.app_events import (
     configured_events,
     observe_turn,
 )
+from search.http.application import application
 from search.http.views import APIView, JSONRenderer
-from search.eligibility import EligibilityError
 from search.serialization import canonical_json
 
 from ..retrieval.engine import bounded_facets
@@ -28,16 +28,15 @@ from ..retrieval.metadata import (
     card_presentation_bytes,
     published_language_bytes,
 )
-from ..shared.config import CONVERSATION_CONTRACT_VERSION, Settings
 from ..shared.admission import (
+    CLIENT_HEADER,
     MAX_REPLAY_BYTES,
     MAX_TURN_RESPONSE_BYTES,
-    RERANK_REPLAY_FIELD,
-    RERANK_REPLAY_HEADER,
-    CLIENT_HEADER,
     NETWORK_HEADER,
     PLAIN_SEARCH_SLOTS,
     PUBLIC_PLAIN_SLOTS,
+    RERANK_REPLAY_FIELD,
+    RERANK_REPLAY_HEADER,
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,
     SESSION_TTL_SECONDS,
@@ -48,20 +47,21 @@ from ..shared.admission import (
 )
 from ..shared.backend import BackendFailure
 from ..shared.catalog import withdrawals
+from ..shared.config import CONVERSATION_CONTRACT_VERSION, Settings
+from ..shared.middleware import (
+    BoundaryMiddleware,
+    error_details,
+    internal_error,
+)
 from ..shared.model_slots import model_caller
 from ..shared.readiness import BackendReadiness
 from ..shared.stage_contract import OverviewStage, TurnStages
 from ..shared.stages import (
     MAX_OVERVIEW_RESPONSE_BYTES,
     MAX_STAGE_BYTES,
-    STAGE_TRACE_HEADER,
     STAGE_METRICS_HEADER,
+    STAGE_TRACE_HEADER,
     capture_stages,
-)
-from ..shared.middleware import (
-    BoundaryMiddleware,
-    error_details,
-    internal_error,
 )
 from .contract import (
     CLARIFICATION_CAPABILITY,
@@ -202,6 +202,36 @@ class Health(PrivateView):
 
     async def get(self, _request):
         return Response({"status": "ok"})
+
+
+def checked_timestamp(root):
+    if root is not None:
+        try:
+            with (root / CHECKED_AT).open("rb") as handle:
+                value = handle.read(13)
+        except OSError:
+            pass
+        else:
+            if len(value) <= 12 and value.isdigit():
+                return int(value)
+    return 0
+
+
+async def eligibility_metrics(request, settings):
+    if request.method != "GET":
+        return HttpResponse(status=405, headers={"Allow": "GET"})
+    try:
+        count = len(withdrawals(settings).datasets)
+    except EligibilityError:
+        return HttpResponse(status=503)
+    checked = checked_timestamp(settings.eligibility_root)
+    return HttpResponse(
+        "# TYPE depositar_eligibility_checked_timestamp_seconds gauge\n"
+        f"depositar_eligibility_checked_timestamp_seconds {checked}\n"
+        "# TYPE depositar_eligibility_entries gauge\n"
+        f"depositar_eligibility_entries {count}\n",
+        content_type="text/plain; version=0.0.4; charset=utf-8",
+    )
 
 
 class Version(PrivateView):
@@ -470,6 +500,7 @@ def create_app(settings=None, backend=None, queue=None):
     app = application(
         [
             path("healthz", Health.as_view()),
+            path("metrics", eligibility_metrics, {"settings": settings}),
             path("v1/version", Version.as_view(service_settings=settings)),
             path(
                 "readyz",

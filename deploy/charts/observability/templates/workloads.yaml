@@ -159,6 +159,9 @@ spec:
             {{- else if $.Values.grafana.alertRulesConfigMap }}
             - {name: alerts, mountPath: /etc/grafana/provisioning/alerting, readOnly: true}
             {{- end }}
+            {{- if $.Values.scrapeEligibility }}
+            - {name: config, mountPath: /etc/grafana/provisioning/alerting/eligibility-alert.yaml, subPath: eligibility-alert.yaml, readOnly: true}
+            {{- end }}
             {{- else }}
             - {name: config, mountPath: /etc/obs, readOnly: true}
             - {name: data, mountPath: /data}

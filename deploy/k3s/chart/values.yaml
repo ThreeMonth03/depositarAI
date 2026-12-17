@@ -49,6 +49,10 @@ inputs:
   entryCredentials: ""
   entryTLS: ""
   entryMode: ""
+eligibility:
+  writer: ""
+  metricsNamespace: ""
+  metricsRelease: ""
 storage:
   className: local-path
   index: 32Gi

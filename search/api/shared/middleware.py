@@ -38,6 +38,7 @@ ERRORS = {
 
 ROUTE_CLASSES = {
     "/healthz": "health",
+    "/metrics": "health",
     "/readyz": "health",
     "/v1/version": "health",
     "/v1/turn": "turn",
@@ -124,7 +125,7 @@ class BoundaryMiddleware:
         await self.audit(scope, receive, send)
 
     def _authenticate(self, scope, headers):
-        if scope["path"] == "/healthz":
+        if scope["path"] in ("/healthz", "/metrics"):
             return
         try:
             key = read_secret(self.key_file)
