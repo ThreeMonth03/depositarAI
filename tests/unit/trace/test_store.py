@@ -1,5 +1,6 @@
 """Private ownership, immutable events, limits and expiry using temp roots."""
 
+import os
 import stat
 import tempfile
 import unittest
@@ -98,6 +99,59 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(self.store.prune(), 1)
         self.assertFalse((self.root / IDENTIFIER).exists())
         self.assertTrue((self.root / OTHER).is_dir())
+
+    def test_prune_recovers_a_staged_manifest_and_unreadable_turn(self):
+        self.store.append(event())
+        directory = self.root / IDENTIFIER
+        alias = directory / (".record-" + "a" * 32)
+        manifest = directory / "manifest.json"
+        os.link(manifest, alias)
+        turn = directory / "turn-001.json"
+        turn.write_text("{")
+
+        self.assertEqual(0, self.store.prune())
+        self.assertFalse(alias.exists())
+        self.assertTrue(turn.exists())
+        os.link(manifest, alias)
+        self.now[0] += self.store.limits.ttl_seconds
+        self.assertEqual(1, self.store.prune())
+        self.assertFalse(directory.exists())
+
+    def test_delete_removes_unpublished_staging(self):
+        self.store.append(event())
+        for identifier in (IDENTIFIER, OTHER):
+            with self.subTest(identifier=identifier):
+                directory = self.root / identifier
+                directory.mkdir(mode=0o700, exist_ok=True)
+                staged = directory / (".record-" + "b" * 32)
+                staged.touch(mode=0o600)
+                self.assertTrue(self.store.delete(identifier))
+                self.assertFalse(directory.exists())
+                self.assertFalse(self.store.delete(identifier))
+
+    def test_recovery_keeps_the_published_turn(self):
+        value = event()
+        self.store.append(value)
+        directory = self.root / IDENTIFIER
+        alias = directory / (".record-" + "c" * 32)
+        os.link(directory / "turn-001.json", alias)
+        self.assertEqual([value], self.store.export(IDENTIFIER)["events"])
+        self.assertFalse(alias.exists())
+        self.assertEqual("captured", self.store.append(event(2)))
+
+    def test_staging_link_to_an_external_file_is_left_alone(self):
+        self.store.append(event())
+        directory = self.root / IDENTIFIER
+        external = self.base / "external"
+        external.touch(mode=0o600)
+        external.write_text("preserve")
+        alias = directory / (".record-" + "d" * 32)
+        os.link(external, alias)
+        with self.assertRaisesRegex(ValueError, "trace_file_unsafe"):
+            self.store.delete(IDENTIFIER)
+        self.assertTrue(alias.exists())
+        self.assertTrue((directory / "manifest.json").exists())
+        self.assertEqual("preserve", external.read_text())
 
     def test_prune_continues_past_a_damaged_manifest_above_the_cap(self):
         self.assertEqual(self.store.limits.max_sessions, 100)

@@ -49,13 +49,13 @@ def names(fd, maximum):
     return result
 
 
-def regular(info, maximum):
+def regular(info, maximum, *, links=1, allow_empty=False):
     if (
         not stat.S_ISREG(info.st_mode)
         or info.st_uid != os.geteuid()
-        or info.st_nlink != 1
+        or info.st_nlink != links
         or stat.S_IMODE(info.st_mode) != 0o600
-        or not 1 <= info.st_size <= maximum
+        or not (0 if allow_empty else 1) <= info.st_size <= maximum
     ):
         raise ValueError("trace_file_unsafe")
 
@@ -161,22 +161,84 @@ def _gaps(value):
             raise ValueError("trace_manifest_gap_invalid")
 
 
+def _record_bytes(name, event_bytes):
+    if name in {"manifest.json", ".unsealed.json"}:
+        return MANIFEST_BYTES
+    match = EVENT_NAME.fullmatch(name)
+    if match is not None and 1 <= int(match[1]) <= 100:
+        return event_bytes
+    raise ValueError("trace_directory_unowned")
+
+
+def _staging_alias(staged, records, event_bytes):
+    aliases = [
+        name
+        for name, info in records.items()
+        if private_io.identity(info) == private_io.identity(staged)
+    ]
+    if len(aliases) > 1:
+        raise ValueError("trace_file_unsafe")
+    regular(
+        staged,
+        max(event_bytes, MANIFEST_BYTES),
+        links=1 + len(aliases),
+        allow_empty=not aliases,
+    )
+    return next(iter(aliases), None)
+
+
+def _discard_staging(fd, name, expected, records, alias, event_bytes):
+    actual = os.stat(name, dir_fd=fd, follow_symlinks=False)
+    if private_io.identity(actual) != private_io.identity(expected):
+        raise ValueError("trace_file_changed")
+    if alias is not None:
+        linked = os.stat(alias, dir_fd=fd, follow_symlinks=False)
+        if private_io.identity(linked) != private_io.identity(expected):
+            raise ValueError("trace_file_changed")
+    os.unlink(name, dir_fd=fd)
+    os.fsync(fd)
+    if alias is not None:
+        linked = os.stat(alias, dir_fd=fd, follow_symlinks=False)
+        if (
+            _directory_identity(linked) != _directory_identity(expected)
+            or linked.st_size != expected.st_size
+            or linked.st_mtime_ns != expected.st_mtime_ns
+        ):
+            raise ValueError("trace_file_changed")
+        regular(linked, _record_bytes(alias, event_bytes))
+        records[alias] = linked
+
+
 def inventory(fd, maximum, event_bytes):
-    result = {}
-    for name in names(fd, maximum + 2):
-        match = EVENT_NAME.fullmatch(name)
-        if name not in {"manifest.json", ".unsealed.json"} and match is None:
-            raise ValueError("trace_directory_unowned")
-        info = os.stat(name, dir_fd=fd, follow_symlinks=False)
-        regular(info, MANIFEST_BYTES if match is None else event_bytes)
-        result[name] = info
-    if "manifest.json" not in result:
-        raise ValueError("trace_manifest_missing")
-    return result
+    """Recover one interrupted publication while holding the writer lock."""
+    entries = names(fd, maximum + 3)
+    staged = [
+        name for name in entries if private_io.RECORD_TEMP.fullmatch(name)
+    ]
+    if len(staged) > 1 or len(entries) - len(staged) > maximum + 2:
+        raise ValueError("trace_directory_limit")
+    records = {
+        name: os.stat(name, dir_fd=fd, follow_symlinks=False)
+        for name in entries
+        if name not in staged
+    }
+    alias = None
+    if staged:
+        stage = os.stat(staged[0], dir_fd=fd, follow_symlinks=False)
+        alias = _staging_alias(stage, records, event_bytes)
+    for name, info in records.items():
+        regular(
+            info,
+            _record_bytes(name, event_bytes),
+            links=2 if name == alias else 1,
+        )
+    if staged:
+        _discard_staging(fd, staged[0], stage, records, alias, event_bytes)
+    return records
 
 
 def remove_session(root, identifier, files, expected_directory):
-    """Remove inode-pinned files after all content has been validated."""
+    """Remove inode-pinned files, retaining the expiry record until last."""
     with child(root, identifier) as fd:
         if _directory_identity(os.fstat(fd)) != expected_directory:
             raise ValueError("trace_directory_changed")
@@ -184,7 +246,8 @@ def remove_session(root, identifier, files, expected_directory):
             actual = os.stat(name, dir_fd=fd, follow_symlinks=False)
             if private_io.identity(actual) != private_io.identity(expected):
                 raise ValueError("trace_file_changed")
-        for name, expected in files.items():
+        for name in sorted(files, key=lambda entry: entry == "manifest.json"):
+            expected = files[name]
             actual = os.stat(name, dir_fd=fd, follow_symlinks=False)
             if private_io.identity(actual) != private_io.identity(expected):
                 raise ValueError("trace_file_changed")
