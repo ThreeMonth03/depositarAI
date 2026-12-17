@@ -47,6 +47,7 @@ from . import notices as condition_notices
 from .calendar import (
     CalendarText,
     calendar_text,
+    calendar_turn_cache,
     closed_date_range,
     closed_range_edit,
     compares_quantities,
@@ -2840,6 +2841,7 @@ class ConversationEngine:
             self._remember_translation(key, value, session)
         return value
 
+    @calendar_turn_cache()
     async def turn(
         self,
         request,
