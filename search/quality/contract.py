@@ -5,12 +5,12 @@ their unchanged query/expectation data.
 import hashlib
 import json
 import re
+from typing import Any
 
 from search.api.retrieval.metadata import bounded_text
 from search.catalog.policy import CATALOG_FIELDS
-from search.planning.contract import checked_query
 from search.planning.conditions import validate_conditions
-
+from search.planning.contract import checked_query
 
 OUTCOMES = {
     "ok": {"none"},
@@ -143,7 +143,9 @@ def _relevance_review(value):
             raise ValueError("invalid relevance judgment")
 
 
-def validate_cases(value, *, captured=False, allow_empty=False):
+def validate_cases(
+    value: Any, *, captured: bool = False, allow_empty: bool = False
+) -> dict[str, Any]:
     """Validate the shared ordered case
     contract before inspecting any reply.
     """
@@ -224,7 +226,7 @@ def validate_cases(value, *, captured=False, allow_empty=False):
     return value
 
 
-def plan_digest(plan):
+def plan_digest(plan: dict[str, Any]) -> str:
     """Bind expectations and query order independently of JSON whitespace."""
     validate_cases(plan)
     raw = json.dumps(

@@ -2,8 +2,9 @@
 plan and its source metadata, without IO.
 """
 
-from collections import Counter
 import re
+from collections import Counter
+from typing import Any
 
 from search.api.retrieval.metadata import (
     bounded_text,
@@ -27,7 +28,6 @@ from .contract import (
     plan_digest,
     validate_cases,
 )
-
 
 # The quality report does not assess the full stage rankings. Per-card
 # reranker scores are listed as missing unless every captured card has one.
@@ -682,7 +682,9 @@ def _relevance_summary(reports):
     }
 
 
-def evaluate(capture, plan=None, *, bundle=None):
+def evaluate(
+    capture: Any, plan: dict[str, Any] | None = None, *, bundle: Any = None
+) -> dict[str, Any]:
     """Report failures and retain planned turns with missing evidence."""
     validate_cases(capture, captured=True, allow_empty=plan is not None)
     if plan is not None:

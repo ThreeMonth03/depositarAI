@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any, cast
 
 from search.catalog.bundle import CatalogBundle
 from search.catalog.errors import BundleError
@@ -14,53 +16,57 @@ from search.serialization import strict_json
 MAX_INPUT_BYTES = 8 * 1024 * 1024
 
 
-def read_input(path):
+def read_input(path: Path) -> object:
     with path.open("rb") as stream:
         raw = stream.read(MAX_INPUT_BYTES + 1)
     if len(raw) > MAX_INPUT_BYTES:
         raise ValueError("input too large")
-    return strict_json(raw)
+    return cast(object, strict_json(raw))
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path)
     parser.add_argument("--plan", type=Path)
     parser.add_argument("--bundle", type=Path)
     parser.add_argument("--manifest")
     args = parser.parse_args(argv)
-    if bool(args.bundle) != bool(args.manifest) or (
-        args.bundle and not args.input
-    ):
+    input_path: Path | None = args.input
+    plan_path: Path | None = args.plan
+    bundle_path: Path | None = args.bundle
+    manifest: str | None = args.manifest
+    if bool(bundle_path) != bool(manifest) or (bundle_path and not input_path):
         parser.error("provide --bundle and --manifest together with --input")
-    if args.input is None and args.plan is None:
+    if input_path is None and plan_path is None:
         parser.error("provide --input or --plan")
     try:
-        plan = (
-            contract.validate_cases(read_input(args.plan))
-            if args.plan is not None
+        plan: dict[str, Any] | None = (
+            contract.validate_cases(read_input(plan_path))
+            if plan_path is not None
             else None
         )
-        if args.input is None:
+        report: dict[str, Any]
+        if input_path is None:
+            checked_plan = cast(dict[str, Any], plan)
             report = {
                 "schema_version": 1,
                 "status": "plan_valid",
-                "plan_sha256": contract.plan_digest(plan),
-                "case_count": len(plan["cases"]),
+                "plan_sha256": contract.plan_digest(checked_plan),
+                "case_count": len(checked_plan["cases"]),
                 "turn_count": sum(
-                    len(case["turns"]) for case in plan["cases"]
+                    len(case["turns"]) for case in checked_plan["cases"]
                 ),
             }
         else:
             bundle = (
                 CatalogBundle.load(
-                    args.bundle, expected_manifest_sha256=args.manifest
+                    bundle_path, expected_manifest_sha256=cast(str, manifest)
                 )
-                if args.bundle is not None
+                if bundle_path is not None
                 else None
             )
             report = evaluator.evaluate(
-                read_input(args.input), plan, bundle=bundle
+                read_input(input_path), plan, bundle=bundle
             )
     except (
         BundleError,
