@@ -50,6 +50,14 @@ updates:
     schedule:
       interval: monthly
     open-pull-requests-limit: 1
+    # Upgrade the reranker stack together when a pin needs newer peers.
+    ignore:
+      - dependency-name: huggingface-hub
+        versions: [">=1.0"]
+      - dependency-name: tokenizers
+        versions: [">0.23.0"]
+      - dependency-name: transformers
+        versions: [">=5.0"]
     labels: [dependencies, "area:maintenance", "priority:P3"]
     groups:
       python:

@@ -281,9 +281,8 @@ enters the classpath. Build steps for compilation and runtime remain offline.
 
 `dependencies/pyproject.toml` holds separate groups for the API, website,
 reranker, handbook, lint, checkout tests, type checking and coverage reporting.
-The dependency project
-supports the handbook's Python 3.9 environment alongside the supported
-runtime interpreters. Install the pinned uv release with
+The handbook group requires Python 3.10 or newer. Standalone lint also
+supports Python 3.9. Install the pinned uv release with
 `scripts/ci/install-uv.sh` and run `uv lock --project dependencies` after
 editing the group pins. CI runs `uv lock --check --project dependencies`.
 
@@ -291,7 +290,9 @@ Builds and CI export from `dependencies/uv.lock` with `uv export --frozen`
 and install with pip hash verification. Keep wheels required for Python
 packages and allow the existing hashed jieba source distribution for the
 handbook. Reranker installs only its supplemental packages. The other
-reranker packages are inherited from its pinned CUDA/PyTorch base.
+reranker packages are inherited from its pinned CUDA/PyTorch base. Review
+updates beyond the Dependabot limits for Transformers, Tokenizers and
+Hugging Face Hub together.
 
 For a container base bump, review the release recipe and update its
 reviewed source hashes before test-site acceptance.
@@ -301,13 +302,13 @@ reviewed source hashes before test-site acceptance.
 ## Preview the handbook
 
 MkDocs builds the handbook from `docs/guide/`. Create an isolated environment
-and install the locked dependencies.
+with Python 3.10 or newer and install the locked dependencies.
 
 ```sh
-python3 -m venv .venv-docs
+python3.13 -m venv .venv-docs
 bash scripts/ci/install-uv.sh .venv-docs/bin
 .venv-docs/bin/uv export --project dependencies --frozen --only-group docs \
-  -o .venv-docs/requirements.txt
+  --python .venv-docs/bin/python -o .venv-docs/requirements.txt
 .venv-docs/bin/python -m pip install --require-hashes \
   --only-binary=:all: --no-binary=jieba -r .venv-docs/requirements.txt
 .venv-docs/bin/python -m mkdocs serve

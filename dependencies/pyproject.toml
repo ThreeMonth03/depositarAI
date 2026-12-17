@@ -1,7 +1,7 @@
 [project]
 name = "depositarai-dependencies"
 version = "0.0.0"
-# This lock also serves the handbook, which supports Python 3.9.
+# Keep the standalone lint group available on system Python 3.9.
 requires-python = ">=3.9"
 
 [dependency-groups]
@@ -55,7 +55,6 @@ docs = [
     "colorama==0.4.6",
     "ghp-import==2.1.0",
     "idna==3.20",
-    "importlib-metadata==8.7.1; python_version < \"3.10\"",
     "jieba==0.42.1",
     "jinja2==3.1.6",
     "markdown==3.9",
@@ -78,7 +77,6 @@ docs = [
     "six==1.17.0",
     "urllib3==2.6.3",
     "watchdog==6.0.0",
-    "zipp==3.23.1; python_version < \"3.10\"",
 ]
 
 lint = [
@@ -140,6 +138,8 @@ api = { requires-python = "==3.13.*" }
 api-test = { requires-python = "==3.13.*" }
 web = { requires-python = "==3.13.*" }
 reranker = { requires-python = "==3.12.*" }
+# New handbook dependency releases require Python 3.10.
+docs = { requires-python = ">=3.10" }
 lint-ci = { requires-python = ">=3.11" }
 checkout = { requires-python = "==3.13.*" }
 typecheck = { requires-python = "==3.13.*" }
