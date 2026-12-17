@@ -2146,19 +2146,35 @@ if tool == "docker":
         self.assertEqual(all_rows, separate)
 
     def test_hosted_host_partition_preserves_the_local_module_inventory(self):
-        # Exercise the real guard with both an empty module and a conflict.
         for name in ("pyproject.toml", "conftest.py"):
             (self.root / name).write_bytes((ROOT / name).read_bytes())
         tests = self.root / "tests"
         tests.mkdir()
         module = tests / "test_new.py"
-        for contents, diagnostic in (
-            ("", "No collected tests from tests/test_new.py"),
+        node_path = "tests/test_new.py"
+        for contents, paths, diagnostic in (
+            ("", (), "No collected tests from tests/test_new.py"),
             (
                 "import pytest\n"
                 "pytestmark = [pytest.mark.unit, pytest.mark.integration]\n"
                 "def test_conflict(): pass\n",
+                (),
                 "needs exactly one module tier",
+            ),
+            (
+                "import pytest\n"
+                "def test_covered(): pass\n"
+                "@pytest.mark.dedicated\n"
+                "@pytest.mark.web_common\n"
+                "def test_uncovered(): pass\n",
+                (),
+                "Uncovered test IDs: tests/test_new.py::test_uncovered",
+            ),
+            (
+                "def test_repeated(): pass\n",
+                ("--keep-duplicates", node_path, node_path),
+                "Duplicate test IDs: tests/test_new.py::test_repeated "
+                "(integration/core)",
             ),
         ):
             with self.subTest(diagnostic=diagnostic):
@@ -2171,6 +2187,7 @@ if tool == "docker":
                         "--collect-only",
                         "-q",
                         "--check-test-tiers",
+                        *paths,
                     ],
                     cwd=self.root,
                     capture_output=True,
@@ -2179,6 +2196,26 @@ if tool == "docker":
                 )
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(diagnostic, result.stderr)
+
+    def test_tier_guard_accepts_the_current_tree(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-m",
+                "pytest",
+                "--collect-only",
+                "-q",
+                "--check-test-tiers",
+                "-m",
+                "host_contracts",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        self.assertEqual(0, result.returncode, result.stderr or result.stdout)
 
     def test_split_host_failures_keep_their_unittest_exit_status(self):
         for suite in ("core", "contracts", "runtime"):
