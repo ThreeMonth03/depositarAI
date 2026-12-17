@@ -4,11 +4,12 @@ integration.
 
 import asyncio
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from search.api.shared.config import Settings
+import pytest
+
 from search.api.conversation.contract import (
     MESSAGES,
     ModelTurnPlan,
@@ -25,7 +26,10 @@ from search.api.conversation.time import (
 )
 from search.api.conversation.worker import plan as worker_plan
 from search.api.retrieval.schemas import FormatCondition
-from search.tests.fixtures import ConversationFixture, PLAN, include
+from search.api.shared.config import Settings
+from search.tests.fixtures import PLAN, ConversationFixture, include
+
+pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 CLOCK = {"reference_time": "2026-09-18T00:00:00Z", "timezone": "Asia/Taipei"}
 

@@ -9,20 +9,21 @@ from __future__ import annotations
 
 import contextlib
 import copy
-from dataclasses import dataclass, replace
 import hashlib
-from io import StringIO
 import json
 import os
-from pathlib import Path
 import re
 import unittest
+from dataclasses import dataclass, replace
+from io import StringIO
+from pathlib import Path
 from unittest import mock
+
+import pytest
 
 from search.operations import cli, config, lifecycle, state
 from search.operations.catalog import execution, projection, query
-from search.operations.deployment import composition, tls
-from search.operations.deployment import edge_tls
+from search.operations.deployment import composition, edge_tls, tls
 from search.operations.deployment.gateway import activation, bindings, switch
 from search.operations.shared import private_io
 from search.operations.state import locked_state
@@ -38,6 +39,8 @@ from tests.unit.deployment.test_edge_tls import (
     SUBNET,
     seal_fixture_origin,
 )
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 ROUTED_RELEASE = "depositar-ai-release-" + "0" * 12 + "-" + "1" * 12
 ROUTED_GATEWAY = "d" * 64

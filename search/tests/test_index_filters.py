@@ -2,10 +2,13 @@
 boundaries.
 """
 
-from copy import deepcopy
 import itertools
 import unittest
+from copy import deepcopy
 
+import pytest
+
+from search.api.retrieval import query as compiler
 from search.catalog.policy import (
     CATALOG_LABEL,
     CATALOG_SEARCH_ROLE,
@@ -13,14 +16,12 @@ from search.catalog.policy import (
 )
 from search.eligibility import MAX_DATASETS
 from search.planning import index_filters as index
-from search.api.retrieval import query as compiler
 from search.planning.conditions import (
     classify,
     compile_filters,
     supplemental_formats,
 )
 from search.planning.predicates import project
-from search.tests.sealed_catalog_fixture import evaluate
 from search.tests.fixtures import (
     condition_document,
     evidence_document,
@@ -28,6 +29,9 @@ from search.tests.fixtures import (
     resource,
     upload,
 )
+from search.tests.sealed_catalog_fixture import evaluate
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 
 class IndexFilterTests(unittest.TestCase):

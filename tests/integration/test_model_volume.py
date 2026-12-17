@@ -12,6 +12,8 @@ from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from search.catalog import embedding
 from search.catalog.bundle import CatalogBundle
 from search.operations import (
@@ -41,6 +43,8 @@ from tests.unit.catalog.test_direct_writer import VECTOR, Index
 from tests.unit.catalog.volume_fixtures import embedding_inspect
 from tests.unit.deployment.release import test_runtime as release_fixture
 from tests.unit.operations.test_model_cache import ModelFixture
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 class CatalogStageDockerFixture:

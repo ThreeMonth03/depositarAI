@@ -7,28 +7,32 @@ import hashlib
 import io
 import json
 import os
-from pathlib import Path
 import stat
 import tarfile
 import tempfile
 import unittest
+from pathlib import Path
+
+import pytest
 
 from scripts import search_model_source, validate_catalog_compose
+from search.catalog.build import builder
+from search.catalog.bundle import ARTIFACT_NAMES, MANIFEST_NAME, CatalogBundle
+from search.operations.catalog import execution as catalog_execution
 from search.operations.deployment import source_bundle
 from search.operations.deployment.payload import archive as image_archive
 from search.operations.deployment.payload import contract, export
 from search.operations.deployment.payload import plan as package_plan
-from search.operations.catalog import execution as catalog_execution
+from search.operations.shared import private_io
+from search.reranker.model import MODEL_HASHES
 from tests.unit.deployment.payload.fixtures import (
     FakeDocker,
     oci_fixture,
     record,
 )
-from search.operations.shared import private_io
-from search.catalog.build import builder
-from search.catalog.bundle import ARTIFACT_NAMES, MANIFEST_NAME, CatalogBundle
-from search.reranker.model import MODEL_HASHES
 from tests.unit.operations.test_metadata_sync import dataset
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 REVISION = "a" * 40

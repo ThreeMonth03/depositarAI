@@ -11,9 +11,13 @@ from __future__ import annotations
 import copy
 import unittest
 
+import pytest
+
 from search.operations.deployment import process_identity
 from search.operations.deployment.release import controller as release
 from tests.unit.deployment.release import test_host as hosts
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 def restart(rows, identifiers, offset=100):

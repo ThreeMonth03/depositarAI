@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import httpx
+import pytest
 
 from search.api.conversation import overview
 from search.api.conversation.app import create_app as create_api
@@ -22,6 +23,8 @@ from search.tests.web_support import ORIGIN, SETTINGS
 from search.web.app import create_app
 from search.web.sessions import Sessions
 from search.web.upstream import Upstream
+
+pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 DATASETS = [
     model_input(

@@ -2,17 +2,12 @@
 exclusion.
 """
 
+import unittest
 from copy import deepcopy
 from datetime import date
-import unittest
 
-from search.tests.fixtures import (
-    condition_document,
-    evidence_document,
-    formats,
-    resource,
-    upload,
-)
+import pytest
+
 from search.planning.conditions import (
     classify,
     classify_parts,
@@ -24,6 +19,15 @@ from search.planning.predicates import (
     project,
     validate_conditions,
 )
+from search.tests.fixtures import (
+    condition_document,
+    evidence_document,
+    formats,
+    resource,
+    upload,
+)
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 
 class DateTests(unittest.TestCase):

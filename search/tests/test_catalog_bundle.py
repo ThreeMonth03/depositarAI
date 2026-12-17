@@ -1,11 +1,10 @@
 import ast
 import contextlib
-from datetime import date
 import errno
 import gzip
 import hashlib
-import io
 import importlib.util
+import io
 import json
 import os
 import stat
@@ -14,11 +13,15 @@ import sys
 import sysconfig
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from search.api.shared.catalog import catalog_languages, clear, public_keys
 from search.api.shared.config import Settings
+from search.api.shared.identifiers import verified_public_keys
 from search.catalog import metadata as catalog_metadata
 from search.catalog import regions, spatial
 from search.catalog.build import (
@@ -36,10 +39,11 @@ from search.catalog.bundle import (
     title_coverage,
 )
 from search.catalog.errors import BundleError
-from search.api.shared.identifiers import verified_public_keys
 from search.planning import index_filters
 from search.planning.conditions import classify
 from search.planning.predicates import project
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 
 UUID_1 = "00000000-0000-4000-8000-000000000001"

@@ -2,21 +2,22 @@
 
 import asyncio
 import copy
-from dataclasses import replace
-from hashlib import sha256
 import json
 import logging
-from pathlib import Path
 import socket
 import subprocess
 import tempfile
 import threading
 import time
-from types import SimpleNamespace
 import unittest
+from dataclasses import replace
+from hashlib import sha256
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx
+import pytest
 import uvicorn
 
 from search.api.conversation.app import create_app as create_api
@@ -27,6 +28,7 @@ from search.api.conversation.contract import (
 )
 from search.api.conversation.engine import ConversationEngine
 from search.api.conversation.overview import checked_sentences
+from search.api.retrieval.schemas import CALIBRATED_RELEVANCE_FLOOR
 from search.api.shared.admission import MAX_REPLAY_BYTES, RERANK_REPLAY_FIELD
 from search.api.shared.config import Settings
 from search.api.shared.stages import (
@@ -35,21 +37,6 @@ from search.api.shared.stages import (
     capture_stages,
     measure_model_call,
 )
-from search.tests.asgi_client import ASGITestClient
-from search.tests.fixtures import (
-    ConversationFixture,
-    KEY,
-    PLAN,
-    report,
-    ranked_with_digests,
-    result,
-)
-from search.tests.fixtures import formats, include
-from search.api.retrieval.schemas import CALIBRATED_RELEVANCE_FLOOR
-from search.tests.test_search_web_identity import BOB, public_headers
-from search.tests.web_support import FakeUpstream, ORIGIN, SETTINGS
-from search.trace.contract import NOTICE_VERSION, TRACE_VERSION, validate_event
-from search.trace.limits import TraceLimits
 from search.reranker.contract import (
     MODEL_ID,
     MODEL_REVISION,
@@ -59,17 +46,34 @@ from search.reranker.contract import (
     rebuild_replay,
     validate_request,
 )
+from search.serialization import canonical_json
+from search.tests.asgi_client import ASGITestClient
+from search.tests.fixtures import (
+    KEY,
+    PLAN,
+    ConversationFixture,
+    formats,
+    include,
+    ranked_with_digests,
+    report,
+    result,
+)
+from search.tests.test_search_web_identity import BOB, public_headers
+from search.tests.web_support import ORIGIN, SETTINGS, FakeUpstream
+from search.trace.contract import NOTICE_VERSION, TRACE_VERSION, validate_event
+from search.trace.limits import TraceLimits
 from search.trace.store import TraceStore
 from search.trace.worker import TraceSink
-from search.serialization import canonical_json
 from search.web.app import create_app
-from search.web.sessions import SessionError, TRACE_VISITOR_WINDOW, Sessions
+from search.web.sessions import TRACE_VISITOR_WINDOW, SessionError, Sessions
 from search.web.upstream import (
     MAX_TURN_RESPONSE_BYTES,
     Upstream,
     UpstreamError,
     WebSettings,
 )
+
+pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 PRIVATE_DRAFT_VALUES = (
     "202-555-0147",

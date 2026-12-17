@@ -1,16 +1,20 @@
 """Opt-in CPU-only Nginx peer ACL acceptance, without published host ports."""
 
-from ipaddress import IPv4Address, IPv4Network
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import time
 import unittest
 import uuid
+from ipaddress import IPv4Address, IPv4Network
+from pathlib import Path
+
+import pytest
 
 from tests.integration.public_entry import test_runtime as runtime_fixture
+
+pytestmark = [pytest.mark.web, pytest.mark.web_intranet]
 
 
 HEALTH_SERVER = """from http.server import BaseHTTPRequestHandler, HTTPServer

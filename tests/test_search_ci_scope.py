@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-from collections import Counter
-
-import json
 import importlib.util
+import json
 import os
-from pathlib import Path
 import re
 import shlex
 import subprocess
@@ -13,7 +10,14 @@ import sys
 import tempfile
 import time
 import unittest
+from collections import Counter
+from functools import cache
+from pathlib import Path
 from unittest.mock import patch
+
+import pytest
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_contracts]
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,69 +50,9 @@ def covered_by_roots(relative: str, roots: tuple[str, ...]) -> bool:
 
 class SearchCIScopeTests(unittest.TestCase):
     def test_private_runtime_components_are_in_the_product_gate(self) -> None:
-        suite = (ROOT / "scripts/search-ci.sh").read_text(encoding="utf-8")
-        for module in (
-            "search.tests.test_readiness",
-            "tests.unit.deployment.frontend.test_access",
-            "tests.unit.deployment.frontend.test_wrapper",
-            "tests.unit.catalog.test_transport",
-            "tests.unit.catalog.test_query",
-            "tests.unit.catalog.test_client_lease",
-            "tests.unit.deployment.test_composition",
-            "tests.unit.deployment.gpu.test_snapshot",
-            "tests.unit.deployment.gpu.test_collect",
-            "tests.unit.deployment.gpu.test_volumes",
-            "tests.unit.deployment.test_edge_tls",
-            "tests.unit.deployment.test_tls_expiry",
-            "tests.unit.deployment.test_source_bundle",
-            "tests.unit.deployment.images.test_build",
-            "tests.unit.deployment.images.test_staging",
-            "tests.unit.deployment.release.test_runtime",
-            "tests.unit.deployment.gateway.test_runtime",
-            "tests.unit.deployment.gateway.test_preparation",
-            "tests.unit.deployment.release.test_host",
-            "tests.unit.deployment.release.test_controller",
-            "tests.unit.deployment.release.test_probe",
-            "tests.unit.deployment.gateway.test_probe_script",
-            "tests.unit.deployment.gateway.test_probe_runtime",
-            "tests.unit.deployment.gateway.test_activation",
-            "tests.unit.deployment.candidate.test_cli",
-            "tests.unit.deployment.frontend.test_policy",
-            "tests.unit.deployment.provider.test_contract",
-            "tests.unit.deployment.provider.test_authority",
-            "tests.unit.deployment.provider.test_adoption",
-            "tests.unit.deployment.provider.test_runtime",
-            "tests.unit.operations.test_state_binding",
-            "tests.unit.operations.test_bounded_http",
-            "tests.unit.operations.test_cli",
-            "tests.unit.operations.metadata.test_source",
-            "tests.unit.operations.documents.test_source",
-            "tests.unit.operations.documents.test_cache",
-            "tests.unit.operations.documents.test_derivation",
-            "tests.unit.operations.documents.test_extractor",
-            "tests.unit.operations.documents.test_controller",
-            "tests.unit.operations.documents.test_batches",
-            "tests.unit.operations.documents.test_sets",
-            "tests.unit.operations.documents.test_enrichment",
-            "tests.unit.operations.test_namespace",
-            "tests.unit.jobs.test_queue",
-            "tests.unit.jobs.test_cli",
-            "tests.unit.jobs.test_pueue",
-            "tests.unit.jobs.test_namespace",
-            "tests.unit.jobs.test_sources",
-            "tests.unit.jobs.test_profiles",
-            "tests.unit.jobs.test_execution",
-            "tests.unit.jobs.test_archive",
-            "tests.unit.jobs.test_archive_sources",
-            "tests.unit.jobs.test_archive_integration",
-            "tests.integration.test_product_compose",
-        ):
-            with self.subTest(module=module):
-                self.assertIn(module, suite)
-        api_gate = (ROOT / "scripts/test-search-api.sh").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn("search.tests.test_readiness", api_gate)
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        self.assertIn("make test-integration SUITE=runtime", workflow)
+        self.assertIn("make test-image", workflow)
         makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
         self.assertIn("product-up-private", makefile)
         self.assertIn("product-stage-catalog", makefile)
@@ -124,12 +68,8 @@ class SearchCIScopeTests(unittest.TestCase):
     def test_quality_and_native_components_remain_in_current_product_checks(
         self,
     ) -> None:
-        suite = (ROOT / "scripts/search-ci.sh").read_text(encoding="utf-8")
-        self.assertIn("search.tests.test_reranker_service", suite)
-        style = (ROOT / "scripts/test-search-api.sh").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn("search.tests.test_pipeline", style)
+        style = (ROOT / "scripts/test-search-api.sh").read_text()
+        self.assertIn("-m 'image and not dedicated'", style)
         self.assertEqual(LINT_ROOTS, lint_roots(style))
         for relative in (
             "scripts/depositarai.py",
@@ -170,15 +110,21 @@ class SearchCIScopeTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(
             encoding="utf-8"
         )
-        for phase in ("host", "api"):
-            self.assertIn("scripts/search-ci.sh --phase " + phase, workflow)
+        for command in (
+            "make test",
+            "make test-integration",
+            "make test-image",
+        ):
+            self.assertIn(command, workflow)
         self.assertNotIn("research-components:", workflow)
         self.assertNotIn("calendar-research:", workflow)
-        self.assertIn("bash scripts/test-search-web.sh", workflow)
+        self.assertIn("make test-web", workflow)
         self.assertNotIn("run: make ci", workflow)
 
     def test_search_suite_has_no_legacy_service_dependency(self) -> None:
-        script = (ROOT / "scripts/search-ci.sh").read_text(encoding="utf-8")
+        script = (ROOT / "scripts/ci/test-integration.sh").read_text(
+            encoding="utf-8"
+        )
         lowered = script.casefold()
         for excluded in (
             "jupyter",
@@ -191,11 +137,6 @@ class SearchCIScopeTests(unittest.TestCase):
             with self.subTest(excluded=excluded):
                 self.assertNotIn(excluded, lowered)
         for required in (
-            "search.tests.test_catalog_bundle",
-            "search.tests.test_retrieval_results",
-            "search.tests.test_scope",
-            "tests.unit.catalog.test_direct_writer",
-            "tests.test_validate_catalog_compose",
             "deploy/compose/compose.catalog.yaml",
             "python3 scripts/validate_catalog_compose.py",
         ):
@@ -215,7 +156,9 @@ class SearchCIScopeTests(unittest.TestCase):
                 )
                 self.assertNotIn("scripts/lib.sh", source)
 
-        ci_script = (ROOT / "scripts/search-ci.sh").read_text(encoding="utf-8")
+        ci_script = (ROOT / "scripts/ci/check-core-shell.sh").read_text(
+            encoding="utf-8"
+        )
         self.assertIn("scripts/search-lib.sh", ci_script)
         self.assertNotIn("scripts/lib.sh", ci_script)
 
@@ -258,10 +201,11 @@ class SearchCIScopeTests(unittest.TestCase):
             "help",
             "lint",
             "format",
-            "search-ci",
+            "test-integration",
+            "test-image",
             "test",
             "ci",
-            "search-web-ci",
+            "test-web",
             "product-package",
             "product-activate-gateway",
             "product-up-private",
@@ -273,8 +217,8 @@ class SearchCIScopeTests(unittest.TestCase):
                 for name in targets
             )
         )
-        self.assertRegex(makefile, r"(?m)^test: search-ci$")
-        self.assertRegex(makefile, r"(?m)^ci: search-ci$")
+        self.assertRegex(makefile, r"(?m)^test:$")
+        self.assertRegex(makefile, r"(?m)^ci:$")
         self.assertIn(".DEFAULT_GOAL := help", makefile)
 
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -771,17 +715,17 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         self.assertNotIn("needs:", jobs["core-source"])
         self.assertIn("scripts/ci/source-package.sh", jobs["core-source"])
         for name, phase in (
-            ("core-host", "host-core"),
-            ("core-host-contracts", "host-contracts"),
-            ("core-api", "api"),
+            ("core-host", "make test-integration SUITE=core"),
+            ("core-host-contracts", "make test-integration SUITE=contracts"),
+            ("core-api", "make test-image"),
         ):
             job = jobs[name]
             self.assertIn("needs: [core-source]", job)
-            self.assertIn("bash scripts/search-ci.sh --phase " + phase, job)
+            self.assertIn(phase, job)
         self.assertIn(
             "run: |\n"
-            "          bash scripts/search-ci.sh --phase host-contracts"
-            "\n          bash scripts/search-ci.sh --phase host-runtime",
+            "          make test-integration SUITE=contracts"
+            "\n          make test-integration SUITE=runtime",
             jobs["core-host-contracts"],
         )
         for name in sorted(website_jobs):
@@ -818,7 +762,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         ):
             job = jobs["private-website-" + suite]
             self.assertIn(
-                "run: bash scripts/test-search-web.sh --suite "
+                "run: make test-web SUITE="
                 + {
                     "oss-policy": "oss-policy-anubis",
                     "oss-gateway": "oss-gateway-a",
@@ -839,7 +783,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             website_jobs, re.findall(r"(?m)^      - (.+)$", needs)
         )
         self.assertIn("if: always()", aggregate)
-        self.assertNotIn("run: bash scripts/test-search-web.sh", aggregate)
+        self.assertNotIn("run: make test-web", aggregate)
         self.assertNotIn("paths-ignore:", source)
 
     def test_cache_is_downloads_only_bounded_and_not_a_test_skip(self):
@@ -884,9 +828,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             "continue-on-error", jobs["private-website-oss-policy-runtime"]
         )
         self.assertNotIn("path: web/node_modules", source)
-        self.assertNotRegex(
-            source, r"if:.*cache-hit.*\n.*run: bash scripts/test-search-web"
-        )
+        self.assertNotRegex(source, r"if:.*cache-hit.*\n.*run: make test-web")
 
 
 class WebsiteNpmCacheInvocationTests(unittest.TestCase):
@@ -1095,140 +1037,32 @@ class SearchCIStyleInvocationTests(unittest.TestCase):
         self.assertEqual("format", calls[1][calls[1].index("ruff") + 1])
 
 
+@cache
+def collected_runtime_ids(selector):
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "--collect-only",
+            "-q",
+            "tests/integration",
+            "-m",
+            selector,
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    return [line for line in result.stdout.splitlines() if "::" in line]
+
+
 class WebsiteBrowserPullInvocationTests(unittest.TestCase):
     """Exercise the shell lifecycle with fake clients and real child groups."""
 
-    def runtime_ids(self, names):
-        pending = [unittest.defaultTestLoader.loadTestsFromNames(names)]
-        result = []
-        while pending:
-            case = pending.pop()
-            if isinstance(case, unittest.TestSuite):
-                pending.extend(case)
-            else:
-                result.append(case.id())
-        return result
-
     def test_oss_groups_partition_runtime_cases_exactly_once(self):
-        expected = {
-            "public_entry.test_identity_adapter.IdentityAdapterRuntimeTests."
-            "test_real_lua_identity_and_bounded_quota_response",
-            "public_entry.test_challenge_edge.ChallengeEdgeRuntimeTests."
-            "test_guest_identity_needs_a_verified_pass_and_a_trusted_network",
-            "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
-            "test_body_size_limit_is_applied_at_the_edge",
-            "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
-            "test_client_request_id_is_replaced_before_proxying",
-            "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
-            "test_container_refuses_config_changed_after_verification",
-            "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
-            "test_each_source_has_its_own_slots_before_http",
-            "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
-            "test_header_size_preserves_room_for_both_cookies",
-            "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
-            "test_invalid_upstream_request_ids_use_local_id",
-            "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
-            "test_long_search_completes_while_other_source_remains_usable",
-            "public_entry.test_first_hop_budget.NativeFirstHopBudgetTests."
-            "test_response_and_log_use_upstream_request_id_when_present",
-            "public_entry.test_anubis_identity.RealAnubisIdentityTests."
-            "test_adaptive_tiers_and_pass_continuity",
-            "public_entry.test_anubis_identity.RealAnubisIdentityTests."
-            "test_global_rate_saturation_does_not_block_visitors",
-            "public_entry.test_anubis_identity.RealAnubisIdentityTests."
-            "test_anubis_version_switch_keeps_pass_and_renews_challenge",
-            "public_entry.test_anubis_identity.RealAnubisIdentityTests."
-            "test_real_pass_cookie_and_guest_binding",
-            "public_entry.test_anubis_identity.NativePublicGatewayTests."
-            "test_office_https_response_policy_and_cache",
-            "public_entry.test_anubis_identity.NativePublicGatewayTests."
-            "test_office_https_local_anubis_upstream_failure",
-            "public_entry.test_anubis_identity.NativePublicGatewayTests."
-            "test_office_https_local_denial_and_rate_limit",
-            "public_entry.test_anubis_identity.NativePublicGatewayTests."
-            "test_office_https_maintenance_still_applies_http_rate_limit",
-            "public_entry.test_anubis_identity.NativePublicGatewayTests."
-            "test_incomplete_office_transfers_release_the_source_budget",
-            "public_entry.test_anubis_identity.NativePublicGatewayTests."
-            "test_office_https_local_origin_upstream_failure",
-            "public_entry.test_anubis_identity.NativePublicGatewayTests."
-            "test_office_planned_maintenance_keeps_healthy_origin_closed",
-            "public_entry.test_anubis_identity.NativePublicGatewayTests."
-            "test_origin_published_port_reaches_apisix",
-            "public_entry.test_anubis_identity.NativePublicGatewayTests."
-            "test_origin_requires_source_and_approved_certificate",
-            "public_entry.test_anubis_identity.NativePublicGatewaySwitchTests."
-            "test_public_route_and_counters_follow_switch_and_rollback",
-            "public_entry.test_anubis_identity.NativePublicKeepaliveTests."
-            "test_mtls_upstream_pool_expires_before_five_second_boundary",
-            "public_entry.test_anubis_identity.NativePublicKeepaliveTests."
-            "test_only_edge_is_on_ingress_and_publishes_loopback",
-            "public_entry.test_anubis_identity.NativePublicKeepaliveTests."
-            "test_published_information_routes_serve_the_app_shell",
-            "public_entry.test_anubis_identity.NativePublicKeepaliveTests."
-            "test_published_loopback_serves_readiness_and_large_assets",
-            "public_entry.test_anubis_identity.NativePublicTraceTests."
-            "test_both_listeners_capture_consented_turns",
-            "public_entry.test_anubis_identity.OfficeAbuseTests."
-            "test_classifies_anubis_proof_responses",
-            "public_entry.test_anubis_identity.OfficeAbuseTests."
-            "test_classifies_apisix_rejections",
-            "public_entry.test_anubis_identity.OfficeAbuseTests."
-            "test_joins_edge_events_and_real_application_records",
-            "public_entry.test_anubis_identity.OfficeAnubisLoggingMutationTests."
-            "test_error_level_fails_the_privacy_assertion",
-            "public_entry.test_anubis_identity.OfficeRollbackAuditTests."
-            "test_can_follow_browser_id_after_bff_rollback",
-            "public_entry.test_anubis_identity.SSHReverseOfficeEdgeTests."
-            "test_forwarded_mtls_reaches_apisix_and_fails_closed",
-            "public_entry.test_anubis_identity.SSHReverseOfficeEdgeTests."
-            "test_loopback_still_requires_the_enrolled_client_leaf",
-            "public_entry.test_anubis_identity.SSHReverseOfficeEdgeTests."
-            "test_reverse_origin_shares_total_budget_without_peer_throttle",
-            "public_entry.test_quota_refund.QuotaRefundRuntimeTests."
-            "test_real_lua_releases_only_proven_busy_reservations",
-            "public_entry.test_quota_refund.QuotaRefundRuntimeTests."
-            "test_real_redis_release_never_creates_or_underflows_counters",
-            "public_entry.test_antibot_runtime.AntibotRuntimeTests."
-            "test_real_challenge_gate_keeps_json_and_post_boundaries_across_restart",
-            "public_entry.test_antibot_gateway.AntibotGatewayTests."
-            "test_guest_challenges_preserve_durable_quotas",
-            "public_entry.test_antibot_gateway.AntibotGatewayTests."
-            "test_shared_nat_keeps_paced_visitors_working",
-            "public_entry.test_antibot_gateway.AntibotSessionManagementTests."
-            "test_session_management_keeps_identity_and_quota_boundaries",
-            "public_entry.test_storage_failures.PublicEntryStorageFailureTests."
-            "test_anubis_challenges_do_not_depend_on_file_writes",
-            "public_entry.test_storage_failures.PublicEntryStorageFailureTests."
-            "test_redis_aof_append_failure_never_reaches_the_backend",
-            "public_entry.test_storage_failures.PublicEntryStorageFailureTests."
-            "test_redis_automatically_rewrites_quota_aof",
-            "public_entry.test_storage_failures.PublicEntryStorageFailureTests."
-            "test_redis_maxmemory_refusal_never_reaches_the_backend",
-            "public_entry.test_runtime.PublicEntryConcurrencyTests."
-            "test_guest_bursts_keep_individual_network_and_session_caps",
-            "public_entry.test_runtime.PublicEntryGuestAccessTests."
-            "test_guest_identity_network_limits_and_durable_quotas",
-            "public_entry.test_runtime.PublicEntryNetworkConcurrencyTests."
-            "test_parallel_guests_share_a_source_network_budget",
-            "public_entry.test_runtime.PublicEntryRuntimeTests."
-            "test_guest_quotas_restart_and_fail_closed",
-            "public_entry.test_runtime.PublicEntrySessionManagementTests."
-            "test_session_management_keeps_identity_and_quota_boundaries",
-            "public_entry.test_runtime.PublicEntryTracePolicyTests."
-            "test_public_gateway_without_persistent_capture_keeps_search",
-            "public_entry.test_identity_gateway.IdentityGatewayTests."
-            "test_tampered_guest_cookie_and_fresh_challenge_keep_session_ownership",
-            "public_entry.test_identity_gateway.GuestSessionManagementTests."
-            "test_session_management_keeps_identity_and_quota_boundaries",
-            "public_entry.test_updates.PublicEntryUpdatesRuntimeTests."
-            "test_pair_update_manual_rollback_and_failed_frontend_preserve_quotas",
-            "public_entry.test_updates.PublicEntryModeRuntimeTests."
-            "test_switch_modes_preserves_inflight_requests_and_rollback_state",
-            "test_gpu_local_volume.LocalVolumeMetadataRuntimeTests."
-            "test_real_local_volume_metadata_and_container_shape_without_gpu_probe",
-        }
-        expected = {"tests.integration." + suffix for suffix in expected}
         selected = {}
         for suite in (
             "all",
@@ -1238,82 +1072,25 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             "oss-gateway-a",
             "oss-gateway-b",
         ):
-            with self.subTest(suite=suite):
-                result, calls, running = self.run_website_gate(
-                    "cold", suite=suite
-                )
-                self.assertEqual(0, result.returncode, result.stderr)
-                self.assertFalse(running)
-                invocation = [
-                    args
-                    for kind, args in calls
-                    if kind == "python"
-                    and any(
-                        item.startswith("tests.integration.public_entry.")
-                        for item in args
-                    )
-                ]
-                self.assertEqual(1, len(invocation))
-                names = invocation[0][2:-1]
-                if names[:2] == ["--durations", "25"]:
-                    names = names[2:]
-                selected[suite] = self.runtime_ids(names)
-                self.assertEqual(
-                    len(selected[suite]), len(set(selected[suite]))
-                )
-        policy_modules = {
-            "tests.integration.public_entry.test_identity_adapter",
-            "tests.integration.public_entry.test_challenge_edge",
-            "tests.integration.public_entry.test_first_hop_budget",
-            "tests.integration.public_entry.test_anubis_identity",
-            "tests.integration.public_entry.test_quota_refund",
-            "tests.integration.public_entry.test_antibot_runtime",
-            "tests.integration.public_entry.test_runtime",
-            "tests.integration.test_gpu_local_volume",
-        }
-        policy = {
-            name
-            for name in expected
-            if name.rsplit(".", 2)[0] in policy_modules
-        }
-        self.assertEqual(expected, set(selected["all"]))
-        self.assertEqual(expected, set(selected["oss"]))
-        self.assertEqual(policy, set(selected["oss-policy"]))
-        self.assertEqual(expected - policy, set(selected["oss-gateway"]))
-        self.assertEqual(11, len(selected["oss-gateway"]))
-        self.assertFalse(
-            set(selected["oss-policy"]) & set(selected["oss-gateway"])
+            result, calls, running = self.run_website_gate("cold", suite=suite)
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertFalse(running)
+            selected[suite] = Counter(self.invoked_runtime_ids(calls))
+        self.assertEqual(selected["all"], selected["oss"])
+        self.assertEqual(
+            selected["all"], selected["oss-policy"] + selected["oss-gateway"]
         )
         self.assertEqual(
-            expected,
-            set(selected["oss-policy"]) | set(selected["oss-gateway"]),
+            selected["oss-gateway"],
+            selected["oss-gateway-a"] + selected["oss-gateway-b"],
         )
-        self.assertEqual(7, len(selected["oss-gateway-a"]))
-        self.assertEqual(4, len(selected["oss-gateway-b"]))
-        self.assertEqual(
-            Counter(selected["oss-gateway"]),
-            Counter(selected["oss-gateway-a"])
-            + Counter(selected["oss-gateway-b"]),
-        )
-        self.assertFalse(
-            set(selected["oss-gateway-a"]) & set(selected["oss-gateway-b"])
-        )
-        self.assertEqual(
-            {
-                name
-                for name in expected
-                if ".test_antibot_gateway." in name
-                or ".test_storage_failures." in name
-            },
-            set(selected["oss-gateway-a"]),
-        )
+        self.assertTrue(all(count == 1 for count in selected["all"].values()))
 
     def test_oss_policy_shards_partition_runtime_ids_and_common_checks(self):
-        expected_sizes = {"anubis": 26, "native": 9, "runtime": 12}
         full, full_calls, _ = self.run_website_gate("cold", suite="oss-policy")
         self.assertEqual(0, full.returncode, full.stderr)
         selected = Counter()
-        for shard, size in expected_sizes.items():
+        for shard in ("anubis", "native", "runtime"):
             with self.subTest(shard=shard):
                 result, calls, running = self.run_website_gate(
                     "cold", suite="oss-policy-" + shard
@@ -1321,7 +1098,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 self.assertEqual(0, result.returncode, result.stderr)
                 self.assertFalse(running)
                 ids = self.invoked_runtime_ids(calls)
-                self.assertEqual(size, len(ids))
+                self.assertTrue(ids)
                 selected.update(ids)
                 self.assert_policy_shard_is_runtime_only(result, calls)
         self.assertEqual(
@@ -1341,17 +1118,13 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             )
 
     def invoked_runtime_ids(self, calls):
-        names = [
-            [name for name in args if name.startswith("tests.integration.")]
+        selectors = [
+            args[-1]
             for kind, args in calls
-            if kind == "python"
-            and any(
-                name.startswith("tests.integration.public_entry.")
-                for name in args
-            )
+            if kind == "python" and args[-1].startswith("oss_")
         ]
-        self.assertEqual(1, len(names))
-        return self.runtime_ids(names[0])
+        self.assertEqual(1, len(selectors))
+        return collected_runtime_ids(selectors[0])
 
     def assert_policy_shard_is_runtime_only(self, result, calls):
         phases = re.findall(r"(?m)^CI_PHASE phase=([a-z-]+) ", result.stdout)
@@ -1360,8 +1133,8 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         )
         self.assertFalse(
             any(
-                "tests.test_search_web_deploy" in args
-                or "search.tests.test_conversation" in args
+                "web_contract" in args
+                or "web_common" in args
                 or "npm" in args
                 or "ruff" in args
                 or (kind == "docker" and args[0] == "build")
@@ -1573,17 +1346,12 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 "    from scripts.ci.web_sessions import start\n"
                 "    start(Path(arguments[3]), arguments[4])\n"
                 "    sys.exit(0)\n"
-                "if arguments == ['scripts/ci/unittest_timing.py']:\n"
-                "    sys.exit(0 if os.environ."
-                "get('DEPOSITAR_TEST_DURATION_SUPPORT') == '1' else "
-                "1)\n"
-                "if mode == 'contract-failure' and 'tests."
-                "test_search_web_deploy' in arguments:\n"
+                "if mode == 'contract-failure' and "
+                "'web_contract' in arguments:\n"
                 "    sys.exit(17)\n"
-                "is_oss = any(item.startswith('tests.integration."
-                "public_entry.') for item in arguments)\n"
-                "is_bootstrap = 'tests.unit.deployment.gateway."
-                "test_activation.NativeBootstrapTests' in arguments\n"
+                "is_oss = any(item.startswith('oss_') for item in arguments)\n"
+                "is_bootstrap = any(arg.endswith('::NativeBootstrapTests') "
+                "for arg in arguments)\n"
                 "if is_oss or (suite == 'browser' and is_bootstrap):\n"
                 "    (root / 'work-started').touch()\n"
                 "    if suite in {'all', 'browser'} and mode not in "
@@ -1654,33 +1422,21 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             time.sleep(0.01)
 
     def test_timing_capability_changes_only_the_reporting_option(self):
-        commands = {}
-        for supported in (False, True):
-            with self.subTest(supported=supported):
-                result, calls, running = self.run_website_gate(
-                    "cached",
-                    suite="oss-gateway",
-                    environment={
-                        "DEPOSITAR_TEST_DURATION_SUPPORT": str(int(supported))
-                    },
-                )
-                self.assertEqual(0, result.returncode, result.stderr)
-                self.assertFalse(running)
-                invocations = [
-                    args
-                    for kind, args in calls
-                    if kind == "python" and args[:2] == ["-m", "unittest"]
-                ]
-                self.assertEqual(2, len(invocations))
-                for args in invocations:
-                    options = args[2:4]
-                    self.assertEqual(
-                        supported, options == ["--durations", "25"]
-                    )
-                commands[supported] = invocations
-        self.assertEqual(
-            commands[False], [args[:2] + args[4:] for args in commands[True]]
+        result, calls, running = self.run_website_gate(
+            "cached", suite="oss-gateway"
         )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertFalse(running)
+        invocations = [
+            args
+            for kind, args in calls
+            if kind == "python" and args[:2] == ["-m", "pytest"]
+        ]
+        self.assertEqual(2, len(invocations))
+        for args in invocations:
+            self.assertIn("--durations=25", args)
+        self.assertEqual("web_contract", invocations[0][-1])
+        self.assertEqual("oss_gateway_a or oss_gateway_b", invocations[1][-1])
 
     def test_website_builds_use_exact_mirror_contexts(self):
         result, calls, running = self.run_website_gate(
@@ -1968,32 +1724,11 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 python = [args for kind, args in calls if kind == "python"]
                 self.assertEqual(
                     1,
-                    sum(
-                        "tests.test_search_web_deploy" in args
-                        for args in python
-                    ),
+                    sum("web_contract" in args for args in python),
                 )
-                unit = next(
-                    args
-                    for args in docker
-                    if "search.tests.test_conversation" in args
-                )
-                self.assertEqual(
-                    [
-                        "search.tests.test_conversation",
-                        "search.tests.test_conversation_calendar",
-                        "search.tests.test_conversation_time",
-                        "search.tests.test_conversation_decisions",
-                        "search.tests.test_search_web",
-                        "search.tests.test_search_web_trace",
-                        "search.tests.test_search_web_identity",
-                        "search.tests.test_web_overview",
-                        "search.tests.test_overview_language",
-                        "search.tests.test_local_backend",
-                        "-v",
-                    ],
-                    unit[-11:],
-                )
+                unit = next(args for args in docker if "web_common" in args)
+                self.assertIn("pytest", unit)
+                self.assertEqual(["-m", "web_common"], unit[-2:])
                 if suite == "browser":
                     fixture = next(
                         args
@@ -2053,17 +1788,14 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 self.assertEqual(
                     suite != "browser",
                     any(
-                        item.startswith("tests.integration.public_entry.")
+                        item.startswith("oss_")
                         for args in python
                         for item in args
                     ),
                 )
                 self.assertEqual(
                     1 if suite in {"oss", "oss-policy"} else 0,
-                    sum(
-                        "tests.integration.test_intranet_web_runtime" in args
-                        for args in python
-                    ),
+                    sum("web_intranet" in args for args in python),
                 )
                 self.assertEqual(
                     suite != "browser",
@@ -2072,7 +1804,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 self.assertEqual(
                     suite == "browser",
                     any(
-                        "tests.unit.deployment.gateway.test_activation.NativeBootstrapTests"
+                        "tests/unit/deployment/gateway/test_activation.py::NativeBootstrapTests"
                         in args
                         for args in python
                     ),
@@ -2183,7 +1915,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                     )
                     self.assertFalse(
                         any(
-                            item.startswith("tests.integration.public_entry.")
+                            item.startswith("oss_")
                             for _, args in calls
                             for item in args
                         )
@@ -2307,98 +2039,99 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
 
 class CorePhaseInvocationTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory(prefix="core-ci-phase-")
+        temporary = tempfile.TemporaryDirectory(prefix="core-ci-targets-")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        source = (ROOT / "scripts/search-ci.sh").read_text()
-        shell_files = source.split("shell_files=(", 1)[1].split(")", 1)[0]
-        for relative in shlex.split(shell_files):
+        for relative in (
+            "Makefile",
+            "scripts/ci/check-core-shell.sh",
+            "scripts/ci/test-integration.sh",
+            "scripts/ci/registry.py",
+            "scripts/ci/runtime_imports.py",
+            "scripts/ci/api_payload.py",
+            "scripts/test-search-api.sh",
+            "scripts/test-search-web.sh",
+            "deploy/docker/api/Dockerfile",
+        ):
             target = self.root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes((ROOT / relative).read_bytes())
-            target.chmod(0o700)
-        for relative in (Path("deploy/docker/api"),):
-            target = self.root / relative / "Dockerfile"
-            target.parent.mkdir(parents=True)
-            target.write_bytes((ROOT / relative / "Dockerfile").read_bytes())
-        for helper in ("api_payload", "registry", "runtime_imports"):
-            relative = Path(f"scripts/ci/{helper}.py")
-            (self.root / relative).write_bytes((ROOT / relative).read_bytes())
-        (self.root / "Makefile").write_bytes((ROOT / "Makefile").read_bytes())
-        binary = self.root / "bin"
-        binary.mkdir()
+        shell_source = (ROOT / "scripts/ci/check-core-shell.sh").read_text()
+        shell_paths = shell_source.split("shell_files=(", 1)[1].split(")", 1)[
+            0
+        ]
+        for relative in shlex.split(shell_paths):
+            target = self.root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if not target.exists():
+                target.write_bytes((ROOT / relative).read_bytes())
+        self.binary = self.root / "bin"
+        self.binary.mkdir()
         program = (
             f"#!{sys.executable}\n"
             + r"""
 import json, os, pathlib, sys
-name = pathlib.Path(sys.argv[0]).name
-arguments = sys.argv[1:]
-record = {"tool": name, "argv": arguments}
-with open(os.environ["CI_FAKE_TRACE"], "a") as stream:
-    stream.write(json.dumps(record) + "\n")
-if name == "bash":
-    os.execv("/bin/bash", ["/bin/bash", *arguments])
-mode = os.environ.get("CI_FAKE_FAILURE", "")
-if name == "python3":
-    if arguments[:2] == ["-B", "scripts/ci/registry.py"]:
-        os.execv(sys.executable, [sys.executable, *arguments])
-    if mode == "host" and (
-            arguments[:2] == ["-m", "unittest"]
-            or arguments[:4] == ["-S", "-B", "-m", "unittest"]):
-        raise SystemExit(17)
-    if mode == "syntax" and arguments == ["scripts/ci/search_syntax.py"]:
-        raise SystemExit(18)
-    if mode == "api-payload" and arguments == [
-            "-B", "-m", "scripts.ci.api_payload", "verify"]:
-        raise SystemExit(24)
-    if (mode == "config"
-            and arguments == ["scripts/validate_catalog_compose.py"]):
-        raise SystemExit(19)
-if name == "docker":
-    if (arguments[0] == "build"
-            and mode == "build-" + arguments[arguments.index("-t") + 1]):
-        print("fixture Python build refused", file=sys.stderr)
-        raise SystemExit(29)
-    if mode == "api-build" and arguments[0] == "build":
-        raise SystemExit(20)
-    if (mode == "api-tests"
-            and "search.tests.test_conversation_boundary" in arguments):
-        raise SystemExit(21)
-    if (mode == "shellcheck" and arguments[0] == "run"
-            and any("koalaman/shellcheck:" in a for a in arguments)):
-        raise SystemExit(22)
-    if (mode == "compose" and arguments[0] == "compose"
-            and "config" in arguments):
-        raise SystemExit(23)
-raise SystemExit(0)
+tool = pathlib.Path(sys.argv[0]).name
+args = sys.argv[1:]
+if tool == "python3" and args == ["scripts/validate_catalog_compose.py"]:
+    sys.stdin.read()
+with open(os.environ["CI_FAKE_TRACE"], "a") as trace:
+    trace.write(json.dumps({"tool": tool, "argv": args}) + "\n")
+failure = os.environ.get("CI_FAKE_FAILURE", "")
+if tool == "python3":
+    if args[:2] == ["-B", "scripts/ci/registry.py"]:
+        os.execv(sys.executable, [sys.executable, *args])
+    if args == ["scripts/ci/search_syntax.py"]:
+        sys.exit(18 if failure == "syntax" else 0)
+    if args == ["scripts/validate_catalog_compose.py"]:
+        sys.exit(19 if failure == "config" else 0)
+    if args == ["-B", "-m", "scripts.ci.api_payload", "verify"]:
+        sys.exit(24 if failure == "api-payload" else 0)
+    if "pytest" in args and failure == "host":
+        sys.exit(17)
+if tool == "docker":
+    if args[:1] == ["build"]:
+        tag = args[args.index("-t") + 1]
+        if failure == "build-" + tag:
+            print("fixture Python build refused", file=sys.stderr)
+            sys.exit(29)
+        if failure == "api-build":
+            sys.exit(20)
+    if args[:1] == ["compose"] and failure == "compose":
+        sys.exit(23)
+    if args[:1] == ["run"]:
+        if any("koalaman/shellcheck:" in arg for arg in args):
+            sys.exit(22 if failure == "shellcheck" else 0)
+        if "image and not dedicated" in args and failure == "api-tests":
+            sys.exit(21)
 """
         )
-        for name in ("bash", "python3", "docker"):
-            target = binary / name
+        for name in ("python3", "docker"):
+            target = self.binary / name
             target.write_text(program)
             target.chmod(0o700)
         self.trace = self.root / "trace.jsonl"
+        inherited = {
+            key: value
+            for key, value in os.environ.items()
+            if key not in {"MAKEFLAGS", "MAKELEVEL", "MFLAGS", "SUITE"}
+        }
         self.environment = {
-            **os.environ,
-            "PATH": str(binary) + os.pathsep + os.environ["PATH"],
+            **inherited,
+            "PATH": str(self.binary) + os.pathsep + os.environ["PATH"],
             "CI_FAKE_TRACE": str(self.trace),
             "PYTHONDONTWRITEBYTECODE": "1",
         }
 
-    def invoke(self, arguments=(), *, failure="", make=False):
+    def invoke(self, *command, failure=""):
         self.trace.unlink(missing_ok=True)
-        command = (
-            ["make", "search-ci"]
-            if make
-            else ["/bin/bash", "scripts/search-ci.sh", *arguments]
-        )
         result = subprocess.run(
             command,
             cwd=self.root,
             env={**self.environment, "CI_FAKE_FAILURE": failure},
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=15,
         )
         rows = (
             [json.loads(line) for line in self.trace.read_text().splitlines()]
@@ -2407,101 +2140,71 @@ raise SystemExit(0)
         )
         return result, rows
 
-    @staticmethod
-    def product_commands(rows):
-        # Only repeated process preflight and the make entry are excluded.
-        return [
-            row
-            for row in rows
-            if not (
-                row["tool"] == "docker"
-                and row["argv"] == ["compose", "version"]
-                or row["tool"] == "bash"
-                and row["argv"] == ["./scripts/search-ci.sh"]
-            )
-        ]
-
     def test_full_local_gate_equals_the_ordered_union_of_host_and_api(self):
-        complete, all_rows = self.invoke(make=True)
-        explicit, explicit_rows = self.invoke(("--phase", "all"))
-        host, host_rows = self.invoke(("--phase", "host"))
-        api, api_rows = self.invoke(("--phase", "api"))
-        for result in (complete, explicit, host, api):
+        complete, all_rows = self.invoke("make", "ci", "SUITE=core")
+        self.assertEqual(0, complete.returncode, complete.stderr)
+        separate = []
+        for target in ("test", "test-integration", "test-image"):
+            result, calls = self.invoke("make", target)
             self.assertEqual(0, result.returncode, result.stderr)
-        expected = self.product_commands(all_rows)
-        self.assertEqual(expected, self.product_commands(explicit_rows))
-        self.assertEqual(expected, self.product_commands(host_rows + api_rows))
-        unit_commands = [
-            row for row in host_rows if row["argv"][:2] == ["-m", "unittest"]
-        ]
-        self.assertEqual(1, len(unit_commands))
-        self.assertIn("tests.unit.jobs.test_archive", unit_commands[0]["argv"])
-        self.assertIn(
-            "tests.unit.catalog.test_projection", unit_commands[0]["argv"]
-        )
-        self.assertFalse(any(row["argv"][0] == "build" for row in host_rows))
-        self.assertFalse(
-            any(row["argv"][:2] == ["-m", "unittest"] for row in api_rows)
-        )
-        self.assertIn("CI_PHASE phase=host-unit", host.stdout)
-        self.assertNotIn("CI_PHASE phase=api", host.stdout)
-        self.assertIn("CI_PHASE phase=api", api.stdout)
-        self.assertNotIn("CI_PHASE phase=host-unit", api.stdout)
+            if target == "test":
+                self.assertTrue(calls)
+                self.assertTrue(all(row["tool"] == "python3" for row in calls))
+            separate.extend(calls)
+        self.assertEqual(all_rows, separate)
 
     def test_hosted_host_partition_preserves_the_local_module_inventory(self):
-        invocations = {}
-        for phase in ("host", "host-core", "host-contracts", "host-runtime"):
-            result, rows = self.invoke(("--phase", phase))
-            self.assertEqual(0, result.returncode, result.stderr)
-            args = [
-                row["argv"]
-                for row in rows
-                if row["tool"] == "python3" and "unittest" in row["argv"]
-            ]
-            self.assertEqual(1, len(args))
-            invocations[phase] = Counter(
-                target
-                for target in args[0]
-                if target.startswith(("tests.", "search.tests."))
-            )
-            if phase == "host-contracts":
-                self.assertEqual(["-S", "-B", "-m", "unittest"], args[0][:4])
-                self.assertFalse(any(row["tool"] == "docker" for row in rows))
-                self.assertIn("CI_PHASE phase=host-contracts", result.stdout)
-        self.assertEqual(
-            Counter(
-                {
-                    "tests.test_search_ci_scope": 1,
-                    "tests.unit.deployment.candidate.test_policy": 1,
-                }
+        # Exercise the real guard with both an empty module and a conflict.
+        for name in ("pyproject.toml", "conftest.py"):
+            (self.root / name).write_bytes((ROOT / name).read_bytes())
+        tests = self.root / "tests"
+        tests.mkdir()
+        module = tests / "test_new.py"
+        for contents, diagnostic in (
+            ("", "No collected tests from tests/test_new.py"),
+            (
+                "import pytest\n"
+                "pytestmark = [pytest.mark.unit, pytest.mark.integration]\n"
+                "def test_conflict(): pass\n",
+                "needs exactly one module tier",
             ),
-            invocations["host-contracts"],
-        )
-        self.assertEqual(
-            invocations["host"],
-            invocations["host-core"]
-            + invocations["host-contracts"]
-            + invocations["host-runtime"],
-        )
+        ):
+            with self.subTest(diagnostic=diagnostic):
+                module.write_text(contents)
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-m",
+                        "pytest",
+                        "--collect-only",
+                        "-q",
+                        "--check-test-tiers",
+                    ],
+                    cwd=self.root,
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(diagnostic, result.stderr)
 
     def test_split_host_failures_keep_their_unittest_exit_status(self):
-        for phase in ("host-core", "host-contracts", "host-runtime"):
-            with self.subTest(phase=phase):
-                result, _ = self.invoke(("--phase", phase), failure="host")
+        for suite in ("core", "contracts", "runtime"):
+            with self.subTest(suite=suite):
+                result, _ = self.invoke(
+                    "bash",
+                    "scripts/ci/test-integration.sh",
+                    suite,
+                    failure="host",
+                )
                 self.assertEqual(17, result.returncode, result.stderr)
-                self.assertNotIn("CI_PHASE phase=", result.stdout)
 
     def test_invalid_phase_arguments_reject_before_any_tool(self):
-        for arguments in (
-            ("host",),
-            ("--phase",),
-            ("--phase", ""),
-            ("--phase", "unknown"),
-            ("--phase", "host", "extra"),
-            ("--unknown", "host"),
-        ):
+        for arguments in (("host",), ("",), ("all", "extra"), ("--phase",)):
             with self.subTest(arguments=arguments):
-                result, rows = self.invoke(arguments)
+                result, rows = self.invoke(
+                    "bash", "scripts/ci/test-integration.sh", *arguments
+                )
                 self.assertEqual(64, result.returncode)
                 self.assertEqual([], rows)
 
@@ -2513,16 +2216,15 @@ raise SystemExit(0)
             ("shellcheck", 22),
             ("compose", 23),
         ):
-            for phase in ("all", "host"):
-                with self.subTest(failure=failure, phase=phase):
-                    result, rows = self.invoke(
-                        ("--phase", phase), failure=failure
-                    )
-                    self.assertEqual(code, result.returncode, result.stderr)
-                    self.assertFalse(
-                        any(row["argv"][0] == "build" for row in rows)
-                    )
-                    self.assertNotIn("CI_PHASE phase=api", result.stdout)
+            with self.subTest(failure=failure):
+                result, calls = self.invoke(
+                    "make", "ci", "SUITE=core", failure=failure
+                )
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(f"Error {code}", result.stderr)
+                self.assertFalse(
+                    any(row["argv"][0] == "build" for row in calls)
+                )
 
     def test_api_failures_preserve_exit_and_never_report_success(self):
         for failure, code in (
@@ -2530,13 +2232,11 @@ raise SystemExit(0)
             ("api-tests", 21),
             ("api-payload", 24),
         ):
-            for phase in ("all", "api"):
-                with self.subTest(failure=failure, phase=phase):
-                    result, _ = self.invoke(
-                        ("--phase", phase), failure=failure
-                    )
-                    self.assertEqual(code, result.returncode, result.stderr)
-                    self.assertNotIn("CI_PHASE phase=api", result.stdout)
+            with self.subTest(failure=failure):
+                result, _ = self.invoke(
+                    "bash", "scripts/test-search-api.sh", failure=failure
+                )
+                self.assertEqual(code, result.returncode, result.stderr)
 
     def test_each_python_build_failure_stops_before_later_builds(self):
         targets = (
@@ -2546,7 +2246,9 @@ raise SystemExit(0)
         for index, target in enumerate(targets):
             with self.subTest(target=target):
                 result, rows = self.invoke(
-                    ("--phase", "api"), failure="build-" + target
+                    "bash",
+                    "scripts/test-search-api.sh",
+                    failure="build-" + target,
                 )
                 self.assertEqual(29, result.returncode, result.stderr)
                 self.assertIn("fixture Python build refused", result.stderr)
@@ -2559,7 +2261,6 @@ raise SystemExit(0)
                 )
                 self.assertEqual("docker", rows[-1]["tool"])
                 self.assertEqual(builds[-1], rows[-1]["argv"])
-                self.assertNotIn("CI_PHASE phase=api", result.stdout)
 
 
 if __name__ == "__main__":

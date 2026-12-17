@@ -3,13 +3,14 @@ safety.
 """
 
 import asyncio
+import unittest
 from collections import Counter
 from datetime import date
 from pathlib import Path
-import unittest
 from unittest.mock import patch as mock_patch
 
-from search.api.shared.config import Settings
+import pytest
+
 from search.api.conversation import calendar
 from search.api.conversation.calendar import (
     CalendarText,
@@ -27,8 +28,8 @@ from search.api.conversation.calendar import (
     without_quantities,
 )
 from search.api.conversation.contract import (
-    ModelTurnPlan,
     MESSAGES,
+    ModelTurnPlan,
     SearchState,
     TurnPlan,
     TurnRequest,
@@ -39,14 +40,17 @@ from search.api.conversation.engine import (
 )
 from search.api.conversation.extract import added_period, literal_refinement
 from search.api.retrieval.schemas import FormatCondition
+from search.api.shared.config import Settings
 from search.catalog.query import MAX_QUERY_TERMS, normalize_query
+from search.planning.contract import checked_query
 from search.tests.fixtures import (
-    ConversationFixture,
     PLAN,
+    ConversationFixture,
     browse_bundle,
     include,
 )
-from search.planning.contract import checked_query
+
+pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 CSV_ONLY = FormatCondition(include=["CSV"])

@@ -4,17 +4,21 @@ fixtures.
 
 from __future__ import annotations
 
-from contextlib import redirect_stderr
 import io
 import json
-from types import SimpleNamespace
 import unittest
+from contextlib import redirect_stderr
+from types import SimpleNamespace
 from unittest import mock
 
-from search.transport.http import HTTPResponse
+import pytest
+
 from search.operations.deployment.gateway import probe_runtime as probe
 from search.operations.deployment.release import probe as release_probe
+from search.transport.http import HTTPResponse
 from tests.unit.deployment.release import test_probe as private
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 class GatewayScriptTests(unittest.TestCase):

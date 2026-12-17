@@ -5,7 +5,11 @@ session.
 import json
 import unittest
 
+import pytest
+
 from tests.integration.public_entry import test_runtime as runtime_fixture
+
+pytestmark = [pytest.mark.web, pytest.mark.oss_gateway_b]
 
 
 # Only synthetic credentials in the disposable probe container are accessed.

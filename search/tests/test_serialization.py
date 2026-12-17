@@ -2,7 +2,11 @@
 
 import unittest
 
+import pytest
+
 from search.serialization import strict_json
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 
 class StrictJSONTests(unittest.TestCase):

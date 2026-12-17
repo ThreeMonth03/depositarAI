@@ -2,36 +2,42 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager, nullcontext
-from functools import partial
 import builtins
 import copy
 import json
 import os
-from pathlib import Path
 import re
 import tempfile
-from types import SimpleNamespace
 import unittest
-from unittest import mock
 import uuid
+from contextlib import contextmanager, nullcontext
+from functools import partial
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+import pytest
 
 from search.operations.catalog import volume_policy
 from search.operations.deployment import composition
 from search.operations.deployment.gateway import activation
 from search.operations.shared import private_io
 from search.operations.state import locked_state
-from tests.unit.deployment.network_fixtures import NetworkCommands
+from tests.unit.deployment.catalog_fixtures import sealed_catalog_storage
 from tests.unit.deployment.gateway import test_preparation as preparation_tests
 from tests.unit.deployment.gateway import test_probe_runtime as native_tests
 from tests.unit.deployment.gateway.test_runtime import (
     evidence as gateway_evidence,
 )
-from tests.unit.deployment.catalog_fixtures import sealed_catalog_storage
+from tests.unit.deployment.network_fixtures import NetworkCommands
 from tests.unit.deployment.release.test_host import (
     SnapshotDocker,
+)
+from tests.unit.deployment.release.test_host import (
     evidence as host_evidence,
 )
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 REAL_DOCKER = activation.runtime_docker.Docker
 REAL_HOST = activation.release._Host

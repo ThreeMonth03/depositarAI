@@ -3,20 +3,24 @@
 import asyncio
 import copy
 import json
+import unittest
 from pathlib import Path
 from types import SimpleNamespace
-import unittest
 from unittest.mock import Mock, call, patch
 
+import pytest
+
+from search.api import worker
 from search.api.shared import catalog
 from search.api.shared.admission import Busy
 from search.api.shared.backend import BackendFailure
-from search.api.shared.readiness import BackendReadiness, CACHE_SECONDS
 from search.api.shared.config import Settings
-from search.api import worker
+from search.api.shared.readiness import CACHE_SECONDS, BackendReadiness
 from search.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from search.reranker.contract import MODEL_REVISION
-from search.tests.fixtures import report, formats
+from search.tests.fixtures import formats, report
+
+pytestmark = pytest.mark.host_search
 
 
 class Backend:

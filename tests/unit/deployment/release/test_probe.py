@@ -8,24 +8,28 @@ strict runtime models.
 
 from __future__ import annotations
 
-from contextlib import redirect_stdout
 import copy
 import io
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from types import ModuleType, SimpleNamespace
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
 from unittest import mock
+
+import pytest
 
 from search import eligibility
 from search.api.shared.config import CONVERSATION_CONTRACT_VERSION, Settings
-from search.transport.http import HTTPResponse
 from search.catalog.bundle import CatalogBundle
 from search.operations.deployment.release import probe
 from search.operations.shared import runtime_probe
+from search.transport.http import HTTPResponse
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 REVISION = "a" * 40

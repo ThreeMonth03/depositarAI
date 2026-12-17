@@ -16,6 +16,8 @@ import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from search.operations.deployment.public_entry.antibot import (
     ANUBIS_IMAGE,
     INGRESS,
@@ -27,6 +29,8 @@ from search.operations.deployment.source_bundle import NGINX_BASE
 from search.tests.public_entry.fixture import BROWSER_HEADERS
 from tests.integration.public_entry import test_runtime as runtime_fixture
 from tests.support.public_entry_images import PROBE_IMAGE
+
+pytestmark = [pytest.mark.web, pytest.mark.oss_policy_anubis]
 
 GATEWAY = r"""
 from http.server import BaseHTTPRequestHandler, HTTPServer

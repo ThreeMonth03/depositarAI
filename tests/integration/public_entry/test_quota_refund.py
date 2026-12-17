@@ -8,11 +8,13 @@ import hashlib
 import hmac
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
-from types import SimpleNamespace
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from search.operations.deployment.public_entry.profile import (
     APISIX_IMAGE,
@@ -20,6 +22,8 @@ from search.operations.deployment.public_entry.profile import (
     REDIS_START,
 )
 from search.operations.deployment.public_entry.quota import render_refund
+
+pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]
 
 
 ROOT = Path(__file__).resolve().parents[3]

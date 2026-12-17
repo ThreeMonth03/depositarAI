@@ -1,14 +1,18 @@
 """Exercise private key files without a service or root."""
 
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from search.secrets import read_secret
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 
 KEY = "a1" * 32

@@ -11,6 +11,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import DEFAULT, patch
 from urllib.parse import urlsplit
 
+import pytest
+
 from search.api.retrieval.index import load_binding
 from search.catalog import embedding
 from search.catalog.bundle import CatalogBundle
@@ -22,6 +24,8 @@ from tests.unit.catalog.test_access import AccessClient
 from tests.unit.catalog.test_existing_service import VECTOR, ShadowIndex
 from tests.unit.operations.metadata.fixtures import keyset_page
 from tests.unit.operations.test_metadata_sync import dataset
+
+pytestmark = [pytest.mark.image, pytest.mark.api_checkout]
 
 SERVICE_IP = "10.91.0.10"
 POD_IP = "10.91.0.11"

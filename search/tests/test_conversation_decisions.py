@@ -5,6 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from pydantic import ValidationError
 
 from search.api.conversation import engine
@@ -35,6 +36,8 @@ from search.tests.fixtures import (
     result,
 )
 from search.tests.sealed_catalog_fixture import evaluate
+
+pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 WEATHER = "LTSER-Feitsui 福山站林內氣象站"
 BUS = "臺南公車路線站牌資料"

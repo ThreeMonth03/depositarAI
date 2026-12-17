@@ -1,10 +1,14 @@
 """Protect shared admission capacity, fairness and cleanup."""
 
 import asyncio
-from contextlib import suppress
 import unittest
+from contextlib import suppress
+
+import pytest
 
 from search.api.shared.admission import Busy, FairQueue, Slots
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 
 class AdmissionTests(unittest.IsolatedAsyncioTestCase):

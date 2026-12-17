@@ -2,25 +2,28 @@
 quotas/backend.
 """
 
-from contextlib import nullcontext, redirect_stderr
 import errno
 import fcntl
 import hashlib
-from ipaddress import IPv4Network
-from io import StringIO
 import json
 import os
 import re
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
+from contextlib import nullcontext, redirect_stderr
+from io import StringIO
+from ipaddress import IPv4Network
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from search.operations import cli, config as product_config, lifecycle
+import pytest
+
+from search.operations import cli, lifecycle
+from search.operations import config as product_config
 from search.operations.deployment import tls
 from search.operations.deployment.frontend import health
 from search.operations.deployment.public_entry import (
@@ -38,6 +41,8 @@ from search.web import site_notice
 from tests.unit.deployment.public_entry import (
     test_preflight as preflight_fixture,
 )
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 OLD, NEW, FRONT, NEW_FRONT = ("sha256:" + c * 64 for c in "abcf")
 REVISIONS = {

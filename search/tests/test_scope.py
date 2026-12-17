@@ -4,27 +4,31 @@ import hashlib
 import json
 import unittest
 
+import pytest
+
 from search.api.shared.identifiers import PublicKey
 from search.model_policy import (
     OLLAMA_BASE_URL,
+    PLANNER_MODEL,
+    PLANNER_MODEL_DIGEST,
     SCOPE_MODEL,
     SCOPE_MODEL_DIGEST,
     SCOPE_NUM_CTX,
     SCOPE_NUM_PREDICT,
-    PLANNER_MODEL,
-    PLANNER_MODEL_DIGEST,
 )
 from search.scope import (
+    _SCOPE_RECONSIDERATION_PROMPT,
+    _SCOPE_SYSTEM_PROMPT,
+    SCOPE_SYSTEM_PROMPT_SHA256,
     OllamaAdapterError,
     OllamaInputError,
     OllamaScopeClassifier,
-    SCOPE_SYSTEM_PROMPT_SHA256,
-    _SCOPE_SYSTEM_PROMPT,
-    _SCOPE_RECONSIDERATION_PROMPT,
     scope_schema,
 )
-from search.transport.http import HTTPResponse, UrllibTransport
 from search.tests.fixtures import ClosingResponse, SequenceOpener
+from search.transport.http import HTTPResponse, UrllibTransport
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 UPSTREAM_SECRET = "upstream-secret-must-not-leak"
 

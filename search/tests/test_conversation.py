@@ -1,45 +1,33 @@
 """State transitions and private HTTP contract, no probabilistic assertions."""
 
 import asyncio
+import json
+import tempfile
+import unittest
 from contextlib import contextmanager, redirect_stdout
 from copy import deepcopy
 from io import StringIO
-import json
-import tempfile
 from pathlib import Path
 from threading import Event
 from time import monotonic, process_time, sleep
 from time import time as wall_time
-from typing import get_args
 from types import SimpleNamespace
-import unittest
+from typing import get_args
 from unittest.mock import AsyncMock, Mock, patch
 
-from search.tests.asgi_client import ASGITestClient
-from search.tests.compare_conversation import (
-    _check_results,
-    _expectations,
-    _outcome_digest,
-)
-from search.tests.conversation_regressions import (
-    cross_clause_period_regressions,
-    grammar_regressions,
-    written_format_regressions,
-)
+import pytest
 
-from search.api.shared.config import Settings
-from search.api.shared import catalog
-from search.api.conversation.check import language_cues
-from search.api.conversation.app import create_app
-from search.api.conversation import places as area_planning
 from search.api.conversation import cues, translation
+from search.api.conversation import places as area_planning
+from search.api.conversation.app import create_app
+from search.api.conversation.check import language_cues
 from search.api.conversation.contract import (
     MESSAGES,
     CatalogConditionPlan,
     FormatConflict,
     ModelTurnPlan,
-    PlanRequest,
     PlannerTurnPlan,
+    PlanRequest,
     SearchState,
     TurnPlan,
     TurnRequest,
@@ -51,7 +39,6 @@ from search.api.conversation.contract import (
     stated_format_conditions,
     ungrounded_extensions,
 )
-from search.api.conversation.propose import PLAN_TIMEOUT_S
 from search.api.conversation.engine import (
     ANY_TIME,
     PLAIN_RESERVE_S,
@@ -62,36 +49,60 @@ from search.api.conversation.engine import (
     waived_time,
 )
 from search.api.conversation.extract import has_bare_recent, literal_refinement
+from search.api.conversation.propose import PLAN_TIMEOUT_S
+from search.api.conversation.time import RELATIVE_POLICY
+from search.api.conversation.worker import PROMPT as PLANNER_PROMPT
+from search.api.conversation.worker import (
+    RETRY_NOTES,
+    VALUE_NOTE,
+    ConversationBackend,
+)
+from search.api.conversation.worker import plan as worker_plan
 from search.api.retrieval.engine import RetrievalEngine
-from search.catalog.query import normalize_query
-from search.catalog.policy import CATALOG_FIELDS
-from search.planning.conditions import FORMATS, FormatName, validate_conditions
-from search.planning.contract import checked_query
+from search.api.shared import catalog
 from search.api.shared.admission import (
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,
     Busy,
 )
 from search.api.shared.backend import BackendFailure, BackendTimeout
+from search.api.shared.config import Settings
 from search.api.shared.stages import STAGE_TRACE_HEADER, capture_stages
-from search.api.conversation.time import RELATIVE_POLICY
-from search.api.conversation.worker import PROMPT as PLANNER_PROMPT
-from search.api.conversation.worker import RETRY_NOTES
-from search.api.conversation.worker import VALUE_NOTE
-from search.api.conversation.worker import ConversationBackend
-from search.api.conversation.worker import plan as worker_plan
+from search.catalog.policy import CATALOG_FIELDS
+from search.catalog.query import normalize_query
+from search.planning.conditions import FORMATS, FormatName, validate_conditions
+from search.planning.contract import checked_query
+from search.reranker.contract import rank_scores
+from search.tests.asgi_client import ASGITestClient
+from search.tests.compare_conversation import (
+    _check_results,
+    _expectations,
+    _outcome_digest,
+)
+from search.tests.conversation_regressions import (
+    cross_clause_period_regressions,
+    grammar_regressions,
+    written_format_regressions,
+)
 from search.tests.fixtures import (
-    ConversationFixture as ConversationFixture,
+    IDS,
+    KEY,
     ConversationHTTPFixture,
     browse_bundle,
-    PLAN as PLAN,
-    KEY,
-    IDS,
-    formats as format_state,
     include,
     report,
 )
-from search.reranker.contract import rank_scores
+from search.tests.fixtures import (
+    PLAN as PLAN,
+)
+from search.tests.fixtures import (
+    ConversationFixture as ConversationFixture,
+)
+from search.tests.fixtures import (
+    formats as format_state,
+)
+
+pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 CLOCK = {"reference_time": "2026-09-18T01:00:00Z", "timezone": "Asia/Taipei"}
 RESEARCH_QUERY = (

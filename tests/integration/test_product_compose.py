@@ -3,19 +3,23 @@
 from __future__ import annotations
 
 import json
-from dataclasses import replace
-from pathlib import Path
 import shutil
 import subprocess
 import unittest
+from dataclasses import replace
+from pathlib import Path
 
+import pytest
+
+from search.operations.catalog.policy import _memory_bytes
 from search.operations.config import ModelDigests, model_volume_name
 from search.operations.deployment.composition import (
     QueryBindingPaths,
     render_composition,
 )
-from search.operations.catalog.policy import _memory_bytes
 from tests.unit.deployment.test_composition import REVISION, catalog, product
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 @unittest.skipUnless(

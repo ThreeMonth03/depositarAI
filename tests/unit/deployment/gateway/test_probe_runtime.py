@@ -2,26 +2,30 @@
 
 from __future__ import annotations
 
-from contextlib import redirect_stderr, redirect_stdout
 import copy
 import io
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest import mock
 
-from search.operations.deployment.gateway import probe_runtime as probe
+import pytest
+
 from search.operations.deployment import runtime_docker, source_bundle
+from search.operations.deployment.gateway import probe_runtime as probe
 from search.operations.shared import private_io
 from tests.unit.deployment.release import test_probe as private
 from tests.unit.deployment.test_source_bundle import (
     fixture_sources,
     fixture_tree,
 )
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 RUN = "d" * 32

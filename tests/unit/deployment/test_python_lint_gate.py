@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import hashlib
-from importlib.metadata import distribution
 import importlib.util
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
@@ -15,7 +13,8 @@ import sys
 import tempfile
 import unittest
 import venv
-
+from importlib.metadata import distribution
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 MODULE = "tests.unit.deployment.test_python_lint_gate"
@@ -470,8 +469,12 @@ class PythonLintGateTests(unittest.TestCase):
         self.assertEqual(
             ci_tools, {line.partition("==")[0] for line in ci_pins}
         )
-        self.assertFalse(
-            ci_tools & {line.partition("==")[0] for line in lock_lines}
+        shared_pins = {
+            line for line in lock_lines if line.partition("==")[0] in ci_tools
+        }
+        self.assertEqual(
+            {line for line in ci_pins if line.startswith("pygments==")},
+            shared_pins,
         )
         before = self.snapshot()
         for mode, expected in (
@@ -601,9 +604,12 @@ class PythonLintWorkflowTests(unittest.TestCase):
                 )
                 self.assertEqual(outcome == "success", result.returncode == 0)
         self.assertIn("scripts/ci/source-package.sh", jobs["core-source"])
-        self.assertIn("--phase host-core", jobs["core-host"])
-        self.assertIn("--phase host-contracts", jobs["core-host-contracts"])
-        self.assertIn("--phase api", jobs["core-api"])
+        self.assertIn("make test-integration SUITE=core", jobs["core-host"])
+        self.assertIn(
+            "make test-integration SUITE=contracts",
+            jobs["core-host-contracts"],
+        )
+        self.assertIn("make test-image", jobs["core-api"])
         self.assertIn("permissions:\n  contents: read", source)
         for job in (
             "private-website-oss-policy",
@@ -616,10 +622,10 @@ class PythonLintWorkflowTests(unittest.TestCase):
     def test_shell_entry_is_registered_with_existing_syntax_and_shellcheck(
         self,
     ):
-        source = (ROOT / "scripts/search-ci.sh").read_text()
+        source = (ROOT / "scripts/ci/check-core-shell.sh").read_text()
         shell_files = source.split("shell_files=(", 1)[1].split(")", 1)[0]
         self.assertIn("scripts/ci/python-lint.sh", shell_files)
-        self.assertIn('bash -n "${shell_files[@]}"', source)
+        self.assertIn('bash -n "$script"', source)
         result = subprocess.run(
             ["bash", "-n", str(ROOT / "scripts/ci/python-lint.sh")],
             capture_output=True,

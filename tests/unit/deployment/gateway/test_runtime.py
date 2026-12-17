@@ -9,15 +9,21 @@ import json
 import unittest
 from unittest import mock
 
+import pytest
+
 from search.operations.catalog import client_lease
 from search.operations.deployment import composition
 from search.operations.deployment.gateway import runtime as gateway_runtime
 from search.operations.deployment.release import runtime as release_runtime
-from tests.unit.deployment.test_composition import catalog, product
 from tests.unit.deployment.release.test_runtime import (
     evidence as release_evidence,
+)
+from tests.unit.deployment.release.test_runtime import (
     shared_runtime_evidence,
 )
+from tests.unit.deployment.test_composition import catalog, product
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 GATEWAY_ID = "a" * 64

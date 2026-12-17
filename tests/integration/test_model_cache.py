@@ -1,12 +1,14 @@
 """CPU-only model-cache CLI, state, credentials and Compose contract."""
 
-from contextlib import redirect_stderr, redirect_stdout
-from dataclasses import replace
 import io
 import json
 import os
 import time
+from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
 from unittest.mock import mock_open, patch
+
+import pytest
 
 from search.operations import cli, lifecycle, model_integrity, state
 from search.operations import config as product_config
@@ -22,8 +24,10 @@ from search.operations.deployment.release import runtime as release_runtime
 from search.operations.shared import private_io
 from tests.unit.deployment.gpu.fixtures import bind, container
 from tests.unit.deployment.test_composition import REVISION, catalog
-from tests.unit.deployment.test_teardown import FakeDocker, INFERENCE
+from tests.unit.deployment.test_teardown import INFERENCE, FakeDocker
 from tests.unit.operations.test_model_cache import ModelFixture
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 class ModelCacheIntegrationTests(ModelFixture):

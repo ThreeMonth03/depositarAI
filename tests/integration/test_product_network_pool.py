@@ -1,20 +1,24 @@
 """Prove explicit IPAM and ownership-based retirement on a Docker daemon."""
 
-from ipaddress import IPv4Network
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
+import unittest
+from ipaddress import IPv4Network
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-import unittest
 from unittest.mock import patch
 from uuid import uuid4
+
+import pytest
 
 from search.operations.deployment import teardown
 from search.operations.doctor import PROBE_IMAGE
 from search.operations.shared import network_pool
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 _BUSY = Path.home() / ".config/depositarai/site-busy"
 _HOSTED = os.environ.get("GITHUB_ACTIONS") == "true"

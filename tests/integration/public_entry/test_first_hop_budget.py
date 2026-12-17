@@ -1,23 +1,27 @@
 """Verify the shipped native HTTPS listener with its pinned Nginx image."""
 
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, closing
-from http.client import HTTPSConnection
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
-from pathlib import Path
 import socket
 import ssl
 import subprocess
 import sys
 import tempfile
-from threading import Event, Thread
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, closing
+from http.client import HTTPSConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Event, Thread
 from uuid import uuid4
 
+import pytest
+
 from search.operations.deployment import edge_tls_config as edge
+
+pytestmark = [pytest.mark.web, pytest.mark.oss_policy_anubis]
 
 
 NAME = "public.example.test"

@@ -2,11 +2,15 @@
 
 import hashlib
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
+
+import pytest
 
 from search import eligibility
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 ID = "11111111-1111-4111-8111-111111111111"
 OTHER = "22222222-2222-4222-8222-222222222222"

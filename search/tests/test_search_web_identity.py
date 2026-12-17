@@ -1,24 +1,27 @@
 """Authenticated entrance cannot allocate or use another caller's session."""
 
 import copy
-from dataclasses import replace
 import hashlib
 import hmac
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from search.tests.asgi_client import ASGITestClient
 from search.tests.public_entry.networks import CLIENT_NETWORKS, REFUSED
-
-from search.tests.web_support import FakeUpstream, ORIGIN, SETTINGS
+from search.tests.web_support import ORIGIN, SETTINGS, FakeUpstream
 from search.trace.contract import NOTICE_VERSION
 from search.web.app import create_app
 from search.web.identity import EdgeIdentity, Principal, client_network
 from search.web.sessions import SessionError, Sessions
 from search.web.upstream import UpstreamError, WebSettings
+
+pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 KEY = "d" * 64

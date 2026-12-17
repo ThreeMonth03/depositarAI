@@ -1,20 +1,25 @@
 """Public edge admission, private inputs and deployment boundaries."""
 
 import copy
-from dataclasses import replace
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
 
-from search.operations.deployment.public_entry import modes, profile as edge
+import pytest
+
+from search.operations.deployment.public_entry import modes
+from search.operations.deployment.public_entry import profile as edge
 from search.operations.deployment.public_entry.quota import CEILINGS
 from search.operations.deployment.public_entry.redis_disk import START_GUARD
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 class PublicEntryTests(unittest.TestCase):

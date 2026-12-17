@@ -4,28 +4,34 @@ boundaries.
 
 from __future__ import annotations
 
-from dataclasses import replace
 import copy
 import json
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from unittest import mock
 
-from search.operations.deployment import composition, tls
+import pytest
+
 from search.operations.config import NativePublicEntry
+from search.operations.deployment import composition, tls
 from search.operations.deployment.gateway import bindings
 from search.operations.deployment.gateway import preparation as gateway
 from search.operations.deployment.release import runtime as release_runtime
 from search.operations.shared import private_io
 from search.operations.state import locked_state
-from tests.unit.deployment.test_composition import catalog, product
 from tests.unit.deployment.gateway.test_runtime import evidence
 from tests.unit.deployment.release.test_host import (
     SnapshotDocker,
+)
+from tests.unit.deployment.release.test_host import (
     evidence as host_evidence,
 )
+from tests.unit.deployment.test_composition import catalog, product
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 @unittest.skipIf(os.geteuid() == 0, "gateway operator requires non-root")

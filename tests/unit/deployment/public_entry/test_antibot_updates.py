@@ -6,8 +6,12 @@ import os
 import stat
 import subprocess
 
+import pytest
+
 from search.operations.deployment.public_entry import host, updates
 from tests.unit.deployment.public_entry import test_updates as fixture
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 ALL_SERVICES = updates.SERVICES | updates.ANTIBOT_SERVICES

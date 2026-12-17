@@ -7,6 +7,14 @@ and interrupted-state publication without Docker or reading actual credentials.
 
 from __future__ import annotations
 
+import copy
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
 from contextlib import (
     contextmanager,
     nullcontext,
@@ -14,18 +22,12 @@ from contextlib import (
     redirect_stdout,
 )
 from dataclasses import replace
-import copy
 from functools import partial
-import io
-import json
-import os
 from pathlib import Path
-import subprocess
-import sys
 from types import SimpleNamespace
-import tempfile
-import unittest
 from unittest import mock
+
+import pytest
 
 from search.operations import cli, lifecycle, refresh
 from search.operations.deployment import teardown
@@ -34,14 +36,16 @@ from search.operations.shared import (
     persistent_usage,
     private_io,
     runtime_probe,
+    source_identity,
 )
-from search.operations.shared import source_identity
 from search.operations.state import locked_state, operation_receipts
 from tests.unit.deployment.network_fixtures import NetworkCommands
-from tests.unit.deployment.test_composition import product
 from tests.unit.deployment.release.test_runtime import evidence
+from tests.unit.deployment.test_composition import product
 from tests.unit.deployment.test_session_store import IDENTITY, snapshot
-from tests.unit.deployment.test_teardown import FakeDocker, PREFIX
+from tests.unit.deployment.test_teardown import PREFIX, FakeDocker
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 DockerClient = release.runtime_docker.Docker

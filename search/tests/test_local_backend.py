@@ -11,6 +11,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import pytest
+
 from search.api.shared import backend as backend_module
 from search.api.shared import catalog
 from search.api.shared.backend import (
@@ -20,6 +22,8 @@ from search.api.shared.backend import (
     LocalBackend,
 )
 from search.api.shared.config import Settings
+
+pytestmark = [pytest.mark.host_search, pytest.mark.web_common]
 
 
 class StubBackend(LocalBackend):
@@ -128,6 +132,9 @@ class LocalBackendTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(4 * 1024 * 1024, MAX_WORKER_BYTES)
 
 
+@pytest.mark.image_dependency(
+    "conversation dispatch requires API image dependencies"
+)
 @unittest.skipUnless(
     importlib.util.find_spec("pydantic"),
     "conversation dispatch requires API image dependencies",

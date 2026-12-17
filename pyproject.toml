@@ -93,3 +93,27 @@ ignore_imports = [
     "search.operations.model_volume -> scripts.search_model_source",
     "search.operations.models.preparation -> scripts.search_model_source",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "search/tests"]
+addopts = "--strict-markers -p no:cacheprovider"
+markers = [
+    "unit: fast checkout tests",
+    "integration: checkout contracts and runtime fixtures",
+    "image: tests selected for a built image",
+    "web: website tests and fixtures",
+    "dedicated: separately provisioned or explicitly opted-in test suite",
+    "host_search: search tests also exercised by the checkout gate",
+    "host_runtime: host runtime CI shard",
+    "host_contracts: host contract CI shard",
+    "image_dependency(reason): dependency intentionally absent in the core host profile",
+    "api_checkout: API tests using the full checkout mount",
+    "web_common: suite shared by the website common jobs",
+    "web_contract: website configuration contracts",
+    "web_intranet: website intranet runtime fixture",
+    "oss_policy_anubis: Anubis policy shard",
+    "oss_policy_native: native public gateway policy shard",
+    "oss_policy_runtime: public-entry runtime policy shard",
+    "oss_gateway_a: first public gateway shard",
+    "oss_gateway_b: second public gateway shard",
+]
