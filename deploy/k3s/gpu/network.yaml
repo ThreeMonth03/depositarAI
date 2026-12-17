@@ -1,0 +1,11 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-egress
+  namespace: depositarai-gpu-plugin
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  # The plugin discovers devices through NVML and registers over a kubelet Unix socket.
+  # Kubelet supplies the ConfigMap environment without API access from the Pod.
+  egress: []

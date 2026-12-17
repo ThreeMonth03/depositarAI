@@ -711,6 +711,12 @@ python3 -B -m search.operations.deployment.k3s_preflight \
 6. 協調者批准實機並行、writer 與 GPU 交接、測試與回復時段。
    辦公室入口管理者執行後續核准的正向及反向切換；Docker 退役由維護者另行核准。
 
+The `kube-system` namespace is an accepted egress exception for bundled k3s
+components, including CoreDNS upstream forwarding. Product and observability
+workloads have default-deny egress and may query only cluster CoreDNS for DNS.
+CoreDNS performs upstream resolution on their behalf. The policies still block
+direct connections from those workloads to the resolved external addresses.
+
 <a id="k3s-phase-2"></a>
 
 ### k3s 第二階段並行驗收
@@ -1127,6 +1133,7 @@ rm -f -- "$CPU_STATE/cordon.done"
    test -z "$gated_nodes"
    mutate 60 420 360 kubectl create namespace depositarai-gpu-plugin
    phase2_access
+   mutate 60 360 300 kubectl apply -f deploy/k3s/gpu/network.yaml
    mutate 60 360 300 kubectl apply -f deploy/k3s/gpu/runtime-class.yaml -f deploy/k3s/gpu/device-plugin.yaml
    kubectl -n depositarai-gpu-plugin get daemonset,pods
    kubectl get nodes -o 'custom-columns=CAPACITY:.status.capacity.nvidia\.com/gpu,ALLOCATABLE:.status.allocatable.nvidia\.com/gpu'

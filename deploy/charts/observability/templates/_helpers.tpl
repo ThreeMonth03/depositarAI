@@ -38,6 +38,15 @@ app.kubernetes.io/instance: {{ . -}}
   {{- end -}}
 {{- end -}}
 {{- if .Values.collectLogs -}}
+{{- $octet := "(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])" -}}
+{{- $privateAddress := printf "^(10\\.%s|172\\.(1[6-9]|2[0-9]|3[01])|192\\.168)\\.%s\\.%s$" $octet $octet $octet -}}
+{{- if not (regexMatch $privateAddress (toString .Values.apiServer.address)) -}}
+  {{- fail "apiServer.address must be the private IPv4 backend of the Kubernetes Service" -}}
+{{- end -}}
+{{- $port := .Values.apiServer.port -}}
+{{- if or (not (regexMatch "^[1-9][0-9]{0,4}$" (toString $port))) (gt (int $port) 65535) -}}
+  {{- fail "apiServer.port must be the Kubernetes Service backend port" -}}
+{{- end -}}
 {{- if not (regexMatch "^[a-f0-9]{64}$" (toString .Values.geoip.sha256)) -}}
   {{- fail "geoip.sha256 must be a SHA-256 digest" -}}
 {{- end -}}

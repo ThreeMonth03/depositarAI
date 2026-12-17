@@ -2,8 +2,9 @@
 
 For k3s product collection, install a separate release in a private
 observability namespace. The product namespace has a default-deny egress
-policy. A separate release lets Alloy reach the Kubernetes API and the
-observability services without opening product-pod egress. The chart uses
+policy. The observability namespace also denies egress by default. The chart
+allows cluster DNS, specific release service ports, Alloy's access to the
+Kubernetes API, and the optional conversation API scrape. The chart uses
 ClusterIP services and accepts ingress from its own release pods.
 Use authenticated Kubernetes port forwarding for Grafana access or have the
 administrator provision an authenticated private route. Grafana access
@@ -67,8 +68,13 @@ for the runtime log copies and cutover verification.
 
 The k3s metrics-only values render Prometheus and Grafana for stack
 self-monitoring. To prepare the full k3s profile, render
-`deploy/k3s/values-observability.yaml` against a separate release and set
-`productNamespace` to the product namespace. For example:
+`deploy/k3s/values-observability.yaml` against a separate release. Set
+`productNamespace` to the product namespace and set `apiServer.address` and
+`apiServer.port` in private site values to the single-node k3s API backend.
+Read the ready private IPv4 address and HTTPS port from the EndpointSlice
+for the `kubernetes` Service in the `default` namespace. The k3s policy
+matches the backend address and port after Service DNAT. Update the values
+if that endpoint changes. For example:
 
 ```sh
 helm template "$OBS_RELEASE" deploy/charts/observability \
@@ -117,10 +123,9 @@ is empty.
 - The full k3s profile sets `grafana.provisionAbuseAlerts=true` and mounts
   the bundled rules. They use the `observability-access` data source and
   accept pseudonymous abuse events with raw access collection disabled.
-  Configure a private notification contact and keep raw records and query
-  text out of notifications and acceptance evidence. Sites that manage
-  their own rule file can use `grafana.alertRulesConfigMap` with bundled
-  rules disabled.
+  Review alerts in Grafana and keep raw records and query text out of
+  acceptance evidence. Sites that manage their own rule file can use
+  `grafana.alertRulesConfigMap` with bundled rules disabled.
 
 ## Country database update
 
