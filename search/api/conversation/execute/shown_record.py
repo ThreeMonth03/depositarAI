@@ -59,14 +59,18 @@ def _needs_search_repair(output, admitted, planning):
     if not isinstance(output, dict):
         return False
     query = planning.query
-    if periods.adjacent_request(query):
+    if (
+        planning.record_question
+        or periods.adjacent_request(query)
+        or periods.refers_to_shown(query, planning.shown_records)
+    ):
         return False
     action = output.get("action")
     if action == "clarify":
         return output.get("reason") in {
             "missing_topic",
             "unsupported_condition",
-        } and not output.get("clarification")
+        } and output.get("clarification") in (None, "identifying_detail")
     rank = output.get("record_rank")
     return action in {
         "ask_about_identified_record",
@@ -74,8 +78,6 @@ def _needs_search_repair(output, admitted, planning):
     } and not (
         rank is not None
         and all(row.rank != rank for row in planning.shown_records)
-        or planning.record_question
-        or periods.refers_to_shown(query, planning.shown_records)
         or cues.refers_to_known_item(query)
         or cues.asks_file_contents(query)
     )
@@ -95,6 +97,7 @@ async def repair_search(preplanned, call, timeout):
             "record_question",
         }
     )
+    payload["retry_after"] = "planner_search_repair"
     try:
         candidate = await propose.retry(
             call, payload, timeout, output, timed="conversation_search_repair"

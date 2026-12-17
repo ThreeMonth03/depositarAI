@@ -988,5 +988,231 @@
         "reason": "none"
       }
     ]
+  },
+  "explicit-focus-en": {
+    "query": "Focus on sediment accumulation within reservoir monitoring.",
+    "previous": {
+      "topic": "reservoir monitoring",
+      "time": {
+        "start": "2014",
+        "end": "2022"
+      },
+      "formats": {
+        "mode": "any",
+        "include": [
+          "CSV"
+        ],
+        "exclude": []
+      },
+      "extensions": null,
+      "unapplied_time": null
+    },
+    "expected": {
+      "topic": [
+        "reservoir",
+        "sediment"
+      ],
+      "time": [
+        2014,
+        2022
+      ],
+      "formats": {
+        "mode": "any",
+        "include": [
+          "CSV"
+        ],
+        "exclude": []
+      },
+      "extensions": null,
+      "notice": "none"
+    },
+    "proposals": [
+      {
+        "action": "refine",
+        "topic": null,
+        "time": "keep",
+        "decisions": {
+          "subject": {
+            "operation": "keep",
+            "source": "turn",
+            "text": "Focus on sediment accumulation within reservoir monitoring."
+          },
+          "time": {
+            "operation": "keep",
+            "source": "turn",
+            "text": "Focus on sediment accumulation within reservoir monitoring."
+          },
+          "format": {
+            "operation": "keep",
+            "source": "turn",
+            "text": "Focus on sediment accumulation within reservoir monitoring."
+          },
+          "place": {
+            "operation": "keep",
+            "source": "turn",
+            "text": "Focus on sediment accumulation within reservoir monitoring."
+          }
+        },
+        "formats": "keep",
+        "extensions": "keep",
+        "reason": "none"
+      }
+    ]
+  },
+  "repair-record-misroute-en": {
+    "query": "The breakdown by bicycle crashes would be more relevant.",
+    "previous": {
+      "topic": "road traffic incident",
+      "time": {
+        "start": "2016",
+        "end": "2021"
+      },
+      "formats": {
+        "mode": "any",
+        "include": [
+          "CSV"
+        ],
+        "exclude": []
+      },
+      "extensions": null,
+      "unapplied_time": null
+    },
+    "expected": {
+      "topic": [
+        "bicycle",
+        "crash"
+      ],
+      "time": [
+        2016,
+        2021
+      ],
+      "formats": {
+        "mode": "any",
+        "include": [
+          "CSV"
+        ],
+        "exclude": []
+      },
+      "extensions": null,
+      "notice": "none"
+    },
+    "shown": true,
+    "repair": true,
+    "proposals": [
+      {
+        "action": "ask_about_identified_record",
+        "record_rank": 2
+      },
+      {
+        "action": "refine",
+        "topic": "road traffic incident bicycle crashes",
+        "time": "keep",
+        "decisions": {
+          "subject": {
+            "operation": "set",
+            "source": "turn",
+            "text": "bicycle crashes"
+          },
+          "time": {
+            "operation": "keep",
+            "source": "turn",
+            "text": "The breakdown by bicycle crashes would be more relevant."
+          },
+          "format": {
+            "operation": "keep",
+            "source": "turn",
+            "text": "The breakdown by bicycle crashes would be more relevant."
+          },
+          "place": {
+            "operation": "keep",
+            "source": "turn",
+            "text": "The breakdown by bicycle crashes would be more relevant."
+          }
+        },
+        "formats": "keep",
+        "extensions": "keep",
+        "reason": "none"
+      }
+    ]
+  },
+  "repair-optional-condition-zh": {
+    "query": "以這個主題來說，山區雨量站的觀測最適合。",
+    "previous": {
+      "topic": "降雨觀測",
+      "time": {
+        "start": "2014",
+        "end": "2022"
+      },
+      "formats": {
+        "mode": "any",
+        "include": [
+          "CSV"
+        ],
+        "exclude": []
+      },
+      "extensions": null,
+      "unapplied_time": null
+    },
+    "expected": {
+      "topic": [
+        "山區",
+        "雨量站"
+      ],
+      "time": [
+        2014,
+        2022
+      ],
+      "formats": {
+        "mode": "any",
+        "include": [
+          "CSV"
+        ],
+        "exclude": []
+      },
+      "extensions": null,
+      "notice": "none"
+    },
+    "shown": true,
+    "repair": true,
+    "proposals": [
+      {
+        "action": "clarify",
+        "topic": null,
+        "time": "keep",
+        "formats": "keep",
+        "extensions": "keep",
+        "reason": "unsupported_condition"
+      },
+      {
+        "action": "refine",
+        "topic": "山區雨量站觀測",
+        "time": "keep",
+        "decisions": {
+          "subject": {
+            "operation": "set",
+            "source": "turn",
+            "text": "山區雨量站觀測"
+          },
+          "time": {
+            "operation": "keep",
+            "source": "turn",
+            "text": "以這個主題來說,山區雨量站的觀測最適合。"
+          },
+          "format": {
+            "operation": "keep",
+            "source": "turn",
+            "text": "以這個主題來說,山區雨量站的觀測最適合。"
+          },
+          "place": {
+            "operation": "keep",
+            "source": "turn",
+            "text": "以這個主題來說,山區雨量站的觀測最適合。"
+          }
+        },
+        "formats": "keep",
+        "extensions": "keep",
+        "reason": "none"
+      }
+    ]
   }
 }

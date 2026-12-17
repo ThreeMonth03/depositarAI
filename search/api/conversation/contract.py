@@ -1894,6 +1894,7 @@ class PlanRequest(TurnRequest):
             "planner_incomplete_topic",
             "planner_initial_condition",
             "planner_condition_evidence",
+            "planner_search_repair",
         ]
         | None
     ) = None
@@ -3113,6 +3114,7 @@ def model_plan_schema(
     period_positions=(),
     state_fields=None,
     ranks=(),
+    search_repair=False,
 ):
     """Constrain action/reason pairs in generation, not just after generation.
 
@@ -3196,6 +3198,25 @@ def model_plan_schema(
     branches.insert(-1, unsupported)
     if ranks:
         branches.extend(_catalog_plan_branches(ranks))
+    return _plan_schema(definitions, branches, search_repair)
+
+
+def _plan_schema(definitions, branches, search_repair):
+    if search_repair:
+        branches = [
+            branch
+            for branch in branches
+            if branch["properties"]["action"]["enum"] != ["clarify"]
+        ]
+        for branch in branches:
+            fields = branch["properties"]
+            if fields["action"]["enum"][0] in {"new_search", "refine"}:
+                text_schema = next(
+                    rule
+                    for rule in fields["topic"]["anyOf"]
+                    if rule["type"] == "string"
+                )
+                fields["topic"] = {**text_schema, "minLength": 1}
     return {"$defs": definitions, "anyOf": branches}
 
 

@@ -1,4 +1,4 @@
-"""Regression replays from the live-model candidate on main at 47b1c335."""
+"""Regression replays of live-model proposals from main and its candidate."""
 
 import json
 import unittest
@@ -7,13 +7,22 @@ from pathlib import Path
 from unittest.mock import patch
 
 from search.api.conversation import engine, worker
-from search.tests.fixtures import ConversationHTTPFixture, browse_bundle
+from search.tests.fixtures import IDS, ConversationHTTPFixture, browse_bundle
 
 
 class CapturedPlanHTTPTests(unittest.TestCase):
     def setUp(self):
         self.http = ConversationHTTPFixture(self)
         bundle = browse_bundle()
+        for row in bundle.documents:
+            bundle.condition_metadata[row["dataset_id"]]["title"] = row[
+                "title"
+            ]
+        self.enterContext(
+            patch.object(
+                engine.catalog_answers, "sealed_bundle", return_value=bundle
+            )
+        )
         self.enterContext(
             patch.object(engine, "sealed_bundle", return_value=bundle)
         )
@@ -57,11 +66,15 @@ class CapturedPlanHTTPTests(unittest.TestCase):
         ):
             planner.return_value.generate.side_effect = generate
             response = self.http.turn(
-                query=case["query"], state=case["previous"]
+                query=case["query"],
+                state=case["previous"],
+                previous_dataset_ids=IDS[:3] if case.get("shown") else [],
             )
         self.assertEqual(200, response.status_code, response.text)
         result = response.json()
         self.assertEqual("ok", result["status"])
+        if case.get("repair"):
+            self.assertIn("conversation_search_repair", result["timing_ms"])
         self._assert_search(result, case["expected"])
 
     def _assert_search(self, result, expected):

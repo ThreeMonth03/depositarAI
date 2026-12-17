@@ -929,6 +929,23 @@ def _use_retried_topic(first, retried, subjects):
     return {**first, "topic": plan.topic, "topic_zh": None}
 
 
+async def _initial_search_proposal(call, request, deadline, scope_search):
+    output = await propose.first(call, request.model_dump())
+    budget = deadline - asyncio.get_running_loop().time() - PLAIN_RESERVE_S
+    if (
+        budget < MIN_RETRY_S
+        or not isinstance(output, dict)
+        or output.get("clarification") != "identifying_detail"
+    ):
+        return output, False
+    retry = await shown_record.repair_search(
+        (output, (None, scope_search), request, 0, False),
+        call,
+        min(budget, propose.PLAN_TIMEOUT_S),
+    )
+    return retry[0], retry[4]
+
+
 async def _planner_output(
     planning_request,
     found,
@@ -941,6 +958,7 @@ async def _planner_output(
     initial=None,
     elapsed=0,
     repaired=False,
+    scope_search=False,
 ):
     """Ask the planner, with at most one retry within the turn's budget.
 
@@ -950,10 +968,12 @@ async def _planner_output(
     """
     clock = asyncio.get_running_loop().time
     started = clock()
-    output = (
-        initial
+    output, repaired = (
+        (initial, repaired)
         if initial is not None
-        else await propose.first(call, planning_request.model_dump())
+        else await _initial_search_proposal(
+            call, planning_request, deadline, scope_search
+        )
     )
     elapsed += clock() - started
     output, missing = decision_evidence.ground_decisions(
@@ -2178,6 +2198,7 @@ async def _plan(
             initial=preplanned[0] if preplanned is not None else None,
             elapsed=preplanned[3] if preplanned is not None else 0,
             repaired=preplanned is not None and preplanned[4],
+            scope_search=scope_search,
         )
         output = action_check.recover_retained_switch(
             output, request, scope_search, clauses

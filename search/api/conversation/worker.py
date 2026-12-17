@@ -6,17 +6,10 @@ import json
 
 from search.catalog.policy import CATALOG_FIELDS
 from search.planning.clock import normalize_context
-from search.planning.conditions import FORMATS, is_area_preference, is_map_area
 from search.planning.model import LocalPlanner
-from search.serialization import strict_json
-
-from ..retrieval.worker import RetrievalBackend
-from ..retrieval.worker import run as retrieval_run
+from search.planning.conditions import FORMATS, is_area_preference, is_map_area
 from ..shared.config import Settings
-from ..shared.model_transport import ModelTransport
-from ..shared.stages import record_model_call
-from . import catalog_answers, extract, overview, translation
-from .calendar import calendar_text, without_titles
+from search.serialization import strict_json
 from .contract import (
     InvalidModelExtensions,
     PlanRequest,
@@ -25,8 +18,13 @@ from .contract import (
     compile_model_plan,
     model_plan_schema,
 )
-from .decisions import STATE_FIELD_IDS
+from . import catalog_answers, overview, translation
+from .calendar import calendar_text, without_titles
 from .time import RELATIVE_POLICY, relative_literals
+from ..retrieval.worker import RetrievalBackend, run as retrieval_run
+from .decisions import STATE_FIELD_IDS
+from ..shared.model_transport import ModelTransport
+from ..shared.stages import record_model_call
 
 PROMPT = (
     "You are a bounded multi-turn search planner for depositar PUBLIC "
@@ -604,6 +602,17 @@ VALUE_NOTE = (
 # For a second attempt in the same turn, named by the first attempt's
 # worker error; a fixed program note, never model or user text.
 RETRY_NOTES = {
+    "planner_search_repair": (
+        "\nOn this retry, interpret the latest turn as a request to find "
+        "public datasets. If it names a subject, return a search plan. "
+        "For an independent subject use new_search and copy its subject "
+        "words into topic. For a narrower focus within the current subject "
+        "use refine, copy the focus into topic, and keep untouched "
+        "conditions. In a search plan the topic must contain words from the "
+        "latest turn naming its subject or focus. Apply supported conditions "
+        "and label unsupported ones. If no subject is grounded, reject the "
+        "repair and keep unsafe refusals.\n"
+    ),
     "planner_condition_evidence": (
         "\nRecheck the four condition decisions. Copy quotes from this query "
         "exactly. Use state field IDs only when the field has a value and "
@@ -656,6 +665,8 @@ def _planner_user_message(request, excluded_state):
 
 
 def _compile_search_proposal(raw, request):
+    from . import extract
+
     if (
         isinstance(raw, dict)
         and raw.get("action") == "new_search"
@@ -714,6 +725,7 @@ def plan(payload):
             relative_only=bool(relative),
             relative_texts=relative,
             ranks=[record.rank for record in request.shown_records],
+            search_repair=request.retry_after == "planner_search_repair",
             period_positions=tuple(
                 row.position for row in request.shown_periods
             ),
