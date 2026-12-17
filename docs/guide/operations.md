@@ -237,6 +237,102 @@ helm template shadow deploy/k3s/chart --namespace depositarai-shadow \
   --set route.enabled=false
 ```
 
+<a id="k3s-image-filesystem"></a>
+
+### k3s 映像檔案系統空間
+
+kubelet 達到垃圾回收門檻時會移除未使用的映像，包含回退備用映像。先從節點
+的 k3s 設定確認現用 containerd 映像儲存目錄，以 `findmnt --target` 核對其掛載。
+映像與根目錄可位於不同的檔案系統。用相同目錄檢查可用空間與 inode，並分別
+檢視映像快取、舊 build／掃描／測試快取、冷模型下載、索引及 catalog volumes、
+CRI 日誌。將 `CHECK_ROOT` 設成該檔案系統上核可的盤點目錄，再用
+`du -x -h -d 1 -- "$CHECK_ROOT"` 逐層盤點。
+持續偏高時先暫停新 release，依下方規則處理可重建的 scratch，並核對回退所需映像。
+
+在映像檔案系統上選用一個管理者持有的空目錄，以
+`findmnt --target` 和 `stat -c %d` 核對它與映像儲存目錄同一掛載。
+建立指向該空目錄的靜態 local PV，保留 `Retain`、節點 affinity，並在
+觀測 namespace 預綁專用 Filesystem PVC。空目錄須允許收集身分讀取，
+且沒有子掛載。確認節點核心與容器執行環境支援 recursive read-only mount。
+將 claim 名稱填入私有 values 的 `imageFilesystem.claimName`。
+Prometheus 以 Pod loopback 抓取 `depositar_image_filesystem_used_percent`。
+同 Pod 的非 root 收集器以遞迴唯讀掛載該空目錄，只讀取檔案系統容量資訊。
+使用量以總 blocks 減去一般身分可用的 blocks 計算，包含保留空間。
+部署後在 Grafana 比對同節點的量測與下方預檢輸出，確認 75% warning、
+80% critical 及通知路由。若顯示 No Data，先檢查 PVC、sidecar 與 Prometheus
+的 scrape 狀態。
+
+#### 在匯入映像與執行 Helm 前檢查容量
+
+產品 release 的映像匯入與 Helm 由私有交接程序驅動。在映像所在節點，將
+`K3S_IMAGE_STORE` 設成上面核對的目錄。從核可的 repo checkout 執行
+`guard`，每次匯入／拉取與每次正式 Helm 安裝或升級各呼叫一次。將兩個
+已審查命令各自以 Bash 陣列傳給 guard，並在私有 release helper 使用下列入口：
+
+```bash
+python3 -I -B deploy/charts/observability/files/image-filesystem.py \
+  guard "${K3S_IMAGE_STORE:?select the active image store}" \
+  "${image_import_command[@]}" || exit 1
+python3 -I -B deploy/charts/observability/files/image-filesystem.py \
+  guard "${K3S_IMAGE_STORE:?select the active image store}" \
+  "${helm_command[@]}" || exit 1
+```
+
+每次呼叫都重新量測並列印使用率。使用率等於或超過 80%，或量測失敗時，
+guard 會回傳失敗並停止該命令。只量測時使用 `check`。若 refresh 使用新 API
+映像，先依同一門檻完成映像與 Helm 準備。每日 catalog refresh 使用既有映像與路由。
+
+#### Agent scratch 與封存
+
+每次 agent 執行都在主機專用 scratch 區的帳號私有根目錄下建立一個父目錄，
+例如 `$SCRATCH_ROOT/run-unique-id`。只使用 `run-` 加上英數字開頭的 ID，
+其餘字元限英數字、點、底線與連字號。將可重建的產物分別放在 run 下方的
+`build-cache/`、`scan-cache/`、`test-fixtures/`，測試 fixtures 須為合成資料。
+每個工作目錄以 `.depositarai-scratch` 記錄：
+
+```text
+owner: agent-name
+purpose: build cache
+regenerable: no
+```
+
+執行中維持 `no`，結束後僅在整棵目錄都可重建時改成 `regenerable: yes`。
+將真實資料、證據、收據、模型、索引、catalog bundles 和 sealed 檔案留在
+獨立保留區。這些資料禁止由自動清理刪除。含有保留資料的目錄維持 `no`，
+先移交到保留區再處理暫存資料。寫入完成後才更新標記，完成的目錄保持唯讀使用。
+若需再次寫入或移動，先以同一帳號對 scratch 根目錄取得排他 `flock`，
+將標記改回 `no` 再作業。
+
+先在核可的 checkout 列出符合條件的目錄：
+
+```sh
+python3 -I -B scripts/operations/cleanup_scratch.py "$SCRATCH_ROOT" --dry-run
+```
+
+清理只處理第一層符合命名規則、標記格式正確且為 `yes` 的 run。標記和
+產物的 mtime 均須超過 7 天，可用 `--days` 調整。候選目錄有不符規則的
+路徑、受保留的名稱、連結、特殊檔案或掛載邊界時，整個目錄保留並記錄。
+清理帳號須持有此根目錄，且須是唯一有寫入權限的帳號。協調者在
+審核後以該帳號配置 `deploy/systemd/depositarai-scratch-cleanup.service.example`
+及配對的 user timer。在 unit 所指的私有環境檔填入 `SCRATCH_CLEANUP_SCRIPT`
+與 `SCRATCH_ROOT` 的絕對路徑。腳本位於 checkout 的
+`scripts/operations/cleanup_scratch.py`。先以相同帳號驗證 dry-run，再啟用每日 timer，
+從 journal 核對第一次執行及逐筆移除記錄。
+
+手動封存時先停止該執行的寫入並核對來源身分。確認來源下面無其他掛載，
+且新建的 `ARCHIVE_DIR` 位於核可的外部封存區，與 `RUN_DIR` 互不包含。
+以保留連結與檔案屬性的方式複製，再比對內容：
+
+```sh
+rsync -aHAXx -- "$RUN_DIR/" "$ARCHIVE_DIR/" &&
+  diff -rq --no-dereference -- "$RUN_DIR" "$ARCHIVE_DIR" &&
+  archive_delta=$(rsync -aHAXxni --checksum -- "$RUN_DIR/" "$ARCHIVE_DIR/") &&
+  test -z "$archive_delta"
+```
+
+全部檢查成功後才記錄封存位置與結果，由協調者重新核對來源與掛載，再移除
+原副本。任一步失敗時保留原副本，排除差異後重做驗證。
+
 <a id="k3s-cpu-shadow-storage"></a>
 
 ### CPU 影子環境的儲存與映像
@@ -256,7 +352,8 @@ affinity 與雙向預綁。以 `findmnt`、`df`、`df -i` 及實際配額確認�
 | `data-quota-quota-redis-0` | 512Mi | `quota` |
 
 協調者核對本次專用路徑的核可父目錄及 containerd 目錄，確認兩處各有
-至少 20 GiB 可用空間，再執行審查過的私有 `root-shadow.sh`。腳本建立
+至少 20 GiB 可用空間，通過[映像檔案系統預檢](#k3s-image-filesystem)，
+再執行審查過的私有 `root-shadow.sh`。腳本建立
 新的專用根目錄，先建立目錄與映像兩份清單，再逐一建立、記錄並設定資料
 目錄的擁有者。每次傳輸前重測兩處的 20 GiB 保留空間。依現役收據的
 完整 `repository@sha256:…` refs 準備映像，使用 CPU 30–31、nice 19、
@@ -1477,7 +1574,8 @@ device holders，回復後重新核對 runtime、GPU ownership、模型暖機與
   復原目標。窗口前核對現役健康，在 writer 鎖持有期間比對供體與已驗收
   staging 的 catalog 和 cache 身分，有差異先暫停。把復原用的容器與映像 IDs、
   原始 release 設定、封存世代、模型、入口、兩個 Redis 與 timer 納入私有清冊。
-  以審核過的原始碼版本準備 k3s 映像。
+  以審核過的原始碼版本準備 k3s 映像。映像匯入與 Helm 前均須通過
+  [映像檔案系統預檢](#k3s-image-filesystem)。
 - 依[正式 catalog staging](#k3s-catalog-staging) 用同一代現役證據驗收隔離索引。
   保留既有 StatefulSet、index PVC、storage class 與請求大小。核對 Retain、
   可用空間、inode、配額、64 GiB 預檢與跨 runtime 持有者。

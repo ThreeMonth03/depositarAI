@@ -89,7 +89,8 @@ static-k3s-fixtures:
 	python3 -B -m unittest -v tests.unit.deployment.k3s.test_access \
 	  tests.unit.deployment.k3s.test_affinity tests.unit.deployment.k3s.test_preflight \
 	  tests.unit.deployment.k3s.test_chart tests.unit.deployment.k3s.test_visibility \
-	  tests.unit.deployment.k3s.test_runbook
+	  tests.unit.deployment.k3s.test_runbook \
+	  tests.unit.deployment.k3s.test_scratch_cleanup
 
 static-observability-fixtures:
 	@command -v helm >/dev/null && command -v kubeconform >/dev/null || \

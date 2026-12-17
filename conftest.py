@@ -84,6 +84,7 @@ UNITTEST_PROFILES = {
             "chart",
             "visibility",
             "runbook",
+            "scratch_cleanup",
         )
     ),
     "observability/chart": (

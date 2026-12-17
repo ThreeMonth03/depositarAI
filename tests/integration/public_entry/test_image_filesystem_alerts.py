@@ -61,6 +61,41 @@ class ImageFilesystemGuardTests(unittest.TestCase):
             self.assertEqual(image_filesystem.main(), 1)
         self.assertIn("Cannot measure image filesystem", output.getvalue())
 
+    def test_both_release_boundaries_check_fresh_usage_before_exec(self):
+        for release_argv in (
+            ["fixture-import", "image"],
+            ["fixture-helm", "apply"],
+        ):
+            with (
+                self.subTest(command=release_argv),
+                patch.object(
+                    image_filesystem.os,
+                    "statvfs",
+                    side_effect=[reading(200), OSError, reading(201)],
+                ) as statvfs,
+                patch.object(
+                    image_filesystem.os, "execvp", side_effect=SystemExit(7)
+                ) as exec_command,
+                patch(
+                    "sys.argv",
+                    ["image-filesystem.py", "guard", ".", *release_argv],
+                ),
+                redirect_stdout(StringIO()) as output,
+                redirect_stderr(StringIO()),
+            ):
+                self.assertEqual(image_filesystem.main(), 1)
+                self.assertEqual(image_filesystem.main(), 1)
+                exec_command.assert_not_called()
+                with self.assertRaises(SystemExit) as called:
+                    image_filesystem.main()
+                self.assertEqual(called.exception.code, 7)
+                exec_command.assert_called_once_with(
+                    release_argv[0], release_argv
+                )
+                self.assertEqual(statvfs.call_count, 3)
+                self.assertIn("80.0%", output.getvalue())
+                self.assertIn("79.9%", output.getvalue())
+
 
 @unittest.skipUnless(HELM and PROMTOOL, "local Helm and promtool required")
 class ImageFilesystemAlertTests(unittest.TestCase):
