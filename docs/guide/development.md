@@ -23,6 +23,9 @@ and image launchers continue to use their own source trees.
 
 ## Find the relevant source and tests
 
+Follow the [code map](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CODE_MAP.md)
+to trace a request and see a suggested reading order.
+
 | Change | Source | Tests |
 |---|---|---|
 | Search page, presentation, and copy | `web/src/main.tsx` and result and progress components | Playwright specs in `web/tests/` |
