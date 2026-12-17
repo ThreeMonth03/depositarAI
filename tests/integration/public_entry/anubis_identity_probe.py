@@ -911,19 +911,33 @@ def _isolated(address, apisix_address):
 
 def _incompatible():
     cookie = _native_cookie("client-a")
+    # Allow two DNS refresh intervals plus time for the replacement to route.
+    deadline = time.monotonic() + 25
     for path in ("/", "/api/access"):
-        _expect_protocol_mismatch(path, cookie)
+        _expect_protocol_mismatch(path, cookie, deadline)
 
 
-def _expect_protocol_mismatch(path, cookie):
-    for _ in range(20):
-        with _request("GET", path, cookie=cookie) as response:
-            if response.status == 426:
-                assert b"Public entry protocol mismatch" in response.read()
-                return
-            assert response.status in (200, 502, 503, 504), response.status
-        time.sleep(0.5)
-    raise AssertionError("public mode refusal did not propagate")
+def _expect_protocol_mismatch(path, cookie, deadline):
+    started = time.monotonic()
+    last = "no response"
+    while (remaining := deadline - time.monotonic()) > 0:
+        try:
+            with _request(
+                "GET", path, cookie=cookie, timeout=min(2, remaining)
+            ) as response:
+                last = response.status
+                if last == 426:
+                    assert b"Public entry protocol mismatch" in response.read()
+                    return
+                assert last in (200, 502, 503, 504), (path, last)
+        except (ConnectionError, TimeoutError) as error:
+            last = type(error).__name__
+        time.sleep(min(0.5, max(0, deadline - time.monotonic())))
+    elapsed = time.monotonic() - started
+    raise AssertionError(
+        f"public mode refusal did not propagate for {path} "
+        f"after {elapsed:.2f}s (last result: {last})"
+    )
 
 
 if __name__ == "__main__":

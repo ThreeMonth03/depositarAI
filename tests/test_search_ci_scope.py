@@ -682,6 +682,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             )
         }
         website_jobs = {
+            "private-website-fixture",
             "private-website-oss-policy-common",
             "private-website-oss-policy",
             "private-website-oss-policy-native",
@@ -732,16 +733,10 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         for name in sorted(website_jobs):
             gate = "private-website"
             self.assertIn("runs-on: ubuntu-24.04", jobs[name])
-            if name in {
-                "private-website-oss-policy",
-                "private-website-oss-policy-native",
-                "private-website-oss-policy-runtime",
-            }:
-                self.assertIn(
-                    "needs: [private-website-oss-policy-common]", jobs[name]
-                )
-            else:
+            if name == "private-website-fixture":
                 self.assertNotIn("needs:", jobs[name])
+            else:
+                self.assertIn("needs: [private-website-fixture]", jobs[name])
             depth = 0 if name == "private-website-browser" else 2
             self.assertIn(f"fetch-depth: {depth}", jobs[name])
             self.assertIn(f"scripts/ci/changed-scope.py {gate}", jobs[name])
@@ -796,12 +791,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                 re.S,
             )
         )
-        for name in (
-            "private-website-oss-policy-common",
-            "private-website-oss-gateway",
-            "private-website-oss-gateway-b",
-            "private-website-browser",
-        ):
+        for name in ("private-website-fixture", "private-website-browser"):
             job = jobs[name]
             for action in ("restore", "save"):
                 self.assertIn(
@@ -835,11 +825,11 @@ class SpecialistChangedScopeTests(unittest.TestCase):
 class WebsiteNpmCacheInvocationTests(unittest.TestCase):
     def run_npm_install(self, cache_path=None):
         source = (ROOT / "scripts/test-search-web.sh").read_text()
-        start = source.index("npm_cache_dir=")
-        end = source.index("\n  docker run --rm --network none", start)
+        start = source.index("if (( build_fixture || run_common ))")
+        end = source.index("\nif (( run_common )); then", start)
         program = (
             'set -euo pipefail\nproject_dir="$1"\nnode_image=fixture-node\n'
-            + source[start:end]
+            "build_fixture=1\nrun_common=1\n" + source[start:end]
         )
         with tempfile.TemporaryDirectory(prefix="depositar-npm-cache-") as raw:
             directory = Path(raw)

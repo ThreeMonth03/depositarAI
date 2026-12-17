@@ -174,6 +174,12 @@ class AnubisRuntimeFixture(runtime_fixture.PublicEntryRuntimeFixture):
         services["public-entry"]["depends_on"]["public-frontend"] = {
             "condition": "service_started"
         }
+        # Check disposable startup promptly while preserving the probes and
+        # their steady-state cadence.
+        for role in ("quota-redis", "antibot", "public-edge", "public-entry"):
+            services[role]["healthcheck"].update(
+                start_period="20s", start_interval="1s"
+            )
 
     @classmethod
     def client_networks(cls):
@@ -921,6 +927,7 @@ class NativePublicKeepaliveTests(NativePublicGatewayFixture):
                     self.fail("Anubis listener exposed on ingress")
 
 
+@pytest.mark.oss_policy_move_native
 class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
     @classmethod
     def profile_overrides(cls, root):
@@ -1395,6 +1402,7 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
 
 
 @pytest.mark.oss_policy_runtime
+@pytest.mark.oss_policy_move_gateway
 class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
     @contextmanager
     def monitor_office_edge(self):
@@ -1663,14 +1671,34 @@ class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
     def assert_disabled_public_mode_reports_upgrade_required(self):
         web = self.composition["services"]["release-a"]
         web["environment"].pop("WEB_NATIVE_PUBLIC_ORIGIN")
+        self.check_incompatible_release()
+        web["entrypoint"] = ["python", "-I", "-S", "-m", "http.server", "8000"]
+        web["command"] = []
+        web["healthcheck"]["test"] = [
+            "CMD",
+            "python",
+            "-I",
+            "-S",
+            "-c",
+            "from http.client import HTTPConnection; "
+            "conn = HTTPConnection('127.0.0.1', 8000, timeout=2); "
+            "conn.request('GET', '/_depositar_public/v1/auth'); "
+            "assert conn.getresponse().status == 404",
+        ]
+        self.check_incompatible_release()
+
+    def check_incompatible_release(self):
         self.write_compose()
         self.compose(
             "up",
-            "--detach",
+            "--wait",
+            "--wait-timeout",
+            "30",
             "--no-deps",
             "--pull",
             "never",
             "release-a",
+            timeout=45,
         )
         self.compose(
             "exec",
@@ -1680,13 +1708,7 @@ class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
             "-B",
             "/probe.py",
             "incompatible",
-        )
-        web["entrypoint"] = ["python", "-I", "-S", "-m", "http.server", "8000"]
-        web["command"] = []
-        self.write_compose()
-        self.compose("up", "-d", "--no-deps", "--pull", "never", "release-a")
-        self.compose(
-            "exec", "-T", "probe", "python", "-B", "/probe.py", "incompatible"
+            timeout=40,
         )
 
     def assert_turn_counts(self, snapshot, expected):

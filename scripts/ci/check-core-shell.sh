@@ -8,6 +8,8 @@ shell_files=(
   scripts/ci/install-test-engine.sh
   scripts/ci/install-registry-mirror.sh
   scripts/ci/runtime-imports.sh
+  scripts/ci/web-browser.sh
+  scripts/ci/web-fixture.sh
   scripts/ci/python-unused.sh
   scripts/ci/python-lint.sh
   scripts/ci/install-gitleaks.sh

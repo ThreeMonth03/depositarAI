@@ -1397,5 +1397,19 @@
         "bc8a887648cdaa82f9d38eae68d73e6b8af543b6e9d322be7fdfddfd1d4faeff"
       ]
     }
+  },
+  "The browser CI health check calls the conversation API fixture on the per-job container network.": {
+    "scripts/ci/web-browser.sh": {
+      "host_port": [
+        "6c3ec6e9831d5808a5a24f826a51b1a7ac0e306f4428cb53069e245a9e3572f7"
+      ]
+    }
+  },
+  "The browser CI health check uses loopback inside the Nginx fixture container.": {
+    "scripts/ci/web-browser.sh": {
+      "host_port": [
+        "f27521b091109ee63a10ed1c87521a01ccd62a43241f7fee6a4fb6943fd28303"
+      ]
+    }
   }
 }
