@@ -20,8 +20,10 @@ jobs:
         run: bash scripts/ci/install-compose.sh
       - name: Configure the Docker Hub pull mirror
         run: bash scripts/ci/install-registry-mirror.sh
+      - name: Install checkout test dependencies
+        uses: ./.github/actions/checkout-tests
       - name: Validate search, API and runtime packages
-        run: make search-ci
+        run: make ci SUITE=core
 
   private-website:
     runs-on: ubuntu-24.04
@@ -36,8 +38,10 @@ jobs:
         run: bash scripts/ci/install-compose.sh
       - name: Configure the Docker Hub pull mirror
         run: bash scripts/ci/install-registry-mirror.sh
+      - name: Install checkout test dependencies
+        uses: ./.github/actions/checkout-tests
       - name: Unit, TypeScript, build and real HTTP browser tests
-        run: bash scripts/test-search-web.sh
+        run: make test-web
 
   package:
     needs: [validate, private-website]

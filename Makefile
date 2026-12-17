@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help lint format search-ci test ci
+.PHONY: help lint format test test-integration test-image test-web ci
 
 help:
 	@printf '%s\n' \
@@ -7,7 +7,8 @@ help:
 	  'Product steps: make product-<command> CONFIG=/absolute/path/to/product.json' \
 	  'Start here: docs/guide/operations.md' \
 	  'Website development: docs/SEARCH_WEBSITE.md' \
-	  'Checks: make lint | make test | make search-web-ci' \
+	  'Checks: test (no Docker), test-integration, test-image, test-web, lint, ci' \
+	  'SUITE selects a shard in CI. See docs/guide/development.md.' \
 	  'Explicit Python formatting: make format'
 
 lint:
@@ -16,16 +17,29 @@ lint:
 format:
 	bash scripts/ci/python-lint.sh format
 
-search-ci:
-	./scripts/search-ci.sh
+PYTEST = python3 -B -m pytest -v --durations=25
+export SUITE
 
-test: search-ci
+test:
+	$(PYTEST) tests/unit/catalog tests/unit/operations tests/unit/quality -m unit
 
-ci: search-ci
+test-integration:
+	bash scripts/ci/test-integration.sh "$${SUITE:-all}"
 
-.PHONY: search-web-ci
-search-web-ci:
-	bash scripts/test-search-web.sh
+test-image:
+	bash scripts/test-search-api.sh
+
+test-web:
+	bash scripts/test-search-web.sh --suite "$${SUITE:-all}"
+
+ci:
+	$(MAKE) test
+	$(MAKE) test-integration SUITE=all
+	$(MAKE) test-image
+ifneq ($(SUITE),core)
+	$(MAKE) lint
+	$(MAKE) test-web SUITE=all
+endif
 
 # Product staging commands never replace an active catalog or publish ports.
 .PHONY: product-doctor product-sync product-status product-prepare-index product-start-index product-import-index product-reconcile-index product-build-vectors product-stage-catalog product-build-images product-build-catalog-images product-prepare-query product-prepare-secrets product-start-inference product-start-release product-prepare-gateway

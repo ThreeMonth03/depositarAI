@@ -107,17 +107,30 @@ npm run build
 cd ..
 ```
 
-For the full product gates, use an environment with Docker and Compose set up.
+Install the locked test dependencies in the editable checkout’s virtual
+environment. Use Python 3.13 on Linux x86-64 to match the locked wheels.
 
 ```sh
-make search-ci
-make search-web-ci
+python -m pip install -e . --no-deps
+python -m pip install --require-hashes -r scripts/ci/requirements-test.lock
+make test
 ```
 
-`search-ci` covers core Python, deployment policy, source packaging, and API
-checks. `search-web-ci` covers the website build, real OpenSearch, and browser
-flows through Nginx, the BFF, and the API. These gates include conversation,
-date, and calendar regressions. Record deployment acceptance separately.
+| Command | Checks |
+| --- | --- |
+| `make test` | Fast Python unit tests, with no Docker. |
+| `make test-integration` | Checkout contracts, catalog Compose validation and runtime fixtures. |
+| `make test-image` | API image builds, payload and runtime imports, and in-image Python tests. |
+| `make test-web` | Website contracts, lint, build, OSS gateway, Redis and browser fixtures. |
+| `make lint` | Pinned Python lint, formatter and unused-code checks. |
+| `make ci` | All five local targets. |
+
+The integration, image and website targets require Docker and Compose.
+CI invokes the same targets and passes `SUITE` for its existing shards.
+Add tests to the existing test trees. The root conftest supplies a default
+tier by path. Legacy modules use pytest markers when their required fixture
+or shard differs from the directory default. CI checks that every module
+collects and each test has exactly one tier.
 
 To run a small number of real queries against a reviewed backend candidate,
 see [private development with a shared backend](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SHARED_BACKEND.md).

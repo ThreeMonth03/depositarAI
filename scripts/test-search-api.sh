@@ -32,11 +32,7 @@ for lint_action in check format; do
 done
 docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /source \
   --mount "type=bind,src=$project_dir,dst=/source,readonly" \
-  depositar-search-api:ci python -m unittest -v --durations 25 \
-    tests.unit.deployment.test_python_unused_gate \
-    tests.unit.deployment.k3s.test_refresh \
-    tests.unit.deployment.k3s.test_shadow_fixture \
-    tests.unit.deployment.release.test_browser_contract
+  depositar-search-api:ci python -m pytest -v --durations=25 tests -m api_checkout
 # Use the hosted archive when supplied and the local source tree otherwise.
 staging_source="${CI_CATALOG_STAGING_SOURCE:-$project_dir}"
 docker run --rm --network none --read-only --cap-drop ALL \
@@ -59,21 +55,7 @@ docker run --rm --network none --read-only --cap-drop ALL \
   --mount "type=bind,src=$project_dir/search/trace,dst=/app/search/trace,readonly" \
   --mount "type=bind,src=$project_dir/search/operations/shared/private_io.py,dst=/app/search/operations/shared/private_io.py,readonly" \
   --mount "type=bind,src=$project_dir/web/src/search/public-fields.json,dst=/app/web/src/search/public-fields.json,readonly" \
-  depositar-search-api:ci python -m unittest --durations 25 \
-    search.tests.test_http_application \
-    search.tests.test_abuse_trace \
-    search.tests.test_app_events \
-    search.tests.test_catalog_followups \
-    search.tests.test_conversation_extract \
-    search.tests.test_conversation_check \
-    search.tests.test_conversation_planning_rules \
-    search.tests.test_conversation_boundary search.tests.test_retrieval \
-    search.tests.test_degraded_search \
-    search.tests.test_conversation_absent_model \
-    search.tests.test_conversation_retrieval search.tests.test_model_transport \
-    search.tests.test_search_first \
-    search.tests.test_planning_transport \
-    search.tests.test_local_backend search.tests.test_model_slots \
-    search.tests.test_readiness \
-    search.tests.test_pipeline search.tests.test_index \
-    search.tests.test_overview -v
+  --mount "type=bind,src=$project_dir/conftest.py,dst=/app/conftest.py,readonly" \
+  --mount "type=bind,src=$project_dir/pyproject.toml,dst=/app/pyproject.toml,readonly" \
+  depositar-search-api:ci python -m pytest -v --durations=25 search/tests \
+  --ignore=search/tests/test_shared_sessions.py -m 'image and not dedicated'

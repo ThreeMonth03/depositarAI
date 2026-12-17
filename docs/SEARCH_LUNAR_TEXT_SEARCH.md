@@ -44,5 +44,5 @@ no date filter was applied, including after format-only follow-ups.
 See the [conversation contract](../search/api/conversation/contract.py) and
 conversation engine for types and execution rules. When changing this
 behavior, check `search/tests/test_conversation*.py` and run
-`make search-web-ci` to cover false rejections of topics, date replacement,
+`make test-web` to cover false rejections of topics, date replacement,
 format follow-ups, and subsequent Gregorian dates.
