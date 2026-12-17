@@ -57,7 +57,9 @@ const languages = {
     path: "/privacy",
     title: "隱私與資料",
     intro: "測試站",
-    country: "國家或地區統計另行啟用",
+    country: "測試站已啟用國家或地區統計",
+    defenseTotals: "按防禦層和類別統計請求和事件的總數",
+    metricsPrivacy: "這些統計省略提問文字、IP 位址和訪客識別碼",
     noRawIp: "連線日誌省略原始 IP 位址",
     sourceExpiry: "沒有固定的天數上限",
     observability: {
@@ -70,7 +72,10 @@ const languages = {
     path: "/privacy?lang=en",
     title: "Privacy and data",
     intro: "test site",
-    country: "Country counting has a separate switch",
+    country: "Country or region counting is enabled on the test site",
+    defenseTotals: "request and event totals by defense layer and category",
+    metricsPrivacy:
+      "These statistics omit question text, IP addresses and visitor IDs",
     noRawIp: "connection logs omit raw IP addresses",
     sourceExpiry: "have no fixed age limit",
     observability: {
@@ -116,9 +121,16 @@ for (const [device, viewport] of Object.entries(sizes)) {
         copy.title,
       );
       await expect(page.locator(".privacy-intro")).toContainText(copy.intro);
-      await expect(
-        page.locator('section[aria-labelledby="country-counts"]'),
-      ).toContainText(copy.country);
+      const country = page.locator('section[aria-labelledby="country-counts"]');
+      const metrics = page.locator('section[aria-labelledby="metrics"]');
+      await expect(country).toContainText(copy.country);
+      await expect(metrics).toContainText(copy.defenseTotals);
+      await expect(metrics).toContainText(copy.metricsPrivacy);
+      for (const section of [country, metrics]) {
+        await expect(
+          section.locator('[data-retention="prometheus"]'),
+        ).toHaveText(copy.observability.prometheus);
+      }
       await expect(
         page.locator('section[aria-labelledby="access-logs"]'),
       ).toContainText(copy.noRawIp);

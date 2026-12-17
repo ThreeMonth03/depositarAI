@@ -141,7 +141,7 @@ type PrivacyCopy = {
 
 const zhTW: PrivacyCopy = {
   intro:
-    "這裡說明 depositar AI 測試站為了提供搜尋、改善結果及維護服務，目前如何使用及保存資料，以及另行啟用國家或地區統計時的做法。網站在自有環境處理這些資料，沒有使用第三方分析服務。",
+    "這裡說明 depositar AI 測試站為了提供搜尋、改善結果及維護服務，目前如何使用及保存資料。網站在自有環境處理這些資料，沒有使用第三方分析服務。",
   access: "誰可以存取",
   contact: "搜尋到期或重新整理後，請將紀錄編號寄至下列信箱要求刪除。",
   traceRetention: "測試紀錄到期設定",
@@ -252,7 +252,8 @@ const zhTW: PrivacyCopy = {
       id: "metrics",
       heading: "用量與效能統計",
       description:
-        "服務統計搜尋回合、結果狀態、各類拒絕、需要澄清的次數、沒有結果或只有較不相關結果的比例、文字追問、已套用的地理條件、處理時間、漏記的事件、點擊和回饋。也會按類型統計選取的入口拒絕、錯誤及異常流量訊號。這些統計省略提問文字、IP 位址和訪客識別碼。",
+        "服務統計搜尋回合、結果狀態、各類拒絕、需要澄清的次數、沒有結果或只有較不相關結果的比例、文字追問、已套用的地理條件、處理時間、漏記的事件、點擊和回饋。" +
+        "也會按防禦層和類別統計請求和事件的總數，例如人機驗證、入口拒絕、暫時封鎖、錯誤及異常流量訊號。這些統計省略提問文字、IP 位址和訪客識別碼。",
       storage:
         "統計保存在私有的 Prometheus。儲存達到上限時會提早移除較舊的統計。監控平台保留事件註記 7 天，告警通知紀錄 5 天。",
       access: "有權使用私有監控儀表板或管理監控儲存的維護人員。",
@@ -262,7 +263,7 @@ const zhTW: PrivacyCopy = {
       id: "country-counts",
       heading: "國家或地區統計",
       description:
-        "國家或地區統計另行啟用。啟用時，入口把符合抽樣規則的公用 IP 位址送給站內收集服務。私有來源只送固定標記，健康檢查不計。收集服務用本機資料庫查詢，增加各國家或地區的計數，隨即丟棄輸入。無法對應的觀測歸為「私有或未知」。",
+        "測試站已啟用國家或地區統計。入口把符合抽樣規則的公用 IP 位址送給站內收集服務。私有來源只送固定標記，健康檢查不計。收集服務用本機資料庫查詢，增加各國家或地區的計數，隨即丟棄輸入。無法對應的觀測歸為「私有或未知」。",
       storage:
         "Prometheus 只保存各國家或地區的觀測請求數，不存逐筆 IP 位址或瀏覽器識別字串。限流等請求會抽樣，數字代表觀測到的請求，無法用來計算訪客人數。",
       access:
@@ -274,7 +275,7 @@ const zhTW: PrivacyCopy = {
 
 const en: PrivacyCopy = {
   intro:
-    "This page explains what depositar AI collects to provide search, improve results, and keep the service running. This page covers the test site, including what happens if country or region counting is enabled. The site processes this data on its own infrastructure and uses no third-party analytics service.",
+    "This page explains what the depositar AI test site collects to provide search, improve results, and keep the service running. The site processes this data on its own infrastructure and uses no third-party analytics service.",
   access: "Who can access it",
   contact:
     "After the search expires or you reload, email the record ID to request deletion.",
@@ -395,7 +396,8 @@ const en: PrivacyCopy = {
       id: "metrics",
       heading: "Usage and performance statistics",
       description:
-        "The service counts search turns, outcomes, refusals by reason, clarification requests, rates of no results or only weak results, text follow-ups, geographic filters applied, processing times, dropped events, clicks and feedback. It also counts selected gateway denials, errors and abuse signals by type. These statistics omit question text, IP addresses and visitor IDs.",
+        "The service counts search turns, outcomes, refusals by reason, clarification requests, rates of no results or only weak results, text follow-ups, geographic filters applied, processing times, dropped events, clicks and feedback. " +
+        "It also keeps request and event totals by defense layer and category, such as verification checks, gateway denials, temporary blocks, errors and abuse signals. These statistics omit question text, IP addresses and visitor IDs.",
       storage:
         "The private Prometheus store may remove older statistics sooner to stay within its storage limit. The monitoring dashboard keeps event annotations for seven days and alert notification history for five days.",
       access:
@@ -406,7 +408,7 @@ const en: PrivacyCopy = {
       id: "country-counts",
       heading: "Country or region counts",
       description:
-        "Country counting has a separate switch. When enabled, the gateway sends sampled public IP addresses to an internal collector. It sends a fixed marker for private sources and skips health checks. The collector uses a local database to look up the country or region, adds one to the total and discards the input. Unmapped observations go into a private or unknown group.",
+        "Country or region counting is enabled on the test site. The gateway sends sampled public IP addresses to an internal collector. It sends a fixed marker for private sources and skips health checks. The collector uses a local database to look up the country or region, adds one to the total and discards the input. Unmapped observations go into a private or unknown group.",
       storage:
         "Prometheus keeps totals by country or region. The country collection does not store individual IP addresses or browser identification strings. The gateway samples some traffic, such as rate-limited requests. The totals count request observations.",
       access:
