@@ -227,18 +227,18 @@ workflow. Measure the time savings on a later fixture-only PR.
 
 Dependabot opens security PRs when supported advisories have a patched
 version. Scheduled version updates run monthly and open up to one grouped
-PR per ecosystem for npm, GitHub Actions and the extractor and reranker
-base images. Those are separate from security PRs. See the configured
+PR per ecosystem for npm, GitHub Actions, the extractor and reranker
+base images, and Python. Security PRs run independently of that schedule. See the configured
 directories and job logs in [Dependency graph → Dependabot](https://github.com/ThreeMonth03/depositarAI/network/updates).
 
 | Dependency files | Pins | Update route |
 | --- | --- | --- |
 | `web/package.json`, `web/package-lock.json` | Direct versions, resolved transitive versions and npm integrity hashes | Dependabot (`npm`) |
-| `.github/workflows/*.yml` | `uses:` entries pinned to full commit SHAs | Dependabot (`github-actions`) |
+| `.github/workflows/`, `.github/actions/` | External `uses:` entries pinned to full commit SHAs | Dependabot (`github-actions`) |
 | `deploy/docker/*/Dockerfile` | Base image tags and SHA-256 digests in `FROM` or the OpenSearch `ARG` default | Dependabot (`docker`) for the single-copy Eclipse Temurin and PyTorch pins. Review the other bases and their duplicate pins together each month. |
 | `deploy/k3s/chart/workloads.yaml`, `deploy/k3s/gpu/device-plugin.yaml`, `deploy/charts/observability/values.yaml`, catalog env defaults and edge Compose JSON | Upstream image tags and SHA-256 digests. Built product image digests are supplied with the release. | Update matching pins together in the monthly review. |
 | `dependencies/pyproject.toml`, `dependencies/uv.lock` | Exact Python package versions and SHA-256 artifact hashes. Groups bind each consumer to its interpreter and platform, including the reranker base and the handbook's hashed jieba source exception. | Dependabot (`uv`). Keep hash-checked installs. |
-| `scripts/ci/install-*.sh` and inline CI downloads | Compose, Gitleaks, Hadolint, actionlint, reviewdog, Docker Engine/CLI, containerd, Trivy and Helm versions with SHA-256 checksums. CI also pins runner images by digest. | Review monthly. Change the version and matching upstream checksum or digest together. |
+| `scripts/ci/install-*.sh` and inline CI downloads | Compose, Gitleaks, Hadolint, actionlint, reviewdog, Docker Engine/CLI, containerd, Trivy, Helm and uv versions with SHA-256 checksums. CI also pins runner images by digest. | Review monthly. Change the version and matching upstream checksum or digest together. |
 
 Review the extractor's Maven URL/checksum pairs and the API image's exact apt
 package versions when refreshing those images. Keep deployed model and data
