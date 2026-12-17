@@ -39,6 +39,7 @@ TRANSIENT = re.compile(
     r"gateway timeout)\b|"
     r"connection (?:reset|refused|closed|aborted|timed out)|broken pipe|"
     r"unexpected eof|: eof\s*$|i/o timeout|tls handshake timeout|"
+    r"\bclient\.timeout exceeded while awaiting headers\b|"
     r"context deadline exceeded|temporary failure in name resolution|"
     r"network is unreachable",
     re.IGNORECASE | re.MULTILINE,
