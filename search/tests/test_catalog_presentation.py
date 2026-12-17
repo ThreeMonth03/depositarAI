@@ -146,6 +146,24 @@ class CatalogPresentationTests(unittest.TestCase):
         self.metadata["resources"][0]["name"] = "測站 2三期"
         self.assertEqual(key, self.presentation()["duplicate_key"])
 
+    def test_duplicate_identity_keeps_unicode_comparison_digest(self):
+        digest = (
+            "07989ec1704eb66ed942fc83d36afd419b53fa40eebe90ca93278cba59e3bd7d"
+        )
+        self.document.update(
+            title="Ａ－Straße・河口 İ℉", organization_title="資料．中心"
+        )
+        self.metadata["resources"] = [
+            {"name": "測站", "url": "https://example.test/measurements.csv"}
+        ]
+        self.assertEqual(self.presentation()["duplicate_key"], digest)
+        self.document.update(
+            title=" A STRASSE 河口 IF ", organization_title="資料中心"
+        )
+        self.assertEqual(self.presentation()["duplicate_key"], digest)
+        self.document["title"] = "！？"
+        self.assertNotIn("duplicate_key", self.presentation())
+
     def test_verified_bundle_supplies_separate_years_and_all_unlinked_rows(
         self,
     ):

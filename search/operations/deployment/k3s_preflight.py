@@ -1,19 +1,19 @@
 """Read-only admission for an isolated k3s deployment on the storage node."""
 
 import argparse
-from dataclasses import dataclass
 import json
 import os
-from pathlib import Path
 import stat
 import time
+from dataclasses import dataclass
+from pathlib import Path
 
 from search.operations.config import GPU_UUID
 from search.operations.deployment.k3s_affinity import check_affinity
 from search.operations.model_volume import SPACE_RESERVE_BYTES
 from search.operations.shared import persistent_usage
+from search.operations.shared.paths import paths_overlap
 from search.serialization import strict_json
-
 
 HARD_LIMIT = persistent_usage.MODEL_CACHE_BYTES
 MAX_AGE = 120
@@ -122,10 +122,6 @@ def _copy(value):
     return Copy(space, count)
 
 
-def _overlap(left, right):
-    return left == right or left in right.parents or right in left.parents
-
-
 def _owner(row, resources):
     row = _record(row, "id", "workload", "team", "gpu_uuids", "mounts")
     identifier = _name(row["id"])
@@ -142,7 +138,7 @@ def _owner(row, resources):
         "mounts": sorted(
             str(source)
             for source in set(mounts)
-            if any(_overlap(source, target) for target in protected_paths)
+            if any(paths_overlap(source, target) for target in protected_paths)
         ),
     }
 
@@ -292,7 +288,7 @@ def evaluate_cpu_storage(evidence, *, now):
         roots = _list(evidence["roots"], _path, minimum=1, maximum=64)
         for index, root in enumerate(roots):
             if root == Path("/") or any(
-                _overlap(root, other) for other in roots[:index]
+                paths_overlap(root, other) for other in roots[:index]
             ):
                 raise ValueError("overlapping storage roots")
         owners = conflicts(

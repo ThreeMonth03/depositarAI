@@ -2,12 +2,13 @@
 
 import logging
 import os
-from pathlib import Path
 import time
 import uuid
+from pathlib import Path
 
 from search.operations.shared import private_io
 from search.serialization import strict_json
+
 from . import files
 from .contract import TRACE_VERSION, OverviewUpdate, validate_event
 from .limits import TraceLimits
@@ -239,6 +240,7 @@ class TraceStore:
                 if manifest["writer_id"] != self.generation:
                     raise ValueError("trace_writer_generation_changed")
                 gaps = {row["turn"]: row for row in manifest["gaps"]}
+                # Clamp direct store writes before validating the manifest.
                 gaps[min(turn, 100)] = {
                     "turn": min(turn, 100),
                     "status": status,

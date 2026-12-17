@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 import hashlib
-from ipaddress import IPv4Network
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import time
 import unittest
+from dataclasses import replace
+from ipaddress import IPv4Network
+from pathlib import Path
 from unittest import mock
 
 from search.operations import doctor, model_volume, state
@@ -1043,6 +1043,34 @@ class ModelPreflightTests(unittest.TestCase):
 
 
 class SourceIdentityTests(unittest.TestCase):
+    def test_default_runners_forward_capture_options_and_timeout(self):
+        argv = ["fixture"]
+        failed = subprocess.CompletedProcess(argv, 5, "out", "err")
+        with mock.patch.object(subprocess, "run", return_value=failed) as run:
+            self.assertIs(doctor.subprocess_runner(argv, timeout=2), failed)
+        run.assert_called_once_with(
+            argv,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=2,
+            stdin=subprocess.DEVNULL,
+        )
+
+        with (
+            mock.patch.object(subprocess, "run", return_value=failed) as run,
+            self.assertRaisesRegex(ValueError, "^product_source_unavailable$"),
+        ):
+            require_clean_revision(Path("fixture"))
+        run.assert_called_once_with(
+            ["git", "-C", "fixture", "rev-parse", "HEAD"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            stdin=subprocess.DEVNULL,
+        )
+
     def test_clean_revision_includes_shared_helpers_and_untracked_sources(
         self,
     ):

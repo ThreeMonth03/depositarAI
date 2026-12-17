@@ -1,17 +1,19 @@
 """Private ownership, immutable events, limits and expiry using temp roots."""
 
-from dataclasses import replace
-from pathlib import Path
 import stat
 import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
 
 from search.operations.shared.private_io import canonical
-from search.trace.contract import validate_event
+from search.trace.contract import CAPTURE_STATUSES, validate_event
 from search.trace.limits import TraceLimits
 from search.trace.store import TraceStore
-from .fixtures import event, event_v7, overview_update, IDENTIFIER, OTHER
+from search.trace.worker import TraceSink
+
+from .fixtures import IDENTIFIER, OTHER, event, event_v7, overview_update
 
 
 class StoreTests(unittest.TestCase):
@@ -171,6 +173,70 @@ class StoreTests(unittest.TestCase):
             [{"turn": 2, "status": "projection_invalid"}],
         )
         self.assertEqual(len(value["events"]), 1)
+
+    def test_gap_admission_preserves_manifest_bytes(self):
+        self.store.generation = "a" * 32
+        sink = TraceSink(self.root)
+        self.addCleanup(sink.close)
+        gaps = {
+            100: "shutdown",
+            1: "oversize",
+            2: "queue_full",
+            3: "session_limit",
+            4: "total_limit",
+            5: "unavailable",
+            6: "incomplete",
+            7: "projection_invalid",
+        }
+        for turn, status in gaps.items():
+            self.assertEqual(
+                sink.note_gap(IDENTIFIER, 0, turn, status), status
+            )
+            self.store.gap(IDENTIFIER, turn, status)
+
+        for status in CAPTURE_STATUSES - set(gaps.values()):
+            self.assertEqual(
+                sink.note_gap(IDENTIFIER, 0, 1, status), "unavailable"
+            )
+            if status != "revoked":
+                with self.assertRaisesRegex(
+                    ValueError, "^trace_manifest_gap_invalid$"
+                ):
+                    self.store.gap(IDENTIFIER, 1, status)
+        self.store.gap(IDENTIFIER, 1, "revoked")
+
+        for turn in (True, 0, 1.0):
+            self.assertEqual(
+                sink.note_gap(IDENTIFIER, 0, turn, "shutdown"), "unavailable"
+            )
+            with self.assertRaisesRegex(
+                ValueError, "^trace_manifest_gap_invalid$"
+            ):
+                self.store.gap(IDENTIFIER, turn, "shutdown")
+        with self.assertRaises(TypeError):
+            sink.note_gap(IDENTIFIER, 0, 1, [])
+        with self.assertRaises(TypeError):
+            self.store.gap(IDENTIFIER, 1, [])
+        self.assertEqual(
+            sink.note_gap(IDENTIFIER, 0, 101, "shutdown"), "unavailable"
+        )
+        self.store.gap(IDENTIFIER, 101, "incomplete")
+        gaps[100] = "incomplete"
+
+        expected = {
+            "trace_version": 1,
+            "test_session_id": IDENTIFIER,
+            "created_at": 1000.0,
+            "expires_at": 605800.0,
+            "turns": [],
+            "gaps": [
+                {"turn": turn, "status": gaps[turn]} for turn in sorted(gaps)
+            ],
+            "sealed": False,
+            "writer_id": "a" * 32,
+        }
+        manifest = self.root / IDENTIFIER / "manifest.json"
+        self.assertEqual(manifest.read_bytes(), canonical(expected))
 
     def test_delete_idempotent_refuses_unknown_or_symlink_files(self):
         self.store.append(event())

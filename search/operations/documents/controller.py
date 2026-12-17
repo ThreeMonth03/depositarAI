@@ -17,6 +17,7 @@ from functools import partial
 from pathlib import Path
 
 from search.catalog.bundle import CatalogBundle
+from search.operations.documents.cache import lock_matches_directory_entry
 from search.operations.metadata.source import strict_json
 from search.operations.shared import private_io
 from search.operations.shared.digests import canonical_json_sha256
@@ -154,15 +155,12 @@ def _catalog_artifact(bundle_path, manifest_sha256, name):
 
 def _verify_state_lock(descriptor, held, expected):
     try:
-        current = os.fstat(held)
-        named = os.stat(
-            ".profiles.lock", dir_fd=descriptor, follow_symlinks=False
+        matches = lock_matches_directory_entry(
+            descriptor, ".profiles.lock", held, expected
         )
     except OSError:
         raise ProfileError("document_state_lock_invalid") from None
-    if private_io.identity(expected) != private_io.identity(
-        current
-    ) or private_io.identity(current) != private_io.identity(named):
+    if not matches:
         raise ProfileError("document_state_lock_invalid")
 
 

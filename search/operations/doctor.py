@@ -8,27 +8,31 @@ network, a read-only container and mounts, and an already-local pinned image.
 
 from __future__ import annotations
 
-from functools import partial
 import json
 import os
-from pathlib import Path
 import re
 import socket
 import stat
 import subprocess
+from functools import partial
+from pathlib import Path
 
-from .shared import network_pool, persistent_usage
 from .config import (
-    ProductConfig,
     ROOT,
+    ProductConfig,
     validate_config,
     validate_gpu_inventory,
 )
+from .shared import network_pool, persistent_usage
 from .shared.source_identity import (
     SOURCE_PATHS as SOURCE_PATHS,
+)
+from .shared.source_identity import (
     require_clean_revision,
 )
-
+from .shared.source_identity import (
+    run_captured_command as subprocess_runner,
+)
 
 PROBE_IMAGE = (
     "python:3.13.18-slim-bookworm@sha256:"
@@ -53,18 +57,6 @@ _NETWORK_FILESYSTEMS = frozenset(
         "smbfs",
     }
 )
-
-
-def subprocess_runner(argv, *, timeout):
-    """No shell, stdin, daemon changes or command-supplied environment."""
-    return subprocess.run(
-        argv,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        stdin=subprocess.DEVNULL,
-    )
 
 
 def _command(runner, argv, timeout=15) -> str:

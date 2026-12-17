@@ -38,15 +38,27 @@ def key_for(identity):
     return canonical_json_sha256(identity)
 
 
+def lock_matches_directory_entry(
+    descriptor: int, name: str, held: int, expected: os.stat_result
+) -> bool:
+    """Compare the original lock identity with its held FD and named entry."""
+    current = os.fstat(held)
+    named = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
+    return (
+        private_io.identity(expected)
+        == private_io.identity(current)
+        == private_io.identity(named)
+    )
+
+
 def _verify_lock(descriptor, held, expected):
     try:
-        current = os.fstat(held)
-        named = os.stat(".lock", dir_fd=descriptor, follow_symlinks=False)
+        matches = lock_matches_directory_entry(
+            descriptor, ".lock", held, expected
+        )
     except OSError:
         raise CacheError("document_cache_lock_invalid") from None
-    if private_io.identity(expected) != private_io.identity(
-        current
-    ) or private_io.identity(current) != private_io.identity(named):
+    if not matches:
         raise CacheError("document_cache_lock_invalid")
 
 

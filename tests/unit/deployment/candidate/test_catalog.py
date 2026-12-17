@@ -2,18 +2,18 @@
 regressions.
 """
 
-from contextlib import ExitStack, redirect_stdout
 import copy
-from dataclasses import replace
 import io
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
+from contextlib import ExitStack, redirect_stdout
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from search.operations.catalog import client_lease, execution
@@ -23,7 +23,6 @@ from tests.unit.catalog.test_client_lease import (
     leased_runtime_evidence,
     shared_evidence,
 )
-
 
 REVISION = "a" * 40
 
@@ -639,7 +638,7 @@ class CatalogAuditTests(unittest.TestCase):
         with (
             patch.object(
                 source_identity,
-                "_runner",
+                "run_captured_command",
                 side_effect=AssertionError("default Git forbidden"),
             ),
             patch.object(
@@ -772,8 +771,8 @@ class CatalogSelectionTests(unittest.TestCase):
     def test_product_and_catalog_locks_remain_until_session_exit(
         self,
     ):
-        from tests.unit.catalog.test_client_lease import evidence
         from search.operations.config import load_config
+        from tests.unit.catalog.test_client_lease import evidence
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -1286,7 +1285,7 @@ class BoundedDriverFixture:
                 (time, "monotonic", lambda: self.now),
                 (catalog.product_config, "load_config", self.load_config),
                 (catalog.commands, "default_runner", self.factory),
-                (self.identity, "_runner", self.forbidden),
+                (self.identity, "run_captured_command", self.forbidden),
                 (self.private_io, "open_directory", self.open_directory),
                 (execution, "load_context", self.context),
                 (execution, "load_images", self.images),
@@ -1314,8 +1313,8 @@ class BoundedDriverFixture:
 
 class BoundedCatalogDriverTests(unittest.TestCase):
     def test_real_driver_routes_git_aliases_and_commands_to_one_runner(self):
-        from search.operations.shared import source_identity
         from search.operations.catalog import query
+        from search.operations.shared import source_identity
 
         for cross in (False, True):
             for snapshot in (False, True):
@@ -1496,7 +1495,9 @@ class CatalogProtocolFixture:
     def audit(self, *, snapshot=False, budget=None, timeout=3):
         with (
             patch.object(
-                self.driver.identity, "_runner", self.driver.forbidden
+                self.driver.identity,
+                "run_captured_command",
+                self.driver.forbidden,
             ),
             patch.object(
                 catalog.image_build,

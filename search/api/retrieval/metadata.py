@@ -194,7 +194,8 @@ def _display_text(value, maximum):
     )
 
 
-def _comparison_text(value):
+def catalog_comparison_key(value: str) -> str:
+    """Normalize catalog text for comparison across display and evidence."""
     return "".join(
         char
         for char in unicodedata.normalize("NFKC", value).casefold()
@@ -204,11 +205,11 @@ def _comparison_text(value):
 
 def _independent_text(value, maximum, *labels, minimum=1):
     text = _display_text(value, maximum)
-    key = _comparison_text(text)
+    key = catalog_comparison_key(text)
     if (
         len(key) < minimum
         or key in _BOILERPLATE
-        or any(key == _comparison_text(label) for label in labels)
+        or any(key == catalog_comparison_key(label) for label in labels)
     ):
         return ""
     return text
@@ -346,8 +347,8 @@ def _editions(document, metadata, resources, names):
 
 
 def _duplicate_key(document, metadata, coverage, urls, names, years):
-    title = _comparison_text(document["title"])
-    publisher = _comparison_text(
+    title = catalog_comparison_key(document["title"])
+    publisher = catalog_comparison_key(
         document["organization_title"]
         or document["organization_name"]
         or document["organization_id"]
