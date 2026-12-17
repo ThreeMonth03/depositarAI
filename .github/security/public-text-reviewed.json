@@ -6,27 +6,10 @@
       ]
     }
   },
-  "Browser test settings use loopback fixture servers.": {
-    "web/playwright.config.ts": {
-      "host_port": [
-        "5c904d1cd4872d43ff0230a602da1c13244c24b1feab12eb416796e7f48be20e"
-      ]
-    },
-    "web/playwright.private-runtime.config.ts": {
-      "host_port": [
-        "ccd29606d9cc0bb34b2f0d9aee12f91375fcedb2469c0d13bf5c83d69e683c5a"
-      ]
-    }
-  },
   "Build or data-source entries contain image tags, source identifiers or local development settings.": {
     "deploy/docker/extractor/Dockerfile": {
       "host_port": [
         "8f88eb6bdbd68fb5dc073843eff7452f4388b78df21aaeef3301210a420e7bfc"
-      ]
-    },
-    "deploy/docker/reranker/Dockerfile": {
-      "host_port": [
-        "2e86e6e38101c2b5ebf7768a9d90fe267ecdfeb476c70e02ab124466f1018948"
       ]
     },
     "scripts/bootstrap-catalog.sh": {
@@ -208,30 +191,12 @@
         "9279730b5f3112fd68cb30ba1cf8806f40050cd1633a09743b0e6a28882263a9"
       ]
     },
-    "deploy/compose/compose.catalog.yaml": {
-      "host_port": [
-        "5c381c25274e6b30719957612d316a04f7237ea54147fa1bdad475a7456d558d",
-        "99c228a5cc632e1aa5e9561a22044c980d174db5ac89b61ef527bde67f6c0a90"
-      ]
-    },
-    "deploy/compose/compose.search-web.yaml": {
-      "host_port": [
-        "2a9af446cd7d5f52ebe904cfe425a0715a4887d725ac9068b0e250c582c5b770",
-        "682060c6d841a44b7d986162cb0153629a7202ad4dadf72037653f20b58a346f",
-        "c514c3b06a6e76a653e5d3fc900ff1fa23429135a4bade50ed13a465c6233e56"
-      ]
-    },
     "deploy/config/public-entry/antibot/nginx.conf.template": {
       "host_port": [
         "42b19b5e3c6084bf7168ce0541481bdb8825204283c1b3662ca0b073fa026a9f",
         "6b8e4b62121d5fa692d77405a5e3780daad556cd2895c189bc3a0020fa8e2b8b",
         "9f26440accef41da02f8f8c79e8a1346c0f250e90a58cc3cce450d6f338c7594",
         "f47f8e1b99f65acc4f26b30e4071cc4febcda8d442dd46c2b3f96ecf6b0119a3"
-      ]
-    },
-    "deploy/config/public-entry/antibot/policy.json": {
-      "host_port": [
-        "07392e9ae4f2c6b750f3ecc6f8b9deef1f2bcdee863febe38b863c0a8e381421"
       ]
     },
     "deploy/config/web-nginx/http.conf": {
@@ -244,54 +209,20 @@
         "3c0198161bd2b6fa7c729db7565f284aafe35f2978b036ab2713a561e615adb3"
       ]
     },
-    "deploy/docker/opensearch/opensearch_healthcheck.py": {
-      "host_port": [
-        "a4ab8e90776819fc146d06fd90d0e7d079e0798db97c911ed0a85f0f100ccca4"
-      ]
-    },
     "deploy/edge-tls/origin.conf.template": {
       "host_port": [
         "205b3befe7c3d6d87b80221822b5f9ed722283a6dd314137236fea7fe3b3a3f9"
       ]
     },
-    "deploy/k3s/chart/templates/workloads.yaml": {
-      "host_port": [
-        "782956700b81f5f503c082a4213a6562f560552a56e2e901826f860dfc066bdc"
-      ]
-    },
     "deploy/k3s/chart/workloads.yaml": {
       "host_port": [
         "35001f9d5661c259dce8db8c23c01c41f1089c3947251c9e9f29c0d100841b01",
-        "6d9e1b6cdcfebd2386ddde145f55c1c10742edb8903c51cc7a1864458dd37be9",
-        "6e1b4db4e4db2f1ba7175d203563c818d9b092d8ca3ae548a4e97234678ab4d7",
-        "6fb88a007e3741b02a37184767dd86211c448bea4e092f59e56d769b2b75bc00",
-        "886ed0c54c7ce9b2075ebe65be654d016b80696a9270d2329ef01127b07f57aa",
-        "b7ac9ee80237b5c1ae22dbbe8876ad20860524e301cd8a3052feca81c71048d8",
-        "df56adf1c4a10930f7791a989af28510e1e2b5fd284ba59bf453d1c9b7289777",
-        "e2e0d82c3ce281e7a8aef6947104732a518517215ed86d8008de7b43985fd9ac"
-      ]
-    },
-    "deploy/k3s/shadow.py": {
-      "host_port": [
-        "0d3b9b818b08541a8781415a8d0113f64d0f2782bf94938769458a6890041aab"
-      ]
-    },
-    "scripts/search-web.sh": {
-      "host_port": [
-        "3b7e84f9c2c55ab8d66a62d84d84559da78c249c4f48be55e007908d7600426d"
+        "6d9e1b6cdcfebd2386ddde145f55c1c10742edb8903c51cc7a1864458dd37be9"
       ]
     },
     "scripts/test-search-web.sh": {
       "host_port": [
-        "6c3ec6e9831d5808a5a24f826a51b1a7ac0e306f4428cb53069e245a9e3572f7",
-        "c723d443e737535105874ff26edb595552fdf2886908184ae7e3804742a5e1af",
-        "f27521b091109ee63a10ed1c87521a01ccd62a43241f7fee6a4fb6943fd28303"
-      ]
-    },
-    "scripts/validate_catalog_compose.py": {
-      "host_port": [
-        "80813cbff2dd085c9d20ca4cd24058938d667325aeabf6021b1c531ab5d1b566",
-        "bac118fe579d6010e02f39daf0a53724f80bb18bbb12eb1d8bd6f1685cfa2b29"
+        "6c3ec6e9831d5808a5a24f826a51b1a7ac0e306f4428cb53069e245a9e3572f7"
       ]
     },
     "search/api/retrieval/index.py": {
@@ -299,93 +230,39 @@
         "1f903587813c048ae47b854a03f7f34c6aeddf8f4bc20c499e81ee636f430e18"
       ]
     },
-    "search/model_policy.py": {
-      "host_port": [
-        "6b8a79d177275d46bde446bae3a537fba857a1676aa233e590426332b637e8fa"
-      ]
-    },
-    "search/operations/catalog/client_lease.py": {
-      "host_port": [
-        "d13fc606be8c0ad2e6de386d3cbcb418bd4b11832bc260d02705de0954966c71"
-      ]
-    },
-    "search/operations/catalog/reuse.py": {
-      "host_port": [
-        "5dae39867930cef60788e0fc55fcaa91ffa0a80719967248b64530be5a97f985"
-      ]
-    },
-    "search/operations/deployment/candidate/batch/probe.py": {
-      "host_port": [
-        "19561d57d552a7006305d7efc50eae18bd35060f613163abf54c1f19d88971c6",
-        "dff17b03906928f473ba172dcdcaf70a27ebda96af433cfd917bbba2a92d844d"
-      ]
-    },
-    "search/operations/deployment/candidate/probe.py": {
-      "host_port": [
-        "5885546ff206ba23f2abf59f979cf62a28ba7a566fbaab0c5c3e26fc15158b84",
-        "dff17b03906928f473ba172dcdcaf70a27ebda96af433cfd917bbba2a92d844d"
-      ]
-    },
     "search/operations/deployment/composition.py": {
       "host_port": [
-        "20630bf0009e84bdd2f8748bfed81fb098ebf7a080f119926af204053afa4ed7",
-        "329c8aa9538938a308170fde154d19fb0d00cdcd580d8c4775f167e69bb87d7a",
-        "4a23b96794169973d7d77b79288cea2e8cb322694d7f114bf8973ec82e617b28",
         "a7395b7dcb4915942e3c276bff4cf65301777e30cb16573f09616964295d945c",
         "de3c2cd67db4e4ea228ec5a1601df26e7934484f6a9373569e11cb2b95fe2914"
-      ]
-    },
-    "search/operations/deployment/gateway/activation.py": {
-      "host_port": [
-        "600f98a97bfee137208401dc103b49b9b5050a82b71d662a4d75b69f4e7379ff"
-      ]
-    },
-    "search/operations/deployment/gateway/probe_runtime.py": {
-      "host_port": [
-        "750103230b09515e5a97f1c68eb456cb9ebd7a12ac95e911ee25c81a8f70dbec"
       ]
     },
     "search/operations/deployment/k3s_assets.py": {
       "host_port": [
         "11515a43036c9991300a4c652038d473dadd3a4c150186e07b080d98e3f69b8c",
-        "877df6f6732c06cfe3bf70cdfda577dc5b5303afb5cf49d654b4c138b1cfbea8",
-        "b13980f46f0ec2d33d0cad362ac56d835d442426a542e5935ce8320af2b8f4ca"
+        "877df6f6732c06cfe3bf70cdfda577dc5b5303afb5cf49d654b4c138b1cfbea8"
       ]
     },
     "search/operations/deployment/public_entry/antibot.py": {
       "host_port": [
-        "0278928f0b63d0581c0ce5e19977188259e381f103f9fc649512474716ff4dd8",
         "a65b78ebe027c3eed07fb6783963a3542130d0020053d589e3aed3cdfe6fbb5e",
         "d92a003f9485c9ab50789ffb86ccec54287411ce7b30ec2255c58b0c7389b07a",
-        "de9e1d1be4a50d7cf6762f4114b81332234cebd8ad33d4452156fdbb9f83ba30",
         "e81da2d2518b036ecb310b3ad06e37091953b85cdbbf9f71329d2a97097366c6"
       ]
     },
     "search/operations/deployment/public_entry/host.py": {
       "host_port": [
         "a58eab094a8b62c0ae9b42eb848394e420608661567edb1ba0a2b406e5396f8d",
-        "b0e735fa9ddca8685248619e7d82c54d2496a4fb668f0e685fb13a58e4ca08de",
-        "e025706686157f101abc59093f8b92503da58c74119c19a12be9305cfb06e101",
-        "ee3cefdfabfe40d6b7822b731df8023d529333ee7dfe801b457fbc309843829e"
+        "b0e735fa9ddca8685248619e7d82c54d2496a4fb668f0e685fb13a58e4ca08de"
       ]
     },
     "search/operations/deployment/public_entry/profile.py": {
       "host_port": [
-        "0fd8195fa70847dd2ee9a7c6fa324cd2f28ea514a0ea2e3292d5489837db5615",
-        "5af71506a1e91cb05f549ba3964fe932b7981d7414c2e93a31358762c48fbb1c",
-        "70100f4670475bae10a8578cf17007b8603f91103b1fb4709c6a4876db009f7a"
-      ]
-    },
-    "search/operations/deployment/release/probe.py": {
-      "host_port": [
-        "0bf54679b2a177d0444d3b2509541ded9d35dd1ff41ec41ac47f842f57ec81f0",
-        "dff17b03906928f473ba172dcdcaf70a27ebda96af433cfd917bbba2a92d844d"
+        "0fd8195fa70847dd2ee9a7c6fa324cd2f28ea514a0ea2e3292d5489837db5615"
       ]
     },
     "search/operations/deployment/release/runtime.py": {
       "host_port": [
         "37c0c72010ff8b7f0fa3b6841b5cc4431b000108f1427baf23d8f4ccbfd46221",
-        "72d680133fbcba486f2a530968b2bf902b207e625bf12126ff138a3853a81e90",
         "bf1e7d00a2d01e8c5155b36f3304a443d03b8e8f785cee03d2f727b7773246cd"
       ]
     },
@@ -421,14 +298,7 @@
   "Runbook commands use project-defined service endpoints and loopback listeners.": {
     "docs/guide/operations.md": {
       "host_port": [
-        "109d5b6a0db21c67b6a8dd69f3474c050e066ae965b1bab3a708d7ece1a1de6e",
-        "6cc42ee91fdc66e1b141d31efb52f1273ef17b0ebf9f86f82db47b6b81f57fae",
-        "77cdaa0ad11c5cf01ecd32003b181c7a27ab803eec8cd9ec777178b7bc340606",
-        "8ba1cf2518982584b0a5a4ef0517fd4113837a5fed1c427ff9c26fd14c8448b3",
         "a1f13fa2a28999e5933682e325d049c3bebe6a88478423d83118c82614bd459b",
-        "af2217d656fd26c055c10d6dda611ee4876f1754220b3a18ecb6a3cf13c7fb22",
-        "c741ef83630b13f96dd0107c21a07319c03e8217ef61e83f19c51db603320928",
-        "cd85bf661e703bd039be6dcb6f70853cb7375fa96ec41808cafd86c45da9dad4",
         "f9ea73f8690db7081dfb29719277bf85c4da7ec5ba4b8a6e51937d210e8433b6"
       ]
     }
@@ -442,11 +312,6 @@
         "007668ffbb5b249778dfe30304ce0e9232d5eb5e04dbdc7bb0b83785f3dfb1b5",
         "3f97a792097a5e8b2910089eb3802a298e702e455238c74681cb9761393a5769",
         "4ff4921b544631c31c8cfb586c41085b0dead31ee9ab89ad723eb1cb74b3560d"
-      ]
-    },
-    "deploy/env/.env.search-web.example": {
-      "host_port": [
-        "9a2e21c608f2a598ad60a16ef41919f6791fdeeae30e93b588ea8b39ec9790d0"
       ]
     },
     "deploy/env/public-entry.example.json": {
@@ -959,14 +824,6 @@
         "e1ebd0f05e90ddb92d9312b5e93a707c6e6e86c9579e8428309fad7f7f6e1da2"
       ]
     },
-    "search/tests/test_http_transport.py": {
-      "host_port": [
-        "1b89266bc2aa2429e1a42989a44bcc25d0cfa55f821cbae06e8be1e3fe9177e1",
-        "34a98fed343852eb709aff26391d83a634e69006c4da75d9cd1254e1ce1b432a",
-        "5f37536f1b5a8452d8b03dc07909241c36bc91cfa0269c97af716b8fdb084f31",
-        "e8ae301af949b02778d8c847a0e94d23b5c5e4c414be17d6bdd988eb77738325"
-      ]
-    },
     "search/tests/test_index.py": {
       "host_port": [
         "149cc837a2f3187851f39cdd03e09d152a9b99550887f757f65c989cfbf36133",
@@ -1010,7 +867,6 @@
         "4d61441cfc868c2fb80a2d4543fd4ea9a6e71ba58a774ea9a390a16d9d4243f2",
         "4f9bee3411c3e26789ff84ba67aba78b333810d3c1a25f17a7dd8942fde10e71",
         "51f70d86f1bfdc94dc642548a61eb9a2571363f73618cb2d5f32119b79feb860",
-        "5277563a711829fe4d32edb8a0c1329c99941754582b9bd67609163430d91390",
         "543e19214228e838d4eacb002cd70ef6461ba5593b5e71677e8b374866426359",
         "669f423037b57ee11f77caa972c8aca630b81cdf74f28f5eb116f8117acff7cd",
         "6d9a65d1b933808efec9acba003e6da221e1580fab8d345592c5b46c375fac78",
@@ -1021,7 +877,6 @@
         "a4413b544d3c24ea13e1c2e3fed43f19ced75b5d7f57fee2409479f4df8ad3a5",
         "a6ffe21a733c8f6f348fd7e91b8b99d834e0af9826ae1eae282a7dfa989f921c",
         "a71bb5e01ff8dd1118c5bf1527f8f1f96eb85c19ba2659695089ba72379be157",
-        "aa10ee39179c603438b7ed1e1863c13689150760af169dbd14303ba102870a72",
         "aac2654315e19a7c799e79d4c0e61ab1372de6b9d718a1e5b738517b1787fec5",
         "af6f123d98716f6e2fe7cf7f0903af401c1e87c26e6e8723ee17f70522667c4e",
         "b3ee8e8236a12010e429731e321f77855a6c4fb995502e923f26928b6fc38ee0",
@@ -1043,14 +898,12 @@
     },
     "search/tests/web_fixture.py": {
       "host_port": [
-        "23ead97dbc89a3b6683375530e664d0356a99e09b29386f680605482a042faaf",
         "a58eab094a8b62c0ae9b42eb848394e420608661567edb1ba0a2b406e5396f8d",
         "bdc511002b0a53f18495244b132f42b9b52461b9d71cee020de900662125d15a"
       ]
     },
     "search/tests/web_support.py": {
       "host_port": [
-        "10e7584a737a886843319205eb00ce7513286bd1ca56f84d85b318d624d1fbdf",
         "78ef3627acd18665f6d88af94ee1246ffc2100284b5d8817ff74fceed0ca07cc"
       ]
     },
@@ -1076,7 +929,6 @@
       "host_port": [
         "1ba76ff3fe58f7bf900c95943f58897e7c46396e1009f280be874e852bbb9a07",
         "4678826b2bb230519da99185b3bb00fcd74e4de47a33d473ad237addd70d9704",
-        "610f9a6a8860f82103086baccf3eb32cee75e38ac436b9cf4126555a871b1255",
         "a71bb5e01ff8dd1118c5bf1527f8f1f96eb85c19ba2659695089ba72379be157",
         "ead3dbe095bb2847c6f81d3af5649f76c87d3db454f574ac21d915f0c6c9d436"
       ]
@@ -1084,11 +936,7 @@
     "tests/integration/public_entry/test_challenge_edge.py": {
       "host_port": [
         "1fa45bc60f2c6737a1ff382becf8168688d48f25ada4f4a8befd7d4bf62eee28",
-        "285589e1d641458fb0166a2090853bd624de467512d27c26047cf11cbb5db5bd",
-        "72451c47f4a9bf0a70d9e98ec000b2f7a28d3def6a8648760b06afe4e1688ad7",
-        "7a6e24a828c9c1b03c03a912d8b4c1fd9e951417aa5505e77f26112d7d1327cd",
-        "a5ef06f2a0efe468939c0166211d818f43c5154437e8f29605bbdeb84564b979",
-        "b0c8f360eb251e473a9d9ea69951539027a867c897f73e86d4b776e0e3dc767a"
+        "285589e1d641458fb0166a2090853bd624de467512d27c26047cf11cbb5db5bd"
       ]
     },
     "tests/integration/public_entry/test_quota_refund.py": {
@@ -1098,38 +946,14 @@
     },
     "tests/integration/public_entry/test_runtime.py": {
       "host_port": [
-        "42008aa501afb88e27216f83be8d869179cb73693ece3b32e343dd439f88d470",
         "814977558d054732d48a72ff23389454bd9c98ba4463e6d7b1b7ccec1b52c2fc",
         "a71bb5e01ff8dd1118c5bf1527f8f1f96eb85c19ba2659695089ba72379be157",
-        "a7395b7dcb4915942e3c276bff4cf65301777e30cb16573f09616964295d945c",
-        "cd91acc9c64e2ccf73fd2c22dce4cb00f42cbbf8538de53f82071c1b17e6fa17",
-        "d1a5d3e6eb24db36d8bc0c408a0ed21e9ccb3ef23a41d6bea571d776368b5f1c"
+        "a7395b7dcb4915942e3c276bff4cf65301777e30cb16573f09616964295d945c"
       ]
     },
     "tests/integration/public_entry/test_updates.py": {
       "host_port": [
-        "42008aa501afb88e27216f83be8d869179cb73693ece3b32e343dd439f88d470",
         "60b1c3ebd83b0fd7dbe6cfd16baef189f35ca598eb42c893ab677344c517e67b"
-      ]
-    },
-    "tests/integration/test_intranet_web_runtime.py": {
-      "host_port": [
-        "f399d8ad362bb2e4094f435120a3604ce3f64d540e61cec586f53f70b9b66868"
-      ]
-    },
-    "tests/test_measure_search_capacity.py": {
-      "host_port": [
-        "449401cf445b0709f25f39b9b81727849cb8c2e683d7face493745acbea08dba"
-      ]
-    },
-    "tests/test_search_runtime_helpers.py": {
-      "host_port": [
-        "4e5981a75c1d1cadcf25beab76d734c565390081747290fa97896d4c6357601b",
-        "70b63d3557a1c5c0ce9992a6ad6c99fe479b7657bf845bc400951e07a2e6a692",
-        "7185185a61adeb63ad6a8cd380155aab1c87b3ca6f2acd62c09c60f5ed6794e7",
-        "82804341019fdc36bf3530cfdf364259fa63873091b71d18e4c4b078d24ab5c1",
-        "99554763a6a115c1f8513c14c5a2e34b1b63b07d42d6e47448f2dcbb24c39c38",
-        "d1197e69b44429835752c2a58b530f13aba77247242b49733ce434b36927fd4f"
       ]
     },
     "tests/test_search_web_deploy.py": {
@@ -1141,30 +965,19 @@
     },
     "tests/test_validate_catalog_compose.py": {
       "host_port": [
-        "24efb5c5fbf54b72ec5cfce7148f089ad9fa052f89062c12ff87d4f39eb5d2af",
         "27b90aa6b83bbb58139742b6c7d35c1b9a8ea7f2e133353b96ac167c04a11704",
-        "3eb1f01ade969ef9da144aae6b73a506da2a0d85bb501be5eac17915272e70e9",
         "69bef9ca1b750211621e88a765213b08979417f93aa354e0c94b885d33729703",
-        "7d529dc286cef3c42fd47be8601a582fffb5527f8ba11a0978105aa6ca06a5a9",
-        "85ef95629f0cff70bb67cc640abbad028fe27708c58940e6e2b53cffb4be496f",
         "ab28936ba1250444387081452173c8b41bc73241b6e4026f56e446926a4b7552"
       ]
     },
     "tests/unit/catalog/test_client_lease.py": {
       "host_port": [
         "272b007224ec41f1a8381da69bc5ddfe7ae149206f2781233b6b42d6ee2d876a",
-        "d211b40904b6400bb1510363036bc0bfb5aa6dd523e7af5bea2a0a41621c5bea",
         "f7499c2d214f2c20e7f8b1d7d255c0531ea318470be1f34777e1726fddca6d45"
-      ]
-    },
-    "tests/unit/catalog/test_direct_writer.py": {
-      "host_port": [
-        "291b2acdde0de96d3fb21b38fb87f45085ae6a1c5dd24f46e842d8119322f1c9"
       ]
     },
     "tests/unit/catalog/test_existing_service.py": {
       "host_port": [
-        "1538b092b86a098160d8f221b24b4972e3fc28028dfca420f0ca6d904090f949",
         "4dea1d83aee480d73f37443e9181530995b85eb48f65bf496a9c773061a3fbb0"
       ]
     },
@@ -1180,8 +993,6 @@
     },
     "tests/unit/deployment/candidate/batch/test_probe.py": {
       "host_port": [
-        "0114ed9439d9da20883c30f5e76fc68caa00c7f133b2c36529c1b472b8ef2e06",
-        "2407d6faba0d698b7568fc7c801df6026183c81c45a083fad8fc944a75c05b3c",
         "da2a5329864dec9c68a2c056ee3233207f2daef07f8a8478a288f1e4e94b8fe9"
       ]
     },
@@ -1191,39 +1002,14 @@
         "e3a3a0a53e8b30559fde4781c4549486015540b5f1a60c7527f515cc90b313be"
       ]
     },
-    "tests/unit/deployment/candidate/test_probe.py": {
-      "host_port": [
-        "2b0dc2aecf26201d67d8b7531a82f35602e1198d5b44347c030b80dedcd4fd2e",
-        "5e89f53ef54efafcec3c2102fb8c3c42f9bed481b3f5ecb533f6b2f9fbb45d63"
-      ]
-    },
     "tests/unit/deployment/frontend/test_access.py": {
       "host_port": [
         "52a8c8e34a6497ac1ef47c476091d8e944fcae10abb7395744aaec14ddefc64c"
       ]
     },
-    "tests/unit/deployment/gateway/test_activation.py": {
-      "host_port": [
-        "470cb3e862f920eaa2e61c31c92d916c49ea48e547f667546f750dcff9063648",
-        "f829ed0e697e274e5ed67e391fbf92bb7de211170ac127dbdc71dd9b34d38f94"
-      ]
-    },
-    "tests/unit/deployment/gateway/test_probe_script.py": {
-      "host_port": [
-        "25515bc20734b7a5af5ed966d6233c4068193b499bbb180a05421f9edd3a5f72",
-        "510272b4a1c86f7c362069dea79ad02e939224cb240074019860ed7ab00a834d",
-        "61275a2ed400f34e51ec307947cd97c7e675be1ee87cd90cc682e902dc6e8422",
-        "cdb4eefcf4ede4adc99696ad718a2480e516b59d9aa034299726971564babe77"
-      ]
-    },
     "tests/unit/deployment/gateway/test_runtime.py": {
       "host_port": [
         "d63a0bf31a5623db5596e9f1f39e1e1f61ca0a397b1689fabd6412f61291afe0"
-      ]
-    },
-    "tests/unit/deployment/gateway/test_switch.py": {
-      "host_port": [
-        "36f1c345207b9c19b0fbc19a81b3b8dd804faa62c41f348440fa159c6110a1fe"
       ]
     },
     "tests/unit/deployment/images/test_build.py": {
@@ -1233,23 +1019,13 @@
     },
     "tests/unit/deployment/k3s/test_chart.py": {
       "host_port": [
-        "30d4f91d5f27317fe14f3a669e8b7564c3dfd93de533eba7fba476026c518754",
         "66245e28d528325e94625f6c05f4d419d32ed652f5e6cc0757f94a1b1c025a33",
-        "6a8d1dac5701c5c073320b33bfcce9bdbd01eead2f0d2bacb6166da92d6770cf",
-        "97298a883e2fda1614fc4aa09bc7ac37ef079ed21b3122e3853254d7bb4cfac1",
-        "a1568c0ba08aa0c539421491ba5ff8735c9d32fd38d23306b04faa0acd6f5c47",
-        "dc81b0170e99189b5de377adee86e11db89c8b1e60d951f8c4c17b3375a8a17e",
-        "f4bd855c3ec018dbc833098fe7eb097cfd301ad0171f09a7348c7b20d371ba6a"
+        "6a8d1dac5701c5c073320b33bfcce9bdbd01eead2f0d2bacb6166da92d6770cf"
       ]
     },
     "tests/unit/deployment/observability/test_chart.py": {
       "host_port": [
         "7708fc51fb61cacf032bdaecc68fd283c81729bdb30afca4c4afc7bb27a85c02"
-      ]
-    },
-    "tests/unit/deployment/public_entry/test_antibot.py": {
-      "host_port": [
-        "89eba33678d6737f55d4331e25f6fa78d6cfe12a6e206c0887ec11918084b6bd"
       ]
     },
     "tests/unit/deployment/public_entry/test_fixture.py": {
@@ -1265,8 +1041,7 @@
     },
     "tests/unit/deployment/public_entry/test_preflight.py": {
       "host_port": [
-        "41246a89df9abee624135d57652cb6081759748914bbe1a06f76e224746c6f27",
-        "8c187d58ec38ad601e1ab789ca51f581b987541cad0f531f36ee3e8c77782f78"
+        "41246a89df9abee624135d57652cb6081759748914bbe1a06f76e224746c6f27"
       ]
     },
     "tests/unit/deployment/public_entry/test_profile.py": {
@@ -1287,29 +1062,11 @@
         "df82b8d66723c812639f9c4445af7767ec0cd81f00cde5fabc4430ac1f53c8cd"
       ]
     },
-    "tests/unit/deployment/release/test_browser_contract.py": {
-      "host_port": [
-        "4a72e4dbdb18baa954f6e1555e34d1d9079501afde89cbf3aabecb2c080a45fa"
-      ]
-    },
-    "tests/unit/deployment/release/test_probe.py": {
-      "host_port": [
-        "25515bc20734b7a5af5ed966d6233c4068193b499bbb180a05421f9edd3a5f72",
-        "3535e866be21cb5fc70179045e1d5370a094053518db3b358b7b802a446bd33d",
-        "4b3bb33821576d4be0da9d2b8597dafd78873470fa0c257948840a14ab873fa7",
-        "5354fa32839f62f08f672df0f9ace2a9314592683a92c3b59082c05a3af6a89c",
-        "5e3aee43b063f3eeef25af7fa92c99cdba3fb5dabe51e49794e6c4b32f30256c",
-        "acbaa4dd3b2394c082fb73578c0ccd60dfaa17c38f6e6eb449ad3ddbc95c4989"
-      ]
-    },
     "tests/unit/deployment/test_edge_tls.py": {
       "host_port": [
-        "78d3b0b5d6c55f5c4157254f4950d51a57aaa9c0b38b17ddae481602b5de91e5",
         "88c104241303195cdad1be85cc79ce0238faba0f011a3b649ebd084a8ec81b42",
         "a474185ee37b1ddc0d88a3e8ae6f56709102f818ea5994a0f8cee9ef4a6152dc",
-        "c089dd952b7d0391cdc839da3c14fc3913ab95ce8c27f585c31a25026a149440",
-        "c79008fef924ec1f2f26875d8455583ccf9dd211b6ba92f812acad734d0113c9",
-        "e974d6f036cdf2498c3d4324976fcfd29429397a38081dc56425703435117c94"
+        "c089dd952b7d0391cdc839da3c14fc3913ab95ce8c27f585c31a25026a149440"
       ]
     },
     "tests/unit/deployment/test_inference_runtime.py": {
@@ -1342,11 +1099,6 @@
         "b8f2d63c7a720f94493a631c4e644a85483a3450b6e48cc6127382a2123f798e"
       ]
     },
-    "web/acceptance/private-runtime.spec.ts": {
-      "host_port": [
-        "907010a0f957c967f946ad944e75a1d1995712c68b3f92cbd3c50b02f64607af"
-      ]
-    },
     "web/tests/busy-retry.spec.ts": {
       "host_port": [
         "023e096c6f00f9715f8be697ed77a986cae202086318dcb0bd95bd9f124cb7fb",
@@ -1363,16 +1115,6 @@
         "c9e1958d529d4fd529c032129640842cd9333d9f618bc9886912460563d95d3f"
       ]
     },
-    "web/tests/degraded-search.spec.ts": {
-      "host_port": [
-        "9899306acdfee416a207559a97aa959673427197f95d0c92ecbf52ff816250ba"
-      ]
-    },
-    "web/tests/gateway.spec.ts": {
-      "host_port": [
-        "a01e79099d9a26442eb88cd3445d25c806448a0fb8bb6d3b2145384ac778f5b8"
-      ]
-    },
     "web/tests/map-search.spec.ts": {
       "host_port": [
         "4ba0db7b8343465113633cc81cae50bb2213355b2e2fc976b9ac83b2bc282e38",
@@ -1380,14 +1122,8 @@
         "8b0d5a190bd4f8c8a22637a5dc64a7bb79a237faf1bd721a094ffb4da863a395"
       ]
     },
-    "web/tests/search.spec.ts": {
-      "host_port": [
-        "7d1a893616d5100e25fd07d4412d8135f01255248fdc82ec1195def022339e52"
-      ]
-    },
     "web/tests/session-lifecycle.spec.ts": {
       "host_port": [
-        "6379a2e09957f9d54563f53f54f184e427ca5ef9ceb3042dbb7cfc9a5ee499ac",
         "a162e2ac630c7b15cff87df15f4757e755aa8f09f1c844a3e013abc44c9fecc1"
       ]
     },
