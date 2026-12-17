@@ -55,6 +55,9 @@ run_browser_fixture() {
       --mount "type=bind,src=$browser_baseline/web/dist,dst=/visual-base,readonly"
       -e DEPOSITAR_VISUAL_BASE_DIST=/visual-base
     )
+    if [[ ! -f "$browser_baseline/web/src/generated/public-schema.json" ]]; then
+      visual_baseline+=(-e DEPOSITAR_VISUAL_BASE_LEGACY_REPLY=1)
+    fi
   fi
   begin_phase browser
   local browser_cpus=2 browser_pids=256
