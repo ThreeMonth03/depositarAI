@@ -226,7 +226,7 @@ async def admitted_turn(
     finally:
         trace.finish(session, snapshot, result, started, reason)
     response.data["trace"] = trace.status(session)
-    return response
+    return response, result.catalog_record_id if result is not None else None
 
 
 def _link_overview(session, snapshot):

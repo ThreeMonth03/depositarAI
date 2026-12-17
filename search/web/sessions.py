@@ -1,15 +1,18 @@
 """Search sessions and the in-memory backend for standalone websites."""
 
-from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
 import hmac
-from itertools import count
 import secrets
 import time
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from itertools import count
+
+from pydantic import Field
 
 from search.api.conversation.contract import (
     ClarificationOptions,
     ConditionChoice,
+    DatasetId,
     OverviewRequest,
     SearchState,
     removable_conditions,
@@ -18,7 +21,6 @@ from search.api.retrieval.schemas import RetrievalText
 from search.api.shared.admission import SESSION_TTL_SECONDS, ScoreSession
 from search.api.shared.schemas import Feedback, FeedbackAction, StrictModel
 from search.web.session_limits import MAX_TURN_ATTEMPTS, SESSION_CAPACITY
-
 
 ROLLBACK_FORMATS = frozenset(
     {"CSV", "PDF", "XLSX", "ZIP", "JSON", "GEOJSON", "SHP", "JPEG"}
@@ -35,6 +37,28 @@ class CommittedTurn(StrictModel):
     revision: str
     result: dict[str, object]
     context_used: dict[str, str]
+    catalog_record_id: DatasetId | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    def dataset_ids(self) -> list[str]:
+        result = self.result
+        if self.catalog_record_id is None and (
+            result.get("reason") == "catalog_metadata"
+            or result.get("catalog_sources")
+        ):
+            # Older snapshots excluded the private record ID.
+            raise ValueError("missing saved catalog source")
+        ids = (
+            [] if self.catalog_record_id is None else [self.catalog_record_id]
+        )
+        if (search := result.get("search")) is not None:
+            if not isinstance(search, dict) or not isinstance(
+                search.get("cards"), list
+            ):
+                raise ValueError("missing saved search sources")
+            ids.extend(card["dataset_id"] for card in search["cards"])
+        return ids
 
 
 @dataclass

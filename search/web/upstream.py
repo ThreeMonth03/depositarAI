@@ -3,27 +3,18 @@ verification, no redirects or proxies.
 """
 
 import asyncio
-from dataclasses import dataclass, field, fields
 import os
-from pathlib import Path
 import re
+from dataclasses import dataclass, field, fields
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
 
-from search.http.app_events import EVENT_SESSION_HEADER
-from search.http.abuse import (
-    REQUEST_ID_HEADER,
-    correlation_headers,
-    mark_event,
-)
-from search.secrets import read_secret
-from search.serialization import canonical_json, strict_json
-from search.reranker.contract import validate_replay
-from search.trace.limits import TraceLimits
 from search.api.conversation.contract import (
     CLARIFICATION_CAPABILITY,
     CLARIFICATION_HEADER,
+    EligibilityReply,
     OverviewResponse,
     TurnResponse,
 )
@@ -34,12 +25,12 @@ from search.api.retrieval.metadata import (
     published_language_bytes,
 )
 from search.api.shared.admission import (
+    CLIENT_HEADER,
     MAX_REPLAY_BYTES,
     MAX_TURN_RESPONSE_BYTES,
+    NETWORK_HEADER,
     RERANK_REPLAY_FIELD,
     RERANK_REPLAY_HEADER,
-    CLIENT_HEADER,
-    NETWORK_HEADER,
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,
 )
@@ -47,12 +38,21 @@ from search.api.shared.stage_contract import OverviewStage, TurnStages
 from search.api.shared.stages import (
     MAX_OVERVIEW_RESPONSE_BYTES,
     MAX_STAGE_BYTES,
-    STAGE_TRACE_HEADER,
     STAGE_METRICS_HEADER,
+    STAGE_TRACE_HEADER,
 )
+from search.http.abuse import (
+    REQUEST_ID_HEADER,
+    correlation_headers,
+    mark_event,
+)
+from search.http.app_events import EVENT_SESSION_HEADER
+from search.reranker.contract import validate_replay
+from search.secrets import read_secret
+from search.serialization import canonical_json, strict_json
+from search.trace.limits import TraceLimits
 from search.web.origin import validate_origin
 from search.web.site_notice import MOUNT
-
 
 TURN_TIMEOUT = 125
 
@@ -316,6 +316,16 @@ class Upstream:
             SESSION_HEADER: session.key,
             SESSION_EXPIRY_HEADER: str(session.expires_at_ms),
         }
+
+    async def eligible(self, dataset_ids):
+        reply = await self._post(
+            "/v1/eligibility",
+            {"dataset_ids": dataset_ids},
+            EligibilityReply,
+            256,
+            8,
+        )
+        return reply.status == "eligible"
 
     async def overview(
         self, payload, *, capture_stages=False, client=None, network=None

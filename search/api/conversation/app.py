@@ -67,6 +67,8 @@ from .contract import (
     CLARIFICATION_CAPABILITY,
     CLARIFICATION_HEADER,
     ConditionEditRequest,
+    EligibilityCheck,
+    EligibilityReply,
     InvalidCatalogCondition,
     OverviewRequest,
     TurnRequest,
@@ -261,6 +263,28 @@ class Version(PrivateView):
                 "eligibility": eligibility,
             }
         )
+
+
+class CheckEligibility(PrivateView):
+    http_method_names = ["post"]
+    service_settings = None
+
+    async def post(self, request):
+        try:
+            check = EligibilityCheck.model_validate(request.data)
+        except ValidationError:
+            return error_response(422, request.scope["state"]["request_id"])
+        try:
+            eligible = withdrawals(self.service_settings).ids.isdisjoint(
+                check.dataset_ids
+            )
+        except EligibilityError:
+            reply = EligibilityReply(status="unavailable")
+            return Response(reply.model_dump(), status=503)
+        reply = EligibilityReply(
+            status="eligible" if eligible else "ineligible"
+        )
+        return Response(reply.model_dump())
 
 
 class Ready(PrivateView):
@@ -502,6 +526,10 @@ def create_app(settings=None, backend=None, queue=None):
             path("healthz", Health.as_view()),
             path("metrics", eligibility_metrics, {"settings": settings}),
             path("v1/version", Version.as_view(service_settings=settings)),
+            path(
+                "v1/eligibility",
+                CheckEligibility.as_view(service_settings=settings),
+            ),
             path(
                 "readyz",
                 Ready.as_view(readiness=readiness, retrieval=engine.search),

@@ -264,13 +264,13 @@ class FixtureUpstream(Upstream):
         self.api = api
 
     async def _post(
-        self, path, payload, model, _limit, _deadline, *, admission
+        self, path, payload, model, _limit, _deadline, *, admission=None
     ):
         response = self.api.post(
             path,
             json=payload,
             headers={
-                **admission,
+                **(admission or {}),
                 **correlation_headers(),
                 "Authorization": "Bearer " + KEY,
             },
