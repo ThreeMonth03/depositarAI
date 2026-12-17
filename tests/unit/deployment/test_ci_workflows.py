@@ -134,7 +134,14 @@ class WorkflowSyntaxTests(unittest.TestCase):
         source = (ROOT / ".github/workflows/container-images.yml").read_text()
         jobs = SourcePackageWorkflowTests.jobs(source)
         self.assertEqual(
-            {"inventory", "chart-config", "scan", "publish"}, jobs.keys()
+            {
+                "inventory",
+                "chart-config",
+                "scan",
+                "container-image-security",
+                "publish",
+            },
+            jobs.keys(),
         )
         ready = (
             "    if: github.event_name != 'pull_request' || "
@@ -154,6 +161,49 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertIn(
             "!cancelled() && needs.inventory.result == 'success' &&",
             jobs["publish"],
+        )
+
+    def test_container_image_security_requires_the_selected_scans(self):
+        workflow = ROOT / ".github/workflows/container-images.yml"
+        jobs = SourcePackageWorkflowTests.jobs(workflow.read_text())
+        aggregate = jobs["container-image-security"]
+        self.assertIn("name: Container image security", aggregate)
+        self.assertIn("needs: [inventory, chart-config, scan]", aggregate)
+        self.assertIn(
+            "if: always() && (github.event_name != 'pull_request' || "
+            "github.event.pull_request.draft == false)",
+            aggregate,
+        )
+        self.assertIn(
+            "INVENTORY_RESULT: ${{ needs.inventory.result }}\n"
+            "          CHART_RESULT: ${{ needs.chart-config.result }}\n"
+            "          SCAN_RESULT: ${{ needs.scan.result }}\n"
+            "          SELECTED_IMAGES: ${{ needs.inventory.outputs.images }}",
+            aggregate,
+        )
+        self.assertIn(
+            "run: /usr/bin/python3 -B scripts/ci/container_security.py"
+            " aggregate\n",
+            aggregate,
+        )
+
+    def test_sarif_publish_surfaces_failed_scans_after_upload(self):
+        workflow = ROOT / ".github/workflows/container-images.yml"
+        publish = SourcePackageWorkflowTests.jobs(workflow.read_text())[
+            "publish"
+        ]
+        upload = publish.index("uses: github/codeql-action/upload-sarif@")
+        enforcement = publish.index("- name: Enforce the image matrix result")
+        self.assertLess(upload, enforcement)
+        self.assertIn(
+            "if: ${{ !cancelled() }}\n"
+            "        env:\n"
+            "          SCAN_RESULT: ${{ needs.scan.result }}\n"
+            "          SELECTED_IMAGES: "
+            "${{ needs.inventory.outputs.images }}\n"
+            "        run: /usr/bin/python3 -B scripts/ci/container_security.py"
+            " publish\n",
+            publish[enforcement:],
         )
 
     def test_literal_run_blocks_are_valid_bash(self) -> None:

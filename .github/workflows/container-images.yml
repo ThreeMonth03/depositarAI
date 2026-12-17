@@ -222,6 +222,26 @@ jobs:
             "$RUNNER_TEMP/scan/$IMAGE_NAME.json" --date "$SCAN_DATE" \
             >> "$GITHUB_STEP_SUMMARY"
 
+  container-image-security:
+    name: Container image security
+    needs: [inventory, chart-config, scan]
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require the chart and selected image scans
+        env:
+          INVENTORY_RESULT: ${{ needs.inventory.result }}
+          CHART_RESULT: ${{ needs.chart-config.result }}
+          SCAN_RESULT: ${{ needs.scan.result }}
+          SELECTED_IMAGES: ${{ needs.inventory.outputs.images }}
+        run: /usr/bin/python3 -B scripts/ci/container_security.py aggregate
+
   publish:
     name: Publish container SARIF
     needs: [inventory, scan]
@@ -258,3 +278,10 @@ jobs:
       - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: ${{ runner.temp }}/container-sarif
+      # Available reports include the findings that can fail the image gate.
+      - name: Enforce the image matrix result
+        if: ${{ !cancelled() }}
+        env:
+          SCAN_RESULT: ${{ needs.scan.result }}
+          SELECTED_IMAGES: ${{ needs.inventory.outputs.images }}
+        run: /usr/bin/python3 -B scripts/ci/container_security.py publish
