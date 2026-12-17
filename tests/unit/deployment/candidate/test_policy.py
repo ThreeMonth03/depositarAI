@@ -4,13 +4,17 @@ sources.
 
 import ast
 import copy
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
+
+import pytest
 
 from search import request_policy as policy
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_contracts]
 
 
 ROOT = Path(__file__).resolve().parents[4]

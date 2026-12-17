@@ -17,59 +17,16 @@ case "$suite" in
     ;;
 esac
 printf 'CI_SUITE suite=%s\n' "$suite"
-anubis_module=tests.integration.public_entry.test_anubis_identity
-oss_policy_edge_modules=(
-  tests.integration.public_entry.test_identity_adapter
-  tests.integration.public_entry.test_challenge_edge
-  tests.integration.public_entry.test_first_hop_budget
-)
-oss_policy_quota_modules=(
-  tests.integration.public_entry.test_quota_refund
-  tests.integration.public_entry.test_antibot_runtime
-  tests.integration.public_entry.test_runtime
-  tests.integration.test_gpu_local_volume
-)
-oss_policy_modules=(
-  "${oss_policy_edge_modules[@]}" "$anubis_module" "${oss_policy_quota_modules[@]}"
-)
-oss_policy_anubis_targets=(
-  "$anubis_module.NativePublicKeepaliveTests"
-  "$anubis_module.NativePublicTraceTests"
-  "$anubis_module.OfficeAbuseTests"
-  "$anubis_module.OfficeAnubisLoggingMutationTests"
-  "$anubis_module.OfficeRollbackAuditTests"
-  "$anubis_module.RealAnubisIdentityTests"
-  "$anubis_module.SSHReverseOfficeEdgeTests"
-  tests.integration.public_entry.test_first_hop_budget
-  tests.integration.public_entry.test_antibot_runtime
-)
-oss_gateway_a_modules=(
-  tests.integration.public_entry.test_antibot_gateway
-  tests.integration.public_entry.test_storage_failures
-)
-oss_gateway_b_modules=(
-  tests.integration.public_entry.test_identity_gateway
-  tests.integration.public_entry.test_updates
-)
-oss_gateway_modules=("${oss_gateway_a_modules[@]}" "${oss_gateway_b_modules[@]}")
 case "$suite" in
-  oss-policy) oss_modules=("${oss_policy_modules[@]}") ;;
-  oss-policy-anubis) oss_modules=("${oss_policy_anubis_targets[@]}") ;;
-  oss-policy-native) oss_modules=("$anubis_module.NativePublicGatewayTests") ;;
-  oss-policy-runtime)
-    oss_modules=(
-      tests.integration.public_entry.test_identity_adapter
-      tests.integration.public_entry.test_challenge_edge
-      tests.integration.public_entry.test_quota_refund
-      tests.integration.public_entry.test_runtime
-      tests.integration.test_gpu_local_volume
-      "$anubis_module.NativePublicGatewaySwitchTests"
-    )
-    ;;
-  oss-gateway) oss_modules=("${oss_gateway_modules[@]}") ;;
-  oss-gateway-a) oss_modules=("${oss_gateway_a_modules[@]}") ;;
-  oss-gateway-b) oss_modules=("${oss_gateway_b_modules[@]}") ;;
-  *) oss_modules=("${oss_policy_modules[@]}" "${oss_gateway_modules[@]}") ;;
+  oss-policy-anubis)
+    public_entry='oss_policy_anubis and not (oss_policy_native or oss_policy_runtime)' ;;
+  oss-policy-native) public_entry=oss_policy_native ;;
+  oss-policy-runtime) public_entry=oss_policy_runtime ;;
+  oss-policy) public_entry='oss_policy_anubis or oss_policy_runtime' ;;
+  oss-gateway-a) public_entry=oss_gateway_a ;;
+  oss-gateway-b) public_entry=oss_gateway_b ;;
+  oss-gateway) public_entry='oss_gateway_a or oss_gateway_b' ;;
+  *) public_entry='oss_policy_anubis or oss_policy_runtime or oss_gateway_a or oss_gateway_b' ;;
 esac
 project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$project_dir"
@@ -135,13 +92,9 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-unittest_timing=()
-if python3 scripts/ci/unittest_timing.py; then
-  unittest_timing=(--durations 25)
-fi
 browser_image='mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27'
 if (( run_common )); then
-  python3 -m unittest "${unittest_timing[@]}" tests.test_search_web_deploy -v
+  python3 -m pytest -v --durations=25 tests/test_search_web_deploy.py -m web_contract
   docker compose --env-file deploy/env/.env.search-web.example -f deploy/compose/compose.search-web.yaml \
     config --format json | python3 -m scripts.validate_search_web
   begin_phase python-images
@@ -156,19 +109,13 @@ if (( run_common )); then
     --mount "type=bind,src=$project_dir/search/trace,dst=/app/search/trace,readonly" \
     --mount "type=bind,src=$project_dir/search/operations/shared/private_io.py,dst=/app/search/operations/shared/private_io.py,readonly" \
     --mount "type=bind,src=$project_dir/search/catalog/build,dst=/app/search/catalog/build,readonly" \
-    depositar-search-api:ci python -m unittest --durations 25 \
-    search.tests.test_http_application search.tests.test_conversation \
-    search.tests.test_conversation_calendar search.tests.test_conversation_time \
-    search.tests.test_conversation_decisions search.tests.test_search_web \
-    search.tests.test_search_web_trace search.tests.test_search_web_identity \
-    search.tests.test_web_overview search.tests.test_overview_language \
-    search.tests.test_local_backend -v
+    --mount "type=bind,src=$project_dir/conftest.py,dst=/app/conftest.py,readonly" \
+    --mount "type=bind,src=$project_dir/pyproject.toml,dst=/app/pyproject.toml,readonly" \
+    depositar-search-api:ci python -m pytest -v --durations=25 search/tests \
+    --ignore=search/tests/test_shared_sessions.py -m web_common
   docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /repo \
     --mount "type=bind,src=$project_dir,dst=/repo,readonly" \
-    depositar-search-api:ci python -m unittest --durations 25 \
-    tests.unit.trace.test_store tests.unit.trace.test_worker \
-    tests.unit.trace.test_quality tests.unit.trace.test_cli \
-    tests.unit.trace.test_contract -v
+    depositar-search-api:ci python -m pytest -v --durations=25 tests/unit/trace
   begin_phase python-style
   for action in check format; do
     options=(--config ruff.toml --no-cache)
@@ -225,7 +172,7 @@ if (( run_common )); then
   if [[ "$suite" == all || "$suite" == oss || "$suite" == oss-policy || "$suite" == oss-policy-common ]]; then
     begin_phase intranet-entry-runtime
     DEPOSITAR_TEST_INTRANET_WEB_RUNTIME=1 \
-      python3 -m unittest "${unittest_timing[@]}" tests.integration.test_intranet_web_runtime -v
+      python3 -m pytest -v --durations=25 tests/integration -m web_intranet
   fi
 fi
 if [[ "$suite" == all || "$suite" == browser ]]; then
@@ -247,7 +194,7 @@ if [[ "$suite" != browser && "$suite" != oss-policy-common ]]; then
   begin_phase public-entry-runtime
   DEPOSITAR_TEST_ANUBIS_BROWSER_IMAGE="$browser_image" \
   DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME=1 DEPOSITAR_TEST_ANTIBOT_RUNTIME=1 DEPOSITAR_TEST_GPU_LOCAL_VOLUME_RUNTIME=1 \
-    python3 -m unittest "${unittest_timing[@]}" "${oss_modules[@]}" -v
+    python3 -m pytest -v --durations=25 tests/integration -m "$public_entry"
 fi
 if [[ "$suite" == all || "$suite" == browser ]]; then
   begin_phase shared-sessions
@@ -271,7 +218,8 @@ if [[ "$suite" == all || "$suite" == browser ]]; then
   begin_phase gateway-bootstrap
   bootstrap_image_id="$(docker image inspect --format '{{.Id}}' depositar-search-web-nginx:ci)"
   DEPOSITAR_TEST_GATEWAY_IMAGE="$bootstrap_image_id" \
-    python3 -B -m unittest "${unittest_timing[@]}" tests.unit.deployment.gateway.test_activation.NativeBootstrapTests -v
+    python3 -B -m pytest -v --durations=25 \
+      tests/unit/deployment/gateway/test_activation.py::NativeBootstrapTests
   begin_phase browser-fixture
   browser_fixture_started=1
   docker network create --internal "$ci_name" >/dev/null

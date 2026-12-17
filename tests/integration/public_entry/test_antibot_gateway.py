@@ -1,13 +1,17 @@
 """Real Anubis -> APISIX -> Redis -> BFF acceptance, without a GPU."""
 
-from ipaddress import ip_network
 import json
 import os
 import subprocess
 import time
 import unittest
+from ipaddress import ip_network
+
+import pytest
 
 from tests.integration.public_entry import test_runtime as runtime_fixture
+
+pytestmark = [pytest.mark.web, pytest.mark.oss_gateway_a]
 
 
 @unittest.skipUnless(

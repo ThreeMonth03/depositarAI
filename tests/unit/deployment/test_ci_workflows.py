@@ -1,19 +1,19 @@
 from __future__ import annotations
 
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from itertools import product
-import os
 from pathlib import Path
-import subprocess
-import tempfile
-import textwrap
-import re
-import unittest
 from unittest.mock import patch
 
 from scripts.ci import registry
-
 
 ROOT = Path(__file__).resolve().parents[3]
 WEBSITE_SUITES = (
@@ -59,48 +59,23 @@ def literal_run_blocks(source: str) -> list[str]:
     return blocks
 
 
-# Test modules that CI deliberately does not run, with the reason.
-CI_OPT_IN_TESTS = {
-    # Builds and runs the extractor image; see RESOURCE_PROFILES.md.
-    "tests.integration.documents.test_extractor": (
-        "DEPOSITAR_TEST_DOCUMENT_EXTRACTOR_RUNTIME"
-    ),
-}
-
-
 class TestInventoryTests(unittest.TestCase):
     def test_every_test_module_is_named_by_a_ci_command(self) -> None:
-        commands = "\n".join(
-            path.read_text(encoding="utf-8")
-            for pattern in (
-                "scripts/*.sh",
-                "scripts/ci/*.sh",
-                ".github/workflows/*.yml",
-            )
-            for path in sorted(ROOT.glob(pattern))
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "--collect-only",
+                "-q",
+                "--check-test-tiers",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=45,
         )
-        modules = sorted(
-            ".".join(path.relative_to(ROOT).with_suffix("").parts)
-            for root in ("search/tests", "tests")
-            for path in (ROOT / root).rglob("test_*.py")
-        )
-        self.assertGreater(len(modules), 100)
-        for module in modules:
-            with self.subTest(module=module):
-                named = re.search(
-                    r"(?<![\w.])" + re.escape(module) + r"(?![\w.])",
-                    commands,
-                )
-                if module in CI_OPT_IN_TESTS:
-                    self.assertIsNone(named)
-                    source = (
-                        ROOT / (module.replace(".", "/") + ".py")
-                    ).read_text(encoding="utf-8")
-                    self.assertIn(CI_OPT_IN_TESTS[module], source)
-                else:
-                    self.assertIsNotNone(
-                        named, "no CI command runs this module"
-                    )
+        self.assertEqual(0, result.returncode, result.stderr + result.stdout)
 
 
 class WorkflowSyntaxTests(unittest.TestCase):
@@ -257,14 +232,14 @@ class WorkflowSyntaxTests(unittest.TestCase):
     def test_new_ci_helpers_are_in_the_core_syntax_and_unit_checks(
         self,
     ) -> None:
-        suite = (ROOT / "scripts/search-ci.sh").read_text(encoding="utf-8")
+        suite = (ROOT / "scripts/ci/check-core-shell.sh").read_text(
+            encoding="utf-8"
+        )
         for required in (
-            "scripts/search-ci.sh",
+            "scripts/ci/check-core-shell.sh",
             "scripts/ci/install-compose.sh",
             "scripts/ci/install-test-engine.sh",
             "scripts/ci/install-registry-mirror.sh",
-            "tests.unit.deployment.test_ci_compose_install",
-            "tests.unit.deployment.test_ci_workflows",
         ):
             with self.subTest(required=required):
                 self.assertIn(required, suite)
@@ -375,18 +350,18 @@ class RegistryMirrorWorkflowTests(unittest.TestCase):
         )
         installer = "run: bash scripts/ci/install-registry-mirror.sh"
         for job, gate in (
-            (ci["core-host"], "bash scripts/search-ci.sh --phase host-core"),
-            (package["validate"], "make search-ci"),
-            (package["private-website"], "bash scripts/test-search-web.sh"),
+            (ci["core-host"], "make test-integration SUITE=core"),
+            (package["validate"], "make ci SUITE=core"),
+            (package["private-website"], "make test-web"),
             *(
                 (
                     ci[f"private-website-{suite}"],
-                    "bash scripts/test-search-web.sh",
+                    "make test-web",
                 )
                 for suite, _ in WEBSITE_SUITES
             ),
         ):
-            self.assertLess(job.index(installer), job.index("run: " + gate))
+            self.assertLess(job.index(installer), job.index(gate))
             if "run: bash scripts/ci/install-test-engine.sh" in job:
                 self.assertLess(
                     job.index("install-test-engine.sh"), job.index(installer)
@@ -434,20 +409,20 @@ class SourcePackageWorkflowTests(unittest.TestCase):
         )
         self.assertNotIn("always()", jobs["package"])
         for name, command in (
-            ("validate", "make search-ci"),
-            ("private-website", "bash scripts/test-search-web.sh"),
+            ("validate", "make ci SUITE=core"),
+            ("private-website", "make test-web"),
         ):
             with self.subTest(job=name):
                 self.assertIn("run: " + command, jobs[name])
         ci_jobs = self.jobs(self.ci)
         for name, phase in CORE_PHASES:
             self.assertIn(
-                "bash scripts/search-ci.sh --phase " + phase,
+                phase,
                 ci_jobs[name],
             )
         for suite, _ in WEBSITE_SUITES:
             self.assertIn(
-                "run: bash scripts/test-search-web.sh --suite "
+                "run: make test-web SUITE="
                 + {
                     "oss-policy": "oss-policy-anubis",
                     "oss-gateway": "oss-gateway-a",
@@ -974,9 +949,9 @@ CORE_JOBS = (
 
 
 CORE_PHASES = (
-    ("core-host", "host-core"),
-    ("core-host-contracts", "host-contracts"),
-    ("core-api", "api"),
+    ("core-host", "make test-integration SUITE=core"),
+    ("core-host-contracts", "make test-integration SUITE=contracts"),
+    ("core-api", "make test-image"),
 )
 
 
@@ -1081,9 +1056,9 @@ class CoreAggregateTests(unittest.TestCase):
             )
             self.assertNotIn("if:", check)
             self.assertNotIn("continue-on-error:", check)
-            self.assertIn("bash scripts/search-ci.sh --phase " + phase, check)
+            self.assertIn(phase, check)
             self.assertLess(
-                block.index("SOURCE_GATE_OUTCOME"), block.index("--phase")
+                block.index("SOURCE_GATE_OUTCOME"), block.index(phase)
             )
         for block in (self.results, self.identity):
             self.assertEqual(

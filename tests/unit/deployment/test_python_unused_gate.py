@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import importlib.util
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.api_checkout
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -25,14 +29,15 @@ class PythonUnusedGateWiringTests(unittest.TestCase):
         )
         for command in (
             "depositar-search-api:ci bash scripts/ci/python-unused.sh",
-            "depositar-search-api:ci python -m unittest -v",
-            "tests.unit.deployment.test_python_unused_gate",
+            "depositar-search-api:ci python -m pytest -v",
+            "-m api_checkout",
         ):
             with self.subTest(command=command):
                 self.assertIn(command, source)
         self.assertNotIn("|| true", source)
 
 
+@pytest.mark.image_dependency("Vulture is installed in the CI test image")
 @unittest.skipUnless(
     importlib.util.find_spec("vulture"),
     "Vulture is installed in the CI test image",

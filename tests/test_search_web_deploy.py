@@ -3,12 +3,16 @@
 import copy
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
+
+import pytest
 
 from scripts.validate_search_web import validate
+
+pytestmark = [pytest.mark.web, pytest.mark.web_contract]
 
 ROOT = Path(__file__).resolve().parents[1]
 

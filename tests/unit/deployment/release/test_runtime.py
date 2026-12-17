@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import copy
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 from unittest import mock
+
+import pytest
 
 from search.operations.catalog import client_lease
 from search.operations.config import (
@@ -24,6 +26,8 @@ from tests.unit.catalog.volume_fixtures import (
     embedding_inspect,
     set_embedding_mount,
 )
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 def evidence(*, cpu_ids=("4" * 64, "5" * 64), **release):

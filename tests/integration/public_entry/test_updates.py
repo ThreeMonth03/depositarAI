@@ -10,20 +10,20 @@ directories are used; no host ports or GPUs.
 from __future__ import annotations
 
 import copy
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
-from pathlib import Path
 import subprocess
 import time
 import unittest
-from unittest.mock import patch
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from unittest.mock import patch
 
+import pytest
+
+from search.operations.deployment.public_entry import host, modes, updates
 from search.operations.deployment.public_entry import profile as edge
-from search.operations.deployment.public_entry import host
-from search.operations.deployment.public_entry import modes
-from search.operations.deployment.public_entry import updates
 from search.operations.deployment.public_entry.antibot import INGRESS
 from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from tests.integration.public_entry.test_runtime import (
@@ -31,6 +31,8 @@ from tests.integration.public_entry.test_runtime import (
     read_entry_counters,
     with_counter_reader,
 )
+
+pytestmark = [pytest.mark.web, pytest.mark.oss_gateway_b]
 
 
 class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):

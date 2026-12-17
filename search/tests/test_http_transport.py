@@ -1,17 +1,21 @@
 """Shared HTTP deadlines, bounded reads, redirects and response cleanup."""
 
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 import threading
 import time
-from types import SimpleNamespace
 import unittest
-from unittest import mock
 import urllib.error
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
+from unittest import mock
 
+import pytest
+
+from search.tests.fixtures import ClosingResponse, StaticOpener
 from search.transport import http
 from search.transport.http import HTTPRequest, UrllibTransport
-from search.tests.fixtures import ClosingResponse, StaticOpener
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 
 class SharedHTTPTransportTests(unittest.TestCase):

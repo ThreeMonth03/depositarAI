@@ -1,17 +1,19 @@
 """Wire/HTTP boundaries without GPU, downloads, or a running search stack."""
 
 import asyncio
-from contextlib import nullcontext
 import hashlib
 import http.client
 import json
-from pathlib import Path
 import tempfile
 import threading
 import time
-from types import SimpleNamespace
 import unittest
+from contextlib import nullcontext
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
+
+import pytest
 
 from search.api import worker
 from search.api.shared.backend import (
@@ -23,6 +25,8 @@ from search.api.shared.backend import (
 from search.api.shared.stages import capture_stages
 from search.reranker import contract, model
 from search.reranker.server import InferenceSlot, Server
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 
 class ContractTests(unittest.TestCase):

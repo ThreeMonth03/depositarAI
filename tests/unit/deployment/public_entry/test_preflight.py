@@ -2,16 +2,20 @@
 
 import copy
 import json
-from pathlib import Path
-import tempfile
 import subprocess
-from types import SimpleNamespace
+import tempfile
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
+
+import pytest
 
 from search.operations.deployment import composition
 from search.operations.deployment.public_entry import preflight
 from search.web import site_notice
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 PROJECT = "depositar-ai-release-" + "a" * 12 + "-" + "b" * 12

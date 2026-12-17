@@ -3,14 +3,18 @@ algorithm.
 """
 
 import json
-from types import SimpleNamespace
 import unittest
+from types import SimpleNamespace
+
+import pytest
 
 from search.operations.deployment.public_entry.identity import render_identity
 from search.operations.deployment.public_entry.quota import (
     render_counter,
     render_refund,
 )
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 def policy(**changes):

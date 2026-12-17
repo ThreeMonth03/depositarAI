@@ -1,10 +1,14 @@
 """Check that the planning inventory and rule registry use the same IDs."""
 
-from pathlib import Path
 import re
 import unittest
+from pathlib import Path
+
+import pytest
 
 from search.api.conversation.rules import RULES_BY_CONDITION
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 
 class RuleRegistryTests(unittest.TestCase):

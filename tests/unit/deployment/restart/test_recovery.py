@@ -13,17 +13,19 @@ the recovery recorded.
 
 from __future__ import annotations
 
-from contextlib import nullcontext
 import copy
-from dataclasses import replace
 import hashlib
 import json
 import os
-from pathlib import Path
 import tempfile
-from types import SimpleNamespace
 import unittest
+from contextlib import nullcontext
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
+
+import pytest
 
 from search.operations import lifecycle, local_status
 from search.operations.catalog import client_lease, execution, query
@@ -48,8 +50,12 @@ from search.operations.state import (
 from tests.unit.deployment.test_composition import product
 from tests.unit.deployment.test_session_store import (
     IDENTITY as SESSION_IDENTITY,
+)
+from tests.unit.deployment.test_session_store import (
     snapshot as session_snapshot,
 )
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 REVISION, S_REVISION = "a" * 40, "b" * 40
 BUNDLE, MANIFEST, SOURCE = "c" * 64, "d" * 64, "e" * 64

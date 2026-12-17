@@ -4,20 +4,24 @@ import copy
 import hashlib
 import json
 import math
-from pathlib import Path
 import subprocess
 import sys
 import unittest
 import urllib.parse
+from pathlib import Path
+
+import pytest
 
 from search.api.retrieval.results import (
     MAX_RETRIEVED,
-    ResultError,
     TOP_K,
+    ResultError,
     ValidatedSearch,
 )
 from search.catalog.query import normalize_query
-from search.tests.fixtures import IDS, report, result, formats
+from search.tests.fixtures import IDS, formats, report, result
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 
 class RetrievalResultTests(unittest.TestCase):

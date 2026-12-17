@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from contextlib import ExitStack, contextmanager
 import copy
 import dataclasses
-from dataclasses import replace
 import hashlib
-from pathlib import Path
 import tempfile
-from types import SimpleNamespace
 import unittest
+from contextlib import ExitStack, contextmanager
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
+
+import pytest
 
 from search.operations.catalog import client_lease, execution
 from search.operations.config import NativePublicEntry
@@ -28,6 +30,8 @@ from tests.unit.deployment.release.compatibility_fixtures import (
 )
 from tests.unit.deployment.release.test_host import routed_release
 from tests.unit.deployment.test_composition import catalog, product
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 class Docker:

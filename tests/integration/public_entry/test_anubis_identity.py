@@ -19,6 +19,8 @@ from threading import Event
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
+import pytest
+
 from search.operations.config import native_gateway_network
 from search.operations.deployment import (
     composition,
@@ -60,6 +62,8 @@ from tests.integration.public_entry.office_edge_probe import (
     assert_response_policy,
 )
 from tests.support.public_entry_images import OLD_ANUBIS_IMAGE, PROBE_IMAGE
+
+pytestmark = [pytest.mark.web, pytest.mark.oss_policy_anubis]
 
 HTML_ACCEPT = "text/html,application/xhtml+xml,*/*;q=0.8"
 BAD_GATEWAY = b'{"error":{"code":"bad_gateway"}}'
@@ -1218,6 +1222,7 @@ class OfficeGatewayFixture(NativePublicGatewayFixture):
         self.assertEqual(result["version"], 1)
 
 
+@pytest.mark.oss_policy_native
 class NativePublicGatewayTests(OfficeGatewayFixture):
     def test_origin_requires_source_and_approved_certificate(self):
         vm = self.compose("ps", "-q", "vm-proxy").stdout.strip()
@@ -1389,6 +1394,7 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
         self.assertTrue(self.office.published_health(port))
 
 
+@pytest.mark.oss_policy_runtime
 class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
     @contextmanager
     def monitor_office_edge(self):

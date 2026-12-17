@@ -51,5 +51,5 @@ in an old pending question cannot override a new topic.
 When changing these rules, use `search/tests/test_conversation_time.py` and
 related conversation tests to cover year boundaries, leap years, month ends,
 time zones, missing clocks, format follow-ups, and removing date restrictions.
-Run `make search-web-ci` for the website flow. Assess date correctness and
+Run `make test-web` for the website flow. Assess date correctness and
 retrieval relevance separately.

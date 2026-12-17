@@ -8,16 +8,20 @@ a stand-in plays Anubis's verdict. No Redis, Anubis, website or GPU is used.
 
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
+
+import pytest
 
 from search.operations.deployment.public_entry.profile import (
     APISIX_IMAGE,
     render_public_entry,
     validate_public_entry_config,
 )
+
+pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]
 
 
 ROOT = Path(__file__).resolve().parents[3]

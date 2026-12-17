@@ -5,12 +5,14 @@ IO.
 from __future__ import annotations
 
 import copy
-from dataclasses import replace
 import json
+import unittest
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-import unittest
 from unittest import mock
+
+import pytest
 
 from search.operations.catalog import client_lease, policy
 from search.operations.deployment import (
@@ -24,21 +26,27 @@ from search.operations.deployment.release import controller as release
 from search.operations.deployment.release import peer as release_peer
 from tests.unit.catalog.test_client_lease import (
     REVISION,
+)
+from tests.unit.catalog.test_client_lease import (
     leased_runtime_evidence as catalog_evidence,
 )
-from tests.unit.deployment.test_composition import product
 from tests.unit.deployment.catalog_fixtures import sealed_catalog_storage
-from tests.unit.deployment.test_inference_runtime import images, snapshot
 from tests.unit.deployment.gateway.test_runtime import (
     evidence as gateway_evidence,
 )
 from tests.unit.deployment.release.test_runtime import (
     evidence as release_evidence,
 )
+from tests.unit.deployment.test_composition import product
+from tests.unit.deployment.test_inference_runtime import images, snapshot
 from tests.unit.deployment.test_session_store import (
     IDENTITY as SESSION_IDENTITY,
+)
+from tests.unit.deployment.test_session_store import (
     snapshot as redis_snapshot,
 )
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 PEER_API, PEER_CPU = "d" * 64, ("de" * 32, "ad" * 32)
 PEER_WEBSITE, GATEWAY, INGRESS = "a" * 64, "9a" * 32, "b" * 64

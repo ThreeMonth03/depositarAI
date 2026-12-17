@@ -2,17 +2,19 @@
 gate.
 """
 
-from contextlib import redirect_stdout
 import gzip
 import io
 import json
 import os
-from pathlib import Path
 import tempfile
-from types import SimpleNamespace
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 from urllib.error import HTTPError
+
+import pytest
 
 from search.operations.deployment.public_entry.antibot import (
     ANUBIS_IMAGE,
@@ -21,6 +23,8 @@ from search.operations.deployment.public_entry.antibot import (
     render_antibot,
 )
 from search.tests.public_entry import fixture
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 # Set once the check completes, never before it in the rewrite phase.

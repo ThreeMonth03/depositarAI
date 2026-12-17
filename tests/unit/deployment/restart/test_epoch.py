@@ -3,12 +3,14 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from unittest import mock
+
+import pytest
 
 from search.operations import lifecycle
 from search.operations.catalog import execution
@@ -18,6 +20,8 @@ from search.operations.lifecycle_errors import ProductLifecycleError
 from search.operations.shared import private_io
 from search.operations.state import locked_state
 from tests.unit.deployment.test_composition import product
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 REVISION = "a" * 40
 SUCCESSOR = {

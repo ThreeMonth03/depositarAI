@@ -29,21 +29,20 @@ candidate policy 的 Python 測試。這份暫存包不會上傳，交付 artifa
 
 | Gate | 用途與本機入口 |
 |---|---|
-| `validate` | 核心 Python、部署政策、來源封裝與 API；`make search-ci`。 |
-| `core-host-contracts` | CI scope 與 deployment candidate policy；`bash scripts/search-ci.sh --phase host-contracts`。 |
-| `private-website-oss-policy-common` | 網站共同檢查、fixture 映像建置與 intranet；`bash scripts/test-search-web.sh --suite oss-policy-common`。 |
-| `private-website-oss-policy` | 其餘 Anubis runtime 類別；`bash scripts/test-search-web.sh --suite oss-policy-anubis`。 |
-| `private-website-oss-policy-native` | `NativePublicGatewayTests`；`bash scripts/test-search-web.sh --suite oss-policy-native`。 |
-| `private-website-oss-policy-runtime` | 其餘 policy 模組，涵蓋身分轉接、挑戰、第一跳預算、額度及本機 volume；`bash scripts/test-search-web.sh --suite oss-policy-runtime`。 |
-| `private-website-oss-gateway` | 網站共同檢查與 gateway A 組；`bash scripts/test-search-web.sh --suite oss-gateway-a`。 |
-| `private-website-oss-gateway-b` | 網站共同檢查與 gateway B 組；`bash scripts/test-search-web.sh --suite oss-gateway-b`。 |
-| `private-website-browser` | 網站共同檢查、native gateway bootstrap 與真實 HTTP browser 流程；`bash scripts/test-search-web.sh --suite browser`。 |
+| `validate` | 核心 Python、部署政策、來源封裝與 API；`make test`、`make test-integration`、`make test-image`。 |
+| `core-host-contracts` | CI scope 與 deployment candidate policy；`make test-integration SUITE=contracts`。 |
+| `private-website-oss-policy-common` | 網站共同檢查、fixture 映像建置與 intranet；`make test-web SUITE=oss-policy-common`。 |
+| `private-website-oss-policy` | 其餘 Anubis runtime 類別；`make test-web SUITE=oss-policy-anubis`。 |
+| `private-website-oss-policy-native` | `NativePublicGatewayTests`；`make test-web SUITE=oss-policy-native`。 |
+| `private-website-oss-policy-runtime` | 其餘 policy 模組，涵蓋身分轉接、挑戰、第一跳預算、額度及本機 volume；`make test-web SUITE=oss-policy-runtime`。 |
+| `private-website-oss-gateway` | 網站共同檢查與 gateway A 組；`make test-web SUITE=oss-gateway-a`。 |
+| `private-website-oss-gateway-b` | 網站共同檢查與 gateway B 組；`make test-web SUITE=oss-gateway-b`。 |
+| `private-website-browser` | 網站共同檢查、native gateway bootstrap 與真實 HTTP browser 流程；`make test-web SUITE=browser`。 |
 | `private-website` | 彙整 policy 準備與三個 runtime 分組、gateway A／B 與 browser 的結果、scope、來源及 shard 識別。 |
 
-`make search-web-ci` 執行完整網站流程，等同 `--suite all`；source package workflow
-也使用完整流程。`--suite oss` 保留完整 OSS 流程，依序執行 intranet 與所有 OSS
-runtime 案例。`--suite oss-policy` 和 `--suite oss-gateway` 分別依原順序執行完整
-policy 或 gateway 案例。
+`make test-web` 執行完整網站流程，source package workflow 也使用同一入口。
+CI 用 `SUITE` 指定分組。`oss`、`oss-policy` 和 `oss-gateway` 用於重跑相應
+的完整 runtime 分組。
 
 Policy 的共同契約、Python、Ruff、npm、TypeScript／Vite、映像建置與
 image-owned import 檢查由 `oss-policy-common` 執行一次。三個 runtime 分組在
@@ -111,19 +110,12 @@ CI_TOTAL seconds=... exit=...
 `CI_TOTAL` 是 script 的時間，不含 workflow checkout、cache 或 runner 準備。
 先比相同 suite 的總時間，再找最長的前景 phase；平行 jobs 不相加當成使用者等待。
 
-Python 3.12 以上的 host unittest 及固定 Python 3.13 測試映像使用
-`--durations 25`，列出每次 invocation 最慢的至多25個案例。host 先輸出
-`CI_TIMING` 的實際 Python 版本與支援情形；較舊的受支援 host 保留原命令。
-映像 interpreter 版本依該次來源的 Dockerfile pin 確認，不更換執行環境。
-案例 duration 包含個別 cleanup，不代表完整 class/module fixture 成本；
-`shared_fixtures=unknown residual=unknown` 保留尚未拆分的時間。
+Checkout 與 API 測試映像的 pytest 使用 `--durations=25`，列出最慢的
+25 個測試。案例 duration 包含個別 cleanup，也保留 class 與 module
+fixture 的獨立時間。少數以 production 映像執行的 probe 使用 unittest。
 
-核心 script 在成功邊界輸出 `host-unit`、`python-syntax`、`catalog-config`、
-`api` 或 `host-contracts`。本機 `--phase host` 保留完整 host 測試，hosted
-`--phase host-core` 與 `--phase host-contracts` 各執行其中一部分。
-某階段失敗時沿用原退出與清理行為，
-未完成的 phase 不補零或列為成功，從失敗 step 與最後完成的 marker 定位。
-計時報告不改測試選取、順序、fixture、skip 或驗收結果。
+核心 gate 的耗時以 workflow 的 lint、host、host contracts 與 API steps
+為準。從失敗 step 與最後完成的網站 phase marker 定位阻塞的檢查。
 
 Playwright image 缺少時會背景下載，與前景工作重疊。`browser-image` 記下載時間，
 `browser-image-wait` 才是 browser 仍被下載阻塞的時間，兩者不能重複加總。

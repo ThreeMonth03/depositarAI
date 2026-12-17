@@ -12,6 +12,8 @@ from time import monotonic, sleep
 from types import MappingProxyType, SimpleNamespace
 from unittest.mock import Mock, patch
 
+import pytest
+
 from search import eligibility
 from search.api.retrieval import index
 from search.api.retrieval.query import retrieval_query
@@ -41,6 +43,8 @@ from search.tests.fixtures import (
 from search.tests.language_fixture import language_bundle, language_report
 from search.tests.sealed_catalog_fixture import evaluate
 from search.transport.http import HTTPResponse
+
+pytestmark = pytest.mark.host_search
 
 INDEX = "fess.20260917120000"
 
@@ -799,6 +803,7 @@ class WithdrawnRecallTests(unittest.TestCase):
             with self.subTest(branch=branch):
                 self.assertEqual(self.ids[:21], self.recall(client, branch))
 
+    @pytest.mark.image_dependency("Pinned pipeline dependency")
     @unittest.skipUnless(
         importlib.util.find_spec("haystack"), "Pinned pipeline dependency"
     )
@@ -835,6 +840,7 @@ class WithdrawnRecallTests(unittest.TestCase):
                             [hit.id for hit in fused],
                         )
 
+    @pytest.mark.image_dependency("Pinned pipeline dependency")
     @unittest.skipUnless(
         importlib.util.find_spec("haystack"), "Pinned pipeline dependency"
     )
@@ -896,6 +902,7 @@ class WithdrawnRecallTests(unittest.TestCase):
     def search_response(self, body):
         return self.opensearch(None, None, body, authorization="fixture")
 
+    @pytest.mark.image_dependency("Pinned pipeline dependency")
     @unittest.skipUnless(
         importlib.util.find_spec("haystack"), "Pinned pipeline dependency"
     )
@@ -932,6 +939,7 @@ class WithdrawnRecallTests(unittest.TestCase):
         self.assertLessEqual(area, 1.2 * ordinary)
         print(f"Recall latency: ordinary={ordinary:.2f}s, area={area:.2f}s")
 
+    @pytest.mark.image_dependency("Pinned pipeline dependency")
     @unittest.skipUnless(
         importlib.util.find_spec("haystack"), "Pinned pipeline dependency"
     )
@@ -1219,6 +1227,7 @@ class LanguageIndexTests(unittest.TestCase):
         )
 
 
+@pytest.mark.image_dependency("Pinned pipeline dependency")
 @unittest.skipUnless(
     importlib.util.find_spec("haystack"), "Pinned pipeline dependency"
 )

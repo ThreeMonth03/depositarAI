@@ -9,21 +9,23 @@ containers, so each test shows which gateway serves and when.
 
 from __future__ import annotations
 
-from contextlib import ExitStack, nullcontext
 import copy
-from dataclasses import replace
-from functools import partial
 import hashlib
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import ExitStack, nullcontext
+from dataclasses import replace
+from functools import partial
+from pathlib import Path
 from unittest import mock
 
-from search.operations import lifecycle
+import pytest
+
+from search.operations import lifecycle, state
 from search.operations.catalog import backend, execution
 from search.operations.deployment import composition
 from search.operations.deployment.gateway import (
@@ -32,14 +34,15 @@ from search.operations.deployment.gateway import (
     recovery,
     switch,
 )
-from search.operations.shared import private_io
 from search.operations.deployment.release import runtime as release_runtime
-from search.operations import state
+from search.operations.shared import private_io
 from search.operations.state import locked_state
+from tests.unit.catalog.test_legacy_query import FESS_V8
 from tests.unit.deployment.gateway import test_activation as activation_tests
 from tests.unit.deployment.gateway import test_switch as switch_tests
 from tests.unit.deployment.test_composition import catalog
-from tests.unit.catalog.test_legacy_query import FESS_V8
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 A_REVISION = "1" * 40
 A_RELEASE = "depositar-ai-release-" + "b" * 12 + "-" + A_REVISION[:12]

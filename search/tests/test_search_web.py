@@ -3,28 +3,28 @@ deadlines.
 """
 
 import asyncio
-from collections import Counter
-from dataclasses import replace
-from datetime import datetime, timezone
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
-from pathlib import Path
 import ssl
-from statistics import median
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-from types import SimpleNamespace
 import unittest
+from collections import Counter
+from dataclasses import replace
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from statistics import median
+from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import quote
 
 import httpx
+import pytest
 
-from search.tests.asgi_client import ASGITestClient
 from search.api.conversation.contract import (
     MESSAGES,
     TRACE_ONLY,
@@ -38,21 +38,22 @@ from search.api.conversation.contract import (
 )
 from search.api.conversation.engine import ConversationEngine
 from search.api.retrieval import index as retrieval_index
-from search.api.shared.admission import Busy, FairQueue, ScoreSession
 from search.api.retrieval.metadata import (
     MAX_TURN_LANGUAGE_BYTES,
     MAX_TURN_PRESENTATION_BYTES,
     card_presentation_bytes,
 )
+from search.api.shared.admission import Busy, FairQueue, ScoreSession
 from search.api.shared.backend import MAX_WORKER_BYTES, LocalBackend
 from search.api.shared.config import Settings
 from search.planning.contract import checked_query
 from search.reranker.contract import rank_scores
+from search.tests.asgi_client import ASGITestClient
 from search.tests.fixtures import (
+    IDS,
     PLAN,
     ConversationFixture,
     ConversationHTTPFixture,
-    IDS,
     browse_bundle,
     condition_document,
     formats,
@@ -66,24 +67,32 @@ from search.tests.session_cache_fixture import (
     cache_turn,
     open_session,
 )
+from search.tests.web_support import (
+    ORIGIN as ORIGIN,
+)
+from search.tests.web_support import (
+    SETTINGS as SETTINGS,
+)
+from search.tests.web_support import (
+    FakeUpstream as FakeUpstream,
+)
+from search.tests.web_support import (
+    plain_search,
+)
+from search.web import site_notice
 from search.web.app import WebBoundary, create_app
 from search.web.identity import EdgeIdentity
 from search.web.origin import NATIVE_PUBLIC_PREFIX, OPERATOR_PREFIX
-from search.web.sessions import SessionError, Sessions
-from search.web import site_notice
 from search.web.public_reply import data_version, filter_headers
+from search.web.sessions import SessionError, Sessions
 from search.web.upstream import (
     MAX_TURN_RESPONSE_BYTES,
     Upstream,
     UpstreamError,
     WebSettings,
 )
-from search.tests.web_support import (
-    FakeUpstream as FakeUpstream,
-    ORIGIN as ORIGIN,
-    SETTINGS as SETTINGS,
-    plain_search,
-)
+
+pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 class PublicReplyUpstream(FakeUpstream):

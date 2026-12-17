@@ -1,6 +1,8 @@
 import copy
 import unittest
 
+import pytest
+
 from search.api.retrieval.metadata import (
     card_coverage,
     card_presentation,
@@ -8,6 +10,8 @@ from search.api.retrieval.metadata import (
 )
 from search.api.shared.catalog import catalog_display_metadata
 from search.tests.sealed_catalog_fixture import SealedCatalogFixture, _record
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 
 class CatalogPresentationTests(unittest.TestCase):

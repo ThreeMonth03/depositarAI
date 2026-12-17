@@ -1,11 +1,13 @@
 """Run release acceptance against real BFF replies and a CPU fixture API."""
 
-from dataclasses import replace
 import json
 import os
 import unittest
+from dataclasses import replace
 from unittest.mock import patch
 from urllib.parse import urlsplit
+
+import pytest
 
 from search.operations.deployment.release import probe
 from search.tests.asgi_client import ASGITestClient
@@ -21,6 +23,8 @@ from search.transport.http import HTTPResponse
 from search.web.app import create_app
 from search.web.upstream import WebSettings
 from tests.unit.deployment.release.test_probe import assert_failure, execute
+
+pytestmark = [pytest.mark.image, pytest.mark.api_checkout]
 
 
 class AcceptanceBackend(ConversationFixture):

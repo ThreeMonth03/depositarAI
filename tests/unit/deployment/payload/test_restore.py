@@ -17,6 +17,8 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from search.catalog import embedding as embedding_policy
 from search.catalog.build import builder, identity
 from search.catalog.bundle import ARTIFACT_NAMES, MANIFEST_NAME, CatalogBundle
@@ -31,6 +33,8 @@ from search.operations.shared import private_io
 from search.reranker import model as reranker_model
 from tests.unit.deployment.payload.fixtures import FakeDocker, record
 from tests.unit.operations.test_metadata_sync import dataset
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 ROOT = Path(__file__).resolve().parents[4]
 APP_PATHS = {role: "fixture/" + role + ".py" for role in image_build.SERVICES}

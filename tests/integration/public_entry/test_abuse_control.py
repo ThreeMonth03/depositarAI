@@ -2,12 +2,16 @@
 
 import hashlib
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import unittest
+from pathlib import Path
+
+import pytest
 
 from tests.integration.public_entry.test_challenge_edge import render_plan
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 class AbuseControlTests(unittest.TestCase):

@@ -175,9 +175,13 @@ jobs:
         run: bash scripts/ci/install-compose.sh
       - name: Configure the Docker Hub pull mirror
         run: bash scripts/ci/install-registry-mirror.sh
+      - name: Install checkout test dependencies
+        uses: ./.github/actions/checkout-tests
       - name: Run host checks
         id: check
-        run: bash scripts/search-ci.sh --phase host-core
+        run: |
+          make test
+          make test-integration SUITE=core
 
   core-host-contracts:
     needs: [core-source]
@@ -214,11 +218,13 @@ jobs:
         run: bash scripts/ci/install-compose.sh
       - name: Configure the Docker Hub pull mirror
         run: bash scripts/ci/install-registry-mirror.sh
+      - name: Install checkout test dependencies
+        uses: ./.github/actions/checkout-tests
       - name: Run host contract and runtime checks
         id: check
         run: |
-          bash scripts/search-ci.sh --phase host-contracts
-          bash scripts/search-ci.sh --phase host-runtime
+          make test-integration SUITE=contracts
+          make test-integration SUITE=runtime
 
   core-api:
     needs: [core-source]
@@ -307,7 +313,7 @@ jobs:
           tar -xf "$staging_source/.source.tar" -C "$staging_source"
           CI_CATALOG_STAGING_REVISION=$(git rev-parse HEAD)
           export CI_CATALOG_STAGING_REVISION
-          CI_CATALOG_STAGING_SOURCE="$staging_source" bash scripts/search-ci.sh --phase api
+          CI_CATALOG_STAGING_SOURCE="$staging_source" make test-image
       - name: Export API BuildKit layers
         id: api-cache-export
         if: >-
@@ -443,12 +449,15 @@ jobs:
           path: ${{ runner.temp }}/depositar-npm/_cacache
           key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-${{ hashFiles('web/package-lock.json') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-
+      - name: Install checkout test dependencies
+        if: steps.scope.outputs.run != 'false'
+        uses: ./.github/actions/checkout-tests
       - name: Common website checks and intranet runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
         env:
           CI_NPM_CACHE: ${{ runner.temp }}/depositar-npm
-        run: bash scripts/test-search-web.sh --suite oss-policy-common
+        run: make test-web SUITE=oss-policy-common
       - name: Export policy fixtures
         id: images
         if: steps.scope.outputs.run != 'false'
@@ -539,12 +548,15 @@ jobs:
       - name: Restore locked dependencies for the Anubis browser probe
         if: steps.scope.outputs.run != 'false'
         run: tar --zstd -xf "$RUNNER_TEMP/policy-images/policy-node-modules.tar.zst" -C web
+      - name: Install checkout test dependencies
+        if: steps.scope.outputs.run != 'false'
+        uses: ./.github/actions/checkout-tests
       - name: OSS policy runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
         env:
           DEPOSITAR_TEST_ANUBIS_BROWSER_PULL_POLICY: never
-        run: bash scripts/test-search-web.sh --suite oss-policy-anubis
+        run: make test-web SUITE=oss-policy-anubis
       - name: Report unaffected gate
         if: steps.scope.outputs.run == 'false'
         run: echo 'No website dependency changed; the full validate gate still runs.'
@@ -600,10 +612,13 @@ jobs:
       - name: Load policy fixture images
         if: steps.scope.outputs.run != 'false'
         run: docker load --input "$RUNNER_TEMP/policy-images/policy-images.tar.zst"
+      - name: Install checkout test dependencies
+        if: steps.scope.outputs.run != 'false'
+        uses: ./.github/actions/checkout-tests
       - name: OSS policy runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
-        run: bash scripts/test-search-web.sh --suite oss-policy-native
+        run: make test-web SUITE=oss-policy-native
       - name: Report unaffected gate
         if: steps.scope.outputs.run == 'false'
         run: echo 'No website dependency changed; the full validate gate still runs.'
@@ -659,10 +674,13 @@ jobs:
       - name: Load policy fixture images
         if: steps.scope.outputs.run != 'false'
         run: docker load --input "$RUNNER_TEMP/policy-images/policy-images.tar.zst"
+      - name: Install checkout test dependencies
+        if: steps.scope.outputs.run != 'false'
+        uses: ./.github/actions/checkout-tests
       - name: OSS policy runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
-        run: bash scripts/test-search-web.sh --suite oss-policy-runtime
+        run: make test-web SUITE=oss-policy-runtime
       - name: Report unaffected gate
         if: steps.scope.outputs.run == 'false'
         run: echo 'No website dependency changed; the full validate gate still runs.'
@@ -717,12 +735,15 @@ jobs:
           path: ${{ runner.temp }}/depositar-npm/_cacache
           key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-${{ hashFiles('web/package-lock.json') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-
+      - name: Install checkout test dependencies
+        if: steps.scope.outputs.run != 'false'
+        uses: ./.github/actions/checkout-tests
       - name: Unit, TypeScript, build and OSS gateway shard A runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
         env:
           CI_NPM_CACHE: ${{ runner.temp }}/depositar-npm
-        run: bash scripts/test-search-web.sh --suite oss-gateway-a
+        run: make test-web SUITE=oss-gateway-a
       - name: Save npm downloads
         if: >-
           success() && steps.scope.outputs.run != 'false' &&
@@ -792,12 +813,15 @@ jobs:
           path: ${{ runner.temp }}/depositar-npm/_cacache
           key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-${{ hashFiles('web/package-lock.json') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-
+      - name: Install checkout test dependencies
+        if: steps.scope.outputs.run != 'false'
+        uses: ./.github/actions/checkout-tests
       - name: Unit, TypeScript, build and OSS gateway shard B runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
         env:
           CI_NPM_CACHE: ${{ runner.temp }}/depositar-npm
-        run: bash scripts/test-search-web.sh --suite oss-gateway-b
+        run: make test-web SUITE=oss-gateway-b
       - name: Save npm downloads
         if: >-
           success() && steps.scope.outputs.run != 'false' &&
@@ -864,6 +888,9 @@ jobs:
           path: ${{ runner.temp }}/depositar-npm/_cacache
           key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-${{ hashFiles('web/package-lock.json') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-
+      - name: Install checkout test dependencies
+        if: steps.scope.outputs.run != 'false'
+        uses: ./.github/actions/checkout-tests
       - name: Unit, TypeScript, build and real HTTP browser tests
         id: website
         if: steps.scope.outputs.run != 'false'
@@ -871,7 +898,7 @@ jobs:
           CI_NPM_CACHE: ${{ runner.temp }}/depositar-npm
           CI_WEB_VISUAL_BASE: ${{ github.event.pull_request.base.sha }}
           CI_WEB_BROWSER_WORKERS: '2'
-        run: bash scripts/test-search-web.sh --suite browser
+        run: make test-web SUITE=browser
       - name: Upload fixture screenshot comparisons
         if: steps.website.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

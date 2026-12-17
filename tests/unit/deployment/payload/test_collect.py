@@ -2,20 +2,24 @@
 authorities.
 """
 
-from contextlib import nullcontext
 import copy
 import hashlib
-from pathlib import Path
-from types import SimpleNamespace
 import tempfile
 import unittest
+from contextlib import nullcontext
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from search.operations.config import GPUConfig, ProductConfig
+from search.operations.deployment.payload import collect as packaging
 from search.operations.deployment.payload import export as package_export
 from search.operations.deployment.payload import plan as package_plan
-from search.operations.deployment.payload import collect as packaging
 from search.operations.shared import private_io
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 REVISION = "a" * 40

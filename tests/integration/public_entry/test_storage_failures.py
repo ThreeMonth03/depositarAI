@@ -4,7 +4,11 @@ import os
 import time
 import unittest
 
+import pytest
+
 from tests.integration.public_entry import test_runtime
+
+pytestmark = [pytest.mark.web, pytest.mark.oss_gateway_a]
 
 
 LIMIT_WRITES = r"""

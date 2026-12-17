@@ -470,7 +470,7 @@ selecting candidates. The private API returns `filter_scope` as
 metadata. An empty candidate set does not rule out matches elsewhere in
 the catalog. See the [private API contract](API.md).
 
-After changing the website, run `make search-web-ci` for the HTTP contract,
+After changing the website, run `make test-web` for the HTTP contract,
 backend, formatting, build, and browser flows through Nginx, the BFF, and
 the API. By default it runs all website suites. Assess model quality
 separately with real model runs. See the [search guide](guide/using-search.md)

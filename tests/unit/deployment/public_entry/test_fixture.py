@@ -1,21 +1,25 @@
 """CPU contract oracles for the disposable public-entry fixture."""
 
-from contextlib import ExitStack, redirect_stdout
 import ast
 import copy
-from http.client import HTTPMessage
-from http.cookiejar import Cookie, MozillaCookieJar
 import io
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
+from contextlib import ExitStack, redirect_stdout
+from http.client import HTTPMessage
+from http.cookiejar import Cookie, MozillaCookieJar
+from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
+import pytest
+
 from search.tests.public_entry import fixture
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 class Response(io.BytesIO):

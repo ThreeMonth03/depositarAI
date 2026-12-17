@@ -2,21 +2,23 @@
 
 import contextlib
 import gzip
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
-from itertools import repeat
 import json
 import os
-from pathlib import Path
 import socket
 import subprocess
 import tarfile
 import tempfile
 import threading
 import time
-from types import SimpleNamespace
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import repeat
+from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
+
+import pytest
 
 from search.operations import cli, config, lifecycle
 from search.operations.deployment import composition
@@ -33,6 +35,8 @@ from tests.unit.deployment.payload import test_restore
 from tests.unit.deployment.payload.fixtures import record
 from tests.unit.operations.test_config import UUIDS
 from tests.unit.operations.test_doctor import FakeRunner
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 RUN_DOCKER = build._run

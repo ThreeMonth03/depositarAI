@@ -1,22 +1,25 @@
 """Protect async Django application isolation and request cleanup."""
 
 import asyncio
-from contextlib import asynccontextmanager
 import json
 import sys
 import unittest
+from contextlib import asynccontextmanager
 
-from asgiref.testing import ApplicationCommunicator
+import httpx
+import pytest
 from asgi_lifespan import LifespanManager
+from asgiref.testing import ApplicationCommunicator
 from django.conf import settings
 from django.urls import path
-import httpx
 from rest_framework.response import Response
 
 from search.http.application import application
 from search.http.body import bounded_body, replay_body
 from search.http.responses import json_response
 from search.http.views import APIView
+
+pytestmark = pytest.mark.web_common
 
 
 def http_scope():

@@ -4,15 +4,19 @@ import copy
 import errno
 import json
 import os
-from pathlib import Path
 import tempfile
-from types import SimpleNamespace
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
+
+import pytest
 
 from search.operations.deployment.public_entry import host
 from search.operations.shared import persistent_usage
 from search.web import site_notice
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 IMAGE = "sha256:" + "a" * 64

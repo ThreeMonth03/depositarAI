@@ -6,11 +6,9 @@ No host port is published and every network is internal.
 
 from __future__ import annotations
 
-from collections import Counter
-import json
 import ipaddress
+import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
@@ -18,6 +16,10 @@ import tempfile
 import time
 import unittest
 import uuid
+from collections import Counter
+from pathlib import Path
+
+import pytest
 
 from search.operations.deployment.public_entry.antibot import INGRESS
 from search.operations.deployment.public_entry.profile import (
@@ -27,6 +29,8 @@ from search.operations.deployment.public_entry.profile import (
     write_public_entry,
 )
 from search.operations.deployment.source_bundle import NGINX_BASE
+
+pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]
 
 
 ROOT = Path(__file__).resolve().parents[3]
