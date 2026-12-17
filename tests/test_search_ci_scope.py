@@ -697,6 +697,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                 "core-host",
                 "core-host-contracts",
                 "core-api",
+                "python-coverage",
                 "validate",
                 *self.scope.JOBS,
                 *website_jobs,
@@ -724,7 +725,6 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             self.assertIn("needs: [core-source]", job)
             self.assertIn(phase, job)
         self.assertIn(
-            "run: |\n"
             "          make test-integration SUITE=contracts"
             "\n          make test-integration SUITE=runtime",
             jobs["core-host-contracts"],
@@ -2047,6 +2047,7 @@ class CorePhaseInvocationTests(unittest.TestCase):
             "Makefile",
             "scripts/ci/check-core-shell.sh",
             "scripts/ci/test-integration.sh",
+            "scripts/ci/run-pytest.sh",
             "scripts/ci/registry.py",
             "scripts/ci/runtime_imports.py",
             "scripts/ci/api_payload.py",

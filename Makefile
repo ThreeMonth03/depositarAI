@@ -20,12 +20,11 @@ format:
 typecheck:
 	bash scripts/ci/python-typecheck.sh
 
-PYTEST = python3 -B -m pytest -v --durations=25
+PYTEST = bash scripts/ci/run-pytest.sh
 export SUITE
 
 test:
-	$(PYTEST) tests/unit/catalog tests/unit/operations tests/unit/quality \
-		tests/unit/test_scripts_layout.py -m unit
+	$(PYTEST) tests -m unit
 
 test-integration:
 	bash scripts/ci/test-integration.sh "$${SUITE:-all}"

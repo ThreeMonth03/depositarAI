@@ -118,6 +118,14 @@ class WorkflowSyntaxTests(unittest.TestCase):
                         f"'{name} (draft)' || '{name}'" + " }}\n",
                         job,
                     )
+                elif name == "python-coverage":
+                    self.assertEqual(
+                        [
+                            "github.event_name == 'pull_request' && "
+                            "github.event.pull_request.draft == false"
+                        ],
+                        conditions,
+                    )
                 else:
                     self.assertEqual([full_run], conditions)
 
