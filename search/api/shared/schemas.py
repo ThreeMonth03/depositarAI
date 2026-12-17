@@ -5,17 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-# The website consumes these bounds through the shared serving contract.
-# Keep the values aligned with the catalog normalization limits.
-DISPLAY_STRING_LIMITS = {
-    "notes": 32_768,
-    "remarks": 32_768,
-    "process_step": 32_768,
-    "resource_name": 512,
-    "resource_description": 16_384,
-    "resource_url": 2_048,
-    "list_item": 512,
-}
+from .catalog_limits import DISPLAY_STRING_LIMITS as DISPLAY_STRING_LIMITS
 
 
 class StrictModel(BaseModel):

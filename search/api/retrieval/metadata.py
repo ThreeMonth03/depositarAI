@@ -6,7 +6,7 @@ import unicodedata
 from typing import Any, Mapping
 from urllib.parse import unquote, urlsplit
 
-from search.api.shared.schemas import DISPLAY_STRING_LIMITS
+from search.api.shared.catalog_limits import DISPLAY_STRING_LIMITS
 from search.catalog.policy import MAX_CATALOG_LABEL, catalog_label
 from search.catalog.query import MAX_TOP_K
 from search.catalog.resources import (

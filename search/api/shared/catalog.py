@@ -11,8 +11,8 @@ from functools import lru_cache
 from types import MappingProxyType
 
 from search import eligibility
+from search.api.shared.catalog_limits import DISPLAY_STRING_LIMITS
 from search.api.shared.identifiers import public_key_index
-from search.api.shared.schemas import DISPLAY_STRING_LIMITS
 from search.catalog.bundle import (
     MAX_ARTIFACT_EXPANDED_BYTES,
     CatalogBundle,

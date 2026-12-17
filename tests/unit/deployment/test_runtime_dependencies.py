@@ -311,6 +311,7 @@ class RuntimeDependencyTests(unittest.TestCase):
                 for shared in (
                     metadata,
                     "search/api/conversation/decisions.py",
+                    "search/api/shared/catalog_limits.py",
                     "search/api/shared/dates.py",
                 ):
                     self.assertIn(shared, recipes[service]["inputs"])
