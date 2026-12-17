@@ -64,18 +64,26 @@ name = "noqa"
 path = "."
 kind = "confirmed policy exception"
 issue = 913
+[source.reviews]
+"search/http/views.py F401 1e1987723d606d8637d263c58756dfd59862f1672e851c3645cfb06644c02250" = "Loading the application first initializes Django for the view imports."
 
 [[source]]
 name = "eslint-disable"
 path = "."
 kind = "confirmed policy exception"
 issue = 913
+[source.reviews]
+"web/src/search/session.ts no-control-regex 12486bc9e48a6c016173d326f290507c5c763c8ba6c3743498aabc7e1827ce9a" = "Match the Python backend's handling of the four control separators."
 
 [[source]]
 name = "dependabot-holds"
 path = ".github/dependabot.yml"
 kind = "temporary risk acceptance"
 issue = 956
+[source.reviews]
+"uv/huggingface-hub" = { issue = 956, owner = "ThreeMonth03", reviewed = "2026-12-17", expires = "2027-01-10", reason = "Transformers 4.57 keeps the earlier Hub API contract." }
+"uv/tokenizers" = { issue = 956, owner = "ThreeMonth03", reviewed = "2026-12-17", expires = "2027-01-10", reason = "The reranker lock must upgrade Tokenizers and Transformers together." }
+"uv/transformers" = { issue = 956, owner = "ThreeMonth03", reviewed = "2026-12-17", expires = "2027-01-10", reason = "The major upgrade needs compatibility and reranker score parity." }
 
 [[source]]
 name = "dependabot-policy"
@@ -83,6 +91,8 @@ path = ".github/dependabot.yml"
 kind = "confirmed policy exception"
 issue = 913
 reason = "Maintain the extractor JDK on LTS releases with a reviewed manual upgrade."
+[source.reviews]
+"docker/eclipse-temurin" = "The extractor follows the supported LTS release line."
 
 [[source]]
 name = "dependabot-description"
