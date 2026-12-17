@@ -2850,6 +2850,28 @@ class GenerateTests(unittest.TestCase):
         overview.generate(self.payload(), planner, self.settings)
         self.assertEqual(1, len(planner.calls))
 
+    def test_worker_checks_the_selected_sources_before_returning_drafts(self):
+        listing = self.settings.eligibility_root / eligibility.FILE_NAME
+        draft = {"sentences": [sentence("綠島溪流水質提供 CSV 格式。", 2)]}
+        planner = FakePlanner(draft)
+        payload = self.payload(confirmed_sources=[2])
+        self.assertEqual(
+            "ok", overview.generate(payload, planner, self.settings)["status"]
+        )
+
+        def plan(*args, **kwargs):
+            listing.write_bytes(
+                eligibility.encode(
+                    1, {IDS[1]: {"evidence": "manual", "observed_at": AT}}
+                )
+            )
+            return planner.generate(*args, **kwargs)
+
+        with self.assertRaises(eligibility.EligibilityError):
+            overview.generate(
+                payload, SimpleNamespace(generate=plan), self.settings
+            )
+
 
 class OverviewHTTPTests(unittest.TestCase):
     def setUp(self):
@@ -2867,6 +2889,31 @@ class OverviewHTTPTests(unittest.TestCase):
         self.assertEqual("conversation_overview", operation)
         self.assertEqual([IDS[0], IDS[1]], payload["dataset_ids"])
         self.assertEqual(30, timeout)
+
+    def test_api_checks_eligibility_after_the_backend_returns(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        listing = root / eligibility.FILE_NAME
+        listing.write_bytes(eligibility.encode(0, {}))
+        api = ConversationHTTPFixture(self, eligibility_root=root)
+        self.assertEqual(200, api.overview().status_code)
+        call = api.backend.call
+
+        async def complete(*args):
+            value = await call(*args)
+            listing.write_bytes(
+                eligibility.encode(
+                    1, {IDS[1]: {"evidence": "manual", "observed_at": AT}}
+                )
+            )
+            return value
+
+        with patch.object(api.backend, "call", side_effect=complete):
+            response = api.overview()
+        self.assertEqual(503, response.status_code, response.text)
+        self.assertEqual("unavailable", response.json()["status"])
+        self.assertEqual([], response.json()["sentences"])
 
     def test_invalid_requests_are_rejected_before_the_backend(self):
         for body in (
