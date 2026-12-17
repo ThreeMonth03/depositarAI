@@ -6,20 +6,20 @@ credentials. Physical GPU UUIDs, not mutable indexes, identify the four roles.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import hashlib
-from ipaddress import IPv4Network
 import json
 import os
-from pathlib import Path
 import re
 import stat
+from dataclasses import dataclass
+from ipaddress import IPv4Network
+from pathlib import Path
 
-from search.transport.concurrency import AIConcurrency, CONCURRENCY_FIELD
-from search.operations.shared import native_traces
 from search.operations.heartbeat import settings as heartbeat_settings
+from search.operations.shared import native_traces
+from search.operations.shared.paths import paths_overlap
 from search.serialization import canonical_json
-
+from search.transport.concurrency import CONCURRENCY_FIELD, AIConcurrency
 
 ROOT = Path(__file__).resolve().parents[2]
 MAX_CONFIG_BYTES = 16 * 1024
@@ -203,17 +203,13 @@ def _no_symlinks(path: Path) -> None:
             raise ValueError("product_path_symlink")
 
 
-def _overlaps(left: Path, right: Path) -> bool:
-    return left == right or left in right.parents or right in left.parents
-
-
 def _root_path(raw, *, repo_root: Path, home: Path, inspect=True) -> Path:
     if type(raw) is not str or not raw or any(c in raw for c in "\x00\r\n,"):
         raise ValueError("product_path_invalid")
     path = Path(raw)
     if not path.is_absolute() or ".." in path.parts:
         raise ValueError("product_path_not_absolute")
-    if path in (Path("/"), home) or _overlaps(path, repo_root):
+    if path in (Path("/"), home) or paths_overlap(path, repo_root):
         raise ValueError("product_path_not_dedicated")
     if inspect:
         _no_symlinks(path)
@@ -304,7 +300,8 @@ def _validated_roots(
 def _check_root_overlap(roots):
     for index, path in enumerate(roots.values()):
         if any(
-            _overlaps(path, other) for other in list(roots.values())[:index]
+            paths_overlap(path, other)
+            for other in list(roots.values())[:index]
         ):
             raise ValueError("product_roots_overlap")
 

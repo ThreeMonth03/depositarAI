@@ -1,18 +1,23 @@
 """Derive normal profiles from authenticated frozen input, without refresh."""
 
+import os
+import time
+import uuid
 from contextlib import ExitStack
 from dataclasses import dataclass
-import os
 from pathlib import Path
-import time
 from typing import Callable, Optional
-import uuid
 
-from search.operations.documents import batches, cache, controller, extractor
-from search.operations.documents import source
+from search.operations.documents import (
+    batches,
+    cache,
+    controller,
+    extractor,
+    source,
+)
 from search.operations.shared import private_io
+from search.operations.shared.paths import paths_overlap
 from search.operations.shared.source_identity import require_clean_revision
-
 
 MAX_BYTES = 20 * cache.MAX_FILE_BYTES
 MAX_WALL_SECONDS = 300
@@ -92,7 +97,7 @@ def _paths(source_bundle, source_state_root, bundle, state_root):
     )
     for index, left in enumerate(paths):
         for right in paths[index + 1 :]:
-            if left == right or left in right.parents or right in left.parents:
+            if paths_overlap(left, right):
                 raise DerivationError("document_derivation_namespace_invalid")
             a, b = left.lstat(), right.lstat()
             if (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino):

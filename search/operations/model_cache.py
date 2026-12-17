@@ -1,23 +1,22 @@
 """Stage a verified model-cache generation without locking product state."""
 
-from contextlib import ExitStack, contextmanager
 import fcntl
 import hashlib
 import os
-from pathlib import Path
 import stat
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
 
 from scripts import search_model_source as source
 from search.operations import model_integrity as integrity
 from search.operations.config import (
     ROOT,
     ModelDigests,
-    _overlaps,
     _root_path,
     require_local_storage,
 )
 from search.operations.shared import private_io
-
+from search.operations.shared.paths import paths_overlap
 
 ERROR_CODES = frozenset(
     {
@@ -47,7 +46,7 @@ def _cache_path(config, path):
         str(path), repo_root=ROOT, home=Path.home(), inspect=False
     )
     protected = (config.state_root, *config.model_roots().values())
-    if any(_overlaps(path, root) for root in protected):
+    if any(paths_overlap(path, root) for root in protected):
         raise ModelCacheError("product_model_cache_overlap")
     return path
 

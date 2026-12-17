@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
 import copy
-from dataclasses import replace
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import contextmanager
+from dataclasses import replace
+from pathlib import Path
 from unittest import mock
 
 from search.operations import config as product_config
@@ -23,7 +23,6 @@ from search.operations.config import (
 )
 from search.operations.deployment import tls
 from search.operations.state import locked_state
-
 
 UUIDS = tuple(
     f"GPU-00000000-0000-0000-0000-{index:012x}" for index in range(1, 5)
@@ -600,6 +599,16 @@ class ProductConfigTests(unittest.TestCase):
             self.validate(
                 {**self.value, "state_root": str(self.models[0] / "state")}
             )
+
+    def test_root_names_with_a_shared_prefix_can_be_siblings(self):
+        model = self.state_parent / "ab"
+        model.mkdir(mode=0o700)
+        value = {
+            **self.value,
+            "state_root": str(self.state_parent / "a"),
+            "api_model_root": str(model),
+        }
+        self.assertEqual(self.validate(value).to_dict(), value)
 
     def test_symlink_roots_and_ancestors_fail(self):
         link = self.root / "linked"

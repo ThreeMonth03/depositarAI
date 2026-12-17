@@ -5,6 +5,7 @@ from pathlib import PurePosixPath
 
 from search.operations.shared import private_io
 from search.operations.shared.digests import canonical_json_sha256
+from search.operations.shared.paths import paths_overlap
 
 MAX_BYTES = 1024 * 1024
 HEX40 = re.compile(r"[0-9a-f]{40}\Z")
@@ -223,10 +224,6 @@ def resources(value):
     paths(value["owned_paths"])
 
 
-def _intersects(left, right):
-    return left == right or left in right.parents or right in left.parents
-
-
 def require_disposable(role_record, proposed, protected):
     """Reject resources intersecting authenticated active/rollback closures."""
     roles(role_record)
@@ -247,7 +244,7 @@ def _check_resources(proposed, protected):
     for target in proposed["owned_paths"]:
         require(
             not any(
-                _intersects(path(target), path(saved))
+                paths_overlap(path(target), path(saved))
                 for saved in protected["owned_paths"]
             ),
             "backend_protected",
