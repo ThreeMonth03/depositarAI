@@ -225,10 +225,8 @@ class LocalVolumeOwnershipTests(unittest.TestCase):
         ):
             with self.subTest(field=key):
                 runner = LocalVolumeRunner([volume_container()])
-                runner.changed_metadata = (
-                    lambda row, count: row.update({key: value})
-                    if count > 1
-                    else None
+                runner.changed_metadata = lambda row, count: (
+                    row.update({key: value}) if count > 1 else None
                 )
                 report = gpu_collect.run_gpu_ownership(CONFIG, runner=runner)
                 self.assertEqual(report["status"], "blocked")

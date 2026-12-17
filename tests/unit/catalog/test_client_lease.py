@@ -1748,7 +1748,7 @@ class RegisteredClientsTests(unittest.TestCase):
                     [p["api_container_id"] for p in proofs],
                     [c["lease"]["api_container_id"] for c in clients],
                 )
-                for member, proof in zip(clients, proofs):
+                for member, proof in zip(clients, proofs, strict=True):
                     self.assertEqual(
                         set(proof["expected_peer_ids"]),
                         set(member["catalog_network"]["Containers"]),

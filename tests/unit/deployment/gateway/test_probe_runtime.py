@@ -582,9 +582,11 @@ class NativeGatewayProbeTests(unittest.TestCase):
     def test_replaced_retained_directory_cannot_receive_complete(self):
         moved = self.directory.with_name(self.directory.name + "-old")
         self.addCleanup(
-            lambda: moved.rmdir()
-            if moved.exists() and not list(moved.iterdir())
-            else None
+            lambda: (
+                moved.rmdir()
+                if moved.exists() and not list(moved.iterdir())
+                else None
+            )
         )
 
         def replace(arguments):

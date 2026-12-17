@@ -125,8 +125,8 @@ class PodAffinityTests(unittest.TestCase):
         old = self.root.parent / "old-pods"
         old.mkdir()
         (old / "cgroup.threads").write_text("333\n")
-        self.affinity.side_effect = (
-            lambda tid: {15, 16} if tid == 333 else {16}
+        self.affinity.side_effect = lambda tid: (
+            {15, 16} if tid == 333 else {16}
         )
         self.assertEqual("pod_thread_affinity_mismatch", self.gate(old))
         self.affinity.side_effect = None

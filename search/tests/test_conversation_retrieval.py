@@ -2125,8 +2125,8 @@ class ConversationRetrievalTests(unittest.TestCase):
         async def mixed(operation, payload, timeout):
             value = await original(operation, payload, timeout)
             if operation == "condition_states":
-                for index, key in enumerate(value["states"]):
-                    if index % 2 == 0:
+                for position, key in enumerate(value["states"]):
+                    if position % 2 == 0:
                         unknown.add(key)
                         value["states"][key] = "unknown"
                         value["parts"][key] = dict.fromkeys(
@@ -2171,8 +2171,8 @@ class ConversationRetrievalTests(unittest.TestCase):
             value = await original(operation, payload, timeout)
             if operation == "condition_states":
                 order.extend(payload["ids"])
-                for index, key in enumerate(value["states"]):
-                    if index % 2 == 0:
+                for position, key in enumerate(value["states"]):
+                    if position % 2 == 0:
                         unknown.add(key)
                         value["states"][key] = "unknown"
                         value["parts"][key] = dict.fromkeys(
