@@ -21,7 +21,8 @@ PYTEST = python3 -B -m pytest -v --durations=25
 export SUITE
 
 test:
-	$(PYTEST) tests/unit/catalog tests/unit/operations tests/unit/quality -m unit
+	$(PYTEST) tests/unit/catalog tests/unit/operations tests/unit/quality \
+		tests/unit/test_scripts_layout.py -m unit
 
 test-integration:
 	bash scripts/ci/test-integration.sh "$${SUITE:-all}"
