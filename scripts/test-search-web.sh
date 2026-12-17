@@ -266,7 +266,7 @@ if [[ "$suite" == all || ( "$suite" == browser && "$fixture_mode" == local ) ||
       tests/unit/deployment/gateway/test_activation.py::NativeBootstrapTests
 fi
 if [[ "$suite" == all || "$suite" == browser ]]; then
-  run_browser_fixture "$ci_name" "$project_dir" "$browser_image" "$node_image" "${npm_cache_dir:-}"
+  run_browser_fixture "$ci_name" "$project_dir" "$browser_image" "$fixture_mode" "$node_image" "${npm_cache_dir:-}"
 fi
 case "$suite" in
   all) echo 'Website unit/contract, build, OSS, native bootstrap and real HTTP browser checks passed.' ;;

@@ -3,7 +3,7 @@
 
 run_browser_fixture() {
   local ci_name=$1 project_dir=$2 browser_image=$3
-  local node_image=$4 npm_cache_dir=$5
+  local fixture_mode=$4 node_image=$5 npm_cache_dir=$6
   begin_phase browser-fixture
   browser_fixture_started=1
   docker network create --internal "$ci_name" >/dev/null
@@ -60,14 +60,35 @@ run_browser_fixture() {
     )
   fi
   begin_phase browser
+  local browser_cpus=2 browser_pids=256
+  local browser_command=(npm test)
+  if [[ "${CI_WEB_BROWSER_WORKERS:-}" == 4 ]]; then
+    browser_cpus=4
+    browser_pids=512
+    browser_command=(bash -c "$(cat <<'BROWSER'
+status=0
+npm test || status=$?
+for metric in pids.peak pids.events memory.peak memory.events; do
+  if [[ -r "/sys/fs/cgroup/$metric" ]]; then
+    printf "CI_BROWSER_RESOURCE %s\n" "$metric"
+    cat "/sys/fs/cgroup/$metric"
+  fi
+done
+exit "$status"
+BROWSER
+)")
+  fi
   docker run --rm --pull never --network "container:$ci_name-nginx" --ipc=private --shm-size=256m \
     --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
-    --cpus 2 --memory 2g --pids-limit 256 -e HOME=/tmp/browser-home \
+    --cpus "$browser_cpus" --memory 2g --pids-limit "$browser_pids" -e HOME=/tmp/browser-home \
     -e DEPOSITAR_TEST_TRACE_RUNTIME=1 -e NVIDIA_VISIBLE_DEVICES=void \
     -e CI_WEB_BROWSER_WORKERS \
     "${visual_baseline[@]}" \
     --mount "type=bind,src=$project_dir/web,dst=/web" --workdir /web \
-    "$browser_image" npm test
+    "$browser_image" "${browser_command[@]}"
+  if [[ "$fixture_mode" == consume ]]; then
+    python3 -I -B scripts/ci/playwright-summary.py
+  fi
 }
 
 remove_browser_containers() {

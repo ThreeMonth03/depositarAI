@@ -1036,7 +1036,7 @@ jobs:
         env:
           CI_NPM_CACHE: ${{ runner.temp }}/depositar-npm
           CI_WEB_VISUAL_BASE: ${{ github.event.pull_request.base.sha }}
-          CI_WEB_BROWSER_WORKERS: '2'
+          CI_WEB_BROWSER_WORKERS: '4'
           CI_WEB_FIXTURE_MODE: consume
           CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
         run: make test-web SUITE=browser
@@ -1044,7 +1044,7 @@ jobs:
         if: steps.website.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: search-ui-${{ github.sha }}
+          name: search-ui-${{ github.sha }}-${{ github.run_attempt }}
           path: web/test-results/ui-preview/*.png
           if-no-files-found: error
           retention-days: 30
