@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
-from contextlib import redirect_stdout
 import io
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
-from scripts.ci import contribution
-
+from scripts.ci import contribution, public_text
 
 REPOSITORY = "example/project"
 DEPENDABOT_LOGIN = "dependabot[bot]"
@@ -139,6 +138,16 @@ class ContributionTests(unittest.TestCase):
             (0, {"status": "passed", "issues": []}), (code, result)
         )
 
+    def test_verified_dependabot_description_still_runs_public_text_scan(self):
+        contact = "@".join(("audit", "fixture.invalid"))
+        event = self.dependabot_event(f"Release notes mention {contact}.")
+        code, result, output = self.dependabot_cli(event)
+        self.assertEqual(
+            (1, ["public_text_email at event.json (pull_request.body):1"]),
+            (code, result["issues"]),
+        )
+        self.assertNotIn(contact, output)
+
     def test_dependabot_pr_requires_each_label(self):
         cases = (
             ("dependencies", "pr_dependabot_dependencies_label_missing"),
@@ -240,6 +249,268 @@ class ContributionTests(unittest.TestCase):
                     (1, ["pr_dependabot_commits_unverified"]),
                     (code, result["issues"]),
                 )
+
+    def git(self, *args):
+        return subprocess.check_output(
+            ["git", *args], cwd=self.root, stderr=subprocess.PIPE, text=True
+        ).strip()
+
+    def init_git(self):
+        self.git("init", "-q")
+        self.git("config", "user.email", "fixture@example.org")
+        self.git("config", "user.name", "Fixture")
+
+    def scan_git(self, *args, environment=None):
+        env = dict(os.environ)
+        env.pop(contribution.DENY_LIST_ENV, None)
+        env.update(environment or {})
+        return subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                "-B",
+                str(Path(contribution.__file__).resolve()),
+                *args,
+            ],
+            cwd=self.root,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_public_text_rejects_private_ipv4_network_boundaries(self):
+        for address in (
+            "10.255.255.254",
+            "172.16.0.0",
+            "172.31.255.254",
+            "192.168.255.254",
+            "100.64.0.0",
+            "100.127.255.254",
+            "169.254.255.254",
+        ):
+            with self.subTest(address=address):
+                body = f"Fixture uses `{address}/32`."
+                self.assertEqual(
+                    ["public_text_private_ipv4 at line 1"],
+                    public_text.body_issues(body),
+                )
+
+    def test_public_text_accepts_examples_and_standard_web_ports(self):
+        body = """Outside the guarded ranges: 172.15.255.255, 172.32.0.0,
+100.63.255.255, 100.128.0.0, 169.253.255.255, 169.255.0.0, 192.0.2.8,
+and 127.0.0.1.
+These are not IPv4 literals: 10.255.256.0 and version 10.2.3.4.5.
+123+fixture@users.noreply.github.com and NOREPLY@Anthropic.com.
+fixture@example.com, fixture@sub.example.org, and fixture@EXAMPLE.net.
+fixture@depositarai.test and fixture@sub.depositarai.example.
+https://depositarai.test:18443, example.com:18080 and sub.example.net:18080.
+https://fixture.invalid:443, loopback:80, and [2001:db8::1]:443.
+UTC timestamps: 2026-12-17T10:34:56Z and T12:34:56.
+"""
+        self.assertEqual([], public_text.body_issues(body))
+
+    def test_public_text_diagnostics_include_raw_markdown_locations(self):
+        private_example = "100.127.0.254"
+        outside_allowlist = "audit+fixture@users.noreply.github.com.invalid"
+        test_endpoint = "fixture-gateway.invalid:18443"
+        body = pr_body(
+            Results=(
+                f"<!-- {private_example} -->\n"
+                f"```text\n{outside_allowlist}\n```\n"
+                f"[Fixture endpoint](https://{test_endpoint}/)"
+            )
+        )
+        code, result, output = self.cli(self.event(body=body))
+        self.assertEqual(1, code)
+        self.assertEqual(
+            [
+                "public_text_email at event.json (pull_request.body):13",
+                "public_text_host_port at event.json (pull_request.body):15",
+                "public_text_private_ipv4 at event.json "
+                "(pull_request.body):11",
+            ],
+            result["issues"],
+        )
+        for value in (private_example, outside_allowlist, test_endpoint):
+            self.assertNotIn(value, output)
+
+    def test_public_text_rejects_other_hosts_and_noreply_lookalikes(self):
+        body = """review@anthropic.com and fixture@notexample.org.
+https://fixture.example.invalid:18443 and example.org.invalid:18443.
+[2001:db8::1]:54321 and fixture-router:65123.
+"""
+        self.assertEqual(
+            [
+                "public_text_email at line 1",
+                "public_text_host_port at line 2",
+                "public_text_host_port at line 3",
+            ],
+            public_text.body_issues(body),
+        )
+
+    def test_local_deny_list_applies_to_issue_events_and_raw_drafts(self):
+        fixture = "Fixture-Site.Invalid"
+        body = issue_body(**{"Expected outcome": f"Match {fixture} locally."})
+        deny_list = self.root / "literals.txt"
+        deny_list.write_text("\nfixture-site.invalid\n", encoding="utf-8")
+        draft = self.root / "draft.md"
+        draft.write_text(body, encoding="utf-8")
+        event = self.root / "issue.json"
+        event.write_text(json.dumps(self.event(kind="issue", body=body)))
+        environment = {contribution.DENY_LIST_ENV: str(deny_list)}
+        for args, location in (
+            (["--text", str(draft)], "draft.md:14"),
+            (
+                ["--kind", "issue", "--input", str(event)],
+                "issue.json (issue.body):14",
+            ),
+        ):
+            with self.subTest(args=args):
+                self.assertEqual(0, self.invoke(args)[0])
+                code, result, output = self.invoke(args, environment)
+                self.assertEqual(1, code)
+                self.assertEqual(
+                    [f"public_text_deny_list at {location}"], result["issues"]
+                )
+                self.assertNotIn(fixture, output)
+        draft.write_text("fixture-siteXinvalid", encoding="utf-8")
+        self.assertEqual(
+            0, self.invoke(["--text", str(draft)], environment)[0]
+        )
+
+    def test_local_deny_list_applies_to_pr_description(self):
+        deny_list = self.root / "literals.txt"
+        deny_list.write_text("fixture-site.invalid\n", encoding="utf-8")
+        event = self.root / "event.json"
+        fixture = "Fixture-Site.Invalid"
+        body = pr_body(Results=f"Passed.\n<!-- prefix{fixture}suffix -->")
+        event.write_text(json.dumps(self.event(body=body)), encoding="utf-8")
+        environment = {
+            "GITHUB_EVENT_NAME": "pull_request",
+            "GITHUB_EVENT_PATH": str(event),
+        }
+        self.assertEqual(0, self.invoke(environment=environment)[0])
+        environment[contribution.DENY_LIST_ENV] = str(deny_list)
+        code, result, output = self.invoke(environment=environment)
+        self.assertEqual(1, code)
+        self.assertEqual(
+            ["public_text_deny_list at event.json (pull_request.body):12"],
+            result["issues"],
+        )
+        self.assertNotIn(fixture.casefold(), output.casefold())
+
+    def test_reviewed_source_exceptions_are_bound_to_path_category_and_line(
+        self,
+    ):
+        text = "fixture.invalid:18443 is at 169.254.255.254"
+        digest = public_text.line_digest(text)
+        manifest = self.root / "reviewed.json"
+        manifest.write_text(
+            json.dumps(
+                {
+                    "Synthetic port fixture": {
+                        "fixture.txt": {"host_port": [digest]}
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        reviewed = public_text.load_reviewed(manifest)
+        lines = [
+            ("fixture.txt", 2, text),
+            ("different.txt", 3, text),
+            ("fixture.txt", 4, text + " changed"),
+        ]
+        self.assertEqual(
+            [
+                "public_text_private_ipv4 at fixture.txt:2",
+                "public_text_private_ipv4 at different.txt:3",
+                "public_text_host_port at different.txt:3",
+                "public_text_private_ipv4 at fixture.txt:4",
+                "public_text_host_port at fixture.txt:4",
+            ],
+            list(public_text.added_line_issues(lines, reviewed)),
+        )
+
+    def test_public_text_git_diff_scans_only_added_lines(self):
+        self.init_git()
+        document = self.root / "fixture space.txt"
+        document.write_text(
+            "audit@remove.invalid\nKeep\naudit@unchanged.invalid\n",
+            encoding="utf-8",
+        )
+        (self.root / "original.txt").write_text(
+            "audit@move.invalid\n", encoding="utf-8"
+        )
+        self.git("add", ".")
+        self.git("commit", "-qm", "base")
+        base = self.git("rev-parse", "HEAD")
+        self.git("mv", "original.txt", "moved.txt")
+        document.write_text(
+            "Keep\naudit@unchanged.invalid\n"
+            "++ audit@addition.invalid\nhttps://fixture.invalid:18443/\n",
+            encoding="utf-8",
+        )
+        (self.root / "fixture ü.txt").write_text(
+            "172.31.255.254\n", encoding="utf-8"
+        )
+        self.git("add", ".")
+        self.git("commit", "-qm", "head")
+        result = self.scan_git("--diff", base, self.git("rev-parse", "HEAD"))
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertEqual(
+            {
+                "status": "failed",
+                "issues": [
+                    "public_text_email at fixture space.txt:3",
+                    "public_text_host_port at fixture space.txt:4",
+                    "public_text_private_ipv4 at fixture ü.txt:1",
+                ],
+            },
+            json.loads(result.stdout),
+        )
+
+    def test_local_deny_list_scans_draft_and_added_lines_from_merge_base(self):
+        self.init_git()
+        document = self.root / "changes.txt"
+        fixture = "Needle+Fixture"
+        shared = f"Shared line with {fixture}\n"
+        document.write_text(shared, encoding="utf-8")
+        self.git("add", "changes.txt")
+        self.git("commit", "-qm", "shared")
+        self.git("branch", "topic")
+        document.write_text("Base-only edit\n", encoding="utf-8")
+        self.git("commit", "-qam", "base")
+        self.git("branch", "base")
+        self.git("switch", "-q", "topic")
+        document.write_text(
+            f"{shared}prefix{fixture}suffix\n", encoding="utf-8"
+        )
+        self.git("commit", "-qam", "head")
+        deny_list = self.root / "literals.txt"
+        deny_list.write_text(fixture.lower() + "\n", encoding="utf-8")
+        draft = self.root / "draft.md"
+        draft.write_text(f"Draft\n{fixture}\n", encoding="utf-8")
+        diff = ["--diff", "base", "topic"]
+        draft_args = ["--text", str(draft)]
+        self.assertEqual(0, self.scan_git(*draft_args, *diff).returncode)
+        environment = {contribution.DENY_LIST_ENV: str(deny_list)}
+        for args, expected in (
+            (diff, ["public_text_deny_list at changes.txt:2"]),
+            (
+                draft_args + diff,
+                [
+                    "public_text_deny_list at draft.md:2",
+                    "public_text_deny_list at changes.txt:2",
+                ],
+            ),
+        ):
+            result = self.scan_git(*args, environment=environment)
+            self.assertEqual(1, result.returncode, result.stderr)
+            self.assertEqual(expected, json.loads(result.stdout)["issues"])
+            self.assertNotIn(fixture.casefold(), result.stdout.casefold())
 
     def test_pr_accepts_bare_local_and_exact_url_references(self):
         for reference in (

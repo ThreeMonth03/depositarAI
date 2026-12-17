@@ -470,7 +470,7 @@ class WebsiteDeploymentTests(unittest.TestCase):
     def test_public_or_other_port_rejected(self):
         for address, port in (
             ("0.0.0.0", "18081"),
-            ("127.0.0.1", "18082"),
+            ("127.0.0.1", "28082"),
             ("127.0.0.1", "443"),
         ):
             value = copy.deepcopy(self.remote)
@@ -489,7 +489,7 @@ def drift_intranet_origin(value, mutation):
     elif mutation == "missing-mode":
         web["environment"].pop("WEB_ACCESS_MODE")
     elif mutation == "public-origin":
-        web["environment"]["WEB_ORIGIN"] = "http://8.8.8.8:18082"
+        web["environment"]["WEB_ORIGIN"] = "http://8.8.8.8:28082"
 
 
 def drift_intranet_ports(value, mutation):
@@ -582,7 +582,7 @@ class IntranetDeploymentTests(unittest.TestCase):
             "intranet-http", web["environment"]["WEB_ACCESS_MODE"]
         )
         self.assertEqual("10.20.30.40", nginx["ports"][0]["host_ip"])
-        self.assertEqual("18082", nginx["ports"][0]["published"])
+        self.assertEqual("28082", nginx["ports"][0]["published"])
         self.assertEqual(
             "10.20.30.0/24", nginx["environment"]["WEB_ALLOWED_CIDRS"]
         )
@@ -642,7 +642,7 @@ class IntranetDeploymentTests(unittest.TestCase):
             "127.0.0.1/32",
             "169.254.0.0/16",
             "10.20.30.40/24",
-            "10.20.30.0/24, 192.168.56.0/24",
+            "10.20.30.0/24, 192.168.200.0/24",
             "10.20.30.0/24,10.20.30.0/24",
             "10.20.30.0/24;allow all",
             "10.20.30.0/24\ndeny all",
