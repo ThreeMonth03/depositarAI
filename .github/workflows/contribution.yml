@@ -37,9 +37,7 @@ jobs:
             "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$HEAD_SHA?per_page=100" \
             | jq -c -f scripts/ci/dependabot-commits.jq \
             > "$RUNNER_TEMP/dependabot-commits.json"
-      - name: Test bounded metadata validation
-        run: python3 -B -m unittest tests.unit.deployment.test_contribution
-      - name: Validate and scan PR description
+      - name: Test bounded validation and scan PR metadata
         env:
           DEPENDABOT_COMMITS_PATH: ${{ runner.temp }}/dependabot-commits.json
-        run: python3 -I -S -B scripts/ci/contribution.py
+        run: make static-contribution

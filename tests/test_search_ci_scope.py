@@ -202,6 +202,7 @@ class SearchCIScopeTests(unittest.TestCase):
             "lint",
             "format",
             "typecheck",
+            "static",
             "test-integration",
             "test-image",
             "test",
@@ -214,7 +215,7 @@ class SearchCIScopeTests(unittest.TestCase):
         self.assertTrue(required <= targets)
         self.assertTrue(
             all(
-                name in required or name.startswith("product-")
+                name in required or name.startswith(("product-", "static-"))
                 for name in targets
             )
         )
@@ -676,7 +677,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         jobs = {
             match[1]: match[2]
             for match in re.finditer(
-                r"(?m)^  ([a-z][a-z-]*):\n(.*?)(?=^  [a-z][a-z-]*:|\Z)",
+                r"(?m)^  ([a-z][a-z0-9-]*):\n(.*?)(?=^  [a-z][a-z0-9-]*:|\Z)",
                 source.split("\njobs:\n", 1)[1],
                 re.S,
             )
@@ -698,6 +699,9 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                 "core-host",
                 "core-host-contracts",
                 "core-api",
+                "web-static",
+                "image-policy",
+                "k3s-offline",
                 "python-coverage",
                 "validate",
                 *self.scope.JOBS,
@@ -707,7 +711,8 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         )
         self.assertIn(
             "needs: [lint, core-source, core-host, "
-            "core-host-contracts, core-api]",
+            "core-host-contracts, core-api, web-static, "
+            "image-policy, k3s-offline]",
             jobs["validate"],
         )
         self.assertIn("if: always()", jobs["validate"])
@@ -716,7 +721,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         )
         self.assertIn('test "$LINT_RESULT" = success', jobs["validate"])
         self.assertNotIn("needs:", jobs["core-source"])
-        self.assertIn("scripts/ci/source-package.sh", jobs["core-source"])
+        self.assertIn("run: make static-source", jobs["core-source"])
         for name, phase in (
             ("core-host", "make test-integration SUITE=core"),
             ("core-host-contracts", "make test-integration SUITE=contracts"),
@@ -786,7 +791,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         source = (ROOT / ".github/workflows/ci.yml").read_text()
         jobs = dict(
             re.findall(
-                r"(?m)^  ([a-z][a-z-]*):\n(.*?)(?=^  [a-z][a-z-]*:|\Z)",
+                r"(?m)^  ([a-z][a-z0-9-]*):\n(.*?)(?=^  [a-z][a-z0-9-]*:|\Z)",
                 source.split("\njobs:\n", 1)[1],
                 re.S,
             )

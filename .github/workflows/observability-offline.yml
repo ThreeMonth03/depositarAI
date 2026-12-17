@@ -11,6 +11,8 @@ on:
       - 'search/http/**'
       - 'search/api/shared/admission.py'
       - 'dependencies/**'
+      - 'Makefile'
+      - 'scripts/ci/static-check.sh'
       - 'scripts/ci/install-uv.sh'
       - 'scripts/ci/install-helm.sh'
       - '.github/actions/checkout-tests/action.yml'
@@ -53,25 +55,14 @@ jobs:
             kubeconform-linux-amd64.tar.gz | sha256sum -c -
           tar -xzf kubeconform-linux-amd64.tar.gz kubeconform
       - name: Lint the observability chart
-        run: |
-          "$RUNNER_TEMP/helm" lint --strict deploy/charts/observability \
-            --namespace depositarai-shadow --kube-version 1.34.0 \
-            --values tests/unit/deployment/observability/values.yaml
-          "$RUNNER_TEMP/helm" lint --strict deploy/charts/observability \
-            --namespace depositarai-metrics --kube-version 1.36.0 \
-            -f deploy/k3s/values-metrics.yaml
-          "$RUNNER_TEMP/helm" lint --strict deploy/charts/observability \
-            --namespace fixture-observability --kube-version 1.36.0 \
-            -f deploy/k3s/values-observability.yaml \
-            --values tests/unit/deployment/observability/values.yaml \
-            --set-string productNamespace=fixture-product
+        run: PATH="$RUNNER_TEMP:$PATH" make static-observability-lint
       - name: Validate with networking disabled
         run: |
           sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" -- \
-            env "PATH=$RUNNER_TEMP:$PATH" nice -n 19 /usr/bin/python3 -B \
-            -m unittest -v tests.unit.deployment.observability.test_chart
+            env "PATH=$RUNNER_TEMP:$PATH" nice -n 19 make static-observability-fixtures
       - name: Install locked checkout test dependencies
-        uses: ./.github/actions/checkout-tests
+        # Load the action from the exact source checkout under a read-only token.
+        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
       - name: Test the producer pipeline and abuse alert queries on loopback
         env:
           GH_TOKEN: ${{ github.token }}

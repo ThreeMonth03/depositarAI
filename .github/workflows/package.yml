@@ -21,7 +21,8 @@ jobs:
       - name: Configure the Docker Hub pull mirror
         run: bash scripts/ci/install-registry-mirror.sh
       - name: Install checkout test dependencies
-        uses: ./.github/actions/checkout-tests
+        # Load the action from the exact source checkout under a read-only token.
+        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
       - name: Validate search, API and runtime packages
         run: make ci SUITE=core
 
@@ -39,7 +40,8 @@ jobs:
       - name: Configure the Docker Hub pull mirror
         run: bash scripts/ci/install-registry-mirror.sh
       - name: Install checkout test dependencies
-        uses: ./.github/actions/checkout-tests
+        # Load the action from the exact source checkout under a read-only token.
+        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
       - name: Unit, TypeScript, build and real HTTP browser tests
         run: make test-web
 

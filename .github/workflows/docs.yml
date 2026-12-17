@@ -8,6 +8,8 @@ on:
       - dependencies/**
       - scripts/ci/install-uv.sh
       - mkdocs.yml
+      - Makefile
+      - scripts/ci/static-check.sh
       - .github/workflows/docs.yml
   pull_request:
     paths:
@@ -15,6 +17,8 @@ on:
       - dependencies/**
       - scripts/ci/install-uv.sh
       - mkdocs.yml
+      - Makefile
+      - scripts/ci/static-check.sh
       - .github/workflows/docs.yml
 
 permissions:
@@ -54,4 +58,4 @@ jobs:
           python -m pip install --disable-pip-version-check --require-hashes \
             --only-binary=:all: --no-binary=jieba -r "$RUNNER_TEMP/doc-requirements.txt"
       - name: Build reader handbook
-        run: python -m mkdocs build --strict --site-dir "$RUNNER_TEMP/depositar-docs-site"
+        run: make static-docs
