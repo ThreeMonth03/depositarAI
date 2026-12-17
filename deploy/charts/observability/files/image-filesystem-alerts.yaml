@@ -1,0 +1,45 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: depositar-image-filesystem
+    folder: DepositarAI
+    interval: 1m
+    rules:
+      - uid: depositar-image-filesystem-warning
+        title: k3s image filesystem at 75 percent
+        condition: A
+        for: 0s
+        noDataState: NoData
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: observability-metrics
+            relativeTimeRange: {from: 300, to: 0}
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: depositar_image_filesystem_used_percent >= bool 75
+        labels:
+          severity: warning
+        annotations:
+          summary: Inspect k3s image filesystem consumers and reclaim eligible scratch.
+      - uid: depositar-image-filesystem-critical
+        title: k3s image filesystem at 80 percent
+        condition: A
+        for: 0s
+        noDataState: NoData
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: observability-metrics
+            relativeTimeRange: {from: 300, to: 0}
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: depositar_image_filesystem_used_percent >= bool 80
+        labels:
+          severity: critical
+        annotations:
+          summary: Pause image imports and Helm rollouts until usage drops below 80 percent.

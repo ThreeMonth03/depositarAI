@@ -17,6 +17,13 @@ app.kubernetes.io/instance: {{ . -}}
 {{- if and .Values.scrapeEligibility .Values.grafana.alertRulesConfigMap -}}
   {{- fail "scrapeEligibility requires the bundled Grafana rule mount" -}}
 {{- end -}}
+{{- $imageClaim := .Values.imageFilesystem.claimName -}}
+{{- if or (not (kindIs "string" $imageClaim)) (and $imageClaim (not (regexMatch "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" (toString $imageClaim)))) -}}
+  {{- fail "imageFilesystem.claimName must be empty or a DNS label" -}}
+{{- end -}}
+{{- if and $imageClaim .Values.grafana.alertRulesConfigMap -}}
+  {{- fail "imageFilesystem.claimName requires the bundled Grafana rule mount" -}}
+{{- end -}}
 {{- if not (kindIs "bool" .Values.grafana.provisionAbuseAlerts) -}}
   {{- fail "grafana.provisionAbuseAlerts must be a boolean" -}}
 {{- end -}}

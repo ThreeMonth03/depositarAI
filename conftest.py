@@ -21,6 +21,7 @@ DEDICATED = {
     "tests/unit/ci/test_programs_in_strings.py",
     "tests/integration/documents/test_extractor.py",
     "tests/integration/public_entry/test_abuse_alerts.py",
+    "tests/integration/public_entry/test_image_filesystem_alerts.py",
     "tests/integration/public_entry/test_observability_pipeline.py",
     "tests/unit/deployment/test_container_scan.py",
     "tests/unit/deployment/test_container_scope.py",
@@ -90,6 +91,7 @@ UNITTEST_PROFILES = {
     ),
     "observability/pipeline": (
         "tests/integration/public_entry/test_abuse_alerts.py",
+        "tests/integration/public_entry/test_image_filesystem_alerts.py",
         "tests/integration/public_entry/test_observability_pipeline.py",
     ),
     "document-extractor": ("tests/integration/documents/test_extractor.py",),

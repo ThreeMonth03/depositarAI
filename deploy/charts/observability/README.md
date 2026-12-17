@@ -127,6 +127,16 @@ is empty.
   acceptance evidence. Sites that manage their own rule file can use
   `grafana.alertRulesConfigMap` with bundled rules disabled.
 
+## k3s image filesystem
+
+Set `imageFilesystem.claimName` to enable collection and Grafana alerts at
+75% and 80%. Use a pre-bound local claim on the node's image filesystem.
+The Prometheus sidecar uses the chart's existing Python image and mounts the
+claim recursively read-only. Prometheus scrapes it over Pod loopback, with
+the existing Service, RBAC and NetworkPolicies. See the
+[operations guide](../../../docs/guide/operations.md#k3s-image-filesystem)
+for claim preparation, release checks and incident response.
+
 ## Country database update
 
 The default is DB-IP Country Lite, December 2026, licensed CC BY 4.0.

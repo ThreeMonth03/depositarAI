@@ -4,7 +4,6 @@
   "entries": [
     {"path": ".github/workflows/ci.yml", "kind": "workflow-run", "sha256": "2594497da0c069831763920bc5857eb1fa603d9f30af9dcd6b5fd74b06bc75df", "count": 1, "reason": "Aggregates exact-source evidence from the website CI shards."},
     {"path": ".github/workflows/container-images.yml", "kind": "workflow-run", "sha256": "63f47df41897f0e6c5a8f66b1461b102d7c8b9d2da856553b37c0de8c812258e", "count": 1, "reason": "Bound to the image matrix and installed-package scan outputs."},
-    {"path": ".github/workflows/observability-offline.yml", "kind": "workflow-run", "sha256": "8fb8e38bcae079c735485dd8804d158d0d8ac49098b25137de099590a76a153a", "count": 1, "reason": "Bound to the verified observability fixture inputs and its dedicated CI lane."},
     {"path": "scripts/bootstrap-catalog.sh", "kind": "heredoc", "sha256": "1ea7b54745f96ab596165018d965c1765899633230fb6f45ed412c0f5dfa67d8", "count": 1, "reason": "Sealed catalog bootstrap input (#910), pending Compose retirement (#710)."},
     {"path": "scripts/bootstrap-catalog.sh", "kind": "heredoc", "sha256": "2a7ec00fc7830d269a3cfb50da1d96db8895acad2cb897687328c7e6cba4b754", "count": 1, "reason": "Sealed catalog bootstrap input (#910), pending Compose retirement (#710)."},
     {"path": "scripts/bootstrap-catalog.sh", "kind": "heredoc", "sha256": "2ebea28641c77f8c666255faa0263ee8622ddc3c62e672c3740ac5054e183fe3", "count": 1, "reason": "Sealed catalog bootstrap input (#910), pending Compose retirement (#710)."},

@@ -6,6 +6,9 @@ productPodSelector: app.kubernetes.io/name=depositarai-shadow
 # Read product logs in this namespace. Empty uses the release namespace.
 productNamespace: ""
 scrapeEligibility: false
+# Pre-bound node-local claim on the image filesystem. Empty disables collection.
+imageFilesystem:
+  claimName: ""
 # With collectLogs, set these from the private k3s Kubernetes Service EndpointSlice.
 apiServer:
   address: ""
