@@ -2978,8 +2978,8 @@ Retain PV/PVC 只供 web Pod 使用，紀錄檔是 `0600`。若節點名稱與
 仍保留同意，並回報擷取暫時不可用。
 
 兩種入口共用私有目錄、預設七天的保存期限與全站紀錄預算。已同意的搜尋須在同一個
-BFF 內完成。設定檔格式、目錄權限、撤回刪除與匯出步驟見
-[自願搜尋測試紀錄](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SEARCH_TRACES.md#native-release)。
+BFF 內完成。撤回刪除、匯出與副本到期步驟見
+[自願搜尋測試紀錄](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SEARCH_TRACES.md#擷取狀態與撤回)。
 
 <a id="gateway-outage-order"></a>
 
