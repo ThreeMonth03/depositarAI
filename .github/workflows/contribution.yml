@@ -2,7 +2,8 @@ name: Contribution
 
 on:
   pull_request:
-    types: [opened, edited, reopened, synchronize, ready_for_review]
+    types:
+      [opened, edited, reopened, synchronize, ready_for_review, labeled, unlabeled]
 
 permissions:
   contents: read
@@ -22,7 +23,23 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Read Dependabot commit authors
+        if: >-
+          github.event.pull_request.user.login == 'dependabot[bot]' &&
+          startsWith(github.event.pull_request.head.ref, 'dependabot/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -o pipefail
+          gh api --paginate --slurp \
+            "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$HEAD_SHA?per_page=100" \
+            | jq -c -f scripts/ci/dependabot-commits.jq \
+            > "$RUNNER_TEMP/dependabot-commits.json"
       - name: Test bounded metadata validation
         run: python3 -B -m unittest tests.unit.deployment.test_contribution
       - name: Check PR description
+        env:
+          DEPENDABOT_COMMITS_PATH: ${{ runner.temp }}/dependabot-commits.json
         run: python3 -I -S -B scripts/ci/contribution.py

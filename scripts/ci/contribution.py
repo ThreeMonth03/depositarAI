@@ -12,6 +12,7 @@ import re
 
 
 MAX_INPUT_BYTES = 1024**2
+DEPENDABOT = "dependabot[bot]"
 PR_SECTIONS = {
     name.lower(): name.lower()
     for name in ("Issue", "Motivation", "Method", "Results")
@@ -230,7 +231,7 @@ def _closing_line(line):
     return "".join(parts)
 
 
-def _invalid_closing(prose, repository):
+def _invalid_closing(prose, repository, *, allow_explicit=True):
     text = "\n".join(_closing_line(line) for _, line in prose)
     row = offset = 0
     for match in CLOSING.finditer(text):
@@ -238,6 +239,8 @@ def _invalid_closing(prose, repository):
             r"(?:#|/issues/)" + ISSUE_NUMBER, match["target"], re.IGNORECASE
         ):
             continue
+        if not allow_explicit:
+            return True
         while match.start() >= offset + len(prose[row][1]) + 1:
             offset += len(prose[row][1]) + 1
             row += 1
@@ -251,7 +254,7 @@ def _invalid_closing(prose, repository):
     return False
 
 
-def _validate(body, repository, kind):
+def _validate(body, repository, kind, *, dependabot=False):
     if (
         type(repository) is not str
         or REPOSITORY.fullmatch(repository) is None
@@ -268,8 +271,12 @@ def _validate(body, repository, kind):
     names = PR_SECTIONS if kind == "pr" else ISSUE_SECTIONS
     sections, duplicate, prose = _sections(body, 2 if kind == "pr" else 3)
     issues = [kind + "_duplicate_section"] if duplicate else []
-    if kind == "pr" and _invalid_closing(prose, repository):
+    if kind == "pr" and _invalid_closing(
+        prose, repository, allow_explicit=not dependabot
+    ):
         issues.append("pr_closing_directive_invalid")
+    if dependabot:
+        return issues, sections
     for name, code in names.items():
         content = sections.get(name, ([], []))[0]
         if not _nonempty(content) and not (
@@ -311,6 +318,72 @@ def validate_issue(body, repository, number=None):
             issues.append("issue_number_invalid")
         elif str(number) in references:
             issues.append("issue_parent_self")
+    return sorted(set(issues))
+
+
+def _dependabot_commit_issues(head_sha):
+    """Check GitHub's complete comparison for the event's base and head."""
+    path = os.environ.get("DEPENDABOT_COMMITS_PATH")
+    if not path:
+        return ["pr_dependabot_commits_unverified"]
+    try:
+        with Path(path).open("rb") as stream:
+            raw = stream.read(MAX_INPUT_BYTES + 1)
+        if len(raw) > MAX_INPUT_BYTES:
+            raise ValueError
+        comparison = json.loads(
+            raw, object_pairs_hook=_object, parse_constant=_invalid_constant
+        )
+        commits = comparison["commits"]
+        if (
+            not commits
+            or len(commits) != comparison["total_commits"]
+            or commits[-1]["sha"] != head_sha
+        ):
+            return ["pr_dependabot_commits_unverified"]
+        # A Git author name or email alone can be supplied by any committer.
+        if any(
+            commit["author"] != DEPENDABOT
+            or commit["committer"] != "web-flow"
+            or commit["verified"] is not True
+            for commit in commits
+        ):
+            return ["pr_dependabot_commit_invalid"]
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        return ["pr_dependabot_commits_unverified"]
+    return []
+
+
+def _dependabot_label_issues(labels):
+    names = {label["name"] for label in labels}
+    issues = []
+    if "dependencies" not in names:
+        issues.append("pr_dependabot_dependencies_label_missing")
+    for prefix in ("area", "priority"):
+        if not any(
+            name.startswith(prefix + ":") and name.split(":", 1)[1].strip()
+            for name in names
+        ):
+            issues.append(f"pr_dependabot_{prefix}_label_missing")
+    return issues
+
+
+def _validate_pr_event(event, repository):
+    payload = event["pull_request"]
+    body = payload["body"]
+    head = payload.get("head", {})
+    if payload.get("user", {}).get("login") != DEPENDABOT or not head.get(
+        "ref", ""
+    ).startswith("dependabot/"):
+        return validate_pr(body, repository)
+
+    issues = _dependabot_commit_issues(head["sha"])
+    if event.get("sender", {}).get("login") != DEPENDABOT:
+        return sorted(set(issues + validate_pr(body, repository)))
+
+    description_issues, _ = _validate(body, repository, "pr", dependabot=True)
+    issues.extend(description_issues)
+    issues.extend(_dependabot_label_issues(payload.get("labels", [])))
     return sorted(set(issues))
 
 
@@ -376,7 +449,7 @@ def main(argv=None):
         if type(payload) is not dict or "body" not in payload:
             raise ValueError
         issues = (
-            validate_pr(payload["body"], repository)
+            _validate_pr_event(event, repository)
             if kind == "pull_request"
             else validate_issue(
                 payload["body"], repository, payload.get("number")
