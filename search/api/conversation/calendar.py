@@ -1317,9 +1317,10 @@ def _reversed_range(query):
 
 
 def _date_text(value):
-    return " ".join(
-        f"{int(part)} {unit}" for part, unit in zip(value.split("-"), "年月日")
-    )
+    year, *parts = value.split("-")
+    # Four digits distinguish a civil year from an unmarked short year.
+    rest = [f"{int(part)} {unit}" for part, unit in zip(parts, "月日")]
+    return " ".join([f"{year} 年", *rest])
 
 
 def range_text(start, end):
@@ -1347,6 +1348,7 @@ def literal_interval(text):
     including a reversed range, returns None.
     """
     try:
+        text = checked_query(text)
         calendar = calendar_text(text)
     except ValueError:
         return None
