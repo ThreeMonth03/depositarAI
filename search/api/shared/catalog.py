@@ -5,19 +5,20 @@ share a verified read-only copy. A different binding replaces the cached copy.
 Optional facet preload verifies the same artifacts without taking the lock.
 """
 
-from functools import lru_cache
 import os
 import threading
+from functools import lru_cache
 from types import MappingProxyType
 
 from search import eligibility
+from search.api.shared.catalog_limits import DISPLAY_STRING_LIMITS
+from search.api.shared.identifiers import public_key_index
 from search.catalog.bundle import (
-    CatalogBundle,
     MAX_ARTIFACT_EXPANDED_BYTES,
+    CatalogBundle,
     _read_manifest,
     _secure_gzip_lines,
 )
-from search.api.shared.identifiers import public_key_index
 from search.serialization import strict_json
 
 _bundle_lock = threading.Lock()
@@ -99,14 +100,31 @@ def _resource_identity(resource):
     )
 
 
+def _display_string(value, limit):
+    return value if isinstance(value, str) and len(value) <= limit else None
+
+
+def _display_editions(raw):
+    return tuple(
+        value
+        for field in ("version", "edition")
+        if type(value := raw.get(field)) in (str, int)
+        and len(str(value)) <= DISPLAY_STRING_LIMITS["list_item"]
+    )
+
+
 def _display_resource(resource, raw):
     return MappingProxyType(
         {
             **resource,
-            "file_name": raw.get("file_name"),
-            "edition": (raw.get("version"), raw.get("edition")),
+            "file_name": _display_string(
+                raw.get("file_name"), DISPLAY_STRING_LIMITS["resource_name"]
+            ),
+            "edition": _display_editions(raw),
             "alternate_urls": tuple(
-                raw.get(field)
+                _display_string(
+                    raw.get(field), DISPLAY_STRING_LIMITS["resource_url"]
+                )
                 for field in ("original_url", "ckan_url", "cache_url")
             ),
         }
@@ -128,7 +146,7 @@ def _display_row(row, source):
         {
             "remarks": row["remarks"],
             "process_step": row["process_step"],
-            "edition": (source.get("version"), source.get("edition")),
+            "edition": _display_editions(source),
             "resources": resources,
         }
     )

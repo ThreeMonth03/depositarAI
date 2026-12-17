@@ -277,9 +277,8 @@ _PLACE_CLAUSE = re.compile(
 _PARENTHESIZED_PLACE_CLAUSE = re.compile(
     _PLACE_CLAUSE_PATTERN.format(place=_KNOWN_PLACE), re.IGNORECASE
 )
-_DISTANCE_NUMBER = (
-    r"[+−-]?\s*(?:\d*\.\d+|\d+|[零〇一二兩两三四五六七八九十百千]+)"
-)
+_DISTANCE_HAN = "零〇一二兩两三四五六七八九十百千"
+_DISTANCE_NUMBER = rf"[+−-]?\s*(?:\d*\.\d+|\d+|[{_DISTANCE_HAN}]+)"
 _DISTANCE_AMOUNT = rf"(?:{_DISTANCE_NUMBER})\s*(?:公里|公尺)"
 _COORDINATE = r"[+-]?[0-9]{1,3}(?:\.[0-9]+)?"
 _DECIMAL_COORDINATE = r"[+-]?[0-9]{1,3}\.[0-9]+"
@@ -385,14 +384,16 @@ _VERSION_MONTH = (
     r"(?:[上前](?:一?[個个])?月|last month|[12][0-9]{3}-[01][0-9]"
     r"|[12][0-9]{3}\s*年\s*[0-9]{1,2}\s*月)"
 )
+# Prefer the whole page phrase when it overlaps with two shorter cues.
 _MONTH_VERSION = re.compile(
     rf"^(?:(?:那|請問|有沒有|有)\s*|(?:what|how) about\s+|"
     rf"do you have\s+)?(?:the\s+)?"
-    rf"(?:(?P<month>{_VERSION_MONTH})\s*(?:['’]s|的)?\s*"
+    rf"(?:(?P<month>{_VERSION_MONTH})\s*+(?:(?:['’]s|的)\s*+)?"
     rf"(?:[A-Za-z]{{2,8}}\s+)?{_VERSION_WORD}"
     rf"|{_VERSION_WORD}\s+(?:from|for)\s+(?P<from_month>{_VERSION_MONTH}))"
-    r"(?:\s*(?:也?(?:還在|還有|在|有)?同一?[頁页]|還有|呢|[嗎吗]|please))*"
-    r"\s*(?:[?。!]+|$)",
+    r"(?:\s*+(?>也?(?:還在|還有|在|有)?同一?[頁页]"
+    r"|還有|呢|[嗎吗]|please))*+"
+    r"\s*+(?:[?。!]+|$)",
     re.I,
 )
 _VERSION_NUMBER = r"[0-9]{1,3}(?:\.[0-9]{1,3}){0,2}\.(?:[0-9]{1,3}|x|\*)"

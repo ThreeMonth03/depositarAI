@@ -1,17 +1,27 @@
 import copy
+import time
 import unittest
 
 import pytest
 
 from search.api.retrieval.metadata import (
+    _display_text,
     card_coverage,
     card_presentation,
     validate_card_presentation,
 )
 from search.api.shared.catalog import catalog_display_metadata
+from search.api.shared.schemas import DISPLAY_STRING_LIMITS
+from search.catalog.metadata import STRING_LIMITS
 from search.tests.sealed_catalog_fixture import SealedCatalogFixture, _record
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_search]
+
+
+def test_display_limits_match_catalog_normalization():
+    assert DISPLAY_STRING_LIMITS == {
+        field: STRING_LIMITS[field] for field in DISPLAY_STRING_LIMITS
+    }
 
 
 class CatalogPresentationTests(unittest.TestCase):
@@ -64,6 +74,34 @@ class CatalogPresentationTests(unittest.TestCase):
         self.document["notes"] = "發布者描述的測站資料"
         self.assertNotIn("summary", self.presentation())
 
+    def test_display_redaction_preserves_surrounding_text(self):
+        for raw, expected in (
+            ("說明 https://example.test/file 文本", "說明 文本"),
+            ("See (www.example.test), please", "See ( please"),
+            ("See +42https://example.test, please", "See +42 please"),
+            ("Email publisher@example.test for details", "Email for details"),
+            (
+                "A file says version 2.1, with no link",
+                "A file says version 2.1, with no link",
+            ),
+            ("ＡＢＣ\u200b測站", "ABC 測站"),
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(expected, _display_text(raw, len(raw)))
+
+    def test_summary_respects_limits_before_redaction(self):
+        limit = STRING_LIMITS["remarks"]
+        self.metadata.update(remarks="校正。 " * (limit // 4))
+        self.assertEqual(limit, len(self.metadata["remarks"]))
+        start = time.perf_counter()
+        self.assertEqual("remarks", self.presentation()["summary"]["source"])
+        self.assertLess(time.perf_counter() - start, 0.05)
+        self.metadata["remarks"] += "校正。"
+        self.metadata["process_step"] = "以月彙整。"
+        self.assertEqual(
+            "process_step", self.presentation()["summary"]["source"]
+        )
+
     def test_duplicate_identity_preserves_edition_period_and_set(self):
         url = "https://example.test/measurements.csv"
         self.metadata["resources"] = [
@@ -82,6 +120,31 @@ class CatalogPresentationTests(unittest.TestCase):
         self.coverage.update(start=None, end=None, status="absent")
         self.metadata["resources"][0]["url"] = ""
         self.assertNotIn("duplicate_key", self.presentation())
+
+    def test_duplicate_identity_uses_calendar_and_edition_names(self):
+        self.metadata["resources"] = [
+            {
+                "name": "測站",
+                "url": "https://example.test/file",
+                "description": "",
+            }
+        ]
+        key = self.presentation()["duplicate_key"]
+        for name, changes_key in (
+            ("測站 2.5", False),
+            ("測站第 2.5版", True),
+            ("測站版次： 2.5", True),
+            ("測站2021.csv", True),
+        ):
+            with self.subTest(name=name):
+                self.metadata["resources"][0]["name"] = name
+                self.assertEqual(
+                    changes_key, key != self.presentation()["duplicate_key"]
+                )
+        self.metadata["resources"][0]["name"] = "測站 3.2三期"
+        key = self.presentation()["duplicate_key"]
+        self.metadata["resources"][0]["name"] = "測站 2三期"
+        self.assertEqual(key, self.presentation()["duplicate_key"])
 
     def test_verified_bundle_supplies_separate_years_and_all_unlinked_rows(
         self,
@@ -123,6 +186,42 @@ class CatalogPresentationTests(unittest.TestCase):
             "filename_years",
             card_presentation(document, metadata[raw["id"]], specified),
         )
+
+    def test_verified_bundle_bounds_raw_display_fields(self):
+        raw = _record(1, "catalog-display")
+        raw["resources"].append(
+            {
+                "id": "resource-2",
+                "name": "歷年資料",
+                "file_name": "民國108年度.csv".ljust(
+                    STRING_LIMITS["resource_name"] + 1, "x"
+                ),
+                "url": "",
+                "original_url": "https://example.test/2021/".ljust(
+                    STRING_LIMITS["resource_url"] + 1, "x"
+                ),
+                "ckan_url": "https://example.test/records_2022.csv",
+                "edition": "x" * (STRING_LIMITS["list_item"] + 1),
+            }
+        )
+        fixture = SealedCatalogFixture([raw])
+        self.addCleanup(fixture.close)
+        document = fixture.bundle.documents[0]
+        coverage = card_coverage(fixture.bundle.condition_metadata[raw["id"]])
+        metadata = catalog_display_metadata(
+            fixture.path, fixture.manifest_sha256
+        )
+        display = metadata[raw["id"]]
+        row = display["resources"][1]
+        self.assertIsNone(row["file_name"])
+        self.assertIsNone(row["alternate_urls"][0])
+        self.assertEqual((), row["edition"])
+        start = time.perf_counter()
+        self.assertEqual(
+            [2022],
+            card_presentation(document, display, coverage)["filename_years"],
+        )
+        self.assertLess(time.perf_counter() - start, 0.05)
 
     def test_presentation_does_not_mutate_input(self):
         before = copy.deepcopy((self.document, self.metadata, self.coverage))

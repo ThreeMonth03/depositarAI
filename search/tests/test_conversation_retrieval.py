@@ -22,7 +22,12 @@ from search.api.conversation.engine import (
     ConversationEngine,
 )
 from search.api.conversation.notices import stated_condition_notice
-from search.api.conversation.places import resolve_area, without_distance
+from search.api.conversation.places import (
+    distance_evidence,
+    invalid_coordinate_radius,
+    resolve_area,
+    without_distance,
+)
 from search.api.retrieval import index
 from search.api.retrieval.engine import RetrievalEngine
 from search.api.retrieval.schemas import (
@@ -38,6 +43,7 @@ from search.api.shared.backend import (
 from search.api.shared.config import Settings
 from search.api.worker import APIBackend
 from search.catalog.bundle import dated_versions
+from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.conditions import classify_parts
 from search.planning.contract import checked_query
 from search.planning.predicates import combine, project
@@ -75,6 +81,45 @@ def identifier_clarification():
         "reason": "missing_topic",
         "clarification": "identifying_detail",
     }
+
+
+class ResourceVersionCueTests(unittest.TestCase):
+    def test_month_and_latest_version_wording(self):
+        for query, expected in (
+            ("上個月的版本呢？", "上個月"),
+            ("有沒有上個月的版本還有同一頁？", "上個月"),
+            ("請問2026年 3月的版本也還在同一頁嗎？", "2026年 3月"),
+            ("What about the version from March 2026?", "2026-03"),
+            (
+                "Do you have last month's dataset snapshot please?",
+                "last month",
+            ),
+            ("2026-03 snapshot? archived", "2026-03"),
+            ("上個月的版本資料", None),
+            ("「上個月的版本」", None),
+            ("最新版本", "latest"),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(expected, cues.resource_version(query))
+
+    def test_month_version_tail_commits_to_consumed_cues(self):
+        # Both the repeated tail and the choice of page cue must commit.
+        # Check the grammar directly so the failing case returns promptly.
+        pattern = cues._MONTH_VERSION.pattern
+        self.assertIn(r"(?:\s*+(?>", pattern)
+        self.assertIn(r"please))*+", pattern)
+
+    def test_month_version_at_query_limit(self):
+        prefix = "上個月的版本"
+        for ending, expected in (("？", "上個月"), ("資料", None)):
+            query = (
+                prefix
+                + "呢" * (MAX_QUERY_CHARS - len(prefix) - len(ending))
+                + ending
+            )
+            start = time.perf_counter()
+            self.assertEqual(expected, cues.resource_version(query))
+            self.assertLess(time.perf_counter() - start, 0.05)
 
 
 class ColleagueSearchTests(unittest.TestCase):
@@ -1111,6 +1156,28 @@ class ColleagueSearchTests(unittest.TestCase):
             ("region:北部", None, ()),
             resolve_area("Find Northern Taiwan precipitation data (CSV)"),
         )
+
+    def test_nearby_cues_keep_clause_and_anchor_order(self):
+        for query, expected in (
+            ("找淡水區附近的測站", True),
+            ("測站資料；附近淡水區附近", True),
+            ("附近的資料", False),
+            ("測站、水文".ljust(MAX_QUERY_CHARS, "測"), False),
+        ):
+            with self.subTest(query=query):
+                start = time.perf_counter()
+                self.assertEqual(expected, distance_evidence(query))
+                self.assertLess(time.perf_counter() - start, 0.05)
+
+    def test_coordinate_radius_keeps_decimal_and_signed_values(self):
+        for query, invalid in (
+            ("座標 (25.05, 121.5)，半徑 .5 公里", False),
+            ("座標 (25.05, 121.5)，半徑 -2 公里", True),
+            ("半徑 -2 公里，查詢測站", False),
+            ("座標 (25.05, 121.5)，半徑 五十 公尺", False),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(invalid, invalid_coordinate_radius(query))
 
     def test_preference_resolves_only_plain_taiwan_areas(self):
         for query, expected in (

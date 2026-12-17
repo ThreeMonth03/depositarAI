@@ -1,26 +1,27 @@
 """Extract spatial intent from the user's words and resolve pinned areas."""
 
-from dataclasses import dataclass
-from functools import lru_cache
 import os
 import re
+from dataclasses import dataclass
+from functools import lru_cache
 
-from search.catalog.query import MAX_QUERY_CHARS
-from search.catalog.formats import EXTENSION_FORMATS
-from search.catalog.regions import current_place_code, lookup_query_place
 from search.catalog import spatial
+from search.catalog.formats import EXTENSION_FORMATS
+from search.catalog.query import MAX_QUERY_CHARS
+from search.catalog.regions import current_place_code, lookup_query_place
 from search.planning.conditions import FORMATS, is_area_preference, is_map_area
+
 from ..shared.stages import ConditionOutcome
 from . import cues
-from .check import ConditionResult
-from .decisions import MAX_SHOWN_TITLE_CHARS, PlaceAnchor, ShownPlace
 from .calendar import number
+from .check import ConditionResult
 from .contract import (
     ConditionEditRequest,
     SearchState,
     _file_exclusion_evidence,
     _mask_file_edits,
 )
+from .decisions import MAX_SHOWN_TITLE_CHARS, PlaceAnchor, ShownPlace
 
 
 @dataclass(frozen=True)
@@ -39,13 +40,15 @@ _SEPARATE_AXES = re.compile(
     rf"[東东][經经]\s*{_PAIR}[^0-9]{{0,8}}北[緯纬]\s*{_PAIR}"
 )
 _COORDINATES = re.compile(
-    rf"(?:座[標标]|[經经][緯纬]度|coordinates?)?\s*[([]?\s*"
-    rf"{_PAIR}\s*[,、]\s*{_PAIR}(?![\d.])",
+    r"(?:(?:座[標标]|[經经][緯纬]度|coordinates?)\s*+|(?<!\s)\s++|)"
+    rf"(?:[([]\s*+)?{_PAIR}\s*+[,、]\s*+{_PAIR}(?![\d.])",
     re.I,
 )
 _RADIUS = re.compile(
-    rf"(?P<amount>{cues._DISTANCE_NUMBER})"
-    r"\s*(?P<unit>公里|公尺|km\b|meters?\b|kilomet(?:er|re)s?\b)",
+    r"(?P<amount>(?:[+−-]\s*+|(?<!\s)\s++|)"
+    r"(?:(?<!\d)\d++(?:\.\d++)?|\.\d++"
+    rf"|(?<![{cues._DISTANCE_HAN}])[{cues._DISTANCE_HAN}]++))"
+    r"\s*+(?P<unit>公里|公尺|km\b|meters?\b|kilomet(?:er|re)s?\b)",
     re.I,
 )
 _PREFIX = re.compile(
@@ -53,7 +56,8 @@ _PREFIX = re.compile(
     r"找找|找|尋找|寻找|查查|查詢|查询|查|搜尋|搜索|"
     r"改成|改為|只要|僅限|限於|位於|來自|關於|在|從|的|\s)+"
 )
-_CLAUSE_BREAK = re.compile(r"[,，。！？?!;；:]")
+_CLAUSE_SEPARATOR = r",，。！？?!;；:"
+_CLAUSE_BREAK = re.compile(rf"[{_CLAUSE_SEPARATOR}]")
 _YEAR = re.compile(r"(?:民國\s*)?\d{2,4}\s*年\s*的?\s*")
 _FILE_FORMATS = frozenset((*FORMATS, *EXTENSION_FORMATS.values()))
 _AREA_PARENS = re.compile(r"[（(]([^）)]+)[）)]")
@@ -72,9 +76,13 @@ _EN_LABELS = {
     "southern": "南部",
     "eastern": "東部",
 }
-_NEAR_BEFORE = re.compile(rf"(?P<prefix>[^,，。！？?!;；:]*)\s*(?:{_NEAR})")
+_NEAR_BEFORE = re.compile(
+    rf"(?<![^{_CLAUSE_SEPARATOR}])(?P<prefix>[^{_CLAUSE_SEPARATOR}]*)"
+    rf"(?:{_NEAR})"
+)
 _ADJACENT_BEFORE = re.compile(
-    rf"(?P<prefix>[^,，。！？?!;；:]*?)\s*(?P<near>{_ADJACENT})"
+    rf"(?P<prefix>[^{_CLAUSE_SEPARATOR}]*?)(?P<near>{_ADJACENT})"
+    rf"|[^{_CLAUSE_SEPARATOR}]++"
 )
 _NEAREST = re.compile(r"最近\s*的?")
 _NEAREST_FEATURE = re.compile(
@@ -205,7 +213,8 @@ def _qualified_region(lead, tail):
     prefix = _YEAR.sub("", prefix)
     if not _QUALIFIER.fullmatch(prefix):
         return True
-    for qualifier in _AREA_PARENS.findall(tail):
+    last_close = max(tail.rfind(")"), tail.rfind("）"))
+    for qualifier in _AREA_PARENS.findall(tail, 0, last_close + 1):
         qualifier = qualifier.strip()
         if qualifier.upper() in _FILE_FORMATS:
             continue
@@ -292,6 +301,8 @@ def distance_evidence(text):
         if re.search(r"\d", match[0]) or _RADIUS.search(match[0]):
             return True
     for match in _ADJACENT_BEFORE.finditer(text):
+        if match["near"] is None:
+            continue
         anchor = _place_prefix(match["prefix"])
         if _named_anchor(anchor) or (
             match["near"] == "附近"

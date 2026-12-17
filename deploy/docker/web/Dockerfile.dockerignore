@@ -35,6 +35,7 @@
 !search/api/retrieval/schemas.py
 !search/api/shared/__init__.py
 !search/api/shared/admission.py
+!search/api/shared/catalog_limits.py
 !search/api/shared/dates.py
 !search/api/shared/schemas.py
 !search/api/shared/stages.py
