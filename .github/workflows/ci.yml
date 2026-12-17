@@ -45,8 +45,6 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/depositar-lint"
           bash scripts/ci/install-uv.sh "$RUNNER_TEMP/depositar-lint/bin"
-          "$RUNNER_TEMP/depositar-lint/bin/uv" lock --check \
-            --project dependencies --no-python-downloads
           PATH="$RUNNER_TEMP/depositar-lint/bin:$PATH" \
             bash scripts/ci/python-lint.sh install-ci
           "$RUNNER_TEMP/depositar-lint/bin/python" -m pip install -e . --no-deps
@@ -64,54 +62,106 @@ jobs:
           key: ${{ steps.pip-cache.outputs.cache-primary-key }}
       - name: Install verified Hadolint, actionlint and reviewdog
         run: bash scripts/ci/install-static-linters.sh "$RUNNER_TEMP/depositar-lint/bin"
-      - name: Validate lint tooling behavior
-        run: python3 -B -m unittest tests.unit.deployment.test_python_lint_gate -v
-      - name: Test office smoke without a browser
-        run: node --test tests/office-smoke.test.cjs
-      - name: Check Python style and unused code
-        run: make lint
-      - name: Check Python import contracts
-        run: lint-imports --no-cache
-      - name: Check Ruff import sorting on changed lines
-        if: github.event_name == 'pull_request' || github.event_name == 'push'
+      - name: Run shared static lint checks
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        shell: bash
-        run: |
-          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          git cat-file -e "$BASE_SHA^{commit}"
-          ruff check --config ruff.toml --no-cache --select I --exit-zero --output-format rdjson \
-            search scripts tests deploy |
-            reviewdog -f=rdjson -filter-mode=added -fail-level=any \
-              -diff="git diff --no-ext-diff --no-color $BASE_SHA HEAD --"
-      - name: Check tracked shell scripts
-        shell: bash
-        run: |
-          git ls-files -z -- '*.sh' '*.bash' |
-            xargs -0 -r shellcheck --external-sources --source-path=SCRIPTDIR --source-path=.
-      - name: Check tracked Dockerfiles
-        shell: bash
-        run: |
-          git ls-files -z -- ':(glob)**/Dockerfile' ':(glob)**/*.Dockerfile' \
-            ':(glob)**/Dockerfile.*' ':(exclude,glob)**/*.dockerignore' |
-            xargs -0 -r hadolint
-      - name: Check GitHub Actions workflows
-        run: actionlint -color=false
-      - name: Check literal deploy YAML syntax and duplicate keys
-        run: yamllint --strict -c .yamllint.yml deploy
+        run: make static-lint
 
       - name: Install checkout test dependencies
-        uses: ./.github/actions/checkout-tests
+        # Load the action from the exact source checkout under a read-only token.
+        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
         with:
           extra-group: typecheck
       - name: Check Python types and baseline
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: make static-types
+
+  web-static:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      # Load the action from the exact source checkout under a read-only token.
+      - uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
+      - run: npm ci --prefix web --ignore-scripts --no-audit --no-fund
+      - run: make static-web
+
+  image-policy:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Validate the image policy and inventory
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.sha }}
+        run: make static-image-policy
+      - name: Install verified Helm and Trivy
         run: |
-          make typecheck
-          if [[ -n "$BASE_SHA" ]]; then
-            python3 -I -S -B scripts/ci/typecheck-baseline.py "$BASE_SHA"
-          fi
+          bash scripts/ci/install-helm.sh "$RUNNER_TEMP"
+          bash scripts/ci/install-trivy.sh "$RUNNER_TEMP"
+      - name: Check rendered chart policy
+        run: PATH="$RUNNER_TEMP:$PATH" make static-chart-config
+
+  k3s-offline:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out exact workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Fetch and verify Helm and kubeconform before the offline tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download v0.7.0 -R yannh/kubeconform \
+            -p kubeconform-linux-amd64.tar.gz -D "$RUNNER_TEMP"
+          bash scripts/ci/install-helm.sh "$RUNNER_TEMP"
+          (
+            cd "$RUNNER_TEMP"
+            printf '%s  %s\n' c31518ddd122663b3f3aa874cfe8178cb0988de944f29c74a0b9260920d115d3 \
+              kubeconform-linux-amd64.tar.gz | sha256sum -c -
+            tar -xzf kubeconform-linux-amd64.tar.gz kubeconform
+          )
+      - name: Fetch and verify staging API schemas
+        run: |
+          set -euo pipefail
+          schema_tag=7fca119d49e7885cffbf34a388944091d3548c6a
+          schema_source="https://raw.githubusercontent.com/yannh/kubernetes-json-schema/$schema_tag/v1.36.0-standalone-strict"
+          mkdir "$RUNNER_TEMP/k3s-staging-schemas"
+          cd "$RUNNER_TEMP/k3s-staging-schemas"
+          curl --proto '=https' -fsSLO "$schema_source/job-batch-v1.json"
+          curl --proto '=https' -fsSLO "$schema_source/configmap-v1.json"
+          sha256sum -c <<'SUMS'
+          f49fee30367890a492146d63c3c433a7853e9088ebfe9e25cc792ec4b1400f18  job-batch-v1.json
+          e0eaddebd677c08aa092b2da2264d86ac4fc34eed112b9fac2945b3f00c1e9b1  configmap-v1.json
+          SUMS
+      - name: Lint the k3s chart
+        run: PATH="$RUNNER_TEMP:$PATH" make static-k3s-lint
+      - name: Run fixtures with networking disabled
+        run: |
+          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" -- \
+            env "PATH=$RUNNER_TEMP:$PATH" \
+            "K3S_STAGING_SCHEMAS=$RUNNER_TEMP/k3s-staging-schemas" \
+            make static-k3s-fixtures
 
   core-source:
     if: github.event.pull_request.draft != true
@@ -153,19 +203,17 @@ jobs:
       - name: Scan public text in added PR lines
         if: github.event_name == 'pull_request'
         env:
-          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          python3 -I -S -B scripts/ci/contribution.py \
-            --diff "$CI_BASE_SHA" "$GITHUB_SHA"
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: make static-public-diff
 
       - name: Install and self-test the verified secret scanner
         run: bash scripts/ci/install-gitleaks.sh
 
       - name: Scan selected history and verify source packaging
         id: scan
-        run: |
-          bash scripts/ci/source-package.sh \
-            "$RUNNER_TEMP/depositar-source-check" "$GITHUB_SHA" "$GITLEAKS_BINARY"
+        env:
+          STATIC_SOURCE_DIR: ${{ runner.temp }}/depositar-source-check
+        run: make static-source
 
   core-host:
     needs: [core-source]
@@ -203,7 +251,8 @@ jobs:
       - name: Configure the Docker Hub pull mirror
         run: bash scripts/ci/install-registry-mirror.sh
       - name: Install checkout test dependencies
-        uses: ./.github/actions/checkout-tests
+        # Load the action from the exact source checkout under a read-only token.
+        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
       - name: Run host checks
         id: check
         env:
@@ -261,7 +310,8 @@ jobs:
       - name: Configure the Docker Hub pull mirror
         run: bash scripts/ci/install-registry-mirror.sh
       - name: Install checkout test dependencies
-        uses: ./.github/actions/checkout-tests
+        # Load the action from the exact source checkout under a read-only token.
+        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
       - name: Run host contract and runtime checks
         id: check
         env:
@@ -406,7 +456,8 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Install checkout test dependencies
-        uses: ./.github/actions/checkout-tests
+        # Load the action from the exact source checkout under a read-only token.
+        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
         with:
           extra-group: coverage-report
       - name: Download host coverage data
@@ -449,7 +500,7 @@ jobs:
   validate:
     # Keep the required check pending until the full run.
     name: ${{ github.event.pull_request.draft && 'validate (draft)' || 'validate' }}
-    needs: [lint, core-source, core-host, core-host-contracts, core-api]
+    needs: [lint, core-source, core-host, core-host-contracts, core-api, web-static, image-policy, k3s-offline]
     if: always() && github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 3
@@ -461,6 +512,9 @@ jobs:
           HOST_RESULT: ${{ needs.core-host.result }}
           HOST_CONTRACTS_RESULT: ${{ needs.core-host-contracts.result }}
           API_RESULT: ${{ needs.core-api.result }}
+          WEB_STATIC_RESULT: ${{ needs.web-static.result }}
+          IMAGE_POLICY_RESULT: ${{ needs.image-policy.result }}
+          K3S_RESULT: ${{ needs.k3s-offline.result }}
         run: |
           set -euo pipefail
           test "$LINT_RESULT" = success
@@ -468,6 +522,9 @@ jobs:
           test "$HOST_RESULT" = success
           test "$HOST_CONTRACTS_RESULT" = success
           test "$API_RESULT" = success
+          test "$WEB_STATIC_RESULT" = success
+          test "$IMAGE_POLICY_RESULT" = success
+          test "$K3S_RESULT" = success
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -642,7 +699,8 @@ jobs:
           path: ${{ runner.temp }}/web-fixture
       - name: Install checkout test dependencies
         if: steps.scope.outputs.run != 'false'
-        uses: ./.github/actions/checkout-tests
+        # Load the action from the exact source checkout under a read-only token.
+        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
       - name: Common website checks, intranet runtime, shared sessions and native bootstrap
         id: website
         if: steps.scope.outputs.run != 'false'
@@ -704,7 +762,8 @@ jobs:
           path: ${{ runner.temp }}/web-fixture
       - name: Install checkout test dependencies
         if: steps.scope.outputs.run != 'false'
-        uses: ./.github/actions/checkout-tests
+        # Load the action from the exact source checkout under a read-only token.
+        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
       - name: OSS policy runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
@@ -767,7 +826,8 @@ jobs:
           path: ${{ runner.temp }}/web-fixture
       - name: Install checkout test dependencies
         if: steps.scope.outputs.run != 'false'
-        uses: ./.github/actions/checkout-tests
+        # Load the action from the exact source checkout under a read-only token.
+        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
       - name: OSS policy runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
@@ -829,7 +889,8 @@ jobs:
           path: ${{ runner.temp }}/web-fixture
       - name: Install checkout test dependencies
         if: steps.scope.outputs.run != 'false'
-        uses: ./.github/actions/checkout-tests
+        # Load the action from the exact source checkout under a read-only token.
+        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
       - name: OSS policy runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
@@ -891,7 +952,8 @@ jobs:
           path: ${{ runner.temp }}/web-fixture
       - name: Install checkout test dependencies
         if: steps.scope.outputs.run != 'false'
-        uses: ./.github/actions/checkout-tests
+        # Load the action from the exact source checkout under a read-only token.
+        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
       - name: OSS gateway shard A runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
@@ -953,7 +1015,8 @@ jobs:
           path: ${{ runner.temp }}/web-fixture
       - name: Install checkout test dependencies
         if: steps.scope.outputs.run != 'false'
-        uses: ./.github/actions/checkout-tests
+        # Load the action from the exact source checkout under a read-only token.
+        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
       - name: OSS gateway shard B runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
@@ -1024,7 +1087,8 @@ jobs:
           path: ${{ runner.temp }}/web-fixture
       - name: Install checkout test dependencies
         if: steps.scope.outputs.run != 'false'
-        uses: ./.github/actions/checkout-tests
+        # Load the action from the exact source checkout under a read-only token.
+        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
       - name: Real HTTP browser tests
         id: website
         if: steps.scope.outputs.run != 'false'

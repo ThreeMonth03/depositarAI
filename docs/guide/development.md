@@ -76,6 +76,36 @@ tables, ORM, or migrations.
 
 ## Check your changes
 
+Run the pull request's source-only checks from the repository root with
+`make static`. CI calls the same `static-*` targets in separate jobs. Use
+`make -k static` to continue independent checks after a failure.
+
+Prepare the same tools and inputs as CI before running the target:
+
+- Activate the Python 3.13 checkout and type-check environment from the
+  commands below. Use the pinned uv release and run
+  `bash scripts/ci/install-static-linters.sh "$VIRTUAL_ENV/bin"` for Hadolint,
+  actionlint and reviewdog. The Python lock includes ShellCheck, yamllint
+  and zizmor.
+- With Node 24.24.0 on `PATH`, use `npm ci --ignore-scripts --no-audit
+  --no-fund` in both `web/` and `scripts/ci/jscpd/`.
+- Set `DOCS_PYTHON` to the interpreter for the separate locked handbook
+  environment described under [Preview the handbook](#preview-handbook).
+- Put the verified Helm, kubeconform and Trivy versions on `PATH`. Set
+  `K3S_STAGING_SCHEMAS` to the directory containing the two verified staging
+  schemas. Use the pins in the `k3s-offline` and `image-policy` jobs in
+  `.github/workflows/ci.yml`. Set `GITLEAKS_BINARY` to the verified scanner
+  from the pin in `scripts/ci/install-gitleaks.sh`, or put it on `PATH`.
+
+Commit the changes before scanning the diff and packaging source. By default
+the diff checks compare `HEAD` with the merge base of `origin/main`. To
+reproduce CI, use the same checkout and set `BASE_SHA` to the event's base
+commit. The duplication workflow checks the PR head. The other workflows
+check GitHub's PR merge commit. Set `PR_EVENT` to a local JSON file containing
+`pull_request.body` and the PR metadata to run the work-description validator.
+Without an event, the target runs the validator's fixture tests and the
+added-lines scan.
+
 Run the tests that directly cover your change. For example, test import
 boundaries without starting services.
 

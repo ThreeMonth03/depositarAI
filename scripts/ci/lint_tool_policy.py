@@ -15,6 +15,7 @@ CI_TOOLS = {
     "pygments",
     "shellcheck-py",
     "yamllint",
+    "zizmor",
     "pathspec",
     "pyyaml",
 }

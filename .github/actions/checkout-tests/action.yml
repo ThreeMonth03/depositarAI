@@ -13,7 +13,8 @@ runs:
     - shell: bash
       env:
         EXTRA_GROUP: ${{ inputs.extra-group }}
-      run: |
+      # The PATH entry uses only the runner-owned temporary directory and a fixed suffix.
+      run: | # zizmor: ignore[github-env]
         python3 -m venv "$RUNNER_TEMP/depositar-tests"
         test_bin="$RUNNER_TEMP/depositar-tests/bin"
         bash scripts/ci/install-uv.sh "$test_bin"
