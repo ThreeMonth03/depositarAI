@@ -170,7 +170,6 @@ spec:
         {{- $_ := set $contract.env "SHADOW_AUTHORITY" (get (urlParse $cutover.publicOrigin) "host") }}
         {{- else if eq $name "antibot" }}
         {{- $_ := set $contract.env "REDIRECT_DOMAINS" (get (urlParse $cutover.publicOrigin) "host") }}
-        {{- $_ := set $contract.env "SLOG_LEVEL" "ERROR+1" }}
         {{- else if and (eq $name "office-origin") $cutover.office.enabled }}
         {{- $_ := set $contract "hostPort" (int $cutover.office.bindPort) }}
         {{- end }}
@@ -183,8 +182,6 @@ spec:
         {{- end }}
         {{- $_ := set $contract.env "action.auto_create_index" "false" }}
         {{- else if eq $name "antibot" }}
-        {{- /* The pinned Anubis uses slog; request records include raw headers. */}}
-        {{- $_ := set $contract.env "SLOG_LEVEL" "ERROR+1" }}
         {{- $_ := set $contract.env "REDIRECT_DOMAINS" $cpuAuthority }}
         {{- else if eq $name "web" }}
         {{- $contract = mergeOverwrite $contract (get $contracts "fixture-web") }}

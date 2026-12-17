@@ -50,12 +50,12 @@ class TraceStore:
         }
 
     def _read(self, fd, identifier, *, expired=False):
-        manifest = files.read_manifest(fd, identifier, self.limits.max_turns)
-        if not expired and manifest["expires_at"] <= self.clock():
-            raise ValueError("trace_expired")
         owned = files.inventory(
             fd, self.limits.max_turns, self.limits.max_event_bytes
         )
+        manifest = files.read_manifest(fd, identifier, self.limits.max_turns)
+        if not expired and manifest["expires_at"] <= self.clock():
+            raise ValueError("trace_expired")
         if ".unsealed.json" in owned:
             marker = strict_json(
                 private_io.read_file(
@@ -375,7 +375,7 @@ class TraceStore:
         return rows
 
     def delete(self, identifier):
-        """Delete only schema-validated records, using inode-pinned unlink."""
+        """Delete owned session files using inode-pinned unlink."""
         files.session_id(identifier)
         with self._root() as root:
             if identifier not in files.names(
@@ -386,10 +386,15 @@ class TraceStore:
 
     def _remove(self, root, identifier, *, expired_only):
         with files.child(root, identifier) as fd:
-            manifest, owned = self._read(fd, identifier, expired=True)
-            if expired_only and manifest["expires_at"] > self.clock():
-                return False
-            self._events(fd, identifier, owned)
+            owned = files.inventory(
+                fd, self.limits.max_turns, self.limits.max_event_bytes
+            )
+            if owned:
+                manifest = files.read_manifest(
+                    fd, identifier, self.limits.max_turns
+                )
+                if expired_only and manifest["expires_at"] > self.clock():
+                    return False
             identity = files._directory_identity(os.fstat(fd))
         files.remove_session(root, identifier, owned, identity)
         return True

@@ -4,6 +4,7 @@ safety.
 
 import asyncio
 import unittest
+import weakref
 from collections import Counter
 from datetime import date
 from pathlib import Path
@@ -57,6 +58,27 @@ CSV_ONLY = FormatCondition(include=["CSV"])
 
 
 class CalendarTextTests(unittest.TestCase):
+    def test_parsers_release_question_text(self):
+        class Question(str):
+            pass
+
+        async def check(parse):
+            question = Question("Find April 2024 records at 2000 sites")
+            reference = weakref.ref(question)
+            async with calendar.calendar_turn_cache():
+                parse(question)
+                del question
+                self.assertIsNotNone(reference())
+            self.assertIsNone(reference())
+
+        for parse in (
+            calendar._quantity_spans,
+            calendar._date_matches,
+            calendar.english_month_text,
+        ):
+            with self.subTest(parser=parse.__name__):
+                asyncio.run(check(parse))
+
     def test_quantities_are_not_civil_dates(self):
         for query in (
             "潮位觀測至少 2450 筆",
@@ -1092,9 +1114,6 @@ class CalendarEngineTests(unittest.TestCase):
         )
 
     def test_turn_scans_dates_and_quantities_once_per_text(self):
-        for scan in (calendar._date_matches, calendar._quantity_spans):
-            scan.cache_clear()
-            self.addCleanup(scan.cache_clear)
         query = "潮位觀測資料 2020年6月、2020年7月,至少 1500 筆"
         with (
             mock_patch.object(

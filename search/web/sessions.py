@@ -243,17 +243,21 @@ class Sessions:
         if session.version >= self.max_turns:
             raise SessionError(410, "turn_limit")
 
-    def client_key(self, session):
+    def client_key(self, session, *, owner=None):
         """Return the API admission key: one per public owner, else session.
 
-        A per-process secret keys the digest, so the API sees neither the
-        subject nor the token, and keys do not link across restarts.
+        A verified request owner can be used for a session held by another
+        backend. The digest keeps subjects and tokens out of admission keys.
         """
+        identity = session.owner if owner is None else self._identity(owner)
         return self._digest(
             "session:" + session.client
-            if session.owner is None
-            else "owner:" + session.owner
+            if identity is None
+            else "owner:" + identity
         )
+
+    def _identity(self, owner):
+        return owner
 
     def condition_ids(self, session):
         """Bind each committed group to this session and turn."""

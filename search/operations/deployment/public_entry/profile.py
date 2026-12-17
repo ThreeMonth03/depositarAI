@@ -8,13 +8,14 @@ Credentials are file references, never rendered configuration values.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
 import ipaddress
 import json
 import os
-from pathlib import Path
 import re
 import stat
+from dataclasses import asdict, dataclass
+from math import gcd
+from pathlib import Path
 from urllib.parse import SplitResult, urlsplit
 
 from search.operations.config import native_gateway_network
@@ -31,13 +32,18 @@ from search.operations.shared import (
 from search.operations.shared.container_logging import logging_config
 from search.serialization import strict_json
 from search.web.origin import NATIVE_PUBLIC_VERSION
+
+from . import modes
 from .antibot import INGRESS, NETWORK, pinned_edge, render_antibot
 from .identity import identity_lua, render_identity
-from . import modes
-from .quota import CEILINGS, lua_source, render_counter, render_quota_selection
-from .quota import render_refund
+from .quota import (
+    CEILINGS,
+    lua_source,
+    render_counter,
+    render_quota_selection,
+    render_refund,
+)
 from .redis_disk import START_COMMAND, START_GUARD
-
 
 APISIX_IMAGE = (
     "apache/apisix:3.21.0-debian@sha256:"
@@ -376,6 +382,18 @@ def _fits(narrow, wide):
     return count <= wide_count * -(-window // wide_window)
 
 
+def _network_share_fits(network, total):
+    network_count, network_window = network
+    total_count, total_window = total
+    # With epoch-aligned counters, the latest possible start of a global
+    # window within a network window is one gcd before the network reset.
+    last_offset = network_window - gcd(network_window, total_window)
+    windows = (
+        last_offset + total_window + network_window - 1
+    ) // network_window
+    return network_count * windows * NETWORK_SHARE <= total_count
+
+
 def _validate_quota_limits(value):
     """Validate admission limits, their windows and their nesting."""
     for name, (low, high) in LIMIT_BOUNDS.items():
@@ -397,9 +415,10 @@ def _validate_quota_limits(value):
     total = limit("quota_global", "global")
     guest = limit("quota_per_guest", "individual")
     network = limit("quota_per_network", "network")
-    share = (network[0] * NETWORK_SHARE, network[1])
     _require(
-        _fits(guest, network) and _fits(share, total) and _fits(guest, total),
+        _fits(guest, network)
+        and _network_share_fits(network, total)
+        and _fits(guest, total),
         "network_limits_invalid",
     )
     _require(

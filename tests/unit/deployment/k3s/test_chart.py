@@ -502,6 +502,12 @@ class HelmTests(unittest.TestCase):
             for c in pod["containers"]
         }
 
+    def test_gpu_shadow_suppresses_anubis_request_metadata(self):
+        _, antibot = self.containers["antibot"]
+        self.assertIn(
+            {"name": "SLOG_LEVEL", "value": "ERROR+1"}, antibot["env"]
+        )
+
     def test_eligibility_writer_and_scraper_are_narrow_and_opt_in(self):
         self.assertNotIn("name: eligibility-writer", self.render)
         self.assertNotIn("name: conversation-api-metrics", self.render)

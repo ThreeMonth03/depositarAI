@@ -1213,8 +1213,8 @@ class PublicEntryTests(unittest.TestCase):
             {},
             # A personal burst window inside the hourly network allowance.
             {"quota_individual_window_seconds": 600},
-            # A short global window: 50 per 10 minutes is 300 per hour.
-            {"quota_global": 50, "quota_global_window_seconds": 600},
+            # Each shorter global window fits within one network window.
+            {"quota_global_window_seconds": 600},
             # A two-hour personal allowance may exceed one network hour.
             {
                 "quota_per_guest": 100,
@@ -1232,6 +1232,7 @@ class PublicEntryTests(unittest.TestCase):
             {"quota_per_network": 76},
             {"quota_per_network": 301},
             {"quota_per_network": 10, "quota_per_guest": 20},
+            {"quota_global": 50, "quota_global_window_seconds": 600},
             {
                 "quota_per_network": 400,
                 "quota_global": 50,
@@ -1251,9 +1252,7 @@ class PublicEntryTests(unittest.TestCase):
             ):
                 edge.validate_public_entry_config(self.anonymous_raw(**extra))
         config = edge.validate_public_entry_config(
-            self.anonymous_raw(
-                quota_global=50, quota_global_window_seconds=600
-            )
+            self.anonymous_raw(quota_global_window_seconds=600)
         )
         rules = {
             route["id"]: route
@@ -1269,6 +1268,46 @@ class PublicEntryTests(unittest.TestCase):
                 "$http_x_depositar_global_ttl",
             ],
         )
+
+    def test_network_share_counts_each_intersecting_window(self):
+        for network, site, limit in (
+            (1800, 3600, 37),
+            (2000, 3600, 25),
+            (3600, 2300, 37),
+        ):
+            with self.subTest(network=network, site=site):
+                raw = self.anonymous_raw(
+                    quota_network_window_seconds=network,
+                    quota_global_window_seconds=site,
+                    quota_per_network=limit,
+                )
+                edge.validate_public_entry_config(raw)
+                with self.assertRaisesRegex(
+                    edge.PublicEntryError,
+                    "^public_entry_network_limits_invalid$",
+                ):
+                    edge.validate_public_entry_config(
+                        {**raw, "quota_per_network": limit + 1}
+                    )
+
+    def test_tightened_network_share_uses_the_same_window_bound(self):
+        raw = self.anonymous_raw(
+            quota_network_window_seconds=1800, quota_per_network=37
+        )
+        tightened = {name: edge.DEFAULT_LIMITS[name] for name in CEILINGS}
+        tightened.update(quota_global=240, quota_per_network=30)
+        edge.validate_public_entry_config(
+            {**raw, "tightened_quotas": tightened}
+        )
+        with self.assertRaisesRegex(
+            edge.PublicEntryError, "^public_entry_network_limits_invalid$"
+        ):
+            edge.validate_public_entry_config(
+                {
+                    **raw,
+                    "tightened_quotas": {**tightened, "quota_per_network": 31},
+                }
+            )
 
     def test_earlier_configurations_keep_their_canonical_form(self):
         before = {

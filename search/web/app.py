@@ -648,8 +648,25 @@ def _event_result(event, response):
         event.reason = response.data["error"]["code"]
 
 
+def _admission_keys(request, session, sessions):
+    # Both backends use the ordinary store's keying for verified requests.
+    state = request.scope["state"]
+    return {
+        "client": sessions.client_key(session, owner=state["owner"]),
+        "network": sessions.network_key(state["access"].network),
+    }
+
+
 async def _turn(
-    payload, request, upstream, sessions, slots, trace, revision, event
+    payload,
+    request,
+    upstream,
+    sessions,
+    admission,
+    slots,
+    trace,
+    revision,
+    event,
 ):
     header = request.headers.get("X-Search-Turn")
     attempt = _attempt(header) if header is not None else None
@@ -684,10 +701,9 @@ async def _turn(
                     trace,
                     context,
                     problem,
-                    client=sessions.client_key(session),
-                    network=sessions.network_key(network),
                     score_session=sessions.score_session(session),
                     event=event,
+                    **_admission_keys(request, session, admission),
                 )
                 _record_turn(
                     response,
@@ -704,7 +720,7 @@ async def _turn(
 
 
 async def _observe_website_turn(
-    request, upstream, sessions, slots, trace, revision, events
+    request, upstream, sessions, admission, slots, trace, revision, events
 ):
     payload = _user_turn(request.data)
     with observe_turn(
@@ -719,6 +735,7 @@ async def _observe_website_turn(
                 request,
                 upstream,
                 sessions,
+                admission,
                 slots,
                 trace,
                 revision,
@@ -1074,10 +1091,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                     problem,
                     trace=trace,
                     locale=payload.locale,
-                    client=store.client_key(session),
-                    network=store.network_key(
-                        request.scope["state"]["access"].network
-                    ),
+                    **_admission_keys(request, session, sessions),
                 )
 
     class TurnView(WebsiteView):
@@ -1089,6 +1103,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                 request,
                 upstream,
                 backend(request),
+                sessions,
                 slots,
                 trace,
                 settings.revision,
