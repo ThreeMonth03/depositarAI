@@ -1,0 +1,191 @@
+import { localize } from "../locale";
+import type { LocalizedText } from "../locale";
+import { isPublicProblem } from "../generated/public-validators.mjs";
+import type {
+  PublicTraceStatus as TraceStatus,
+  PublicAccess as Access,
+} from "../generated/public-types";
+
+export function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function optionalTrace(value: unknown): TraceStatus | undefined {
+  return isPublicProblem(value) ? value.trace : undefined;
+}
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    public retryAfterSeconds?: number,
+    public trace?: TraceStatus,
+    public hasErrorCode = true,
+    public maintenanceUntil?: number,
+  ) {
+    super(code);
+  }
+}
+
+export function isPublicEntryMaintenance(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 503 &&
+    error.code === "public_entry_maintenance"
+  );
+}
+
+export function maintenanceMessage(error: unknown): LocalizedText {
+  const until = error instanceof ApiError ? error.maintenanceUntil : undefined;
+  return (m, locale) => {
+    if (until === undefined || until <= Date.now()) return m.maintenance;
+    const time = new Intl.DateTimeFormat(locale, {
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(until);
+    return m.maintenanceUntil(time);
+  };
+}
+
+export function isVerificationRequired(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 403 &&
+    error.code === "challenge_required"
+  );
+}
+
+export type SearchErrorPolicy = {
+  recovery: "reset" | "retry";
+  message: LocalizedText;
+};
+
+function anonymousQuotaMessage(
+  code: string,
+  windowSeconds: number | null,
+): LocalizedText | undefined {
+  switch (code) {
+    case "guest_quota_exceeded":
+      return (m) => m.guestQuota(windowSeconds === 3600);
+    case "pool_quota_exceeded":
+      return (m) => m.networkQuota;
+    case "global_quota_exceeded":
+      return (m) => m.siteQuota;
+  }
+}
+
+// Recovery describes the user's next step once any automatic retries ended.
+export function classifySearchError(
+  error: unknown,
+  access: Access | null = null,
+): SearchErrorPolicy {
+  if (error instanceof ApiError) {
+    if (isAttemptCapacity(error))
+      return {
+        recovery: "retry",
+        message: (m) => m.retryTrackingExhausted,
+      };
+    if (isVerificationRequired(error))
+      return {
+        recovery: "retry",
+        message: (m) => m.verificationRetryLater,
+      };
+
+    const anonymousMessage = anonymousQuotaMessage(
+      error.code,
+      access?.limits.window_seconds ?? null,
+    );
+    if (error.status === 429 && anonymousMessage)
+      return {
+        recovery: "retry",
+        message: (m, locale) =>
+          localize(anonymousMessage, m, locale) +
+          (error.retryAfterSeconds === undefined
+            ? m.retryLaterSuffix
+            : m.retryHint(error.retryAfterSeconds)),
+      };
+    switch (error.status) {
+      case 401:
+      case 409:
+      case 410:
+        return {
+          recovery: "reset",
+          message: (m) => m.searchOutOfSync,
+        };
+      case 429:
+        if (error.code === "quota_exceeded")
+          return {
+            recovery: "retry",
+            message: (m) =>
+              m.searchQuota + m.retryHint(error.retryAfterSeconds),
+          };
+        if (error.code === "session_capacity")
+          return {
+            recovery: "retry",
+            message: (m) => m.searchCapacity,
+          };
+        if (error.code === "rate_limited")
+          return {
+            recovery: "retry",
+            message: (m) => m.rateLimit + m.retryHint(error.retryAfterSeconds),
+          };
+        return {
+          recovery: "retry",
+          message: (m) => m.searchBusy,
+        };
+      case 422:
+        if (error.code === "invalid_search_anyway")
+          return {
+            recovery: "retry",
+            message: (m) => m.searchAnywayExpired,
+          };
+        if (error.code === "invalid_condition_id")
+          return {
+            recovery: "reset",
+            message: (m) => m.conditionExpired,
+          };
+        if (error.code === "invalid_condition_edit")
+          return {
+            recovery: "retry",
+            message: (m) => m.invalidCondition,
+          };
+        return {
+          recovery: "retry",
+          message: (m) => m.invalidQuery,
+        };
+      case 502:
+      case 503:
+      case 504:
+        if (isPublicEntryMaintenance(error))
+          return {
+            recovery: "retry",
+            message: maintenanceMessage(error),
+          };
+        if (error.code === "session_store_unavailable")
+          return {
+            recovery: "reset",
+            message: (m) => m.sessionStoreUnavailable,
+          };
+        return {
+          recovery: "retry",
+          message: (m) => m.searchUnavailable,
+        };
+    }
+  }
+  return {
+    recovery: "reset",
+    message: (m) => m.searchDisconnected,
+  };
+}
+
+// A busy refusal means the service did not admit the request. The public
+// entrance returns the quota it counted for that reply.
+
+export function isAttemptCapacity(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    error.code === "attempt_capacity"
+  );
+}

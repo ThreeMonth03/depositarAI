@@ -1,3 +1,7 @@
+import type {
+  PublicSession,
+  PublicTurnReply,
+} from "../src/generated/public-types";
 import { expect, test } from "@playwright/test";
 import type { Page, Route } from "@playwright/test";
 import { anonymousAccess, privateAccess } from "./access-fixture";
@@ -56,8 +60,7 @@ function session(route: Route, token: string) {
       version: 0,
       expires_in: 1800,
       max_turns: 20,
-      revision: "test",
-    },
+    } satisfies PublicSession,
   });
 }
 
@@ -68,14 +71,12 @@ function reply(route: Route, version: number) {
       context_used: { reference_date: "2026-10-14", timezone: "Asia/Taipei" },
       result: {
         status: "rejected",
-        message: replyMessage,
+        message: { text: replyMessage },
         state: { topic: "", time: null, formats: null },
-        reason: "test",
-        revision: "test",
         timing_ms: {},
         search: null,
       },
-    },
+    } satisfies PublicTurnReply,
   });
 }
 

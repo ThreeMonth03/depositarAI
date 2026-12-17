@@ -1,7 +1,8 @@
+import type { PublicSession } from "../src/generated/public-types";
 import { readFile, writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page, TestInfo } from "@playwright/test";
-import type { Access, Reply } from "../src/api";
+import type { Access, Reply } from "../src/api/endpoints";
 import {
   createResultExport,
   MAX_EXPORT_BYTES,
@@ -36,8 +37,7 @@ function reply(count = 2, version = 1): Reply {
     },
     result: {
       status: "ok",
-      message: "搜尋完成",
-      reason: "none",
+      message: { text: "搜尋完成" },
       timing_ms: { total: 10 },
       state: {
         topic: "氣候",
@@ -453,8 +453,7 @@ async function mockWebsite(page: Page, options: MockOptions = {}) {
           version: 0,
           expires_in: options.expires ?? 1800,
           max_turns: 20,
-          revision: "reported-bff",
-        },
+        } satisfies PublicSession,
       });
     }
     const body = request.postDataJSON();
@@ -623,7 +622,7 @@ test("a rejected accepted reply cannot fall back to the previous export", async 
       if (body.version > 0) {
         value.result.status = "rejected";
         value.result.search = null;
-        value.result.message = "請改述資料集需求";
+        value.result.message = { text: "請改述資料集需求" };
       }
       return value;
     },

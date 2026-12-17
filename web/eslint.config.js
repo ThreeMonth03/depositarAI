@@ -5,6 +5,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default defineConfig(
+  { ignores: ["src/generated/**"] },
   {
     files: ["**/*.{js,mjs,ts,tsx}"],
     extends: [

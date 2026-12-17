@@ -1,9 +1,9 @@
 """PR image selection and skipped Code Scanning categories."""
 
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from scripts.ci import container_inventory, container_scan, container_scope
 
@@ -30,7 +30,8 @@ class ScopeTests(unittest.TestCase):
             ("web/src/added.tsx", set()),
             ("web/src-other/added.tsx", set()),
             ("web/src/assets/unused.ts", set()),
-            ("web/src/search/public-fields.json", {"web", "web-nginx"}),
+            ("web/src/generated/public-validators.mjs", {"web-nginx"}),
+            ("search/web/public_models.py", {"web"}),
             ("web/package-lock.json", {"web-nginx"}),
             ("web/package-lock.json.bak", set()),
             ("search/api/requirements.lock", {"conversation-api", "web"}),

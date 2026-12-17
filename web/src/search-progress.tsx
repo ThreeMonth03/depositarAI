@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { TurnWait } from "./api";
+import type { TurnWait } from "./api/turn";
 
 import { useMessages } from "./locale";
 

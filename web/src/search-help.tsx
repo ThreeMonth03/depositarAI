@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { flushSync } from "react-dom";
-import type { Access } from "./api";
+import type { Access } from "./api/endpoints";
 import { setLocale, useLocale, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 import searchSymbol from "./assets/search-symbol.svg?no-inline";

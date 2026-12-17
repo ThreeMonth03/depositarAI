@@ -1,5 +1,8 @@
-import type { Page } from "@playwright/test";
+import type { APIResponse, Page, Route } from "@playwright/test";
 import { join } from "node:path";
+import type { PublicTurnReply } from "../src/generated/public-types";
+
+const archivedBundle = new WeakSet<Page>();
 
 // The PR base advances as changes land. Screenshot tests wait for the fixture
 // to render and reserve feature-specific assertions for the head bundle.
@@ -8,6 +11,7 @@ export async function serveBaseline(
   baseURL: string,
   bundle: string,
 ) {
+  archivedBundle.add(page);
   const origin = new URL(baseURL).origin;
   await page.route(
     (url) => url.origin === origin && url.pathname === "/",
@@ -20,4 +24,36 @@ export async function serveBaseline(
         path: join(bundle, new URL(route.request().url()).pathname),
       }),
   );
+}
+
+/** Shape fixture responses for the archived screenshot bundle only. */
+export function turnFixture(
+  route: Route,
+  reply: PublicTurnReply,
+  response?: APIResponse,
+) {
+  const headers = response?.headers() ?? {};
+  delete headers["content-length"];
+  if (!archivedBundle.has(route.request().frame().page()))
+    return route.fulfill({ response, headers, json: reply });
+  const { condition_tools, result, ...turn } = reply;
+  return route.fulfill({
+    response,
+    headers: {
+      ...headers,
+      ...(condition_tools && {
+        "x-search-condition-tools": JSON.stringify(condition_tools),
+      }),
+    },
+    json: {
+      ...turn,
+      result: {
+        ...result,
+        message: result.message.text ?? "",
+        notices: result.notices?.map((notice) => notice.text ?? ""),
+        followup_notice: result.followup_notice?.text,
+        condition_warning: result.condition_warning?.text,
+      },
+    },
+  });
 }

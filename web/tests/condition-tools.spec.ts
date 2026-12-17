@@ -2,7 +2,8 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import type { ConditionEdit, Reply } from "../src/api";
+import type { ConditionEdit } from "../src/api/turn";
+import type { Reply } from "../src/api/endpoints";
 import { anonymousAccess } from "./access-fixture";
 
 const toolbar = (page: Page) =>
@@ -29,8 +30,7 @@ async function turn(page: Page, action: () => Promise<void>): Promise<Reply> {
   expect(response.status()).toBe(200);
   const sent = response.request().postDataJSON();
   const reply: Reply = await response.json();
-  const tools = await response.headerValue("X-Search-Condition-Tools");
-  if (tools) reply.condition_tools = JSON.parse(tools);
+  expect(await response.headerValue("X-Search-Condition-Tools")).toBeNull();
   if (sent.edit) {
     expect(sent).not.toHaveProperty("query");
     expect(sent).not.toHaveProperty("state");
@@ -76,9 +76,9 @@ function expectTime(reply: Reply, year: string) {
     start: `${year}-01-01`,
     end: `${year}-12-31`,
   });
-  expect(reply.result.search?.applied_conditions?.time).toMatchObject(
-    reply.result.state.time!,
-  );
+  expect(reply.result.search?.applied_conditions?.time).toMatchObject({
+    ...reply.result.state.time!,
+  });
 }
 
 function expectFormats(reply: Reply, include: string[], exclude: string[]) {
@@ -532,7 +532,7 @@ for (const operation of ["remove", "update"] as const) {
 
     const attempts: string[] = [];
     const lookups: string[] = [];
-    let committedTools: string | null = null;
+    let committedTools: Reply["condition_tools"];
     page.on("request", (request) => {
       if (
         new URL(request.url()).pathname === "/api/session" &&
@@ -552,7 +552,8 @@ for (const operation of ["remove", "update"] as const) {
       expect(body.version).toBe(previous.version);
       const committed = await route.fetch();
       expect(committed.ok()).toBe(true);
-      committedTools = committed.headers()["x-search-condition-tools"];
+      const saved: Reply = await committed.json();
+      committedTools = saved.condition_tools;
       const repeated = await route.fetch();
       expect(repeated.status()).toBe(409);
       await route.fulfill({ response: repeated });
@@ -573,10 +574,8 @@ for (const operation of ["remove", "update"] as const) {
       await byName(page, "套用").press("Enter");
     }
     const recovered = await reconciliation;
-    expect(await recovered.headerValue("X-Search-Condition-Tools")).toBe(
-      committedTools,
-    );
     const reply: Reply = await recovered.json();
+    expect(reply.condition_tools).toEqual(committedTools);
     expect(reply.version).toBe(previous.version + 1);
     if (operation === "remove") {
       expect(reply.result.state.time).toBeNull();
@@ -678,7 +677,7 @@ for (const [year, format] of [
         version: combined.version,
         edit: {
           op: "choose",
-          id: combined.condition_tools?.choices.find(
+          id: combined.condition_tools?.choices?.find(
             (choice) => choice.label === label,
           )?.id,
         },
@@ -1185,9 +1184,9 @@ test("dropped conditions appear beside editable filters before opening diagnosti
   ] as const) {
     const reply = await followUp(page, query);
     expect(reply.result.status).toBe("ok");
-    expect(reply.result.notices?.some((notice) => pattern.test(notice))).toBe(
-      true,
-    );
+    expect(
+      reply.result.notices?.some((notice) => pattern.test(notice.text ?? "")),
+    ).toBe(true);
     const results = page.locator(".results").last();
     await expect(
       results.getByText(pattern).filter({ visible: true }),

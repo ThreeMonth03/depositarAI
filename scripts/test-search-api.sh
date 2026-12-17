@@ -54,7 +54,6 @@ docker run --rm --network none --read-only --cap-drop ALL \
   --mount "type=bind,src=$project_dir/search/web,dst=/app/search/web,readonly" \
   --mount "type=bind,src=$project_dir/search/trace,dst=/app/search/trace,readonly" \
   --mount "type=bind,src=$project_dir/search/operations/shared/private_io.py,dst=/app/search/operations/shared/private_io.py,readonly" \
-  --mount "type=bind,src=$project_dir/web/src/search/public-fields.json,dst=/app/web/src/search/public-fields.json,readonly" \
   --mount "type=bind,src=$project_dir/conftest.py,dst=/app/conftest.py,readonly" \
   --mount "type=bind,src=$project_dir/pyproject.toml,dst=/app/pyproject.toml,readonly" \
   depositar-search-api:ci python -m pytest -v --durations=25 search/tests \

@@ -1,3 +1,7 @@
+import type {
+  PublicSession,
+  PublicTurnReply,
+} from "../src/generated/public-types";
 import { expect, test } from "@playwright/test";
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
@@ -216,8 +220,7 @@ test.describe("an English browser", () => {
           version: 0,
           expires_in: 1800,
           max_turns: 20,
-          revision: "fixture",
-        },
+        } satisfies PublicSession,
       }),
     );
     await page.route("**/api/turn", (route) =>
@@ -230,13 +233,12 @@ test.describe("an English browser", () => {
           },
           result: {
             status: "rejected",
-            message,
+            message: { text: message },
             state: { topic: "", time: null, formats: null },
-            revision: "fixture",
             timing_ms: {},
             search: null,
           },
-        },
+        } satisfies PublicTurnReply,
       }),
     );
     await page.goto("/");

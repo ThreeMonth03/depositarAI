@@ -11,16 +11,14 @@ import {
 import type { FormEvent } from "react";
 import { getLocale, getMessages, localize, useMessages } from "./locale";
 import type { LocalizedText } from "./locale";
-import { catalogFields } from "./api";
+import { catalogFields } from "./api/endpoints";
 import type {
   CatalogFacets,
   CatalogField,
-  ConditionEdit,
-  ConditionGroup,
   ConditionTools,
-  ConditionValue,
   SearchState,
-} from "./api";
+} from "./api/endpoints";
+import type { ConditionEdit, ConditionGroup, ConditionValue } from "./api/turn";
 
 const MapSearch = lazy(() => import("./map-search"));
 

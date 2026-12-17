@@ -2,9 +2,9 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page, Response, Route } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import type { ConditionTools, Overview, Reply } from "../src/api";
+import type { Overview, Reply } from "../src/api/endpoints";
 import { privateAccess } from "./access-fixture";
-import { serveBaseline } from "./visual-baseline";
+import { serveBaseline, turnFixture } from "./visual-baseline";
 
 const viewports = {
   desktop: { width: 1440, height: 900 },
@@ -43,8 +43,6 @@ const brandLink = (scope: Page | Locator) =>
 
 async function syntheticResults(route: Route, query: string) {
   const response = await route.fetch();
-  const headers = response.headers();
-  delete headers["content-length"];
   const reply: Reply = await response.json();
   const [paths, archive] = reply.result.search!.cards;
   paths.title = title;
@@ -79,16 +77,16 @@ async function syntheticResults(route: Route, query: string) {
       card.condition_status = "match";
       card.condition_parts = { time: "match", formats: "match" };
     }
-    const tools: ConditionTools = JSON.parse(
-      headers["x-search-condition-tools"],
-    );
-    tools.ids.formats_include = "f".repeat(64);
-    headers["x-search-condition-tools"] = JSON.stringify(tools);
+    reply.condition_tools!.ids.formats_include = "f".repeat(64);
     reply.result.notices = [
-      "未套用的條件：語言。目前不支援依語言篩選，結果可能包含其他語言。",
+      {
+        code: "conditions_omitted",
+        params: { labels: [{ kind: "literal", value: "語言" }] },
+      },
+      { code: "language_unapplied", params: {} },
     ];
   }
-  await route.fulfill({ response, headers, json: reply });
+  await turnFixture(route, reply, response);
 }
 
 async function previewFixture(
@@ -416,7 +414,9 @@ async function verifyGlowContrast(page: Page) {
     try {
       await verifyColorContrast(page);
     } finally {
-      await style.evaluate((element) => element.remove());
+      await style.evaluate((element) =>
+        element.parentNode?.removeChild(element),
+      );
     }
   }
 }
@@ -1099,8 +1099,6 @@ for (const [device, viewport] of Object.entries(viewports)) {
   }
 }
 
-const legacyApi = process.env.DEPOSITAR_VISUAL_LEGACY_API_BASE;
-
 async function savedExport(page: Page) {
   const summary = page.locator(".result-export > summary");
   await expect(summary).toBeVisible();
@@ -1147,25 +1145,9 @@ async function expectGeneralOrder(page: Page) {
   ).toBeVisible();
 }
 
-test("an open release bundle keeps its token through a slim BFF switch, recovery and rollback", async ({
+test("the browser keeps its token through an interrupted turn and recovery", async ({
   page,
-  baseURL,
 }) => {
-  test.skip(!baseline, "requires the archived main bundle");
-  expect(legacyApi, "legacy CPU BFF base URL").toBeTruthy();
-  await serveBaseline(page, baseURL!, baseline!);
-  const api = "**/api/{session,turn}";
-  // In CI the CPU BFF's operator route provides the legacy wire shape with
-  // the same session store. A separate main BFF can share that store in a
-  // local test of the actual rollback target.
-  const useLegacyReplies = async (route: Route) => {
-    const { pathname } = new URL(route.request().url());
-    const response = await route.fetch({
-      url: new URL("." + pathname, legacyApi).href,
-    });
-    await route.fulfill({ response });
-  };
-  await page.route(api, useLegacyReplies);
   await page.goto("/");
   const opened = page.waitForResponse("**/api/session");
   const initialTurn = page.waitForResponse("**/api/turn");
@@ -1176,7 +1158,6 @@ test("an open release bundle keeps its token through a slim BFF switch, recovery
   await expectExport(page, 1, first.result.search.data_version);
   await expectGeneralOrder(page);
 
-  await page.unroute(api, useLegacyReplies);
   const followup = page.waitForResponse("**/api/turn");
   await search(page, "只要 CSV");
   const turn = await followup;
@@ -1199,9 +1180,12 @@ test("an open release bundle keeps its token through a slim BFF switch, recovery
   );
   await search(page, "改為 2024 年");
   const recovered = await recovery;
-  // Bundles with protected attempts look up the version and ID of the
-  // interrupted submission.
-  expect(attempt).toMatch(/^(?:v2:)?2:[0-9a-f]{32}$/);
+  // The lookup carries the version and ID of the interrupted submission.
+  expect(attempt?.split(":")).toEqual([
+    "v2",
+    "2",
+    expect.stringMatching(/^[0-9a-f]{32}$/),
+  ]);
   const lookup = recovered.request().headers();
   expect(lookup.authorization).toBe("Bearer " + token);
   expect(lookup["x-search-turn"]?.replace(/^v2:/, "")).toBe(
@@ -1212,7 +1196,6 @@ test("an open release bundle keeps its token through a slim BFF switch, recovery
   await expectGeneralOrder(page);
 
   await page.unroute("**/api/turn");
-  await page.route(api, useLegacyReplies);
   const rollback = page.waitForResponse("**/api/turn");
   await search(page, "取消時間");
   const restored = await rollback;

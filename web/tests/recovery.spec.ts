@@ -1,3 +1,7 @@
+import type {
+  PublicSession,
+  PublicTurnReply,
+} from "../src/generated/public-types";
 import { privateAccess } from "./access-fixture";
 import { expect, test } from "@playwright/test";
 
@@ -6,20 +10,18 @@ const session = {
   version: 0,
   expires_in: 1800,
   max_turns: 20,
-  revision: "test",
-};
+} satisfies PublicSession;
 const reply = {
   version: 1,
   context_used: { reference_date: "2026-10-19", timezone: "Asia/Taipei" },
   result: {
     status: "ok",
-    message: "搜尋完成",
+    message: { text: "搜尋完成" },
     state: {
       topic: "河川水質",
       time: null,
       formats: { mode: "any" as const, include: ["CSV"], exclude: [] },
     },
-    revision: "test",
     timing_ms: { total: 20 },
     search: {
       cards: [
@@ -36,13 +38,11 @@ const reply = {
           condition_parts: {},
         },
       ],
-      filter_scope: "index_prefilter",
       relevant_count: null,
       warnings: [],
-      catalog_manifest_sha256: "test-snapshot",
     },
   },
-};
+} satisfies PublicTurnReply;
 
 for (const code of ["session_required", "unavailable"])
   test(`access 401 ${code} offers a manual check rather than a login route`, async ({
@@ -250,7 +250,6 @@ test("malformed successful turns keep prior results and require an explicit new 
         json: {
           ...session,
           token: `session-${sessions}`,
-          extra_session_metadata: "allowed",
         },
       });
     }
@@ -259,10 +258,7 @@ test("malformed successful turns keep prior results and require an explicit new 
       token: request.headers().authorization,
     });
     return route.fulfill({
-      json:
-        turns.length === 2
-          ? invalid
-          : { ...reply, extra_reply_metadata: "allowed" },
+      json: turns.length === 2 ? invalid : reply,
     });
   });
   await page.goto("/");

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { TurnResult } from "../src/api";
+import type { TurnResult } from "../src/api/endpoints";
 import { getLocale, setLocale } from "../src/locale";
 import { resultSummary } from "../src/search/summary";
 
@@ -22,7 +22,9 @@ test("empty filtered searches distinguish unavailable catalog verification", asy
     );
     const unverified = {
       ...search,
-      warnings: ["file_browse_verification_unavailable"],
+      warnings: ["file_browse_verification_unavailable"] as NonNullable<
+        TurnResult["search"]
+      >["warnings"],
     };
     expect(resultSummary(unverified)).toBe(
       "The catalog check couldn’t finish. Try again in a moment.",

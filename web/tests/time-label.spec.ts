@@ -1,3 +1,7 @@
+import type {
+  PublicSession,
+  PublicTurnReply,
+} from "../src/generated/public-types";
 import { privateAccess } from "./access-fixture";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -20,8 +24,7 @@ async function mockSearch(page: Page, times: Time[]) {
           version: 0,
           expires_in: 1800,
           max_turns: 20,
-          revision: "test",
-        },
+        } satisfies PublicSession,
       });
     if (turn >= times.length) throw new Error("unexpected search request");
     return route.fulfill({
@@ -30,25 +33,21 @@ async function mockSearch(page: Page, times: Time[]) {
         context_used: { reference_date: "2026-10-14", timezone: "Asia/Taipei" },
         result: {
           status: "ok",
-          message: "搜尋完成",
+          message: { text: "搜尋完成" },
           state: {
             topic: "河川水質",
             time: times[turn++],
             formats: { mode: "any" as const, include: ["CSV"], exclude: [] },
           },
-          reason: "none",
-          revision: "test",
           timing_ms: { total: 10 },
           notices: [],
           search: {
             cards: [],
-            filter_scope: "index_prefilter",
             relevant_count: null,
             warnings: [],
-            catalog_manifest_sha256: "test-snapshot",
           },
         },
-      },
+      } satisfies PublicTurnReply,
     });
   });
 }

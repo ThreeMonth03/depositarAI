@@ -9,7 +9,13 @@
 !web/public/404.html
 !web/public/social-preview.png
 !web/public/.well-known/security.txt
-!web/src/api.ts
+!web/src/api/endpoints.ts
+!web/src/api/errors.ts
+!web/src/api/http.ts
+!web/src/api/turn.ts
+!web/src/generated/public-types.ts
+!web/src/generated/public-validators.d.mts
+!web/src/generated/public-validators.mjs
 !web/src/bootstrap.ts
 !web/src/env.d.ts
 !web/src/locale-en.ts
@@ -30,7 +36,7 @@
 !web/src/styles.css
 !web/src/search/session.ts
 !web/src/search/export.ts
-!web/src/search/public-fields.json
+!web/src/search/notices.ts
 !web/src/search/summary.ts
 !web/src/search/verification.ts
 !web/src/privacy/page.tsx

@@ -1,3 +1,7 @@
+import type {
+  PublicSession,
+  PublicTurnReply,
+} from "../src/generated/public-types";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import type {
@@ -6,7 +10,7 @@ import type {
   SearchConditions,
   TemporalCoverage,
   TurnResult,
-} from "../src/api";
+} from "../src/api/endpoints";
 import { privateAccess } from "./access-fixture";
 
 async function mockSearch(page: Page, coverage: TemporalCoverage) {
@@ -21,8 +25,7 @@ async function mockSearch(page: Page, coverage: TemporalCoverage) {
           version: 0,
           expires_in: 1800,
           max_turns: 20,
-          revision: "test",
-        },
+        } satisfies PublicSession,
       });
     const body = request.postDataJSON();
     const year = body.query.includes("2023") ? "2023" : "2024";
@@ -32,14 +35,12 @@ async function mockSearch(page: Page, coverage: TemporalCoverage) {
         context_used: { reference_date: "2026-10-21", timezone: "Asia/Taipei" },
         result: {
           status: "ok",
-          message: "搜尋完成",
+          message: { text: "搜尋完成" },
           state: {
             topic: "氣候",
             time: { start: year, end: year },
             formats: null,
           },
-          reason: "none",
-          revision: "test",
           timing_ms: { total: 10 },
           search: {
             cards: [
@@ -58,13 +59,11 @@ async function mockSearch(page: Page, coverage: TemporalCoverage) {
                 condition_parts: {},
               },
             ],
-            filter_scope: "index_prefilter",
             relevant_count: null,
             warnings: [],
-            catalog_manifest_sha256: "test-snapshot",
           },
         },
-      },
+      } satisfies PublicTurnReply,
     });
   });
 }
@@ -239,8 +238,7 @@ async function mockTurns(page: Page, turns: Record<string, Turn>) {
           version: 0,
           expires_in: 1800,
           max_turns: 20,
-          revision: "test",
-        },
+        } satisfies PublicSession,
       });
     const body = request.postDataJSON();
     const turn = turns[body.query];
@@ -251,21 +249,17 @@ async function mockTurns(page: Page, turns: Record<string, Turn>) {
         context_used: { reference_date: "2026-10-21", timezone: "Asia/Taipei" },
         result: {
           status: "ok",
-          message: "搜尋完成",
+          message: { text: "搜尋完成" },
           state: turn.state,
-          reason: "none",
-          revision: "test",
           timing_ms: { total: 10 },
           search: {
             cards: [],
-            filter_scope: "index_prefilter",
             relevant_count: null,
             warnings: [],
-            catalog_manifest_sha256: "test-snapshot",
             ...turn.search,
           },
         },
-      },
+      } satisfies PublicTurnReply,
     });
   });
 }
@@ -305,8 +299,9 @@ function datasetCard(
   formats: string[],
   status: Card["condition_status"],
 ): Card {
+  const rank = Number(id.slice(-1));
   return {
-    rank: Number(id.slice(-1)),
+    ...(Number.isInteger(rank) && { rank }),
     dataset_id: id,
     title,
     url: `https://data.depositar.io/dataset/${id}`,

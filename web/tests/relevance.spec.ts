@@ -99,7 +99,7 @@ test("shows a comparison match below the band with its weaker label", async ({
   await page.route("**/api/turn", async (route) => {
     const response = await route.fetch();
     const reply = await response.json();
-    reply.result.followup_notice = "我無法直接回答或比較數值。";
+    reply.result.followup_notice = { text: "我無法直接回答或比較數值。" };
     reply.result.comparison_visible_count = 3;
     await route.fulfill({ response, json: reply });
   });

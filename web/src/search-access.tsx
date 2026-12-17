@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import type { SiteNotice } from "./api";
+import type { SiteNotice } from "./api/endpoints";
 import { useLocale, useMessages } from "./locale";
 
 export function SearchAccess({

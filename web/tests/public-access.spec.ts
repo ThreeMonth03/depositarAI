@@ -1,3 +1,7 @@
+import type {
+  PublicSession,
+  PublicTurnReply,
+} from "../src/generated/public-types";
 import AxeBuilder from "@axe-core/playwright";
 import { anonymousAccess, privateAccess } from "./access-fixture";
 import { expect, test } from "@playwright/test";
@@ -8,21 +12,18 @@ const session = {
   version: 0,
   expires_in: 1800,
   max_turns: 20,
-  revision: "test",
-};
+} satisfies PublicSession;
 const reply = {
   version: 1,
   context_used: { reference_date: "2026-10-14", timezone: "Asia/Taipei" },
   result: {
     status: "rejected",
-    message: "測試搜尋回覆",
+    message: { text: "測試搜尋回覆" },
     state: { topic: "", time: null, formats: null },
-    reason: "test",
-    revision: "test",
     timing_ms: {},
     search: null,
   },
-};
+} satisfies PublicTurnReply;
 
 async function submit(page: Page) {
   await page.getByRole("textbox", { name: "搜尋或追問" }).fill("河川水質");
@@ -489,7 +490,6 @@ const searchReply = {
           condition_parts: {},
         },
       ],
-      filter_scope: "index_prefilter",
       applied_conditions: {
         time: null,
         place: null,
@@ -497,7 +497,6 @@ const searchReply = {
       },
       relevant_count: null,
       warnings: [],
-      catalog_manifest_sha256: "test",
     },
   },
 };

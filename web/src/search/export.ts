@@ -1,10 +1,10 @@
+import { PUBLIC_WARNINGS } from "../generated/public-types";
 import {
   catalogFields,
   isConditionField,
   placeKey,
   safeDatasetUrl,
-} from "../api";
-import publicFields from "./public-fields.json" with { type: "json" };
+} from "../api/endpoints";
 import type {
   Card,
   CatalogField,
@@ -13,7 +13,7 @@ import type {
   SearchConditions,
   SearchState,
   TemporalCoverage,
-} from "../api";
+} from "../api/endpoints";
 
 export const MAX_EXPORT_BYTES = 1024 * 1024;
 
@@ -62,40 +62,6 @@ export type ResultExportSnapshot = {
 
 export class ResultExportError extends Error {}
 
-type Fields =
-  | true
-  | keyof typeof publicFields
-  | Fields[]
-  | { readonly [field: string]: Fields };
-
-function publicValue(value: unknown, fields: Fields): unknown {
-  if (typeof fields === "string")
-    return publicValue(value, publicFields[fields] as Fields);
-  if (value === null) return null;
-  if (fields === true)
-    return ["string", "number", "boolean"].includes(typeof value)
-      ? value
-      : null;
-  if (Array.isArray(fields))
-    return Array.isArray(value)
-      ? value.map((item) => publicValue(item, fields[0]))
-      : null;
-  const source = record(value);
-  return Object.fromEntries(
-    Object.entries(fields)
-      .filter(([key]) => Object.hasOwn(source, key))
-      .map(([key, rule]) => [key, publicValue(source[key], rule)]),
-  );
-}
-
-function publicWarnings(value: unknown): string[] {
-  const aliases = publicFields.warningCodes;
-  const warnings = strings(value)
-    .filter((warning) => Object.hasOwn(aliases, warning))
-    .map((warning) => aliases[warning as keyof typeof aliases]);
-  return [...new Set(warnings)];
-}
-
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new ResultExportError("invalid_metadata");
@@ -117,10 +83,7 @@ function strings(value: unknown, maximum = 256): string[] {
 function formats(value: unknown): FormatCondition | null {
   if (value === null) return null;
   const source = record(value);
-  if (
-    Object.keys(source).length !== 3 ||
-    (source.mode !== "any" && source.mode !== "all")
-  )
+  if (source.mode !== "any" && source.mode !== "all")
     throw new ResultExportError("invalid_metadata");
   return {
     mode: source.mode,
@@ -312,7 +275,9 @@ export function createResultExport(
           search.applied_conditions === null
             ? null
             : conditions(search.applied_conditions),
-        warnings: publicWarnings(search.warnings),
+        warnings: search.warnings.filter((code) =>
+          PUBLIC_WARNINGS.includes(code),
+        ),
         ...(typeof search.data_version === "string" &&
         /^data-[0-9a-f]{24}$/.test(search.data_version)
           ? { data_version: search.data_version }
@@ -372,15 +337,47 @@ export function serializeResultExport(
     snapshot.items.length !== snapshot.metadata.result_count
   )
     throw new ResultExportError("invalid_metadata");
-  const serializedMetadata = {
-    ...snapshot.metadata,
+  const source = snapshot.metadata;
+  const metadata = {
+    schema_version: source.schema_version,
+    scope: source.scope,
+    turn_version: source.turn_version,
+    requested_top_k: source.requested_top_k,
+    result_count: source.result_count,
+    state: state(source.state),
+    parsed_conditions: conditions(source.parsed_conditions),
+    applied_conditions:
+      source.applied_conditions && conditions(source.applied_conditions),
+    warnings: source.warnings,
+    data_version: source.data_version,
+    query_context: {
+      reference_time: source.query_context.reference_time,
+      reference_date: source.query_context.reference_date,
+      timezone: source.query_context.timezone,
+    },
+    received_at: source.received_at,
+    received_at_source: source.received_at_source,
     exported_at: instant(exportedAt),
-    exported_at_source: "browser_clock" as const,
+    exported_at_source: "browser_clock",
   };
-  const { metadata, items } = publicValue(
-    { metadata: serializedMetadata, items: snapshot.items },
-    "export",
-  ) as { metadata: typeof serializedMetadata; items: ExportItem[] };
+  const items = snapshot.items.map((item) => ({
+    rank: item.rank,
+    dataset_id: item.dataset_id,
+    title: item.title,
+    organization_title: item.organization_title,
+    url: item.url,
+    resource_formats: item.resource_formats,
+    temporal_coverage: {
+      start: item.temporal_coverage.start,
+      end: item.temporal_coverage.end,
+      status: item.temporal_coverage.status,
+      source: item.temporal_coverage.source,
+    },
+    condition_status: item.condition_status,
+    condition_parts: parts(item.condition_parts),
+    metadata_modified: item.metadata_modified,
+    relevance: item.relevance,
+  }));
   let content: string;
   if (format === "json") {
     content = JSON.stringify({ metadata, items }, null, 2) + "\n";

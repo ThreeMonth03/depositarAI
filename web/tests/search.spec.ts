@@ -176,7 +176,9 @@ test("shows a recovered search question above the result cards", async ({
   await page.route("**/api/turn", async (route) => {
     const response = await route.fetch();
     const value = await response.json();
-    value.result.notices = [question];
+    value.result.notices = [
+      { code: "identifying_detail", params: {}, text: question },
+    ];
     await route.fulfill({ json: value });
   });
   await ask(page, "找港口照度監測的 CSV 資料");

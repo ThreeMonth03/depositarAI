@@ -1,3 +1,4 @@
+import { hasNoticeCode, renderNotice } from "./search/notices";
 import {
   Fragment,
   lazy,
@@ -32,7 +33,6 @@ import { localize, useMessages } from "./locale";
 import "./styles.css";
 
 const PrivacyPage = lazy(() => import("./privacy/page"));
-const offTopicResponse = "請描述你想找的公開資料集。";
 
 type Composer = {
   focus: () => void;
@@ -419,9 +419,8 @@ function SearchApp() {
                   const search = source.result?.search;
                   const displayText = search
                     ? resultSummary(search)
-                    : source.text === offTopicResponse &&
-                        source.role === "assistant"
-                      ? m.describePublicDataset
+                    : source.result
+                      ? renderNotice(source.result.message, m.notices)
                       : localize(source.localizedText ?? source.text, m);
                   const override =
                     source === latest && previous?.role === "user"
@@ -430,7 +429,7 @@ function SearchApp() {
                   const offTopic =
                     source === latest &&
                     source.result?.status === "rejected" &&
-                    source.text === offTopicResponse;
+                    hasNoticeCode(source.result.message, "off_topic");
                   const hasEarlierResults = messages
                     .slice(0, position)
                     .some((m) => m.result?.search);

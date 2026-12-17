@@ -1,6 +1,6 @@
 import { createContext, useContext, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import type { ReportInteraction } from "./api";
+import type { ReportInteraction } from "./api/endpoints";
 import { useMessages } from "./locale";
 
 type CardTarget = { dataset_id: string; rank: number };
