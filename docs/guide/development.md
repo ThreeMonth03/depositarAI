@@ -280,9 +280,9 @@ enters the classpath. Build steps for compilation and runtime remain offline.
 ### Python dependency lock
 
 `dependencies/pyproject.toml` holds separate groups for the API, website,
-reranker, handbook, lint, checkout tests, type checking and coverage reporting.
-The handbook group requires Python 3.10 or newer. Standalone lint also
-supports Python 3.9. Install the pinned uv release with
+reranker, handbook, lint, checkout tests, type checking, coverage reporting
+and dependency auditing. The handbook group requires Python 3.10 or newer.
+Standalone lint also supports Python 3.9. Install the pinned uv release with
 `scripts/ci/install-uv.sh` and run `uv lock --project dependencies` after
 editing the group pins. CI runs `uv lock --check --project dependencies`.
 
@@ -293,6 +293,23 @@ handbook. Reranker installs only its supplemental packages. The other
 reranker packages are inherited from its pinned CUDA/PyTorch base. Review
 updates beyond the Dependabot limits for Transformers, Tokenizers and
 Hugging Face Hub together.
+
+Run the Python vulnerability gate locally with Python 3.13 on Linux x86-64:
+
+```sh
+bash scripts/ci/python-audit.sh
+```
+
+The script installs only the audit tools from the lock. It exports the
+handbook and other groups offline and passes both exports to pip-audit
+without installing the packages under audit. Installation on a cold cache
+and advisory lookups need network access. The gate reports every finding
+and blocks findings without an active acceptance in
+`scripts/ci/python-audit-allowlist.json`. Bind temporary acceptances to the
+exact package version and advisory. Record the owner, tracking Issue,
+reason, UTC review date and UTC expiry date within 30 days of review. CI
+fails on the expiry date. Renew only after recording a fresh review on the
+tracking Issue. Remove acceptances as soon as their findings clear.
 
 For a container base bump, review the release recipe and update its
 reviewed source hashes before test-site acceptance.

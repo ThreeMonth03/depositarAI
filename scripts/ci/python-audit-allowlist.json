@@ -1,0 +1,19 @@
+[
+  {
+    "issue": 956,
+    "owner": "ThreeMonth03",
+    "reason": "Available fixes require Transformers 5 and reranker score and warmup parity on Pascal. Two advisories have no fix listed.",
+    "reviewed": "2026-12-17",
+    "expires": "2027-01-10",
+    "packages": [
+      {
+        "name": "transformers",
+        "version": "4.57.6",
+        "advisories": [
+          "PYSEC-2025-217", "PYSEC-2026-2288", "PYSEC-2026-2289",
+          "PYSEC-2026-2290", "PYSEC-2026-3929", "PYSEC-2026-4174"
+        ]
+      }
+    ]
+  }
+]
