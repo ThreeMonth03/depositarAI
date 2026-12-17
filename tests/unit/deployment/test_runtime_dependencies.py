@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from fnmatch import fnmatchcase
 import json
-from pathlib import Path
 import re
 import shlex
 import unittest
+from fnmatch import fnmatchcase
+from pathlib import Path
+
+import tomllib
 
 from search.operations.deployment import source_bundle
 from tests.unit.deployment.test_product_module_boundaries import (
@@ -15,21 +17,20 @@ from tests.unit.deployment.test_product_module_boundaries import (
     source_dependencies,
 )
 
-
 ROOT = Path(__file__).resolve().parents[3]
 API_DOCKERFILE = "deploy/docker/api/Dockerfile"
-API_TEST_LOCK = "search/api/requirements-test.lock"
+LOCK_INPUTS = {"dependencies/pyproject.toml", "dependencies/uv.lock"}
 # The readiness probe and its docstring-only package initializers.
 API_OPERATIONS = {
     "search/operations/__init__.py",
     "search/operations/shared/__init__.py",
     "search/operations/shared/runtime_probe.py",
 }
-RUNTIME_LOCKS = {
-    API_DOCKERFILE: "search/api/requirements.lock",
-    "deploy/docker/reranker/Dockerfile": "search/reranker/requirements.lock",
-    "deploy/docker/web/Dockerfile": "search/web/requirements.lock",
-}
+RUNTIME_DOCKERFILES = (
+    API_DOCKERFILE,
+    "deploy/docker/reranker/Dockerfile",
+    "deploy/docker/web/Dockerfile",
+)
 
 
 def pinned_lines(path: Path) -> list[str]:
@@ -122,9 +123,7 @@ def check_api_context(root: Path) -> None:
     imports = api_import_files()
     if missing := imports - context:
         raise SystemExit(f"API context missing imports: {sorted(missing)}")
-    expected = source_bundle.RECIPES["conversation-api"]["inputs"] | {
-        API_TEST_LOCK
-    }
+    expected = source_bundle.RECIPES["conversation-api"]["inputs"]
     if context != expected:
         raise SystemExit(
             f"API context differs: missing={sorted(expected - context)}, "
@@ -161,26 +160,24 @@ def check_product_context(name: str, root: Path) -> None:
 
 class RuntimeDependencyTests(unittest.TestCase):
     def test_runtime_dependencies_pin_versions_and_wheel_sha256(self) -> None:
-        for relative in set(RUNTIME_LOCKS.values()):
-            source = re.sub(r"\\\s*\n\s*", " ", (ROOT / relative).read_text())
-            entries = [
-                line
-                for line in source.splitlines()
-                if line.strip() and not line.startswith("#")
-            ]
-            self.assertTrue(entries, relative)
-            for line in entries:
-                with self.subTest(lock=relative, entry=line):
-                    package, *hashes = line.split()
+        lock = tomllib.loads((ROOT / "dependencies/uv.lock").read_text())
+        packages = [
+            package
+            for package in lock["package"]
+            if "registry" in package["source"]
+        ]
+        self.assertTrue(packages)
+        for package in packages:
+            with self.subTest(package=package["name"]):
+                self.assertTrue(package["version"])
+                artifacts = package.get("wheels", []) + (
+                    [package["sdist"]] if "sdist" in package else []
+                )
+                self.assertTrue(artifacts)
+                for artifact in artifacts:
                     self.assertRegex(
-                        package,
-                        r"^[A-Za-z0-9_.-]+(?:\[[A-Za-z0-9_,.-]+\])?==[^\s]+$",
+                        artifact["hash"], r"^sha256:[a-f0-9]{64}$"
                     )
-                    self.assertTrue(hashes)
-                    for digest in hashes:
-                        self.assertRegex(
-                            digest, r"^--hash=sha256:[0-9a-f]{64}$"
-                        )
 
     def test_product_dockerfiles_do_not_copy_research_paths(self) -> None:
         for dockerfile in sorted(
@@ -198,20 +195,20 @@ class RuntimeDependencyTests(unittest.TestCase):
     def test_product_images_copy_the_formal_lock_and_include_it_in_context(
         self,
     ) -> None:
-        for image, lock in RUNTIME_LOCKS.items():
+        for image in RUNTIME_DOCKERFILES:
             with self.subTest(image=image):
                 dockerfile = ROOT / image
                 source = dockerfile.read_text(encoding="utf-8")
-                self.assertTrue((ROOT / lock).is_file())
-                self.assertEqual(copy_sources(source).count(lock), 1)
-                if image != API_DOCKERFILE:
-                    exceptions = allowed_inputs(
-                        Path(str(dockerfile) + ".dockerignore")
-                    )
-                    self.assertTrue(
-                        any(matches_input(lock, item) for item in exceptions)
-                    )
-                self.assertIn("--require-hashes", source)
+                self.assertTrue(
+                    all((ROOT / lock).is_file() for lock in LOCK_INPUTS)
+                )
+                exceptions = set(
+                    allowed_inputs(Path(str(dockerfile) + ".dockerignore"))
+                )
+                self.assertLessEqual(LOCK_INPUTS, exceptions)
+                self.assertIn("source=/ctx/dependencies,target=/deps", source)
+                self.assertIn(source_bundle.UV_BASE, source)
+                self.assertIn("--require-hashes --only-binary=:all:", source)
 
     def test_sealed_recipes_include_every_local_copy_input(self) -> None:
         for name, recipe in source_bundle.reviewed_recipes().items():
@@ -329,22 +326,20 @@ class RuntimeDependencyTests(unittest.TestCase):
         test_stage, production = test_stage.split(
             "FROM runtime AS production\n"
         )
-        lock = API_TEST_LOCK
-        self.assertIn("--mount=type=bind,source=" + lock, test_stage)
-        self.assertIn("target=/tmp/test.lock,readonly", test_stage)
+        self.assertIn("--only-group api-test --only-group lint", test_stage)
+        self.assertIn("source=/ctx/dependencies,target=/deps", test_stage)
+        self.assertIn("rm /tmp/test.lock", test_stage)
         self.assertIn("--require-hashes", test_stage)
         self.assertEqual([], copy_sources(test_stage))
         self.assertEqual([], copy_sources(production))
         self.assertNotIn("--mount", production)
-        self.assertNotIn(lock, production)
+        self.assertNotIn("--only-group api-test", runtime + production)
         self.assertIn("python -m pip uninstall -y pip", production)
         for path in copy_sources(runtime):
             with self.subTest(path=path):
                 self.assertNotEqual("search/api", path.rstrip("/"))
-                self.assertNotEqual(lock, path)
                 self.assertFalse(path.startswith("search/tests"))
         recipe = source_bundle.RECIPES["conversation-api"]
-        self.assertNotIn(lock, recipe["inputs"])
         self.assertFalse(
             any(path.startswith("search/tests/") for path in recipe["inputs"])
         )

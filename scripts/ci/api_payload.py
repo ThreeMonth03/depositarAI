@@ -21,11 +21,11 @@ def collect():
 def verify():
     from search.operations.deployment.source_bundle import RECIPES
 
-    locks = {"search/api/requirements.lock": "/tmp/api.lock"}
     expected = {
-        locks.get(path, "/app/" + path)
+        "/app/" + path
         for path in RECIPES["conversation-api"]["inputs"]
-    }
+        if path.startswith("search/")
+    } | {"/tmp/api.lock"}
     actual = set(json.load(sys.stdin))
     if actual != expected:
         missing = sorted(expected - actual)

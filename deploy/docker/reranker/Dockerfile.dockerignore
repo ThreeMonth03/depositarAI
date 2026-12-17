@@ -1,4 +1,6 @@
 **
+!dependencies/pyproject.toml
+!dependencies/uv.lock
 # The build context and committed-source inventory.
 !search/__init__.py
 !search/serialization.py
@@ -7,6 +9,5 @@
 !search/reranker/contract.py
 !search/reranker/model.py
 !search/reranker/server.py
-!search/reranker/requirements.lock
 !search/catalog/__init__.py
 !search/catalog/resources.py

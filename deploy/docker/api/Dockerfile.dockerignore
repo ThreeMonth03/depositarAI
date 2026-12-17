@@ -17,11 +17,12 @@ search/data
 search/models
 search/secrets
 
+!dependencies/pyproject.toml
+!dependencies/uv.lock
+
 # Build inputs and product code owned by other images.
-search/api/requirements.in
 search/catalog/build
 search/quality
-search/reranker/requirements.lock
 search/trace
 search/web
 

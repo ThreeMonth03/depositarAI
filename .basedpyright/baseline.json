@@ -94,16 +94,6 @@
                 }
             }
         ],
-        "./scripts/ci/api_payload.py": [
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 25,
-                    "endColumn": 42,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./scripts/ci/container_inventory.py": [
             {
                 "code": "reportArgumentType",

@@ -1,6 +1,10 @@
 FROM scratch AS context-inventory
 COPY . /ctx/
 
+FROM ghcr.io/astral-sh/uv:0.11.33@sha256:77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7 AS uv-image
+FROM scratch AS uv
+COPY --from=uv-image /uv /uv
+
 FROM python:3.13.18-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3
 # Apply the Bookworm security updates until the pinned Python base includes them.
 RUN apt-get update \
@@ -17,9 +21,11 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-COPY search/api/requirements.lock /tmp/api.lock
-COPY search/web/requirements.lock /tmp/web.lock
-RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/api.lock -r /tmp/web.lock
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=from=context-inventory,source=/ctx/dependencies,target=/deps \
+    uv export --quiet --no-cache --project /deps --frozen --no-python-downloads --only-group api -o /tmp/api.lock \
+    && uv export --quiet --no-cache --project /deps --frozen --no-python-downloads --only-group api --only-group web -o /tmp/web.lock \
+    && pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/web.lock
 # Package installation is complete. Omit pip and its bundled bootstrap wheel.
 RUN python -m pip uninstall -y pip && rm -rf /usr/local/lib/python3.13/ensurepip
 # The web entrypoint uses neither SQLite nor Python's curses extensions.
@@ -29,7 +35,7 @@ RUN dpkg --purge libsqlite3-0 libncursesw6 \
           /usr/local/lib/python3.13/lib-dynload/_curses_panel.*.so
 RUN --mount=type=bind,from=context-inventory,source=/ctx/search,target=/sources \
     cp -a /sources/. /app/search/ \
-    && rm /app/search/api/requirements.lock
+    && cp /tmp/web.lock /app/search/web/requirements.lock
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
 LABEL io.depositar.ai.public-entry.version="4"

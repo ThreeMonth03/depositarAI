@@ -3,16 +3,28 @@
 FROM scratch AS context-inventory
 COPY . /ctx/
 
+FROM ghcr.io/astral-sh/uv:0.11.33@sha256:77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7 AS uv-image
+FROM scratch AS uv
+COPY --from=uv-image /uv /uv
+
 FROM pytorch/pytorch:2.14.1-cuda12.6-cudnn9-runtime@sha256:1262abc856a428933c0477b4be87079173a0b087b7691c47fcb396b7b5775c56
 USER root
-COPY search/reranker/requirements.lock /tmp/reranker-requirements.lock
-# Keep the interpreter path used by deployed health checks.
-RUN /usr/bin/python3 -m venv --system-site-packages --without-pip /opt/conda \
+# Keep the runtime's interpreter and dependencies inherited from its pinned base.
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=from=context-inventory,source=/ctx/dependencies,target=/deps \
+    uv export --quiet --no-cache --project /deps --frozen --no-python-downloads --only-group reranker \
+    --no-emit-package certifi --no-emit-package charset-normalizer \
+    --no-emit-package filelock --no-emit-package fsspec --no-emit-package idna \
+    --no-emit-package numpy --no-emit-package packaging --no-emit-package pyyaml \
+    --no-emit-package requests --no-emit-package typing-extensions \
+    --no-emit-package urllib3 -o /tmp/reranker-requirements.lock \
+    && /usr/bin/python3 -m venv --system-site-packages --without-pip /opt/conda \
     && /opt/conda/bin/python -m pip install --no-cache-dir --no-deps \
     --require-hashes --only-binary=:all: -r /tmp/reranker-requirements.lock \
     && /opt/conda/bin/python -m pip check
 WORKDIR /app
 COPY search/ /app/search/
+RUN cp /tmp/reranker-requirements.lock /app/search/reranker/requirements.lock
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
 # Use eager CUDA kernels for Pascal without compiling on the read-only root.

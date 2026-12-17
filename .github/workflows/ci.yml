@@ -37,12 +37,15 @@ jobs:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
         with:
           path: ${{ runner.temp }}/depositar-pip
-          key: ${{ runner.os }}-${{ runner.arch }}-pip-${{ steps.python.outputs.version }}-${{ hashFiles('search/api/requirements-test.lock', 'scripts/ci/requirements-lint.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-pip-${{ steps.python.outputs.version }}-${{ hashFiles('dependencies/pyproject.toml', 'dependencies/uv.lock') }}
       - name: Install only the locked Python lint tools
         env:
           PIP_CACHE_DIR: ${{ runner.temp }}/depositar-pip
         run: |
           python3 -m venv "$RUNNER_TEMP/depositar-lint"
+          bash scripts/ci/install-uv.sh "$RUNNER_TEMP/depositar-lint/bin"
+          "$RUNNER_TEMP/depositar-lint/bin/uv" lock --check \
+            --project dependencies --no-python-downloads
           PATH="$RUNNER_TEMP/depositar-lint/bin:$PATH" \
             bash scripts/ci/python-lint.sh install-ci
           "$RUNNER_TEMP/depositar-lint/bin/python" -m pip install -e . --no-deps
@@ -98,10 +101,8 @@ jobs:
 
       - name: Install checkout test dependencies
         uses: ./.github/actions/checkout-tests
-      - name: Install locked type-check tools
-        run: |
-          python3 -m pip install --disable-pip-version-check --require-hashes \
-            --only-binary=:all: -r scripts/ci/requirements-lint.lock
+        with:
+          extra-group: typecheck
       - name: Check Python types and baseline
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -326,7 +327,7 @@ jobs:
           path: ${{ runner.temp }}/depositar-api-layer-cache
           key: >-
             ${{ runner.os }}-${{ runner.arch }}-api-buildkit-0.28.1-${{
-            hashFiles('deploy/docker/api/Dockerfile*', 'search/api/requirements*.lock') }}
+            hashFiles('deploy/docker/api/Dockerfile*', 'dependencies/pyproject.toml', 'dependencies/uv.lock') }}
       - name: Enable the pinned BuildKit cache builder
         id: api-builder
         if: >-
@@ -406,10 +407,8 @@ jobs:
           fetch-depth: 0
       - name: Install checkout test dependencies
         uses: ./.github/actions/checkout-tests
-      - name: Install locked diff-cover
-        run: |
-          python3 -m pip install --disable-pip-version-check --require-hashes \
-            --only-binary=:all: -r scripts/ci/requirements-coverage.lock
+        with:
+          extra-group: coverage-report
       - name: Download host coverage data
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

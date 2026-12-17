@@ -2,6 +2,10 @@
 FROM scratch AS context-inventory
 COPY . /ctx/
 
+FROM ghcr.io/astral-sh/uv:0.11.33@sha256:77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7 AS uv-image
+FROM scratch AS uv
+COPY --from=uv-image /uv /uv
+
 FROM python:3.13.18-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 AS base
 # Apply the Bookworm security updates until the pinned Python base includes them.
 RUN apt-get update \
@@ -20,12 +24,12 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 FROM base AS sources
 COPY search/ /app/search/
-RUN rm -f /app/search/api/requirements.lock \
-    /app/search/api/requirements-test.lock
 
 FROM base AS runtime
-COPY search/api/requirements.lock /tmp/api.lock
-RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/api.lock
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=from=context-inventory,source=/ctx/dependencies,target=/deps \
+    uv export --quiet --no-cache --project /deps --frozen --no-python-downloads --only-group api -o /tmp/api.lock \
+    && pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/api.lock
 COPY --from=sources /app/search/ /app/search/
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
@@ -36,8 +40,11 @@ CMD ["python", "-m", "uvicorn", "search.api.conversation.app:create_app", "--fac
 
 FROM runtime AS tests
 USER 0:0
-RUN --mount=type=bind,source=search/api/requirements-test.lock,target=/tmp/test.lock,readonly \
-    pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/test.lock
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=from=context-inventory,source=/ctx/dependencies,target=/deps \
+    uv export --quiet --no-cache --project /deps --frozen --no-python-downloads --only-group api --only-group api-test --only-group lint -o /tmp/test.lock \
+    && pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/test.lock \
+    && rm /tmp/test.lock
 USER 1000:1000
 
 FROM runtime AS production

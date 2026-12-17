@@ -39,9 +39,8 @@ before editing and make style improvements in focused batches.
   state. Update older annotations when editing related code. Apply stricter type
   checks incrementally.
 
-Python lint uses Ruff and Vulture pinned in `search/api/requirements-test.lock`.
-The lint job installs its additional Python tools from
-`scripts/ci/requirements-lint.lock`.
+Python lint uses Ruff and Vulture from the `lint` group in
+`dependencies/uv.lock`. CI also installs the `lint-ci` group.
 `ruff.toml` enables `E4`, `E7`, `E9`, `F`, `E501`, and flake8-bugbear (`B`).
 `B023` checks closures that capture loop variables. The first scan found 256
 hits that require individual review. Propose new rules separately and explain
@@ -53,12 +52,12 @@ that expression with an explicit check, preserve the `ValueError` behavior,
 and remove the exception.
 
 Create and activate a virtual environment outside the repository. Install the
-pinned lint tools from the test lock. This install requires only lint
-dependencies.
+pinned uv release and lint dependencies.
 
 ```sh
 python3 -m venv "$LINT_ENV"
 . "$LINT_ENV/bin/activate"
+bash scripts/ci/install-uv.sh "$LINT_ENV/bin"
 bash scripts/ci/python-lint.sh install
 make lint
 ```

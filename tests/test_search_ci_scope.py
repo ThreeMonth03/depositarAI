@@ -321,7 +321,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         for paths in (
             [],
             ["search/catalog/query.py"],
-            ["search/api/requirements.lock"],
+            ["dependencies/uv.lock"],
             ["search/api/conversation/contract.py"],
             [".github/workflows/ci.yml"],
             ["scripts/ci/changed-scope.py"],

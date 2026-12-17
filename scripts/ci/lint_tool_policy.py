@@ -3,7 +3,6 @@
 import re
 import sys
 from importlib.metadata import PackageNotFoundError, version
-from pathlib import Path
 
 
 CI_TOOLS = {
@@ -21,9 +20,10 @@ CI_TOOLS = {
 }
 
 
-def select_pins(lock, required, *, optional=()):
+def select_pins(requirements, required, *, optional=()):
     selected = {}
-    for line in lock.read_text(encoding="utf-8").splitlines():
+    joined = re.sub(r"\\\n[ \t]+", "", requirements)
+    for line in joined.splitlines():
         match = re.match(r"^([a-z0-9-]+)==([^ ;]+)", line)
         if match is None:
             continue
@@ -40,12 +40,11 @@ def select_pins(lock, required, *, optional=()):
     return selected
 
 
-def check_policy(lock, mode):
-    local_tools = {"ruff", "vulture"}
-    selected = select_pins(lock, local_tools, optional={"tomli"})
+def check_policy(requirements, mode):
+    required = {"ruff", "vulture"}
     if mode == "install-ci":
-        ci_lock = Path(__file__).with_name("requirements-lint.lock")
-        selected.update(select_pins(ci_lock, CI_TOOLS))
+        required |= CI_TOOLS
+    selected = select_pins(requirements, required, optional={"tomli"})
 
     if mode.startswith("install"):
         if sys.prefix == sys.base_prefix:
@@ -56,7 +55,7 @@ def check_policy(lock, mode):
     else:
         try:
             matched = all(
-                version(name) == selected[name][0] for name in local_tools
+                version(name) == selected[name][0] for name in required
             )
         except PackageNotFoundError:
             matched = False
@@ -67,4 +66,4 @@ def check_policy(lock, mode):
 
 
 if __name__ == "__main__":
-    check_policy(Path(sys.argv[1]), sys.argv[2])
+    check_policy(sys.stdin.read(), sys.argv[1])

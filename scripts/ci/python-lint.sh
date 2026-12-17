@@ -12,13 +12,21 @@ if [[ $# -gt 1 || ! "$action" =~ ^(install|install-ci|check|format)$ ]]; then
 fi
 
 tool_policy() {
-  python3 -I -B scripts/ci/lint_tool_policy.py search/api/requirements-test.lock "$1"
+  local mode=$1
+  shift
+  uv export --project dependencies --frozen --no-python-downloads \
+    --only-group lint "$@" |
+    python3 -I -B scripts/ci/lint_tool_policy.py "$mode"
 }
 
 if [[ "$action" == install* ]]; then
   requirements_file=$(mktemp)
   trap 'rm -f "$requirements_file"' EXIT
-  tool_policy "$action" > "$requirements_file"
+  groups=()
+  if [[ "$action" == install-ci ]]; then
+    groups+=(--only-group lint-ci)
+  fi
+  tool_policy "$action" "${groups[@]}" > "$requirements_file"
   python3 -I -B -m pip install --disable-pip-version-check --no-deps \
     --require-hashes --only-binary=:all: -r "$requirements_file"
   if [[ "$action" == install-ci ]]; then
