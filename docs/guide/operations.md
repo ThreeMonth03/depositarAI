@@ -2950,7 +2950,7 @@ Retain PV/PVC 只供 web Pod 使用，紀錄檔是 `0600`。若節點名稱與
 下 `site-notice` Secret 的兩個項目 `trace-allowance-key` 與
 `trace-deletion-contact`。金鑰用加密安全亂數產生，信箱須經維護者核准。
 避免在指令引數、日誌、Helm values 或版控留存兩者的值。BFF 啟動時將私有檔案
-以 UID 持有的 `0600` 模式唯讀掛載。更換 Secret 或公告後需重新建立 web Pod。
+以 UID 持有的 `0600` 模式唯讀掛載。更換 Secret 後需重新建立 web Pod。
 每個經驗證的來源網段每 24 小時可開啟一段紀錄。
 
 Compose 部署移除前，仍以私有產品設定的 `trace_directory` 指定紀錄目錄，並先完成
@@ -4041,9 +4041,34 @@ checkout 的腳本。暫存預設使用 `XDG_RUNTIME_DIR`，
 
 ### 事先公告維護或服務降級
 
-在產品主機用站台操作者帳號執行。由支援公告的網站 release 提供橫幅。
-設定後，網站在下次載入或重新確認存取時就會顯示公告，即使維護尚未開始。
-原本已顯示的橫幅會在結束時間自動消失。
+使用站台操作者帳號發布公告。網站在下次載入或重新確認存取時顯示公告，
+即使維護尚未開始。已顯示的橫幅會在結束時間自動消失。
+
+k3s 使用會在 web Pod 啟動時複製公告的 chart。將 `kubeconfig` 和 `namespace`
+分別設為操作者的 kubeconfig 路徑和現役站台的 namespace。操作者需要讀取
+`web` Deployment 及其 `notice` volume 指向的 ConfigMap（由 Helm 的
+`inputs.notice` 設定）。設定或撤下公告也需要修改這兩項資源，以及列出和監看
+`web` Deployment 的權限。
+
+```sh
+python3 scripts/depositarai.py notice --kubeconfig "$kubeconfig" \
+  --namespace "$namespace" set \
+  --start "$maintenance_start" --end "$maintenance_end" \
+  --kind scheduled --text "系統更新期間將暫停搜尋。"
+python3 scripts/depositarai.py notice --kubeconfig "$kubeconfig" \
+  --namespace "$namespace" show
+python3 scripts/depositarai.py notice --kubeconfig "$kubeconfig" \
+  --namespace "$namespace" clear
+```
+
+`set` 和 `clear` 只修改 ConfigMap 的 `notice.json`，接著滾動重啟
+`web` Deployment，最多等候 120 秒確認 rollout 完成。請在每日更新保留時段外
+執行，並重新載入辦公室入口，確認橫幅出現或消失。`show` 只讀取 ConfigMap，
+沒有有效公告時回傳 `"notice": null`。若收到 `site_notice_k3s_rollout_failed`，
+ConfigMap 已更新，網站可能仍顯示原公告。先排除 rollout 問題，再重跑同一個
+`set` 或 `clear`，並重新確認網站。
+
+Compose 部署仍使用現役產品設定 `product_config`，公告寫入該設定的狀態目錄。
 
 ```sh
 python3 scripts/depositarai.py --config "$product_config" notice set \
