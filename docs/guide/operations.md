@@ -419,6 +419,233 @@ chunk 需要重算，就計為一份 miss。先驗證所有候選 donor，再計
    協調者確認 staging Pod、PVC 及 PV 均已脫離 donor backing 目錄後，才
    撤除唯讀 bind。
 
+<a id="k3s-catalog-bootstrap"></a>
+
+### 從空儲存重建 k3s 站台
+
+1. 從 Git 取回核可的 release commit，依 [k3s 私人輸入](#k3s-helm-inputs)
+   建立設定、憑證與新卷。使用同一 commit 的 digest-pinned 映像及已驗證
+   manifest 的 pinned models。保持辦公室入口維護模式及 refresh timer 停用，
+   並由協調者持有站台 lease。確認 serving namespace 的 conversation API
+   Service 尚未建立。Bootstrap 使用 k3s 的預設 DNS 網域 `cluster.local`，
+   有路由 Service 或無法確認 DNS 時拒絕啟動。
+2. 從權威 metadata 來源重新同步並封存 bundle，重建範圍資料。準備空的
+   index 與 work 卷，以[下節的來源與 bundle 指令](#k3s-bootstrap-rehearsal)
+   填入 digest、文件數、chunk 數及 known ID。依 [staging 輸入](#k3s-catalog-staging)
+   準備 source、bundle、字典、OpenSearch 設定與 Secret，另掛唯讀 model cache。
+   OpenSearch 用 Git 內的 `deploy/config/opensearch` 設定範本，以新 CA
+   簽發 `opensearch-search` 節點憑證（含同名 DNS SAN、`127.0.0.1` IP
+   SAN 和設定中的 node DN）。用新產生的 64 位十六進位 admin 密碼及
+   BCrypt cost 12 hash 填入 `internal_users.yml.in`，依 chart 的檔名
+   以新 ConfigMap 和 Secrets 提供。
+   在新的 `depositarai-shadow` release 設定
+   `cpuOnly=true`、`indexOnly=true`、`catalogStaging.enabled=true`、
+   `catalogStaging.bootstrap=true`、`route.enabled=false`、`storage.index=32Gi`。
+   保持 `allowRoutedBootstrap` 和 `useLiveEmbedding` 為 false。原 staging Job
+   以自己的 Ollama sidecar 使用 pinned embedding model 計算每個 chunk，
+   不需 donor 或 vector-cache 卷。以 Helm 安裝暫停的 Job，OpenSearch Ready、
+   目標 PVC 及 admin 憑證驗證後才解除暫停。接受 `vectors-complete`、正確的
+   文件數與 chunk 數、全數 computed、known-ID hit 和已讀回的 write block。
+   失敗或 checkpoint 時保留 work 和 index，按原 staging 重跑程序復原。
+3. 使用[查詢權限程序](#k3s-product-cutover)從同一收據發行 seed 的唯讀 binding
+   與 query credentials。保留 seed 的 index PVC 及已封存 bundle。用同一
+   Helm release 停用 staging 與 index-only，啟用正式 serving values，
+   設 `cutover.refreshSlot=seed`。驗證私有 API 版本、catalog manifest、
+   readiness、查詢及入口健康後，再由協調者恢復辦公室入口。依 #31 的
+   無備份決議，session、額度及挑戰狀態都從空卷開始，訪客需重新取得挑戰
+   通行與 session。
+4. 用這次收據填寫[初始 refresh 設定](#k3s-refresh-retention)並使用新的
+   refresh root。設定的 `bundle_path` 給操作帳號讀取，seed PVC 提供 API
+   唯讀查詢。同一 Git revision 的 operator 先核對已路由 seed，再啟用
+   `systemctl --user enable --now depositarai-k3s-refresh.timer`。以排程結果、
+   authenticated readiness 及目前路由核對首次 refresh。
+
+<a id="k3s-bootstrap-rehearsal"></a>
+
+#### 在獨立卷演練 bootstrap
+
+以約 3,700 份資料和 24,700 個 768 維向量估算。假設含批次開銷的
+embedding 吞吐為每秒 1–2 個向量，embedding 約需 206–412 分鐘，
+另留 30–60 分鐘給同步、建索引和完整讀回。預留 **480 分鐘**，
+Job 上限設 36,000 秒，再預留 15 分鐘撤回。這是容量估算。短查詢的
+延遲不能代表整批文件，演練記錄實際吞吐及每個階段時間。
+向量的 float32 原始大小約 72 MiB，還需計入 JSON、索引、segments
+與保留的 writer intents。以 **32 GiB index、2 GiB work、50,000
+可用 inode** 為演練配置，另外計算封存 bundle、Git archive 和字典的
+實際佔用。OpenSearch 加 writer 的 requests/limits 共 1.5 CPU、
+10 GiB RAM，共用現役 embedding，起始使用 2 個 embedding threads。
+空站復原若使用預設 sidecar，另需 3 CPU、8 GiB RAM。
+
+以下由協調者在核可窗口執行。提前在核可節點備妥空的專用源碼目錄
+`STAGING_SOURCE_DIR` 和 0700 `BOOTSTRAP_CACHE`。`BOOTSTRAP_RECORD` 為
+私人收據目錄。可使用已封存的現況來源 snapshot，或以下方實際 metadata
+sync 重建；如站台有核可的 profile，封存時按[同步程序](#first-catalog-sync)
+選取同一套 profile。程式從核可的 clean Git checkout 執行。
+
+~~~bash
+set +x
+set -euo pipefail
+umask 077
+rev=$(git rev-parse HEAD)
+test -z "$(git status --porcelain)"
+git archive --output="$STAGING_SOURCE_DIR/.source.tar" "$rev"
+tar -xf "$STAGING_SOURCE_DIR/.source.tar" -C "$STAGING_SOURCE_DIR"
+archive=$(sha256sum "$STAGING_SOURCE_DIR/.source.tar" | cut -d' ' -f1)
+python3.13 -B - "$BOOTSTRAP_CACHE" "$rev" "$archive" \
+  > "$BOOTSTRAP_RECORD/source.json" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+from search.catalog.bundle import CatalogBundle
+from search.operations.catalog.chunks import split
+from search.operations.metadata.sync import sync
+
+cache, revision, archive = sys.argv[1:]
+report = sync(Path(cache), force=True, retry_source=True)
+bundle = CatalogBundle.load(
+    Path(report["bundle_path"]), expected_manifest_sha256=report["manifest_sha256"]
+)
+print(json.dumps({
+    "bundle_path": report["bundle_path"],
+    "values": {
+        "identity": {"bundle": bundle.bundle_id, "manifest": bundle.manifest_sha256},
+        "catalogStaging": {
+            "sourceRevision": revision, "sourceArchiveSHA256": archive,
+            "documentCount": len(bundle.documents),
+            "vectorChunkCount": sum(len(split(row["content"])) for row in bundle.documents),
+            "knownID": bundle.documents[0]["dataset_id"],
+        },
+    },
+}))
+PY
+jq '.values' "$BOOTSTRAP_RECORD/source.json" > "$BOOTSTRAP_RECORD/catalog-values.json"
+~~~
+
+為 `REHEARSAL_NS=depositarai-bootstrap-drill` 準備私有
+`REHEARSAL_INPUTS` manifest，依[預綁 Retain PV 流程](#k3s-cpu-shadow-storage)
+使用該 namespace、唯一 PV 名稱及互不重疊的實體路徑。預綁
+`data-index-opensearch-search-0`、source、bundle、dictionary 和 work PVC，
+以及本次 OpenSearch 的設定、TLS 與 admin Secret。bundle PVC 的根目錄為
+`source.json` 所列的 `bundle_path`。`REHEARSAL_VALUES` 填入這些
+references、節點標籤、同版映像 digest 及 `identity.embeddingManifest`。
+核對新卷空間、inode、配額、UID/GID、現役健康與 CPU 預算。全程監看
+[現役探測與停止條件](#k3s-phase-2)，若延遲、錯誤率、磁碟或 CPU 越線，
+中斷以下命令並確認 Job 已停止及站台探測恢復。
+
+`SITE_LEASE` 指向協調者既有的排他站台 lease，
+`LIVE_REFRESH_ROOT` 指向現役 refresh JSON 的 `root`。以同一 Bash
+執行下段。它使用 live embedding 的短期 ingress 規則，保持現役 Service、
+GPU、部署和排程原位。第一次執行先停在已安裝的 suspended Job，
+查閱 `render.yaml` 並以演練的 namespace 和憑證完成
+[TLS 與 admin 驗證](#k3s-catalog-staging)後才啟動。實際 Job 運行需要完整窗口。
+
+~~~bash
+(
+  set -euo pipefail
+  ns=depositarai-bootstrap-drill
+  live=depositarai-shadow
+  k() { kubectl --request-timeout=30s -n "$ns" "$@"; }
+  exec 8<"$SITE_LEASE" 9<"$LIVE_REFRESH_ROOT"
+  flock -xn 8
+  flock -xn 9
+  phase2_window 36500 120 900
+  kubectl create namespace "$ns"
+  k create -f "$REHEARSAL_INPUTS"
+  chart() {
+    local action=$1
+    shift
+    helm "$action" bootstrap deploy/k3s/chart -n "$ns" \
+      -f deploy/k3s/values-shadow-cpu.yaml -f "$REHEARSAL_VALUES" \
+      -f "$BOOTSTRAP_RECORD/catalog-values.json" \
+      --set indexOnly=true,route.enabled=false,storage.index=32Gi \
+      --set catalogStaging.enabled=true,catalogStaging.bootstrap=true \
+      --set catalogStaging.allowRoutedBootstrap=true,catalogStaging.useLiveEmbedding=true \
+      --set catalogStaging.embeddingCPU=2,catalogStaging.wallSeconds=36000 "$@"
+  }
+  chart template > "$BOOTSTRAP_RECORD/render.yaml"
+  chart install
+  kubectl -n "$ns" rollout status statefulset/opensearch-search --timeout=5m
+  settings=$(k get job/catalog-staging -o json |
+    jq -er '.spec.template.spec.volumes[] | select(.name=="settings").configMap.name')
+  k get "configmap/$settings" -o json |
+    jq -er '.data["inputs.json"]' > "$BOOTSTRAP_RECORD/inputs.json"
+  expected=$(jq -er '.embedding.services["ollama-embedding"].image' \
+    "$BOOTSTRAP_RECORD/inputs.json")
+  actual=$(kubectl -n "$live" get deployment/filtered-embedding -o json |
+    jq -er '.spec.template.spec.containers[] | select(.name=="filtered-embedding").image')
+  test "$actual" = "$expected"
+  read -r -p 'Type ready after TLS, admin and live health checks pass: ' approval
+  test "$approval" = ready
+  phase2_window 36200 120 900
+  policy=bootstrap-drill-to-embedding
+  kubectl -n "$live" create -f - <<EOF
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: $policy
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: depositarai-shadow
+      app.kubernetes.io/component: filtered-embedding
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: $ns
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: depositarai-shadow
+              app.kubernetes.io/component: catalog-staging
+      ports: [{port: 11434, protocol: TCP}]
+EOF
+  cleanup() {
+    local status=0
+    kubectl --request-timeout=45s -n "$live" delete networkpolicy "$policy" \
+      --ignore-not-found || status=1
+    if ! k get job/catalog-staging -o json | jq -e '.status.completionTime' >/dev/null; then
+      k patch job/catalog-staging --type merge -p '{"spec":{"suspend":true}}' || status=1
+      kubectl -n "$ns" wait --for=delete pod -l job-name=catalog-staging \
+        --field-selector=status.phase!=Failed --timeout=120s \
+        || test -z "$(k get pods -l job-name=catalog-staging -o name \
+          --field-selector=status.phase!=Failed)" || status=1
+    fi
+    return "$status"
+  }
+  trap cleanup EXIT
+  trap 'exit 130' INT TERM
+  chart upgrade --set catalogStaging.suspend=false
+  deadline=$((SECONDS + 36200))
+  while (( SECONDS < deadline )); do
+    condition=$(k get job/catalog-staging -o json |
+      jq -r '.status.conditions[]? | select(.status=="True") | .type')
+    if grep -qx Complete <<< "$condition"; then break; fi
+    if grep -Exq 'Failed|FailureTarget' <<< "$condition"; then
+      k logs job/catalog-staging -c catalog-staging > "$BOOTSTRAP_RECORD/stage.json"
+      exit 1
+    fi
+    sleep 15
+  done
+  grep -qx Complete <<< "$condition"
+  k logs job/catalog-staging -c catalog-staging > "$BOOTSTRAP_RECORD/stage.json"
+  jq -e --slurpfile expected "$BOOTSTRAP_RECORD/inputs.json" '
+    .status == "vectors-complete" and .known_id_hit and .write_block and
+    .manifest_sha256 == $expected[0].manifest_sha256 and
+    .document_count == $expected[0].document_count and
+    .computed_documents == .document_count and .reused_documents == 0 and
+    .vector_chunk_count == $expected[0].vector_chunk_count
+  ' "$BOOTSTRAP_RECORD/stage.json"
+  cleanup
+  trap - EXIT
+)
+~~~
+
+結束後確認現役身分與探測結果，記錄階段時間、峰值和 Job 收據。
+保留隔離索引、work 卷及 render 作為驗收證據，維持演練 namespace
+無外部 route。
+
 <a id="k3s-preflight"></a>
 
 ### 在複製或停機前執行預檢

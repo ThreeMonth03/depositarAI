@@ -86,6 +86,9 @@ route:
 catalogStaging:
   enabled: false
   suspend: true
+  bootstrap: false
+  allowRoutedBootstrap: false
+  useLiveEmbedding: false
   uid: ""
   gid: ""
   sourceRevision: ""

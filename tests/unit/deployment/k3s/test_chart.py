@@ -960,8 +960,76 @@ class HelmTests(unittest.TestCase):
 
 
 class CatalogStagingChartTests(unittest.TestCase):
-    def render(self, *options):
-        return helm("-f", str(CPU_VALUES), "-f", str(STAGING_VALUES), *options)
+    def render(self, *options, namespace=NAMESPACE):
+        return helm(
+            "-f",
+            str(CPU_VALUES),
+            "-f",
+            str(STAGING_VALUES),
+            *options,
+            namespace=namespace,
+        )
+
+    def test_bootstrap_uses_the_same_job_without_donor_mounts(self):
+        rendered = self.render(
+            "--set",
+            "catalogStaging.bootstrap=true,catalogStaging.donorSlot=,"
+            "catalogStaging.donorManifest=,catalogStaging.evidenceClaim=,"
+            "catalogStaging.vectorCacheClaim=",
+        )
+        self.assertEqual(0, rendered.returncode, rendered.stderr)
+        docs = list(yaml.safe_load_all(rendered.stdout))
+        (job,) = [doc for doc in docs if doc["kind"] == "Job"]
+        (settings,) = [doc for doc in docs if doc["kind"] == "ConfigMap"]
+        inputs = json.loads(settings["data"]["inputs.json"])
+        pod = job["spec"]["template"]["spec"]
+        self.assertTrue(inputs["bootstrap"])
+        self.assertFalse(inputs["allow_routed_bootstrap"])
+        self.assertFalse(any(key.startswith("donor_") for key in inputs))
+        self.assertEqual("stage-catalog", pod["containers"][0]["args"][0])
+        self.assertEqual("ollama-embedding", pod["initContainers"][0]["name"])
+        for name in ("evidence", "vector-cache"):
+            self.assertNotIn(name, {v["name"] for v in pod["volumes"]})
+        self.assert_network(docs, job["spec"])
+
+    def test_live_embedding_is_only_available_in_an_isolated_bootstrap(self):
+        flags = (
+            "catalogStaging.bootstrap=true,"
+            "catalogStaging.allowRoutedBootstrap=true,"
+            "catalogStaging.useLiveEmbedding=true"
+        )
+        self.assertNotEqual(0, self.render("--set", flags).returncode)
+        rendered = self.render(
+            "--set", flags, namespace="depositarai-bootstrap-drill"
+        )
+        self.assertEqual(0, rendered.returncode, rendered.stderr)
+        docs = list(yaml.safe_load_all(rendered.stdout))
+        (job,) = [doc for doc in docs if doc["kind"] == "Job"]
+        pod = job["spec"]["template"]["spec"]
+        self.assertNotIn("initContainers", pod)
+        self.assertNotIn("model-cache", {v["name"] for v in pod["volumes"]})
+        policies = {doc["metadata"]["name"]: doc for doc in docs}
+        egress = policies["catalog-staging-egress"]["spec"]["egress"]
+        component = "app.kubernetes.io/component"
+        self.assertEqual([{"port": 11434}], egress[1]["ports"])
+        self.assertEqual(
+            [
+                {
+                    "namespaceSelector": {
+                        "matchLabels": {
+                            "kubernetes.io/metadata.name": "depositarai-shadow"
+                        }
+                    },
+                    "podSelector": {
+                        "matchLabels": {
+                            "app.kubernetes.io/name": "depositarai-shadow",
+                            component: "filtered-embedding",
+                        }
+                    },
+                }
+            ],
+            egress[1]["to"],
+        )
 
     def test_enabled_job_uses_existing_cli_and_has_one_isolated_write_target(
         self,

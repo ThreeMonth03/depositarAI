@@ -1,15 +1,17 @@
 """Run the staging CLI on the private-website catalog at the HTTP boundary."""
 
-from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import io
 import json
 import os
-from pathlib import Path
+import socket
 import tarfile
 import tempfile
 import time
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import patch
 
 from search.catalog import embedding
@@ -23,11 +25,12 @@ from search.operations.catalog import (
     transport,
     writer,
 )
+from search.operations.deployment import k3s_refresh as refresh
 from search.tests.language_fixture import language_bundle
 from search.tests.sealed_catalog_fixture import SealedCatalogFixture, _record
 from search.transport.http import HTTPResponse, UrllibTransport
 from tests.unit.catalog.fixtures import host_context
-from tests.unit.catalog.test_direct_writer import Index, SHARDS, VECTOR
+from tests.unit.catalog.test_direct_writer import SHARDS, VECTOR, Index
 from tests.unit.catalog.test_reuse import write_record
 from tests.unit.catalog.test_transport import Response
 
@@ -89,7 +92,7 @@ class Wire:
 
 
 class StagingTests(unittest.TestCase):
-    def prepare(self, fixture, *, omit_first=False):
+    def prepare(self, fixture, *, omit_first=False, bootstrap=False):
         self.addCleanup(fixture.close)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -108,7 +111,6 @@ class StagingTests(unittest.TestCase):
             ) as stream:
                 stream.add(self.source / "source.txt", arcname="source.txt")
         slot = root / f"{bundle.bundle_id[:12]}-{revision[:12]}"
-        slot.mkdir(mode=0o700)
         cache = root / "vector-cache"
         state = root / "work"
         state.mkdir(mode=0o700)
@@ -121,8 +123,6 @@ class StagingTests(unittest.TestCase):
             "manifest_sha256": fixture.manifest_sha256,
             "bundle_id": bundle.bundle_id,
             "bundle": str(fixture.path),
-            "donor_root": str(slot),
-            "donor_cache": str(cache),
             "state": str(state),
             "known_id": bundle.documents[0]["dataset_id"],
             "document_count": len(bundle.documents),
@@ -150,7 +150,12 @@ class StagingTests(unittest.TestCase):
         self.input_path = root / "inputs.json"
         self.responses = []
         self.index = ShadowIndex(bundle)
-        self.export_donor(bundle, slot, cache, inputs, omit_first)
+        if bootstrap:
+            inputs.update(bootstrap=True, embedding_cpu=2)
+        else:
+            slot.mkdir(mode=0o700)
+            inputs.update(donor_root=str(slot), donor_cache=str(cache))
+            self.export_donor(bundle, slot, cache, inputs, omit_first)
         self.input_path.write_text(json.dumps(inputs))
 
     def export_donor(self, bundle, slot, cache, inputs, omit_first):
@@ -330,6 +335,148 @@ class StagingTests(unittest.TestCase):
             "catalog_shadow_cache_miss_limit", report["error_code"]
         )
         self.assertEqual([], self.index.calls + self.responses)
+
+    def test_missing_donor_is_refused_before_contacting_services(self):
+        self.prepare(language_bundle())
+        inputs = json.loads(self.input_path.read_bytes())
+        (Path(inputs["donor_cache"]) / "manifest.json").unlink()
+        result, report = self.invoke()
+        self.assertEqual(1, result, report)
+        self.assertEqual(
+            "catalog_vector_reuse_evidence_invalid", report["error_code"]
+        )
+        self.assertEqual([], self.index.calls + self.responses)
+
+    def test_bootstrap_routed_refusal_and_separate_override(self):
+        self.prepare(language_bundle(), bootstrap=True)
+        with patch.object(socket, "getaddrinfo", return_value=[object()]):
+            result, report = self.invoke()
+        self.assertEqual(1, result, report)
+        self.assertEqual(
+            "catalog_shadow_routed_catalog_exists", report["error_code"]
+        )
+        self.assertEqual([], self.index.calls + self.responses)
+        inputs = json.loads(self.input_path.read_bytes())
+        inputs["allow_routed_bootstrap"] = True
+        self.input_path.write_text(json.dumps(inputs))
+        with patch.object(socket, "getaddrinfo", return_value=[object()]):
+            result, report = self.invoke()
+        self.assertEqual(0, result, report)
+        self.assertEqual(8, report["computed_documents"])
+
+    def test_bootstrap_refuses_when_route_dns_is_unavailable(self):
+        self.prepare(language_bundle(), bootstrap=True)
+        dns = [[object()], socket.gaierror(socket.EAI_AGAIN, "unavailable")]
+        with patch.object(socket, "getaddrinfo", side_effect=dns):
+            result, report = self.invoke()
+        self.assertEqual(1, result, report)
+        self.assertEqual(
+            "catalog_shadow_routing_unverified", report["error_code"]
+        )
+        self.assertEqual([], self.index.calls + self.responses)
+
+    def test_empty_bootstrap_produces_a_seed_accepted_by_refresh(self):
+        fixture = language_bundle()
+        self.prepare(fixture, bootstrap=True)
+        dns = [[object()], socket.gaierror(socket.EAI_NONAME, "absent")]
+        with patch.object(socket, "getaddrinfo", side_effect=dns):
+            result, stage = self.invoke()
+        self.assertEqual(0, result, stage)
+        self.assertEqual("vectors-complete", stage["status"])
+        self.assertEqual(8, stage["computed_documents"])
+        self.assertEqual(0, stage["reused_documents"])
+        self.assertTrue(stage["write_block"])
+        self.assertTrue(stage["known_id_hit"])
+        (request,) = [
+            r for r in self.responses if r.url.endswith("/api/embed")
+        ]
+        payload = json.loads(request.body)
+        self.assertEqual(stage["vector_chunk_count"], len(payload["input"]))
+        self.assertEqual(2, payload["options"]["num_thread"])
+        self.assert_refresh_accepts(stage, fixture.bundle)
+
+    def assert_refresh_accepts(self, stage, bundle):
+        inputs = json.loads(self.input_path.read_bytes())
+        root = self.input_path.parent / "refresh"
+        root.mkdir(mode=0o700)
+        key = root / "key"
+        key.write_text("a" * 64)
+        key.chmod(0o600)
+        seed = dict(
+            bundle_id=stage["bundle_id"],
+            bundle_path=inputs["bundle"],
+            manifest=stage["manifest_sha256"],
+            documents=stage["document_count"],
+            revision=stage["revision"],
+            vectors_sha256=stage["vectors_sha256"],
+        )
+        cfg = dict(
+            root=str(root), kubeconfig="fixture", api_key=str(key), seed=seed
+        )
+        service = {
+            "metadata": {"uid": "api-service"},
+            "spec": {
+                "selector": {refresh.SLOT: "seed"},
+                "clusterIP": "192.0.2.2",
+            },
+        }
+        target = ("fixture-api", "192.0.2.3")
+        replies = {
+            "/v1/version": dict(
+                revision=seed["revision"],
+                catalog_manifest_sha256=seed["manifest"],
+            ),
+            "/readyz": dict(
+                ready=True, reranker_ready=True, documents=seed["documents"]
+            ),
+        }
+
+        def respond(request, **_):
+            self.assertEqual(
+                "Bearer " + key.read_text(),
+                dict(request.headers)["Authorization"],
+            )
+            path = request.url.removeprefix("http://192.0.2.2:8000")
+            return HTTPResponse(
+                200, (), json.dumps(replies[path]).encode(), request.url
+            )
+
+        diff = {
+            "status": "no_search_change",
+            "added": [],
+            "missing": [],
+            "changed": [],
+        }
+        with (
+            patch.object(refresh, "datetime") as clock,
+            patch.object(refresh.Cluster, "get", return_value=service),
+            patch.object(refresh.Cluster, "target", return_value=target),
+            patch.object(refresh.Cluster, "endpoints", return_value=[target]),
+            patch.object(UrllibTransport, "send", side_effect=respond),
+            patch.object(
+                refresh.source_identity,
+                "require_clean_revision",
+                return_value=seed["revision"],
+            ),
+            patch.object(
+                refresh.sync, "sync", return_value={"diff": diff}
+            ) as sync,
+        ):
+            clock.now.return_value = datetime(
+                2026, 12, 17, 20, 10, tzinfo=timezone.utc
+            )
+            self.assertEqual("unchanged", refresh.run(cfg)["status"])
+        self.assertEqual(
+            (inputs["bundle"], stage["manifest_sha256"]),
+            sync.call_args.kwargs["baseline"],
+        )
+        donor = reuse.routed_lookup(
+            self.index, bundle, dict(seed, slot="seed")
+        )
+        for row in bundle.documents:
+            self.assertIsNotNone(
+                donor(row["dataset_id"], chunks.split(row["content"]))
+            )
 
     def test_exactly_five_percent_uses_the_cpu_embedding_path(self):
         rows = [_record(i, f"staging-{i}") for i in range(20)]

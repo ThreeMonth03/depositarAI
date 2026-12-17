@@ -1,5 +1,16 @@
 {{- if .Values.catalogStaging.enabled }}
 {{- $stage := .Values.catalogStaging }}
+{{- range list $stage.bootstrap $stage.allowRoutedBootstrap $stage.useLiveEmbedding }}
+{{- if not (kindIs "bool" .) }}
+{{- fail "catalog staging bootstrap switches must be booleans" }}
+{{- end }}
+{{- end }}
+{{- if and $stage.allowRoutedBootstrap (or (not $stage.bootstrap) (eq .Release.Namespace "depositarai-shadow")) }}
+{{- fail "allowRoutedBootstrap requires bootstrap in an isolated namespace" }}
+{{- end }}
+{{- if and $stage.useLiveEmbedding (not $stage.allowRoutedBootstrap) }}
+{{- fail "useLiveEmbedding requires an isolated bootstrap with allowRoutedBootstrap" }}
+{{- end }}
 {{- $uid := default .Values.identity.uid $stage.uid }}
 {{- $gid := default .Values.identity.gid $stage.gid }}
 {{- range list $uid $gid }}
@@ -10,13 +21,14 @@
 {{- $ollama := get (.Files.Get "workloads.yaml" | fromYaml) "ollama-embedding" }}
 {{- $ollamaImage := default $ollama.image (get .Values.images "ollama-embedding") }}
 {{- $env := merge (deepCopy $ollama.env) (dict "NVIDIA_VISIBLE_DEVICES" "void") }}
-{{- $manifest := .Values.identity.embeddingManifest }}
-{{- $slot := required "catalogStaging.donorSlot is required" $stage.donorSlot }}
-{{- if not (regexMatch "^[a-f0-9]{12}-[a-f0-9]{12}$" $slot) }}
-{{- fail "catalogStaging.donorSlot must identify one catalog slot" }}
+{{- if $stage.useLiveEmbedding }}
+{{- $live := get (.Files.Get "workloads.yaml" | fromYaml) "filtered-embedding" }}
+{{- $ollamaImage = $live.image }}
+{{- $env = merge (deepCopy $live.env) (dict "NVIDIA_VISIBLE_DEVICES" "void") }}
 {{- end }}
-{{- if or (not (regexMatch "^[a-f0-9]{64}$" $stage.sourceArchiveSHA256)) (not (regexMatch "^[a-f0-9]{40}$" $stage.sourceRevision)) (not (regexMatch "^[a-f0-9]{64}$" $stage.donorManifest)) (not (regexMatch "^[a-f0-9]{64}$" $manifest)) }}
-{{- fail "catalog staging requires source, donor and embedding digests" }}
+{{- $manifest := .Values.identity.embeddingManifest }}
+{{- if or (not (regexMatch "^[a-f0-9]{64}$" $stage.sourceArchiveSHA256)) (not (regexMatch "^[a-f0-9]{40}$" $stage.sourceRevision)) (not (regexMatch "^[a-f0-9]{64}$" $manifest)) }}
+{{- fail "catalog staging requires source and embedding digests" }}
 {{- end }}
 {{- if or (not (regexMatch "^[1-9][0-9]{0,8}$" (toString $stage.documentCount))) (not (regexMatch "^[1-9][0-9]{0,8}$" (toString $stage.vectorChunkCount))) }}
 {{- fail "catalog staging requires positive document and chunk counts" }}
@@ -29,7 +41,18 @@
 {{- end }}
 {{- $embeddingCPU := int $stage.embeddingCPU }}
 {{- $bundle := printf "/catalog/sha256-%s" .Values.identity.bundle }}
-{{- $claims := list .Values.inputs.catalogBundle .Values.inputs.catalogDictionary .Values.inputs.modelCache $stage.sourceClaim $stage.evidenceClaim $stage.vectorCacheClaim $stage.workClaim }}
+{{- $volumes := dict "source" $stage.sourceClaim "work" $stage.workClaim }}
+{{- $claims := list .Values.inputs.catalogBundle .Values.inputs.catalogDictionary $stage.sourceClaim $stage.workClaim }}
+{{- if not $stage.useLiveEmbedding }}
+{{- $claims = append $claims .Values.inputs.modelCache }}
+{{- end }}
+{{- if $stage.bootstrap }}
+{{- $claims = append $claims "data-index-opensearch-search-0" }}
+{{- else }}
+{{- $claims = concat $claims (list $stage.evidenceClaim $stage.vectorCacheClaim) }}
+{{- $_ := set $volumes "evidence" $stage.evidenceClaim }}
+{{- $_ := set $volumes "vector-cache" $stage.vectorCacheClaim }}
+{{- end }}
 {{- if ne (len (uniq $claims)) (len $claims) }}
 {{- fail "catalog staging requires separate input and work claims" }}
 {{- end }}
@@ -39,18 +62,33 @@
   "project" "opensearch-search"
   "bundle_id" .Values.identity.bundle
   "manifest_sha256" .Values.identity.manifest
-  "donor_manifest_sha256" $stage.donorManifest
   "embedding" (dict "x-depositar-embedding-manifest-sha256" $manifest "services" (dict "ollama-embedding" (dict "image" $ollamaImage "environment" $env)))
   "embedding_cpu" $embeddingCPU
   "bundle" $bundle
-  "donor_root" (printf "/catalog/evidence/%s" $slot)
-  "donor_cache" "/catalog/vector-cache"
   "state" "/catalog/work"
   "ca" "/run/catalog-tls/root-ca.pem"
   "password" "/run/catalog-auth/opensearch_admin_password"
   "document_count" (int $stage.documentCount)
   "vector_chunk_count" (int $stage.vectorChunkCount)
   "known_id" (required "catalogStaging.knownID is required" $stage.knownID) }}
+{{- if $stage.bootstrap }}
+{{- $_ := set $inputs "bootstrap" true }}
+{{- $_ := set $inputs "allow_routed_bootstrap" $stage.allowRoutedBootstrap }}
+{{- if $stage.useLiveEmbedding }}
+{{- $_ := set $inputs "embedding_peer" "filtered-embedding.depositarai-shadow.svc.cluster.local" }}
+{{- end }}
+{{- else }}
+{{- $slot := required "catalogStaging.donorSlot is required" $stage.donorSlot }}
+{{- if not (regexMatch "^[a-f0-9]{12}-[a-f0-9]{12}$" $slot) }}
+{{- fail "catalogStaging.donorSlot must identify one catalog slot" }}
+{{- end }}
+{{- if not (regexMatch "^[a-f0-9]{64}$" $stage.donorManifest) }}
+{{- fail "catalog staging requires a donor manifest digest" }}
+{{- end }}
+{{- $_ := set $inputs "donor_manifest_sha256" $stage.donorManifest }}
+{{- $_ := set $inputs "donor_root" (printf "/catalog/evidence/%s" $slot) }}
+{{- $_ := set $inputs "donor_cache" "/catalog/vector-cache" }}
+{{- end }}
 {{- $_ := set $ollama "cpu" $embeddingCPU }}
 apiVersion: v1
 kind: ConfigMap
@@ -84,8 +122,10 @@ spec:
         runAsUser: {{ $uid }}
         runAsGroup: {{ $gid }}
         seccompProfile: {type: RuntimeDefault}
+      {{- if not $stage.useLiveEmbedding }}
       initContainers:
         {{- include "shadow.container" (dict "root" . "name" "ollama-embedding" "contract" $ollama "sidecar" true) | nindent 8 }}
+      {{- end }}
       containers:
         - name: catalog-staging
           {{- $image := required "images.conversation-api is required for staging" (get .Values.images "conversation-api") }}
@@ -109,18 +149,24 @@ spec:
           volumeMounts:
             - {name: source, mountPath: /catalog/source, readOnly: true}
             - {name: catalog-bundle, mountPath: {{ $bundle | quote }}, readOnly: true}
+            {{- if not $stage.bootstrap }}
             - {name: evidence, mountPath: /catalog/evidence, readOnly: true}
             - {name: vector-cache, mountPath: /catalog/vector-cache, readOnly: true}
+            {{- end }}
             - {name: work, mountPath: /catalog/work}
             - {name: settings, mountPath: /run/catalog-stage, readOnly: true}
             - {name: catalog-tls, mountPath: /run/catalog-tls, readOnly: true}
             - {name: credentials, mountPath: /run/catalog-auth, readOnly: true}
       volumes:
+        {{- if not $stage.useLiveEmbedding }}
         {{- include "shadow.input" (dict "root" . "key" "modelCache") | nindent 8 }}
+        {{- end }}
         {{- include "shadow.input" (dict "root" . "key" "catalogBundle") | nindent 8 }}
+        {{- if not $stage.useLiveEmbedding }}
         - name: tmp-ollama-embedding
           emptyDir: {sizeLimit: {{ $ollama.tmp }}}
-        {{- range $name, $claim := dict "source" $stage.sourceClaim "evidence" $stage.evidenceClaim "vector-cache" $stage.vectorCacheClaim "work" $stage.workClaim }}
+        {{- end }}
+        {{- range $name, $claim := $volumes }}
         - name: {{ $name }}
           persistentVolumeClaim:
             claimName: {{ required (printf "catalog staging requires the %s claim" $name) $claim | quote }}
