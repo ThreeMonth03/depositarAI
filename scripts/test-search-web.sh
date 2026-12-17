@@ -74,6 +74,12 @@ begin_phase() {
   phase_name="$1"
   phase_started=$SECONDS
 }
+wait_for_browser_image() {
+  local status=0
+  wait "$browser_pull_pid" || status=$?
+  browser_pull_pid=''
+  return "$status"
+}
 session_unittest() {
   docker run --rm --name "$session_project-test" --network "${session_project}_private" \
     --read-only --cap-drop ALL --security-opt no-new-privileges \
@@ -235,10 +241,15 @@ if [[ "$suite" != browser && "$suite" != oss-policy-common ]]; then
   if (( run_common )); then
     begin_phase public-entry-images
   fi
+  if [[ "${DEPOSITAR_TEST_ANUBIS_BROWSER_PULL_POLICY:-}" == never ]]; then
+    if [[ -z "$browser_pull_pid" ]]; then
+      python3 -B scripts/ci/registry.py background-pull "$browser_image" &
+      browser_pull_pid=$!
+    fi
+  fi
   DEPOSITAR_WEB_CI_SUITE="$suite" python3 -B -m scripts.ci.web_images
   if [[ "${DEPOSITAR_TEST_ANUBIS_BROWSER_PULL_POLICY:-}" == never ]]; then
-    # Fetch the verified browser image outside the Chromium fixture budget.
-    python3 -B scripts/ci/registry.py pull "$browser_image"
+    wait_for_browser_image
   fi
   begin_phase public-entry-runtime
   DEPOSITAR_TEST_ANUBIS_BROWSER_IMAGE="$browser_image" \

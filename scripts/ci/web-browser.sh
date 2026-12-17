@@ -38,10 +38,7 @@ run_browser_fixture() {
   done
   begin_phase browser-image-wait
   if [[ -n "$browser_pull_pid" ]]; then
-    status=0
-    wait "$browser_pull_pid" || status=$?
-    browser_pull_pid=''
-    if [[ "$status" != 0 ]]; then exit "$status"; fi
+    wait_for_browser_image
   fi
   local visual_baseline=()
   if [[ -n "${CI_WEB_VISUAL_BASE:-}" ]]; then
