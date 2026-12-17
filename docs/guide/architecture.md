@@ -22,7 +22,7 @@ Conversation API uses private service credentials.
    It asks for clarification if the request is ambiguous.
 4. OpenSearch applies the same time and format filters to lexical and vector
    retrieval before returning candidates.
-5. Haystack uses reciprocal rank fusion (RRF) to combine the ranked lists. The
+5. The API combines the ranked lists with reciprocal rank fusion (RRF). The
    configured reranker reorders candidates before the API returns dataset cards.
 6. In a separate request, the Conversation API asks the local LLM to summarize
    eligible cards and checks the overview against their metadata.
@@ -34,7 +34,7 @@ Conversation API uses private service credentials.
 | React website | Accepts queries and displays progress, condition chips, and results for each turn. |
 | Website gateway and BFF | Nginx serves and proxies website requests. The BFF manages temporary search state and calls the private API on the browser's behalf. |
 | Conversation API | Interprets new searches and follow-ups, validates conditions, and coordinates retrieval and ranking. |
-| OpenSearch and Haystack | OpenSearch stores the catalog index and runs bounded lexical and vector retrieval. Haystack RRF combines rankings. |
+| OpenSearch | Stores the catalog index and runs bounded lexical and vector retrieval. |
 | Catalog build tools | Split archived text, generate embeddings through CPU Ollama, and use the OpenSearch bulk API to write and verify complete documents. |
 | Local models and reranker | Interpret search intent, organize conditions, reorder candidates, and generate card-grounded overviews. |
 

@@ -1,5 +1,4 @@
 # Checkout test environment, using the same pins as the API test stage.
 -r ../../search/api/requirements.lock
--r ../../search/api/requirements-haystack.lock
 -r ../../search/api/requirements-test.lock
 -r ../../search/web/requirements.lock

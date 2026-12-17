@@ -25,6 +25,7 @@ from .metadata import (
 
 
 TOP_K = 5
+# Keep the published ranking value for existing API and trace consumers.
 RANKING = "opensearch-haystack-rrf"
 SEARCHERS = {
     "lexical": "opensearch-bm25",

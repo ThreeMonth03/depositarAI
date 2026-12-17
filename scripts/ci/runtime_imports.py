@@ -78,7 +78,6 @@ def check_conversation_files(search_root):
         "catalog/session.py",
         "catalog/transport.py",
         "api/requirements.lock",
-        "api/requirements-haystack.lock",
         "api/requirements-test.lock",
         "tests",
         "trace",

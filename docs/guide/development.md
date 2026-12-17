@@ -30,7 +30,7 @@ and image launchers continue to use their own source trees.
 | BFF sessions, identity, and the private API client | `search/web/` | BFF tests in `search/tests/` |
 | Django and DRF settings, async HTTP, and service lifecycle | `search/http/` | `search/tests/test_http_application.py` |
 | Multi-turn search, time, and calendars | `search/api/conversation/`, `search/planning/` | Conversation tests in `search/tests/` |
-| OpenSearch filtering, Haystack RRF, and reranking | `search/api/retrieval/` | Retrieval tests in `search/tests/` |
+| OpenSearch filtering, reciprocal rank fusion, and reranking | `search/api/retrieval/` | Retrieval tests in `search/tests/` |
 | Offline quality plan contracts and reply validation | `search/quality/` | `tests/unit/quality/` |
 | Shared API settings, admission, and worker boundaries | `search/api/shared/` | API and worker tests in `search/tests/` |
 | Offline metadata normalization and bundle building | `search/catalog/build/` | Bundle tests in `search/tests/` |

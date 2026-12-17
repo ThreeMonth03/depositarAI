@@ -31,7 +31,7 @@ flowchart LR
     Web --> API["Conversation API"]
     API --> Lexical["OpenSearch · lexical retrieval"]
     API --> Vector["OpenSearch · vector retrieval"]
-    Lexical --> RRF["Haystack RRF"]
+    Lexical --> RRF["Reciprocal rank fusion"]
     Vector --> RRF
     RRF --> Rank["Reranker"]
     Rank --> Cards["Dataset cards"]

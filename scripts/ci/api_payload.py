@@ -21,10 +21,7 @@ def collect():
 def verify():
     from search.operations.deployment.source_bundle import RECIPES
 
-    locks = {
-        "search/api/requirements.lock": "/tmp/api.lock",
-        "search/api/requirements-haystack.lock": "/tmp/haystack.lock",
-    }
+    locks = {"search/api/requirements.lock": "/tmp/api.lock"}
     expected = {
         locks.get(path, "/app/" + path)
         for path in RECIPES["conversation-api"]["inputs"]

@@ -11,7 +11,10 @@ on:
       - 'search/http/**'
       - 'search/api/shared/admission.py'
       - 'search/api/requirements.lock'
-      - 'search/api/requirements-haystack.lock'
+      - 'search/api/requirements-test.lock'
+      - 'search/web/requirements.lock'
+      - 'scripts/ci/requirements-test.lock'
+      - '.github/actions/checkout-tests/action.yml'
       - 'search/operations/deployment/public_entry/**'
       - 'tests/integration/public_entry/test_abuse_alerts.py'
       - 'tests/integration/public_entry/test_observability_pipeline.py'
@@ -65,18 +68,8 @@ jobs:
           sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" -- \
             env "PATH=$RUNNER_TEMP:$PATH" nice -n 19 /usr/bin/python3 -B \
             -m unittest -v tests.unit.deployment.observability.test_chart
-      - name: Set up fixture Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.13'
-      - name: Install locked producer fixture dependencies
-        run: |
-          set -euo pipefail
-          grep '^PyYAML==' \
-            search/api/requirements-haystack.lock > "$RUNNER_TEMP/observability-requirements.lock"
-          python -m pip install --disable-pip-version-check --require-hashes \
-            -r search/api/requirements.lock \
-            -r "$RUNNER_TEMP/observability-requirements.lock"
+      - name: Install locked checkout test dependencies
+        uses: ./.github/actions/checkout-tests
       - name: Test the producer pipeline and abuse alert queries on loopback
         env:
           GH_TOKEN: ${{ github.token }}

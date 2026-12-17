@@ -548,8 +548,8 @@ contain no separate clarification or answer object. Feature flags on
 Each search uses OpenSearch text and vector retrieval. Both paths apply the
 same time, format, extension, and catalog field conditions before truncating
 candidates. Both exclude datasets on the
-[takedown list](development/DATA_FRESHNESS.md#%E6%92%A4%E4%B8%8B%E6%B8%85%E5%96%AE). Haystack RRF then
-combines the candidates. `filter_scope` is `index_prefilter` when conditions
+[takedown list](development/DATA_FRESHNESS.md#%E6%92%A4%E4%B8%8B%E6%B8%85%E5%96%AE). The API
+combines the candidates with RRF. `filter_scope` is `index_prefilter` when conditions
 are applied and `none` when absent. Each path and the combined candidate set
 are bounded. `condition_counts` refers only to this turn's candidates.
 
@@ -563,7 +563,7 @@ the top 20 as the turn's candidates. `candidate_count` and
 does not run or fails, keep the first 20 in fused order. Plain search
 (`degraded`) retrieves only 20 and skips the reranker.
 
-`ranking` is `opensearch-haystack-rrf` or `nvidia-rerank` after a successful
+`ranking` reports the RRF method or `nvidia-rerank` after a successful
 rerank. If the reranker fails, keep RRF order and report the fallback.
 Check `rerank_status` and warnings. Queries bypass Fess, which handles
 imports, inventory, and vector management.

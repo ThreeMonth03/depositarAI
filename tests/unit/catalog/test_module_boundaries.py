@@ -179,7 +179,6 @@ class CatalogModuleBoundaryTests(unittest.TestCase):
             "search.evaluation",
             "torch",
             "transformers",
-            "haystack",
         )
         for namespace in forbidden:
             with self.subTest(namespace=namespace):

@@ -19,7 +19,7 @@ owns the command contracts; this page explains where implementation belongs.
 | [operations/](operations/README.md) | Configuration, metadata/catalog preparation, receipts and deployment lifecycle |
 
 The browser calls the BFF; the BFF calls the conversation API. The API validates
-conditions and invokes the OpenSearch lexical/vector pipeline; Haystack RRF
+conditions and invokes the OpenSearch lexical/vector pipeline. RRF
 combines candidates before the configured reranker. Fess is used for catalog
 preparation and administrative jobs. Operator CLI code prepares and
 verifies these services; request handling does not call deployment orchestration.

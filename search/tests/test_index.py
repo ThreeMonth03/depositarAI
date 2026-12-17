@@ -1,7 +1,6 @@
-"""Native read boundary; no live server, models or Haystack required."""
+"""Native read boundary without live servers or models."""
 
 import copy
-import importlib.util
 import json
 import sys
 import tempfile
@@ -803,10 +802,6 @@ class WithdrawnRecallTests(unittest.TestCase):
             with self.subTest(branch=branch):
                 self.assertEqual(self.ids[:21], self.recall(client, branch))
 
-    @pytest.mark.image_dependency("Pinned pipeline dependency")
-    @unittest.skipUnless(
-        importlib.util.find_spec("haystack"), "Pinned pipeline dependency"
-    )
     def test_fusion_reserves_area_matches_at_small_limits(self):
         from search.api.retrieval import pipeline
 
@@ -840,10 +835,6 @@ class WithdrawnRecallTests(unittest.TestCase):
                             [hit.id for hit in fused],
                         )
 
-    @pytest.mark.image_dependency("Pinned pipeline dependency")
-    @unittest.skipUnless(
-        importlib.util.find_spec("haystack"), "Pinned pipeline dependency"
-    )
     def test_fusion_keeps_the_unknown_hit_ahead_of_twenty_in_area_hits(self):
         from search.api.retrieval import pipeline
 
@@ -902,10 +893,6 @@ class WithdrawnRecallTests(unittest.TestCase):
     def search_response(self, body):
         return self.opensearch(None, None, body, authorization="fixture")
 
-    @pytest.mark.image_dependency("Pinned pipeline dependency")
-    @unittest.skipUnless(
-        importlib.util.find_spec("haystack"), "Pinned pipeline dependency"
-    )
     def test_four_slow_query_forms_fit_the_retrieval_deadline(self):
         from search.api.retrieval import pipeline
 
@@ -939,10 +926,6 @@ class WithdrawnRecallTests(unittest.TestCase):
         self.assertLessEqual(area, 1.2 * ordinary)
         print(f"Recall latency: ordinary={ordinary:.2f}s, area={area:.2f}s")
 
-    @pytest.mark.image_dependency("Pinned pipeline dependency")
-    @unittest.skipUnless(
-        importlib.util.find_spec("haystack"), "Pinned pipeline dependency"
-    )
     def test_optional_recall_cannot_consume_primary_deadline(self):
         release = Event()
         from search.api.retrieval import pipeline
@@ -1227,10 +1210,6 @@ class LanguageIndexTests(unittest.TestCase):
         )
 
 
-@pytest.mark.image_dependency("Pinned pipeline dependency")
-@unittest.skipUnless(
-    importlib.util.find_spec("haystack"), "Pinned pipeline dependency"
-)
 class IndexPipelineTests(unittest.TestCase):
     def test_empty_time_format_and_combined_searches_use_the_same_pipeline(
         self,

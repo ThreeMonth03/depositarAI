@@ -359,7 +359,7 @@ metadata 的排序與用譯文多找的候選（見下節），不改變主題�
 以下在測試站現役 release（完整 catalog）上量測，模型都是正式模型：翻譯為
 `gpt-oss:20b`，嵌入為 `granite-embedding:278m`，reranker revision `828765652b05`，
 門檻 −2.0。每個說法兩路各 20 筆的結果從現役 release 的索引取得，再用產品同一個
-Haystack RRF 元件在本機合併；只用原主題時，45 組的合併順序都與 release 自己的
+RRF 演算法在本機合併；只用原主題時，45 組的合併順序都與 release 自己的
 檢索結果相同。Reranker 分數由共用 reranker 對每筆候選與產品會用的評分文字算出，
 再依分數保留前 20 筆。都沒有加條件，水質一例除外。
 
