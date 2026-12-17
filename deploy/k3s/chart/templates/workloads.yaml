@@ -47,6 +47,7 @@
 {{- $primary := get $contracts $group }}
 {{- $claim := get $storage $group }}
 {{- $privateFiles := and (not $.Values.cpuOnly) $primary.privateInputs }}
+{{- $trace := and $.Values.trace.enabled (eq $group "web") }}
 {{- $refreshAPI := and $cutover.refreshSlot (eq $group "conversation-api") }}
 {{- $inputs := dict }}
 ---
@@ -99,6 +100,9 @@ spec:
         runAsUser: {{ $.Values.identity.uid }}
         runAsGroup: {{ $.Values.identity.gid }}
         fsGroup: {{ $.Values.identity.gid }}
+        {{- if $trace }}
+        fsGroupChangePolicy: OnRootMismatch
+        {{- end }}
         seccompProfile: {type: RuntimeDefault}
       nodeSelector:
         {{- if and $cutover.enabled $primary.gpu }}
@@ -124,7 +128,7 @@ spec:
       {{- end }}
       {{- if $privateFiles }}
       initContainers:
-        {{- include "shadow.privateFiles" (dict "root" $ "name" $group "contract" $primary) | nindent 8 }}
+        {{- include "shadow.privateFiles" (dict "root" $ "name" $group "contract" $primary "trace" $trace) | nindent 8 }}
       {{- end }}
       containers:
         {{- range $name := $containers }}
@@ -192,7 +196,10 @@ spec:
         {{- $_ := set $contract.env "SHADOW_AUTHORITY" $cpuAuthority }}
         {{- end }}
         {{- end }}
-        {{- include "shadow.container" (dict "root" $ "name" $name "contract" $contract) | nindent 8 }}
+        {{- if $trace }}
+        {{- $_ := set $contract.env "WEB_TRACE_ROOT" $.Values.trace.directory }}
+        {{- end }}
+        {{- include "shadow.container" (dict "root" $ "name" $name "contract" $contract "trace" $trace) | nindent 8 }}
         {{- range $key, $_ := $contract.mounts }}
         {{- if not (hasPrefix "data-" $key) }}
         {{- $_ := set $inputs $key true }}
@@ -200,6 +207,18 @@ spec:
         {{- end }}
         {{- end }}
       volumes:
+        {{- if $trace }}
+        - name: search-traces
+          persistentVolumeClaim:
+            claimName: search-traces
+        - name: trace-notice
+          secret:
+            secretName: site-notice
+            defaultMode: 384
+            items:
+              - {key: trace-allowance-key, path: trace-allowance-key}
+              - {key: trace-deletion-contact, path: trace-deletion-contact}
+        {{- end }}
         {{- if $privateFiles }}
         - name: private-files
           emptyDir: {medium: Memory, sizeLimit: 1Mi}
