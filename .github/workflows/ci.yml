@@ -103,6 +103,10 @@ jobs:
         uses: ./.github/actions/checkout-tests
         with:
           extra-group: typecheck
+      - name: Check retained embedded programs and baseline
+        env:
+          PROGRAMS_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: make check-embedded-programs
       - name: Check Python types and baseline
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}

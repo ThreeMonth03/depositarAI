@@ -18,6 +18,7 @@ PROBES = {
     "tests/unit/catalog/test_existing_service.py": ("image", "dedicated"),
 }
 DEDICATED = {
+    "tests/unit/ci/test_programs_in_strings.py",
     "tests/integration/documents/test_extractor.py",
     "tests/integration/public_entry/test_abuse_alerts.py",
     "tests/integration/public_entry/test_observability_pipeline.py",
@@ -65,7 +66,10 @@ UNITTEST_PROFILES = {
     "image/runtime-tls": ("search/tests/test_runtime_tls_defaults.py",),
     "image/catalog-staging": ("tests/unit/catalog/test_existing_service.py",),
     "web/shared-sessions": (SHARED_SESSIONS,),
-    "lint": ("tests/unit/deployment/test_python_lint_gate.py",),
+    "lint": (
+        "tests/unit/ci/test_programs_in_strings.py",
+        "tests/unit/deployment/test_python_lint_gate.py",
+    ),
     "container-images": (
         "tests/unit/deployment/test_container_scan.py",
         "tests/unit/deployment/test_container_scope.py",
