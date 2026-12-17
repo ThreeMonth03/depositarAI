@@ -3673,7 +3673,7 @@ class WebsiteFixtureTests(unittest.IsolatedAsyncioTestCase):
 
 class ConfigurationTests(unittest.TestCase):
     def test_intranet_http_requires_explicit_mode_and_keeps_exact_origin(self):
-        origin = "http://192.168.56.137:18082"
+        origin = "http://192.168.200.40:28082"
         with self.assertRaises(ValueError):
             replace(SETTINGS, origin=origin)
         settings = replace(
@@ -3688,7 +3688,7 @@ class ConfigurationTests(unittest.TestCase):
                 ).status_code,
                 200,
             )
-            for other in (ORIGIN, "http://192.168.56.138:18082", origin + "/"):
+            for other in (ORIGIN, "http://192.168.200.41:28082", origin + "/"):
                 with self.subTest(origin=other):
                     self.assertEqual(
                         client.post(
@@ -3704,38 +3704,38 @@ class ConfigurationTests(unittest.TestCase):
             "10.0.0.1",
             "172.16.0.1",
             "172.31.255.254",
-            "192.168.56.137",
+            "192.168.200.40",
         ):
             with self.subTest(host=host):
                 replace(
                     SETTINGS,
-                    origin=f"http://{host}:18082",
+                    origin=f"http://{host}:28082",
                     access_mode="intranet-http",
                 )
         for origin in (
-            "http://8.8.8.8:18082",
-            "http://100.64.0.1:18082",
-            "http://127.0.0.1:18082",
-            "http://169.254.1.1:18082",
-            "http://172.15.255.255:18082",
-            "http://172.32.0.1:18082",
-            "http://192.168.56.137",
-            "http://192.168.56.137:80",
-            "http://192.168.56.137:1023",
-            "http://192.168.56.137:65536",
-            "http://192.168.56.137:018082",
-            "http://192.168.056.137:18082",
-            "http://pineapple.iis.sinica.edu.tw:18082",
-            "http://[fd00::1]:18082",
-            "https://192.168.56.137:18082",
-            "http://user:pass@192.168.56.137:18082",
-            "http://@192.168.56.137:18082",
-            "http://192.168.56.137:18082/",
-            "http://192.168.56.137:18082?",
-            "http://192.168.56.137:18082#",
-            "http://192.168.56.137:18082\\evil",
-            "http://192.168.56.137:18082\n",
-            " http://192.168.56.137:18082",
+            "http://8.8.8.8:28082",
+            "http://100.64.0.1:28082",
+            "http://127.0.0.1:28082",
+            "http://169.254.1.1:28082",
+            "http://172.15.255.255:28082",
+            "http://172.32.0.1:28082",
+            "http://192.168.200.40",
+            "http://192.168.200.40:80",
+            "http://192.168.200.40:1023",
+            "http://192.168.200.40:65536",
+            "http://192.168.200.40:028082",
+            "http://192.168.200.040:28082",
+            "http://depositarai.test:28082",
+            "http://[fd00::1]:28082",
+            "https://192.168.200.40:28082",
+            "http://user:pass@192.168.200.40:28082",
+            "http://@192.168.200.40:28082",
+            "http://192.168.200.40:28082/",
+            "http://192.168.200.40:28082?",
+            "http://192.168.200.40:28082#",
+            "http://192.168.200.40:28082\\evil",
+            "http://192.168.200.40:28082\n",
+            " http://192.168.200.40:28082",
         ):
             with self.subTest(origin=origin), self.assertRaises(ValueError):
                 replace(SETTINGS, origin=origin, access_mode="intranet-http")
@@ -3747,7 +3747,7 @@ class ConfigurationTests(unittest.TestCase):
         with patch.dict(
             os.environ,
             {
-                "WEB_ORIGIN": "http://192.168.56.137:18082",
+                "WEB_ORIGIN": "http://192.168.200.40:28082",
                 "WEB_ACCESS_MODE": "intranet-http",
                 "WEB_UPSTREAM": "https://private-api.test",
             },
@@ -3755,7 +3755,7 @@ class ConfigurationTests(unittest.TestCase):
         ):
             configured = WebSettings.from_environment()
             self.assertEqual(configured.access_mode, "intranet-http")
-            os.environ["WEB_UPSTREAM"] = "http://192.168.56.1:8000"
+            os.environ["WEB_UPSTREAM"] = "http://192.168.200.1:8000"
             with self.assertRaises(ValueError):
                 WebSettings.from_environment()
             os.environ["WEB_UPSTREAM"] = "https://private-api.test"

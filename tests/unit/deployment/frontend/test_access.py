@@ -35,7 +35,7 @@ class AccessTests(unittest.TestCase):
                 "web": {
                     "environment": {
                         "WEB_ACCESS_MODE": "intranet-http",
-                        "WEB_ORIGIN": "http://10.20.30.40:18082",
+                        "WEB_ORIGIN": "http://10.20.30.40:28082",
                     }
                 },
                 "web-nginx": {

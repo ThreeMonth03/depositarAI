@@ -11,7 +11,7 @@ from search.operations.deployment.frontend import access, policy
 def composition(*, intranet=False):
     """Return only the composition facts consumed by the pure policy."""
     address, port = (
-        ("10.20.30.40", "18082") if intranet else ("127.0.0.1", "18081")
+        ("10.20.30.40", "28082") if intranet else ("127.0.0.1", "18081")
     )
     service = {
         "read_only": True,

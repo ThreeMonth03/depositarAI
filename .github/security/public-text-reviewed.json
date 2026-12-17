@@ -1,0 +1,1401 @@
+{
+  "Application and policy text uses colon-delimited metadata or time literals.": {
+    "search/api/conversation/contract.py": {
+      "host_port": [
+        "474633b5fe593fba47332c3a77343d945c623e009d2cbb9c5c6a5f0e5f39e4f3"
+      ]
+    }
+  },
+  "Browser test settings use loopback fixture servers.": {
+    "web/playwright.config.ts": {
+      "host_port": [
+        "5c904d1cd4872d43ff0230a602da1c13244c24b1feab12eb416796e7f48be20e"
+      ]
+    },
+    "web/playwright.private-runtime.config.ts": {
+      "host_port": [
+        "ccd29606d9cc0bb34b2f0d9aee12f91375fcedb2469c0d13bf5c83d69e683c5a"
+      ]
+    }
+  },
+  "Build or data-source entries contain image tags, source identifiers or local development settings.": {
+    "deploy/docker/extractor/Dockerfile": {
+      "host_port": [
+        "8f88eb6bdbd68fb5dc073843eff7452f4388b78df21aaeef3301210a420e7bfc"
+      ]
+    },
+    "deploy/docker/reranker/Dockerfile": {
+      "host_port": [
+        "2e86e6e38101c2b5ebf7768a9d90fe267ecdfeb476c70e02ab124466f1018948"
+      ]
+    },
+    "scripts/bootstrap-catalog.sh": {
+      "host_port": [
+        "59e030488aca521928528eaeca3f6cec01185961b760a4421b0a8d66d2bbfa85",
+        "76d5ea9168b1c6c3498e4dcfa776d3487de0e7246c18bee2dbbea713e6d89884",
+        "d2c69b1d6efcf555af259421edab2965a2d2e43eb6e6eddea6fa05c79d4c25f1"
+      ]
+    },
+    "scripts/generate-edge-tls-test-certs.sh": {
+      "host_port": [
+        "43bb9f616570578dacd25b29819645095b18ed9a1b0933ef76e063cdda3bcbab",
+        "71d61cfe13a28a80a84dfb4d6c6ae27789e103c3d396463564f91652a0c0636b",
+        "9725ae90eaa3855e3ce0ae53ec8c45606a2de6f87d441499cca0ff5b44b0d598"
+      ]
+    },
+    "search/catalog/geo_data/README.md": {
+      "host_port": [
+        "6d93c89bad95868e0b3267cd8972eed17280048bcbe28c46b49f43a2c3a1dfc5"
+      ]
+    },
+    "search/operations/documents/extractor.py": {
+      "host_port": [
+        "ed65f81d1953f5e93e3e349eec704258b659bc0ed4f4c82143f23896ec5cf825"
+      ]
+    }
+  },
+  "Bundled Kubernetes schema contains RFC private CIDR examples.": {
+    "deploy/charts/observability/schemas/networkpolicy-networking-v1.json": {
+      "private_ipv4": [
+        "52be66b20ecc7d47f5704a00836c9836d4cdce2ad85979ff8badbebfedeb4d58",
+        "7b66f03112aeb7624186bc008005a7fe47bf98b8d889664a4da1ccd7dbab7960",
+        "c8142f95c4fce9e912d8073cc0f5a45e637dcf2df5e93b3861c6000f4f9d51d3"
+      ]
+    },
+    "deploy/k3s/schemas/networkpolicy-networking-v1.json": {
+      "private_ipv4": [
+        "52be66b20ecc7d47f5704a00836c9836d4cdce2ad85979ff8badbebfedeb4d58",
+        "7b66f03112aeb7624186bc008005a7fe47bf98b8d889664a4da1ccd7dbab7960",
+        "c8142f95c4fce9e912d8073cc0f5a45e637dcf2df5e93b3861c6000f4f9d51d3"
+      ]
+    }
+  },
+  "Documented queue and application identifiers use colons as separators.": {
+    "docs/development/JOB_QUEUE.md": {
+      "host_port": [
+        "3023750033e0acf8f4df8a08ad23b805a2fba41d0eaa8a90190ee561cab4a109",
+        "6f953ddc331a949d563916c949bc019e413610f0d7ee94a740a018482141152c",
+        "75dea4d060d8c7eb776d0d5eec4cbd03a3a7ed2fa1426dfd401b3398e35dc6a8",
+        "a7739a5390aea32914c984f6adae3a58196af36c6e21f689974b2b08d6baa1ff"
+      ]
+    },
+    "docs/development/SHARED_BACKEND.md": {
+      "host_port": [
+        "25995e387c8a82355aae7263076d321a829749aaa2915c6c14557afe7b65b6a3"
+      ]
+    }
+  },
+  "Fixed network classifications and local subnet allocation ranges are part of the product policy.": {
+    "search/api/shared/peers.py": {
+      "private_ipv4": [
+        "5395ab63dd1b6e731248322599d04f3e064c21d4fde860295ebb064bcbda0a73"
+      ]
+    },
+    "search/operations/catalog/connection.py": {
+      "private_ipv4": [
+        "199a11ad6f21b6194566bb6e0d2a454a1e12b486a05e2c2fc0aa122d4946bcd9",
+        "2bac50d574b201c419745bd8191fbd80bbcdac441da771309fe531fe9ca46b0d",
+        "4d06e2810ff1fdefd8d8a369f27e1f9bb49549242d8149c785b38f834b8d7081"
+      ]
+    },
+    "search/operations/catalog/transport.py": {
+      "private_ipv4": [
+        "c7a5f653789125bc4f6df038fee58a1305d628b50f8c3f5cac94a2325e26c20b"
+      ]
+    },
+    "search/operations/config.py": {
+      "private_ipv4": [
+        "13130e8876fbfbc5746b83e2c4d06385c15dabfa32c21ce444330eabd9f9e75d"
+      ]
+    },
+    "search/operations/deployment/candidate/batch/probe.py": {
+      "private_ipv4": [
+        "3c671691ce438d916ee9827efb792e630ca439d01e3323a0729eafe3340894dc",
+        "4427176f06f216776ed5a8c9d334cec10e5fd215a71eabfc4fc9a2cb5faddf16",
+        "c6b656eb5d80d62ea96dac5639397b00a049410b033acf2842bf7b8acbf1c54c"
+      ]
+    },
+    "search/operations/deployment/frontend/access.py": {
+      "private_ipv4": [
+        "9720133b59b4b2d6c1074dd39eeff7789bf1dd21db5c32e84a8a0d4e9b1d2bc1"
+      ]
+    },
+    "search/operations/deployment/k3s_assets.py": {
+      "private_ipv4": [
+        "107dd63d460706b3bfbd0ac4b670e2e049ab41916a67683325fd1eccff47c612",
+        "5fe04b183fd05ad0118c33ea6c7f2219fa6da919f3c47cd0d1e31c3ef14496e3",
+        "7832d65f3d34ad8aa1b938db564445c67523c8ce07568e8b188736bad1f9c655",
+        "bd542cbf7d16a34ed79d30057dea1782b951c1e42ef542e86578b01d6763be14",
+        "ed2f1e426a6d09a614e9964c3dc3857e3e3b9f15dd0e1d60775ea1b25d6806b9"
+      ]
+    },
+    "search/operations/deployment/public_entry/profile.py": {
+      "private_ipv4": [
+        "207e922ac34448d6030300803ff4c2669e4dbb36ad58e042f751a1b498cd3ad3",
+        "3c671691ce438d916ee9827efb792e630ca439d01e3323a0729eafe3340894dc",
+        "4427176f06f216776ed5a8c9d334cec10e5fd215a71eabfc4fc9a2cb5faddf16",
+        "c6b656eb5d80d62ea96dac5639397b00a049410b033acf2842bf7b8acbf1c54c"
+      ]
+    },
+    "search/operations/shared/network_pool.py": {
+      "private_ipv4": [
+        "58d606b3adc0b0d6bc83db2f869792bad15a54985098e5a7fef68e0088d60ff4",
+        "7dc649e4a402bc6dfd5cf91e3614dc37b255eeb0348c4656e16ec3fdccf8976a",
+        "8dec5ae85e58cf68c95c5bd823e3005b9a4915cddf27cb35e564332cc4bf74dc",
+        "c17a8a6b27cf19bbc8562f13a290b8179cd644e747c8f8fa91ac7cd90aade913",
+        "d2dc913ffc023996d4d27e11a27c46aadb1470769403629fa89581885b1fa29d",
+        "d386b3b7fa28efea8841f79547e5c33cc56d8c2e700dd1ccf3d8f63bcada84c3",
+        "d398d13dcc76b430b9d8159e2f175f5b4d4c87b015d216985829241d8a4106fa",
+        "f1aa6da3b68a10553d11829132a390c44c730321c72747eb5475f6dd86285b50"
+      ]
+    },
+    "search/web/identity.py": {
+      "private_ipv4": [
+        "13130e8876fbfbc5746b83e2c4d06385c15dabfa32c21ce444330eabd9f9e75d"
+      ]
+    },
+    "search/web/origin.py": {
+      "private_ipv4": [
+        "9720133b59b4b2d6c1074dd39eeff7789bf1dd21db5c32e84a8a0d4e9b1d2bc1"
+      ]
+    }
+  },
+  "Intentional canaries and expected diagnostics exercise the public-text scanner.": {
+    "tests/unit/deployment/test_contribution.py": {
+      "email": [
+        "02f83b7eb2607483713b9b6f6c2746b0da0a638b19b35f6243e24e4c098740cc",
+        "09e309a8cb0fe246e6cc98bd9b9faf25d0602090ef50f11f5a750703086cbf99",
+        "25a04bd98eecb34e559d214c883308c3074fa6e9e83ee71412944892609273ec",
+        "6431d40752600dbdb071b87d210583ad858d1cf2a12a8e0033f05fff31ffdc91",
+        "a6554576946d73d69b4120a96a0a549833359ff792976a5df0804e2b74279861",
+        "d7d321fe033d738b933531f71d61ff77b98dd1fa442e723b957aedb52b04466e"
+      ],
+      "host_port": [
+        "05883d96a6c52a904f23c950b6232cb7550b66492d64b7be86bf9ed640007652",
+        "14c042e9c8e6e0a129286d85580e63279bbcf81b0e7745ea3238e732e799d537",
+        "177b6dbb5d701cefb81cc99f33e8bbb7c67cdc4c57c208ff651f93489a34f982",
+        "1e94954a4550eebcc5cb051fade27adfcbf34314c37cc160a19a2aa1671142c5",
+        "2293ff98ab5eab1b4ff2b4803b2ac5d4567f096a9add732b04ee395e476cd40a",
+        "2b44c3e9594f9e33c1719ab04f664acf21ecacaf16e8fbac5b47943cdd300905",
+        "2df618aff82314d606b0ce39c4c09b59ec11e75920e483e750a4a15f65cf5b05",
+        "5806cb18fcd89e5a23ef7685137c8de2931f182891af395797fb7da084ef1de1",
+        "6431d40752600dbdb071b87d210583ad858d1cf2a12a8e0033f05fff31ffdc91",
+        "82b11c4660bd5ac8fb2691d151c11c1015eec3abef36a73a06b14095c16c51d9",
+        "97dcf1aed175d831f3941e2e45d2135812d4d35e6d5e8d0940e72be6912b4d31",
+        "bd276770974d4f7e551d121d76217bcbebe1d7960888b3fa71cbc5dc6e03b702",
+        "c96d55dcc4130f181575d466e3b505864c9438d99d6221ac590d8a29bb0bd177",
+        "eea020ebd22149fe8fc9792c23d3aa5a43eca139898fc169fd361e367f3197fa",
+        "eeb9d69026726a33f17273153af4fbc4dd94c28c6f8571418b8c34b9b9ec5da7",
+        "f3f7cb2adc827a027b1ae684a5809bd38065947e9bae80cb95397098862526d9"
+      ],
+      "private_ipv4": [
+        "005e578d48ce78566dcba6d424d1e24d4a289582a1e953321436709ca6c8cab2",
+        "05883d96a6c52a904f23c950b6232cb7550b66492d64b7be86bf9ed640007652",
+        "17cf893bee6be02eefe35928eedfd92ba0cde3d705352472187fba57ee175501",
+        "395cfafb7f2b4050ec81fb340f574d1e2e27587bff02ad7e7543f87f25334ebe",
+        "611f50faf5e3290a33fe4d4b1e27df2bf7abb6695a091666c9d7785cbdfd5e77",
+        "70acc95e0bdc4562980595fd423cad22998162c0958b2e745269e06fdc28ff92",
+        "9ddf61638d5f2aacbf2670da342fa28a5fb156b268d2272853fac0401bb86405",
+        "a1b77007cacade9329a61d0d19245acf83445833b4551ecc80bc4280f4c395b4",
+        "aa0d2d8ccc73833d6c8c93f62b25994db91bed681a2e90393f6ecf8599d73ce5",
+        "fcc95e9c41fa19b1f367d76ecca7686730aa6b3aa16aec8bbe24f9a85e8fca26"
+      ]
+    }
+  },
+  "Project-defined bind addresses, loopback probes and service aliases are runtime interfaces.": {
+    "deploy/charts/observability/files/country.alloy": {
+      "host_port": [
+        "9279730b5f3112fd68cb30ba1cf8806f40050cd1633a09743b0e6a28882263a9"
+      ]
+    },
+    "deploy/compose/compose.catalog.yaml": {
+      "host_port": [
+        "5c381c25274e6b30719957612d316a04f7237ea54147fa1bdad475a7456d558d",
+        "99c228a5cc632e1aa5e9561a22044c980d174db5ac89b61ef527bde67f6c0a90"
+      ]
+    },
+    "deploy/compose/compose.search-web.yaml": {
+      "host_port": [
+        "2a9af446cd7d5f52ebe904cfe425a0715a4887d725ac9068b0e250c582c5b770",
+        "682060c6d841a44b7d986162cb0153629a7202ad4dadf72037653f20b58a346f",
+        "c514c3b06a6e76a653e5d3fc900ff1fa23429135a4bade50ed13a465c6233e56"
+      ]
+    },
+    "deploy/config/public-entry/antibot/nginx.conf.template": {
+      "host_port": [
+        "42b19b5e3c6084bf7168ce0541481bdb8825204283c1b3662ca0b073fa026a9f",
+        "6b8e4b62121d5fa692d77405a5e3780daad556cd2895c189bc3a0020fa8e2b8b",
+        "9f26440accef41da02f8f8c79e8a1346c0f250e90a58cc3cce450d6f338c7594",
+        "f47f8e1b99f65acc4f26b30e4071cc4febcda8d442dd46c2b3f96ecf6b0119a3"
+      ]
+    },
+    "deploy/config/public-entry/antibot/policy.json": {
+      "host_port": [
+        "07392e9ae4f2c6b750f3ecc6f8b9deef1f2bcdee863febe38b863c0a8e381421"
+      ]
+    },
+    "deploy/config/web-nginx/http.conf": {
+      "host_port": [
+        "19c0542b2d6ae8bcf12108d4ad5462b7c4238329bf864d74cb02b139c6408a98"
+      ]
+    },
+    "deploy/config/web-nginx/nginx.conf": {
+      "host_port": [
+        "3c0198161bd2b6fa7c729db7565f284aafe35f2978b036ab2713a561e615adb3"
+      ]
+    },
+    "deploy/docker/opensearch/opensearch_healthcheck.py": {
+      "host_port": [
+        "a4ab8e90776819fc146d06fd90d0e7d079e0798db97c911ed0a85f0f100ccca4"
+      ]
+    },
+    "deploy/edge-tls/origin.conf.template": {
+      "host_port": [
+        "205b3befe7c3d6d87b80221822b5f9ed722283a6dd314137236fea7fe3b3a3f9"
+      ]
+    },
+    "deploy/k3s/chart/templates/workloads.yaml": {
+      "host_port": [
+        "782956700b81f5f503c082a4213a6562f560552a56e2e901826f860dfc066bdc"
+      ]
+    },
+    "deploy/k3s/chart/workloads.yaml": {
+      "host_port": [
+        "35001f9d5661c259dce8db8c23c01c41f1089c3947251c9e9f29c0d100841b01",
+        "6d9e1b6cdcfebd2386ddde145f55c1c10742edb8903c51cc7a1864458dd37be9",
+        "6e1b4db4e4db2f1ba7175d203563c818d9b092d8ca3ae548a4e97234678ab4d7",
+        "6fb88a007e3741b02a37184767dd86211c448bea4e092f59e56d769b2b75bc00",
+        "886ed0c54c7ce9b2075ebe65be654d016b80696a9270d2329ef01127b07f57aa",
+        "b7ac9ee80237b5c1ae22dbbe8876ad20860524e301cd8a3052feca81c71048d8",
+        "df56adf1c4a10930f7791a989af28510e1e2b5fd284ba59bf453d1c9b7289777",
+        "e2e0d82c3ce281e7a8aef6947104732a518517215ed86d8008de7b43985fd9ac"
+      ]
+    },
+    "deploy/k3s/shadow.py": {
+      "host_port": [
+        "0d3b9b818b08541a8781415a8d0113f64d0f2782bf94938769458a6890041aab"
+      ]
+    },
+    "scripts/search-web.sh": {
+      "host_port": [
+        "3b7e84f9c2c55ab8d66a62d84d84559da78c249c4f48be55e007908d7600426d"
+      ]
+    },
+    "scripts/test-search-web.sh": {
+      "host_port": [
+        "6c3ec6e9831d5808a5a24f826a51b1a7ac0e306f4428cb53069e245a9e3572f7",
+        "c723d443e737535105874ff26edb595552fdf2886908184ae7e3804742a5e1af",
+        "f27521b091109ee63a10ed1c87521a01ccd62a43241f7fee6a4fb6943fd28303"
+      ]
+    },
+    "scripts/validate_catalog_compose.py": {
+      "host_port": [
+        "80813cbff2dd085c9d20ca4cd24058938d667325aeabf6021b1c531ab5d1b566",
+        "bac118fe579d6010e02f39daf0a53724f80bb18bbb12eb1d8bd6f1685cfa2b29"
+      ]
+    },
+    "search/api/retrieval/index.py": {
+      "host_port": [
+        "1f903587813c048ae47b854a03f7f34c6aeddf8f4bc20c499e81ee636f430e18"
+      ]
+    },
+    "search/model_policy.py": {
+      "host_port": [
+        "6b8a79d177275d46bde446bae3a537fba857a1676aa233e590426332b637e8fa"
+      ]
+    },
+    "search/operations/catalog/client_lease.py": {
+      "host_port": [
+        "d13fc606be8c0ad2e6de386d3cbcb418bd4b11832bc260d02705de0954966c71"
+      ]
+    },
+    "search/operations/catalog/reuse.py": {
+      "host_port": [
+        "5dae39867930cef60788e0fc55fcaa91ffa0a80719967248b64530be5a97f985"
+      ]
+    },
+    "search/operations/deployment/candidate/batch/probe.py": {
+      "host_port": [
+        "19561d57d552a7006305d7efc50eae18bd35060f613163abf54c1f19d88971c6",
+        "dff17b03906928f473ba172dcdcaf70a27ebda96af433cfd917bbba2a92d844d"
+      ]
+    },
+    "search/operations/deployment/candidate/probe.py": {
+      "host_port": [
+        "5885546ff206ba23f2abf59f979cf62a28ba7a566fbaab0c5c3e26fc15158b84",
+        "dff17b03906928f473ba172dcdcaf70a27ebda96af433cfd917bbba2a92d844d"
+      ]
+    },
+    "search/operations/deployment/composition.py": {
+      "host_port": [
+        "20630bf0009e84bdd2f8748bfed81fb098ebf7a080f119926af204053afa4ed7",
+        "329c8aa9538938a308170fde154d19fb0d00cdcd580d8c4775f167e69bb87d7a",
+        "4a23b96794169973d7d77b79288cea2e8cb322694d7f114bf8973ec82e617b28",
+        "a7395b7dcb4915942e3c276bff4cf65301777e30cb16573f09616964295d945c",
+        "de3c2cd67db4e4ea228ec5a1601df26e7934484f6a9373569e11cb2b95fe2914"
+      ]
+    },
+    "search/operations/deployment/gateway/activation.py": {
+      "host_port": [
+        "600f98a97bfee137208401dc103b49b9b5050a82b71d662a4d75b69f4e7379ff"
+      ]
+    },
+    "search/operations/deployment/gateway/probe_runtime.py": {
+      "host_port": [
+        "750103230b09515e5a97f1c68eb456cb9ebd7a12ac95e911ee25c81a8f70dbec"
+      ]
+    },
+    "search/operations/deployment/k3s_assets.py": {
+      "host_port": [
+        "11515a43036c9991300a4c652038d473dadd3a4c150186e07b080d98e3f69b8c",
+        "877df6f6732c06cfe3bf70cdfda577dc5b5303afb5cf49d654b4c138b1cfbea8",
+        "b13980f46f0ec2d33d0cad362ac56d835d442426a542e5935ce8320af2b8f4ca"
+      ]
+    },
+    "search/operations/deployment/public_entry/antibot.py": {
+      "host_port": [
+        "0278928f0b63d0581c0ce5e19977188259e381f103f9fc649512474716ff4dd8",
+        "a65b78ebe027c3eed07fb6783963a3542130d0020053d589e3aed3cdfe6fbb5e",
+        "d92a003f9485c9ab50789ffb86ccec54287411ce7b30ec2255c58b0c7389b07a",
+        "de9e1d1be4a50d7cf6762f4114b81332234cebd8ad33d4452156fdbb9f83ba30",
+        "e81da2d2518b036ecb310b3ad06e37091953b85cdbbf9f71329d2a97097366c6"
+      ]
+    },
+    "search/operations/deployment/public_entry/host.py": {
+      "host_port": [
+        "a58eab094a8b62c0ae9b42eb848394e420608661567edb1ba0a2b406e5396f8d",
+        "b0e735fa9ddca8685248619e7d82c54d2496a4fb668f0e685fb13a58e4ca08de",
+        "e025706686157f101abc59093f8b92503da58c74119c19a12be9305cfb06e101",
+        "ee3cefdfabfe40d6b7822b731df8023d529333ee7dfe801b457fbc309843829e"
+      ]
+    },
+    "search/operations/deployment/public_entry/profile.py": {
+      "host_port": [
+        "0fd8195fa70847dd2ee9a7c6fa324cd2f28ea514a0ea2e3292d5489837db5615",
+        "5af71506a1e91cb05f549ba3964fe932b7981d7414c2e93a31358762c48fbb1c",
+        "70100f4670475bae10a8578cf17007b8603f91103b1fb4709c6a4876db009f7a"
+      ]
+    },
+    "search/operations/deployment/release/probe.py": {
+      "host_port": [
+        "0bf54679b2a177d0444d3b2509541ded9d35dd1ff41ec41ac47f842f57ec81f0",
+        "dff17b03906928f473ba172dcdcaf70a27ebda96af433cfd917bbba2a92d844d"
+      ]
+    },
+    "search/operations/deployment/release/runtime.py": {
+      "host_port": [
+        "37c0c72010ff8b7f0fa3b6841b5cc4431b000108f1427baf23d8f4ccbfd46221",
+        "72d680133fbcba486f2a530968b2bf902b207e625bf12126ff138a3853a81e90",
+        "bf1e7d00a2d01e8c5155b36f3304a443d03b8e8f785cee03d2f727b7773246cd"
+      ]
+    },
+    "search/operations/deployment/tls.py": {
+      "host_port": [
+        "adb80105944e6c75f64dd8e512e51babf8aab6369f1c6453caa11d7ce33b5b7b"
+      ]
+    },
+    "search/reranker/model.py": {
+      "host_port": [
+        "14ce10ced53f64e9d5c53e4298383ab4208eebc8795e87152cecbd43043d26a5",
+        "370d7c8aeff455f3f6d5c059e7b5cb78b8fefc102c8ff2d02670b53001fe0639",
+        "4142f5e6b3a12814375ee47e912737dc660a651e7d827d690053235acfd56631"
+      ]
+    },
+    "search/web/upstream.py": {
+      "host_port": [
+        "dfab456b680bee32006fc182778007d0112c3b4b9be227553b1ef858c5415c3d"
+      ]
+    }
+  },
+  "RFC address ranges define the scanner's IPv4 categories.": {
+    "scripts/ci/public_text.py": {
+      "private_ipv4": [
+        "3c671691ce438d916ee9827efb792e630ca439d01e3323a0729eafe3340894dc",
+        "4427176f06f216776ed5a8c9d334cec10e5fd215a71eabfc4fc9a2cb5faddf16",
+        "61e4c0ea776801a8d94e5eb6b60157a70ff76e7ed20b186c02b8821eb2dbe025",
+        "c6b656eb5d80d62ea96dac5639397b00a049410b033acf2842bf7b8acbf1c54c",
+        "d5d434adda27a98e5b589e40aa1cc5d6c1b05dfef1d2e34d076e45169c592995"
+      ]
+    }
+  },
+  "Runbook commands use project-defined service endpoints and loopback listeners.": {
+    "docs/guide/operations.md": {
+      "host_port": [
+        "109d5b6a0db21c67b6a8dd69f3474c050e066ae965b1bab3a708d7ece1a1de6e",
+        "6cc42ee91fdc66e1b141d31efb52f1273ef17b0ebf9f86f82db47b6b81f57fae",
+        "77cdaa0ad11c5cf01ecd32003b181c7a27ab803eec8cd9ec777178b7bc340606",
+        "8ba1cf2518982584b0a5a4ef0517fd4113837a5fed1c427ff9c26fd14c8448b3",
+        "a1f13fa2a28999e5933682e325d049c3bebe6a88478423d83118c82614bd459b",
+        "af2217d656fd26c055c10d6dda611ee4876f1754220b3a18ecb6a3cf13c7fb22",
+        "c741ef83630b13f96dd0107c21a07319c03e8217ef61e83f19c51db603320928",
+        "cd85bf661e703bd039be6dcb6f70853cb7375fa96ec41808cafd86c45da9dad4",
+        "f9ea73f8690db7081dfb29719277bf85c4da7ec5ba4b8a6e51937d210e8433b6"
+      ]
+    }
+  },
+  "Sample environment files illustrate local binds and synthetic ingress and backend settings.": {
+    "deploy/env/.env.search-web-intranet.example": {
+      "host_port": [
+        "4ff4921b544631c31c8cfb586c41085b0dead31ee9ab89ad723eb1cb74b3560d"
+      ],
+      "private_ipv4": [
+        "007668ffbb5b249778dfe30304ce0e9232d5eb5e04dbdc7bb0b83785f3dfb1b5",
+        "3f97a792097a5e8b2910089eb3802a298e702e455238c74681cb9761393a5769",
+        "4ff4921b544631c31c8cfb586c41085b0dead31ee9ab89ad723eb1cb74b3560d"
+      ]
+    },
+    "deploy/env/.env.search-web.example": {
+      "host_port": [
+        "9a2e21c608f2a598ad60a16ef41919f6791fdeeae30e93b588ea8b39ec9790d0"
+      ]
+    },
+    "deploy/env/public-entry.example.json": {
+      "private_ipv4": [
+        "1037dcf4f98652115a4a7d95a7de147900e996a8bf229b74e9bc7a2b2f5f3357",
+        "18345bc0c46cbd02a78d858d3bbb32f27634550b2bee0f6bb6892aaecadc66fa",
+        "5efe4f0db9a994e6669ee4b821197c9408eded35085c84b652c9605bb67d666a",
+        "b4f477bdd3d5a8a26f32e61fa8cefcbeb6e814cf57cf469c10b67c9d66a2449a"
+      ]
+    }
+  },
+  "Synthetic address fixtures exercise private network classification and validation.": {
+    "search/tests/test_abuse_trace.py": {
+      "private_ipv4": [
+        "3c82d80bbf24d6883b5822f58a240cb5e378e3a6561dee136147c785c8a2984e"
+      ]
+    },
+    "search/tests/test_model_transport.py": {
+      "private_ipv4": [
+        "763995c024f868f94546aeff059de96b2d0959821ac376d58edfade812135199",
+        "8af9446a28b4c47196a1c70893f5b23776bc8362603fa3ca5b3d2e881f52011d",
+        "b8f2d63c7a720f94493a631c4e644a85483a3450b6e48cc6127382a2123f798e",
+        "d96dcc7841253925a42c89542679bfe25d2962933c0dea1992d188842c3a144c",
+        "f4d549e311954caff3faf2089426b8aec1f5c42285cb333e8fdcfc50bea5b012"
+      ]
+    },
+    "search/tests/test_readiness.py": {
+      "private_ipv4": [
+        "116cca45b8bb3f33fa30fa767505b51ae70548c962a7734367f3cb4b3f17641e",
+        "61fdf9dc9d3062acfb3dfd2a4337cce0de620db22089c82a918f37a4dc91b8da",
+        "de465d796cdcd2e134cd3673a2dd534dfa1b51fdb21d1c2b8eb4563e7a2e07b8"
+      ]
+    },
+    "search/tests/test_search_web.py": {
+      "private_ipv4": [
+        "16e83fd2484020e843f914ffd6a649923b5f9c99842f0f836e6f1b42ebff85ac",
+        "1a134e9e7a7be28bf9fe1e1c00a2cd440767692d760594f004f5a5093361e0b8",
+        "1d91f686d901d956d1f2a18770f30948dba10c142beb6cf1e395985e7033793c",
+        "20f736d878f6eb7df0777e0a67d7aad9863ad667126550d1c9f16fe1422645c4",
+        "25b9ca3e1b2d0122019d0d0bb2aa2c5c6498343573d3c604fade237d824db2ba",
+        "29ec48a62648953ad0c1da8ef5bfbc3a9705a888d8efdfb8e35c8eba740bae0f",
+        "395cfafb7f2b4050ec81fb340f574d1e2e27587bff02ad7e7543f87f25334ebe",
+        "452f126b6088772bea5095db218d38b2efe452c17f7343b8e326a53b111f284d",
+        "47a9b3680d5adafcb1cbb530f17a0c78b9d9047945e468e515950e3777c7ce36",
+        "4a0f2af82e571132d6d4328755b799dc2e6c00825bf9156c01364c68bbc79f26",
+        "5d11950a20585c6602d6b59dd5dff43e39b38021014123540fefa5f21717c869",
+        "63167651a0bbdf98ad38a63c76a4e1d9279de2dacbfd981122773361f6e787b2",
+        "7118233f7f048f66046d323e620965ae75800a8a5303a001ce86161b65449070",
+        "9f1fc03460bf08f256325dc8180d5a45904e48f6c3f2b994214b87f4a0ebbfdf",
+        "a6ffe21a733c8f6f348fd7e91b8b99d834e0af9826ae1eae282a7dfa989f921c",
+        "aac2654315e19a7c799e79d4c0e61ab1372de6b9d718a1e5b738517b1787fec5",
+        "af6f123d98716f6e2fe7cf7f0903af401c1e87c26e6e8723ee17f70522667c4e",
+        "b3ee8e8236a12010e429731e321f77855a6c4fb995502e923f26928b6fc38ee0",
+        "c4a68738e20b34b89807ae5940afdd915fc060dac1502b1b815decf1dd0c0004",
+        "d5c8938c453950efd78b0f6c121d450119c2b960ada0ab810008386f4402668e",
+        "d830cd3a19a2874a470fa5fb2e166aa00cccd114ca12e46bf7295ba6f3bcda2c",
+        "dd34bd98c01a3f37901097290faedfbd843fa4d52440a22555cb33a9dfc3dda7",
+        "e76a02e09c68ca44f651583da924564b1a065f62c35377bf0246290d40698972",
+        "e9f71a7cbc5bcc3047f4d6f7f81cd5b30e788cb7af93c4ecf784b1a642180964"
+      ]
+    },
+    "search/tests/test_search_web_trace.py": {
+      "private_ipv4": [
+        "66e387a956838f06f5c5be4cd1f3d8d4c39109c8ec6f8ee7018dc4077372616f"
+      ]
+    },
+    "tests/integration/public_entry/challenge_edge_contract.lua": {
+      "private_ipv4": [
+        "712e958925a0d22ddd0a301a60a606b4b5291d5ce0d58dd1b5c3e86bc0a0d41a"
+      ]
+    },
+    "tests/integration/public_entry/identity_adapter_contract.lua": {
+      "private_ipv4": [
+        "2be7a9a5c7432a9c5b23ef81bdbf246948e45273819b3bed9afe1332eb602b2f",
+        "9b6badf179343ea4634057043e3d1b4a509ed81d83d3edbcefbc0bf1d86d3c1d",
+        "cc893ba2c155e9b5f72ad745724165edb2bf1c04800dd1eaa0f814161c6a949c",
+        "f8b6eaf217a5c05dafcac3b2646038c8e564b57cbe9a0bd7f5ff81bb76a2123a"
+      ]
+    },
+    "tests/integration/public_entry/test_anubis_identity.py": {
+      "private_ipv4": [
+        "c87edfb7a4175e7d5d8e35ec962e02d913ec4a9b57d268bd3f4e525850a0f773",
+        "e28a0d62bc01f530d9ffd181dce38fc09bd177e81436acc160ff8b67d6368f99"
+      ]
+    },
+    "tests/integration/public_entry/test_challenge_edge.py": {
+      "private_ipv4": [
+        "23a270cb5726ac65515934b611f38c37e79e9ac962b7d2c29d7c5d009b837663",
+        "4433164a951548dc09def804b1baeb15686f7c8d53b37b7eb9e7dd4ecd1c77d3",
+        "bec73b24436d1bbfd9f6dc95115fc86281eb960896b1b7610cbac03501d25c21",
+        "fcd6b0a324a70a9f5709613a7b94f777a14b5149fa7b7ad96858c984f356ecda"
+      ]
+    },
+    "tests/integration/public_entry/test_runtime.py": {
+      "private_ipv4": [
+        "9a4f9c80aa926ec805ababf9cb63d21860746e7320737d9efbe1c998ff020e67"
+      ]
+    },
+    "tests/integration/public_entry/test_updates.py": {
+      "private_ipv4": [
+        "34fd5f12c485c7ca7440a1a4080fc747f491edfb3c64d6fcf853e8adb036a9c6"
+      ]
+    },
+    "tests/integration/test_model_cache.py": {
+      "private_ipv4": [
+        "24675e0b2f9c03c068c337bdcd02ea0e4720bb9a95555633f04cc07d09e552cd"
+      ]
+    },
+    "tests/integration/test_model_volume.py": {
+      "private_ipv4": [
+        "92da1e46ad6ffcb08fa184d8e95aebf8befcca64c2495d3ff66f06d6dd9248b2"
+      ]
+    },
+    "tests/test_search_web_deploy.py": {
+      "private_ipv4": [
+        "007d0f4cc74884f9c5aed1de46013698abcf8e2bd8cd31b273a5fdc663a2bf64",
+        "2f41062a253715f559664522b37be38409c04046fafb2d64b419ceb9ee2246ba",
+        "7069d183640dc46ef4529f91203a081231bd4babc09c199cc5e27932976c0930",
+        "7550cc4ba9e88269708c4a6b17634933384fcbb0cec422eb1818b4ff6990fb1e",
+        "acbcb6974964d289e16f696077bf5caef291e2f8fbaf4b77cf2260393fe31605",
+        "c447f0c1b7c7d59ee3475b441216686c380e71f4cb729ab0d74836277865270b",
+        "df8e509e103b5c562ee43bcefa0751f289a6e34117b75f7f747b526d97ee54a8",
+        "e4c073883446dface6332cee191ec3e3ed93fbc3ac4d3e00fd714b97988869af",
+        "e636c66f773c123a80509caef2121d8fd751048ee6d780ebb3df9a025044df4c",
+        "f710caf97cbba3d786d3a681d383c3194fc817ae6f5e98aecdeba3ed8efc1a12"
+      ]
+    },
+    "tests/unit/catalog/test_client_lease.py": {
+      "private_ipv4": [
+        "2155205a2a443cdb97694c9dca6291436e1ced543e20d410ade9db71a09e698d",
+        "83502b398dd7d1b555c97064676b86aa88311f3e9adef2dc3e62941ba7db6484"
+      ]
+    },
+    "tests/unit/catalog/test_existing_service.py": {
+      "private_ipv4": [
+        "8053410563f4184e6e6d398d313e23125d8e7b1ff2df7bf2daf7b391f6e5b8d6"
+      ]
+    },
+    "tests/unit/catalog/test_projection.py": {
+      "private_ipv4": [
+        "eab01db6f700a8b14de68ab4361286e42e00ee8a889b8cc430e26ab55f76adb7"
+      ]
+    },
+    "tests/unit/catalog/test_query.py": {
+      "private_ipv4": [
+        "203be9db5f59e67d68e546e4a32059d7861dad283acc1203024f8ca99e64b3e9",
+        "389c238b76881d628ffc4b5dfc457916c36d895fa8050d216806ffebe33402cd",
+        "6acf64ed5e2e45e99dc0d3ed0eee42e24f443f286f02870c792ebc48cff8938f",
+        "6bc788ffb9e9e3e8c5698c28edb7579ec809526206a281fae64568ea9b65c532",
+        "c6104d734ec58255f82269009f6cac346e21dfd2dc9dc7e2789c8f5d2d757ab5",
+        "d2fca57d432ba54d62a4860a7b1905c06e84a8526eee039b6c1ea8fd4b86a739",
+        "e0c01cd35f98e695972b2c6e91786f528411640d92619759ccb758c6c790c176",
+        "faeb6c3d0b42606de638546fd83da11b32648f5adf481227a950a9b2519be384"
+      ]
+    },
+    "tests/unit/catalog/test_reuse.py": {
+      "private_ipv4": [
+        "c8fde44c5a50903ed1bbeab310300b4eb3534ecfa7d6790f492afc261e04cebe"
+      ]
+    },
+    "tests/unit/catalog/test_runtime.py": {
+      "private_ipv4": [
+        "4ab81ed4116dd5e349d1cff178af3e3d21028b161dd154b3a9aa6409d3075fa6",
+        "5afd76d1eca11ce6778d13000bb8fdea48e2806cbe3d36e686be644b610195ad"
+      ]
+    },
+    "tests/unit/catalog/test_transport.py": {
+      "private_ipv4": [
+        "239a1879064978502af44fefbf224ff4e6b0cc32a9b4f96f3b9d3f2846ab7fd2"
+      ]
+    },
+    "tests/unit/deployment/candidate/batch/test_execution.py": {
+      "private_ipv4": [
+        "3f145f9a142220e163d4c7d097af36f422747e1feff0584115bf62cf957c5ee3",
+        "5beb35329982fe1e59e3e1d38572fbcb00925689e2bc897db9ae20c06ed86267"
+      ]
+    },
+    "tests/unit/deployment/candidate/batch/test_probe.py": {
+      "private_ipv4": [
+        "167d287a41846beb1c62f8b697f5081eb0328563e36ba78455aaa073b6aaecb5",
+        "168dbbcb8b78d551c7943de8cd11e17fa4d1625a432187d67467701e96a92607",
+        "a629db941ffeb30bab1bdfceb2c49686cb2ee7f31b2a6eb9c61ac8080be2c35f",
+        "da2a5329864dec9c68a2c056ee3233207f2daef07f8a8478a288f1e4e94b8fe9",
+        "e8d8c8387c09acb1192eef2aab5503d68965f481fac47a9aecf4c642a02415c5",
+        "f1c5f090c91809f35cec20d57ae2bf0f05440464918c9b3baca027e5df87f4e8"
+      ]
+    },
+    "tests/unit/deployment/frontend/test_access.py": {
+      "private_ipv4": [
+        "231a63c16a18883ee3c549f299ddc97102b4a6d89629d2d68597ef8e47a3ed22",
+        "41bdb3c0b3b0ace0491726ece9661e4377f12c3f782c7c6dd1211f330422933e",
+        "52a8c8e34a6497ac1ef47c476091d8e944fcae10abb7395744aaec14ddefc64c",
+        "71a616c30b7e25986c46754e2ddcde5296d9c7bf59919b119444e0f5ab1df891",
+        "88e648818a412b177a5665048b66068a36e197915d170a7bc1dcef0a677df8bd",
+        "d53cd43d66c6ef82061e49bdb7f35c5722a173cc5ec9ae7debf6ce970a84358a"
+      ]
+    },
+    "tests/unit/deployment/frontend/test_policy.py": {
+      "private_ipv4": [
+        "2050ee947dda28b86ac090566c00dc0bca31cb8a52b3b4d278325cf077796c1e",
+        "4333060330f71d496fcd650ddded0831a3e850b6f3fdb12ac33e715f1dc1a901"
+      ]
+    },
+    "tests/unit/deployment/gateway/test_activation.py": {
+      "private_ipv4": [
+        "4ab81ed4116dd5e349d1cff178af3e3d21028b161dd154b3a9aa6409d3075fa6"
+      ]
+    },
+    "tests/unit/deployment/gateway/test_preparation.py": {
+      "private_ipv4": [
+        "d07117073b3995c87f9f0274bc3eefddeb966404b05e7bff3f94a6ec386266d4"
+      ]
+    },
+    "tests/unit/deployment/gateway/test_switch.py": {
+      "private_ipv4": [
+        "761ff3f2e7458da22f284b6c09c29541ad050f0d824fd8191ae44f55c7756f2a",
+        "9f592a3871f6829091c6ab02e461ffe38e9016e3ff72a757b8367c67207fdee9",
+        "ec104e1a3029a0ebb22b012077e71b9272ada581c134d1aa49bd5f5010e8dfa0"
+      ]
+    },
+    "tests/unit/deployment/k3s/test_chart.py": {
+      "private_ipv4": [
+        "07a47da2c661dc3b549e73cf84c59803ee81943a5cacc632886b03afd777cca1",
+        "33996196a49f5f580a6d9fd7b258e6ac2a70ea8a22bd72c148c2c5155284ece8",
+        "8e8bb87e8b0a766a44ed64035d0a47539204fa8c99c3ad5e3d5afe8c8a0363b0",
+        "a53a9c96055084b5208c1eb93a345ba30b5b0c9d2a83d755026ef05803245001",
+        "c16fe58d63a19009d129cb12156ea8a7faea37e86543fb63e2f81bf16e3211ae",
+        "e10dc29886ffc68aacd84274b5d3093a137d0ca6c585d8d424949425fb61e85a",
+        "e367b062b9b5b076ba29ade836d37535e7958a33f66e3e912e4315f57a6ec0ca"
+      ]
+    },
+    "tests/unit/deployment/k3s/test_refresh.py": {
+      "private_ipv4": [
+        "945b46714e0716857897a49161a04b4a0bc93387c6a68ee8d84c63b50f39a613",
+        "db2e50314df169e4073501b6972cd69147756bbb95a01d301df13eb78d4d2930"
+      ]
+    },
+    "tests/unit/deployment/public_entry/test_antibot.py": {
+      "private_ipv4": [
+        "822067d12afd2556f930037163e57803c0c9347dab8fc2e5873e73c168b5dd12",
+        "8257639edece8227c69bcb84d04ded8d07d4fd4e7493bfc0bdc5a30c933f985b"
+      ]
+    },
+    "tests/unit/deployment/public_entry/test_identity_adapter.py": {
+      "private_ipv4": [
+        "165b656af460546b7e98a6c54495657b3dfc12162ae094dac0f54bcca4b6897a",
+        "61dd7903b7d568008097a19fb986cf49a5d4b7c921bdc88d846e3ac9a1bf4711",
+        "c8239e1307cf0d9eeec0b9fd3907d38fa7e0a18a586e597a69f267d15594507a"
+      ]
+    },
+    "tests/unit/deployment/public_entry/test_preflight.py": {
+      "private_ipv4": [
+        "2626bca296554964bafe3096f40e1266d2c74e6e88d49a338f8730ae8f8ed1fa",
+        "41246a89df9abee624135d57652cb6081759748914bbe1a06f76e224746c6f27",
+        "c135d060bb40b942c8c100db290f54256e86b9a4e78f3f21429a6cecd997a824",
+        "e8284e0f022a38276ad6f84aeebc0c2e4703deeb646bed11894d97aef53045eb"
+      ]
+    },
+    "tests/unit/deployment/public_entry/test_profile.py": {
+      "private_ipv4": [
+        "021abca9835ddad8a58e9b39f00b68d0f0e377eaa66d70497ceab8687a9fdaa5",
+        "0a83183b9a1b2724ac6fdce6e80fd434d82b5821bf538904f0728e6c038fd61e",
+        "0b432ce8d26d6a3154a4ab491c5aacc49463353e367c665182cf0f806864308c",
+        "10830398b3665bf75eaa194beaebf1b2906288638b9a36203076229820c09110",
+        "1624aad4f6c7448c7a32c0f7860c0067d48f627cda32720c2ede4d9160099692",
+        "1b2366c6c17d4d805a16c166678033667f2cee5d994b2e9459d511bf48799286",
+        "1b7d542aaeaa8071bdb86d5a4f4fd60c674db59173096d8a6aa017828c678406",
+        "1bd1ae979657579d72947b5adbe33a731caedc75bbaccd3bcb816131c384f743",
+        "23a270cb5726ac65515934b611f38c37e79e9ac962b7d2c29d7c5d009b837663",
+        "30e27854bdaedd592c8210c4d7d8da8d9e0f13c02cf93b5c6d6fa6936acf8ee9",
+        "37d2b73d1b48d961c99676c195aad765e45331f1fcce6b967e59ff52a087d84f",
+        "3fbe07619f85adabce297de2fcc6f27fc95083f14d0a4a45f45edb97f0b94f1f",
+        "4433164a951548dc09def804b1baeb15686f7c8d53b37b7eb9e7dd4ecd1c77d3",
+        "451c729c56fdfbd142d12d284f6602b560c42cebc314aa984689eec8d1b92816",
+        "4a918feb7002f65457d867dbffd2df6859bbf1713c8657fb828c6ed59af37bd9",
+        "5586c64357e7703d0b79c32a6fd6cdd2622aef4c093749b53b36e0648d6b7aad",
+        "5d5a358118002cd3c8446cf1df5d1221b2c44c844d9496902e3c6e7b29f99d10",
+        "5ff2b1183e9a9d1a365c5ae1ae0ae116ee7c7ad22d387398edf0f3d47e655148",
+        "61218ddda1eb6aca01a85d1b4951b87e6df26fc5cf42f9ca213934283026c8e5",
+        "6b49e7328c8533746a0664bec4d72e7724e71ac9c514322b98a79f3776e89134",
+        "913ed793655b21905bbaa957acf395b21bdd33135b73f99dec263b517611367d",
+        "9960cc326e9dd5e286e6af386079825509092072b902c115f3deb70f7b7317c0",
+        "9f7f075b624e349b0801ed17f82997c2341c84528b36d63f3453365dca55179f",
+        "b5e355bf26e3905fb9bdb1958cd23661210884fc80f77618b321d7eb2e4e3146",
+        "bec73b24436d1bbfd9f6dc95115fc86281eb960896b1b7610cbac03501d25c21",
+        "c9c7c3224b6d28968c673cf73baa3a5da38bd991e9eb77b65bfe983d44412fe0",
+        "e45522a151808e0d73d75c4e09b4327feb736fa0ea70aad37f5c6a16cea4cba8",
+        "e4b2ba0ff5e59dcada40714240b8e0890ee761b3d052ecf9b630e62b0761d4eb",
+        "e56afd792e9929ff47ddb2f2ae9487a82bfb186e9d6277300b5c7b9800a8988f",
+        "ef76d2f4efb8569284009a697f7b920f4a2b45df40b5fa90634146c6bff6c6c6",
+        "ef8cd3c65237a0a2d6a219b163ed4ecc01022c18b350d31d82deb78f8c489448",
+        "f4e606022ba128ea71afbaddd9142407f4c9d9be731f6df3ccd86bf7bb9236e8",
+        "f99ae8eda220ca8d9d119899582a2909135fac03179d9daf2bfce2253f4c3acd",
+        "fc2117ecedfb17e8c00632e0c7205a681e240fc59204beba5713edde339bd617",
+        "fcd6b0a324a70a9f5709613a7b94f777a14b5149fa7b7ad96858c984f356ecda"
+      ]
+    },
+    "tests/unit/deployment/public_entry/test_updates.py": {
+      "private_ipv4": [
+        "23a270cb5726ac65515934b611f38c37e79e9ac962b7d2c29d7c5d009b837663",
+        "295d16273a0ceecd4610fc1170c93c3bf8b9cd2f1f3fc8f5cecc80a9a969ea7d",
+        "3e058008edbd9477eacb154083af6843f29e98871a41f36855efa7fddd92fbaa",
+        "4433164a951548dc09def804b1baeb15686f7c8d53b37b7eb9e7dd4ecd1c77d3",
+        "4d6747cc1eb83e05a437ca276bec696ce9784eb04cfe2e21eb7db1af7c130144",
+        "664d05a525347cba8d9469408fee9a403dbea13e2cb7d1f137fb139a6c4c9125",
+        "74f827925b43aa916ee386d9e84b3f0143d31fd09d5b0ffd3ddfba05192a9b47",
+        "8313166f91e18cbff98dad907d8e79b096cc29e500625272558d1d662e7ab88b",
+        "8f0210d8231af89651d174059f410858f4a2209e31621cbb886adb02f2331de5",
+        "9075a09918fa46d0388df08806ea3d0ee4ca05e92e01e3fe01c481907342c7e3",
+        "944468e18147bf57b9dbf91b4f93340700e78306ee584b6eb81ed4c848648aff",
+        "96c0f3af9daa79d0ccac4ea4a503cfe9ecf0d6fc61d7578f487f6cd638f30a4b",
+        "9e0295ad9048822e6799fb799b16a9c70be435ad280b20125bc60f15971e40c9",
+        "a7524035fb012c7a7155c4eed18ec6f9fbd283b879beeb253a70220195c041bb",
+        "b0dada06756a40d731c1ac24e4c7537d0932781f7e00063fade428bf27b06dc4",
+        "bec73b24436d1bbfd9f6dc95115fc86281eb960896b1b7610cbac03501d25c21",
+        "f7f7142bb33e4f1067b5045feeba000237553f14e92980ad7425f0742a753b56",
+        "fcd6b0a324a70a9f5709613a7b94f777a14b5149fa7b7ad96858c984f356ecda"
+      ]
+    },
+    "tests/unit/deployment/release/test_peer.py": {
+      "private_ipv4": [
+        "27577d94e7e1d147b438d2555cce58907c4005975e423512721f0f00afa570f7",
+        "9c3b81969707133cf8bcc550d8acfe4aaac4feda57af3cbdb89546462d4b859b"
+      ]
+    },
+    "tests/unit/deployment/release/test_runtime.py": {
+      "private_ipv4": [
+        "24675e0b2f9c03c068c337bdcd02ea0e4720bb9a95555633f04cc07d09e552cd",
+        "c135d060bb40b942c8c100db290f54256e86b9a4e78f3f21429a6cecd997a824"
+      ]
+    },
+    "tests/unit/deployment/test_cutover.py": {
+      "private_ipv4": [
+        "5b9b297dc01152249818bdcf43db064df7c3e8b1ef8b199732fa371e479a0fde",
+        "9c3b81969707133cf8bcc550d8acfe4aaac4feda57af3cbdb89546462d4b859b"
+      ]
+    },
+    "tests/unit/deployment/test_edge_tls.py": {
+      "private_ipv4": [
+        "0dadc5ab19a63e8e65edfab0eb0570cc368d4fc0a67b699050c2bba1195e1705",
+        "0faccfdbf5c4de8b8f7e406c2d8db5faef88f77b6f6ff997f7d6f8f15ea530b8",
+        "5d28bd6abba4aa6e74a183ba4240215a49f5ad61c6c22350148a4ec699f167a9",
+        "7f1f1ad038390c465d74e04ad0b00df9af7971c467f4d8d0497c55045d58e849",
+        "918b6b6ca82dcece34e106baa0d526f1686cd346647adb931a941789a84bce54",
+        "d5367197d0f8bdafdc214bc5fb49acd1fb35545d7374091a6e4a3611045775bc",
+        "e582a959bb6332adb3359fd1ffcf1efba0f218bb7265cdcae32f1eca08b2b8cc"
+      ]
+    },
+    "tests/unit/deployment/test_network_pool.py": {
+      "private_ipv4": [
+        "005c92ca40a410288ebaf72fd75cfaf2c0cc08ae820c2d749a3463111ec0ad30",
+        "00836787ca09ea885c786c54fa0af378e8eecaac9910f886ebb3e8581f476d2a",
+        "02c30286d01a3948d0bac062e6284ec877555044dea4fbf7bbce92e154e0cfbd",
+        "053262ccb0712b27c458fd3ed022ab822e5a5fafd4539742b212d7cc55f947a4",
+        "1701c2e7a02c134400c2907fd397f4f80affad2ba8d5495b5ed4593684fa28bc",
+        "1ca44e0fbf06759ec9fddc250a1318d5c12dd7ad9cf4a6d3b7148df8b12784fc",
+        "1ff2a99bc3fa31ee2ff0b740304663e0e17c0f580ba7ccc645d86373132b264d",
+        "29c63d20de9ea188187f47d76c60cc3675b3648f8b0aff12f3b9303ac9e9bb20",
+        "42dd9de2ed2d75c588cfae8036a7ec4e22af3c7d4321c4947aa2ac23c2ddf8ef",
+        "4d7a5f4eb67aacc0720c6bde9b155b75f8e3683b348a7751c501224ae0d60134",
+        "55e6ba5409713fea0be9eb500bb810bfde21fe2bef7f7493e508d86cabff147e",
+        "602bd3d8fa006d642b86a56fc0cfcf9f674e2bc4dc2ec576c557ccbfcd1fb9c5",
+        "67bea868a9baf98075167b746b8558824e7844f14058156f6698ab1f142e8653",
+        "6da62446616e49b04c14d26d5a3551766b9f81816f1e358496fd6fe61cf453ef",
+        "6dd4ad22f831a6ed09071a9ed8d502bf88cc52a061dc2ee38258bab68a6c4517",
+        "74ab9a5a18c8817e7be2e6ac84c446a00f2f6c37f81b2e784ea1c9f6d7f0562f",
+        "87537d1b7a72e85b071d0fa0fd4d31edfc186ce58806053732b14c3d88b521d7",
+        "8bc694196f294f66f34ff46746970cb58cfae77ea932fa5d8d102987947b540c",
+        "8dbd88fdd6c4e08ad91a337505ddef0836a832d72bf5618578aeeab3aa838dbd",
+        "94ce4ca348738abd4be0e707b86e248dce557f1c1f727656534771720d9644f8",
+        "96cc544a717fa8cc586ceafbc0f29273b2cd4bb03c33e2312f9c10f025052bf4",
+        "97fa3edfb4e845441f65f4e2aecda4413fdfa7d78cd6e511f7007653dca289e9",
+        "9ec1add735cdd6db6526d45bbb1318a6ae8321d1a2128ea5a3c6e84bd5fadc28",
+        "9f380045dca5c3397d5eb7a9a8fd048dde475cf47d253e6fe8a13aea9831383d",
+        "aafec7038e2abb4f12af5934605e47b17bc66495367dcfe6a480c839122112b1",
+        "adb5ef6bab82bde657d9ac44c486f81d1bdb6b8aa44d7271c96c133c689c110b",
+        "c4eaf248a81b9cacbe274f785447ee87d98a788a4368cd9354325ea0b7b77844",
+        "c74ea0501c45e49a36848a2e1853ad6ef39de7362054122af6157514a0bbf242",
+        "c854dfd0849f3dbc7753f4ed3caa1cecc5ceeb7a0d3dcdb6b88a2ba4a32b6173",
+        "f8b44ae701c3eb0d430b99d90834b279dcef317e2b73df641c30b2f401927881",
+        "ff5f907fe5c94bdbaf8676522d6610ae5b8d34cdc4acae547ccf20e5230b23cb"
+      ]
+    },
+    "tests/unit/deployment/test_tls_expiry.py": {
+      "private_ipv4": [
+        "23a270cb5726ac65515934b611f38c37e79e9ac962b7d2c29d7c5d009b837663",
+        "3b790f6520234a95113bbd725a9e048aee81addd29c6491e451d799280e9db0c",
+        "4433164a951548dc09def804b1baeb15686f7c8d53b37b7eb9e7dd4ecd1c77d3",
+        "bec73b24436d1bbfd9f6dc95115fc86281eb960896b1b7610cbac03501d25c21",
+        "d1844ee9e5400509c1d9f56f5275925d843bed41b97ae177b7c87d303bc05cb0",
+        "fcd6b0a324a70a9f5709613a7b94f777a14b5149fa7b7ad96858c984f356ecda"
+      ]
+    },
+    "tests/unit/operations/test_config.py": {
+      "private_ipv4": [
+        "23a270cb5726ac65515934b611f38c37e79e9ac962b7d2c29d7c5d009b837663",
+        "24675e0b2f9c03c068c337bdcd02ea0e4720bb9a95555633f04cc07d09e552cd",
+        "4433164a951548dc09def804b1baeb15686f7c8d53b37b7eb9e7dd4ecd1c77d3",
+        "6143e0321bbf3f1de22ee3e7eda004f93e0162c375f29ce20dfb59425d1145b2",
+        "bec73b24436d1bbfd9f6dc95115fc86281eb960896b1b7610cbac03501d25c21",
+        "e04369ac88f2e5bf26b794d5436facf521a3e3ab59db865236fad3e3fe2050b0",
+        "fcd6b0a324a70a9f5709613a7b94f777a14b5149fa7b7ad96858c984f356ecda"
+      ]
+    },
+    "tests/unit/operations/test_doctor.py": {
+      "private_ipv4": [
+        "0060d579a4db0590a335b44f1fdb1dd51a4ded138c87173d33eb241ea556c7f9",
+        "2dc0f038e33a36219952bf8dc451b7677cf5ccb2e128879f83998810a508c039",
+        "3449493e3af3da32b4639fcd695911314bd1b82ebfb9ba16c6c66b924551a7eb",
+        "3fec65f94eb66972b91d67b21a858aa4126d407011ef81eb51b6331d854df1f4",
+        "59a7aa9ce6e7f870d26cb336dde41fa69ff5c7f5dffc56b61e7f85e51ba73ec6",
+        "610af9bd57399e4ef36582046daa0208a86d0d51c63c443c2382cb3395f96e15",
+        "634bb9b60850b2f48a933538a735a76994ec11445a81c28a7d4cc643b49f52ed",
+        "7aa3b0e357e0173860ba19f7400120fff193dc7f28751cf37403e3d594401274",
+        "8c3f53406ae05fc958c187ef3b6a4302ccd380a3afabf5e05c64bce50d05a919",
+        "a5b1a35f305c58ed8cea2d15d0d3532ad6243f1fedbf6f3a16bd46382d6e614f",
+        "b43577849eb77158fe1e1ea462286b16bb8e365a4e7b2d32bc9d0a6bec84e5e0",
+        "d045e2de9f53e2840016bef04dc648b057dddb317f1658b06b2b4cd9b2c95388",
+        "d6dcd8c4f24e779e4f39eeb1ed819904a675b88c2793095c6bee15905f223f2e",
+        "f5526c15257f9e0d3d6aa5a04e921cdd5aeb19447b5db827570e83c4e3804925"
+      ]
+    },
+    "tests/unit/operations/test_model_volume.py": {
+      "private_ipv4": [
+        "4dacc7e3cdb6f2fd8897ecd413051722011f8c021d02e82ae1c918d06776f093"
+      ]
+    },
+    "tests/unit/operations/test_runtime_model_policy.py": {
+      "private_ipv4": [
+        "b8f2d63c7a720f94493a631c4e644a85483a3450b6e48cc6127382a2123f798e"
+      ]
+    },
+    "tests/unit/operations/test_runtime_probe.py": {
+      "private_ipv4": [
+        "b8f2d63c7a720f94493a631c4e644a85483a3450b6e48cc6127382a2123f798e"
+      ]
+    }
+  },
+  "Synthetic email and URL userinfo fixtures exercise redaction, validation and Git metadata.": {
+    "search/tests/test_catalog_bundle.py": {
+      "email": [
+        "077b2c1a1dc1bc34bcedd18326516735e6a161f31fea82f88dc77362bb92bb34"
+      ]
+    },
+    "search/tests/test_retrieval_results.py": {
+      "email": [
+        "689a2fbdc4dc6970e1737a5fe494715c43577c7593d65d5cfaf57c25417e503f"
+      ]
+    },
+    "tests/test_search_ci_scope.py": {
+      "email": [
+        "d739dfe427fbc4e0eb5b5f2e8a1a7d46ad6c380a59755d5335180a251de67131"
+      ]
+    },
+    "tests/unit/catalog/test_format_evidence.py": {
+      "email": [
+        "f72daadc76d95725cb098c19f55675804e76ed77531e90bf332eb5165bb6802d"
+      ]
+    },
+    "tests/unit/deployment/test_contribution.py": {
+      "email": [
+        "35b1ea472afea9352b5aae92fdcda3ea8dcb2c0691c1540fe365b2be809f544c"
+      ]
+    },
+    "tests/unit/operations/documents/test_source.py": {
+      "email": [
+        "6c2f7feb619c6f9b2d1645ca3821ab0311d7ea4d4edfd8961c30827414a7b497",
+        "e251a89ca041ba43f9a1206feea835fac93951e6a4420e42bbe253925a3ad10c",
+        "e7c766f6099fc9002206cf6fe34fff5ba3d0eca31c2631ffab7f4f817ee0efc0"
+      ]
+    }
+  },
+  "Synthetic endpoints, local test services and delimited fixture identifiers appear in test cases.": {
+    "search/tests/public_entry/fixture.py": {
+      "host_port": [
+        "585b7ae23c76af5d48cb4df31b75364139abe4594e54cb36fe265c26270009be"
+      ]
+    },
+    "search/tests/test_catalog_bundle.py": {
+      "host_port": [
+        "5f655373b26da0da488bd098f6170618187e5aa6dec921649c33ef5c9532e48d",
+        "ac12da0cb574301f5ea2624a0aae43f9bd03b6c9cfaa9dfe867371bf651f2cf6",
+        "db7c6791aa27198ff1e98ce64ef707513e159e8201dcad115a4685d34083f85d"
+      ]
+    },
+    "search/tests/test_conversation_decisions.py": {
+      "host_port": [
+        "26ad5679cdd1aca598f3d1a0d183d29617ad78c07448b2401ee8c2a1289b7b45",
+        "d62b97b6bca32f59784e88dcbb69cecb44412b2cb24bba1a66d3323bc57833d2"
+      ]
+    },
+    "search/tests/test_conversation_extract.py": {
+      "host_port": [
+        "11496eb342f8584162c616165a4db2d039174c57a3495f3b35f76ea1b29c2ec1"
+      ]
+    },
+    "search/tests/test_conversation_retrieval.py": {
+      "host_port": [
+        "0c23b3474d09b40c0e9eda0292deb9fc7184ec48470c3467f1171a2d90c9cc04",
+        "1824e665c77081c1485df58ca8a2503f12c159730a2704488acedabfcfd3100d",
+        "1aa4a9a90e38151c3371eab96be6c11889086e7e408bc2ef9502c3b236de5460",
+        "2349d14a95d6bcb8343d2a31291acf4159bb0b0e80fa23330efd25ab3ee3b44f",
+        "3ca24b4470e3cdf1e2e30c9bd15207718594e2e67148d769baf0c5775968f837",
+        "42f4f2742915ba516646975ea5a5c83851e0fae7b99212d0d71f347a304e3676",
+        "5ed80dbc0d24cddc6e0bb475bc2706a8ceeb285ed253248c9424db2b9d912933",
+        "69a03f318d0d742f1783fd47f549ece54aad57bdcebf2d95c5e59a3fdc6cc4bd",
+        "74729f1a1d3f8c4ca295f5a2997b7aace0f7cad04bc95b60d00f2c2021519bef",
+        "96f2a48e73c9a037eb2a9b6325a88021e7c38047f197a6fe6c40bdbf0c028b13",
+        "d4d9fd2eb563364607071c3cf6973e688e749b221e0440d31638387341e4c11a",
+        "e1ebd0f05e90ddb92d9312b5e93a707c6e6e86c9579e8428309fad7f7f6e1da2"
+      ]
+    },
+    "search/tests/test_http_transport.py": {
+      "host_port": [
+        "1b89266bc2aa2429e1a42989a44bcc25d0cfa55f821cbae06e8be1e3fe9177e1",
+        "34a98fed343852eb709aff26391d83a634e69006c4da75d9cd1254e1ce1b432a",
+        "5f37536f1b5a8452d8b03dc07909241c36bc91cfa0269c97af716b8fdb084f31",
+        "e8ae301af949b02778d8c847a0e94d23b5c5e4c414be17d6bdd988eb77738325"
+      ]
+    },
+    "search/tests/test_index.py": {
+      "host_port": [
+        "149cc837a2f3187851f39cdd03e09d152a9b99550887f757f65c989cfbf36133",
+        "c3c1ae7fab79c9a669df786645355d85425f8132bdc5b326528ca61fbe96c6fb",
+        "cc92369dd9023f86c4b57f25ac72495030cb9c5e1b1228a0d0964a10a62b4253",
+        "d349f7335fb416d2f366bd352f6bc9e1096b1732f4d0056c753ce55731b60c50",
+        "fc63c9f4b4fc94f48c6e94b45050bcad9797ac7fceab0d62bf712ef10c70d09b"
+      ]
+    },
+    "search/tests/test_model_transport.py": {
+      "host_port": [
+        "763995c024f868f94546aeff059de96b2d0959821ac376d58edfade812135199",
+        "8af9446a28b4c47196a1c70893f5b23776bc8362603fa3ca5b3d2e881f52011d",
+        "b8f2d63c7a720f94493a631c4e644a85483a3450b6e48cc6127382a2123f798e",
+        "f4d549e311954caff3faf2089426b8aec1f5c42285cb333e8fdcfc50bea5b012"
+      ]
+    },
+    "search/tests/test_readiness.py": {
+      "host_port": [
+        "116cca45b8bb3f33fa30fa767505b51ae70548c962a7734367f3cb4b3f17641e",
+        "61fdf9dc9d3062acfb3dfd2a4337cce0de620db22089c82a918f37a4dc91b8da",
+        "de465d796cdcd2e134cd3673a2dd534dfa1b51fdb21d1c2b8eb4563e7a2e07b8"
+      ]
+    },
+    "search/tests/test_reranker_service.py": {
+      "host_port": [
+        "76289182fc781e9b3bc1309cc624dc3f0fd0883e0beb0a185f1c67433fe16b6d"
+      ]
+    },
+    "search/tests/test_search_web.py": {
+      "host_port": [
+        "1a175692d515286dbe339057e994b2094ba0ac8d955bab93f582978a7dc32c11",
+        "1d91f686d901d956d1f2a18770f30948dba10c142beb6cf1e395985e7033793c",
+        "20f736d878f6eb7df0777e0a67d7aad9863ad667126550d1c9f16fe1422645c4",
+        "242e8b52f52dd60cb26c5d3f30ee63a9fc4010ccd9ef132db23c223e6137be1b",
+        "25b9ca3e1b2d0122019d0d0bb2aa2c5c6498343573d3c604fade237d824db2ba",
+        "29ec48a62648953ad0c1da8ef5bfbc3a9705a888d8efdfb8e35c8eba740bae0f",
+        "452f126b6088772bea5095db218d38b2efe452c17f7343b8e326a53b111f284d",
+        "47a9b3680d5adafcb1cbb530f17a0c78b9d9047945e468e515950e3777c7ce36",
+        "4a0f2af82e571132d6d4328755b799dc2e6c00825bf9156c01364c68bbc79f26",
+        "4d61441cfc868c2fb80a2d4543fd4ea9a6e71ba58a774ea9a390a16d9d4243f2",
+        "4f9bee3411c3e26789ff84ba67aba78b333810d3c1a25f17a7dd8942fde10e71",
+        "51f70d86f1bfdc94dc642548a61eb9a2571363f73618cb2d5f32119b79feb860",
+        "5277563a711829fe4d32edb8a0c1329c99941754582b9bd67609163430d91390",
+        "543e19214228e838d4eacb002cd70ef6461ba5593b5e71677e8b374866426359",
+        "669f423037b57ee11f77caa972c8aca630b81cdf74f28f5eb116f8117acff7cd",
+        "6d9a65d1b933808efec9acba003e6da221e1580fab8d345592c5b46c375fac78",
+        "7118233f7f048f66046d323e620965ae75800a8a5303a001ce86161b65449070",
+        "7cbf742d782952b470485acfa0b3f6a78b33ef1342922bffb4966da7ac5a8094",
+        "924eede1f1d6b2143eb1b7d95ae0affe87e3eb3f4478bec586a8415e13afd186",
+        "9f1fc03460bf08f256325dc8180d5a45904e48f6c3f2b994214b87f4a0ebbfdf",
+        "a4413b544d3c24ea13e1c2e3fed43f19ced75b5d7f57fee2409479f4df8ad3a5",
+        "a6ffe21a733c8f6f348fd7e91b8b99d834e0af9826ae1eae282a7dfa989f921c",
+        "a71bb5e01ff8dd1118c5bf1527f8f1f96eb85c19ba2659695089ba72379be157",
+        "aa10ee39179c603438b7ed1e1863c13689150760af169dbd14303ba102870a72",
+        "aac2654315e19a7c799e79d4c0e61ab1372de6b9d718a1e5b738517b1787fec5",
+        "af6f123d98716f6e2fe7cf7f0903af401c1e87c26e6e8723ee17f70522667c4e",
+        "b3ee8e8236a12010e429731e321f77855a6c4fb995502e923f26928b6fc38ee0",
+        "ba872babbf38e219013c29794827e9cfe0c1af99c381a5de18331f617bd39a9d",
+        "bc4c868e90fec454cef3e4807b37ec90648e1c374fa1f522c1ab54aee9ebf7f9",
+        "c3179bde3528e45c4cdbc1e05de278e141019a0a153f292f7f84495e502c7ca8",
+        "c4a68738e20b34b89807ae5940afdd915fc060dac1502b1b815decf1dd0c0004",
+        "dd34bd98c01a3f37901097290faedfbd843fa4d52440a22555cb33a9dfc3dda7",
+        "e76a02e09c68ca44f651583da924564b1a065f62c35377bf0246290d40698972",
+        "f3e22d1eac0f8381b1e838d3659ea86d934f403fcbfa3fe6034f5960d3fb9378",
+        "f560c430fb77afd831f62953f712a6ce6e607459c5753a1e3a9f505908616e5b"
+      ]
+    },
+    "search/tests/test_search_web_trace.py": {
+      "host_port": [
+        "66e387a956838f06f5c5be4cd1f3d8d4c39109c8ec6f8ee7018dc4077372616f",
+        "ba872babbf38e219013c29794827e9cfe0c1af99c381a5de18331f617bd39a9d"
+      ]
+    },
+    "search/tests/web_fixture.py": {
+      "host_port": [
+        "23ead97dbc89a3b6683375530e664d0356a99e09b29386f680605482a042faaf",
+        "a58eab094a8b62c0ae9b42eb848394e420608661567edb1ba0a2b406e5396f8d",
+        "bdc511002b0a53f18495244b132f42b9b52461b9d71cee020de900662125d15a"
+      ]
+    },
+    "search/tests/web_support.py": {
+      "host_port": [
+        "10e7584a737a886843319205eb00ce7513286bd1ca56f84d85b318d624d1fbdf",
+        "78ef3627acd18665f6d88af94ee1246ffc2100284b5d8817ff74fceed0ca07cc"
+      ]
+    },
+    "tests/integration/public_entry/identity_adapter_contract.lua": {
+      "host_port": [
+        "1eb6801b39422de22c7190e921cc05a7aed39e642483927b5fa5603131b06f2e",
+        "9b6badf179343ea4634057043e3d1b4a509ed81d83d3edbcefbc0bf1d86d3c1d"
+      ]
+    },
+    "tests/integration/public_entry/test_abuse_alerts.py": {
+      "host_port": [
+        "3d17f44894f99f011ef05f5fa7655c402b200e019624e6d3b05164356102efb6",
+        "57e7c1fc2e328c522340ca8b40f71a81f5a0b9e001a89afe1b1155284e44848f"
+      ]
+    },
+    "tests/integration/public_entry/test_antibot_runtime.py": {
+      "host_port": [
+        "8ef7ad2e3edff60515349e7ada28105c2e049757d8fbdf93119324a744b55a0c",
+        "ba872babbf38e219013c29794827e9cfe0c1af99c381a5de18331f617bd39a9d"
+      ]
+    },
+    "tests/integration/public_entry/test_anubis_identity.py": {
+      "host_port": [
+        "1ba76ff3fe58f7bf900c95943f58897e7c46396e1009f280be874e852bbb9a07",
+        "4678826b2bb230519da99185b3bb00fcd74e4de47a33d473ad237addd70d9704",
+        "610f9a6a8860f82103086baccf3eb32cee75e38ac436b9cf4126555a871b1255",
+        "a71bb5e01ff8dd1118c5bf1527f8f1f96eb85c19ba2659695089ba72379be157",
+        "ead3dbe095bb2847c6f81d3af5649f76c87d3db454f574ac21d915f0c6c9d436"
+      ]
+    },
+    "tests/integration/public_entry/test_challenge_edge.py": {
+      "host_port": [
+        "1fa45bc60f2c6737a1ff382becf8168688d48f25ada4f4a8befd7d4bf62eee28",
+        "285589e1d641458fb0166a2090853bd624de467512d27c26047cf11cbb5db5bd",
+        "72451c47f4a9bf0a70d9e98ec000b2f7a28d3def6a8648760b06afe4e1688ad7",
+        "7a6e24a828c9c1b03c03a912d8b4c1fd9e951417aa5505e77f26112d7d1327cd",
+        "a5ef06f2a0efe468939c0166211d818f43c5154437e8f29605bbdeb84564b979",
+        "b0c8f360eb251e473a9d9ea69951539027a867c897f73e86d4b776e0e3dc767a"
+      ]
+    },
+    "tests/integration/public_entry/test_quota_refund.py": {
+      "host_port": [
+        "b816abeceda60905d1a26586e69e7bb5d83e67b8ae52ef75d13ae31f77ad3713"
+      ]
+    },
+    "tests/integration/public_entry/test_runtime.py": {
+      "host_port": [
+        "42008aa501afb88e27216f83be8d869179cb73693ece3b32e343dd439f88d470",
+        "814977558d054732d48a72ff23389454bd9c98ba4463e6d7b1b7ccec1b52c2fc",
+        "a71bb5e01ff8dd1118c5bf1527f8f1f96eb85c19ba2659695089ba72379be157",
+        "a7395b7dcb4915942e3c276bff4cf65301777e30cb16573f09616964295d945c",
+        "cd91acc9c64e2ccf73fd2c22dce4cb00f42cbbf8538de53f82071c1b17e6fa17",
+        "d1a5d3e6eb24db36d8bc0c408a0ed21e9ccb3ef23a41d6bea571d776368b5f1c"
+      ]
+    },
+    "tests/integration/public_entry/test_updates.py": {
+      "host_port": [
+        "42008aa501afb88e27216f83be8d869179cb73693ece3b32e343dd439f88d470",
+        "60b1c3ebd83b0fd7dbe6cfd16baef189f35ca598eb42c893ab677344c517e67b"
+      ]
+    },
+    "tests/integration/test_intranet_web_runtime.py": {
+      "host_port": [
+        "f399d8ad362bb2e4094f435120a3604ce3f64d540e61cec586f53f70b9b66868"
+      ]
+    },
+    "tests/test_measure_search_capacity.py": {
+      "host_port": [
+        "449401cf445b0709f25f39b9b81727849cb8c2e683d7face493745acbea08dba"
+      ]
+    },
+    "tests/test_search_runtime_helpers.py": {
+      "host_port": [
+        "4e5981a75c1d1cadcf25beab76d734c565390081747290fa97896d4c6357601b",
+        "70b63d3557a1c5c0ce9992a6ad6c99fe479b7657bf845bc400951e07a2e6a692",
+        "7185185a61adeb63ad6a8cd380155aab1c87b3ca6f2acd62c09c60f5ed6794e7",
+        "82804341019fdc36bf3530cfdf364259fa63873091b71d18e4c4b078d24ab5c1",
+        "99554763a6a115c1f8513c14c5a2e34b1b63b07d42d6e47448f2dcbb24c39c38",
+        "d1197e69b44429835752c2a58b530f13aba77247242b49733ce434b36927fd4f"
+      ]
+    },
+    "tests/test_search_web_deploy.py": {
+      "host_port": [
+        "11408dc7c3a35a210a606b64b09aa882af7bb1c76b17f77163d5f9ad4af04cb9",
+        "a98dd0632b09f2d2af551deede6da78eb90e488fd60791089d5e7a4c648ca592",
+        "d73985e31b5a040d8cb35a3bf31df752fb952853d2d6c44bdd985089bbcf654a"
+      ]
+    },
+    "tests/test_validate_catalog_compose.py": {
+      "host_port": [
+        "24efb5c5fbf54b72ec5cfce7148f089ad9fa052f89062c12ff87d4f39eb5d2af",
+        "27b90aa6b83bbb58139742b6c7d35c1b9a8ea7f2e133353b96ac167c04a11704",
+        "3eb1f01ade969ef9da144aae6b73a506da2a0d85bb501be5eac17915272e70e9",
+        "69bef9ca1b750211621e88a765213b08979417f93aa354e0c94b885d33729703",
+        "7d529dc286cef3c42fd47be8601a582fffb5527f8ba11a0978105aa6ca06a5a9",
+        "85ef95629f0cff70bb67cc640abbad028fe27708c58940e6e2b53cffb4be496f",
+        "ab28936ba1250444387081452173c8b41bc73241b6e4026f56e446926a4b7552"
+      ]
+    },
+    "tests/unit/catalog/test_client_lease.py": {
+      "host_port": [
+        "272b007224ec41f1a8381da69bc5ddfe7ae149206f2781233b6b42d6ee2d876a",
+        "d211b40904b6400bb1510363036bc0bfb5aa6dd523e7af5bea2a0a41621c5bea",
+        "f7499c2d214f2c20e7f8b1d7d255c0531ea318470be1f34777e1726fddca6d45"
+      ]
+    },
+    "tests/unit/catalog/test_direct_writer.py": {
+      "host_port": [
+        "291b2acdde0de96d3fb21b38fb87f45085ae6a1c5dd24f46e842d8119322f1c9"
+      ]
+    },
+    "tests/unit/catalog/test_existing_service.py": {
+      "host_port": [
+        "1538b092b86a098160d8f221b24b4972e3fc28028dfca420f0ca6d904090f949",
+        "4dea1d83aee480d73f37443e9181530995b85eb48f65bf496a9c773061a3fbb0"
+      ]
+    },
+    "tests/unit/catalog/test_format_evidence.py": {
+      "host_port": [
+        "58fb19166710efec4780bc3472bfe868cb1af3f614adc36fb9fe2fb82cbf66de"
+      ]
+    },
+    "tests/unit/catalog/test_transport.py": {
+      "host_port": [
+        "a71bb5e01ff8dd1118c5bf1527f8f1f96eb85c19ba2659695089ba72379be157"
+      ]
+    },
+    "tests/unit/deployment/candidate/batch/test_probe.py": {
+      "host_port": [
+        "0114ed9439d9da20883c30f5e76fc68caa00c7f133b2c36529c1b472b8ef2e06",
+        "2407d6faba0d698b7568fc7c801df6026183c81c45a083fad8fc944a75c05b3c",
+        "da2a5329864dec9c68a2c056ee3233207f2daef07f8a8478a288f1e4e94b8fe9"
+      ]
+    },
+    "tests/unit/deployment/candidate/test_policy.py": {
+      "host_port": [
+        "a1429483ee95e0f6c05de15c92089ba1cb71916be34a6ce8bba682e0e30c1396",
+        "e3a3a0a53e8b30559fde4781c4549486015540b5f1a60c7527f515cc90b313be"
+      ]
+    },
+    "tests/unit/deployment/candidate/test_probe.py": {
+      "host_port": [
+        "2b0dc2aecf26201d67d8b7531a82f35602e1198d5b44347c030b80dedcd4fd2e",
+        "5e89f53ef54efafcec3c2102fb8c3c42f9bed481b3f5ecb533f6b2f9fbb45d63"
+      ]
+    },
+    "tests/unit/deployment/frontend/test_access.py": {
+      "host_port": [
+        "52a8c8e34a6497ac1ef47c476091d8e944fcae10abb7395744aaec14ddefc64c"
+      ]
+    },
+    "tests/unit/deployment/gateway/test_activation.py": {
+      "host_port": [
+        "470cb3e862f920eaa2e61c31c92d916c49ea48e547f667546f750dcff9063648",
+        "f829ed0e697e274e5ed67e391fbf92bb7de211170ac127dbdc71dd9b34d38f94"
+      ]
+    },
+    "tests/unit/deployment/gateway/test_probe_script.py": {
+      "host_port": [
+        "25515bc20734b7a5af5ed966d6233c4068193b499bbb180a05421f9edd3a5f72",
+        "510272b4a1c86f7c362069dea79ad02e939224cb240074019860ed7ab00a834d",
+        "61275a2ed400f34e51ec307947cd97c7e675be1ee87cd90cc682e902dc6e8422",
+        "cdb4eefcf4ede4adc99696ad718a2480e516b59d9aa034299726971564babe77"
+      ]
+    },
+    "tests/unit/deployment/gateway/test_runtime.py": {
+      "host_port": [
+        "d63a0bf31a5623db5596e9f1f39e1e1f61ca0a397b1689fabd6412f61291afe0"
+      ]
+    },
+    "tests/unit/deployment/gateway/test_switch.py": {
+      "host_port": [
+        "36f1c345207b9c19b0fbc19a81b3b8dd804faa62c41f348440fa159c6110a1fe"
+      ]
+    },
+    "tests/unit/deployment/images/test_build.py": {
+      "host_port": [
+        "835e2ddec2b8264efac7a198c182b7730d4b4d34eeae449a26f31cf047998179"
+      ]
+    },
+    "tests/unit/deployment/k3s/test_chart.py": {
+      "host_port": [
+        "30d4f91d5f27317fe14f3a669e8b7564c3dfd93de533eba7fba476026c518754",
+        "66245e28d528325e94625f6c05f4d419d32ed652f5e6cc0757f94a1b1c025a33",
+        "6a8d1dac5701c5c073320b33bfcce9bdbd01eead2f0d2bacb6166da92d6770cf",
+        "97298a883e2fda1614fc4aa09bc7ac37ef079ed21b3122e3853254d7bb4cfac1",
+        "a1568c0ba08aa0c539421491ba5ff8735c9d32fd38d23306b04faa0acd6f5c47",
+        "dc81b0170e99189b5de377adee86e11db89c8b1e60d951f8c4c17b3375a8a17e",
+        "f4bd855c3ec018dbc833098fe7eb097cfd301ad0171f09a7348c7b20d371ba6a"
+      ]
+    },
+    "tests/unit/deployment/observability/test_chart.py": {
+      "host_port": [
+        "7708fc51fb61cacf032bdaecc68fd283c81729bdb30afca4c4afc7bb27a85c02"
+      ]
+    },
+    "tests/unit/deployment/public_entry/test_antibot.py": {
+      "host_port": [
+        "89eba33678d6737f55d4331e25f6fa78d6cfe12a6e206c0887ec11918084b6bd"
+      ]
+    },
+    "tests/unit/deployment/public_entry/test_fixture.py": {
+      "host_port": [
+        "62f55efe8b8463ea0273776ca0e1053d81411565cf23bcef1fa32a28cce6b99b"
+      ]
+    },
+    "tests/unit/deployment/public_entry/test_host.py": {
+      "host_port": [
+        "2865d09489d25b32fbfc8becc9bfc7864dcb0988a3736fcc601d51ef83024786",
+        "df82b8d66723c812639f9c4445af7767ec0cd81f00cde5fabc4430ac1f53c8cd"
+      ]
+    },
+    "tests/unit/deployment/public_entry/test_preflight.py": {
+      "host_port": [
+        "41246a89df9abee624135d57652cb6081759748914bbe1a06f76e224746c6f27",
+        "8c187d58ec38ad601e1ab789ca51f581b987541cad0f531f36ee3e8c77782f78"
+      ]
+    },
+    "tests/unit/deployment/public_entry/test_profile.py": {
+      "host_port": [
+        "0a15bd26c180b4139e8f83f3a5c1e5da86875d5b7906fab8b2778cb5cd61d560",
+        "0b432ce8d26d6a3154a4ab491c5aacc49463353e367c665182cf0f806864308c",
+        "1b7d542aaeaa8071bdb86d5a4f4fd60c674db59173096d8a6aa017828c678406",
+        "350638a82575aca96c609e36de7dd4adac6359a7c53778cf745f2e3d9df47502",
+        "6d449d9a93f1917e8416b2a397a839aedc61eb99c7c458606ba8ecc7d7fa7f9a",
+        "6eb739d37c403693de7bf456ddee745f8908b3b8ec11687708ec454aaba3e427",
+        "913ed793655b21905bbaa957acf395b21bdd33135b73f99dec263b517611367d",
+        "c675bbfc34af0212bbfbbc5564b236c21b93376cb8ef72ec3c4185f7ccdf025a"
+      ]
+    },
+    "tests/unit/deployment/public_entry/test_updates.py": {
+      "host_port": [
+        "96c0f3af9daa79d0ccac4ea4a503cfe9ecf0d6fc61d7578f487f6cd638f30a4b",
+        "df82b8d66723c812639f9c4445af7767ec0cd81f00cde5fabc4430ac1f53c8cd"
+      ]
+    },
+    "tests/unit/deployment/release/test_browser_contract.py": {
+      "host_port": [
+        "4a72e4dbdb18baa954f6e1555e34d1d9079501afde89cbf3aabecb2c080a45fa"
+      ]
+    },
+    "tests/unit/deployment/release/test_probe.py": {
+      "host_port": [
+        "25515bc20734b7a5af5ed966d6233c4068193b499bbb180a05421f9edd3a5f72",
+        "3535e866be21cb5fc70179045e1d5370a094053518db3b358b7b802a446bd33d",
+        "4b3bb33821576d4be0da9d2b8597dafd78873470fa0c257948840a14ab873fa7",
+        "5354fa32839f62f08f672df0f9ace2a9314592683a92c3b59082c05a3af6a89c",
+        "5e3aee43b063f3eeef25af7fa92c99cdba3fb5dabe51e49794e6c4b32f30256c",
+        "acbaa4dd3b2394c082fb73578c0ccd60dfaa17c38f6e6eb449ad3ddbc95c4989"
+      ]
+    },
+    "tests/unit/deployment/test_edge_tls.py": {
+      "host_port": [
+        "78d3b0b5d6c55f5c4157254f4950d51a57aaa9c0b38b17ddae481602b5de91e5",
+        "88c104241303195cdad1be85cc79ce0238faba0f011a3b649ebd084a8ec81b42",
+        "a474185ee37b1ddc0d88a3e8ae6f56709102f818ea5994a0f8cee9ef4a6152dc",
+        "c089dd952b7d0391cdc839da3c14fc3913ab95ce8c27f585c31a25026a149440",
+        "c79008fef924ec1f2f26875d8455583ccf9dd211b6ba92f812acad734d0113c9",
+        "e974d6f036cdf2498c3d4324976fcfd29429397a38081dc56425703435117c94"
+      ]
+    },
+    "tests/unit/deployment/test_inference_runtime.py": {
+      "host_port": [
+        "3d772a29e1ead324867d10f3dd7a340f1fb4729fb784c128d3475cf1ce62c477"
+      ]
+    },
+    "tests/unit/operations/documents/test_batches.py": {
+      "host_port": [
+        "eb989f441ae828f1fffad7f6eee33686f5323c8d623b35f91c27c0ab24ffa10e"
+      ]
+    },
+    "tests/unit/operations/documents/test_source.py": {
+      "host_port": [
+        "ed7442c274ea0e57ff94d60c1e71885eb1046bee4b20536d3d15d3571f85594c"
+      ]
+    },
+    "tests/unit/operations/test_heartbeat.py": {
+      "host_port": [
+        "a71bb5e01ff8dd1118c5bf1527f8f1f96eb85c19ba2659695089ba72379be157"
+      ]
+    },
+    "tests/unit/operations/test_runtime_model_policy.py": {
+      "host_port": [
+        "b8f2d63c7a720f94493a631c4e644a85483a3450b6e48cc6127382a2123f798e"
+      ]
+    },
+    "tests/unit/operations/test_runtime_probe.py": {
+      "host_port": [
+        "b8f2d63c7a720f94493a631c4e644a85483a3450b6e48cc6127382a2123f798e"
+      ]
+    },
+    "web/acceptance/private-runtime.spec.ts": {
+      "host_port": [
+        "907010a0f957c967f946ad944e75a1d1995712c68b3f92cbd3c50b02f64607af"
+      ]
+    },
+    "web/tests/busy-retry.spec.ts": {
+      "host_port": [
+        "023e096c6f00f9715f8be697ed77a986cae202086318dcb0bd95bd9f124cb7fb",
+        "ff85618e19caab23747ebe5f0773c19757a3df2e1ad76190e1167d9731f52f65"
+      ]
+    },
+    "web/tests/condition-groups.spec.ts": {
+      "host_port": [
+        "9fc91d7cf61b9fb8eacc03adb3e10c5801a8033d94aee62000ee83ebc4219420"
+      ]
+    },
+    "web/tests/condition-tools.spec.ts": {
+      "host_port": [
+        "c9e1958d529d4fd529c032129640842cd9333d9f618bc9886912460563d95d3f"
+      ]
+    },
+    "web/tests/degraded-search.spec.ts": {
+      "host_port": [
+        "9899306acdfee416a207559a97aa959673427197f95d0c92ecbf52ff816250ba"
+      ]
+    },
+    "web/tests/gateway.spec.ts": {
+      "host_port": [
+        "a01e79099d9a26442eb88cd3445d25c806448a0fb8bb6d3b2145384ac778f5b8"
+      ]
+    },
+    "web/tests/map-search.spec.ts": {
+      "host_port": [
+        "4ba0db7b8343465113633cc81cae50bb2213355b2e2fc976b9ac83b2bc282e38",
+        "5b218ca4df27fbf8b1c44e163c7ddc24f16dd9270c865ea12a9bfce1a479a94c",
+        "8b0d5a190bd4f8c8a22637a5dc64a7bb79a237faf1bd721a094ffb4da863a395"
+      ]
+    },
+    "web/tests/search.spec.ts": {
+      "host_port": [
+        "7d1a893616d5100e25fd07d4412d8135f01255248fdc82ec1195def022339e52"
+      ]
+    },
+    "web/tests/session-lifecycle.spec.ts": {
+      "host_port": [
+        "6379a2e09957f9d54563f53f54f184e427ca5ef9ceb3042dbb7cfc9a5ee499ac",
+        "a162e2ac630c7b15cff87df15f4757e755aa8f09f1c844a3e013abc44c9fecc1"
+      ]
+    },
+    "web/tests/trace-choice.spec.ts": {
+      "host_port": [
+        "7c53b046c22df5a2ccfad05a044cb027d8d9f4f1ca1537fe6d175e13f7d200c4",
+        "bc8a887648cdaa82f9d38eae68d73e6b8af543b6e9d322be7fdfddfd1d4faeff"
+      ]
+    }
+  }
+}

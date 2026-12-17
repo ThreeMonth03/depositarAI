@@ -39,7 +39,7 @@ jobs:
             > "$RUNNER_TEMP/dependabot-commits.json"
       - name: Test bounded metadata validation
         run: python3 -B -m unittest tests.unit.deployment.test_contribution
-      - name: Check PR description
+      - name: Validate and scan PR description
         env:
           DEPENDABOT_COMMITS_PATH: ${{ runner.temp }}/dependabot-commits.json
         run: python3 -I -S -B scripts/ci/contribution.py

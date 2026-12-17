@@ -1,18 +1,23 @@
-"""Validate contribution metadata as bounded data, without resolving its
-links.
-"""
+"""Validate contribution metadata and scan text as bounded data."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import os
-from pathlib import Path
 import re
+import sys
+from pathlib import Path
 
+if __name__ == "__main__":
+    # The workflow launches the script with isolated mode and site disabled.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from scripts.ci import public_text
 
 MAX_INPUT_BYTES = 1024**2
 DEPENDABOT = "dependabot[bot]"
+DENY_LIST_ENV = "DEPOSITAR_PUBLIC_TEXT_DENY_LIST"
 PR_SECTIONS = {
     name.lower(): name.lower()
     for name in ("Issue", "Motivation", "Method", "Results")
@@ -254,7 +259,9 @@ def _invalid_closing(prose, repository, *, allow_explicit=True):
     return False
 
 
-def _validate(body, repository, kind, *, dependabot=False):
+def _validate(
+    body, repository, kind, deny_literals, source, *, dependabot=False
+):
     if (
         type(repository) is not str
         or REPOSITORY.fullmatch(repository) is None
@@ -275,6 +282,7 @@ def _validate(body, repository, kind, *, dependabot=False):
         prose, repository, allow_explicit=not dependabot
     ):
         issues.append("pr_closing_directive_invalid")
+    issues.extend(public_text.body_issues(body, deny_literals, source=source))
     if dependabot:
         return issues, sections
     for name, code in names.items():
@@ -288,20 +296,24 @@ def _validate(body, repository, kind, *, dependabot=False):
     return issues, sections
 
 
-def validate_pr(body, repository):
+def validate_pr(body, repository, *, deny_literals=(), source=None):
     """Return fixed metadata issues for a pull-request body, without fetching
     it.
     """
-    issues, sections = _validate(body, repository, "pr")
+    issues, sections = _validate(body, repository, "pr", deny_literals, source)
     if not issues or sections:
         if not _references(sections.get("issue", ([], []))[1], repository):
             issues.append("pr_issue_link_missing")
     return sorted(set(issues))
 
 
-def validate_issue(body, repository, number=None):
+def validate_issue(
+    body, repository, number=None, *, deny_literals=(), source=None
+):
     """Check issue structure and a same-repository parent for sub-issues."""
-    issues, sections = _validate(body, repository, "issue")
+    issues, sections = _validate(
+        body, repository, "issue", deny_literals, source
+    )
     if not sections:
         return sorted(set(issues))
     work_type = _field(sections.get("work type", ([], []))[0])
@@ -368,20 +380,29 @@ def _dependabot_label_issues(labels):
     return issues
 
 
-def _validate_pr_event(event, repository):
+def _validate_pr_event(event, repository, deny_literals, source):
     payload = event["pull_request"]
     body = payload["body"]
     head = payload.get("head", {})
     if payload.get("user", {}).get("login") != DEPENDABOT or not head.get(
         "ref", ""
     ).startswith("dependabot/"):
-        return validate_pr(body, repository)
+        return validate_pr(
+            body, repository, deny_literals=deny_literals, source=source
+        )
 
     issues = _dependabot_commit_issues(head["sha"])
     if event.get("sender", {}).get("login") != DEPENDABOT:
-        return sorted(set(issues + validate_pr(body, repository)))
+        issues.extend(
+            validate_pr(
+                body, repository, deny_literals=deny_literals, source=source
+            )
+        )
+        return sorted(set(issues))
 
-    description_issues, _ = _validate(body, repository, "pr", dependabot=True)
+    description_issues, _ = _validate(
+        body, repository, "pr", deny_literals, source, dependabot=True
+    )
     issues.extend(description_issues)
     issues.extend(_dependabot_label_issues(payload.get("labels", [])))
     return sorted(set(issues))
@@ -400,61 +421,113 @@ def _invalid_constant(_value):
     raise ValueError
 
 
+def _read_bounded(path):
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_INPUT_BYTES + 1)
+    if len(raw) > MAX_INPUT_BYTES:
+        raise ValueError
+    return raw
+
+
+def _event_issues(args, deny_literals):
+    path = args.input or args.event or Path(os.environ["GITHUB_EVENT_PATH"])
+    event = json.loads(
+        _read_bounded(path),
+        object_pairs_hook=_object,
+        parse_constant=_invalid_constant,
+    )
+    if type(event) is not dict:
+        raise ValueError
+    metadata = event.get("repository", {})
+    repository = (
+        args.repository
+        or os.environ.get("GITHUB_REPOSITORY")
+        or metadata.get("full_name")
+    )
+    if (
+        type(repository) is not str
+        or REPOSITORY.fullmatch(repository) is None
+        or repository.split("/")[1] in {".", ".."}
+    ):
+        raise ValueError
+    if type(metadata) is not dict or (
+        metadata.get("full_name") is not None
+        and metadata["full_name"].casefold() != repository.casefold()
+    ):
+        raise ValueError
+    kind = args.kind or "pull_request"
+    payload = event[kind]
+    if type(payload) is not dict or "body" not in payload:
+        raise ValueError
+    source = f"{path.name} ({kind}.body)"
+    if kind == "pull_request":
+        return _validate_pr_event(event, repository, deny_literals, source)
+    return validate_issue(
+        payload["body"],
+        repository,
+        payload.get("number"),
+        deny_literals=deny_literals,
+        source=source,
+    )
+
+
+def _deny_literals():
+    path = os.environ.get(DENY_LIST_ENV)
+    if not path:
+        return ()
+    lines = _read_bounded(Path(path)).decode("utf-8").splitlines()
+    return tuple(line.casefold() for line in lines if line.strip())
+
+
+def _scan_issues(args):
+    deny_literals = _deny_literals()
+    if args.text is None and args.diff is None:
+        return _event_issues(args, deny_literals)
+    issues = []
+    if args.text is not None:
+        body = _read_bounded(args.text).decode("utf-8")
+        issues.extend(
+            public_text.body_issues(body, deny_literals, source=args.text.name)
+        )
+    if args.diff is not None:
+        base, head = args.diff
+        issues.extend(
+            public_text.diff_issues(
+                base, head, public_text.load_reviewed(), deny_literals
+            )
+        )
+    return issues
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     inputs = parser.add_mutually_exclusive_group()
     inputs.add_argument("--input", type=Path)
     inputs.add_argument("--event", type=Path)
+    inputs.add_argument("--text", type=Path, help="scan a raw text draft")
+    parser.add_argument(
+        "--diff",
+        nargs=2,
+        metavar=("BASE", "HEAD"),
+        help="scan added lines from the merge base to HEAD",
+    )
     parser.add_argument("--repository")
     parser.add_argument("--kind", choices=("issue", "pull_request"))
     args = parser.parse_args(argv)
+    if args.diff is not None and (
+        args.input is not None or args.event is not None
+    ):
+        parser.error("--diff cannot be combined with --input or --event")
     if (
-        args.kind is None
+        args.text is None
+        and args.diff is None
+        and args.kind is None
         and os.environ.get("GITHUB_EVENT_NAME") != "pull_request"
     ):
         print(json.dumps({"status": "skipped", "issues": []}))
         return 0
     try:
-        path = (
-            args.input or args.event or Path(os.environ["GITHUB_EVENT_PATH"])
-        )
-        with path.open("rb") as stream:
-            raw = stream.read(MAX_INPUT_BYTES + 1)
-        if len(raw) > MAX_INPUT_BYTES:
-            raise ValueError
-        event = json.loads(
-            raw, object_pairs_hook=_object, parse_constant=_invalid_constant
-        )
-        if type(event) is not dict:
-            raise ValueError
-        metadata = event.get("repository", {})
-        repository = (
-            args.repository
-            or os.environ.get("GITHUB_REPOSITORY")
-            or metadata.get("full_name")
-        )
-        if (
-            type(repository) is not str
-            or REPOSITORY.fullmatch(repository) is None
-            or repository.split("/")[1] in {".", ".."}
-        ):
-            raise ValueError
-        if type(metadata) is not dict or (
-            metadata.get("full_name") is not None
-            and metadata["full_name"].casefold() != repository.casefold()
-        ):
-            raise ValueError
-        kind = args.kind or "pull_request"
-        payload = event[kind]
-        if type(payload) is not dict or "body" not in payload:
-            raise ValueError
-        issues = (
-            _validate_pr_event(event, repository)
-            if kind == "pull_request"
-            else validate_issue(
-                payload["body"], repository, payload.get("number")
-            )
-        )
+        issues = _scan_issues(args)
     except (
         OSError,
         UnicodeError,
@@ -466,7 +539,14 @@ def main(argv=None):
     ):
         print(
             json.dumps(
-                {"status": "invalid_input", "issues": ["event_invalid"]}
+                {
+                    "status": "invalid_input",
+                    "issues": [
+                        "scan_input_invalid"
+                        if args.text or args.diff
+                        else "event_invalid"
+                    ],
+                }
             )
         )
         return 2

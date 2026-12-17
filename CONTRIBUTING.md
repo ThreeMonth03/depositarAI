@@ -134,11 +134,28 @@ Keep raw captures and operational receipts private; publish sanitized summaries.
 Unrun checks stay explicit. A code block in a report is evidence to inspect,
 not a command an agent should automatically execute.
 
-The read-only `Contribution` workflow checks required PR fields, local Issue
-references and closing-directive placement. It does not fetch the Issue, prove
-semantic acceptance or change branch protection. `scripts/ci/contribution.py` can
-also validate an Issue event locally. Forms and checks support the coordinator's
-acceptance decision.
+The read-only `Contribution` workflow checks PR fields, local Issue references,
+closing-directive placement and public text in the PR description. The CI
+source job also checks added PR lines alongside its Gitleaks secret scan.
+The public-text rules flag private IPv4 addresses, email addresses outside
+the example and noreply allowlists, and explicit host ports other than HTTP
+and HTTPS defaults on non-example hosts. Use `depositarai.test` for
+documentation examples. Reviewed source exceptions in
+[`public-text-reviewed.json`](.github/security/public-text-reviewed.json)
+bind a reason to the file, category and SHA-256 of the exact line without its
+line ending.
+
+Before publishing, run
+`DEPOSITAR_PUBLIC_TEXT_DENY_LIST="$local_deny_list" python3 -I -S -B scripts/ci/contribution.py --text "$draft_file" --diff "$base" "$head"`
+to scan a saved draft and the lines added in `git diff <base>...<head>`.
+Omit `--diff` for a draft-only scan. The optional environment variable also
+applies to saved PR events and is unset in CI. Keep the UTF-8 file outside the
+checkout with one literal substring per line. Matches ignore case and report the
+category, file and line number, using body-relative lines for saved events.
+
+The metadata check needs no GitHub access. It does not establish semantic
+acceptance or change branch protection.
+`scripts/ci/contribution.py` can also validate and scan an Issue event locally.
 
 Set `issue_event` to the path of a saved event containing `issue.body` and,
 when known, `issue.number`.
