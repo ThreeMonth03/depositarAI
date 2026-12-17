@@ -1386,6 +1386,8 @@ def ordered_range(query: str) -> RangeCorrection | None:
         return None
     query = calendar.query
     (low, high), start, end = _reversed_range(without_titles(query))
+    if _excluded_range(query[:low], query[high:]):
+        return None
     first, last = (v + ("年" if len(v) == 4 else "") for v in (start, end))
     try:
         revised = checked_query(f"{query[:low]}{first}到{last}{query[high:]}")
@@ -1418,9 +1420,11 @@ _RANGE_EXCLUSION_PREFIX = re.compile(
 )
 _RANGE_EXCLUSION_SUFFIX = re.compile(
     r"\b(?:excluded|omitted|skipped|(?:left|filtered)\s+out|"
-    r"not\s+(?:be\s+)?(?:included|counted|needed|wanted))\b"
+    r"not\s+(?:be\s+)?(?:included|counted|needed|wanted|covered)|"
+    r"(?:leave|keep)\s+(?:it|(?:that|this|the)\s+(?:period|range))\s+out)\b"
     r"|以外|之外|除外|(?:排除|剔除|略過|跳過|避開|不要(?!只)|"
-    r"不(?:含|包括|包含|納入|收錄|列入))\s*[吧呢]?\s*$",
+    r"不(?:含|包括|包含|(?:用|必|需要)?(?:納入|收錄|列入|計入))"
+    r"|(?:無須|無需)納入)\s*[吧呢]?\s*$",
     re.I,
 )
 
