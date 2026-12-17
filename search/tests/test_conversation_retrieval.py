@@ -2722,6 +2722,28 @@ class WithdrawalTests(unittest.TestCase):
             )
         )
 
+    def test_metrics_read_projected_freshness_and_entry_count(self):
+        response = self.fixture.client.get("/metrics")
+        self.assertEqual(200, response.status_code)
+        self.assertIn(
+            "depositar_eligibility_checked_timestamp_seconds 0\n",
+            response.text,
+        )
+        self.withdraw(IDS[0])
+        (self.root / eligibility.CHECKED_AT).write_text("1796472000")
+        response = self.fixture.client.get("/metrics")
+        self.assertEqual(200, response.status_code)
+        self.assertIn(
+            "depositar_eligibility_checked_timestamp_seconds 1796472000\n",
+            response.text,
+        )
+        self.assertIn("depositar_eligibility_entries 1\n", response.text)
+        self.assertEqual(
+            401, self.fixture.client.get("/v1/version").status_code
+        )
+        (self.root / eligibility.FILE_NAME).write_text("{")
+        self.assertEqual(503, self.fixture.client.get("/metrics").status_code)
+
     def test_withdrawal_during_condition_verification_rebuilds_the_ranking(
         self,
     ):

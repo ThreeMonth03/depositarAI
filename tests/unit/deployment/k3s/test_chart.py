@@ -499,6 +499,46 @@ class HelmTests(unittest.TestCase):
             for c in pod["containers"]
         }
 
+    def test_eligibility_writer_and_scraper_are_narrow_and_opt_in(self):
+        self.assertNotIn("name: eligibility-writer", self.render)
+        self.assertNotIn("name: conversation-api-metrics", self.render)
+        result = helm(
+            "--set",
+            "eligibility.writer=fixture-writer,"
+            "eligibility.metricsNamespace=fixture-observability,"
+            "eligibility.metricsRelease=fixture",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = {
+            (item["kind"], item["metadata"]["name"]): item
+            for item in yaml.safe_load_all(result.stdout)
+        }
+        role = rendered["Role", "eligibility-writer"]
+        self.assertEqual(
+            [
+                {
+                    "apiGroups": [""],
+                    "resources": ["configmaps"],
+                    "resourceNames": ["test-eligibility"],
+                    "verbs": ["get", "patch"],
+                }
+            ],
+            role["rules"],
+        )
+        binding = rendered["RoleBinding", "eligibility-writer"]
+        self.assertEqual("fixture-writer", binding["subjects"][0]["name"])
+        policy = rendered["NetworkPolicy", "conversation-api-metrics"]["spec"]
+        (rule,) = policy["ingress"]
+        (peer,) = rule["from"]
+        self.assertEqual(
+            {"kubernetes.io/metadata.name": "fixture-observability"},
+            peer["namespaceSelector"]["matchLabels"],
+        )
+        self.assertEqual(
+            "metrics",
+            peer["podSelector"]["matchLabels"]["app.kubernetes.io/component"],
+        )
+
     def test_offline_validation_uses_pinned_schemas(self):
         schema_dir = DEPLOY / "k3s/schemas"
         with patch.object(subprocess, "run", wraps=subprocess.run) as run:

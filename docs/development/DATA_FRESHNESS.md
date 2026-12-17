@@ -12,13 +12,8 @@ catalog，以及已知的撤下如何不必重建 catalog 就生效。命令細�
 | Dataset／resource metadata | `refresh-catalog` 每日排程：`sync` 匿名完整掃描兩次，核對後封存；搜尋文件有變更時在新 slot 重建 catalog，在旁邊啟動新 release 後切換 gateway（見[每日更新 catalog](#每日更新-catalog)） | 正常排程約 1 天 16 分鐘加一次執行時間，合計約 36 小時 16 分鐘內；例外見[最長延遲](#最長延遲) |
 | CSV 欄名、PDF 節錄 | 離線 `profile-resources` 擷取。每日同步沿用現役 catalog 內符合來源身分的摘要 | 新摘要須在離線擷取後隨 catalog 上線。每日同步依來源 metadata 核對身分 |
 | Metadata TTL cache | `cache_ttl_seconds`，0–3600 秒 | 只重用先前觀測，不代表重新查過來源 |
-| 撤下清單（自動） | `check-visibility`，範例 timer 每小時一次 | 設定上限約 70 分鐘（見下） |
-| 撤下清單（人工） | `withdraw-dataset` | 下一個搜尋請求 |
-
-自動撤下的 70 分鐘是設定值相加：間隔 1 小時、最多 5 分鐘隨機延遲、單次最多 5 分鐘。
-它不是實測值，也只在檢查實際執行時成立：部署占用 product lock 時該次會跳過，
-來源故障時清單不變，兩者都會再延後一個間隔。來源不提供資料被移除的時間，所以即使
-檢查抓到真實的撤下，也算不出實際延遲；要實測，需要在已知時間撤下一筆測試資料。
+| Withdrawal list (automatic) | The k3s visibility timer runs hourly | About one hour plus the check and kubelet projection delay |
+| Withdrawal list (manual) | The k3s operator patches the shared ConfigMap | After kubelet projects the new data |
 
 ## 每日更新 catalog
 
@@ -145,12 +140,11 @@ dataset UUID 下的同一 resource ID，須有一致的下載 URL、大小、檔
 變更，約在 1 天 16 分鐘加一次執行時間內可搜尋。向量階段預設預算是 2 小時，整次
 service 的啟動逾時為 12 小時，所以這些設定相加約為 36 小時 16 分鐘。
 主機關機、lock 被占用或略過排程時，至少等下一個可執行的週期。來源異常、暫停、失敗
-或向量 checkpoint 都可能讓延遲超過此值。執行期間 `check-visibility` 也會因
-product lock 被占用而跳過。見 [systemd.timer](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html)。
+或向量 checkpoint 都可能讓延遲超過此值。見 [systemd.timer](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html)。
 
 ### 安裝與停用
 
-使用 systemd user timer，與[自動撤下](#安裝排程)共用操作帳號與管理方式。systemd
+使用 systemd user timer。systemd
 管理服務的時間上限、退出狀態與 journal，並提供 `list-timers` 查看下次執行時間。
 以產品操作帳號安裝[服務](../../deploy/systemd/depositarai-catalog-refresh.service.example)
 與[排程](../../deploy/systemd/depositarai-catalog-refresh.timer.example)範本。
@@ -446,11 +440,11 @@ bundle 時推導；predicates.py 把它投影成與宣告期間相同的欄位�
 
 ## 撤下清單
 
-清單位於 `state_root/eligibility/withdrawn.json`，內容是固定格式的 JSON：每筆資料集
-記錄證據（`not_found`、`private` 或 `manual`）與 UTC 觀測時間。同一份清單只有一種
-位元組表示，因此檔案的 SHA-256 就是清單版本；每次變更另把整數 `version` 加一。
-
-Release 以唯讀方式把 `eligibility/` 目錄掛進 conversation API，每個請求都讀取。
+On k3s, the ConfigMap named by `inputs.eligibility` holds the shared
+`withdrawn.json` list and the last successful full check time in `checked_at`.
+All API generations mount the same directory read-only. The search and
+overview handlers reopen the list on every request. Kubelet projection adds
+a delay before requests see a published update.
 
 - 文字與向量檢索都在 OpenSearch 查詢裡排除撤下的資料集，比對 catalog 驗證過的
   精確 `url` 欄位，所以撤下的資料不占候選名額：排在前面的撤下資料再多，候選仍由
@@ -470,93 +464,34 @@ Release 以唯讀方式把 `eligibility/` 目錄掛進 conversation API，每個
   搜尋與摘要一律回 `unavailable`，`/v1/version` 回 503，不會改用舊清單。
 - `/v1/version` 的 `eligibility` 回報 `version`、`sha256` 與 `count`；release
   驗收要求它與掛載的檔案一致。
-- 清單屬於整個 state root，不屬於某個 catalog 或 release；換版、回退或重建都繼續
-  套用。
+- The shared ConfigMap survives catalog promotions and rollbacks.
 
 清單不改 bundle 或 OpenSearch 索引，撤下的資料仍留在這兩處，直到下次 catalog 重建
 才從快照消失；但只要還在清單上，就不會出現在結果中。Server 沒有結果 cache。
 同意擷取的測試 trace 會保存當時結果的資料集 ID，屬私有證據，七天後清除，
 見[搜尋 trace](SEARCH_TRACES.md)。
 
-## 自動檢查
+## k3s visibility checks
 
-`check-visibility` 持有 product lock，依序：
+The hourly check takes the refresh directory lock and verifies the routed
+catalog. One anonymous `package_list` call identifies missing names. If more
+than the larger of 20 or 2% of catalog entries are newly missing, the check
+reports an anomaly and preserves the published list. A name change can still
+leave a dataset public, so the checker confirms each candidate by UUID with
+`package_show`. A definite private, deleted, 403 or 404 result adds an
+automatic withdrawal. A definite active public result removes an automatic
+withdrawal. Manual withdrawals require an explicit restore.
 
-1. 讀取現役與已 staged catalog 的資料集 UUID 與名稱。
-2. 以一次 `package_list` 請求取得所有公開資料集名稱。
-3. 名稱不在列表、也尚未撤下的資料集列為候選。候選超過 20 筆或 catalog 的 2%
-   （取較大者）時，視為來源異常：不改清單，結束碼 1。
-4. 對每個候選，以及每筆自動撤下的資料，用 `package_show` 依 UUID 查詢；每次最多
-   100 次、總時限 120 秒，超出的留到下次。
-5. 404、403、deleted 或 private 的候選寫入清單；自動撤下的資料再次觀察到公開時移出。
-   其他回應（逾時、5xx、內容不符）都視為未知，維持原狀。
-6. 有變更才以原子方式替換清單並寫一份 `check-visibility` 操作收據；每次結果另覆寫在
-   `state_root/visibility-check.json`。
+Each check has a 120-second source budget and at most 100 confirmations. A
+source error, indeterminate confirmation or deadline expiry aborts the check
+before it writes. If the confirmation cap leaves candidates unchecked,
+definite results may be published and the last successful full check time is
+preserved. A busy refresh lock skips the run. A complete check advances
+`checked_at` even when the list does not change. The Grafana rule alerts after
+three hours without a successful full check.
 
-`package_list` 讀資料庫、`package_search` 讀搜尋索引，兩者筆數可能不同（撰寫時為
-3,709 與 3,691），所以列表缺少某名稱只代表要查證，不直接撤下；改名的資料集查證後
-仍公開，不會被撤下。來源不支援只回傳 ID 的 `package_search`，完整下載又太重，
-不適合每小時執行。
-
-Product lock 被占用時（例如部署進行中），該次回報 `skipped` 並以 0 結束，不等待。
-
-## 人工撤下與恢復
-
-```sh
-python3 -I -S -B scripts/depositarai.py --config "$product_config" \
-  withdraw-dataset --dataset-id DATASET_UUID
-python3 -I -S -B scripts/depositarai.py --config "$product_config" \
-  restore-dataset --dataset-id DATASET_UUID
-```
-
-- `withdraw-dataset` 只接受現役或已 staged catalog 中的 UUID，例如處理撤下請求。
-  人工項目不會被自動檢查移出；原本是自動項目時，改為人工項目。
-- `restore-dataset` 移除任何項目。來源仍不公開時，下次自動檢查會再撤下。
-- 格式錯誤、不在 catalog、已人工撤下或不在清單時直接拒絕，不寫收據、不改清單。
-
-## 安裝排程
-
-將 `source_checkout` 設為固定的 operator checkout。複製
-[服務](../../deploy/systemd/depositarai-visibility-check.service.example)與
-[排程](../../deploy/systemd/depositarai-visibility-check.timer.example)範本，
-然後編輯服務單元的 `WorkingDirectory`、`ExecStart`，填入 checkout、Python 與
-私有產品設定的路徑，再重新載入並啟用 timer。
-
-```sh
-install -d -m 700 "$HOME/.config/systemd/user"
-for unit in service timer; do
-  install -m 600 \
-    "$source_checkout/deploy/systemd/depositarai-visibility-check.$unit.example" \
-    "$HOME/.config/systemd/user/depositarai-visibility-check.$unit"
-done
-${EDITOR:-vi} "$HOME/.config/systemd/user/depositarai-visibility-check.service"
-systemctl --user daemon-reload
-systemctl --user enable --now depositarai-visibility-check.timer
-```
-
-停止排程用
-`systemctl --user disable --now depositarai-visibility-check.timer`；已撤下的資料
-仍維持撤下，需要時以 `restore-dataset` 個別恢復。
-
-## 觀測與故障
-
-`status` 的 `withdrawals.list` 是目前清單的 `version`、`sha256` 與 `count`，
-`withdrawals.last_check` 是最近一次檢查的結果、時間與筆數。
-
-| 結果 | 意義與處理 |
-|---|---|
-| `checked` | 正常完成；`unknown` 大於 0 表示有查證沒有得到確定答案，下次重試 |
-| `anomaly` | 缺漏過多，未改清單；先確認來源是否故障或大量改名 |
-| `skipped` | Product lock 被占用，本次未執行 |
-| `withdrawal_source_unavailable` | 公開列表無法取得或不完整；清單不變 |
-| `withdrawal_catalog_unavailable` | 找不到現役或已 staged 的 catalog |
-| `withdrawal_dataset_invalid`／`withdrawal_dataset_unknown` | 人工撤下的 UUID 格式錯誤或不在 catalog |
-| `withdrawal_already_manual`／`withdrawal_not_listed` | 重複的人工撤下，或恢復不在清單上的資料 |
-
-清單檔案損壞時，搜尋立即回 `unavailable`，`status` 的 `withdrawals.list` 顯示
-`invalid`，撤下與檢查命令也拒絕執行。工具不會自動修復，以免把撤下的資料放回結果：
-先保留損壞的檔案供查核，依操作收據與 `visibility-check.json` 確認應有的內容，再用
-`search.eligibility.encode` 產生正確格式、權限 0600 的檔案替換。
+See the [k3s withdrawal runbook](../guide/operations.md#k3s-withdrawals) for
+installation, manual withdrawal and restore, and incident recovery.
 
 ## 不在範圍內
 

@@ -1,0 +1,215 @@
+"""Check or edit the withdrawal list mounted by the routed k3s API."""
+
+import argparse
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from search import eligibility
+from search.catalog.bundle import CatalogBundle
+from search.operations import withdrawals
+from search.operations.deployment import k3s_refresh
+from search.operations.metadata import visibility
+from search.operations.shared import private_io
+from search.serialization import strict_json
+
+CHECK = "check-visibility"
+WITHDRAW = "withdraw-dataset"
+RESTORE = "restore-dataset"
+
+
+def routed_inputs(cluster, config, fd):
+    try:
+        refresh = strict_json(
+            private_io.read_file(
+                fd, k3s_refresh.STATE, mode=0o600, max_bytes=32768
+            )
+        )
+    except FileNotFoundError:
+        active = {**config["seed"], "slot": "seed"}
+        service = cluster.get("service", k3s_refresh.API)
+    else:
+        k3s_refresh.check("pending" not in refresh)
+        active = refresh["active"]
+        service = cluster.service(refresh["service_uid"])
+    k3s_refresh.check(
+        service["spec"]["selector"][k3s_refresh.SLOT] == active["slot"]
+    )
+    k3s_refresh.check(
+        cluster.endpoints(k3s_refresh.API) == [cluster.target(active)]
+    )
+    spec = cluster.get("deployment", k3s_refresh.name(active["slot"]))["spec"]
+    pod = spec["template"]["spec"]
+    [api] = pod["containers"]
+    [mount] = [
+        item for item in api["volumeMounts"] if item["name"] == "eligibility"
+    ]
+    k3s_refresh.check(
+        mount["mountPath"] == str(eligibility.CONTAINER_ROOT)
+        and mount.get("readOnly") is True
+        and not (mount.keys() & {"subPath", "subPathExpr"})
+    )
+    [volume] = [
+        item for item in pod["volumes"] if item["name"] == "eligibility"
+    ]
+    manifest = cluster.version(service["spec"]["clusterIP"])[
+        "catalog_manifest_sha256"
+    ]
+    k3s_refresh.check(manifest == active["manifest"])
+    return active, volume["configMap"]["name"]
+
+
+def catalog_datasets(active):
+    bundle = CatalogBundle.load(
+        Path(active["bundle_path"]),
+        expected_manifest_sha256=active["manifest"],
+    )
+    k3s_refresh.check(
+        bundle.bundle_id == active["bundle_id"] and bundle.documents
+    )
+    return {row["dataset_id"]: row["name"] for row in bundle.documents}
+
+
+def publish(cluster, configmap, previous, datasets, *, checked_at):
+    changed = datasets != previous.datasets
+    value = previous
+    metadata = configmap["metadata"]
+    patch = [
+        {"op": "test", "path": "/metadata/" + field, "value": metadata[field]}
+        for field in ("uid", "resourceVersion")
+    ]
+    if changed:
+        raw = eligibility.encode(previous.version + 1, datasets)
+        value = eligibility.parse(raw)
+        patch.append(
+            {
+                "op": "replace",
+                "path": "/data/" + eligibility.FILE_NAME,
+                "value": raw.decode("ascii"),
+            }
+        )
+    if checked_at is not None:
+        patch.append(
+            {
+                "op": "add",
+                "path": "/data/" + eligibility.CHECKED_AT,
+                "value": str(checked_at),
+            }
+        )
+    if changed or checked_at is not None:
+        cluster.call(
+            "patch",
+            "configmap",
+            metadata["name"],
+            "--type=json",
+            "--patch-file",
+            "/dev/stdin",
+            body=patch,
+        )
+    return value.report()
+
+
+def plan_changes(command, catalog, previous, dataset_id, deadline):
+    if command == CHECK:
+        deadline = min(deadline, time.monotonic() + withdrawals.CHECK_SECONDS)
+        plan = withdrawals.plan_visibility(
+            catalog,
+            previous,
+            names=visibility.public_names,
+            state=confirmed_state,
+            now=time.time(),
+            deadline=deadline,
+        )
+        if time.monotonic() >= deadline:
+            raise withdrawals.WithdrawalError("withdrawal_source_unavailable")
+        if plan["anomaly"]:
+            return "anomaly", previous.datasets, None
+        checked_at = int(time.time()) if not plan["unknown"] else None
+        return (
+            ("checked" if checked_at else "incomplete"),
+            withdrawals.planned_datasets(plan),
+            checked_at,
+        )
+    if command == WITHDRAW:
+        if dataset_id not in catalog:
+            raise withdrawals.WithdrawalError("withdrawal_dataset_unknown")
+        return (
+            "withdrawn",
+            withdrawals.manual_withdrawal(
+                previous, dataset_id, now=time.time()
+            ),
+            None,
+        )
+    return (
+        "restored",
+        withdrawals.manual_restoration(previous, dataset_id),
+        None,
+    )
+
+
+def confirmed_state(dataset_id, deadline):
+    state = visibility.dataset_state(dataset_id, deadline)
+    if state == visibility.UNKNOWN:
+        raise withdrawals.WithdrawalError("withdrawal_source_unavailable")
+    return state
+
+
+def run(config, command, dataset_id=None):
+    if command != CHECK:
+        withdrawals.validate_dataset_id(dataset_id)
+    with k3s_refresh.exclusive(Path(config["root"])) as fd:
+        cluster = k3s_refresh.Cluster(config, time.monotonic() + 165)
+        active, name = routed_inputs(cluster, config, fd)
+        configmap = cluster.get("configmap", name)
+        previous = eligibility.parse(
+            configmap["data"][eligibility.FILE_NAME].encode("ascii")
+        )
+        catalog = {} if command == RESTORE else catalog_datasets(active)
+        status, datasets, checked_at = plan_changes(
+            command, catalog, previous, dataset_id, cluster.deadline - 10
+        )
+        return {
+            "status": status,
+            "eligibility": publish(
+                cluster, configmap, previous, datasets, checked_at=checked_at
+            ),
+        }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("config", type=Path)
+    actions = parser.add_subparsers(dest="command", required=True)
+    actions.add_parser(CHECK)
+    for command in (WITHDRAW, RESTORE):
+        actions.add_parser(command).add_argument("--dataset-id", required=True)
+    args = parser.parse_args()
+    try:
+        report = run(
+            strict_json(args.config.read_bytes()),
+            args.command,
+            getattr(args, "dataset_id", None),
+        )
+    except BlockingIOError:
+        report = {"status": "skipped", "reason": "refresh_lock_busy"}
+    except withdrawals.WithdrawalError as error:
+        report = {"status": "failed", "reason": str(error)}
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        subprocess.SubprocessError,
+    ):
+        report = {"status": "failed", "reason": "k3s_visibility_blocked"}
+    failed = report["status"] in {"anomaly", "failed", "incomplete"} or (
+        report["status"] == "skipped" and args.command != CHECK
+    )
+    print(
+        ("<3>" if failed and not sys.stderr.isatty() else "")
+        + json.dumps(report),
+        file=sys.stderr if failed else sys.stdout,
+    )
+    return int(failed)

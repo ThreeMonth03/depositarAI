@@ -237,6 +237,48 @@ class PolicyTests(unittest.TestCase):
 
 @unittest.skipUnless(HELM and KUBECONFORM, "offline Helm tools required")
 class ChartTests(unittest.TestCase):
+    def test_visibility_alert_scrapes_the_routed_service(self):
+        result = render(
+            "--set",
+            "productNamespace=fixture-product,scrapeEligibility=true",
+            namespace="fixture-observability",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        items = list(yaml.safe_load_all(result.stdout))
+        data = next(
+            item["data"]
+            for item in items
+            if item["kind"] == "ConfigMap"
+            and item["metadata"]["name"] == "fixture-obs-config"
+        )
+        job = next(
+            job
+            for job in yaml.safe_load(data["prometheus.yaml"])[
+                "scrape_configs"
+            ]
+            if job["job_name"] == "conversation-eligibility"
+        )
+        self.assertEqual(
+            [{"targets": ["conversation-api.fixture-product.svc:8000"]}],
+            job["static_configs"],
+        )
+        rule = yaml.safe_load(data["eligibility-alert.yaml"])["groups"][0][
+            "rules"
+        ][0]
+        self.assertEqual("Alerting", rule["noDataState"])
+        self.assertEqual(
+            "observability-metrics", rule["data"][0]["datasourceUid"]
+        )
+        self.assertEqual(
+            [10800],
+            rule["data"][1]["model"]["conditions"][0]["evaluator"]["params"],
+        )
+        _, grafana = workload(items, "grafana")
+        self.assertIn(
+            "eligibility-alert.yaml",
+            {item.get("subPath") for item in grafana["volumeMounts"]},
+        )
+
     def test_country_collection_changes_only_the_collector_workload(self):
         def items(*options):
             result = render(*options, namespace="fixture-observability")

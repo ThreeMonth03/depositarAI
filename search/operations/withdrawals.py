@@ -142,14 +142,22 @@ def withdrawal(store, dataset_id, *, now):
 
     Validation happens before any receipt, so a mistyped ID leaves none.
     """
+    validate_dataset_id(dataset_id)
+    if dataset_id not in catalog_datasets(store):
+        raise WithdrawalError("withdrawal_dataset_unknown")
+    previous = current(store)
+    return previous, manual_withdrawal(previous, dataset_id, now=now)
+
+
+def validate_dataset_id(dataset_id):
     if (
         type(dataset_id) is not str
         or eligibility.DATASET_ID.fullmatch(dataset_id) is None
     ):
         raise WithdrawalError("withdrawal_dataset_invalid")
-    if dataset_id not in catalog_datasets(store):
-        raise WithdrawalError("withdrawal_dataset_unknown")
-    previous = current(store)
+
+
+def manual_withdrawal(previous, dataset_id, *, now):
     entry = previous.datasets.get(dataset_id)
     if entry is not None and entry["evidence"] == "manual":
         raise WithdrawalError("withdrawal_already_manual")
@@ -160,20 +168,23 @@ def withdrawal(store, dataset_id, *, now):
         "evidence": "manual",
         "observed_at": observed_at(now),
     }
-    return previous, datasets
+    return datasets
 
 
 def restoration(store, dataset_id):
     """Plan returning one listed dataset to results, whatever withdrew it."""
     previous = current(store)
+    return previous, manual_restoration(previous, dataset_id)
+
+
+def manual_restoration(previous, dataset_id):
     if dataset_id not in previous.datasets:
         raise WithdrawalError("withdrawal_not_listed")
-    datasets = {
+    return {
         key: entry
         for key, entry in previous.datasets.items()
         if key != dataset_id
     }
-    return previous, datasets
 
 
 def publish(store, previous, datasets, action):
@@ -188,8 +199,17 @@ def plan_check(store, *, names, state, now, deadline):
     return a partial list; ``state(dataset_id, deadline)`` returns one of the
     ``visibility`` states.
     """
-    catalog = catalog_datasets(store)
-    previous = current(store)
+    return plan_visibility(
+        catalog_datasets(store),
+        current(store),
+        names=names,
+        state=state,
+        now=now,
+        deadline=deadline,
+    )
+
+
+def plan_visibility(catalog, previous, *, names, state, now, deadline):
     try:
         public = names(deadline)
     except (OSError, ValueError):
@@ -239,19 +259,23 @@ def plan_check(store, *, names, state, now, deadline):
     return plan
 
 
+def planned_datasets(plan):
+    datasets = {
+        key: entry
+        for key, entry in plan["previous"].datasets.items()
+        if key not in plan["restore"]
+    }
+    datasets.update(plan["withdraw"])
+    return datasets
+
+
 def apply_check(store, plan):
     """Publish a planned change, if any, and return the check report."""
     previous = plan["previous"]
     changed = bool(plan["withdraw"] or plan["restore"])
     value = previous
     if changed:
-        datasets = {
-            key: entry
-            for key, entry in previous.datasets.items()
-            if key not in plan["restore"]
-        }
-        datasets.update(plan["withdraw"])
-        value = _publish(store, previous, datasets)
+        value = _publish(store, previous, planned_datasets(plan))
     status = "anomaly" if plan["anomaly"] else "checked"
     return _report(
         status,

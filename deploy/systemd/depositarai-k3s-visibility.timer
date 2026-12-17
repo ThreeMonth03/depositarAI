@@ -1,0 +1,10 @@
+[Unit]
+Description=Check k3s dataset visibility each hour
+
+[Timer]
+OnCalendar=*-*-* *:05:00 UTC
+AccuracySec=1s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

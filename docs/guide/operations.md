@@ -3269,17 +3269,50 @@ Metadata builder 或資料配方變更時，需要新 catalog、重新匯入及�
 已完成的資源摘要可在原計畫與抽取身分不變時沿用；向量匯出則另依同一 state、
 文件內容及模型配方核對，不能搬移收據來取得相容性。
 
+<a id="k3s-withdrawals"></a>
+
 ## 撤下不再公開的資料
 
-封存的 catalog 不會隨來源改變。來源撤下或轉為私有的資料集，由撤下清單立即從
-搜尋結果與 AI 摘要排除，不必重建 catalog：
+Share one mutable eligibility ConfigMap across all k3s API generations.
+Set `inputs.eligibility` to that object. Before enabling the writer, preserve
+and validate any existing `withdrawn.json`. On a fresh object, have the
+deployment operator seed the key with the bytes from
+`search.eligibility.encode(0, {})`. Set `eligibility.writer` to the existing
+refresh kubeconfig identity. Verify it can patch only the named eligibility
+ConfigMap and has the existing read access for route verification.
 
-- `check-visibility` 查證來源並更新清單；可依範例安裝成每小時一次的 systemd user timer。
-- `withdraw-dataset --dataset-id UUID` 處理人工撤下請求，`restore-dataset` 恢復。
-- `status` 的 `withdrawals` 顯示目前清單與最近一次檢查。
+Install the k3s visibility user service and timer alongside the
+[k3s refresh timer](#k3s-refresh-retention). Set the service checkout and
+Python path and reuse the refresh operator's private JSON configuration.
+The timer runs hourly at minute 05 UTC. After one successful check, enable
+`scrapeEligibility` in the observability release and set the product chart's
+`eligibility.metricsNamespace` and `eligibility.metricsRelease` to that
+release's namespace and name. Verify both gauges in Prometheus and the
+three-hour freshness rule in Grafana.
 
-判定規則、最長延遲與故障處理見
-[資料新鮮度與撤下](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md)。
+Run the manual commands from the pinned visibility checkout using the
+refresh operator account. Set `refresh_config` to its private config file.
+
+```sh
+python3.13 -I -B scripts/k3s_visibility.py "$refresh_config" withdraw-dataset --dataset-id "$dataset_id"
+python3.13 -I -B scripts/k3s_visibility.py "$refresh_config" restore-dataset --dataset-id "$dataset_id"
+```
+
+A manual withdrawal requires a UUID in the routed catalog. It is sticky
+until restored. A restore deletes the entry so the hourly check can
+withdraw it again if the source is still private. In either direction, wait
+for the eligibility digest in the routed private `/v1/version` to match the
+command output, then verify search and overview. This needs no Pod restart.
+
+For a stale alert, check the timer and its last result with
+`systemctl --user list-timers depositarai-k3s-visibility.timer` and
+`journalctl --user -u depositarai-k3s-visibility.service`. Check the shared
+ConfigMap's keys against the routed API and verify the upstream source before
+rerunning the service. If the list is malformed, preserve the bad bytes
+privately and restore the last verified canonical list. Disable the
+visibility timer during rollback and keep the ConfigMap mounted.
+
+[Dataset freshness and withdrawal rules](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md)
 
 <a id="retire-catalog-slots"></a>
 

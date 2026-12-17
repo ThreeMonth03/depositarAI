@@ -128,22 +128,23 @@ class Cluster:
         return peer
 
     def probe(self, peer, release):
-        origin = f"http://{IPv4Address(peer)}:8000"
-        headers = (("Authorization", "Bearer " + self.key),)
-        transport = UrllibTransport()
-
-        def get(path):
-            return embedding.json_request(
-                transport,
-                origin + path,
-                timeout=remaining(self.deadline, 30),
-                headers=headers,
-            )
-
-        version = get("/v1/version")
+        version = self.version(peer)
         check(version["revision"] == release["revision"])
         check(version["catalog_manifest_sha256"] == release["manifest"])
-        verify_ready(get("/readyz"), release["documents"])
+        verify_ready(self.api_get(peer, "/readyz"), release["documents"])
+
+    def version(self, peer):
+        return self.api_get(peer, "/v1/version")
+
+    def api_get(self, peer, path):
+        origin = f"http://{IPv4Address(peer)}:8000"
+        headers = (("Authorization", "Bearer " + self.key),)
+        return embedding.json_request(
+            UrllibTransport(),
+            origin + path,
+            timeout=remaining(self.deadline, 30),
+            headers=headers,
+        )
 
     def target(self, release):
         items = self.get("pods", "-l", f"{SLOT}={release['slot']}")["items"]

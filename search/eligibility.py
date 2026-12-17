@@ -25,6 +25,7 @@ from search.serialization import strict_json
 SCHEMA_VERSION = 1
 DIRECTORY = "eligibility"
 FILE_NAME = "withdrawn.json"
+CHECKED_AT = "checked_at"
 CONTAINER_ROOT = Path("/run/eligibility")
 MAX_DATASETS = 10000
 MAX_BYTES = 2 * 1024 * 1024
