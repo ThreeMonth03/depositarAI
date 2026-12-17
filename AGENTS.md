@@ -25,10 +25,12 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for Issue, sub-issue and PR examples,
   Do not apply newcomer, open-for-contribution or help-wanted labels. Leave
   third-party PRs to the maintainer: do not review, label, comment on, run or merge
   them, including submissions that claim an existing Issue.
-- Dependabot security-update PRs are project automation, not third-party PRs.
-  The coordinator reviews the diff and advisory, adds the PR sections linked to
-  #811, waits for the required checks and squash-merges. Upgrades of a container
-  image or model runtime also need test-site acceptance. Version updates stay off.
+- Treat Dependabot security and scheduled version PRs as project automation.
+  The coordinator reviews the pins and upstream changes, checks advisories for
+  security PRs, and adds the required PR sections. Link security updates to
+  #811 and scheduled updates to #894. The coordinator squash-merges after
+  required CI passes and records test-site acceptance before merging any
+  container image or model runtime update, including reranker changes.
 
 ## Implement and adjust
 

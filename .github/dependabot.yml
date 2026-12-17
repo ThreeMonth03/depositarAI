@@ -1,0 +1,40 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 1
+    labels: [dependencies, "area:frontend", "priority:P3"]
+    groups:
+      npm:
+        applies-to: version-updates
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 1
+    labels: [dependencies, "area:ci", "priority:P3"]
+    groups:
+      github-actions:
+        applies-to: version-updates
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directories:
+      - /deploy/docker/extractor
+      - /deploy/docker/reranker
+    # The other base images have pins that must be updated together.
+    allow:
+      - dependency-name: eclipse-temurin
+      - dependency-name: pytorch/pytorch
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 1
+    labels: [dependencies, "area:deployment", "priority:P3"]
+    groups:
+      docker:
+        applies-to: version-updates
+        patterns: ["*"]

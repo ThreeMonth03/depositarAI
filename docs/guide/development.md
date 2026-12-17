@@ -176,14 +176,35 @@ workflow. Measure the time savings on a later fixture-only PR.
 
 ### Dependency security updates
 
-Dependabot opens security PRs for known vulnerabilities with a patched
-version. It reads the npm lock at `web/package-lock.json` and GitHub Actions
-in workflows. Update hashed Python locks and image digests manually for
-findings from container scanning. Routine version updates are disabled to
-keep review and CI manageable across the dependency locks and container
-images. See [AGENTS.md](https://github.com/ThreeMonth03/depositarAI/blob/main/AGENTS.md)
-for PR handling and [Issue #811](https://github.com/ThreeMonth03/depositarAI/issues/811)
-for tracking.
+Dependabot opens security PRs when supported advisories have a patched
+version. Scheduled version updates run monthly and open up to one grouped
+PR per ecosystem for npm, GitHub Actions and the extractor and reranker
+base images. Those are separate from security PRs. See the configured
+directories and job logs in [Dependency graph → Dependabot](https://github.com/ThreeMonth03/depositarAI/network/updates).
+
+| Dependency files | Pins | Update route |
+| --- | --- | --- |
+| `web/package.json`, `web/package-lock.json` | Direct versions, resolved transitive versions and npm integrity hashes | Dependabot (`npm`) |
+| `.github/workflows/*.yml` | `uses:` entries pinned to full commit SHAs | Dependabot (`github-actions`) |
+| `deploy/docker/*/Dockerfile` | Base image tags and SHA-256 digests in `FROM` or the OpenSearch `ARG` default | Dependabot (`docker`) for the single-copy Eclipse Temurin and PyTorch pins. Review the other bases and their duplicate pins together each month. |
+| `deploy/k3s/chart/workloads.yaml`, `deploy/k3s/gpu/device-plugin.yaml`, `deploy/charts/observability/values.yaml`, catalog env defaults and edge Compose JSON | Upstream image tags and SHA-256 digests. Built product image digests are supplied with the release. | Update matching pins together in the monthly review. |
+| `search/api/requirements{,-test}.lock`, `search/{web,reranker}/requirements.lock`, `docs/requirements.lock`, `scripts/ci/requirements-lint.lock` | Exact pip versions and SHA-256 artifact hashes. Match the consumer's interpreter and platform, including the reranker base and the docs lock's hashed jieba sdist exception. | Review and update overlapping pins together. Checkout CI includes the API and website locks through `scripts/ci/requirements-test.lock`. Keep hash-checked installs. |
+| `scripts/ci/install-*.sh` and inline CI downloads | Compose, Gitleaks, Hadolint, actionlint, reviewdog, Docker Engine/CLI, containerd, Trivy and Helm versions with SHA-256 checksums. CI also pins runner images by digest. | Review monthly. Change the version and matching upstream checksum or digest together. |
+
+Review the extractor's Maven URL/checksum pairs and the API image's exact apt
+package versions when refreshing those images. Keep deployed model and data
+digests tied to their release inputs. Trivy scans Python and OS packages in
+container images. Use its findings to prioritize fixes between monthly runs.
+
+The coordinator reviews dependency PRs, adds the Issue, Motivation, Method
+and Results sections, and verifies the normal PR checks. npm development
+tooling, Actions and docs, test or lint dependency updates can merge after
+review and green CI. Image or model runtime changes, including reranker
+dependencies, also require test-site acceptance before merge. Follow
+[AGENTS.md](https://github.com/ThreeMonth03/depositarAI/blob/main/AGENTS.md)
+for handling and link [#811](https://github.com/ThreeMonth03/depositarAI/issues/811)
+for security updates or [#894](https://github.com/ThreeMonth03/depositarAI/issues/894)
+for scheduled updates.
 
 ### Container image scanning
 
