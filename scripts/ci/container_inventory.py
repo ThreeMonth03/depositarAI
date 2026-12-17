@@ -10,6 +10,8 @@ from search.operations.catalog.backend import APPROVED_OPENSEARCH_BASE
 from search.operations.deployment import session_store, source_bundle
 
 CHART = Path("deploy/k3s/chart/workloads.yaml")
+OBSERVABILITY = Path("deploy/charts/observability/values.yaml")
+GPU_PLUGIN = Path("deploy/k3s/gpu/device-plugin.yaml")
 OPENSEARCH = Path("deploy/docker/opensearch/Dockerfile")
 EXTRACTOR = Path("deploy/docker/extractor/Dockerfile")
 PIN = re.compile(r"[^@\s]+@sha256:[a-f0-9]{64}")
@@ -56,6 +58,19 @@ def chart_pins(workloads):
     return {name: pin for pin, name in names.items()}
 
 
+def auxiliary_pins():
+    observability = yaml.safe_load(OBSERVABILITY.read_text())["images"]
+    for name, image in observability.items():
+        yield pinned(
+            f"observability-{name}", image, OBSERVABILITY, f"  {name}:"
+        )
+    plugin = yaml.safe_load(GPU_PLUGIN.read_text())
+    (container,) = plugin["spec"]["template"]["spec"]["containers"]
+    yield pinned(
+        "gpu-device-plugin", container["image"], GPU_PLUGIN, "          image:"
+    )
+
+
 def inventory():
     workloads = yaml.safe_load(CHART.read_text())
     builds = {
@@ -96,7 +111,12 @@ def inventory():
         Path("search/operations/deployment/session_store.py"),
         '    "',
     )
-    return [*builds.values(), *images.values(), compose_redis]
+    return [
+        *builds.values(),
+        *images.values(),
+        *auxiliary_pins(),
+        compose_redis,
+    ]
 
 
 if __name__ == "__main__":

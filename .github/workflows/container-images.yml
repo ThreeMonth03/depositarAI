@@ -35,8 +35,40 @@ jobs:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CI_HEAD_SHA: ${{ github.sha }}
         run: |
-          /usr/bin/python3 -B -m unittest -v tests.unit.deployment.test_container_scan tests.unit.deployment.test_container_scope
+          /usr/bin/python3 -B -m unittest -v \
+            tests.unit.deployment.test_container_scan \
+            tests.unit.deployment.test_container_scope \
+            tests.unit.deployment.test_chart_scan
           /usr/bin/python3 -B -m scripts.ci.container_scope >> "$GITHUB_OUTPUT"
+
+  chart-config:
+    name: Trivy / rendered chart configuration
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install verified Helm and Trivy
+        run: |
+          bash scripts/ci/install-helm.sh "$RUNNER_TEMP"
+          bash scripts/ci/install-trivy.sh "$RUNNER_TEMP"
+      - name: Scan rendered Kubernetes manifests
+        run: |
+          bash scripts/ci/scan-chart-config.sh "$RUNNER_TEMP/helm" \
+            "$RUNNER_TEMP/trivy" "$RUNNER_TEMP/chart-scan"
+      - name: Retain all configuration findings
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chart-config-scan
+          path: ${{ runner.temp }}/chart-scan/chart-config.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Enforce review of configuration findings
+        run: |
+          /usr/bin/python3 -B -m scripts.ci.chart_scan \
+            "$RUNNER_TEMP/chart-scan/chart-config.json" >> "$GITHUB_STEP_SUMMARY"
 
   scan:
     name: Trivy / ${{ matrix.name }}
@@ -137,7 +169,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/extractor-jar-cache
           key: ${{ steps.extractor-jar-cache.outputs.cache-primary-key }}
-      - name: Scan installed packages and prepare evidence
+      - name: Scan installed packages
         id: report
         run: |
           set -euo pipefail
@@ -157,17 +189,24 @@ jobs:
             --image-src "$source" --platform linux/amd64 --scanners vuln \
             --no-progress --timeout 18m --ignorefile '' --list-all-pkgs=false \
             --format json --output "$report.json" "$image"
-          # The rollback-only Compose scan keeps its full JSON and gate.
-          if [[ "$IMAGE_NAME" == compose-redis ]]; then exit 0; fi
+      - name: Prepare SARIF for findings that need a decision
+        if: matrix.name != 'compose-redis'
+        env:
+          SCAN_DATE: ${{ steps.report.outputs.scan_date }}
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/scan/$IMAGE_NAME"
           actionable="$RUNNER_TEMP/actionable.json"
+          sarif="$RUNNER_TEMP/processed.sarif"
           /usr/bin/python3 -B -m scripts.ci.container_scan actionable \
-            "$IMAGE_NAME" "$report.json" "$actionable" --date "$scan_date"
-          "$trivy" convert --ignorefile '' --format sarif \
-            --output "$report.sarif" "$actionable"
+            "$IMAGE_NAME" "$report.json" "$actionable" --date "$SCAN_DATE"
+          "$RUNNER_TEMP/trivy" convert --ignorefile '' --format sarif \
+            --output "$sarif" "$actionable"
           /usr/bin/python3 -B -m scripts.ci.container_scan sarif \
-            "$IMAGE_NAME" "$SOURCE_PATH" "$SOURCE_LINE" "$report.sarif"
+            "$IMAGE_NAME" "$SOURCE_PATH" "$SOURCE_LINE" "$sarif"
+          mv -- "$sarif" "$report.sarif"
       - name: Retain all findings
-        if: steps.report.outcome == 'success'
+        if: ${{ !cancelled() && steps.report.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: container-scan-${{ matrix.name }}
@@ -175,6 +214,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Enforce the fixable HIGH and CRITICAL gate
+        if: ${{ !cancelled() && steps.report.outcome == 'success' }}
         env:
           SCAN_DATE: ${{ steps.report.outputs.scan_date }}
         run: |

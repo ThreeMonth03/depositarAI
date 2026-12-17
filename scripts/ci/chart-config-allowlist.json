@@ -1,0 +1,335 @@
+[
+  {
+    "expires": "2027-01-10",
+    "reason": "The k3s pods run as non-root using the prepared deployment UID and GID. The operator sets ownership on the bound cache, private inputs, and persistent data. Renumbering requires a coordinated ownership migration and mount and runtime parity checks.",
+    "findings": [
+      {
+        "id": "KSV-0020",
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'answer-model' of Deployment 'answer-model' should set 'securityContext.runAsUser' > 10000"
+      },
+      {
+        "id": "KSV-0020",
+        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'antibot' of Deployment 'public-edge' should set 'securityContext.runAsUser' > 10000"
+      },
+      {
+        "id": "KSV-0020",
+        "profiles": ["k3s-staging"],
+        "message": "Container 'catalog-staging' of Job 'catalog-staging' should set 'securityContext.runAsUser' > 10000"
+      },
+      {
+        "id": "KSV-0020",
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'conversation-api' of Deployment 'conversation-api' should set 'securityContext.runAsUser' > 10000"
+      },
+      {
+        "id": "KSV-0020",
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'filtered-embedding' of Deployment 'filtered-embedding' should set 'securityContext.runAsUser' > 10000"
+      },
+      {
+        "id": "KSV-0020",
+        "profiles": ["k3s-cpu", "k3s-index"],
+        "message": "Container 'fixture-search' of StatefulSet 'opensearch-search' should set 'securityContext.runAsUser' > 10000"
+      },
+      {
+        "id": "KSV-0020",
+        "profiles": ["k3s-staging"],
+        "message": "Container 'ollama-embedding' of Job 'catalog-staging' should set 'securityContext.runAsUser' > 10000"
+      },
+      {
+        "id": "KSV-0020",
+        "profiles": ["k3s-eligibility", "k3s-full"],
+        "message": "Container 'ollama-embedding' of StatefulSet 'opensearch-search' should set 'securityContext.runAsUser' > 10000"
+      },
+      {
+        "id": "KSV-0020",
+        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-index", "k3s-staging"],
+        "message": "Container 'opensearch-search' of StatefulSet 'opensearch-search' should set 'securityContext.runAsUser' > 10000"
+      },
+      {
+        "id": "KSV-0020",
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'private-files' of Deployment 'conversation-api' should set 'securityContext.runAsUser' > 10000"
+      },
+      {
+        "id": "KSV-0020",
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'private-files' of Deployment 'web' should set 'securityContext.runAsUser' > 10000"
+      },
+      {
+        "id": "KSV-0020",
+        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'public-edge' of Deployment 'public-edge' should set 'securityContext.runAsUser' > 10000"
+      },
+      {
+        "id": "KSV-0020",
+        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'public-entry' of Deployment 'public-edge' should set 'securityContext.runAsUser' > 10000"
+      },
+      {
+        "id": "KSV-0020",
+        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'quota-redis' of StatefulSet 'quota-redis' should set 'securityContext.runAsUser' > 10000"
+      },
+      {
+        "id": "KSV-0020",
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'reranker' of Deployment 'reranker' should set 'securityContext.runAsUser' > 10000"
+      },
+      {
+        "id": "KSV-0020",
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'scope-model' of Deployment 'scope-model' should set 'securityContext.runAsUser' > 10000"
+      },
+      {
+        "id": "KSV-0020",
+        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'session-redis' of StatefulSet 'session-redis' should set 'securityContext.runAsUser' > 10000"
+      },
+      {
+        "id": "KSV-0020",
+        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'web' of Deployment 'web' should set 'securityContext.runAsUser' > 10000"
+      },
+      {
+        "id": "KSV-0020",
+        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'web-nginx' of Deployment 'web-nginx' should set 'securityContext.runAsUser' > 10000"
+      },
+      {
+        "id": "KSV-0021",
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'answer-model' of Deployment 'answer-model' should set 'securityContext.runAsGroup' > 10000"
+      },
+      {
+        "id": "KSV-0021",
+        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'antibot' of Deployment 'public-edge' should set 'securityContext.runAsGroup' > 10000"
+      },
+      {
+        "id": "KSV-0021",
+        "profiles": ["k3s-staging"],
+        "message": "Container 'catalog-staging' of Job 'catalog-staging' should set 'securityContext.runAsGroup' > 10000"
+      },
+      {
+        "id": "KSV-0021",
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'conversation-api' of Deployment 'conversation-api' should set 'securityContext.runAsGroup' > 10000"
+      },
+      {
+        "id": "KSV-0021",
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'filtered-embedding' of Deployment 'filtered-embedding' should set 'securityContext.runAsGroup' > 10000"
+      },
+      {
+        "id": "KSV-0021",
+        "profiles": ["k3s-cpu", "k3s-index"],
+        "message": "Container 'fixture-search' of StatefulSet 'opensearch-search' should set 'securityContext.runAsGroup' > 10000"
+      },
+      {
+        "id": "KSV-0021",
+        "profiles": ["k3s-staging"],
+        "message": "Container 'ollama-embedding' of Job 'catalog-staging' should set 'securityContext.runAsGroup' > 10000"
+      },
+      {
+        "id": "KSV-0021",
+        "profiles": ["k3s-eligibility", "k3s-full"],
+        "message": "Container 'ollama-embedding' of StatefulSet 'opensearch-search' should set 'securityContext.runAsGroup' > 10000"
+      },
+      {
+        "id": "KSV-0021",
+        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-index", "k3s-staging"],
+        "message": "Container 'opensearch-search' of StatefulSet 'opensearch-search' should set 'securityContext.runAsGroup' > 10000"
+      },
+      {
+        "id": "KSV-0021",
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'private-files' of Deployment 'conversation-api' should set 'securityContext.runAsGroup' > 10000"
+      },
+      {
+        "id": "KSV-0021",
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'private-files' of Deployment 'web' should set 'securityContext.runAsGroup' > 10000"
+      },
+      {
+        "id": "KSV-0021",
+        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'public-edge' of Deployment 'public-edge' should set 'securityContext.runAsGroup' > 10000"
+      },
+      {
+        "id": "KSV-0021",
+        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'public-entry' of Deployment 'public-edge' should set 'securityContext.runAsGroup' > 10000"
+      },
+      {
+        "id": "KSV-0021",
+        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'quota-redis' of StatefulSet 'quota-redis' should set 'securityContext.runAsGroup' > 10000"
+      },
+      {
+        "id": "KSV-0021",
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'reranker' of Deployment 'reranker' should set 'securityContext.runAsGroup' > 10000"
+      },
+      {
+        "id": "KSV-0021",
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'scope-model' of Deployment 'scope-model' should set 'securityContext.runAsGroup' > 10000"
+      },
+      {
+        "id": "KSV-0021",
+        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'session-redis' of StatefulSet 'session-redis' should set 'securityContext.runAsGroup' > 10000"
+      },
+      {
+        "id": "KSV-0021",
+        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'web' of Deployment 'web' should set 'securityContext.runAsGroup' > 10000"
+      },
+      {
+        "id": "KSV-0021",
+        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "message": "Container 'web-nginx' of Deployment 'web-nginx' should set 'securityContext.runAsGroup' > 10000"
+      }
+    ]
+  },
+  {
+    "expires": "2027-01-10",
+    "reason": "The eligibility writer is an explicitly named user. The namespaced Role grants get and patch on one pre-created ConfigMap, which is how the eligibility refresher publishes its report. The offline chart fixture checks the exact resource name and verbs.",
+    "findings": [
+      {
+        "id": "KSV-0049",
+        "profiles": ["k3s-eligibility"],
+        "message": "Role 'eligibility-writer' should not have access to resource 'configmaps' for verbs [\"create\", \"update\", \"patch\", \"delete\", \"deletecollection\", \"impersonate\", \"*\"]"
+      }
+    ]
+  },
+  {
+    "expires": "2027-01-10",
+    "reason": "These are the upstream APISIX, Anubis, and Ollama images selected by the deployment inventory. The reviewed digest and container are required for each exception. Review replacement pins along with routing and inference parity.",
+    "findings": [
+      {
+        "id": "KSV-0125",
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "image": "ollama/ollama:0.40.22@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06",
+        "message": "Container answer-model in deployment answer-model (namespace: depositarai-shadow) uses an image from an untrusted registry."
+      },
+      {
+        "id": "KSV-0125",
+        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "image": "ghcr.io/techarohq/anubis:v1.29.0@sha256:cb7de96564da9b3f9de363af9f931ac7cb4cbc02243befc58387e31745b96e27",
+        "message": "Container antibot in deployment public-edge (namespace: depositarai-shadow) uses an image from an untrusted registry."
+      },
+      {
+        "id": "KSV-0125",
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "image": "ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd",
+        "message": "Container filtered-embedding in deployment filtered-embedding (namespace: depositarai-shadow) uses an image from an untrusted registry."
+      },
+      {
+        "id": "KSV-0125",
+        "profiles": ["k3s-staging"],
+        "image": "ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd",
+        "message": "Container ollama-embedding in job catalog-staging (namespace: depositarai-shadow) uses an image from an untrusted registry."
+      },
+      {
+        "id": "KSV-0125",
+        "profiles": ["k3s-eligibility", "k3s-full"],
+        "image": "ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd",
+        "message": "Container ollama-embedding in statefulset opensearch-search (namespace: depositarai-shadow) uses an image from an untrusted registry."
+      },
+      {
+        "id": "KSV-0125",
+        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "image": "apache/apisix:3.21.0-debian@sha256:1741a8e1186e5c39ea10e6b4fb3e682534d1705efb8328195de5b41ad0657380",
+        "message": "Container public-entry in deployment public-edge (namespace: depositarai-shadow) uses an image from an untrusted registry."
+      },
+      {
+        "id": "KSV-0125",
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "image": "ollama/ollama:0.40.22@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06",
+        "message": "Container scope-model in deployment scope-model (namespace: depositarai-shadow) uses an image from an untrusted registry."
+      }
+    ]
+  },
+  {
+    "expires": "2027-01-10",
+    "reason": "These are the upstream Alloy, Grafana, Loki, and Prometheus images selected by the chart. The reviewed digest and container are required for each exception. Review replacement pins along with collector, retention, and alerting parity.",
+    "findings": [
+      {
+        "id": "KSV-0125",
+        "profiles": ["obs-default"],
+        "image": "grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e",
+        "message": "Container access in statefulset fixture-obs-access (namespace: depositarai-shadow) uses an image from an untrusted registry."
+      },
+      {
+        "id": "KSV-0125",
+        "profiles": ["obs-country", "obs-eligibility", "obs-product"],
+        "image": "grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e",
+        "message": "Container access in statefulset fixture-obs-access (namespace: fixture-observability) uses an image from an untrusted registry."
+      },
+      {
+        "id": "KSV-0125",
+        "profiles": ["obs-default"],
+        "image": "grafana/alloy:v1.22.1@sha256:74a1164f67d9ca7aa08e2d83cbe757bfcc1347376f89b90ac41ab1b668881ee9",
+        "message": "Container alloy in deployment fixture-obs-alloy (namespace: depositarai-shadow) uses an image from an untrusted registry."
+      },
+      {
+        "id": "KSV-0125",
+        "profiles": ["obs-country", "obs-eligibility", "obs-product"],
+        "image": "grafana/alloy:v1.22.1@sha256:74a1164f67d9ca7aa08e2d83cbe757bfcc1347376f89b90ac41ab1b668881ee9",
+        "message": "Container alloy in deployment fixture-obs-alloy (namespace: fixture-observability) uses an image from an untrusted registry."
+      },
+      {
+        "id": "KSV-0125",
+        "profiles": ["obs-metrics"],
+        "image": "grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2",
+        "message": "Container grafana in statefulset fixture-obs-grafana (namespace: depositarai-metrics) uses an image from an untrusted registry."
+      },
+      {
+        "id": "KSV-0125",
+        "profiles": ["obs-default"],
+        "image": "grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2",
+        "message": "Container grafana in statefulset fixture-obs-grafana (namespace: depositarai-shadow) uses an image from an untrusted registry."
+      },
+      {
+        "id": "KSV-0125",
+        "profiles": ["obs-country", "obs-eligibility", "obs-product"],
+        "image": "grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2",
+        "message": "Container grafana in statefulset fixture-obs-grafana (namespace: fixture-observability) uses an image from an untrusted registry."
+      },
+      {
+        "id": "KSV-0125",
+        "profiles": ["obs-metrics"],
+        "image": "prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c",
+        "message": "Container metrics in statefulset fixture-obs-metrics (namespace: depositarai-metrics) uses an image from an untrusted registry."
+      },
+      {
+        "id": "KSV-0125",
+        "profiles": ["obs-default"],
+        "image": "prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c",
+        "message": "Container metrics in statefulset fixture-obs-metrics (namespace: depositarai-shadow) uses an image from an untrusted registry."
+      },
+      {
+        "id": "KSV-0125",
+        "profiles": ["obs-country", "obs-eligibility", "obs-product"],
+        "image": "prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c",
+        "message": "Container metrics in statefulset fixture-obs-metrics (namespace: fixture-observability) uses an image from an untrusted registry."
+      },
+      {
+        "id": "KSV-0125",
+        "profiles": ["obs-default"],
+        "image": "grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e",
+        "message": "Container qa in statefulset fixture-obs-qa (namespace: depositarai-shadow) uses an image from an untrusted registry."
+      },
+      {
+        "id": "KSV-0125",
+        "profiles": ["obs-country", "obs-eligibility", "obs-product"],
+        "image": "grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e",
+        "message": "Container qa in statefulset fixture-obs-qa (namespace: fixture-observability) uses an image from an untrusted registry."
+      }
+    ]
+  }
+]

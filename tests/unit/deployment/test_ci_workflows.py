@@ -130,15 +130,21 @@ class WorkflowSyntaxTests(unittest.TestCase):
                 else:
                     self.assertEqual([full_run], conditions)
 
-    def test_draft_image_security_skips_inventory_and_its_dependents(self):
+    def test_draft_image_security_skips_all_scan_jobs(self):
         source = (ROOT / ".github/workflows/container-images.yml").read_text()
         jobs = SourcePackageWorkflowTests.jobs(source)
-        self.assertEqual({"inventory", "scan", "publish"}, jobs.keys())
-        self.assertIn(
+        self.assertEqual(
+            {"inventory", "chart-config", "scan", "publish"}, jobs.keys()
+        )
+        ready = (
             "    if: github.event_name != 'pull_request' || "
-            "github.event.pull_request.draft == false\n",
+            "github.event.pull_request.draft == false\n"
+        )
+        self.assertIn(
+            ready,
             jobs["inventory"],
         )
+        self.assertIn(ready, jobs["chart-config"])
         self.assertIn(
             "    needs: inventory\n"
             "    if: needs.inventory.outputs.images != '[]'\n",

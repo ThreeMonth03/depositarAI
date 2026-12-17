@@ -56,6 +56,7 @@ apiVersion: apps/v1
 kind: {{ ternary "StatefulSet" "Deployment" (ne $claim "") }}
 metadata:
   name: {{ $group }}
+  namespace: {{ $.Release.Namespace | quote }}
   labels:
     {{- include "shadow.selector" $group | nindent 4 }}
 spec:

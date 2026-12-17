@@ -1,18 +1,16 @@
 """Evaluate Trivy's package findings and anchor SARIF to deployment sources."""
 
 import argparse
-from collections import Counter, defaultdict
-from datetime import UTC, date, datetime
 import hashlib
 import json
+from collections import Counter, defaultdict
+from datetime import UTC, date, datetime
 from pathlib import Path
-
 
 ALLOWLIST = Path("scripts/ci/container-allowlist.json")
 GATE_SEVERITIES = {"HIGH", "CRITICAL"}
-# The reranker has many more results than the other runtime images.
 # Keep the rollback-only Compose target in the gate and raw scan artifacts.
-SARIF_SHARDS = {"reranker": 4, "reranker-base": 4, "compose-redis": 0}
+SARIF_EXCLUDED_IMAGES = {"compose-redis"}
 
 
 def exception_keys(group):
@@ -65,6 +63,20 @@ def has_exception(key, allowlist, today):
     return expiry is not None and expiry >= today
 
 
+def is_fixable_high_or_critical(finding):
+    return finding["Severity"] in GATE_SEVERITIES and bool(
+        (finding.get("FixedVersion") or "").strip()
+    )
+
+
+def needs_review(image, result, finding, allowlist, today):
+    if is_fixable_high_or_critical(finding):
+        return not has_exception(
+            finding_key(image, result, finding), allowlist, today
+        )
+    return finding["Severity"] == "CRITICAL"
+
+
 def actionable_report(image, report, allowlist, today):
     """Copy the Trivy report with only findings for Code Scanning."""
     results = []
@@ -72,9 +84,7 @@ def actionable_report(image, report, allowlist, today):
         findings = [
             finding
             for finding in result.get("Vulnerabilities") or ()
-            if not has_exception(
-                finding_key(image, result, finding), allowlist, today
-            )
+            if needs_review(image, result, finding, allowlist, today)
         ]
         results.append({**result, "Vulnerabilities": findings})
     return {**report, "Results": results}
@@ -88,10 +98,7 @@ def evaluate(image, report, allowlist, today):
         for finding in result.get("Vulnerabilities") or ():
             severity = finding["Severity"]
             reported[severity] += 1
-            if (
-                severity in GATE_SEVERITIES
-                and (finding.get("FixedVersion") or "").strip()
-            ):
+            if is_fixable_high_or_critical(finding):
                 fixable.add(finding_key(image, result, finding))
     blocked = {
         key for key in fixable if not has_exception(key, allowlist, today)
@@ -140,10 +147,10 @@ def sarif_findings(image, results):
             yield digest, versions[version]
 
 
-def compact_sarif_rules(shard):
-    driver = shard["tool"]["driver"]
+def compact_sarif_rules(run):
+    driver = run["tool"]["driver"]
     rules = driver.get("rules", [])
-    indexes = sorted({result["ruleIndex"] for result in shard["results"]})
+    indexes = sorted({result["ruleIndex"] for result in run["results"]})
     indexed = {previous: current for current, previous in enumerate(indexes)}
     # The raw JSON artifact retains the full advisory text. SARIF keeps the
     # title, severity, link and package details for GitHub's upload limit.
@@ -155,16 +162,13 @@ def compact_sarif_rules(shard):
         }
         for index in indexes
     ]
-    shard["tool"] = {**shard["tool"], "driver": {**driver, "rules": compact}}
-    for result in shard["results"]:
+    driver["rules"] = compact
+    for result in run["results"]:
         result["ruleIndex"] = indexed[result["ruleIndex"]]
 
 
-def sarif_categories(image):
-    return [
-        f"trivy/{image}-{number}/"
-        for number in range(SARIF_SHARDS.get(image, 1))
-    ]
+def sarif_category(image):
+    return f"trivy/{image}/"
 
 
 def skipped_sarif(path, images):
@@ -172,11 +176,11 @@ def skipped_sarif(path, images):
     runs = [
         {
             "tool": {"driver": {"name": "Trivy"}},
-            "automationDetails": {"id": category},
+            "automationDetails": {"id": sarif_category(image)},
             "results": [],
         }
         for image in images
-        for category in sarif_categories(image)
+        if image not in SARIF_EXCLUDED_IMAGES
     ]
     path.write_text(json.dumps({"version": "2.1.0", "runs": runs}) + "\n")
 
@@ -185,23 +189,14 @@ def anchor_sarif(image, source, line, path):
     """Anchor Trivy alerts to deployment files and respect GitHub's cap."""
     report = json.loads(path.read_text())
     (run,) = report["runs"]
-    shards = [
-        {
-            **run,
-            "automationDetails": {"id": category},
-            "results": [],
-        }
-        for category in sarif_categories(image)
-    ]
-    for digest, findings in sarif_findings(image, run.get("results") or ()):
+    run["automationDetails"] = {"id": sarif_category(image)}
+    run["results"] = run.get("results") or []
+    if len(run["results"]) > 5_000:
+        raise ValueError(f"{image} exceeds GitHub's SARIF result limit")
+    for digest, findings in sarif_findings(image, run["results"]):
         for result in findings:
             anchor_result(result, source, line, digest)
-        shards[int(digest[:8], 16) % len(shards)]["results"].extend(findings)
-    if any(len(shard["results"]) > 5_000 for shard in shards):
-        raise ValueError("Split this image into more code scanning categories")
-    for shard in shards:
-        compact_sarif_rules(shard)
-    report["runs"] = shards
+    compact_sarif_rules(run)
     path.write_text(json.dumps(report, separators=(",", ":")) + "\n")
 
 

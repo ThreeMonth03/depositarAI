@@ -1,0 +1,4 @@
+# Synthetic Kubernetes Service endpoint for offline chart rendering.
+apiServer:
+  address: 192.0.2.10
+  port: 443

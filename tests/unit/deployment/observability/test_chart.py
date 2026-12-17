@@ -24,8 +24,10 @@ CHART = ROOT / "deploy/charts/observability"
 METRICS_VALUES = ROOT / "deploy/k3s/values-metrics.yaml"
 PRODUCT_VALUES = ROOT / "deploy/k3s/values-observability.yaml"
 POLICY = {"metrics": 395, "qa": 365, "access": 180}
-API_ADDRESS = "10.123.45.67"
-API_PORT = 443
+FIXTURE_VALUES = Path(__file__).with_name("values.yaml")
+API_SERVER = yaml.safe_load(FIXTURE_VALUES.read_text())["apiServer"]
+API_ADDRESS = API_SERVER["address"]
+API_PORT = API_SERVER["port"]
 COMPONENT = "app.kubernetes.io/component"
 HELM = shutil.which("helm")
 KUBECONFORM = shutil.which("kubeconform")
@@ -52,8 +54,8 @@ def render(*options, kube_version="1.34.0", namespace="depositarai-shadow"):
         kube_version,
         "--namespace",
         namespace,
-        "--set",
-        f"apiServer.address={API_ADDRESS},apiServer.port={API_PORT}",
+        "--values",
+        str(FIXTURE_VALUES),
         *options,
     )
 
