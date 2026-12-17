@@ -132,6 +132,35 @@ def test_first_turn_uses_conditions_without_catalogue_scaffolding(http, query):
 @pytest.mark.parametrize(
     "query",
     [
+        "Find pollen records 2018 to 2009 in CSV format.",
+        "查花粉監測，2018 到 2009，格式為 CSV",
+    ],
+    ids=("en", "zh-TW"),
+)
+def test_first_turn_with_reversed_bare_years_keeps_valid_format(http, query):
+    http.backend.plan = {
+        "error": "planner_reversed_time",
+        "time": {"start": "2009", "end": "2018"},
+    }
+    response = http.turn(query=query)
+    assert response.status_code == 200
+    reply = response.json()
+    assert reply["status"] == "ok"
+    assert reply["state"]["time"] is None
+    conditions = reply["search"]["applied_conditions"]
+    assert conditions["time"] is None
+    assert conditions["formats"] == formats(["CSV"])
+    (notice,) = reply["notice_details"]["notices"]
+    assert notice["code"] == "conditions_omitted"
+    assert [call[0] for call in http.backend.calls[:2]] == [
+        "scope",
+        "conversation_plan",
+    ]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
         "查地下水監測，2023年9月至2017年的資料不用納入",
         "Find groundwater monitoring, from September 2023 to 2017 "
         "should not be covered",
