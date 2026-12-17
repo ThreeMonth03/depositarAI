@@ -6,10 +6,11 @@ import hashlib
 import json
 import math
 import re
+from typing import Any
 
 from search.serialization import strict_json
-from . import contract, evaluator
 
+from . import contract, evaluator
 
 MAX_FILE_BYTES = 8 * 1024**2
 MAX_RECEIPT_BYTES = 64 * 1024
@@ -381,7 +382,12 @@ def _batch(record):
     return run, captured
 
 
-def aggregate(full_plan, records, *, baseline=None):
+def aggregate(
+    full_plan: Any,
+    records: list[dict[str, Any]] | tuple[dict[str, Any], ...],
+    *,
+    baseline: Any = None,
+) -> dict[str, Any]:
     """Reject mixed evidence and retain every planned turn, including missing
     batches.
 

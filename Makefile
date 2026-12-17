@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help lint format test test-integration test-image test-web ci
+.PHONY: help lint format typecheck test test-integration test-image test-web ci
 
 help:
 	@printf '%s\n' \
@@ -7,7 +7,7 @@ help:
 	  'Product steps: make product-<command> CONFIG=/absolute/path/to/product.json' \
 	  'Start here: docs/guide/operations.md' \
 	  'Website development: docs/SEARCH_WEBSITE.md' \
-	  'Checks: test (no Docker), test-integration, test-image, test-web, lint, ci' \
+	  'Checks: test (no Docker), test-integration, test-image, test-web, lint, typecheck, ci' \
 	  'SUITE selects a shard in CI. See docs/guide/development.md.' \
 	  'Explicit Python formatting: make format'
 
@@ -16,6 +16,9 @@ lint:
 
 format:
 	bash scripts/ci/python-lint.sh format
+
+typecheck:
+	bash scripts/ci/python-typecheck.sh
 
 PYTEST = python3 -B -m pytest -v --durations=25
 export SUITE

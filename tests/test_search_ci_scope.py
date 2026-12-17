@@ -201,6 +201,7 @@ class SearchCIScopeTests(unittest.TestCase):
             "help",
             "lint",
             "format",
+            "typecheck",
             "test-integration",
             "test-image",
             "test",

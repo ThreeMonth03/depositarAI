@@ -25,6 +25,19 @@ edge-tls = "search.operations.deployment.edge_tls:main"
 k3s-refresh = "search.operations.deployment.k3s_refresh:main"
 share-search-backend = "search.operations.deployment.candidate.controller:main"
 
+[tool.basedpyright]
+include = ["search", "scripts"]
+exclude = ["search/tests", "**/__pycache__"]
+ignore = ["search/tests"]
+pythonVersion = "3.13"
+pythonPlatform = "Linux"
+typeCheckingMode = "basic"
+strict = [
+    "search/operations/evaluation",
+    "search/operations/shared/container_logging.py",
+    "search/web/session_limits.py",
+]
+
 [tool.setuptools]
 package-dir = {"" = "."}
 include-package-data = false

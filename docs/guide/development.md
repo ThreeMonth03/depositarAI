@@ -99,6 +99,26 @@ check cross-module entry points, dynamic registrations, test references,
 product callers, CLI commands, Docker inputs, and operations guides. Static
 analysis sees only some of these uses.
 
+Run Python type checking in a Python 3.13 virtual environment with the
+checkout test and lint locks installed.
+
+```sh
+python -m pip install --require-hashes -r scripts/ci/requirements-test.lock \
+  -r scripts/ci/requirements-lint.lock
+make typecheck
+```
+
+Basedpyright checks `search/` and `scripts/`, excluding tests. The offline
+evaluation package and the strict modules in `pyproject.toml` start without
+baseline entries. When you fix a recorded error, prune the baseline and
+commit the resulting deletions. CI checks for new diagnostics, stale
+entries, and growth relative to the base commit.
+
+```sh
+basedpyright --threads 1 --baselinemode=auto \
+  --pythonpath "$(command -v python3)"
+```
+
 Use Node 24 for local website format, lint, and build checks.
 
 ```sh
