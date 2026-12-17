@@ -47,7 +47,7 @@ flowchart LR
 
 | Role | Pinned model | Upstream licence or terms |
 | --- | --- | --- |
-| Scope classification | Mistral Ministral 3 8B Instruct 2512 (`ministral-3:8b-instruct-2512-q4_K_M`) | [Apache 2.0 and usage terms](https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512-GGUF#license) |
+| Scope classification | Fine-tuned Ministral 3 8B Instruct 2512 (`ministral-3:ac8-r16-q4-k-m`) | [Apache 2.0 base and serving model card](https://github.com/ThreeMonth03/depositarAI-research/blob/4e61594e30fd97ab2729d91843c4d2eeb2abb915/scopeft/MODEL_CARD.md) |
 | Conversation planning and AI overview | OpenAI gpt-oss-20b (`gpt-oss:20b`) | [Apache 2.0](https://huggingface.co/openai/gpt-oss-20b/blob/main/LICENSE) |
 | Text embeddings | Google EmbeddingGemma 2, text-only 270M Q8_0 (`embeddinggemma-2:270m-q8-local`) | [Apache 2.0 in the model card](https://huggingface.co/google/embeddinggemma-2) |
 | Reranking | NVIDIA `llama-nemotron-rerank-1b-v2` (`828765652b05`) | [OpenMDW 1.1](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/LICENSE), [model card and Llama terms](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/README.md#licenseterms-of-use) |
