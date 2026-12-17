@@ -9,12 +9,12 @@ import shutil
 import subprocess
 import time
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from ipaddress import IPv4Address
 from pathlib import Path
 from uuid import uuid4
 
-from search.catalog import embedding
 from search.catalog.bundle import CatalogBundle
 from search.catalog.index_name import catalog_index, scoped_query_user
 from search.operations import refresh_policy
@@ -30,7 +30,7 @@ from search.operations.metadata import sync
 from search.operations.shared import private_io, source_identity
 from search.secrets import read_secret
 from search.serialization import strict_json
-from search.transport.http import UrllibTransport
+from search.transport.http import HTTPRequest, UrllibTransport
 from search.transport.version import verify_ready
 
 NAMESPACE = "depositarai-shadow"
@@ -39,6 +39,18 @@ SLOT = "depositarai-catalog-slot"
 STATE = "refresh.json"
 VERIFY_RESERVE = 120
 ROLLBACK_RESERVE = 60
+READINESS_RETRY_DELAY = 3
+
+
+class APIStatusError(ValueError):
+    def __init__(self, status):
+        super().__init__("k3s_refresh_api_status")
+        self.http_status = status
+
+
+@dataclass
+class Progress:
+    stage: str = "config"
 
 
 def check(condition):
@@ -107,6 +119,8 @@ class Cluster:
 
     def service(self, uid, *, timeout=35):
         service = self.get("service", API, timeout=timeout)
+        if not isinstance(service, dict):
+            raise ValueError("k3s_refresh_service_response_invalid")
         check(service["metadata"]["uid"] == uid)
         return service
 
@@ -127,24 +141,47 @@ class Cluster:
         [(_uid, peer)] = self.endpoints(service)
         return peer
 
-    def probe(self, peer, release):
-        version = self.version(peer)
-        check(version["revision"] == release["revision"])
-        check(version["catalog_manifest_sha256"] == release["manifest"])
-        verify_ready(self.api_get(peer, "/readyz"), release["documents"])
+    def probe(self, peer, release, *, retry=True):
+        while True:
+            version = self.version(peer)
+            check(version["revision"] == release["revision"])
+            check(version["catalog_manifest_sha256"] == release["manifest"])
+            try:
+                ready = self.api_get(peer, "/readyz")
+            except (APIStatusError, TimeoutError) as error:
+                if not retry or (
+                    isinstance(error, APIStatusError)
+                    and error.http_status != 503
+                ):
+                    raise
+                # Preserve the last failure if another try cannot start.
+                if self.deadline - time.monotonic() <= READINESS_RETRY_DELAY:
+                    raise
+                time.sleep(remaining(self.deadline, READINESS_RETRY_DELAY))
+            else:
+                verify_ready(ready, release["documents"])
+                remaining(self.deadline, 1)
+                return
 
     def version(self, peer):
         return self.api_get(peer, "/v1/version")
 
     def api_get(self, peer, path):
         origin = f"http://{IPv4Address(peer)}:8000"
-        headers = (("Authorization", "Bearer " + self.key),)
-        return embedding.json_request(
-            UrllibTransport(),
-            origin + path,
-            timeout=remaining(self.deadline, 30),
-            headers=headers,
+        headers = (
+            ("Content-Type", "application/json"),
+            ("Authorization", "Bearer " + self.key),
         )
+        url = origin + path
+        response = UrllibTransport().send(
+            HTTPRequest("GET", url, headers),
+            timeout=remaining(self.deadline, 30),
+            max_bytes=2 * 1024**2,
+        )
+        check(response.url == url)
+        if response.status != 200:
+            raise APIStatusError(response.status)
+        return strict_json(response.body)
 
     def target(self, release):
         items = self.get("pods", "-l", f"{SLOT}={release['slot']}")["items"]
@@ -170,7 +207,10 @@ class Cluster:
             check(service["spec"]["selector"][SLOT] == release["slot"])
             if self.endpoints(API) == [target]:
                 try:
-                    self.probe(service["spec"]["clusterIP"], release)
+                    # Recheck the selector and endpoints on each routed try.
+                    self.probe(
+                        service["spec"]["clusterIP"], release, retry=False
+                    )
                 except (OSError, ValueError):
                     pass
                 else:
@@ -340,7 +380,6 @@ def deploy(cluster, claim, active, candidate, binding, password):
     )
     cluster.create("Deployment", new, spec=spec)
     cluster.call("rollout", "status", "deployment/" + new, "--timeout=30s")
-    cluster.probe(cluster.target(candidate)[1], candidate)
 
 
 def recover(cluster, state, save, seed_index):
@@ -406,11 +445,15 @@ def retire(cluster, cfg, state, root):
         shutil.rmtree(work)
 
 
-def refresh_once(cluster, cfg, state, save, root, revision, deadline):
+def refresh_once(
+    cluster, cfg, state, save, root, revision, deadline, progress
+):
+    progress.stage = "verify_active"
     active = state["active"]
     check(active["revision"] == revision)
     cluster.verify_route(active, state["service_uid"])
     cache = root / "cache"
+    progress.stage = "sync_source"
     report = sync.sync(
         cache,
         baseline=(active["bundle_path"], active["manifest"]),
@@ -426,6 +469,7 @@ def refresh_once(cluster, cfg, state, save, root, revision, deadline):
     )
     if decision != "changed":
         return {"status": decision, "reason": reason, "diff": counts}
+    progress.stage = "prepare_candidate"
     bundle_path = Path(report["bundle_path"])
     bundle = CatalogBundle.load(
         bundle_path, expected_manifest_sha256=report["manifest_sha256"]
@@ -448,7 +492,9 @@ def refresh_once(cluster, cfg, state, save, root, revision, deadline):
     check(candidate["slot"] != active["slot"])
     seed_index = release_index(cfg["seed"])
     check(release_index(candidate) not in {seed_index, release_index(active)})
+    progress.stage = "retire_previous"
     retire(cluster, cfg, state, root)
+    progress.stage = "stage_candidate"
     state.update(previous=None, pending=candidate)
     save()
     work = root / candidate["slot"]
@@ -457,14 +503,20 @@ def refresh_once(cluster, cfg, state, save, root, revision, deadline):
         binding, password = stage(
             cluster, cfg, active, candidate, bundle_path, work
         )
+        progress.stage = "deploy_candidate"
         deploy(
             cluster, cfg["cache_claim"], active, candidate, binding, password
         )
+        progress.stage = "candidate_readiness"
+        cluster.probe(cluster.target(candidate)[1], candidate)
+        progress.stage = "switch_route"
         service = cluster.service(state["service_uid"])
         remaining(deadline - VERIFY_RESERVE, VERIFY_RESERVE)
         cluster.deadline = deadline - ROLLBACK_RESERVE
         cluster.switch(service, active["slot"], candidate["slot"])
+        progress.stage = "verify_route"
         cluster.verify_route(candidate, state["service_uid"])
+        progress.stage = "commit"
         state.update(active=state.pop("pending"), previous=active)
         try:
             save()
@@ -472,8 +524,10 @@ def refresh_once(cluster, cfg, state, save, root, revision, deadline):
             state.update(active=active, pending=candidate, previous=None)
             raise
     except BaseException:
+        failed_stage, progress.stage = progress.stage, "recover"
         cluster.deadline = deadline
         recover(cluster, state, save, seed_index)
+        progress.stage = failed_stage
         raise
     return {
         "status": "refreshed",
@@ -483,7 +537,9 @@ def refresh_once(cluster, cfg, state, save, root, revision, deadline):
     }
 
 
-def run(cfg, *, rollback=False):
+def run(cfg, *, rollback=False, progress=None):
+    progress = Progress() if progress is None else progress
+    progress.stage = "initialize"
     root = Path(cfg["root"])
     now = datetime.now(timezone.utc)
     seconds = 60 if rollback else window(now)
@@ -512,6 +568,7 @@ def run(cfg, *, rollback=False):
                 "service_uid": cluster.get("service", API)["metadata"]["uid"],
             }
         if rollback:
+            progress.stage = "recover"
             recover(cluster, state, save, release_index(cfg["seed"]))
             return {"status": "rolled_back"}
         check("pending" not in state)
@@ -523,7 +580,7 @@ def run(cfg, *, rollback=False):
         state["day"] = today
         save()
         return refresh_once(
-            cluster, cfg, state, save, root, revision, deadline
+            cluster, cfg, state, save, root, revision, deadline, progress
         )
 
 
@@ -532,20 +589,25 @@ def main():
     parser.add_argument("config", type=Path)
     parser.add_argument("--rollback", action="store_true")
     args = parser.parse_args()
+    progress = Progress()
     try:
         result = run(
-            strict_json(args.config.read_bytes()), rollback=args.rollback
+            strict_json(args.config.read_bytes()),
+            rollback=args.rollback,
+            progress=progress,
         )
     except BlockingIOError:
         result = refresh_policy.skipped()
-    except (
-        OSError,
-        ValueError,
-        KeyError,
-        TypeError,
-        subprocess.SubprocessError,
-    ):
-        print('{"status":"failed","reason":"k3s_refresh_blocked"}')
+    except Exception as error:
+        result = {
+            "status": "failed",
+            "reason": "k3s_refresh_blocked",
+            "stage": progress.stage,
+            "exception": type(error).__name__,
+        }
+        if isinstance(error, APIStatusError):
+            result["http_status"] = error.http_status
+        print(json.dumps(result))
         return 1
     print(json.dumps(result))
     return int(result["status"] == "paused")
