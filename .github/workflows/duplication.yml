@@ -28,8 +28,11 @@ jobs:
           package-manager-cache: false
       - name: Install the locked detector
         run: npm ci --prefix scripts/ci/jscpd --ignore-scripts --no-audit --no-fund
+      - name: Install checkout test dependencies
+        uses: ./.github/actions/checkout-tests
       - name: Test the ratchet on fixture repositories
-        run: python3 -B -m unittest discover -s tests/unit/ci -p test_duplication.py -v
+        # Pytest fails with exit code 5 if the marker selects no tests.
+        run: python3 -B -m pytest -v tests/unit/ci -m duplication
       - name: Check added lines
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}

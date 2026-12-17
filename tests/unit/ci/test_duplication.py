@@ -6,7 +6,15 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
+import pytest
+
 from scripts.ci import duplication
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.dedicated,
+    pytest.mark.duplication,
+]
 
 ADAPTER = Path(duplication.__file__).resolve()
 PYTHON = """\
