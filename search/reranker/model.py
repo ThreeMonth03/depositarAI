@@ -63,7 +63,7 @@ class Ranker:
         import torch
         from transformers import (
             AutoModelForSequenceClassification,
-            AutoTokenizer,
+            TokenizersBackend,
         )
 
         if not torch.cuda.is_available() or torch.cuda.device_count() != 1:
@@ -71,7 +71,8 @@ class Ranker:
         self.torch = torch
         torch.set_num_threads(8)
         torch.set_num_interop_threads(1)
-        self.tokenizer = AutoTokenizer.from_pretrained(
+        # The snapshot supplies a BPE tokenizer JSON and needs no AutoConfig.
+        self.tokenizer = TokenizersBackend.from_pretrained(
             directory, local_files_only=True
         )
         if self.tokenizer.pad_token is None:
@@ -81,7 +82,7 @@ class Ranker:
                 directory,
                 local_files_only=True,
                 trust_remote_code=True,
-                torch_dtype=torch.float32,
+                dtype=torch.float32,
                 attn_implementation="eager",
                 use_safetensors=True,
             )

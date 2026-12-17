@@ -170,16 +170,6 @@
     ]
   },
   {
-    "images": ["reranker"],
-    "expires": "2027-01-10",
-    "reason": "The reranker Python fixes need score and warmup parity with the pinned model on Pascal, tracked in #761.",
-    "packages": [
-      {"type": "python-pkg", "name": "transformers", "version": "4.57.6", "advisories": [
-        "CVE-2026-4372", "CVE-2026-5241", "CVE-2026-9856"
-      ]}
-    ]
-  },
-  {
     "images": ["reranker", "reranker-base"],
     "expires": "2027-01-10",
     "reason": "Newer PyTorch runtime images use CUDA 13. The deployed Pascal cards need a patched CUDA 12.6 image with score and warmup parity in #761.",
