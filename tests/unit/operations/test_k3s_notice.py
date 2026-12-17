@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import runpy
 import sys
 import unittest
 from base64 import b64encode
@@ -225,6 +226,52 @@ class K3sNoticeTests(unittest.TestCase):
                     f"site_notice_invalid_{code}", report["error_code"]
                 )
         self.assertFalse(self.calls.exists())
+
+    def test_checkout_launcher_selects_the_k3s_notice(self):
+        launcher = (
+            Path(__file__).resolve().parents[3] / "scripts/depositarai.py"
+        )
+        output, errors = io.StringIO(), io.StringIO()
+        with (
+            patch.object(sys, "argv", [str(launcher), *self.target, "show"]),
+            patch.object(sys, "path", list(sys.path)),
+            patch.object(sys, "dont_write_bytecode", sys.dont_write_bytecode),
+            redirect_stdout(output),
+            redirect_stderr(errors),
+            self.assertRaises(SystemExit) as exit_result,
+        ):
+            runpy.run_path(str(launcher), run_name="__main__")
+        self.assertEqual(0, exit_result.exception.code)
+        self.assertEqual("", errors.getvalue())
+        self.assertEqual(
+            site_notice.report(None), json.loads(output.getvalue())
+        )
+        self.assert_calls("get deployment/web", "get configmap/custom-notice")
+
+    def test_only_canonical_notice_errors_expose_a_fixed_code(self):
+        from search.operations.deployment import k3s_notice
+
+        class ThirdPartyNoticeError(site_notice.NoticeError):
+            pass
+
+        code = "site_notice_k3s_request_failed"
+        for error, expected in (
+            (site_notice.NoticeError(code), code),
+            (site_notice.NoticeError("private details"), None),
+            (ThirdPartyNoticeError(code), None),
+            (ValueError(code), None),
+        ):
+            with (
+                self.subTest(error=type(error).__name__),
+                patch.object(k3s_notice, "command", side_effect=error),
+            ):
+                status, report = self.run_notice("show")
+                self.assertEqual(1, status)
+                self.assertEqual("product_operation_failed", report["code"])
+                self.assertEqual(type(error).__name__, report["error_type"])
+                self.assertFalse(report["active_changed"])
+                self.assertEqual(expected, report.get("error_code"))
+                self.assertNotIn("private details", json.dumps(report))
 
     def test_target_requires_complete_k3s_options(self):
         fixture_config = self.target[2]

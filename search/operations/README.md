@@ -16,7 +16,8 @@ prerequisites, side effects and incomplete installer boundaries.
 | [config.py](config.py), [doctor.py](doctor.py) | Validate operator configuration and perform read-only preflight |
 | [state.py](state.py), [lifecycle.py](lifecycle.py) | Private state, operation locks/receipts, metadata lifecycle and first private activation orchestration |
 | [local_status.py](local_status.py) | Local preparation/activation records and recovery reasons; never live service health |
-| [refresh.py](refresh.py) | Scheduled catalog refresh decisions: preflight, change limits and the per-run summary; `lifecycle.refresh_catalog` runs the existing steps |
+| [refresh.py](refresh.py) | Compose refresh preflight and per-run receipts; `lifecycle.refresh_catalog` runs the existing steps |
+| [refresh_policy.py](refresh_policy.py) | Refresh change limits, diff review and busy receipts shared by both runtimes |
 | [metadata/](metadata/sync.py) | Public source acquisition, bounded sync and metadata cache |
 | [documents/](documents/controller.py) | Selected CSV/PDF acquisition, private content/profile caches and isolated resource extraction; no catalog activation |
 | [jobs/queue.py](jobs/queue.py), [profiles.py](jobs/profiles.py), [execution.py](jobs/execution.py) | Private Pueue submission and durable job state, frozen fixed profiles, and native command/evidence adapters; domain commands retain their locks and runtime authority |
@@ -45,6 +46,37 @@ The CLI loads a command's domain when dispatching it. Help and argument parsing
 do not import product configuration or deployment controllers. CLI tests
 import `search.operations.cli` directly; the launcher only locates the
 repository and invokes `main`.
+
+## Retained k3s entry points
+
+| Invoked command or job | Source path |
+|---|---|
+| Refresh timer and `--rollback` | [k3s_refresh.py](deployment/k3s_refresh.py) via [scripts/k3s_refresh.py](../../scripts/k3s_refresh.py) |
+| Visibility timer and manual withdrawal or restoration | [k3s_visibility.py](deployment/k3s_visibility.py) via [scripts/k3s_visibility.py](../../scripts/k3s_visibility.py) |
+| Model storage, workload ownership and GPU preflight | [k3s_preflight.py](deployment/k3s_preflight.py) |
+| `depositarai notice --kubeconfig … --namespace … set\|show\|clear` | [cli.py](cli.py) dispatches to [k3s_notice.py](deployment/k3s_notice.py) |
+| Chart seed Job with `depositarai stage-catalog --existing-service …` | [cli.py](cli.py) dispatches to [catalog/existing_service.py](catalog/existing_service.py) and the shared writer |
+
+The preflight still reads Kubernetes, Docker and host ownership evidence.
+The Docker evidence covers foreign workloads while the runtimes coexist.
+The catalog path still imports mixed modules required by the pinned recipe,
+including the existing model-volume module. Its Docker probe loads when
+the legacy volume operation calls it.
+
+The CLI keeps `--config … notice`, `--config … refresh-catalog` and
+`--config … stage-catalog` available through their original options.
+The k3s notice continues to use the shared record validation in
+[site_notice.py](../web/site_notice.py).
+
+The [checkout dependency tests][entrypoint-check] trace imports from the
+retained roots and run their fixture commands in fresh interpreters that
+reject Compose-operator imports. The static trace allows named edges in
+mixed catalog and config modules for the legacy commands. The runtime tests
+also check those edges when the k3s commands exercise the same modules.
+
+[entrypoint-check]: ../../tests/unit/deployment/test_product_module_boundaries.py
+
+## Shared operation contracts
 
 CLI and lifecycle orchestration depend on domain modules. Sealed bundle and embedding contracts live in [search/catalog](../catalog/README.md); this operations domain
 owns host preparation and runtime authority. Shared IO and metadata

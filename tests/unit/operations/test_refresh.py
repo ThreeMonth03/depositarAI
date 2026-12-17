@@ -9,26 +9,32 @@ only: order, locking, stopping and the summary, not a deployed refresh.
 
 from __future__ import annotations
 
-from contextlib import ExitStack, redirect_stderr, redirect_stdout
 import io
 import json
 import os
-from pathlib import Path
 import runpy
-from ssl import SSLCertVerificationError
 import subprocess
 import sys
 import tarfile
 import tempfile
 import time
 import unittest
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
+from pathlib import Path
+from ssl import SSLCertVerificationError
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError, URLError
 
 from search.catalog.build import builder
 from search.catalog.bundle import CatalogBundle
 from search.catalog.resources import resource_url
-from search.operations import cli, lifecycle, local_status, refresh
+from search.operations import (
+    cli,
+    lifecycle,
+    local_status,
+    refresh,
+    refresh_policy,
+)
 from search.operations.config import ProductConfig
 from search.operations.deployment import catalog_retire, teardown
 from search.operations.deployment.gateway import bindings
@@ -48,7 +54,6 @@ from search.operations.state import (
 from tests.unit.deployment import test_catalog_stop
 from tests.unit.deployment.test_composition import product
 from tests.unit.operations.metadata.fixtures import keyset_page
-
 
 REVISION = "a" * 40
 LEGACY_REVISION = "dbddaa685cef16c749167450af2461f281ccbf5c"
@@ -2153,59 +2158,6 @@ class RefreshTests(unittest.TestCase):
         )
 
 
-class ReviewTests(unittest.TestCase):
-    def diff(self, **changes):
-        return {
-            "status": "review_required",
-            "added": [],
-            "missing": [],
-            "changed": [],
-            "review_reasons": [],
-            **changes,
-        }
-
-    def test_review_pauses_for_each_reason_in_order(self):
-        changed = {"dataset_id": IDS[0], "fields": ["title"]}
-        for diff, expected in (
-            (self.diff(status="no_search_change"), ("unchanged", None)),
-            (self.diff(added=[IDS[0]]), ("changed", None)),
-            (
-                self.diff(status="initial_snapshot"),
-                ("paused", "refresh_baseline_missing"),
-            ),
-            (
-                self.diff(missing=IDS, changed=[changed] * 3),
-                ("paused", "refresh_missing_limit"),
-            ),
-            (
-                self.diff(changed=[changed] * 3),
-                ("paused", "refresh_changed_limit"),
-            ),
-            (
-                self.diff(review_reasons=["dataset_count_more_than_doubled"]),
-                ("paused", "refresh_count_anomaly"),
-            ),
-        ):
-            with self.subTest(expected=expected):
-                self.assertEqual(expected, refresh.review(diff, 2, 2)[:2])
-
-    def test_explicit_profile_changes_still_require_review(self):
-        diff = self.diff(
-            changed=[{"dataset_id": IDS[0], "fields": ["resource_context"]}]
-        )
-        self.assertEqual(("changed", None), refresh.review(diff, 2, 2)[:2])
-        self.assertEqual(
-            ("paused", "refresh_profiles_changed"),
-            refresh.review(diff, 2, 2, explicit_profiles=True)[:2],
-        )
-
-    def test_limits_are_bounded_integers(self):
-        for value in (0, 20, refresh.MAX_LIMIT):
-            self.assertTrue(refresh.valid_limit(value))
-        for value in (-1, refresh.MAX_LIMIT + 1, True, 1.0, "20"):
-            self.assertFalse(refresh.valid_limit(value))
-
-
 class RefreshCLITests(unittest.TestCase):
     def run_cli(self, report=None, error=None, arguments=()):
         stdout, stderr = io.StringIO(), io.StringIO()
@@ -2357,7 +2309,10 @@ class RefreshCLITests(unittest.TestCase):
         self.assertIn("Nice=19", service)
         self.assertIn("CPUQuota=400%", service)
         self.assertEqual(
-            (refresh.DEFAULT_MAX_MISSING, refresh.DEFAULT_MAX_CHANGED),
+            (
+                refresh_policy.DEFAULT_MAX_MISSING,
+                refresh_policy.DEFAULT_MAX_CHANGED,
+            ),
             (options.max_missing, options.max_changed),
         )
         # The documented delay adds the interval and the random delay; a

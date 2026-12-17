@@ -1,17 +1,22 @@
 """Fail-closed model volume inventory, metadata and daemon lifecycle."""
 
-from contextlib import redirect_stderr, redirect_stdout
-from dataclasses import replace
 import errno
-from io import StringIO
 import json
 import os
+from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from search.operations import cli, model_cache, model_integrity, model_mount
-from search.operations import model_volume
+from search.operations import (
+    cli,
+    model_cache,
+    model_integrity,
+    model_mount,
+    model_volume,
+)
 from search.operations.catalog import policy
 from search.operations.config import (
     ModelDigests,
@@ -20,7 +25,7 @@ from search.operations.config import (
     validate_config,
 )
 from search.operations.deployment.gpu import snapshot
-from search.operations.shared import private_io
+from search.operations.shared import persistent_usage, private_io
 from tests.unit.operations.test_model_cache import ModelFixture
 
 
@@ -313,7 +318,7 @@ class ModelVolumeSyncTests(ModelFixture):
     def available_space(self, fd):
         return SimpleNamespace(
             f_bavail=self.free.get(
-                self.phase, 2 * model_volume.SPACE_RESERVE_BYTES
+                self.phase, 2 * persistent_usage.MODEL_SPACE_RESERVE_BYTES
             ),
             f_frsize=1,
         )
@@ -356,7 +361,7 @@ class ModelVolumeSyncTests(ModelFixture):
         )
 
     def assert_checks_space_and_resumes(self, phase, folder):
-        reserve = model_volume.SPACE_RESERVE_BYTES
+        reserve = persistent_usage.MODEL_SPACE_RESERVE_BYTES
         self.free[phase] = reserve + self.copied - 1
         self.assert_budget_failure()
         self.assertFalse(

@@ -1,7 +1,14 @@
 """Exercise the k3s writer through its ConfigMap and source boundaries."""
 
+import json
+import runpy
 import subprocess
+import sys
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -67,6 +74,70 @@ class VisibilityTests(unittest.TestCase):
             patch.object(visibility, "dataset_state", side_effect=answers),
         ):
             return watchdog.run({"root": "fixture"}, watchdog.CHECK)
+
+    def run_cli(self, *arguments):
+        root = Path(__file__).resolve().parents[4]
+        launcher = root / "scripts/k3s_visibility.py"
+        stdout, stderr = StringIO(), StringIO()
+        with TemporaryDirectory() as temporary:
+            config = Path(temporary) / "config.json"
+            config.write_text(json.dumps({"root": temporary}))
+            argv = [str(launcher), str(config), *arguments]
+            with (
+                patch.object(sys, "argv", argv),
+                patch.object(sys, "path", list(sys.path)),
+                redirect_stdout(stdout),
+                redirect_stderr(stderr),
+                self.assertRaises(SystemExit) as result,
+            ):
+                runpy.run_path(str(launcher), run_name="__main__")
+        return result.exception.code, stdout.getvalue(), stderr.getvalue()
+
+    def test_launcher_runs_scheduled_and_manual_commands(self):
+        with patch.object(
+            visibility, "public_names", return_value=set(CATALOG.values())
+        ):
+            code, output, errors = self.run_cli(watchdog.CHECK)
+        self.assertEqual(0, code)
+        self.assertEqual("checked", json.loads(output)["status"])
+        self.assertEqual("", errors)
+        checked = self.configmap["data"][eligibility.CHECKED_AT]
+
+        for command, expected, count in (
+            (watchdog.WITHDRAW, "withdrawn", 1),
+            (watchdog.RESTORE, "restored", 0),
+        ):
+            with self.subTest(command=command):
+                code, output, errors = self.run_cli(
+                    command, "--dataset-id", IDS[0]
+                )
+                self.assertEqual(0, code)
+                self.assertEqual("", errors)
+                report = json.loads(output)
+                self.assertEqual(expected, report["status"])
+                self.assertEqual(count, report["eligibility"]["count"])
+                self.assertEqual(
+                    checked, self.configmap["data"][eligibility.CHECKED_AT]
+                )
+
+    def test_launcher_reports_busy_timers_and_manual_operations_differently(
+        self,
+    ):
+        with patch.object(
+            k3s_refresh, "exclusive", side_effect=BlockingIOError
+        ):
+            scheduled = self.run_cli(watchdog.CHECK)
+            manual = self.run_cli(watchdog.WITHDRAW, "--dataset-id", IDS[0])
+        report = {"status": "skipped", "reason": "refresh_lock_busy"}
+        self.assertEqual(
+            (0, report, ""),
+            (scheduled[0], json.loads(scheduled[1]), scheduled[2]),
+        )
+        self.assertEqual(1, manual[0])
+        self.assertEqual("", manual[1])
+        self.assertTrue(manual[2].startswith("<3>"))
+        self.assertEqual(report, json.loads(manual[2].removeprefix("<3>")))
+        self.assertEqual([], self.calls)
 
     def test_success_no_change_updates_freshness_without_changing_list(self):
         self.assertEqual("checked", self.check(CATALOG.values(), [])["status"])

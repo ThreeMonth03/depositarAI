@@ -2,22 +2,22 @@
 
 import argparse
 import base64
-from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
 import fcntl
-from ipaddress import IPv4Address
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import time
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from ipaddress import IPv4Address
+from pathlib import Path
 from uuid import uuid4
 
 from search.catalog import embedding
 from search.catalog.bundle import CatalogBundle
 from search.catalog.index_name import catalog_index, scoped_query_user
-from search.operations import refresh
+from search.operations import refresh_policy
 from search.operations.catalog import (
     access,
     backend,
@@ -419,10 +419,10 @@ def refresh_once(cluster, cfg, state, save, root, revision, deadline):
         retry_source=True,
         outer_deadline=cluster.deadline,
     )
-    decision, reason, counts = refresh.review(
+    decision, reason, counts = refresh_policy.review(
         report["diff"],
-        refresh.DEFAULT_MAX_MISSING,
-        refresh.DEFAULT_MAX_CHANGED,
+        refresh_policy.DEFAULT_MAX_MISSING,
+        refresh_policy.DEFAULT_MAX_CHANGED,
     )
     if decision != "changed":
         return {"status": decision, "reason": reason, "diff": counts}
@@ -537,7 +537,7 @@ def main():
             strict_json(args.config.read_bytes()), rollback=args.rollback
         )
     except BlockingIOError:
-        result = refresh.skipped()
+        result = refresh_policy.skipped()
     except (
         OSError,
         ValueError,
