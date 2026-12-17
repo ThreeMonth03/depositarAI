@@ -1,0 +1,101 @@
+[
+  {
+    "name": "ministral-3:ac8-r16-q4-k-m",
+    "role": "scope",
+    "developer": "depositarAI Research",
+    "developer_country": "TW",
+    "base_developer": "Mistral AI",
+    "base_developer_country": "FR",
+    "upstream_source": "https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512-BF16/tree/fb3313d27dd71163eb24636a1845883489b542f2",
+    "upstream_release": "Ministral 3 8B Instruct 2512, merged AC-8 r16 Q4_K_M",
+    "license": "Apache-2.0",
+    "digest": "2bd1edd5e3312f8f7de0bba1ab4ddf5ca60e90b8e9c5122c45f31f1f82fd252d",
+    "model_card": "https://github.com/ThreeMonth03/depositarAI-research/blob/4e61594e30fd97ab2729d91843c4d2eeb2abb915/scopeft/MODEL_CARD.md"
+  },
+  {
+    "name": "gpt-oss:20b",
+    "role": "answer",
+    "developer": "OpenAI",
+    "developer_country": "US",
+    "upstream_source": "https://huggingface.co/openai/gpt-oss-20b",
+    "upstream_release": "gpt-oss-20b (2025-08-05)",
+    "license": "Apache-2.0",
+    "digest": "17052f91a42e97930aa6e28a6c6c06a983e6a58dbb00434885a0cf5313e376f7",
+    "model_card": "https://openai.com/index/gpt-oss-model-card/"
+  },
+  {
+    "name": "embeddinggemma-2:270m-q8-local",
+    "role": "embedding",
+    "developer": "Google",
+    "developer_country": "US",
+    "upstream_source": "https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/blob/6ea3e3a309d12a4779cfda98b8c19800d2d5da71/embeddinggemma-2-Q8_0.gguf",
+    "upstream_release": "6ea3e3a309d12a4779cfda98b8c19800d2d5da71",
+    "license": "Apache-2.0",
+    "digest": "3b190e632ef8093f7118dff7c98d8575e1a8fa70e133e86bf74e77b666f2df31",
+    "model_card": "https://huggingface.co/google/embeddinggemma-2"
+  },
+  {
+    "name": "embeddinggemma-2:270m-q8-local",
+    "role": "embedding",
+    "developer": "depositarAI Research",
+    "developer_country": "TW",
+    "base_developer": "Google",
+    "base_developer_country": "US",
+    "upstream_source": "https://huggingface.co/google/embeddinggemma-2",
+    "upstream_release": "EmbeddingGemma 2, C1 epoch-1 Q8_0",
+    "license": "unverified",
+    "digest": "009082b0cb5ee99f639fe3a2d8fe3debc678bef976e8e51b6d4be2b1d973b94b",
+    "model_card": "https://github.com/ThreeMonth03/depositarAI-research/blob/1eda590684f26281a1356b28631ae6d960a39cbb/embedding/MODEL_CARD.md"
+  },
+  {
+    "name": "granite-embedding:278m",
+    "role": "embedding",
+    "developer": "IBM",
+    "developer_country": "US",
+    "upstream_source": "https://ollama.com/library/granite-embedding:278m",
+    "upstream_release": "Granite Embedding 278M Multilingual F16",
+    "license": "Apache-2.0",
+    "digest": "1a37926bf842899cbf90583e3932f3820548716d9d07661ba622199ffe95c552",
+    "model_card": "https://huggingface.co/ibm-granite/granite-embedding-278m-multilingual"
+  },
+  {
+    "name": "nvidia/llama-nemotron-rerank-1b-v2",
+    "role": "reranker",
+    "developer": "NVIDIA",
+    "developer_country": "US",
+    "base_developer": "Meta",
+    "base_developer_country": "US",
+    "upstream_source": "https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/tree/828765652b05bd439c9789d2a6d093db1caa1443",
+    "upstream_release": "828765652b05bd439c9789d2a6d093db1caa1443",
+    "license": "OpenMDW-1.1",
+    "base_license": "Llama-3.2-Community",
+    "digest": "7d60ff24db62fe6a639c4c6f4aeac3a3b32ed20939ab72a0be4b019c2219e5e0",
+    "model_files": [
+      {
+        "name": "model.safetensors",
+        "sha256": "7d60ff24db62fe6a639c4c6f4aeac3a3b32ed20939ab72a0be4b019c2219e5e0"
+      },
+      {
+        "name": "llama_bidirectional_model.py",
+        "sha256": "f0911d5b1ff55fed248a0f10a9a5dea5af3e61425b0d00617404688a3b4b3196"
+      },
+      {
+        "name": "config.json",
+        "sha256": "34d45f095f896f950db008c19e2bb4c935fc2866f71212c0cd26022eb1167d7b"
+      },
+      {
+        "name": "tokenizer_config.json",
+        "sha256": "c201a1b5b69f8692cb614d087de6b5f40f691d06a2033f9ee78dc58e6f391080"
+      },
+      {
+        "name": "tokenizer.json",
+        "sha256": "79e3e522635f3171300913bb421464a87de6222182a0570b9b2ccba2a964b2b4"
+      },
+      {
+        "name": "special_tokens_map.json",
+        "sha256": "03d62862d41de30db9e05cb4865de4f36c48ab3032327139fcdfacc5798a4828"
+      }
+    ],
+    "model_card": "https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/README.md"
+  }
+]

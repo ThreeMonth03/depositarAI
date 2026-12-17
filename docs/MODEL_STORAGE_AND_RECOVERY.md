@@ -62,6 +62,11 @@ The source repository ships without model weights. Follow each upstream
 license and terms of use when deploying or redistributing its model. The
 project's source terms do not supersede the model terms.
 
+Update the [serving model manifest](../deploy/models/serving-manifest.json)
+when changing a serving model or its pins. The unit suite compares the
+recorded Ollama manifest digests and reranker file digests with the product
+pins. It checks developer countries for both the serving model and its base.
+
 | Role | Upstream source |
 |---|---|
 | Scope | [Merged rank-16 QLoRA for Ministral 3 8B Instruct 2512](https://github.com/ThreeMonth03/depositarAI-research/blob/4e61594e30fd97ab2729d91843c4d2eeb2abb915/scopeft/MODEL_CARD.md) |
