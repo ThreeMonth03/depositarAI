@@ -2765,6 +2765,7 @@ class WithdrawalTests(unittest.TestCase):
         root = tempfile.TemporaryDirectory()
         self.addCleanup(root.cleanup)
         self.root = Path(root.name)
+        self.withdraw(version=0)
         catalog.clear()
         self.addCleanup(catalog.clear)
         self.backend = ConversationFixture()
@@ -2935,6 +2936,7 @@ class WithdrawalTests(unittest.TestCase):
 
     def test_unreadable_or_unmounted_list_fails_closed(self):
         for prepare in (
+            (self.root / eligibility.FILE_NAME).unlink,
             lambda: (self.root / eligibility.FILE_NAME).write_bytes(b"{}"),
             lambda: self.withdraw(IDS[0], version=0),
         ):
@@ -2962,7 +2964,7 @@ class WithdrawalTests(unittest.TestCase):
         response = unmounted.turn()
         self.assertEqual(503, response.status_code, response.text)
 
-    def test_no_file_in_the_mounted_directory_withdraws_nothing(self):
+    def test_explicit_empty_list_allows_search(self):
         response = self.fixture.turn()
         self.assertEqual(200, response.status_code, response.text)
         version = self.fixture.client.get(

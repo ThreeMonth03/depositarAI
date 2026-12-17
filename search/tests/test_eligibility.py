@@ -112,12 +112,17 @@ class ReaderTests(unittest.TestCase):
         self.path = self.root / eligibility.FILE_NAME
         self.reader = eligibility.Reader(self.root)
 
-    def test_missing_file_withdraws_nothing_but_missing_mount_fails(self):
-        self.assertIs(eligibility.EMPTY, self.reader.current())
-        with self.assertRaisesRegex(
-            eligibility.EligibilityError, "eligibility_unavailable"
-        ):
-            eligibility.Reader(self.root / "absent").current()
+    def test_mount_requires_an_explicit_list(self):
+        for reader in (self.reader, eligibility.Reader(self.root / "absent")):
+            with (
+                self.subTest(root=reader.root),
+                self.assertRaisesRegex(
+                    eligibility.EligibilityError, "eligibility_unavailable"
+                ),
+            ):
+                reader.current()
+        self.path.write_bytes(eligibility.encode(0, {}))
+        self.assertEqual(eligibility.EMPTY, self.reader.current())
 
     def test_replacement_applies_on_the_next_call(self):
         self.path.write_bytes(eligibility.encode(1, {ID: ENTRY}))

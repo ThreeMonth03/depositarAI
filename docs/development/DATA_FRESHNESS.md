@@ -460,8 +460,8 @@ a delay before requests see a published update.
   向量查詢含兩份。
 - AI 摘要請求若含撤下的資料集，回應 `unavailable`。網站 session 只保存最新一輪的
   資料集 ID 30 分鐘，供稍後請求摘要；撤下後這個請求同樣被拒絕。
-- 目錄存在但沒有檔案，表示從未撤下任何資料。目錄不存在或檔案格式錯誤時，
-  搜尋與摘要一律回 `unavailable`，`/v1/version` 回 503，不會改用舊清單。
+- 新部署必須提供明確的空清單。目錄或清單缺失、清單格式錯誤時，搜尋與摘要
+  一律回 `unavailable`，`/v1/version` 回 503。
 - `/v1/version` 的 `eligibility` 回報 `version`、`sha256` 與 `count`；release
   驗收要求它與掛載的檔案一致。
 - The shared ConfigMap survives catalog promotions and rollbacks.

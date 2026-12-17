@@ -1406,6 +1406,9 @@ class GenerateTests(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.TemporaryDirectory()
         self.addCleanup(self.root.cleanup)
+        (Path(self.root.name) / eligibility.FILE_NAME).write_bytes(
+            eligibility.encode(0, {})
+        )
         self.settings = SimpleNamespace(
             manifest_sha256="b" * 64,
             eligibility_root=Path(self.root.name),

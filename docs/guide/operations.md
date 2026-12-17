@@ -3537,6 +3537,12 @@ Metadata builder 或資料配方變更時，需要新 catalog、重新匯入及�
 
 ## 撤下不再公開的資料
 
+Compose initializes a new eligibility mount with a canonical empty list on
+first release start. If an existing mount has no list, recover the previous
+canonical list before starting a release. For an older installation with a
+verified history of zero withdrawals, provision the canonical empty list
+using `search.eligibility.encode(0, {})` with mode `0600`.
+
 Share one mutable eligibility ConfigMap across all k3s API generations.
 Set `inputs.eligibility` to that object. Before enabling the writer, preserve
 and validate any existing `withdrawn.json`. On a fresh object, have the

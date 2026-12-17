@@ -760,6 +760,9 @@ class APIScriptTests(unittest.TestCase):
         root = tempfile.TemporaryDirectory()
         self.addCleanup(root.cleanup)
         self.eligibility = Path(root.name)
+        (self.eligibility / eligibility.FILE_NAME).write_bytes(
+            eligibility.encode(0, {})
+        )
         self.settings = SimpleNamespace(
             revision=REVISION,
             manifest_sha256=MANIFEST,

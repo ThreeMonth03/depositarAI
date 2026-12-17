@@ -60,11 +60,7 @@ def _directory(store, *, create):
         )
 
 
-def current(store):
-    """Return the published list; none published means nothing withdrawn."""
-    fd = _directory(store, create=False)
-    if fd is None:
-        return eligibility.EMPTY
+def _read_list(fd):
     try:
         raw = private_io.read_file(
             fd,
@@ -73,10 +69,45 @@ def current(store):
             max_bytes=eligibility.MAX_BYTES,
         )
     except FileNotFoundError:
+        raise eligibility.EligibilityError("eligibility_unavailable") from None
+    return eligibility.parse(raw)
+
+
+def current(store):
+    """Read the list. An uninitialized state has no eligibility directory."""
+    fd = _directory(store, create=False)
+    if fd is None:
         return eligibility.EMPTY
+    try:
+        return _read_list(fd)
     finally:
         os.close(fd)
-    return eligibility.parse(raw)
+
+
+def prepare_mount(store, *, create):
+    """Initialize a fresh mount or verify the existing withdrawal list."""
+    fd = _directory(store, create=False)
+    if fd is not None:
+        try:
+            _read_list(fd)
+        finally:
+            os.close(fd)
+        return
+    if not create:
+        raise eligibility.EligibilityError("eligibility_unavailable")
+    fd = private_io.open_child_directory(
+        store.fd, eligibility.DIRECTORY, create=True
+    )
+    try:
+        private_io.write_file(
+            fd,
+            eligibility.FILE_NAME,
+            eligibility.encode(0, {}),
+            max_bytes=eligibility.MAX_BYTES,
+        )
+        private_io.verify_directory(fd, store.root / eligibility.DIRECTORY)
+    finally:
+        os.close(fd)
 
 
 def _publish(store, previous, datasets):

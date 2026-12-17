@@ -12,11 +12,11 @@ operator can compare the API's reported version with the state file.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import hashlib
 import json
-from pathlib import Path
 import re
+from dataclasses import dataclass
+from pathlib import Path
 from types import MappingProxyType
 from typing import Mapping
 
@@ -110,6 +110,7 @@ def parse(raw: bytes) -> Withdrawals:
             DATASET_ID.fullmatch(key) is None
             or type(entry) is not dict
             or set(entry) != {"evidence", "observed_at"}
+            or type(entry["evidence"]) is not str
             or entry["evidence"] not in EVIDENCE
             or type(entry["observed_at"]) is not str
             or OBSERVED_AT.fullmatch(entry["observed_at"]) is None
@@ -136,10 +137,8 @@ class Reader:
     """Read the list on every call, reparsing only when its bytes change.
 
     The list is small, so comparing bytes is cheap and does not depend on
-    file timestamps, which can repeat within their resolution. A missing file
-    in an existing directory means nothing was ever withdrawn. A missing
-    directory means the mount is absent, which must not silently serve
-    withdrawn datasets.
+    file timestamps, which can repeat within their resolution. A configured
+    mount must contain an explicit list, even before the first withdrawal.
     """
 
     def __init__(self, root: Path):
@@ -152,9 +151,7 @@ class Reader:
             with open(self.root / FILE_NAME, "rb") as handle:
                 raw = handle.read(MAX_BYTES + 1)
         except FileNotFoundError:
-            if not self.root.is_dir():
-                raise EligibilityError("eligibility_unavailable") from None
-            return EMPTY
+            raise EligibilityError("eligibility_unavailable") from None
         if raw != self._raw:
             self._value, self._raw = parse(raw), raw
         return self._value

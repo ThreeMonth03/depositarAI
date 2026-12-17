@@ -109,7 +109,7 @@ def _capture_transcript(case, root):
         revision="a" * 40,
         manifest_sha256=payload["catalog_manifest_sha256"],
         bundle_path=root,
-        eligibility_root=root,
+        eligibility_root=None,
     )
     model_request = {}
 

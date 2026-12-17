@@ -9,17 +9,18 @@ completed authority and runtime without another start or model acceptance.
 
 from __future__ import annotations
 
-from contextlib import ExitStack
 import copy
-from dataclasses import dataclass
 import os
-from pathlib import Path
 import re
 import subprocess
 import tempfile
 import time
+from contextlib import ExitStack
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable
 
+from search.operations import withdrawals
 from search.operations.catalog import client_lease, execution, policy, query
 from search.operations.config import ProductConfig
 from search.operations.deployment import (
@@ -27,24 +28,26 @@ from search.operations.deployment import (
     credentials,
     inference,
     inference_runtime,
+    runtime_docker,
     session_store,
+    source_bundle,
 )
 from search.operations.deployment.gateway import bindings
 from search.operations.deployment.images import authority as image_evidence
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.release import (
     peer as release_peer,
+)
+from search.operations.deployment.release import (
     probe as release_probe,
+)
+from search.operations.deployment.release import (
     runtime as release_runtime,
 )
-from search.operations.deployment import runtime_docker, source_bundle
-from search import eligibility
-from search.operations.shared import network_pool, private_io
-from search.operations.shared import phase_timer
+from search.operations.shared import network_pool, phase_timer, private_io
 from search.operations.shared import release_diagnostics as diagnostics
 from search.operations.state import StateStore
 from search.web import site_notice
-
 
 SLOT = re.compile(r"release-[0-9a-f]{12}-[0-9a-f]{12}\Z")
 FILES = {"started.json", "compose.json", "lease.json", "complete.json"}
@@ -1211,13 +1214,12 @@ def _start_services(
     private_io.verify_directory(parent_fd, parent)
     private_io.verify_directory(slot_fd, parent / name)
     _require_operation_time(deadline, reserve=MIN_START_SECONDS)
-    # Bind the directories so atomic record replacements are visible in Docker.
-    for directory in (eligibility.DIRECTORY, site_notice.DIRECTORY):
-        os.close(
-            private_io.open_directory(
-                config.state_root / directory, create=True
-            )
+    # Bind the directory so atomic record replacements are visible in Docker.
+    os.close(
+        private_io.open_directory(
+            config.state_root / site_notice.DIRECTORY, create=True
         )
+    )
     with (
         network_pool.provision(
             docker.call,
@@ -1414,6 +1416,7 @@ def _start(
             )
 
             if not reused:
+                withdrawals.prepare_mount(store, create=not names)
                 inputs.refresh()
                 _require_operation_time(deadline, reserve=MIN_START_SECONDS)
                 if session_store.enabled(host.compose) and host.peer is None:
