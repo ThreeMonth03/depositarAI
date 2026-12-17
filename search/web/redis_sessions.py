@@ -965,6 +965,9 @@ class RedisSessions(Sessions):
         return await self._script(_UPDATE, keys, *args)
 
     async def _commit(self, key, owner, version, session, claim):
+        # Only the new version can authorize an overview and its sources.
+        if session.overview_version != session.version:
+            session.clear_overview()
         for _ in range(CAS_ATTEMPTS):
             raw, latest = await self._load(key, owner)
             if latest.version != version:
@@ -1010,7 +1013,7 @@ class RedisSessions(Sessions):
     async def _take_overview(self, key, owner, version):
         for _ in range(CAS_ATTEMPTS):
             raw, session = await self._load(key, owner)
-            if session.overview_version != version or session.overview is None:
+            if not session.can_overview(version):
                 break
             sources = await self._call("GET", key + ":overview-sources")
             _restore_overview_sources(session, sources)

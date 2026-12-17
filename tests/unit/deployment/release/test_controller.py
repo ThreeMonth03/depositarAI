@@ -29,6 +29,7 @@ from unittest import mock
 
 import pytest
 
+from search import eligibility
 from search.operations import cli, lifecycle, refresh
 from search.operations.deployment import teardown
 from search.operations.deployment.release import controller as release
@@ -87,6 +88,7 @@ class Docker:
             listing = self.fixture.config.state_root / "eligibility"
             self.fixture.assertTrue(listing.is_dir())
             self.fixture.assertEqual(0o700, listing.stat().st_mode & 0o777)
+            eligibility.Reader(listing).current()
             self.started = True
             if self.fail_up:
                 raise ValueError("PRIVATE_SENTINEL compose failed")
@@ -1417,6 +1419,10 @@ class PrivateReleaseTests(unittest.TestCase):
             expected.pop("runtime_reused")
             self.assertEqual(expected, store.read("release-candidate.json"))
         self.assertFalse((self.config.state_root / "active.json").exists())
+        listing = self.config.state_root / eligibility.DIRECTORY
+        self.assertEqual(
+            eligibility.EMPTY, eligibility.Reader(listing).current()
+        )
 
     def test_completed_reuse_reobserves_authority_and_probe_without_up(self):
         first = self.invoke()

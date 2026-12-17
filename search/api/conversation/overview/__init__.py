@@ -23,6 +23,7 @@ from .evidence import (
     MAX_FILE_YEARS,
     _index_datasets,
     _model_dataset,
+    _require_eligible,
     _select_datasets,
     dataset_input,
 )
@@ -238,6 +239,7 @@ def generate(payload, planner=None, settings=None):
     sentences = _require_confirmed_citation(
         sentences, request.confirmed_sources
     )
+    _require_eligible(request.dataset_ids, settings)
     timing["overview_check"] = round((time.perf_counter() - tick) * 1000, 3)
     return _worker_reply(sentences, result["model_http_ms"], timing)
 

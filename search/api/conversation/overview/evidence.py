@@ -3,18 +3,19 @@
 from typing import NamedTuple
 
 from search.catalog.bundle import file_years
+from search.eligibility import EligibilityError
 
 from ...shared.catalog import withdrawals
 from .sentences import (
     _ADDRESSED,
     _CLAUSE,
-    _DateSpan,
     _FILE_WORD,
     _RECORD_TOTAL,
     _SEGMENT,
     _calendar_points,
     _date_ranges,
     _date_span,
+    _DateSpan,
     _fold,
     _label_format,
     _letter_units,
@@ -27,15 +28,18 @@ from .sentences import (
 MAX_FILE_YEARS = 12
 
 
+def _require_eligible(dataset_ids, settings):
+    if not withdrawals(settings).ids.isdisjoint(dataset_ids):
+        raise EligibilityError("overview dataset is withdrawn")
+
+
 def _select_datasets(dataset_ids, bundle, settings):
     documents = {
         document["dataset_id"]: document for document in bundle.documents
     }
     if not set(dataset_ids) <= documents.keys():
         raise ValueError("overview dataset is not in the sealed catalog")
-    # A dataset withdrawn after its turn was shown is not summarized.
-    if set(dataset_ids) & withdrawals(settings).ids:
-        raise ValueError("overview dataset is withdrawn")
+    _require_eligible(dataset_ids, settings)
     catalog_conditions = [
         bundle.condition_metadata[dataset_id] for dataset_id in dataset_ids
     ]

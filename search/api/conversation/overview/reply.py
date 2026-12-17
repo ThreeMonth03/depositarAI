@@ -10,7 +10,7 @@ from ...shared.backend import BackendFailure
 from ...shared.stages import current_trace
 from ..contract import OverviewResponse
 from ..translation import needs_translation
-from .evidence import _content_words
+from .evidence import _content_words, _require_eligible
 from .sentences import (
     MAX_SENTENCE_CHARS,
     MAX_SENTENCES,
@@ -42,7 +42,7 @@ class OverviewEngine:
                     _worker_payload(request),
                     OVERVIEW_DEADLINE_S,
                 )
-                return OverviewResponse(
+                reply = OverviewResponse(
                     status=value["status"],
                     sentences=value["sentences"],
                     revision=self.settings.revision,
@@ -52,6 +52,9 @@ class OverviewEngine:
                         "total": round((time.monotonic() - start) * 1000, 3),
                     },
                 )
+                if reply.sentences:
+                    _require_eligible(request.dataset_ids, self.settings)
+                return reply
             except (BackendFailure, KeyError, TypeError, ValueError) as error:
                 # Model output and adapter diagnostics stay private.
                 _COORDINATION_LOGGER.warning(

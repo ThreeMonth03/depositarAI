@@ -25,6 +25,8 @@ from urllib.parse import quote
 import httpx
 import pytest
 
+from search import eligibility
+from search.api.conversation.app import create_app as create_api
 from search.api.conversation.contract import (
     MESSAGES,
     TRACE_ONLY,
@@ -231,10 +233,11 @@ class PublicReplyTests(unittest.TestCase):
         }
         search["cards"] = [
             {
+                "dataset_id": IDS[0],
                 "condition_parts": {"language": "match"},
                 "inferred_language": "eng",
             },
-            {"language": ["eng", "nld"]},
+            {"dataset_id": IDS[1], "language": ["eng", "nld"]},
         ]
         response = self.client.get("/api/session", headers=self.headers)
         self.assertEqual(200, response.status_code, response.text)
@@ -511,6 +514,7 @@ class WebHTTPTests(unittest.TestCase):
                 "action": "ask_about_identified_record",
                 "record_rank": 2,
             }
+            self.headers["X-Search-Turn"] = "1:" + "a" * 32
             second = self.turn(query="Is the second record CSV?", version=1)
             reply = second.json()["result"]
             self.assertEqual(200, second.status_code, second.text)
@@ -526,6 +530,15 @@ class WebHTTPTests(unittest.TestCase):
                 f"{second_record['url']}/resource/{IDS[2]}",
                 reply["catalog_sources"][0]["url"],
             )
+            with patch.object(
+                self.upstream, "eligible", return_value=True
+            ) as check:
+                recovered = self.client.get(
+                    "/api/session", headers=self.headers
+                )
+            self.assertEqual(second.json(), recovered.json())
+            check.assert_awaited_once_with([IDS[1]])
+            del self.headers["X-Search-Turn"]
             third = self.turn(query="這份是幾月份的版本？", version=2)
             self.assertEqual(200, third.status_code, third.text)
             self.assertEqual(IDS[1], calls[2]["focused_dataset_id"])
@@ -731,6 +744,60 @@ class WebHTTPTests(unittest.TestCase):
             recovered.headers["X-Search-Condition-Tools"],
         )
         self.assertEqual(2, len(self.upstream.calls))
+
+    def test_recovery_checks_the_current_api_eligibility(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        listing = root / eligibility.FILE_NAME
+        listing.write_bytes(eligibility.encode(0, {}))
+        api = ConversationHTTPFixture(self, eligibility_root=root)
+        upstream = Upstream(replace(SETTINGS, key_file=api.key_file))
+        self.upstream.turn = upstream.turn
+        self.upstream.eligible = upstream.eligible
+        transport = httpx.ASGITransport(
+            app=create_api(api.settings, api.backend)
+        )
+        factory = httpx.AsyncClient
+        self.headers["X-Search-Turn"] = "0:" + "a" * 32
+        with patch(
+            "search.web.upstream.httpx.AsyncClient",
+            side_effect=lambda **kwargs: factory(
+                transport=transport, **kwargs
+            ),
+        ):
+            saved = self.turn()
+            self.assertEqual(200, saved.status_code, saved.text)
+            cards = saved.json()["result"]["search"]["cards"]
+            selected = cards[-1]["dataset_id"]
+            recovered = self.client.get("/api/session", headers=self.headers)
+            self.assertEqual(saved.json(), recovered.json())
+
+            listing.write_bytes(
+                eligibility.encode(
+                    1,
+                    {
+                        selected: {
+                            "evidence": "manual",
+                            "observed_at": "2026-12-05T12:00:00Z",
+                        }
+                    },
+                )
+            )
+            self.assert_recovered_version_only()
+            listing.unlink()
+            self.assert_recovered_version_only()
+        with patch.object(
+            self.upstream, "eligible", side_effect=UpstreamError
+        ):
+            self.assert_recovered_version_only()
+
+    def assert_recovered_version_only(self):
+        recovered = self.client.get("/api/session", headers=self.headers)
+        self.assertEqual(200, recovered.status_code, recovered.text)
+        self.assertEqual(
+            {"status": "committed", "version": 1}, recovered.json()
+        )
 
     def test_only_an_unadmitted_attempt_can_run_after_a_failed_turn(self):
         self.headers["X-Search-Turn"] = "v2:0:" + "a" * 32

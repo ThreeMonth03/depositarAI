@@ -78,7 +78,7 @@ from .sessions import CommittedTurn, SessionError, Sessions
 from .site_notice import public_notice
 from .trace import SearchTrace, allowance_key, utc_now
 from .turn import admitted_overview, admitted_turn
-from .upstream import Upstream, WebSettings
+from .upstream import Upstream, UpstreamError, WebSettings
 
 
 class TurnSettings(StrictModel):
@@ -182,7 +182,7 @@ def _upstream_turn(payload, session, sessions, context):
             else None,
             previous_dataset_ids=list(session.previous_dataset_ids),
             relevant_dataset_ids=session.overview.dataset_ids
-            if session.overview
+            if session.can_overview(session.version)
             else [],
             focused_dataset_id=session.focused_dataset_id,
             record_question=session.record_question,
@@ -606,7 +606,9 @@ def _lookup_attempts(header):
     return version, (first, *(attempt for _, attempt, _ in candidates))
 
 
-def _record_turn(response, session, sessions, attempt, revision, payload):
+def _record_turn(
+    response, session, sessions, attempt, revision, payload, catalog_record_id
+):
     if response.status_code != 200:
         return
     result = response.data["result"]
@@ -628,6 +630,7 @@ def _record_turn(response, session, sessions, attempt, revision, payload):
             revision=revision,
             result=result,
             context_used=response.data["context_used"],
+            catalog_record_id=catalog_record_id,
         )
         if attempt is not None
         else None
@@ -674,7 +677,7 @@ async def _turn(
                     event.scope_override = getattr(
                         turn, "scope_override", False
                     )
-                response = await admitted_turn(
+                response, catalog_record_id = await admitted_turn(
                     turn,
                     session,
                     upstream,
@@ -687,7 +690,13 @@ async def _turn(
                     event=event,
                 )
                 _record_turn(
-                    response, session, sessions, attempt, revision, payload
+                    response,
+                    session,
+                    sessions,
+                    attempt,
+                    revision,
+                    payload,
+                    catalog_record_id,
                 )
             return response
     except Busy:
@@ -751,7 +760,15 @@ def _lifecycle(stores, sink, limits, events):
     return lifespan
 
 
-async def _session_status(request, sessions, trace):
+async def _can_replay(reply, upstream):
+    try:
+        ids = reply.dataset_ids()
+        return not ids or await upstream.eligible(ids)
+    except (KeyError, TypeError, ValueError, UpstreamError):
+        return False
+
+
+async def _session_status(request, sessions, trace, upstream):
     token, owner = _token(request), request.scope["state"]["owner"]
     header = request.headers.get("X-Search-Turn")
     if header is None:
@@ -767,7 +784,7 @@ async def _session_status(request, sessions, trace):
         )
     if status == "failed":
         return Response({"status": status, "trace": trace.status(session)})
-    if reply is None:
+    if reply is None or not await _can_replay(reply, upstream):
         return Response({"status": "committed", "version": session.version})
     return Response(
         {
@@ -854,7 +871,7 @@ def _capture_problem(choice, settings, *, public):
     return None
 
 
-def _session_view(sessions, captured, backend, trace, settings):
+def _session_view(sessions, captured, backend, trace, settings, upstream):
     class SessionView(WebsiteView):
         http_method_names = ["get", "post", "patch", "delete"]
         public_reply = {
@@ -865,7 +882,9 @@ def _session_view(sessions, captured, backend, trace, settings):
         }
 
         async def get(self, request):
-            return await _session_status(request, backend(request), trace)
+            return await _session_status(
+                request, backend(request), trace, upstream
+            )
 
         async def post(self, request):
             choice = CaptureChoice.model_validate(request.data)
@@ -1117,6 +1136,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                         backend,
                         trace,
                         settings,
+                        upstream,
                     ).as_view(),
                 ),
                 path("api/turn", TurnView.as_view()),

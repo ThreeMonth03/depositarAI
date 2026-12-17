@@ -1,18 +1,20 @@
 """Run two independent BFFs against a disposable, authenticated CPU Redis."""
 
 import asyncio
-from dataclasses import replace
 import json
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from unittest import mock
 
 import httpx
 from redis.exceptions import (
     OutOfMemoryError,
     ResponseError,
+)
+from redis.exceptions import (
     TimeoutError as RedisTimeoutError,
 )
 
@@ -24,6 +26,7 @@ from search.api.conversation.contract import (
     OverviewRequest,
     OverviewResponse,
     SearchState,
+    TurnResponse,
 )
 from search.api.retrieval.schemas import Card, RetrievalResponse, RetrievalText
 from search.catalog.formats import MAX_EXTENSION_CHARS
@@ -39,11 +42,10 @@ from search.tests.web_support import (
 from search.trace.contract import NOTICE_VERSION
 from search.web.app import _session_store, create_app
 from search.web.redis_sessions import (
+    _READ_TURN,
+    _UPDATE,
     KEY_PREFIX,
     RedisSessions,
-    _READ_TURN,
-    _TurnMetadata,
-    _UPDATE,
     _decode,
     _encode,
     _encode_catalog,
@@ -51,6 +53,7 @@ from search.web.redis_sessions import (
     _encode_previous_results,
     _previous_results,
     _restore_catalog,
+    _TurnMetadata,
 )
 from search.web.session_limits import (
     MAX_SESSION_STATE_BYTES,
@@ -1623,9 +1626,8 @@ return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
                 self.fail("an exhausted session acquired a new turn")
 
     async def test_acl_restricts_commands_and_keys(self):
-        from redis.exceptions import AuthenticationError, NoPermissionError
-
         from redis.asyncio import Redis
+        from redis.exceptions import AuthenticationError, NoPermissionError
 
         async with Redis(
             host=os.environ["DEPOSITAR_TEST_SESSION_REDIS_HOST"],
@@ -1672,6 +1674,48 @@ return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
                 }
             ],
         )
+
+    async def test_catalog_turn_retires_the_previous_overview(self):
+        self.upstream_a.results.cards[0].condition_status = "match"
+        for consume in (False, True):
+            with self.subTest(consume=consume):
+                token = await self.start(self.a)
+                first = await self.turn(self.a, token, 0)
+                self.assertEqual(200, first.status_code, first.text)
+                key = self.store_a._key(token)
+                sources = key + ":overview-sources"
+                self.assertEqual(
+                    [1, [1]], json.loads(await self.store_a.redis.get(sources))
+                )
+                if consume:
+                    response = await self.b.post(
+                        "/api/overview",
+                        json={"version": 1},
+                        headers=self.bearer(token),
+                    )
+                    self.assertEqual(200, response.status_code, response.text)
+                    self.assertEqual(
+                        [1], self.upstream_b.overviews[-1]["confirmed_sources"]
+                    )
+
+                state = (await self.store_a.read(token, None)).state
+                followup = TurnResponse(
+                    status="clarification_required",
+                    reason="catalog_reference",
+                    message="Which dataset do you mean?",
+                    state=state,
+                    revision="b" * 40,
+                )
+                with mock.patch.object(
+                    self.upstream_b, "turn", return_value=followup
+                ):
+                    second = await self.turn(self.b, token, 1)
+                self.assertEqual(200, second.status_code, second.text)
+                saved = await self.store_a.read(token, None)
+                self.assertEqual(2, saved.version)
+                self.assertIsNone(saved.overview)
+                self.assertIsNone(saved.overview_version)
+                self.assertIsNone(await self.store_b.redis.get(sources))
 
     async def test_overview_sources_follow_the_turn_across_workers(
         self,

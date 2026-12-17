@@ -1806,6 +1806,16 @@ DatasetId = Annotated[
 ]
 
 
+class EligibilityCheck(StrictModel):
+    """Check the datasets a saved reply would publish."""
+
+    dataset_ids: list[DatasetId] = Field(min_length=1, max_length=20)
+
+
+class EligibilityReply(StrictModel):
+    status: Literal["eligible", "ineligible", "unavailable"]
+
+
 class TurnRequest(StrictModel):
     query: str = Field(min_length=1, max_length=512)
     # The BFF supplies the literal reply when it resolves a displayed choice.

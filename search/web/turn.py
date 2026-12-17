@@ -60,9 +60,7 @@ def _commit(session, result, query, *, submitted_query=None):
     ):
         session.pending_choice = None
     session.condition_choices = result.condition_choices
-    session.version += 1
-    session.overview, session.overview_version = None, None
-    session.overview_trace = None
+    session.advance_turn()
     search = result.search
     if result.status in {"ok", "degraded"}:
         session.focused_dataset_id = None
@@ -97,7 +95,7 @@ def _commit_catalog_turn(session, result, query):
             session.record_question = query
     else:
         session.record_question = None
-    session.version += 1
+    session.advance_turn()
 
 
 def _overview_request(search, query, submitted_query):
@@ -226,7 +224,7 @@ async def admitted_turn(
     finally:
         trace.finish(session, snapshot, result, started, reason)
     response.data["trace"] = trace.status(session)
-    return response
+    return response, result.catalog_record_id if result is not None else None
 
 
 def _link_overview(session, snapshot):
@@ -274,7 +272,7 @@ async def admitted_overview(
     :param line: the website's fair overview line, claimed with the
         session's admission ``client`` and source ``network`` keys.
     """
-    if version != session.overview_version or session.overview is None:
+    if not session.can_overview(version):
         return problem(409, "overview_unavailable")
     saved, session.overview = session.overview, None
     request = saved.model_copy(update={"locale": locale})

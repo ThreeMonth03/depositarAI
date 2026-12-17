@@ -30,6 +30,9 @@ class FakeUpstream:
         self.status = "ok"
         self.reason = "none"
 
+    async def eligible(self, _dataset_ids):
+        return True
+
     async def turn(
         self,
         payload,
