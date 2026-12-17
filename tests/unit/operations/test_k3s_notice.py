@@ -1,21 +1,20 @@
 """Exercise the notice CLI through an isolated kubectl executable."""
 
-from base64 import b64encode
-from contextlib import redirect_stderr, redirect_stdout
-from datetime import datetime, timezone
 import io
 import json
 import os
-from pathlib import Path
 import sys
-from tempfile import TemporaryDirectory
 import unittest
+from base64 import b64encode
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from search.operations.cli import main
 from search.serialization import canonical_json
 from search.web import site_notice
-
 
 FAKE_KUBECTL = """
 import json

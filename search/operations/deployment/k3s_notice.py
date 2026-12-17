@@ -1,12 +1,11 @@
 """Publish a site notice through the k3s web Deployment's ConfigMap."""
 
-from base64 import b64decode
 import subprocess
+from base64 import b64decode
 
 from search.serialization import canonical_json, strict_json
 from search.web import site_notice
 from search.web.site_notice import FILENAME, NoticeError
-
 
 WEB = "deployment/web"
 ROLLOUT_TIMEOUT = 120
