@@ -391,7 +391,7 @@ for name in (
     "search.api.worker", "search.api.selector", "search.api.shared.config",
     "search.api.retrieval.fess", "fastapi", "django", """
             """"rest_framework", "adrf", "pydantic", "torch", """
-            """"haystack",
+            """
 ):
     assert not any(key == name or key.startswith(name """
             """+ ".") for key in sys.modules), name

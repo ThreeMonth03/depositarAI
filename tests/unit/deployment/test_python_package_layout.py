@@ -306,7 +306,7 @@ class PythonPackageLayoutTests(unittest.TestCase):
             "assert 'search.operations.shared.private_io' not in sys.modules\n"
             "heavy = {'fastapi', 'django', 'rest_framework', 'adrf', "
             "'requests', 'torch', 'numpy', 'transformers', "
-            "'huggingface_hub', 'haystack', 'ollama', 'pydantic', 'httpx'}\n"
+            "'huggingface_hub', 'ollama', 'pydantic', 'httpx'}\n"
             "assert not any(name.partition('.')[0] in heavy "
             "for name in sys.modules), 'heavy dependency imported'\n"
             "print('package imports are lightweight')\n"

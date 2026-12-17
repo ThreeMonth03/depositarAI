@@ -484,8 +484,6 @@ class SourceBundlePlanTests(unittest.TestCase):
             "SOURCE_REVISION=" + REVISION,
             "PYTHONDONTWRITEBYTECODE=1",
             "PYTHONUNBUFFERED=1",
-            "HAYSTACK_TELEMETRY_ENABLED=false",
-            "HAYSTACK_CONTENT_TRACING_ENABLED=false",
             "PATH=/usr/local/bin:/usr/bin",
             "UNEXPECTED_PRIVATE_TOKEN=do-not-return-this-fixture-sentinel",
         ]
@@ -563,9 +561,7 @@ class SourceBundlePlanTests(unittest.TestCase):
                 "Env": [
                     "SOURCE_REVISION=" + REVISION,
                     "PYTHONDONTWRITEBYTECODE=1",
-                    "PYTHONUNBUFFERED=1",
-                    "HAYSTACK_TELEMETRY_ENABLED=true",
-                    "HAYSTACK_CONTENT_TRACING_ENABLED=false",
+                    "PYTHONUNBUFFERED=0",
                 ],
             },
         }

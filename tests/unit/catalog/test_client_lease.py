@@ -127,8 +127,6 @@ def evidence(
         "SOURCE_REVISION": revision,
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONUNBUFFERED": "1",
-        "HAYSTACK_TELEMETRY_ENABLED": "false",
-        "HAYSTACK_CONTENT_TRACING_ENABLED": "false",
     }
     image = {
         "schema_version": 1,
@@ -1437,8 +1435,6 @@ class ClientLeaseTests(unittest.TestCase):
         for addition in (
             "NVIDIA_VISIBLE_DEVICES=all",
             "PYTHONPATH=/tmp",
-            "HAYSTACK_TELEMETRY_ENABLED=true",
-            "HAYSTACK_CONTENT_TRACING_ENABLED=true",
             "HTTP_PROXY=http://untrusted.invalid",
             "invalid",
             1,
@@ -1457,8 +1453,8 @@ class ClientLeaseTests(unittest.TestCase):
         self,
     ):
         for key, value in (
-            ("HAYSTACK_TELEMETRY_ENABLED", "true"),
-            ("HAYSTACK_CONTENT_TRACING_ENABLED", "true"),
+            ("PYTHONUNBUFFERED", "0"),
+            ("PYTHONDONTWRITEBYTECODE", "0"),
             ("PATH", "/tmp"),
         ):
             with self.subTest(key=key):

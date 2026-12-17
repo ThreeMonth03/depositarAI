@@ -12,7 +12,7 @@ service-key authentication belongs to this private API.
 | [retrieval/results.py](retrieval/results.py) | Validated result cards and the bounded `ValidatedSearch` result contract |
 | [retrieval/index.py](retrieval/index.py) | Fixed OpenSearch query-only client, embedding requests and sealed index/result validation |
 | [retrieval/query.py](retrieval/query.py) | Literal lexical/vector query compilation with shared catalog and condition filters |
-| [retrieval/pipeline.py](retrieval/pipeline.py) | Lexical and vector retrieval with the same index conditions, joined by Haystack reciprocal rank fusion |
+| [retrieval/pipeline.py](retrieval/pipeline.py) | Lexical and vector retrieval with the same index conditions, joined by reciprocal rank fusion |
 | [shared/schemas.py](shared/schemas.py) | Strict model base used by API contracts |
 | [shared/admission.py](shared/admission.py) | Bounded, per-client fair admission queue and immediate slots, without importing an engine |
 | [shared/peers.py](shared/peers.py), [shared/model_transport.py](shared/model_transport.py) | Reviewed private peers and role-bound model requests |
@@ -26,9 +26,8 @@ planning lives in `search/planning/`.
 Requests flow from conversation to retrieval and narrow workers. Pure planning,
 HTTP, JSON and secret-file validation do not import an app factory or operator
 controller. Every search uses OpenSearch lexical and vector retrieval, with
-time/format conditions applied in the index before candidate limits. Haystack
-RRF combines the two ranked lists; the configured reranker can then reorder the
-candidates. The catalog builder handles bulk writes and document embeddings outside
+time/format conditions applied in the index before candidate limits. RRF
+combines the two ranked lists. The configured reranker can then reorder them. The catalog builder handles bulk writes and document embeddings outside
 the runtime query path. The shared embedding profile lives in
 [catalog/embedding.py](../catalog/embedding.py).
 

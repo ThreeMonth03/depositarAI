@@ -14,7 +14,7 @@
 | 產品 CLI 參數、dispatch、診斷與退出碼 | `search.operations.cli`；執行入口為 `scripts/depositarai.py` |
 | 對話與條件狀態 | `search.api.conversation` |
 | 條件檢索、篩選與排序 | `search.api.retrieval` |
-| 搜尋結果卡片、OpenSearch 查詢與 Haystack RRF | `search.api.retrieval.results`、`index`、`pipeline` |
+| 搜尋結果卡片、OpenSearch 查詢與 RRF | `search.api.retrieval.results`、`index`、`pipeline` |
 | 搜尋用途分類 | `search.scope` |
 | 固定模型身分與 request 限額 | `search.model_policy` |
 | API strict model、admission、設定及 worker IO | `search.api.shared` |
@@ -44,7 +44,7 @@ HTTP 介面直接匯入 `search.transport.http`，配置直接匯入
   畫面直接呈現 `SearchMessage`。
 - Browser → BFF → conversation → retrieval → workers／adapters。HTTP 請求不載入
   deployment 或 catalog orchestration。
-- Retrieval 對 OpenSearch 執行相同條件的文字與向量查詢，再使用 Haystack RRF
+- Retrieval 對 OpenSearch 執行相同條件的文字與向量查詢，再使用 RRF
   合併候選。索引寫入、清冊校驗與文件向量工作留在 catalog 準備流程。
 - CLI／lifecycle → operations domain → shared primitives。共用 Docker client 與
   完成映像 reader 不反向依賴 inference、控制器或 GPU ownership。

@@ -160,8 +160,8 @@ API_PATTERNS = (
 RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
-        "dockerfile_sha256": "217ae8b39c5b8fec40672051b732754a"
-        "7c9ca799a965d91c041e0dc2586c011c",
+        "dockerfile_sha256": "718585e5b9134da17e564d7ed8f59e5b"
+        "b4f1426791d7828712f1f0e7e8fe68fa",
         "dockerignore_sha256": "b950b953ee072d29072ae328c"
         "a16c48add63a4a777a4a2cfecf135509ee2bc29",
         "bases": (PYTHON_BASE,),
@@ -175,7 +175,6 @@ RECIPES = {
         | PLANNING
         | RERANKER_PY
         | {
-            "search/api/requirements-haystack.lock",
             "search/operations/__init__.py",
             "search/operations/shared/__init__.py",
             "search/operations/shared/runtime_probe.py",
@@ -578,11 +577,6 @@ def _required_environment(service, revision):
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONUNBUFFERED": "1",
     }
-    if service == "conversation-api":
-        expected.update(
-            HAYSTACK_TELEMETRY_ENABLED="false",
-            HAYSTACK_CONTENT_TRACING_ENABLED="false",
-        )
     if service == "reranker":
         expected.update(
             HF_HUB_OFFLINE="1",

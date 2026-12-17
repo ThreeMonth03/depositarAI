@@ -17,17 +17,15 @@ RUN apt-get update \
         libzstd1=1.5.4+dfsg2-5+deb12u1 zlib1g=1:1.2.13.dfsg-1+deb12u1 \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HAYSTACK_TELEMETRY_ENABLED=false HAYSTACK_CONTENT_TRACING_ENABLED=false
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 FROM base AS sources
 COPY search/ /app/search/
 RUN rm -f /app/search/api/requirements.lock \
-    /app/search/api/requirements-haystack.lock \
     /app/search/api/requirements-test.lock
 
 FROM base AS runtime
 COPY search/api/requirements.lock /tmp/api.lock
-COPY search/api/requirements-haystack.lock /tmp/haystack.lock
-RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/api.lock -r /tmp/haystack.lock
+RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/api.lock
 COPY --from=sources /app/search/ /app/search/
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION

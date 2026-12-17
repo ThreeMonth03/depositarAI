@@ -26,7 +26,7 @@ API_OPERATIONS = {
     "search/operations/shared/runtime_probe.py",
 }
 RUNTIME_LOCKS = {
-    API_DOCKERFILE: "search/api/requirements-haystack.lock",
+    API_DOCKERFILE: "search/api/requirements.lock",
     "deploy/docker/reranker/Dockerfile": "search/reranker/requirements.lock",
     "deploy/docker/web/Dockerfile": "search/web/requirements.lock",
 }

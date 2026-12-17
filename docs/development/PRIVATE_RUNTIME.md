@@ -24,7 +24,7 @@ mount 與 network 限制來自配置及 Compose，啟動和重用時仍核對實
 瀏覽器 → loopback gateway → 網站／session BFF → conversation API
                                                ├→ GPU scope／planner
                                                ├→ OpenSearch 文字／向量與條件前篩
-                                               │       └→ Haystack RRF 合併候選
+                                               │       └→ RRF 合併候選
                                                └→ GPU reranker → 資料集卡片與網址
 ```
 
@@ -33,7 +33,7 @@ LLM 負責用途檢查與結構化搜尋條件，搜尋結果來自索引及排�
 明確選取的離線資源摘要，不由使用者請求現場解析。
 多輪狀態、篩選範圍與網站 HTTP 契約見[網站參考](../SEARCH_WEBSITE.md)。
 
-所有查詢都走同一條 OpenSearch／Haystack 流程；文字與向量兩路在索引內套用
+所有查詢都走同一條 OpenSearch 檢索流程；文字與向量兩路在索引內套用
 相同條件，再取得有界候選。離線建置器直接寫入 OpenSearch 並核對資料身分。Query embedding 使用與 catalog 向量配方相同的固定模型身分。
 
 資料準備是另一條流程：公開 metadata 與選取的資源摘要經快取與封存後，匯入隔離 catalog 並建立

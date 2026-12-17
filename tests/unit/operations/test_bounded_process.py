@@ -130,7 +130,7 @@ for name in (
             """'search.operations.catalog',
     'search.operations.metadata', 'search.operations.shared.runtime_probe',
     'fastapi', 'django', 'rest_framework', 'adrf', """
-            """'pydantic', 'torch', 'haystack',
+            """'pydantic', 'torch',
 ):
     assert not any(key == name or key.startswith(name """
             """+ '.') for key in sys.modules), name

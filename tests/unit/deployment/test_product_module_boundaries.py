@@ -299,7 +299,6 @@ class ProductModuleBoundaryTests(unittest.TestCase):
             "research",
             "torch",
             "transformers",
-            "haystack",
             "fastapi",
             "django",
             "rest_framework",
@@ -499,7 +498,6 @@ class HostToolBoundaryTests(unittest.TestCase):
                             "subprocess",
                             "torch",
                             "transformers",
-                            "haystack",
                         ),
                     ),
                 )
@@ -583,12 +581,11 @@ class RuntimeDockerBoundaryTests(unittest.TestCase):
             "search.evaluation",
             "torch",
             "transformers",
-            "haystack",
         )
         for source in (
             "import torch",
             "from transformers import AutoModel",
-            "def later():\n    import haystack",
+            "def later():\n    import torch",
         ):
             with self.subTest(source=source):
                 self.assertTrue(
@@ -686,7 +683,6 @@ class ImageAuthorityBoundaryTests(unittest.TestCase):
             "search.evaluation",
             "torch",
             "transformers",
-            "haystack",
         )
         self.assertEqual(
             [],

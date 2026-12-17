@@ -84,7 +84,7 @@ depositarAI/
 | 自願測試紀錄契約、私有保存與離線維護 | `search/trace/`；BFF 接點留在 `search/web/` |
 | Django／DRF 設定、HTTP 生命週期與共用 view 支援 | `search/http/`；不匯入搜尋或維運 domain |
 | 對話與 HTTP 契約 | `search/api/conversation/` |
-| OpenSearch 條件檢索、Haystack RRF 與重排 | `search/api/retrieval/`；純條件／時間規則放 `search/planning/` |
+| OpenSearch 條件檢索、RRF 與重排 | `search/api/retrieval/`；純條件／時間規則放 `search/planning/` |
 | 封存資料與共用 embedding 契約 | `search/catalog/`；與操作主機的 catalog orchestration 分開 |
 | 離線 metadata 正規化與 bundle 建置 | `search/catalog/build/`；下載、TTL cache 與 diff 放 `search/operations/metadata/` |
 | API 共用邊界 | `search/api/shared/`；不讓 BFF／readiness 反向依賴 engine |
