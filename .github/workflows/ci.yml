@@ -512,7 +512,7 @@ jobs:
         if: cancelled()
         run: exit 1
 
-  private-website-oss-policy-common:
+  private-website-fixture:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -522,6 +522,91 @@ jobs:
       source_sha: ${{ steps.source.outputs.sha }}
       source_tree: ${{ steps.source.outputs.tree }}
       image_artifact: ${{ steps.images.outputs.artifact }}
+      attempt: ${{ steps.images.outputs.attempt }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Record actual checkout
+        id: source
+        run: |
+          set -euo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          source_tree="$(git rev-parse 'HEAD^{tree}')"
+          [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" == "$GITHUB_SHA" ]]
+          [[ "$source_tree" =~ ^[0-9a-f]{40}$ ]]
+          printf 'sha=%s\ntree=%s\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
+          printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
+      - name: Select affected specialist gate
+        id: scope
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.sha }}
+        run: python3 scripts/ci/changed-scope.py private-website >> "$GITHUB_OUTPUT"
+      - name: Configure the Docker Hub pull mirror
+        if: steps.scope.outputs.run != 'false'
+        run: bash scripts/ci/install-registry-mirror.sh
+      - name: Restore npm downloads
+        id: npm-cache
+        if: steps.scope.outputs.run != 'false'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 2
+        continue-on-error: true
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
+        with:
+          path: ${{ runner.temp }}/depositar-npm/_cacache
+          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-${{ hashFiles('web/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-
+      - name: Build website fixtures and check runtime imports
+        id: website
+        if: steps.scope.outputs.run != 'false'
+        env:
+          CI_WEB_FIXTURE_MODE: produce
+          CI_NPM_CACHE: ${{ runner.temp }}/depositar-npm
+        run: make test-web SUITE=oss-policy-common
+      - name: Export website fixtures
+        id: images
+        if: steps.scope.outputs.run != 'false'
+        run: bash scripts/ci/web-fixture.sh save
+      - name: Upload website fixtures for this run
+        if: steps.scope.outputs.run != 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.images.outputs.artifact }}
+          path: ${{ runner.temp }}/web-fixture/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+      - name: Save npm downloads
+        if: >-
+          success() && steps.scope.outputs.run != 'false' &&
+          steps.npm-cache.outputs.cache-hit != 'true' &&
+          steps.npm-cache.outputs.cache-primary-key != '' &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/depositar-npm/_cacache
+          key: ${{ steps.npm-cache.outputs.cache-primary-key }}
+      - name: Report unaffected gate
+        if: steps.scope.outputs.run == 'false'
+        run: echo 'No website dependency changed; the full validate gate still runs.'
+
+  private-website-oss-policy-common:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: [private-website-fixture]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      scope_run: ${{ steps.scope.outputs.run }}
+      gate_outcome: ${{ steps.website.outcome }}
+      source_sha: ${{ steps.source.outputs.sha }}
+      source_tree: ${{ steps.source.outputs.tree }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -551,66 +636,29 @@ jobs:
       - name: Configure the Docker Hub pull mirror
         if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/install-registry-mirror.sh
-      - name: Restore npm downloads
-        id: npm-cache
+      - name: Download this run's website fixture
         if: steps.scope.outputs.run != 'false'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        timeout-minutes: 2
-        continue-on-error: true
-        env:
-          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: ${{ runner.temp }}/depositar-npm/_cacache
-          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-${{ hashFiles('web/package-lock.json') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-
+          name: ${{ needs.private-website-fixture.outputs.image_artifact }}
+          path: ${{ runner.temp }}/web-fixture
       - name: Install checkout test dependencies
         if: steps.scope.outputs.run != 'false'
         uses: ./.github/actions/checkout-tests
-      - name: Common website checks and intranet runtime tests
+      - name: Common website checks, intranet runtime, shared sessions and native bootstrap
         id: website
         if: steps.scope.outputs.run != 'false'
         env:
-          CI_NPM_CACHE: ${{ runner.temp }}/depositar-npm
+          CI_WEB_FIXTURE_MODE: consume
+          CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
         run: make test-web SUITE=oss-policy-common
-      - name: Export policy fixtures
-        id: images
-        if: steps.scope.outputs.run != 'false'
-        run: |
-          set -euo pipefail
-          printf 'artifact=policy-images-%s-%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-          docker save depositar-search-api:ci depositar-search-web:ci \
-            depositar-search-web-nginx:ci | zstd -T0 -q -o "$RUNNER_TEMP/policy-images.tar.zst"
-          tar --zstd -cf "$RUNNER_TEMP/policy-node-modules.tar.zst" -C web node_modules
-      - name: Upload policy fixtures for this run
-        if: steps.scope.outputs.run != 'false'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.images.outputs.artifact }}
-          path: |
-            ${{ runner.temp }}/policy-images.tar.zst
-            ${{ runner.temp }}/policy-node-modules.tar.zst
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 1
-      - name: Save npm downloads
-        if: >-
-          success() && steps.scope.outputs.run != 'false' &&
-          steps.npm-cache.outputs.cache-hit != 'true' &&
-          steps.npm-cache.outputs.cache-primary-key != '' &&
-          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        timeout-minutes: 2
-        continue-on-error: true
-        with:
-          path: ${{ runner.temp }}/depositar-npm/_cacache
-          key: ${{ steps.npm-cache.outputs.cache-primary-key }}
       - name: Report unaffected gate
         if: steps.scope.outputs.run == 'false'
         run: echo 'No website dependency changed; the full validate gate still runs.'
 
   private-website-oss-policy:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    needs: [private-website-oss-policy-common]
+    needs: [private-website-fixture]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -651,18 +699,12 @@ jobs:
       - name: Configure the Docker Hub pull mirror
         if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/install-registry-mirror.sh
-      - name: Download this run's policy fixture images
+      - name: Download this run's website fixture
         if: steps.scope.outputs.run != 'false'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.private-website-oss-policy-common.outputs.image_artifact }}
-          path: ${{ runner.temp }}/policy-images
-      - name: Load policy fixture images
-        if: steps.scope.outputs.run != 'false'
-        run: docker load --input "$RUNNER_TEMP/policy-images/policy-images.tar.zst"
-      - name: Restore locked dependencies for the Anubis browser probe
-        if: steps.scope.outputs.run != 'false'
-        run: tar --zstd -xf "$RUNNER_TEMP/policy-images/policy-node-modules.tar.zst" -C web
+          name: ${{ needs.private-website-fixture.outputs.image_artifact }}
+          path: ${{ runner.temp }}/web-fixture
       - name: Install checkout test dependencies
         if: steps.scope.outputs.run != 'false'
         uses: ./.github/actions/checkout-tests
@@ -671,6 +713,8 @@ jobs:
         if: steps.scope.outputs.run != 'false'
         env:
           DEPOSITAR_TEST_ANUBIS_BROWSER_PULL_POLICY: never
+          CI_WEB_FIXTURE_MODE: consume
+          CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
         run: make test-web SUITE=oss-policy-anubis
       - name: Report unaffected gate
         if: steps.scope.outputs.run == 'false'
@@ -678,7 +722,7 @@ jobs:
 
   private-website-oss-policy-native:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    needs: [private-website-oss-policy-common]
+    needs: [private-website-fixture]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -719,21 +763,21 @@ jobs:
       - name: Configure the Docker Hub pull mirror
         if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/install-registry-mirror.sh
-      - name: Download this run's policy fixture images
+      - name: Download this run's website fixture
         if: steps.scope.outputs.run != 'false'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.private-website-oss-policy-common.outputs.image_artifact }}
-          path: ${{ runner.temp }}/policy-images
-      - name: Load policy fixture images
-        if: steps.scope.outputs.run != 'false'
-        run: docker load --input "$RUNNER_TEMP/policy-images/policy-images.tar.zst"
+          name: ${{ needs.private-website-fixture.outputs.image_artifact }}
+          path: ${{ runner.temp }}/web-fixture
       - name: Install checkout test dependencies
         if: steps.scope.outputs.run != 'false'
         uses: ./.github/actions/checkout-tests
       - name: OSS policy runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
+        env:
+          CI_WEB_FIXTURE_MODE: consume
+          CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
         run: make test-web SUITE=oss-policy-native
       - name: Report unaffected gate
         if: steps.scope.outputs.run == 'false'
@@ -741,7 +785,7 @@ jobs:
 
   private-website-oss-policy-runtime:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    needs: [private-website-oss-policy-common]
+    needs: [private-website-fixture]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -782,21 +826,21 @@ jobs:
       - name: Configure the Docker Hub pull mirror
         if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/install-registry-mirror.sh
-      - name: Download this run's policy fixture images
+      - name: Download this run's website fixture
         if: steps.scope.outputs.run != 'false'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.private-website-oss-policy-common.outputs.image_artifact }}
-          path: ${{ runner.temp }}/policy-images
-      - name: Load policy fixture images
-        if: steps.scope.outputs.run != 'false'
-        run: docker load --input "$RUNNER_TEMP/policy-images/policy-images.tar.zst"
+          name: ${{ needs.private-website-fixture.outputs.image_artifact }}
+          path: ${{ runner.temp }}/web-fixture
       - name: Install checkout test dependencies
         if: steps.scope.outputs.run != 'false'
         uses: ./.github/actions/checkout-tests
       - name: OSS policy runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
+        env:
+          CI_WEB_FIXTURE_MODE: consume
+          CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
         run: make test-web SUITE=oss-policy-runtime
       - name: Report unaffected gate
         if: steps.scope.outputs.run == 'false'
@@ -804,6 +848,7 @@ jobs:
 
   private-website-oss-gateway:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: [private-website-fixture]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -841,45 +886,29 @@ jobs:
       - name: Configure the Docker Hub pull mirror
         if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/install-registry-mirror.sh
-      - name: Restore npm downloads
-        id: npm-cache
+      - name: Download this run's website fixture
         if: steps.scope.outputs.run != 'false'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        timeout-minutes: 2
-        continue-on-error: true
-        env:
-          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: ${{ runner.temp }}/depositar-npm/_cacache
-          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-${{ hashFiles('web/package-lock.json') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-
+          name: ${{ needs.private-website-fixture.outputs.image_artifact }}
+          path: ${{ runner.temp }}/web-fixture
       - name: Install checkout test dependencies
         if: steps.scope.outputs.run != 'false'
         uses: ./.github/actions/checkout-tests
-      - name: Unit, TypeScript, build and OSS gateway shard A runtime tests
+      - name: OSS gateway shard A runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
         env:
-          CI_NPM_CACHE: ${{ runner.temp }}/depositar-npm
+          CI_WEB_FIXTURE_MODE: consume
+          CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
         run: make test-web SUITE=oss-gateway-a
-      - name: Save npm downloads
-        if: >-
-          success() && steps.scope.outputs.run != 'false' &&
-          steps.npm-cache.outputs.cache-hit != 'true' &&
-          steps.npm-cache.outputs.cache-primary-key != '' &&
-          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        timeout-minutes: 2
-        continue-on-error: true
-        with:
-          path: ${{ runner.temp }}/depositar-npm/_cacache
-          key: ${{ steps.npm-cache.outputs.cache-primary-key }}
       - name: Report unaffected gate
         if: steps.scope.outputs.run == 'false'
         run: echo 'No website dependency changed; the full validate gate still runs.'
 
   private-website-oss-gateway-b:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: [private-website-fixture]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -920,45 +949,29 @@ jobs:
       - name: Configure the Docker Hub pull mirror
         if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/install-registry-mirror.sh
-      - name: Restore npm downloads
-        id: npm-cache
+      - name: Download this run's website fixture
         if: steps.scope.outputs.run != 'false'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        timeout-minutes: 2
-        continue-on-error: true
-        env:
-          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: ${{ runner.temp }}/depositar-npm/_cacache
-          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-${{ hashFiles('web/package-lock.json') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-
+          name: ${{ needs.private-website-fixture.outputs.image_artifact }}
+          path: ${{ runner.temp }}/web-fixture
       - name: Install checkout test dependencies
         if: steps.scope.outputs.run != 'false'
         uses: ./.github/actions/checkout-tests
-      - name: Unit, TypeScript, build and OSS gateway shard B runtime tests
+      - name: OSS gateway shard B runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
         env:
-          CI_NPM_CACHE: ${{ runner.temp }}/depositar-npm
+          CI_WEB_FIXTURE_MODE: consume
+          CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
         run: make test-web SUITE=oss-gateway-b
-      - name: Save npm downloads
-        if: >-
-          success() && steps.scope.outputs.run != 'false' &&
-          steps.npm-cache.outputs.cache-hit != 'true' &&
-          steps.npm-cache.outputs.cache-primary-key != '' &&
-          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        timeout-minutes: 2
-        continue-on-error: true
-        with:
-          path: ${{ runner.temp }}/depositar-npm/_cacache
-          key: ${{ steps.npm-cache.outputs.cache-primary-key }}
       - name: Report unaffected gate
         if: steps.scope.outputs.run == 'false'
         run: echo 'No website dependency changed; the full validate gate still runs.'
 
   private-website-browser:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: [private-website-fixture]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -1008,16 +1021,24 @@ jobs:
           path: ${{ runner.temp }}/depositar-npm/_cacache
           key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-${{ hashFiles('web/package-lock.json') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-
+      - name: Download this run's website fixture
+        if: steps.scope.outputs.run != 'false'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.private-website-fixture.outputs.image_artifact }}
+          path: ${{ runner.temp }}/web-fixture
       - name: Install checkout test dependencies
         if: steps.scope.outputs.run != 'false'
         uses: ./.github/actions/checkout-tests
-      - name: Unit, TypeScript, build and real HTTP browser tests
+      - name: Real HTTP browser tests
         id: website
         if: steps.scope.outputs.run != 'false'
         env:
           CI_NPM_CACHE: ${{ runner.temp }}/depositar-npm
           CI_WEB_VISUAL_BASE: ${{ github.event.pull_request.base.sha }}
           CI_WEB_BROWSER_WORKERS: '2'
+          CI_WEB_FIXTURE_MODE: consume
+          CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
         run: make test-web SUITE=browser
       - name: Upload fixture screenshot comparisons
         if: steps.website.outcome == 'success'
@@ -1047,6 +1068,7 @@ jobs:
     # Keep the required check pending until the full run.
     name: ${{ github.event.pull_request.draft && 'private-website (draft)' || 'private-website' }}
     needs:
+      - private-website-fixture
       - private-website-oss-policy-common
       - private-website-oss-policy
       - private-website-oss-policy-native
@@ -1078,6 +1100,7 @@ jobs:
         id: aggregate
         if: always() && !cancelled()
         env:
+          FIXTURE_RESULT: ${{ needs.private-website-fixture.result }}
           OSS_POLICY_COMMON_RESULT: ${{ needs.private-website-oss-policy-common.result }}
           OSS_POLICY_RESULT: ${{ needs.private-website-oss-policy.result }}
           OSS_POLICY_NATIVE_RESULT: ${{ needs.private-website-oss-policy-native.result }}
@@ -1085,6 +1108,7 @@ jobs:
           OSS_GATEWAY_RESULT: ${{ needs.private-website-oss-gateway.result }}
           OSS_GATEWAY_B_RESULT: ${{ needs.private-website-oss-gateway-b.result }}
           BROWSER_RESULT: ${{ needs.private-website-browser.result }}
+          FIXTURE_SCOPE_RUN: ${{ needs.private-website-fixture.outputs.scope_run }}
           OSS_POLICY_COMMON_SCOPE_RUN: ${{ needs.private-website-oss-policy-common.outputs.scope_run }}
           OSS_POLICY_SCOPE_RUN: ${{ needs.private-website-oss-policy.outputs.scope_run }}
           OSS_POLICY_NATIVE_SCOPE_RUN: ${{ needs.private-website-oss-policy-native.outputs.scope_run }}
@@ -1092,6 +1116,7 @@ jobs:
           OSS_GATEWAY_SCOPE_RUN: ${{ needs.private-website-oss-gateway.outputs.scope_run }}
           OSS_GATEWAY_B_SCOPE_RUN: ${{ needs.private-website-oss-gateway-b.outputs.scope_run }}
           BROWSER_SCOPE_RUN: ${{ needs.private-website-browser.outputs.scope_run }}
+          FIXTURE_GATE_OUTCOME: ${{ needs.private-website-fixture.outputs.gate_outcome }}
           OSS_POLICY_COMMON_GATE_OUTCOME: ${{ needs.private-website-oss-policy-common.outputs.gate_outcome }}
           OSS_POLICY_GATE_OUTCOME: ${{ needs.private-website-oss-policy.outputs.gate_outcome }}
           OSS_POLICY_NATIVE_GATE_OUTCOME: ${{ needs.private-website-oss-policy-native.outputs.gate_outcome }}
@@ -1099,6 +1124,7 @@ jobs:
           OSS_GATEWAY_GATE_OUTCOME: ${{ needs.private-website-oss-gateway.outputs.gate_outcome }}
           OSS_GATEWAY_B_GATE_OUTCOME: ${{ needs.private-website-oss-gateway-b.outputs.gate_outcome }}
           BROWSER_GATE_OUTCOME: ${{ needs.private-website-browser.outputs.gate_outcome }}
+          FIXTURE_SOURCE_SHA: ${{ needs.private-website-fixture.outputs.source_sha }}
           OSS_POLICY_COMMON_SOURCE_SHA: ${{ needs.private-website-oss-policy-common.outputs.source_sha }}
           OSS_POLICY_SOURCE_SHA: ${{ needs.private-website-oss-policy.outputs.source_sha }}
           OSS_POLICY_NATIVE_SOURCE_SHA: ${{ needs.private-website-oss-policy-native.outputs.source_sha }}
@@ -1106,6 +1132,7 @@ jobs:
           OSS_GATEWAY_SOURCE_SHA: ${{ needs.private-website-oss-gateway.outputs.source_sha }}
           OSS_GATEWAY_B_SOURCE_SHA: ${{ needs.private-website-oss-gateway-b.outputs.source_sha }}
           BROWSER_SOURCE_SHA: ${{ needs.private-website-browser.outputs.source_sha }}
+          FIXTURE_SOURCE_TREE: ${{ needs.private-website-fixture.outputs.source_tree }}
           OSS_POLICY_COMMON_SOURCE_TREE: ${{ needs.private-website-oss-policy-common.outputs.source_tree }}
           OSS_POLICY_SOURCE_TREE: ${{ needs.private-website-oss-policy.outputs.source_tree }}
           OSS_POLICY_NATIVE_SOURCE_TREE: ${{ needs.private-website-oss-policy-native.outputs.source_tree }}
@@ -1137,7 +1164,7 @@ jobs:
               exit 1
               ;;
           esac
-          for gate in OSS_POLICY_COMMON OSS_POLICY OSS_POLICY_NATIVE OSS_POLICY_RUNTIME OSS_GATEWAY OSS_GATEWAY_B BROWSER; do
+          for gate in FIXTURE OSS_POLICY_COMMON OSS_POLICY OSS_POLICY_NATIVE OSS_POLICY_RUNTIME OSS_GATEWAY OSS_GATEWAY_B BROWSER; do
             result="${gate}_RESULT"
             scope="${gate}_SCOPE_RUN"
             outcome="${gate}_GATE_OUTCOME"

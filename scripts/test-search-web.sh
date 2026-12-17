@@ -30,6 +30,7 @@ case "$suite" in
 esac
 project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$project_dir"
+source scripts/ci/web-browser.sh
 ci_name="depositar-web-ci-$$"
 browser_fixture_started=0
 browser_pull_pid=''
@@ -42,6 +43,23 @@ case "$suite" in
     run_common=0
     phase_name=public-entry-images
     ;;
+esac
+fixture_mode=${CI_WEB_FIXTURE_MODE:-local}
+build_fixture=$run_common
+case "$fixture_mode" in
+  local) ;;
+  produce)
+    [[ "$suite" == oss-policy-common ]]
+    build_fixture=1
+    run_common=0
+    phase_name=python-images
+    ;;
+  consume)
+    build_fixture=0
+    if [[ "$suite" != oss-policy-common ]]; then run_common=0; fi
+    phase_name=fixture-load
+    ;;
+  *) echo 'Invalid website fixture mode.' >&2; exit 64 ;;
 esac
 phase_started=$SECONDS
 ci_started=$SECONDS
@@ -71,10 +89,7 @@ cleanup() {
     fi
     wait "$browser_pull_pid" 2>/dev/null || true
   fi
-  if [[ "$browser_fixture_started" == 1 ]]; then
-    docker rm --force "$ci_name-gpu" "$ci_name-web" "$ci_name-nginx" >/dev/null 2>&1 || true
-    docker network rm "$ci_name" >/dev/null 2>&1 || true
-  fi
+  remove_browser_containers "$ci_name"
   if [[ -n "$session_fixture" ]]; then
     if [[ -f "$session_fixture/sessions/compose.json" ]]; then
       docker compose --env-file /dev/null \
@@ -93,15 +108,31 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 browser_image='mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27'
+if [[ "$fixture_mode" == consume ]]; then
+  if [[ "$suite" == browser ]]; then
+    python3 -B scripts/ci/registry.py background-pull "$browser_image" &
+    browser_pull_pid=$!
+  fi
+  bash scripts/ci/web-fixture.sh load "$suite"
+  case "$suite" in
+    oss-policy-common) begin_phase contracts ;;
+    browser) ;;
+    *) begin_phase public-entry-images ;;
+  esac
+fi
 if (( run_common )); then
   python3 -m pytest -v --durations=25 tests/test_search_web_deploy.py -m web_contract
   docker compose --env-file deploy/env/.env.search-web.example -f deploy/compose/compose.search-web.yaml \
     config --format json | python3 -m scripts.validate_search_web
   begin_phase python-images
+fi
+if (( build_fixture )); then
   python3 -B scripts/ci/registry.py build --target tests -f deploy/docker/api/Dockerfile -t depositar-search-api:ci .
   python3 -B scripts/ci/registry.py build -f deploy/docker/api/Dockerfile -t depositar-search-conversation:ci .
-  begin_phase python-unit
   bash scripts/ci/runtime-imports.sh depositar-search-conversation:ci conversation
+fi
+if (( run_common )); then
+  begin_phase python-unit
   docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /app \
     --mount "type=bind,src=$project_dir/search/tests,dst=/app/search/tests,readonly" \
     --mount "type=bind,src=$project_dir/search/web,dst=/app/search/web,readonly" \
@@ -142,7 +173,10 @@ if (( run_common )); then
         tests/test_search_web_deploy.py tests/integration/test_intranet_web_runtime.py
   done
   begin_phase npm
-  node_image='mirror.gcr.io/library/node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8'
+fi
+if [[ "$fixture_mode" == produce ]]; then begin_phase npm; fi
+node_image='mirror.gcr.io/library/node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8'
+if (( build_fixture || run_common )) || [[ "$suite" == browser && -n "${CI_WEB_VISUAL_BASE:-}" ]]; then
   npm_cache_dir="${CI_NPM_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/depositar-ai/npm}"
   [[ "$npm_cache_dir" == /* && "$npm_cache_dir" != *,* && \
     "$npm_cache_dir" != *$'\n'* && "$npm_cache_dir" != *$'\r'* ]] || {
@@ -151,10 +185,14 @@ if (( run_common )); then
   }
   mkdir -p -- "$npm_cache_dir"
   python3 -B scripts/ci/registry.py pull "$node_image"
+fi
+if (( build_fixture )); then
   docker run --rm --pull never --user "$(id -u):$(id -g)" -e npm_config_cache=/tmp/npm \
     --mount "type=bind,src=$npm_cache_dir,dst=/tmp/npm" \
     --mount "type=bind,src=$project_dir/web,dst=/web" --workdir /web "$node_image" \
     npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
+fi
+if (( run_common )); then
   docker run --rm --network none --pull never --user "$(id -u):$(id -g)" \
     --mount "type=bind,src=$project_dir/web,dst=/web,readonly" --workdir /web "$node_image" \
     npm run format:check
@@ -162,6 +200,8 @@ if (( run_common )); then
     --mount "type=bind,src=$project_dir/web,dst=/web,readonly" --workdir /web "$node_image" \
     npm run lint
   bash scripts/ci/check-browser-contract.sh "$project_dir" "$node_image"
+fi
+if (( build_fixture )); then
   begin_phase web-image
   ci_source_revision="$(git rev-parse HEAD)"
   python3 -B scripts/ci/registry.py build --build-arg "SOURCE_REVISION=$ci_source_revision" \
@@ -169,13 +209,16 @@ if (( run_common )); then
   python3 -B scripts/ci/registry.py build --build-arg "SOURCE_REVISION=$ci_source_revision" \
     -f deploy/docker/web-nginx/Dockerfile -t depositar-search-web-nginx:ci .
   bash scripts/ci/runtime-imports.sh depositar-search-web:ci web
-  if [[ "$suite" == all || "$suite" == oss || "$suite" == oss-policy || "$suite" == oss-policy-common ]]; then
-    begin_phase intranet-entry-runtime
-    DEPOSITAR_TEST_INTRANET_WEB_RUNTIME=1 \
-      python3 -m pytest -v --durations=25 tests/integration -m web_intranet
-  fi
 fi
-if [[ "$suite" == all || "$suite" == browser ]]; then
+if [[ "$fixture_mode" == produce ]]; then
+  exit 0
+fi
+if [[ "$suite" == all || "$suite" == oss || "$suite" == oss-policy || "$suite" == oss-policy-common ]]; then
+  begin_phase intranet-entry-runtime
+  DEPOSITAR_TEST_INTRANET_WEB_RUNTIME=1 \
+    python3 -m pytest -v --durations=25 tests/integration -m web_intranet
+fi
+if [[ "$suite" == all || ( "$suite" == browser && "$fixture_mode" == local ) ]]; then
   # Start the bounded image check and download while other fixtures run.
   python3 -B scripts/ci/registry.py background-pull "$browser_image" &
   browser_pull_pid=$!
@@ -196,7 +239,8 @@ if [[ "$suite" != browser && "$suite" != oss-policy-common ]]; then
   DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME=1 DEPOSITAR_TEST_ANTIBOT_RUNTIME=1 DEPOSITAR_TEST_GPU_LOCAL_VOLUME_RUNTIME=1 \
     python3 -m pytest -v --durations=25 tests/integration -m "$public_entry"
 fi
-if [[ "$suite" == all || "$suite" == browser ]]; then
+if [[ "$suite" == all || ( "$suite" == browser && "$fixture_mode" == local ) ||
+      ( "$suite" == oss-policy-common && "$fixture_mode" == consume ) ]]; then
   begin_phase shared-sessions
   session_fixture="$(mktemp -d "${TMPDIR:-/tmp}/depositar-codex-sessions-ci.XXXXXX")"
   session_project="depositar-codex-sessions-ci-$$"
@@ -220,75 +264,15 @@ if [[ "$suite" == all || "$suite" == browser ]]; then
   DEPOSITAR_TEST_GATEWAY_IMAGE="$bootstrap_image_id" \
     python3 -B -m pytest -v --durations=25 \
       tests/unit/deployment/gateway/test_activation.py::NativeBootstrapTests
-  begin_phase browser-fixture
-  browser_fixture_started=1
-  docker network create --internal "$ci_name" >/dev/null
-  common=(--network "$ci_name" --read-only --cap-drop ALL --security-opt no-new-privileges
-    --user "$(id -u):$(id -g)" --memory 512m --pids-limit 96 --tmpfs "/tmp:rw,nosuid,nodev,size=32m,mode=1777")
-  docker run -d --name "$ci_name-gpu" --network-alias conversation-api "${common[@]}" \
-    -e DEPOSITAR_APP_EVENTS=0 \
-    --mount "type=bind,src=$project_dir/search,dst=/app/search,readonly" \
-    depositar-search-api:ci python -m uvicorn search.tests.web_fixture:conversation --factory \
-    --host 0.0.0.0 --port 8000 --no-access-log >/dev/null
-  docker run -d --name "$ci_name-web" --network-alias web "${common[@]}" \
-    -e DEPOSITAR_APP_EVENTS=0 \
-    -e WEB_TRACE_ROOT=/tmp/trace-fixture -e WEB_TRACE_TTL_SECONDS=259200 \
-    --mount "type=bind,src=$project_dir/search,dst=/app/search,readonly" \
-    depositar-search-web:ci python -m uvicorn search.tests.web_fixture:website --factory \
-    --host 0.0.0.0 --port 8000 --no-access-log >/dev/null
-  docker run -d --name "$ci_name-nginx" "${common[@]}" \
-    depositar-search-web-nginx:ci >/dev/null
-  for attempt in {1..20}; do
-    if docker exec "$ci_name-nginx" wget -q -O /dev/null http://conversation-api:8000/healthz &&
-       docker exec "$ci_name-nginx" wget -q -O /dev/null http://127.0.0.1:8080/healthz; then
-      break
-    fi
-    if [[ "$attempt" == 20 ]]; then
-      docker logs "$ci_name-gpu"
-      docker logs "$ci_name-web"
-      docker logs "$ci_name-nginx"
-      exit 1
-    fi
-    sleep 1
-  done
-  begin_phase browser-image-wait
-  if [[ -n "$browser_pull_pid" ]]; then
-    status=0
-    wait "$browser_pull_pid" || status=$?
-    browser_pull_pid=''
-    if [[ "$status" != 0 ]]; then exit "$status"; fi
-  fi
-  visual_baseline=()
-  if [[ -n "${CI_WEB_VISUAL_BASE:-}" ]]; then
-    begin_phase browser-visual-base
-    [[ "$CI_WEB_VISUAL_BASE" =~ ^[0-9a-f]{40}$ ]]
-    browser_baseline="$(mktemp -d)"
-    git archive "$CI_WEB_VISUAL_BASE" web | tar -x -C "$browser_baseline"
-    docker run --rm --pull never --user "$(id -u):$(id -g)" \
-      -e NVIDIA_VISIBLE_DEVICES=void -e npm_config_cache=/tmp/npm \
-      --mount "type=bind,src=$npm_cache_dir,dst=/tmp/npm" \
-      --mount "type=bind,src=$browser_baseline/web,dst=/web" --workdir /web \
-      "$node_image" bash -ec 'npm ci --ignore-scripts --no-audit --no-fund --prefer-offline && npm run build'
-    visual_baseline=(
-      --mount "type=bind,src=$browser_baseline/web/dist,dst=/visual-base,readonly"
-      -e DEPOSITAR_VISUAL_BASE_DIST=/visual-base
-    )
-  fi
-  begin_phase browser
-  docker run --rm --pull never --network "container:$ci_name-nginx" --ipc=private --shm-size=256m \
-    --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
-    --cpus 2 --memory 2g --pids-limit 256 -e HOME=/tmp/browser-home \
-    -e DEPOSITAR_TEST_TRACE_RUNTIME=1 -e NVIDIA_VISIBLE_DEVICES=void \
-    -e CI_WEB_BROWSER_WORKERS \
-    "${visual_baseline[@]}" \
-    --mount "type=bind,src=$project_dir/web,dst=/web" --workdir /web \
-    "$browser_image" npm test
+fi
+if [[ "$suite" == all || "$suite" == browser ]]; then
+  run_browser_fixture "$ci_name" "$project_dir" "$browser_image" "$node_image" "${npm_cache_dir:-}"
 fi
 case "$suite" in
   all) echo 'Website unit/contract, build, OSS, native bootstrap and real HTTP browser checks passed.' ;;
   oss) echo 'Website unit/contract, build and OSS runtime checks passed.' ;;
   oss-policy) echo 'Website unit/contract, build and OSS policy runtime checks passed.' ;;
-  oss-policy-common) echo 'Website common checks, fixture image builds and intranet runtime checks passed.' ;;
+  oss-policy-common) echo 'Website common checks and intranet runtime checks passed.' ;;
   oss-policy-anubis) echo 'OSS Anubis policy runtime checks passed.' ;;
   oss-policy-native) echo 'OSS native public gateway runtime checks passed.' ;;
   oss-policy-runtime) echo 'OSS public-entry policy runtime checks passed.' ;;

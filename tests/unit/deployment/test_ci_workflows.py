@@ -24,6 +24,7 @@ WEBSITE_SUITES = (
     ("oss-gateway", "OSS_GATEWAY"),
     ("oss-gateway-b", "OSS_GATEWAY_B"),
     ("browser", "BROWSER"),
+    ("fixture", "FIXTURE"),
 )
 
 
@@ -488,6 +489,7 @@ class SourcePackageWorkflowTests(unittest.TestCase):
                 + {
                     "oss-policy": "oss-policy-anubis",
                     "oss-gateway": "oss-gateway-a",
+                    "fixture": "oss-policy-common",
                 }.get(suite, suite),
                 ci_jobs["private-website-" + suite],
             )
@@ -624,16 +626,10 @@ class WebsiteAggregateTests(unittest.TestCase):
         self.assertNotIn("${{", self.aggregate)
         for suite, prefix in WEBSITE_SUITES:
             block = self.jobs["private-website-" + suite]
-            if suite in (
-                "oss-policy",
-                "oss-policy-native",
-                "oss-policy-runtime",
-            ):
-                self.assertIn(
-                    "needs: [private-website-oss-policy-common]", block
-                )
-            else:
+            if suite == "fixture":
                 self.assertNotIn("needs:", block)
+            else:
+                self.assertIn("needs: [private-website-fixture]", block)
             for output, expression in (
                 ("scope_run", "steps.scope.outputs.run"),
                 ("gate_outcome", "steps.website.outcome"),
@@ -682,36 +678,33 @@ class WebsiteAggregateTests(unittest.TestCase):
         ):
             self.assertIn(variable + ": ${{ " + expression + " }}", aggregate)
 
-    def test_policy_shards_use_the_common_jobs_source_image_artifact(self):
-        common = self.jobs["private-website-oss-policy-common"]
-        self.assertIn(
-            "image_artifact: ${{ steps.images.outputs.artifact }}", common
+    def test_website_suites_use_the_same_run_fixture_artifact(self):
+        producer = self.jobs["private-website-fixture"]
+        self.assertIn("CI_WEB_FIXTURE_MODE: produce", producer)
+        self.assertIn("name: ${{ steps.images.outputs.artifact }}", producer)
+        self.assertIn("run: bash scripts/ci/web-fixture.sh save", producer)
+        artifact = (
+            "name: ${{ needs.private-website-fixture.outputs.image_artifact }}"
         )
-        self.assertIn("name: ${{ steps.images.outputs.artifact }}", common)
-        self.assertIn(
-            "docker save depositar-search-api:ci depositar-search-web:ci",
-            common,
+        attempt = (
+            "CI_WEB_FIXTURE_ATTEMPT: "
+            "${{ needs.private-website-fixture.outputs.attempt }}"
         )
-        self.assertIn("depositar-search-web-nginx:ci | zstd", common)
-        for suite in ("oss-policy", "oss-policy-native", "oss-policy-runtime"):
+        for suite, _ in WEBSITE_SUITES:
+            if suite == "fixture":
+                continue
             with self.subTest(suite=suite):
                 block = self.jobs["private-website-" + suite]
                 self.assertIn("uses: actions/download-artifact@", block)
-                self.assertIn(
-                    "name: ${{ needs.private-website-oss-policy-common"
-                    ".outputs.image_artifact }}",
-                    block,
-                )
+                self.assertIn(artifact, block)
+                self.assertIn(attempt, block)
+                self.assertIn("CI_WEB_FIXTURE_MODE: consume", block)
                 self.assertLess(
-                    block.index("docker load"), block.index("id: website")
+                    block.index(artifact), block.index("id: website")
                 )
 
     def test_anubis_fixture_gets_locked_browser_dependencies(self):
         block = self.jobs["private-website-oss-policy"]
-        self.assertLess(
-            block.index("policy-node-modules.tar.zst"),
-            block.index("id: website"),
-        )
         self.assertIn(
             "DEPOSITAR_TEST_ANUBIS_BROWSER_PULL_POLICY: never", block
         )

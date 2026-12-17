@@ -362,7 +362,14 @@ class RuntimeImportGateTests(unittest.TestCase):
                     before_gate = source[: source.index(command)]
                     self.assertIn(" -t " + image + " .", before_gate)
                     after_gate = source[source.index(command) + len(command) :]
-                    self.assertIn("docker run", after_gate)
+                    if role == "web":
+                        self.assertIn("run_browser_fixture ", after_gate)
+                        browser = ROOT / "scripts/ci/web-browser.sh"
+                        self.assertIn(
+                            "dst=/app/search,readonly", browser.read_text()
+                        )
+                    else:
+                        self.assertIn("docker run", after_gate)
 
 
 if __name__ == "__main__":
