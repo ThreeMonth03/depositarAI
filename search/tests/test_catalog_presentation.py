@@ -1,14 +1,17 @@
 import copy
+import time
 import unittest
 
 import pytest
 
 from search.api.retrieval.metadata import (
+    _display_text,
     card_coverage,
     card_presentation,
     validate_card_presentation,
 )
 from search.api.shared.catalog import catalog_display_metadata
+from search.catalog.metadata import STRING_LIMITS
 from search.tests.sealed_catalog_fixture import SealedCatalogFixture, _record
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_search]
@@ -63,6 +66,34 @@ class CatalogPresentationTests(unittest.TestCase):
         self.assertEqual(" 河口資料。 ", self.document["notes"])
         self.document["notes"] = "發布者描述的測站資料"
         self.assertNotIn("summary", self.presentation())
+
+    def test_display_redaction_preserves_surrounding_text(self):
+        for raw, expected in (
+            ("說明 https://example.test/file 文本", "說明 文本"),
+            ("See (www.example.test), please", "See ( please"),
+            ("See +42https://example.test, please", "See +42 please"),
+            ("Email publisher@example.test for details", "Email for details"),
+            (
+                "A file says version 2.1, with no link",
+                "A file says version 2.1, with no link",
+            ),
+            ("ＡＢＣ\u200b測站", "ABC 測站"),
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(expected, _display_text(raw, len(raw)))
+
+    def test_summary_respects_limits_before_redaction(self):
+        limit = STRING_LIMITS["remarks"]
+        self.metadata.update(remarks="校正。 " * (limit // 4))
+        self.assertEqual(limit, len(self.metadata["remarks"]))
+        start = time.perf_counter()
+        self.assertEqual("remarks", self.presentation()["summary"]["source"])
+        self.assertLess(time.perf_counter() - start, 0.05)
+        self.metadata["remarks"] += "校正。"
+        self.metadata["process_step"] = "以月彙整。"
+        self.assertEqual(
+            "process_step", self.presentation()["summary"]["source"]
+        )
 
     def test_duplicate_identity_preserves_edition_period_and_set(self):
         url = "https://example.test/measurements.csv"

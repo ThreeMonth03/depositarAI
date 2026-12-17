@@ -2,12 +2,18 @@
 
 import hashlib
 import re
-from typing import Any, Mapping
 import unicodedata
+from typing import Any, Mapping
 from urllib.parse import unquote, urlsplit
 
+from search.catalog.metadata import STRING_LIMITS
 from search.catalog.policy import MAX_CATALOG_LABEL, catalog_label
 from search.catalog.query import MAX_TOP_K
+from search.catalog.resources import (
+    MAX_COLUMN_TOTAL_CHARS,
+    MAX_COLUMNS,
+    MAX_INDEX_TEXT_CHARS,
+)
 from search.planning.predicates import date_bounds, project
 from search.serialization import canonical_json
 
@@ -29,8 +35,13 @@ SUMMARY_LABELS = {
     "resource_description": ("摘自資源說明", "From resource descriptions"),
     "archived_extract": ("摘自檔案內容", "From archived file contents"),
 }
+# Scan each scheme or email run from its start. A scheme can begin after
+# leading digits or punctuation. Preserve that prefix and let an email
+# starting there take precedence over the later scheme.
 _LINK_OR_EMAIL = re.compile(
-    r"(?i)(?:[a-z][a-z0-9+.-]*://|www\.)\S+|[^\s@]+@[^\s@]+"
+    r"(?i)(?:(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*+://|www\.)\S++"
+    r"|(?<![^\s@])[^\s@]++@[^\s@]++"
+    r"|(?<![a-z0-9+.-])([0-9+.-]++)[a-z][a-z0-9+.-]*+://\S++"
 )
 _BOILERPLATE = frozenset(
     (
@@ -164,10 +175,10 @@ def validate_card_presentation(value):
     return copy
 
 
-def _display_text(value):
-    if not isinstance(value, str):
+def _display_text(value, maximum):
+    if not isinstance(value, str) or len(value) > maximum:
         return ""
-    text = _LINK_OR_EMAIL.sub(" ", unicodedata.normalize("NFKC", value))
+    text = _LINK_OR_EMAIL.sub(r"\1 ", unicodedata.normalize("NFKC", value))
     return " ".join(
         "".join(
             " " if unicodedata.category(char).startswith("C") else char
@@ -184,8 +195,8 @@ def _comparison_text(value):
     )
 
 
-def _independent_text(value, *labels, minimum=1):
-    text = _display_text(value)
+def _independent_text(value, maximum, *labels, minimum=1):
+    text = _display_text(value, maximum)
     key = _comparison_text(text)
     if (
         len(key) < minimum
@@ -203,24 +214,44 @@ def _ellipsize(text, limit):
 def _summary_candidates(document, metadata):
     title = document["title"]
     for field in ("remarks", "process_step"):
-        yield field, _independent_text(metadata.get(field), title)
+        yield (
+            field,
+            _independent_text(
+                metadata.get(field), STRING_LIMITS[field], title
+            ),
+        )
     for resource in metadata.get("resources", ()):
         yield (
             "resource_description",
             _independent_text(
-                resource["description"], title, resource["name"], minimum=18
+                resource["description"],
+                STRING_LIMITS["resource_description"],
+                title,
+                resource["name"],
+                minimum=18,
             ),
         )
     contexts = document["resource_context"]
     for entry in contexts:
-        yield "archived_extract", _display_text("、".join(entry["columns"]))
+        yield (
+            "archived_extract",
+            _display_text(
+                "、".join(entry["columns"]),
+                MAX_COLUMN_TOTAL_CHARS + MAX_COLUMNS - 1,
+            ),
+        )
     for entry in contexts:
-        yield "archived_extract", _display_text(entry["excerpt"])
+        yield (
+            "archived_extract",
+            _display_text(entry["excerpt"], MAX_INDEX_TEXT_CHARS),
+        )
 
 
 def derived_summary(document, metadata):
     """Use the first independent text in the catalog fallback order."""
-    if _independent_text(document["notes"], document["title"]):
+    if _independent_text(
+        document["notes"], STRING_LIMITS["notes"], document["title"]
+    ):
         return None
     return next(
         (
@@ -337,7 +368,11 @@ def card_presentation(document, metadata, coverage):
         MAX_MISSING_NAME_CHARS, MAX_MISSING_NAMES_CHARS // max(1, len(missing))
     )
     missing_links = [
-        _ellipsize(_display_text(row["name"]), name_limit) or "未命名資源"
+        _ellipsize(
+            _display_text(row["name"], STRING_LIMITS["resource_name"]),
+            name_limit,
+        )
+        or "未命名資源"
         for row in missing
     ]
     fields = {
