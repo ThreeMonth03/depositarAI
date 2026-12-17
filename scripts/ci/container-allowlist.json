@@ -1,5 +1,18 @@
 [
   {
+    "images": ["compose-redis", "public-edge", "session-redis", "web-nginx"],
+    "expires": "2026-12-31",
+    "reason": "The vulnerability database added a second BusyBox advisory on 2026-12-17. Alpine has a fixed package, but the pinned upstream nginx and Redis images were not rebuilt yet. Refresh the pinned digests in #761.",
+    "packages": [
+      {"type": "alpine", "name": "busybox", "version": "1.37.0-r20", "advisories": ["CVE-2026-38754"]},
+      {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r20", "advisories": ["CVE-2026-38754"]},
+      {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r20", "advisories": ["CVE-2026-38754"]},
+      {"type": "alpine", "name": "busybox", "version": "1.37.0-r31", "advisories": ["CVE-2026-38754"]},
+      {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r31", "advisories": ["CVE-2026-38754"]},
+      {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r31", "advisories": ["CVE-2026-38754"]}
+    ]
+  },
+  {
     "images": ["filtered-embedding"],
     "expires": "2027-01-27",
     "reason": "Ollama 0.40.22 leaves the same two fixable findings. Keep the runtime that produced the catalog vectors until a patched runtime passes embedding parity for query vectors. Reassess in #761.",
