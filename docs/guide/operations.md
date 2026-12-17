@@ -38,8 +38,8 @@ search history into these locations. The read-only app container roots
 leave request scratch data in memory-backed mounts. APISIX sends request
 audit output to stdout. Keep query slow logs and request audit indexing
 disabled in OpenSearch. Docker catalog and model process stdout follows
-the same container rotation policy. The current k3s chart has no trace volume or OTLP
-trace backend. Alloy batches in memory and does not configure a disk WAL.
+the same container rotation policy. The optional k3s trace volume is dedicated to consented records. Alloy batches
+in memory and does not configure a disk WAL.
 Session and trace payloads are the interactive files under
 the private deploy roots. Operator exports, crash dumps and backups must
 follow the original record's expiry and are not part of the managed
@@ -1748,9 +1748,8 @@ Compose 入口、API、catalog、Redis 和 timer，讓 k3s GPU 外掛與 consume
   繼續執行上節限定 namespace 的 archive 清除。閒置的現用 CRI 檔仍按大小輪替。
 - 保留復原用 Compose 的原始日誌策略與封存至 AC-5 退役。Office listener
   的輪替另依 #714 驗收。依 [來源與應用程式保存期限](#source-data-expiry)
-  核對 k3s Redis rewrite 與適用的 trace root。沿用
-  `depositarai-trace-expiry.service.example` 的 user unit，以 writer 停止且
-  過期與未過期的合成資料並存驗收。
+  核對 k3s Redis rewrite。啟用搜尋紀錄前，執行
+  [k3s 搜尋紀錄保存檢查](#k3s-trace-retention)。
 - Collector 沿用 [#833 觀測資料保存規則](#observability-retention)。節點來源
   日誌、存取權及中央收集驗收通過前，保持 `rawQuestionEvents=false`。
   啟用未遮蔽提問時，須先核對並設定 `sourceLogExpiryReady=true`。
@@ -2935,14 +2934,45 @@ compactor 刪除進度，以及 Prometheus 的時間和容量上限。核對已�
 `rawQuestionEvents=true` 前，須完成節點來源日誌核對並設定 `sourceLogExpiryReady=true`。
 停用收集時，依[退役程序](#retire-a-workload-and-its-copies)清理保存磁碟與副本。
 
+<a id="k3s-search-traces"></a>
+
 ### 私有搜尋測試紀錄
 
-如需擷取同意式搜尋紀錄，在私有產品設定加入 `trace_directory`，依下方停機順序
-啟用或移除掛載。啟用之前，逐一完成 [Compose 保存期限預檢](#compose-retention-gate)，
-以已停止的合成 writer 核對每個 root 的 timer，通過後才以新設定重建 BFF。
-公開入口還需要具持久性的共用 session Redis，以及 `site-notice/`
-下的專用額度金鑰 `trace-allowance-key` 和維護者核准的刪除聯絡信箱
-`trace-deletion-contact`。每個經驗證的來源網段每 24 小時可開啟一段紀錄。
+k3s 預設關閉擷取。啟用前完成[保存檢查](#k3s-trace-retention)。在私有 Helm
+values 設定 `trace.hostPath` 為核准資料節點上的專用本機磁碟目錄，
+`trace.directory` 為 BFF 內的掛載路徑（預設 `/search-traces`）。上層 volume
+目錄須有 BFF 的 GID、權限 `2770`。預先建立下層 `records`，由 BFF 的 UID
+持有、權限 `0700`。kubelet 對上層核對 fsGroup，BFF 只掛載下層目錄。
+Retain PV/PVC 只供 web Pod 使用，紀錄檔是 `0600`。若節點名稱與
+`kubernetes.io/hostname` 標籤不同，將該標籤值填入 `trace.nodeHostname`。
+
+公開入口使用現有具持久性的共用 session Redis。以私有檔案提供同一 namespace
+下 `site-notice` Secret 的兩個項目 `trace-allowance-key` 與
+`trace-deletion-contact`。金鑰用加密安全亂數產生，信箱須經維護者核准。
+避免在指令引數、日誌、Helm values 或版控留存兩者的值。BFF 啟動時將私有檔案
+以 UID 持有的 `0600` 模式唯讀掛載。更換 Secret 或公告後需重新建立 web Pod。
+每個經驗證的來源網段每 24 小時可開啟一段紀錄。
+
+Compose 部署移除前，仍以私有產品設定的 `trace_directory` 指定紀錄目錄，並先完成
+[Compose 保存期限預檢](#compose-retention-gate)；k3s 改由上述 `trace.directory` 設定。
+
+<a id="k3s-trace-retention"></a>
+
+#### k3s 搜尋紀錄保存檢查
+
+- 核對[節點來源保存和 Redis readiness](#k3s-refresh-retention)。確認 session Redis
+  與 quota Redis 使用已綁定的持久卷、最近 rewrite 的 readiness 正常，並清理舊副本。
+- 在 trace 所在節點安裝 `depositarai-trace-expiry.service.example` 與同名 timer。
+  使用固定版本的來源和 Python 環境，以 BFF 的 UID/GID 執行。若使用 system unit，
+  為 service 設定 `User=` 與 `Group=`。將 `--root` 指向主機上的 `records`。
+- 啟用 hourly timer，確認重開機後仍會執行。保持擷取關閉，在目錄中放一筆已過期與
+  一筆未過期的合成紀錄，手動啟動同一 service，確認只刪除過期紀錄後移除合成資料。
+  確認 timer 已啟用、運作中且有下一次執行時間。持續監看成功結果，並在重開機後
+  複查。若出現 `trace_prune_skipped`，當小時內私下檢查該 root。
+- 檢查通過後才設 `trace.expiryReady=true` 與 `trace.enabled=true`。在核准窗口內
+  持有 site-busy lease，從現役 chart 與 values 做原子升級，先確認差異只涵蓋 web
+  和 trace 儲存物件。升級後核對 PV/PVC 綁定、BFF 掛載與權限，並以合成搜尋驗收。
+  回退或關閉擷取後，保留獨立 timer，直到保留卷內紀錄全部到期或依退役程序清除。
 
 公開入口缺少任一項設定時會關閉擷取選項。缺少設定、寫入程序不可用或額度已用完時，
 擷取請求會依一般流程建立搜尋對話並回報未開始擷取。若整個 session Redis 不可用，
@@ -2951,8 +2981,8 @@ compactor 刪除進度，以及 Prometheus 的時間和容量上限。核對已�
 仍保留同意，並回報擷取暫時不可用。
 
 兩種入口共用私有目錄、預設七天的保存期限與全站紀錄預算。已同意的搜尋須在同一個
-BFF 內完成。設定檔格式、目錄權限、撤回刪除與匯出步驟見
-[自願搜尋測試紀錄](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SEARCH_TRACES.md#native-release)。
+BFF 內完成。撤回刪除、匯出與副本到期步驟見
+[自願搜尋測試紀錄](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SEARCH_TRACES.md#擷取狀態與撤回)。
 
 <a id="gateway-outage-order"></a>
 

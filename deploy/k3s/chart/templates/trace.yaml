@@ -1,0 +1,52 @@
+{{- $trace := .Values.trace }}
+{{- if or (not (kindIs "bool" $trace.enabled)) (not (kindIs "bool" $trace.expiryReady)) }}
+{{- fail "trace.enabled and trace.expiryReady must be booleans" }}
+{{- end }}
+{{- if $trace.enabled }}
+{{- if not (and .Values.cutover.enabled .Values.cutover.redisEnabled $trace.expiryReady) }}
+{{- fail "trace requires cutover, persistent session Redis and verified node trace expiry" }}
+{{- end }}
+{{- $absolute := "^(/[a-zA-Z0-9_.-]+)+$" }}
+{{- range list $trace.hostPath $trace.directory }}
+{{- if or (not (regexMatch $absolute .)) (ne (clean .) .) }}
+{{- fail "trace.hostPath and trace.directory must be absolute, normalized directory paths" }}
+{{- end }}
+{{- end }}
+{{- $volume := printf "%s-search-traces" .Release.Namespace }}
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: {{ $volume }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  capacity: {storage: 128Mi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: {{ .Release.Namespace }}
+    name: search-traces
+  local:
+    path: {{ $trace.hostPath | quote }}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [{{ default .Values.cutover.nodeName $trace.nodeHostname | quote }}]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: search-traces
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ""
+  volumeName: {{ $volume }}
+  resources:
+    requests: {storage: 128Mi}
+{{- end }}

@@ -1475,6 +1475,125 @@ class CutoverChartTests(unittest.TestCase):
             *settings,
         )
 
+    def test_trace_is_off_by_default(self):
+        result = self.render("--set", "cutover.redisEnabled=true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for value in ("WEB_TRACE_ROOT", "search-traces", "trace-notice"):
+            self.assertNotIn(value, result.stdout)
+
+    def test_trace_requires_retention_and_redis(self):
+        for settings in (
+            "trace.enabled=true,cutover.redisEnabled=true",
+            "trace.enabled=true,trace.expiryReady=true",
+        ):
+            with self.subTest(settings=settings):
+                result = self.render("--set", settings)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("persistent session Redis", result.stderr)
+
+    def test_trace_storage_and_secrets_are_private_to_web(self):
+        result = self.render(
+            "--set",
+            "cutover.redisEnabled=true,trace.enabled=true,trace.expiryReady=true",
+            "--set-string",
+            "trace.hostPath=/example/trace,trace.directory=/recordings,trace.nodeHostname=storage-node",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        objects = {
+            (item["kind"], item["metadata"]["name"]): item
+            for item in yaml.safe_load_all(result.stdout)
+        }
+        volume_name = f"{NAMESPACE}-search-traces"
+        volume = objects["PersistentVolume", volume_name]["spec"]
+        claim = objects["PersistentVolumeClaim", "search-traces"]["spec"]
+        self.assertEqual(volume["persistentVolumeReclaimPolicy"], "Retain")
+        self.assertEqual(
+            volume["claimRef"],
+            {"namespace": NAMESPACE, "name": "search-traces"},
+        )
+        self.assertEqual(volume["local"]["path"], "/example/trace")
+        (term,) = volume["nodeAffinity"]["required"]["nodeSelectorTerms"]
+        self.assertEqual(
+            term["matchExpressions"],
+            [
+                {
+                    "key": "kubernetes.io/hostname",
+                    "operator": "In",
+                    "values": ["storage-node"],
+                }
+            ],
+        )
+        self.assertEqual(claim["volumeName"], volume_name)
+        self.assertEqual(claim["storageClassName"], "")
+        pod = objects["Deployment", "web"]["spec"]["template"]["spec"]
+        volumes = {item["name"]: item for item in pod["volumes"]}
+        self.assertEqual(
+            volumes["search-traces"]["persistentVolumeClaim"]["claimName"],
+            "search-traces",
+        )
+        secret = volumes["trace-notice"]["secret"]
+        self.assertEqual(secret["secretName"], "site-notice")
+        self.assertEqual(secret["defaultMode"], 0o600)
+        self.assertEqual(
+            secret["items"],
+            [
+                {"key": name, "path": name}
+                for name in ("trace-allowance-key", "trace-deletion-contact")
+            ],
+        )
+        self.assertEqual(
+            pod["securityContext"]["fsGroupChangePolicy"], "OnRootMismatch"
+        )
+        (init,) = pod["initContainers"]
+        (web,) = pod["containers"]
+        mounts = {item["mountPath"]: item for item in web["volumeMounts"]}
+        self.assertEqual(
+            mounts["/recordings"],
+            {
+                "name": "search-traces",
+                "mountPath": "/recordings",
+                "subPath": "records",
+            },
+        )
+        self.assertTrue(mounts["/site-notice"]["readOnly"])
+        self.assertEqual(mounts["/site-notice"]["subPath"], "site-notice")
+        self.assertIn(
+            {"name": "WEB_TRACE_ROOT", "value": "/recordings"}, web["env"]
+        )
+        self.assertIn(
+            {"name": "WEB_SESSION_REDIS_HOST", "value": "session-redis"},
+            web["env"],
+        )
+        self.assertIn(
+            {
+                "name": "trace-notice",
+                "mountPath": "/trace-notice",
+                "readOnly": True,
+            },
+            init["volumeMounts"],
+        )
+        self.assertNotIn(
+            "search-traces", {item["name"] for item in init["volumeMounts"]}
+        )
+        self.assertIn(
+            "chmod 00700 /private-files/site-notice", init["args"][0]
+        )
+        self.assertIn("install -m 0600 -- /trace-notice/*", init["args"][0])
+        for key, item in objects.items():
+            if key == ("Deployment", "web") or key[0] not in {
+                "Deployment",
+                "StatefulSet",
+            }:
+                continue
+            with self.subTest(workload=key):
+                template = json.dumps(item["spec"]["template"])
+                for value in (
+                    "search-traces",
+                    "trace-notice",
+                    "WEB_TRACE_ROOT",
+                ):
+                    self.assertNotIn(value, template)
+
     def test_country_egress_only_allows_the_named_collector(self):
         result = self.render(
             "--set",

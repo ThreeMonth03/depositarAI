@@ -53,6 +53,13 @@ eligibility:
   writer: ""
   metricsNamespace: ""
   metricsRelease: ""
+# Public capture is allowed only after the node-side expiry timer is verified.
+trace:
+  enabled: false
+  expiryReady: false
+  hostPath: ""
+  nodeHostname: ""
+  directory: /search-traces
 storage:
   className: local-path
   index: 32Gi

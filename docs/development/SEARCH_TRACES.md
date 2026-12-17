@@ -63,6 +63,12 @@ BM25 和向量各保存每個查詢說法的原生候選與分數，用說法序
 
 ## 配置私有輸出
 
+### k3s
+
+依[私有搜尋測試紀錄維運程序](../guide/operations.md#k3s-search-traces)準備專用
+Retain PV/PVC、`site-notice` Secret 與獨立 node timer。預設關閉擷取，
+以合成資料驗證保存排程後再開啟。BFF 與主機 timer 共用記錄內的到期時間。
+
 ### Native release
 
 在私有 `product.json` 加入選填的 `trace_directory`。省略欄位時預設關閉。

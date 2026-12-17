@@ -146,7 +146,19 @@ timeoutSeconds: 5
   image: {{ include "shadow.image" . }}
   imagePullPolicy: Never
   command: [/bin/sh, -ec]
+  {{- if .trace }}
+  args:
+    - |
+      install -m 0400 -- /projected/* /private-files/
+      install -d -m 0700 /private-files/site-notice
+      chmod 00700 /private-files/site-notice
+      install -m 0600 -- /trace-notice/* /private-files/site-notice/
+      if [ -f /notice/notice.json ]; then
+        install -m 0600 -- /notice/notice.json /private-files/site-notice/
+      fi
+  {{- else }}
   args: ["install -m 0400 -- /projected/* /private-files/"]
+  {{- end }}
   env:
     - {name: NVIDIA_VISIBLE_DEVICES, value: "void"}
   resources:
@@ -158,6 +170,10 @@ timeoutSeconds: 5
     capabilities: {drop: [ALL]}
   volumeMounts:
     - {name: private-files, mountPath: /private-files}
+    {{- if .trace }}
+    - {name: trace-notice, mountPath: /trace-notice, readOnly: true}
+    - {name: notice, mountPath: /notice, readOnly: true}
+    {{- end }}
     {{- range $volume := .contract.privateInputs }}
     {{- range $key, $target := get $.contract.mounts $volume }}
     - name: {{ $volume | kebabcase }}
@@ -228,11 +244,20 @@ timeoutSeconds: 5
     {{- include "shadow.probe" $c | nindent 4 }}
   volumeMounts:
     - {name: tmp-{{ $name }}, mountPath: /tmp}
+    {{- if .trace }}
+    - name: search-traces
+      mountPath: {{ $root.Values.trace.directory | quote }}
+      subPath: records
+    - {name: private-files, mountPath: /site-notice, subPath: site-notice, readOnly: true}
+    {{- end }}
     {{- range $volume, $scratch := $c.scratch }}
     - name: {{ $volume }}
       mountPath: {{ index $scratch 1 }}
     {{- end }}
     {{- range $volume, $mount := $c.mounts }}
+    {{- if and $.trace (eq $volume "notice") }}
+    {{- continue }}
+    {{- end }}
     {{- if kindIs "map" $mount }}
     {{- range $key, $target := $mount }}
     {{- if has $volume (default (list) $c.privateInputs) }}
