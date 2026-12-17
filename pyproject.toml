@@ -103,6 +103,7 @@ markers = [
     "image: tests selected for a built image",
     "web: website tests and fixtures",
     "dedicated: separately provisioned or explicitly opted-in test suite",
+    "duplication: fixtures that require Node and the locked jscpd detector",
     "host_search: search tests also exercised by the checkout gate",
     "host_runtime: host runtime CI shard",
     "host_contracts: host contract CI shard",
