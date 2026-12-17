@@ -102,7 +102,7 @@ def checked_bbox(value):
 
 
 def project(document):
-    """Project flat metadata for retrieval condition checks.
+    """Flat research metadata for Haystack; never writes back to the corpus.
 
     Declared coverage comes first. Only when neither date is declared does
     a period the title names stand in, with ``time_source`` "title"; one
