@@ -17,6 +17,14 @@ from scripts.ci import contribution
 
 
 REPOSITORY = "example/project"
+DEPENDABOT_LOGIN = "dependabot[bot]"
+DEPENDABOT_COMMIT = {
+    "sha": "a" * 40,
+    "author": DEPENDABOT_LOGIN,
+    "committer": "web-flow",
+    "verified": True,
+}
+DEPENDABOT_LABELS = ("dependencies", "area:ci", "priority:P3")
 PR_FIELDS = {
     "Issue": "Related to #7",
     "Motivation": "A year refinement should preserve the selected format.",
@@ -72,11 +80,12 @@ class ContributionTests(unittest.TestCase):
             kind: {"body": pr_body() if body is None else body, "number": 9},
         }
 
-    def cli(self, value, *, kind="pull_request", raw=False):
+    def cli(self, value, *, kind="pull_request", raw=False, environment=None):
         path = self.root / "event.json"
         path.write_bytes(value if raw else json.dumps(value).encode())
         return self.invoke(
-            ["--input", str(path), "--repository", REPOSITORY, "--kind", kind]
+            ["--input", str(path), "--repository", REPOSITORY, "--kind", kind],
+            environment,
         )
 
     def invoke(self, args=(), environment=None):
@@ -94,6 +103,143 @@ class ContributionTests(unittest.TestCase):
             all(isinstance(issue, str) and issue for issue in value["issues"])
         )
         return code, value, output.getvalue()
+
+    def dependabot_event(self, body="Bump the example dependency."):
+        event = self.event(body=body)
+        event["sender"] = {"login": DEPENDABOT_LOGIN}
+        event["pull_request"].update(
+            {
+                "user": {"login": DEPENDABOT_LOGIN},
+                "head": {
+                    "ref": "dependabot/npm/example",
+                    "sha": DEPENDABOT_COMMIT["sha"],
+                },
+                "labels": [{"name": name} for name in DEPENDABOT_LABELS],
+            }
+        )
+        return event
+
+    def dependabot_cli(self, event, commits=(DEPENDABOT_COMMIT,), total=None):
+        path = self.root / "commits.json"
+        path.write_text(
+            json.dumps(
+                {
+                    "commits": commits,
+                    "total_commits": len(commits) if total is None else total,
+                }
+            )
+        )
+        return self.cli(
+            event, environment={"DEPENDABOT_COMMITS_PATH": str(path)}
+        )
+
+    def test_dependabot_pr_with_labels_passes_without_sections(self):
+        code, result, _ = self.dependabot_cli(self.dependabot_event())
+        self.assertEqual(
+            (0, {"status": "passed", "issues": []}), (code, result)
+        )
+
+    def test_dependabot_pr_requires_each_label(self):
+        cases = (
+            ("dependencies", "pr_dependabot_dependencies_label_missing"),
+            ("area:ci", "pr_dependabot_area_label_missing"),
+            ("priority:P3", "pr_dependabot_priority_label_missing"),
+        )
+        for label, issue in cases:
+            with self.subTest(label=label):
+                event = self.dependabot_event()
+                event["pull_request"]["labels"].remove({"name": label})
+                code, result, _ = self.dependabot_cli(event)
+                self.assertEqual((1, [issue]), (code, result["issues"]))
+        event = self.dependabot_event()
+        event["pull_request"]["labels"] = []
+        code, result, _ = self.dependabot_cli(event)
+        self.assertEqual(1, code)
+        self.assertCountEqual([issue for _, issue in cases], result["issues"])
+
+    def test_dependabot_branch_name_does_not_exempt_human_or_other_bot(self):
+        for login in ("example-user", "other[bot]", "Dependabot[bot]"):
+            with self.subTest(login=login):
+                event = self.dependabot_event()
+                event["pull_request"]["user"]["login"] = login
+                event["sender"]["login"] = login
+                code, result, _ = self.cli(event)
+                self.assertEqual(1, code)
+                self.assertIn("pr_issue_missing", result["issues"])
+                self.assertIn("pr_method_missing", result["issues"])
+                self.assertIn("pr_motivation_missing", result["issues"])
+                self.assertIn("pr_results_missing", result["issues"])
+
+    def test_dependabot_author_with_other_branch_prefix_needs_sections(self):
+        event = self.dependabot_event()
+        event["pull_request"]["head"]["ref"] = "Dependabot/example"
+        code, result, _ = self.dependabot_cli(event)
+        self.assertEqual(1, code)
+        self.assertIn("pr_issue_missing", result["issues"])
+
+    def test_human_edit_or_push_to_dependabot_pr_needs_sections(self):
+        for action in ("edited", "synchronize"):
+            with self.subTest(action=action):
+                event = self.dependabot_event()
+                event["action"] = action
+                event["sender"]["login"] = "example-user"
+                code, result, _ = self.dependabot_cli(event)
+                self.assertEqual(1, code)
+                self.assertIn("pr_issue_missing", result["issues"])
+                self.assertIn("pr_method_missing", result["issues"])
+                self.assertIn("pr_motivation_missing", result["issues"])
+                self.assertIn("pr_results_missing", result["issues"])
+
+    def test_dependabot_pr_rejects_closing_directive(self):
+        for body in ("Bump the example. Fixes #7", pr_body(Issue="Closes #7")):
+            with self.subTest(body=body):
+                event = self.dependabot_event(body)
+                code, result, _ = self.dependabot_cli(event)
+                self.assertEqual(
+                    (1, ["pr_closing_directive_invalid"]),
+                    (code, result["issues"]),
+                )
+
+    def test_dependabot_pr_rejects_human_commit_before_bot_commit(self):
+        event = self.dependabot_event(pr_body())
+        human = dict(DEPENDABOT_COMMIT, sha="b" * 40, author="example-user")
+        code, result, _ = self.dependabot_cli(
+            event, (human, DEPENDABOT_COMMIT)
+        )
+        self.assertEqual(
+            (1, ["pr_dependabot_commit_invalid"]), (code, result["issues"])
+        )
+
+    def test_dependabot_pr_rejects_unverified_commit_identity(self):
+        event = self.dependabot_event()
+        for changes in ({"verified": False}, {"committer": "example-user"}):
+            with self.subTest(changes=changes):
+                commit = dict(DEPENDABOT_COMMIT, **changes)
+                code, result, _ = self.dependabot_cli(event, (commit,))
+                self.assertEqual(
+                    (1, ["pr_dependabot_commit_invalid"]),
+                    (code, result["issues"]),
+                )
+
+    def test_dependabot_pr_requires_complete_commit_evidence_for_event_head(
+        self,
+    ):
+        event = self.dependabot_event()
+        code, result, _ = self.cli(event)
+        self.assertEqual(
+            (1, ["pr_dependabot_commits_unverified"]), (code, result["issues"])
+        )
+        for commits, total in (
+            ((), 0),
+            ((DEPENDABOT_COMMIT,), 2),
+            ((dict(DEPENDABOT_COMMIT, sha="b" * 40),), 1),
+        ):
+            with self.subTest(commits=commits, total=total):
+                code, result, _ = self.dependabot_cli(event, commits, total)
+                self.assertEqual(
+                    (1, ["pr_dependabot_commits_unverified"]),
+                    (code, result["issues"]),
+                )
 
     def test_pr_accepts_bare_local_and_exact_url_references(self):
         for reference in (
