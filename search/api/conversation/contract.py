@@ -72,6 +72,7 @@ from .decisions import (
     ShownPeriod,
     ShownPlace,
     decision_schema_definitions,
+    operation_list_schema,
 )
 from .notice_codes import FixedCode, NoticeDetails, NoticeString, coded
 from .time import RelativeTime, literal_spec, relative_literals
@@ -359,6 +360,28 @@ def stated_formats(text):
     """Read recognized format words, with their canonical spelling."""
     stated, _ = _format_evidence(text)
     return stated
+
+
+def operation_formats(operand):
+    """Resolve aliases and families within each literal alternative."""
+    values = set()
+    for member in re.split(_LIST_SEPARATOR, operand, flags=re.I):
+        names = [
+            set(_format_values(re.sub(r"[-\s]+", " ", match[0].upper())))
+            for match in _FORMAT_WORD.finditer(member)
+        ]
+        values.update(
+            value
+            for family in names
+            if not any(
+                concrete < family and len(concrete) == 1 for concrete in names
+            )
+            for value in family
+        )
+        values.update(
+            match[1].upper() for match in _FORMAT_PLURAL.finditer(member)
+        )
+    return values
 
 
 def _format_evidence(text):
@@ -1900,6 +1923,9 @@ class PlanRequest(TurnRequest):
         default_factory=list, max_length=20, exclude_if=lambda value: not value
     )
     value_question: bool = False
+    operation_query: str | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     retry_after: (
         Literal[
             "planner_incomplete",
@@ -3131,6 +3157,7 @@ def model_plan_schema(
     state_fields=None,
     ranks=(),
     search_repair=False,
+    typed_conditions=False,
 ):
     """Constrain action/reason pairs in generation, not just after generation.
 
@@ -3188,6 +3215,17 @@ def model_plan_schema(
             "type": "integer",
             "enum": list(period_positions),
         }
+    branches = _model_branches(
+        base, allow_refine, relative_only, period_positions, typed_conditions
+    )
+    if ranks:
+        branches.extend(_catalog_plan_branches(ranks))
+    return _plan_schema(definitions, branches, search_repair)
+
+
+def _model_branches(
+    base, allow_refine, relative_only, period_positions, typed_conditions
+):
     branches = []
     for action, reasons in {
         "new_search": ["none"],
@@ -3201,7 +3239,9 @@ def model_plan_schema(
         if action == "refine" and not allow_refine:
             continue
         branch = _plan_branch(base, action, reasons, relative_only)
-        if action in {"new_search", "refine"}:
+        if typed_conditions and action != "reject":
+            _operation_branch(branch)
+        elif action in {"new_search", "refine"}:
             _decision_branch(branch, action, period_positions)
         branches.append(branch)
     unsupported = _plan_branch(
@@ -3211,10 +3251,21 @@ def model_plan_schema(
         relative_only,
     )
     del unsupported["properties"]["clarification"]
-    branches.insert(-1, unsupported)
-    if ranks:
-        branches.extend(_catalog_plan_branches(ranks))
-    return _plan_schema(definitions, branches, search_repair)
+    if not typed_conditions:
+        branches.insert(-1, unsupported)
+    return branches
+
+
+def _operation_branch(branch):
+    fields = branch["properties"]
+    branch["properties"] = {
+        "action": fields["action"],
+        "operations": operation_list_schema(),
+    }
+    branch["required"] = ["action", "operations"]
+    if fields["action"]["enum"] == ["clarify"]:
+        branch["properties"]["reason"] = fields["reason"]
+        branch["required"].append("reason")
 
 
 def _plan_schema(definitions, branches, search_repair):
@@ -3226,7 +3277,10 @@ def _plan_schema(definitions, branches, search_repair):
         ]
         for branch in branches:
             fields = branch["properties"]
-            if fields["action"]["enum"][0] in {"new_search", "refine"}:
+            if (
+                fields["action"]["enum"][0] in {"new_search", "refine"}
+                and "topic" in fields
+            ):
                 text_schema = next(
                     rule
                     for rule in fields["topic"]["anyOf"]

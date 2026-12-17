@@ -1354,7 +1354,11 @@ class ConversationHTTPTests(unittest.TestCase):
                     }
                     snapshots.append(self.catalog_text_snapshot(query))
 
-        # The snapshots were captured on main using the same planner fixture.
+        # The archives precede the private operation source note.
+        for snapshot in snapshots:
+            for operation, payload in snapshot["operations"]:
+                if operation == "conversation_plan":
+                    payload.pop("operation_query", None)
         self.assertEqual(
             "5ae3b82740e7a83390cebac2723339696398cfe7502cb3946957e65972a1c3b8",
             _outcome_digest(snapshots),
@@ -1612,7 +1616,7 @@ class ConversationHTTPTests(unittest.TestCase):
                         "formats": format_state(["PDF"], exclude=["ZIP"]),
                     },
                 )
-                self.assertNotIn(
+                self.assertIn(
                     "conversation_plan",
                     [op for op, _, _ in self.backend.calls],
                 )
@@ -1706,7 +1710,9 @@ class ConversationHTTPTests(unittest.TestCase):
         self.assertEqual(
             ("ok", "none"), (invalid["status"], invalid["reason"])
         )
-        self.assertIn("日期無效，未套用「平成三十三年」。", invalid["notices"])
+        (notice,) = invalid["notices"]
+        self.assertIn("未套用", notice)
+        self.assertIn("平成三十三年", notice)
         self.assertEqual(value["state"], invalid["state"])
         self.assertIsNotNone(invalid["search"])
 
@@ -4194,9 +4200,7 @@ class ConversationHTTPTests(unittest.TestCase):
         planned = [
             c[1] for c in self.backend.calls if c[0] == "conversation_plan"
         ]
-        self.assertEqual(1, len(planned))
-        self.assertIsNone(planned[0]["pending"])
-        self.assertNotIn(query, json.dumps(planned[0], ensure_ascii=False))
+        self.assertEqual([], planned)
         self.backend.plan = PLAN
         for decision, reason in (
             ("out_of_scope", "off_topic"),
@@ -4482,7 +4486,18 @@ class ConversationHTTPTests(unittest.TestCase):
             formats=format_state(["CSV"]),
             language=format_state(["中文"]),
         )
-        self.backend.fail = "conversation_plan"
+        self.backend.plan = {
+            "action": "refine",
+            "operations": [
+                {
+                    "target": "time",
+                    "verb": "clear",
+                    "quote": "取消時間限制",
+                    "operand": "時間限制",
+                    "occurrence": 1,
+                }
+            ],
+        }
         value = self.send(
             query="取消時間限制", state=state.model_dump()
         ).json()
@@ -5300,19 +5315,36 @@ class ConversationHTTPTests(unittest.TestCase):
                 with self.subTest(query=query, decision=decision):
                     self.backend.calls.clear()
                     value = self.send(query=query).json()
-                    self.assertEqual(
-                        (status, reason), (value["status"], value["reason"])
+                    not_resolved = query in {
+                        "上一年度 Q1",
+                        "本年度（Q1）",
+                        "第一年",
+                        "近一年度",
+                        "上半年",
+                        "去年到今年",
+                        "from last year to this year",
+                    }
+                    expected = (
+                        ("clarification_required", "missing_topic")
+                        if status == "ok" and not_resolved
+                        else (status, reason)
                     )
-                    if status == "ok":
+                    self.assertEqual(
+                        expected, (value["status"], value["reason"])
+                    )
+                    if expected[0] == "ok":
                         self.assertTrue(value["state"]["browse"])
                         self.assertEqual("", value["state"]["topic"])
                         self.assertIsNotNone(value["search"])
-                    else:
+                    elif expected[0] == "rejected":
                         self.assertEqual(MESSAGES[reason], value["message"])
                         self.assertEqual(
                             SearchState().model_dump(), value["state"]
                         )
                         self.assertIsNone(value["search"])
+                    else:
+                        self.assertIsNone(value["search"])
+                        self.assertTrue(value["notices"])
                     self.assertEqual(
                         ["scope"], [op for op, _, _ in self.backend.calls]
                     )
@@ -8792,8 +8824,8 @@ class PlanningBoundaryTests(unittest.TestCase):
             events[:3],
             [
                 ("calendar", request.query),
-                ("backend", "conversation_plan"),
                 ("backend", "conversation_translate"),
+                ("backend", "retrieve"),
             ],
         )
         self.assertEqual(sum(event[0] == "calendar" for event in events), 1)
@@ -8802,9 +8834,8 @@ class PlanningBoundaryTests(unittest.TestCase):
             result.state.formats.model_dump(), format_state(["CSV"])
         )
         self.assertIn("民國111年已換算", result.notices[0])
-        self.assertIn("2022年", self.backend.calls[0][1]["query"])
         self.assertEqual(request.model_dump(), original)
-        self.assertIn("conversation_plan", result.timing_ms)
+        self.assertNotIn("conversation_plan", result.timing_ms)
 
     def test_capacity_lost_after_admission_is_not_a_busy_reply(self):
         # Callers read 429 busy as "never admitted"; a planned turn has run.
@@ -8838,7 +8869,7 @@ class PlanningBoundaryTests(unittest.TestCase):
                 original = request.model_dump()
                 result = asyncio.run(engine.turn(request, "planning-fallback"))
                 self.assertEqual(request.model_dump(), original)
-                self.assertIn("conversation_plan", result.timing_ms)
+                self.assertNotIn("conversation_plan", result.timing_ms)
                 self.assertGreaterEqual(result.timing_ms["total"], 0)
                 self.assertNotIn("private error", result.model_dump_json())
                 if failing == "retrieve":

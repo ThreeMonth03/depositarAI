@@ -6,7 +6,7 @@ import logging
 from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.clock import normalize_context
 
-from ...retrieval.engine import public_conditions
+from ...retrieval.engine import executable_conditions, public_conditions
 from ...retrieval.schemas import (
     RetrievalRequest,
     RetrievalResponse,
@@ -57,7 +57,14 @@ async def execute_search(
     )
     if state.browse:
         return await _browse_results(
-            settings, request, request_id, plan, state, notices, response
+            settings,
+            request,
+            request_id,
+            plan,
+            state,
+            notices,
+            response,
+            verify=committed.typed,
         )
     omit_dataset = None
     if plan.period_selection:
@@ -118,7 +125,9 @@ async def execute_search(
     search._rerank_replay = replay
     search._pinned_first = pinned
     timing.update({"search_" + k: v for k, v in result["timing_ms"].items()})
-    if result["status"] != "ok":
+    if result["status"] != "ok" or (
+        committed.typed and not _applied_predicate(state, search)
+    ):
         LOGGER.warning(
             ("conversation_failed request_id=%s stage=retrieval_pipeline"),
             request_id,
@@ -129,7 +138,7 @@ async def execute_search(
             plan=plan,
         )
     # Keep the ordinary search if planning already lacked catalog evidence.
-    if not file_browse_unverified:
+    if not (file_browse_unverified or committed.typed):
         (
             browse,
             file_browse_unverified,
@@ -287,7 +296,15 @@ async def _browse_below_relevance(
 
 
 async def _browse_results(
-    settings, request, request_id, plan, state, notices, response
+    settings,
+    request,
+    request_id,
+    plan,
+    state,
+    notices,
+    response,
+    *,
+    verify=False,
 ):
     search = await asyncio.to_thread(
         periods.browse_search,
@@ -299,7 +316,7 @@ async def _browse_results(
         if request.context
         else None,
     )
-    if search is None:
+    if search is None or verify and not _applied_predicate(state, search):
         return response("unavailable", UNAVAILABLE)
     return response(
         "ok",
@@ -308,6 +325,14 @@ async def _browse_results(
         search,
         notices=notices,
         plan=plan,
+    )
+
+
+def _applied_predicate(state, reply):
+    expected = executable_conditions(public_conditions(state.model_dump()))
+    applied = reply.applied_conditions
+    return expected == (
+        executable_conditions(applied.model_dump()) if applied else {}
     )
 
 

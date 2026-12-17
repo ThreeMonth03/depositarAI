@@ -685,7 +685,8 @@ class SearchFirstHTTPTests(unittest.TestCase):
                     [card["dataset_id"] for card in first["search"]["cards"]],
                 )
                 self.assertEqual(
-                    ["scope"], [op for op, _, _ in self.backend.calls]
+                    ["scope", "conversation_plan"],
+                    [op for op, _, _ in self.backend.calls],
                 )
 
                 self.backend.plan = {**PLAN, "topic": "河床沖刷"}

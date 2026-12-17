@@ -11,7 +11,6 @@ from pydantic import ValidationError
 
 from search.api.conversation import engine, extract
 from search.api.conversation.contract import (
-    MESSAGES,
     ConditionEditRequest,
     SearchState,
     TurnRequest,
@@ -322,52 +321,45 @@ class ReadOrderingTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("retrieve", operations)
                     self.assertNotIn("conversation_plan", operations)
 
-    async def test_scope_precedes_unreadable_mixed_file_clause(self):
-        request_id = "mixed-clause"
+    async def test_scope_precedes_typed_conditions(self):
         for query in (
             "orchard surveys, only .tiff files,",
             "只要 .tiff 檔案，",
         ):
-            for verdict, status, reason, message in (
-                (
-                    "out_of_scope",
-                    "rejected",
-                    "off_topic",
-                    MESSAGES["off_topic"],
-                ),
-                ("search", "unavailable", "none", UNAVAILABLE),
-            ):
+            for verdict in ("out_of_scope", "search"):
                 with self.subTest(query=query, verdict=verdict):
                     self.backend.calls.clear()
                     self.backend.scope = {"decision": verdict}
                     request = TurnRequest(
                         query=query, state=SearchState(topic="orchard surveys")
                     )
-                    if verdict == "search":
-                        with self.assertLogs(LOGGER, "WARNING") as captured:
-                            result = await self.engine.turn(
-                                request, request_id
-                            )
-                        self.assertEqual(
-                            [
-                                f"WARNING:{LOGGER.name}:conversation_failed "
-                                f"request_id={request_id} "
-                                "stage=scope kind=ValueError"
-                            ],
-                            captured.output,
-                        )
+                    self.backend.plan = {
+                        "action": "refine",
+                        "operations": [
+                            {
+                                "target": "extensions_include",
+                                "verb": "replace",
+                                "quote": request.query,
+                                "operand": ".tiff",
+                                "occurrence": 1,
+                            }
+                        ],
+                    }
+                    result = await self.engine.turn(request, "mixed-clause")
+                    if verdict == "out_of_scope":
+                        self.assertEqual("rejected", result.status)
+                        self.assertEqual("off_topic", result.reason)
+                        self.assertEqual(request.state, result.state)
+                        self.assertEqual(["scope"], self.operations())
                     else:
-                        with self.assertNoLogs(LOGGER, "WARNING"):
-                            result = await self.engine.turn(
-                                request, request_id
-                            )
-                    self.assertEqual(status, result.status)
-                    self.assertEqual(reason, result.reason)
-                    self.assertEqual(message, result.message)
-                    self.assertEqual(request.state, result.state)
-                    self.assertEqual(
-                        ["scope"], [op for op, _, _ in self.backend.calls]
-                    )
+                        self.assertEqual("ok", result.status)
+                        self.assertEqual(
+                            ["tiff"], result.state.extensions.include
+                        )
+                        self.assertEqual(
+                            ["scope", "conversation_plan"],
+                            self.operations()[:2],
+                        )
 
     def use_low_relevance(self):
         call = self.backend.call
@@ -430,49 +422,53 @@ class ReadOrderingTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertIn("retrieve", self.operations())
 
-    async def test_unreadable_cue_query_is_read_again_after_retrieval(self):
+    async def test_typed_mixed_edits_do_not_reread_cues_after_retrieval(self):
         self.use_low_relevance()
         state = SearchState(topic="salt marsh surveys")
         read_cue = extract.cue_text
-        for query, persistent in product(
-            (
-                "change dates to 2024-02-30, only .tiff files",
-                "日期改成 2024-02-30，只要 .tiff 檔案",
-            ),
-            (False, True),
+        for date, file in (
+            ("change dates to 2024-02-30", "only .tiff files"),
+            ("日期改成 2024-02-30", "只要 .tiff 檔案"),
         ):
-            with self.subTest(query=query, persistent=persistent):
+            with self.subTest(date=date, file=file):
                 self.backend.calls.clear()
-                attempts = []
-                req = TurnRequest(query=query, state=state)
+                req = TurnRequest(query=f"{date}, {file}", state=state)
+                self.backend.plan = {
+                    "action": "refine",
+                    "operations": [
+                        {
+                            "target": "time",
+                            "verb": "set",
+                            "quote": date,
+                            "operand": "2024-02-30",
+                            "occurrence": 1,
+                        },
+                        {
+                            "target": "extensions_include",
+                            "verb": "replace",
+                            "quote": file,
+                            "operand": ".tiff",
+                            "occurrence": 1,
+                        },
+                    ],
+                }
 
                 def fail_after_retrieval(request, waived):
-                    if (
-                        request.query == req.query
-                        and "rerank" in self.operations()
-                    ):
-                        attempts.append(request.query)
-                        if persistent or len(attempts) == 1:
-                            raise ValueError("synthetic cue read failure")
+                    if "rerank" in self.operations():
+                        raise AssertionError(
+                            "checked conditions were reparsed"
+                        )
                     return read_cue(request, waived)
 
                 with patch.object(
                     extract, "cue_text", side_effect=fail_after_retrieval
                 ):
-                    if persistent:
-                        with self.assertLogs(LOGGER, "WARNING") as captured:
-                            result = await self.engine.turn(req, "cue-retry")
-                        self.assertEqual("unavailable", result.status)
-                        self.assertIn(
-                            "stage=retrieval_pipeline kind=ValueError",
-                            captured.output[0],
-                        )
-                    else:
-                        with self.assertNoLogs(LOGGER, "WARNING"):
-                            result = await self.engine.turn(req, "cue-retry")
-                        self.assertEqual("ok", result.status)
-                        self.assertEqual(0, result.search.relevant_count)
-                self.assertEqual([req.query, req.query], attempts)
+                    result = await self.engine.turn(req, "cue-retry")
+                self.assertEqual("ok", result.status)
+                self.assertEqual(0, result.search.relevant_count)
+                self.assertIsNone(result.state.time)
+                self.assertEqual(["tiff"], result.state.extensions.include)
+                self.assertIn("2024-02-30", result.notices[0])
 
     async def test_unreadable_raw_time_preserves_parser_error(self):
         self.backend.plan = {
@@ -536,10 +532,9 @@ class ReadOrderingTests(unittest.IsolatedAsyncioTestCase):
             captured.output,
         )
 
-    async def test_civil_refinement_reads_the_period_again_after_planning(
+    async def test_typed_continuation_keeps_civil_period_without_reparsing(
         self,
     ):
-        self.backend.plan = {**PLAN, "action": "refine", "topic": None}
         state = SearchState(
             topic="dune transects", time={"start": "2021", "end": "2021"}
         )
@@ -548,6 +543,18 @@ class ReadOrderingTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(query=query):
                 self.backend.calls.clear()
                 after_planning = []
+                self.backend.plan = {
+                    "action": "refine",
+                    "operations": [
+                        {
+                            "target": "topic",
+                            "verb": "keep",
+                            "quote": query,
+                            "operand": query,
+                            "occurrence": 1,
+                        },
+                    ],
+                }
 
                 def fail_late(text):
                     if "conversation_plan" in self.operations():
@@ -565,12 +572,10 @@ class ReadOrderingTests(unittest.IsolatedAsyncioTestCase):
                         TurnRequest(query=query, state=state),
                         "civil-refinement",
                     )
-                self.assertEqual([query], after_planning)
+                self.assertEqual([], after_planning)
                 self.assertEqual("ok", result.status)
                 self.assertEqual(state.time, result.state.time)
-                self.assertEqual(
-                    ["未套用的條件：未能確定的搜尋期間。"], result.notices
-                )
+                self.assertEqual([], result.notices)
 
     async def test_excluded_reversed_ranges_keep_search_and_notice(self):
         self.backend.plan = {**PLAN, "action": "refine", "topic": None}

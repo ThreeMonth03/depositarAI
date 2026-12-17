@@ -52,10 +52,12 @@ from .contract import (
     stated_formats,
     unsupported_format_only,
 )
+from .decisions import ShownPlace
 from .notice_codes import coded, join_notices
 from .time import relative_literals, stated_day_offset
 
 if TYPE_CHECKING:
+    from .check.action import CheckedOperations
     from .extract import TurnEvidence
 
 
@@ -71,6 +73,8 @@ class PreparedTurn:
     file_browse_unverified: bool = False
     switch_topic: bool = False
     evidence: "TurnEvidence | None" = None
+    operations: "CheckedOperations | None" = None
+    shown_places: tuple[ShownPlace, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -80,6 +84,7 @@ class CommittedSearch:
     notices: list[str]
     area_omission: str | None = None
     omissions: tuple[ConditionResult, ...] = ()
+    typed: bool = False
 
 
 class ChoiceTurn(TurnRequest):
@@ -453,6 +458,28 @@ def commit_search(
 
 def finish_search(committed, request, calendar, cue_notices, distance_omitted):
     """Report the omissions from the decisions that ran."""
+    plan, state = committed.plan, committed.state
+    if committed.typed:
+        outcomes = [
+            *_applied_conditions(plan, state, request.state, False),
+            *committed.omissions,
+        ]
+        notices = list(dict.fromkeys(committed.notices))
+        if state.unapplied_time:
+            notices.append(MESSAGES["lunar_time_unapplied"])
+        if labels := _omission_labels(committed.omissions):
+            notices.insert(0, condition_notices.omitted_notice(labels))
+        if len(notices) > 4:
+            notices[3:] = [join_notices(notices[3:])]
+        return notices, outcomes
+    return _finish_legacy_search(
+        committed, request, calendar, cue_notices, distance_omitted
+    )
+
+
+def _finish_legacy_search(
+    committed, request, calendar, cue_notices, distance_omitted
+):
     plan, state = committed.plan, committed.state
     area_omission = committed.area_omission
     committed_notices = committed.notices

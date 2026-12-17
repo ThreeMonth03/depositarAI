@@ -102,9 +102,14 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
 
     def assert_plain(self, result, request):
         self.assertEqual(result.status, "degraded")
-        self.assertEqual(result.state, SearchState(topic=request.query))
         self.assertIsNone(result.plan)
-        self.assertEqual(request.query, result.retrieval_text.query)
+        if request.state.has_search and not request.pending:
+            self.assertEqual(request.state, result.state)
+            self.assertEqual(request.previous_search, result.retrieval_text)
+            self.assertTrue(result.message.items[0]["params"]["labels"])
+        else:
+            self.assertEqual(result.state, SearchState(topic=request.query))
+            self.assertEqual(request.query, result.retrieval_text.query)
         self.assertEqual([], result.notices)
         self.assertIn("這則訊息中的條件未套用", result.message)
         self.assertIn("請使用條件列", result.message)
@@ -395,7 +400,10 @@ class DegradedHTTPTests(unittest.IsolatedAsyncioTestCase):
                 plain = await asyncio.wait_for(self.turn(), 2)
             self.assertEqual(plain.status_code, 200, plain.text)
             self.assertEqual(plain.json()["status"], "degraded")
-            self.assertIsNone(plain.json()["state"]["formats"])
+            self.assertEqual(
+                STATE["formats"], plain.json()["state"]["formats"]
+            )
+            self.assertIsNone(plain.json()["search"]["applied_conditions"])
             with (
                 patch(
                     "search.api.retrieval.engine.Slots.claim",

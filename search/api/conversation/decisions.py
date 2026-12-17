@@ -156,3 +156,84 @@ def check_decision(decision, field, sources, state, *, independent):
     ):
         return decision
     return None
+
+
+_OPERATION_VERBS = {
+    "topic": ("new", "refine", "keep"),
+    "time": ("set", "add", "clear", "negate", "keep"),
+    "time_start": ("set", "clear", "negate", "keep"),
+    "time_end": ("set", "clear", "negate", "keep"),
+    "formats": ("clear", "keep"),
+    "extensions": ("clear", "keep"),
+    "formats_include": ("add", "remove", "replace", "clear", "keep"),
+    "extensions_include": ("add", "remove", "replace", "clear", "keep"),
+    "formats_exclude": ("add", "withdraw", "replace", "clear", "keep"),
+    "extensions_exclude": ("add", "withdraw", "replace", "clear", "keep"),
+    "formats_mode": ("set_mode", "keep"),
+    "extensions_mode": ("set_mode", "keep"),
+    "place": ("set", "add", "subtract", "clear", "keep"),
+    "passage": ("topic", "title", "narrative", "unresolved"),
+}
+MAX_OPERATIONS = 16
+
+
+class ConditionOperation(StrictModel):
+    target: str
+    verb: str
+    quote: str = Field(min_length=1, max_length=512)
+    occurrence: int = Field(ge=1, le=512)
+    operand: str = Field(min_length=1, max_length=512)
+    role: Literal["area", "preference", "anchor"] = "area"
+    reference: Literal["named", "previous", "shown"] = "named"
+
+    @model_validator(mode="after")
+    def check_target(self):
+        if self.verb not in _OPERATION_VERBS.get(self.target, ()):
+            raise ValueError("operation does not match its target")
+        if not self.quote.strip() or not self.operand.strip():
+            raise ValueError("operation needs nonempty source text")
+        if self.target == "topic" and not any(
+            c.isalnum() for c in self.operand
+        ):
+            raise ValueError("subject evidence needs a searchable term")
+        return self
+
+
+def operation_list_schema():
+    """Describe the typed operations within the existing search proposal."""
+    base = ConditionOperation.model_json_schema()
+    variants = []
+    targets = {}
+    for target, verbs in _OPERATION_VERBS.items():
+        targets.setdefault(verbs, []).append(target)
+    for verbs, fields in targets.items():
+        variant = deepcopy(base)
+        props = variant["properties"]
+        props["target"] = {"type": "string", "enum": fields}
+        props["verb"] = {"type": "string", "enum": list(verbs)}
+        if fields != ["place"]:
+            del props["role"]
+            del props["reference"]
+        variants.append(variant)
+    return {
+        "type": "array",
+        "maxItems": MAX_OPERATIONS,
+        "items": {"anyOf": variants},
+        "description": (
+            "Account for every subject and condition in the latest query. "
+            "In source order give each operation or passage disposition. "
+            "Copy the shortest quote binding the operation to its operand; "
+            "occurrence is one-based in the latest query. Copy the exact "
+            "operand within that quote: subject or focus, date or pair, "
+            "members of one list, field selector, or mode. Use passage "
+            "unresolved for an unclear operation, and topic, title or "
+            "narrative for literal mentions that aren't filters. "
+            "Dotted suffixes use extensions, catalog formats use formats. "
+            "Withdraw removes an exclusion only. Keep on a topic switch "
+            "copies only the named committed field or subfield. Omit topic "
+            "for a search with only conditions. Refine adds a literal "
+            "focus to the committed topic. Place role distinguishes a "
+            "filter, a ranking preference, and an anchor. For a previous or "
+            "shown reference copy the identifying words, rank or title."
+        ),
+    }

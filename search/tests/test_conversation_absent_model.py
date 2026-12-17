@@ -278,7 +278,32 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
                 else:
                     self.assertEqual({}, payload["conditions"])
                     self.assertEqual("degraded", result.status)
-                    self.assertEqual(SearchState(topic=text), result.state)
+                    proposed = any(
+                        op == "conversation_plan"
+                        and body.get("operation_query")
+                        for op, body, _ in calls
+                    )
+                    admitted_fallback = proposed and trigger in {
+                        "planner-busy",
+                        "timeout",
+                        "failure",
+                    }
+                    queued_fallback = trigger == "queue-full" and not (
+                        request.pending
+                        or request.submitted_query
+                        or request.map_area
+                    )
+                    preserve = request.state.has_search and (
+                        admitted_fallback or queued_fallback
+                    )
+                    expected = (
+                        request.state if preserve else SearchState(topic=text)
+                    )
+                    self.assertEqual(expected, result.state)
+                    if preserve:
+                        self.assertTrue(
+                            result.message.items[0]["params"]["labels"]
+                        )
                     self.assertIsNone(result.search.applied_conditions)
                     self.assertEqual("not_run", result.search.rerank_status)
                     self.assertEqual([], result.notices)

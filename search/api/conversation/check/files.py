@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from pydantic import ValidationError
 
+from search.catalog.formats import literal_extension
 from search.planning.predicates import date_bounds
 
 from .. import cues, extract
@@ -21,6 +22,7 @@ from ..commit import (
     keeps_condition,
 )
 from ..contract import (
+    _STANDALONE_SUFFIX,
     ExtensionCondition,
     ExtensionEdit,
     ExtensionInclude,
@@ -49,8 +51,10 @@ from ..contract import (
     narrow_adjacent_format_inclusion,
     omitted_file_formats,
     only_file_format,
+    operation_formats,
     request_extension_operand,
     required_format_edit,
+    stated_extension,
     stated_format_conditions,
     stated_format_edit,
     stated_format_mode,
@@ -840,3 +844,104 @@ def browse_extensions(plan, includes, excludes, *, mode="any", previous=None):
     except (FormatConflict, ValidationError):
         return ExtensionCheck(plan, invalid_values=(*includes, *excludes))
     return ExtensionCheck(plan.model_copy(update={"extensions": edit}))
+
+
+def _operation_members(operation, field):
+    operand = operation.operand
+    if field == "formats":
+        if omitted_file_formats(operand):
+            raise ValueError("unsupported format")
+        values = sorted(operation_formats(operand))
+    else:
+        mentions = _STANDALONE_SUFFIX.findall(operand.casefold())
+        if not mentions and stated_extension(
+            operand.casefold(), operation.quote
+        ):
+            mentions = [operand]
+        canonical = [literal_extension(value) for value in mentions]
+        if any(value is None for value in canonical):
+            raise ValueError("invalid suffix")
+        values = sorted({value for value in canonical if value is not None})
+    if not values:
+        raise ValueError("missing file member")
+    sides = {
+        side
+        for side, pattern in extract.FILE_SIDES.items()
+        if pattern.search(operation.quote)
+    }
+    named_side = operation.target.rsplit("_", 1)[-1]
+    if len(sides) == 1 and named_side not in sides:
+        raise ValueError("opposite file list")
+    return values
+
+
+def _operation_mode(operation):
+    modes = [
+        name
+        for name, pattern in extract.MODE_VALUES.items()
+        if pattern.search(operation.operand)
+    ]
+    if len(modes) != 1:
+        raise ValueError("missing or contradictory file mode")
+    return modes[0]
+
+
+def _file_operation(groups, operation, field, previous):
+    _, _, side = operation.target.partition("_")
+    verb = operation.verb
+    if verb == "keep":
+        for key in (
+            (side,)
+            if side not in {"", "include"}
+            else (
+                ("include", "mode") if side else ("include", "exclude", "mode")
+            )
+        ):
+            groups[key] = previous[key]
+    elif verb == "set_mode":
+        groups["mode"] = _operation_mode(operation)
+    elif verb == "clear":
+        for key in (side,) if side else ("include", "exclude"):
+            groups[key] = []
+        if side != "exclude":
+            groups["mode"] = "any"
+    else:
+        members = _operation_members(operation, field)
+        groups[side] = _edited_members(groups[side], verb, members)
+        if side == "include" and not groups[side]:
+            groups["mode"] = "any"
+
+
+def _edited_members(previous, verb, members):
+    if verb == "replace":
+        return members
+    if verb == "add":
+        return list(dict.fromkeys([*previous, *members]))
+    return [value for value in previous if value not in members]
+
+
+def apply_file_operations(field, base, previous, operations):
+    """Reduce both lists and mode, then validate the resulting group once."""
+    empty = {"include": [], "exclude": [], "mode": "any"}
+    prior = previous.model_dump() if previous else empty
+    groups = base.model_dump() if base else empty.copy()
+    applied, missed = [], []
+    for operation in operations:
+        before = groups.copy()
+        try:
+            _file_operation(groups, operation, field, prior)
+        except ValueError:
+            missed.append(operation)
+        else:
+            if groups != before:
+                applied.append(operation)
+    condition = FormatCondition if field == "formats" else ExtensionCondition
+    try:
+        updated = (
+            condition.model_validate(groups)
+            if groups["include"] or groups["exclude"]
+            else None
+        )
+        return updated, missed
+    except ValueError:
+        return base, [*missed, *applied]

@@ -25,6 +25,8 @@ from .calendar import (
     explicit_quantity_years,
     literal_interval,
     lunar_date_text,
+    operation_date_spans,
+    operation_period,
     search_calendar,
     stated_civil_periods,
     stated_coverage_dates,
@@ -32,6 +34,8 @@ from .calendar import (
     stated_range_parts,
     stated_years,
     time_wording,
+    without_quantities,
+    without_quoted_titles,
     without_titles,
 )
 from .check import evidence as decision_evidence
@@ -42,6 +46,10 @@ from .commit import (
     pending_half_year,
 )
 from .contract import (
+    _EXTENSION_WORD,
+    _FORMAT_PLURAL,
+    _FORMAT_WORD,
+    _STANDALONE_SUFFIX,
     MAX_CONDITION_YEAR,
     MIN_CONDITION_YEAR,
     ConditionEdit,
@@ -1150,3 +1158,102 @@ def _read_filter_clause(clause, request):
 def read_text(request: TurnRequest):
     """Read an already selected query without preparing another variant."""
     return TextEvidence(request.query, None, request)
+
+
+# Closed names of selectable fields and list sides.
+OPERATION_FIELDS = {
+    "time": re.compile(
+        r"涵蓋|覆蓋|期間|範圍|日期|時間|\b(?:coverage|date|period|time)\b",
+        re.I,
+    ),
+    "time_start": re.compile(r"起始|下限|起點|開始|\b(?:start|lower)\b", re.I),
+    "time_end": re.compile(r"結束|上限|終點|截止|\b(?:end|upper)\b", re.I),
+    "formats": re.compile(r"格式|\bformats?\b", re.I),
+    "extensions": re.compile(_EXTENSION_WORD, re.I),
+    "place": re.compile(
+        r"地區|區域|地理|位置|縣市|\b(?:area|region|place|location|geograph\w*)\b",
+        re.I,
+    ),
+}
+FILE_SIDES = {
+    "include": re.compile(
+        r"納入|包含|允許|要求|必須|\b(?:includ\w*|allow\w*|requir\w*|accept\w*)\b",
+        re.I,
+    ),
+    "exclude": re.compile(
+        r"排除|封鎖|拒絕|不含|\b(?:exclu\w*|block\w*|den\w*|ban\w*)\b", re.I
+    ),
+}
+MODE_VALUES = {
+    "any": re.compile(r"任一|任意|至少一|\b(?:any|either|one of)\b", re.I),
+    "all": re.compile(
+        r"全部|所有|同時|兩者|皆|都|\b(?:all|both|every|each)\b", re.I
+    ),
+}
+_OPERATION_PUNCTUATION = re.compile(r"[,，;；。!?！？]|\.(?=\s|$)")
+
+
+@dataclass(frozen=True)
+class OperationSpan:
+    target: str
+    start: int
+    end: int
+    literal: bool = True
+
+    def inside(self, start, end):
+        return start <= self.start and self.end <= end
+
+
+def operation_clause(query, span):
+    """Return the punctuation-delimited source around a missed literal."""
+    text = without_quoted_titles(query)
+    left = 0
+    for boundary in _OPERATION_PUNCTUATION.finditer(text):
+        if boundary.start() >= span.end:
+            return query[left : boundary.start()].strip()
+        if boundary.end() <= span.start:
+            left = boundary.end()
+    return query[left:].strip()
+
+
+def operation_spans(query):
+    """Index condition-bearing literals independently of the proposal."""
+    text = without_quoted_titles(query)
+    for target, patterns in (
+        ("formats", (_FORMAT_WORD, _FORMAT_PLURAL)),
+        ("extensions", (re.compile(_STANDALONE_SUFFIX.pattern, re.I),)),
+    ):
+        for pattern in patterns:
+            for match in pattern.finditer(text):
+                yield OperationSpan(target, *match.span())
+    for start, end in operation_date_spans(without_quantities(text)):
+        yield OperationSpan("time", start, end)
+    for match in places._NAMED_PLACE.finditer(text):
+        yield OperationSpan("place", *match.span())
+    for target, pattern in OPERATION_FIELDS.items():
+        for match in pattern.finditer(text):
+            yield OperationSpan(target, *match.span(), literal=False)
+
+
+def standalone_operation(request):
+    """Use the existing typed grammar for an entire standalone operand."""
+    literal = request.query
+    if _FORMAT_WORD.fullmatch(literal):
+        target, verb = "formats_include", "replace"
+    elif re.fullmatch(_STANDALONE_SUFFIX.pattern, literal, re.I):
+        target, verb = "extensions_include", "replace"
+    elif not literal.isdigit() and (
+        operation_period(literal)
+        or time_only(literal)
+        and not request.state.has_search
+    ):
+        target, verb = "time", "set"
+    else:
+        return None
+    return dict(
+        target=target,
+        verb=verb,
+        quote=literal,
+        occurrence=1,
+        operand=literal,
+    )

@@ -35,6 +35,9 @@ async def plan_shown_record(settings, request, shown, admitted, call):
         shown_records=records,
         focused_record_rank=focused,
         record_question=request.record_question,
+        operation_query=request.query
+        if not request.pending and request.map_area is None
+        else None,
         **shown,
     )
     started = asyncio.get_running_loop().time()
@@ -56,7 +59,7 @@ async def plan_shown_record(settings, request, shown, admitted, call):
 def _needs_search_repair(output, admitted, planning):
     if not admitted[1] or not planning.state.topic or planning.pending:
         return False
-    if not isinstance(output, dict):
+    if not isinstance(output, dict) or "operations" in output:
         return False
     query = planning.query
     if (
@@ -167,6 +170,9 @@ async def route_shown_record(
                 response,
             )
     if decision is not None:
+        explicit = periods.addressed_ranks(question, planning.shown_records)
+        if explicit and explicit != {decision.record_rank}:
+            return catalog_reference(request, decision, response)
         return await catalog_answer(
             settings, request, decision, planning.shown_records, call, response
         )

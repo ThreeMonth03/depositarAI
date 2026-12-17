@@ -224,3 +224,196 @@ def test_followup_exclusion_connector_keeps_the_old_suffixes(http):
         == (reply["state"]["extensions"])
     )
     assert not reply["notices"]
+
+
+def operation(target, verb, quote, operand, occurrence=1):
+    return dict(
+        target=target,
+        verb=verb,
+        quote=quote,
+        operand=operand,
+        occurrence=occurrence,
+    )
+
+
+def typed_turn(http, query, operations, prior=None):
+    http.backend.plan = {
+        "action": "refine" if prior else "new_search",
+        "operations": operations,
+    }
+    response = http.turn(query=query, **({"state": prior} if prior else {}))
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_typed_edits_keep_untouched_lists_and_bound(http):
+    prior = {
+        "topic": "tunnel inspection",
+        "time": {"start": "1997-06", "end": "2011"},
+        "formats": formats(["CSV", "XML"], mode="all", exclude=["ZIP"]),
+        "extensions": formats(["dat"], exclude=["bz2", "tmp"]),
+    }
+    date = "Set coverage end to 2012-10"
+    suffix = "withdraw suffix exclusion .tmp"
+    reply = typed_turn(
+        http,
+        f"{date}; {suffix}",
+        [
+            operation("time_end", "set", date, "2012-10"),
+            operation("extensions_exclude", "withdraw", suffix, ".tmp"),
+        ],
+        prior,
+    )
+    assert reply["status"] == "ok"
+    assert reply["state"]["topic"] == prior["topic"]
+    applied = reply["search"]["applied_conditions"]
+    assert applied["time"]["start"] == "1997-06-01"
+    assert applied["time"]["end"] == "2012-10-31"
+    assert reply["state"]["formats"] == applied["formats"] == prior["formats"]
+    assert applied["extensions"] == formats(["dat"], exclude=["bz2"])
+    assert not reply["notices"]
+
+
+@pytest.mark.parametrize(
+    "mutation", ["wrong-side", "quote", "dropped", "mode"]
+)
+def test_typed_invalid_siblings_are_visible_and_unapplied(http, mutation):
+    prior = {
+        "topic": "tunnel inspection",
+        "formats": formats(["CSV", "XML"], mode="all", exclude=["ZIP"]),
+        "extensions": formats(["dat"], exclude=["bz2", "tmp"]),
+    }
+    date = "Set coverage end to 2012-10"
+    suffix = "withdraw suffix exclusion .tmp"
+    omitted = ".tmp"
+    changed = operation("extensions_exclude", "withdraw", suffix, ".tmp")
+    if mutation == "wrong-side":
+        changed.update(target="extensions_include", verb="remove")
+    elif mutation == "quote":
+        changed.update(occurrence=2)
+    elif mutation == "mode":
+        suffix = "Set suffix mode to any"
+        changed = operation("extensions_mode", "set_mode", suffix, "all")
+        omitted = "any"
+    operations = [operation("time_end", "set", date, "2012-10")]
+    if mutation != "dropped":
+        operations.append(changed)
+    reply = typed_turn(http, f"{date}; {suffix}", operations, prior)
+    assert reply["status"] == "ok"
+    assert reply["state"]["time"] == {"start": None, "end": "2012-10"}
+    assert reply["state"]["formats"] == prior["formats"]
+    assert reply["state"]["extensions"] == prior["extensions"]
+    assert omitted in reply["notices"][0]
+
+
+def test_typed_fallback_cannot_replace_the_checked_browse(http):
+    date = "coverage 1992–1994"
+    declared = "require shapefile format"
+    reply = typed_turn(
+        http,
+        f"{date}; {declared}",
+        [
+            operation("time", "set", date, "1992–1994"),
+            operation("formats_include", "replace", declared, "shapefile"),
+        ],
+    )
+    assert reply["status"] == "ok"
+    assert reply["state"]["topic"] == ""
+    assert reply["search"]["ranking"] == "catalog-selection"
+    assert reply["state"]["formats"] == formats(["SHP"])
+    assert reply["search"]["applied_conditions"]["formats"] == formats(["SHP"])
+    assert not reply["notices"]
+
+
+def test_typed_targeted_bounds_validate_the_final_pair(http):
+    prior = {
+        "topic": "tunnel inspection",
+        "time": {"start": "1991", "end": "1995"},
+    }
+    first, last = "Start coverage in 2001", "end coverage in 2008"
+    reply = typed_turn(
+        http,
+        f"{first}; {last}",
+        [
+            operation("time_start", "set", first, "2001"),
+            operation("time_end", "set", last, "2008"),
+        ],
+        prior,
+    )
+    assert reply["state"]["time"] == {"start": "2001", "end": "2008"}
+    assert not reply["notices"]
+
+
+def test_typed_topic_fills_search_started_with_only_filters(http):
+    prior = {"topic": "", "browse": True, "formats": formats(["PDF"])}
+    query = "Narrow to canal bridges"
+    reply = typed_turn(
+        http,
+        query,
+        [
+            operation("topic", "refine", query, "canal bridges"),
+        ],
+        prior,
+    )
+    assert reply["state"]["topic"] == "canal bridges"
+    assert reply["search"]["applied_conditions"]["formats"] == prior["formats"]
+    assert not reply["notices"]
+
+
+def test_typed_switch_copies_only_the_named_bound(http):
+    prior = {
+        "topic": "canal bridges",
+        "time": {"start": "2002-03", "end": "2017"},
+        "formats": formats(["CSV", "XML"], mode="all"),
+    }
+    subject, keep = "Look for escalator inspections", "keep the coverage end"
+    reply = typed_turn(
+        http,
+        f"{subject}; {keep}",
+        [
+            operation("topic", "new", subject, "escalator inspections"),
+            operation("time_end", "keep", keep, "coverage end"),
+        ],
+        prior,
+    )
+    assert reply["state"]["topic"] == "escalator inspections"
+    assert reply["state"]["time"] == {"start": None, "end": "2017"}
+    assert reply["state"]["formats"] is None
+    assert not reply["notices"]
+
+
+def test_typed_positive_capture_cannot_unmask_a_negated_range(http):
+    prior = {
+        "topic": "canal bridges",
+        "time": {"start": "2002-03", "end": "2017"},
+    }
+    date = "2019 to 1991"
+    query = f"Exclude {date}"
+    reply = typed_turn(
+        http, query, [operation("time", "set", date, date)], prior
+    )
+    assert reply["state"]["time"] == prior["time"]
+    assert date in reply["notices"][0]
+    assert not any("已改為" in notice for notice in reply["notices"])
+
+
+def test_invalid_topic_cannot_reset_the_conditions(http):
+    prior = {
+        "topic": "canal bridges",
+        "formats": formats(["XML"]),
+        "time": {"start": "2001", "end": "2010"},
+    }
+    quote = "permit suffix .dbf"
+    reply = typed_turn(
+        http,
+        quote,
+        [
+            operation("topic", "new", " ", " "),
+            operation("extensions_include", "add", quote, ".dbf"),
+        ],
+        prior,
+    )
+    for field in ("topic", "formats", "time"):
+        assert reply["state"][field] == prior[field]
+    assert reply["state"]["extensions"] == formats(["dbf"])
+    assert reply["notices"]

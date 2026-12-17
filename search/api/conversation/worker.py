@@ -652,6 +652,7 @@ def _planner_user_message(request, excluded_state):
         "context": True,
         "map_area": True,
         "value_question": True,
+        "operation_query": True,
         "retry_after": True,
         "state": excluded_state,
     }
@@ -661,7 +662,10 @@ def _planner_user_message(request, excluded_state):
             shown_places={"__all__": {"title"}},
             shown_periods={"__all__": {"title"}},
         )
-    return json.dumps(request.model_dump(exclude=excluded), ensure_ascii=False)
+    payload = request.model_dump(exclude=excluded)
+    if request.operation_query is not None:
+        payload["query"] = request.operation_query
+    return json.dumps(payload, ensure_ascii=False)
 
 
 def _compile_search_proposal(raw, request):
@@ -721,11 +725,16 @@ def plan(payload):
         prompt,
         _planner_user_message(request, excluded_state),
         model_plan_schema(
-            allow_refine=bool(request.state.topic),
+            allow_refine=(
+                request.state.has_search
+                if request.operation_query is not None
+                else bool(request.state.topic)
+            ),
             relative_only=bool(relative),
             relative_texts=relative,
             ranks=[record.rank for record in request.shown_records],
             search_repair=request.retry_after == "planner_search_repair",
+            typed_conditions=request.operation_query is not None,
             period_positions=tuple(
                 row.position for row in request.shown_periods
             ),
@@ -741,14 +750,31 @@ def plan(payload):
         constrain_final=True,
     )
     record_model_call("conversation_plan", result)
+    return _plan_reply(result, request)
+
+
+def _plan_reply(result, request):
+    error = (
+        {"typed_error": True} if request.operation_query is not None else {}
+    )
     if result["status"] != "ok":
-        return {"error": "planner_incomplete"}
+        return {**error, "error": "planner_incomplete"}
     try:
         raw = strict_json(result["visible_output"].encode())
+        if request.operation_query is not None and isinstance(raw, dict):
+            if raw.get("action") in {"new_search", "refine", "clarify"} and (
+                "operations" in raw or "time" not in raw
+            ):
+                # Verify each entry independently to retain valid siblings.
+                return {
+                    "action": raw["action"],
+                    "operations": raw.get("operations"),
+                }
+        if isinstance(raw, dict) and "time" in raw:
+            error = {}
         plan = _compile_search_proposal(raw, request)
         output = plan.model_dump()
         if plan.action in {"new_search", "refine"}:
-            # Required on the live wire. A legacy capture can omit this key.
             output.setdefault("decisions", {})
         return output
     except TooManyModelExtensions:
@@ -762,7 +788,7 @@ def plan(payload):
             "time": error.interval.model_dump(),
         }
     except (ValueError, TypeError, KeyError):
-        return {"error": "planner_invalid_output"}
+        return {**error, "error": "planner_invalid_output"}
 
 
 class ConversationBackend(RetrievalBackend):

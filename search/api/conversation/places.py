@@ -1064,3 +1064,28 @@ def _applied_area(area, role):
             f"prefer:{value}" if kind in {"county", "near", "prefer"} else None
         )
     return area
+
+
+def edit_named_area(current, named, verb):
+    """Return an exact union or difference in the current place role."""
+    if (
+        not current
+        or not named
+        or is_area_preference(current)
+        or is_area_preference(named)
+    ):
+        raise ValueError("no compatible area")
+    if not supported_anchor(current) or not supported_anchor(named):
+        raise ValueError("unsupported area")
+    before, member = _area_codes(current), _area_codes(named)
+    desired = before | member if verb == "add" else before - member
+    if not desired:
+        raise ValueError("empty area has no representation")
+    for candidate in (
+        current,
+        named,
+        *(f"region:{name}" for name in spatial.regions()),
+    ):
+        if _area_codes(candidate) == desired:
+            return candidate
+    raise ValueError("area edit has no exact representation")

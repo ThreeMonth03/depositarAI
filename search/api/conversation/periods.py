@@ -154,10 +154,16 @@ def refers_to_shown(query, records):
     )
 
 
+def addressed_ranks(query, records):
+    """Resolve written positions and exact titles independent of the model."""
+    return {_rank(match) for match in _RANK.finditer(query)} | _named_ranks(
+        query, records
+    )
+
+
 def adjacent_record(query, records, focused_rank, planned_rank, current_topic):
     """Use an explicit shown reference before implicit planner context."""
-    ranks = {_rank(match) for match in _RANK.finditer(query)}
-    ranks.update(_named_ranks(query, records))
+    ranks = addressed_ranks(query, records)
     if not ranks:
         if focused_rank:
             ranks = {focused_rank}

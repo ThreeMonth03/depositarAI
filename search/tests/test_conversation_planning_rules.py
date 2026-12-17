@@ -534,13 +534,13 @@ class PlanningRuleTests(unittest.TestCase):
             reply["stage_trace"]["planning"]["Commit"]["outcomes"],
         )
 
-    def test_language_prefix_is_missing_from_pre_planner_browse(self):
+    def test_legacy_format_browse_omits_language_prefix(self):
         load = self.browse_catalog()
         # Suspected defect (P17): the prefix is dropped silently and the
         # browse returns a PDF in another language.
         reply = self.turn("找英文的 PDF")
         self.assertEqual(1, load.call_count)
-        self.assertEqual([], self.calls("conversation_plan"))
+        self.assertEqual(1, len(self.calls("conversation_plan")))
         self.assertEqual([], self.calls("retrieve"))
         self.assert_pdf_browse(reply)
 

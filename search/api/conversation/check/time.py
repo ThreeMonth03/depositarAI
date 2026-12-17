@@ -7,8 +7,12 @@ from pydantic import ValidationError
 from search.planning.predicates import date_bounds
 
 from .. import cues, extract
+from .. import time as relative_time
 from ..calendar import (
+    _excluded_range,
+    calendar_text,
     closed_range_edit,
+    corrected_range_notice,
     coverage_cutoff,
     coverage_start,
     covering_range,
@@ -16,6 +20,7 @@ from ..calendar import (
     exclusion_lower_bound,
     literal_interval,
     modified_date_scope,
+    operation_period,
     period_touches,
     quantity_only_evidence,
     range_text,
@@ -733,3 +738,107 @@ def date_and_format_patch(text: extract.TextEvidence, calendar):
         "period_selection": None,
         "time_clear_text": None,
     }
+
+
+def _operation_bound(operation, interval, previous):
+    start = interval.start if interval else None
+    end = interval.end if interval else None
+    side = operation.target.removeprefix("time_")
+    if operation.verb == "keep":
+        value = getattr(previous, side) if previous else None
+    elif operation.verb == "clear":
+        value = None
+    else:
+        bounds = operation_period(operation.operand)
+        if not bounds or bounds[0] != bounds[1]:
+            raise ValueError("bound needs one civil date")
+        value = bounds[0]
+    return (value, end) if side == "start" else (start, value)
+
+
+def _operation_cutoff(operation):
+    start = exclusion_lower_bound(calendar_text(operation.quote))
+    if start:
+        return start
+    operand = operation.operand
+    prefix = relative_time._OPEN_TIME_PREFIX.match(operand)
+    if prefix and prefix[0].strip().casefold() in {"before", "早於"}:
+        bounds = operation_period(operand[prefix.end() :])
+        if bounds and bounds[0] == bounds[1]:
+            return bounds[0]
+    raise ValueError("unrepresentable coverage exclusion")
+
+
+def _operation_coverage(operation, interval, previous, request):
+    verb = operation.verb
+    if verb in {"keep", "clear"} and operation.target == "time":
+        return (previous if verb == "keep" else None), ()
+    bounds = operation_period(operation.operand)
+    offset = operation.quote.index(operation.operand)
+    if verb == "negate":
+        return _intersect_lower_bound(
+            _operation_cutoff(operation), interval
+        ), ()
+    if verb in {"set", "add"} and _excluded_range(
+        operation.quote[:offset],
+        operation.quote[offset + len(operation.operand) :],
+    ):
+        raise ValueError("excluded date")
+    if operation.target != "time":
+        start, end = _operation_bound(operation, interval, previous)
+        candidate = (
+            Interval.model_construct(start=start, end=end)
+            if start or end
+            else None
+        )
+        notices = (
+            calendar_text(operation.operand).notices if verb == "set" else ()
+        )
+        return candidate, notices
+    if bounds is None:
+        parsed = extract.literal_search_time(
+            operation.operand,
+            request,
+            extract.calendar_for_search(operation.operand),
+        )
+        if parsed is None or verb != "set":
+            raise ValueError("unresolved period")
+        return parsed, ()
+    return _operation_interval(bounds, interval, operation)
+
+
+def _operation_interval(bounds, interval, operation):
+    start, end = bounds
+    correction = []
+    if date_bounds(start)[0] > date_bounds(end)[1]:
+        start, end = end, start
+        correction.append(corrected_range_notice(start, end))
+    if operation.verb == "add" and interval:
+        if not period_touches(interval, (start, end)):
+            raise ValueError("disjoint periods")
+        start, end = covering_range(interval, (start, end))
+    calendar = calendar_text(operation.operand)
+    return Interval.model_construct(start=start, end=end), (
+        *correction,
+        *calendar.notices,
+    )
+
+
+def apply_time_operations(base, previous, operations, request):
+    """Apply checked coverage edits, preserving untouched bounds."""
+    state, notices, missed, applied = base, (), [], []
+    for operation in operations:
+        try:
+            state, notices = _operation_coverage(
+                operation, state, previous, request
+            )
+        except (ValueError, OverflowError):
+            missed.append(operation)
+        else:
+            applied.append(operation)
+    try:
+        if state is not None:
+            state = Interval.model_validate(state.model_dump())
+    except ValueError:
+        return base, (), [*missed, *applied]
+    return state, notices, missed

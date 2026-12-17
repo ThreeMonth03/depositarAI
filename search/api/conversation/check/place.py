@@ -2,9 +2,10 @@
 
 from search.catalog.query import MAX_QUERY_CHARS
 
-from .. import cues, extract, places
+from .. import cues, extract, periods, places
 from ..commit import ChoiceTurn, carried_time, replace_plan_topic
 from ..contract import TurnPlan, TurnRequest
+from ..decisions import PlaceAnchor
 from ..extract import read_planning_value as _read_value
 from . import evidence as decision_evidence
 
@@ -150,3 +151,68 @@ def checked_area(
             unavailable=unavailable,
         )
     return area_state
+
+
+def _area_operation(operation, area, previous, supported, shown):
+    if operation.verb == "keep":
+        return previous.place, previous.place_anchor
+    if operation.verb == "clear":
+        return None, None
+    key, source = _operation_anchor(operation, previous, shown)
+    if not key or not supported:
+        raise ValueError("unresolved area")
+    applied = places._applied_area(key, operation.role)
+    if operation.verb in {"add", "subtract"}:
+        applied = places.edit_named_area(area, applied, operation.verb)
+        key = applied
+    if not applied and operation.role != "anchor":
+        raise ValueError("unrepresentable area role")
+    return applied, PlaceAnchor(key=key, source=source)
+
+
+def _operation_anchor(operation, previous, shown):
+    operand = operation.operand
+    if operation.reference == "shown":
+        ranks = periods.addressed_ranks(operand, ())
+        keys = {
+            item.key
+            for item in shown
+            if item.position in ranks
+            or item.title.casefold() == operand.casefold()
+        }
+        return (
+            places.supported_anchor(keys.pop()) if len(keys) == 1 else None
+        ), "record"
+    if operation.reference == "previous":
+        key = (
+            places._prior_anchor(previous)
+            if places.relative_location(operand)
+            else None
+        )
+        return key, "committed_area"
+    key, _ = places.named_area(operand, operation.role)
+    return key, "turn"
+
+
+def apply_place_operations(base, previous, operations, supported, shown):
+    """Preserve place and anchor together for an unrepresentable edit."""
+    area, anchor = base.place, base.place_anchor
+    fallback, notices, missed = [], [], []
+    for operation in operations:
+        try:
+            area, anchor = _area_operation(
+                operation, area, previous, supported, shown
+            )
+        except ValueError:
+            missed.append(operation)
+            if operation.verb == "set" and not base.has_search:
+                fallback.append(operation.operand)
+                _, choices = places.named_area(
+                    operation.operand, operation.role
+                )
+                if choices:
+                    _, notice = places.ambiguous_keyword(
+                        operation.operand, choices
+                    )
+                    notices.append(notice.text)
+    return area, anchor, fallback, notices, missed

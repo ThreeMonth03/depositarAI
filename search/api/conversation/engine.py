@@ -74,6 +74,7 @@ from .check import place as place_check
 from .check import time as time_check
 from .commit import (
     ChoiceTurn,
+    CommittedSearch,
     PreparedTurn,
     carried_time,
     clear_all_notice,
@@ -179,6 +180,10 @@ class PlanningInputs:
 
 class UnreadablePlan(Exception):
     """The planner gave no readable plan, also when asked again."""
+
+    def __init__(self, reason, *, typed=False):
+        super().__init__(reason)
+        self.typed = typed
 
 
 # A clause adding a date or range to the current time.
@@ -2222,6 +2227,10 @@ def _before_planning(request, calendar, waived, response, text):
         return _search_instead(
             request, calendar, "location_not_supported", response
         )
+    return None
+
+
+def _result_contents(request, calendar, response, text):
     clauses = _read_value(text.clauses)
     if clauses.cues.result_contents or (
         not clauses.cues.value_question
@@ -2275,6 +2284,11 @@ async def _plan(
         original = _distance_free_request(raw_original)
         calendar = _read_value(text.calendar)
         extract.record_read(evidence, calendar)
+        spans = (
+            tuple(extract.operation_spans(raw_original.query))
+            if _operation_turn(raw_original)
+            else ()
+        )
     scope_search = False
     if not waived:
         scoped, scope_search = (
@@ -2292,9 +2306,25 @@ async def _plan(
             text,
             confirmed_edit=confirmed if confirmed_edit else None,
         )
-    if immediate := _before_planning(
-        request, calendar, waived, response, text
-    ):
+    typed_output = _result_contents(
+        request, calendar, response, text
+    ) or await _operation_proposal(
+        raw_original,
+        request,
+        calendar,
+        text,
+        preplanned,
+        call,
+        evidence,
+        spans,
+        enabled=not waived and _operation_turn(raw_original),
+    )
+    immediate = (
+        typed_output
+        if isinstance(typed_output, (PreparedTurn, TurnResponse))
+        else _before_planning(request, calendar, waived, response, text)
+    )
+    if immediate:
         return (
             replace(immediate, evidence=evidence)
             if isinstance(immediate, PreparedTurn)
@@ -2331,7 +2361,7 @@ async def _plan(
             deadline,
             subjects,
             quotations,
-            initial=preplanned[0] if preplanned is not None else None,
+            initial=preplanned[0] if preplanned is not None else typed_output,
             elapsed=preplanned[3] if preplanned is not None else 0,
             repaired=preplanned is not None and preplanned[4],
             scope_search=scope_search,
@@ -3263,6 +3293,7 @@ class ConversationEngine:
                         turn.request_id,
                         turn.timing,
                         turn.response,
+                        operation_omissions=_operation_turn(turn.request),
                     )
                 return await self._plan_and_execute(
                     turn, deadline, request_deadline, session, capture_replay
@@ -3331,6 +3362,12 @@ class ConversationEngine:
             return commit
         committed, notices, outcomes = commit
 
+        if committed.typed and not committed.state.browse:
+            plan, english = await self._operation_query_forms(
+                turn, committed, session
+            )
+            committed = replace(committed, plan=plan)
+            planned = replace(planned, english=english)
         turn.stage = "retrieval_pipeline"
         result = await execute_search(
             self.settings,
@@ -3354,10 +3391,44 @@ class ConversationEngine:
         record_search_commit(result, committed, turn.request.state, outcomes)
         return result
 
+    async def _operation_query_forms(self, turn, committed, session):
+        request = turn.request
+        found = cues.read(request.query)
+        previous = request.previous_search
+        if (
+            previous
+            and previous.query == _state_query(committed.state)
+            and request.state.topic == committed.state.topic
+            and not (found.places or found.language)
+        ):
+            return language_check.with_topic_zh(
+                committed.plan, previous.query_zh
+            ), previous.query_en
+
+        async def translate(topic):
+            return await self.topic_forms(
+                topic, turn.call, turn.request_id, session
+            )
+
+        return await language_check.translated_plan(
+            request, committed.plan, found, translate
+        )
+
     def _commit_turn(self, turn, planned):
         turn.stage = "state_application"
         request = turn.request
         with observe_stage("Commit"):
+            if planned.operations is not None:
+                committed = _commit_operations(
+                    request, planned, self.search.supports_place, turn.response
+                )
+                if isinstance(committed, TurnResponse):
+                    return committed
+                turn.applied = committed.plan
+                notices, outcomes = finish_search(
+                    committed, request, None, (), None
+                )
+                return committed, notices, outcomes
             planned = _guard_coverage_edit(planned, request)
             base = (
                 _switch_commit_base(request, planned.plan)
@@ -3440,6 +3511,8 @@ class ConversationEngine:
                     timing,
                     response,
                     reason="plan_unavailable",
+                    operation_omissions=isinstance(error, UnreadablePlan)
+                    and error.typed,
                 )
         except (
             Busy,
@@ -3457,7 +3530,15 @@ class ConversationEngine:
             return response("unavailable", UNAVAILABLE)
 
     async def _plain(
-        self, request, text, request_id, timing, response, *, reason="none"
+        self,
+        request,
+        text,
+        request_id,
+        timing,
+        response,
+        *,
+        reason="none",
+        operation_omissions=False,
     ):
         query = RetrievalRequest(query=text, top_k=request.top_k)
         result = await self.search.plain_search(query, request_id)
@@ -3476,6 +3557,21 @@ class ConversationEngine:
             state, message, outcomes = plain_search(
                 text, request.state, reason
             )
+            forms = RetrievalText(query=text)
+            if operation_omissions:
+                checked = action_check.check_operations(
+                    request.query,
+                    None,
+                    tuple(extract.operation_spans(request.query)),
+                )
+                missed = condition_notices.omission_labels(checked.misses)
+                message = coded(
+                    "degraded" if reason == "none" else "plan_unavailable",
+                    message,
+                    labels=list(missed),
+                )
+                if request.state.has_search:
+                    state, forms = request.state, request.previous_search
             record_commit(Action.NEW_SEARCH, state, outcomes)
         return response(
             "degraded",
@@ -3483,5 +3579,190 @@ class ConversationEngine:
             state,
             search,
             reason=reason,
-            retrieval_text=RetrievalText(query=text),
+            retrieval_text=forms,
         )
+
+
+def _operation_turn(request):
+    return (
+        isinstance(request, TurnRequest)
+        and not isinstance(request, ChoiceTurn)
+        and not (request.pending or request.submitted_query)
+        and request.map_area is None
+    )
+
+
+async def _propose_operations(raw, request, calendar, text, preplanned, call):
+    if operation := extract.standalone_operation(raw):
+        return {"operations": [operation]}
+    if preplanned is not None:
+        return preplanned[0]
+    planning = _make_planning_inputs(request, calendar, text, {}).request
+    planning.operation_query = raw.query
+    try:
+        return await propose.first(call, planning.model_dump())
+    except propose.PlannerUnavailable as error:
+        raise UnreadablePlan("planner unavailable", typed=True) from error
+
+
+async def _operation_proposal(
+    raw, request, calendar, text, preplanned, call, evidence, spans, *, enabled
+):
+    if not enabled:
+        return None
+    output = await _propose_operations(
+        raw, request, calendar, text, preplanned, call
+    )
+    if isinstance(output, dict) and "operations" in output:
+        return _check_operation_plan(raw, output, evidence, spans, preplanned)
+    if isinstance(output, dict) and output.get("typed_error"):
+        raise UnreadablePlan(output["error"], typed=True)
+    return output
+
+
+def _check_operation_plan(raw, output, evidence, spans, preplanned):
+    with observe_stage("Check"):
+        checked = action_check.check_operations(
+            raw.query, output.get("operations"), spans
+        )
+    return PreparedTurn(
+        plan=TurnPlan(
+            action="refine",
+            topic=None,
+            time_op="keep",
+            time=None,
+            formats="keep",
+            reason="none",
+        ),
+        evidence=evidence,
+        operations=checked,
+        shown_places=tuple(preplanned[2].shown_places) if preplanned else (),
+    )
+
+
+def _operation_base(previous, operations):
+    topics = [op for op in operations if op.target == "topic"]
+    topic, switch, failed = previous.topic, False, []
+    if len(topics) > 1:
+        failed = [op for op in topics if op.verb != "keep"]
+    elif topics:
+        op = topics[0]
+        value = op.operand.strip()
+        if op.verb == "new" and value.casefold() != topic.casefold():
+            topic, switch = value, True
+        elif op.verb == "refine":
+            if previous.browse:
+                topic = value
+            elif not topic:
+                failed.append(op)
+            elif value.casefold() not in topic.casefold():
+                combined = f"{topic} {value}"
+                try:
+                    topic = SearchState(topic=combined).topic
+                except ValueError:
+                    failed.append(op)
+    return SearchState() if switch else previous, topic, switch, failed
+
+
+def _operation_conditions(base, request, operations, supports_place, shown):
+    previous = request.state
+    groups = {}
+    for op in operations:
+        if op.target != "topic":
+            groups.setdefault(op.target.split("_", 1)[0], []).append(op)
+    patch, notices, misses = {}, [], []
+    if dates := groups.get("time"):
+        patch["time"], time_notices, failed = time_check.apply_time_operations(
+            base.time, previous.time, dates, request
+        )
+        if len(failed) < len(dates):
+            patch["unapplied_time"] = None
+        notices.extend(time_notices)
+        misses.extend(failed)
+    for group in ("formats", "extensions"):
+        if edits := groups.get(group):
+            patch[group], failed = files_check.apply_file_operations(
+                group, getattr(base, group), getattr(previous, group), edits
+            )
+            misses.extend(failed)
+    fallback = []
+    if areas := groups.get("place"):
+        place, anchor, fallback, area_notices, failed = (
+            place_check.apply_place_operations(
+                base, previous, areas, supports_place, shown
+            )
+        )
+        patch.update(place=place, place_anchor=anchor)
+        notices.extend(area_notices)
+        misses.extend(failed)
+    return patch, fallback, notices, misses
+
+
+def _commit_operations(request, prepared, supports_place, response):
+    checked = prepared.operations
+    base, topic, switch, failed = _operation_base(request.state, checked.items)
+    edits = tuple(op for op in checked.items if op.verb != "keep")
+    carries = (
+        tuple(op for op in checked.items if op.verb == "keep")
+        if switch
+        else ()
+    )
+    patch, fallback, notices, misses = _operation_conditions(
+        base,
+        request,
+        (*carries, *edits),
+        supports_place,
+        prepared.shown_places,
+    )
+    for subject in dict.fromkeys(fallback):
+        if (
+            subject not in topic
+            and len(topic) + len(subject) < MAX_QUERY_CHARS
+        ):
+            topic = f"{topic} {subject}".strip()
+    values = {**base.model_dump(), **patch, "topic": topic, "browse": False}
+    usable = any(
+        values.get(name) for name in ("time", "formats", "extensions", "place")
+    )
+    values["browse"] = not topic and (base.browse or usable)
+    state = SearchState.model_validate(values)
+    labels = tuple(
+        dict.fromkeys(
+            [
+                *checked.misses,
+                *map(action_check.operation_label, (*failed, *misses)),
+            ]
+        )
+    )
+    if not state.has_search:
+        return response(
+            "clarification_required",
+            MESSAGES["missing_topic"],
+            reason="missing_topic",
+            notices=[condition_notices.omitted_notice(labels)]
+            if labels
+            else [],
+        )
+    plan = TurnPlan(
+        action="new_search"
+        if switch or state.browse or not request.state.has_search
+        else "refine",
+        topic=state.topic or None,
+        browse=state.browse,
+        time_op="keep",
+        time=None,
+        formats="keep",
+        reason="none",
+    )
+    # The plan's legacy replacement fields are empty. Only this validated
+    # state can supply predicates or change the topic during execution.
+    omissions = (_operation_omissions(labels),) if labels else ()
+    return CommittedSearch(
+        plan, state, notices, omissions=omissions, typed=True
+    )
+
+
+def _operation_omissions(labels):
+    return ConditionResult(
+        "operations", ConditionOutcome.DROPPED_WITH_NOTICE, labels
+    )

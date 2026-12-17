@@ -1402,12 +1402,7 @@ class CalendarEngineTests(unittest.TestCase):
                 self.backend.fail = operation
                 failed = self.turn(query, state=state)
                 self.assertEqual(status, failed.status)
-                self.assertEqual(
-                    SearchState(topic=query)
-                    if status == "degraded"
-                    else state,
-                    failed.state,
-                )
+                self.assertEqual(state, failed.state)
                 self.assertIn(
                     operation, [op for op, _, _ in self.backend.calls]
                 )
@@ -1524,7 +1519,9 @@ class CalendarEngineTests(unittest.TestCase):
             return_value=browse_bundle(),
         ):
             result = self.turn("農曆三月")
-        self.assertEqual(result.status, "ok")
+        self.assertEqual(result.status, "clarification_required")
+        self.assertIn("農曆三月", result.notices[0])
+        self.assertIsNone(result.search)
         self.assertEqual("", result.state.topic)
         self.assertIsNone(result.state.time)
         self.assertNotIn("retrieve", [call[0] for call in self.backend.calls])

@@ -2060,3 +2060,26 @@ def period_touches(time, added):
     return (time.end is None or low <= date_bounds(time.end)[1] + 1) and (
         time.start is None or high >= date_bounds(time.start)[0] - 1
     )
+
+
+def operation_date_spans(text):
+    """Locate civil literals before normalization, with source offsets."""
+    for match, _ in stated_date_literals(text):
+        yield match.span()
+    for pattern in (_ENGLISH_DAY_DATE, _ENGLISH_MONTH_DATE):
+        for match in pattern.finditer(text):
+            yield match.span()
+
+
+def operation_period(operand):
+    """Resolve one complete literal period, retaining written direction."""
+    text, _ = english_month_text(operand)
+    matches = _date_matches(text)
+    for before, after, bounds in stated_range_parts(operand):
+        if not after.strip() and (
+            before.strip().casefold() in {"", "between", "from"}
+        ):
+            return bounds
+    if len(matches) == 1 and _bare_range_year(matches[0]) == text:
+        return text, text
+    return literal_interval(operand)
