@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: duplication-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   jscpd:
     name: Copy-paste ratchet
