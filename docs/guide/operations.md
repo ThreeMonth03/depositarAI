@@ -2953,6 +2953,9 @@ Retain PV/PVC 只供 web Pod 使用，紀錄檔是 `0600`。若節點名稱與
 以 UID 持有的 `0600` 模式唯讀掛載。更換 Secret 或公告後需重新建立 web Pod。
 每個經驗證的來源網段每 24 小時可開啟一段紀錄。
 
+Compose 部署移除前，仍以私有產品設定的 `trace_directory` 指定紀錄目錄，並先完成
+[Compose 保存期限預檢](#compose-retention-gate)；k3s 改由上述 `trace.directory` 設定。
+
 <a id="k3s-trace-retention"></a>
 
 #### k3s 搜尋紀錄保存檢查
