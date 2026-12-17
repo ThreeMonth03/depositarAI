@@ -155,7 +155,10 @@ def closed_replacement_period(query, calendar, *, ignore_rolling=False):
     if len(periods) == 1 and (
         len(stated_years(text)) == 2 or stated_month_ranges(text)
     ):
-        return _civil_bounds(*periods.pop())
+        start, end = periods.pop()
+        # Bare-year ranges can reach this fallback before order is resolved.
+        if start <= end:
+            return _civil_bounds(start, end)
     return None
 
 
