@@ -1,0 +1,36 @@
+name: Duplication
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  jscpd:
+    name: Copy-paste ratchet
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the source and its history
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Install the locked detector
+        run: npm ci --prefix scripts/ci/jscpd --ignore-scripts --no-audit --no-fund
+      - name: Test the ratchet on fixture repositories
+        run: python3 -B -m unittest discover -s tests/unit/ci -p test_duplication.py -v
+      - name: Check added lines
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 -I -S -B scripts/ci/duplication.py --base "$BASE_SHA"
