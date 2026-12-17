@@ -20,7 +20,7 @@ from .contract import (
     omitted_file_formats,
     stated_format_conditions,
 )
-
+from .notice_codes import coded
 
 DISTANCE_CONDITION = "附近或距離篩選"
 UNRESOLVED_PERIOD = "未能確定的搜尋期間"
@@ -85,8 +85,29 @@ def _years_outside_title(text, topic):
     }
 
 
-def omitted_notice(values):
-    return f"未套用的條件：{'、'.join(values)}。"
+def omission_labels(values):
+    for value in values:
+        if value.startswith("排除"):
+            yield {"kind": "excluded", "value": value[2:].strip()}
+        else:
+            yield {"kind": "literal", "value": value}
+
+
+_OMISSION_EXPLANATIONS = {
+    "unsupported": "目前無法依此篩選，未套用。",
+    "format": "這些格式目前無法篩選。",
+    "period": "請在資料集頁面確認各期資料。",
+}
+
+
+def omitted_notice(values, explanation=None):
+    return coded(
+        "conditions_omitted",
+        f"未套用的條件：{'、'.join(values)}。"
+        + _OMISSION_EXPLANATIONS.get(explanation or "", ""),
+        labels=list(omission_labels(values)),
+        **({"explanation": explanation} if explanation else {}),
+    )
 
 
 def satisfied_lower_bound(state, calendar, query):
@@ -113,8 +134,7 @@ def named_format_notices(notices, query):
     }
     labels = {"GPKG": "GeoPackage (GPKG)", "GEOTIFF": "GeoTIFF"}
     return [
-        omitted_notice([labels.get(name, name) for name in omitted])
-        + "這些格式目前無法篩選。",
+        omitted_notice([labels.get(name, name) for name in omitted], "format"),
         *(notice for notice in notices if notice not in vague),
     ]
 
@@ -169,9 +189,7 @@ def add_stated_notices(notices, state, calendar, query, *, decisions=None):
         notices = [notice for notice in notices if notice != generic]
         for period, years in periods:
             if years != excluded:
-                other += (
-                    omitted_notice([period]) + "請在資料集頁面確認各期資料。"
-                )
+                other += omitted_notice([period], "period")
             span_years.update(years)
     omitted = (
         stated_condition_notice(
@@ -197,4 +215,4 @@ def other_clause_notice(clauses):
     excerpt = checked_query(text[:MAX_QUERY_CHARS])
     if len(text) > MAX_QUERY_CHARS:
         excerpt += "…"
-    return omitted_notice([f"「{excerpt}」"]) + "目前無法依此篩選，未套用。"
+    return omitted_notice([f"「{excerpt}」"], "unsupported")

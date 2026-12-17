@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import type { CatalogField, SearchConditions } from "../src/api";
+import type { CatalogField, SearchConditions } from "../src/api/endpoints";
 import { anonymousAccess } from "./access-fixture";
 import {
   advance,
@@ -121,7 +121,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
             relevant_count: cardCount === 10 ? 10 : 2,
             facets,
           });
-          result.notices = ["Language filters aren’t applied to this search."];
+          result.notices = [{ code: "language_unapplied", params: {} }];
           return reply(route, result);
         });
         await page.goto("/");
@@ -157,7 +157,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await latest(page).getByText("About these results").click();
         await expect(
           latest(page).getByText(
-            "Language filters aren’t applied to this search.",
+            "Language filters aren’t applied to this search. Results may include other languages.",
           ),
         ).toBeVisible();
         await capture("result-details");
@@ -211,7 +211,8 @@ for (const [device, viewport] of Object.entries(viewports)) {
             );
           if (query === "Suggest a café name")
             return reply(route, {
-              ...response("rejected", "請描述你想找的公開資料集。"),
+              ...response("rejected", ""),
+              message: { code: "off_topic", params: {} },
               search_anyway: "a".repeat(64),
             });
           if (query === "Restricted example")
@@ -475,8 +476,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
           const result = results({ facets });
           if (query === "Climate station data with a longer topic name") {
             result.state.topic = query;
-            result.condition_warning =
-              "Choose a dataset or adjust your filters.";
+            result.condition_warning = {
+              text: "Choose a dataset or adjust your filters.",
+            };
           }
           return reply(route, result);
         });
@@ -526,10 +528,13 @@ for (const [device, viewport] of Object.entries(viewports)) {
           const { query } = route.request().postDataJSON();
           const result = results();
           if (query === "Exclude 2022")
-            result.notices = ["The excluded year wasn’t applied."];
+            result.notices = [{ text: "The excluded year wasn’t applied." }];
           if (query === "Exclude Taipei")
             result.notices = [
-              "未套用的條件：排除Taipei。目前不支援排除地點，結果可能包含這些地點。",
+              {
+                code: "place_exclusion_unapplied",
+                params: { labels: [{ kind: "excluded", value: "Taipei" }] },
+              },
             ];
           return reply(route, result);
         });

@@ -1,8 +1,9 @@
+import { hasNoticeCode, noticeLabels, renderNotice } from "./search/notices";
 import { Fragment, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { getMessages, localize, useLocale, useMessages } from "./locale";
-import { catalogFields, safeDatasetUrl } from "./api";
-import type { ReportInteraction } from "./api";
+import { catalogFields, safeDatasetUrl } from "./api/endpoints";
+import type { ReportInteraction } from "./api/endpoints";
 import { AnswerFeedback, CardFeedback } from "./search-feedback";
 import {
   ConditionGuidance,
@@ -29,7 +30,7 @@ import type {
   SearchState,
   TemporalCoverage,
   TurnResult,
-} from "./api";
+} from "./api/endpoints";
 
 function lastDay(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -406,42 +407,16 @@ function stateParts(
   ];
 }
 
-// The wire carries localized notices. Read only their condition labels,
-// including when a notice contains several sentences to fit the response limit.
-function omittedLabel(
-  value: string,
-  m: ReturnType<typeof getMessages>,
-): string {
-  const names: Readonly<Partial<Record<string, string>>> = m.omittedNames;
-  if (Object.hasOwn(names, value)) return names[value] ?? value;
-  if (value.startsWith("排除")) return m.locationExcluded(value.slice(2));
-  return value;
-}
-
 function omittedConditionNames(result: TurnResult): string[] {
   const m = getMessages();
   const names = new Set<string>();
-  const notices = [...(result.notices ?? [])];
-  for (const notice of notices) {
-    for (const [, values] of notice.matchAll(
-      /(?:^|。)未套用的條件：((?:「[^」]*」|“[^”]*”|"[^"]*"|[^。「“"])+)/g,
-    )) {
-      for (const [value] of values.matchAll(
-        /(?:「[^」]*」|“[^”]*”|"[^"]*"|[^、「“"])+/g,
-      )) {
-        names.add(omittedLabel(value, m));
-      }
-    }
-    // Older notices may describe the category without supplying its values.
-    for (const [label, name] of [
-      ["語言條件", "語言"],
-      ["地點排除", "地點排除"],
-      ["偏好條件", "偏好"],
-      ["時間條件", "時間"],
-      ["新的時間條件", "新時間"],
-    ]) {
-      if (notice.startsWith(`未套用${label}`)) names.add(omittedLabel(name, m));
-    }
+  for (const notice of result.notices ?? []) {
+    if (hasNoticeCode(notice, "conditions_omitted"))
+      for (const label of noticeLabels(notice.params.labels, m))
+        names.add(label);
+    if (hasNoticeCode(notice, "time_unapplied")) names.add(m.omittedNames.時間);
+    if (hasNoticeCode(notice, "time_edit_unapplied"))
+      names.add(m.omittedNames.新時間);
   }
   if (result.state.unapplied_time && result.status !== "degraded")
     names.add(m.lunarDate);
@@ -465,15 +440,20 @@ function conditionCaption(
     : m.unconfirmedConditions;
 }
 
-const PLACE_EXCLUSION_NOTICE =
-  /未套用的條件：(排除[^。]+)。(目前不支援排除地點，結果可能包含這些地點。)/g;
-const SEARCH_CLARIFICATION_NOTICES = new Set([
-  "要找哪一筆資料？請提供名稱、來源，或其他能辨識的線索。",
-  "想找哪一類資料集？例如河川水質或氣候觀測。",
-  "先搜尋你的研究主題。你可以再指定想深入的方向。",
+const SUMMARY_NOTICE_CODES = new Set([
+  "identifying_detail",
+  "missing_topic",
+  "direction_narrow",
+  "conditions_cleared",
 ]);
-const CONDITION_CHANGE_NOTICE =
-  /^已改為 |已換算為西元 [\d-]+。$|^日期無效，未套用|^未套用的搜尋期間：|^未能完整套用|^半徑超出範圍，未套用|可在地區選單指定/;
+const CONDITION_NOTICE_CODES = new Set([
+  "range_corrected",
+  "invalid_date",
+  "period_unapplied",
+  "conditions_partially_applied",
+  "radius_out_of_range",
+  "ambiguous_place",
+]);
 
 function ResultNotices({
   result,
@@ -488,35 +468,35 @@ function ResultNotices({
   if (result.status === "degraded")
     return (
       <div className="result-notices">
-        <p className="turn-notice">{result.message}</p>
+        <p className="turn-notice">{renderNotice(result.message, m.notices)}</p>
       </div>
     );
-  const places = new Set<string>();
-  const notices = (result.notices ?? [])
-    .map((notice) =>
-      notice.replace(PLACE_EXCLUSION_NOTICE, (_notice, labels: string) => {
-        labels
-          .split("、")
-          .forEach((label) => places.add(omittedLabel(label, m)));
-        return dismissed ? "" : m.exclusionUnsupported;
-      }),
-    )
-    .filter(Boolean);
+  const notices = result.notices ?? [];
+  const places = new Set(
+    notices.flatMap((notice) =>
+      hasNoticeCode(notice, "place_exclusion_unapplied")
+        ? noticeLabels(notice.params.labels, m)
+        : [],
+    ),
+  );
   const label = [...places].join(m.listSeparator);
   const localizedPlace =
     locale === "en" && result.applied_place_label && result.state.place
       ? placeConditionLabel(result.state.place)
       : undefined;
+  const applied = notices.find((notice) =>
+    hasNoticeCode(notice, "applied_area"),
+  );
   const area = result.applied_place_label
     ? m.appliedAreaNotice(localizedPlace ?? result.applied_place_label)
-    : notices.find((notice) => notice.startsWith("已套用地區："));
+    : applied && renderNotice(applied, m.notices);
   const summary = notices.find(
-    (notice) =>
-      SEARCH_CLARIFICATION_NOTICES.has(notice) ||
-      notice.startsWith("已清除的條件："),
+    (notice) => "code" in notice && SUMMARY_NOTICE_CODES.has(notice.code),
   );
-  const standaloneNotice = (notice: string) =>
-    notice === summary || CONDITION_CHANGE_NOTICE.test(notice);
+  const standaloneNotice = (notice: TurnResult["message"]) =>
+    notice === summary ||
+    ("code" in notice && CONDITION_NOTICE_CODES.has(notice.code)) ||
+    (hasNoticeCode(notice, "calendar_converted") && notice.params.inferred);
   const visibleNotices = notices.filter(standaloneNotice);
 
   return (
@@ -524,7 +504,7 @@ function ResultNotices({
       {area && <p className="result-context">{area}</p>}
       {visibleNotices.map((notice, index) => (
         <p className="turn-notice" key={index}>
-          {notice}
+          {renderNotice(notice, m.notices)}
         </p>
       ))}
       {label && !dismissed && (
@@ -556,7 +536,11 @@ function ResultNotices({
           ...result,
           notices: notices.filter(
             (notice) =>
-              !standaloneNotice(notice) && !notice.startsWith("已套用地區："),
+              !standaloneNotice(notice) &&
+              !hasNoticeCode(notice, "applied_area") &&
+              !(
+                dismissed && hasNoticeCode(notice, "place_exclusion_unapplied")
+              ),
           ),
         }}
         unconfirmed={unconfirmed}
@@ -578,9 +562,7 @@ function AboutResult({
   const applied = search.applied_conditions;
   const caption = conditionCaption(result, unconfirmed);
   const lunar = state.unapplied_time;
-  const generalOrder = search.warnings.some(
-    (warning) => warning === "general_order" || warning.startsWith("rerank_"),
-  );
+  const generalOrder = search.warnings.includes("rerank_fallback");
   const kept = [state.topic, ...stateParts(state)].filter(Boolean);
   const unknown = applied === undefined;
   const hasDetails =
@@ -617,7 +599,7 @@ function AboutResult({
           {lunar && <p>{m.lunarQuery(lunar.text)}</p>}
           {result.notices?.map((notice, index) => (
             <p className="calendar-note" key={index}>
-              {notice}
+              {renderNotice(notice, m.notices)}
             </p>
           ))}
           {unconfirmed && (
@@ -674,7 +656,11 @@ export function TurnNotice({
     );
   }
   if (result.followup_notice)
-    return <p className="turn-notice">{result.followup_notice}</p>;
+    return (
+      <p className="turn-notice">
+        {renderNotice(result.followup_notice, m.notices)}
+      </p>
+    );
   if (result.status === "clarification_required")
     return <p className="turn-notice">{m.newFiltersPending}</p>;
   if (result.status === "rejected" && hasEarlierResults)
@@ -1374,7 +1360,7 @@ export function Results({
       </div>
       {result.condition_warning && (
         <ConditionGuidance
-          warning={result.condition_warning}
+          warning={renderNotice(result.condition_warning, m.notices)}
           editor={conditionEditor}
         />
       )}

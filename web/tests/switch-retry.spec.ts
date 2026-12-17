@@ -117,15 +117,17 @@ test("repeated gateway failures back off with jitter and stop within the recover
   });
   await page.evaluate(() => {
     const original = window.setTimeout;
-    window.setTimeout = (callback, delay, ...args) => {
-      if (delay && delay >= 500 && delay < 3_000)
-        void (
-          window as typeof window & {
-            recordScheduledWait: (delay: number) => Promise<void>;
-          }
-        ).recordScheduledWait(delay);
-      return original(callback, delay, ...args);
-    };
+    Object.defineProperty(window, "setTimeout", {
+      value: (callback: TimerHandler, delay?: number, ...args: unknown[]) => {
+        if (delay && delay >= 500 && delay < 3_000)
+          void (
+            window as typeof window & {
+              recordScheduledWait: (delay: number) => Promise<void>;
+            }
+          ).recordScheduledWait(delay);
+        return original(callback, delay, ...args);
+      },
+    });
   });
   await input(page).fill("氣候資料");
   await page.getByRole("button", { name: "送出搜尋" }).click();
@@ -282,41 +284,23 @@ test("a slow lookup after busy recovers the turn beyond the resend window", asyn
   expect(lookups).toEqual([posts[0], posts[0]]);
 });
 
-test("an older BFF can serve a manual retry and its 204 never authorizes a replay", async ({
+test("a rejected protected attempt does not fall back to an unprotected POST", async ({
   page,
 }) => {
-  const wireAttempts: string[] = [];
-  let lookups = 0;
-  await page.route("**/api/session", (route) => {
-    if (route.request().method() !== "GET") return route.continue();
-    lookups++;
-    return route.fulfill({ status: 204 });
-  });
+  const attempts: string[] = [];
   await page.route("**/api/turn", (route) => {
-    const attempt = route.request().headers()["x-search-turn"];
-    wireAttempts.push(attempt);
-    if (attempt.startsWith("v2:"))
-      return route.fulfill({
-        status: 422,
-        json: { error: { code: "invalid_request" } },
-      });
-    if (wireAttempts.length === 2) return route.fulfill({ status: 502 });
-    return route.continue();
+    attempts.push(route.request().headers()["x-search-turn"]);
+    return route.fulfill({
+      status: 422,
+      json: { error: { code: "invalid_request" } },
+    });
   });
   await submit(page);
-  await expect(page.getByRole("alert")).toContainText("本輪未提交");
-  expect(lookups).toBe(1);
-  expect(wireAttempts).toEqual([`v2:${wireAttempts[1]}`, wireAttempts[1]]);
-  await page.getByRole("button", { name: "重試這次搜尋" }).click();
-  await expect(page.locator(".results")).toHaveCount(1);
-  expect(wireAttempts.slice(2)).toEqual([
-    `v2:${wireAttempts[3]}`,
-    wireAttempts[3],
-  ]);
-  expect(wireAttempts[3]).not.toBe(wireAttempts[1]);
+  await expect(page.getByRole("alert")).toBeVisible();
+  expect(attempts).toEqual([expect.stringMatching(/^v2:/)]);
 });
 
-test("a lookup on an older BFF cannot authorize resending a v2 attempt", async ({
+test("a 204 without admission proof cannot authorize resending a v2 attempt", async ({
   page,
 }) => {
   let posts = 0;
@@ -335,157 +319,6 @@ test("a lookup on an older BFF cannot authorize resending a v2 attempt", async (
   ).toBeVisible();
   expect(posts).toBe(1);
 });
-
-for (const [lookup, interruptedPosts] of [
-  ["legacy 204", 1],
-  ["tagged 204", 1],
-  ["two tagged 204s", 2],
-] as const) {
-  test(`manual retry recovers a late legacy commit after ${lookup}`, async ({
-    page,
-  }) => {
-    const lookups: ReturnType<typeof identity>[] = [];
-    const posts: Request[] = [];
-    await page.route("**/api/session", async (route) => {
-      if (route.request().method() !== "GET") return route.continue();
-      lookups.push(identity(route.request()));
-      if (lookups.length > interruptedPosts) return route.continue();
-      if (lookup === "legacy 204") return route.fulfill({ status: 204 });
-      const response = await route.fetch();
-      expect(response.status()).toBe(204);
-      expect(response.headers()["x-search-turn-status"]).toBe("not_admitted");
-      await route.fulfill({ response });
-    });
-    await page.route("**/api/turn", async (route) => {
-      const request = route.request();
-      if (
-        request.headers()["x-search-turn"].startsWith("v2:") &&
-        (posts.length < interruptedPosts || lookup === "legacy 204")
-      )
-        return route.fulfill({
-          status: 422,
-          json: { error: { code: "invalid_request" } },
-        });
-      posts.push(request);
-      if (posts.length <= interruptedPosts)
-        return route.abort("connectionreset");
-      const response = await route.fetch();
-      expect(response.status()).toBe(409);
-      await route.fulfill({ response });
-    });
-
-    await submit(page);
-    const retry = page.getByRole("button", { name: "重試這次搜尋" });
-    await expect(retry).toBeVisible();
-    if (interruptedPosts === 2) {
-      await retry.click();
-      await expect.poll(() => lookups.length).toBe(2);
-      await expect(retry).toBeVisible();
-    }
-    const [original] = posts;
-    const completed = await page.request.post(original.url(), {
-      headers: {
-        ...original.headers(),
-        origin: new URL(original.url()).origin,
-      },
-      data: original.postDataJSON(),
-    });
-    expect(completed.status()).toBe(200);
-
-    await retry.click();
-    await expect(page.locator(".results")).toHaveCount(1);
-    await expect(input(page)).toBeEnabled();
-    await expect(page.locator(".message.user")).toHaveCount(1);
-    expect(posts).toHaveLength(interruptedPosts + 1);
-    const interrupted = posts.slice(0, interruptedPosts).map(identity);
-    expect(lookups).toEqual([
-      interrupted[0],
-      ...(interruptedPosts === 2
-        ? [
-            {
-              token: identity(original).token,
-              attempt: [interrupted[1].attempt, interrupted[0].attempt].join(
-                ",",
-              ),
-            },
-          ]
-        : []),
-      {
-        token: identity(original).token,
-        attempt: posts.map((post) => identity(post).attempt).join(","),
-      },
-    ]);
-  });
-}
-
-for (const oldLookup of [false, true]) {
-  test(`recovers the second interrupted attempt with ${oldLookup ? "legacy sequential lookup" : "one slow lookup"}`, async ({
-    page,
-  }) => {
-    const posts: Request[] = [];
-    const recoveryLookups: string[] = [];
-    let committed = false;
-    await page.route("**/api/session", async (route) => {
-      if (route.request().method() !== "GET") return route.continue();
-      if (!committed) return route.continue();
-      const key = identity(route.request()).attempt!;
-      recoveryLookups.push(key);
-      if (oldLookup && key.includes(","))
-        return route.fulfill({
-          status: 422,
-          json: { error: { code: "invalid_request" } },
-        });
-      const response = await route.fetch();
-      if (!oldLookup)
-        await new Promise((resolve) => setTimeout(resolve, 6_000));
-      await route.fulfill({ response });
-    });
-    await page.route("**/api/turn", async (route) => {
-      const request = route.request();
-      if (!committed && request.headers()["x-search-turn"].startsWith("v2:"))
-        return route.fulfill({
-          status: 422,
-          json: { error: { code: "invalid_request" } },
-        });
-      posts.push(request);
-      if (!committed) return route.abort("connectionreset");
-      const response = await route.fetch();
-      expect(response.status()).toBe(409);
-      await route.fulfill({ response });
-    });
-
-    await submit(page);
-    const retry = page.getByRole("button", { name: "重試這次搜尋" });
-    await expect(retry).toBeVisible();
-    await retry.click();
-    await expect.poll(() => posts.length).toBe(2);
-    await expect(retry).toBeVisible();
-
-    const second = posts[1];
-    const response = await page.request.post(second.url(), {
-      headers: { ...second.headers(), origin: new URL(second.url()).origin },
-      data: second.postDataJSON(),
-    });
-    expect(response.status()).toBe(200);
-    committed = true;
-    await retry.click();
-    await expect(page.locator(".results")).toHaveCount(1, { timeout: 12_000 });
-    await expect(page.locator(".message.user")).toHaveCount(1);
-    expect(posts).toHaveLength(3);
-    const [firstId, secondId, thirdId] = posts.map(
-      (post) => identity(post).attempt,
-    );
-    if (oldLookup) {
-      expect(recoveryLookups).toEqual([
-        [firstId, secondId, thirdId].join(","),
-        firstId,
-        secondId,
-      ]);
-    } else {
-      expect(recoveryLookups).toHaveLength(1);
-    }
-  });
-}
 
 test("attempt capacity allows one manual submission at a time", async ({
   page,
@@ -580,15 +413,21 @@ test("tabs spread their first reconnect lookup with jitter", async ({
       await tab.addInitScript((random) => {
         Math.random = () => random;
         const original = window.setTimeout;
-        window.setTimeout = (callback, delay, ...args) => {
-          if (delay && delay >= 500 && delay <= 625)
-            void (
-              window as typeof window & {
-                recordReconnectWait: (ms: number) => Promise<void>;
-              }
-            ).recordReconnectWait(delay);
-          return original(callback, delay, ...args);
-        };
+        Object.defineProperty(window, "setTimeout", {
+          value: (
+            callback: TimerHandler,
+            delay?: number,
+            ...args: unknown[]
+          ) => {
+            if (delay && delay >= 500 && delay <= 625)
+              void (
+                window as typeof window & {
+                  recordReconnectWait: (ms: number) => Promise<void>;
+                }
+              ).recordReconnectWait(delay);
+            return original(callback, delay, ...args);
+          },
+        });
       }, index * 0.8);
       let posts = 0;
       await tab.route("**/api/turn", (route) =>

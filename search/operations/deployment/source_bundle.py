@@ -37,7 +37,7 @@ IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 LABEL_PREFIX = "io.depositar.ai.source."
 MAX_TRACKED_FILES = 4096
-MAX_SOURCE_FILES = 192
+MAX_SOURCE_FILES = 200
 # One ls-tree plus four HEAD/status clean pairs at the staging boundaries.
 MAX_GIT_COMMANDS = MAX_SOURCE_FILES + 10
 MAX_FILE_BYTES = 2 * 1024**2
@@ -104,8 +104,8 @@ API = (
         "search/api/conversation/",
         "__init__.py app.py calendar.py catalog_answers.py commit.py "
         "contract.py cues.py decisions.py engine.py "
-        "extract.py notices.py periods.py places.py propose.py "
-        "rules.py time.py translation.py worker.py",
+        "extract.py notice_codes.py notices.py periods.py places.py "
+        "propose.py rules.py time.py translation.py worker.py",
     )
     | _paths(
         "search/api/conversation/check/",
@@ -184,8 +184,8 @@ RECIPES = {
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
-        "dockerfile_sha256": "ab90ee24b50f8f709ba681c43f556f25"
-        "0d13ea6df69fcdb7e94f7a533983fa2a",
+        "dockerfile_sha256": "37501df9f5fdc2d9e08c1de1355b2ea2"
+        "c1d07e134eb2ebdb1ba841ad2ad921d8",
         "bases": (PYTHON_BASE,),
     },
     "reranker": {

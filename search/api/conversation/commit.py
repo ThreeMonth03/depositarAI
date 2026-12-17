@@ -52,6 +52,7 @@ from .contract import (
     stated_formats,
     unsupported_format_only,
 )
+from .notice_codes import coded, join_notices
 from .time import relative_literals, stated_day_offset
 
 if TYPE_CHECKING:
@@ -163,7 +164,9 @@ def _applied_state(plan, request, calendar, time_omission):
         plan = _verified_choice_plan(plan, request)
     plan, omissions = _drop_conflicting_files(plan, request.state)
     labels = _omission_labels(omissions)
-    notices = [condition_notices.omitted_notice(labels)] if labels else []
+    notices: list[str] = (
+        [condition_notices.omitted_notice(labels)] if labels else []
+    )
     state = plan.apply(request.state)
     if (
         calendar is not None
@@ -253,7 +256,7 @@ def _apply_first_turn_time(plan, request, calendar, time_omission):
         else time_omission(request)
     )
     # The notice renderer describes disjoint periods together.
-    notices = (
+    notices: list[str] = (
         []
         if condition_notices.cross_period_words(request.query)
         and not request.state.time
@@ -501,7 +504,7 @@ def finish_search(committed, request, calendar, cue_notices, distance_omitted):
     if not (decisions and decisions.format):
         notices = condition_notices.named_format_notices(notices, query)
     if len(notices) > 4:
-        notices[3:] = ["".join(notices[3:])]
+        notices[3:] = [join_notices(notices[3:])]
     notices = condition_notices.add_stated_notices(
         notices, state, calendar, query, decisions=decisions
     )
@@ -517,7 +520,9 @@ def _legacy_place_notice(notices, state, outcomes, omission, distance_omitted):
         for result in outcomes
     ):
         label = places.area_label(state.place)
-        notices.insert(0, f"已套用地區：{label}。")
+        notices.insert(
+            0, coded("applied_area", f"已套用地區：{label}。", value=label)
+        )
     return _omitted("place", [omission]) if omission else None
 
 
@@ -712,8 +717,14 @@ def clear_all_notice(previous):
         for field, label in _CLEARED_CONDITIONS
         if getattr(previous, field)
     )
-    return (
-        f"已清除的條件：{removed}。" if removed else "目前沒有已套用的條件。"
+    return coded(
+        "conditions_cleared",
+        f"已清除的條件：{removed}。" if removed else "目前沒有已套用的條件。",
+        labels=[
+            {"kind": "category", "value": field}
+            for field, _ in _CLEARED_CONDITIONS
+            if getattr(previous, field)
+        ],
     )
 
 
@@ -727,7 +738,15 @@ def plain_search(text, previous, reason):
     if labels := _omission_labels(dropped):
         message += f"上一輪的{'、'.join(labels)}沒有沿用。"
     message += "如需套用條件，請使用條件列。"
-    return SearchState(topic=text), message, dropped
+    return (
+        SearchState(topic=text),
+        coded(
+            "degraded" if reason == "none" else reason,
+            message,
+            labels=list(condition_notices.omission_labels(labels)),
+        ),
+        dropped,
+    )
 
 
 def record_search_commit(reply, committed, previous, outcomes):

@@ -419,7 +419,17 @@ class PlanningRuleTests(unittest.TestCase):
         reply = self.turn("Show any PDF files I can preview")
         self.assertEqual("ok", reply["status"])
         self.assert_retrieval(reply, {"formats": formats(["PDF"])})
-        projected = browser_turn({"result": reply}, self.fixture.key_file)
+        projected = browser_turn(
+            {
+                "version": 1,
+                "result": reply,
+                "context_used": {
+                    "reference_date": "2024-01-01",
+                    "timezone": "Asia/Taipei",
+                },
+            },
+            self.fixture.key_file,
+        )
         search = projected["result"]["search"]
         self.assertEqual([], search["cards"])
         self.assertIn(

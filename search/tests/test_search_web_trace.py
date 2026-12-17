@@ -877,9 +877,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 _, headers = self.session(client)
                 first = self.turn(client, headers, top_k=5)
                 self.assertEqual(200, first.status_code, first.text)
-                condition_id = json.loads(
-                    first.headers["X-Search-Condition-Tools"]
-                )["ids"]["time"]
+                condition_id = first.json()["condition_tools"]["ids"]["time"]
                 edit = client.post(
                     "/api/turn",
                     headers=headers,

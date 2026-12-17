@@ -105,7 +105,6 @@ if (( run_common )); then
   docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /app \
     --mount "type=bind,src=$project_dir/search/tests,dst=/app/search/tests,readonly" \
     --mount "type=bind,src=$project_dir/search/web,dst=/app/search/web,readonly" \
-    --mount "type=bind,src=$project_dir/web/src/search/public-fields.json,dst=/app/web/src/search/public-fields.json,readonly" \
     --mount "type=bind,src=$project_dir/search/trace,dst=/app/search/trace,readonly" \
     --mount "type=bind,src=$project_dir/search/operations/shared/private_io.py,dst=/app/search/operations/shared/private_io.py,readonly" \
     --mount "type=bind,src=$project_dir/search/catalog/build,dst=/app/search/catalog/build,readonly" \
@@ -162,6 +161,7 @@ if (( run_common )); then
   docker run --rm --network none --pull never --user "$(id -u):$(id -g)" \
     --mount "type=bind,src=$project_dir/web,dst=/web,readonly" --workdir /web "$node_image" \
     npm run lint
+  bash scripts/ci/check-browser-contract.sh "$project_dir" "$node_image"
   begin_phase web-image
   ci_source_revision="$(git rev-parse HEAD)"
   python3 -B scripts/ci/registry.py build --build-arg "SOURCE_REVISION=$ci_source_revision" \
@@ -272,7 +272,6 @@ if [[ "$suite" == all || "$suite" == browser ]]; then
     visual_baseline=(
       --mount "type=bind,src=$browser_baseline/web/dist,dst=/visual-base,readonly"
       -e DEPOSITAR_VISUAL_BASE_DIST=/visual-base
-      -e DEPOSITAR_VISUAL_LEGACY_API_BASE=http://web:8000/_depositar_operator/
     )
   fi
   begin_phase browser

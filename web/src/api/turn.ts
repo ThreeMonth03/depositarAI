@@ -1,0 +1,602 @@
+import { ApiError, isAttemptCapacity, record } from "./errors";
+import type { Session } from "./endpoints";
+import { fetchApi } from "./http";
+import type {
+  PublicConditionIds,
+  PublicOverview as Overview,
+  PublicTraceStatus as TraceStatus,
+  PublicTurnReply as Reply,
+  PublicTurnResult as TurnResult,
+} from "../generated/public-types";
+import {
+  isPublicCommittedTurn,
+  isPublicOverviewReply,
+  isPublicSession,
+  isPublicSessionStatus,
+  isPublicTurnReply,
+} from "../generated/public-validators.mjs";
+
+export type ConditionGroup = keyof PublicConditionIds;
+type CatalogGroup = Exclude<
+  ConditionGroup,
+  "time" | "place" | `${"formats" | "extensions"}_${"include" | "exclude"}`
+>;
+
+export type ConditionValue =
+  | { group: "place"; area: string }
+  | { group: "time"; start_year: number | null; end_year: number | null }
+  | { group: "formats_include"; mode: "any" | "all"; values: string[] }
+  | { group: "formats_exclude" | CatalogGroup; values: string[] };
+
+export type ConditionEdit =
+  | { op: "remove"; id: string }
+  | { op: "update"; id: string; value: ConditionValue }
+  | { op: "add"; value: ConditionValue }
+  | { op: "choose"; id: string }
+  | { op: "repeat" };
+
+export type TurnSubmission = (
+  { query: string; search_anyway?: string } | { edit: ConditionEdit }
+) & {
+  top_k: number;
+  timezone: string;
+  version: number;
+  attempt: string | null;
+};
+
+type TurnResponse = { reply: unknown };
+type UncommittedTurn = {
+  uncommitted: true;
+  neverAdmitted?: boolean;
+  recoveryAttempt?: string;
+  trace?: TraceStatus;
+};
+type TurnReconciliation =
+  TurnResponse | { committedVersion: number } | UncommittedTurn;
+type ReconcileTurn = (
+  timeoutMs: number,
+  turnFailure?: unknown,
+) => Promise<TurnReconciliation>;
+
+export function newTurnAttempt(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+export const BUSY_RETRY_ATTEMPTS = 3;
+const BUSY_RETRY_MAX_SECONDS = 15;
+const BUSY_RETRY_BUDGET_MS = 60_000;
+const BUSY_HINT_MAX_SECONDS = 60;
+
+type BusyWait = {
+  kind: "busy";
+  seconds: number;
+  retry: number;
+  attempts: number;
+};
+export type TurnWait = BusyWait | { kind: "reconnect" };
+
+function withJitter(delayMs: number, maxExtraMs = Infinity): number {
+  return (
+    delayMs + Math.floor(Math.random() * Math.min(delayMs / 4, 500, maxExtraMs))
+  );
+}
+
+function wait(delayMs: number, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", abort);
+      resolve();
+    }, delayMs);
+    function abort() {
+      clearTimeout(timer);
+      const reason: unknown = signal?.reason;
+      reject(
+        reason instanceof Error
+          ? reason
+          : new DOMException("Aborted", "AbortError"),
+      );
+    }
+    signal?.addEventListener("abort", abort, { once: true });
+  });
+}
+
+/** Whole seconds a `busy` refusal suggests waiting, or null for others. */
+export function busyRetryAfter(error: unknown): number | null {
+  if (
+    !(error instanceof ApiError) ||
+    error.status !== 429 ||
+    error.code !== "busy"
+  )
+    return null;
+  return Math.min(
+    Math.max(error.retryAfterSeconds ?? 2, 1),
+    BUSY_HINT_MAX_SECONDS,
+  );
+}
+
+/**
+ * Send, and while the reply is `busy`, wait its hint and send again, at most
+ * `attempts` more times. Resolves null when `isCurrent` turns false during a
+ * wait; the caller's search was reset or expired, so the reply would belong
+ * to nobody.
+ */
+export async function retryWhileBusy<T>(
+  send: () => Promise<T>,
+  isCurrent: () => boolean,
+  attempts: number,
+  onWait: (wait: BusyWait | null) => void = () => {},
+  budgetMs = BUSY_RETRY_BUDGET_MS,
+  getRetryAfter = busyRetryAfter,
+  signal?: AbortSignal,
+): Promise<T | null> {
+  const deadline = performance.now() + budgetMs;
+  for (let retries = 0; ; retries++) {
+    try {
+      return await send();
+    } catch (error) {
+      const hint = getRetryAfter(error);
+      if (hint === null || retries >= attempts || !isCurrent()) throw error;
+      const baseMs = Math.min(hint, BUSY_RETRY_MAX_SECONDS) * 1000;
+      const slackMs = deadline - performance.now() - baseMs;
+      if (slackMs <= 0) throw error;
+      // Leave room for timer delivery when the server's hint barely fits.
+      const delayMs = withJitter(baseMs, slackMs / 2);
+      onWait({
+        kind: "busy",
+        seconds: Math.round(delayMs / 1000),
+        retry: retries + 1,
+        attempts,
+      });
+      await wait(delayMs, signal);
+      onWait(null);
+      if (!isCurrent()) return null;
+      if (performance.now() >= deadline) throw error;
+    }
+  }
+}
+
+async function readTurn(response: Response): Promise<TurnResponse> {
+  const reply: unknown = await response.json();
+  return { reply };
+}
+
+async function readReconciliation(
+  response: Response,
+  version: number,
+  attempt: string | null,
+  protectedAttempt: boolean,
+): Promise<TurnReconciliation> {
+  if (response.status === 204) {
+    // The v2 ledger cannot establish admission of a legacy POST.
+    const neverAdmitted =
+      protectedAttempt &&
+      response.headers.get("X-Search-Turn-Status") === "not_admitted";
+    return {
+      uncommitted: true,
+      neverAdmitted,
+      recoveryAttempt: neverAdmitted ? undefined : (attempt ?? undefined),
+    };
+  }
+  const turn = await readTurn(response);
+  if (isPublicSessionStatus(turn.reply) && turn.reply.status === "failed")
+    return { uncommitted: true, trace: turn.reply.trace ?? undefined };
+  if (isPublicCommittedTurn(turn.reply)) {
+    if (turn.reply.version !== version + 1)
+      throw new Error("invalid_committed_version");
+    return { committedVersion: turn.reply.version };
+  }
+  return turn;
+}
+
+function mayHaveCommitted(error: unknown): boolean {
+  return (
+    !(error instanceof ApiError) ||
+    isLookupInterruption(error) ||
+    error.code === "attempt_failed" ||
+    error.code === "session_busy" ||
+    error.code === "session_changed"
+  );
+}
+
+function isSwitchFailure(error: unknown): boolean {
+  if (error instanceof TypeError) return true;
+  return (
+    error instanceof ApiError &&
+    ((error.status === 502 &&
+      (!error.hasErrorCode || error.code === "bad_gateway")) ||
+      (error.status === 503 && !error.hasErrorCode))
+  );
+}
+
+function isLookupInterruption(error: unknown): boolean {
+  return (
+    isSwitchFailure(error) ||
+    (error instanceof DOMException && error.name === "TimeoutError") ||
+    (error instanceof ApiError &&
+      error.status === 504 &&
+      (!error.hasErrorCode || error.code === "gateway_timeout"))
+  );
+}
+
+function isSessionChanged(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    error.code === "session_changed"
+  );
+}
+
+const SWITCH_RETRY_BUDGET_MS = 10_000;
+const SWITCH_RETRY_INITIAL_MS = 500;
+const SWITCH_RETRY_MAX_MS = 2_000;
+const TURN_TIMEOUT_MS = 135_000;
+const TURN_LOOKUP_TIMEOUT_MS = 10_000;
+export const MAX_LOOKUP_ATTEMPTS = 4;
+
+async function reconcileWhileBusy(
+  reconcile: ReconcileTurn,
+  isCurrent: () => boolean,
+  onWait: (wait: TurnWait | null) => void,
+  turnFailure?: unknown,
+  pending = false,
+  signal?: AbortSignal,
+): Promise<TurnReconciliation | null> {
+  // A disconnected worker can still hold the 150-second Redis write lease.
+  try {
+    return await retryWhileBusy(
+      () => reconcile(TURN_LOOKUP_TIMEOUT_MS, turnFailure),
+      isCurrent,
+      80,
+      onWait,
+      160_000,
+      (error) => {
+        const hint = busyRetryAfter(error);
+        if (hint !== null) pending = true;
+        return hint ?? (pending && isLookupInterruption(error) ? 2 : null);
+      },
+      signal,
+    );
+  } catch (error) {
+    throw new Error("turn_reconciliation_failed", { cause: error });
+  }
+}
+
+async function retryInterruptedTurn(
+  resend: (() => Promise<TurnResponse>) | null,
+  reconcile: ReconcileTurn,
+  isCurrent: () => boolean,
+  onWait: (wait: TurnWait | null) => void,
+  failure: unknown,
+  signal?: AbortSignal,
+): Promise<TurnReconciliation | null> {
+  let deadline = performance.now() + SWITCH_RETRY_BUDGET_MS;
+  const remaining = () => Math.max(0, Math.ceil(deadline - performance.now()));
+  let backoffMs = SWITCH_RETRY_INITIAL_MS;
+  let turnFailure = failure;
+  let pending = false;
+
+  while (isCurrent() && remaining() > 0) {
+    const hint = Math.min(busyRetryAfter(failure) ?? 0, BUSY_RETRY_MAX_SECONDS);
+    const delayMs = withJitter(Math.max(backoffMs, hint * 1000));
+    const canResend = resend !== null && delayMs < remaining();
+    // Keep time for a final read if the next backoff would use the budget.
+    await wait(
+      canResend ? delayMs : Math.min(delayMs, remaining() / 2),
+      signal,
+    );
+    if (!isCurrent() || remaining() === 0) break;
+    backoffMs = Math.min(backoffMs * 2, SWITCH_RETRY_MAX_MS);
+
+    let checked: TurnReconciliation;
+    try {
+      checked = await reconcile(TURN_LOOKUP_TIMEOUT_MS);
+    } catch (error) {
+      failure = error;
+      if (busyRetryAfter(error) !== null) pending = true;
+      else if (!isLookupInterruption(error)) {
+        pending = false;
+        break;
+      }
+      if (delayMs >= remaining()) break;
+      continue;
+    }
+    if (!isCurrent()) return null;
+    if (!("uncommitted" in checked)) return checked;
+    if (!canResend || !checked.neverAdmitted || remaining() === 0)
+      return {
+        ...checked,
+        trace:
+          checked.trace ??
+          (turnFailure instanceof ApiError ? turnFailure.trace : undefined),
+      };
+
+    onWait(null);
+    pending = false;
+    const started = performance.now();
+    try {
+      return await resend();
+    } catch (error) {
+      if (!isCurrent()) return null;
+      if (!isSwitchFailure(error) && busyRetryAfter(error) === null) {
+        if (mayHaveCommitted(error))
+          return reconcileWhileBusy(
+            reconcile,
+            isCurrent,
+            onWait,
+            error,
+            false,
+            signal,
+          );
+        throw error;
+      }
+      // The search uses its normal timeout. Charge only reconnection time.
+      deadline += performance.now() - started;
+      turnFailure = failure = error;
+      onWait({ kind: "reconnect" });
+    }
+  }
+  if (!isCurrent()) return null;
+  if (pending) {
+    onWait(null);
+    return reconcileWhileBusy(
+      reconcile,
+      isCurrent,
+      onWait,
+      undefined,
+      pending,
+      signal,
+    );
+  }
+  if (
+    failure instanceof ApiError &&
+    failure.code === "session_store_unavailable"
+  )
+    throw failure;
+  throw new Error("turn_reconciliation_failed", { cause: turnFailure });
+}
+
+export async function sendTurn(
+  submission: TurnSubmission,
+  token: string,
+  isCurrent: () => boolean,
+  onWait: (wait: TurnWait | null) => void,
+  recoveryAttempts: readonly string[] = [],
+  busyRetries = BUSY_RETRY_ATTEMPTS,
+  signal?: AbortSignal,
+): Promise<TurnReconciliation | null> {
+  const { attempt: firstAttempt, ...body } = submission;
+  let attempt = firstAttempt;
+  let protectedAttempt = attempt !== null;
+  const headers = (id: string | null, protect = false) =>
+    id
+      ? { "X-Search-Turn": `${protect ? "v2:" : ""}${body.version}:${id}` }
+      : undefined;
+  const send = async (protect: boolean) =>
+    readTurn(
+      await fetchApi(
+        "/api/turn",
+        body,
+        token,
+        "POST",
+        TURN_TIMEOUT_MS,
+        headers(attempt, protect),
+        signal,
+      ),
+    );
+  const sendLegacy = () => {
+    protectedAttempt = false;
+    return send(false);
+  };
+  const lookup = async (timeoutMs: number, ids: readonly (string | null)[]) =>
+    readReconciliation(
+      await fetchApi(
+        "/api/session",
+        undefined,
+        token,
+        "GET",
+        timeoutMs,
+        ids[0] === null
+          ? undefined
+          : {
+              "X-Search-Turn": ids
+                .map((id) => `${body.version}:${id}`)
+                .join(","),
+            },
+        signal,
+      ),
+      body.version,
+      ids[0],
+      ids[0] === attempt && protectedAttempt,
+    );
+  const reconcile: ReconcileTurn = async (timeoutMs, turnFailure) => {
+    // After a retry conflicts, start with the earlier attempts that can still
+    // commit. A 409 on lookup means that attempt doesn't own the saved result.
+    const prior = recoveryAttempts.slice(1 - MAX_LOOKUP_ATTEMPTS);
+    const candidates = [
+      ...new Set(
+        isSessionChanged(turnFailure)
+          ? [...prior, attempt]
+          : [attempt, ...prior],
+      ),
+    ];
+    return lookup(timeoutMs, candidates);
+  };
+  try {
+    let first = true;
+    return await retryWhileBusy(
+      async () => {
+        if (!first && attempt !== null) attempt = newTurnAttempt();
+        first = false;
+        protectedAttempt = attempt !== null;
+        return send(protectedAttempt);
+      },
+      isCurrent,
+      busyRetries,
+      onWait,
+      undefined,
+      undefined,
+      signal,
+    ).catch((error) => {
+      if (
+        !protectedAttempt ||
+        attempt !== firstAttempt ||
+        !isAttemptCapacity(error) ||
+        !isCurrent()
+      )
+        throw error;
+      // Admission was refused. This manual submission gets one legacy POST.
+      return sendLegacy();
+    });
+  } catch (error) {
+    if (!isCurrent()) return null;
+    if (attempt === null) throw error;
+    if (isSwitchFailure(error)) {
+      onWait({ kind: "reconnect" });
+      try {
+        return await retryInterruptedTurn(
+          protectedAttempt ? () => send(true) : null,
+          reconcile,
+          isCurrent,
+          onWait,
+          error,
+          signal,
+        );
+      } finally {
+        onWait(null);
+      }
+    }
+    if (!mayHaveCommitted(error)) throw error;
+    return reconcileWhileBusy(
+      reconcile,
+      isCurrent,
+      onWait,
+      error,
+      false,
+      signal,
+    );
+  }
+}
+
+export function overviewSources(search: TurnResult["search"]): number {
+  return search?.relevant_count ? Math.min(search.relevant_count, 5) : 0;
+}
+
+export function decodeSession(value: unknown): Session {
+  if (!isPublicSession(value)) throw new Error("invalid_session_response");
+  return value;
+}
+
+export function decodeTraceReply(value: unknown): TraceStatus {
+  if (!isPublicSessionStatus(value) || !value.trace)
+    throw new Error("invalid_trace_response");
+  return value.trace;
+}
+
+export function decodeReply(value: unknown, session: Session): Reply {
+  if (!record(value)) throw new Error("invalid_turn_response");
+  const { interaction, ...body } = value;
+  if (
+    !isPublicTurnReply(body) ||
+    body.version !== session.version + 1 ||
+    body.version > session.max_turns ||
+    !validResult(body.result) ||
+    !validTools(body.condition_tools)
+  )
+    throw new Error("invalid_turn_response");
+  const full = { ...body, interaction };
+  return isPublicTurnReply(full) &&
+    full.interaction?.cards.length === (body.result.search?.cards.length ?? 0)
+    ? full
+    : body;
+}
+
+function validResult(result: TurnResult): boolean {
+  const { search, status, comparison_visible_count, search_anyway } = result;
+  if (search_anyway && (status !== "rejected" || search !== null)) return false;
+  if (search === null) return status !== "degraded";
+  const count = search.cards.length;
+  return (
+    result.timing_ms.total !== undefined &&
+    search.cards.every(validCardMetadata) &&
+    [result.state, search.applied_conditions, search.parsed_conditions].every(
+      (conditions) =>
+        [
+          conditions?.formats,
+          conditions?.extensions,
+          conditions?.publisher,
+          conditions?.data_type,
+          conditions?.language,
+        ].every(
+          (group) => !group || group.include.length + group.exclude.length > 0,
+        ),
+    ) &&
+    (search.relevant_count === null || search.relevant_count <= count) &&
+    (comparison_visible_count === undefined ||
+      comparison_visible_count <= count) &&
+    [
+      search.facets?.publisher,
+      search.facets?.data_type,
+      search.facets?.language,
+    ].every(
+      (options) => !options || options.every((option) => option.count <= count),
+    )
+  );
+}
+
+function validCardMetadata(
+  card: NonNullable<TurnResult["search"]>["cards"][number],
+): boolean {
+  const years = card.presentation?.filename_years;
+  const { start, end, source, status } = card.temporal_coverage;
+  const count = Number(start !== null) + Number(end !== null);
+  const validCoverage =
+    status === "invalid"
+      ? count > 0
+      : count === { absent: 0, partial: 1, complete: 2 }[status];
+  return (
+    validCoverage &&
+    (source !== "title" || status === "complete") &&
+    (!years ||
+      years.every((year, index) => index === 0 || year > years[index - 1])) &&
+    card.resource_context.every(
+      ({ resource_id, columns }, index, all) =>
+        (index === 0 || all[index - 1].resource_id < resource_id) &&
+        columns.reduce(
+          (length, column) => length + Array.from(column).length,
+          0,
+        ) <= 2048,
+    )
+  );
+}
+
+function validTools(tools: Reply["condition_tools"]): boolean {
+  return (
+    !tools ||
+    (tools.max_formats <= tools.formats.length &&
+      tools.min_year <= tools.max_year &&
+      tools.max_year - tools.min_year <= 500)
+  );
+}
+
+export function decodeOverview(
+  value: unknown,
+  version: number,
+  cited: number,
+): Overview {
+  if (
+    !isPublicOverviewReply(value) ||
+    value.version !== version ||
+    (value.overview.status === "ok") !== value.overview.sentences.length > 0 ||
+    !value.overview.sentences.every(({ sources }) =>
+      sources.every(
+        (source, index) =>
+          source <= cited && (index === 0 || source > sources[index - 1]),
+      ),
+    )
+  )
+    throw new Error("invalid_overview_response");
+  return value.overview;
+}

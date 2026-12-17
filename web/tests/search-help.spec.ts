@@ -1,3 +1,7 @@
+import type {
+  PublicSession,
+  PublicTurnReply,
+} from "../src/generated/public-types";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { anonymousAccess, privateAccess } from "./access-fixture";
@@ -34,8 +38,7 @@ test("the help link and browser Back restore the live search, draft, and scroll"
         version: 0,
         expires_in: 1800,
         max_turns: 20,
-        revision: "fixture",
-      },
+      } satisfies PublicSession,
     }),
   );
   await page.route("**/api/turn", (route) =>
@@ -45,14 +48,12 @@ test("the help link and browser Back restore the live search, draft, and scroll"
         context_used: { reference_date: "2026-10-14", timezone: "Asia/Taipei" },
         result: {
           status: "rejected",
-          message: answer.repeat(220),
+          message: { text: answer.repeat(220) },
           state: { topic: "", time: null, formats: null },
-          reason: "fixture",
-          revision: "fixture",
           timing_ms: {},
           search: null,
         },
-      },
+      } satisfies PublicTurnReply,
     }),
   );
   await page.setViewportSize({ width: 1100, height: 650 });

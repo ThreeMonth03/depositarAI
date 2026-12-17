@@ -25,6 +25,7 @@
 !search/api/conversation/__init__.py
 !search/api/conversation/calendar.py
 !search/api/conversation/contract.py
+!search/api/conversation/notice_codes.py
 !search/api/conversation/cues.py
 !search/api/conversation/decisions.py
 !search/api/conversation/time.py
@@ -71,4 +72,4 @@
 !search/web/public_reply.py
 !search/web/requirements.lock
 !search/api/requirements.lock
-!web/src/search/public-fields.json
+!search/web/public_models.py

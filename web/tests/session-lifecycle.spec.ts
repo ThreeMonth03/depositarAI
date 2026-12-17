@@ -1,7 +1,11 @@
+import type {
+  PublicSession,
+  PublicTurnReply,
+} from "../src/generated/public-types";
 import { privateAccess } from "./access-fixture";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import type { Reply } from "../src/api";
+import type { Reply } from "../src/api/endpoints";
 
 function reply(version: number, referenceDate: string): Reply {
   return {
@@ -9,10 +13,8 @@ function reply(version: number, referenceDate: string): Reply {
     context_used: { reference_date: referenceDate, timezone: "Asia/Taipei" },
     result: {
       status: "ok",
-      message: "搜尋完成",
+      message: { text: "搜尋完成" },
       state: { topic: "河川水質", time: null, formats: null },
-      reason: "none",
-      revision: "test",
       timing_ms: { total: 20 },
       search: {
         cards: [
@@ -29,10 +31,8 @@ function reply(version: number, referenceDate: string): Reply {
             condition_parts: {},
           },
         ],
-        filter_scope: "index_prefilter",
         relevant_count: null,
         warnings: [],
-        catalog_manifest_sha256: "test-snapshot",
       },
     },
   };
@@ -70,8 +70,7 @@ test("intranet HTTP supports search, follow-up and reset without secure-context 
           version: 0,
           expires_in: 1800,
           max_turns: 20,
-          revision: "test",
-        },
+        } satisfies PublicSession,
       });
     if (path === "/api/session" && request.method() === "DELETE") {
       deleted.push(request.headers().authorization);
@@ -149,8 +148,7 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
             version: 0,
             expires_in: 5,
             max_turns: 20,
-            revision: "test",
-          },
+          } satisfies PublicSession,
         });
       if (path !== "/api/turn")
         throw new Error(`unexpected request: ${request.method()} ${path}`);
@@ -327,7 +325,6 @@ function appliedReply(
             resource_formats: [format],
           },
         ],
-        catalog_manifest_sha256: "a".repeat(64),
         parsed_conditions: conditions,
         applied_conditions: conditions,
       },
@@ -338,15 +335,13 @@ function appliedReply(
 function withoutSearch(
   status: "clarification_required" | "rejected",
   message: string,
-  reason: string,
+  _reason: string,
   previous: Result,
 ): Result {
   return {
     status,
-    message,
+    message: { text: message },
     state: previous.state,
-    reason,
-    revision: "test",
     timing_ms: { total: 5 },
     search: null,
   };
@@ -368,8 +363,7 @@ async function scriptTurns(
           version: 0,
           expires_in: 1800,
           max_turns: 20,
-          revision: "test",
-        },
+        } satisfies PublicSession,
       });
     const { query, version } = request.postDataJSON();
     turns.push({ query, version });
@@ -386,11 +380,12 @@ const RIVER = "找 2024 年河川水質資料，只要 CSV";
 function riverTurns(query: string, version: number): Reply {
   const first = appliedReply(1, { start: "2024", end: "2024" }, "CSV");
   if (query === RIVER) return first;
-  const base = (result: Result): Reply => ({
-    version: version + 1,
-    context_used: { reference_date: "2026-12-04", timezone: "Asia/Taipei" },
-    result,
-  });
+  const base = (result: Result): Reply =>
+    ({
+      version: version + 1,
+      context_used: { reference_date: "2026-12-04", timezone: "Asia/Taipei" },
+      result,
+    }) satisfies PublicTurnReply;
   if (query === "改成最近，只要 PDF")
     return base(
       withoutSearch(
@@ -659,8 +654,7 @@ for (const cause of [
             version: 0,
             expires_in: 1800,
             max_turns: 20,
-            revision: "test",
-          },
+          } satisfies PublicSession,
         });
       if (path === "/api/session" && request.method() === "DELETE") {
         deletes++;
@@ -778,8 +772,7 @@ for (const failure of [
             version: 0,
             expires_in: 1800,
             max_turns: 20,
-            revision: "a",
-          },
+          } satisfies PublicSession,
         });
       }
       if (path === "/api/session" && request.method() === "GET") {
@@ -854,7 +847,7 @@ for (const failure of [
     await expect(retry).toHaveCount(0);
     expect(attempt).toMatch(/^v2:1:[a-f0-9]{32}$/);
     expect(lookups).toEqual([
-      { authorization: token, attempt: attempt.slice(3) },
+      { authorization: token, attempt: attempt?.slice(3) },
     ]);
     expect(sessions).toBe(1);
     expect(interrupted).toBe(uncommitted ? 2 : 1);

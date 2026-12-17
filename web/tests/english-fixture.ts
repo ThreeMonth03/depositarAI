@@ -1,3 +1,8 @@
+import type {
+  PublicOverviewReply,
+  PublicSession,
+} from "../src/generated/public-types";
+import { turnFixture } from "./visual-baseline";
 import { expect } from "@playwright/test";
 import type { Locator, Page, Route } from "@playwright/test";
 import type {
@@ -6,7 +11,7 @@ import type {
   Reply,
   SearchConditions,
   TurnResult,
-} from "../src/api";
+} from "../src/api/endpoints";
 import { privateAccess } from "./access-fixture";
 
 const datasetTitle = "河川水質監測紀錄";
@@ -143,7 +148,7 @@ export async function fixture(
             version: 0,
             expires_in: 1800,
             max_turns: 20,
-          },
+          } satisfies PublicSession,
         }),
   );
   await page.route("**/api/overview", (route) =>
@@ -159,7 +164,7 @@ export async function fixture(
             },
           ],
         },
-      },
+      } satisfies PublicOverviewReply,
     }),
   );
   await page.route("**/api/interactions", (route) =>
@@ -234,10 +239,12 @@ export function results(options: Partial<Search> = {}): TurnResult {
       : options.applied_conditions;
   return {
     status: "ok",
-    message: "",
+    message: { text: "" },
     state: {
       topic: "River water quality",
-      time: applied?.time ?? null,
+      time: applied?.time
+        ? { start: applied.time.start, end: applied.time.end }
+        : null,
       formats: applied?.formats ?? null,
       ...(applied?.place && { place: applied.place }),
       ...(applied?.publisher && { publisher: applied.publisher }),
@@ -288,7 +295,7 @@ export async function reply(
       cards: (result.search?.cards ?? []).map(() => "a".repeat(32)),
     },
   };
-  await route.fulfill({ json: response });
+  await turnFixture(route, response);
 }
 
 export function response(
@@ -297,7 +304,7 @@ export function response(
 ): TurnResult {
   return {
     status,
-    message,
+    message: { text: message },
     state: { topic: "", time: null, formats: null },
     timing_ms: {},
     search: null,

@@ -1,4 +1,4 @@
-import type { Access } from "../src/api";
+import type { Access } from "../src/api/endpoints";
 
 export const privateAccess: Access = {
   mode: "private",

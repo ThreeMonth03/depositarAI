@@ -1,6 +1,10 @@
+import type {
+  PublicSession,
+  PublicTurnReply,
+} from "../src/generated/public-types";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import type { TracePolicy, TraceStatus } from "../src/api";
+import type { TracePolicy, TraceStatus } from "../src/api/endpoints";
 import { anonymousAccess, privateAccess } from "./access-fixture";
 
 const noticeVersion = "search-trace-v3";
@@ -80,12 +84,11 @@ async function installAPI(
           version: 0,
           expires_in: state.expires,
           max_turns: 20,
-          revision: "fixture",
           trace:
             body.capture === true && state.limitCapture
               ? { ...state.trace, capture_status: "visitor_limit" }
               : state.trace,
-        },
+        } satisfies PublicSession,
       });
     }
     if (path === "/api/session" && request.method() === "GET") {
@@ -162,15 +165,13 @@ async function installAPI(
         },
         result: {
           status: "rejected",
-          message: "合成搜尋回覆",
+          message: { text: "合成搜尋回覆" },
           state: { topic: "", time: null, formats: null },
-          reason: "off_topic",
-          revision: "fixture",
           timing_ms: {},
           search: null,
         },
         trace,
-      },
+      } satisfies PublicTurnReply,
     });
   });
   return state;

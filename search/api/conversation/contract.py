@@ -7,7 +7,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import date
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import (
     AfterValidator,
@@ -73,6 +73,7 @@ from .decisions import (
     ShownPlace,
     decision_schema_definitions,
 )
+from .notice_codes import FixedCode, NoticeDetails, NoticeString, coded
 from .time import RelativeTime, literal_spec, relative_literals
 
 
@@ -2723,17 +2724,20 @@ class TurnResponse(StrictModel):
     status: Literal[
         "ok", "rejected", "clarification_required", "unavailable", "degraded"
     ]
-    message: str
+    message: NoticeString
     state: SearchState
     search: RetrievalResponse | None = None
     reason: str = "none"
+    notice_details: NoticeDetails | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     timing_ms: dict[str, float] = Field(default_factory=dict)
     revision: str
-    notices: list[str] = Field(default_factory=list, max_length=4)
+    notices: list[NoticeString] = Field(default_factory=list, max_length=4)
     applied_place_label: str | None = Field(
         default=None, max_length=512, exclude_if=lambda value: value is None
     )
-    followup_notice: str | None = Field(
+    followup_notice: NoticeString | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     catalog_sources: list[ResourceLink] | None = Field(
@@ -2753,7 +2757,7 @@ class TurnResponse(StrictModel):
         max_length=MAX_FORMAT_VALUES,
         exclude_if=lambda v: not v,
     )
-    condition_warning: str | None = Field(
+    condition_warning: NoticeString | None = Field(
         default=None, exclude_if=lambda v: v is None
     )
     retrieval_text: RetrievalText | None = Field(
@@ -3289,7 +3293,7 @@ def _plan_branch(base, action, reasons, relative_only):
 UNAVAILABLE = "搜尋暫時無法完成。請稍後重試，本輪條件未變更。"
 
 
-MESSAGES = {
+_MESSAGE_TEXT = {
     "degraded": (
         "目前搜尋人數較多，本輪以原文搜尋。"
         "這則訊息中的條件未套用，也未產生 AI 摘要。"
@@ -3364,4 +3368,17 @@ MESSAGES = {
     ),
     "off_topic": "請描述你想找的公開資料集。",
     "unsafe": "無法處理這個要求。請描述你想找的公開資料集。",
+}
+
+
+def _message_notice(key, text):
+    if key == "followup_not_answered_en":
+        return coded("followup_not_answered", text)
+    if key in get_args(FixedCode):
+        return coded(key, text)
+    return coded("clarification", text, kind=key)
+
+
+MESSAGES = {
+    key: _message_notice(key, text) for key, text in _MESSAGE_TEXT.items()
 }

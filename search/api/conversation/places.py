@@ -22,6 +22,7 @@ from .contract import (
     _mask_file_edits,
 )
 from .decisions import MAX_SHOWN_TITLE_CHARS, PlaceAnchor, ShownPlace
+from .notice_codes import coded
 
 
 @dataclass(frozen=True)
@@ -597,7 +598,13 @@ def ambiguous_keyword(query, choices=()):
             )
             count = "兩" if len(labels) == 2 else f" {len(labels)} "
             return name, PlaceNotice(
-                f"{name}有{choices}{count}處，可在地區選單指定"
+                coded(
+                    "ambiguous_place",
+                    f"{name}有{choices}{count}處，可在地區選單指定",
+                    value=name,
+                    options=labels,
+                    count=len(labels),
+                )
             )
     if set(codes).issubset(prefixed):
         name = _administrative_text(query).removesuffix(tail).strip()
@@ -606,7 +613,13 @@ def ambiguous_keyword(query, choices=()):
         name = os.path.commonprefix(labels)
         options = "或".join(dict.fromkeys(labels))
     return name, PlaceNotice(
-        f"{name or '地區'}可指{options}，可在地區選單指定。"
+        coded(
+            "ambiguous_place",
+            f"{name or '地區'}可指{options}，可在地區選單指定。",
+            value=name,
+            options=list(dict.fromkeys(labels)),
+            count=len(set(labels)),
+        )
     )
 
 
@@ -924,7 +937,7 @@ def _browse_area(query, state):
 def _literal_place_result(request, state, area, omitted, choices):
     if invalid_coordinate_radius(request.query):
         return _place_result(state, None, None), PlaceNotice(
-            "半徑超出範圍，未套用距離條件。"
+            coded("radius_out_of_range", "半徑超出範圍，未套用距離條件。")
         )
     keyword, notice = _ambiguous_turn_keyword(request.query, choices, area)
     if choices or (keyword and not area):

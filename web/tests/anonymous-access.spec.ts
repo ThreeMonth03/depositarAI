@@ -1,3 +1,7 @@
+import type {
+  PublicSession,
+  PublicTurnReply,
+} from "../src/generated/public-types";
 import { anonymousAccess } from "./access-fixture";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -7,21 +11,18 @@ const session = {
   version: 0,
   expires_in: 1800,
   max_turns: 20,
-  revision: "test",
-};
+} satisfies PublicSession;
 const reply = {
   version: 1,
   context_used: { reference_date: "2026-10-14", timezone: "Asia/Taipei" },
   result: {
     status: "rejected",
-    message: "測試搜尋回覆",
+    message: { text: "測試搜尋回覆" },
     state: { topic: "", time: null, formats: null },
-    reason: "test",
-    revision: "test",
     timing_ms: {},
     search: null,
   },
-};
+} satisfies PublicTurnReply;
 
 async function submit(page: Page) {
   await page.getByRole("textbox", { name: "搜尋或追問" }).fill("河川水質");

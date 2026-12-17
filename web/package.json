@@ -8,7 +8,8 @@
     "build": "node node_modules/typescript-native/bin/tsc --noEmit && vite build",
     "format:check": "prettier --check src tests *.js *.ts *.json index.html",
     "test": "playwright test",
-    "lint": "eslint --max-warnings 0 src tests acceptance \"*.js\" \"*.ts\" && knip --include exports,types"
+    "lint": "eslint --max-warnings 0 src tests acceptance \"*.js\" \"*.ts\" && knip --include exports,types",
+    "test:typecheck": "tsc --project tsconfig.test.json"
   },
   "dependencies": {
     "leaflet": "1.9.4",
@@ -21,12 +22,16 @@
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.63.0",
     "@types/leaflet": "1.9.21",
+    "@types/node": "24.19.5",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.1",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
     "eslint": "10.16.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.15.0",
+    "json-schema-to-typescript": "16.0.0",
     "knip": "6.56.0",
     "prettier": "3.9.8",
     "typescript": "6.0.3",

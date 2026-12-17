@@ -4,5 +4,6 @@
     "acceptance/run-private-runtime.mjs",
     "acceptance/private-runtime.spec.ts",
     "playwright.private-runtime.config.ts"
-  ]
+  ],
+  "ignore": ["src/generated/**"]
 }

@@ -85,6 +85,7 @@ from search.web import site_notice
 from search.web.app import WebBoundary, create_app
 from search.web.identity import EdgeIdentity
 from search.web.origin import NATIVE_PUBLIC_PREFIX, OPERATOR_PREFIX
+from search.web.public_models import PublicConditionTools
 from search.web.public_reply import data_version, filter_headers
 from search.web.sessions import SessionError, Sessions
 from search.web.upstream import (
@@ -172,7 +173,12 @@ class PublicReplyTests(unittest.TestCase):
         value = response.json()
         self.assertEqual(
             set(value),
-            {"version", "result", "context_used", "trace", "interaction"},
+            {"version", "result", "context_used", "trace", "interaction"}
+            | (
+                {"condition_tools"}
+                if value["result"]["status"] == "ok"
+                else set()
+            ),
         )
         result = value["result"]
         self.assertEqual(
@@ -204,6 +210,7 @@ class PublicReplyTests(unittest.TestCase):
         version = data_version("b" * 64, self.key)
         self.assertEqual(search["data_version"], version)
         self.assertNotIn("X-BFF-Revision", response.headers)
+        self.assertNotIn("X-Search-Condition-Tools", response.headers)
         return value
 
     def test_live_and_legacy_recovery_use_the_same_projection(self):
@@ -220,7 +227,7 @@ class PublicReplyTests(unittest.TestCase):
     def test_public_recovery_projects_catalog_groups_and_facet_values(self):
         live = self.post_turn()
         self.assert_public_turn(live)
-        tools = json.loads(live.headers["X-Search-Condition-Tools"])
+        tools = live.json()["condition_tools"]
         self.assertEqual(4, tools["max_catalog_values"])
         stored = self.store.get(self.token).last_turn.result
         group = formats(["英文"])
@@ -231,13 +238,34 @@ class PublicReplyTests(unittest.TestCase):
             "language": [{"value": "英文", "count": 1, "internal": "omit"}],
             "internal": [{"value": "omit", "count": 1}],
         }
+        card = {
+            "dataset_id": IDS[0],
+            "title": "Fixture dataset",
+            "url": f"https://data.depositar.io/dataset/{IDS[0]}",
+            "snippet": "",
+            "organization_title": "",
+            "resource_formats": [],
+            "temporal_coverage": {
+                "start": None,
+                "end": None,
+                "status": "absent",
+            },
+            "resource_context": [],
+            "condition_status": "match",
+            "condition_parts": {},
+        }
         search["cards"] = [
             {
-                "dataset_id": IDS[0],
+                **card,
                 "condition_parts": {"language": "match"},
                 "inferred_language": "eng",
             },
-            {"dataset_id": IDS[1], "language": ["eng", "nld"]},
+            {
+                **card,
+                "dataset_id": IDS[1],
+                "url": f"https://data.depositar.io/dataset/{IDS[1]}",
+                "language": ["eng", "nld"],
+            },
         ]
         response = self.client.get("/api/session", headers=self.headers)
         self.assertEqual(200, response.status_code, response.text)
@@ -334,36 +362,31 @@ class PublicReplyTests(unittest.TestCase):
         self.assertNotEqual(version, data_version("b" * 64, "2" * 64))
         self.assertIsNone(data_version("development", self.key))
 
-    def test_condition_tool_header_keeps_only_browser_fields(self):
-        metadata = {
-            "ids": {
-                "time": "synthetic-id",
-                "formats_include": "include-id",
-                "extensions_exclude": "extension-id",
-                "revision": "internal",
-            },
+    def test_condition_tool_body_keeps_only_browser_fields(self):
+        value = {
+            "ids": {"time": "a" * 64, "revision": "internal"},
             "choices": [
-                {"id": "choice", "label": "2024", "revision": "internal"}
+                {"id": "b" * 64, "label": "2024", "revision": "internal"}
             ],
             "formats": ["CSV"],
-            "min_year": 1,
-            "max_year": 9999,
+            "min_year": 1900,
+            "max_year": 2100,
             "max_formats": 4,
         }
+        public = PublicConditionTools.model_validate(value).model_dump(
+            exclude_unset=True
+        )
+        self.assertEqual({"time": "a" * 64}, public["ids"])
+        self.assertEqual(
+            [{"id": "b" * 64, "label": "2024"}], public["choices"]
+        )
         headers = {
-            "x-search-condition-tools": json.dumps(metadata),
+            "x-search-condition-tools": "{}",
             "x-bff-revision": "internal",
             "retry-after": "2",
         }
         filter_headers(headers)
-        self.assertEqual(
-            set(headers), {"x-search-condition-tools", "retry-after"}
-        )
-        metadata["ids"].pop("revision")
-        metadata["choices"][0].pop("revision")
-        self.assertEqual(
-            json.loads(headers["x-search-condition-tools"]), metadata
-        )
+        self.assertEqual({"retry-after": "2"}, headers)
 
 
 class SessionTests(unittest.TestCase):
@@ -525,7 +548,7 @@ class WebHTTPTests(unittest.TestCase):
             self.assertNotIn("plan", reply)
             self.assertNotIn("catalog_record_id", reply)
             self.assertNotIn("followup_notice", reply)
-            self.assertIn("Shore maps v2025-12", reply["message"])
+            self.assertIn("Shore maps v2025-12", reply["message"]["text"])
             self.assertEqual(
                 f"{second_record['url']}/resource/{IDS[2]}",
                 reply["catalog_sources"][0]["url"],
@@ -542,7 +565,7 @@ class WebHTTPTests(unittest.TestCase):
             third = self.turn(query="這份是幾月份的版本？", version=2)
             self.assertEqual(200, third.status_code, third.text)
             self.assertEqual(IDS[1], calls[2]["focused_dataset_id"])
-            self.assertIn("2025-12", third.json()["result"]["message"])
+            self.assertIn("2025-12", third.json()["result"]["message"]["text"])
 
     def test_unsupported_notice_and_kept_conditions_reach_the_browser(self):
         backend = ConversationFixture()
@@ -585,7 +608,7 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(formats(["CSV"]), value["state"]["formats"])
         self.assertIn(
             f"未套用的條件：「{limit}」。目前無法依此篩選，未套用。",
-            value["notices"],
+            [notice["text"] for notice in value["notices"]],
         )
 
     def test_file_row_reply_keeps_the_last_successful_search_in_session(self):
@@ -612,7 +635,7 @@ class WebHTTPTests(unittest.TestCase):
         value = second.json()["result"]
         self.assertEqual(first["state"], value["state"])
         self.assertEqual(
-            MESSAGES["file_contents_unavailable"], value["message"]
+            MESSAGES["file_contents_unavailable"], value["message"]["text"]
         )
         self.assertIsNone(value["search"])
         self.assertEqual(
@@ -702,9 +725,9 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(1, self.store.get(self.token).version)
 
     def test_condition_ids_are_session_and_turn_bound(self):
-        initial = json.loads(self.turn().headers["X-Search-Condition-Tools"])[
-            "ids"
-        ]["formats_include"]
+        initial = self.turn().json()["condition_tools"]["ids"][
+            "formats_include"
+        ]
         other = self.store.create()
         self.store.get(other).state = self.store.get(self.token).state
         self.store.get(other).version = 1
@@ -725,7 +748,7 @@ class WebHTTPTests(unittest.TestCase):
 
     def test_reconcile_a_committed_edit_with_the_original_attempt(self):
         first = self.turn()
-        ids = json.loads(first.headers["X-Search-Condition-Tools"])["ids"]
+        ids = first.json()["condition_tools"]["ids"]
         edit = {"op": "remove", "id": ids["formats_include"]}
         attempt = "a" * 32
         headers = {**self.headers, "X-Search-Turn": f"1:{attempt}"}
@@ -740,8 +763,8 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(200, recovered.status_code, recovered.text)
         self.assertEqual(saved.json(), recovered.json())
         self.assertEqual(
-            saved.headers["X-Search-Condition-Tools"],
-            recovered.headers["X-Search-Condition-Tools"],
+            saved.json()["condition_tools"],
+            recovered.json()["condition_tools"],
         )
         self.assertEqual(2, len(self.upstream.calls))
 
@@ -830,7 +853,7 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(200, response.status_code, response.text)
         self.assertNotIn("condition_choices", response.json()["result"])
         self.assertNotIn("retrieval_text", response.json()["result"])
-        tools = json.loads(response.headers["X-Search-Condition-Tools"])
+        tools = response.json()["condition_tools"]
         self.assertEqual(
             ["只看 2023 年 PDF", "只看 2024 年 CSV"],
             [choice["label"] for choice in tools["choices"]],
@@ -865,9 +888,7 @@ class WebHTTPTests(unittest.TestCase):
     def test_condition_edit_does_not_accept_client_state_or_arbitrary_values(
         self,
     ):
-        ids = json.loads(self.turn().headers["X-Search-Condition-Tools"])[
-            "ids"
-        ]
+        ids = self.turn().json()["condition_tools"]["ids"]
         add = {
             "op": "add",
             "value": {
@@ -907,7 +928,7 @@ class WebHTTPTests(unittest.TestCase):
         self.use_conversation_engine()
         first = self.turn(query="查水質影像")
         self.assertEqual(200, first.status_code, first.text)
-        tools = json.loads(first.headers["X-Search-Condition-Tools"])
+        tools = first.json()["condition_tools"]
         self.assertIn("HEIC", tools["formats"])
         response = self.edit(
             {
@@ -1103,7 +1124,7 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(200, first.status_code, first.text)
         refusal = first.json()["result"]
         self.assertEqual("rejected", refusal["status"])
-        self.assertEqual(MESSAGES["off_topic"], refusal["message"])
+        self.assertEqual(MESSAGES["off_topic"], refusal["message"]["text"])
         token = refusal["search_anyway"]
 
         for other in ("河川水位", "水" * 513):
@@ -1164,7 +1185,7 @@ class WebHTTPTests(unittest.TestCase):
         unsafe = self.turn(query=query)
         self.assertEqual(200, unsafe.status_code, unsafe.text)
         self.assertEqual(
-            MESSAGES["unsafe"], unsafe.json()["result"]["message"]
+            MESSAGES["unsafe"], unsafe.json()["result"]["message"]["text"]
         )
         self.assertNotIn("search_anyway", unsafe.json()["result"])
         reply = self.turn(query=query, version=1, search_anyway=token)
@@ -1183,7 +1204,8 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(200, forced.status_code, forced.text)
         result = forced.json()["result"]
         self.assertEqual("rejected", result["status"])
-        self.assertEqual(MESSAGES["unsafe"], result["message"])
+        self.assertEqual(MESSAGES["unsafe"], result["message"]["text"])
+        self.assertEqual("unsafe", result["message"]["code"])
         self.assertNotIn("search_anyway", result)
         self.assertEqual(
             ["scope", "scope"], [op for op, _, _ in backend.calls]
@@ -1203,7 +1225,7 @@ class WebHTTPTests(unittest.TestCase):
         forced = self.turn(query=query, version=1, search_anyway=token)
         self.assertEqual(200, forced.status_code, forced.text)
         self.assertEqual(
-            MESSAGES["unsafe"], forced.json()["result"]["message"]
+            MESSAGES["unsafe"], forced.json()["result"]["message"]["text"]
         )
         calls = [op for op, _, _ in backend.calls]
         self.assertEqual(["scope", "scope", "conversation_plan"], calls)

@@ -58,7 +58,7 @@ test("a full queue shows one visible notice naming dropped conditions", async ({
   const notice = notices.locator(".turn-notice");
   await expect(notices.locator(":scope > *")).toHaveCount(1);
   await expect(notice).toBeVisible();
-  await expect(notice).toHaveText(result.message);
+  await expect(notice).toHaveText(result.message.text);
   await expect(notice).toContainText("這則訊息中的條件未套用");
   await expect(notice).toContainText(
     "上一輪的年份或時間範圍、檔案格式沒有沿用",

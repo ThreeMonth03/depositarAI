@@ -7,8 +7,9 @@ not receive the private service key. The
 [product CLI](development/PRODUCT_LIFECYCLE.md) manages startup and routing
 for the full product.
 
-The BFF projects browser responses using the
-[public field list](../web/src/search/public-fields.json). Search and recovery
+The BFF projects replies through public response models. The
+[generated browser JSON Schema](../web/src/generated/public-schema.json)
+describes those replies. Search and recovery
 responses can include the public data version `result.search.data_version`
 and total turn time in milliseconds as `result.timing_ms.total`. The private
 API can report source revisions, catalog hashes, and phase timings.
@@ -309,7 +310,7 @@ lower-ranked cards. Older saved responses can omit this field.
 
 ### Edit conditions from results
 
-The website sends `X-Search-Condition-Tools` on the search reply with
+The website sends `condition_tools` in live and recovered search replies with
 condition IDs for the current turn, selectable formats, per-group format
 and catalog field value limits, available years, and per-group search
 `choices` with each `id` and `label`. The browser uses `POST /api/turn` with

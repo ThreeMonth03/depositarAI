@@ -1,6 +1,10 @@
+import type {
+  PublicSession,
+  PublicVersionResource,
+} from "../src/generated/public-types";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import type { ResourceContext, ResourceLink } from "../src/api";
+import type { ResourceContext, ResourceLink } from "../src/api/endpoints";
 import { privateAccess } from "./access-fixture";
 
 const csv: ResourceContext = {
@@ -23,7 +27,7 @@ const pdf: ResourceContext = {
 async function mockSearch(
   page: Page,
   context: unknown,
-  versionResource?: { name: string; date: string; url: string },
+  versionResource?: PublicVersionResource,
   resource?: ResourceLink,
 ) {
   await page.route("**/api/**", (route) => {
@@ -37,8 +41,7 @@ async function mockSearch(
           version: 0,
           expires_in: 1800,
           max_turns: 20,
-          revision: "test",
-        },
+        } satisfies PublicSession,
       });
     const version = request.postDataJSON().version + 1;
     const catalogAnswer = version > 1 && resource;
@@ -48,12 +51,13 @@ async function mockSearch(
         context_used: { reference_date: "2026-10-28", timezone: "Asia/Taipei" },
         result: {
           status: "ok",
-          message: catalogAnswer
-            ? "[1] 河川水質.csv · 大小（位元組） — 183120"
-            : "搜尋完成",
+          message: {
+            text: catalogAnswer
+              ? "[1] 河川水質.csv · 大小（位元組） — 183120"
+              : "搜尋完成",
+          },
           catalog_sources: catalogAnswer ? [catalogAnswer] : undefined,
           state: { topic: "河川水質", time: null, formats: null },
-          revision: "test",
           timing_ms: { total: 10 },
           version_resource: versionResource,
           search: catalogAnswer
@@ -80,10 +84,8 @@ async function mockSearch(
                       : { resource_context: context }),
                   },
                 ],
-                filter_scope: "none",
                 relevant_count: null,
                 warnings: [],
-                catalog_manifest_sha256: "test-snapshot",
               },
         },
       },

@@ -1,10 +1,20 @@
+import type {
+  PublicOverviewReply,
+  PublicSession,
+  PublicTurnReply,
+} from "../src/generated/public-types";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import type { Card, Reply, SearchConditions, TurnResult } from "../src/api";
+import type {
+  Card,
+  Reply,
+  SearchConditions,
+  TurnResult,
+} from "../src/api/endpoints";
 import { resultSections } from "../src/search/summary";
 import { privateAccess } from "./access-fixture";
-import { serveBaseline } from "./visual-baseline";
+import { serveBaseline, turnFixture } from "./visual-baseline";
 
 type Search = NonNullable<TurnResult["search"]>;
 // reply overrides the turn result around the search, e.g. its status.
@@ -24,8 +34,7 @@ async function mockTurns(page: Page, turns: Record<string, Turn>) {
           version: 0,
           expires_in: 1800,
           max_turns: 20,
-          revision: "test",
-        },
+        } satisfies PublicSession,
       });
     if (path === "/api/interactions") return route.fulfill({ status: 204 });
     const body = request.postDataJSON();
@@ -34,33 +43,27 @@ async function mockTurns(page: Page, turns: Record<string, Turn>) {
         json: {
           version: body.version,
           overview: { status: "none", sentences: [] },
-        },
+        } satisfies PublicOverviewReply,
       });
     if (!turns[body.query]) throw new Error(`unscripted query: ${body.query}`);
     const { reply, interaction, ...turn } = turns[body.query];
-    return route.fulfill({
-      json: {
-        version: body.version + 1,
-        context_used: { reference_date: "2026-12-06", timezone: "Asia/Taipei" },
-        interaction,
-        result: {
-          status: "ok",
-          message: "搜尋完成",
-          state: { topic: "河川水質", time: null, formats: null },
-          reason: "none",
-          revision: "test",
-          timing_ms: { total: 10 },
-          ...reply,
-          search: {
-            filter_scope: "index_prefilter",
-            relevant_count: null,
-            warnings: [],
-            catalog_manifest_sha256: "test-snapshot",
-            ...turn,
-          },
+    return turnFixture(route, {
+      version: body.version + 1,
+      context_used: { reference_date: "2026-12-06", timezone: "Asia/Taipei" },
+      interaction,
+      result: {
+        status: "ok",
+        message: { text: "搜尋完成" },
+        state: { topic: "河川水質", time: null, formats: null },
+        timing_ms: { total: 10 },
+        ...reply,
+        search: {
+          relevant_count: null,
+          warnings: [],
+          ...turn,
         },
       },
-    });
+    } satisfies PublicTurnReply);
   });
 }
 
@@ -430,18 +433,31 @@ test("shows one disclosure for omitted conditions and none for applied filters",
     applied: {
       ...confirmed,
       reply: {
-        notices: ["民國109年已換算為西元 2020；月份與日期按國曆處理。"],
+        notices: [
+          {
+            code: "calendar_converted",
+            params: { value: "民國109年", date: "2020", inferred: false },
+          },
+        ],
       },
     },
     partial: {
       ...confirmed,
       reply: {
         notices: [
-          "未套用的條件：英文。目前不支援依語言篩選，結果可能包含其他語言。",
-          "未套用的條件：排除台北市、排除新北市。目前不支援排除地點，結果可能包含這些地點。" +
-            "未套用的條件：PDF。",
-          "未套用的條件：偏好測站資料。偏好未作為篩選條件，可在資料集頁面確認。" +
-            "未套用的條件：JSON。",
+          omitted(["英文"]),
+          { code: "language_unapplied", params: {} },
+          {
+            code: "place_exclusion_unapplied",
+            params: {
+              labels: ["台北市", "新北市"].map((value) => ({
+                kind: "excluded",
+                value,
+              })),
+            },
+          },
+          omitted(["PDF", "偏好測站資料", "JSON"]),
+          { code: "preference_unapplied", params: {} },
         ],
       },
     },
@@ -449,7 +465,9 @@ test("shows one disclosure for omitted conditions and none for applied filters",
       ...confirmed,
       reply: {
         notices: [
-          "未套用的條件：Change the lower coverage bound for the selected records to 2042-11-29。",
+          omitted([
+            "Change the lower coverage bound for the selected records to 2042-11-29",
+          ]),
         ],
       },
     },
@@ -477,18 +495,21 @@ test("shows one disclosure for omitted conditions and none for applied filters",
   await summary.focus();
   await page.keyboard.press("Enter");
   await expect(notice(page).locator(".calendar-note")).toHaveText([
+    "未套用的條件：英文。",
     /目前不支援依語言篩選/,
     /結果可能包含這些地點/,
-    /未套用的條件：JSON/,
+    "未套用的條件：PDF、偏好測站資料、JSON。",
+    /偏好未作為篩選條件/,
   ]);
   await expect(latest(page).getByText("至少列有 CSV")).toBeVisible();
   await latest(page)
     .getByRole("button", { name: "清除未套用提示：排除台北市、排除新北市" })
     .click();
   await expect(notice(page).locator(".calendar-note")).toHaveText([
+    "未套用的條件：英文。",
     /目前不支援依語言篩選/,
-    "未套用的條件：PDF。",
-    /未套用的條件：JSON/,
+    "未套用的條件：PDF、偏好測站資料、JSON。",
+    /偏好未作為篩選條件/,
   ]);
 
   for (const locale of ["zh-TW", "en"]) {
@@ -528,7 +549,7 @@ test("wraps a quoted omission without cutting its operand at punctuation", async
       applied_conditions: applied("2020-01-01", "2025-12-31"),
       condition_counts: { match: 1, unknown: 0, outside: 0, not_checked: 0 },
       reply: {
-        notices: [`未套用的條件：「${operation}」。`],
+        notices: [omitted(["「" + operation + "」"])],
       },
     },
   });
@@ -703,7 +724,6 @@ test("unscored results are visible without weaker labels", async ({ page }) => {
   await mockTurns(page, {
     plain: {
       applied_conditions: applied(null, null),
-      filter_scope: "none",
       cards: [card("i1", {}), card("j2", {})],
     },
   });
@@ -745,12 +765,12 @@ test("a plain search under load displays the notice and groups nothing", async (
     busy: {
       reply: {
         status: "degraded",
-        message:
-          "這則訊息中的條件未套用。上一輪的年份或時間範圍、檔案格式沒有沿用。請使用條件列。",
+        message: {
+          text: "這則訊息中的條件未套用。上一輪的年份或時間範圍、檔案格式沒有沿用。請使用條件列。",
+        },
         state: { topic: "busy", time: null, formats: null },
       },
       applied_conditions: null,
-      filter_scope: "none",
       condition_counts: { match: 0, unknown: 0, outside: 0, not_checked: 2 },
       cards: [
         card("l1", {}, { coverage: "absent" }),
@@ -833,7 +853,9 @@ test("shows the applied area and the location gap on unconfirmed results", async
           time: null,
           formats: null,
         },
-        notices: ["已套用地區：北部（臺北市、宜蘭縣）。"],
+        notices: [
+          { code: "applied_area", params: { value: "北部（臺北市、宜蘭縣）" } },
+        ],
       },
     },
   });
@@ -848,3 +870,10 @@ test("shows the applied area and the location gap on unconfirmed results", async
   await unknown.getByLabel("資料涵蓋地區：地點待確認").click();
   await expect(unknown.getByText("資料缺少可確認的地理範圍。")).toBeVisible();
 });
+
+function omitted(values: string[]): TurnResult["message"] {
+  return {
+    code: "conditions_omitted",
+    params: { labels: values.map((value) => ({ kind: "literal", value })) },
+  };
+}

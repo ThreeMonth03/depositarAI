@@ -1,1 +1,3 @@
 search/catalog/geo_data/*.gz.b85 binary
+# Generated browser contract; CI regenerates and compares it (#896).
+web/src/generated/** linguist-generated=true

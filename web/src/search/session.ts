@@ -7,37 +7,36 @@ import {
 } from "react";
 import {
   ApiError,
+  classifySearchError,
+  isPublicEntryMaintenance,
+  isVerificationRequired,
+  maintenanceMessage,
+} from "../api/errors";
+import { reportInteraction, requestAccess } from "../api/endpoints";
+import { request } from "../api/http";
+import {
   BUSY_RETRY_ATTEMPTS,
   busyRetryAfter,
-  classifySearchError,
   decodeOverview,
   decodeReply,
   decodeSession,
   decodeTraceReply,
-  isPublicEntryMaintenance,
-  isVerificationRequired,
-  maintenanceMessage,
   MAX_LOOKUP_ATTEMPTS,
   newTurnAttempt,
   overviewSources,
-  reportInteraction,
-  request,
-  requestAccess,
   retryWhileBusy,
   sendTurn,
-} from "../api";
+} from "../api/turn";
 import type {
   Access,
-  ConditionEdit,
   ConditionTools,
   OverviewSentence,
   ReportInteraction,
   Session,
   TraceStatus,
   TurnResult,
-  TurnSubmission,
-  TurnWait,
-} from "../api";
+} from "../api/endpoints";
+import type { ConditionEdit, TurnSubmission, TurnWait } from "../api/turn";
 import { createResultExport } from "./export";
 import type { ResultExportSnapshot } from "./export";
 import { getLocale, localize } from "../locale";
@@ -783,7 +782,7 @@ export function useSearchSession(showHelp: boolean) {
         {
           id,
           role: "assistant",
-          text: reply.result.search ? "" : reply.result.message,
+          text: reply.result.search ? "" : (reply.result.message.text ?? ""),
           result: reply.result,
           reportInteraction: proofs
             ? (action) => {

@@ -3,42 +3,43 @@ boundary.
 """
 
 import asyncio
+import os
 from datetime import date
 from pathlib import Path
-import os
 from unittest.mock import patch
 
-from search.catalog import spatial
-from search.catalog.bundle import CatalogBundle
-from search.api.retrieval.index import code_area_members
-from search.planning.conditions import classify_parts, map_bounds
-from search.planning.predicates import combine, project
-from search.api.shared.admission import FairQueue
-from search.api.shared.backend import BackendFailure, BackendTimeout
-from search.api.shared.config import Settings
+from search.api.conversation.app import create_app as gpu_app
 from search.api.conversation.calendar import (
     calendar_text,
     stated_civil_periods,
 )
-from search.api.conversation.app import create_app as gpu_app
 from search.api.conversation.time import literal_spec, relative_literals
+from search.api.retrieval.index import code_area_members
+from search.api.shared.admission import FairQueue
+from search.api.shared.backend import BackendFailure, BackendTimeout
+from search.api.shared.config import Settings
+from search.catalog import spatial
+from search.catalog.bundle import CatalogBundle
+from search.planning.conditions import classify_parts, map_bounds
+from search.planning.predicates import combine, project
 from search.reranker.contract import MODEL_SHA256, PROMPT_SHA256
 from search.tests.fixtures import (
     KEY,
+    PLAN,
     ConversationFixture,
     browse_bundle,
-    PLAN,
-    include,
     condition_document,
-    result,
+    include,
     ranked_with_digests,
     report,
+    result,
 )
 from search.tests.language_fixture import (
     LANGUAGE_TOPIC,
     language_bundle,
     language_report,
 )
+from search.web.upstream import Upstream
 
 
 def key():
@@ -535,9 +536,108 @@ def conversation():
     return app
 
 
+_MESSAGE_NOTICES = {"identifying_detail", "missing_topic", "clarification"}
+_DEGRADED_NOTICES = {"degraded", "plan_unavailable"}
+_FOLLOWUP_NOTICES = {
+    "followup_not_answered",
+    "file_contents_unavailable",
+    "recency_order",
+    "direct_value_unavailable",
+    "version_excluded",
+}
+_NOTICE_PARAMS = {
+    "clarification": {"kind": "month"},
+    "conditions_omitted": {"labels": [{"kind": "literal", "value": "CSV"}]},
+    "place_exclusion_unapplied": {
+        "labels": [{"kind": "excluded", "value": "Taipei"}]
+    },
+    "conditions_cleared": {"labels": [{"kind": "category", "value": "time"}]},
+    "applied_area": {"value": "Taipei"},
+    "range_corrected": {"start": "2020", "end": "2024"},
+    "calendar_converted": {"value": "109", "date": "2020", "inferred": True},
+    "invalid_date": {"value": "2024-02-30"},
+    "period_unapplied": {"value": "last winter"},
+    "conditions_partially_applied": {"value": "size limit"},
+    "ambiguous_place": {
+        "value": "River District",
+        "options": ["A", "B"],
+        "count": 2,
+    },
+    "condition_warning": {"kind": "exclude_year", "year": 2022},
+    "degraded": {"labels": []},
+    "plan_unavailable": {"labels": []},
+}
+
+
+class NoticeFixtureUpstream(Upstream):
+    """Supply rare notice cases at the private side of the real BFF."""
+
+    async def turn(self, payload, *args, **kwargs):
+        query = payload.get("query", "")
+        if not query.startswith("Notice fixture "):
+            return await super().turn(payload, *args, **kwargs)
+        code = query.removeprefix("Notice fixture ")
+        reply = await super().turn(
+            {**payload, "query": "氣候"}, *args, **kwargs
+        )
+        value = {
+            "code": code,
+            "params": _NOTICE_PARAMS.get(code, {}),
+            "text": "測試備用文字",
+        }
+        return _notice_fixture_result(reply, code, value)
+
+
+def _notice_fixture_result(reply, code, value):
+    if code in _MESSAGE_NOTICES:
+        return reply.model_copy(
+            update={
+                "status": "clarification_required",
+                "search": None,
+                "notice_details": {"message": value},
+            }
+        )
+    if code in _DEGRADED_NOTICES:
+        search = reply.search.model_copy(
+            update={
+                "applied_conditions": None,
+                "relevant_count": None,
+            }
+        )
+        return reply.model_copy(
+            update={
+                "status": "degraded",
+                "search": search,
+                "plan": None,
+                "notice_details": {"message": value},
+            }
+        )
+    if code in _FOLLOWUP_NOTICES:
+        return reply.model_copy(
+            update={
+                "followup_notice": "測試備用文字",
+                "notice_details": {"followup_notice": value},
+            }
+        )
+    if code == "condition_warning":
+        return reply.model_copy(
+            update={
+                "condition_warning": "測試備用文字",
+                "notice_details": {"condition_warning": value},
+            }
+        )
+    return reply.model_copy(
+        update={
+            "notices": ["測試備用文字"],
+            "notice_details": {"notices": [value]},
+        }
+    )
+
+
 def website():
-    from search.web.app import create_app as website_app
     from dataclasses import replace
+
+    from search.web.app import create_app as website_app
     from search.web.upstream import WebSettings
 
     with patch.dict(
@@ -549,4 +649,5 @@ def website():
         },
     ):
         settings = WebSettings.from_environment()
-    return website_app(replace(settings, key_file=key()))
+    settings = replace(settings, key_file=key())
+    return website_app(settings, upstream=NoticeFixtureUpstream(settings))
