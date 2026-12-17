@@ -1,0 +1,13 @@
+query($filter: String!, $endCursor: String) {
+  search(query: $filter, type: ISSUE, first: 100, after: $endCursor) {
+    issueCount
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      ... on PullRequest {
+        number title body mergedAt
+        mergeCommit { oid }
+        labels(first: 100) { nodes { name } }
+      }
+    }
+  }
+}

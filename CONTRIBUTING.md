@@ -231,6 +231,21 @@ Related to #123
 Closes #124
 ```
 
+When a PR fixes a defect introduced by an earlier merged PR, add
+`Fixes regression from #123` to its Issue section, one line per introducing PR.
+Also include the Issue link. The offline check validates the directive's form
+and placement. Use the directive regardless of the introducing PR's merge date.
+
+Run `python3 -B scripts/ci/fix_forward_rate.py` in a complete, up-to-date checkout
+with authenticated `gh` to measure the last seven days. Use `--start` and
+`--end` for an explicit UTC window (start inclusive, end exclusive).
+Use `--list-merged` to include every PR in the denominator.
+Each fix counts once if an introducing PR merged in the seven days before it.
+Without a recorded directive, the report uses the `bug` label or fix, repair,
+or restore in the title, then blames removed or replaced lines on the parent
+of the squash commit. Review heuristic matches as candidates. The report
+prints PR titles for review before publishing.
+
 Before merge, read GitHub's actual `closingIssuesReferences` or Development
 planned closures. Every target must match the explicit close list in the PR's
 Issue section and completed acceptance. Fix unintended closures in the body and

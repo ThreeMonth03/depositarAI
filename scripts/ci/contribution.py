@@ -69,6 +69,13 @@ EXPLICIT_CLOSING = re.compile(
     + rf"{CLOSING_KEYWORD}:?[ \t]+(?:#{ISSUE_NUMBER}|{GITHUB_ISSUE})\.?[ \t]*",
     re.IGNORECASE,
 )
+REGRESSION_PHRASE = re.compile(
+    r"\bfixes:?[ \t]+regression\b(?=[ \t]*(?:from\b|#|$))", re.IGNORECASE
+)
+REGRESSION_DIRECTIVE = re.compile(
+    rf" {{0,3}}Fixes[ \t]+regression[ \t]+from[ \t]+#({ISSUE_NUMBER})[ \t]*",
+    re.IGNORECASE,
+)
 
 
 def _visible(line, comment):
@@ -259,6 +266,36 @@ def _invalid_closing(prose, repository, *, allow_explicit=True):
     return False
 
 
+def _regression_metadata(prose):
+    references, invalid = set(), False
+    for section, line in prose:
+        if not REGRESSION_PHRASE.search(line) or not REGRESSION_PHRASE.search(
+            _closing_line(line)
+        ):
+            continue
+        match = REGRESSION_DIRECTIVE.fullmatch(line)
+        if section == "issue" and match:
+            references.add(match[1])
+        else:
+            invalid = True
+    return references, invalid
+
+
+def regression_references(body):
+    """Return PR numbers recorded by standalone regression directives."""
+    _, _, prose = _sections(body, 2)
+    return _regression_metadata(prose)[0]
+
+
+def _pr_directive_issues(prose, repository, dependabot):
+    issues = []
+    if _invalid_closing(prose, repository, allow_explicit=not dependabot):
+        issues.append("pr_closing_directive_invalid")
+    if _regression_metadata(prose)[1]:
+        issues.append("pr_regression_directive_invalid")
+    return issues
+
+
 def _validate(
     body, repository, kind, deny_literals, source, *, dependabot=False
 ):
@@ -278,10 +315,8 @@ def _validate(
     names = PR_SECTIONS if kind == "pr" else ISSUE_SECTIONS
     sections, duplicate, prose = _sections(body, 2 if kind == "pr" else 3)
     issues = [kind + "_duplicate_section"] if duplicate else []
-    if kind == "pr" and _invalid_closing(
-        prose, repository, allow_explicit=not dependabot
-    ):
-        issues.append("pr_closing_directive_invalid")
+    if kind == "pr":
+        issues.extend(_pr_directive_issues(prose, repository, dependabot))
     issues.extend(public_text.body_issues(body, deny_literals, source=source))
     if dependabot:
         return issues, sections
@@ -302,7 +337,13 @@ def validate_pr(body, repository, *, deny_literals=(), source=None):
     """
     issues, sections = _validate(body, repository, "pr", deny_literals, source)
     if not issues or sections:
-        if not _references(sections.get("issue", ([], []))[1], repository):
+        issue_lines = sections.get("issue", ([], []))[1]
+        issue_links = [
+            line
+            for line in issue_lines
+            if not REGRESSION_DIRECTIVE.fullmatch(line)
+        ]
+        if not _references(issue_links, repository):
             issues.append("pr_issue_link_missing")
     return sorted(set(issues))
 
