@@ -20,8 +20,8 @@ gateway switches to it while both share the inference service.
 4. ``stop-catalog`` on the slot the replaced release used.
 
 Every step uses the existing lifecycle. Only transient failures during
-the source download are retried. This module holds the decisions and the
-summary without observing Docker.
+the source download are retried. This module holds the Compose refresh
+decisions and summary.
 """
 
 from __future__ import annotations
@@ -42,9 +42,6 @@ from search.operations.withdrawals import observed_at
 
 SUMMARY = "catalog-refresh.json"
 RETIRE_METADATA = "retire-metadata-runs"
-DEFAULT_MAX_MISSING = 20
-DEFAULT_MAX_CHANGED = 200
-MAX_LIMIT = 100_000
 # After sync: at most five more staging steps,
 # prepare-query, build-images, seven outage steps and stop-catalog.
 RECEIPTS_AFTER_SYNC = 15
@@ -84,10 +81,6 @@ FAILURE_FIELDS = (
     "outage_started_at",
     "steps",
 )
-
-
-def valid_limit(value):
-    return type(value) is int and 0 <= value <= MAX_LIMIT
 
 
 def cutover_deadline(seconds):
@@ -166,55 +159,6 @@ def sync_pause(facts):
         (facts["catalog_room"], "refresh_catalog_slots_full"),
     )
     return next((reason for passed, reason in checks if not passed), None)
-
-
-def review(diff, max_missing, max_changed, *, explicit_profiles=False):
-    """Decide what a sync diff against the routed bundle allows.
-
-    Missing datasets come first: a source outage that hides datasets must
-    not withdraw them from search. Sync's own anomaly for a doubled count
-    always pauses.
-
-    With automatic carry-forward, profile losses are part of the document
-    diff and count toward the same limit as other changes. Explicit profile
-    selections still pause for review when they alter existing context.
-
-    :return: ``(status, reason, counts)``; ``status`` is ``changed``,
-        ``unchanged`` or ``paused`` and ``reason`` names a pause.
-    """
-    counts = {key: len(diff[key]) for key in ("added", "missing", "changed")}
-    if diff["status"] == "no_search_change":
-        return "unchanged", None, counts
-    checks = (
-        (diff["status"] == "review_required", "refresh_baseline_missing"),
-        (counts["missing"] <= max_missing, "refresh_missing_limit"),
-        (counts["changed"] <= max_changed, "refresh_changed_limit"),
-        (
-            "dataset_count_more_than_doubled" not in diff["review_reasons"],
-            "refresh_count_anomaly",
-        ),
-        (
-            not explicit_profiles
-            or not any(
-                "resource_context" in item["fields"]
-                for item in diff["changed"]
-            ),
-            "refresh_profiles_changed",
-        ),
-    )
-    for passed, reason in checks:
-        if not passed:
-            return "paused", reason, counts
-    return "changed", None, counts
-
-
-def skipped():
-    """The result when another product operation holds the lock."""
-    return {
-        "schema_version": 1,
-        "status": "skipped",
-        "reason": "product_operation_busy",
-    }
 
 
 def summary(store):

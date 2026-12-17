@@ -3,9 +3,12 @@
 import json
 import os
 import subprocess
+import sys
 import time
 import unittest
+from contextlib import redirect_stdout
 from datetime import datetime, timezone
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import DEFAULT, patch
@@ -181,7 +184,8 @@ class RefreshTests(unittest.TestCase):
         self.probes = []
         self.patches = []
         self.delayed = None
-        self.race = self.reject_routed = False
+        self.race = self.reject_routed = self.wrong_manifest = False
+        self.block_candidate_writes = True
         self.extent(EXTENT_B)
         self.use_patch(refresh, "Cluster", return_value=self.cluster)
         self.use_patch(self.cluster, "call", self.kube_call)
@@ -261,6 +265,7 @@ class RefreshTests(unittest.TestCase):
             self.assertEqual(client._shadow_index, index)
             shadow = ShadowIndex(self.bundle)
             shadow.index = index
+            shadow.persist_block = self.block_candidate_writes
             self.indexes[index] = shadow
         return self.indexes[index].request(
             method, path, payload, ndjson=ndjson
@@ -329,16 +334,33 @@ class RefreshTests(unittest.TestCase):
             )
         else:
             self.assertEqual("/v1/version", path)
-            data = dict(
-                revision=REVISION, catalog_manifest_sha256=self.manifests[slot]
-            )
+            manifest = self.manifests[slot]
+            if self.wrong_manifest and peer == SERVICE_IP and slot != "seed":
+                manifest = self.manifests["seed"]
+                self.cluster.deadline = time.monotonic()
+            data = dict(revision=REVISION, catalog_manifest_sha256=manifest)
         return HTTPResponse(200, (), json.dumps(data).encode(), request.url)
 
-    def run_window(self, day=15):
-        now = datetime(2026, 12, day, 20, 10, tzinfo=timezone.utc)
-        self.clock.now.return_value = now
+    def set_window(self, day=15, minute=10):
+        self.clock.now.return_value = datetime(
+            2026, 12, day, 20, minute, tzinfo=timezone.utc
+        )
         self.cluster.deadline = time.monotonic() + 1980
-        return refresh.run(self.cfg)
+
+    def run_window(self, day=15, minute=10, *, rollback=False):
+        self.set_window(day, minute)
+        return refresh.run(self.cfg, rollback=rollback)
+
+    def run_cli(self, *args):
+        path = self.root / "config.json"
+        path.write_text(json.dumps(self.cfg))
+        output = StringIO()
+        with (
+            patch.object(sys, "argv", ["k3s-refresh", str(path), *args]),
+            redirect_stdout(output),
+        ):
+            code = refresh.main()
+        return code, json.loads(output.getvalue())
 
     def state(self):
         return json.loads((self.root / refresh.STATE).read_bytes())
@@ -348,6 +370,154 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual("seed", state["active"]["slot"])
         self.assertNotIn("pending", state)
         self.assertEqual((SERVICE_IP, "seed", "/readyz"), self.probes[-1])
+
+    def test_late_start_leaves_seed_and_state_untouched(self):
+        self.assertEqual(
+            {"status": "skipped", "reason": "outside_start_window"},
+            self.run_window(minute=15),
+        )
+        self.assertFalse((self.root / refresh.STATE).exists())
+        self.assertEqual("seed", self.routed)
+        self.assertEqual([], self.probes)
+        self.assertEqual([], self.seed.calls)
+
+    def test_busy_lock_uses_shared_cli_skip_receipt(self):
+        self.set_window()
+        with refresh.exclusive(self.root):
+            code, result = self.run_cli()
+        self.assertEqual(0, code)
+        self.assertEqual(
+            {
+                "schema_version": 1,
+                "status": "skipped",
+                "reason": "product_operation_busy",
+            },
+            result,
+        )
+        self.assertEqual([], self.probes)
+        self.assertFalse((self.root / refresh.STATE).exists())
+
+    def test_duplicate_window_leaves_the_promoted_release_in_place(self):
+        first = self.run_window()
+        state_path = self.root / refresh.STATE
+        recorded = state_path.read_bytes()
+        calls = (list(self.patches), list(self.probes))
+        self.assertEqual("refreshed", first["status"])
+        self.assertEqual(
+            {"status": "skipped", "reason": "already_started"},
+            self.run_window(),
+        )
+        self.assertEqual(recorded, state_path.read_bytes())
+        self.assertEqual(calls, (self.patches, self.probes))
+
+    def test_review_anomaly_pauses_before_creating_a_candidate(self):
+        def flagged_sync(*args, **kwargs):
+            report = self.sync_bundle(*args, **kwargs)
+            report["diff"]["review_reasons"].append(
+                "dataset_count_more_than_doubled"
+            )
+            return report
+
+        self.set_window()
+        with patch.object(sync, "sync", side_effect=flagged_sync):
+            code, report = self.run_cli()
+        self.assertEqual(1, code)
+        self.assertEqual("paused", report["status"])
+        self.assertEqual("refresh_count_anomaly", report["reason"])
+        self.assertEqual(1, report["diff"]["changed"])
+        self.assert_rolled_back()
+        self.assertEqual([], self.patches)
+        self.assertEqual({self.seed.index: self.seed}, self.indexes)
+
+    def test_write_block_readback_refusal_keeps_candidate_unrouted(self):
+        self.block_candidate_writes = False
+        self.set_window()
+        code, report = self.run_cli()
+        self.assertEqual(1, code)
+        self.assertEqual(
+            {"status": "failed", "reason": "k3s_refresh_blocked"}, report
+        )
+        self.assert_rolled_back()
+        self.assertEqual(["seed"], self.patches)
+        self.assertEqual({"seed"}, self.manifests.keys())
+        self.assertEqual("seed", self.routed)
+
+    def test_recovers_journal_with_incumbent_still_routed(self):
+        # Simulate interruption after the pending write, before a forward
+        # patch. Recovery must still update the selector to fence queued work.
+        with (
+            patch.object(refresh, "deploy", side_effect=TimeoutError),
+            patch.object(refresh, "recover", side_effect=InterruptedError),
+            self.assertRaises(InterruptedError),
+        ):
+            self.run_window()
+        candidate = self.state()["pending"]
+        self.assertEqual("seed", self.routed)
+        self.assertEqual([], self.patches)
+        with self.assertRaisesRegex(
+            ValueError, "^k3s_refresh_verification_failed$"
+        ):
+            self.run_window()
+        self.assertEqual(
+            {"status": "rolled_back"}, self.run_window(rollback=True)
+        )
+        self.assert_rolled_back()
+        self.assertEqual(["seed"], self.patches)
+        self.assertEqual(candidate, self.state()["previous"])
+
+    def test_recovers_journal_with_candidate_already_routed(self):
+        # Simulate interruption after the forward patch, before completion
+        # could be durably recorded.
+        self.reject_routed = True
+        with (
+            patch.object(refresh, "recover", side_effect=InterruptedError),
+            self.assertRaises(InterruptedError),
+        ):
+            self.run_window()
+        candidate = self.state()["pending"]
+        self.assertEqual(candidate["slot"], self.routed)
+        self.set_window(minute=30)
+        self.assertEqual(
+            (0, {"status": "rolled_back"}), self.run_cli("--rollback")
+        )
+        self.assert_rolled_back()
+        self.assertEqual([candidate["slot"], "seed"], self.patches)
+        self.assertEqual(candidate, self.state()["previous"])
+
+    def test_routed_incumbent_manifest_refuses_promotion(self):
+        self.wrong_manifest = True
+        with self.assertRaises(TimeoutError):
+            self.run_window()
+        candidate_slot, _ = self.patches
+        self.assertIn((SERVICE_IP, candidate_slot, "/v1/version"), self.probes)
+        self.assert_rolled_back()
+
+    def test_ready_route_confirms_candidate_and_query_only_access(self):
+        report = self.run_window()
+        self.assertEqual("refreshed", report["status"])
+        state = self.state()
+        self.assertNotIn("pending", state)
+        self.assertEqual("seed", state["previous"]["slot"])
+        active = state["active"]
+        self.assertEqual(self.routed, active["slot"])
+        self.assertEqual(active["bundle_id"], report["bundle_id"])
+        self.assertEqual(
+            [
+                (POD_IP, self.routed, "/v1/version"),
+                (POD_IP, self.routed, "/readyz"),
+                (SERVICE_IP, self.routed, "/v1/version"),
+                (SERVICE_IP, self.routed, "/readyz"),
+            ],
+            self.probes[-4:],
+        )
+        active_index = self.indexes[refresh.release_index(active)]
+        self.assertEqual(
+            "true",
+            active_index.definition["settings"]["index"]["blocks.write"],
+        )
+        self.assertIn(
+            refresh.scoped_query_user(active_index.index), self.users
+        )
 
     def test_rollback_rereads_after_timed_out_forward_commits(self):
         self.race = True

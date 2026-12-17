@@ -1667,18 +1667,14 @@ def stage_catalog(
     private runtime, helper/admin evidence, full inventory and the journal.
     """
     if existing_service is not None:
-        from search.operations.catalog import backend, vectors
+        from search.operations.catalog.existing_service import stage
 
-        context = backend.prepare(
-            config, repo_root=repo_root, existing_service=existing_service
+        return stage(
+            config,
+            repo_root=repo_root,
+            existing_service=existing_service,
+            wall_seconds=wall_seconds,
         )
-        result = vectors.build(
-            config, context, repo_root=repo_root, wall_seconds=wall_seconds
-        )
-        result.update(
-            operation="stage-catalog", source_revision=result["revision"]
-        )
-        return result
     _validate_stage_budget(max_passes, wall_seconds)
     source_revision = revision(repo_root)
     with staging_state(config, current_config, create=True) as store:
@@ -2712,7 +2708,7 @@ def refresh_catalog(
         release cutover and cleanup must fit.
     :param describe: maps a step's error to its fixed CLI code.
     """
-    from search.operations import refresh
+    from search.operations import refresh, refresh_policy
 
     if deadline_seconds is not None and (
         type(deadline_seconds) is not int or deadline_seconds <= 0
@@ -2720,10 +2716,14 @@ def refresh_catalog(
         raise ProductLifecycleError("product_refresh_deadline_invalid")
     deadline = refresh.cutover_deadline(deadline_seconds)
     limits = (
-        refresh.DEFAULT_MAX_MISSING if max_missing is None else max_missing,
-        refresh.DEFAULT_MAX_CHANGED if max_changed is None else max_changed,
+        refresh_policy.DEFAULT_MAX_MISSING
+        if max_missing is None
+        else max_missing,
+        refresh_policy.DEFAULT_MAX_CHANGED
+        if max_changed is None
+        else max_changed,
     )
-    if not all(refresh.valid_limit(value) for value in limits):
+    if not all(refresh_policy.valid_limit(value) for value in limits):
         raise ProductLifecycleError("product_refresh_limits_invalid")
     _validate_stage_budget(max_passes, wall_seconds)
     options = {
@@ -2768,7 +2768,7 @@ def refresh_catalog(
         except ProductStateError as error:
             if error.args != (OPERATION_BUSY,):
                 raise
-            return refresh.skipped()
+            return refresh_policy.skipped()
         _require_revision(source_revision, repo_root)
         run = refresh.Run(
             store, source_revision, clock=clock, describe=describe
@@ -3091,7 +3091,7 @@ def _refresh_sync(config, store, source_revision, run, options, baseline):
 
     :return: the review's ``(status, reason)``.
     """
-    from search.operations import refresh
+    from search.operations import refresh, refresh_policy
 
     decision = {}
     profiles = options["profiles"]
@@ -3100,7 +3100,7 @@ def _refresh_sync(config, store, source_revision, run, options, baseline):
     )
 
     def accept(report):
-        decision["review"] = refresh.review(
+        decision["review"] = refresh_policy.review(
             report["diff"],
             *options["limits"],
             explicit_profiles=explicit_profiles,

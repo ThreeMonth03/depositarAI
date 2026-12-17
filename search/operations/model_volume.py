@@ -27,8 +27,7 @@ from search.operations.config import (
     model_volume_name,
     require_local_storage,
 )
-from search.operations.doctor import PROBE_IMAGE
-from search.operations.shared import private_io
+from search.operations.shared import persistent_usage, private_io
 from search.operations.shared.digests import canonical_json_sha256
 from search.serialization import strict_json
 
@@ -49,7 +48,6 @@ CLEANUP_STEPS = (
     "rerun_preflight_before_stopping_services",
 )
 METADATA_INVALID = "product_model_volume_metadata_invalid"
-SPACE_RESERVE_BYTES = 1024**3
 SYNC_LOCK_ROOT = Path("/tmp")
 WORKER_ERROR_CODES = integrity.ERROR_CODES | model_cache.ERROR_CODES
 _PROBE_DEADLINE = ContextVar("model_volume_probe_deadline", default=None)
@@ -190,6 +188,8 @@ def _volume(name, target, *, readonly):
 
 
 def _helper_arguments(name, mounts, args):
+    from search.operations.doctor import PROBE_IMAGE
+
     argv = [
         "create",
         "--name",
@@ -429,7 +429,10 @@ def _check_space(stage, manifests):
         if entry is not None
     )
     space = os.fstatvfs(stage.fd)
-    if space.f_bavail * space.f_frsize < remaining + SPACE_RESERVE_BYTES:
+    if (
+        space.f_bavail * space.f_frsize
+        < remaining + persistent_usage.MODEL_SPACE_RESERVE_BYTES
+    ):
         raise integrity.ModelIntegrityError(
             integrity.VOLUME_INSUFFICIENT_SPACE
         )

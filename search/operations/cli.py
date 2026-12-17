@@ -1549,13 +1549,6 @@ def _sync_report(lifecycle, config, options):
 
 
 def _stage_report(lifecycle, config, options):
-    if getattr(options, "existing_service", None) is not None:
-        return lifecycle.stage_catalog(
-            None,
-            repo_root=ROOT,
-            existing_service=options.existing_service,
-            wall_seconds=options.wall_seconds,
-        )
     stage = (
         lifecycle.stage_catalog
         if options.command == "stage-catalog"
@@ -1747,8 +1740,6 @@ def _update_report(lifecycle, config, options):
 
 
 def _load_runtime_config(product_config, options):
-    if getattr(options, "existing_service", None) is not None:
-        return None
     if options.command in {"doctor", "status"}:
         return product_config.load_config(
             options.config, repo_root=ROOT, inspect_tls=False
@@ -1913,12 +1904,7 @@ def _heartbeat_report(options):
     return operator.command(config, options)
 
 
-def _notice_report(options):
-    if options.kubeconfig is not None:
-        from search.operations.deployment import k3s_notice
-
-        return k3s_notice.command(options)
-
+def _legacy_notice_report(options):
     from search.operations.config import load_config
     from search.web import site_notice
 
@@ -1930,7 +1916,7 @@ def _notice_report(options):
 
 def _command_report(options):
     if options.command == "notice":
-        return _notice_report(options)
+        return _legacy_notice_report(options)
     if options.command == "heartbeat" or _heartbeat_only(options):
         return _heartbeat_report(options)
     if options.command in PROVIDER_COMMANDS:
@@ -2182,16 +2168,20 @@ def _release_failure_details(error, command, error_code):
     return details
 
 
-def _failure_report(error, command):
-    error, outcome = _failure_outcome(error, command)
-    report = {
+def _operation_failed(error):
+    return {
         "schema_version": 1,
         "status": "failed",
         "code": "product_operation_failed",
         "error_type": type(error).__name__,
         "active_changed": False,
-        **outcome,
     }
+
+
+def _failure_report(error, command):
+    error, outcome = _failure_outcome(error, command)
+    report = _operation_failed(error)
+    report.update(outcome)
     report.update(_metadata_diagnostic(error, command))
     error_code = _operator_error_code(error, command)
     if error_code is not None:
@@ -2331,17 +2321,55 @@ def _cause_code(error, error_code, command):
     return _operator_error_code(inner, command)
 
 
+def _print_report(report):
+    print(
+        json.dumps(report, ensure_ascii=False, sort_keys=True, allow_nan=False)
+    )
+
+
+def _run_k3s_notice(options):
+    from search.operations.deployment import k3s_notice
+    from search.web import site_notice
+
+    try:
+        _print_report(k3s_notice.command(options))
+    except Exception as error:
+        if not _handled_error(error):
+            raise
+        failure = _operation_failed(error)
+        if type(error) is site_notice.NoticeError:
+            code = _diagnostic_argument(error)
+            if code in site_notice.ERROR_CODES:
+                failure["error_code"] = code
+        print(json.dumps(failure), file=sys.stderr)
+        return 1
+    return 0
+
+
+def _existing_service_report(options):
+    from search.operations.catalog.existing_service import stage
+
+    return stage(
+        None,
+        repo_root=ROOT,
+        existing_service=options.existing_service,
+        wall_seconds=options.wall_seconds,
+    )
+
+
 def main(argv=None):
     arguments = parser()
     options = arguments.parse_args(argv)
     _validate_options(arguments, options)
+    if options.command == "notice" and options.kubeconfig is not None:
+        return _run_k3s_notice(options)
     try:
-        report = _command_report(options)
-        print(
-            json.dumps(
-                report, ensure_ascii=False, sort_keys=True, allow_nan=False
-            )
+        report = (
+            _existing_service_report(options)
+            if getattr(options, "existing_service", None) is not None
+            else _command_report(options)
         )
+        _print_report(report)
         return _exit_status(options, report)
     except Exception as error:
         if not _handled_error(error):

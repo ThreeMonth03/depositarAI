@@ -10,7 +10,6 @@ from pathlib import Path
 
 from search.operations.config import GPU_UUID
 from search.operations.deployment.k3s_affinity import check_affinity
-from search.operations.model_volume import SPACE_RESERVE_BYTES
 from search.operations.shared import persistent_usage
 from search.operations.shared.paths import paths_overlap
 from search.serialization import strict_json
@@ -55,7 +54,10 @@ def capacity_code(peak, required, free, quota):
         return "model_cache_budget_exceeded"
     if 100 * peak > 95 * HARD_LIMIT:
         return "model_cache_headroom_exceeded"
-    if required.bytes + SPACE_RESERVE_BYTES > free.bytes:
+    if (
+        required.bytes + persistent_usage.MODEL_SPACE_RESERVE_BYTES
+        > free.bytes
+    ):
         return "model_cache_free_space_insufficient"
     if required.inodes > free.inodes:
         return "model_cache_free_inodes_insufficient"
