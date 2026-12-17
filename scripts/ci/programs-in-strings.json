@@ -3,7 +3,6 @@
   "tracking_issue": 913,
   "entries": [
     {"path": ".github/workflows/ci.yml", "kind": "workflow-run", "sha256": "2594497da0c069831763920bc5857eb1fa603d9f30af9dcd6b5fd74b06bc75df", "count": 1, "reason": "Aggregates exact-source evidence from the website CI shards."},
-    {"path": ".github/workflows/ci.yml", "kind": "workflow-run", "sha256": "7ecf2476d67d620e79b7b7de770cd0bd18082c73c6bbc157607e0b30a7d68e73", "count": 1, "reason": "Checkout coverage aggregation and report publication."},
     {"path": ".github/workflows/ci.yml", "kind": "workflow-run", "sha256": "c43723f46a5c7f681e63451fb55bdda86e350759fdc4a65d8ff217b0015aed3d", "count": 1, "reason": "CI API image and catalog staging job with runner-owned paths."},
     {"path": ".github/workflows/container-images.yml", "kind": "workflow-run", "sha256": "63f47df41897f0e6c5a8f66b1461b102d7c8b9d2da856553b37c0de8c812258e", "count": 1, "reason": "Bound to the image matrix and installed-package scan outputs."},
     {"path": ".github/workflows/observability-offline.yml", "kind": "workflow-run", "sha256": "8fb8e38bcae079c735485dd8804d158d0d8ac49098b25137de099590a76a153a", "count": 1, "reason": "Bound to the verified observability fixture inputs and its dedicated CI lane."},
@@ -70,8 +69,6 @@
     {"path": "tests/unit/catalog/test_commands.py", "kind": "python-string", "sha256": "819746d0854bc349f3f08d50f5d506a1a15bb62c3dd549d90418ae9406ff5e85", "count": 1, "reason": "Subprocess or shell fixture constructed at the test boundary.", "findings": ["E401@1:1"]},
     {"path": "tests/unit/catalog/test_direct_writer.py", "kind": "python-string", "sha256": "bc2fc10a179025c43035afbd6075949ffd7f2e2a9c56d3c94a2b9d22db76f112", "count": 1, "reason": "Subprocess or shell fixture constructed at the test boundary."},
     {"path": "tests/unit/catalog/test_legacy_query.py", "kind": "python-string", "sha256": "275d158812f3100f61586adddc3913a9b8ddd599f12931467d5d0b501be49997", "count": 1, "reason": "Subprocess or shell fixture constructed at the test boundary."},
-    {"path": "tests/unit/ci/test_duplication.py", "kind": "python-string", "sha256": "f750121ce3e6134d021fab8c63f724ab0b03158c8e0e374e3e5bd5e98c99f87d", "count": 1, "reason": "Subprocess or shell fixture constructed at the test boundary."},
-    {"path": "tests/unit/ci/test_duplication.py", "kind": "shell-string", "sha256": "4966cd41cd152cf4c8a9e577ca62e512f97259be981307e044aa6c7641ef39d1", "count": 1, "reason": "Subprocess or shell fixture constructed at the test boundary."},
     {"path": "tests/unit/deployment/candidate/test_cli.py", "kind": "python-string", "sha256": "7273b194cb78a6d51139ca55cf59ada495a564349c053b89670fc7edfa382c0e", "count": 1, "reason": "Subprocess or shell fixture constructed at the test boundary.", "findings": ["E402@8:1"]},
     {"path": "tests/unit/deployment/candidate/test_cli.py", "kind": "python-string", "sha256": "994402b554c50620eab3815aa28e74363f726335156cafccdfbb64ec53e8ae26", "count": 1, "reason": "Subprocess or shell fixture constructed at the test boundary.", "findings": ["E402@9:1"]},
     {"path": "tests/unit/deployment/frontend/test_alert.py", "kind": "python-string", "sha256": "7d796f20d6b61a95ed004c6e843540347d06d7e4f6bbaaec3abc485fa3d75f50", "count": 1, "reason": "Subprocess or shell fixture constructed at the test boundary."},
