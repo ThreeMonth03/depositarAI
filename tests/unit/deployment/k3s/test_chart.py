@@ -9,7 +9,6 @@ import tempfile
 import time
 import unittest
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,7 +23,6 @@ from search.operations.deployment import composition, k3s_assets, session_store
 from search.operations.deployment.public_entry import profile
 from search.planning import index_filters
 from search.secrets import read_secret
-from search.serialization import canonical_json
 from search.transport.concurrency import AIConcurrency
 from search.web import site_notice
 from search.web.origin import validate_origin
@@ -675,6 +673,9 @@ class HelmTests(unittest.TestCase):
         }
         if role == "web":
             original["/run/secrets/public_edge_key"] = True
+            original[str(site_notice.PROJECTED_MOUNT)] = original.pop(
+                str(site_notice.MOUNT)
+            )
         if role == "web-nginx":
             del original["/etc/nginx/routes"]
             original.update(
@@ -1596,52 +1597,71 @@ class CutoverChartTests(unittest.TestCase):
         for value in ("WEB_TRACE_ROOT", "search-traces", "trace-notice"):
             self.assertNotIn(value, result.stdout)
 
-    def test_web_copies_notice_without_trace_storage(self):
+    def test_web_mounts_live_notice_without_trace_storage(self):
+        result = self.render("--set", "notice.writer=fixture-refresh")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        objects = {
+            (item["kind"], item["metadata"]["name"]): item
+            for item in yaml.safe_load_all(result.stdout)
+        }
+        pod = objects["Deployment", "web"]["spec"]["template"]["spec"]
+        (init,) = pod["initContainers"]
+        (web,) = pod["containers"]
+        root = str(site_notice.PROJECTED_MOUNT)
+        self.assertEqual(
+            [{"name": "notice", "mountPath": root, "readOnly": True}],
+            [m for m in web["volumeMounts"] if m["name"] == "notice"],
+        )
+        self.assertIn(
+            {"name": "WEB_PROJECTED_NOTICE_ROOT", "value": root},
+            web["env"],
+        )
+        self.assertEqual(
+            [{"name": "notice", "configMap": {"name": "test-notice"}}],
+            [v for v in pod["volumes"] if v["name"] == "notice"],
+        )
+        self.assertNotIn("notice", {m["name"] for m in init["volumeMounts"]})
+        self.assertNotIn(site_notice.FILENAME, init["args"][0])
+        self.assertNotIn(
+            str(site_notice.MOUNT),
+            {m["mountPath"] for m in web["volumeMounts"]},
+        )
+        role = objects["Role", "notice-writer"]
+        self.assertEqual(
+            [
+                {
+                    "apiGroups": [""],
+                    "resources": ["configmaps"],
+                    "resourceNames": ["test-notice"],
+                    "verbs": ["get", "patch"],
+                }
+            ],
+            role["rules"],
+        )
+        binding = objects["RoleBinding", "notice-writer"]
+        self.assertEqual(
+            {
+                "apiGroup": "rbac.authorization.k8s.io",
+                "kind": "Role",
+                "name": "notice-writer",
+            },
+            binding["roleRef"],
+        )
+        self.assertEqual(
+            [
+                {
+                    "apiGroup": "rbac.authorization.k8s.io",
+                    "kind": "User",
+                    "name": "fixture-refresh",
+                }
+            ],
+            binding["subjects"],
+        )
+
+    def test_notice_writer_is_opt_in(self):
         result = self.render()
         self.assertEqual(result.returncode, 0, result.stderr)
-        web = next(
-            item
-            for item in yaml.safe_load_all(result.stdout)
-            if item["kind"] == "Deployment"
-            and item["metadata"]["name"] == "web"
-        )
-        pod = web["spec"]["template"]["spec"]
-        (init,) = pod["initContainers"]
-        mounts = pod["containers"][0]["volumeMounts"]
-        self.assertIn(
-            {
-                "name": "private-files",
-                "mountPath": "/site-notice",
-                "subPath": "site-notice",
-                "readOnly": True,
-            },
-            mounts,
-        )
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        for name in ("projected", "notice", "private-files"):
-            (root / name).mkdir()
-        (root / "projected/api_key").touch()
-        now = datetime.now(timezone.utc)
-        record = {
-            "start": now.isoformat().replace("+00:00", "Z"),
-            "end": (now + timedelta(minutes=5))
-            .isoformat()
-            .replace("+00:00", "Z"),
-            "kind": "scheduled",
-            "text": "測試公告",
-        }
-        (root / "notice/notice.json").write_bytes(canonical_json(record))
-        script = init["args"][0]
-        for name in ("projected", "notice", "private-files"):
-            script = script.replace(f"/{name}/", f"{root / name}/")
-        copied = subprocess.run(
-            ["sh", "-ec", script], capture_output=True, check=False, timeout=5
-        )
-        self.assertEqual(0, copied.returncode, copied.stderr)
-        self.assertEqual(
-            record,
-            site_notice.public_notice(root / "private-files/site-notice"),
-        )
+        self.assertNotIn("name: notice-writer", result.stdout)
 
     def test_trace_requires_retention_and_redis(self):
         for settings in (
@@ -2018,11 +2038,9 @@ class CutoverChartTests(unittest.TestCase):
         }
         for name, filenames in expected.items():
             with self.subTest(name=name):
-                self.check_private_mounts(
-                    pods[name], filenames, notice=name == "web"
-                )
+                self.check_private_mounts(pods[name], filenames)
 
-    def check_private_mounts(self, pod, filenames, *, notice):
+    def check_private_mounts(self, pod, filenames):
         (init,) = pod["initContainers"]
         (app,) = pod["containers"]
         self.assertEqual(app["image"], init["image"])
@@ -2040,14 +2058,14 @@ class CutoverChartTests(unittest.TestCase):
             m for m in init["volumeMounts"] if m["name"] != "private-files"
         ]
         self.assertEqual(
-            filenames | ({"notice"} if notice else set()),
+            filenames,
             {Path(m["mountPath"]).name for m in inputs if m["readOnly"]},
         )
         mounts = [
             m for m in app["volumeMounts"] if m["name"] == "private-files"
         ]
         self.assertEqual(
-            filenames | ({"site-notice"} if notice else set()),
+            filenames,
             {m["subPath"] for m in mounts if m["readOnly"]},
         )
         self.assertFalse(

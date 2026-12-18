@@ -5,48 +5,51 @@ from base64 import b64decode
 
 from search.serialization import canonical_json, strict_json
 from search.web import site_notice
-from search.web.site_notice import FILENAME, NoticeError
+from search.web.site_notice import FILENAME, PROJECTED_MOUNT, NoticeError
 
 WEB = "deployment/web"
-ROLLOUT_TIMEOUT = 120
 
 
-def _kubectl(prefix, *args, body=None, timeout=30):
+def _kubectl(prefix, *args, body=None):
     return subprocess.run(
         [*prefix, *args],
         input=canonical_json(body) if body is not None else b"",
         capture_output=True,
         check=True,
-        timeout=timeout,
+        timeout=30,
     ).stdout
 
 
-def _target(prefix, *, write):
+def _target(prefix):
     raw = _kubectl(prefix, "get", WEB, "-o", "json")
     try:
-        spec = strict_json(raw)["spec"]
-        pod = spec["template"]["spec"]
-        (config_map,) = (
-            volume["configMap"]["name"]
-            for volume in pod["volumes"]
-            if volume["name"] == "notice"
+        pod = strict_json(raw)["spec"]["template"]["spec"]
+        (web,) = (item for item in pod["containers"] if item["name"] == "web")
+        (mount,) = (
+            item for item in web["volumeMounts"] if item["name"] == "notice"
         )
-        if not any(
-            mount["name"] == "notice"
-            for init in pod.get("initContainers", [])
-            for mount in init.get("volumeMounts", [])
+        (root,) = (
+            item["value"]
+            for item in web["env"]
+            if item["name"] == "WEB_PROJECTED_NOTICE_ROOT"
+        )
+        (config_map,) = (
+            item["configMap"]
+            for item in pod["volumes"]
+            if item["name"] == "notice"
+        )
+        if (
+            root != str(PROJECTED_MOUNT)
+            or mount["mountPath"] != root
+            or mount.get("readOnly") is not True
+            or mount.keys() & {"subPath", "subPathExpr"}
+            or config_map.get("items")
+            or not config_map["name"]
         ):
             raise ValueError
-        if write and (
-            spec.get("paused")
-            or spec.get("replicas", 1) < 1
-            or spec.get("strategy", {}).get("type", "RollingUpdate")
-            != "RollingUpdate"
-        ):
-            raise ValueError
-    except (KeyError, TypeError, ValueError, RecursionError):
+        return f"configmap/{config_map['name']}"
+    except (AttributeError, KeyError, TypeError, ValueError, RecursionError):
         raise NoticeError("site_notice_k3s_target_invalid") from None
-    return f"configmap/{config_map}"
 
 
 def _show(prefix, config_map):
@@ -69,9 +72,9 @@ def _show(prefix, config_map):
 
 
 def _publish(prefix, config_map, notice):
-    encoded = (
-        canonical_json(notice).decode("utf-8") if notice is not None else None
-    )
+    encoded = canonical_json(notice) if notice is not None else b""
+    if len(encoded) > site_notice.MAX_BYTES:
+        raise NoticeError("site_notice_storage_invalid")
     _kubectl(
         prefix,
         "patch",
@@ -79,23 +82,11 @@ def _publish(prefix, config_map, notice):
         "--type=merge",
         "--patch-file",
         "/dev/stdin",
-        body={"data": {FILENAME: encoded}, "binaryData": {FILENAME: None}},
+        body={
+            "data": {FILENAME: encoded.decode("utf-8") if encoded else None},
+            "binaryData": {FILENAME: None},
+        },
     )
-
-
-def _restart(prefix):
-    try:
-        _kubectl(prefix, "rollout", "restart", WEB)
-        _kubectl(
-            prefix,
-            "rollout",
-            "status",
-            WEB,
-            f"--timeout={ROLLOUT_TIMEOUT}s",
-            timeout=ROLLOUT_TIMEOUT + 15,
-        )
-    except (OSError, subprocess.SubprocessError):
-        raise NoticeError("site_notice_k3s_rollout_failed") from None
 
 
 def command(options):
@@ -110,11 +101,10 @@ def command(options):
         options.namespace,
     ]
     try:
-        config_map = _target(prefix, write=action != "show")
+        config_map = _target(prefix)
         if action == "show":
             return site_notice.report(_show(prefix, config_map))
         _publish(prefix, config_map, notice)
     except (OSError, subprocess.SubprocessError):
         raise NoticeError("site_notice_k3s_request_failed") from None
-    _restart(prefix)
     return site_notice.report(notice)

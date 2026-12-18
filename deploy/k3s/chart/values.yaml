@@ -53,6 +53,9 @@ eligibility:
   writer: ""
   metricsNamespace: ""
   metricsRelease: ""
+notice:
+  # Kubernetes username from the namespace-scoped refresh kubeconfig.
+  writer: ""
 # Public capture is allowed only after the node-side expiry timer is verified.
 trace:
   enabled: false

@@ -215,6 +215,20 @@
   {
     "issue": 710,
     "owner": "ThreeMonth03",
+    "reviewed": "2026-12-18",
+    "expires": "2027-01-10",
+    "reason": "The named refresh operator needs get and patch on the single pre-created notice ConfigMap to publish and withdraw announcements. The offline chart fixture checks the exact resource name, verbs and bound user.",
+    "findings": [
+      {
+        "id": "KSV-0049",
+        "profiles": ["k3s-eligibility"],
+        "message": "Role 'notice-writer' should not have access to resource 'configmaps' for verbs [\"create\", \"update\", \"patch\", \"delete\", \"deletecollection\", \"impersonate\", \"*\"]"
+      }
+    ]
+  },
+  {
+    "issue": 710,
+    "owner": "ThreeMonth03",
     "reviewed": "2026-12-17",
     "expires": "2027-01-10",
     "reason": "These are the upstream APISIX, Anubis, and Ollama images selected by the deployment inventory. The reviewed digest and container are required for each exception. Review replacement pins along with routing and inference parity.",

@@ -36,7 +36,8 @@ k3s k3s-cutover --set-string storage.className= \
   --set-string cutover.publicOrigin=https://office.example.test,placement.gpuNodeLabel= \
   --set cutover.redisEnabled=true
 k3s k3s-eligibility --set \
-  eligibility.writer=fixture-writer,eligibility.metricsNamespace=fixture-observability,eligibility.metricsRelease=fixture
+  eligibility.writer=fixture-writer,eligibility.metricsNamespace=fixture-observability,eligibility.metricsRelease=fixture \
+  --set notice.writer=fixture-writer
 
 observability obs-default depositarai-shadow 1.34.0
 observability obs-metrics depositarai-metrics 1.36.0 -f deploy/k3s/values-metrics.yaml
