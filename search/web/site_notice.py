@@ -2,19 +2,20 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 import os
-from pathlib import Path
 import re
-from typing import TypedDict
 import unicodedata
+from datetime import datetime, timedelta, timezone
+from functools import lru_cache
+from pathlib import Path
+from typing import TypedDict
 
 from search.operations.shared import private_io
 from search.serialization import strict_json
 
-
 DIRECTORY = "site-notice"
 MOUNT = Path("/site-notice")
+PROJECTED_MOUNT = Path("/run/site-notice")
 FILENAME = "notice.json"
 ALLOWANCE_KEY_FILE = "trace-allowance-key"
 DELETION_CONTACT_FILE = "trace-deletion-contact"
@@ -28,7 +29,6 @@ ERROR_CODES = {
     "site_notice_invalid_time",
     "site_notice_invalid_window",
     "site_notice_k3s_request_failed",
-    "site_notice_k3s_rollout_failed",
     "site_notice_k3s_target_invalid",
     "site_notice_storage_invalid",
 }
@@ -87,16 +87,22 @@ def _validate(start, end, kind, text, now) -> tuple[SiteNotice, datetime]:
     )
 
 
-def read_record(encoded: bytes) -> SiteNotice | None:
-    """Validate a stored notice and return it until its end time."""
-    if not 1 <= len(encoded) <= MAX_BYTES:
-        raise ValueError("invalid notice record size")
+@lru_cache(maxsize=4)
+def _decode_record(encoded: bytes):
     raw = strict_json(encoded)
     if (
         type(raw) is not dict
         or raw.keys() != SiteNotice.__annotations__.keys()
     ):
         raise ValueError("invalid notice record")
+    return raw
+
+
+def read_record(encoded: bytes) -> SiteNotice | None:
+    """Validate a stored notice and return it until its end time."""
+    if not 1 <= len(encoded) <= MAX_BYTES:
+        raise ValueError("invalid notice record size")
+    raw = _decode_record(encoded)
     now = datetime.now(timezone.utc)
     notice, end = _validate(**raw, now=now)
     return notice if now < end else None
@@ -112,10 +118,16 @@ def _read(directory: Path) -> SiteNotice | None:
         os.close(fd)
 
 
-def public_notice(directory: Path) -> SiteNotice | None:
+def public_notice(
+    directory: Path, *, projected_root: Path | None = None
+) -> SiteNotice | None:
     """Return an unexpired announcement, including before its start time."""
     try:
-        return _read(directory)
+        if projected_root is None:
+            return _read(directory)
+        # Kubelet atomically switches the read-only volume's symlink target.
+        with (projected_root / FILENAME).open("rb") as handle:
+            return read_record(handle.read(MAX_BYTES + 1))
     except (OSError, ValueError, RecursionError):
         return None
 

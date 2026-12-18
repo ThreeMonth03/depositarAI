@@ -4191,11 +4191,12 @@ checkout 的腳本。暫存預設使用 `XDG_RUNTIME_DIR`，
 使用站台操作者帳號發布公告。網站在下次載入或重新確認存取時顯示公告，
 即使維護尚未開始。已顯示的橫幅會在結束時間自動消失。
 
-k3s 使用會在 web Pod 啟動時複製公告的 chart。將 `kubeconfig` 和 `namespace`
-分別設為操作者的 kubeconfig 路徑和現役站台的 namespace。操作者需要讀取
-`web` Deployment 及其 `notice` volume 指向的 ConfigMap（由 Helm 的
-`inputs.notice` 設定）。設定或撤下公告也需要修改這兩項資源，以及列出和監看
-`web` Deployment 的權限。
+k3s 須先部署支援公告更新的 web 映像與 chart。將 `inputs.notice` 指向已建立的
+可變 ConfigMap，並將 `notice.writer` 設為
+[refresh 操作者](#k3s-refresh-retention)的 Kubernetes 使用者名稱。chart 的
+`notice-writer` Role 只授權該 ConfigMap 的 `get` 和 `patch`，沿用 refresh
+操作者對 `web` Deployment 的讀取權。將 `kubeconfig` 和 `namespace` 分別設為
+該操作者的 kubeconfig 路徑和現役站台的 namespace。
 
 ```sh
 python3 scripts/depositarai.py notice --kubeconfig "$kubeconfig" \
@@ -4208,12 +4209,13 @@ python3 scripts/depositarai.py notice --kubeconfig "$kubeconfig" \
   --namespace "$namespace" clear
 ```
 
-`set` 和 `clear` 只修改 ConfigMap 的 `notice.json`，接著滾動重啟
-`web` Deployment，最多等候 120 秒確認 rollout 完成。請在每日更新保留時段外
-執行，並重新載入辦公室入口，確認橫幅出現或消失。`show` 只讀取 ConfigMap，
-沒有有效公告時回傳 `"notice": null`。若收到 `site_notice_k3s_rollout_failed`，
-ConfigMap 已更新，網站可能仍顯示原公告。先排除 rollout 問題，再重跑同一個
-`set` 或 `clear`，並重新確認網站。
+`set` 和 `clear` 只修改 ConfigMap 的 `notice.json`。web Pod 會在每次存取
+確認時讀取掛載檔案，無須重啟。`show` 立即讀取 ConfigMap，沒有有效公告時
+回傳 `"notice": null`。網站更新還須等待 kubelet 同步（預設 1 分鐘）及
+[ConfigMap watch 傳播](https://kubernetes.io/docs/concepts/configuration/configmap/#mounted-configmaps-are-updated-automatically)。
+在健康節點上，以 120 秒為確認上限，期間重新載入辦公室入口確認橫幅出現或消失。
+超時時檢查掛載與 kubelet 同步狀態。若回報 `site_notice_k3s_target_invalid`，
+先核對現役 web Deployment 使用支援更新的 chart。
 
 Compose 部署仍使用現役產品設定 `product_config`，公告寫入該設定的狀態目錄。
 

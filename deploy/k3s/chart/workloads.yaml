@@ -8,6 +8,7 @@ web:
   env:
     WEB_ORIGIN: http://127.0.0.1:18083
     WEB_NATIVE_PUBLIC_ORIGIN: https://depositarai.test
+    WEB_PROJECTED_NOTICE_ROOT: /run/site-notice
     WEB_UPSTREAM: http://conversation-api:8000
     WEB_SESSION_REDIS_HOST: session-redis
     WEB_SESSION_REDIS_PASSWORD_FILE: /run/secrets/session_redis_password
@@ -20,7 +21,7 @@ web:
       session_redis_password: /run/secrets/session_redis_password
     entryCredentials:
       edge-key: /run/secrets/public_edge_key
-    notice: /site-notice
+    notice: /run/site-notice
 conversation-api:
   cpu: "2"
   memory: 2Gi

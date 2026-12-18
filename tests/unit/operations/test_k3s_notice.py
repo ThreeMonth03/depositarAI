@@ -17,45 +17,7 @@ from search.operations.cli import main
 from search.serialization import canonical_json
 from search.web import site_notice
 
-FAKE_KUBECTL = """
-import json
-from pathlib import Path
-import sys
-
-root = Path(__file__).parent
-assert sys.argv[1:5] == [
-    "--kubeconfig", str(root / "fixture config"), "--namespace", "fixture",
-]
-args = sys.argv[5:]
-with (root / "calls").open("a") as calls:
-    calls.write(json.dumps(args) + "\\n")
-if (root / "failure").read_text() in args:
-    sys.exit("private kubectl error")
-
-config_map = root / "config-map.json"
-match args:
-    case ["get", "deployment/web", "-o", "json"]:
-        print((root / "deployment.json").read_text())
-    case ["get", "configmap/custom-notice", "-o", "json"]:
-        print(config_map.read_text())
-    case ["patch", "configmap/custom-notice", "--type=merge",
-          "--patch-file", "/dev/stdin"]:
-        current = json.loads(config_map.read_text())
-        for field, update in json.load(sys.stdin).items():
-            entries = current.setdefault(field, {})
-            for key, value in update.items():
-                if value is None:
-                    entries.pop(key, None)
-                else:
-                    entries[key] = value
-        config_map.write_text(json.dumps(current))
-    case ["rollout", "restart", "deployment/web"]:
-        pass
-    case ["rollout", "status", "deployment/web", "--timeout=120s"]:
-        pass
-    case _:
-        sys.exit("unexpected command")
-"""
+KUBECTL_FIXTURE = Path(__file__).with_name("notice_kubectl_fixture.py")
 
 
 class K3sNoticeTests(unittest.TestCase):
@@ -63,14 +25,14 @@ class K3sNoticeTests(unittest.TestCase):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         kubeconfig = self.root / "fixture config"
         executable = self.root / "kubectl"
-        executable.write_text(f"#!{sys.executable}\n{FAKE_KUBECTL}")
+        executable.write_text(
+            f"#!{sys.executable}\n" + KUBECTL_FIXTURE.read_text()
+        )
         executable.chmod(0o700)
         self.enterContext(patch.dict(os.environ, PATH=str(self.root)))
         self.deploy = self.root / "deployment.json"
         self.deployment = {
             "spec": {
-                "replicas": 1,
-                "strategy": {"type": "RollingUpdate"},
                 "template": {
                     "spec": {
                         "volumes": [
@@ -79,10 +41,22 @@ class K3sNoticeTests(unittest.TestCase):
                                 "configMap": {"name": "custom-notice"},
                             }
                         ],
-                        "initContainers": [
+                        "containers": [
                             {
-                                "name": "private-files",
-                                "volumeMounts": [{"name": "notice"}],
+                                "name": "web",
+                                "env": [
+                                    {
+                                        "name": "WEB_PROJECTED_NOTICE_ROOT",
+                                        "value": "/run/site-notice",
+                                    }
+                                ],
+                                "volumeMounts": [
+                                    {
+                                        "name": "notice",
+                                        "mountPath": "/run/site-notice",
+                                        "readOnly": True,
+                                    }
+                                ],
                             }
                         ],
                     }
@@ -150,10 +124,7 @@ class K3sNoticeTests(unittest.TestCase):
         data = json.loads(self.config_map.read_text())["data"]
         self.assertEqual(canonical_json(notice), data["notice.json"].encode())
         self.assert_calls(
-            "get deployment/web",
-            "patch configmap/custom-notice",
-            "rollout restart",
-            "rollout status",
+            "get deployment/web", "patch configmap/custom-notice"
         )
         self.assertEqual((0, report), self.run_notice("show"))
         self.clock.now.return_value = datetime(
@@ -173,10 +144,7 @@ class K3sNoticeTests(unittest.TestCase):
                 (0, site_notice.report(None)), self.run_notice("clear")
             )
             self.assert_calls(
-                "get deployment/web",
-                "patch configmap/custom-notice",
-                "rollout restart",
-                "rollout status",
+                "get deployment/web", "patch configmap/custom-notice"
             )
         self.assertEqual(
             {"other": "preserved"},
@@ -289,19 +257,33 @@ class K3sNoticeTests(unittest.TestCase):
         self.assertFalse(self.calls.exists())
 
     def test_unsupported_web_target_leaves_configmap_alone(self):
-        spec = self.deployment["spec"]
-        spec["template"]["spec"]["initContainers"] = []
-        self.deploy.write_text(json.dumps(self.deployment))
-        status, report = self.run_notice("clear")
-        self.assertEqual(1, status)
-        self.assertEqual(
-            "site_notice_k3s_target_invalid", report["error_code"]
-        )
-        self.assert_calls("get deployment/web")
+        pod = self.deployment["spec"]["template"]["spec"]
+        (web,) = pod["containers"]
+        (mount,) = web["volumeMounts"]
+        for mounts in (
+            [],
+            [mount | {"subPath": "notice.json"}],
+            [mount | {"subPathExpr": "notice.json"}],
+            [mount | {"readOnly": False}],
+        ):
+            with self.subTest(mounts=mounts):
+                web["volumeMounts"] = mounts
+                self.deploy.write_text(json.dumps(self.deployment))
+                status, report = self.run_notice("clear")
+                self.assertEqual(1, status)
+                self.assertEqual(
+                    "site_notice_k3s_target_invalid", report["error_code"]
+                )
+                self.assert_calls("get deployment/web")
 
-    def test_patch_failure_does_not_restart(self):
+    def test_patch_failure_leaves_previous_notice(self):
+        status, before = self.run_notice("set")
+        self.assertEqual(0, status)
+        self.assert_calls(
+            "get deployment/web", "patch configmap/custom-notice"
+        )
         self.failure.write_text("patch")
-        status, report = self.run_notice("set")
+        status, report = self.run_notice("clear")
         self.assertEqual(1, status)
         self.assertEqual(
             "site_notice_k3s_request_failed", report["error_code"]
@@ -309,32 +291,5 @@ class K3sNoticeTests(unittest.TestCase):
         self.assert_calls(
             "get deployment/web", "patch configmap/custom-notice"
         )
-
-    def test_retry_clear_after_rollout_failure(self):
-        self.run_notice("set")
-        self.calls.unlink()
-        self.failure.write_text("status")
-        status, report = self.run_notice("clear")
-        self.assertEqual(1, status)
-        self.assertEqual(
-            "site_notice_k3s_rollout_failed", report["error_code"]
-        )
-        self.assertEqual(
-            (0, site_notice.report(None)), self.run_notice("show")
-        )
-        self.failure.write_text("")
-        self.assertEqual(
-            (0, site_notice.report(None)), self.run_notice("clear")
-        )
-        self.assert_calls(
-            "get deployment/web",
-            "patch configmap/custom-notice",
-            "rollout restart",
-            "rollout status",
-            "get deployment/web",
-            "get configmap/custom-notice",
-            "get deployment/web",
-            "patch configmap/custom-notice",
-            "rollout restart",
-            "rollout status",
-        )
+        self.assertEqual((0, before), self.run_notice("show"))
+        self.assert_calls("get deployment/web", "get configmap/custom-notice")

@@ -161,6 +161,7 @@ class WebSettings:
     session_redis_password_file: Path | None = None
     native_public_origin: str | None = None
     notice_root: Path = MOUNT
+    projected_notice_root: Path | None = None
 
     def __post_init__(self):
         validate_origin(self.origin, access_mode=self.access_mode)
@@ -211,6 +212,7 @@ class WebSettings:
     def from_environment(cls):
         upstream_ca_file = os.environ.get("WEB_UPSTREAM_CA_FILE")
         session_password = os.environ.get("WEB_SESSION_REDIS_PASSWORD_FILE")
+        projected_notice_root = os.environ.get("WEB_PROJECTED_NOTICE_ROOT")
         return cls(
             os.environ["WEB_ORIGIN"],
             os.environ["WEB_UPSTREAM"],
@@ -236,6 +238,9 @@ class WebSettings:
                 Path(session_password) if session_password else None
             ),
             native_public_origin=os.environ.get("WEB_NATIVE_PUBLIC_ORIGIN"),
+            projected_notice_root=(
+                Path(projected_notice_root) if projected_notice_root else None
+            ),
         )
 
 

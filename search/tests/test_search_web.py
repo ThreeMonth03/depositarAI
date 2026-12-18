@@ -3629,6 +3629,65 @@ class WebsiteRouteTests(unittest.TestCase):
                 site_notice.command(root, options)
                 access()
 
+    def test_access_reloads_kubelet_projected_notice(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        projected = root / "projected"
+        projected.mkdir()
+        key = projected / site_notice.FILENAME
+        data = projected / "..data"
+        key.symlink_to(Path(data.name) / key.name)
+        settings = replace(
+            SETTINGS, notice_root=root, projected_notice_root=projected
+        )
+        client = ASGITestClient(create_app(settings, FakeUpstream()))
+        self.addCleanup(client.close)
+
+        def access():
+            response = client.get(
+                "/api/access", headers={"X-Depositar-Access-Version": "3"}
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("no-store", response.headers["cache-control"])
+            return response.json().get("site_notice")
+
+        def project(generation, payload):
+            directory = projected / generation
+            directory.mkdir()
+            (directory / key.name).write_bytes(payload)
+            link = projected / "..data_tmp"
+            link.symlink_to(generation, target_is_directory=True)
+            link.replace(data)
+
+        clock = self.enterContext(
+            patch.object(site_notice, "datetime", wraps=datetime)
+        )
+        clock.now.return_value = datetime(2030, 1, 15, 12, tzinfo=timezone.utc)
+        notice = {
+            "start": "2030-01-15T13:00:00Z",
+            "end": "2030-01-15T14:00:00Z",
+            "kind": "scheduled",
+            "text": "預定維護。",
+        }
+        self.assertIsNone(access())
+        project("..one", json.dumps(notice).encode())
+        self.assertEqual(notice, access())
+        replacement = notice | {"kind": "degraded", "text": "搜尋較慢。"}
+        project("..two", json.dumps(replacement).encode())
+        self.assertEqual(replacement, access())
+        clock.now.return_value = datetime(2030, 1, 15, 14, tzinfo=timezone.utc)
+        self.assertIsNone(access())
+        clock.now.return_value = datetime(2030, 1, 15, 12, tzinfo=timezone.utc)
+        project("..three", b" " * site_notice.MAX_BYTES + b"{}")
+        self.assertIsNone(access())
+        project(
+            "..four", json.dumps(notice | {"text": "<b>維護</b>"}).encode()
+        )
+        self.assertIsNone(access())
+        project("..five", json.dumps(notice).encode())
+        self.assertEqual(notice, access())
+        key.unlink()
+        self.assertIsNone(access())
+
     def test_shutdown_clears_ram_sessions(self):
         self.store.create()
         self.assertTrue(self.store.items)
