@@ -12,6 +12,7 @@ from scripts.ci.python_size import GATES, baseline_path, inventory
 
 ROOT = Path(__file__).resolve().parents[3]
 COGNITIVE = "cognitive-complexity"
+LENGTH = "module-length"
 SOURCE = "search/example.py"
 
 
@@ -123,3 +124,29 @@ class PythonSizeTests(unittest.TestCase):
         self.write(SOURCE, "def outer():\n" + inner + "    return calculate\n")
         entries = inventory(self.repo, GATES[COGNITIVE])
         self.assertEqual(entries[SOURCE]["outer::calculate"], 21)
+
+    def test_new_module_at_limit_and_over_limit(self):
+        self.baseline(LENGTH, {})
+        self.write("tests/test_large.py", "# fixture\n" * 1001)
+        self.write(SOURCE, "# line\n" * 999 + "# final line without newline")
+        self.assertEqual(self.run_gate(LENGTH).returncode, 0)
+        self.write(SOURCE, "# line\n" * 1001)
+        result = self.run_gate(LENGTH)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("<module>: new -> 1001 (limit 1000)", result.stderr)
+        self.assertIn("Move an independent responsibility", result.stderr)
+
+    def test_module_length_baseline_can_only_shrink(self):
+        self.write(SOURCE, "# line\n" * 1002)
+        self.commit_base()
+        self.baseline(LENGTH, {SOURCE: {"<module>": 1002}})
+        self.assertEqual(self.run_gate(LENGTH).returncode, 0)
+        self.commit_base()
+        self.write(SOURCE, "# line\n" * 1003)
+        self.baseline(LENGTH, {SOURCE: {"<module>": 1003}})
+        result = self.run_gate(LENGTH)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("<module>: 1002 -> 1003 (limit 1002)", result.stderr)
+        self.write(SOURCE, "# line\n" * 1001)
+        self.baseline(LENGTH, {SOURCE: {"<module>": 1001}})
+        self.assertEqual(self.run_gate(LENGTH).returncode, 0)

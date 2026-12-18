@@ -55,6 +55,7 @@ static-lint:
 	node --test tests/office-smoke.test.cjs
 	$(MAKE) lint
 	python3 -B -m scripts.ci.python_size cognitive-complexity
+	python3 -B -m scripts.ci.python_size module-length
 	lint-imports --no-cache
 	bash scripts/ci/static-check.sh imports
 	bash -o pipefail -ec "git ls-files -z -- '*.sh' '*.bash' | xargs -0 -r shellcheck --external-sources --source-path=SCRIPTDIR --source-path=."

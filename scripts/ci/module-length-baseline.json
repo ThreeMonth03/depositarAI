@@ -1,0 +1,87 @@
+{
+  "kind": "debt baseline",
+  "tracking_issue": 913,
+  "entries": {
+    "scripts/ci/exception_lifecycle.py": {
+      "<module>": 1198
+    },
+    "search/api/conversation/civil_dates.py": {
+      "<module>": 1010
+    },
+    "search/api/conversation/cues.py": {
+      "<module>": 1428
+    },
+    "search/api/conversation/engine.py": {
+      "<module>": 3538
+    },
+    "search/api/conversation/extract.py": {
+      "<module>": 1176
+    },
+    "search/api/conversation/file_grounding.py": {
+      "<module>": 1599
+    },
+    "search/api/conversation/overview/sentences.py": {
+      "<module>": 1127
+    },
+    "search/api/conversation/places.py": {
+      "<module>": 1142
+    },
+    "search/api/retrieval/engine.py": {
+      "<module>": 1247
+    },
+    "search/catalog/bundle.py": {
+      "<module>": 1585
+    },
+    "search/operations/catalog/backend.py": {
+      "<module>": 1297
+    },
+    "search/operations/catalog/client_lease.py": {
+      "<module>": 1194
+    },
+    "search/operations/catalog/query.py": {
+      "<module>": 1285
+    },
+    "search/operations/cli.py": {
+      "<module>": 2418
+    },
+    "search/operations/deployment/candidate/controller.py": {
+      "<module>": 1253
+    },
+    "search/operations/deployment/gateway/activation.py": {
+      "<module>": 1362
+    },
+    "search/operations/deployment/gateway/recovery.py": {
+      "<module>": 1357
+    },
+    "search/operations/deployment/gateway/switch.py": {
+      "<module>": 1496
+    },
+    "search/operations/deployment/inference.py": {
+      "<module>": 1006
+    },
+    "search/operations/deployment/public_entry/profile.py": {
+      "<module>": 1020
+    },
+    "search/operations/deployment/public_entry/updates.py": {
+      "<module>": 1313
+    },
+    "search/operations/deployment/release/controller.py": {
+      "<module>": 1489
+    },
+    "search/operations/lifecycle.py": {
+      "<module>": 3398
+    },
+    "search/operations/metadata/sync.py": {
+      "<module>": 1356
+    },
+    "search/request_policy.py": {
+      "<module>": 1387
+    },
+    "search/web/app.py": {
+      "<module>": 1211
+    },
+    "search/web/redis_sessions.py": {
+      "<module>": 1058
+    }
+  }
+}

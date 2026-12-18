@@ -72,6 +72,13 @@ def cognitive_scores(path: str, source: str) -> dict[str, int]:
     return scores
 
 
+def module_lines(_path: str, source: str) -> dict[str, int]:
+    lines = source.count("\n") + int(
+        bool(source) and not source.endswith("\n")
+    )
+    return {"<module>": lines}
+
+
 @dataclass(frozen=True)
 class Gate:
     limit: int
@@ -89,6 +96,12 @@ GATES = {
         cognitive_scores,
         "Extract an independent decision into a helper or use guard clauses "
         "to reduce nesting.",
+    ),
+    "module-length": Gate(
+        1000,
+        module_lines,
+        "Move an independent responsibility into a separate module.",
+        excludes=("tests/", "search/tests/"),
     ),
 }
 
@@ -182,7 +195,9 @@ def file_violations(
             )
         elif score != listed.get(label):
             detail = (
-                f"set its score to {score}" if score else "remove its entry"
+                f"set its recorded value to {score}"
+                if score
+                else "remove its entry"
             )
             yield f"{prefix} {detail} in the shrink-only baseline."
 
