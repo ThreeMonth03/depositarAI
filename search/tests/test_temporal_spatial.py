@@ -61,11 +61,11 @@ def _merged_townships(towns):
 
 class SpatialBudgetTests(unittest.TestCase):
     def test_publisher_geometry_can_reach_each_structural_limit(self):
-        shell = [[0, 0], [17, 0], [17, 17], [0, 17], [0, 0]]
+        shell = [[0, 0], [26, 0], [26, 6], [0, 6], [0, 0]]
         holes = [
             [[x, y], [x + 0.5, y], [x, y + 0.5], [x, y]]
-            for x in range(1, 17)
-            for y in range(1, 17)
+            for x in range(1, 26)
+            for y in range(1, 6)
         ]
         for shape, count in (
             (
@@ -74,14 +74,14 @@ class SpatialBudgetTests(unittest.TestCase):
             ),
             (
                 {"type": "Polygon", "coordinates": [shell, *holes]},
-                (1, 256, 1029),
+                (1, 125, 505),
             ),
             (
                 {
                     "type": "LineString",
-                    "coordinates": [[0, 0], [1, 1]] * 32768,
+                    "coordinates": [[0, 0], [1, 1]] * 8192,
                 },
-                (1, 0, 65536),
+                (1, 0, 16384),
             ),
         ):
             with self.subTest(kind=shape["type"]):

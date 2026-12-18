@@ -162,11 +162,40 @@ def derived_coverage(corpus):
 
 MAX_CATALOG_LABEL = 512
 MAX_FACET_OPTIONS = 32
-_CATALOG_LINK = re.compile(
-    r"\b(?:[a-z][a-z0-9+.-]*://|mailto:|www\.)"
-    r"|\b(?:[a-z0-9-]+\.)+[a-z]{2,63}\b",
-    re.IGNORECASE | re.ASCII,
-)
+_LINK_FLAGS = re.IGNORECASE | re.ASCII
+_LINK_PREFIX = re.compile(r"\b(?:mailto:|www\.)", _LINK_FLAGS)
+_SCHEME_TOKEN = re.compile(r"[a-z0-9+.-]+", _LINK_FLAGS)
+_SCHEME_START = re.compile(r"\b[a-z]", _LINK_FLAGS)
+_DOMAIN_LABEL = re.compile(r"[a-z0-9-]+", _LINK_FLAGS)
+_DOMAIN_START = re.compile(r"\b[a-z0-9-]", _LINK_FLAGS)
+_DOMAIN_SUFFIX = re.compile(r"[a-z]{2,63}\b", _LINK_FLAGS)
+
+
+def _contains_domain(value):
+    previous_end = -2
+    has_prefix = False
+    for label in _DOMAIN_LABEL.finditer(value):
+        start, end = label.span()
+        continues = start == previous_end + 1 and value[previous_end] == "."
+        if continues and has_prefix and _DOMAIN_SUFFIX.match(value, start):
+            return True
+        has_prefix = (continues and has_prefix) or bool(
+            _DOMAIN_START.search(value, start, end)
+        )
+        previous_end = end
+    return False
+
+
+def _contains_link(value):
+    return (
+        _LINK_PREFIX.search(value) is not None
+        or any(
+            value.startswith("://", token.end())
+            and _SCHEME_START.search(value, *token.span())
+            for token in _SCHEME_TOKEN.finditer(value)
+        )
+        or _contains_domain(value)
+    )
 
 
 def catalog_label(value):
@@ -184,7 +213,7 @@ def catalog_label(value):
         and "@" not in value
         and "[email removed]" not in value
         and "...[truncated]" not in value
-        and not _CATALOG_LINK.search(value)
+        and not _contains_link(value)
     )
 
 

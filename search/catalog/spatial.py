@@ -19,7 +19,10 @@ MEMBERSHIP_TOLERANCE = 0.0002 + 1e-7
 MAX_RADIUS_KM = 50
 MAX_GEOMETRY_PARTS = 2_048
 MAX_POLYGON_HOLES = 256
-MAX_GEOMETRY_POSITIONS = 65_536
+MAX_GEOMETRY_POSITIONS = 16_384
+MAX_GEOMETRY_COMPONENTS = 128
+MAX_GEOMETRY_ORDINATES = 4 * MAX_GEOMETRY_POSITIONS
+MAX_GEOMETRY_CHARS = 512_000
 # Round up peak nanoseconds per unit from repeated single-core runs of
 # polygon validity, exact segment tests and segment-index traversal.
 VALIDITY_WORK_WEIGHT = 2_700
@@ -44,6 +47,17 @@ class _Work:
         self.limit = None if uncapped else GEOMETRY_WORK_BUDGET
         self.units = 0
         self.exhausted = False
+        self.components = 0
+        self.ordinates = 0
+
+    def admit(self, *, components=0, ordinates=0):
+        self.components += components
+        self.ordinates += ordinates
+        if (
+            self.components > MAX_GEOMETRY_COMPONENTS
+            or self.ordinates > MAX_GEOMETRY_ORDINATES
+        ):
+            raise _WorkLimitError("publisher geometry exceeds its size limit")
 
     def charge(self, units):
         # Reserve batches before scanning candidates, including rejected pairs.
@@ -502,16 +516,20 @@ def _geometry_type(value, depth) -> str:
     raise TypeError("expected a string geometry type")
 
 
-def _publisher_parts(value, depth=0):
+def _publisher_parts(value, depth=0, *, work=None):
     name = _geometry_type(value, depth)
+    if work is not None:
+        work.admit(components=1)
     if name == "GeometryCollection":
         for item in _sequence(value.get("geometries")):
-            yield from _publisher_parts(item, depth + 1)
+            yield from _publisher_parts(item, depth + 1, work=work)
         return
     if name not in _COORDINATES and name not in ("Polygon", "MultiPolygon"):
         raise ValueError("unsupported geometry type")
     coordinates = value.get("coordinates")
     if name.startswith("Multi"):
+        if work is not None:
+            work.admit(components=1)
         for part in _sequence(coordinates):
             yield name[5:], part
     else:
@@ -531,20 +549,41 @@ def _part_complexity(name, coordinates, enforce_budget):
     return holes, sum(len(_sequence(ring, 4)) for ring in rings)
 
 
-def _geometry_complexity(value, *, enforce_budget=False):
+def _ordinate_count(positions):
+    return sum(len(_sequence(position, 2)) for position in positions)
+
+
+def _admit_part(work, name, coordinates, holes):
+    # Count coordinate containers and rings in addition to the geometry nodes.
+    if name == "Point":
+        work.admit(ordinates=len(coordinates))
+    elif name == "LineString":
+        work.admit(components=1, ordinates=_ordinate_count(coordinates))
+    else:
+        work.admit(
+            components=holes + 2,
+            ordinates=sum(map(_ordinate_count, coordinates)),
+        )
+
+
+def _geometry_complexity(value, *, work=None):
     parts = holes = positions = 0
-    for parts, (name, coordinates) in enumerate(_publisher_parts(value), 1):
-        if enforce_budget and parts > MAX_GEOMETRY_PARTS:
+    for parts, (name, coordinates) in enumerate(
+        _publisher_parts(value, work=work), 1
+    ):
+        if work is not None and parts > MAX_GEOMETRY_PARTS:
             raise _WorkLimitError("publisher geometry exceeds its part limit")
         part_holes, part_positions = _part_complexity(
-            name, coordinates, enforce_budget
+            name, coordinates, work is not None
         )
         holes = max(holes, part_holes)
         positions += part_positions
-        if enforce_budget and positions > MAX_GEOMETRY_POSITIONS:
+        if work is not None and positions > MAX_GEOMETRY_POSITIONS:
             raise _WorkLimitError(
                 "publisher geometry exceeds its position limit"
             )
+        if work is not None:
+            _admit_part(work, name, coordinates, part_holes)
     return parts, holes, positions
 
 
@@ -592,8 +631,10 @@ def publisher_shape(raw):
 
 def _publisher_shape(raw, work):
     try:
+        if isinstance(raw, str) and len(raw) > MAX_GEOMETRY_CHARS:
+            raise _WorkLimitError("publisher geometry exceeds its text limit")
         value = json.loads(raw) if isinstance(raw, str) else raw
-        _, _, positions = _geometry_complexity(value, enforce_budget=True)
+        _, _, positions = _geometry_complexity(value, work=work)
         # Reserve coordinate validation before materializing the shape.
         work.charge(positions * VALIDITY_WORK_WEIGHT)
         return _geometry(value, work)
