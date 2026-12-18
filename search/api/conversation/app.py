@@ -46,7 +46,7 @@ from ..shared.admission import (
     Slots,
 )
 from ..shared.backend import BackendFailure
-from ..shared.catalog import withdrawals
+from ..shared.catalog import public_keys, withdrawals
 from ..shared.config import CONVERSATION_CONTRACT_VERSION, Settings
 from ..shared.middleware import (
     ERRORS,
@@ -502,6 +502,7 @@ def _model_backend(settings, events):
         settings.turn_slots, settings.scope_slots, settings.answer_slots
     )
     return ConversationBackend(
+        settings=settings,
         turn_slots=settings.turn_slots,
         scope_slots=settings.scope_slots,
         answer_slots=settings.answer_slots,
@@ -512,7 +513,9 @@ def _model_backend(settings, events):
 def create_app(settings=None, backend=None, queue=None):
     settings = settings or Settings.from_environment()
     events = configured_events("api")
-    backend = backend or _model_backend(settings, events)
+    uses_local_backend = backend is None
+    if backend is None:
+        backend = _model_backend(settings, events)
     slots = (
         queue
         if queue is not None
@@ -530,6 +533,9 @@ def create_app(settings=None, backend=None, queue=None):
 
     @asynccontextmanager
     async def lifespan(_app):
+        if uses_local_backend:
+            # Scope needs the verified key index before its stage timer starts.
+            await asyncio.to_thread(public_keys, settings)
         engine.search.start_facet_preload()
         with events.running() if events is not None else nullcontext():
             yield

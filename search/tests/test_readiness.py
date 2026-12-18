@@ -11,6 +11,7 @@ from unittest.mock import Mock, call, patch
 import pytest
 
 from search.api import worker
+from search.api.conversation.app import create_app
 from search.api.shared import catalog
 from search.api.shared.admission import Busy
 from search.api.shared.backend import BackendFailure
@@ -18,7 +19,9 @@ from search.api.shared.config import Settings
 from search.api.shared.readiness import CACHE_SECONDS, BackendReadiness
 from search.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from search.reranker.contract import MODEL_REVISION
-from search.tests.fixtures import formats, report
+from search.tests.asgi_client import ASGITestClient
+from search.tests.fixtures import KEY, formats, report
+from search.tests.language_fixture import language_bundle
 
 pytestmark = pytest.mark.host_search
 
@@ -452,6 +455,77 @@ class WorkerReadinessTests(unittest.TestCase):
         self.models.assert_not_called()
         self.peer.assert_not_called()
         self.health.assert_not_called()
+
+
+class ConversationStartupTests(unittest.TestCase):
+    def setUp(self):
+        catalog.clear()
+        self.addCleanup(catalog.clear)
+        built = language_bundle()
+        self.addCleanup(built.close)
+        key_file = built.path.parent.parent / "api-key"
+        key_file.write_text(KEY + "\n")
+        key_file.chmod(0o600)
+        self.settings = Settings(
+            "a" * 40, built.manifest_sha256, built.path, key_file
+        )
+        self.headers = {"Authorization": "Bearer " + KEY}
+
+    def test_first_turn_reuses_the_identifier_index_built_before_readiness(
+        self,
+    ):
+        with (
+            patch.object(
+                Settings, "from_environment", return_value=self.settings
+            ) as read_settings,
+            patch.object(
+                catalog, "public_key_index", wraps=catalog.public_key_index
+            ) as build_index,
+            patch.object(
+                worker, "_ready", return_value={"ready": True, "documents": 8}
+            ) as ready,
+            patch.object(worker, "ModelTransport"),
+            patch.object(
+                worker.OllamaScopeClassifier,
+                "assess",
+                return_value={"decision": "unsafe"},
+            ) as assess,
+            ASGITestClient(create_app(self.settings)) as client,
+        ):
+            self.assertEqual(
+                200, client.get("/readyz", headers=self.headers).status_code
+            )
+            builds_before_turn = build_index.call_count
+            turn = client.post(
+                "/v1/turn",
+                headers=self.headers,
+                json={"query": "Find language-101"},
+            )
+            self.assertEqual(200, turn.status_code)
+            self.assertEqual("rejected", turn.json()["status"])
+            self.assertEqual(
+                "language-101", assess.call_args.kwargs["public_keys"][0].value
+            )
+            self.assertEqual(
+                200, client.get("/readyz", headers=self.headers).status_code
+            )
+            ready.assert_called_once_with(self.settings)
+            self.assertEqual(1, builds_before_turn)
+            build_index.assert_called_once()
+            read_settings.assert_not_called()
+
+    def test_identifier_index_failure_fails_application_startup(self):
+        with (
+            patch.object(
+                catalog, "public_key_index", side_effect=OSError("private")
+            ) as build_index,
+            self.assertRaisesRegex(
+                RuntimeError, "Application lifecycle failed"
+            ),
+            ASGITestClient(create_app(self.settings)),
+        ):
+            self.fail("The conversation API started with an unreadable index")
+        build_index.assert_called_once()
 
 
 if __name__ == "__main__":
