@@ -251,14 +251,74 @@ class SourceArtifactTests(unittest.TestCase):
         ):
             self.package()
         scan = json.loads(self.scan_log.read_text())
-        self.assertIn("--log-opts=" + self.revision, scan["argv"])
+        log_options = (
+            next(
+                value
+                for value in scan["argv"]
+                if value.startswith("--log-opts=")
+            )
+            .removeprefix("--log-opts=")
+            .split()
+        )
+        self.assertEqual(self.revision, log_options[-1])
         self.assertIn("--ignore-gitleaks-allow", scan["argv"])
         self.assertIn("--redact=100", scan["argv"])
         self.assertFalse(
             any(name.startswith("GITLEAKS_") for name in scan["env_keys"])
         )
-        self.assertNotIn("--all", scan["argv"])
+        self.assertNotIn("--all", log_options)
         self.assertEqual("", scan["ignore"])
+
+    def test_history_scan_rejects_merge_only_additions(self):
+        self.git("config", "user.name", "Fixture")
+        self.git("config", "user.email", "fixture@example.test")
+        base_tree = self.git("write-tree").strip()
+        canary = "synthetic merge-only fixture"
+        (self.repo / "resolution.txt").write_text(canary + "\n")
+        self.git("add", "resolution.txt")
+        resolution_tree = self.git("write-tree").strip()
+        run = artifact._run
+
+        def scan_patch(argv, **kwargs):
+            if argv[:2] == [self.scanner, "git"]:
+                (options,) = [
+                    value.removeprefix("--log-opts=").split()
+                    for value in argv
+                    if str(value).startswith("--log-opts=")
+                ]
+                patch = self.git("log", "-p", "-U0", *options)
+                if "+" + canary in patch.splitlines():
+                    raise artifact.ArtifactError("source_command_failed")
+            return run(argv, **kwargs)
+
+        parents = [self.revision]
+        for side in ("first side", "second side"):
+            parents.append(
+                self.git(
+                    "commit-tree", base_tree, "-p", self.revision, "-m", side
+                ).strip()
+            )
+            parent_args = [
+                flag for parent in parents for flag in ("-p", parent)
+            ]
+            merge = self.git(
+                "commit-tree",
+                resolution_tree,
+                *parent_args,
+                "-m",
+                "Resolution",
+            ).strip()
+            tree = artifact._tree(self.repo, merge)
+            with (
+                self.subTest(parent_count=len(parents)),
+                mock.patch.object(artifact, "_run", side_effect=scan_patch),
+            ):
+                self.assert_rejected(
+                    "source_secret_scan_failed",
+                    lambda: artifact._scan(
+                        self.repo, merge, self.scanner, tree
+                    ),
+                )
 
     def test_committed_policy_reports_digest_without_rule_skip(
         self,
@@ -293,7 +353,13 @@ class SourceArtifactTests(unittest.TestCase):
         self.assertEqual(0, report["reviewed_policy"]["fingerprint_count"])
         scan = json.loads(self.scan_log.read_text())
         self.assertEqual("", scan["ignore"])
-        self.assertIn("--log-opts=" + self.revision, scan["argv"])
+        self.assertTrue(
+            any(
+                value.startswith("--log-opts=")
+                and value.endswith(" " + self.revision)
+                for value in scan["argv"]
+            )
+        )
         self.assertNotIn("--enable-rule", scan["argv"])
 
     def test_uncommitted_policy_cannot_override_selected_commit(self):
