@@ -55,7 +55,8 @@ def selected_checks(jobs, workflows, selectors, matrix):
     checks = {}
     for name, job in jobs.items():
         selector = job.get("scope", "workflow")
-        enabled = workflows[job["workflow"]]
+        parent = jobs[job["covered_by"]] if "covered_by" in job else job
+        enabled = workflows[parent["workflow"]]
         if enabled and matrix.get(selector):
             for image in matrix[selector]:
                 checks[f"{name}-{image}"] = {
@@ -83,7 +84,9 @@ def scope(checkout: Path, base: str, head: str, event: str) -> dict:
     )
     workflows = {
         name: paths_trigger(checkout / WORKFLOWS / f"{name}.yml", event, paths)
-        for name in {job["workflow"] for job in jobs.values()}
+        for name in {
+            job["workflow"] for job in jobs.values() if "workflow" in job
+        }
     }
     changed_jobs = runpy.run_path(
         str(checkout / "scripts/ci/changed-scope.py")
