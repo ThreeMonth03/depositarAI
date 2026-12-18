@@ -77,12 +77,7 @@ The limit also applies to catalog recipe files (`DATA_FILES` in
 `search/operations/catalog/backend.py`). Fix violations in the code without
 `noqa`, baselines, or broad exclusions. A byte change in a recipe file makes
 existing catalogs incompatible, so bundle structural cleanup with a recipe
-change. CI saves Ruff's C901 JSON as a `python-complexity-<source SHA>`
-artifact. To save a local report, give it a destination outside the repository.
-
-```sh
-python3 scripts/ci/complexity.py --report "$COMPLEXITY_REPORT"
-```
+change. `make lint` reports C901 violations with the other Ruff diagnostics.
 
 Ruff checks unused imports and locals with `F401` and `F841`.
 `bash scripts/ci/python-unused.sh` runs pinned Vulture and rejects unused
