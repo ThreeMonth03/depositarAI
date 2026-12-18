@@ -4,11 +4,13 @@ import argparse
 import json
 import os
 import stat
+import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
 from search.operations.config import GPU_UUID
+from search.operations.deployment import k3s_certificates, k3s_tls
 from search.operations.deployment.k3s_affinity import check_affinity
 from search.operations.shared import persistent_usage
 from search.operations.shared.paths import paths_overlap
@@ -349,6 +351,9 @@ def main(argv=None):
     parser.add_argument("--private-refusal", type=Path)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--cpu-storage", action="store_true")
+    modes.add_argument("--release-tls", action="store_true")
+    parser.add_argument("--kubeconfig", type=Path)
+    parser.add_argument("--namespace")
     modes.add_argument(
         "--pod-affinity",
         action="store_true",
@@ -358,6 +363,10 @@ def main(argv=None):
     parser.add_argument("--runtime-namespace")
     parser.add_argument("--pod-cgroup", type=Path, action="append")
     args = parser.parse_args(argv)
+    if args.release_tls:
+        return release_tls_preflight(parser, args)
+    if args.kubeconfig is not None or args.namespace is not None:
+        parser.error("--kubeconfig and --namespace require --release-tls")
     if args.pod_affinity:
         if args.evidence or args.private_refusal:
             parser.error("--pod-affinity takes no evidence or refusal file")
@@ -384,6 +393,69 @@ def main(argv=None):
     if not args.evidence or not args.private_refusal:
         parser.error("evidence and --private-refusal are required")
     return storage_preflight(args)
+
+
+def release_tls_preflight(parser, args):
+    """Check Secret references from the chart render about to be released."""
+    if not all((args.evidence, args.kubeconfig, args.namespace)):
+        parser.error(
+            "--release-tls requires rendered YAML, kubeconfig and namespace"
+        )
+    if args.private_refusal is not None:
+        parser.error("--release-tls does not take --private-refusal")
+
+    def get_secret(name):
+        result = subprocess.run(
+            [
+                "kubectl",
+                "--kubeconfig",
+                str(args.kubeconfig),
+                "--namespace",
+                args.namespace,
+                "get",
+                "secret",
+                name,
+                "-o",
+                "json",
+            ],
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=15,
+            check=True,
+        )
+        return strict_json(result.stdout)
+
+    try:
+        workloads = _release_workloads(args.evidence, args.namespace)
+        report = k3s_certificates.inspect(workloads, get_secret)
+    except (OSError, TypeError, ValueError, KeyError, RecursionError):
+        report = {"status": "blocked", "code": "k3s_tls_release_input_invalid"}
+    print(json.dumps(report))
+    return int(report["status"] == "blocked")
+
+
+def _release_workloads(path, namespace):
+    # Only release rendering needs YAML. The refresh service uses the stdlib.
+    try:
+        import yaml
+    except ImportError:
+        raise ValueError("k3s_tls_yaml_unavailable") from None
+    try:
+        workloads = [
+            document
+            for document in yaml.safe_load_all(
+                k3s_tls.read_bounded(path, MAX_INPUT)
+            )
+            if document is not None
+        ]
+    except yaml.YAMLError:
+        raise ValueError("k3s_tls_release_input_invalid") from None
+    if not workloads or any(
+        row["metadata"].get("namespace", namespace) != namespace
+        for row in workloads
+    ):
+        raise ValueError("k3s_tls_release_input_invalid")
+    return workloads
 
 
 def storage_preflight(args):

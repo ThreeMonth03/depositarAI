@@ -25,7 +25,8 @@ from search.operations.catalog import (
     projection,
     vectors,
 )
-from search.operations.catalog.transport import OpenSearchClient
+from search.operations.catalog.transport import MAX_CA_BYTES, OpenSearchClient
+from search.operations.deployment import k3s_certificates, k3s_tls
 from search.operations.metadata import sync
 from search.operations.shared import private_io, source_identity
 from search.secrets import read_secret
@@ -328,10 +329,10 @@ def stage(cluster, cfg, active, candidate, bundle, work):
     return proof["binding"], password
 
 
-def admin(cluster, cfg, peer, **options):
+def admin(cluster, cfg, peer, *, ca_pem=None, **options):
     return OpenSearchClient(
         peer,
-        Path(cfg["ca"]).read_bytes(),
+        Path(cfg["ca"]).read_bytes() if ca_pem is None else ca_pem,
         read_secret(Path(cfg["admin_password"])),
         deadline=cluster.deadline,
         **options,
@@ -538,6 +539,49 @@ def refresh_once(
     }
 
 
+def _read_state(cluster, cfg, fd, *, rollback=False):
+    try:
+        return strict_json(
+            private_io.read_file(fd, STATE, mode=0o600, max_bytes=32768)
+        )
+    except FileNotFoundError:
+        check(not rollback)
+        return {
+            "active": {**cfg["seed"], "slot": "seed"},
+            "service_uid": cluster.get("service", API)["metadata"]["uid"],
+        }
+
+
+def check_refresh_tls(cluster, cfg):
+    """Check the local CA bundle and the index's presented certificates."""
+    ca_pem = k3s_tls.read_bounded(Path(cfg["ca"]), MAX_CA_BYTES)
+    client = admin(
+        cluster, cfg, cluster.peer("opensearch-search"), ca_pem=ca_pem
+    )
+    report = k3s_certificates.inspect_refresh(ca_pem, client.peer_certificates)
+    if report["status"] == "blocked":
+        raise k3s_certificates.CertificateRefusal(report)
+    return client, report
+
+
+def run_preflight(cfg, progress):
+    """Verify refresh TLS, the routed API and index mapping read-only."""
+    progress.stage = "initialize"
+    with exclusive(Path(cfg["root"])) as fd:
+        cluster = Cluster(cfg, time.monotonic() + 120)
+        progress.stage = "certificates"
+        client, report = check_refresh_tls(cluster, cfg)
+        progress.stage = "verify_active"
+        state = _read_state(cluster, cfg, fd)
+        check("pending" not in state)
+        active = state["active"]
+        cluster.verify_route(active, state["service_uid"])
+        progress.stage = "verify_refresh_ca"
+        status, _ = client.request("GET", f"/{release_index(active)}/_mapping")
+        check(status == 200)
+        return report
+
+
 def run(cfg, *, rollback=False, progress=None):
     progress = Progress() if progress is None else progress
     progress.stage = "initialize"
@@ -558,16 +602,7 @@ def run(cfg, *, rollback=False, progress=None):
         cluster = Cluster(
             cfg, deadline if rollback else deadline - VERIFY_RESERVE
         )
-        try:
-            state = strict_json(
-                private_io.read_file(fd, STATE, mode=0o600, max_bytes=32768)
-            )
-        except FileNotFoundError:
-            check(not rollback)
-            state = {
-                "active": {**cfg["seed"], "slot": "seed"},
-                "service_uid": cluster.get("service", API)["metadata"]["uid"],
-            }
+        state = _read_state(cluster, cfg, fd, rollback=rollback)
         if rollback:
             progress.stage = "recover"
             recover(cluster, state, save, release_index(cfg["seed"]))
@@ -577,28 +612,41 @@ def run(cfg, *, rollback=False, progress=None):
         if state.get("day") == today:
             return {"status": "skipped", "reason": "already_started"}
         check(window(datetime.now(timezone.utc)) is not None)
+        progress.stage = "certificates"
+        _, tls_report = check_refresh_tls(cluster, cfg)
         revision = source_identity.require_clean_revision(Path.cwd())
         state["day"] = today
         save()
-        return refresh_once(
+        result = refresh_once(
             cluster, cfg, state, save, root, revision, deadline, progress
         )
+        if tls_report["findings"]:
+            result["certificates"] = tls_report["findings"]
+        return result
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path)
-    parser.add_argument("--rollback", action="store_true")
-    args = parser.parse_args()
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--rollback", action="store_true")
+    mode.add_argument("--preflight", action="store_true")
+    args = parser.parse_args(argv)
     progress = Progress()
     try:
-        result = run(
-            strict_json(args.config.read_bytes()),
-            rollback=args.rollback,
-            progress=progress,
-        )
+        config = strict_json(args.config.read_bytes())
+        if args.preflight:
+            result = run_preflight(config, progress)
+        else:
+            result = run(config, rollback=args.rollback, progress=progress)
+    except k3s_certificates.CertificateRefusal as error:
+        print(json.dumps(error.report))
+        return 1
     except BlockingIOError:
         result = refresh_policy.skipped()
+        if args.preflight:
+            print(json.dumps(result))
+            return 1
     except Exception as error:
         result = {
             "status": "failed",

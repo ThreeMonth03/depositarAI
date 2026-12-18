@@ -25,6 +25,11 @@ def image_guard():
     return section.split("```bash\n", 1)[1].split("```", 1)[0]
 
 
+def release_guard():
+    section = HANDBOOK.read_text().split('id="k3s-internal-tls"', 1)[1]
+    return section.split("```bash\n", 1)[1].split("```", 1)[0]
+
+
 def run_at(now, shell):
     epoch = int(datetime.fromisoformat(f"{now}+00:00").timestamp())
     return subprocess.run(
@@ -138,6 +143,18 @@ kubectl() { printf '%s\n' "$@"; }
                 self.assertNotEqual(0, result.returncode)
                 self.assertEqual("", result.stdout)
 
+    def test_release_guard_refuses_inside_a_shell_conditional(self):
+        result = run_at(
+            "2026-12-15 19:36:59",
+            "helm() { printf '%s\\n' \"$1\"; }\n"
+            + IMAGE_GUARD_STUB
+            + image_guard()
+            + release_guard()
+            + "k3s_release_conditional_probe\n",
+        )
+        self.assertEqual(0, result.returncode, result)
+        self.assertEqual("", result.stdout)
+
     def test_documented_route_rollout_and_rollback(self):
         stubs = r"""
 SHADOW_VALUES=rehearsal.yaml
@@ -145,11 +162,12 @@ helm() { printf '%s\n' "$@"; }
 kubectl() { :; }
 """
         cases = (
-            ("19:36:59", 79, True, True),
-            ("19:36:59", 80, True, False),
-            ("19:37:00", 79, False, False),
+            ("19:36:59", 79, 0, True, True),
+            ("19:36:59", 80, 0, True, False),
+            ("19:36:59", 79, 1, False, False),
+            ("19:37:00", 79, 0, False, False),
         )
-        for now, usage, measured, allowed in cases:
+        for now, usage, expired, measured, allowed in cases:
             with self.subTest(rollout=now, usage=usage):
                 result = run_at(
                     f"2026-12-15 {now}",
@@ -157,7 +175,8 @@ kubectl() { :; }
                     + stubs
                     + IMAGE_GUARD_STUB
                     + image_guard()
-                    + f"image_usage={usage}\n"
+                    + release_guard()
+                    + f"image_usage={usage} tls_refusal={expired}\n"
                     + self.route_rollout,
                 )
                 self.assertEqual(allowed, result.returncode == 0, result)
@@ -197,6 +216,7 @@ class ShadowIndexRunbookTests(unittest.TestCase):
                         stubs
                         + IMAGE_GUARD_STUB
                         + image_guard()
+                        + release_guard()
                         + "index=depositar-shadow-fixture"
                         + steps,
                         "test",
