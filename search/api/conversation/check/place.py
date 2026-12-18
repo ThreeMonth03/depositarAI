@@ -1,5 +1,7 @@
 """Check place and distance against the selected wording and prior place."""
 
+import re
+
 from search.catalog.query import MAX_QUERY_CHARS
 
 from .. import cues, extract, places
@@ -151,3 +153,87 @@ def checked_area(
             unavailable=unavailable,
         )
     return area_state
+
+
+_ANCHOR_WORDING = re.compile(
+    r"為(?:起點|基準|中心|參考)|[參参]考[點点]|起[點点]|"
+    r"\b(?:anchor|reference point|starting point|start(?:ing)? from)\b",
+    re.I,
+)
+
+
+def _covers_place(key, options):
+    if not key or not options:
+        return False
+    kind, _, value = key.partition(":")
+    if kind in {"county", "near", "prefer"}:
+        if f"county:{value}" in options:
+            return True
+    return key in options
+
+
+def _literal_place_key(request, mentioned):
+    key, omitted, choices = places._turn_area(request)
+    if key and all(
+        _covers_place(key, options) for options in mentioned.values()
+    ):
+        return key
+    if omitted or choices or len(mentioned) != 1:
+        return None
+    ((_, options),) = mentioned.items()
+    if len(options) != 1:
+        return None
+    return options[0].replace("county:", "prefer:", 1)
+
+
+def reconcile_place(request, plan, state, supported):
+    """Keep a verified area or recover a single safe literal area."""
+    mentioned = places.stated_places(request.query)
+    if not mentioned:
+        return state, []
+    anchor = state.place_anchor
+    anchor_key = (
+        anchor.key
+        if anchor and _ANCHOR_WORDING.search(request.query)
+        else None
+    )
+    missing = {
+        name: options
+        for name, options in mentioned.items()
+        if not _covers_place(state.place, options)
+        and not _covers_place(anchor_key, options)
+    }
+    listed = places._listed_areas(request.query)
+    if (
+        listed
+        and places._exact_list_area(listed) == state.place
+        and state.place
+    ):
+        missing = {
+            name: options
+            for name, options in missing.items()
+            if name not in listed
+        }
+    decision = plan.decisions.place
+    if (
+        missing
+        and supported
+        and not request.map_area
+        and not anchor_key
+        and not request.pending
+        and not (decision and decision.reference == "unresolved")
+        and (
+            not state.place
+            or decision
+            and decision.operation in {"keep", "clear"}
+        )
+        and (key := _literal_place_key(request, mentioned))
+    ):
+        # A broad region has no supported preference mode.
+        state = places._place_result(state, key, None)
+        missing = {
+            name: options
+            for name, options in missing.items()
+            if not _covers_place(key, options)
+        }
+    return state, list(missing)

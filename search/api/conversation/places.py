@@ -13,6 +13,7 @@ from search.planning.conditions import FORMATS, is_area_preference, is_map_area
 
 from ..shared.stages import ConditionOutcome
 from . import cues
+from . import notices as condition_notices
 from .calendar_eras import number
 from .check import ConditionResult
 from .condition_edits import ConditionEditRequest
@@ -255,6 +256,88 @@ def _broad_region(text):
         return ""
     name = match[0].replace("东", "東").replace("离岛", "離島")
     return "region:" + name if name != "西部" else ""
+
+
+@lru_cache(maxsize=1)
+def _turn_place_names():
+    towns = {
+        name for code, (name, _) in spatial.areas().items() if len(code) == 8
+    }
+    towns |= {
+        name.replace("臺", "台").translate(
+            str.maketrans("縣鄉鎮區", "县乡镇区")
+        )
+        for name in towns
+    }
+    names = "|".join(map(re.escape, sorted(towns, key=lambda n: (-len(n), n))))
+    aliases = "|".join(sorted({name[:-1] for name in towns if len(name) > 2}))
+    return re.compile(
+        rf"(?P<town>(?:{cues._KNOWN_PLACE})?(?:{names}))(?!域|間|间|段)|"
+        rf"(?P<region>\b(?:northern|central|southern|eastern|western)"
+        rf"\s+taiwan\b|{REGION})|"
+        rf"{cues._ENGLISH_PLACE.pattern}|{cues._KNOWN_PLACE}|"
+        rf"(?:{aliases})(?=$|[\s、的]|附近|一[帶带]|周[邊边])",
+        re.I,
+    )
+
+
+def _unexcluded_place_text(query):
+    text = cues._without_quoted_text(query)
+    name = _turn_place_names()
+    spans = [
+        match.span("x")
+        for pattern, _ in cues._PLACE_EXCLUSIONS
+        for match in pattern.finditer(text)
+        if match["x"]
+        and (name.search(match["x"]) or _UNKNOWN_AREA.search(match["x"]))
+    ]
+    return _mask_file_edits(text, ((span, True) for span in spans))
+
+
+def _stated_place_options(match):
+    name = match[0]
+    if match["region"]:
+        if region := _REGION_EN.fullmatch(name):
+            return (f"region:{_EN_LABELS[region[1].casefold()]}",)
+        name = name.replace("东", "東").replace("离岛", "離島")
+        return (f"region:{name}",) if name in spatial.regions() else ()
+    return _list_name(name)
+
+
+def stated_places(query):
+    """Read place names throughout the turn, with their possible area keys."""
+    found = {}
+    text = _unexcluded_place_text(query)
+    for part in re.finditer(rf"[^{_CLAUSE_SEPARATOR}]+", text):
+        if cues._FOREIGN_QUALIFIER.search(part[0]):
+            continue
+        found.update(_place_mentions(part[0], text[part.start() :]))
+    return found
+
+
+def _place_mentions(clause, rest):
+    names = _turn_place_names()
+    for match in names.finditer(clause):
+        options = _stated_place_options(match)
+        if (options or match["region"]) and not _foreign_qualifies_place(
+            rest[match.end() :]
+        ):
+            yield match[0], options
+    for match in _EXPLICIT_UNKNOWN_PLACE.finditer(clause):
+        name = match["place"] or match["english"]
+        if not names.search(name) and not _foreign_qualifies_place(
+            rest[match.end() :]
+        ):
+            yield name, ()
+
+
+_EXPLICIT_UNKNOWN_PLACE = re.compile(
+    r"(?:地點(?:是|在|為)?|位於|位于|限於|限于|範圍在|范围在)"
+    r"\s*(?P<place>[\u3400-\u9fff]{1,8}?[市縣县鄉乡鎮镇區区](?!域|間|间|段))"
+    r"|(?:(?i:\bin|\bwithin|\bnear|\brestrict (?:it )?to)\s+)"
+    r"(?P<english>[A-Z][a-z-]+(?:\s+[A-Z][a-z-]+){0,2}\s+"
+    r"(?:City|County|District|Township))"
+)
 
 
 def _place_prefix(text):
@@ -1041,6 +1124,11 @@ def _set_decided_place(decision, state, saved, record, supported):
         or (not area and decision.reference in {"previous", "record"})
     ):
         keyword, notice = ambiguous_keyword(decision.text or "", choices)
+        place_name = _turn_place_names().search(decision.text or "")
+        if not keyword and place_name and place_name["region"]:
+            notice = PlaceNotice(
+                condition_notices.omitted_notice([decision.text])
+            )
         return with_keyword(_place_result(state, None, None), keyword), notice
     anchor = (saved if decision.reference == "previous" else record) or (
         PlaceAnchor(key=area, source="turn") if area else None

@@ -2090,6 +2090,7 @@ def _checked_commit(request, base, committed, calendar, supports_place):
         _CLEAR_ALL.fullmatch(request.query)
     ):
         return committed, []
+    latest = request
     request, _, _ = confirmed_range(_resumable(request))
     waived = waived_time(request)
     file_query = (
@@ -2125,6 +2126,11 @@ def _checked_commit(request, base, committed, calendar, supports_place):
             "place_anchor": anchor,
         }
     )
+    literal_omissions = ()
+    if committed.plan.decisions:
+        state, literal_omissions = _reconcile_literal_conditions(
+            latest, committed.plan, state, supports_place
+        )
     omissions = tuple(
         ConditionResult(
             field, ConditionOutcome.DROPPED_WITH_NOTICE, tuple(labels)
@@ -2141,8 +2147,38 @@ def _checked_commit(request, base, committed, calendar, supports_place):
         dict.fromkeys(label for result in omissions for label in result.labels)
     )
     return replace(
-        committed, state=state, omissions=(*committed.omissions, *omissions)
+        committed,
+        state=state,
+        omissions=(*committed.omissions, *omissions, *literal_omissions),
     ), missed
+
+
+def _reconcile_literal_conditions(request, plan, state, supported):
+    """Account for stated operands after the planner and commit decisions."""
+    state, place_misses = place_check.reconcile_place(
+        request, plan, state, supported
+    )
+    time, date_misses = time_check.reconcile_period(request, plan, state.time)
+    formats, format_misses = files_check.reconcile_formats(
+        request.query, plan, state.formats
+    )
+    return state.model_copy(
+        update={
+            "time": time,
+            "unapplied_time": state.unapplied_time if time is None else None,
+            "formats": formats,
+        }
+    ), tuple(
+        ConditionResult(
+            field, ConditionOutcome.DROPPED_WITH_NOTICE, tuple(labels)
+        )
+        for field, labels in (
+            ("place", place_misses),
+            ("time", date_misses),
+            ("formats", format_misses),
+        )
+        if labels
+    )
 
 
 def _guard_coverage_edit(planned, request):

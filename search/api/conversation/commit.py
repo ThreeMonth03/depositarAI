@@ -471,6 +471,9 @@ def finish_search(committed, request, calendar, cue_notices, distance_omitted):
         outcomes.extend(omitted)
         if labels := _omission_labels(omitted):
             notices.append(condition_notices.omitted_notice(labels))
+        committed_notices = _literal_omission_notices(
+            committed.omissions, omitted, committed_notices, cue_notices
+        )
         if decisions.time and decisions.format and decisions.place:
             carried_notices = (
                 notice
@@ -515,6 +518,24 @@ def finish_search(committed, request, calendar, cue_notices, distance_omitted):
         notices, state, calendar, query, decisions=decisions
     )
     return notices, outcomes
+
+
+def _literal_omission_notices(omissions, omitted, notices, cues):
+    existing = _omission_labels(omitted)
+    for notice in (*notices, *cues):
+        if "未套用" in notice:
+            existing.append(notice)
+        for item in getattr(notice, "items", ()):
+            if item.get("code") == "ambiguous_place":
+                existing.append(item["params"]["value"])
+    missing = [
+        value
+        for value in _omission_labels(omissions)
+        if not any(value in item for item in existing)
+    ]
+    if not missing:
+        return notices
+    return [*notices, condition_notices.omitted_notice(missing)]
 
 
 def _legacy_place_notice(notices, state, outcomes, omission, distance_omitted):
