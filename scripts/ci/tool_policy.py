@@ -8,6 +8,8 @@ from string import Template
 import tomllib
 import yaml
 
+from scripts.ci import install_policy
+
 MANIFEST = Path("scripts/ci/tools.env")
 PYTHON_PROJECT = Path("dependencies/pyproject.toml")
 PYTHON_LOCK = Path("dependencies/uv.lock")
@@ -168,14 +170,6 @@ def workflow_runtime_errors(steps, *, allow_literal=False):
             )
 
 
-def workflow_errors(steps):
-    for step in steps:
-        command = step.get("run", "").strip()
-        if DOWNLOAD.search(command.replace("\\\n", "")):
-            yield "download command belongs in a scripts/ci installer"
-    yield from workflow_runtime_errors(steps)
-
-
 def runtime_errors(source, pins):
     for match in DOCKER_RUNTIME.finditer(source):
         tool, image_suffix = match.groups()
@@ -213,6 +207,7 @@ def tracked_files(*paths):
 
 
 def repository_errors():
+    yield from install_policy.repository_errors(Path.cwd())
     pins = read_manifest(MANIFEST.read_text())
     yield from manifest_runtime_errors(pins)
     yield from python_pin_errors(
@@ -226,7 +221,7 @@ def repository_errors():
             for key in duplicate_pins(source, pins):
                 yield f"{path}: duplicate {key}. Keep it in {MANIFEST}."
         for steps in workflow_steps(path, source):
-            for error in workflow_errors(steps):
+            for error in workflow_runtime_errors(steps):
                 yield f"{path}: {error}"
     for path in tracked_files(":(glob)deploy/docker/**/Dockerfile"):
         for error in runtime_errors(path.read_text(), pins):

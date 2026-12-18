@@ -401,6 +401,14 @@ profile installs the locked build backend and builds only jieba from source. Rer
 reranker packages are inherited from its pinned CUDA/PyTorch base. Review
 updates to Transformers, Tokenizers and Hugging Face Hub together.
 
+Use the shared npm installer for both Node lock scopes, and
+`scripts/ci/install-common.sh` for verified standalone tool downloads.
+`make static-lint` checks for direct install and download commands in tracked
+source and shell examples. Each entry in
+`scripts/ci/remaining-install-sites.json` records the file, command,
+fingerprint, occurrence count and #1019 removal phase. Delete its entry or
+decrease its count when you remove a retained command.
+
 Run the Python vulnerability gate locally with Python 3.13 on Linux x86-64:
 
 ```sh
