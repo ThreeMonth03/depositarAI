@@ -72,7 +72,6 @@ docstring-code-format = false
 # Temporary file/rule exceptions are reviewed in the CI exception registry.
 "search/operations/deployment/candidate/batch/execution.py" = ["BLE001"]
 "search/operations/deployment/candidate/batch/probe.py" = ["BLE001", "C408"]
-"search/operations/deployment/payload/restore.py" = ["BLE001"]
 "tests/unit/deployment/candidate/test_catalog.py" = ["S102"]
 "tests/unit/deployment/candidate/test_probe.py" = ["S102"]
 "tests/unit/deployment/release/test_probe.py" = ["S102"]

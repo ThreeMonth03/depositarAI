@@ -259,9 +259,6 @@
     "search/operations/deployment/payload/plan.py": {
       "catalog_images": 22
     },
-    "search/operations/deployment/payload/restore.py": {
-      "_inventory": 25
-    },
     "search/operations/deployment/public_entry/preflight.py": {
       "_verify_private_backend": 22
     },
