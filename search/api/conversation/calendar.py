@@ -95,8 +95,16 @@ _ERA = rf"(?:{_ROC}|{_CE}|{'|'.join(_JAPANESE_ERAS)})"
 _INVALID_ERA_DATE = (
     "日本年號或日期無效。請確認年號與年份，或直接輸入西元日期。"
 )
+_INVALID_CIVIL_DATE = "日期無效。請確認年月日，並註明民國或西元。"
 _MALFORMED_ERA_YEAR = re.compile(
     rf"(?:{'|'.join(_JAPANESE_ERAS)})\s*(?:[-−]\s*{_NUMBER}|[0-9]{{5,}})\s*年"
+)
+# Reject the whole invalid operand before scanning can read its suffix as a
+# separate, unmarked Gregorian year.
+_MALFORMED_CIVIL_YEAR = re.compile(
+    rf"(?:{_ROC}|{_CE})\s*(?:[-−]\s*(?:[0-9]+|{_NUMBER})|[0-9]{{5,}})"
+    r"(?=\s*年(?!\s*[級级])|$)",
+    re.IGNORECASE,
 )
 _DATE = re.compile(
     rf"(?:(?P<leading_month>{_NUMBER})\s*月(?:份)?\s*,?\s*)?"
@@ -1836,6 +1844,8 @@ def calendar_text(query, *, series_era=None, coverage_years=None):
         return CalendarText(query, lunar_date=True)
     if _MALFORMED_ERA_YEAR.search(unquoted):
         return CalendarText(query, "invalid_date", _INVALID_ERA_DATE)
+    if _MALFORMED_CIVIL_YEAR.search(unquoted):
+        return CalendarText(query, "invalid_date", _INVALID_CIVIL_DATE)
     # Before era checks, so 民國114年至109年 is one ROC range, not a
     # question about 109年.
     reversed_range = _reversed_range(unquoted)
@@ -1855,11 +1865,7 @@ def calendar_text(query, *, series_era=None, coverage_years=None):
     except InvalidEraDate:
         return CalendarText(query, "invalid_date", _INVALID_ERA_DATE)
     except ValueError:
-        return CalendarText(
-            query,
-            "invalid_date",
-            "日期無效。請確認年月日，並註明民國或西元。",
-        )
+        return CalendarText(query, "invalid_date", _INVALID_CIVIL_DATE)
     # Preserve the original offsets for separating the subject from the date.
     parsed = _civil_calendar(
         query,
