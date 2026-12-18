@@ -1,5 +1,9 @@
 # 產品 CLI、設定與故障參考
 
+These Compose procedures describe the retired site checkout.
+Use the [k3s operations guide](../guide/operations.md#k3s-recovery)
+for site recovery and handoff.
+
 本頁供維護者查詢產品設定、命令的副作用、重用條件與錯誤處理。
 首次部署的操作順序見[部署與維護](../guide/operations.md)；元件與網路責任見
 [私有 runtime](PRIVATE_RUNTIME.md)。命令由 repository 根目錄，以非 root 操作帳號執行。

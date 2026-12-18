@@ -1,14 +1,11 @@
 # Product operations domain
 
 `scripts/depositarai.py` launches the product CLI owned by [cli.py](cli.py).
-Operations code prepares and verifies
-metadata, catalogs, model services, releases and entry points with source-bound
-receipts. For first private activation on a host with Docker, GPUs and models
-already prepared, use `up-private` as described in the
-[operations guide](../../docs/guide/operations.md). Granular commands remain for
-diagnosis and explicit staged operations;
-[PRODUCT_LIFECYCLE.md](../../docs/development/PRODUCT_LIFECYCLE.md) owns their
-prerequisites, side effects and incomplete installer boundaries.
+Use the [operations guide](../../docs/guide/operations.md#k3s-offline-prep)
+to prepare the k3s site and
+[stage its catalog](../../docs/guide/operations.md#k3s-catalog-bootstrap).
+The CLI also supports offline metadata and catalog work with source-bound
+receipts.
 
 | Source | Responsibility |
 |---|---|
@@ -64,7 +61,7 @@ The catalog path still imports mixed modules required by the pinned recipe,
 including the existing model-volume module. Its Docker probe loads when
 the legacy volume operation calls it.
 
-The CLI keeps `--config … notice`, `--config … refresh-catalog` and
+The CLI keeps `--config … refresh-catalog` and
 `--config … stage-catalog` available through their original options.
 The k3s notice continues to use the shared record validation in
 [site_notice.py](../web/site_notice.py).

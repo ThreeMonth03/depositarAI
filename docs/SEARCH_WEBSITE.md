@@ -15,13 +15,13 @@ See the [browser HTTP contract](#browser-http-contract) for request bodies.
 
 | Use | Entry point and prerequisites |
 |---|---|
-| Private trial of the full product | Prepare the host, GPU, models, and product configuration. Follow the [operations guide](guide/operations.md) and run `up-private` to prepare the catalog and activate the private loopback entry. |
+| Private trial of the full product | Follow the [k3s operations guide](guide/operations.md#k3s-offline-prep) to prepare the host, models, catalog, and office route. |
 | Standalone CPU frontend for development | `bash scripts/search-web.sh up` builds the BFF and Nginx and connects them to an operator-approved HTTPS Conversation API. The entry binds to loopback. |
 | Office HTTPS | The [VM edge](guide/operations.md#office-edge-tls) connects to the public entry on the host and follows the active release. |
 | Lab HTTP trial | `SEARCH_WEB_MODE=intranet-http bash scripts/search-web.sh up` uses a separate project, an RFC1918 address, a dedicated port, and an explicit list of allowed lab CIDRs. |
 
-The staged commands support diagnosis and manual operation. See the
-[product CLI reference](development/PRODUCT_LIFECYCLE.md) for prerequisites.
+The [k3s operations guide](guide/operations.md#k3s-recovery) covers recovery
+and handoff.
 The optional [public entry](development/PUBLIC_ACCESS.md) manages visitor
 verification and quotas.
 
