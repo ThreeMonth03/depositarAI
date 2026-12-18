@@ -6,11 +6,8 @@ from pathlib import Path
 
 from search.catalog.bundle import CatalogBundle
 from search.catalog.errors import BundleError
-from search.operations.deployment.candidate.batch.capture import (
-    capture_run,
-    load_cases,
-)
 from search.operations.shared import private_io
+from search.quality.capture import capture_run, load_cases
 from search.quality.evaluator import evaluate
 from search.serialization import strict_json
 
