@@ -59,25 +59,25 @@ def _refinement_plan(query):
 
 
 _DIRECTIONS = ["漁港船舶登記", "碼頭裝卸紀錄"]
-_DIRECTION_PLANS = dict.fromkeys(
-    ["先問我港口運輸要查哪一類資料", *_DIRECTIONS],
-    {
+_DIRECTION_PLANS = {
+    query: {
         **PLAN,
         "action": "clarify",
         "topic": None,
         "reason": "missing_topic",
         "clarification": {"options": _DIRECTIONS},
-    },
-)
+    }
+    for query in ["先問我港口運輸要查哪一類資料", *_DIRECTIONS]
+}
 
 
-_FIXTURE_PLANS = _DIRECTION_PLANS | dict.fromkeys(
-    [
+_FIXTURE_PLANS = _DIRECTION_PLANS | {
+    query: {"action": "needs_file_contents", "record_rank": None}
+    for query in (
         "請列出這份 CSV 檔案第 20 列到第 35 列",
         "裡面有寫到怎麼用 pandas 嗎?",
-    ],
-    {"action": "needs_file_contents", "record_rank": None},
-)
+    )
+}
 _FIXTURE_PLANS["臺北市大安區的地圖土壤樣本"] = {
     **PLAN,
     "topic": "地圖土壤樣本",

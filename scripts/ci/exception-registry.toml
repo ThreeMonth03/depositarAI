@@ -71,6 +71,14 @@ issue = 838
 reason = "Catalog recipe bytes are pinned until the next recipe update."
 
 [[source]]
+name = "ruff-temporary"
+path = "ruff.toml"
+kind = "temporary risk acceptance"
+issue = 710
+[source.reviews]
+"tests/unit/deployment/payload/test_admission.py RUF024" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
+
+[[source]]
 name = "import-linter"
 path = "pyproject.toml"
 kind = "debt baseline"

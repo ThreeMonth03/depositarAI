@@ -59,7 +59,7 @@ INLINE = re.compile(
 )
 CHART_PROFILES = re.compile(r"^(?:k3s|observability) ([a-z0-9-]+)\b", re.M)
 CONFIG_SECTIONS = {
-    "ruff.toml": {"ruff", "ruff-recipe-imports"},
+    "ruff.toml": {"ruff", "ruff-recipe-imports", "ruff-temporary"},
     "pyproject.toml": {"import-linter", "basedpyright-scope"},
     ".github/dependabot.yml": {"dependabot-holds", "dependabot-policy"},
     "web/tsconfig.json": {"typescript-scope"},
@@ -79,6 +79,7 @@ TIMED_SOURCES = {
     "dependabot-holds",
     "python-audit",
     "python-version-forks",
+    "ruff-temporary",
     "zizmor: ignore",
 }
 
@@ -820,16 +821,59 @@ def policy_entries(repo: Repository, source: Source) -> Iterator[Entry]:
         yield Entry(key, source.issue)
 
 
-def ruff_recipe_entries(repo: Repository, source: Source) -> Iterator[Entry]:
-    lint = tomllib.loads(repo.text(source.path))["lint"]
-    recipes = catalog_summary.recipe_paths(repo.read(catalog_summary.RECIPE))
-    for path, rules in lint.get("per-file-ignores", {}).items():
-        exact(path)
+def ruff_file_ignores(
+    repo: Repository, path: str
+) -> Iterator[tuple[str, str]]:
+    lint = tomllib.loads(repo.text(path))["lint"]
+    for target, rules in lint.get("per-file-ignores", {}).items():
+        exact(target)
         require(
-            path in recipes and path in repo.paths and rules == ["I001"],
-            "Ruff per-file ignores must be I001 on a tracked catalog recipe",
+            "/" in target and target in repo.paths,
+            f"Ruff ignore must name an exact tracked path: {target}",
         )
-        yield Entry(f"{path} I001", source.issue)
+        require(
+            rules and len(rules) == len(set(rules)),
+            f"provide distinct Ruff rules for {target}",
+        )
+        for rule in rules:
+            require(
+                re.fullmatch(r"[A-Z]+[0-9]{3,4}", rule),
+                f"provide an exact Ruff code for {target}",
+            )
+            yield target, rule
+
+
+def ruff_recipe_entries(repo: Repository, source: Source) -> Iterator[Entry]:
+    recipes = catalog_summary.recipe_paths(repo.read(catalog_summary.RECIPE))
+    for path, rule in ruff_file_ignores(repo, source.path):
+        if rule == "I001":
+            require(
+                path in recipes, "Ruff I001 ignores require a catalog recipe"
+            )
+            yield Entry(f"{path} {rule}", source.issue)
+
+
+def ruff_temporary_entries(
+    repo: Repository,
+    source: Source,
+    today: date,
+    strict: bool,
+    base: str | None,
+) -> Iterator[Entry]:
+    configured = {
+        f"{path} {rule}"
+        for path, rule in ruff_file_ignores(repo, source.path)
+        if rule != "I001"
+    }
+    missing = configured - source.reviews.keys()
+    stale = source.reviews.keys() - configured
+    require(not missing, f"review Ruff per-file ignores: {sorted(missing)}")
+    require(not stale, f"remove stale Ruff reviews: {sorted(stale)}")
+    previous = previous_reviews(repo, base, source.name)
+    for key in sorted(configured):
+        row = {"issue": source.issue, **source.reviews[key]}
+        yield temporary(key, row, today, strict=strict)
+        check_renewal(row, previous.get(key, {}))
 
 
 def verify_scope(repo: Repository, name: str, key: str) -> None:
@@ -899,6 +943,7 @@ def entries_for(
         "ci-platform": platform_entries,
         "container": scanner_entries,
         "charts": scanner_entries,
+        "ruff-temporary": ruff_temporary_entries,
     }.get(name)
     if timed_reader is not None:
         return timed_reader(repo, source, today, strict, base)

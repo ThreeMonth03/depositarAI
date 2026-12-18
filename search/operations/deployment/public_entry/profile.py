@@ -747,7 +747,7 @@ def _attach_native_gateway(config, compose):
     }
     entry = compose["services"]["public-entry"]
     entry["networks"] = {
-        **dict.fromkeys(entry["networks"], {}),
+        **{name: {} for name in entry["networks"]},
         "native-gateway": {"ipv4_address": str(network[3])},
     }
     entry["labels"] = {

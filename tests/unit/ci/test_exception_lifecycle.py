@@ -137,6 +137,51 @@ def add(repo, name, text):
     subprocess.run(["git", "add", "--", name], cwd=repo, check=True)
 
 
+def test_temporary_ruff_ignore_requires_exact_current_review(repo):
+    path = "tests/fixture.py"
+    add(repo, path, "state = {}\n")
+    config = '[lint.per-file-ignores]\n"tests/fixture.py" = ["RUF024"]\n'
+    add(repo, "ruff.toml", config)
+    tracked = lifecycle.Repository(repo)
+    key = f"{path} RUF024"
+    review = {
+        "owner": "fixture-reviewer",
+        "reviewed": "2026-12-17",
+        "expires": "2027-01-15",
+        "reason": "Retirement stack owns this file.",
+    }
+    source = lifecycle.Source(
+        "ruff-temporary",
+        "ruff.toml",
+        lifecycle.TEMPORARY,
+        710,
+        reviews={key: review},
+    )
+    assert list(
+        lifecycle.ruff_temporary_entries(tracked, source, TODAY, True, None)
+    ) == [lifecycle.Entry(key, 710, date(2027, 1, 15))]
+    with pytest.raises(ValueError, match="expired acceptance"):
+        list(
+            lifecycle.ruff_temporary_entries(
+                tracked, source, date(2027, 1, 16), True, None
+            )
+        )
+    add(repo, "ruff.toml", config.replace("RUF024", "RUF"))
+    with pytest.raises(ValueError, match="exact Ruff code"):
+        list(
+            lifecycle.ruff_temporary_entries(
+                tracked, source, TODAY, True, None
+            )
+        )
+    add(repo, "ruff.toml", config.replace('"RUF024"', '"RUF012"'))
+    with pytest.raises(ValueError, match="review Ruff per-file ignores"):
+        list(
+            lifecycle.ruff_temporary_entries(
+                tracked, source, TODAY, True, None
+            )
+        )
+
+
 def test_discover_unknown_file_and_inline_family(repo):
     add(repo, "scripts/ci/example-allowlist.json", "[]")
     add(repo, "script.sh", "# shellcheck disable=SC2086\n")
