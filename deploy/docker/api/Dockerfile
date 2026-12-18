@@ -5,11 +5,11 @@
 FROM scratch AS context-inventory
 COPY . /ctx/
 
-FROM ghcr.io/astral-sh/uv:0.11.33@sha256:77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7 AS uv-base
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv-base
 FROM scratch AS uv
 COPY --from=uv-base /uv /uv
 
-FROM python:3.13.18-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 AS python-base
+FROM python:3.15.3-slim-bookworm@sha256:703fe652e2a2e47adbeaad9e7513221004a80f013c7c2e01a5ddccf2854c43cc AS python-base
 # Apply the Bookworm security updates until the pinned Python base includes them.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
