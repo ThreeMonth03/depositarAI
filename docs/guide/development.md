@@ -106,6 +106,15 @@ check GitHub's PR merge commit. Set `PR_EVENT` to a local JSON file containing
 Without an event, the target runs the validator's fixture tests and the
 added-lines scan.
 
+Run `make static-duplication` to check new copies of code on added lines.
+The pinned detector covers production Python, JavaScript, TypeScript and shell,
+CSS under `web/src/`, YAML under `.github/` and `deploy/` (including Helm YAML
+templates), and Dockerfiles. Production code uses a minimum of 50 tokens and
+8 lines. Python and web TypeScript tests run in a separate pass at 100 tokens
+and 16 lines to filter out short fixture setup. See the
+[copy-paste ratchet guide](https://github.com/ThreeMonth03/depositarAI/blob/main/scripts/ci/jscpd/README.md)
+for the exact scopes and how to prune the baseline after removing clones.
+
 Run the tests that directly cover your change. For example, test import
 boundaries without starting services.
 
@@ -236,11 +245,14 @@ python -m coverage report
 
 ## CI scope
 
-Draft PRs run lint, source verification, and the core host unit job in CI.
-The required `validate` and `private-website` checks stay pending.
-Mark the PR ready for review to start full CI on the same commit.
-Later pushes to ready PRs, pushes to `main`, and manual CI runs also run
-the full job set. A newer run cancels an in-progress run for the same ref.
+Repository workflow jobs are skipped while a PR is in draft. Use
+[Check your changes](#check-your-changes) to run `make static` and the
+affected tests locally. Once those pass, marking the PR ready for review
+emits the `ready_for_review` event and starts the applicable hosted checks
+on the same commit.
+
+Later pushes to ready PRs, pushes to `main`, and manual CI runs also
+trigger CI. A newer run cancels an in-progress run for the same ref.
 
 On ready PRs, `scripts/ci/changed-scope.py`
 can skip specialized website steps when the entire diff is limited to
@@ -361,9 +373,14 @@ with Python 3.10 or newer and install the locked dependencies.
 ```sh
 python3.13 -m venv .venv-docs
 bash scripts/ci/install-uv.sh .venv-docs/bin
+.venv-docs/bin/uv export --project dependencies --frozen \
+  --only-group build-backend --python .venv-docs/bin/python \
+  -o .venv-docs/build-backend.txt
+.venv-docs/bin/python -m pip install --require-hashes --only-binary=:all: \
+  -r .venv-docs/build-backend.txt
 .venv-docs/bin/uv export --project dependencies --frozen --only-group docs \
   --python .venv-docs/bin/python -o .venv-docs/requirements.txt
-.venv-docs/bin/python -m pip install --require-hashes \
+.venv-docs/bin/python -m pip install --require-hashes --no-build-isolation \
   --only-binary=:all: --no-binary=jieba -r .venv-docs/requirements.txt
 .venv-docs/bin/python -m mkdocs serve
 ```

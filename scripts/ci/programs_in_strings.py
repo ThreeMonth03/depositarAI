@@ -48,6 +48,18 @@ class Key:
     sha256: str
 
 
+# #975 PR-3 removes this previously unscanned checkout program.
+CHECKOUT_PROGRAM = Key(
+    ".github/actions/checkout-tests/action.yml",
+    "workflow-run",
+    "0d77f85ef55a13dfb996bc7d6078169072b6ac743b3413caf593b98ea723f8c8",
+)
+
+
+class GitHubRunError(ValueError):
+    """A run key has no supported GitHub Actions context."""
+
+
 @dataclass(frozen=True)
 class Snippet:
     path: str
@@ -213,42 +225,104 @@ def default_shell(fields: dict[str, Node]) -> Node | None:
     return mapping(mapping(fields.get("defaults")).get("run")).get("shell")
 
 
-def workflow_steps(source: str) -> Iterator[tuple[ScalarNode, str]]:
-    workflow = mapping(yaml.compose(source, Loader=yaml.SafeLoader))
-    for node in mapping(workflow.get("jobs")).values():
-        job = mapping(node)
-        steps = job.get("steps")
-        if not isinstance(steps, SequenceNode):
-            continue
-        for step in steps.value:
-            fields = mapping(step)
-            run = fields.get("run")
-            shell = (
-                fields.get("shell")
-                or default_shell(job)
-                or default_shell(workflow)
-            )
-            if isinstance(run, ScalarNode):
-                name = (
-                    shell.value.split(maxsplit=1)
-                    if isinstance(shell, ScalarNode)
-                    else []
+def yaml_fields(
+    node: Node | None,
+    position: tuple[str | int, ...] = (),
+    ancestors: frozenset[Node] = frozenset(),
+) -> Iterator[tuple[tuple[str | int, ...], ScalarNode, Node, MappingNode]]:
+    # Count reused aliases at each position while avoiding recursive aliases.
+    if node in ancestors:
+        return
+    if isinstance(node, MappingNode):
+        ancestors |= {node}
+        for key, value in node.value:
+            if isinstance(key, ScalarNode):
+                yield position, key, value, node
+                yield from yaml_fields(
+                    value, (*position, key.value), ancestors
                 )
-                yield run, name[0] if name else "bash"
+            else:
+                yield from yaml_fields(key, position, ancestors)
+                yield from yaml_fields(value, position, ancestors)
+    elif isinstance(node, SequenceNode):
+        for index, value in enumerate(node.value):
+            yield from yaml_fields(
+                value, (*position, index), ancestors | {node}
+            )
 
 
-def workflow_blocks(path: str, source: str) -> Iterator[Snippet]:
+def github_run_limit(path: str, root: Node) -> int | None:
+    file = Path(path)
+    if file.parent == Path(".github/workflows") and isinstance(
+        mapping(root).get("jobs"), MappingNode
+    ):
+        return WORKFLOW_LINES
+    if file.is_relative_to(".github/actions") and file.name in {
+        "action.yaml",
+        "action.yml",
+    }:
+        using = mapping(mapping(root).get("runs")).get("using")
+        if isinstance(using, ScalarNode) and using.value == "composite":
+            return PROGRAM_LINES
+    return None
+
+
+def workflow_shell(root: Node, position: tuple[str | int, ...]) -> Node | None:
+    workflow = mapping(root)
+    if len(position) >= 2 and position[0] == "jobs":
+        job = mapping(mapping(workflow.get("jobs")).get(str(position[1])))
+        return default_shell(job) or default_shell(workflow)
+    return default_shell(workflow)
+
+
+def github_runs(
+    path: str, root: Node, limit: int | None
+) -> Iterator[tuple[ScalarNode, str]]:
+    for position, key, value, parent in yaml_fields(root):
+        if key.value != "run":
+            continue
+        if limit is None:
+            raise GitHubRunError(
+                f"{path!r}:{key.start_mark.line + 1}: "
+                "run key in unrecognised GitHub YAML."
+            )
+        # A mapping under defaults.run holds settings, not a command.
+        if not isinstance(value, ScalarNode):
+            continue
+        shell = mapping(parent).get("shell")
+        if shell is None and limit == WORKFLOW_LINES:
+            shell = workflow_shell(root, position)
+        name = (
+            shell.value.split(maxsplit=1)
+            if isinstance(shell, ScalarNode)
+            else []
+        )
+        yield value, name[0] if name else "bash"
+
+
+def github_blocks(path: str, source: str) -> Iterator[Snippet]:
     lines = source.splitlines()
-    for node, shell in workflow_steps(source):
-        first = node.start_mark.line
-        last = node.end_mark.line
-        if node.style in {"|", ">"}:
-            body = "\n".join(lines[first + 1 : last]).strip("\n")
-            length = len(body.splitlines())
-        else:
-            length = max(last - first + 1, len(node.value.splitlines()))
-        if length > WORKFLOW_LINES:
-            yield Snippet(path, first + 1, "workflow-run", shell, node.value)
+    for root in yaml.compose_all(source, Loader=yaml.SafeLoader):
+        limit = github_run_limit(path, root)
+        for node, shell in github_runs(path, root, limit):
+            first = node.start_mark.line
+            last = node.end_mark.line
+            if node.style in {"|", ">"}:
+                body = "\n".join(lines[first + 1 : last]).strip("\n")
+                length = len(body.splitlines())
+            else:
+                length = max(last - first + 1, len(node.value.splitlines()))
+            if limit is not None and length > limit:
+                yield Snippet(
+                    path, first + 1, "workflow-run", shell, node.value
+                )
+
+
+def is_github_yaml(path: str) -> bool:
+    return path.startswith(".github/") and Path(path).suffix.lower() in {
+        ".yaml",
+        ".yml",
+    }
 
 
 def detector(path: str):
@@ -257,8 +331,8 @@ def detector(path: str):
         return python_strings
     if suffix in {".sh", ".bash"}:
         return shell_heredocs
-    if path.startswith(".github/workflows/") and suffix in {".yaml", ".yml"}:
-        return workflow_blocks
+    if is_github_yaml(path):
+        return github_blocks
     return None
 
 
@@ -273,7 +347,7 @@ def inventory(repo: Path) -> Iterator[Snippet]:
                 "*.py",
                 "*.sh",
                 "*.bash",
-                ".github/workflows",
+                ".github",
             )
             .decode()
             .split("\0")
@@ -281,6 +355,8 @@ def inventory(repo: Path) -> Iterator[Snippet]:
     ):
         scan = detector(path)
         file = repo / path
+        if is_github_yaml(path) and file.is_symlink():
+            raise GitHubRunError(f"{path!r}: expected a GitHub YAML file.")
         if scan is not None and file.is_file() and not file.is_symlink():
             yield from scan(path, file.read_text(encoding="utf-8"))
 
@@ -311,7 +387,9 @@ def inherited(
 ) -> dict[Key, Entry]:
     base = git(repo, "merge-base", "--", ref, "HEAD").decode().strip()
     if git(repo, "ls-tree", base, "--", BASELINE.as_posix()):
-        return read_baseline(git(repo, "show", f"{base}:{BASELINE}"))
+        entries = read_baseline(git(repo, "show", f"{base}:{BASELINE}"))
+        adopt_checkout_program(repo, base, listed, entries)
+        return entries
     # The initial baseline can only adopt snippets present in the base tree.
     counts: Counter[Key] = Counter()
     for path in sorted({key.path for key in listed}):
@@ -324,6 +402,19 @@ def inherited(
         for key, count in counts.items()
         if key in listed
     }
+
+
+def adopt_checkout_program(
+    repo: Path, base: str, listed: dict[Key, Entry], entries: dict[Key, Entry]
+) -> None:
+    # Admit only the reviewed fingerprint, and only while the base has it.
+    key = CHECKOUT_PROGRAM
+    if key in entries or key not in listed:
+        return
+    if git(repo, "ls-tree", base, "--", key.path):
+        source = git(repo, "show", f"{base}:{key.path}").decode()
+        if any(s.key == key for s in github_blocks(key.path, source)):
+            entries[key] = Entry(1, frozenset())
 
 
 def lint_command(group: str) -> list[str]:
@@ -471,6 +562,9 @@ def main() -> int:
         messages = ratchet(snippets, listed, base)
         if not messages:
             messages = lint_ratchet(snippets, listed)
+    except GitHubRunError as error:
+        print(str(error), file=sys.stderr)
+        return 1
     except SyntaxError as error:
         print(
             f"{error.filename}: fix Python syntax before running the ratchet.",

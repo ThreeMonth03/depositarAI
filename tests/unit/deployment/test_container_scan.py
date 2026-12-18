@@ -212,6 +212,24 @@ class PolicyTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     container_scan.exceptions(path)
 
+    def test_sarif_rejects_an_unexpected_version_or_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "report.sarif"
+            for version, name in (("1.0.0", "Trivy"), ("2.1.0", "Other")):
+                with self.subTest(version=version, name=name):
+                    path.write_text(
+                        json.dumps(
+                            {
+                                "version": version,
+                                "runs": [{"tool": {"driver": {"name": name}}}],
+                            }
+                        )
+                    )
+                    with self.assertRaisesRegex(ValueError, "SARIF 2.1.0"):
+                        container_scan.anchor_sarif(
+                            "web", "Dockerfile", 1, path
+                        )
+
     def test_sarif_keeps_findings_in_stable_categories(self):
         entry = {
             "ruleId": "CVE-2099-1234",
@@ -226,9 +244,12 @@ class PolicyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "report.sarif"
             rules = [{"id": "unused"}, {"id": entry["ruleId"]}]
-            run = {"tool": {"driver": {"rules": rules}}, "results": [entry]}
-            raw = json.dumps({"runs": [run]})
-            path.write_text(raw)
+            run = {
+                "tool": {"driver": {"name": "Trivy", "rules": rules}},
+                "results": [entry],
+            }
+            report = {"version": "2.1.0", "runs": [run]}
+            path.write_text(json.dumps(report))
             container_scan.anchor_sarif("reranker", "Dockerfile", 2, path)
             runs = json.loads(path.read_text())["runs"]
             upgraded = {
@@ -236,11 +257,11 @@ class PolicyTests(unittest.TestCase):
                 "message": {"text": "Package: lib\nInstalled Version: 2.0"},
             }
             run["results"] = [upgraded]
-            path.write_text(json.dumps({"runs": [run]}))
+            path.write_text(json.dumps(report))
             container_scan.anchor_sarif("reranker", "Dockerfile", 2, path)
             upgraded_runs = json.loads(path.read_text())["runs"]
             run["results"] = [upgraded, entry]
-            path.write_text(json.dumps({"runs": [run]}))
+            path.write_text(json.dumps(report))
             container_scan.anchor_sarif("reranker", "Dockerfile", 2, path)
             concurrent_runs = json.loads(path.read_text())["runs"]
         (run,) = runs

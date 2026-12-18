@@ -13,6 +13,7 @@ CI_TOOLS = {
     "markdown-it-py",
     "mdurl",
     "pygments",
+    "setuptools",
     "shellcheck-py",
     "yamllint",
     "zizmor",

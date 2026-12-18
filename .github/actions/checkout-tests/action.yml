@@ -7,24 +7,13 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
-        python-version: '3.13'
+        python-version: '3.13.18'
     - shell: bash
       env:
         EXTRA_GROUP: ${{ inputs.extra-group }}
       # The PATH entry uses only the runner-owned temporary directory and a fixed suffix.
       run: | # zizmor: ignore[github-env]
-        python3 -m venv "$RUNNER_TEMP/depositar-tests"
-        test_bin="$RUNNER_TEMP/depositar-tests/bin"
-        bash scripts/ci/install-uv.sh "$test_bin"
-        groups=(--only-group checkout)
-        if [[ -n "$EXTRA_GROUP" ]]; then
-          groups+=(--only-group "$EXTRA_GROUP")
-        fi
-        "$test_bin/uv" export --quiet --project dependencies --frozen --no-python-downloads \
-          "${groups[@]}" -o "$RUNNER_TEMP/test-requirements.txt"
-        "$test_bin/python" -m pip install --disable-pip-version-check \
-          --require-hashes --only-binary=:all: -r "$RUNNER_TEMP/test-requirements.txt"
-        "$RUNNER_TEMP/depositar-tests/bin/python" -m pip install -e . --no-deps
+        bash scripts/ci/install-checkout-tests.sh
         echo "$RUNNER_TEMP/depositar-tests/bin" >> "$GITHUB_PATH"

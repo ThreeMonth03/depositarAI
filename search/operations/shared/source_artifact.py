@@ -404,6 +404,12 @@ def _scan(repo, revision, scanner, tree):
         if not key.startswith("GITLEAKS_")
     }
     reviewed, review_digest = _reviewed_entries(repo, revision, tree)
+    # Remerge diffs show resolution edits without replaying either branch.
+    merge_options = ["--max-parents=2 --diff-merges=remerge"]
+    if _git(repo, "rev-list", "--min-parents=3", "--max-count=1", revision):
+        # Git only reconstructs two-parent merges. For an octopus merge,
+        # one first-parent patch covers additions while limiting replay.
+        merge_options.append("--min-parents=3 --diff-merges=first-parent")
     with tempfile.TemporaryDirectory(prefix="depositar-source-scan-") as raw:
         root = Path(raw)
         configuration = root / "default.toml"
@@ -415,27 +421,28 @@ def _scan(repo, revision, scanner, tree):
             "".join(value + "\n" for value in reviewed), encoding="utf-8"
         )
         try:
-            _run(
-                [
-                    scanner,
-                    "git",
-                    "--config",
-                    configuration,
-                    "--gitleaks-ignore-path",
-                    ignore,
-                    "--ignore-gitleaks-allow",
-                    "--redact=100",
-                    "--no-banner",
-                    "--log-level",
-                    "error",
-                    "--timeout",
-                    "300",
-                    "--log-opts=" + revision,
-                    repo,
-                ],
-                timeout=330,
-                environment=environment,
-            )
+            for options in merge_options:
+                _run(
+                    [
+                        scanner,
+                        "git",
+                        "--config",
+                        configuration,
+                        "--gitleaks-ignore-path",
+                        ignore,
+                        "--ignore-gitleaks-allow",
+                        "--redact=100",
+                        "--no-banner",
+                        "--log-level",
+                        "error",
+                        "--timeout",
+                        "300",
+                        f"--log-opts={options} {revision}",
+                        repo,
+                    ],
+                    timeout=330,
+                    environment=environment,
+                )
         except ArtifactError as error:
             raise ArtifactError("source_secret_scan_failed") from error
     return {

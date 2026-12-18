@@ -14,6 +14,7 @@ on:
       - 'dependencies/**'
       - 'Makefile'
       - 'scripts/ci/static-check.sh'
+      - 'scripts/ci/install-checkout-tests.sh'
       - 'scripts/ci/install-uv.sh'
       - 'scripts/ci/install-helm.sh'
       - 'scripts/ci/observability-fixtures.sh'

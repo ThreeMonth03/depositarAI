@@ -186,29 +186,49 @@ class WorkflowSyntaxTests(unittest.TestCase):
             aggregate,
         )
         self.assertIn(
-            "run: /usr/bin/python3 -B scripts/ci/container_security.py"
-            " aggregate\n",
+            "run: /usr/bin/python3 -B scripts/ci/container_security.py\n",
             aggregate,
         )
 
-    def test_sarif_publish_surfaces_failed_scans_after_upload(self):
-        workflow = ROOT / ".github/workflows/container-images.yml"
-        publish = SourcePackageWorkflowTests.jobs(workflow.read_text())[
-            "publish"
-        ]
-        upload = publish.index("uses: github/codeql-action/upload-sarif@")
-        enforcement = publish.index("- name: Enforce the image matrix result")
-        self.assertLess(upload, enforcement)
-        self.assertIn(
-            "if: ${{ !cancelled() }}\n"
-            "        env:\n"
-            "          SCAN_RESULT: ${{ needs.scan.result }}\n"
-            "          SELECTED_IMAGES: "
-            "${{ needs.inventory.outputs.images }}\n"
-            "        run: /usr/bin/python3 -B scripts/ci/container_security.py"
-            " publish\n",
-            publish[enforcement:],
+    def test_sarif_publisher_only_downloads_and_uploads_prepared_reports(self):
+        source = (WORKFLOWS / "container-images.yml").read_text()
+        workflow = yaml.load(source, yaml.BaseLoader)
+        self.assertEqual({"contents": "read"}, workflow["permissions"])
+        jobs = workflow["jobs"]
+        publisher = jobs["publish"]
+        self.assertEqual(
+            {"contents": "read", "security-events": "write"},
+            publisher["permissions"],
         )
+        download, upload = publisher["steps"]
+        self.assertRegex(
+            download["uses"], r"^actions/download-artifact@[0-9a-f]{40}$"
+        )
+        self.assertEqual("container-sarif-*", download["with"]["pattern"])
+        self.assertRegex(
+            upload["uses"], r"^github/codeql-action/upload-sarif@[0-9a-f]{40}$"
+        )
+        self.assertEqual(
+            download["with"]["path"], upload["with"]["sarif_file"]
+        )
+
+        inventory = jobs["inventory"]["steps"]
+        emit_skipped, retain_skipped = inventory[-2:]
+        self.assertIn("container_scan skipped", emit_skipped["run"])
+        self.assertEqual(
+            "container-sarif-skipped", retain_skipped["with"]["name"]
+        )
+        self.assertTrue(retain_skipped["with"]["path"].endswith(".sarif"))
+
+        scan = jobs["scan"]["steps"]
+        prepare, retain, raw, gate = scan[-4:]
+        self.assertIn("container_scan sarif", prepare["run"])
+        self.assertTrue(
+            retain["with"]["name"].startswith("container-sarif-image-")
+        )
+        self.assertTrue(retain["with"]["path"].endswith(".sarif"))
+        self.assertTrue(raw["with"]["name"].startswith("container-scan-"))
+        self.assertIn("container_scan gate", gate["run"])
 
     def test_weekly_exception_review_only_runs_the_repository_report(self):
         source = (WORKFLOWS / "exception-review.yml").read_text(
@@ -216,10 +236,11 @@ class WorkflowSyntaxTests(unittest.TestCase):
         )
         workflow = yaml.load(source, yaml.BaseLoader)
         self.assertEqual({"schedule"}, workflow["on"].keys())
-        self.assertEqual(
-            {"contents": "read", "issues": "write"}, workflow["permissions"]
-        )
+        self.assertEqual({"contents": "read"}, workflow["permissions"])
         job = workflow["jobs"]["report"]
+        self.assertEqual(
+            {"contents": "read", "issues": "write"}, job["permissions"]
+        )
         self.assertEqual(
             f"{DRAFT_GATE} && github.event_name == 'schedule'", job["if"]
         )

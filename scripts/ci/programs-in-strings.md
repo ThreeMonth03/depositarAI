@@ -7,11 +7,13 @@ repository's pinned uv and run `bash scripts/ci/python-lint.sh install-ci`
 before running the make target. The check compares with the merge base of
 `origin/main` by default. Set `PROGRAMS_BASE` to use another base ref.
 
-The check examines tracked Python files, shell scripts and workflow YAML.
+The check examines tracked Python files, shell scripts and all YAML in
+`.github/`. A `run` key in unrecognised GitHub YAML fails the check.
 Python literals and f-string templates are checked by their decoded
 content. Python and shell programs and shell heredocs are reported after
-five nonblank lines. Workflow steps are reported after 15 lines, including
-the physical lines of folded blocks. A heredoc can also contain data. The
+five nonblank lines. YAML `run` blocks are reported after 15 lines in
+workflows and five lines in composite actions, including physical lines
+in folded blocks. A heredoc can also contain data. The
 shell detector looks for common shell markers and heredoc syntax. Short
 declarative jq, PromQL and parameterized SQL queries can stay inline.
 
