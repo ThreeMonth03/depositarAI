@@ -5,6 +5,9 @@ version = "0.0.0"
 requires-python = ">=3.9"
 
 [dependency-groups]
+# Bootstrap the locked backend before building the checkout or jieba.
+build-backend = ["setuptools==84.2.1"]
+
 api = [
     "adrf==0.1.14",
     "anyio==4.16.0",
@@ -50,6 +53,7 @@ reranker = [
 ]
 
 docs = [
+    { include-group = "build-backend" },
     "babel==2.19.0",
     "backrefs==8.1",
     "certifi==2026.11.20",
@@ -89,6 +93,7 @@ lint = [
 ]
 
 lint-ci = [
+    { include-group = "build-backend" },
     "click==8.5.1",
     "grimp==3.21",
     "import-linter==2.17",
@@ -104,6 +109,7 @@ lint-ci = [
 ]
 
 checkout = [
+    { include-group = "build-backend" },
     { include-group = "api" },
     { include-group = "api-test" },
     { include-group = "web" },
@@ -140,6 +146,7 @@ conflicts = [
 ]
 
 [tool.uv.dependency-groups]
+build-backend = { requires-python = ">=3.10" }
 api = { requires-python = "==3.13.*" }
 api-test = { requires-python = "==3.13.*" }
 web = { requires-python = "==3.13.*" }

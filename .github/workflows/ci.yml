@@ -47,7 +47,8 @@ jobs:
           bash scripts/ci/install-uv.sh "$RUNNER_TEMP/depositar-lint/bin"
           PATH="$RUNNER_TEMP/depositar-lint/bin:$PATH" \
             bash scripts/ci/python-lint.sh install-ci
-          "$RUNNER_TEMP/depositar-lint/bin/python" -m pip install -e . --no-deps
+          "$RUNNER_TEMP/depositar-lint/bin/python" -m pip install \
+            --no-build-isolation --no-index --no-deps -e .
           echo "$RUNNER_TEMP/depositar-lint/bin" >> "$GITHUB_PATH"
       - name: Save pip downloads
         if: >-
