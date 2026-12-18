@@ -119,6 +119,7 @@ markers = [
     "duplication: fixtures that require Node and the locked jscpd detector",
     "host_search: search tests also exercised by the checkout gate",
     "host_runtime: host runtime CI shard",
+    "docker_daemon: requires a real Docker daemon",
     "host_contracts: host contract CI shard",
     "image_dependency(reason): dependency intentionally absent in the core host profile",
     "api_checkout: API tests using the full checkout mount",

@@ -1,5 +1,15 @@
 # Source IDs select readers in exception_lifecycle.py.
 [[source]]
+name = "ci-platform"
+path = "scripts/ci/jobs.toml"
+kind = "temporary risk acceptance"
+issue = 975
+[source.reviews]
+codeql-default = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "GitHub manages CodeQL default setup outside repository workflows." }
+dependency-review = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Dependency Review uses the GitHub dependency graph for the pull request." }
+publish = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "SARIF publication requires GitHub code-scanning permissions." }
+
+[[source]]
 name = "container"
 path = "scripts/ci/container-allowlist.json"
 kind = "temporary risk acceptance"

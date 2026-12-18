@@ -392,8 +392,11 @@ def run_command(
     temporary: Path | None = None,
     *,
     disk_tmp: bool = False,
+    offline: bool = False,
+    profile: str | None = None,
+    extra_env: dict[str, str] | None = None,
 ) -> list[str]:
-    container = container_lane(lane)
+    container = not offline and container_lane(lane)
     temporary_at_tmp = temporary if disk_tmp else None
     if lane == "core-unit" and temporary_at_tmp is None:
         # The model-volume tests exercise the real disk admission for /tmp.
@@ -420,19 +423,18 @@ def run_command(
         args += mount(
             destination / "npm/jscpd/node_modules", modules, readonly=True
         )
+    environment = {
+        "CI_VENV": f"{ENVIRONMENT}/{profile or python_group(lane)}",
+        "RUNNER_TEMP": str(scratch),
+        "TMPDIR": str(temporary),
+        "GITHUB_WORKSPACE": str(checkout),
+        "GITLEAKS_BINARY": "/usr/local/bin/gitleaks",
+        "SHELLCHECK_BINARY": f"{ENVIRONMENT}/lint/bin/shellcheck",
+        **(extra_env or {}),
+    }
+    for key, value in environment.items():
+        args += ["--env", f"{key}={value}"]
     return args + [
-        "--env",
-        f"CI_VENV={ENVIRONMENT}/{python_group(lane)}",
-        "--env",
-        f"RUNNER_TEMP={scratch}",
-        "--env",
-        f"TMPDIR={temporary}",
-        "--env",
-        f"GITHUB_WORKSPACE={checkout}",
-        "--env",
-        "GITLEAKS_BINARY=/usr/local/bin/gitleaks",
-        "--env",
-        f"SHELLCHECK_BINARY={ENVIRONMENT}/lint/bin/shellcheck",
         "--workdir",
         str(checkout),
         identity,

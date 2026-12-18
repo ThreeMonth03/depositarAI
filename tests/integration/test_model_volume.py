@@ -294,6 +294,7 @@ class ModelVolumeCatalogTests(ModelFixture):
             )
 
 
+@pytest.mark.docker_daemon
 class ModelVolumeDockerTests(ModelFixture):
     def setUp(self):
         self.require_docker_idle()

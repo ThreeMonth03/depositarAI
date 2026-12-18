@@ -32,7 +32,8 @@ STATIC_TARGETS := static-lint static-types static-public-diff static-contributio
   static-source static-duplication static-web static-docs static-k3s-lint \
   static-k3s-fixtures static-observability-lint static-observability-fixtures \
   static-image-policy static-chart-config
-.PHONY: static $(STATIC_TARGETS) static-chart-scan static-chart-policy
+.PHONY: static $(STATIC_TARGETS) static-chart-scan static-chart-policy \
+  static-contribution-fixtures
 
 # Set BASE_SHA to the workflow's base when reproducing a particular run.
 export BASE_SHA PR_EVENT GITLEAKS_BINARY STATIC_SOURCE_DIR STATIC_CHART_DIR
@@ -63,9 +64,11 @@ static-types: typecheck
 static-public-diff:
 	bash scripts/ci/static-check.sh public-diff
 
-static-contribution:
-	python3 -B -m unittest tests.unit.deployment.test_contribution
+static-contribution: static-contribution-fixtures
 	bash scripts/ci/static-check.sh contribution
+
+static-contribution-fixtures:
+	python3 -B -m unittest tests.unit.deployment.test_contribution
 
 static-source:
 	bash scripts/ci/static-check.sh source
@@ -105,7 +108,7 @@ static-observability-fixtures:
 static-image-policy:
 	python3 -B -m unittest -v tests.unit.deployment.test_container_scan \
 	  tests.unit.deployment.test_container_scope tests.unit.deployment.test_chart_scan
-	@python3 -B -m scripts.ci.container_scope $(if $(GITHUB_OUTPUT),>> "$$GITHUB_OUTPUT")
+	@python3 -B -m scripts.ci.container_scope $(IMAGE_SCOPE_ARGS) $(if $(GITHUB_OUTPUT),>> "$$GITHUB_OUTPUT")
 
 static-chart-config:
 	@output=$$(mktemp -d) && trap 'rm -rf -- "$$output"' EXIT && \

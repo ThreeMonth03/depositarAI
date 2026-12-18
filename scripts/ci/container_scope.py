@@ -1,5 +1,6 @@
 """Select product image scans against the checked-out PR merge commit."""
 
+import argparse
 import json
 import os
 import re
@@ -113,8 +114,16 @@ def select_images(images, environment, *, cwd, merge_commit=True):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--local-comparison", action="store_true")
+    args = parser.parse_args()
     images = container_inventory.inventory()
-    selected = select_images(images, os.environ, cwd=Path.cwd())
+    selected = select_images(
+        images,
+        os.environ,
+        cwd=Path.cwd(),
+        merge_commit=not args.local_comparison,
+    )
     skipped = [image["name"] for image in images if image not in selected]
     print("images=" + json.dumps(selected, separators=(",", ":")))
     print("skipped=" + json.dumps(skipped, separators=(",", ":")))
