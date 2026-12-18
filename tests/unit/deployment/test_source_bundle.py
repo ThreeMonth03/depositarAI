@@ -162,7 +162,7 @@ class SourceBundlePlanTests(unittest.TestCase):
                     "deploy/docker/web/Dockerfile", "uv-base"
                 ),
                 dockerfile_parser.base(
-                    "deploy/docker/web/Dockerfile", "python-base"
+                    "deploy/docker/web/Dockerfile", "web-python-base"
                 ),
             ],
             plan["services"]["web"]["base_images"],
@@ -336,7 +336,7 @@ class SourceBundlePlanTests(unittest.TestCase):
 
     def test_structural_validation_binds_new_pins_to_committed_bytes(self):
         path = image_recipes.RECIPES["web"]["dockerfile"]
-        old_pin = dockerfile_parser.base(path, "python-base")
+        old_pin = dockerfile_parser.base(path, "web-python-base")
         new_pin = old_pin.split("@", 1)[0] + "@sha256:" + "0" * 64
         self.sources[path] = self.sources[path].replace(
             old_pin.encode(), new_pin.encode()
@@ -351,7 +351,7 @@ class SourceBundlePlanTests(unittest.TestCase):
 
     def test_same_alias_cannot_switch_base_repository(self):
         path = image_recipes.RECIPES["web"]["dockerfile"]
-        original = dockerfile_parser.base(path, "python-base").encode()
+        original = dockerfile_parser.base(path, "web-python-base").encode()
         replacement = b"fixture" + original[original.index(b":") :]
         self.sources[path] = self.sources[path].replace(original, replacement)
         self.tree[path]["object"] = blob(self.sources[path])

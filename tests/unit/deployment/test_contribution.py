@@ -548,6 +548,39 @@ https://fixture.example.invalid:18443 and example.org.invalid:18443.
             list(public_text.added_line_issues(lines, reviewed)),
         )
 
+    def test_docker_base_tag_is_not_a_private_registry_port(self):
+        digest = "a" * 64
+        tag = "21-jdk"
+        port = 18443
+        base = f"FROM public-tool:{tag}@sha256:{digest} AS tool-base"
+        registry = f"registry.invalid:{port}/tool"
+        docker_path = "deploy/Dockerfile"
+        notes_path = "example.txt"
+        rows = [
+            (docker_path, 1, base),
+            (
+                docker_path,
+                2,
+                f"FROM {registry}:v1@sha256:{digest} AS tool-base",
+            ),
+            (notes_path, 3, base),
+        ]
+        self.assertEqual(
+            [
+                f"public_text_host_port at {docker_path}:2",
+                f"public_text_host_port at {notes_path}:3",
+            ],
+            list(public_text.added_line_issues(rows, set())),
+        )
+        self.assertEqual(
+            [f"public_text_deny_list at {docker_path}:1"],
+            list(
+                public_text.added_line_issues(
+                    rows[:1], set(), ("public-tool",)
+                )
+            ),
+        )
+
     def test_public_text_git_diff_scans_only_added_lines(self):
         self.init_git()
         document = self.root / "fixture space.txt"

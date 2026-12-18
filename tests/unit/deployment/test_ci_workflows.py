@@ -557,7 +557,20 @@ class RegistryMirrorWorkflowTests(unittest.TestCase):
             )
             if name == "node"
         )
-        self.assertIn(f"node_image='mirror.gcr.io/library/{node}'", web)
+        owner = "deploy/docker/web-nginx/Dockerfile"
+        lookup = [
+            "-B",
+            "-m",
+            "search.operations.dockerfile",
+            owner,
+            "node-base",
+        ]
+        self.assertIn(f"node_base=$(python3 {' '.join(lookup)})", web)
+        self.assertIn('node_image="mirror.gcr.io/library/$node_base"', web)
+        resolved = subprocess.check_output(
+            [sys.executable, *lookup], cwd=ROOT, text=True, timeout=10
+        )
+        self.assertEqual(resolved.strip(), node)
         self.assertIn('scripts/ci/registry.py pull "$node_image"', web)
 
         from tests.support.public_entry_images import PROBE_IMAGE

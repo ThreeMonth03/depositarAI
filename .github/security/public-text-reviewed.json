@@ -7,11 +7,6 @@
     }
   },
   "Build or data-source entries contain image tags, source identifiers or local development settings.": {
-    "deploy/docker/extractor/Dockerfile": {
-      "host_port": [
-        "8f88eb6bdbd68fb5dc073843eff7452f4388b78df21aaeef3301210a420e7bfc"
-      ]
-    },
     "scripts/bootstrap-catalog.sh": {
       "host_port": [
         "59e030488aca521928528eaeca3f6cec01185961b760a4421b0a8d66d2bbfa85",

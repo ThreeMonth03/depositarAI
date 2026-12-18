@@ -357,18 +357,26 @@ comment when they are behind.
 
 Dependabot opens security PRs when supported advisories have a patched
 version. Scheduled version updates run monthly and open up to one grouped
-PR per ecosystem for npm, GitHub Actions, the extractor and reranker
-base images, and Python. Security PRs run independently of that schedule. See the configured
+PR per ecosystem for npm, GitHub Actions, Docker base images, and Python.
+Security PRs run independently of that schedule. See the configured
 directories and job logs in [Dependency graph → Dependabot](https://github.com/ThreeMonth03/depositarAI/network/updates).
 
 | Dependency files | Pins | Update route |
 | --- | --- | --- |
 | `web/package.json`, `web/package-lock.json` | Direct versions, resolved transitive versions and npm integrity hashes | Dependabot (`npm`) |
 | `.github/workflows/`, `.github/actions/` | External `uses:` entries pinned to full commit SHAs | Dependabot (`github-actions`) |
-| `deploy/docker/*/Dockerfile` | Base image tags and SHA-256 digests in `FROM` or the OpenSearch `ARG` default | Dependabot (`docker`) for the single-copy Eclipse Temurin and PyTorch pins. Review the other bases and their duplicate pins together each month. |
+| `deploy/docker/*/Dockerfile` | Base tags and digests in literal `FROM` lines | Dependabot (`docker`) covers every Dockerfile directory. OpenSearch retains its frozen catalog recipe pending #910. |
 | `deploy/k3s/chart/workloads.yaml`, `deploy/k3s/gpu/device-plugin.yaml`, `deploy/charts/observability/values.yaml`, catalog env defaults and edge Compose JSON | Upstream image tags and SHA-256 digests. Built product image digests are supplied with the release. | Update matching pins together in the monthly review. |
 | `dependencies/pyproject.toml`, `dependencies/uv.lock` | Exact Python package versions and SHA-256 artifact hashes. Groups bind each consumer to its interpreter and platform, including the reranker base and the handbook's hashed jieba source exception. | Dependabot (`uv`). Keep hash-checked installs. |
 | `scripts/ci/install-*.sh` and inline CI downloads | Compose, Gitleaks, Hadolint, actionlint, reviewdog, Docker Engine/CLI, containerd, Trivy, Helm and uv versions with SHA-256 checksums. CI also pins runner images by digest. | Review monthly. Change the version and matching upstream checksum or digest together. |
+
+Use one literal base declaration per Dockerfile, such as
+`FROM example.test/image:1.0@sha256:<digest> AS example-base`, and refer to
+`example-base` in later stages. Python uses
+`search.operations.dockerfile.base(path, alias)` to resolve the pin. Keep the
+pinned frontend directive and `# check=error=true` at the top. The release
+planner validates the declared base aliases and the sources of `COPY` and
+`ADD` against the committed context inventory before sealing it.
 
 Review the extractor's Maven URL/checksum pairs and the API image's exact apt
 package versions when refreshing those images. Keep deployed model and data

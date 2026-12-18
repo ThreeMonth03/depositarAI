@@ -1,0 +1,4 @@
+ignored:
+  # Apt versions are reviewed with base updates and dated snapshots. A
+  # live-archive version constraint can disappear between builds.
+  - DL3008

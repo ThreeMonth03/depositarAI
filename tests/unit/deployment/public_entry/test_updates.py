@@ -758,6 +758,7 @@ class PublicEntryUpdatesTests(unittest.TestCase):
             ignore=shutil.ignore_patterns("__pycache__"),
         )
         shutil.copytree(source / "deploy/config", target / "deploy/config")
+        shutil.copytree(source / "deploy/docker", target / "deploy/docker")
         shutil.copytree(source / "deploy/edge-tls", target / "deploy/edge-tls")
         assets = target / "search/operations/deployment/edge_assets.py"
         template = (

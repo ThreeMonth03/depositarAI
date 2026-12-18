@@ -52,6 +52,13 @@ HOST_PORT = re.compile(
     r"([0-9]{1,5})(?!\w|\.[0-9])",
     FLAGS,
 )
+# An unqualified Docker Hub image has a tag after the colon. Registry
+# names and ports are excluded by the single-component repository pattern.
+DOCKER_HUB_FROM = re.compile(
+    r"FROM [a-z0-9][a-z0-9_-]*:[\w][\w.-]*@sha256:[0-9a-f]{64}"
+    r" AS [a-z0-9][a-z0-9_.-]*",
+    FLAGS,
+)
 NUMERIC_HOST = re.compile(r"[0-9.]+")
 OBJECT_ID = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
@@ -268,6 +275,12 @@ def added_line_issues(
     """Apply exceptions only to matching paths, categories and lines."""
     for path, number, line in lines:
         for category in categories(line, deny_literals):
+            if (
+                category == "host_port"
+                and Path(path).name == "Dockerfile"
+                and DOCKER_HUB_FROM.fullmatch(line)
+            ):
+                continue
             if (path, category, line_digest(line)) in reviewed:
                 continue
             location = _safe_source(path, deny_literals)

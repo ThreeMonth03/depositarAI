@@ -1,3 +1,6 @@
+# syntax=docker/dockerfile:1.18.0@sha256:dabfc0969b935b2080555ace70ee69a5261af8a8f1b4df97b9e7fbcf6722eddf
+# check=error=true
+
 FROM scratch AS context-inventory
 COPY . /ctx/
 
@@ -5,7 +8,8 @@ FROM ghcr.io/astral-sh/uv:0.11.33@sha256:77280f2f771df71f90786c314fe1bbc1e023fea
 FROM scratch AS uv
 COPY --from=uv-base /uv /uv
 
-FROM python:3.13.18-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 AS python-base
+FROM python:3.13.18-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 AS web-python-base
+FROM web-python-base AS web
 # Apply the Bookworm security updates until the pinned Python base includes them.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \

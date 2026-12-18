@@ -9,7 +9,6 @@ from pathlib import Path
 import yaml
 
 from scripts.ci import container_inventory, container_scan
-from search.operations import image_recipes
 from search.operations.catalog import backend
 
 
@@ -64,15 +63,13 @@ class InventoryTests(unittest.TestCase):
         self.assertIn(row["pin"], line)
 
     def test_product_image_findings_point_to_the_pinned_runtime_base(self):
-        recipes = image_recipes.reviewed_recipes()
         for image in container_inventory.inventory():
-            name = image["name"]
-            if name not in recipes:
+            if image.get("base") is None:
                 continue
-            with self.subTest(image=name):
+            with self.subTest(image=image["name"]):
                 rows = Path(image["path"]).read_text().splitlines()
                 self.assertEqual(
-                    ["FROM", recipes[name]["bases"][-1]],
+                    ["FROM", image["base"]],
                     rows[image["line"] - 1].split()[:2],
                 )
 

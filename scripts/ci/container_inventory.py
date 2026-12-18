@@ -15,19 +15,16 @@ PIN = re.compile(r"[^@\s]+@sha256:[a-f0-9]{64}")
 
 
 def built(name, recipe):
-    path, context, target, base, _ = recipe
-    line = 1
-    if base is not None or target:
+    path, context, target, base_stage, _ = recipe
+    line, base = 1, None
+    if alias := base_stage or target:
         stages = dockerfile.from_stages(Path(path).read_text())
-        line = next(
-            stage.line
-            for stage in stages
-            if (
-                stage.image == base
-                if base is not None
-                else stage.alias == target
-            )
-        )
+        selected = next(stage for stage in stages if stage.alias == alias)
+        line = selected.line
+        if base_stage:
+            base = selected.image
+            if not dockerfile.PIN.fullmatch(base):
+                raise ValueError(f"{name} requires a digest-pinned base")
     return {
         "name": name,
         "dockerfile": str(path),

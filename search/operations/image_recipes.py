@@ -25,10 +25,16 @@ ROLLBACK_REDIS_IMAGE = (
     "e1b6db24cb4fdd89f4bc9be09f671ea3bec92fbd7042554f76c34aa2be9b59ad"
 )
 
-PYTHON_BASE = dockerfile.base("deploy/docker/api/Dockerfile", "python-base")
-NGINX_BASE = dockerfile.base(
-    "deploy/docker/web-nginx/Dockerfile", "runtime-base"
-)
+
+def __getattr__(name):
+    """Resolve existing pin attributes on access so imports stay IO-free."""
+    if name == "PYTHON_BASE":
+        return dockerfile.base("deploy/docker/api/Dockerfile", "python-base")
+    if name == "NGINX_BASE":
+        return dockerfile.base(
+            "deploy/docker/web-nginx/Dockerfile", "runtime-base"
+        )
+    raise AttributeError(name)
 
 
 def _paths(prefix, names):
@@ -157,7 +163,7 @@ RECIPES = {
         "dockerfile": "deploy/docker/web/Dockerfile",
         "base_stages": (
             ("uv-base", "ghcr.io/astral-sh/uv"),
-            ("python-base", "python"),
+            ("web-python-base", "python"),
         ),
     },
     "reranker": {
@@ -181,7 +187,7 @@ class BuildRecipe(NamedTuple):
     dockerfile: str
     context: str = "."
     target: str = ""
-    base: str | None = None
+    base_stage: str = ""
     inputs: tuple[str, ...] = ()
 
 
@@ -189,9 +195,7 @@ BUILD_RECIPES = {
     name: BuildRecipe(
         recipe["dockerfile"],
         target="production" if name == "conversation-api" else "",
-        base=dockerfile.base(
-            recipe["dockerfile"], recipe["base_stages"][-1][0]
-        ),
+        base_stage=recipe["base_stages"][-1][0],
     )
     for name, recipe in RECIPES.items()
 }
@@ -209,30 +213,28 @@ BUILD_RECIPES.update(
             "deploy/docker/ollama/Dockerfile",
             "deploy/docker/ollama",
             "filtered-embedding",
-            dockerfile.base(
-                "deploy/docker/ollama/Dockerfile", "filtered-embedding-base"
-            ),
+            "filtered-embedding-base",
         ),
         "scope-model": BuildRecipe(
             "deploy/docker/ollama/Dockerfile",
             "deploy/docker/ollama",
             "scope-model",
-            dockerfile.base(
-                "deploy/docker/ollama/Dockerfile", "scope-model-base"
-            ),
+            "scope-model-base",
         ),
         "session-redis": BuildRecipe(
             "deploy/docker/redis/Dockerfile",
             "deploy/docker/redis",
             "session-redis",
+            "redis-base",
         ),
         "public-edge": BuildRecipe(
             RECIPES["web-nginx"]["dockerfile"],
             target="runtime-base",
-            base=NGINX_BASE,
+            base_stage="runtime-base",
         ),
         "resource-extractor": BuildRecipe(
             "deploy/docker/extractor/Dockerfile",
+            base_stage="temurin-base",
             inputs=(
                 "deploy/docker/extractor/Main.java",
                 "deploy/docker/extractor/log4j2.xml",
@@ -241,9 +243,7 @@ BUILD_RECIPES.update(
         "reranker-base": BuildRecipe(
             RECIPES["reranker"]["dockerfile"],
             target="runtime-base",
-            base=dockerfile.base(
-                RECIPES["reranker"]["dockerfile"], "runtime-base"
-            ),
+            base_stage="runtime-base",
         ),
     }
 )
