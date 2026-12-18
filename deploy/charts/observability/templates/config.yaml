@@ -19,6 +19,12 @@ data:
   eligibility-alert.yaml: |
     {{- .Files.Get "files/eligibility-alert.yaml" | nindent 4 }}
   {{- end }}
+  {{- if .Values.imageFilesystem.claimName }}
+  image-filesystem.py: |
+    {{- .Files.Get "files/image-filesystem.py" | nindent 4 }}
+  image-filesystem-alerts.yaml: |
+    {{- .Files.Get "files/image-filesystem-alerts.yaml" | nindent 4 }}
+  {{- end }}
   prometheus.yaml: |
     global:
       scrape_interval: 15s
@@ -47,6 +53,12 @@ data:
       - job_name: observability-storage
         static_configs:
           - targets: [{{ $name }}-qa:3100, {{ $name }}-access:3100]
+      {{- end }}
+      {{- if .Values.imageFilesystem.claimName }}
+      - job_name: k3s-image-filesystem
+        scrape_timeout: 5s
+        static_configs:
+          - targets: ["127.0.0.1:9808"]
       {{- end }}
       {{- if .Values.scrapeEligibility }}
       - job_name: conversation-eligibility

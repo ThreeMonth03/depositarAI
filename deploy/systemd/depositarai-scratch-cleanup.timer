@@ -1,0 +1,9 @@
+[Unit]
+Description=Check depositarAI agent scratch for expired runs daily
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target

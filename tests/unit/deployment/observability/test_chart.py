@@ -454,6 +454,70 @@ class ChartTests(unittest.TestCase):
             {item.get("subPath") for item in grafana["volumeMounts"]},
         )
 
+    def test_image_filesystem_mount_and_scrape_stay_inside_metrics_pod(self):
+        baseline = render()
+        enabled = render("--set", "imageFilesystem.claimName=fixture-imagefs")
+        self.assertEqual(baseline.returncode, 0, baseline.stderr)
+        self.assertEqual(enabled.returncode, 0, enabled.stderr)
+        items = list(yaml.safe_load_all(enabled.stdout))
+        schema = CHART / "schemas/{{.ResourceKind}}{{.KindSuffix}}.json"
+        schema_check = command(
+            KUBECONFORM,
+            "-strict",
+            "-schema-location",
+            str(schema),
+            input=enabled.stdout,
+        )
+        self.assertEqual(schema_check.returncode, 0, schema_check.stderr)
+        network_kinds = {"NetworkPolicy", "Role", "RoleBinding", "Service"}
+        self.assertEqual(
+            [obj for obj in items if obj["kind"] in network_kinds],
+            [
+                obj
+                for obj in yaml.safe_load_all(baseline.stdout)
+                if obj["kind"] in network_kinds
+            ],
+        )
+        pod, prometheus = workload(items, "metrics")
+        self.assertFalse(pod["automountServiceAccountToken"])
+        (probe,) = [
+            container
+            for container in pod["containers"]
+            if container["name"] == "image-filesystem"
+        ]
+        (mount,) = [
+            mount
+            for mount in probe["volumeMounts"]
+            if mount["name"] == "image-filesystem"
+        ]
+        self.assertTrue(mount["readOnly"])
+        self.assertEqual(mount["recursiveReadOnly"], "Enabled")
+        self.assertEqual(
+            probe["securityContext"]["capabilities"], {"drop": ["ALL"]}
+        )
+        (volume,) = [v for v in pod["volumes"] if v["name"] == mount["name"]]
+        self.assertEqual(
+            volume["persistentVolumeClaim"],
+            {"claimName": "fixture-imagefs", "readOnly": True},
+        )
+        config = runtime_config(
+            self,
+            items,
+            pod,
+            prometheus,
+            "--config.file",
+            "--storage.tsdb.path=/data",
+        )
+        (job,) = [
+            job
+            for job in config["scrape_configs"]
+            if job["job_name"] == "k3s-image-filesystem"
+        ]
+        self.assertEqual(
+            job["static_configs"], [{"targets": ["127.0.0.1:9808"]}]
+        )
+        self.assertNotIn("k3s-image-filesystem", baseline.stdout)
+
     def test_country_collection_changes_only_the_collector_workload(self):
         def items(*options):
             result = render(*options, namespace="fixture-observability")

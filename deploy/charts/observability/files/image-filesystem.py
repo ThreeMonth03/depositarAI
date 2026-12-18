@@ -1,0 +1,100 @@
+"""Measure the filesystem available to the k3s image store."""
+
+import argparse
+import json
+import os
+import sys
+from functools import partial
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+METRIC = "depositar_image_filesystem_used_percent"
+
+
+def used_percent(path: Path) -> float:
+    """Include reserved blocks in pressure, as kubelet does."""
+    if not path.is_dir():
+        raise ValueError("image filesystem path must be a directory")
+    fs = os.statvfs(path)
+    if fs.f_blocks <= 0 or not 0 <= fs.f_bavail <= fs.f_blocks:
+        raise ValueError("invalid image filesystem capacity")
+    return 100 * (fs.f_blocks - fs.f_bavail) / fs.f_blocks
+
+
+def metrics(mount: Path, node: str) -> bytes:
+    percent = used_percent(mount)
+    return (
+        f"# TYPE {METRIC} gauge\n"
+        f"{METRIC}{{node={json.dumps(node)}}} {percent}\n"
+    ).encode()
+
+
+class MetricsHandler(BaseHTTPRequestHandler):
+    def __init__(self, *args, mount: Path, node: str, **kwargs):
+        self.mount = mount
+        self.node = node
+        super().__init__(*args, **kwargs)
+
+    def do_GET(self):
+        if self.path != "/metrics":
+            self.send_error(404)
+            return
+        try:
+            body = metrics(self.mount, self.node)
+        except (OSError, ValueError):
+            self.send_error(503, "Image filesystem usage unavailable")
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; version=0.0.4")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_request(self, code="-", size="-"):
+        # Prometheus scrapes every 15 seconds.
+        if code != 200:
+            super().log_request(code, size)
+
+
+def check(path: Path) -> int:
+    try:
+        percent = used_percent(path)
+    except (OSError, ValueError) as error:
+        print(f"Cannot measure image filesystem: {error}", file=sys.stderr)
+        return 1
+    print(
+        f"Image filesystem usage: {percent}% (require below 80%)", flush=True
+    )
+    return int(percent >= 80)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("check", "guard", "serve"))
+    parser.add_argument("path", type=Path)
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    if args.action == "guard":
+        if not args.command:
+            parser.error("guard requires a release command")
+        if check(args.path):
+            return 1
+        try:
+            os.execvp(args.command[0], args.command)
+        except OSError as error:
+            print(f"Cannot start guarded command: {error}", file=sys.stderr)
+            return 1
+    if args.command:
+        parser.error("only guard takes a release command")
+    if args.action == "serve":
+        handler = partial(
+            MetricsHandler, mount=args.path, node=os.environ["NODE_NAME"]
+        )
+        with HTTPServer(("127.0.0.1", 9808), handler) as server:
+            server.serve_forever()
+        return 0
+    return check(args.path)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

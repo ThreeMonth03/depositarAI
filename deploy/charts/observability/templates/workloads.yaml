@@ -161,6 +161,9 @@ spec:
             {{- else if $.Values.grafana.alertRulesConfigMap }}
             - {name: alerts, mountPath: /etc/grafana/provisioning/alerting, readOnly: true}
             {{- end }}
+            {{- if $.Values.imageFilesystem.claimName }}
+            - {name: config, mountPath: /etc/grafana/provisioning/alerting/image-filesystem-alerts.yaml, subPath: image-filesystem-alerts.yaml, readOnly: true}
+            {{- end }}
             {{- if $.Values.scrapeEligibility }}
             - {name: config, mountPath: /etc/grafana/provisioning/alerting/eligibility-alert.yaml, subPath: eligibility-alert.yaml, readOnly: true}
             {{- end }}
@@ -186,6 +189,24 @@ spec:
             - {name: config, mountPath: /etc/obs, readOnly: true}
             - {name: data, mountPath: /data}
         {{- end }}
+        {{- if and (eq $component "metrics") $.Values.imageFilesystem.claimName }}
+        - name: image-filesystem
+          image: {{ $.Values.images.python | quote }}
+          imagePullPolicy: Never
+          command: [python3, -I, -B, /etc/obs/image-filesystem.py, serve, /image-filesystem]
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef: {fieldPath: spec.nodeName}
+          securityContext:
+            {{- $security | nindent 12 }}
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 64Mi, ephemeral-storage: 32Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/obs, readOnly: true}
+            - {name: image-filesystem, mountPath: /image-filesystem, readOnly: true, recursiveReadOnly: Enabled}
+        {{- end }}
       volumes:
         - name: tmp
           emptyDir: {sizeLimit: 64Mi}
@@ -204,6 +225,12 @@ spec:
         - name: geoip
           persistentVolumeClaim:
             claimName: {{ $.Values.geoip.claimName | quote }}
+            readOnly: true
+        {{- end }}
+        {{- if and (eq $component "metrics") $.Values.imageFilesystem.claimName }}
+        - name: image-filesystem
+          persistentVolumeClaim:
+            claimName: {{ $.Values.imageFilesystem.claimName | quote }}
             readOnly: true
         {{- end }}
         {{- if and (eq $component "grafana") $.Values.grafana.alertRulesConfigMap }}
