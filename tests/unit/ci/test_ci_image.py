@@ -33,6 +33,15 @@ def image_inputs(root: Path) -> tuple[Path, ...]:
     return inputs
 
 
+def environment_inputs(root: Path) -> None:
+    for path in (
+        *ci_image.ENVIRONMENT_INPUTS,
+        ci_image.BOOTSTRAP,
+        ci_image.BOOTSTRAP_INVENTORY,
+    ):
+        put(root, path, "recipe")
+
+
 def test_tag_includes_paths_and_tool_inputs(tmp_path):
     first = tmp_path / "first"
     second = tmp_path / "second"
@@ -53,8 +62,7 @@ def test_tag_includes_paths_and_tool_inputs(tmp_path):
 
 def test_lock_changes_environment_key_only(tmp_path):
     image_inputs(tmp_path)
-    for lock in ci_image.ENVIRONMENT_INPUTS:
-        put(tmp_path, lock, "lock")
+    environment_inputs(tmp_path)
     original = ci_image.tag(tmp_path)
     first = ci_image.environment_key(tmp_path)
     put(tmp_path, ci_image.LOCKS[0], "new lock")
@@ -68,34 +76,20 @@ def test_lock_changes_environment_key_only(tmp_path):
 
 def test_environment_key_binds_the_image_recipe(tmp_path, monkeypatch):
     image_inputs(tmp_path)
-    for path in ci_image.ENVIRONMENT_INPUTS:
-        put(tmp_path, path, "lock")
-    for path in (ci_image.BOOTSTRAP, ci_image.BOOTSTRAP_INVENTORY):
-        source_path = path.relative_to(ci_image.ROOT)
-        put(tmp_path, source_path, "recipe")
-        monkeypatch.setattr(
-            ci_image,
-            "BOOTSTRAP" if path.suffix == ".sh" else "BOOTSTRAP_INVENTORY",
-            tmp_path / source_path,
-        )
+    environment_inputs(tmp_path)
     monkeypatch.setattr(ci_image, "ROOT", tmp_path)
     original = ci_image.environment_key(tmp_path)
     put(tmp_path, ci_image.DOCKERFILE, "changed")
     assert ci_image.environment_key(tmp_path) != original
 
 
-def test_inventory_recipe_changes_environment_key(tmp_path, monkeypatch):
-    monkeypatch.setattr(ci_image, "ROOT", tmp_path)
-    image_inputs(tmp_path)
-    for attribute in ("BOOTSTRAP", "BOOTSTRAP_INVENTORY"):
-        original = getattr(ci_image, attribute)
-        relative = Path("scripts/ci") / original.name
-        put(tmp_path, relative, "recipe")
-        monkeypatch.setattr(ci_image, attribute, tmp_path / relative)
-    for lock in ci_image.ENVIRONMENT_INPUTS:
-        put(tmp_path, lock, "lock")
+@pytest.mark.parametrize(
+    "recipe", (ci_image.BOOTSTRAP, ci_image.BOOTSTRAP_INVENTORY)
+)
+def test_checkout_recipe_changes_environment_key(tmp_path, recipe):
+    environment_inputs(tmp_path)
     first = ci_image.environment_key(tmp_path)
-    ci_image.BOOTSTRAP_INVENTORY.write_text("new recipe")
+    put(tmp_path, recipe, "new recipe")
     assert ci_image.environment_key(tmp_path) != first
 
 
@@ -125,6 +119,28 @@ def test_workflow_key_step_matches_local_image_and_environment(tmp_path):
         "image_key": tag.removeprefix("depositarai-ci:"),
         "environment_key": ci_image.environment_key(ci_image.ROOT),
     }
+
+
+@pytest.mark.parametrize("job", ("lint", "web-static", "image-policy"))
+def test_workflow_provisioning_matches_local_probe(job):
+    workflow = ci_image.ROOT / ".github/workflows/ci.yml"
+    definition = yaml.safe_load(workflow.read_text())["jobs"][job]
+    prefix = str(ci_image.ENVIRONMENT)
+    assert definition["container"]["env"]["CI_ENV"] == prefix
+    steps = {step.get("name"): step for step in definition["steps"]}
+    assert steps["Restore the lock environment"]["with"]["path"] == prefix
+    provision = steps["Provision or link the lock environment"]
+    command = (
+        'bash scripts/ci/ci-image-env.sh "$GITHUB_WORKSPACE" "$ENV_CACHE_HIT"'
+    )
+    assert command in ci_image.PROVISION_CHECK.read_text().splitlines()
+    assert provision["run"].splitlines() == [
+        'git config --global --add safe.directory "$GITHUB_WORKSPACE"',
+        command,
+    ]
+    assert provision["env"]["ENV_CACHE_HIT"] == (
+        "${{ steps.ci-env-cache.outputs.cache-hit }}"
+    )
 
 
 @pytest.mark.parametrize(
@@ -224,8 +240,7 @@ def test_non_container_lane_has_no_network():
 
 
 def test_bootstrap_publishes_a_frozen_environment(tmp_path, monkeypatch):
-    for lock in ci_image.ENVIRONMENT_INPUTS:
-        put(tmp_path, lock, "lock")
+    environment_inputs(tmp_path)
     monkeypatch.setattr(ci_image, "docker_run", lambda _network: ["docker"])
 
     def install(command, *, check, stdout):

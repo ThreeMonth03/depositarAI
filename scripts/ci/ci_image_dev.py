@@ -279,7 +279,9 @@ def run_dev(source: Path, base: str, event: str) -> int:
             checkout = scratch / "source"
             snapshot(source, checkout, revision)
             provision = monotonic()
-            environment = bootstrap(checkout, cache_dir(), identity)
+            environment = bootstrap(
+                checkout, cache_dir(), identity, verify_hosted=True
+            )
             report["environment_seconds"] = round(monotonic() - provision, 3)
             status = run_lanes(
                 checkout, environment, scratch, identity, report, directory

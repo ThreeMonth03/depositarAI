@@ -7,6 +7,7 @@ import fcntl
 import hashlib
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -17,9 +18,12 @@ ROOT = Path(__file__).resolve().parents[2]
 DOCKERFILE = Path("deploy/docker/ci/Dockerfile")
 TOOLS = Path("scripts/ci/tools.env")
 DOCKERIGNORE = DOCKERFILE.with_suffix(".dockerignore")
-BOOTSTRAP = ROOT / "scripts/ci/ci-image-env.sh"
+BOOTSTRAP = Path("scripts/ci/ci-image-env.sh")
 BOOTSTRAP_INVENTORY = BOOTSTRAP.with_name("ci_image_inventory.py")
 ENVIRONMENT = Path("/opt/ci-env")
+HOSTED_WORKSPACE = Path("/__w/depositarAI/depositarAI")
+HOSTED_COMMAND_FILES = "/__w/_temp/_runner_file_commands"
+PROVISION_CHECK = ROOT / "scripts/ci/ci-image-provision-check.sh"
 LOCAL_CACHE_ROOT = Path("/var/tmp")
 SOCKET = Path("/var/run/docker.sock")
 CI_SLICE = "depositarai-ci.slice"
@@ -294,12 +298,7 @@ def checkout_mount(checkout: Path, *, readonly: bool) -> list[str]:
 def environment_key(checkout: Path) -> str:
     """Key the lock environment by its source inputs and CI image recipe."""
     key = files_digest(checkout, ENVIRONMENT_INPUTS)
-    recipe = files_digest(
-        ROOT,
-        tuple(
-            path.relative_to(ROOT) for path in (BOOTSTRAP, BOOTSTRAP_INVENTORY)
-        ),
-    )
+    recipe = files_digest(checkout, (BOOTSTRAP, BOOTSTRAP_INVENTORY))
     return f"{key}-{image_key(ROOT)}-{recipe}"
 
 
@@ -325,12 +324,92 @@ def freeze(directory: Path) -> None:
     directory.chmod(0o555)
 
 
-def bootstrap(checkout: Path, cache: Path, identity: str) -> Path:
+def provision(
+    checkout: Path,
+    destination: Path,
+    identity: str,
+    *,
+    cache_hit: bool,
+    downloads: Path | None = None,
+) -> None:
+    probe = Path("/opt/ci-provision-check.sh")
+    command = [
+        *docker_run("bridge" if downloads else "none"),
+        *mount(checkout, HOSTED_WORKSPACE, readonly=True),
+        *mount(destination, ENVIRONMENT, readonly=cache_hit),
+        *mount(PROVISION_CHECK, probe, readonly=True),
+    ]
+    if downloads is not None:
+        command += mount(downloads, Path("/opt/ci-downloads"))
+    elif not cache_hit:
+        command += ["--tmpfs", "/opt/ci-downloads:rw,nosuid,nodev,mode=1777"]
+    command += [
+        "--tmpfs",
+        "/__w/_temp:rw,nosuid,nodev,mode=1777",
+        "--workdir",
+        str(HOSTED_WORKSPACE),
+    ]
+    environment = {
+        "GITHUB_WORKSPACE": str(HOSTED_WORKSPACE),
+        "CI_ENV": str(ENVIRONMENT),
+        "GITHUB_ACTIONS": "true",
+        "CI": "true",
+        "GITHUB_ENV": f"{HOSTED_COMMAND_FILES}/set_env",
+        "GITHUB_PATH": f"{HOSTED_COMMAND_FILES}/add_path",
+        "ENV_CACHE_HIT": "true" if cache_hit else "",
+    }
+    for key, value in environment.items():
+        command += ["--env", f"{key}={value}"]
+    command += [identity, "nice", "-n", "19", "sh", str(probe)]
+    subprocess.run(command, check=True, stdout=sys.stderr)
+
+
+def probe_cache_miss(checkout: Path, cache: Path, identity: str) -> None:
+    # On a warm run, substitute the downloads and package installs so the
+    # real provisioner and inventory writer can run again offline.
+    with TemporaryDirectory(prefix=".probe-", dir=cache) as temporary:
+        source = Path(temporary) / "source"
+        (source / "scripts/ci/jscpd").mkdir(parents=True)
+        (source / "web").mkdir()
+        (source / "search").mkdir()
+        for path in (
+            BOOTSTRAP,
+            BOOTSTRAP_INVENTORY,
+            "pyproject.toml",
+            "README.md",
+        ):
+            shutil.copyfile(checkout / path, source / path)
+        for project in ("scripts/ci/jscpd", "web"):
+            (source / project / "package.json").write_text("{}\n")
+        installer = checkout / "tests/unit/ci/fixtures/ci-lock-installer.sh"
+        for name in (
+            "install-python-profile",
+            "install-checkout-tests",
+            "install-npm",
+            "fetch-k3s-schemas",
+            "fetch-observability-fixtures",
+        ):
+            shutil.copyfile(installer, source / "scripts/ci" / f"{name}.sh")
+        pending = Path(temporary) / "env"
+        pending.mkdir()
+        partial = pending / ".partial"
+        partial.touch()
+        provision(source, pending, identity, cache_hit=False)
+        if partial.exists():
+            raise ValueError("CI provisioning left a partial cache restore")
+
+
+def bootstrap(
+    checkout: Path, cache: Path, identity: str, *, verify_hosted: bool = False
+) -> Path:
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
     destination = cache / environment_key(checkout)
     with destination.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if complete(destination):
+            if verify_hosted:
+                probe_cache_miss(checkout, cache, identity)
+                provision(checkout, destination, identity, cache_hit=True)
             return destination
         if destination.exists():
             raise ValueError(
@@ -340,33 +419,21 @@ def bootstrap(checkout: Path, cache: Path, identity: str) -> Path:
             # Freeze before publishing. Rename within the same parent so
             # the kernel need not change the read-only directory's "..".
             pending = Path(temporary)
-            command = [
-                *docker_run("bridge"),
-                *mount(checkout, Path("/opt/ci-source"), readonly=True),
-                *mount(BOOTSTRAP, Path("/opt/ci-bootstrap.sh"), readonly=True),
-                *mount(
-                    BOOTSTRAP_INVENTORY,
-                    Path("/opt/ci_image_inventory.py"),
-                    readonly=True,
-                ),
-                *mount(pending, ENVIRONMENT),
-                *mount(download_cache(cache), Path("/opt/ci-downloads")),
-                "--workdir",
-                "/opt/ci-source",
+            provision(
+                checkout,
+                pending,
                 identity,
-                "nice",
-                "-n",
-                "19",
-                "/bin/bash",
-                "/opt/ci-bootstrap.sh",
-            ]
-            subprocess.run(command, check=True, stdout=sys.stderr)
+                cache_hit=False,
+                downloads=download_cache(cache),
+            )
             if not complete(pending):
                 raise ValueError(
                     "lock environment did not produce its inventory"
                 )
             freeze(pending)
             pending.rename(destination)
+        if verify_hosted:
+            provision(checkout, destination, identity, cache_hit=True)
     return destination
 
 
