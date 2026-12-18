@@ -490,9 +490,6 @@
     "tests/unit/deployment/network_fixtures.py": {
       "NetworkCommands::call": 20
     },
-    "tests/unit/deployment/payload/test_restore.py": {
-      "ProductRestoreTests::_package_fixture": 17
-    },
     "tests/unit/deployment/provider/fixtures.py": {
       "_checkpoint_evidence": 22
     },
@@ -507,9 +504,6 @@
     },
     "tests/unit/deployment/test_ci_workflows.py": {
       "WebsiteAggregateTests::test_source_outputs_follow_actual_git_head_and_tree": 19
-    },
-    "tests/unit/deployment/test_inference.py": {
-      "PrivateInferenceTests::test_fresh_slot_fds_close_on_intent_or_up_failure": 22
     },
     "tests/unit/deployment/test_inference_runtime.py": {
       "snapshot": 16
@@ -544,9 +538,6 @@
     },
     "tests/unit/operations/documents/test_extractor.py": {
       "FakeDocker::__call__": 21
-    },
-    "tests/unit/operations/test_activation_outcome.py": {
-      "ActivationOutcomeTests::test_receipt_failure_after_publication_does_not_claim_no_active_change": 19
     },
     "tests/unit/operations/test_cli.py": {
       "catalog_raised_codes": 26,
