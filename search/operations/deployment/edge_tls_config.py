@@ -1,4 +1,4 @@
-"""Configure the legacy native HTTPS endpoint and Docker origin."""
+"""Configure the sealed Docker TLS origin."""
 
 from ipaddress import IPv4Network
 
@@ -37,13 +37,6 @@ ARGS = ("-c", DIRECTORY + "/nginx.conf", "-g", "daemon off;")
 TMPFS = "rw,nosuid,nodev,noexec,size=16777216,mode=1777"
 
 
-class NativeEndpointConflictError(ValueError):
-    code = "edge_tls_native_endpoint_conflict"
-
-    def __init__(self):
-        super().__init__(self.code)
-
-
 def link_network(value):
     return native_gateway_network(value)
 
@@ -75,32 +68,3 @@ def verify_origin_budget(config):
         raise ConnectionBudgetError() from None
     if config != expected:
         raise ConnectionBudgetError()
-
-
-def render_native(
-    public_origin, bind_address, entry_port, *, listen_port, budget, hsts=True
-):
-    """Render the same-host HTTPS endpoint for native public ingress."""
-    from search.operations.deployment.public_entry.profile import (
-        validate_public_origin,
-    )
-
-    if budget.peer is None:
-        raise ConnectionBudgetError()
-    origin = validate_public_origin(public_origin)
-    public_port = origin.port or 443
-    port = public_port if listen_port is None else port_number(listen_port)
-    bind = ipv4(bind_address, allow_unspecified=True)
-    entry_port = port_number(entry_port)
-    if port == entry_port and bind in (LOOPBACK, "0.0.0.0"):
-        raise NativeEndpointConflictError()
-    return edge_tls_assets.render_proxy(
-        "native",
-        (origin.hostname, origin.netloc, public_port),
-        "$proxy_protocol_addr",
-        f"{bind}:{port}",
-        budget,
-        ENTRY=f"{LOOPBACK}:{entry_port}",
-        hsts=hsts,
-        proxy_request_id="$request_id",
-    )

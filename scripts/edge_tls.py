@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Operate the TLS origin and configure native and VM HTTPS proxies."""
+"""Operate the TLS origin and configure the office VM HTTPS proxy."""
 
 import sys
 from pathlib import Path

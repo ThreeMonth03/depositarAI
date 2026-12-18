@@ -16,209 +16,22 @@ See the [browser HTTP contract](#browser-http-contract) for request bodies.
 | Use | Entry point and prerequisites |
 |---|---|
 | Private trial of the full product | Follow the [k3s operations guide](guide/operations.md#k3s-offline-prep) to prepare the host, models, catalog, and office route. |
-| Standalone CPU frontend for development | `bash scripts/search-web.sh up` builds the BFF and Nginx and connects them to an operator-approved HTTPS Conversation API. The entry binds to loopback. |
+| Frontend development | Run the [website fixtures](#website-fixtures). |
 | Office HTTPS | The [VM edge](guide/operations.md#office-edge-tls) connects to the public entry on the host and follows the active release. |
-| Lab HTTP trial | `SEARCH_WEB_MODE=intranet-http bash scripts/search-web.sh up` uses a separate project, an RFC1918 address, a dedicated port, and an explicit list of allowed lab CIDRs. |
 
 The [k3s operations guide](guide/operations.md#k3s-recovery) covers recovery
 and handoff.
 The optional [public entry](development/PUBLIC_ACCESS.md) manages visitor
 verification and quotas.
 
-## Standalone CPU frontend for development
+## Website fixtures
 
-Use this mode to run the website separately from the test upstream. The
-development host needs Docker Compose, a committed and reviewed source
-revision, and access to a private HTTPS Conversation API. The API must
-serve `/v1/turn`, accept the corresponding service key, and present a TLS
-certificate trusted by the frontend container. Host or network
-administrators approve VPN or private routing and ACLs. They also manage
-firewall and outer TLS configuration.
-
-Copy the [frontend template](../deploy/env/.env.search-web.example) to a
-private file outside Git. Set the required fields below and provide a private
-CA as needed. The default configuration file is `.env.search-web` at the
-checkout root. Use `SEARCH_WEB_ENV_FILE` to select a different file.
-
-| Field | Value |
-|---|---|
-| `WEB_UID`, `WEB_GID` | Numeric non-root UID and GID for the frontend. The user must be able to read the service key. |
-| `WEB_API_KEY_FILE` | Absolute path to an existing private service key file. Mount it read-only in the BFF. |
-| `WEB_ORIGIN` | Exact browser origin. For an SSH tunnel, use the local loopback URL with the forwarded port. |
-| `WEB_UPSTREAM` | Operator-approved HTTPS API origin, for example `https://api.example.test`. Omit the path, credentials, query, and fragment. |
-| `WEB_UPSTREAM_CA_FILE` | Optional absolute path to a private issuer's PEM CA certificate or bundle. Omit it or leave it empty to use the public trust store. Supply only the public certificate. |
-
-This mode needs no API env file, catalog bundle, model paths, or GPU
-configuration. It allocates no GPU and starts only the frontend services.
-
-```sh
-cd /absolute/path/to/depositarAI
-cp deploy/env/.env.search-web.example /absolute/path/private/search-web.env
-chmod 600 /absolute/path/private/search-web.env
-# Set the fields above and make the private service key readable by the BFF.
-export SEARCH_WEB_ENV_FILE=/absolute/path/private/search-web.env
-bash scripts/search-web.sh config
-bash scripts/search-web.sh up
-bash scripts/search-web.sh status
-```
-
-The file supplies these settings. Environment variables with the same names
-do not override it. The [launcher](../scripts/search-web.sh) renders Compose
-and rejects non-HTTPS upstreams, extra backends, and unsafe mounts. It then
-uses `git archive HEAD` to build two versioned frontend images. The Nginx image
-contains the React build. The Django BFF image contains only the website API.
-Build both from the same Git revision and start them with the same Compose
-configuration. Update or roll back both together. A BFF restart clears
-in-memory sessions, so users must start a new search. Nginx alone publishes
-the template's loopback listener. The upstream client verifies TLS, rejects
-redirects, and ignores environment proxy settings.
-
-Run `up` to update the website. It builds both images at the same revision,
-pauses the entry point, recreates the BFF and Nginx, and waits for API and home
-page health checks. The entry is briefly unavailable. To roll back, select
-the previous verified commit and rerun `up` with the original settings.
-Keep the old images until troubleshooting is complete. This procedure updates
-the website independently of the private API, models, and indexes.
-
-The product deployment manages the private API. For a contract change, pause
-external access, update the API and matching BFF, verify search, and restore
-access. Rollbacks also require a matching API and BFF. The BFF rejects
-incompatible upstream replies with 503.
-
-If the private HTTPS API uses a private CA, add this setting.
-
-```dotenv
-WEB_UPSTREAM_CA_FILE=/absolute/path/private/search-web/upstream-ca.pem
-```
-
-The launcher adds the private CA to Compose and mounts the existing file
-read-only at `/run/certs/upstream-ca.pem`. The image contains no copy of the
-certificate. The BFF adds the private CA to the public trust store with an
-explicit SSLContext and always verifies the certificate chain and upstream
-hostname. A missing, unreadable, or invalid PEM file prevents startup.
-`SSL_CERT_FILE`, `SSL_CERT_DIR`, and `HTTPS_PROXY` do not override the CA
-setting. The CA file must be readable by `WEB_UID`. That UID must own the
-service key file, with mode `0400` or `0600`. Restart the BFF after changing
-the CA to load the new certificates.
-
-For example, if the deployment account uses UID and GID `1003`, set
-`WEB_UID=1003` and `WEB_GID=1003` and ensure that UID `1003` owns the service
-key. A successful container `/healthz` confirms the website process is
-available. Run a real search to verify private API TLS, the key, and model
-connectivity.
-
-Open an SSH tunnel from your computer. Set `frontend_port` to the loopback
-port published by the frontend, and replace `user@server` with your SSH
-destination.
-
-```sh
-ssh -N -o ExitOnForwardFailure=yes \
-  -L "127.0.0.1:${frontend_port}:127.0.0.1:${frontend_port}" user@server
-```
-
-For a jump host, add `-J user@jump-host`. Open
-`http://127.0.0.1:<frontend_port>` in the browser, substituting the forwarded
-port. Use that exact origin in `WEB_ORIGIN`. The name `localhost` would have
-a different origin. Users on the server can still access its loopback
-listener. If you use an outer HTTPS entry, set `WEB_ORIGIN` to that origin
-and manage the reverse proxy separately.
-
-Stop the frontend with the same configuration file.
-
-```sh
-bash scripts/search-web.sh down
-```
-
-This removes the frontend project's containers and its own network. The
-backend API and data follow their own lifecycle. The launcher deploys only
-the CPU frontend and takes no `local`, `filtered`, or `remote` mode parameter.
-
-## Lab HTTP entry
-
-Use this mode for trials on an approved network. Browser traffic uses
-unencrypted HTTP and needs no certificate. The BFF uses verified HTTPS for
-the test upstream. The entry uses the same two CPU containers under the
-`depositar-search-intranet` project, with separate settings and resources
-from `depositar-search-web`. Existing Apache instances, other websites, host
-firewalls, and DNS require no changes.
-
-Use Docker Compose 2.24.4 or later. Confirm that the designated private
-address on the development host is reachable from the lab and that the
-dedicated port is free. Choose a port separate from standard web services
-and existing demos. Copy the [intranet template](../deploy/env/.env.search-web-intranet.example)
-to a private directory outside Git.
-
-```sh
-mkdir -m 700 /absolute/path/private/intranet
-cp deploy/env/.env.search-web-intranet.example /absolute/path/private/intranet/web.env
-chmod 600 /absolute/path/private/intranet/web.env
-```
-
-Set the UID, GID, service key, HTTPS upstream, and optional CA as above.
-Also set these fields.
-
-| Field | Value |
-|---|---|
-| `WEB_BIND_IP` | An existing RFC1918 IPv4 address on the VM. The entry binds only to that address. |
-| `WEB_PORT` | An unused dedicated port in the range 1024–65535. |
-| `WEB_ORIGIN` | Exact HTTP origin combining `WEB_BIND_IP` and `WEB_PORT`. |
-| `WEB_ALLOWED_CIDRS` | Administrator-approved RFC1918 IPv4 source CIDRs, separated by commas. |
-| `WEB_ACCESS_FILE` | Absolute path to `intranet-allow.conf` in an existing private directory. |
-
-```sh
-export SEARCH_WEB_MODE=intranet-http
-export SEARCH_WEB_ENV_FILE=/absolute/path/private/intranet/web.env
-bash scripts/search-web.sh config
-bash scripts/search-web.sh up
-bash scripts/search-web.sh status
-# Use the same mode and env file to roll back this entry by itself.
-bash scripts/search-web.sh down
-```
-
-`config` and `up` validate the full Compose configuration before writing
-Nginx rules. The rules allow only the approved sources and make a loopback
-exception for health checks inside the container. The nonsecret CIDR file
-uses mode `0444` so non-root containers with different UIDs can read it.
-The current account must own its parent directory, with mode `0700`. All
-ancestors must belong to root or the current account. Ordinary ancestors
-must forbid group and other writes. A sticky ancestor with a trusted owner
-may contain a child directory owned by a trusted account. Symlinks, special
-files, hardlinks, and invalid ownership or permissions prevent policy
-generation and validation. Correct existing permissions separately.
-
-`up` revalidates the policy read-only after the build and before creating
-containers. Native frontend deployments and rollbacks also check at the
-`stop` and `up` boundaries. `up` aborts if the policy fails verification.
-An atomic host file replacement does not reload a running Nginx instance.
-Identical policies leave the file intact. Deploy changed policies normally
-and verify the content inside the container.
-
-Run this flow from the Docker host against a trusted local daemon. Keep
-the paths protected throughout deployment. The host check applies only to
-its view of the paths and cannot authenticate a remote daemon or different
-mount or UID mapping. The current account, root, and host and storage
-administrators are trusted. Verification depends on storage enforcing Linux
-POSIX permissions, ACL masks, and sticky bit semantics. A later read of a
-mounted file cannot establish what was exposed before startup or whether
-Nginx reloaded the policy.
-
-The rules use the direct TCP peer address and ignore `X-Forwarded-For` from
-browsers. If network equipment rewrites the source, verify the actual route
-before configuring the allowlist. Keep Docker subnets and blanket allow
-rules out of it. Rerun `up` after changing a CIDR to reload the rules.
-
-Only this Compose override enables `WEB_ACCESS_MODE=intranet-http`. Other
-entries follow the existing HTTP loopback or HTTPS rules. The BFF always
-requires an exact Origin match when checking the header. Frontend message
-IDs work without HTTPS-only browser APIs. Search tokens use the same
-generation mechanism.
-
-For acceptance, open the exact `WEB_ORIGIN` from a lab computer and verify
-the home page, first query, follow-up, and reset. Confirm denial from an
-unapproved source and compare the old site's URL and container identity.
-A healthy container only verifies the process. Test lab reachability and
-search separately. Connect the new BFF only to an active API with the same
-contract version, using a verified compatible source revision.
+From the repository root, run
+`python3 -B -m pytest tests/test_search_web_deploy.py -m web_contract` to check
+the frontend configuration contract without containers. In an isolated
+development environment, `make test-web` runs the website suites with the
+[website fixture assets](../tests/fixtures/website/). Use the reviewed
+[k3s deployment](guide/operations.md#k3s-offline-prep) for a site.
 
 ## Browser acceptance for the standalone frontend
 
@@ -249,17 +62,16 @@ screenshots and the browser acceptance record.
 
 ## Website backend configuration
 
-[WebSettings](../search/web/upstream.py) validates the settings. The product
-lifecycle supplies them for a managed release. Compose supplies them for a
-standalone frontend.
+[WebSettings](../search/web/upstream.py) validates the settings. The deployment
+and the website fixtures supply these settings.
 
 | Setting | Contract |
 |---|---|
 | `WEB_ORIGIN` | Exact origin without credentials, path, query, or fragment. Outer entries may use HTTPS. By default, HTTP accepts only `127.0.0.1`. Explicit `intranet-http` mode also accepts an approved RFC1918 IPv4 address and dedicated port. |
 | `WEB_UPSTREAM` | Fixed private API origin without path, credentials, query, or fragment. HTTPS is required except for the exact Conversation API service origin on its shared Docker network. |
-| `WEB_UPSTREAM_CA_FILE` | Optional absolute CA file path inside the container, for HTTPS upstreams only. The standalone launcher sets it to `/run/certs/upstream-ca.pem`. |
-| `/run/secrets/api_key` | BFF service key for `/v1/turn`, mounted read-only from `WEB_API_KEY_FILE` in the standalone deployment. Follow [private key file validation](../search/secrets.py). Keep the key on the backend. |
-| `SOURCE_REVISION` | The launcher and image record the BFF source revision for private release probes. |
+| `WEB_UPSTREAM_CA_FILE` | Optional absolute CA file path inside the container, for HTTPS upstreams only. The website fixture mounts it at `/run/certs/upstream-ca.pem`. |
+| `/run/secrets/api_key` | BFF service key for `/v1/turn`, mounted read-only. Follow [private key file validation](../search/secrets.py). Keep the key on the backend. |
+| `SOURCE_REVISION` | The image records the BFF source revision for private release probes. |
 | `WEB_EDGE_SECRET_FILE` | Optional public entry identity verification. When enabled, verify the entry subject and edge key and bind the session to the visitor identity. The public entry flow manages this setting. |
 
 The runtime assigns model roles. [LocalPlanner](../search/planning/model.py)
@@ -463,12 +275,12 @@ logs contain only request ID, method, status, and duration. Uvicorn access
 logs are disabled. Keep IP addresses, input, URL arguments, Authorization,
 and session tokens out of new logging.
 
-| Standalone frontend service | GPU | CPU limit | RAM limit |
+| Website fixture service | GPU | CPU limit | RAM limit |
 |---|---:|---:|---:|
 | Django BFF | 0 | 1 core | 512 MiB |
 | Website Nginx and React static files | 0 | 0.5 cores | 64 MiB |
 
-These are the frontend Compose container limits. The backend runtime
+These are the website fixture container limits. The backend runtime
 manages model and retrieval resources. The website excludes arbitrary
 tools and SQL, questions over PDF or CSV file contents, and spatial
 distance filtering. OpenSearch applies time and format conditions before

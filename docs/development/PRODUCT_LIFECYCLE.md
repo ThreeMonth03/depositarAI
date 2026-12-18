@@ -1033,7 +1033,7 @@ slot。API 的重問次數、間隔與 `LOCK_WAIT_S`
 `--entry-config`。同主機的產品另選 `--native-gateway`，
 同主機的獨立網站則提供 `--release-compose` 及兩個網站映像。
 `rollback-public-entry` 使用 `--entry-config`，供獨立網站回退。
-這些命令與 `restore-product` 都不使用產品 `--config`，混用時 CLI 會拒絕。
+這些公眾入口命令使用入口設定。
 
 同主機的公眾入口經 native gateway 的公開 listener 使用現役 BFF，入口自己的
 APISIX、Anubis 和 Redis 配額會跨 release 切換保留。請在產品設定填入
@@ -1085,8 +1085,8 @@ python3 scripts/depositarai.py --config "$product_config" start-index \
 從包選用原 catalog revision 時，`prepare-index --catalog-revision EXPECTED_CATALOG_REVISION`
 或 `stage-catalog --catalog-revision EXPECTED_CATALOG_REVISION` 仍須通過資料來源相容性檢查。
 
-`restore-product` 不需 product config；預期 revision 與 manifest SHA256 必須從可信管道
-另行取得，不能把包內自述當成信任依據。詳細參數、來源還原與大素材保留規則見
+既有素材包使用原始 revision 的 checkout 還原。從可信管道取得預期 revision 與
+manifest SHA256。詳細參數、來源還原與大素材保留規則見
 [離線還原](PRODUCT_RESTORE.md)。素材包不建立 runtime authority，不 load images 或恢復
 索引；`runtime_install_verified=false`、`registry_identity_restore_verified=false`、
 `install_complete=false` 明確區分素材齊全與整套安裝完成。
@@ -1173,8 +1173,7 @@ python3 scripts/depositarai.py --config "$product_config" build-vectors
 產品或 catalog 變更，再核對 persisted Compose、exact project、容器 ID、映像與
 mounts 都屬於這次部署，才使用該 project 的原生 Compose `stop`（不是 `down` 或
 `rm`，容器須保留）。依 gateway、CPU release、inference 的順序停用，可保留
-catalog、容器、網路及資料。獨立前端的 `scripts/search-web.sh down` 不管理這些產品
-project。
+catalog、容器、網路及資料。
 
 只有啟用 native 公開入口時，在停止產品 gateway 容器前先
 [停用外層 HTTPS 轉送並移除獨立入口的容器](../guide/operations.md#stop-native-public-entry)。

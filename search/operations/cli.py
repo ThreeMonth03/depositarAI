@@ -383,16 +383,10 @@ def _private_runtime_error_policy(owner):
     return getattr(importlib.import_module(owner), name), codes
 
 
-def _product_error_policy(owner):
-    if owner == "search.operations.deployment.provider.contract":
-        from search.operations.deployment.provider import contract
+def _provider_error_policy(_owner):
+    from search.operations.deployment.provider import contract
 
-        return contract.ProviderError, contract.ERROR_CODES
-    from search.operations.deployment.payload import (
-        restore as product_restore,
-    )
-
-    return product_restore.ProductRestoreError, product_restore.ERROR_CODES
+    return contract.ProviderError, contract.ERROR_CODES
 
 
 def _lifecycle_error_policy(_owner):
@@ -625,13 +619,9 @@ _ERROR_POLICIES = {
         _REFRESH_COMMANDS,
         _gateway_error_policy,
     ),
-    "search.operations.deployment.payload.restore": (
-        frozenset({"restore-product"}),
-        _product_error_policy,
-    ),
     "search.operations.deployment.provider.contract": (
         PROVIDER_COMMANDS,
-        _product_error_policy,
+        _provider_error_policy,
     ),
     "search.operations.deployment.public_entry.profile": (
         None,
@@ -804,32 +794,6 @@ def _tls_inventory_options(command):
     )
 
 
-def _package_admission_options(command):
-    command.add_argument(
-        "--package",
-        type=Path,
-        help="check an already restored private package",
-    )
-    command.add_argument("--expected-revision")
-    command.add_argument("--expected-manifest-sha256")
-    command.add_argument(
-        "--docker-socket",
-        type=Path,
-        help="absolute local Unix socket for the product's Docker daemon",
-    )
-
-
-def _restore_limits(command):
-    command.add_argument("--min-driver-version")
-    command.add_argument("--min-state-free-bytes", type=int)
-    command.add_argument("--min-docker-free-bytes", type=int)
-    command.add_argument(
-        "--restored-source",
-        type=Path,
-        help="check the restored checkout's revision instead of this checkout",
-    )
-
-
 def _model_commands(commands):
     sync = commands.add_parser(
         "sync-model-cache", help="publish a verified local model volume"
@@ -914,17 +878,6 @@ def parser():
     _index_tls_parser(commands)
     _provider_parsers(commands)
     _model_commands(commands)
-    restore = commands.add_parser(
-        "restore-product",
-        help=(
-            "verify a trusted product package and restore source "
-            "without runtime configuration"
-        ),
-    )
-    restore.add_argument("--package", type=Path, required=True)
-    restore.add_argument("--expected-revision", required=True)
-    restore.add_argument("--expected-manifest-sha256", required=True)
-    restore.add_argument("--destination", type=Path, required=True)
     profiles = commands.add_parser(
         "profile-resources",
         help="prepare, process, derive or inspect offline CSV/PDF profiles",
@@ -1034,8 +987,6 @@ def parser():
         help="read the office receipt over an existing SSH management target",
     )
     _tls_inventory_options(doctor)
-    _package_admission_options(doctor)
-    _restore_limits(doctor)
     sync = commands.add_parser(
         "sync", help="cache public metadata; never alter the live index"
     )
@@ -1151,9 +1102,8 @@ def parser():
     )
     build_images = commands.add_parser(
         "build-images",
-        help=("build sealed private images or verify loaded package images"),
+        help="build sealed private images",
     )
-    _package_admission_options(build_images)
     _update_staging_options(build_images)
     commands.add_parser(
         "build-catalog-images",
@@ -1650,23 +1600,6 @@ def _command_report(options):
         return _public_entry_report(options)
     if options.command in {"sync-model-cache", "migrate-model-state"}:
         return _model_report(options)
-    if _admission_mode(options):
-        from search.operations.deployment.payload import admission
-
-        if options.command == "doctor":
-            return admission.preflight(options, repo_root=ROOT)
-        return admission.verify_loaded(options)
-    if options.command == "restore-product":
-        from search.operations.deployment.payload import (
-            restore as product_restore,
-        )
-
-        return product_restore.restore_product(
-            options.package,
-            expected_revision=options.expected_revision,
-            expected_manifest_sha256=options.expected_manifest_sha256,
-            destination=options.destination,
-        )
     return _runtime_report(options)
 
 
@@ -1681,62 +1614,11 @@ def _exit_status(options, report):
         return 0
     if options.command in PUBLIC_COMMANDS:
         return 1 if report.get("status") == "deployment_failed" else 0
-    if options.command == "restore-product":
-        return 0
     if report.get("status") == "checkpoint":
         return 2
     if options.command in _ATTENTION:
         return 1 if report.get("status") == _ATTENTION[options.command] else 0
     return 1 if report.get("status") in {"blocked", "recovery_required"} else 0
-
-
-def _admission_mode(options):
-    return (
-        options.command in {"doctor", "build-images"}
-        and options.package is not None
-    )
-
-
-def _validate_admission_options(arguments, options):
-    anchor_fields = (
-        "expected_revision",
-        "expected_manifest_sha256",
-        "docker_socket",
-    )
-    limits = (
-        "min_driver_version",
-        "min_state_free_bytes",
-        "min_docker_free_bytes",
-    )
-    required = anchor_fields + (limits if options.command == "doctor" else ())
-    values = [getattr(options, name) for name in required]
-    if options.package is None:
-        if (
-            any(value is not None for value in values)
-            or getattr(options, "restored_source", None) is not None
-        ):
-            arguments.error("package admission options require --package")
-        return
-    if any(value is None for value in values):
-        arguments.error(
-            "--package requires both anchors, --docker-socket "
-            "and applicable restore limits"
-        )
-    if options.command == "build-images":
-        if options.config is not None:
-            arguments.error("build-images --package does not use --config")
-        return
-    from search.operations.deployment.payload import admission
-
-    if (
-        admission.DRIVER_VERSION.fullmatch(options.min_driver_version) is None
-        or not 0 < options.min_state_free_bytes <= 2**63 - 1
-        or not 0 < options.min_docker_free_bytes <= 2**63 - 1
-    ):
-        arguments.error(
-            "restore limits require positive byte counts "
-            "and a numeric driver version"
-        )
 
 
 def _validate_config_options(arguments, options):
@@ -1745,7 +1627,6 @@ def _validate_config_options(arguments, options):
     ):
         arguments.error("k3s notice requires --kubeconfig and --namespace")
     independent = {
-        "restore-product",
         "profile-resources",
         "index-tls",
         "notice",
@@ -1755,7 +1636,7 @@ def _validate_config_options(arguments, options):
     if options.command in independent:
         if options.config is not None:
             arguments.error(f"{options.command} does not use --config")
-    elif options.config is None and not _admission_mode(options):
+    elif options.config is None:
         arguments.error("--config is required for runtime commands")
 
 
@@ -1769,13 +1650,6 @@ def _validate_options(arguments, options):
         if extras != defaults:
             arguments.error("--existing-service only accepts --wall-seconds")
         return
-    if options.command in {"doctor", "build-images"}:
-        _validate_admission_options(arguments, options)
-        if _admission_mode(options) and (
-            getattr(options, "current_config", None) is not None
-            or getattr(options, "target_source", ROOT) != ROOT
-        ):
-            arguments.error("staging options require a product configuration")
     if options.command == "doctor":
         _validate_heartbeat_options(arguments, options)
     if options.command in PUBLIC_COMMANDS - {
@@ -1796,9 +1670,7 @@ def _validate_options(arguments, options):
 def _validate_heartbeat_options(arguments, options):
     if options.heartbeat_office_ssh and not options.heartbeat_only:
         arguments.error("--heartbeat-office-ssh requires --heartbeat-only")
-    if options.heartbeat_only and (
-        options.package is not None or options.deep
-    ):
+    if options.heartbeat_only and options.deep:
         arguments.error("--heartbeat-only uses only the product configuration")
 
 
@@ -1894,8 +1766,6 @@ def _failure_report(error, command):
     error_code = _operator_error_code(error, command)
     if error_code is not None:
         report["error_code"] = error_code
-        if command == "restore-product":
-            report["install_complete"] = False
         if error_code == "inference_recorded_slot_holds_gpu":
             report["inference_slot_to_stop"] = error.__dict__[
                 "inference_slot_to_stop"
@@ -2060,8 +1930,6 @@ def main(argv=None):
         if not _handled_error(error):
             raise
         failure = _failure_report(error, options.command)
-        if _admission_mode(options):
-            failure["install_complete"] = False
         interrupted = failure.get("cleanup") == "interrupted"
         if interrupted:
             del failure["cleanup"]

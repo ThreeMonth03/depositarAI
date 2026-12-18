@@ -2668,10 +2668,8 @@ repository 的 `main` 並記錄 `git rev-parse HEAD` 的完整 SHA。設定、st
 1. 執行 `build-images`，保留每個角色的 image ID、revision 與來源摘要。共享 daemon
    的建置可能命中既有 layer 或映像；記錄結果和使用的 builder。需要驗證沒有既有
    cache 的建置時，使用專用的乾淨 daemon 或 builder，避免清理其他工作使用的 cache。
-   開始前，依[還原時的 daemon 身分核對](#verify-product-docker-daemon)確認產品 CLI
-   實際使用的 daemon。切換 Docker context 前後都要核對，單獨切換 context 無法
-   改變一般產品建置命令使用的固定 socket。`build-images --docker-socket`
-   是 `--package` 的載入後核對選項。對同一 revision 重跑會使用同一組產品標籤；
+   開始前，確認產品 CLI 固定 socket 所連接的 daemon。切換 Docker context 前後
+   都要核對。對同一 revision 重跑會使用同一組產品標籤；
    如果無法確認這些標籤的歸屬，請把冷建置安排在產品預設端點為獨立 daemon 的環境。
    記錄建置前的映像及 cache 狀態，以及各映像的建置時間、整批耗時和 layer 命中情形。
    若產品輸出未列出 layer 命中，且使用的 Buildx 支援 history，可從同一 builder 的
@@ -4577,65 +4575,18 @@ Uvicorn listener 容量。若是 native gateway 的 BFF 授權子請求遇到 50
    python3 scripts/depositarai.py up-public-entry --entry-config "$entry_config" --native-gateway
    ```
 
-4. 確認 APISIX 啟用成功，再恢復外層 HTTPS 轉送至防爬入口。由同主機直接接收訪客
-   連線時，依[同主機 HTTPS 第一跳](#native-first-hop-tls)啟用代理。
+4. 確認 APISIX 啟用成功，再恢復外層 HTTPS 轉送至防爬入口。
    使用測試 CA 在設定的 HTTPS origin 驗證首頁、訪客搜尋、追問及 reset。
    從兩個來源確認各自的配額。後續同一代、使用相同入口設定且已驗證相容的 release，可用
    `switch-gateway` 切換及回退。最後依本節末尾的步驟驗證辦公室私有 loopback。
 
 <a id="native-first-hop-tls"></a>
 
-#### 同主機 HTTPS 第一跳
+#### HTTPS 入口
 
-當訪客直接連到產品主機時，用固定映像的 Nginx 接收 HTTPS，轉送到防爬入口的
-loopback 埠（入口設定的 `loopback_port`，預設 18084）。按 TCP peer 位址分配
-每個來源預設 16 條連線，全站 4,096 條，在 TLS 交握前計數。共用 NAT 位址的訪客
-共用同一份額度。代理覆寫訪客送來的來源標頭，防爬入口的 `trusted_proxy_cidrs`
-只列其實際看到的可信代理位址。
-
-TLS 交握與完整 HTTP 標頭的時限為 10 秒。請求本文上限 4 KiB，兩次讀取之間
-可等 10 秒。發送回應與 HTTP keep-alive 的閒置時限為 5 秒。標頭使用 1 KiB 緩衝
-及兩塊 8 KiB 的大緩衝，可攜帶 Anubis 通行證與訪客 cookie。上游讀取可等 140 秒，外層
-TCP 閒置時限為 150 秒，供搜尋處理及轉送。逾時或斷線後，socket 額度可重新使用。
-
-`NATIVE_TLS_DIR` 指向產品操作帳號擁有的私有世代目錄（0700）。將該 HTTPS
-網域的憑證鏈與私鑰分別放在 `server.crt`、`server.key`（0600）。
-`public_origin` 使用入口設定中的 HTTPS authority。將 `native_bind` 設為核准的
-主機 IPv4，`entry_port` 設為防爬入口的 loopback 埠。
-以站台的公開憑證續期流程追蹤此 `server.crt` 的到期日。
-`doctor` 的 `native_*` 角色盤點的是站內 mTLS 憑證。
-代理使用主機網路，所選的
-HTTPS 埠須由產品操作帳號綁定且尚未被占用。若維護者在外層做保留來源位址的埠轉送，
-可在兩個命令加入同一個 `--listen-port` 指定主機上的非特權埠。
-
-```sh
-umask 077
-export EDGE_TLS_UID="$(id -u)" EDGE_TLS_GID="$(id -g)"
-export NATIVE_TLS_DIR
-python3 scripts/edge_tls.py render-native --public-origin "$public_origin" \
-  --bind-address "$native_bind" --entry-port "$entry_port" > "$NATIVE_TLS_DIR/nginx.conf" &&
-NATIVE_TLS_CONFIG_SHA256=$(python3 scripts/edge_tls.py verify-native \
-  --directory "$NATIVE_TLS_DIR" --public-origin "$public_origin" \
-  --bind-address "$native_bind" --entry-port "$entry_port") &&
-export NATIVE_TLS_CONFIG_SHA256 &&
-docker compose -f deploy/edge-tls/native.compose.json pull &&
-docker compose -f deploy/edge-tls/native.compose.json up -d --pull never
-```
-
-`verify-native` 會比對完整設定，容器核對私有暫存副本的 SHA-256 後從該副本啟動。
-HTTPS 監聽端點若與防爬入口的 loopback 端點重疊，兩個命令都回報
-`edge_tls_native_endpoint_conflict`。監聽所有 IPv4 位址時也涵蓋 loopback。
-調整預算時，對兩個命令傳入相同參數。`--total-connections` 預設 4,096，
-接受 32 至 4,096。下限保留 gateway 併發容量，上限保留 Nginx worker 的 socket 餘裕。
-`--peer-connections` 預設 16，至少為 12，並小於全站額度。`--upstream-read-seconds`
-至少為 130，`--idle-seconds` 須至少再多 10 秒，且最多 300 秒。
-額度不符、時限過短或設定缺漏時回報 `edge_tls_connection_budget_invalid`。
-修正參數後用新的私有世代重建設定再啟用。
-正式主機名預設使用 [HSTS](#office-edge-hsts)。僅限實驗室測試主機名，對兩個命令
-一併傳入 `--no-hsts`。
-
-啟用後從核准的訪客來源驗證 HTTPS `/healthz`、首頁、挑戰及搜尋。回退時恢復上一個
-已驗證的世代及 digest，再以同一 Compose 專案重建代理。
+目前站台使用[辦公室 VM 入口](#office-edge-tls)。還原既有 Compose 站台時，
+同主機 HTTPS 代理的設定與回退程序見
+[既有版本的操作手冊](https://github.com/ThreeMonth03/depositarAI/blob/f627e98e6249244a0dd4e53dffb6c1532c388979/docs/guide/operations.md#native-first-hop-tls)。
 
 ### 檢查入口憑證到期
 
@@ -5571,102 +5522,9 @@ Compose 素材包使用。
 接收者依[產品包離線驗證與來源還原](https://github.com/ThreeMonth03/depositarAI/blob/1a4ba56cd2216bb32a2d89659348964ea6e50ea4/docs/development/PRODUCT_RESTORE.md#使用方式)
 核對素材並將來源還原到新目錄。
 
-Fess 時期製作的產品包，使用該包原始 revision 的 checkout 執行 `restore-product`。
-
-`restore-product` 離線核對素材並還原來源與 metadata。大型素材仍留在原包，
-`restore.json` 中的 `retained_package` 指向這份私有依賴。保留原包及外部交付的
-revision 和 manifest SHA256，供後續準入再次核對。
-
-### 在新的 daemon 上驗證部署準入
-
-在目標主機提供上述三項輸入（`package`、`revision`、`manifest_sha256`）、
-還原好的 `restored_source`、目標的 0600 `product_config` 與獨立 daemon 的本機
-Unix socket `docker_socket`。先用 `prepare-secrets` 備好目標設定專屬的 API key
-權威紀錄。三個模型目錄須含核准的固定版本。依目標模型、硬體和還原方式，提供
-已核准的最低 driver 版本與兩個容量門檻。Docker 容量門檻應涵蓋解開後的映像與
-新 volume，state 容量門檻應涵蓋 metadata、憑證和模型工作副本等 state 用量。
-兩者共用檔案系統時，檢查合計容量。
-
-```sh
-python3 scripts/depositarai.py --config "$product_config" doctor \
-  --package "$package" --expected-revision "$revision" \
-  --expected-manifest-sha256 "$manifest_sha256" \
-  --restored-source "$restored_source" --docker-socket "$docker_socket" \
-  --min-driver-version "$min_driver_version" \
-  --min-state-free-bytes "$min_state_free_bytes" \
-  --min-docker-free-bytes "$min_docker_free_bytes"
-```
-
-此模式重新讀取素材，深度核對模型，並檢查設定、API key、Docker、Compose、
-NVIDIA runtime 登記、配置的四張 GPU、driver 版本及可用容量。使用 daemon 主機上
-能核對 Docker 資料目錄容量的操作帳號。略過 `--restored-source` 時會檢查執行
-CLI 的 checkout。`checks` 提供固定診斷，例如 `product_restore_asset_missing`、
-`configuration_missing`、`credentials_missing`、`docker_failed`、`gpus_failed`、
-`driver_minimum_unmet`、`space_insufficient`、`space_unverified` 及
-`space_read_only`。Docker 資料或 state 所在的檔案系統為唯讀時會拒絕準入。
-`status=blocked` 時先處理列出的原因。此模式以唯讀檢查收集主機資料，
-容器掛載與實際 GPU 執行留到後續演練。
-
-受驗 daemon 必須是隔離主機的產品預設 daemon，後續部署 CLI 也會使用它。
-準入及載入後核對都會比對指定 socket 與產品固定端點的 daemon ID。
-`docker_product_daemon_unavailable` 或 `docker_product_daemon_mismatch` 時，
-請確認產品預設端點連到受驗 daemon，並重跑核對。
-
-<a id="verify-product-docker-daemon"></a>
-
-主機準入回報 `status=ok` 後，將報告的 `daemon_id_sha256` 設為
-`admitted_daemon_id_sha256`。載入前比對目前 daemon 的 ID 摘要。相符時載入已核對的
-`images.tar`，記下載入耗時與結果，再用同一份信任錨與 socket 核對映像身分：
-
-```sh
-check_restore_daemon() (
-  id=$(docker --host "$1" info --format '{{.ID}}') || exit 1
-  [ -n "$id" ] || exit 1
-  digest=$(printf '%s' "$id" | sha256sum) || exit 1
-  [ "${digest%% *}" = "$admitted_daemon_id_sha256" ]
-)
-product_docker_host=$(python3 -c \
-  'from search.operations.deployment.images.build import DOCKER_HOST; print(DOCKER_HOST)') &&
-  check_restore_daemon "$product_docker_host" &&
-  check_restore_daemon "unix://$docker_socket" &&
-  docker --host "unix://$docker_socket" image load --input "$package/images.tar"
-```
-
-比對失敗時停止寫入並重跑主機準入。載入成功後執行：
-
-```sh
-python3 scripts/depositarai.py build-images \
-  --package "$package" --expected-revision "$revision" \
-  --expected-manifest-sha256 "$manifest_sha256" --docker-socket "$docker_socket"
-```
-
-此模式再次驗證 archive 的 SHA256 並取得 `linux/amd64` 的 image config SHA256。
-Classic archive 的 image ID 就是 config SHA256。OCI archive 的 image ID 指向
-index 或 manifest；以載入後的 target descriptor 核對，並沿 archive 的摘要鏈
-取得 config SHA256。還原時使用與套件格式相容的 Docker 映像庫。每個映像也核對
-`Config.Env` 指紋及適用的 revision 與來源標籤。來源編譯的
-四個應用映像使用應用 revision。OpenSearch 與密碼雜湊 helper 使用 catalog revision。OpenSearch 也核對 catalog 專案及來源標籤。
-Ollama 另須在 `RepoDigests` 中包含產品 pin 的 repository digest，且完整 pin
-必須解析到同一個 image ID。`docker image load` 可能省略這項 registry 身分。
-此時報告 `product_package_registry_digest_mismatch` 或
-`registry_reference_unavailable`。由有權限的操作者在同一 daemon 按產品 pin
-取得映像。比照載入前核對兩個端點，取得映像後重跑映像核對。核對模式只讀本機。
-開始後續會寫入的產品 CLI 步驟前，確認映像核對回報 `status=ok`，且
-`daemon_id_sha256` 與主機準入相同。執行 `check_restore_daemon "$product_docker_host"`
-再次核對產品預設端點。操作中若 daemon 或 socket 有變動，先停止寫入，重跑準入
-與映像核對。照後續 CLI 的既有程序建立所需權威後，才啟動資料與服務。
-
-同一次還原的交接表可使用下列欄位。保留去機密摘要，私有路徑、設定、key、映像
-原始 config 及原始收據留在操作環境。
-
-| 階段 | 記錄身分與結果 | 時間與拒絕原因 |
-| --- | --- | --- |
-| 離線來源還原 | `revision`、`source_tree`、`catalog_revision`、`package_manifest_sha256` | `phase_timings_seconds.payload_verification`、`phase_timings_seconds.source_restore` 與退出碼 |
-| 部署準入 | 同一 manifest、`daemon_id_sha256`、各項 `checks` | `phase_timings_seconds` 的素材、私有設定與主機秒數，記下 `blocked` 的 `code` |
-| 映像載入與核對 | 比對同一 `daemon_id_sha256`，逐角色保留 `image_id`、`config_digest`、環境指紋、適用的 `revision` 和 Ollama 的 `repo_digest` | 自行記錄載入秒數，另記 `phase_timings_seconds.loaded_images` 與各角色的拒絕 `code` |
-| 後續還原演練 | 以 `not_run` 帶交接；記錄實際 registry 存取、資料與權限、新環境搜尋、GPU 及服務結果 | 視同一場演練結果填寫耗時與 fallback |
-
-來源還原、主機準入與映像核對三階段一律保留 `install_complete=false`。
+使用素材包原始 revision 的 checkout 核對與還原。保留原包及外部交付的
+revision 和 manifest SHA256。此流程的主機準入與載入後驗證見
+[既有版本的操作手冊](https://github.com/ThreeMonth03/depositarAI/blob/f627e98e6249244a0dd4e53dffb6c1532c388979/docs/guide/operations.md#verify-product-docker-daemon)。
 
 ## 容器或主機重新啟動後
 

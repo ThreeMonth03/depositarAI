@@ -23,25 +23,6 @@ def _hsts_argument(command):
     )
 
 
-def _native_arguments(commands):
-    defaults = tls.ConnectionBudget()
-    for action in ("render-native", "verify-native"):
-        native = commands.add_parser(action)
-        native.add_argument("--public-origin", required=True)
-        native.add_argument("--bind-address", required=True)
-        native.add_argument("--listen-port", type=int)
-        native.add_argument("--entry-port", type=int, default=18084)
-        _hsts_argument(native)
-        native.add_argument("--peer-connections", default=defaults.peer)
-        native.add_argument("--total-connections", default=defaults.total)
-        native.add_argument("--idle-seconds", default=defaults.idle)
-        native.add_argument(
-            "--upstream-read-seconds", default=defaults.upstream_read
-        )
-        if action == "verify-native":
-            native.add_argument("--directory", type=Path, required=True)
-
-
 def _vm_cutover_arguments(commands):
     switch = commands.add_parser(
         "vm-switch-gateway", help="switch behind the retained VM listener"
@@ -63,7 +44,6 @@ def _vm_cutover_arguments(commands):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    _native_arguments(commands)
     origin = commands.add_parser("prepare-origin")
     origin.add_argument(
         "--transport", choices=tls.TRANSPORTS, default=tls.DIRECT
