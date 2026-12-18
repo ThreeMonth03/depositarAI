@@ -1,0 +1,156 @@
+{
+  "variable": {
+    "SOURCE_REVISION": { "default": "development" },
+    "IMAGE_TAG": { "default": "development" },
+    "EXTRACTOR_SOURCE_SHA256": { "default": "development" },
+    "CI_IMAGE_TAG": { "default": "depositarai-ci:development" }
+  },
+  "group": {
+    "release": {
+      "targets": ["conversation-api", "web", "reranker", "web-nginx"]
+    },
+    "k3s": {
+      "targets": [
+        "conversation-api", "web", "reranker", "web-nginx",
+        "opensearch-search", "filtered-embedding", "scope-model",
+        "session-redis", "public-edge"
+      ]
+    },
+    "scan": {
+      "targets": [
+        "conversation-api", "web", "reranker", "web-nginx",
+        "opensearch-search", "filtered-embedding", "scope-model",
+        "session-redis", "public-edge", "resource-extractor", "reranker-base"
+      ]
+    },
+    "check": {
+      "targets": [
+        "conversation-api", "web", "reranker", "web-nginx",
+        "opensearch-search", "filtered-embedding", "scope-model",
+        "session-redis", "public-edge", "resource-extractor", "reranker-base",
+        "api-tests", "ci"
+      ]
+    }
+  },
+  "target": {
+    "conversation-api": {
+      "context": ".",
+      "dockerfile": "deploy/docker/api/Dockerfile",
+      "target": "production",
+      "platforms": ["linux/amd64"],
+      "tags": ["depositar-search-conversation:${IMAGE_TAG}"],
+      "args": { "SOURCE_REVISION": "${SOURCE_REVISION}" }
+    },
+    "api-tests": {
+      "context": ".",
+      "dockerfile": "deploy/docker/api/Dockerfile",
+      "target": "tests",
+      "platforms": ["linux/amd64"],
+      "tags": ["depositar-search-api:${IMAGE_TAG}"],
+      "args": { "SOURCE_REVISION": "${SOURCE_REVISION}" }
+    },
+    "web": {
+      "context": ".",
+      "dockerfile": "deploy/docker/web/Dockerfile",
+      "target": "web",
+      "platforms": ["linux/amd64"],
+      "tags": ["depositar-search-web:${IMAGE_TAG}"],
+      "args": { "SOURCE_REVISION": "${SOURCE_REVISION}" }
+    },
+    "reranker": {
+      "context": ".",
+      "dockerfile": "deploy/docker/reranker/Dockerfile",
+      "platforms": ["linux/amd64"],
+      "tags": ["depositar-search-reranker:${IMAGE_TAG}"],
+      "args": { "SOURCE_REVISION": "${SOURCE_REVISION}" }
+    },
+    "web-nginx": {
+      "context": ".",
+      "dockerfile": "deploy/docker/web-nginx/Dockerfile",
+      "platforms": ["linux/amd64"],
+      "tags": ["depositar-search-web-nginx:${IMAGE_TAG}"],
+      "args": { "SOURCE_REVISION": "${SOURCE_REVISION}" }
+    },
+    "opensearch-search": {
+      "context": "deploy/docker/opensearch",
+      "dockerfile": "Dockerfile",
+      "platforms": ["linux/amd64"],
+      "tags": ["depositar-opensearch-catalog:${IMAGE_TAG}"]
+    },
+    "filtered-embedding": {
+      "context": "deploy/docker/ollama",
+      "dockerfile": "Dockerfile",
+      "target": "filtered-embedding",
+      "platforms": ["linux/amd64"],
+      "tags": ["depositar-ollama-embedding:${IMAGE_TAG}"]
+    },
+    "scope-model": {
+      "context": "deploy/docker/ollama",
+      "dockerfile": "Dockerfile",
+      "target": "scope-model",
+      "platforms": ["linux/amd64"],
+      "tags": ["depositar-ollama-gpu:${IMAGE_TAG}"]
+    },
+    "session-redis": {
+      "context": "deploy/docker/redis",
+      "dockerfile": "Dockerfile",
+      "target": "session-redis",
+      "platforms": ["linux/amd64"],
+      "tags": ["depositar-session-redis:${IMAGE_TAG}"]
+    },
+    "public-edge": {
+      "context": ".",
+      "dockerfile": "deploy/docker/web-nginx/Dockerfile",
+      "target": "runtime-base",
+      "platforms": ["linux/amd64"],
+      "tags": ["depositar-public-edge:${IMAGE_TAG}"]
+    },
+    "resource-extractor": {
+      "context": ".",
+      "dockerfile": "deploy/docker/extractor/Dockerfile",
+      "platforms": ["linux/amd64"],
+      "tags": ["depositarai-resource-extractor:${EXTRACTOR_SOURCE_SHA256}"]
+    },
+    "reranker-base": {
+      "context": ".",
+      "dockerfile": "deploy/docker/reranker/Dockerfile",
+      "target": "runtime-base",
+      "platforms": ["linux/amd64"],
+      "tags": ["depositarai-reranker-base:${IMAGE_TAG}"]
+    },
+    "ci": {
+      "context": ".",
+      "dockerfile": "deploy/docker/ci/Dockerfile",
+      "platforms": ["linux/amd64"],
+      "tags": ["${CI_IMAGE_TAG}"]
+    },
+    "api-context": {
+      "context": ".",
+      "dockerfile": "deploy/docker/api/Dockerfile",
+      "target": "context-inventory",
+      "platforms": ["linux/amd64"],
+      "output": ["type=cacheonly"]
+    },
+    "web-context": {
+      "context": ".",
+      "dockerfile": "deploy/docker/web/Dockerfile",
+      "target": "context-inventory",
+      "platforms": ["linux/amd64"],
+      "output": ["type=cacheonly"]
+    },
+    "web-nginx-context": {
+      "context": ".",
+      "dockerfile": "deploy/docker/web-nginx/Dockerfile",
+      "target": "context-inventory",
+      "platforms": ["linux/amd64"],
+      "output": ["type=cacheonly"]
+    },
+    "reranker-context": {
+      "context": ".",
+      "dockerfile": "deploy/docker/reranker/Dockerfile",
+      "target": "context-inventory",
+      "platforms": ["linux/amd64"],
+      "output": ["type=cacheonly"]
+    }
+  }
+}
