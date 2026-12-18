@@ -22,9 +22,6 @@ PUBLIC_COMMANDS = frozenset(
         "check-public-entry-storage",
     }
 )
-PROVIDER_COMMANDS = frozenset(
-    {"adopt-backend-provider", "check-backend-provider"}
-)
 
 # Only exact operator-owned exception classes and fixed literals may add a
 # diagnostic. Error owners are loaded only when their failure is encountered.
@@ -383,12 +380,6 @@ def _private_runtime_error_policy(owner):
     return getattr(importlib.import_module(owner), name), codes
 
 
-def _provider_error_policy(_owner):
-    from search.operations.deployment.provider import contract
-
-    return contract.ProviderError, contract.ERROR_CODES
-
-
 def _lifecycle_error_policy(_owner):
     from search.operations import lifecycle_errors
 
@@ -619,10 +610,6 @@ _ERROR_POLICIES = {
         _REFRESH_COMMANDS,
         _gateway_error_policy,
     ),
-    "search.operations.deployment.provider.contract": (
-        PROVIDER_COMMANDS,
-        _provider_error_policy,
-    ),
     "search.operations.deployment.public_entry.profile": (
         None,
         _public_entry_error_policy,
@@ -765,24 +752,6 @@ def _profile_selection(arguments, *, allow_active=False):
     )
 
 
-def _provider_parsers(commands):
-    for name, help_text in (
-        (
-            "adopt-backend-provider",
-            "adopt an already verified native provider",
-        ),
-        (
-            "check-backend-provider",
-            "verify the registered provider and clients",
-        ),
-    ):
-        entry = commands.add_parser(name, help=help_text)
-        entry.add_argument("--control-config", type=Path, required=True)
-        if name == "adopt-backend-provider":
-            entry.add_argument("--bootstrap", type=Path, required=True)
-            entry.add_argument("--expected-bootstrap-sha256", required=True)
-
-
 def _tls_inventory_options(command):
     command.add_argument(
         "--vm-tls-dir", type=Path, help="local copy of public VM certificates"
@@ -876,7 +845,6 @@ def parser():
     _heartbeat_parser(commands)
     _notice_parser(commands)
     _index_tls_parser(commands)
-    _provider_parsers(commands)
     _model_commands(commands)
     profiles = commands.add_parser(
         "profile-resources",
@@ -1543,20 +1511,6 @@ def _public_entry_report(options):
     return action(options.entry_config, *extra)
 
 
-def _provider_report(options):
-    if options.command == "adopt-backend-provider":
-        from search.operations.deployment.provider import adoption
-
-        return adoption.adopt_running(
-            options.control_config,
-            options.bootstrap,
-            expected_bootstrap_sha256=options.expected_bootstrap_sha256,
-        )
-    from search.operations.deployment.provider import runtime
-
-    return runtime.verify_provider(options.control_config)
-
-
 def _heartbeat_only(options):
     return options.command == "doctor" and options.heartbeat_only
 
@@ -1592,8 +1546,6 @@ def _heartbeat_report(options):
 def _command_report(options):
     if options.command == "heartbeat" or _heartbeat_only(options):
         return _heartbeat_report(options)
-    if options.command in PROVIDER_COMMANDS:
-        return _provider_report(options)
     if options.command == "profile-resources":
         return _profile_report(options)
     if options.command in PUBLIC_COMMANDS:
@@ -1631,7 +1583,6 @@ def _validate_config_options(arguments, options):
         "index-tls",
         "notice",
         *PUBLIC_COMMANDS,
-        *PROVIDER_COMMANDS,
     }
     if options.command in independent:
         if options.config is not None:

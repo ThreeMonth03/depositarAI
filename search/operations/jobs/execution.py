@@ -21,23 +21,8 @@ MAX_EVIDENCE_BYTES = batches.MAX_TOTAL_BYTES
 
 def argv(root, request):
     profile = request["profile_definition"]
+    profiles.require_runnable(profile)
     prefix = ["/usr/bin/python3", "-I", "-S", "-B"]
-    if profile["type"] == "quality-batch":
-        return [
-            *prefix,
-            root / "source/scripts/share_search_backend.py",
-            "--config",
-            root / "native-config.json",
-            "batch",
-            "--cases",
-            root / "quality-cases.json",
-            "--capture",
-            root / "capture",
-            "--expected-revision",
-            profile["candidate_revision"],
-            "--expected-identity-sha256",
-            profile["expected_identity_sha256"],
-        ]
     prefix += [root / "source/scripts/depositarai.py"]
     if profile["type"] == "vector-pass":
         return [

@@ -165,112 +165,6 @@ class CLIStartupTests(unittest.TestCase):
                     report,
                 )
 
-    def test_provider_help_and_invalid_args_load_only_cli(self):
-        control = ["--control-config", "/unused/provider-control.json"]
-        bootstrap = [
-            "--bootstrap",
-            "/unused/bootstrap.json",
-            "--expected-bootstrap-sha256",
-            "a" * 64,
-        ]
-        for arguments, expected in (
-            (["adopt-backend-provider", "--help"], 0),
-            (["check-backend-provider", "--help"], 0),
-            (["adopt-backend-provider"], 2),
-            (["check-backend-provider"], 2),
-            (["adopt-backend-provider", *control], 2),
-            (["adopt-backend-provider", *control, *bootstrap[:2]], 2),
-            (["adopt-backend-provider", *bootstrap], 2),
-            (["adopt-backend-provider", *control, *bootstrap[2:]], 2),
-            (["promote-backend-provider"], 2),
-            (["recover-backend-provider"], 2),
-            (
-                [
-                    "--config",
-                    "/unused/product.json",
-                    "adopt-backend-provider",
-                    *control,
-                    *bootstrap,
-                ],
-                2,
-            ),
-            (
-                [
-                    "--config",
-                    "/unused/product.json",
-                    "check-backend-provider",
-                    *control,
-                ],
-                2,
-            ),
-        ):
-            with self.subTest(arguments=arguments):
-                report = self.run_isolated("provider_help", *arguments)
-                self.assertEqual(report["code"], expected)
-                self.assertEqual(
-                    report["loaded"],
-                    ["search", "search.operations", "search.operations.cli"],
-                )
-                if expected == 0:
-                    self.assertIn("--control-config", report["out"])
-                    self.assertNotIn("--config", report["out"])
-                    self.assertEqual(report["err"], "")
-                else:
-                    self.assertEqual(report["out"], "")
-                    self.assertIn("usage: depositarai.py", report["err"])
-
-    def test_provider_dispatch_forwards_paths_without_product_config_or_io(
-        self,
-    ):
-        for command, status in (
-            ("adopt-backend-provider", "adopted"),
-            ("check-backend-provider", "verified"),
-        ):
-            with self.subTest(command=command):
-                report = self.run_isolated(
-                    "provider_dispatch", command, status
-                )
-                self.assertEqual(report["code"], 0)
-                self.assertEqual(
-                    report["calls"],
-                    [
-                        "adopt"
-                        if command == "adopt-backend-provider"
-                        else "check"
-                    ],
-                )
-                self.assertEqual(
-                    report["out"],
-                    {"schema_version": 1, "status": status, "epoch": 1},
-                )
-                self.assertEqual(report["lines"], 1)
-                self.assertEqual(report["err"], "")
-
-    def test_provider_failures_report_only_closed_canonical_diagnostics(self):
-        for command in ("adopt-backend-provider", "check-backend-provider"):
-            for kind in ("allowed", "private", "subclass", "foreign"):
-                with self.subTest(command=command, kind=kind):
-                    report = self.run_isolated(
-                        "provider_failure", command, kind
-                    )
-                    expected = {
-                        "schema_version": 1,
-                        "status": "failed",
-                        "code": "product_operation_failed",
-                        "error_type": "Derived"
-                        if kind == "subclass"
-                        else "ProviderError",
-                        "active_changed": False,
-                    }
-                    if kind == "allowed":
-                        expected["error_code"] = "shared_backend_provider_busy"
-                    self.assertEqual(
-                        report, {"code": 1, "out": "", "err": expected}
-                    )
-                    self.assertNotIn(
-                        "control-private-canary", json.dumps(report)
-                    )
-
 
 class ReleaseDiagnosticBoundaryTests(unittest.TestCase):
     def run_error(self, command, error):
@@ -1263,7 +1157,6 @@ class OperatorErrorOwnerTests(unittest.TestCase):
             runtime_docker,
         )
         from search.operations.deployment.images import retention, staging
-        from search.operations.deployment.provider import contract as provider
         from search.operations.deployment.public_entry import (
             preflight,
             updates,
@@ -1306,16 +1199,6 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                 retention.RetentionError,
                 "image_retention_partial_source",
                 "retire-images",
-            ),
-            (
-                provider.ProviderError,
-                "shared_backend_provider_not_adopted",
-                "adopt-backend-provider",
-            ),
-            (
-                provider.ProviderError,
-                "shared_backend_provider_not_adopted",
-                "check-backend-provider",
             ),
             (
                 preflight.PublicEntryPreflightError,
@@ -1392,37 +1275,6 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                             forged(code), command or "doctor"
                         )
                     )
-
-    def test_provider_codes_are_limited_to_the_two_canonical_commands(self):
-        from search.operations import cli
-        from search.operations.deployment.provider import contract
-
-        for code in contract.ERROR_CODES:
-            error = contract.ProviderError(code)
-            for command in (
-                "adopt-backend-provider",
-                "check-backend-provider",
-            ):
-                self.assertEqual(
-                    cli._operator_error_code(error, command), code
-                )
-            for command in (
-                "doctor",
-                "sync",
-                "profile-resources",
-                "promote-backend-provider",
-                "recover-backend-provider",
-                "check-backend-provider-extra",
-            ):
-                self.assertIsNone(cli._operator_error_code(error, command))
-
-        for command in ("adopt-backend-provider", "check-backend-provider"):
-            self.assertIsNone(
-                cli._operator_error_code(
-                    contract.ProviderError("shared_backend_provider_forged"),
-                    command,
-                )
-            )
 
     def test_only_one_exact_public_string_argument_can_be_a_diagnostic(self):
         from search.operations import cli

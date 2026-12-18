@@ -4,17 +4,16 @@
 branch 與已登記的資源摘要 state 共用同一個 Pueue `heavy` group，一次執行
 一件工作；一般程式編修與 hosted CPU CI 可繼續平行進行。
 
-三種固定工作使用同一個入口：
+兩種固定工作使用同一個入口：
 
 | 類型 | 固定工作量 | 主機期限 |
 |---|---|---|
 | `resource-pass` | 已準備的 CSV／PDF 計畫，最多20份，不重試失敗項目 | 3,600秒 |
-| `quality-batch` | 已運行候選的完整子計畫，最多3個案例、合計8輪 | 3,600秒 |
 | `vector-pass` | 已準備 catalog 的最多1個 pass，原生 wall budget 3,600秒 | 4,200秒，保留原生返回及清理時間 |
 
 入口不建立計畫、不啟停服務或模型。先完成各原生流程的準備：
-[資源摘要](RESOURCE_PROFILES.md)、[搜尋批次](SHARED_BATCH.md)、
-[向量續跑](VECTOR_PASSES.md)。
+[資源摘要](RESOURCE_PROFILES.md)與[向量續跑](VECTOR_PASSES.md)。
+已保存的品質批次可用[離線品質工具](SEARCH_QUALITY.md#合併多批擷取)重播。
 
 ```text
 agent A ── submit ──┐
@@ -164,47 +163,11 @@ force-start 或 restart 送產品工作。入口只放行固定 profile；送件
 只開 Unix socket，不開 TCP listener。設定完成後先用隔離 fixture 工作檢查
 送件及故障處理，再由主控安排少量真實資源驗收。請勿把公眾 PR 交給這個主機執行。
 
-## 登記品質與向量工作
+## 登記向量工作
 
-這兩類的 `source_revision` 必須等於送件 `source` checkout 的 HEAD。原生身分
-摘要也須由這份乾淨 committed source 取得；不要用 queue operator 的版本代替。
-它們可以是不同 worktree，但送件來源仍須與 operator 共用同一 repository。
-執行時使用凍結的送件來源，並把摘要交給原生 CLI 在既有 domain locks 內比較，
-不是先查一次 status 後就假設目標不變。
-
-### 品質批次
-
-先在授權的硬體時段，用將來的送件來源查取完整 runtime identity 的摘要：
-
-```sh
-git -C "$private_dir/native-source" rev-parse HEAD
-python3 -I -S -B "$private_dir/native-source/scripts/share_search_backend.py" \
-  --config "$private_dir/candidate.json" status --batch-identity
-```
-
-將上面的 Git SHA 記為 `source_revision`，回傳的 `revision` 記為
-`candidate_revision`，`batch_identity_sha256` 記為 `expected_identity_sha256`。
-status 輸出沒有獨立的 operator SHA 欄位；完整摘要包含執行來源，因此必須使用
-同一個來源取得摘要及執行 batch。來源不同時，原生檢查會在第一個 query 前拒絕。
-
-```json
-{
-  "type": "quality-batch",
-  "config": "<candidate.json 的私有路徑>",
-  "config_sha256": "RAW_CONFIG_BYTES_SHA256",
-  "source_revision": "EXECUTING_SOURCE_COMMIT_40_HEX",
-  "candidate_revision": "RUNNING_CANDIDATE_COMMIT_40_HEX",
-  "cases": "<subplan.json 的私有路徑>",
-  "cases_sha256": "RAW_CASE_FILE_BYTES_SHA256",
-  "plan_sha256": "QUALITY_CONTRACT_PLAN_SHA256",
-  "expected_identity_sha256": "FULL_BATCH_IDENTITY_SHA256"
-}
-```
-
-`config` 上限16KiB、`cases` 上限64KiB；兩者使用0700父目錄及0600檔案。
-`config_sha256`、`cases_sha256` 是原始 bytes 的 SHA256；`plan_sha256` 使用
-`search.quality.contract.plan_digest()`，不是原始 JSON 檔的 SHA。
-凍結保留原 query、expected、案例及輪次順序，不刪漏輪次或改寫完整分母。
+`source_revision` 必須等於送件 `source` checkout 的 HEAD。從該 committed source
+取得原生身分摘要，送件時固定來源，執行時由原生 CLI 持鎖核對摘要。
+送件來源可以是不同 worktree，但須與 operator 共用 repository。
 
 ### 向量 pass
 
@@ -279,7 +242,8 @@ python3 -I -S -B scripts/search_jobs.py result --job JOB_ID
 一般輸出只包含狀態、來源 revision 及摘要。私有 job 目錄位於 queue root 的
 `jobs/JOB_ID`，保存 `request.json`、`queue.json`、`result.json`、`operation.json`、
 固定來源與非空的 `stdout.bin`／`stderr.bin`；空 stream 以收據中的零 bytes 記錄。
-品質／向量另保留 `native-config.json`；品質另有 `quality-cases.json` 及
+向量工作另保留 `native-config.json`。已保存的品質批次另有
+`native-config.json`、`quality-cases.json` 及
 `capture/run.json`、`capture/capture.json`、`capture/outcomes.json`。
 結果讀取會重驗這些凍結輸入及原生 artifact，不只相信 stdout 摘要。
 中斷時若未取得完整 pipe 輸出，`log_status` 明確標為 `unavailable`，不當成完整 log。
@@ -292,7 +256,7 @@ python3 -I -S -B scripts/search_jobs.py result --job JOB_ID
 | `queued` | 等待同一個 heavy group 的先前工作結束。 |
 | `running` | 用 `status` 查看；不要另外手動執行同一資源計畫。 |
 | `checkpoint` | 資源／向量的有界工作已返回，尚未宣告全量完成；需要繼續時明確送新工作。 |
-| `completed` | 該類原生工作完成：資源無待辦、品質收集完整或向量完成；不是搜尋相關性通過。 |
+| `completed` | 資源無待辦或向量工作完成。歷史品質批次的此狀態代表收集完整。 |
 | `partial` | 嘗試已結束但有失敗資源；檢查既有摘要紀錄，佇列不自動重試。 |
 | `blocked` | 檢查資源、登記檔或輸入身分；修正後由主控確認再送件。 |
 | `cancelled` | 尚未開始的工作已移出佇列，保留送件與取消紀錄。 |
@@ -301,8 +265,7 @@ python3 -I -S -B scripts/search_jobs.py result --job JOB_ID
 底層 `profile-resources` 的 exit 2 是有效 `checkpoint`，exit 1 也可能是已保存
 失敗項目的 `partial`。請看結構化結果，不能把每個非零 exit 都當成未清理的崩潰。
 正常完成一次 pass 也不表示整份 catalog 已建立、切換或通過搜尋品質評估。
-品質批次只在完整 identity、全部案例／輪次與原生 capture 驗證後標為 `completed`；
-failed／quarantined保留不確定 intent。向量合法的零新pass checkpoint仍是
+向量合法的零新 pass checkpoint 仍是
 `checkpoint`，不能當成有嘗試新helper或全量完成；已完成catalog的零pass唯讀
 複核則須有完整原生清理證據才是 `completed`。
 
@@ -365,6 +328,6 @@ source 與 artifact 狀態，再以相同 job ID 重跑封存，從已記錄步�
 佇列或改動檔案。既有 product、catalog、profile locks 與 leases 繼續生效。
 沒有足夠資源時工作停止等待，不會驅逐現役模型、切換服務或代替使用者授權。
 
-搜尋品質及向量工作只接受完整 expected identity，不能省略原生前置條件。
+向量工作須提供完整 expected identity 並通過原生前置檢查。
 只有結果後驗不能證明事前使用了預期資料。本入口不處理訓練、部署、公開 PR 執行
 或雲端 GPU；實際機器的排程與操作授權仍由維護者管理。

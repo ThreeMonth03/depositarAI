@@ -832,8 +832,8 @@ project），並略過
 - 容器被移除或重建、映像或網路改變，或還沒有 `active.json` 的部分啟動；
 - 停止期間被 `docker update` 改過資源設定的容器：啟動前看不出來，啟動後才由原檢查
   拒絕，容器維持執行；
-- 共用模型後端使用[獨立的權責紀錄](SHARED_BACKEND.md)。[辦公室 HTTPS 邊緣入口](../guide/operations.md#office-edge-tls)
-  由 GPU 檢查核對獨立的代理容器封存。
+- [辦公室 HTTPS 邊緣入口](../guide/operations.md#office-edge-tls)由 GPU 檢查核對
+  獨立的代理容器封存。
 
 ### 停止命令
 
@@ -1023,9 +1023,8 @@ process health、backend readiness、GPU residency 與完整 HTTP 搜尋各檢�
 | API 的重問（`search/api/worker.py`、`search/api/retrieval/engine.py`、`search/api/shared/backend.py`） | conversation API | 不換推論 slot 時，使用[旁啟切換](../guide/operations.md#release-upgrade-and-rollback) |
 
 同一版本兩邊都改時，以 reranker 為準走停機順序。回到改動前的版本同樣要換回原本的
-slot。API 的重問次數、間隔與 `LOCK_WAIT_S`
-也屬於 [shared request policy](SHARED_BACKEND.md#request-相容性與資源競爭)：改動後 policy
-指紋不同，共用後端的 provider 與候選必須來自相同 policy 的版本。
+slot。API 在重用排序分數前會驗證目前的請求策略，包括重問次數、間隔及
+`LOCK_WAIT_S`。
 
 ### 公眾入口
 

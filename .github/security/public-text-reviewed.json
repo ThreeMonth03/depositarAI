@@ -56,11 +56,6 @@
         "75dea4d060d8c7eb776d0d5eec4cbd03a3a7ed2fa1426dfd401b3398e35dc6a8",
         "a7739a5390aea32914c984f6adae3a58196af36c6e21f689974b2b08d6baa1ff"
       ]
-    },
-    "docs/development/SHARED_BACKEND.md": {
-      "host_port": [
-        "25995e387c8a82355aae7263076d321a829749aaa2915c6c14557afe7b65b6a3"
-      ]
     }
   },
   "Fixed network classifications and local subnet allocation ranges are part of the product policy.": {
