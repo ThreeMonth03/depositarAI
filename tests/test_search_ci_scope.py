@@ -1273,179 +1273,19 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="depositar-web-pull-") as raw:
             temporary = Path(raw)
             log = temporary / "calls.jsonl"
-            common = (
-                f"#!{sys.executable}\n"
-                "import json, os, pathlib, signal, sys, time\n"
-                "root = pathlib.Path(os.environ['DEPOSITAR_WEB_CI_TE"
-                "ST_ROOT'])\n"
-                "mode = os.environ['DEPOSITAR_WEB_CI_TEST_MODE']\n"
-                "suite = os.environ['DEPOSITAR_WEB_CI_TEST_SUITE']\n"
-                "arguments = sys.argv[1:]\n"
-                "def record(kind):\n"
-                "    with (root / 'calls.jsonl').open('a') as stream:\n"
-                "        stream.write(json.dumps([kind, arguments]) + '\\n')\n"
-            )
-            fake_docker = temporary / "docker"
-            fake_docker.write_text(
-                common + "record('docker')\n"
-                "probe = 'mirror.gcr.io/library/python@'\n"
-                "if arguments[:1] == ['build'] and "
-                "os.environ.get('DEPOSITAR_TEST_FAILED_BUILD') == "
-                "arguments[arguments.index('-t') + 1]:\n"
-                "    print('fixture Python build refused', file=sys.stderr)\n"
-                "    sys.exit(29)\n"
-                "if mode == 'style-failure' and 'ruff' in arguments "
-                "and 'check' in arguments:\n"
-                "    sys.exit(26)\n"
-                "if mode == 'browser-failure' and arguments[-2:] == "
-                "['npm', 'test']:\n"
-                "    sys.exit(27)\n"
-                "if mode == 'redis-client' and arguments[0] == '--host':\n"
-                "    command = arguments[4:]\n"
-                "    cached = root / 'redis-image'\n"
-                "    if command[:2] == ['image', 'inspect']:\n"
-                "        if not cached.exists(): sys.exit(1)\n"
-                "        print(json.dumps({'Id': 'fixture-image'}))\n"
-                "    if command[0] == 'pull':\n"
-                "        failed = root / 'redis-first-attempt'\n"
-                "        if not failed.exists():\n"
-                "            failed.touch()\n"
-                "            sys.exit('toomanyrequests: Rate exceeded')\n"
-                "        cached.touch()\n"
-                "    if command == ['info', '--format', '{{json .ID}}']:\n"
-                "        print(json.dumps('fixture-daemon'))\n"
-                "    if command[0] == 'compose':\n"
-                "        assert cached.exists()\n"
-                "        assert command[command.index('--pull') + 1] "
-                "== 'never'\n"
-                "    sys.exit(0)\n"
-                "if mode == 'redis-client' and 'redis:' in arguments[-1] "
-                "and arguments[0] in {'image', 'pull'}:\n"
-                "    sys.exit('current context refused Redis')\n"
-                "if arguments[:2] == ['image', 'inspect']:\n"
-                "    if 'playwright' in arguments[-1]:\n"
-                "        sys.exit(0 if mode in {'cached', 'redis-client'} "
-                "else 1)\n"
-                "    if mode == 'registry-limit' and "
-                "arguments[-1].startswith(probe): sys.exit(1)\n"
-                "    print('sha256:' + 'a' * 64)\n"
-                "if (arguments[:1] == ['pull'] "
-                "and arguments[-1].startswith(probe)):\n"
-                "    attempt = root / 'probe-pull-attempt'\n"
-                "    if not attempt.exists():\n"
-                "        attempt.touch()\n"
-                "        sys.exit('toomanyrequests: Rate exceeded')\n"
-                "    sys.exit(0)\n"
-                "if arguments[:1] == ['pull']:\n"
-                "    if mode in {'early-failure', 'signal-term', "
-                "'signal-int', 'stubborn-timeout'}:\n"
-                "        signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
-                "    if mode == 'stubborn-timeout':\n"
-                "        child = os.fork()\n"
-                "        if not child:\n"
-                "            time.sleep(10)\n"
-                "            os._exit(0)\n"
-                "        (root / 'child-pid').write_text(str(child))\n"
-                "        record('pull-child')\n"
-                # Publish readiness only after signal setup and the full PID
-                # write.
-                "    ready = root / 'pull-pid.tmp'\n"
-                "    ready.write_text(str(os.getpid()))\n"
-                "    ready.replace(root / 'pull-pid')\n"
-                "    if mode in {'early-failure', 'signal-term', "
-                "'signal-int'}:\n"
-                "        time.sleep(10)\n"
-                "    deadline = time.monotonic() + 3\n"
-                "    while not (root / 'work-started').exists():\n"
-                "        if time.monotonic() > deadline: sys.exit(24)\n"
-                "        time.sleep(0.005)\n"
-                "    if mode in {'timeout', 'stubborn-timeout'}:\n"
-                "        time.sleep(10)\n"
-                "    if mode == 'pull-failure':\n"
-                "        sys.exit(23)\n"
-                "    record('pull-completed')\n",
-                encoding="utf-8",
-            )
-            fake_python = temporary / "python3"
-            fake_python.write_text(
-                common + "record('python')\n"
-                "if arguments[:3] == ['-B', 'scripts/ci/registry.py', "
-                "'background-pull'] and mode in {'timeout', "
-                "'stubborn-timeout'}:\n"
-                "    sys.path.insert(0, os.getcwd())\n"
-                "    from scripts.ci import registry\n"
-                "    assert registry.PULL_TIMEOUT == 180\n"
-                "    registry.PULL_TIMEOUT = 0.8\n"
-                "    sys.exit(registry._background_pull(arguments[3:]))\n"
-                "if arguments[:2] == ['-B', 'scripts/ci/registry.py']:\n"
-                "    os.execv(sys.executable, [sys.executable, *arguments])\n"
-                "if arguments == ['-B', '-m', 'scripts.ci.web_images']:\n"
-                "    sys.path.insert(0, os.getcwd())\n"
-                "    from scripts.ci import registry\n"
-                "    from scripts.ci.web_images import pull_suite_images\n"
-                "    registry._Budget.sleep = lambda budget, delay: None\n"
-                "    sys.exit(pull_suite_images("
-                "os.environ['DEPOSITAR_WEB_CI_SUITE']))\n"
-                "if arguments[:3] == ['-B', '-m', 'scripts.ci.web_sessions'] "
-                "and mode == 'redis-client':\n"
-                "    from pathlib import Path\n"
-                "    sys.path.insert(0, os.getcwd())\n"
-                "    from scripts.ci import registry\n"
-                "    from search.operations.deployment import "
-                "runtime_docker, session_store\n"
-                "    from tests.unit.deployment.network_fixtures "
-                "import NetworkCommands\n"
-                "    from unittest.mock import Mock\n"
-                "    class FixtureDocker(runtime_docker.Docker):\n"
-                "        def __init__(self, client, runner):\n"
-                "            super().__init__(client, runner)\n"
-                "            self.pool = NetworkCommands()\n"
-                "            self.environment.update({key: os.environ[key] "
-                "for key in os.environ if key == 'PATH' or "
-                "key.startswith('DEPOSITAR_WEB_CI_TEST_')})\n"
-                "        def call(self, args, **options):\n"
-                "            output = self.pool.call(args)\n"
-                "            if output is not None:\n"
-                "                return output.encode()\n"
-                "            return super().call(args, **options)\n"
-                "    runtime_docker.Docker = FixtureDocker\n"
-                "    runtime_docker.project_inventory = Mock(return_value="
-                "([], set()))\n"
-                "    session_store._observe = Mock(return_value=("
-                "[{'Id': 'fixture-container'}], {'Id': 'fixture-network'}))\n"
-                "    session_store._verify = Mock()\n"
-                "    session_store._verified_restart = Mock()\n"
-                "    session_store._restart_verified = Mock()\n"
-                "    registry._Budget.sleep = lambda budget, delay: None\n"
-                "    from scripts.ci.web_sessions import start\n"
-                "    start(Path(arguments[3]), arguments[4])\n"
-                "    sys.exit(0)\n"
-                "if mode == 'contract-failure' and "
-                "'web_contract' in arguments:\n"
-                "    sys.exit(17)\n"
-                "is_oss = any(item.startswith('oss_') for item in arguments)\n"
-                "is_bootstrap = any(arg.endswith('::NativeBootstrapTests') "
-                "for arg in arguments)\n"
-                "if is_oss or (suite == 'browser' and is_bootstrap):\n"
-                "    (root / 'work-started').touch()\n"
-                "    if suite in {'all', 'browser'} and mode not in "
-                "{'cached', 'redis-client'}:\n"
-                "        deadline = time.monotonic() + 3\n"
-                "        while not (root / 'pull-pid').exists():\n"
-                "            if time.monotonic() > deadline: sys.exit(24)\n"
-                "            time.sleep(0.005)\n"
-                "    if mode == 'early-failure': sys.exit(19)\n"
-                "    signals = {'signal-term': signal.SIGTERM, "
-                "'signal-int': signal.SIGINT}\n"
-                "    if mode in signals:\n"
-                "        os.kill(os.getppid(), signals[mode])\n"
-                "        sys.exit(0)\n"
-                "if arguments == ['-'] or arguments[:1] == "
-                "['scripts/validate_search_web.py']:\n"
-                "    sys.stdin.read()\n",
-                encoding="utf-8",
-            )
-            for executable in (fake_docker, fake_python):
+            for command, module in (
+                ("docker", "website_ci_docker"),
+                ("python3", "website_ci_python"),
+            ):
+                executable = temporary / command
+                executable.write_text(
+                    f"#!{sys.executable}\n"
+                    "import os, runpy, sys\n"
+                    "sys.path.insert(0, os.getcwd())\n"
+                    f"runpy.run_module('tests.support.{module}', "
+                    "run_name='__main__')\n",
+                    encoding="utf-8",
+                )
                 executable.chmod(0o700)
             client_environment = dict(os.environ)
             client_environment.update(environment or {})
@@ -1634,15 +1474,24 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             for kind, args in calls
             if kind == "docker" and args[0] == "--host"
         ]
-        inspect, first, retry, info, compose, _ = commands
+        inspect, first, retry, up, suite, write, restart, ready, read, down = (
+            commands
+        )
         self.assertEqual(inspect[4:6], ["image", "inspect"])
         self.assertEqual(first[4:], ["pull", inspect[-1]])
         self.assertTrue(inspect[-1].startswith("redis:8.4.2-alpine@sha256:"))
         self.assertEqual(first, retry)
-        self.assertEqual(info[4:], ["info", "--format", "{{json .ID}}"])
-        self.assertEqual(inspect[:4], compose[:4])
-        self.assertEqual(inspect[:4], first[:4])
-        self.assertEqual(compose[compose.index("--pull") + 1], "never")
+        self.assertTrue(all(args[:4] == inspect[:4] for args in commands))
+        self.assertIn("search.tests.test_shared_sessions", suite)
+        self.assertTrue(write[-2].endswith(".test_write_restart_checkpoint"))
+        self.assertTrue(read[-2].endswith(".test_read_restart_checkpoint"))
+        self.assertEqual(
+            restart[-4:], ["restart", "--timeout", "10", "session-redis"]
+        )
+        self.assertEqual(up, ready)
+        self.assertIn("--wait", ready)
+        self.assertEqual(ready[ready.index("--pull") + 1], "never")
+        self.assertEqual(down[-3:], ["down", "--timeout", "5"])
         self.assertIn("Rate exceeded", result.stderr)
 
     def test_shared_session_tests_have_private_scratch_on_read_only_root(self):
@@ -1734,7 +1583,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                     tuple(
                         re.sub(
                             r"depositar-(?:web-(?:ci-\d+|pull-[^/]+)"
-                            r"|codex-sessions-ci(?:-\d+|\.[^/,]+))",
+                            r"|codex-sessions-ci(?:-\d+-[a-z0-9]{6}|\.[^/,]+))",
                             "depositar-web-fixture",
                             value,
                         )

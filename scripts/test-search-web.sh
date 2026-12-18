@@ -36,6 +36,8 @@ browser_fixture_started=0
 browser_pull_pid=''
 browser_baseline=''
 session_fixture=''
+session_engine=()
+store_compose=()
 phase_name=contracts
 run_common=1
 case "$suite" in
@@ -81,7 +83,7 @@ wait_for_browser_image() {
   return "$status"
 }
 session_unittest() {
-  docker run --rm --name "$session_project-test" --network "${session_project}_private" \
+  "${session_engine[@]}" run --pull never --rm --name "$session_project-test" --network "${session_project}_private" \
     --read-only --cap-drop ALL --security-opt no-new-privileges \
     --tmpfs "/tmp:rw,nosuid,nodev,noexec,size=1m,mode=1777" \
     --user "$(id -u):$(id -g)" -e NVIDIA_VISIBLE_DEVICES=void \
@@ -103,11 +105,13 @@ cleanup() {
   fi
   remove_browser_containers "$ci_name"
   if [[ -n "$session_fixture" ]]; then
-    if [[ -f "$session_fixture/sessions/compose.json" ]]; then
-      docker compose --env-file /dev/null \
-        -f "$session_fixture/sessions/compose.json" down --timeout 5 || status=1
+    if [[ -f "$session_fixture/compose.json" ]] &&
+      ! "${store_compose[@]}" down --timeout 5; then
+      status=1
+      printf 'Retained the Redis fixture after cleanup failed.\n' >&2
+    else
+      rm -rf -- "$session_fixture"
     fi
-    rm -rf -- "$session_fixture"
   fi
   if [[ -n "$browser_baseline" ]]; then
     rm -rf -- "$browser_baseline"
@@ -260,8 +264,13 @@ if [[ "$suite" == all || ( "$suite" == browser && "$fixture_mode" == local ) ||
       ( "$suite" == oss-policy-common && "$fixture_mode" == consume ) ]]; then
   begin_phase shared-sessions
   session_fixture="$(mktemp -d "${TMPDIR:-/tmp}/depositar-codex-sessions-ci.XXXXXX")"
-  session_project="depositar-codex-sessions-ci-$$"
+  session_project="depositar-codex-sessions-ci-$$-${session_fixture##*.}"
+  session_project=${session_project,,}
+  session_engine=(env -u DOCKER_CONTEXT -u DOCKER_HOST docker
+    --host unix:///var/run/docker.sock --config "$session_fixture/docker-client")
+  store_compose=("${session_engine[@]}" compose --env-file /dev/null -f "$session_fixture/compose.json")
   python3 -B -m scripts.ci.web_sessions "$session_fixture" "$session_project"
+  "${store_compose[@]}" up --detach --no-recreate --no-build --pull never --wait --wait-timeout 60
   session_unittest depositar-search-web:ci python -m unittest search.tests.test_shared_sessions -v
   mkdir -m 700 "$session_fixture/checkpoint"
   checkpoint_options=(
@@ -271,7 +280,6 @@ if [[ "$suite" == all || ( "$suite" == browser && "$fixture_mode" == local ) ||
   restart_tests=search.tests.test_shared_sessions.SharedSessionsTests
   session_unittest "${checkpoint_options[@]}" depositar-search-web:ci \
     python -m unittest "$restart_tests.test_write_restart_checkpoint" -v
-  store_compose=(docker compose --env-file /dev/null -f "$session_fixture/sessions/compose.json")
   "${store_compose[@]}" restart --timeout 10 session-redis
   "${store_compose[@]}" up --detach --no-recreate --no-build --pull never --wait --wait-timeout 60
   session_unittest "${checkpoint_options[@]}" depositar-search-web:ci \

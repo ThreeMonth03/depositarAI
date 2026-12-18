@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from scripts.ci import runtime_imports
 
@@ -330,6 +331,52 @@ class RuntimeImportGateTests(unittest.TestCase):
                     else None
                 )
                 self.assertNotIn(name, forbidden_calls)
+
+    def test_gateway_fixture_validates_then_reloads_the_selected_bff(self):
+        from search.operations.deployment.edge_assets import gateway_routes
+        from search.operations.deployment.public_entry.profile import (
+            PRIVATE_IPV4,
+        )
+        from tests.integration.public_entry.gateway_switch_fixture import (
+            GatewaySwitchFixture,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = SimpleNamespace(
+                project="isolated",
+                revisions=("first", "second"),
+                compose_file=root / "entry.json",
+                profile=SimpleNamespace(native_gateway_tls=root),
+            )
+            with patch(
+                "search.operations.deployment.tls.certificate_serial",
+                return_value="AA",
+            ):
+                gateway = GatewaySwitchFixture(
+                    config,
+                    str(next(PRIVATE_IPV4[0].subnets(new_prefix=29))),
+                    "fixture",
+                    render_route=gateway_routes,
+                )
+            active = gateway.routes / "active.conf"
+            gateway._write_route("active.conf", "first")
+            previous = active.read_bytes()
+            with patch.object(gateway, "_nginx", side_effect=AssertionError):
+                with self.assertRaises(AssertionError):
+                    gateway.switch("second")
+            self.assertEqual(active.read_bytes(), previous)
+            with (
+                patch.object(gateway, "_nginx") as nginx,
+                patch.object(gateway, "_wait_for_release") as wait,
+            ):
+                gateway.switch("second")
+            self.assertNotEqual(active.read_bytes(), previous)
+            self.assertEqual(active.read_bytes(), gateway.route_text["second"])
+            self.assertEqual(
+                [args.args[0] for args in nginx.call_args_list], ["-t", "-s"]
+            )
+            wait.assert_called_once_with("second")
 
     def test_product_ci_builds_gate_the_image_before_source_bind_tests(
         self,

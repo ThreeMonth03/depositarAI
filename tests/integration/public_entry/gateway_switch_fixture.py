@@ -1,46 +1,22 @@
-"""Drive the shipped command with CPU releases and an isolated real gateway.
+"""Route disposable website containers through real Nginx and APISIX."""
 
-Catalog/model authority and model search acceptance use fixtures. Docker
-gateway commands, public admission, the switch journal and rollback are real.
-"""
-
-from contextlib import (
-    ExitStack,
-    closing,
-    nullcontext,
-    redirect_stderr,
-    redirect_stdout,
-)
-from dataclasses import replace
-import hashlib
-from http.client import HTTPConnection
-from io import StringIO
 import json
 import os
-from socket import socket
+import subprocess
 import time
-from types import SimpleNamespace
+from contextlib import closing
+from http.client import HTTPConnection, HTTPException
+from socket import socket
 from unittest.mock import patch
 
-from search.operations import cli, config, lifecycle
-from search.operations.catalog import execution
-from search.operations.deployment import composition, runtime_docker
-from search.operations.deployment.gateway import activation, bindings, switch
-from search.operations.deployment.gpu import collect, snapshot
-from search.operations.deployment.public_entry import profile as entry_profile
+from search.operations.config import native_gateway_network
+from search.operations.deployment import composition, edge_assets, tls
+from search.operations.deployment.public_entry import preflight
 from search.operations.shared import private_io
-from search.operations.state import locked_state
-from tests.unit.deployment.test_composition import BUNDLE_ID, catalog, product
+from search.operations.shared.container_logging import logging_config
+from search.web.origin import OPERATOR_PREFIX
 
-
-def _write(path, value):
-    raw = value if isinstance(value, bytes) else private_io.canonical(value)
-    with open(path, "xb", opener=_private_file) as output:
-        output.write(raw)
-
-
-def _private_file(path, flags):
-    return os.open(path, flags, 0o600)
+ROUTE_ROOT = "/etc/nginx/routes"
 
 
 def _port():
@@ -49,377 +25,245 @@ def _port():
         return listener.getsockname()[1]
 
 
+def _mount(source, target):
+    return {
+        "type": "bind",
+        "source": str(source),
+        "target": target,
+        "read_only": True,
+        "bind": {"create_host_path": False},
+    }
+
+
 class GatewaySwitchFixture:
-    def __init__(self, fixture, stack, subnet, image):
+    def __init__(self, fixture, subnet, image, *, render_route):
         self.fixture = fixture
         self.port = _port()
         self.project = fixture.project + "-gateway"
         self.ingress = self.project + "_ingress"
-        for owner, name, value in (
-            (composition, "GATEWAY_PROJECT", self.project),
-            (composition, "GATEWAY_INGRESS", self.ingress),
-            (composition, "LOOPBACK_PORT", self.port),
-            (switch, "INGRESS", self.ingress),
-            (entry_profile, "PROJECT", fixture.project),
-        ):
-            stack.enter_context(patch.object(owner, name, value))
-        self.root = fixture.compose_file.parent / "product"
-        client = self.root.parent / "docker-client"
-        client.mkdir(mode=0o700)
-        self.docker = runtime_docker.Docker(client, None, max_commands=128)
-        public = config.NativePublicEntry(
-            self.root / "entry.json",
-            subnet,
-            fixture.profile.public_origin,
-            fixture.profile.edge_secret_file,
-            fixture.profile.native_gateway_tls,
-            fixture.profile.edge_tls_subnet,
-        )
-        self.config = replace(
-            product(), state_root=self.root, native_public_entry=public
-        )
-        self.catalog = catalog(self.config)
-        self.context = {
-            "plan": self.catalog,
-            "bundle": SimpleNamespace(bundle_id=BUNDLE_ID),
-        }
-        self.image = self.docker.inspect(image)
-        self.releases = {}
         self.network = fixture.project + "_release"
-        self.private_proof = {"container_ids": {"web": "a" * 64}}
-        with locked_state(self.config, create=True):
-            for name, revision in zip(
-                (bindings.ROUTED, bindings.STANDBY), fixture.revisions
-            ):
-                self._write_binding(name, revision)
-
-    def _write_binding(self, name, revision):
-        bundle = composition.render_composition(
-            self.config,
-            self.catalog,
-            composition.QueryBindingPaths.for_catalog(
-                self.config, self.catalog
+        self.subnet = native_gateway_network(subnet)
+        self.image = image
+        self.revision = fixture.revisions[0]
+        self.aliases = dict(zip(fixture.revisions, ("fixture-a", "fixture-b")))
+        self.root = fixture.compose_file.parent / "gateway"
+        self.routes = self.root / "routes"
+        self.root.mkdir(mode=0o700)
+        self.routes.mkdir(mode=0o700)
+        directory = fixture.profile.native_gateway_tls
+        native = {
+            "subnet": subnet,
+            "apisix_serial": tls.certificate_serial(
+                directory / "public-entry.pem"
             ),
-            revision,
-            uid=os.geteuid(),
-            gid=os.getegid(),
-            inference_source_sha256="a" * 64,
-        )
-        release, gateway = bundle["release"], bundle["gateway"]
-        release["networks"]["website"]["name"] = self.network
-        gateway["networks"]["route"]["name"] = self.network
-        proof = {
-            "schema_version": 1,
-            "service": "web-nginx",
-            "revision": revision,
-            "image_id": self.image["Id"],
-            "source_sha256": "c" * 64,
-            "image_environment_sha256": "d" * 64,
         }
-        lease = {"revision": revision, "bundle_id": BUNDLE_ID}
-        service = gateway["services"]["web-nginx"]
-        service["image"] = proof["image_id"]
-        service["labels"] = activation.release.release_runtime._labels(
-            lease,
-            "web-nginx",
-            proof["source_sha256"],
-        )
-        route = gateway["x-depositar-plan"]["route_text"].encode()
-        prepared = {
-            "revision": revision,
-            "release_project": release["name"],
-            "source_manifest_sha256": "e" * 64,
-            "gateway_image_proof": proof,
-            "compose_sha256": execution.digest_record(gateway),
-            "route_sha256": hashlib.sha256(route).hexdigest(),
-            "release_complete_sha256": execution.digest_record(
-                self.private_proof
-            ),
-            "release_lease_sha256": execution.digest_record(lease),
+        self.route_text = {
+            revision: render_route(alias, native_public=native).encode()
+            for revision, alias in self.aliases.items()
         }
-        binding = self.root / name
-        routes = binding / "routes"
-        binding.mkdir(mode=0o700)
-        routes.mkdir(mode=0o700)
-        _write(binding / "compose.json", gateway)
-        _write(
-            binding / "intent.json",
-            {
-                "revision": revision,
-                "release_project": release["name"],
-            },
-        )
-        _write(binding / "prepared.json", prepared)
-        _write(routes / "candidate.conf", route)
-        if name == bindings.ROUTED:
-            _write(routes / "active.conf", route)
-        slot = (
-            self.root
-            / "releases"
-            / release["name"].removeprefix("depositar-ai-")
-        )
-        slot.parent.mkdir(mode=0o700, exist_ok=True)
-        slot.mkdir(mode=0o700)
-        for filename, body in {
-            "compose.json": release,
-            "lease.json": lease,
-            "complete.json": self.private_proof,
-            "started.json": {
-                "revision": revision,
-                **bindings.public_entry_receipt(self.config),
-            },
-        }.items():
-            _write(slot / filename, body)
-        self.releases[revision] = SimpleNamespace(
-            release=release,
-            gateway=gateway,
-            prepared=prepared,
-            proof=proof,
-            slot=slot,
-            binding=binding,
-        )
 
-    def bind_web_proofs(self):
-        for role, revision in zip(
-            ("release-a", "release-b"), self.fixture.revisions
-        ):
-            release = self.releases[revision]
-            identifier = self.fixture.compose("ps", "-q", role).stdout.strip()
-            release.private_proof = {"container_ids": {"web": identifier}}
-            complete = {
-                **release.private_proof,
-                **bindings.public_entry_receipt(self.config),
-                "revision": revision,
-                "project": release.release["name"],
-                "status": "private_release_running",
-                "compose_sha256": execution.digest_record(release.release),
-                "lease_sha256": release.prepared["release_lease_sha256"],
-            }
-            release.prepared["release_complete_sha256"] = (
-                execution.digest_record(complete)
-            )
-            (release.slot / "complete.json").write_bytes(
-                private_io.canonical(complete)
-            )
-            (release.binding / "prepared.json").write_bytes(
-                private_io.canonical(release.prepared)
-            )
-        with locked_state(self.config) as store:
-            self._bind_active(store)
-
-    def _bind_active(self, store):
-        revision = self.fixture.revisions[0]
-        active = self.releases[revision]
-        complete = {
-            "revision": revision,
-            "release_project": active.release["name"],
-            "status": "gateway_active",
-            "prepared_sha256": execution.digest_record(active.prepared),
-            "route_sha256": active.prepared["route_sha256"],
-            "proof": {},
-        }
-        directory = active.binding / "activation"
-        directory.mkdir(mode=0o700)
-        _write(directory / "complete.json", complete)
-        store.write(
-            "active.json",
-            activation._pointer(
-                {
-                    "revision": revision,
-                    "release_project": active.release["name"],
-                    "bundle_id": BUNDLE_ID,
-                    "manifest_sha256": self.catalog["manifest_sha256"],
+    def _plan(self):
+        private = self.project + "_private"
+        return {
+            "name": self.project,
+            "services": {"web-nginx": self._service()},
+            "networks": {
+                "route": {"external": True, "name": self.network},
+                "ingress": {
+                    "name": self.ingress,
+                    "internal": True,
+                    "attachable": False,
+                    "ipam": {
+                        "config": [
+                            {
+                                "subnet": str(self.subnet),
+                                "gateway": str(self.subnet[1]),
+                                "ip_range": str(
+                                    tuple(self.subnet.subnets())[1]
+                                ),
+                            }
+                        ]
+                    },
                 },
-                complete,
-            ),
+                "private": {
+                    "name": private,
+                    "internal": False,
+                    "attachable": False,
+                    "driver_opts": {
+                        "com.docker.network.bridge.enable_icc": "false"
+                    },
+                },
+            },
+        }
+
+    def _service(self):
+        directory = self.fixture.profile.native_gateway_tls
+        contract = composition.NATIVE_GATEWAY_VERSION
+        return {
+            "init": True,
+            "image": self.image,
+            "runtime": "runc",
+            "read_only": True,
+            "user": f"{os.geteuid()}:{os.getegid()}",
+            "cap_drop": ["ALL"],
+            "security_opt": ["no-new-privileges:true"],
+            "cpus": 0.5,
+            "mem_limit": 64 * 1024**2,
+            "memswap_limit": 64 * 1024**2,
+            "pids_limit": 32,
+            "tmpfs": ["/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777"],
+            "environment": {"NVIDIA_VISIBLE_DEVICES": "void"},
+            "logging": logging_config(),
+            "command": [
+                "-c",
+                f"{ROUTE_ROOT}/active.conf",
+                "-g",
+                "daemon off;",
+            ],
+            "labels": {composition.NATIVE_PUBLIC_LABEL: contract},
+            "volumes": [
+                _mount(self.routes, ROUTE_ROOT),
+                *[
+                    _mount(directory / name, f"{tls.MOUNT_ROOT}/{name}")
+                    for name in tls.generation_files("native-gateway")
+                ],
+            ],
+            "networks": {
+                "route": {},
+                "ingress": {"ipv4_address": str(self.subnet[2])},
+                "private": {"aliases": [edge_assets.PRIVATE_LISTENER_ALIAS]},
+            },
+            "ports": [
+                {
+                    "target": 8080,
+                    "published": str(self.port),
+                    "host_ip": "127.0.0.1",
+                    "protocol": "tcp",
+                }
+            ],
+            "healthcheck": composition.gateway_health(),
+        }
+
+    def compose(self, *arguments, timeout=30):
+        return self.fixture.command(
+            [
+                "docker",
+                "compose",
+                "--env-file",
+                "/dev/null",
+                "--project-name",
+                self.project,
+                "--file",
+                str(self.root / "compose.json"),
+                *arguments,
+            ],
+            timeout=timeout,
         )
+
+    def _write_route(self, filename, revision, *, replace=True):
+        fd = private_io.open_directory(self.routes)
+        try:
+            private_io.write_file(
+                fd,
+                filename,
+                self.route_text[revision],
+                replace=replace,
+                max_bytes=16384,
+            )
+        finally:
+            os.close(fd)
 
     def prepare_gateway(self):
-        """Create the gateway-owned networks before starting the releases."""
-        active = self.releases[self.fixture.revisions[0]]
-        path = self.root / "initial-gateway.json"
-        _write(
-            path,
-            {k: active.gateway[k] for k in ("name", "services", "networks")},
-        )
-        self.initial_compose = activation.compose_prefix(self.root, path)
-        self.docker.call([*self.initial_compose, "create", "--pull", "never"])
+        """Create the ingress networks before attaching the entry."""
+        self._write_route("active.conf", self.revision, replace=False)
+        fd = private_io.open_directory(self.root)
+        try:
+            private_io.write_json(
+                fd, "compose.json", self._plan(), max_bytes=16384
+            )
+        finally:
+            os.close(fd)
+        self.compose("create", "--pull", "never")
 
     def start_gateway(self):
-        """Wait for the initial gateway to route to the ready release."""
-        self.docker.call(
-            [*self.initial_compose, "up", "--wait", "--pull", "never"],
-            timeout=45,
-        )
+        self.compose("up", "--wait", "--pull", "never", timeout=45)
 
     def cleanup_gateway(self):
-        self.docker.deadline = time.monotonic() + 60
-        self.docker.call([*self.initial_compose, "down", "--timeout", "2"])
-        if runtime_docker.project_inventory(self.docker, self.project) != (
-            [],
-            set(),
+        if (self.root / "compose.json").is_file():
+            self.compose("down", "--timeout", "2", timeout=60)
+
+    def verify(self):
+        # The read-only verifier expects the supported singleton name.
+        # Point it at this isolated project's published listener for the probe.
+        with (
+            patch.object(composition, "GATEWAY_PROJECT", self.project),
+            patch.object(composition, "GATEWAY_INGRESS", self.ingress),
+            patch.object(composition, "LOOPBACK_PORT", self.port),
         ):
-            raise AssertionError("isolated gateway resources remain")
+            preflight.verify_bound_backend(self.fixture.composition)
 
-    def gpu_mount_check(self, *_args):
-        roles = ["public-entry", "quota-redis", "antibot"]
-        ids = self.fixture.compose("ps", "-q", *roles).stdout.split()
-        if len(ids) != len(roles):
-            raise AssertionError("edge is not running")
+    def _nginx(self, *arguments):
+        self.compose("exec", "-T", "web-nginx", "nginx", *arguments)
 
-        def inspect(argv):
-            return self.fixture.command(argv).stdout
+    def _reload(self):
+        self._nginx("-s", "reload", "-c", f"{ROUTE_ROOT}/active.conf")
 
-        rows = [collect._inspect(inspect, cid) for cid in ids]
-        sources = {
-            mount["Source"]
-            for row in rows
-            for mount in row["Mounts"]
-            if mount["Type"] == "bind"
-        }
-        for source in sorted(sources):
-            collect.probe_bind_source(source)
-        snapshot._containers(rows, {}, {}, frozenset(sources))
+    def switch(self, revision):
+        """Reload the same gateway toward a ready fixture BFF."""
+        self._write_route("candidate.conf", revision)
+        self._nginx("-t", "-c", f"{ROUTE_ROOT}/candidate.conf")
+        self._write_route("active.conf", revision)
+        try:
+            self._reload()
+            self._wait_for_release(revision)
+        except (
+            AssertionError,
+            OSError,
+            subprocess.SubprocessError,
+            ValueError,
+        ):
+            self._write_route("active.conf", self.revision)
+            self._reload()
+            raise
+        self.revision = revision
 
-    def peer(self, _config, _store, docker, pointer, **_options):
-        ids, names = runtime_docker.project_inventory(docker, self.project)
-        networks = {
-            row["Name"]: row["Id"]
-            for row in json.loads(
-                docker.call(["network", "inspect", *sorted(names)])
-            )
-        }
-        return SimpleNamespace(
-            project=pointer["release_project"],
-            gateway_id=ids[0],
-            ingress_id=networks[self.ingress],
-            private_network_id=networks[self.project + "_private"],
-            gateway_networks=names,
-            unrouted=lambda: None,
-        )
-
-    def routable(self, *_args, gateway_id=None, **_options):
-        proof = self.target.private_proof
-        if gateway_id is not None:
-            (network,) = json.loads(
-                self.docker.call(["network", "inspect", self.ingress])
-            )
-            profile = self.config.native_public_entry
-            if not switch.gateway_runtime._ingress_peers(
-                network,
-                gateway_id,
-                {"subnet": profile.subnet},
-            ):
-                raise AssertionError("gateway network peers changed")
-            proof = {"container_ids": {"web-nginx": gateway_id}}
-        return SimpleNamespace(
-            observe=lambda: None,
-            verify_peer_authority=lambda: None,
-            verify_gpu_ownership=self.gpu_mount_check,
-            last=({}, proof),
-        )
-
-    def loopback_accept(self, *_args):
+    def _wait_for_release(self, revision):
         deadline = time.monotonic() + 5
         while (remaining := deadline - time.monotonic()) > 0:
             try:
-                with closing(
-                    HTTPConnection(
-                        "127.0.0.1", self.port, timeout=min(3, remaining)
-                    )
-                ) as connection:
-                    connection.request("GET", "/")
-                    response = connection.getresponse()
-                    if (
-                        response.status == 200
-                        and b'<div id="root"></div>' in response.read()
-                    ):
-                        return {"fixture_loopback": True}, {}
-            except (ConnectionError, TimeoutError):
-                # Reload can close a socket accepted by a draining worker.
+                if self._served_revision(min(remaining, 1)) == revision:
+                    return
+            except (OSError, HTTPException, ValueError):
+                # A draining Nginx worker can close an accepted connection.
                 pass
             time.sleep(0.1)
-        raise AssertionError("reloaded private route did not become ready")
+        raise AssertionError("reloaded gateway did not reach the fixture BFF")
 
-    def switch(self, revision, web_image):
-        target = self.releases[revision]
-        self.target = target
-        auth = SimpleNamespace(
-            source_plan={},
-            catalog={},
-            key={},
-            images={
-                "source_manifest_sha256": target.prepared[
-                    "source_manifest_sha256"
-                ],
-                "images": {"web-nginx": target.proof},
-            },
-        )
-        runtime = SimpleNamespace(
-            docker=self.docker,
-            images={"web": self.docker.inspect(web_image)},
-            host_args=(),
-            render=None,
-            verify_client=lambda: None,
-            gpu_compose={},
-            gpu_images={},
-        )
-        self.docker.calls = self.docker.total_bytes = 0
-        self.docker.deadline = time.monotonic() + 120
-        out, err = StringIO(), StringIO()
-        with ExitStack() as stack:
-            for owner, name, value in (
-                (config, "load_config", self.config),
-                (lifecycle, "revision", revision),
-                (lifecycle, "_routed_catalog", (self.catalog, {}, {})),
-                (
-                    switch.gateway,
-                    "read_prepared_gateway",
-                    {
-                        **target.prepared,
-                        "binding": bindings.STANDBY,
-                        "preparation_reused": True,
-                    },
-                ),
-                (execution, "load_context", self.context),
-                (execution, "operation_lock", nullcontext()),
-                (activation, "_read_authorities", auth),
-                (activation, "_open_runtime", runtime),
-                (activation, "_gateway_image", self.image),
-                (activation.query, "read_authority", auth.catalog),
-                (activation.query, "verify_authority", auth.catalog),
-                (activation.credentials, "read_api_key_authority", auth.key),
-                (activation.inference, "_source_revision", revision),
-            ):
-                stack.enter_context(
-                    patch.object(owner, name, return_value=value)
-                )
-            for owner, name, action in (
-                (switch.release_peer, "load", self.peer),
-                (activation.release, "_Host", self.routable),
-                (activation, "_RoutedHost", self.routable),
-                (activation, "_accept", self.loopback_accept),
-            ):
-                stack.enter_context(
-                    patch.object(owner, name, side_effect=action)
-                )
-            for owner, name in (
-                (activation, "_check_authorities"),
-                (switch.release_peer, "catalogs"),
-            ):
-                stack.enter_context(patch.object(owner, name))
-            stack.enter_context(redirect_stdout(out))
-            stack.enter_context(redirect_stderr(err))
-            result = cli.main(["--config", "fixture.json", "switch-gateway"])
-        if result != 0:
-            journal = self.root / bindings.JOURNAL
-            steps = sorted(path.stem for path in journal.glob("*.json"))
-            active = self.root / bindings.ROUTED / "activation"
-            activation_steps = sorted(
-                path.stem for path in active.glob("*.json")
+    def _served_revision(self, timeout):
+        origin = f"http://127.0.0.1:{self.port}"
+        path = OPERATOR_PREFIX + "/api/session"
+        with closing(
+            HTTPConnection("127.0.0.1", self.port, timeout=timeout)
+        ) as connection:
+            connection.request(
+                "POST",
+                path,
+                body=b"{}",
+                headers={"Origin": origin, "Content-Type": "application/json"},
             )
-            raise AssertionError(
-                f"switch-gateway failed {err.getvalue().strip()}\n"
-                f"Fixture journal steps {steps}, activation {activation_steps}"
+            with connection.getresponse() as response:
+                if response.status != 200:
+                    return None
+                session = json.loads(response.read(8192))
+            connection.request(
+                "DELETE",
+                path,
+                headers={
+                    "Origin": origin,
+                    "Authorization": "Bearer " + session["token"],
+                },
             )
-        return json.loads(out.getvalue())
+            with connection.getresponse() as response:
+                if response.status != 200:
+                    raise AssertionError("fixture session cleanup failed")
+            return session["revision"]

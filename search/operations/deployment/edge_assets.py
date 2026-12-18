@@ -32,6 +32,27 @@ APISIX_TLS_PORT = 9443
 NETWORK_RATE = {"rate": 10, "burst": 40}
 
 
+BOOTSTRAP = b"""worker_processes 1;
+pid /tmp/nginx.pid;
+error_log /dev/stderr crit;
+events { worker_connections 128; }
+http {
+    access_log off;
+    server_tokens off;
+    client_body_temp_path /tmp/client;
+    proxy_temp_path /tmp/proxy;
+    fastcgi_temp_path /tmp/fastcgi;
+    uwsgi_temp_path /tmp/uwsgi;
+    scgi_temp_path /tmp/scgi;
+    server {
+        listen 8080;
+        location = /healthz { return 200; }
+        location / { return 503; }
+    }
+}
+"""
+
+
 def gateway_routes(alias, *, native_public=None):
     # The caller cannot supply an origin, URL, arbitrary server or route text.
     public = ""

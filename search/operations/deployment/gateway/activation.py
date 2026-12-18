@@ -10,39 +10,40 @@ exists.
 
 from __future__ import annotations
 
-from contextlib import ExitStack, nullcontext
 import copy
 import hashlib
 import os
-from pathlib import Path
 import re
 import subprocess
 import tempfile
 import time
-from types import SimpleNamespace
 import uuid
+from contextlib import ExitStack, nullcontext
+from pathlib import Path
+from types import SimpleNamespace
 
 from search.operations.catalog import execution, query
 from search.operations.config import ProductConfig
-from search.operations.deployment import composition, credentials
-from search.operations.deployment.images import authority as image_evidence
-from search.operations.deployment.gateway import (
-    preparation as gateway,
-    probe_runtime as gateway_probe_runtime,
-    runtime as gateway_runtime,
+from search.operations.deployment import (
+    composition,
+    credentials,
+    inference,
+    runtime_docker,
+    source_bundle,
 )
-from search.operations.deployment import inference
+from search.operations.deployment.edge_assets import BOOTSTRAP as BOOTSTRAP
+from search.operations.deployment.gateway import preparation as gateway
+from search.operations.deployment.gateway import (
+    probe_runtime as gateway_probe_runtime,
+)
+from search.operations.deployment.gateway import runtime as gateway_runtime
+from search.operations.deployment.images import authority as image_evidence
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.public_entry import preflight
-from search.operations.deployment.release import (
-    controller as release,
-    probe as release_probe,
-)
-from search.operations.deployment import runtime_docker, source_bundle
-from search.operations.shared import network_pool, private_io
-from search.operations.shared import phase_timer
+from search.operations.deployment.release import controller as release
+from search.operations.deployment.release import probe as release_probe
+from search.operations.shared import network_pool, phase_timer, private_io
 from search.operations.state import StateStore
-
 
 TOTAL_SECONDS = runtime_docker.TOTAL_SECONDS + 600
 MAX_COMMANDS = 128
@@ -62,25 +63,6 @@ ACTIVATION_FILES = {
     "complete.json",
     "probe",
 }
-BOOTSTRAP = b"""worker_processes 1;
-pid /tmp/nginx.pid;
-error_log /dev/stderr crit;
-events { worker_connections 128; }
-http {
-    access_log off;
-    server_tokens off;
-    client_body_temp_path /tmp/client;
-    proxy_temp_path /tmp/proxy;
-    fastcgi_temp_path /tmp/fastcgi;
-    uwsgi_temp_path /tmp/uwsgi;
-    scgi_temp_path /tmp/scgi;
-    server {
-        listen 8080;
-        location = /healthz { return 200; }
-        location / { return 503; }
-    }
-}
-"""
 
 
 def bootstrap_route(native_public):

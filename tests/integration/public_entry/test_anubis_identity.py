@@ -16,16 +16,17 @@ from ipaddress import ip_network
 from pathlib import Path
 from socket import create_connection, socket
 from threading import Event
-from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import pytest
 
+from scripts.ci import web_sessions
 from search.operations.config import native_gateway_network
 from search.operations.deployment import (
     composition,
+    edge_assets,
     edge_tls_config,
-    session_store,
+    redis_session_assets,
     tls,
 )
 from search.operations.deployment.public_entry import modes, preflight, updates
@@ -218,8 +219,6 @@ class AnubisRuntimeFixture(runtime_fixture.PublicEntryRuntimeFixture):
         cls.write_compose()
         cls.addClassCleanup(cls.remove_project)
         cls.start_entry()
-        if cls.profile.native_gateway_subnet is not None:
-            cls.gateway.bind_web_proofs()
 
     @classmethod
     def start_entry(cls):
@@ -435,16 +434,14 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
 
     @classmethod
     def configure_website(cls, root, services):
-        stack = ExitStack()
-        cls.addClassCleanup(stack.close)
         cls.gateway = GatewaySwitchFixture(
             cls,
-            stack,
             cls.subnet,
             cls.image(
                 "DEPOSITAR_TEST_PUBLIC_FRONTEND_IMAGE",
                 "depositar-search-web-nginx:ci",
             ),
+            render_route=cls.render_route,
         )
         cls.command(
             [
@@ -476,6 +473,8 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
         cls.configure_release_bffs(root, services, base)
         runtime_fixture._install_counter_reader(root)
         cls.gateway.prepare_gateway()
+
+    render_route = staticmethod(edge_assets.gateway_routes)
 
     @classmethod
     def configure_release_bffs(cls, root, services, base):
@@ -535,10 +534,7 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
                 "mem_limit": "512m",
                 "networks": {
                     "release": {
-                        "aliases": [
-                            cls.gateway.releases[revision].release["name"]
-                            + "-web"
-                        ]
+                        "aliases": [cls.gateway.aliases[revision]],
                     },
                 },
                 "environment": {
@@ -574,8 +570,7 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
 
     @classmethod
     def start_entry(cls):
-        # Seed the initial route in the same order as the operator. In
-        # particular, nginx resolves only after the BFF aliases exist.
+        # Nginx resolves the route after the BFF aliases exist.
         cls.compose(
             "up",
             "--wait",
@@ -587,7 +582,7 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
             timeout=70,
         )
         cls.gateway.start_gateway()
-        preflight.verify_bound_backend(cls.composition)
+        cls.gateway.verify()
         try:
             super().start_entry()
         except AssertionError as error:
@@ -645,24 +640,17 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
 
     @classmethod
     def configure_capture_allowances(cls, root, services, web):
-        directory = root / session_store.DIRECTORY
-        directory.mkdir(mode=0o700)
-        store_plan = session_store.render(
-            directory, os.geteuid(), os.getegid(), project=cls.project
-        )
-        fd = private_io.open_directory(directory)
-        try:
-            session_store._provision(directory, fd, store_plan)
-        finally:
-            os.close(fd)
-        service = store_plan["services"][session_store.SERVICE]
+        service = web_sessions.provision(root)
         service["networks"] = ["release"]
-        services[session_store.SERVICE] = service
+        services[redis_session_assets.SERVICE] = service
         web["depends_on"] = {
-            session_store.SERVICE: {"condition": "service_healthy"}
+            redis_session_assets.SERVICE: {"condition": "service_healthy"}
         }
-        web["environment"].update(session_store.web_environment())
-        web["volumes"].append(session_store.web_mount(root))
+        web["environment"].update(
+            WEB_SESSION_REDIS_HOST=redis_session_assets.SERVICE,
+            WEB_SESSION_REDIS_PASSWORD_FILE=redis_session_assets.SECRET_TARGET,
+        )
+        web["volumes"].append(web_sessions.password_mount(root))
 
         fd = private_io.open_directory(root / NOTICE_DIRECTORY, create=True)
         try:
@@ -751,21 +739,20 @@ class NativePublicKeepaliveTests(NativePublicGatewayFixture):
     def profile_overrides(cls, root):
         return {**super().profile_overrides(root), "loopback_port": _port()}
 
+    @staticmethod
+    def render_route(alias, *, native_public=None):
+        # Label the TLS hop without changing its keepalive behavior.
+        include = "include /etc/nginx/public-website.conf;"
+        return edge_assets.gateway_routes(
+            alias, native_public=native_public
+        ).replace(
+            include,
+            include + "\n        add_header X-Fixture-Connection $connection;",
+        )
+
     @classmethod
     def configure_website(cls, root, services):
-        render_route = composition._route_text
-
-        def instrument_route(*args, **kwargs):
-            include = "include /etc/nginx/public-website.conf;"
-            return render_route(*args, **kwargs).replace(
-                include,
-                include
-                + "\n        add_header X-Fixture-Connection $connection;",
-            )
-
-        # Label the TLS hop without changing its keepalive behavior.
-        with patch.object(composition, "_route_text", instrument_route):
-            super().configure_website(root, services)
+        super().configure_website(root, services)
         # Avoid periodic health traffic refreshing the pool during the sample.
         services["public-entry"]["healthcheck"].update(
             interval="60s", start_period="30s", start_interval="1s"
@@ -1445,14 +1432,11 @@ class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
 
     def change_route(self, revision):
         with self.monitor_office_edge():
-            result = self.gateway.switch(revision, self.web_image)
-        self.assertEqual(result["status"], "gateway_active")
-        self.assertEqual(result["revision"], revision)
-        self.assertTrue(result["active_changed"])
+            self.gateway.switch(revision)
         self.verify_gateway()
 
     def verify_gateway(self):
-        preflight.verify_bound_backend(self.composition)
+        self.gateway.verify()
 
     def assert_direct_denied(self):
         authority = urlsplit(self.profile.public_origin).netloc
@@ -2045,7 +2029,6 @@ class OfficeRollbackAuditTests(OfficeAuditFixture):
                 "from uvicorn.main import main; main()",
                 *WEB_COMMAND[3:],
             ]
-        cls.rollback_image = old["image"]
 
     def _assert_browser_join(self, release, source, *, rolled_back):
         browser_id = self.public_probe(
@@ -2074,7 +2057,7 @@ class OfficeRollbackAuditTests(OfficeAuditFixture):
             )
 
     def test_can_follow_browser_id_after_bff_rollback(self):
-        self.gateway.switch(self.revisions[1], self.web_image)
+        self.gateway.switch(self.revisions[1])
         self._assert_browser_join("release-b", "client-a", rolled_back=False)
-        self.gateway.switch(self.revisions[0], self.rollback_image)
+        self.gateway.switch(self.revisions[0])
         self._assert_browser_join("release-a", "client-b", rolled_back=True)
