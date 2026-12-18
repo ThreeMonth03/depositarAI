@@ -135,6 +135,36 @@ def _overlap_words(words):
             yield word
 
 
+def _unrelated(words, prior):
+    """Check that two topics share at most the head noun they end with."""
+    if _topic_contains(prior, words) or _topic_contains(words, prior):
+        return False
+    new, old = list(_overlap_words(words)), list(_overlap_words(prior))
+    # Siblings such as bird and lichen "population survey", or 鳥類分布 and
+    # 道路交通「調查」, name different subjects of one kind. A shared
+    # modifier instead keeps the new subject inside the committed one.
+    while new and old and new[-1] == old[-1]:
+        new.pop()
+        old.pop()
+    return set(new).isdisjoint(old)
+
+
+def _requests_subject(request, candidates, committed):
+    """Check for a search request whose object is a new, unrelated subject."""
+    targets = [
+        _topic_words(target)
+        for clause in extract.query_clauses(request.query)
+        if (target := cues.search_request_object(clause))
+    ]
+    return any(
+        _topic_contains(target, words)
+        for target in targets
+        for words in candidates
+    ) and all(
+        _unrelated(words, prior) for words in candidates for prior in committed
+    )
+
+
 def _committed_topics(request):
     yield _topic_words(request.state.topic)
     previous = request.previous_search
@@ -165,7 +195,9 @@ def ground_topic(plan, request, text, *, switch_cue, forms=()):
     residual = _topic_words(extract.topic_residual(text))
     candidates = tuple(map(_topic_words, (plan.topic, plan.topic_zh, *forms)))
     committed = tuple(_committed_topics(request))
-    grounded = any(_topic_contains(residual, words) for words in candidates)
+    grounded = latest = any(
+        _topic_contains(residual, words) for words in candidates
+    )
     if (switch_cue or plan.action == "refine") and any(
         _topic_contains(residual + prior, candidates[0]) for prior in committed
     ):
@@ -178,10 +210,54 @@ def ground_topic(plan, request, text, *, switch_cue, forms=()):
         committed,
         grounded and not same,
         switch_cue=switch_cue,
+        narrows=not latest
+        or (plan.action == "refine" and _focus_update(request, text)),
+        requested=_requests_subject(request, candidates, committed),
     )
 
 
-def _related_topic(plan, old, candidates, committed, grounded, *, switch_cue):
+_SAME_SUBJECT = re.compile(
+    r"(?:以|就)(?:這|这|同一)個?主題|"
+    r"\b(?:this|that|the same) (?:topic|subject|search)\b",
+    re.I,
+)
+
+
+def _focus_update(request, text):
+    return bool(
+        extract.read_planning_value(text.updated_object)
+        or _SAME_SUBJECT.search(request.query)
+        or any(
+            map(cues.refinement_subject, extract.query_clauses(request.query))
+        )
+    )
+
+
+def _switches(plan, contains_prior, *, switch_cue, narrows, requested):
+    """Decide whether a grounded subject replaces the committed topic.
+
+    A planner refinement keeps a sub-aspect such as "Only the headwater
+    ones." It becomes a switch only when the latest turn asks for an
+    unrelated subject in a search request of its own.
+    """
+    if switch_cue:
+        return True
+    if contains_prior or narrows:
+        return False
+    return plan.action == "new_search" or requested
+
+
+def _related_topic(
+    plan,
+    old,
+    candidates,
+    committed,
+    grounded,
+    *,
+    switch_cue,
+    narrows,
+    requested,
+):
     if not grounded or not plan.topic:
         return plan.model_copy(
             update={
@@ -191,15 +267,24 @@ def _related_topic(plan, old, candidates, committed, grounded, *, switch_cue):
                 "browse": False,
             }
         )
-    if switch_cue or (
-        plan.action == "new_search" and _independent(candidates, committed)
+    contains_prior = any(
+        _topic_contains(words, prior)
+        for words in candidates
+        for prior in committed
+    )
+    if _switches(
+        plan,
+        contains_prior,
+        switch_cue=switch_cue,
+        narrows=narrows,
+        requested=requested,
     ):
         return plan.model_copy(update={"action": "new_search"})
-    topic = (
-        _refined_topic(plan, old, candidates, committed)
-        if plan.action == "refine"
-        else plan.topic
-    )
+    topic = plan.topic
+    if not contains_prior and plan.action == "refine":
+        topic = extract.join_fallback_topic((old, topic), separator=" ")
+        if topic == old:
+            topic = plan.topic
     if plan.decisions and plan.decisions.unsupported:
         decisions = plan.decisions
         labels = [
@@ -224,27 +309,6 @@ def _related_topic(plan, old, candidates, committed, grounded, *, switch_cue):
             "topic_zh": plan.topic_zh if topic == plan.topic else None,
         }
     )
-
-
-def _independent(candidates, committed):
-    old = {word for words in committed for word in _overlap_words(words)}
-    return all(
-        old.isdisjoint(_overlap_words(words))
-        and not any(_topic_contains(words, prior) for prior in committed)
-        for words in candidates
-    )
-
-
-def _refined_topic(plan, old, candidates, committed):
-    if any(
-        _topic_contains(words, prior)
-        for words in candidates
-        for prior in committed
-    ):
-        return plan.topic
-    focus = plan.topic
-    joined = extract.join_fallback_topic((old, focus), separator=" ")
-    return focus if joined == old else joined
 
 
 def browse_followup(plan, request, text: extract.TextEvidence):

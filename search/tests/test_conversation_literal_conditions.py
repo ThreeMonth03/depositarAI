@@ -163,6 +163,83 @@ class LiteralConditionsTests(ConversationHTTPCase):
                         [file_name], reply["state"]["formats"]["include"]
                     )
 
+    def test_independent_refine_switches_even_with_generic_overlap(self):
+        for old, query, topic in (
+            (
+                "bird population survey",
+                "Find a lichen population survey",
+                "lichen population survey",
+            ),
+            ("鳥類分布調查", "找道路交通調查", "道路交通調查"),
+        ):
+            for action in ("refine", "new_search"):
+                with self.subTest(query=query, action=action):
+                    reply = self.turn(
+                        query,
+                        topic,
+                        action=action,
+                        state={"topic": old, "formats": formats(["PDF"])},
+                    )
+                    self.assertEqual("new_search", reply["plan"]["action"])
+                    self.assertEqual(topic, reply["state"]["topic"])
+                    self.assertIsNone(reply["state"]["formats"])
+
+    def test_unrelated_subject_in_a_search_request_switches(self):
+        for old, query, topic in (
+            (
+                "bird population survey",
+                "Search for soil erosion records.",
+                "soil erosion",
+            ),
+            ("鳥類分布調查", "幫我找土壤侵蝕資料", "土壤侵蝕"),
+        ):
+            with self.subTest(query=query):
+                reply = self.turn(
+                    query,
+                    topic,
+                    action="refine",
+                    state={"topic": old, "formats": formats(["PDF"])},
+                )
+                self.assertEqual("new_search", reply["plan"]["action"])
+                self.assertEqual(topic, reply["state"]["topic"])
+                self.assertIsNone(reply["state"]["formats"])
+
+    def refine(self, old, query, focus):
+        reply = self.turn(
+            query,
+            focus,
+            action="refine",
+            state={"topic": old, "formats": formats(["PDF"])},
+        )
+        self.assertEqual("refine", reply["plan"]["action"])
+        self.assertEqual(["PDF"], reply["state"]["formats"]["include"])
+        return reply["state"]["topic"]
+
+    def test_narrowing_reply_without_a_search_request_joins_the_topic(self):
+        for old, query, focus in (
+            ("bird population survey", "Only the wetland ones.", "wetland"),
+            ("bird population survey", "Just the nesting records.", "nesting"),
+            ("鳥類分布調查", "只要濕地的那些。", "濕地"),
+            ("鳥類分布調查", "只看有繁殖紀錄的。", "繁殖"),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(
+                    f"{old} {focus}", self.refine(old, query, focus)
+                )
+
+    def test_request_sharing_a_modifier_stays_a_refinement(self):
+        for old, query, focus in (
+            (
+                "bird population survey",
+                "Find bird nesting sites",
+                "bird nesting sites",
+            ),
+            ("鳥類分布調查", "找鳥類繁殖地", "鳥類繁殖地"),
+        ):
+            with self.subTest(query=query):
+                topic = self.refine(old, query, focus)
+                self.assertTrue(topic.startswith(old), topic)
+
     def test_home_page_examples_in_chinese(self):
         first = self.turn(
             "找北部從 2020 到 2025 年的土壤樣本 CSV",
@@ -188,3 +265,36 @@ class LiteralConditionsTests(ConversationHTTPCase):
             self.assertEqual(formats(["CSV"]), second["state"]["formats"])
         self.assertEqual(coverage("2024"), second["state"]["time"])
         self.assertEqual("河川水質監測", second["state"]["topic"])
+
+    def test_home_page_examples_in_english(self):
+        first = self.turn(
+            "Find northern Taiwan soil samples for 2024, CSV only.",
+            "soil samples",
+            time=coverage("2024"),
+            time_decision=decision("set", "2024"),
+            formats=include("CSV"),
+            format_decision=decision("set", "CSV only"),
+        )
+        second = self.turn(
+            "Find Taipei City river water quality monitoring data for "
+            "2024, CSV only.",
+            "river water quality monitoring",
+            action="refine",
+            state=first["state"],
+            time_decision=decision("keep", "2024"),
+            format_decision=decision("keep", "CSV"),
+        )
+        with self.subTest(turn=1):
+            self.assert_place_accounted(
+                first, "northern Taiwan", {"region:北部"}
+            )
+        with self.subTest(turn=2, condition="place"):
+            self.assert_place_accounted(
+                second, "Taipei City", {"prefer:63000"}
+            )
+        with self.subTest(turn=2, condition="subject"):
+            self.assertEqual(
+                "river water quality monitoring", second["state"]["topic"]
+            )
+        self.assertEqual(coverage("2024"), second["state"]["time"])
+        self.assertEqual(["CSV"], second["state"]["formats"]["include"])
