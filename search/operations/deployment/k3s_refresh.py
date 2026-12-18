@@ -42,9 +42,15 @@ from search.transport.http import HTTPRequest, UrllibTransport
 from search.transport.version import verify_ready
 
 NAMESPACE = "depositarai-shadow"
+PREPARE_BUDGET = timedelta(minutes=65)
+PROMOTE_WINDOW = timedelta(minutes=5)
 VERIFY_RESERVE = 120
 ROLLBACK_RESERVE = 60
 READINESS_RETRY_DELAY = 3
+
+
+class RefreshDeferred(Exception):
+    """A phase ran out of time before the Service could be switched."""
 
 
 class APIStatusError(ValueError):
@@ -58,16 +64,47 @@ class Progress:
     stage: str = "config"
 
 
+@dataclass(frozen=True)
+class RefreshWindow:
+    prepare_end: datetime
+    promote_start: datetime
+    promote_end: datetime
+
+
 def check(condition):
     if not condition:
         raise ValueError("k3s_refresh_verification_failed")
 
 
 def window(now):
-    start = now.replace(hour=20, minute=10, second=0, microsecond=0)
+    start = now.replace(hour=19, minute=30, second=0, microsecond=0)
     if not start <= now < start + timedelta(minutes=2):
         return None
-    return (start + timedelta(minutes=35) - now).total_seconds()
+    promote_start = now.replace(hour=20, minute=40, second=0, microsecond=0)
+    return RefreshWindow(
+        start + PREPARE_BUDGET, promote_start, promote_start + PROMOTE_WINDOW
+    )
+
+
+def wait_for_promotion(schedule, deadline):
+    now = datetime.now(timezone.utc)
+    delay = (schedule.promote_start - now).total_seconds()
+    if time.monotonic() + max(0, delay) >= deadline - VERIFY_RESERVE:
+        raise RefreshDeferred("promotion_window_missed")
+    if delay > 0:
+        time.sleep(delay)
+
+
+def promotion_deadline(schedule, deadline):
+    now = datetime.now(timezone.utc)
+    tick = time.monotonic()
+    wall_seconds = (schedule.promote_end - now).total_seconds()
+    deadline = min(deadline, tick + wall_seconds)
+    if not (
+        schedule.promote_start <= now and tick < deadline - VERIFY_RESERVE
+    ):
+        raise RefreshDeferred("promotion_window_missed")
+    return deadline
 
 
 @contextmanager
@@ -159,9 +196,6 @@ class Cluster:
                     isinstance(error, APIStatusError)
                     and error.http_status != 503
                 ):
-                    raise
-                # Preserve the last failure if another try cannot start.
-                if self.deadline - time.monotonic() <= READINESS_RETRY_DELAY:
                     raise
                 time.sleep(remaining(self.deadline, READINESS_RETRY_DELAY))
             else:
@@ -308,6 +342,10 @@ def stage(cluster, cfg, active, candidate, bundle, work):
         repo_root=Path.cwd(),
         outer_deadline=cluster.deadline,
     )
+    if result["status"] == "checkpoint":
+        # The existing-service writer checkpoints when another batch
+        # cannot fit within its time budget.
+        raise RefreshDeferred("prepare_deadline")
     check(
         result["status"] == "vectors-complete"
         and result["write_block"] is True
@@ -385,7 +423,6 @@ def deploy(cluster, claim, active, candidate, binding, password):
         },
     )
     cluster.create("Deployment", new, spec=spec)
-    cluster.call("rollout", "status", "deployment/" + new, "--timeout=30s")
 
 
 def recover(cluster, state, save, seed_index):
@@ -403,7 +440,13 @@ def recover(cluster, state, save, seed_index):
                 raise
         else:
             break
-    cluster.verify_route(active, uid)
+    retain_candidate(cluster, state, save, seed_index)
+
+
+def retain_candidate(cluster, state, save, seed_index):
+    # The next run retires this standby through the existing deletion path.
+    pending, active = state["pending"], state["active"]
+    cluster.verify_route(active, state["service_uid"])
     if release_index(pending) not in {seed_index, release_index(active)}:
         state["previous"] = pending
     del state["pending"]
@@ -451,9 +494,31 @@ def retire(cluster, cfg, state, root):
         shutil.rmtree(work)
 
 
-def refresh_once(
-    cluster, cfg, state, save, root, revision, deadline, progress
-):
+def prepare(cluster, cfg, state, save, root, schedule, progress):
+    try:
+        progress.stage = "certificates"
+        _, tls_report = check_refresh_tls(cluster, cfg)
+        revision = source_identity.require_clean_revision(Path.cwd())
+        state["day"] = schedule.prepare_end.date().isoformat()
+        save()
+        result = prepare_catalog(
+            cluster, cfg, state, save, root, revision, progress
+        )
+    except Exception as error:
+        if time.monotonic() >= cluster.deadline:
+            raise RefreshDeferred("prepare_deadline") from error
+        raise
+    if (
+        time.monotonic() >= cluster.deadline
+        or datetime.now(timezone.utc) >= schedule.prepare_end
+    ):
+        raise RefreshDeferred("prepare_deadline")
+    if tls_report["findings"]:
+        result["certificates"] = tls_report["findings"]
+    return result
+
+
+def prepare_catalog(cluster, cfg, state, save, root, revision, progress):
     progress.stage = "verify_active"
     active = state["active"]
     check(active["revision"] == revision)
@@ -468,6 +533,7 @@ def refresh_once(
         retry_source=True,
         outer_deadline=cluster.deadline,
     )
+    remaining(cluster.deadline, 1)
     decision, reason, counts = refresh_policy.review(
         report["diff"],
         refresh_policy.DEFAULT_MAX_MISSING,
@@ -476,6 +542,16 @@ def refresh_once(
     if decision != "changed":
         return {"status": decision, "reason": reason, "diff": counts}
     progress.stage = "prepare_candidate"
+    candidate = candidate_release(cache, report, revision)
+    build_candidate(cluster, cfg, state, save, root, candidate, progress)
+    return {
+        "diff": counts,
+        "bundle_id": candidate["bundle_id"],
+        "reused_documents": candidate["reused_documents"],
+    }
+
+
+def candidate_release(cache, report, revision):
     bundle_path = Path(report["bundle_path"])
     bundle = CatalogBundle.load(
         bundle_path, expected_manifest_sha256=report["manifest_sha256"]
@@ -495,30 +571,42 @@ def refresh_once(
         "known_id": bundle.documents[0]["dataset_id"],
     }
     check(bundle_path == cache / "bundles" / ("sha256-" + bundle.bundle_id))
+    return candidate
+
+
+def build_candidate(cluster, cfg, state, save, root, candidate, progress):
+    active = state["active"]
     check(candidate["slot"] != active["slot"])
     seed_index = release_index(cfg["seed"])
     check(release_index(candidate) not in {seed_index, release_index(active)})
     progress.stage = "retire_previous"
     retire(cluster, cfg, state, root)
+    remaining(cluster.deadline, 1)
     progress.stage = "stage_candidate"
     state.update(previous=None, pending=candidate)
     save()
     work = root / candidate["slot"]
+    work.mkdir(mode=0o700, exist_ok=False)
+    binding, password = stage(
+        cluster, cfg, active, candidate, Path(candidate["bundle_path"]), work
+    )
+    progress.stage = "deploy_candidate"
+    deploy(cluster, cfg["cache_claim"], active, candidate, binding, password)
+    progress.stage = "candidate_readiness"
+    cluster.call(
+        "rollout",
+        "status",
+        "deployment/" + name(candidate["slot"]),
+        timeout=PREPARE_BUDGET.total_seconds(),
+    )
+    cluster.probe(cluster.target(candidate)[1], candidate)
+
+
+def promote(cluster, cfg, state, save, service, deadline, progress):
+    active, candidate = state["active"], state["pending"]
+    cluster.deadline = deadline - ROLLBACK_RESERVE
     try:
-        work.mkdir(mode=0o700, exist_ok=False)
-        binding, password = stage(
-            cluster, cfg, active, candidate, bundle_path, work
-        )
-        progress.stage = "deploy_candidate"
-        deploy(
-            cluster, cfg["cache_claim"], active, candidate, binding, password
-        )
-        progress.stage = "candidate_readiness"
-        cluster.probe(cluster.target(candidate)[1], candidate)
         progress.stage = "switch_route"
-        service = cluster.service(state["service_uid"])
-        remaining(deadline - VERIFY_RESERVE, VERIFY_RESERVE)
-        cluster.deadline = deadline - ROLLBACK_RESERVE
         cluster.switch(service, active["slot"], candidate["slot"])
         progress.stage = "verify_route"
         cluster.verify_route(candidate, state["service_uid"])
@@ -526,21 +614,53 @@ def refresh_once(
         state.update(active=state.pop("pending"), previous=active)
         try:
             save()
-        except Exception:
+        except BaseException:
             state.update(active=active, pending=candidate, previous=None)
             raise
     except BaseException:
         failed_stage, progress.stage = progress.stage, "recover"
         cluster.deadline = deadline
-        recover(cluster, state, save, seed_index)
+        recover(cluster, state, save, release_index(cfg["seed"]))
         progress.stage = failed_stage
         raise
-    return {
-        "status": "refreshed",
-        "diff": counts,
-        "bundle_id": candidate["bundle_id"],
-        "reused_documents": candidate["reused_documents"],
-    }
+
+
+def refresh_once(
+    cluster, cfg, state, save, root, schedule, deadline, progress
+):
+    try:
+        result = prepare(cluster, cfg, state, save, root, schedule, progress)
+        if "pending" not in state:
+            return result
+        progress.stage = "wait_for_promotion"
+        wait_for_promotion(schedule, deadline)
+        deadline = promotion_deadline(schedule, deadline)
+        progress.stage = "reverify_candidate"
+        cluster.deadline = deadline - VERIFY_RESERVE
+        candidate = state["pending"]
+        cluster.probe(cluster.target(candidate)[1], candidate, retry=False)
+        service = cluster.service(state["service_uid"])
+        deadline = promotion_deadline(schedule, deadline)
+    except BaseException as error:
+        if "pending" in state:
+            failed_stage, progress.stage = progress.stage, "recover"
+            cluster.deadline = min(
+                deadline + ROLLBACK_RESERVE,
+                time.monotonic() + ROLLBACK_RESERVE,
+            )
+            # No patch was attempted. Verify the incumbent without writing
+            # its selector, then retain the standby for normal retirement.
+            retain_candidate(cluster, state, save, release_index(cfg["seed"]))
+            progress.stage = failed_stage
+        if isinstance(error, RefreshDeferred):
+            return {
+                "status": "deferred",
+                "reason": str(error),
+                "stage": progress.stage,
+            }
+        raise
+    promote(cluster, cfg, state, save, service, deadline, progress)
+    return {"status": "refreshed", **result}
 
 
 def _read_state(cluster, cfg, fd, *, rollback=False):
@@ -588,11 +708,16 @@ def run(cfg, *, rollback=False, progress=None):
     progress = Progress() if progress is None else progress
     progress.stage = "initialize"
     root = Path(cfg["root"])
+    started = time.monotonic()
     now = datetime.now(timezone.utc)
-    seconds = 60 if rollback else window(now)
-    if seconds is None:
+    schedule = None if rollback else window(now)
+    if not rollback and schedule is None:
         return {"status": "skipped", "reason": "outside_start_window"}
-    deadline = time.monotonic() + seconds
+    prepare_seconds = (
+        (schedule.prepare_end - now).total_seconds()
+        if schedule
+        else ROLLBACK_RESERVE
+    )
     with exclusive(root) as fd:
 
         def save():
@@ -601,30 +726,20 @@ def run(cfg, *, rollback=False, progress=None):
                 fd, STATE, state, replace=True, max_bytes=MAX_BYTES
             )
 
-        cluster = Cluster(
-            cfg, deadline if rollback else deadline - VERIFY_RESERVE
-        )
+        cluster = Cluster(cfg, started + prepare_seconds)
         state = _read_state(cluster, cfg, fd, rollback=rollback)
-        if rollback:
+        if schedule is None:
             progress.stage = "recover"
             recover(cluster, state, save, release_index(cfg["seed"]))
             return {"status": "rolled_back"}
         check("pending" not in state)
-        today = now.date().isoformat()
-        if state.get("day") == today:
+        if state.get("day") == now.date().isoformat():
             return {"status": "skipped", "reason": "already_started"}
-        check(window(datetime.now(timezone.utc)) is not None)
-        progress.stage = "certificates"
-        _, tls_report = check_refresh_tls(cluster, cfg)
-        revision = source_identity.require_clean_revision(Path.cwd())
-        state["day"] = today
-        save()
-        result = refresh_once(
-            cluster, cfg, state, save, root, revision, deadline, progress
+        check(window(datetime.now(timezone.utc)) == schedule)
+        deadline = started + (schedule.promote_end - now).total_seconds()
+        return refresh_once(
+            cluster, cfg, state, save, root, schedule, deadline, progress
         )
-        if tls_report["findings"]:
-            result["certificates"] = tls_report["findings"]
-        return result
 
 
 def main(argv=None):
