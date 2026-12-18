@@ -25,8 +25,6 @@ PACKAGE_PATHS = (
     "search/operations/deployment",
     "search/operations/deployment/payload",
     "search/operations/deployment/images",
-    "search/operations/deployment/candidate",
-    "search/operations/deployment/candidate/batch",
     "search/operations/deployment/frontend",
     "search/operations/deployment/gateway",
     "search/operations/deployment/release",
@@ -54,29 +52,11 @@ MODULE_MOVES = {
     "search/operations/deployment/image_staging.py": (
         "search/operations/deployment/images/staging.py"
     ),
-    "search/operations/deployment/shared_backend.py": (
-        "search/operations/deployment/candidate/controller.py"
-    ),
-    "search/operations/deployment/shared_backend_probe.py": (
-        "search/operations/deployment/candidate/probe.py"
-    ),
     "search/operations/deployment/shared_request_policy.py": (
         "search/request_policy.py"
     ),
-    "search/operations/deployment/candidate/policy.py": (
-        "search/request_policy.py"
-    ),
-    "search/operations/deployment/shared_catalog.py": (
-        "search/operations/deployment/candidate/catalog.py"
-    ),
-    "search/operations/deployment/shared_batch.py": (
-        "search/operations/deployment/candidate/batch/execution.py"
-    ),
     "search/operations/deployment/shared_batch_capture.py": (
         "search/quality/capture.py"
-    ),
-    "search/operations/deployment/shared_batch_probe.py": (
-        "search/operations/deployment/candidate/batch/probe.py"
     ),
     "search/operations/deployment/frontend_policy.py": (
         "search/operations/deployment/frontend/policy.py"

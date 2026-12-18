@@ -1782,8 +1782,7 @@ writer 交接分別依 #710 後續階段執行。
 
 #### 後續 GPU 交接與歸還
 
-[共用後端契約](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SHARED_BACKEND.md)
-與[模型與復原](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md)
+[模型與復原](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md)
 說明 Docker lease、封存裝置與掛載的限制。k3s 偵測 NVIDIA handler 只配置其
 containerd，RuntimeClass 本身不分配裝置。外掛使用 NVML，裝置可能已開啟但沒有
 CUDA compute PID。Docker `status` 用宿主 compute UUID/PID 比對封存容器，故
@@ -4213,32 +4212,6 @@ catalog 與模型，四人案例在入口後以不同 session 並行，八人案
 預設值下的八人過載：7 輪降級為純搜尋，17 個 429 都帶 `Retry-After` 且格式正確，
 沒有 GPU OOM 或非預期的模型重載，每卡 VRAM 峰值 6,881 MiB。等待隊列、降級門檻
 與入口配額沿用前節數值。日後更換硬體時，依本節程序重新量測再調整。
-
-## 管理共用模型的後端權責
-
-準備共用模型的開發候選前，先登記已驗證的模型服務與現役 API。
-以 `deploy/env/provider-control.example.json` 建立新的私有 control 設定，
-將 `control_config` 指向該設定，並從交付紀錄取得 `provider_bootstrap` 檔案及
-`bootstrap_sha256`。
-
-```sh
-python3 -I -S -B scripts/depositarai.py adopt-backend-provider \
-  --control-config "$control_config" \
-  --bootstrap "$provider_bootstrap" \
-  --expected-bootstrap-sha256 "$bootstrap_sha256"
-
-python3 -I -S -B scripts/depositarai.py check-backend-provider \
-  --control-config "$control_config"
-```
-
-這兩個命令使用獨立的 control 設定。Adopt 核對既有來源、映像、資料權限、模型與
-容器及網路身分，完成後才建立新的 immutable records；不啟動模型或切換入口。Check 重新核對
-provider 與已登記的完整 API clients；遇到未完成操作會拒絕，不會自行清除或修復。
-
-正常 CPU 候選使用 schema2 的 `deploy/env/shared-backend.example.json`，
-明確指定 control 與 catalog。Bootstrap 結構、權責與候選操作見
-[共用後端參考](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SHARED_BACKEND.md)。
-辦公室流量接入 [HTTPS 邊緣入口](#office-edge-tls)，網站及 API 隨同主機的 gateway 切換和回退。
 
 <a id="private-website-access"></a>
 

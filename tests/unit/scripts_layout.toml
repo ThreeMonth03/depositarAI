@@ -23,7 +23,6 @@ top_level = [
     "scripts/search_jobs.py",
     "scripts/search_model_source.py",
     "scripts/search_traces.py",
-    "scripts/share_search_backend.py",
     "scripts/test-search-api.sh",
     "scripts/test-search-web.sh",
     "scripts/validate_catalog_compose.py",

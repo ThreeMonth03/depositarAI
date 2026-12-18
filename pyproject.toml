@@ -23,7 +23,6 @@ check-search-quality = "search.operations.evaluation.quality:main"
 # Deployment and k3s.
 edge-tls = "search.operations.deployment.edge_tls_cli:main"
 k3s-refresh = "search.operations.deployment.k3s_refresh:main"
-share-search-backend = "search.operations.deployment.candidate.controller:main"
 
 [tool.basedpyright]
 include = ["search", "scripts"]

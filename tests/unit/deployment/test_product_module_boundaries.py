@@ -138,7 +138,6 @@ COMPOSE_OPERATOR_MODULES = (
     "search.operations.deployment.inference",
     "search.operations.deployment.inference_runtime",
     "search.operations.deployment.payload",
-    "search.operations.deployment.provider",
     "search.operations.deployment.public_entry.diagnostics",
     "search.operations.deployment.public_entry.host",
     "search.operations.deployment.public_entry.preflight",
@@ -375,7 +374,6 @@ class ProductModuleBoundaryTests(unittest.TestCase):
             "search.operations.deployment.gpu.collect",
             "search.operations.deployment.images",
             "search.operations.deployment.inference",
-            "search.operations.deployment.provider",
             "search.operations.catalog",
         )
         for name in ("contract", "snapshot"):
@@ -737,21 +735,6 @@ class HostToolBoundaryTests(unittest.TestCase):
                             "torch",
                             "transformers",
                         ),
-                    ),
-                )
-
-    def test_batch_quality_consumers_do_not_depend_on_script_entry_points(
-        self,
-    ):
-        for relative in (
-            "search/operations/deployment/candidate/batch/execution.py",
-            "search/operations/deployment/candidate/batch/capture.py",
-        ):
-            with self.subTest(source=relative):
-                self.assertEqual(
-                    [],
-                    forbidden_dependencies(
-                        source_dependencies(ROOT / relative), ("scripts",)
                     ),
                 )
 

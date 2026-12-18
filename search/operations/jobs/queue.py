@@ -253,6 +253,8 @@ def submit(registry, specification):
         and REVISION.fullmatch(specification["revision"]),
         "request_invalid",
     )
+    profile = registry["profiles"][specification["profile"]]
+    profiles.require_runnable(profile)
     source = path(specification["source"])
     require(revision(source) == specification["revision"], "source_changed")
     require(
@@ -260,7 +262,6 @@ def submit(registry, specification):
         == common_directory(registry["operator_source"]),
         "source_repository_changed",
     )
-    profile = registry["profiles"][specification["profile"]]
     profiles.verify_source(profile, specification["revision"])
     frozen_inputs = profiles.load_inputs(profile)
     root = Path(registry["root"])
@@ -730,18 +731,19 @@ def execute(registry, identifier):
                 == common_directory(registry["operator_source"]),
                 "source_repository_changed",
             )
-            profiles.read_frozen(root, request["profile_definition"])
-            if request["profile_definition"]["type"] == "resource-pass":
-                profiles.verify_resource_plan(request["profile_definition"])
+            profile = request["profile_definition"]
+            arguments = execution.argv(root, request)
+            profiles.read_frozen(root, profile)
+            if profile["type"] == "resource-pass":
+                profiles.verify_resource_plan(profile)
             write(
                 active,
                 {"job_id": identifier, "status": "running"},
                 replace=replace_active,
             )
             started = True
-            profile = request["profile_definition"]
             completed = command(
-                execution.argv(root, request),
+                arguments,
                 timeout=execution.timeout(profile),
                 cwd=root / "source",
             )
