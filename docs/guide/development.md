@@ -76,6 +76,36 @@ tables, ORM, or migrations.
 
 ## Check your changes
 
+Run the pull request's source-only checks from the repository root with
+`make static`. CI calls the same `static-*` targets in separate jobs. Use
+`make -k static` to continue independent checks after a failure.
+
+Prepare the same tools and inputs as CI before running the target:
+
+- Activate the Python 3.13 checkout and type-check environment from the
+  commands below. Use the pinned uv release and run
+  `bash scripts/ci/install-static-linters.sh "$VIRTUAL_ENV/bin"` for Hadolint,
+  actionlint and reviewdog. The Python lock includes ShellCheck, yamllint
+  and zizmor.
+- With Node 24.24.0 on `PATH`, use `npm ci --ignore-scripts --no-audit
+  --no-fund` in both `web/` and `scripts/ci/jscpd/`.
+- Set `DOCS_PYTHON` to the interpreter for the separate locked handbook
+  environment described under [Preview the handbook](#preview-handbook).
+- Put the verified Helm, kubeconform and Trivy versions on `PATH`. Set
+  `K3S_STAGING_SCHEMAS` to the directory containing the two verified staging
+  schemas. Use the pins in the `k3s-offline` and `image-policy` jobs in
+  `.github/workflows/ci.yml`. Set `GITLEAKS_BINARY` to the verified scanner
+  from the pin in `scripts/ci/install-gitleaks.sh`, or put it on `PATH`.
+
+Commit the changes before scanning the diff and packaging source. By default
+the diff checks compare `HEAD` with the merge base of `origin/main`. To
+reproduce CI, use the same checkout and set `BASE_SHA` to the event's base
+commit. The duplication workflow checks the PR head. The other workflows
+check GitHub's PR merge commit. Set `PR_EVENT` to a local JSON file containing
+`pull_request.body` and the PR metadata to run the work-description validator.
+Without an event, the target runs the validator's fixture tests and the
+added-lines scan.
+
 Run the tests that directly cover your change. For example, test import
 boundaries without starting services.
 
@@ -151,13 +181,21 @@ make test
 | --- | --- |
 | `make test` | Fast Python unit tests, with no Docker. |
 | `make test-integration` | Checkout contracts, catalog Compose validation and runtime fixtures. |
-| `make test-image` | API image builds, payload and runtime imports, and in-image Python tests. |
+| `make test-image` | Verify the API images, then run the API code tests using those images. |
 | `make test-web` | Website contracts, lint, build, OSS gateway, Redis and browser fixtures. |
 | `make lint` | Pinned Python lint, formatter and unused-code checks. |
 | `make ci` | All five local targets. |
 
 The integration, image and website targets require Docker and Compose.
 CI invokes the same targets and passes `SUITE` for its existing shards.
+To run the API stages separately on the same Docker engine, capture the two
+image IDs from verification and pass them to the code tests:
+
+```sh
+image_ids=$(make -s verify-api-images) &&
+  API_IMAGE_IDS="$image_ids" make test-api
+```
+
 Add tests to the existing test trees. The root conftest supplies a default
 tier by path. Legacy modules use pytest markers when their required fixture
 or shard differs from the directory default. CI checks that every module

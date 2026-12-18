@@ -17,18 +17,8 @@ pytestmark = [
 ]
 
 ADAPTER = Path(duplication.__file__).resolve()
-PYTHON = """\
-def build_record(source, destination, metadata, options):
-    record = {"destination": destination, "metadata": metadata, "jobs": []}
-    for key, value in source.items():
-        if key not in options.allowed or not isinstance(value, str):
-            continue
-        normalized = value.strip().replace("fixture", "sample").casefold()
-        if normalized and normalized not in options.skipped:
-            record["jobs"].append({"key": key, "value": normalized})
-    record["jobs"].sort(key=lambda item: item["key"])
-    return record
-"""
+FIXTURES = Path(__file__).parent / "fixtures"
+PYTHON = (FIXTURES / "clone_example.py").read_text(encoding="utf-8")
 TYPESCRIPT = """\
 export function readRecord(value: string, known: Set<string>): string[] {
   const entries = value.split(',');
@@ -43,23 +33,7 @@ export function readRecord(value: string, known: Set<string>): string[] {
   return Array.from(unique).sort((left, right) => left.localeCompare(right));
 }
 """
-SHELL = """\
-#!/usr/bin/env bash
-set -euo pipefail
-read_lines() {
-    local input="$1" result="$2"
-    local line prefix='fixture:'
-    while IFS= read -r line; do
-        if [[ "$line" == "$prefix"* && -n "${line#"$prefix"}" ]]; then
-            printf '%s\\n' "${line#"$prefix"}" >> "$result"
-        else
-            printf 'ignored %s\\n' "$line" >&2
-        fi
-    done < "$input"
-    sort -u "$result"
-}
-read_lines "$@"
-"""
+SHELL = (FIXTURES / "clone_example.sh").read_text(encoding="utf-8")
 
 
 class DuplicationTests(unittest.TestCase):

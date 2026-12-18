@@ -1,5 +1,6 @@
 .DEFAULT_GOAL := help
-.PHONY: help lint format typecheck test test-integration test-image test-web ci
+.PHONY: help lint check-embedded-programs format typecheck test test-integration \
+  test-image verify-api-images test-api test-web ci
 
 help:
 	@printf '%s\n' \
@@ -7,12 +8,18 @@ help:
 	  'Product steps: make product-<command> CONFIG=/absolute/path/to/product.json' \
 	  'Start here: docs/guide/operations.md' \
 	  'Website development: docs/SEARCH_WEBSITE.md' \
-	  'Checks: test (no Docker), test-integration, test-image, test-web, lint, typecheck, ci' \
+	  'Checks: test (no Docker), test-integration, test-image, verify-api-images, test-api, test-web, lint, typecheck, ci' \
+	  'PR static checks: make static (see docs/guide/development.md for setup)' \
 	  'SUITE selects a shard in CI. See docs/guide/development.md.' \
+	  'Embedded programs: make check-embedded-programs' \
 	  'Explicit Python formatting: make format'
 
 lint:
 	bash scripts/ci/python-lint.sh check
+
+check-embedded-programs:
+	python3 -B -m unittest -v tests.unit.ci.test_programs_in_strings
+	python3 -B -m scripts.ci.programs_in_strings --base "$${PROGRAMS_BASE:-$${BASE_SHA:-origin/main}}"
 
 format:
 	bash scripts/ci/python-lint.sh format
@@ -20,8 +27,93 @@ format:
 typecheck:
 	bash scripts/ci/python-typecheck.sh
 
+STATIC_TARGETS := static-lint static-types static-public-diff static-contribution \
+  static-source static-duplication static-web static-docs static-k3s-lint \
+  static-k3s-fixtures static-observability-lint static-observability-fixtures \
+  static-image-policy static-chart-config
+.PHONY: static $(STATIC_TARGETS) static-chart-scan static-chart-policy
+
+# Set BASE_SHA to the workflow's base when reproducing a particular run.
+export BASE_SHA PR_EVENT GITLEAKS_BINARY STATIC_SOURCE_DIR STATIC_CHART_DIR
+DOCS_PYTHON ?= python3
+
+static: $(STATIC_TARGETS) check-embedded-programs
+
+static-lint:
+	uv lock --check --project dependencies --no-python-downloads
+	python3 -B -m unittest -v tests.unit.deployment.test_python_lint_gate
+	node --test tests/office-smoke.test.cjs
+	$(MAKE) lint
+	lint-imports --no-cache
+	bash scripts/ci/static-check.sh imports
+	bash -o pipefail -ec "git ls-files -z -- '*.sh' '*.bash' | xargs -0 -r shellcheck --external-sources --source-path=SCRIPTDIR --source-path=."
+	bash -o pipefail -ec "git ls-files -z -- ':(glob)**/Dockerfile' ':(glob)**/*.Dockerfile' ':(glob)**/Dockerfile.*' ':(exclude,glob)**/*.dockerignore' | xargs -0 -r hadolint"
+	actionlint -color=false
+	yamllint --strict -c .yamllint.yml deploy
+	zizmor --offline --collect=workflows,actions .github
+
+static-types: typecheck
+	bash scripts/ci/static-check.sh type-baseline
+
+static-public-diff:
+	bash scripts/ci/static-check.sh public-diff
+
+static-contribution:
+	python3 -B -m unittest tests.unit.deployment.test_contribution
+	bash scripts/ci/static-check.sh contribution
+
+static-source:
+	bash scripts/ci/static-check.sh source
+
+static-duplication:
+	python3 -B -m pytest -v tests/unit/ci -m duplication
+	bash scripts/ci/static-check.sh duplication
+
+static-web:
+	npm --prefix web run format:check
+	npm --prefix web run lint
+	bash -o pipefail -ec 'python3 -B -m scripts.ci.export_web_schema | (cd web && node generate-contract.js /dev/stdin --check)'
+	npm --prefix web run test:typecheck
+	bash scripts/ci/static-check.sh web-build
+
+static-docs:
+	bash scripts/ci/static-check.sh docs "$(DOCS_PYTHON)"
+
+static-k3s-lint static-observability-lint:
+	bash scripts/ci/static-check.sh $(@:static-%=%)
+
+static-k3s-fixtures:
+	@command -v helm >/dev/null && command -v kubeconform >/dev/null || \
+	  { echo 'Install the pinned Helm and kubeconform on PATH.' >&2; exit 2; }
+	@test -d "$${K3S_STAGING_SCHEMAS:?Set K3S_STAGING_SCHEMAS}"
+	python3 -B -m unittest -v tests.unit.deployment.k3s.test_access \
+	  tests.unit.deployment.k3s.test_affinity tests.unit.deployment.k3s.test_preflight \
+	  tests.unit.deployment.k3s.test_chart tests.unit.deployment.k3s.test_visibility \
+	  tests.unit.deployment.k3s.test_runbook
+
+static-observability-fixtures:
+	@command -v helm >/dev/null && command -v kubeconform >/dev/null || \
+	  { echo 'Install the pinned Helm and kubeconform on PATH.' >&2; exit 2; }
+	python3 -B -m unittest -v tests.unit.deployment.observability.test_chart
+
+static-image-policy:
+	python3 -B -m unittest -v tests.unit.deployment.test_container_scan \
+	  tests.unit.deployment.test_container_scope tests.unit.deployment.test_chart_scan
+	@python3 -B -m scripts.ci.container_scope $(if $(GITHUB_OUTPUT),>> "$$GITHUB_OUTPUT")
+
+static-chart-config:
+	@output=$$(mktemp -d) && trap 'rm -rf -- "$$output"' EXIT && \
+	  $(MAKE) static-chart-scan STATIC_CHART_DIR="$$output" && \
+	  $(MAKE) static-chart-policy STATIC_CHART_DIR="$$output"
+
+static-chart-scan:
+	bash scripts/ci/scan-chart-config.sh helm trivy "$${STATIC_CHART_DIR:?Set STATIC_CHART_DIR}"
+
+static-chart-policy:
+	python3 -B -m scripts.ci.chart_scan "$${STATIC_CHART_DIR:?Set STATIC_CHART_DIR}/chart-config.json"
+
 PYTEST = bash scripts/ci/run-pytest.sh
-export SUITE
+export SUITE API_IMAGE_IDS
 
 test:
 	$(PYTEST) tests -m unit
@@ -30,6 +122,14 @@ test-integration:
 	bash scripts/ci/test-integration.sh "$${SUITE:-all}"
 
 test-image:
+	@set -eu; \
+	  image_ids=$$($(MAKE) --no-print-directory -s verify-api-images); \
+	  $(MAKE) test-api API_IMAGE_IDS="$$image_ids"
+
+verify-api-images:
+	@bash scripts/ci/verify-api-images.sh
+
+test-api:
 	bash scripts/test-search-api.sh
 
 test-web:

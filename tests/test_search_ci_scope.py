@@ -52,7 +52,7 @@ class SearchCIScopeTests(unittest.TestCase):
     def test_private_runtime_components_are_in_the_product_gate(self) -> None:
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertIn("make test-integration SUITE=runtime", workflow)
-        self.assertIn("make test-image", workflow)
+        self.assertIn("make test-api", workflow)
         makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
         self.assertIn("product-up-private", makefile)
         self.assertIn("product-stage-catalog", makefile)
@@ -113,7 +113,8 @@ class SearchCIScopeTests(unittest.TestCase):
         for command in (
             "make test",
             "make test-integration",
-            "make test-image",
+            "make -s verify-api-images",
+            "make test-api",
         ):
             self.assertIn(command, workflow)
         self.assertNotIn("research-components:", workflow)
@@ -200,10 +201,14 @@ class SearchCIScopeTests(unittest.TestCase):
         required = {
             "help",
             "lint",
+            "check-embedded-programs",
             "format",
             "typecheck",
+            "static",
             "test-integration",
             "test-image",
+            "verify-api-images",
+            "test-api",
             "test",
             "ci",
             "test-web",
@@ -214,7 +219,7 @@ class SearchCIScopeTests(unittest.TestCase):
         self.assertTrue(required <= targets)
         self.assertTrue(
             all(
-                name in required or name.startswith("product-")
+                name in required or name.startswith(("product-", "static-"))
                 for name in targets
             )
         )
@@ -676,7 +681,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         jobs = {
             match[1]: match[2]
             for match in re.finditer(
-                r"(?m)^  ([a-z][a-z-]*):\n(.*?)(?=^  [a-z][a-z-]*:|\Z)",
+                r"(?m)^  ([a-z][a-z0-9-]*):\n(.*?)(?=^  [a-z][a-z0-9-]*:|\Z)",
                 source.split("\njobs:\n", 1)[1],
                 re.S,
             )
@@ -698,6 +703,9 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                 "core-host",
                 "core-host-contracts",
                 "core-api",
+                "web-static",
+                "image-policy",
+                "k3s-offline",
                 "python-coverage",
                 "validate",
                 *self.scope.JOBS,
@@ -707,7 +715,8 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         )
         self.assertIn(
             "needs: [lint, core-source, core-host, "
-            "core-host-contracts, core-api]",
+            "core-host-contracts, core-api, web-static, "
+            "image-policy, k3s-offline]",
             jobs["validate"],
         )
         self.assertIn("if: always()", jobs["validate"])
@@ -716,11 +725,11 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         )
         self.assertIn('test "$LINT_RESULT" = success', jobs["validate"])
         self.assertNotIn("needs:", jobs["core-source"])
-        self.assertIn("scripts/ci/source-package.sh", jobs["core-source"])
+        self.assertIn("run: make static-source", jobs["core-source"])
         for name, phase in (
             ("core-host", "make test-integration SUITE=core"),
             ("core-host-contracts", "make test-integration SUITE=contracts"),
-            ("core-api", "make test-image"),
+            ("core-api", "make test-api"),
         ):
             job = jobs[name]
             self.assertIn("needs: [core-source]", job)
@@ -786,7 +795,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         source = (ROOT / ".github/workflows/ci.yml").read_text()
         jobs = dict(
             re.findall(
-                r"(?m)^  ([a-z][a-z-]*):\n(.*?)(?=^  [a-z][a-z-]*:|\Z)",
+                r"(?m)^  ([a-z][a-z0-9-]*):\n(.*?)(?=^  [a-z][a-z0-9-]*:|\Z)",
                 source.split("\njobs:\n", 1)[1],
                 re.S,
             )
@@ -916,6 +925,8 @@ class SearchCIStyleInvocationTests(unittest.TestCase):
     daemon.
     """
 
+    image_id = "sha256:" + "a" * 64
+
     def run_lint_loop(self, failure: str = ""):
         source = (ROOT / "scripts/test-search-api.sh").read_text(
             encoding="utf-8"
@@ -950,6 +961,7 @@ class SearchCIStyleInvocationTests(unittest.TestCase):
                 PATH=str(temporary) + os.pathsep + environment.get("PATH", ""),
                 DEPOSITAR_LINT_TEST_LOG=str(log),
                 DEPOSITAR_LINT_TEST_FAILURE=failure,
+                test_image=self.image_id,
             )
             result = subprocess.run(
                 ["bash", "-c", program, "lint-scope-test", str(ROOT)],
@@ -979,6 +991,7 @@ class SearchCIStyleInvocationTests(unittest.TestCase):
         for action, arguments in zip(("check", "format"), calls):
             with self.subTest(action=action):
                 index = arguments.index("ruff")
+                self.assertEqual(self.image_id, arguments[index - 1])
                 expected = [
                     "ruff",
                     action,
@@ -2040,6 +2053,7 @@ class CorePhaseInvocationTests(unittest.TestCase):
             "scripts/ci/run-pytest.sh",
             "scripts/ci/registry.py",
             "scripts/ci/runtime_imports.py",
+            "scripts/ci/runtime-imports.sh",
             "scripts/ci/api_payload.py",
             "scripts/test-search-api.sh",
             "scripts/test-search-web.sh",
@@ -2059,45 +2073,8 @@ class CorePhaseInvocationTests(unittest.TestCase):
                 target.write_bytes((ROOT / relative).read_bytes())
         self.binary = self.root / "bin"
         self.binary.mkdir()
-        program = (
-            f"#!{sys.executable}\n"
-            + r"""
-import json, os, pathlib, sys
-tool = pathlib.Path(sys.argv[0]).name
-args = sys.argv[1:]
-if tool == "python3" and args == ["scripts/validate_catalog_compose.py"]:
-    sys.stdin.read()
-with open(os.environ["CI_FAKE_TRACE"], "a") as trace:
-    trace.write(json.dumps({"tool": tool, "argv": args}) + "\n")
-failure = os.environ.get("CI_FAKE_FAILURE", "")
-if tool == "python3":
-    if args[:2] == ["-B", "scripts/ci/registry.py"]:
-        os.execv(sys.executable, [sys.executable, *args])
-    if args == ["scripts/ci/search_syntax.py"]:
-        sys.exit(18 if failure == "syntax" else 0)
-    if args == ["scripts/validate_catalog_compose.py"]:
-        sys.exit(19 if failure == "config" else 0)
-    if args == ["-B", "-m", "scripts.ci.api_payload", "verify"]:
-        sys.exit(24 if failure == "api-payload" else 0)
-    if "pytest" in args and failure == "host":
-        sys.exit(17)
-if tool == "docker":
-    if args[:1] == ["build"]:
-        tag = args[args.index("-t") + 1]
-        if failure == "build-" + tag:
-            print("fixture Python build refused", file=sys.stderr)
-            sys.exit(29)
-        if failure == "api-build":
-            sys.exit(20)
-    if args[:1] == ["compose"] and failure == "compose":
-        sys.exit(23)
-    if args[:1] == ["run"]:
-        if any("koalaman/shellcheck:" in arg for arg in args):
-            sys.exit(22 if failure == "shellcheck" else 0)
-        if "image and not dedicated" in args and failure == "api-tests":
-            sys.exit(21)
-"""
-        )
+        fixture = ROOT / "tests/unit/ci/fixtures/core_phase_cli.py"
+        program = f"#!{sys.executable}\n" + fixture.read_text(encoding="utf-8")
         for name in ("python3", "docker"):
             target = self.binary / name
             target.write_text(program)
@@ -2115,12 +2092,16 @@ if tool == "docker":
             "PYTHONDONTWRITEBYTECODE": "1",
         }
 
-    def invoke(self, *command, failure=""):
+    def invoke(self, *command, failure="", image_ids=""):
         self.trace.unlink(missing_ok=True)
         result = subprocess.run(
             command,
             cwd=self.root,
-            env={**self.environment, "CI_FAKE_FAILURE": failure},
+            env={
+                **self.environment,
+                "CI_FAKE_FAILURE": failure,
+                "API_IMAGE_IDS": image_ids,
+            },
             capture_output=True,
             text=True,
             timeout=15,
@@ -2143,7 +2124,34 @@ if tool == "docker":
                 self.assertTrue(calls)
                 self.assertTrue(all(row["tool"] == "python3" for row in calls))
             separate.extend(calls)
+        api_calls = calls
         self.assertEqual(all_rows, separate)
+
+        images, preparation = self.invoke("make", "-s", "verify-api-images")
+        self.assertEqual(0, images.returncode, images.stderr)
+        runtime, tests = images.stdout.split()
+        self.assertEqual("sha256:" + "a" * 64, runtime)
+        self.assertEqual("sha256:" + "b" * 64, tests)
+        result, consumer = self.invoke(
+            "make", "test-api", image_ids=images.stdout.strip()
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(api_calls, preparation + consumer)
+        image_runs = [
+            [arg for arg in row["argv"] if arg in (runtime, tests)]
+            for row in api_calls
+            if row["tool"] == "docker" and row["argv"][0] == "run"
+        ]
+        self.assertEqual(
+            [[runtime]] * 3 + [[tests]] * 3 + [[runtime]] + [[tests]] * 2,
+            image_runs,
+        )
+        for row in consumer:
+            args = row["argv"]
+            self.assertIn("--pull", args)
+            self.assertIn("never", args)
+            self.assertNotIn("depositar-search-api:ci", args)
+            self.assertNotIn("depositar-search-conversation:ci", args)
 
     def test_hosted_host_partition_preserves_the_local_module_inventory(self):
         for name in ("pyproject.toml", "conftest.py"):
@@ -2256,16 +2264,35 @@ if tool == "docker":
                 )
 
     def test_api_failures_preserve_exit_and_never_report_success(self):
-        for failure, code in (
-            ("api-build", 20),
-            ("api-tests", 21),
-            ("api-payload", 24),
+        verify = "scripts/ci/verify-api-images.sh"
+        consumer = "scripts/test-search-api.sh"
+        runtime = "sha256:" + "a" * 64
+        tests = "sha256:" + "b" * 64
+        for script, failure, code in (
+            (verify, "api-build", 20),
+            (consumer, "api-tests", 21),
+            (verify, "api-payload", 24),
         ):
             with self.subTest(failure=failure):
                 result, _ = self.invoke(
-                    "bash", "scripts/test-search-api.sh", failure=failure
+                    "bash",
+                    script,
+                    failure=failure,
+                    image_ids=f"{runtime} {tests}",
                 )
                 self.assertEqual(code, result.returncode, result.stderr)
+                if script == verify:
+                    self.assertEqual("", result.stdout)
+
+        for ids in (
+            "",
+            runtime,
+            f"{runtime} mutable:ci",
+            f"{runtime} {tests}\nx",
+        ):
+            result, calls = self.invoke("bash", consumer, image_ids=ids)
+            self.assertEqual(64, result.returncode, result.stderr)
+            self.assertEqual([], calls)
 
     def test_each_python_build_failure_stops_before_later_builds(self):
         targets = (
@@ -2276,7 +2303,7 @@ if tool == "docker":
             with self.subTest(target=target):
                 result, rows = self.invoke(
                     "bash",
-                    "scripts/test-search-api.sh",
+                    "scripts/ci/verify-api-images.sh",
                     failure="build-" + target,
                 )
                 self.assertEqual(29, result.returncode, result.stderr)

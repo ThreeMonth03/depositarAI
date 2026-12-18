@@ -479,6 +479,7 @@ class PythonLintGateTests(unittest.TestCase):
             "yamllint",
             "pathspec",
             "pyyaml",
+            "zizmor",
         }
         before = self.snapshot()
         for mode, expected in (
@@ -574,20 +575,27 @@ class PythonLintWorkflowTests(unittest.TestCase):
         source = (ROOT / ".github/workflows/ci.yml").read_text()
         jobs = dict(
             re.findall(
-                r"(?m)^  ([a-z][a-z-]*):\n(.*?)(?=^  [a-z][a-z-]*:|\Z)",
+                r"(?m)^  ([a-z][a-z0-9-]*):\n(.*?)(?=^  [a-z][a-z0-9-]*:|\Z)",
                 source.split("\njobs:\n", 1)[1],
                 re.S,
             )
         )
         lint = jobs["lint"]
         validate = jobs["validate"]
-        self.assertIn(MODULE, lint)
-        self.assertLess(lint.index(MODULE), lint.index("make lint"))
+        self.assertIn("run: make static-lint", lint)
+        makefile = (ROOT / "Makefile").read_text()
+        lint_target = makefile.split("static-lint:\n", 1)[1].split("\n\n", 1)[
+            0
+        ]
+        self.assertLess(
+            lint_target.index(MODULE), lint_target.index("$(MAKE) lint")
+        )
         self.assertIn("scripts/ci/python-lint.sh install-ci", lint)
         self.assertIn("persist-credentials: false", lint)
         self.assertIn(
             "needs: [lint, core-source, core-host, "
-            "core-host-contracts, core-api]",
+            "core-host-contracts, core-api, web-static, "
+            "image-policy, k3s-offline]",
             validate,
         )
         self.assertIn("if: always()", validate)
@@ -611,18 +619,21 @@ class PythonLintWorkflowTests(unittest.TestCase):
                         "HOST_RESULT": "success",
                         "HOST_CONTRACTS_RESULT": "success",
                         "API_RESULT": "success",
+                        "WEB_STATIC_RESULT": "success",
+                        "IMAGE_POLICY_RESULT": "success",
+                        "K3S_RESULT": "success",
                     },
                     capture_output=True,
                     timeout=5,
                 )
                 self.assertEqual(outcome == "success", result.returncode == 0)
-        self.assertIn("scripts/ci/source-package.sh", jobs["core-source"])
+        self.assertIn("run: make static-source", jobs["core-source"])
         self.assertIn("make test-integration SUITE=core", jobs["core-host"])
         self.assertIn(
             "make test-integration SUITE=contracts",
             jobs["core-host-contracts"],
         )
-        self.assertIn("make test-image", jobs["core-api"])
+        self.assertIn("make test-api", jobs["core-api"])
         self.assertIn("permissions:\n  contents: read", source)
         for job in (
             "private-website-oss-policy",

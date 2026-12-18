@@ -38,9 +38,7 @@ ROLE_MODULES = {
     "reranker": ("search.reranker.server",),
 }
 CI_GATES = {
-    "scripts/test-search-api.sh": (
-        ("depositar-search-conversation:ci", "conversation"),
-    ),
+    "scripts/ci/verify-api-images.sh": (('"$runtime_image"', "conversation"),),
     "scripts/test-search-web.sh": (
         ("depositar-search-conversation:ci", "conversation"),
         ("depositar-search-web:ci", "web"),
@@ -348,7 +346,7 @@ class RuntimeImportGateTests(unittest.TestCase):
                 with self.subTest(script=relative, role=role):
                     command = (
                         "bash scripts/ci/runtime-imports.sh "
-                        + shlex.quote(image)
+                        + image
                         + " "
                         + shlex.quote(role)
                     )
@@ -360,7 +358,12 @@ class RuntimeImportGateTests(unittest.TestCase):
                         ),
                     )
                     before_gate = source[: source.index(command)]
-                    self.assertIn(" -t " + image + " .", before_gate)
+                    build_tag = (
+                        "depositar-search-conversation:ci"
+                        if image == '"$runtime_image"'
+                        else image
+                    )
+                    self.assertIn(" -t " + build_tag + " .", before_gate)
                     after_gate = source[source.index(command) + len(command) :]
                     if role == "web":
                         self.assertIn("run_browser_fixture ", after_gate)

@@ -466,7 +466,7 @@ class SourcePackageWorkflowTests(unittest.TestCase):
         return {
             match[1]: match[2]
             for match in re.finditer(
-                r"(?m)^  ([a-z][a-z-]*):\n(.*?)(?=^  [a-z][a-z-]*:|\Z)",
+                r"(?m)^  ([a-z][a-z0-9-]*):\n(.*?)(?=^  [a-z][a-z0-9-]*:|\Z)",
                 source.split("\njobs:\n", 1)[1],
                 re.S,
             )
@@ -1024,7 +1024,13 @@ CORE_JOBS = (
 CORE_PHASES = (
     ("core-host", "make test-integration SUITE=core"),
     ("core-host-contracts", "make test-integration SUITE=contracts"),
-    ("core-api", "make test-image"),
+    ("core-api", "make test-api"),
+)
+
+STATIC_GATE_JOBS = (
+    ("web-static", "WEB_STATIC"),
+    ("image-policy", "IMAGE_POLICY"),
+    ("k3s-offline", "K3S"),
 )
 
 
@@ -1049,6 +1055,8 @@ class CoreAggregateTests(unittest.TestCase):
             "EXPECTED_TREE": "b" * 40,
             "LINT_RESULT": "success",
         }
+        for _, prefix in STATIC_GATE_JOBS:
+            values[prefix + "_RESULT"] = "success"
         for _, prefix in CORE_JOBS:
             values.update(
                 {
@@ -1080,7 +1088,8 @@ class CoreAggregateTests(unittest.TestCase):
         validate = self.jobs["validate"]
         self.assertIn(
             "needs: [lint, core-source, core-host, "
-            "core-host-contracts, core-api]",
+            "core-host-contracts, core-api, web-static, "
+            "image-policy, k3s-offline]",
             validate,
         )
         self.assertIn("if: always()", validate)
@@ -1093,8 +1102,12 @@ class CoreAggregateTests(unittest.TestCase):
         self.assertNotIn("needs:", source)
         self.assertIn("fetch-depth: 0", source)
         self.assertIn("run: bash scripts/ci/install-gitleaks.sh", source)
-        self.assertIn("bash scripts/ci/source-package.sh", source)
-        self.assertIn("id: scan\n        run:", source)
+        self.assertIn("run: make static-source", source)
+        self.assertIn("id: scan\n        env:", source)
+        for name, prefix in STATIC_GATE_JOBS:
+            self.assertIn(
+                f"{prefix}_RESULT: ${{{{ needs.{name}.result }}}}", validate
+            )
         for name, prefix in CORE_JOBS:
             block = self.jobs[name]
             for field in ("source_sha", "source_tree", "gate_outcome"):
@@ -1132,13 +1145,21 @@ class CoreAggregateTests(unittest.TestCase):
             self.assertLess(
                 block.index("SOURCE_GATE_OUTCOME"), block.index(phase)
             )
+        api = self.jobs["core-api"]
+        self.assertIn("API_IMAGE_IDS: ${{ steps.images.outputs.ids }}", api)
+        self.assertLess(
+            api.index("make -s verify-api-images"), api.index("make test-api")
+        )
         for block in (self.results, self.identity):
             self.assertEqual(
                 0, self.execute(block, self.environment()).returncode
             )
 
     def test_failure_cancelled_skipped_missing_or_unknown_results_fail(self):
-        prefixes = ("LINT", *(prefix for _, prefix in CORE_JOBS))
+        prefixes = (
+            "LINT",
+            *(prefix for _, prefix in (*CORE_JOBS, *STATIC_GATE_JOBS)),
+        )
         for prefix, outcome in product(
             prefixes,
             ("failure", "cancelled", "skipped", "", "unknown"),
