@@ -90,14 +90,11 @@ issue = 710
 "search/operations/metadata/source.py BLE001" = { issue = 838, owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "The metadata worker relays failures to its waiting caller. Preserve catalog recipe bytes until a planned recipe update." }
 "search/transport/http.py BLE001" = { issue = 838, owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Open failures are sanitized and response-close failures stay best effort. Preserve catalog recipe bytes until a planned recipe update." }
 "search/operations/catalog/backend.py S102" = { issue = 838, owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "The exact Git revision supplies the sealed Compose policy. Preserve catalog recipe bytes until a planned recipe update." }
-"tests/unit/deployment/candidate/test_catalog.py S102" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
 "tests/unit/deployment/candidate/test_probe.py S102" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
-"tests/unit/deployment/release/test_probe.py S102" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
 "search/operations/deployment/provider/adoption.py RET504" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
 "tests/unit/deployment/k3s/test_chart.py RET504" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
 "search/operations/catalog/backend.py C408" = { issue = 838, owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Preserve catalog recipe bytes until a planned recipe update." }
 "search/operations/deployment/candidate/batch/probe.py C408" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
-"tests/unit/deployment/candidate/batch/test_probe.py C408" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
 
 [[source]]
 name = "import-linter"

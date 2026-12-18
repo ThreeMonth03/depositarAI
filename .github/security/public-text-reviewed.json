@@ -466,16 +466,6 @@
         "3f145f9a142220e163d4c7d097af36f422747e1feff0584115bf62cf957c5ee3"
       ]
     },
-    "tests/unit/deployment/candidate/batch/test_probe.py": {
-      "private_ipv4": [
-        "167d287a41846beb1c62f8b697f5081eb0328563e36ba78455aaa073b6aaecb5",
-        "168dbbcb8b78d551c7943de8cd11e17fa4d1625a432187d67467701e96a92607",
-        "a629db941ffeb30bab1bdfceb2c49686cb2ee7f31b2a6eb9c61ac8080be2c35f",
-        "da2a5329864dec9c68a2c056ee3233207f2daef07f8a8478a288f1e4e94b8fe9",
-        "e8d8c8387c09acb1192eef2aab5503d68965f481fac47a9aecf4c642a02415c5",
-        "f1c5f090c91809f35cec20d57ae2bf0f05440464918c9b3baca027e5df87f4e8"
-      ]
-    },
     "tests/unit/deployment/frontend/test_access.py": {
       "private_ipv4": [
         "231a63c16a18883ee3c549f299ddc97102b4a6d89629d2d68597ef8e47a3ed22",
@@ -882,17 +872,6 @@
     "tests/unit/catalog/test_transport.py": {
       "host_port": [
         "a71bb5e01ff8dd1118c5bf1527f8f1f96eb85c19ba2659695089ba72379be157"
-      ]
-    },
-    "tests/unit/deployment/candidate/batch/test_probe.py": {
-      "host_port": [
-        "da2a5329864dec9c68a2c056ee3233207f2daef07f8a8478a288f1e4e94b8fe9"
-      ]
-    },
-    "tests/unit/deployment/candidate/test_policy.py": {
-      "host_port": [
-        "a1429483ee95e0f6c05de15c92089ba1cb71916be34a6ce8bba682e0e30c1396",
-        "e3a3a0a53e8b30559fde4781c4549486015540b5f1a60c7527f515cc90b313be"
       ]
     },
     "tests/unit/deployment/frontend/test_access.py": {
