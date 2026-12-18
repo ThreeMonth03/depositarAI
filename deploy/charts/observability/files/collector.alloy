@@ -368,6 +368,7 @@ loki.process "defense_metrics" {
       route = "route",
       status = "status",
       defense = "defense",
+      sample_count = "sample_count",
       total = "total",
       admission_scope = "admission_scope || ''",
     }
@@ -375,6 +376,45 @@ loki.process "defense_metrics" {
 
   stage.labels {
     values = { event = "event", route = "route", status = "status" }
+  }
+
+  // Use the outer edge's existing completion records. Challenge check
+  // records lack sample_count, and optional raw traffic copies are ignored.
+  stage.match {
+    selector = "{job=\"public-edge\",route=\"turn\",event=~\"request|unavailable|challenge_error\",status=~\"[235][0-9][0-9]\"}"
+
+    stage.labels {
+      values = { sample_count = "sample_count" }
+    }
+
+    stage.match {
+      selector = "{sample_count=\"\"}"
+      action = "drop"
+    }
+
+    stage.regex {
+      source = "status"
+      expression = "^(?P<status_class>[235])"
+    }
+
+    stage.labels {
+      values = { status_class = "status_class" }
+    }
+
+    stage.label_keep {
+      values = ["pod", "status_class"]
+    }
+
+    stage.metrics {
+      metric.counter {
+        name = "edge_turn_responses_total"
+        prefix = "depositar_"
+        description = "Observed public edge turn completions by HTTP status class"
+        match_all = true
+        action = "inc"
+        max_idle_duration = "24h"
+      }
+    }
   }
 
   stage.match {

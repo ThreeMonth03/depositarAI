@@ -354,6 +354,157 @@ class ChartTests(unittest.TestCase):
             },
         )
 
+    def test_product_health_has_named_reads_and_only_required_egress(self):
+        result = render(
+            "--set",
+            "productNamespace=fixture-product,"
+            "productHealth.secretNames={fixture-catalog,fixture-tls},"
+            "productHealth.edgeTargets[0].name=fixture-entry,"
+            "productHealth.edgeTargets[0].address=192.0.2.10,"
+            "productHealth.edgeTargets[0].port=443,"
+            "productHealth.edgeTargets[0].serverName=depositarai.test",
+            namespace="fixture-observability",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        items = list(yaml.safe_load_all(result.stdout))
+        self.assert_product_health_identity(items)
+        self.assert_product_health_egress(items)
+        schema = CHART / "schemas/{{.ResourceKind}}{{.KindSuffix}}.json"
+        result = command(
+            KUBECONFORM,
+            "-strict",
+            "-schema-location",
+            str(schema),
+            input=result.stdout,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def assert_product_health_identity(self, items):
+        name = "fixture-obs-product-health"
+        reader = {
+            item["kind"]: item
+            for item in items
+            if item["metadata"]["name"] == name
+        }
+        self.assertEqual(
+            reader["Role"]["metadata"]["namespace"], "fixture-product"
+        )
+        self.assertEqual(
+            reader["Role"]["rules"],
+            [
+                {
+                    "apiGroups": [""],
+                    "resources": ["secrets"],
+                    "resourceNames": ["fixture-catalog", "fixture-tls"],
+                    "verbs": ["get"],
+                },
+                *[
+                    {
+                        "apiGroups": ["apps"],
+                        "resources": [resource],
+                        "resourceNames": [workload_name],
+                        "verbs": ["get"],
+                    }
+                    for resource, workload_name in (
+                        ("statefulsets", "opensearch-search"),
+                        ("deployments", "conversation-api"),
+                    )
+                ],
+            ],
+        )
+        binding = reader["RoleBinding"]
+        self.assertEqual(binding["metadata"]["namespace"], "fixture-product")
+        self.assertEqual(binding["roleRef"]["name"], name)
+        self.assertEqual(
+            binding["subjects"],
+            [
+                {
+                    "kind": "ServiceAccount",
+                    "name": name,
+                    "namespace": "fixture-observability",
+                }
+            ],
+        )
+        pod = reader["Deployment"]["spec"]["template"]["spec"]
+        self.assertEqual(pod["serviceAccountName"], name)
+        self.assertFalse(pod["automountServiceAccountToken"])
+        (container,) = pod["containers"]
+        self.assertEqual(
+            {m["name"] for m in container["volumeMounts"] if m["readOnly"]},
+            {"config", "identity"},
+        )
+        self.assertFalse(
+            workload(items, "metrics")[0]["automountServiceAccountToken"]
+        )
+        self.assertFalse(
+            workload(items, "grafana")[0]["automountServiceAccountToken"]
+        )
+
+    def assert_product_health_egress(self, items):
+        def host(address, port):
+            return {
+                "to": [{"ipBlock": {"cidr": f"{address}/32"}}],
+                "ports": [{"port": port, "protocol": "TCP"}],
+            }
+
+        assert_egress(
+            self,
+            items,
+            {
+                "dns-egress": (("grafana", "metrics", "alloy"), [DNS_EGRESS]),
+                "grafana-egress": (
+                    ("grafana",),
+                    [local_egress(9090, "metrics")],
+                ),
+                "loki-egress": (
+                    ("alloy", "grafana", "metrics"),
+                    [local_egress(3100, "qa", "access")],
+                ),
+                "alloy-api-egress": (
+                    ("alloy",),
+                    [host(API_ADDRESS, API_PORT)],
+                ),
+                "product-health-egress": (
+                    ("product-health",),
+                    [host(API_ADDRESS, API_PORT), host("192.0.2.10", 443)],
+                ),
+                "metrics-egress": (
+                    ("metrics",),
+                    [
+                        local_egress(12345, "alloy"),
+                        local_egress(9809, "product-health"),
+                    ],
+                ),
+            },
+        )
+
+    def test_product_health_rejects_broad_or_incomplete_inventory(self):
+        cases = (
+            ("productHealth.secretNames={fixture-tls}", "productNamespace"),
+            ("productHealth.secretNames={fixture-tls,fixture-tls}", "unique"),
+            ("productHealth.secretNames={*}", "unique"),
+            ("productHealth.edgeTargets[0].name=fixture", "Secret inventory"),
+            (
+                "productHealth.secretNames={fixture-tls},"
+                "productHealth.edgeTargets[0].name=fixture,"
+                "productHealth.edgeTargets[0].address=0.0.0.0/0",
+                "unicast IPv4",
+            ),
+        )
+        for value, message in cases:
+            with self.subTest(value=value):
+                opts = (
+                    []
+                    if message == "productNamespace"
+                    else [
+                        "--set",
+                        "productNamespace=fixture-product",
+                    ]
+                )
+                result = render(*opts, "--set", value)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn(message, result.stderr)
+
     def conversation_egress(self):
         return {
             "to": [
