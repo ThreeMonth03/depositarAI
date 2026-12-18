@@ -200,6 +200,7 @@ class SearchCIScopeTests(unittest.TestCase):
         required = {
             "help",
             "lint",
+            "check-embedded-programs",
             "format",
             "typecheck",
             "static",

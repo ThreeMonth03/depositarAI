@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help lint format typecheck test test-integration test-image test-web ci
+.PHONY: help lint check-embedded-programs format typecheck test test-integration test-image test-web ci
 
 help:
 	@printf '%s\n' \
@@ -10,10 +10,15 @@ help:
 	  'Checks: test (no Docker), test-integration, test-image, test-web, lint, typecheck, ci' \
 	  'PR static checks: make static (see docs/guide/development.md for setup)' \
 	  'SUITE selects a shard in CI. See docs/guide/development.md.' \
+	  'Embedded programs: make check-embedded-programs' \
 	  'Explicit Python formatting: make format'
 
 lint:
 	bash scripts/ci/python-lint.sh check
+
+check-embedded-programs:
+	python3 -B -m unittest -v tests.unit.ci.test_programs_in_strings
+	python3 -B -m scripts.ci.programs_in_strings --base "$${PROGRAMS_BASE:-origin/main}"
 
 format:
 	bash scripts/ci/python-lint.sh format
