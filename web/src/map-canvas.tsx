@@ -5,7 +5,6 @@ import * as L from "leaflet";
 import type { FeatureCollection, Geometry } from "geojson";
 import basemapURL from "./assets/basemap.json.gz?url";
 import "leaflet/dist/leaflet.css";
-import leafletLicense from "leaflet/LICENSE?url&no-inline";
 import type { Bounds } from "./map-area";
 
 const world = L.latLngBounds([-90, -180], [90, 180]);
@@ -236,83 +235,69 @@ export default function MapCanvas({
   }, [view]);
 
   return (
-    <>
-      <div
-        className="map-canvas"
-        data-drawing={drawing}
-        ref={surface}
-        role="region"
-        aria-label={m.mapRegion}
-        onKeyDown={(event) => {
-          const target = event.target as HTMLElement;
-          if (event.key === " " && target.matches(".leaflet-control-zoom a")) {
-            event.preventDefault();
-            target.click();
-          }
-          if (
-            target !== event.currentTarget ||
-            event.altKey ||
-            event.ctrlKey ||
-            event.metaKey ||
-            !window.matchMedia(reducedMotion).matches
-          )
-            return;
-          const offset = panOffsets[event.key];
-          if (!offset || !map.current) return;
+    <div
+      className="map-canvas"
+      data-drawing={drawing}
+      ref={surface}
+      role="region"
+      aria-label={m.mapRegion}
+      onKeyDown={(event) => {
+        const target = event.target as HTMLElement;
+        if (event.key === " " && target.matches(".leaflet-control-zoom a")) {
           event.preventDefault();
-          event.stopPropagation();
-          const step = L.point(offset).multiplyBy(event.shiftKey ? 3 : 1);
-          const next = map.current.project(map.current.getCenter()).add(step);
-          map.current.panTo(map.current.unproject(next), { animate: false });
-        }}
-        onPointerDown={(event) => {
-          if (
-            !drawing ||
-            !event.isPrimary ||
-            event.button !== 0 ||
-            !map.current ||
-            (event.target as HTMLElement).closest(".leaflet-control")
-          )
-            return;
-          start.current = position(event);
-          event.currentTarget.setPointerCapture(event.pointerId);
-          preview.current = L.rectangle(
-            L.latLngBounds(start.current, start.current),
-            { ...highlight, interactive: false, dashArray: "5 4" },
-          ).addTo(map.current);
-        }}
-        onPointerMove={(event) => {
-          if (start.current && preview.current && event.isPrimary)
-            preview.current.setBounds(
-              L.latLngBounds(start.current, position(event)),
-            );
-        }}
-        onPointerUp={(event) => {
-          if (!start.current || !event.isPrimary) return;
-          const bounds = L.latLngBounds(start.current, position(event));
-          start.current = null;
-          preview.current?.remove();
-          preview.current = null;
-          onDraw(fromLeaflet(bounds));
-        }}
-        onLostPointerCapture={() => {
-          start.current = null;
-          preview.current?.remove();
-          preview.current = null;
-        }}
-      />
-      <div className="map-attribution">
-        <span>
-          <a
-            href={leafletLicense}
-            download="Leaflet-LICENSE.txt"
-            aria-label={m.mapLeafletLicense}
-          >
-            Leaflet
-          </a>
-          {m.mapAttribution}
-        </span>
-      </div>
-    </>
+          target.click();
+        }
+        if (
+          target !== event.currentTarget ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          !window.matchMedia(reducedMotion).matches
+        )
+          return;
+        const offset = panOffsets[event.key];
+        if (!offset || !map.current) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const step = L.point(offset).multiplyBy(event.shiftKey ? 3 : 1);
+        const next = map.current.project(map.current.getCenter()).add(step);
+        map.current.panTo(map.current.unproject(next), { animate: false });
+      }}
+      onPointerDown={(event) => {
+        if (
+          !drawing ||
+          !event.isPrimary ||
+          event.button !== 0 ||
+          !map.current ||
+          (event.target as HTMLElement).closest(".leaflet-control")
+        )
+          return;
+        start.current = position(event);
+        event.currentTarget.setPointerCapture(event.pointerId);
+        preview.current = L.rectangle(
+          L.latLngBounds(start.current, start.current),
+          { ...highlight, interactive: false, dashArray: "5 4" },
+        ).addTo(map.current);
+      }}
+      onPointerMove={(event) => {
+        if (start.current && preview.current && event.isPrimary)
+          preview.current.setBounds(
+            L.latLngBounds(start.current, position(event)),
+          );
+      }}
+      onPointerUp={(event) => {
+        if (!start.current || !event.isPrimary) return;
+        const bounds = L.latLngBounds(start.current, position(event));
+        start.current = null;
+        preview.current?.remove();
+        preview.current = null;
+        onDraw(fromLeaflet(bounds));
+      }}
+      onLostPointerCapture={() => {
+        start.current = null;
+        preview.current?.remove();
+        preview.current = null;
+      }}
+    />
   );
 }

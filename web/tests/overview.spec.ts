@@ -230,3 +230,53 @@ test("a public overview that stays busy can be retried by hand", async ({
     "兩筆資料都整理了颱風路徑的觀測紀錄。",
   );
 });
+
+test("a long summary expands and collapses with the keyboard", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/api/overview", (route) =>
+    route.fulfill({
+      json: {
+        version: route.request().postDataJSON().version,
+        overview: {
+          status: "ok",
+          sentences: [
+            {
+              text: "The public observations include typhoon tracks across several seasons, with dates and positions recorded for each storm as it passed through the region.",
+              sources: [1],
+            },
+            {
+              text: "The first dataset links the positions to weather station records and describes how researchers selected and checked samples before releasing the archived reports.",
+              sources: [1],
+            },
+            {
+              text: "The second dataset provides a separate set of tracks and describes which observation periods have enough records for a comparison between the two datasets.",
+              sources: [2],
+            },
+          ],
+        },
+      },
+    }),
+  );
+  await page.goto("/");
+  await ask(page, "颱風路徑");
+  const panel = overview(page);
+  const expand = panel.getByRole("button", { name: "展開完整摘要" });
+  const preview = panel.locator(".overview-preview");
+  await expect(expand).toBeVisible();
+  const collapsed = (await preview.boundingBox())!.height;
+  await expand.focus();
+  await page.keyboard.press("Enter");
+  const collapse = panel.getByRole("button", { name: "收合摘要" });
+  await expect(collapse).toBeFocused();
+  await expect(collapse).toHaveAttribute("aria-expanded", "true");
+  expect((await preview.boundingBox())!.height).toBeGreaterThan(collapsed);
+  await expect(
+    panel.getByRole("link", { name: /^來源：第 2 筆/ }),
+  ).toBeVisible();
+  await page.keyboard.press("Space");
+  await expect(expand).toBeFocused();
+  await expect(expand).toHaveAttribute("aria-expanded", "false");
+  expect((await preview.boundingBox())!.height).toBe(collapsed);
+});

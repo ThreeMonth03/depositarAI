@@ -1,0 +1,342 @@
+import { expect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import type { Reply } from "../src/api/endpoints";
+
+interface ShiftEntry extends PerformanceEntry {
+  hadRecentInput: boolean;
+  value: number;
+  sources: {
+    node: Node | null;
+    previousRect: DOMRectReadOnly;
+    currentRect: DOMRectReadOnly;
+  }[];
+}
+
+function observeLayoutShifts() {
+  let start = 0;
+  let shifts: {
+    time: number;
+    value: number;
+    sources: ReturnType<typeof sources>;
+  }[] = [];
+  function sources(entry: ShiftEntry) {
+    return entry.sources.flatMap(({ node, previousRect, currentRect }) => {
+      if (!(node instanceof Element)) return [];
+      return [
+        {
+          element: [node.localName, ...node.classList].join("."),
+          dx: Math.round(currentRect.x - previousRect.x),
+          dy: Math.round(currentRect.y - previousRect.y),
+          area: Math.max(
+            previousRect.width * previousRect.height,
+            currentRect.width * currentRect.height,
+          ),
+          value: entry.value,
+        },
+      ];
+    });
+  }
+  function record(entries: PerformanceEntry[]) {
+    for (const entry of entries as ShiftEntry[]) {
+      if (!entry.hadRecentInput && entry.startTime >= start) {
+        shifts.push({
+          time: entry.startTime,
+          value: entry.value,
+          sources: sources(entry),
+        });
+      }
+    }
+  }
+  const observer = new PerformanceObserver((list) => record(list.getEntries()));
+  observer.observe({ type: "layout-shift", buffered: true });
+  return {
+    reset() {
+      start = performance.now();
+      shifts = [];
+    },
+    read() {
+      record(observer.takeRecords());
+      // CLS is the largest session window (1 s gap, 5 s maximum), per action.
+      let cls = 0;
+      let windowStart = -Infinity;
+      let previous = -Infinity;
+      let total = 0;
+      for (const { time, value } of shifts) {
+        if (time - previous >= 1000 || time - windowStart >= 5000) {
+          windowStart = time;
+          total = 0;
+        }
+        previous = time;
+        total += value;
+        cls = Math.max(cls, total);
+      }
+      const top_sources = shifts
+        .flatMap((shift) => shift.sources)
+        .sort((a, b) => b.value - a.value || b.area - a.area)
+        .slice(0, 5)
+        .map(({ element, dx, dy, value }) => ({ element, dx, dy, value }));
+      return { cls, top_sources };
+    },
+  };
+}
+
+declare global {
+  interface Window {
+    resultsLayoutShifts: ReturnType<typeof observeLayoutShifts>;
+  }
+}
+
+async function settlePaint(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }),
+  );
+}
+
+const followUpDelay = 8_500;
+
+function pause(ms: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
+
+for (const [viewport, size] of Object.entries({
+  desktop: { width: 1280, height: 800 },
+  mobile: { width: 390, height: 844 },
+})) {
+  test.describe(viewport, () => {
+    const mobile = viewport === "mobile";
+    test.use({ viewport: size, hasTouch: mobile, isMobile: mobile });
+
+    test("keeps the results layout stable on first search and condition edit", async ({
+      page,
+    }) => {
+      const activate = (control: Locator) =>
+        mobile ? control.tap() : control.click();
+      await page.addInitScript(
+        `window.resultsLayoutShifts = (${observeLayoutShifts.toString()})();`,
+      );
+      await page.goto("/?lang=en");
+      const composer = page.getByRole("textbox", {
+        name: "Search or ask a follow-up",
+      });
+      const toolbar = page.getByRole("group", { name: "Edit search filters" });
+      const results = page.locator(".results:visible").last();
+      const summary = results.getByRole("region", { name: "AI summary" });
+      const submit = page.getByRole("button", { name: "Search", exact: true });
+      await expect(composer).toBeEnabled();
+      await page.evaluate(() => document.fonts.ready);
+
+      const positions = () =>
+        results.evaluate((panel) =>
+          [".condition-tools", ".result-card"].map(
+            (selector) =>
+              panel.querySelector(selector)!.getBoundingClientRect().top +
+              scrollY,
+          ),
+        );
+
+      async function measure(flow: string, action: () => Promise<void>) {
+        const nextOverview = Promise.withResolvers<void>();
+        await page.route(
+          "**/api/overview",
+          async (route) => {
+            await nextOverview.promise;
+            await route.continue();
+          },
+          { times: 1 },
+        );
+        await settlePaint(page);
+        await page.evaluate(() => window.resultsLayoutShifts.reset());
+        let before: number[];
+        try {
+          await action();
+          await expect(
+            summary.getByText("Summarizing relevant datasets…"),
+          ).toBeVisible();
+          await expect(results.locator(".result-card").first()).toBeVisible();
+          // Deliver the real fixture overview after the recent-input window.
+          await pause(650);
+          before = await positions();
+        } finally {
+          nextOverview.resolve();
+        }
+        await expect(summary.locator(".overview-text")).toBeVisible();
+        await settlePaint(page);
+        const reading = await page.evaluate(() =>
+          window.resultsLayoutShifts.read(),
+        );
+        console.log(JSON.stringify({ viewport, flow, ...reading }));
+        const after = await positions();
+        for (const [index, element] of [
+          "condition row",
+          "first result",
+        ].entries()) {
+          expect
+            .soft(
+              Math.abs(after[index] - before[index]),
+              `${flow} ${element} movement`,
+            )
+            .toBeLessThan(1);
+        }
+        expect
+          .soft(reading.cls, `${flow}: ${JSON.stringify(reading.top_sources)}`)
+          .toBeLessThanOrEqual(0.1);
+      }
+
+      await composer.fill("颱風路徑");
+      await measure("first_search", () => activate(submit));
+      const filters = toolbar.getByRole("button", { name: /^More filters/ });
+      if (await filters.isVisible()) await activate(filters);
+      const time = toolbar.getByRole("button", { name: /Time/ });
+      await activate(time);
+      await toolbar.getByLabel("Start year").selectOption("2023");
+      await measure("condition_edit", () =>
+        activate(toolbar.getByRole("button", { name: "Apply", exact: true })),
+      );
+    });
+
+    for (const outcome of ["without_overview", "with_overview", "notice"]) {
+      test(`keeps a delayed follow-up stable (${outcome})`, async ({
+        page,
+      }) => {
+        const activate = (control: Locator) =>
+          mobile ? control.tap() : control.click();
+        await page.addInitScript(
+          `window.resultsLayoutShifts = (${observeLayoutShifts.toString()})();`,
+        );
+        await page.goto("/?lang=en");
+        const composer = page.getByRole("textbox", {
+          name: "Search or ask a follow-up",
+        });
+        const submit = page.getByRole("button", {
+          name: "Search",
+          exact: true,
+        });
+        const replies = page.locator(".message.assistant");
+        await composer.fill("颱風路徑");
+        await activate(submit);
+        await expect(replies.first().locator(".overview-text")).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+
+        // Finish reading the first answer at the end of the conversation.
+        await page.evaluate(() =>
+          window.scrollTo(0, document.body.scrollHeight),
+        );
+        await expect(
+          replies.first().locator(".result-card:visible").last(),
+        ).toBeInViewport();
+        await composer.fill(
+          outcome === "notice"
+            ? "請用目前的主題幫我想一個咖啡店名"
+            : "颱風路徑 2024 年",
+        );
+
+        let overviewRequests = 0;
+        await page.route("**/api/overview", async (route) => {
+          overviewRequests++;
+          await pause(650);
+          await route.continue();
+        });
+        await page.route(
+          "**/api/turn",
+          async (route) => {
+            const [response] = await Promise.all([
+              route.fetch(),
+              pause(followUpDelay),
+            ]);
+            if (outcome === "without_overview") {
+              const reply: Reply = await response.json();
+              const search = reply.result.search!;
+              // Keep the fixture cards visible with no sources for a summary.
+              reply.result.comparison_visible_count = search.relevant_count!;
+              search.relevant_count = 0;
+              await route.fulfill({ response, json: reply });
+            } else {
+              await route.fulfill({ response });
+            }
+          },
+          { times: 1 },
+        );
+
+        await settlePaint(page);
+        await page.evaluate(() => window.resultsLayoutShifts.reset());
+        await activate(submit);
+        await expect(page.locator(".search-progress")).toBeInViewport();
+        const latest = replies.nth(1);
+        await expect(latest).toBeVisible({ timeout: followUpDelay + 7_000 });
+        if (outcome === "notice") {
+          await expect(latest.locator(".turn-notice")).toBeVisible();
+          await expect(latest.locator(".results")).toHaveCount(0);
+        } else {
+          await expect(
+            latest.locator(".result-card:visible").first(),
+          ).toBeVisible();
+        }
+        if (outcome === "with_overview") {
+          await expect(latest.locator(".overview-text")).toBeVisible();
+        } else {
+          await expect(latest.locator(".overview")).toHaveCount(0);
+        }
+        await settlePaint(page);
+        const reading = await page.evaluate(() =>
+          window.resultsLayoutShifts.read(),
+        );
+        const flow = `follow_up_${outcome}`;
+        console.log(JSON.stringify({ viewport, flow, ...reading }));
+        expect
+          .soft(reading.cls, `${flow}: ${JSON.stringify(reading.top_sources)}`)
+          .toBeLessThanOrEqual(0.1);
+        expect(overviewRequests).toBe(outcome === "with_overview" ? 1 : 0);
+      });
+    }
+
+    test("keeps the Area editor still while the map loads", async ({
+      page,
+    }) => {
+      const activate = (control: Locator) =>
+        mobile ? control.tap() : control.click();
+      await page.addInitScript(
+        `window.resultsLayoutShifts = (${observeLayoutShifts.toString()})();`,
+      );
+      await page.goto("/?lang=en");
+      const composer = page.getByRole("textbox", {
+        name: "Search or ask a follow-up",
+      });
+      await composer.fill("颱風路徑");
+      await activate(page.getByRole("button", { name: "Search", exact: true }));
+      await expect(page.locator(".overview-text")).toBeVisible();
+      const toolbar = page.getByRole("group", { name: "Edit search filters" });
+      const filters = toolbar.getByRole("button", { name: /^More filters/ });
+      if (await filters.isVisible()) await activate(filters);
+
+      // Exercise both the lazy library and later basemap response.
+      await page.route(
+        /\/assets\/(?:map-search|map-canvas)-[^/]+\.js$/,
+        async (route) => {
+          await new Promise((resolve) => setTimeout(resolve, 650));
+          await route.continue();
+        },
+      );
+      await page.route(/\/basemap\.json-[^/]+\.gz$/, async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 650));
+        await route.continue();
+      });
+      await page.evaluate(() => window.resultsLayoutShifts.reset());
+      await activate(toolbar.getByRole("button", { name: "Area" }));
+      await expect(
+        toolbar.getByRole("button", { name: "Draw area" }),
+      ).toBeEnabled();
+      await settlePaint(page);
+      const reading = await page.evaluate(() =>
+        window.resultsLayoutShifts.read(),
+      );
+      console.log(JSON.stringify({ viewport, flow: "map_open", ...reading }));
+      expect(
+        reading.cls,
+        JSON.stringify(reading.top_sources),
+      ).toBeLessThanOrEqual(0.1);
+    });
+  });
+}

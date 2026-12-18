@@ -34,7 +34,7 @@ test("loads the map only when the results Area panel opens", async ({
     const url = new URL(request.url());
     if (/^https?:$/.test(url.protocol) && url.origin !== origin)
       thirdParty.push(url.origin);
-    if (/\/(map-search-|basemap\.json-)/.test(url.pathname))
+    if (/\/(map-canvas-|basemap\.json-)/.test(url.pathname))
       mapAssets.push(url.pathname);
   });
   await page.goto("/");
@@ -56,8 +56,8 @@ test("loads the map only when the results Area panel opens", async ({
   await expect(map(page).locator(".map-selection").first()).toBeVisible();
   expect(mapAssets).toEqual(
     expect.arrayContaining([
-      expect.stringMatching(/\/map-search-.*\.js$/),
-      expect.stringMatching(/\/map-search-.*\.css$/),
+      expect.stringMatching(/\/map-canvas-.*\.js$/),
+      expect.stringMatching(/\/map-canvas-.*\.css$/),
       expect.stringMatching(/\/basemap\.json-.*\.gz$/),
     ]),
   );

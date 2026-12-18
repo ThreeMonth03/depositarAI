@@ -144,6 +144,8 @@ const zhTW = {
   fileExcerpt: "檔案摘錄：",
   overviewLoading: "正在整理相關資料的重點…",
   overviewNote: "AI 依資料集描述整理，詳情請看原始資料。",
+  overviewExpand: "展開完整摘要",
+  overviewCollapse: "收合摘要",
   overviewRetry: "再試一次",
   weakerLabel: "關聯較弱",
   missingFileLinks: "此目錄未提供檔案連結",

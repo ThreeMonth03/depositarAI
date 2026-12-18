@@ -71,7 +71,6 @@ export function queryTooLong(text: string): boolean {
 export type OverviewView =
   | { state: "loading" }
   | { state: "ready"; sentences: OverviewSentence[] }
-  | { state: "none" }
   | { state: "failed"; message: LocalizedText; retry: boolean };
 
 export type SearchMessage = {
@@ -926,7 +925,11 @@ export function useSearchSession(showHelp: boolean) {
         id,
         overview.status === "ok"
           ? { state: "ready", sentences: overview.sentences }
-          : { state: "none" },
+          : {
+              state: "failed",
+              message: (m) => m.overviewUnavailable,
+              retry: false,
+            },
       );
     } catch (err) {
       if (
