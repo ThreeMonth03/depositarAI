@@ -10,7 +10,7 @@ SELECTED = '[{"name":"web"}]'
 
 
 class ContainerSecurityTests(unittest.TestCase):
-    def run_check(self, mode, **overrides):
+    def run_check(self, **overrides):
         env = {
             **os.environ,
             "INVENTORY_RESULT": "success",
@@ -20,7 +20,7 @@ class ContainerSecurityTests(unittest.TestCase):
             **overrides,
         }
         return subprocess.run(
-            [sys.executable, "-B", "scripts/ci/container_security.py", mode],
+            [sys.executable, "-B", "scripts/ci/container_security.py"],
             cwd=ROOT,
             env=env,
             capture_output=True,
@@ -40,7 +40,7 @@ class ContainerSecurityTests(unittest.TestCase):
                     "CHART_RESULT": "success",
                     job: outcome,
                 }
-                result = self.run_check("aggregate", **results)
+                result = self.run_check(**results)
                 self.assertEqual(1, result.returncode, result.stderr)
                 self.assertEqual(
                     f"::error::Inventory result is "
@@ -50,7 +50,7 @@ class ContainerSecurityTests(unittest.TestCase):
                     result.stdout,
                 )
 
-    def test_both_modes_check_the_image_matrix(self):
+    def test_aggregate_requires_the_selected_image_matrix_to_pass(self):
         cases = (
             ("success", SELECTED, 0),
             ("skipped", "[]", 0),
@@ -62,20 +62,14 @@ class ContainerSecurityTests(unittest.TestCase):
             ("cancelled", "[]", 1),
             ("", SELECTED, 1),
         )
-        for mode, (scan, images, status) in product(
-            ("aggregate", "publish"), cases
-        ):
-            with self.subTest(mode=mode, scan=scan, images=images):
+        for scan, images, status in cases:
+            with self.subTest(scan=scan, images=images):
                 result = self.run_check(
-                    mode, SCAN_RESULT=scan, SELECTED_IMAGES=images
+                    SCAN_RESULT=scan, SELECTED_IMAGES=images
                 )
-                messages = {
-                    "aggregate": f"::error::Image matrix result is {scan}. ",
-                    "publish": "::error::Image matrix did not pass. ",
-                }
                 expected = (
-                    messages[mode]
-                    + "Inspect the Trivy image jobs for details.\n"
+                    f"::error::Image matrix result is {scan}. "
+                    "Inspect the Trivy image jobs for details.\n"
                     if status
                     else ""
                 )
@@ -84,7 +78,7 @@ class ContainerSecurityTests(unittest.TestCase):
 
     def test_aggregate_reports_both_errors(self):
         result = self.run_check(
-            "aggregate", INVENTORY_RESULT="failure", SCAN_RESULT="cancelled"
+            INVENTORY_RESULT="failure", SCAN_RESULT="cancelled"
         )
         self.assertEqual(1, result.returncode, result.stderr)
         self.assertEqual(

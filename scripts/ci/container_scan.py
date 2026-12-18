@@ -194,6 +194,11 @@ def anchor_sarif(image, source, line, path):
     """Anchor Trivy alerts to deployment files and respect GitHub's cap."""
     report = json.loads(path.read_text())
     (run,) = report["runs"]
+    if (
+        report.get("version") != "2.1.0"
+        or run["tool"]["driver"]["name"] != "Trivy"
+    ):
+        raise ValueError("Expected SARIF 2.1.0 from Trivy")
     run["automationDetails"] = {"id": sarif_category(image)}
     run["results"] = run.get("results") or []
     if len(run["results"]) > 5_000:
