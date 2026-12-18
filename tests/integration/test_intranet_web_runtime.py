@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.integration.public_entry import test_runtime as runtime_fixture
+from tests.integration.network_fixture import compose_networks
 
 pytestmark = [pytest.mark.web, pytest.mark.web_intranet]
 
@@ -43,8 +43,13 @@ connection.close()
 )
 class IntranetWebRuntimeTests(unittest.TestCase):
     def command(self, *arguments, check=True, timeout=25):
+        return self.host_command(
+            ["docker", *arguments], check=check, timeout=timeout
+        )
+
+    def host_command(self, argv, *, check=True, timeout=30):
         result = subprocess.run(
-            ["docker", *arguments],
+            argv,
             text=True,
             capture_output=True,
             timeout=timeout,
@@ -161,7 +166,10 @@ class IntranetWebRuntimeTests(unittest.TestCase):
             try:
                 # Reuse the existing allocator instead of consuming exhausted
                 # default Docker pools or removing any unrelated network.
-                specs = runtime_fixture.PublicEntryRuntimeFixture.networks()
+                specs = compose_networks(
+                    self.host_command,
+                    ("website", "quota", "outbound", "antibot-gateway"),
+                )
                 for network, role in ((allowed, "website"), (denied, "quota")):
                     self.networks.append(network)
                     subnet = specs[role]["ipam"]["config"][0]["subnet"]
