@@ -3,16 +3,12 @@
 import io
 import json
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from dataclasses import replace
-from datetime import datetime, timezone
 from pathlib import Path
-from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[3]
 LAUNCHER = ROOT / "scripts/depositarai.py"
@@ -77,57 +73,12 @@ class CLIStartupTests(unittest.TestCase):
             ["search", "search.operations", "search.operations.cli"], report
         )
 
-    def test_planned_gateway_stop_uses_the_preview_target(self):
-        from unittest.mock import patch
-
-        from search.operations import cli, config, lifecycle
-
-        source = Path("/fixture/target")
-        args = [
-            "--config",
-            "/fixture/current.json",
-            "preflight-update",
-            "--target-config",
-            "/fixture/target.json",
-            "--target-source",
-            str(source),
-        ]
-        incumbent, target = object(), object()
-        with (
-            patch.object(
-                config,
-                "load_config",
-                side_effect=[
-                    incumbent,
-                    target,
-                    incumbent,
-                    target,
-                ],
-            ),
-            patch.object(lifecycle, "preflight_update") as check,
-            patch.object(lifecycle, "stop_gateway") as stop,
-        ):
-            cli._runtime_report(cli.parser().parse_args(args))
-            args[2] = "stop-gateway"
-            cli._runtime_report(
-                cli.parser().parse_args([*args, "--for-update"])
-            )
-        check.assert_called_once_with(
-            incumbent, target_config=target, repo_root=source
-        )
-        stop.assert_called_once_with(
-            incumbent,
-            for_update=True,
-            target_config=target,
-            target_source=source,
-        )
-
     def test_native_help_and_argument_errors_load_only_the_cli_owner(self):
         for arguments, expected_code in (
             (["--help"], 0),
-            (["up-private", "--help"], 0),
-            (["up-private"], 2),
-            (["up-private", "--max-passes", "invalid"], 2),
+            (["stage-catalog", "--help"], 0),
+            (["stage-catalog"], 2),
+            (["stage-catalog", "--max-passes", "invalid"], 2),
             ([], 2),
             (["unknown"], 2),
             (["recover-public-entry"], 2),
@@ -175,47 +126,6 @@ class CLIStartupTests(unittest.TestCase):
             },
             report,
         )
-
-    def test_up_private_forwards_staging_options_to_one_lifecycle_action(self):
-        report = self.run_isolated("up_private_dispatch")
-        self.assertEqual(
-            {
-                "code": 0,
-                "out": {"status": "gateway_active", "active_changed": True},
-                "err": "",
-                "calls": ["config", "up-private"],
-            },
-            report,
-        )
-
-    def test_up_private_defaults_preserve_checkpoint_exit_code(self):
-        report = self.run_isolated("up_private_defaults")
-        self.assertEqual(2, report["code"])
-        self.assertEqual("checkpoint", report["out"]["status"])
-        self.assertFalse(report["out"]["active_changed"])
-        self.assertTrue(report["out"]["staging_only"])
-        self.assertEqual("", report["err"])
-        self.assertEqual(["up-private"], report["calls"])
-
-    def test_up_private_fixed_diagnostics_are_safe_and_command_scoped(self):
-        for kind in ("allowed", "private", "subclass", "other_command"):
-            with self.subTest(kind=kind):
-                report = self.run_isolated("up_private_failure", kind)
-                self.assertEqual(1, report["code"])
-                self.assertEqual("", report["out"])
-                self.assertEqual("failed", report["err"]["status"])
-                self.assertEqual(
-                    "product_operation_failed", report["err"]["code"]
-                )
-                self.assertNotIn("private-secret-fixture", json.dumps(report))
-                self.assertFalse(report["err"]["active_changed"])
-                if kind == "allowed":
-                    self.assertEqual(
-                        "product_private_existing_activation",
-                        report["err"]["error_code"],
-                    )
-                else:
-                    self.assertNotIn("error_code", report["err"])
 
     def test_unhandled_errors_still_propagate_without_a_failure_report(self):
         for metadata in ("ordinary", "standard", "catalog", "raising"):
@@ -361,8 +271,6 @@ class CLIStartupTests(unittest.TestCase):
 
 class ReleaseDiagnosticBoundaryTests(unittest.TestCase):
     def run_error(self, command, error):
-        import io
-        from contextlib import redirect_stderr, redirect_stdout
         from unittest.mock import patch
 
         from search.operations import cli
@@ -385,33 +293,26 @@ class ReleaseDiagnosticBoundaryTests(unittest.TestCase):
             ReleaseError,
         )
 
-        for command in (
-            "up-private",
-            "start-inference",
-            "start-release",
-            "prepare-gateway",
-            "activate-gateway",
+        for code in (
+            "release_acceptance_blocked",
+            "release_acceptance_invalid",
+            "release_acceptance_probe_failed",
+            # A refusal to start beside the routed release keeps its code.
+            "release_peer_catalog_not_shared",
+            "release_peer_pointer_changed",
         ):
-            for code in (
-                "release_acceptance_blocked",
-                "release_acceptance_invalid",
-                "release_acceptance_probe_failed",
-                # A refusal to start beside the routed release keeps its code.
-                "release_peer_catalog_not_shared",
-                "release_peer_pointer_changed",
-            ):
-                with self.subTest(command=command, code=code):
-                    self.assertEqual(
-                        self.run_error(command, ReleaseError(code)),
-                        {
-                            "schema_version": 1,
-                            "status": "failed",
-                            "code": "product_operation_failed",
-                            "error_type": "ReleaseError",
-                            "active_changed": False,
-                            "error_code": code,
-                        },
-                    )
+            with self.subTest(code=code):
+                self.assertEqual(
+                    self.run_error("refresh-catalog", ReleaseError(code)),
+                    {
+                        "schema_version": 1,
+                        "status": "failed",
+                        "code": "product_operation_failed",
+                        "error_type": "ReleaseError",
+                        "active_changed": False,
+                        "error_code": code,
+                    },
+                )
 
     def test_release_diagnostics_reject_untrusted_errors_without_raw_arguments(
         self,
@@ -432,15 +333,15 @@ class ReleaseDiagnosticBoundaryTests(unittest.TestCase):
             {"__module__": ReleaseError.__module__},
         )
         for kind, command, error in (
-            ("unknown", "start-release", ReleaseError(private)),
+            ("unknown", "refresh-catalog", ReleaseError(private)),
             (
                 "similar",
-                "start-release",
+                "refresh-catalog",
                 similar("release_acceptance_blocked"),
             ),
             (
                 "subclass",
-                "start-release",
+                "refresh-catalog",
                 subclass("release_acceptance_blocked"),
             ),
             (
@@ -450,7 +351,7 @@ class ReleaseDiagnosticBoundaryTests(unittest.TestCase):
             ),
             (
                 "multiple-arguments",
-                "start-release",
+                "refresh-catalog",
                 ReleaseError("release_acceptance_blocked", private),
             ),
         ):
@@ -496,7 +397,7 @@ class ReleaseDiagnosticBoundaryTests(unittest.TestCase):
         ):
             with self.subTest(inner=inner.args[0]):
                 report = self.run_error(
-                    "start-release", chained(ReleaseError(outer), inner)
+                    "refresh-catalog", chained(ReleaseError(outer), inner)
                 )
                 self.assertEqual(
                     {
@@ -524,7 +425,7 @@ class ReleaseDiagnosticBoundaryTests(unittest.TestCase):
             ReleaseProbeError("release_probe_deadline_exceeded"),
         ):
             with self.subTest(error=type(error).__name__):
-                report = self.run_error("start-release", error)
+                report = self.run_error("refresh-catalog", error)
                 self.assertEqual(error.args[0], report["error_code"])
                 self.assertNotIn("cause_code", report)
 
@@ -538,11 +439,16 @@ class ReleaseDiagnosticBoundaryTests(unittest.TestCase):
         summary = "release_verification_failed"
         gpu = InferenceError("inference_gpu_ownership_blocked")
         for kind, command, outer, inner in (
-            ("message", "start-release", summary, OSError(private)),
-            ("unknown-code", "start-release", summary, ReleaseError(private)),
+            ("message", "refresh-catalog", summary, OSError(private)),
+            (
+                "unknown-code",
+                "refresh-catalog",
+                summary,
+                ReleaseError(private),
+            ),
             (
                 "extra-argument",
-                "start-release",
+                "refresh-catalog",
                 summary,
                 InferenceError("inference_gpu_ownership_blocked", private),
             ),
@@ -551,13 +457,13 @@ class ReleaseDiagnosticBoundaryTests(unittest.TestCase):
             # specific failure, so only summary codes name one.
             (
                 "not-a-summary",
-                "start-release",
+                "refresh-catalog",
                 "release_partial_state_recovery_required",
                 gpu,
             ),
             (
                 "indirect",
-                "start-release",
+                "refresh-catalog",
                 summary,
                 chained(OSError("between"), gpu),
             ),
@@ -584,7 +490,7 @@ class ReleaseDiagnosticBoundaryTests(unittest.TestCase):
                 self.assertEqual(raised_codes(path), codes)
 
     def test_peer_codes_are_one_list(self):
-        """The switch reports peer codes from the module's own list."""
+        """The refresh reports peer codes from the module's own list."""
         from search.operations import cli
         from search.operations.deployment.release import peer
 
@@ -875,8 +781,6 @@ def raised_codes(path):
 
 class ActivationDiagnosticBoundaryTests(unittest.TestCase):
     def test_only_closed_activation_errors_can_claim_a_changed_pointer(self):
-        import io
-        from contextlib import redirect_stderr, redirect_stdout
         from unittest.mock import patch
 
         from search.operations import cli
@@ -902,7 +806,7 @@ class ActivationDiagnosticBoundaryTests(unittest.TestCase):
             {"__module__": "search.operations.state"},
         )(active_changed=True)
         cases = [
-            ("up-private", error)
+            ("refresh-catalog", error)
             for error in (
                 wrong_arguments,
                 wrong_flag,
@@ -938,8 +842,6 @@ class ActivationDiagnosticBoundaryTests(unittest.TestCase):
 
 class ResourceBatchCLITests(unittest.TestCase):
     def test_root_run_is_rejected_before_state_or_resource_operations(self):
-        import io
-        from contextlib import redirect_stderr, redirect_stdout
         from unittest.mock import patch
 
         from search.operations import cli
@@ -1028,8 +930,6 @@ class ResourceBatchCLITests(unittest.TestCase):
                 self.assertIsNone(cli._operator_error_code(error, command))
 
     def invoke(self, arguments, action, result, *, owner=None):
-        import io
-        from contextlib import redirect_stdout
         from unittest.mock import patch
 
         from search.operations import cli
@@ -1187,8 +1087,6 @@ class ResourceBatchCLITests(unittest.TestCase):
                 )
 
     def test_derivation_failure_exposes_only_a_closed_diagnostic(self):
-        import io
-        from contextlib import redirect_stderr, redirect_stdout
         from unittest.mock import patch
 
         from search.operations import cli
@@ -1236,8 +1134,6 @@ class ResourceBatchCLITests(unittest.TestCase):
     def test_explicit_and_active_profile_selections_are_mutually_exclusive(
         self,
     ):
-        import io
-        from contextlib import redirect_stderr
 
         from search.operations import cli
 
@@ -1247,11 +1143,9 @@ class ResourceBatchCLITests(unittest.TestCase):
         for command, selection in (
             ("sync", profile_set + profile_file),
             ("stage-catalog", profile_set + profile_file),
-            ("up-private", profile_set + profile_file),
             ("stage-catalog", carry + profile_set),
             ("stage-catalog", carry + profile_file),
             ("sync", carry),
-            ("up-private", carry),
             ("refresh-catalog", carry),
         ):
             with (
@@ -1270,8 +1164,6 @@ class ResourceBatchCLITests(unittest.TestCase):
                 self.assertEqual(2, caught.exception.code)
 
     def assert_lifecycle_profile_dispatch(self, command, action, *options):
-        import io
-        from contextlib import redirect_stdout
         from unittest.mock import patch
 
         from search.operations import cli, config, lifecycle
@@ -1307,7 +1199,6 @@ class ResourceBatchCLITests(unittest.TestCase):
         for command, action in (
             ("sync", "sync_metadata"),
             ("stage-catalog", "stage_catalog"),
-            ("up-private", "up_private"),
         ):
             with self.subTest(command=command):
                 self.assert_lifecycle_profile_dispatch(command, action)
@@ -1316,7 +1207,6 @@ class ResourceBatchCLITests(unittest.TestCase):
         for command, action in (
             ("sync", "sync_metadata"),
             ("stage-catalog", "stage_catalog"),
-            ("up-private", "up_private"),
         ):
             with self.subTest(command=command):
                 forwarded = self.assert_lifecycle_profile_dispatch(
@@ -1331,8 +1221,6 @@ class ResourceBatchCLITests(unittest.TestCase):
                 )
 
     def test_profile_baseline_requires_a_set_before_lifecycle_dispatch(self):
-        import io
-        from contextlib import redirect_stderr
         from unittest.mock import patch
 
         from search.operations import cli, config, lifecycle
@@ -1340,7 +1228,6 @@ class ResourceBatchCLITests(unittest.TestCase):
         for command, action in (
             ("sync", "sync_metadata"),
             ("stage-catalog", "stage_catalog"),
-            ("up-private", "up_private"),
         ):
             for selection in ([], ["--profile-file", "/private/profile.json"]):
                 with (
@@ -1367,7 +1254,6 @@ class ResourceBatchCLITests(unittest.TestCase):
 
 class OperatorErrorOwnerTests(unittest.TestCase):
     def owners(self):
-        from search.operations import lifecycle
         from search.operations.catalog import access, policy, projection
         from search.operations.deployment import (
             inference_runtime,
@@ -1401,22 +1287,17 @@ class OperatorErrorOwnerTests(unittest.TestCase):
             (
                 runtime_docker.InferenceError,
                 "inference_command_failed",
-                "up-private",
+                "refresh-catalog",
             ),
             (
                 inference_runtime.InferenceRuntimeError,
                 "inference_runtime_snapshot_invalid",
-                "start-inference",
+                "refresh-catalog",
             ),
             (
                 release.ReleaseError,
                 "release_acceptance_invalid",
-                "start-release",
-            ),
-            (
-                lifecycle.UpPrivateError,
-                "product_private_existing_activation",
-                "up-private",
+                "refresh-catalog",
             ),
             (staging.ImageStagingError, "image_staging_retention_limit", None),
             (
@@ -1532,7 +1413,6 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                 "doctor",
                 "sync",
                 "profile-resources",
-                "up-private",
                 "promote-backend-provider",
                 "recover-backend-provider",
                 "check-backend-provider-extra",
@@ -1647,8 +1527,6 @@ class ExtractorDiagnosticCLITests(unittest.TestCase):
     )
 
     def invoke_failure(self, error, command):
-        import io
-        from contextlib import redirect_stderr, redirect_stdout
         from unittest.mock import patch
 
         from search.operations import cli
@@ -1770,95 +1648,3 @@ class ExtractorDiagnosticCLITests(unittest.TestCase):
         self.assert_failure(
             caught.exception, "document_extractor_report_invalid"
         )
-
-
-class NoticeCLITests(unittest.TestCase):
-    def setUp(self):
-        from search.web import site_notice
-        from tests.unit.deployment.test_composition import product
-
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
-        state = self.root / "state"
-        state.mkdir(mode=0o700)
-        self.file = state / site_notice.DIRECTORY / site_notice.FILENAME
-        self.config = self.root / "product.json"
-        self.config.write_text(
-            json.dumps(replace(product(), state_root=state).to_dict())
-        )
-        self.config.chmod(0o600)
-        self.now = datetime(2030, 1, 15, 12, tzinfo=timezone.utc)
-        clock = mock.patch.object(site_notice, "datetime", wraps=datetime)
-        self.clock = clock.start()
-        self.clock.now.return_value = self.now
-        self.addCleanup(clock.stop)
-        self.fields = {
-            "start": "2030-01-15T21:30:00+08:00",
-            "end": "2030-01-15T22:00:00+08:00",
-            "kind": "scheduled",
-            "text": "系統更新期間將暫停搜尋。",
-        }
-
-    def run_notice(self, action, **overrides):
-        from search.operations.cli import main
-
-        args = ["--config", str(self.config), "notice", action]
-        if action == "set":
-            for key, value in (self.fields | overrides).items():
-                args.extend(("--" + key, value))
-        output, errors = io.StringIO(), io.StringIO()
-        with redirect_stdout(output), redirect_stderr(errors):
-            status = main(args)
-        return status, json.loads(output.getvalue() or errors.getvalue())
-
-    def test_notice_set_replace_expire_and_clear(self):
-        self.assertEqual((0, None), self.notice("show"))
-        status, notice = self.notice("set")
-        self.assertEqual(0, status)
-        self.assertEqual("2030-01-15T13:30:00Z", notice["start"])
-        self.assertEqual(0o600, stat.S_IMODE(self.file.stat().st_mode))
-        self.assertEqual((0, notice), self.notice("show"))
-        with self.file.open("rb") as first:
-            status, changed = self.notice(
-                "set", kind="degraded", text="界" * 120
-            )
-            self.assertEqual(0, status)
-            self.assertEqual("界" * 120, changed["text"])
-            self.assertEqual(notice, json.load(first))
-        self.assertEqual((0, changed), self.notice("show"))
-        self.clock.now.return_value = datetime(
-            2030, 1, 15, 14, tzinfo=timezone.utc
-        )
-        self.assertEqual((0, None), self.notice("show"))
-        self.assertTrue(self.file.is_file())
-        self.assertEqual((0, None), self.notice("clear"))
-        self.assertEqual((0, None), self.notice("clear"))
-        self.assertFalse(self.file.exists())
-
-    def notice(self, action, **overrides):
-        status, report = self.run_notice(action, **overrides)
-        return status, report["notice"]
-
-    def test_notice_rejects_invalid_input_without_changing_record(self):
-        self.assertEqual(0, self.notice("set")[0])
-        before = self.file.read_bytes()
-        for key, value, code in (
-            ("text", "<b>維護</b>", "text"),
-            ("text", "界" * 121, "text"),
-            ("text", "一行\n兩行", "text"),
-            ("text", "字\x7f元", "text"),
-            ("text", "字\u202e元", "text"),
-            ("end", self.fields["start"], "window"),
-            ("start", "2030-01-15T23:00:00+08:00", "window"),
-            ("end", "2030-02-14T12:00:01Z", "window"),
-            ("end", "2030-01-15T22:00:00", "time"),
-            ("kind", "unknown", "kind"),
-        ):
-            with self.subTest(key=key, value=value):
-                status, report = self.run_notice("set", **{key: value})
-                self.assertEqual(1, status)
-                self.assertEqual(
-                    "site_notice_invalid_" + code, report["error_code"]
-                )
-                self.assertEqual(before, self.file.read_bytes())

@@ -181,124 +181,6 @@ def prepare_entry_dispatch():
     )
 
 
-def up_private_dispatch():
-    sys.meta_path.insert(
-        0,
-        BlockImports(
-            ("search.operations.deployment", "search.api", "search.planning")
-        ),
-    )
-    from search.operations import cli, config, lifecycle
-
-    marker, calls = object(), []
-
-    def load(path, *, repo_root):
-        assert path == Path("/unused/product.json") and repo_root == ROOT
-        calls.append("config")
-        return marker
-
-    def up(value, **kwargs):
-        assert value is marker
-        assert kwargs == {
-            "snapshot": Path("/unused/metadata.jsonl.gz"),
-            "force": True,
-            "max_passes": 3,
-            "wall_seconds": 4800,
-            "catalog_revision": "a" * 40,
-        }
-        calls.append("up-private")
-        return {"status": "gateway_active", "active_changed": True}
-
-    def forbidden(*args, **kwargs):
-        raise AssertionError("CLI must not implement the deployment steps")
-
-    config.load_config, lifecycle.up_private = load, up
-    lifecycle.stage_catalog = forbidden
-    report_dispatch(
-        cli.main,
-        [
-            "--config",
-            "/unused/product.json",
-            "up-private",
-            "--snapshot",
-            "/unused/metadata.jsonl.gz",
-            "--force",
-            "--max-passes",
-            "3",
-            "--wall-seconds",
-            "4800",
-            "--catalog-revision",
-            "a" * 40,
-        ],
-        calls,
-    )
-
-
-def up_private_defaults():
-    from search.operations import cli, config, lifecycle
-
-    marker, calls = object(), []
-    config.load_config = lambda *args, **kwargs: marker
-
-    def up(value, **kwargs):
-        assert value is marker
-        assert kwargs == {
-            "snapshot": None,
-            "force": False,
-            "max_passes": 16,
-            "wall_seconds": 7200,
-        }
-        calls.append("up-private")
-        return {
-            "operation": "up-private",
-            "status": "checkpoint",
-            "active_changed": False,
-            "staging_only": True,
-        }
-
-    lifecycle.up_private = up
-    report_dispatch(
-        cli.main, ["--config", "/unused/product.json", "up-private"], calls
-    )
-
-
-def up_private_failure(kind):
-    output, errors = io.StringIO(), io.StringIO()
-    from search.operations import cli, config, doctor, lifecycle
-
-    class Derived(lifecycle.UpPrivateError):
-        pass
-
-    Derived.__module__ = lifecycle.UpPrivateError.__module__
-    exception = Derived if kind == "subclass" else lifecycle.UpPrivateError
-    detail = (
-        "private-secret-fixture"
-        if kind == "private"
-        else "product_private_existing_activation"
-    )
-    config.load_config = lambda *args, **kwargs: object()
-
-    def fail(*args, **kwargs):
-        raise exception(detail)
-
-    lifecycle.up_private = doctor.run_doctor = fail
-    command = "doctor" if kind == "other_command" else "up-private"
-    with (
-        contextlib.redirect_stdout(output),
-        contextlib.redirect_stderr(errors),
-    ):
-        code = cli.main(["--config", "/unused/product.json", command])
-    print(
-        json.dumps(
-            {
-                "code": code,
-                "out": output.getvalue(),
-                "err": json.loads(errors.getvalue()),
-            }
-        )
-    )
-
-
 def unhandled_error(metadata):
     output, errors = io.StringIO(), io.StringIO()
     from search.catalog.errors import CatalogError
@@ -530,9 +412,6 @@ SCENARIOS = {
     "import_launcher": import_launcher,
     "doctor_dispatch": doctor_dispatch,
     "prepare_entry_dispatch": prepare_entry_dispatch,
-    "up_private_dispatch": up_private_dispatch,
-    "up_private_defaults": up_private_defaults,
-    "up_private_failure": up_private_failure,
     "unhandled_error": unhandled_error,
     "foreign_error": foreign_error,
     "provider_help": provider_help,
