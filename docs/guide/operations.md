@@ -21,9 +21,8 @@ catalog manifest 與 Service endpoint 核對交接紀錄。用[辦公室入口�
 
 依 [Helm 與儲存前置條件](#k3s-offline-prep)準備映像、模型與站台私有輸入。
 服務中斷時依[站台回復](#k3s-recovery)判斷要回退 Helm、處理 catalog
-promotion 或重建卷。既有 Compose 切換演練見
-[原回退程序](#k3s-product-cutover)，其中保留原來的
-[版本切換](#release-upgrade-and-rollback)與[停機更新](#release-downtime-upgrade)程序。
+promotion 或重建卷。舊 Compose 切換演練的操作指令與來源見
+[原回退程序的固定版本](https://github.com/ThreeMonth03/depositarAI/blob/f627e98e6249244a0dd4e53dffb6c1532c388979/docs/guide/operations.md#k3s-product-cutover)。
 
 <a id="source-data-expiry"></a>
 
@@ -2651,6 +2650,9 @@ nfs_log=$(mktemp)
 
 ## 首次啟用私有網站
 
+舊 Compose 演練紀錄。實際部署依 [k3s 離線準備](#k3s-offline-prep)；
+以下指令屬於當時的 Compose checkout。
+
 主機、模型與設定已備妥時，可直接[一併啟用](#up-private)。分段命令供準備離線素材、
 個別核對及接續中途停止的流程。
 
@@ -2891,6 +2893,9 @@ catalog 版本；它不略過相容性或收據檢查。
 <a id="release-upgrade-and-rollback"></a>
 
 ## 更新到新版本與回退
+
+舊 Compose 演練紀錄。k3s 更新與回退依[站台回復與交接](#k3s-recovery)；
+以下指令屬於當時的 Compose checkout。
 
 快速切換只適用於同一代、已驗證相容的版本之間。相容性未確認或已知不相容時，
 依[相容邊界與停機回退](#rollback-with-downtime)選擇操作順序。
@@ -4147,6 +4152,9 @@ provider 與已登記的完整 API clients；遇到未完成操作會拒絕，�
 
 ## 連線與試用
 
+私有 k3s 站台依[現役版本、catalog 和辦公室入口](#k3s-serving-identity)核對服務。
+以下 loopback 步驟供查閱舊 Compose 演練。
+
 `up-private` 完成後，在主機上開啟 IPv4 loopback 的 HTTP 18083 埠，
 實際搜尋、追問及建立新搜尋，確認使用流程正常。
 
@@ -4406,16 +4414,6 @@ python3 scripts/depositarai.py notice --kubeconfig "$kubeconfig" \
 在健康節點上，以 120 秒為確認上限，期間重新載入辦公室入口確認橫幅出現或消失。
 超時時檢查掛載與 kubelet 同步狀態。若回報 `site_notice_k3s_target_invalid`，
 先核對現役 web Deployment 使用支援更新的 chart。
-
-Compose 部署仍使用現役產品設定 `product_config`，公告寫入該設定的狀態目錄。
-
-```sh
-python3 scripts/depositarai.py --config "$product_config" notice set \
-  --start "$maintenance_start" --end "$maintenance_end" \
-  --kind scheduled --text "系統更新期間將暫停搜尋。"
-python3 scripts/depositarai.py --config "$product_config" notice show
-python3 scripts/depositarai.py --config "$product_config" notice clear
-```
 
 開始與結束時間須包含 UTC 偏移，例如 `2030-01-15T21:30:00+08:00`。
 結束時間須晚於開始與目前時間，且在目前時間起 30 天內。
@@ -5568,17 +5566,7 @@ Healthchecks 的通知與收件人，使用維護者帳號在服務網頁檢查�
 k3s 站台交接依[站台回復與交接](#k3s-recovery)。以下程序供既有
 Compose 素材包使用。
 
-資料與映像準備完成後，將 `package` 設為新的目的目錄，`gitleaks_bin` 設為已核對的執行檔。
-
-```sh
-python3 scripts/depositarai.py --config "$product_config" package-product \
-  --destination "$package" \
-  --scanner "$gitleaks_bin"
-```
-
-目的目錄須尚未存在，其父目錄由操作帳號擁有且為0700。
-包內包含來源、metadata、映像及固定模型；真實設定、key與現役索引不在包內。
-不要加 `--external-models` 來製作完整交接包，該選項會省略模型內容。
+建立舊素材包時，使用其 Compose checkout 並參照[原打包程序](https://github.com/ThreeMonth03/depositarAI/blob/f627e98e6249244a0dd4e53dffb6c1532c388979/docs/guide/operations.md#打包交接與離線核對)。
 
 接收者依[產品包離線驗證與來源還原](https://github.com/ThreeMonth03/depositarAI/blob/1a4ba56cd2216bb32a2d89659348964ea6e50ea4/docs/development/PRODUCT_RESTORE.md#使用方式)
 核對素材並將來源還原到新目錄。
@@ -5681,6 +5669,9 @@ Ollama 另須在 `RepoDigests` 中包含產品 pin 的 repository digest，且�
 來源還原、主機準入與映像核對三階段一律保留 `install_complete=false`。
 
 ## 容器或主機重新啟動後
+
+k3s 站台依[站台回復與交接](#k3s-recovery)。以下為舊 Compose 演練紀錄，
+其中的指令屬於當時的 Compose checkout。
 
 主機重開、Docker daemon 重啟或 `docker restart` 後，Docker 依 `restart: unless-stopped`
 在同一批容器裡啟動新的程序。推論、release 與 gateway 的紀錄綁定原本的程序，之後的

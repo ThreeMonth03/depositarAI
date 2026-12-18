@@ -2,9 +2,8 @@
 
 `Source package` workflow 交付固定 commit 的原始碼 archive 和可離線還原的 Git
 bundle。它適用於 public／private repository，不發布 GitHub Release、不 push image
-registry，也不部署網站。完整產品的模型、metadata、映像與安裝流程見
-[產品生命週期](PRODUCT_LIFECYCLE.md)；素材包的驗證見
-[產品包還原](PRODUCT_RESTORE.md)。
+registry，也不部署網站。完整產品的映像、模型、資料重建與交接流程見
+[k3s 站台回復與交接](../guide/operations.md#k3s-recovery)。
 
 ## 原始碼與私有資料的界線
 
@@ -18,9 +17,8 @@ source package 只從 Git 讀取 committed bytes，不複製未追蹤檔案、wo
 metadata 原始資料和索引應留在 repository 外；範例只放可公開的佔位設定。
 秘密掃描是額外檢查，不能取代人工檢查內部資訊、資料權限及授權。
 
-`package-product` 產生的完整素材包另含模型、metadata 與映像，應由 operator
-存放在受保護位置，不上傳至這個 workflow 的 artifact。source package 成功也不代表
-完整 installer、資料移轉或 runtime 已可使用。
+舊 Compose 素材包另含模型、metadata 與映像，應由 operator 存放在受保護位置。
+這個 workflow 交付固定 revision 的原始碼；站台部署與資料重建依 k3s 交接程序驗證。
 
 ## 在 GitHub Actions 打包
 

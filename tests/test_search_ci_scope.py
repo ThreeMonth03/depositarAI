@@ -76,13 +76,9 @@ class SearchCIScopeTests(unittest.TestCase):
         )
         self.assertIn("run: bash scripts/ci/ci.sh core-api", workflow)
         makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
-        self.assertIn("product-up-private", makefile)
         self.assertIn("product-stage-catalog", makefile)
         self.assertIn("product-build-images", makefile)
         self.assertIn("product-prepare-query", makefile)
-        self.assertIn("product-start-release", makefile)
-        self.assertIn("product-prepare-gateway", makefile)
-        self.assertIn("product-activate-gateway", makefile)
         self.assertNotRegex(
             makefile, r"(?m)^product-(?:install|update|rollback):"
         )
@@ -227,25 +223,19 @@ class SearchCIScopeTests(unittest.TestCase):
             "format",
             "help",
             "lint",
-            "product-activate-gateway",
             "product-build-catalog-images",
             "product-build-images",
             "product-build-vectors",
             "product-doctor",
             "product-import-index",
-            "product-package",
-            "product-prepare-gateway",
             "product-prepare-index",
             "product-prepare-query",
             "product-prepare-secrets",
             "product-reconcile-index",
             "product-stage-catalog",
             "product-start-index",
-            "product-start-inference",
-            "product-start-release",
             "product-status",
             "product-sync",
-            "product-up-private",
             "regenerate-lint",
             "static",
             "static-chart-config",
