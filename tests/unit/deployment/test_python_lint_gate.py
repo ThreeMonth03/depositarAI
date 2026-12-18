@@ -123,7 +123,7 @@ class PythonLintGateTests(unittest.TestCase):
         self.write("search/operations/deployment/gateway/probe_runtime.py", "")
         self.write("search/operations/deployment/gateway/activation.py", "")
         self.write("tests/unit/deployment/gateway/test_activation.py", "")
-        self.write("tests/unit/deployment/release/test_host.py", "")
+        self.write("tests/unit/deployment/release_runtime_fixtures.py", "")
         self.write("search/operations/deployment/payload/contract.py", "")
         self.write("search/operations/deployment/payload/plan.py", "")
         self.write("search/operations/deployment/payload/archive.py", "")

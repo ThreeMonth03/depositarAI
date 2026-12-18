@@ -555,10 +555,10 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                 self.assertEqual(
                     expected, self.scope.required_jobs(paths, edits)
                 )
-        # Verification names only the exact candidate; siblings, the shared
-        # release host fixture and look-alikes are never exempt.
+        # Verification names only the exact candidate. Shared fixtures,
+        # siblings and look-alikes are never exempt.
         for other in (
-            "tests/unit/deployment/release/test_host.py",
+            "tests/unit/deployment/release_runtime_fixtures.py",
             "tests/unit/deployment/gateway/test_activation.py",
             "tests/unit/deployment/test_product_module_boundaries.pyc",
             "tests/unit/deployment/test_product_module_boundaries.py/x",
