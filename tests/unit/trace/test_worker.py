@@ -51,8 +51,9 @@ class WorkerTests(unittest.TestCase):
         value["input"]["query"] = "later mutation"
         self.sink.start()
         wait_for(
-            lambda: self.sink.status(IDENTIFIER)["capture_status"]
-            == "captured"
+            lambda: (
+                self.sink.status(IDENTIFIER)["capture_status"] == "captured"
+            )
         )
         self.assertFalse(self.sink.store.export(IDENTIFIER)["complete"])
         self.sink.close()
@@ -87,8 +88,9 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(self.sink.enqueue(event(2)), "queue_full")
         self.sink.start()
         wait_for(
-            lambda: self.sink.status(IDENTIFIER)["capture_status"]
-            == "incomplete"
+            lambda: (
+                self.sink.status(IDENTIFIER)["capture_status"] == "incomplete"
+            )
         )
         self.sink.close()
         exported = self.sink.store.export(IDENTIFIER)
@@ -154,8 +156,10 @@ class WorkerTests(unittest.TestCase):
             finally:
                 release.set()
             wait_for(
-                lambda: self.sink.status(IDENTIFIER)["deletion_status"]
-                == "complete"
+                lambda: (
+                    self.sink.status(IDENTIFIER)["deletion_status"]
+                    == "complete"
+                )
             )
         self.assertFalse((self.root / IDENTIFIER).exists())
 
@@ -182,8 +186,10 @@ class WorkerTests(unittest.TestCase):
             )
             release.set()
             wait_for(
-                lambda: self.sink.status(IDENTIFIER)["deletion_status"]
-                == "complete"
+                lambda: (
+                    self.sink.status(IDENTIFIER)["deletion_status"]
+                    == "complete"
+                )
             )
         self.assertFalse((self.root / IDENTIFIER).exists())
         self.assertEqual(
@@ -212,8 +218,10 @@ class WorkerTests(unittest.TestCase):
             )
             release.set()
             wait_for(
-                lambda: self.sink.status(IDENTIFIER)["deletion_status"]
-                == "complete"
+                lambda: (
+                    self.sink.status(IDENTIFIER)["deletion_status"]
+                    == "complete"
+                )
             )
         self.assertFalse((self.root / IDENTIFIER).exists())
 
@@ -232,30 +240,35 @@ class WorkerTests(unittest.TestCase):
         self.sink.enqueue(event())
         self.sink.start()
         wait_for(
-            lambda: self.sink.status(IDENTIFIER)["capture_status"]
-            == "captured"
+            lambda: (
+                self.sink.status(IDENTIFIER)["capture_status"] == "captured"
+            )
         )
         with patch.object(
             self.sink.store, "delete", side_effect=OSError("private")
         ):
             self.assertEqual(self.sink.revoke(IDENTIFIER, 1), "pending")
             wait_for(
-                lambda: self.sink.status(IDENTIFIER)["deletion_status"]
-                == "unavailable"
+                lambda: (
+                    self.sink.status(IDENTIFIER)["deletion_status"]
+                    == "unavailable"
+                )
             )
             self.assertTrue((self.root / IDENTIFIER).exists())
         self.assertEqual(self.sink.revoke(IDENTIFIER, 2), "pending")
         wait_for(
-            lambda: self.sink.status(IDENTIFIER)["deletion_status"]
-            == "complete"
+            lambda: (
+                self.sink.status(IDENTIFIER)["deletion_status"] == "complete"
+            )
         )
 
     def test_disk_failure_and_failed_gap_never_seal_old_prefix(self):
         self.sink.enqueue(event())
         self.sink.start()
         wait_for(
-            lambda: self.sink.status(IDENTIFIER)["capture_status"]
-            == "captured"
+            lambda: (
+                self.sink.status(IDENTIFIER)["capture_status"] == "captured"
+            )
         )
         with (
             patch.object(
@@ -267,8 +280,10 @@ class WorkerTests(unittest.TestCase):
         ):
             self.sink.enqueue(event(2))
             wait_for(
-                lambda: self.sink.status(IDENTIFIER)["capture_status"]
-                == "unavailable"
+                lambda: (
+                    self.sink.status(IDENTIFIER)["capture_status"]
+                    == "unavailable"
+                )
             )
             self.sink.close()
         exported = self.sink.store.export(IDENTIFIER)
@@ -320,8 +335,9 @@ class WorkerTests(unittest.TestCase):
         self.sink.enqueue(event())
         self.sink.start()
         wait_for(
-            lambda: self.sink.status(IDENTIFIER)["capture_status"]
-            == "captured"
+            lambda: (
+                self.sink.status(IDENTIFIER)["capture_status"] == "captured"
+            )
         )
 
         def sealing(fd, name, value, **kwargs):
@@ -348,8 +364,9 @@ class WorkerTests(unittest.TestCase):
         self.sink.enqueue(event())
         self.sink.start()
         wait_for(
-            lambda: self.sink.status(IDENTIFIER)["capture_status"]
-            == "captured"
+            lambda: (
+                self.sink.status(IDENTIFIER)["capture_status"] == "captured"
+            )
         )
 
         def sealing(fd, name, value, **kwargs):
@@ -368,8 +385,10 @@ class WorkerTests(unittest.TestCase):
             )
             release.set()
             wait_for(
-                lambda: self.sink.status(IDENTIFIER)["deletion_status"]
-                == "complete"
+                lambda: (
+                    self.sink.status(IDENTIFIER)["deletion_status"]
+                    == "complete"
+                )
             )
             closer.join(1)
         self.assertFalse((self.root / IDENTIFIER).exists())

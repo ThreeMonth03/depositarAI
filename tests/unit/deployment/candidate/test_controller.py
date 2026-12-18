@@ -715,9 +715,9 @@ class SharedBackendTests(unittest.TestCase):
                 context={"plan": {"project": name}},
                 authority={"runtime": {}},
                 audit=mock.Mock(
-                    side_effect=lambda *_args,
-                    name=name,
-                    **_kwargs: events.append(name)
+                    side_effect=lambda *_args, name=name, **_kwargs: (
+                        events.append(name)
+                    )
                 ),
             )
             for name in ("A", "B")
@@ -1404,8 +1404,8 @@ finally:os.close(fd)
                 session.last_candidate = runtime.validate_runtime(**candidate)
 
         session.attach_record, session.verify = attach, verify
-        session.check_binding = (
-            lambda record: controller.Session.check_binding(session, record)
+        session.check_binding = lambda record: (
+            controller.Session.check_binding(session, record)
         )
 
         @contextmanager

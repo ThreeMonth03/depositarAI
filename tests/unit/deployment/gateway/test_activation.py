@@ -972,6 +972,9 @@ class GatewayActivationTests(unittest.TestCase):
                 return REAL_VALIDATE_IMAGE(plan, role, image_id, inspection)
             return self.image_authority["images"][role]
 
+        def validate_compatible(plan, role, _revision, image_id, inspection):
+            return validate(plan, role, image_id, inspection)
+
         with (
             mock.patch.object(
                 activation.runtime_docker, "Docker", side_effect=docker
@@ -995,11 +998,7 @@ class GatewayActivationTests(unittest.TestCase):
             mock.patch.object(
                 activation.source_bundle,
                 "validate_compatible_built_image",
-                side_effect=lambda plan,
-                role,
-                revision,
-                image_id,
-                inspection: validate(plan, role, image_id, inspection),
+                side_effect=validate_compatible,
             ),
             mock.patch.object(
                 activation.source_bundle,

@@ -133,8 +133,9 @@ class ModelSlotsTests(unittest.IsolatedAsyncioTestCase):
     async def waiters(self, role, count, *, priority=False):
         slot = self.backend.model_slots._slots[role]
         await self.until(
-            lambda: (len(slot._priority) if priority else slot._waiting())
-            == count
+            lambda: (
+                (len(slot._priority) if priority else slot._waiting()) == count
+            )
         )
 
     async def test_stage_overlap_respects_turn_capacity(self):

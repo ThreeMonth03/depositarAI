@@ -349,9 +349,9 @@ class PublicEntryBindingTests(unittest.TestCase):
                 release_file,
                 IMAGE,
                 FRONTEND,
-                image_inspector=lambda image: self.proof
-                if image == IMAGE
-                else self.frontend_proof,
+                image_inspector=lambda image: (
+                    self.proof if image == IMAGE else self.frontend_proof
+                ),
             )
 
     def test_prepare_reverifies_output_and_rejects_drift_without_overwrite(

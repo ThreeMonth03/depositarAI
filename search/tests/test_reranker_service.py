@@ -202,6 +202,34 @@ class ModelIdentityTests(unittest.TestCase):
     def test_complete_artifact_inventory_verifies(self):
         model.verify_model(self.directory)
 
+    def test_verified_snapshot_uses_local_bpe_and_eager_fp32(self):
+        torch = Mock()
+        torch.cuda.device_count.return_value = 1
+        torch.cuda.is_available.return_value = True
+        transformers = Mock()
+        load_tokenizer = transformers.TokenizersBackend.from_pretrained
+        model_loader = transformers.AutoModelForSequenceClassification
+        load_model = model_loader.from_pretrained
+        cuda_model = load_model.return_value.eval.return_value.to.return_value
+        cuda_model.parameters.return_value = []
+        with (
+            patch.dict("sys.modules", torch=torch, transformers=transformers),
+            patch.object(model.Ranker, "rank"),
+        ):
+            model.Ranker(self.directory)
+
+        load_tokenizer.assert_called_once_with(
+            self.directory, local_files_only=True
+        )
+        load_model.assert_called_once_with(
+            self.directory,
+            local_files_only=True,
+            trust_remote_code=True,
+            dtype=torch.float32,
+            attn_implementation="eager",
+            use_safetensors=True,
+        )
+
     def test_modified_artifact_is_rejected_before_model_loading(self):
         for name, content in self.artifacts.items():
             with self.subTest(artifact=name):
