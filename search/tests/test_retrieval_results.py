@@ -34,21 +34,9 @@ class RetrievalResultTests(unittest.TestCase):
         self.assertIs(report, fixtures.report)
         self.assertIs(result, fixtures.result)
         root = Path(__file__).resolve().parents[2]
-        script = (
-            "import sys\n"
-            f"sys.path.insert(0, {str(root)!r})\n"
-            "import search.tests.fixtures\n"
-            "assert not any(name.startswith('search.tests.test_') "
-            "for name in sys.modules), 'test suite imported by fixtures'\n"
-            "for package in ('fastapi', 'django', 'rest_framework', "
-            "'adrf', 'starlette', 'httpx', 'pydantic'):\n"
-            "    assert not any(name.partition('.')[0] == package "
-            "for name in sys.modules), 'HTTP dependency imported by "
-            "fixtures'\n"
-            "print('shared fixtures import independently')\n"
-        )
+        probe = root / "search/tests/fixtures/import_retrieval_fixtures.py"
         completed = subprocess.run(
-            [sys.executable, "-I", "-S", "-B", "-c", script],
+            [sys.executable, "-I", "-S", "-B", str(probe), str(root)],
             capture_output=True,
             text=True,
             timeout=10,

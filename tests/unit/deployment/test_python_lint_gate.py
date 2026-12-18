@@ -439,27 +439,16 @@ class PythonLintGateTests(unittest.TestCase):
             if base_python
             else sys.executable
         )
-        shim.write_text(
-            f"#!{sys.executable}\n"
-            "import json, os, pathlib, sys\n"
-            "module = sys.argv.index('-m') if '-m' in sys.argv else -1\n"
-            "if module > 0 and sys.argv[module + 1] == 'pip':\n"
-            "    arguments = sys.argv[module + 2:]\n"
-            "    record = {'python_flags': sys.argv[1:module], "
-            "'arguments': arguments}\n"
-            "    if arguments[0] == 'install':\n"
-            "        lock_path = arguments[arguments.index('-r') + 1]\n"
-            "        path = pathlib.Path(lock_path)\n"
-            "        record.update(requirements=path.read_text(), "
-            "temporary=str(path))\n"
-            f"    with open({str(ledger)!r}, 'a', encoding='utf-8') as log:\n"
-            "        print(json.dumps(record), file=log)\n"
-            f"    raise SystemExit({check_status} if arguments == ['check'] "
-            "else 0)\n"
-            f"os.execv({interpreter!r}, [{interpreter!r}, *sys.argv[1:]])\n",
-            encoding="utf-8",
+        fixture = Path(__file__).with_name("fixtures") / "lint_pip_capture.py"
+        shim.write_bytes(
+            f"#!{sys.executable}\n".encode() + fixture.read_bytes()
         )
         shim.chmod(0o700)
+        self.environment.update(
+            PIP_CAPTURE_LEDGER=str(ledger),
+            PIP_CAPTURE_CHECK_STATUS=str(check_status),
+            PIP_CAPTURE_INTERPRETER=interpreter,
+        )
         self.environment["PATH"] = (
             str(shim_directory) + os.pathsep + self.environment["PATH"]
         )

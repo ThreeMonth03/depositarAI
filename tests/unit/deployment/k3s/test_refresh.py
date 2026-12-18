@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -47,17 +48,8 @@ class ClusterCallTests(unittest.TestCase):
         key.chmod(0o600)
         self.pods_path = root / "pods.json"
         kubectl = root / "kubectl"
-        kubectl.write_text(
-            "#!/bin/sh\n"
-            'case "$5:$6" in\n'
-            '  get:pods) cat "${0%/*}/pods.json" ;;\n'
-            "  get:*) printf '%s' '{\"name\": \"目錄\"}' ;;\n"
-            "  create:*) cat ;;\n"
-            "  rollout:*) printf '%s' 'complete' ;;\n"
-            "  *) printf '%s' 'kubectl failed' >&2; exit 1 ;;\n"
-            "esac\n",
-            encoding="utf-8",
-        )
+        fixture = Path(__file__).with_name("fixtures") / "refresh_kubectl.sh"
+        shutil.copyfile(fixture, kubectl)
         kubectl.chmod(0o700)
         self.enterContext(patch.dict(os.environ, PATH=f"{root}:{os.defpath}"))
         config = {"api_key": str(key), "kubeconfig": "fixture"}

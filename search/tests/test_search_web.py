@@ -3883,19 +3883,9 @@ class ConfigurationTests(unittest.TestCase):
         self.assertIs(SETTINGS, web_support.SETTINGS)
         self.assertEqual(ORIGIN, web_support.ORIGIN)
         root = Path(__file__).resolve().parents[2]
-        script = (
-            "import importlib, sys\n"
-            f"sys.path.insert(0, {str(root)!r})\n"
-            "for name in ('fixtures', 'web_support', 'web_fixture'):\n"
-            "    importlib.import_module('search.tests.' + name)\n"
-            "assert not any(name.startswith('search.tests.test_') "
-            "for name in sys.modules), 'test suite imported by HTTP "
-            "fixtures'\n"
-            "assert 'search.tests.asgi_client' not in sys.modules\n"
-            "print('HTTP fixtures import independently')\n"
-        )
+        probe = root / "search/tests/fixtures/import_web_fixtures.py"
         completed = subprocess.run(
-            [sys.executable, "-I", "-B", "-c", script],
+            [sys.executable, "-I", "-B", str(probe), str(root)],
             capture_output=True,
             text=True,
             timeout=10,
