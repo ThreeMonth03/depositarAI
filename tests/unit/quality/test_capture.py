@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from search.operations.deployment.candidate.batch import capture
+from search.quality import capture
 from search.quality.contract import plan_digest
 
 
