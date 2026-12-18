@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory, mkdtemp
 from time import monotonic
 
 from scripts.ci.ci_image import (
+    ENVIRONMENT,
     LOCKS,
     ROOT,
     bootstrap,
@@ -23,49 +24,11 @@ from scripts.ci.ci_image import (
     run_command,
     tag,
 )
-from scripts.ci.ci_image_graph import image_lane, run_graph
+from scripts.ci.ci_image_graph import Lane, run_graph
 
-ENV = "/opt/ci-env"
 RUNNER = Path("/opt/ci-runner")
 TEMP_ROOT = Path("/var/tmp")
-OFFLINE = {
-    "chart-config": "make static-chart-config",
-    "core-source": "make static-source",
-    "core-unit": None,
-    "docs": "make static-docs",
-    "duplication": "make static-duplication",
-    "image-policy": "make static-image-policy static-chart-config",
-    "inventory": "make static-image-policy",
-    "k3s-offline": (
-        f"K3S_STAGING_SCHEMAS={ENV}/fixtures/k3s-staging-schemas "
-        "make static-k3s-lint static-k3s-fixtures"
-    ),
-    "lint": (
-        "make static-lint && "
-        f'PATH="{ENV}/typecheck/bin:$PATH" '
-        "make check-embedded-programs static-types"
-    ),
-    "observability-offline": (
-        "make static-observability-lint static-observability-fixtures"
-    ),
-    "web-static": (
-        f"cp -R {ENV}/npm/web/node_modules web/ && "
-        "chmod u+w web/node_modules && make static-web"
-    ),
-}
-HOSTED = {
-    "core-api": "Docker image and API integration tests",
-    "core-host": "Docker-backed host integration tests",
-    "core-host-contracts": "Docker-backed host contract tests",
-    "python-audit": "live PyPI advisory service",
-    "publish": "GitHub SARIF publication",
-    "validate": "aggregates hosted core job evidence",
-}
-PR_ONLY = {
-    "contribution": "GitHub pull request metadata",
-    "dependency-review": "GitHub Dependency Review",
-    "python-coverage": "hosted core shards and GitHub artifact publication",
-}
+CI_HOME = "/tmp/home"
 
 
 def git(checkout: Path, *args: str) -> str:
@@ -112,119 +75,139 @@ def snapshot(source: Path, checkout: Path, revision: dict) -> None:
 
 
 def container_command(
-    checkout, environment, scratch, identity, lane, command, base
+    checkout,
+    environment,
+    scratch,
+    identity,
+    lane,
+    command,
+    *,
+    account_mounts=(),
+    **options,
 ):
-    argv = run_command(checkout, environment, scratch, identity, lane, command)
-    # Add the controller and base before the immutable image ID.
+    argv = run_command(
+        checkout,
+        environment,
+        scratch,
+        identity,
+        lane,
+        command,
+        offline=True,
+        **options,
+    )
     image_index = argv.index(identity)
-    argv[image_index:image_index] = [
-        *mount(ROOT / "scripts/ci", RUNNER, readonly=True),
-        "--env",
-        f"BASE_SHA={base}",
-        "--env",
-        "UV_OFFLINE=1",
-    ]
+    argv[image_index:image_index] = account_mounts
     return argv
 
 
-def select(checkout, environment, scratch, identity, revision, event):
-    base, head = revision["base"], revision["commit"]
+def select(checkout, environment, scratch, identity, revision):
     command = [
         "env",
         f"PYTHONPATH={checkout}",
         "/usr/bin/python3",
         "-B",
         str(RUNNER / "ci_image_scope.py"),
-        base,
-        head,
-        event,
+        revision["base"],
+        revision["commit"],
+        revision["event"],
     ]
-    # The planner runs from the controller directory with the source modules
-    # first on the import path. Publish its result through stdout.
-    return json.loads(
-        subprocess.check_output(
-            container_command(
-                checkout,
-                environment,
-                scratch,
-                identity,
-                "inventory",
-                command,
-                base,
-            ),
-            text=True,
-        )
+    argv = container_command(
+        checkout, environment, scratch, identity, "inventory", command
     )
+    image_index = argv.index(identity)
+    argv[image_index:image_index] = mount(
+        ROOT / "scripts/ci", RUNNER, readonly=True
+    )
+    return json.loads(subprocess.check_output(argv, text=True))
 
 
 def skipped(reason: str, result: str = "skipped") -> dict:
     return {"result": result, "wall_seconds": None, "reason": reason}
 
 
-def plan(scope: dict, event: str) -> tuple[list[str], dict]:
-    hosted = HOSTED | dict.fromkeys(scope["scans"], "container image scan")
-    hosted |= dict.fromkeys(scope["website"], "hosted website suite")
-    if scope["image_gate"]:
-        hosted["container-image-security"] = "aggregates hosted image scans"
-    results = {
-        name: skipped(reason, "hosted") for name, reason in hosted.items()
-    }
-    results.update(
-        {
-            name: skipped(reason, "hosted")
-            if event == "pull_request"
-            else skipped("job requires a pull request")
-            for name, reason in PR_ONLY.items()
-        }
-    )
-    results.update(
-        {
-            name: skipped(f"workflow path or event filter ({event})")
-            for name, selected in scope["filtered"].items()
-            if not selected
-        }
-    )
-    return ["network-probe", *sorted(OFFLINE.keys() - results.keys())], results
+def plan(selection: dict) -> tuple[dict, dict]:
+    local = {"network-probe": {}}
+    results = {}
+    for name, check in selection["checks"].items():
+        if not check["selected"]:
+            results[name] = skipped("workflow, event or scope filter")
+        elif check["container"] or "hosted" in check:
+            reason = check.get("hosted", "requires Docker")
+            results[name] = skipped(reason, "hosted")
+        else:
+            local[name] = check
+    return local, results
 
 
-def lane_command(checkout: Path, lane: str, event: str) -> list[str]:
+def lane_command(checkout: Path, lane: str, check: dict) -> list[str]:
     if lane == "network-probe":
         return default_command(checkout, lane)
-    script = OFFLINE[lane]
-    if script is None:
-        return default_command(checkout, lane)
-    if lane == "core-source" and event == "pull_request":
-        script = "make static-public-diff && " + script
-    if lane == "observability-offline":
-        script += (
-            " && bash scripts/ci/observability-fixtures.sh "
-            f"{ENV}/fixtures/observability"
+    script = check["command"]
+    if check.get("prepare") == "web":
+        script = (
+            'cp -a "$CI_ENV"/npm/web/node_modules web/ && '
+            "chmod u+w web/node_modules && " + script
         )
-    return ["bash", "-ec", script]
+    return ["bash", "-eo", "pipefail", "-c", script]
+
+
+def check_environment(report: dict, selection: dict) -> dict[str, str]:
+    return {
+        "BASE_SHA": report["base"],
+        "CI_BASE_SHA": report["base"],
+        "CI_HEAD_SHA": report["commit"],
+        "CI_SKIPPED_IMAGES": json.dumps(selection["skipped_images"]),
+        "CI_DEV_EVENT": report["event"],
+        "CI_ENV": str(ENVIRONMENT),
+        "HOME": CI_HOME,
+        "UV_OFFLINE": "1",
+        "TMPDIR": "/tmp",
+    }
+
+
+def check_account_mounts(scratch: Path, accounts: dict[str, str]) -> list[str]:
+    uid, gid = os.getuid(), os.getgid()
+    entries = {
+        "passwd": f"ci-check:x:{uid}:{gid}:CI check:{CI_HOME}:/bin/bash",
+        "group": f"ci-check:x:{gid}:",
+    }
+    mounts = []
+    for name, entry in entries.items():
+        target = Path("/etc", name)
+        source = scratch / name
+        # env -i subprocesses still need a passwd lookup for the numeric ID.
+        source.write_text(entry + "\n" + accounts[name])
+        mounts.extend(mount(source, target, readonly=True))
+    return mounts
 
 
 def run_lanes(checkout, environment, scratch, identity, report, directory):
-    event, base = report["event"], report["base"]
-    selection = select(checkout, environment, scratch, identity, report, event)
-    local, results = plan(selection, event)
+    selection = select(checkout, environment, scratch, identity, report)
+    local, results = plan(selection)
+    env = check_environment(report, selection)
+    accounts = check_account_mounts(scratch, selection["accounts"])
     report["lanes"] = results
     graph = {
-        name: image_lane(
-            name, () if name == "network-probe" else ("network-probe",)
+        name: Lane(
+            ("network-probe", *check.get("needs", ()))
+            if name != "network-probe"
+            else (),
         )
-        for name in local
+        for name, check in local.items()
     }
 
     def run_lane(name):
-        if (
-            name != "network-probe"
-            and results["network-probe"]["result"] != "pass"
-        ):
-            return skipped("offline probe failed")
+        for dependency in graph[name].needs:
+            if results[dependency]["result"] != "pass":
+                return skipped(f"{dependency} did not pass")
+        check = local[name]
+        temporary = scratch / name
+        # Keep temporary test fixtures outside the container's home directory.
+        (temporary / "home").mkdir(mode=0o700, parents=True)
         log = directory / f"{name}.log"
         with log.open("w") as output:
             try:
-                command = lane_command(checkout, name, event)
+                command = lane_command(checkout, name, check)
                 status = subprocess.run(
                     container_command(
                         checkout,
@@ -233,7 +216,11 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
                         identity,
                         name,
                         command,
-                        base,
+                        temporary=temporary,
+                        disk_tmp=True,
+                        profile=check.get("profile"),
+                        extra_env=env,
+                        account_mounts=accounts,
                     ),
                     stdout=output,
                     stderr=subprocess.STDOUT,
@@ -310,7 +297,7 @@ def main() -> int:
     parser.add_argument("--base", default=os.environ.get("CI_DEV_BASE", ""))
     parser.add_argument(
         "--event",
-        choices=("pull_request", "push"),
+        choices=("pull_request", "push", "workflow_dispatch"),
         default=os.environ.get("CI_DEV_EVENT", "pull_request"),
     )
     args = parser.parse_args()

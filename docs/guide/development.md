@@ -77,7 +77,9 @@ tables, ORM, or migrations.
 ## Check your changes
 
 From a clean checkout, build the pinned CI image and use `make ci-dev` to
-run the selected non-container checks.
+run the offline checks selected by `scripts/ci/jobs.toml`. This includes the
+unit suite, the host contracts and test-tier guard, and the host runtime
+tests that can run without a Docker daemon.
 
 ```sh
 bash scripts/ci/ci-image.sh build

@@ -1,4 +1,4 @@
-"""Select the CI image lanes using the repository's hosted scope rules."""
+"""Select manifest checks using the repository's hosted scope rules."""
 
 from __future__ import annotations
 
@@ -8,39 +8,69 @@ import sys
 from fnmatch import fnmatchcase
 from pathlib import Path
 
+import tomllib
 import yaml
 
-from scripts.ci import container_inventory
+from scripts.ci import container_inventory, container_scope
 
-if __package__:
-    from scripts.ci import container_scope
-    from scripts.ci.ci_image import SITE_LANES
-else:
-    import container_scope
-    from ci_image import SITE_LANES
+WORKFLOWS = Path(".github/workflows")
+MANIFEST = Path("scripts/ci/jobs.toml")
+CONTEXT_IMAGES = {"web", "web-nginx", "reranker"}
 
-PATH_FILTERED = {
-    "docs": "docs",
-    "observability-offline": "observability-offline",
-}
+
+def manifest(checkout: Path) -> dict:
+    with (checkout / MANIFEST).open("rb") as stream:
+        return tomllib.load(stream)["jobs"]
 
 
 def paths_trigger(workflow: Path, event: str, paths: set[str]) -> bool:
-    events = yaml.safe_load(workflow.read_text())[True]  # YAML 1.1 "on".
+    # PyYAML applies YAML 1.1 boolean rules to the unquoted GitHub key "on".
+    document = yaml.safe_load(workflow.read_text())
+    events = document.get("on", document.get(True))
     if event not in events:
         return False
     patterns = (events[event] or {}).get("paths")
-    for path in paths:
-        # GitHub's single star cannot cross a directory separator.
-        for pattern in patterns or ("**",):
-            if "**" in pattern:
-                if fnmatchcase(path, pattern):
-                    return True
-            elif path.count("/") == pattern.count("/") and fnmatchcase(
-                path, pattern
-            ):
-                return True
-    return False
+    return patterns is None or any(
+        fnmatchcase(path, pattern)
+        and ("**" in pattern or path.count("/") == pattern.count("/"))
+        for path in paths
+        for pattern in patterns
+    )
+
+
+def image_scopes(images: list[dict]) -> dict[str, list[str]]:
+    return {
+        "images": [image["name"] for image in images],
+        "built_images": [
+            image["name"] for image in images if "dockerfile" in image
+        ],
+        "context_images": [
+            image["name"]
+            for image in images
+            if image["name"] in CONTEXT_IMAGES
+        ],
+        "extractor_image": [
+            image["name"]
+            for image in images
+            if image["name"] == "resource-extractor"
+        ],
+    }
+
+
+def selected_checks(jobs, workflows, selectors, matrix):
+    checks = {}
+    for name, job in jobs.items():
+        selector = job.get("scope", "workflow")
+        enabled = workflows[job["workflow"]]
+        if enabled and matrix.get(selector):
+            for image in matrix[selector]:
+                checks[f"{name}-{image}"] = {**job, "selected": True}
+        else:
+            checks[name] = {
+                **job,
+                "selected": enabled and selectors.get(selector, False),
+            }
+    return checks
 
 
 def scope(checkout: Path, base: str, head: str, event: str) -> dict:
@@ -49,33 +79,39 @@ def scope(checkout: Path, base: str, head: str, event: str) -> dict:
         "CI_BASE_SHA": base,
         "CI_HEAD_SHA": head,
     }
-    scope_file = checkout / "scripts/ci/changed-scope.py"
-    changed_jobs = runpy.run_path(str(scope_file))["changed_jobs"]
-    website = "private-website" in changed_jobs(comparison, cwd=checkout)
-    images = container_scope.select_images(
-        container_inventory.inventory(),
-        comparison,
-        cwd=checkout,
-        merge_commit=False,
-    )
+    jobs = manifest(checkout)
     paths = container_scope.changed_paths(
         checkout, base, head, merge_commit=False
     )
-    filtered = {
-        lane: paths_trigger(
-            checkout / f".github/workflows/{workflow}.yml", event, paths
-        )
-        for lane, workflow in PATH_FILTERED.items()
+    workflows = {
+        name: paths_trigger(checkout / WORKFLOWS / f"{name}.yml", event, paths)
+        for name in {job["workflow"] for job in jobs.values()}
+    }
+    changed_jobs = runpy.run_path(
+        str(checkout / "scripts/ci/changed-scope.py")
+    )["changed_jobs"]
+    inventory = container_inventory.inventory()
+    images = container_scope.select_images(
+        inventory, comparison, cwd=checkout, merge_commit=False
+    )
+    skipped = [image["name"] for image in inventory if image not in images]
+    selectors = {
+        "workflow": True,
+        "pull_request": event == "pull_request",
+        "website": "private-website" in changed_jobs(comparison, cwd=checkout),
+        "skipped_images": bool(skipped),
     }
     return {
-        "website": sorted(SITE_LANES | {"private-website"}) if website else [],
-        "scans": ["scan-" + image["name"] for image in images],
-        "filtered": filtered,
-        "image_gate": (
-            checkout / "scripts/ci/container_security.py"
-        ).is_file(),
+        "checks": selected_checks(
+            jobs, workflows, selectors, image_scopes(images)
+        ),
+        "skipped_images": skipped,
     }
 
 
 if __name__ == "__main__":
-    print(json.dumps(scope(Path.cwd(), *sys.argv[1:])))
+    selection = scope(Path.cwd(), *sys.argv[1:])
+    selection["accounts"] = {
+        name: Path("/etc", name).read_text() for name in ("passwd", "group")
+    }
+    print(json.dumps(selection))

@@ -1,5 +1,6 @@
 """Check local CI scope and dirty-tree refusal using real Git comparisons."""
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -34,14 +35,15 @@ def commit(checkout):
 @pytest.fixture
 def checkout(tmp_path):
     git(tmp_path, "init", "-q")
-    for name in (
-        "scripts/ci/changed-scope.py",
-        ".github/workflows/docs.yml",
-        ".github/workflows/observability-offline.yml",
-    ):
-        destination = tmp_path / name
+    files = [
+        ROOT / "scripts/ci/changed-scope.py",
+        ROOT / ci_image_scope.MANIFEST,
+        *(ROOT / ci_image_scope.WORKFLOWS).glob("*.yml"),
+    ]
+    for source in files:
+        destination = tmp_path / source.relative_to(ROOT)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ROOT / name, destination)
+        shutil.copyfile(source, destination)
     return tmp_path, commit(tmp_path)
 
 
@@ -54,7 +56,12 @@ def checkout(tmp_path):
             "dependencies/uv.lock",
             True,
             ["scan-conversation-api"],
-            {"docs", "observability-offline"},
+            {
+                "docs",
+                "observability-offline",
+                "observability-chart",
+                "observability-lint",
+            },
         ),
     ],
 )
@@ -81,14 +88,33 @@ def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
         lambda: recipes,
     )
     scope = ci_image_scope.scope(root, base, head, "pull_request")
-    local, outcomes = ci_image_dev.plan(scope, "pull_request")
-    assert ("private-website-browser" in outcomes) is website
-    assert {name for name in outcomes if name.startswith("scan-")} == set(
-        scans
-    )
-    assert all(outcomes[name]["result"] == "hosted" for name in scans)
-    assert set(local) & ci_image_scope.PATH_FILTERED.keys() == extra
-    assert {"network-probe", "core-source", "lint", "web-static"} <= set(local)
+    local, outcomes = ci_image_dev.plan(scope)
+    browser = outcomes["private-website-browser"]
+    assert (browser["result"] == "hosted") is website
+    assert {
+        name
+        for name, row in outcomes.items()
+        if name in {"scan-web", "scan-conversation-api"}
+        and row["result"] == "hosted"
+    } == set(scans)
+    filtered = {
+        "docs",
+        "observability-offline",
+        "observability-chart",
+        "observability-lint",
+    }
+    assert local.keys() & filtered == extra
+    assert {
+        "network-probe",
+        "core-source",
+        "lint",
+        "web-static",
+        "core-unit",
+        "core-host-tests",
+        "core-host-contracts",
+        "core-host-runtime",
+    } <= local.keys()
+    assert outcomes["core-host-runtime-docker"]["result"] == "hosted"
 
 
 def test_push_uses_full_container_inventory(checkout, monkeypatch):
@@ -99,12 +125,12 @@ def test_push_uses_full_container_inventory(checkout, monkeypatch):
         lambda: [{"name": "web", "dockerfile": "web/Dockerfile"}],
     )
     scope = ci_image_scope.scope(root, base, base, "push")
-    assert scope["scans"] == ["scan-web"]
-    assert scope["website"]
-    assert scope["filtered"] == {
-        "docs": False,
-        "observability-offline": False,
-    }
+    local, outcomes = ci_image_dev.plan(scope)
+    assert outcomes["scan-web"]["result"] == "hosted"
+    assert outcomes["private-website-browser"]["result"] == "hosted"
+    assert outcomes["contribution"]["result"] == "skipped"
+    assert outcomes["python-audit"]["result"] == "hosted"
+    assert {"docs", "observability-offline"}.isdisjoint(local)
 
 
 @pytest.mark.parametrize("stage", [False, True])
@@ -120,6 +146,7 @@ def test_dev_refuses_dirty_tree_before_docker(checkout, monkeypatch, stage):
     result = subprocess.run(
         [str(ROOT / "scripts/ci/ci-image.sh"), "dev", "--base", base],
         cwd=root,
+        env={**os.environ, "CI_DEV_SLOT_DIR": str(root.parent / "slots")},
         text=True,
         capture_output=True,
         check=False,
@@ -130,22 +157,27 @@ def test_dev_refuses_dirty_tree_before_docker(checkout, monkeypatch, stage):
 
 
 def test_observability_lane_runs_shared_suite_with_frozen_assets():
-    command = ci_image_dev.lane_command(ROOT, "observability-offline", "push")
-    assert command[-1].endswith(
+    jobs = ci_image_scope.manifest(ROOT)
+    workflow = ROOT / ci_image_scope.WORKFLOWS / "observability-offline.yml"
+    assert ci_image_scope.paths_trigger(
+        workflow,
+        "pull_request",
+        {"tests/integration/public_entry/test_product_health_alerts.py"},
+    )
+    command = ci_image_dev.lane_command(
+        ROOT, "observability-offline", jobs["observability-offline"]
+    )
+    assert command[-1] == (
         "bash scripts/ci/observability-fixtures.sh "
-        "/opt/ci-env/fixtures/observability"
+        '"$CI_ENV/fixtures/observability"'
     )
 
 
 def test_core_unit_lane_uses_make_with_local_scratch(checkout):
     root, _ = checkout
-    command = ci_image_dev.lane_command(root, "core-unit", "push")
-    assert command == ["make", "test"]
-    local, _ = ci_image_dev.plan(
-        {"scans": [], "website": [], "image_gate": False, "filtered": {}},
-        "push",
-    )
-    assert "core-unit" in local
+    jobs = ci_image_scope.manifest(root)
+    command = ci_image_dev.lane_command(root, "core-unit", jobs["core-unit"])
+    assert command[-1] == "make test"
     assert not ci_image.container_lane("core-unit")
     scratch = root / "scratch"
     scratch.mkdir()

@@ -71,6 +71,7 @@ CONFIG_SECTIONS = {
 }
 SHELL_LIMIT = 100
 TIMED_SOURCES = {
+    "ci-platform",
     "container",
     "charts",
     "dependabot-holds",
@@ -333,6 +334,25 @@ def source_review(
                 check_renewal(row, old.get("review", {}))
                 break
     return review
+
+
+def platform_entries(
+    repo: Repository,
+    source: Source,
+    today: date,
+    strict: bool,
+    base: str | None,
+) -> Iterator[Entry]:
+    jobs = tomllib.loads(repo.text(source.path))["jobs"]
+    expected = {"codeql-default", "dependency-review", "publish"}
+    require(source.reviews.keys() == expected, "review each platform check")
+    previous = previous_reviews(repo, base, source.name)
+    for key, review in source.reviews.items():
+        if key != "codeql-default":
+            require("hosted" in jobs[key], f"{key}: no hosted exception")
+        row = {**review, "issue": source.issue}
+        yield temporary(key, row, today, strict=strict)
+        check_renewal(row, previous.get(key, {}))
 
 
 def embedded_entries(
@@ -854,8 +874,13 @@ def entries_for(
     strict: bool,
 ) -> Iterator[Entry]:
     name = source.name
-    if name in {"container", "charts"}:
-        return scanner_entries(repo, source, today, strict, base)
+    timed_reader = {
+        "ci-platform": platform_entries,
+        "container": scanner_entries,
+        "charts": scanner_entries,
+    }.get(name)
+    if timed_reader is not None:
+        return timed_reader(repo, source, today, strict, base)
     if name in {"python-audit", "python-version-forks", "npm-version-forks"}:
         return dependency_entries(repo, source, today, base, strict)
     if name == "embedded-programs":

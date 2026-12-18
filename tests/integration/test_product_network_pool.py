@@ -18,7 +18,11 @@ from search.operations.deployment import teardown
 from search.operations.doctor import PROBE_IMAGE
 from search.operations.shared import network_pool
 
-pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.host_runtime,
+    pytest.mark.docker_daemon,
+]
 
 _BUSY = Path.home() / ".config/depositarai/site-busy"
 _HOSTED = os.environ.get("GITHUB_ACTIONS") == "true"
