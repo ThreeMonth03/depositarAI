@@ -1,12 +1,16 @@
 """Validate the one trace contract shared by producers and private tools."""
 
-from datetime import datetime, timezone
 import math
+from datetime import datetime, timezone
 from typing import Annotated, Literal, get_args
 
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 
-from search.api.conversation.contract import CommittedPlan, SearchState
+from search.api.conversation.contract import (
+    CommittedPlan,
+    SearchState,
+    TurnPlan,
+)
 from search.api.retrieval.schemas import (
     ConditionCounts,
     ConditionName,
@@ -28,7 +32,6 @@ from search.reranker.contract import (
     validate_legacy_replay,
     validate_replay,
 )
-
 
 # Event schema. 2: conditions-v1 format groups and per-condition card labels.
 # 3: the executed plan, relevant_count and each card's reranker score.
@@ -311,7 +314,10 @@ class TraceEventV3(TraceEvent):
             or self.output.reason == "catalog_metadata"
         ):
             expected = self.state_before
-        elif plan is None or plan.action not in {"new_search", "refine"}:
+        elif not isinstance(plan, TurnPlan) or plan.action not in {
+            "new_search",
+            "refine",
+        }:
             raise ValueError("trace_plan_missing")
         else:
             expected = plan.apply(self.state_before)
@@ -353,7 +359,7 @@ class TraceEventV4(TraceEventV3):
     @model_validator(mode="after")
     def replay_does_not_retain_plan_translation(self):
         plan = self.execution.plan
-        if plan is not None and plan.topic_zh is not None:
+        if isinstance(plan, TurnPlan) and plan.topic_zh is not None:
             raise ValueError("unconsented reranker replay query")
         return self
 

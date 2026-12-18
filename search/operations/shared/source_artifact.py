@@ -19,6 +19,7 @@ import sys
 import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
+from typing import Literal, overload
 
 ROOT = Path(__file__).resolve().parents[3]
 REVISION = re.compile(r"[0-9a-f]{40}\Z")
@@ -120,7 +121,19 @@ def _new_directory(value, *, excluded=()):
     return path
 
 
-def _read_file(path, *, maximum, digest_only=False):
+@overload
+def _read_file(path, *, maximum: int, digest_only: Literal[True]) -> str: ...
+
+
+@overload
+def _read_file(
+    path, *, maximum: int, digest_only: Literal[False] = False
+) -> bytes: ...
+
+
+def _read_file(
+    path, *, maximum: int, digest_only: bool = False
+) -> str | bytes:
     fd = os.open(
         path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
     )

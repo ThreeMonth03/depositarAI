@@ -10,19 +10,18 @@ from __future__ import annotations
 
 import socket
 import threading
+from http.client import HTTPConnection
 
 
-class AbortableConnection:
-    """Mix into HTTPConnection and publish each raw/TLS channel after
-    creation.
-    """
+class AbortableConnection(HTTPConnection):
+    """Publish each raw or TLS channel as the connection creates it."""
 
     def _init_abortable(self):
         self._aborted = threading.Event()
         self._socket_lock = threading.Lock()
-        self._active_channel = None
+        self._active_channel: socket.socket | None = None
 
-    def _publish_channel(self, channel):
+    def _publish_channel(self, channel: socket.socket):
         with self._socket_lock:
             self.sock = channel
             self._active_channel = channel

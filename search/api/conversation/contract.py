@@ -7,7 +7,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import date
-from typing import Annotated, Literal, get_args
+from typing import Annotated, Literal, TypeVar, get_args, overload
 
 from pydantic import (
     AfterValidator,
@@ -355,13 +355,13 @@ def format_parse_within_budget(text):
     return _bounded_format_text(text) is not None
 
 
-def stated_formats(text):
+def stated_formats(text: str) -> set[str]:
     """Read recognized format words, with their canonical spelling."""
     stated, _ = _format_evidence(text)
     return stated
 
 
-def _format_evidence(text):
+def _format_evidence(text: str) -> tuple[set[str], set[str]]:
     text = _EXTENSION_LIST.sub(" ", _file_format_text(text).casefold())
     # An adjacent member specifies the family, as in "XLSX spreadsheet".
     # Parentheses around one term can also mark this relationship.
@@ -413,12 +413,12 @@ def narrow_adjacent_format_inclusion(plan, state, texts):
     return None if ungrounded_formats(narrowed, state, texts) else narrowed
 
 
-def _format_values(word):
+def _format_values(word: str) -> tuple[str, ...]:
     if word.startswith("SPREADSHEET") or word.endswith(("試算表", "试算表")):
         return ("CSV", "XLSX")
     if word.startswith(("可編輯", "可编辑", "EDITABLE ")):
         return ("DOCX",)
-    return (_FORMAT_ALIASES.get(word, word),)
+    return (_FORMAT_ALIASES[word] if word in _FORMAT_ALIASES else word,)
 
 
 def ungrounded_formats(plan, state, texts):
@@ -785,7 +785,9 @@ def _required_format_replacement(query, *, require_explicit_mode=False):
         return None
     return {
         "mode": "all" if match["all"] else "any",
-        "values": sorted(stated_formats(match[match.lastgroup])),
+        "values": sorted(
+            stated_formats(match["all"] or match["any"] or match["joined"])
+        ),
     }
 
 
@@ -1083,7 +1085,7 @@ def checked_file_groups(plan, state, texts, field):
     if not (current or commands):
         return plan
     planned = getattr(plan, field)
-    edit = (
+    edit: dict[str, object] = (
         dict.fromkeys(_FILE_GROUPS, planned)
         if isinstance(planned, str)
         else planned.model_dump()
@@ -1105,7 +1107,7 @@ def checked_file_groups(plan, state, texts, field):
         )
     model = ConditionFormatEdit if field == "formats" else ExtensionEdit
     return plan.model_copy(
-        update={field: canonical_format_edit(model(**edit))}
+        update={field: canonical_format_edit(model.model_validate(edit))}
     )
 
 
@@ -1229,7 +1231,7 @@ def _other_format_names(text):
         name = match[0].upper()
         yield "R SCRIPT" if name.startswith("R") else name
     for match in _OTHER_FORMAT.finditer(text):
-        value = match[match.lastgroup]
+        value = match["after"] or match["before"]
         name = value.upper()
         if value.isupper() or name in _OTHER_KNOWN_FORMATS:
             yield name
@@ -1510,7 +1512,7 @@ def discard_mistaken_format_extensions(plan, texts):
     edit = plan.extensions
     evidence = tuple(_file_evidence_text(text, "extensions") for text in texts)
 
-    def retain(values):
+    def retain(values: list[str]) -> list[str]:
         return [
             value
             for value in values
@@ -1518,7 +1520,8 @@ def discard_mistaken_format_extensions(plan, texts):
             or any(stated_extension(value, text) for text in evidence)
         ]
 
-    include, exclude = edit.include, edit.exclude
+    include: ExtensionInclude | Literal["keep", "clear"] = edit.include
+    exclude: ExtensionValues | Literal["keep", "clear"] = edit.exclude
     if not isinstance(include, str):
         values = retain(include.values)
         include = (
@@ -1527,7 +1530,11 @@ def discard_mistaken_format_extensions(plan, texts):
     if not isinstance(exclude, str):
         exclude = retain(exclude) or "keep"
     return plan.model_copy(
-        update={"extensions": ExtensionEdit(include=include, exclude=exclude)}
+        update={
+            "extensions": ExtensionEdit.model_validate(
+                {"include": include, "exclude": exclude}
+            )
+        }
     )
 
 
@@ -1586,7 +1593,7 @@ def checked_format_edit(plan, state, texts):
     if not (put or add or exclusions):
         return plan
 
-    edit = (
+    edit: dict[str, object] = (
         {"include": plan.formats, "exclude": plan.formats}
         if isinstance(plan.formats, str)
         else plan.formats.model_dump()
@@ -1630,9 +1637,13 @@ def literal_format_patch(clause, state):
         topic=None,
         time_op="keep",
         time=None,
-        formats={"include": inclusion, "exclude": "keep"}
-        if inclusion
-        else "keep",
+        formats=(
+            FormatEdit.model_validate(
+                {"include": inclusion, "exclude": "keep"}
+            )
+            if inclusion
+            else "keep"
+        ),
         reason="none",
     )
     plan = checked_file_groups(plan, state, (clause,), "formats")
@@ -1684,7 +1695,30 @@ class FormatConflict(ValueError):
     """One value would be both required and excluded."""
 
 
-def apply_format_edit(current, edit, condition=FormatCondition):
+_Group = TypeVar(
+    "_Group", bound=FormatCondition | ExtensionCondition | CatalogCondition
+)
+
+
+@overload
+def apply_format_edit(
+    current: FormatCondition | None, edit
+) -> FormatCondition | None: ...
+
+
+@overload
+def apply_format_edit(
+    current: _Group | None, edit, condition: type[_Group]
+) -> _Group | None: ...
+
+
+def apply_format_edit(
+    current: FormatCondition | ExtensionCondition | CatalogCondition | None,
+    edit,
+    condition: type[
+        FormatCondition | ExtensionCondition | CatalogCondition
+    ] = FormatCondition,
+) -> FormatCondition | ExtensionCondition | CatalogCondition | None:
     """Return the committed value group after one validated edit."""
     if edit == "keep":
         return current
@@ -1707,17 +1741,28 @@ def apply_format_edit(current, edit, condition=FormatCondition):
         return None
     if set(include) & set(exclude):
         raise FormatConflict("value included and excluded")
-    return condition(mode=mode, include=include, exclude=exclude)
+    return condition.model_validate(
+        {"mode": mode, "include": include, "exclude": exclude}
+    )
 
 
-def canonical_format_edit(value):
+_FileEdit = TypeVar(
+    "_FileEdit", bound=FormatEdit | ExtensionEdit | Literal["keep", "clear"]
+)
+
+
+def canonical_format_edit(
+    value: _FileEdit,
+) -> _FileEdit | Literal["keep", "clear"]:
     """Collapse an edit that keeps or clears both groups to one keyword."""
     if (
         isinstance(value, (FormatEdit, ExtensionEdit))
         and value.include == value.exclude
     ):
-        if value.include in ("keep", "clear"):
-            return value.include
+        if value.include == "keep":
+            return "keep"
+        if value.include == "clear":
+            return "clear"
     return value
 
 
@@ -2226,7 +2271,7 @@ class TurnPlan(StrictModel):
             raise ValueError("relative operation mismatch")
         self.formats = canonical_format_edit(self.formats)
         self.extensions = canonical_format_edit(self.extensions)
-        allowed = {
+        allowed: dict[str, set[str]] = {
             Action.NEW_SEARCH: {"none"},
             Action.CONTINUE: {"none"},
             Action.CLARIFY: {
@@ -2519,8 +2564,8 @@ def _condition_branch(text):
     ((start, end),) = periods
     if start > end:
         return None
-    return ConditionChoice(
-        time=_civil_bounds(start, end), format=formats.pop()
+    return ConditionChoice.model_validate(
+        {"time": _civil_bounds(start, end), "format": formats.pop()}
     )
 
 

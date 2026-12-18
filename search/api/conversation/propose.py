@@ -4,6 +4,7 @@ from pydantic import ValidationError
 
 from ..shared.admission import Busy
 from ..shared.backend import BackendFailure, observe_stage
+from ..shared.schemas import StrictModel
 from ..shared.stages import (
     Action,
     current_trace,
@@ -11,7 +12,6 @@ from ..shared.stages import (
     stage_status,
 )
 from .contract import Interval, PlannerTurnPlan
-
 
 # Unreadable worker output allows a retry before plain search.
 UNREADABLE_PLANS = ("planner_incomplete", "planner_invalid_output")
@@ -36,7 +36,7 @@ async def first(call, payload):
         raise PlannerUnavailable from error
 
 
-def read(output, model=PlannerTurnPlan):
+def read(output, model: type[StrictModel] = PlannerTurnPlan):
     """Give malformed adapter replies the worker's bounded retry policy."""
     code = output.get("error") if isinstance(output, dict) else None
     if code in (*UNREADABLE_PLANS, *EXTENSION_ERRORS):

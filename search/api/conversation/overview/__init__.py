@@ -8,6 +8,7 @@ import json
 import re
 import time
 from functools import partial
+from typing import Literal
 
 from search.catalog.errors import BundleError
 from search.planning.model import LocalPlanner
@@ -174,7 +175,7 @@ _RECORD_COUNT_QUESTION = re.compile(
 )
 
 
-def _overview_question(query):
+def _overview_question(query) -> bool | Literal["records"]:
     text = _TITLE_QUOTE.sub(" ", _normalized(query))
     if _RECORD_COUNT_QUESTION.search(text):
         return "records"
@@ -312,7 +313,7 @@ def checked_sentences(
     value,
     datasets,
     *,
-    question=False,
+    question: bool | Literal["records"] = False,
     catalog_conditions=None,
     fill_from_metadata=False,
     load_dataset_languages=None,

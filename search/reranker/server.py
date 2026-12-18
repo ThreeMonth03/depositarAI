@@ -120,6 +120,7 @@ class Server(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
+    server: Server
     protocol_version = "HTTP/1.0"
     server_version = "PrivateRanker"
     sys_version = ""

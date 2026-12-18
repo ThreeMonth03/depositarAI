@@ -1,28 +1,28 @@
 """Private release sessions with absolute expiry and fenced Redis commits."""
 
-from contextlib import asynccontextmanager
-from dataclasses import replace
 import hashlib
 import hmac
 import secrets
-from typing import Annotated
 import zlib
+from contextlib import asynccontextmanager
+from dataclasses import replace
+from typing import Annotated
 
 from pydantic import Field
 from redis.asyncio import Redis
+from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 from redis.exceptions import RedisError, ResponseError
-from redis.retry import Retry
 
-from search.api.conversation.decisions import PlaceAnchor
 from search.api.conversation.contract import (
-    DatasetId,
     MAX_FORMAT_VALUES,
     ClarificationOptions,
     ConditionChoice,
+    DatasetId,
     OverviewRequest,
     SearchState,
 )
+from search.api.conversation.decisions import PlaceAnchor
 from search.api.retrieval.schemas import (
     CatalogConditions,
     FormatCondition,
@@ -49,7 +49,6 @@ from search.web.sessions import (
     SessionError,
     Sessions,
 )
-
 
 KEY_PREFIX = "depositar:session:"
 SCHEMA = 2
@@ -560,7 +559,13 @@ class RedisSessions(Sessions):
     """
 
     def __init__(
-        self, host, password, *, port=6379, trace_allowance_key=None, **limits
+        self,
+        host,
+        password,
+        *,
+        port=6379,
+        trace_allowance_key: bytes | None = None,
+        **limits,
     ):
         super().__init__(**limits)
         if self.capacity > SESSION_CAPACITY:
@@ -627,9 +632,10 @@ class RedisSessions(Sessions):
         return self._trace_allowance_key is not None
 
     def _trace_digest(self, value):
-        return hmac.digest(
-            self._trace_allowance_key, value.encode("ascii"), "sha256"
-        ).hex()
+        key = self._trace_allowance_key
+        if key is None:
+            raise SessionError(503, "capture_unavailable")
+        return hmac.digest(key, value.encode("ascii"), "sha256").hex()
 
     @property
     def trace_allowance_index(self):
@@ -694,9 +700,12 @@ class RedisSessions(Sessions):
 
     async def read(self, token, owner):
         key = self._key(token)
-        raw, extra, generation = await self._script(
+        record = await self._script(
             _READ_STATE, [key, key + ":catalog", key + ":catalog-generation"]
         )
+        if record is None:
+            raise SessionError(503, "session_store_unavailable")
+        raw, extra, generation = record
         session = self._owned(raw, owner)
         await self._load_catalog(key, raw, session, extra, generation)
         return session
@@ -745,6 +754,8 @@ class RedisSessions(Sessions):
                 key + ":previous-results",
             ],
         )
+        if record is None:
+            raise SessionError(503, "session_store_unavailable")
         raw, claim, metadata, attempts, extra, generation, previous = record
         session = self._owned(raw, owner)
         _restore_metadata(session, metadata)

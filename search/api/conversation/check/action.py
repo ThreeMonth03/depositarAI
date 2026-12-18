@@ -374,7 +374,7 @@ def record_check(plan, *, status=None):
         action = getattr(plan, "action", None)
         if action == "needs_file_contents":
             action = Action.ASK_SHOWN_RECORD
-        if action is None:
+        if action is None and status is not None:
             action = {
                 "rejected": Action.REJECT,
                 "clarification_required": Action.CLARIFY,

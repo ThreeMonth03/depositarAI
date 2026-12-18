@@ -944,7 +944,7 @@ def _failure_details(error):
 def failure_diagnostic(error):
     """Return closed fields for a sync failure, without exception text."""
     code, _ = _failure_details(error)
-    fields = {
+    fields: dict[str, object] = {
         "error_code": code,
         "error_description": FAILURE_DESCRIPTIONS[code],
     }
@@ -1015,7 +1015,7 @@ def _build_with_profiles(
     profile_files,
     profile_set,
     profile_baseline_bundle,
-    routed_bundle,
+    routed_bundle: tuple[Path, CatalogBundle] | None,
     require_unchanged_profiles,
     deadline,
 ):
@@ -1271,7 +1271,11 @@ def sync(
     before = _baseline(
         baseline
     )  # Refuse bad active identity before any network request.
-    routed_bundle = (Path(baseline[0]), before) if carry_profiles else None
+    routed_bundle = (
+        (Path(baseline[0]), before)
+        if carry_profiles and baseline is not None and before is not None
+        else None
+    )
     started = time.monotonic()
     download_deadline = started + (
         RETRY_DOWNLOAD_BUDGET_SECONDS

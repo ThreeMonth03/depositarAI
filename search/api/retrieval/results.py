@@ -251,13 +251,14 @@ def _validated_rows(
     if report.get("vector_fallback", True) is not True:
         raise ResultError("invalid vector fallback")
     results = report.get("results")
+    query_sha256 = report.get("query_sha256")
     if (
         type(report.get("manifest_sha256")) is not str
         or report["manifest_sha256"] != manifest_sha256
         or _HEX64_RE.fullmatch(report["manifest_sha256"]) is None
-        or type(report.get("query_sha256")) is not str
-        or report.get("query_sha256") != expected_query_sha256
-        or _HEX64_RE.fullmatch(report.get("query_sha256")) is None
+        or type(query_sha256) is not str
+        or query_sha256 != expected_query_sha256
+        or _HEX64_RE.fullmatch(query_sha256) is None
         or type(report.get("conditions")) is not dict
         or report["conditions"] != conditions
         or type(report.get("ranking")) is not str

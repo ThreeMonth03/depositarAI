@@ -184,14 +184,16 @@ class _Request:
         _LOGGER.warning(json.dumps(diagnostic, separators=(",", ":")))
 
 
-_current = ContextVar("abuse_request", default=None)
+_current: ContextVar[_Request | None] = ContextVar(
+    "abuse_request", default=None
+)
 
 
 def adopt_authenticated_id(scope) -> None:
     """Reuse a validated ID after authenticating the forwarding hop."""
+    request = _current.get()
     incoming = _forwarded_id(scope["headers"])
-    if incoming is not None:
-        request = _current.get()
+    if incoming is not None and request is not None:
         request.id = incoming
         request.observe_turn = [
             value for key, value in scope["headers"] if key == _OBSERVE_TURN
@@ -230,10 +232,10 @@ def mark_event(event: str | None) -> None:
     request = _current.get()
     if request is None:
         return
-    if event in _RATE_LIMIT_SCOPES:
+    if event is not None and event in _RATE_LIMIT_SCOPES:
         request.admission_scope = _RATE_LIMIT_SCOPES[event]
         event = "rate_limit"
-    if event in _EVENTS:
+    if event is not None and event in _EVENTS:
         request.events.add(event)
 
 

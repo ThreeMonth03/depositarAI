@@ -45,6 +45,14 @@ class ApplicationMiddleware:
         return failure_response(scope)
 
 
+class _Routes(ModuleType):
+    """Identity-hashed URLconf for one Django application."""
+
+    def __init__(self, patterns):
+        super().__init__("depositar_routes")
+        self.urlpatterns = tuple(patterns)
+
+
 class Application:
     def __init__(self, patterns, *, lifespan=None, failure_response=None):
         global _handler
@@ -58,8 +66,7 @@ class Application:
         # Module objects are valid, identity-hashed Django URLconfs. Keeping
         # one
         # per factory avoids replacing another application's routes.
-        self.urlconf = ModuleType("depositar_routes")
-        self.urlconf.urlpatterns = tuple(patterns)
+        self.urlconf = _Routes(patterns)
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "lifespan":

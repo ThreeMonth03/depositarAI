@@ -102,9 +102,10 @@ def load_registry(filename=None):
     filename = registry_path() if filename is None else Path(filename)
     namespace.check_directory(filename.parent, private=True)
     value = read(filename)
+    if type(value) is not dict:
+        raise JobError("job_registry_invalid")
     require(
-        type(value) is dict
-        and set(value)
+        set(value)
         == {
             "schema_version",
             "root",
@@ -375,9 +376,10 @@ def submit(registry, specification):
 def inputs(registry, identifier):
     root = job_root(registry, identifier)
     request, queued = read(root / "request.json"), read(root / "queue.json")
+    if type(request) is not dict or type(queued) is not dict:
+        raise JobError("job_request_changed")
     require(
-        type(request) is dict
-        and set(request)
+        set(request)
         == {
             "schema_version",
             "issue",
@@ -407,7 +409,6 @@ def inputs(registry, identifier):
         and type(request.get("created_at_ns")) is int
         and request["created_at_ns"] > 0
         and request.get("queue_identity_sha256") == queue_identity(registry)
-        and type(queued) is dict
         and set(queued) == {"task_id", "request_sha256"}
         and type(queued["task_id"]) is int
         and queued["task_id"] >= 0
@@ -422,25 +423,35 @@ def inputs(registry, identifier):
 
 def status(registry, identifier, *, state=None):
     root, request, queued = inputs(registry, identifier)
+    projected, _ = _status(registry, identifier, root, request, queued, state)
+    return projected
+
+
+def _pending_status(registry, identifier, queued, state):
+    state = queue_state(registry) if state is None else state
+    phase = task(registry, identifier, state, queued["task_id"])
+    return {
+        "job_id": identifier,
+        "status": {
+            "Stashed": "stashed",
+            "Queued": "queued",
+            "Running": "running",
+            "Paused": "interrupted",
+            "Done": "recovery_required",
+        }.get(phase, "recovery_required"),
+        "queue_paused": state["groups"]["heavy"]["status"] == "Paused",
+    }
+
+
+def _status(registry, identifier, root, request, queued, state=None):
     try:
         result = read(root / "result.json")
     except FileNotFoundError:
-        state = queue_state(registry) if state is None else state
-        phase = task(registry, identifier, state, queued["task_id"])
-        return {
-            "job_id": identifier,
-            "status": {
-                "Stashed": "stashed",
-                "Queued": "queued",
-                "Running": "running",
-                "Paused": "interrupted",
-                "Done": "recovery_required",
-            }.get(phase, "recovery_required"),
-            "queue_paused": state["groups"]["heavy"]["status"] == "Paused",
-        }
+        return _pending_status(registry, identifier, queued, state), None
+    if type(result) is not dict:
+        raise JobError("job_result_invalid")
     require(
-        type(result) is dict
-        and result.get("job_id") == identifier
+        result.get("job_id") == identifier
         and result.get("request_sha256") == digest(request)
         and result.get("status") in TERMINAL | {"blocked", "recovery_required"}
         and set(result)
@@ -475,22 +486,27 @@ def status(registry, identifier, *, state=None):
             raise JobError("job_active_evidence_missing") from None
         if active == {"job_id": identifier, "status": "running"}:
             projected["status"] = "recovery_required"
-    return projected
+    return projected, result
 
 
 def result(registry, identifier):
-    projected = status(registry, identifier)
-    root, request, _ = inputs(registry, identifier)
-    try:
-        receipt = read(root / "result.json")
-    except FileNotFoundError:
-        return projected
+    root, request, queued = inputs(registry, identifier)
+    projected, _ = _verified_result(
+        registry, identifier, root, request, queued
+    )
+    return projected
+
+
+def _verified_result(registry, identifier, root, request, queued):
+    projected, receipt = _status(registry, identifier, root, request, queued)
+    if receipt is None:
+        return projected, None
     artifacts = receipt.get("artifacts")
     if artifacts is not None:
+        if type(artifacts) is not dict:
+            raise JobError("job_artifacts_invalid")
         require(
-            type(artifacts) is dict
-            and set(artifacts) == {"stdout.bin", "stderr.bin"},
-            "artifacts_invalid",
+            set(artifacts) == {"stdout.bin", "stderr.bin"}, "artifacts_invalid"
         )
         for name, metadata in artifacts.items():
             require(
@@ -541,17 +557,19 @@ def result(registry, identifier):
         )
         for name in ("operation.json", "stdout.bin", "stderr.bin", "capture"):
             _artifact(root, name, 0)
-    return projected
+    return projected, receipt
 
 
 def verified_evidence(registry, identifier):
     """Return the bounded metadata inventory of a fully verified terminal
     job.
     """
-    outcome = result(registry, identifier)
-    require(outcome["status"] in TERMINAL, "result_unverified")
-    root, request, _ = inputs(registry, identifier)
-    receipt = read(root / "result.json")
+    root, request, queued = inputs(registry, identifier)
+    outcome, receipt = _verified_result(
+        registry, identifier, root, request, queued
+    )
+    if receipt is None or outcome["status"] not in TERMINAL:
+        raise JobError("job_result_unverified")
     names = {
         name: MAX_RECORD
         for name in ("request.json", "queue.json", "result.json")
@@ -658,6 +676,23 @@ def _capture(root, completed):
     return artifacts
 
 
+def _check_previous_execution(active: Path) -> bool:
+    try:
+        previous = read(active)
+    except FileNotFoundError:
+        return False
+    if type(previous) is not dict or set(previous) != {"job_id", "status"}:
+        raise JobError("job_recovery_required")
+    identifier = previous["job_id"]
+    require(
+        type(identifier) is str
+        and JOB_ID.fullmatch(identifier)
+        and previous["status"] == "clean",
+        "recovery_required",
+    )
+    return True
+
+
 def execute(registry, identifier):
     root, request, queued = inputs(registry, identifier)
     queue_root = Path(registry["root"])
@@ -686,18 +721,7 @@ def execute(registry, identifier):
                 "not_running",
             )
             active = queue_root / "active.json"
-            try:
-                previous = read(active)
-            except FileNotFoundError:
-                previous = None
-            if previous is not None:
-                require(
-                    type(previous) is dict
-                    and set(previous) == {"job_id", "status"}
-                    and JOB_ID.fullmatch(previous["job_id"])
-                    and previous["status"] == "clean",
-                    "recovery_required",
-                )
+            replace_active = _check_previous_execution(active)
             require(
                 revision(root / "source") == request["revision"],
                 "source_changed",
@@ -713,7 +737,7 @@ def execute(registry, identifier):
             write(
                 active,
                 {"job_id": identifier, "status": "running"},
-                replace=previous is not None,
+                replace=replace_active,
             )
             started = True
             profile = request["profile_definition"]
