@@ -9,10 +9,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from search.api.conversation.app import create_app as gpu_app
-from search.api.conversation.calendar import (
-    calendar_text,
-    stated_civil_periods,
-)
+from search.api.conversation.calendar import calendar_text
+from search.api.conversation.civil_dates import stated_civil_periods
 from search.api.conversation.time import literal_spec, relative_literals
 from search.api.retrieval.index import code_area_members
 from search.api.shared.admission import FairQueue

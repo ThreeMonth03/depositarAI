@@ -1,7 +1,8 @@
 # Dates, eras, and clarification
 
-`search/api/conversation/calendar.py` handles deterministic era conversion and
-input validation. The conversation engine coordinates condition planning.
+[Calendar parsing](../search/api/conversation/calendar.py) validates dates and
+[era conversion](../search/api/conversation/calendar_eras.py) normalizes them
+to Gregorian dates. The conversation engine coordinates condition planning.
 See the [search guide](guide/using-search.md), [relative date rules](SEARCH_RELATIVE_TIME.md),
 and [lunar text search](SEARCH_LUNAR_TEXT_SEARCH.md).
 

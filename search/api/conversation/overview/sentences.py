@@ -18,8 +18,8 @@ from search.planning.conditions import FORMAT_SPELLINGS, MEDIA_TYPE_FORMATS
 from search.planning.predicates import date_bounds
 
 from ...shared.stages import MAX_OVERVIEW_CANDIDATES
-from ..calendar import english_month_text
-from ..contract import MAX_OVERVIEW_SENTENCE_CHARS
+from ..calendar_ranges import english_month_text
+from ..public_replies import MAX_OVERVIEW_SENTENCE_CHARS
 
 # The API container routes this logger to its server log at INFO.
 LOGGER = logging.getLogger("uvicorn.error.overview")

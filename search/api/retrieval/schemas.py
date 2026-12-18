@@ -353,6 +353,14 @@ def _expand_selected_option(option, labels):
     return {"value": labels[index], "count": option["count"]}
 
 
+def checked_resource_url(value, message):
+    """Validate the canonical landing URL with the caller's error wording."""
+    dataset, _, resource = value.rpartition("/resource/")
+    if not dataset or resource_url(dataset, resource) != value:
+        raise ValueError(message)
+    return value
+
+
 class ResourceLink(StrictModel):
     name: str = Field(min_length=1, max_length=MAX_RESOURCE_NAME_CHARS)
     format: str = Field(max_length=40)
@@ -361,10 +369,7 @@ class ResourceLink(StrictModel):
     @field_validator("url")
     @classmethod
     def canonical_url(cls, value):
-        dataset, _, resource = value.rpartition("/resource/")
-        if not dataset or resource_url(dataset, resource) != value:
-            raise ValueError("invalid resource landing URL")
-        return value
+        return checked_resource_url(value, "invalid resource landing URL")
 
 
 class Card(StrictModel):

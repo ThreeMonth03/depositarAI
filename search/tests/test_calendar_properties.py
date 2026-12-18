@@ -9,13 +9,14 @@ from hypothesis import strategies as st
 
 from search.api.conversation.calendar import (
     calendar_text,
-    covering_range,
     literal_interval,
     ordered_range,
+)
+from search.api.conversation.calendar_ranges import (
+    covering_range,
     period_touches,
     range_text,
 )
-from search.api.conversation.contract import SearchState, TurnPlan, TurnRequest
 from search.api.conversation.engine import (
     _condition_limits,
     _coverage_edit_interval,
@@ -25,6 +26,8 @@ from search.api.conversation.extract import (
     calendar_for_search,
     literal_search_time,
 )
+from search.api.conversation.planner_models import TurnPlan
+from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.shared.dates import Interval
 
 pytestmark = pytest.mark.integration

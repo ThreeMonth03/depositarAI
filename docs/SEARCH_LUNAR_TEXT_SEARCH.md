@@ -41,8 +41,8 @@ Results may be empty or incomplete for the requested lunar period. The
 interface continues to show “僅文字搜尋” (Text search only) and the notice that
 no date filter was applied, including after format-only follow-ups.
 
-See the [conversation contract](../search/api/conversation/contract.py) and
-conversation engine for types and execution rules. When changing this
+See the [conversation wire types](../search/api/conversation/wire_types.py)
+and conversation engine for types and execution rules. When changing this
 behavior, check `search/tests/test_conversation*.py` and run
 `make test-web` to cover false rejections of topics, date replacement,
 format follow-ups, and subsequent Gregorian dates.

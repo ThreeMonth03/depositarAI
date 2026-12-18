@@ -4,13 +4,13 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from search.api.conversation.contract import (
+from search.api.conversation.condition_edits import (
     MAX_CONDITION_YEAR,
     MIN_CONDITION_YEAR,
     ConditionEditRequest,
-    SearchState,
     removable_conditions,
 )
+from search.api.conversation.wire_types import SearchState
 from search.api.retrieval.schemas import ExtensionCondition, FormatCondition
 from search.api.shared.dates import Interval
 from search.catalog.spatial import areas

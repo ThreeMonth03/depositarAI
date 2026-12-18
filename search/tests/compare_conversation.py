@@ -5,22 +5,21 @@ and multi-turn corpora are local inputs so private examples stay outside Git.
 """
 
 import argparse
-from collections import Counter
-from contextlib import contextmanager, redirect_stdout
-from copy import deepcopy
-from hashlib import sha256
 import io
-from inspect import signature
 import json
-from pathlib import Path
 import re
 import subprocess
 import sys
 import tarfile
 import tempfile
 import unittest
+from collections import Counter
+from contextlib import contextmanager, redirect_stdout
+from copy import deepcopy
+from hashlib import sha256
+from inspect import signature
+from pathlib import Path
 from unittest.mock import patch
-
 
 COORDINATED_TOPIC_TESTS = (
     "test_topic_completion_leaves_condition_clauses_out_of_retrieval",
@@ -180,7 +179,7 @@ def _multi_turn(path):
 
 @contextmanager
 def _fake_model(backend, row):
-    from search.api.conversation.contract import ModelTurnPlan, TurnPlan
+    from search.api.conversation.planner_models import ModelTurnPlan, TurnPlan
     from search.api.conversation.worker import plan
 
     if "model" not in row:
@@ -249,7 +248,8 @@ def _replay_api(rows):
 
 
 def _seed_browser(test, row):
-    from search.api.conversation.contract import SearchState, TurnPlan
+    from search.api.conversation.planner_models import TurnPlan
+    from search.api.conversation.wire_types import SearchState
 
     if initial := row.get("initial"):
         item = test.store.get(test.token)
@@ -260,7 +260,7 @@ def _seed_browser(test, row):
 
 
 def _browser_choice(data):
-    from search.api.conversation.contract import ClarificationOptions
+    from search.api.conversation.planner_models import ClarificationOptions
 
     return ClarificationOptions.model_validate(data)
 

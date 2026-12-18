@@ -1,18 +1,13 @@
 """Validate and repair planner decisions using turn and catalog evidence."""
 
 from .. import cues, places
-from ..calendar import (
-    compares_quantities,
-    date_edit_text,
-    date_operand,
-    quantity_only_evidence,
-    stated_years,
-    without_titles,
-)
+from ..calendar import date_operand
+from ..calendar_masking import quantity_only_evidence, without_titles
+from ..civil_dates import compares_quantities, date_edit_text, stated_years
 from ..decisions import (
+    STATE_FIELD_IDS,
     ConditionDecisions,
     PlaceAnchor,
-    STATE_FIELD_IDS,
     check_decision,
 )
 from ..time import relative_literals

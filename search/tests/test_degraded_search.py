@@ -1,23 +1,20 @@
 """A turn the line cannot take gets a plain search that runs no model."""
 
 import asyncio
-from copy import deepcopy
-from pathlib import Path
 import tempfile
 import unittest
+from copy import deepcopy
+from pathlib import Path
 from unittest.mock import patch
 
 import httpx
 
 from search import eligibility
 from search.api.conversation import app as conversation_app
-from search.api.conversation.contract import (
-    MESSAGES,
-    SearchState,
-    TurnRequest,
-    TurnResponse,
-)
 from search.api.conversation.engine import ConversationEngine
+from search.api.conversation.public_replies import MESSAGES
+from search.api.conversation.turn_replies import TurnResponse
+from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.retrieval.schemas import RetrievalRequest
 from search.api.shared import catalog
 from search.api.shared.admission import PLAIN_SEARCH_SLOTS, Busy, FairQueue

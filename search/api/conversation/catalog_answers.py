@@ -36,13 +36,15 @@ from ..retrieval.metadata import (
 from ..retrieval.schemas import ResourceLink
 from . import cues
 from .calendar import calendar_text
-from .contract import ShownRecord, TurnRequest, VersionResource, stated_formats
+from .file_grounding import stated_formats
 from .time import (
     RelativeTime,
     literal_spec,
     relative_literals,
     resolve_relative,
 )
+from .turn_replies import VersionResource
+from .wire_types import ShownRecord, TurnRequest
 
 MAX_EVIDENCE = 12
 MAX_CITATIONS = 8

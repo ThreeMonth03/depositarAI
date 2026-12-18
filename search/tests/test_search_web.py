@@ -27,18 +27,16 @@ import pytest
 
 from search import eligibility
 from search.api.conversation.app import create_app as create_api
-from search.api.conversation.contract import (
-    MESSAGES,
+from search.api.conversation.condition_edits import ConditionEditRequest
+from search.api.conversation.engine import ConversationEngine
+from search.api.conversation.planner_models import ClarificationOptions
+from search.api.conversation.public_replies import MESSAGES, OverviewResponse
+from search.api.conversation.turn_replies import (
     TRACE_ONLY,
     BrowserTurnResponse,
-    ClarificationOptions,
-    ConditionEditRequest,
-    OverviewResponse,
-    SearchState,
-    TurnRequest,
     TurnResponse,
 )
-from search.api.conversation.engine import ConversationEngine
+from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.retrieval import index as retrieval_index
 from search.api.retrieval.metadata import (
     MAX_TURN_LANGUAGE_BYTES,
@@ -333,7 +331,7 @@ class PublicReplyTests(unittest.TestCase):
         self.upstream.error = None
         self.assert_public_turn(self.post_turn())
         session = self.store.get(self.token)
-        from search.api.conversation.contract import OverviewRequest
+        from search.api.conversation.public_replies import OverviewRequest
 
         session.overview = OverviewRequest(
             query="河川水質",

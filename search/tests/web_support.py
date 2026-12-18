@@ -2,15 +2,12 @@
 
 from pathlib import Path
 
-from search.api.conversation.contract import (
-    MESSAGES,
-    SearchState,
-    TurnPlan,
-    TurnResponse,
-)
+from search.api.conversation.planner_models import TurnPlan
+from search.api.conversation.public_replies import MESSAGES
+from search.api.conversation.turn_replies import TurnResponse
+from search.api.conversation.wire_types import SearchState
 from search.api.retrieval.schemas import RetrievalResponse
 from search.web.upstream import WebSettings
-
 
 ORIGIN = "http://127.0.0.1:18081"
 SETTINGS = WebSettings(

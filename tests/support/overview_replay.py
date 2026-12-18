@@ -23,7 +23,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from search.api.conversation import overview
-from search.api.conversation.contract import OverviewRequest
+from search.api.conversation.public_replies import OverviewRequest
 from search.api.shared.stages import capture_stages
 from search.tests.asgi_client import ASGITestClient
 

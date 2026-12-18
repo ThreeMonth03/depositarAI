@@ -7,8 +7,11 @@ from search.eligibility import EligibilityError
 from search.planning.clock import normalize_context
 
 from .. import catalog_answers, propose
-from ..contract import MESSAGES, ResourceTarget, TurnRequest, stated_formats
+from ..file_grounding import stated_formats
+from ..planner_models import ResourceTarget
+from ..public_replies import MESSAGES
 from ..translation import needs_translation
+from ..wire_types import TurnRequest
 
 
 def _catalog_file_contents(decision, response):

@@ -6,7 +6,6 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from search.api.conversation.contract import TurnRequest
 from search.api.conversation.places import (
     area_includes,
     area_label,
@@ -14,6 +13,7 @@ from search.api.conversation.places import (
     resolve_area,
     supported_anchor,
 )
+from search.api.conversation.wire_types import TurnRequest
 from search.catalog import spatial
 from search.catalog.regions import lookup_query_place
 

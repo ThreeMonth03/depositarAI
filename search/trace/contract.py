@@ -6,11 +6,8 @@ from typing import Annotated, Literal, get_args
 
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 
-from search.api.conversation.contract import (
-    CommittedPlan,
-    SearchState,
-    TurnPlan,
-)
+from search.api.conversation.planner_models import CommittedPlan, TurnPlan
+from search.api.conversation.wire_types import SearchState
 from search.api.retrieval.schemas import (
     ConditionCounts,
     ConditionName,

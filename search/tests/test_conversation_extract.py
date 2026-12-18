@@ -1,32 +1,27 @@
 """Exercise the Read stage with synthetic conversation turns."""
 
+import unittest
 from dataclasses import FrozenInstanceError
 from functools import cached_property
 from itertools import product
 from pathlib import Path
-import unittest
 from unittest.mock import patch
 
 from pydantic import ValidationError
 
 from search.api.conversation import engine, extract
-from search.api.conversation.contract import (
-    MESSAGES,
-    ConditionEditRequest,
-    SearchState,
-    TurnRequest,
-)
-
+from search.api.conversation.condition_edits import ConditionEditRequest
 from search.api.conversation.engine import (
     LOGGER,
     UNAVAILABLE,
     ConversationEngine,
 )
+from search.api.conversation.public_replies import MESSAGES
+from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.shared.config import Settings
 from search.catalog.errors import UnsafeQuery
 from search.reranker.contract import rank_scores
 from search.tests.fixtures import PLAN, ConversationFixture
-
 
 _EXCLUDED_REVERSED_RANGES = (
     "Exclude 2025 to 2024 H1",

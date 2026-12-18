@@ -21,13 +21,10 @@ import pytest
 import uvicorn
 
 from search.api.conversation.app import create_app as create_api
-from search.api.conversation.contract import (
-    SearchState,
-    TurnPlan,
-    TurnRequest,
-)
 from search.api.conversation.engine import ConversationEngine
 from search.api.conversation.overview import checked_sentences
+from search.api.conversation.planner_models import TurnPlan
+from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.retrieval.schemas import CALIBRATED_RELEVANCE_FLOOR
 from search.api.shared.admission import MAX_REPLAY_BYTES, RERANK_REPLAY_FIELD
 from search.api.shared.config import Settings

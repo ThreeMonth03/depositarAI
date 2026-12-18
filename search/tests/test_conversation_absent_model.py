@@ -1,17 +1,14 @@
 """CPU-only checks for turns that have no usable model proposal."""
 
+import unittest
 from contextlib import AsyncExitStack, nullcontext
 from itertools import product
 from pathlib import Path
-import unittest
 from unittest.mock import patch
 
-from search.api.conversation.contract import (
-    ConditionEditRequest,
-    SearchState,
-    TurnRequest,
-)
+from search.api.conversation.condition_edits import ConditionEditRequest
 from search.api.conversation.engine import ConversationEngine
+from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.retrieval.engine import RetrievalEngine
 from search.api.retrieval.schemas import Conditions
 from search.api.shared.admission import FairQueue
@@ -24,7 +21,6 @@ from search.api.shared.config import Settings
 from search.catalog.query import normalize_query
 from search.planning.predicates import validate_conditions
 from search.tests.fixtures import PLAN, ConversationFixture, formats
-
 
 TEXT_TRIGGERS = {
     "queue-full": None,

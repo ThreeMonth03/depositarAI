@@ -8,9 +8,10 @@ from search.eligibility import EligibilityError
 from ...shared.admission import Busy
 from .. import catalog_answers, cues, periods, propose
 from ..commit import PreparedTurn
-from ..contract import CatalogTurnPlan, PlanRequest, TurnPlan
 from ..decisions import PeriodSelection, PeriodSide
+from ..planner_models import CatalogTurnPlan, TurnPlan
 from ..translation import needs_translation
+from ..wire_types import PlanRequest
 from .resources import catalog_answer, catalog_reference
 
 

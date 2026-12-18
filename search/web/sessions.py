@@ -9,14 +9,13 @@ from itertools import count
 
 from pydantic import Field
 
-from search.api.conversation.contract import (
-    ClarificationOptions,
+from search.api.conversation.condition_edits import (
     ConditionChoice,
-    DatasetId,
-    OverviewRequest,
-    SearchState,
     removable_conditions,
 )
+from search.api.conversation.planner_models import ClarificationOptions
+from search.api.conversation.public_replies import OverviewRequest
+from search.api.conversation.wire_types import DatasetId, SearchState
 from search.api.retrieval.schemas import RetrievalText
 from search.api.shared.admission import SESSION_TTL_SECONDS, ScoreSession
 from search.api.shared.schemas import Feedback, FeedbackAction, StrictModel
