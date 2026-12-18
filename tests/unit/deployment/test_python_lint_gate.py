@@ -244,7 +244,7 @@ class PythonLintGateTests(unittest.TestCase):
         self.assertEqual(before, self.snapshot())
 
     def test_source_metadata_does_not_replace_locked_tool_versions(self):
-        for name in ("ruff", "vulture"):
+        for name in ("complexipy", "ruff", "vulture"):
             self.write(
                 f"{name}-0.dist-info/METADATA",
                 f"Metadata-Version: 2.1\nName: {name}\nVersion: 0\n",
@@ -268,7 +268,7 @@ class PythonLintGateTests(unittest.TestCase):
             ],
             text=True,
         ).strip()
-        for name in ("ruff", "vulture", "tomli"):
+        for name in ("complexipy", "ruff", "vulture", "tomli"):
             spec = importlib.util.find_spec(name)
             if spec is None:
                 continue
@@ -471,7 +471,7 @@ class PythonLintGateTests(unittest.TestCase):
         self.environment["PATH"] = (
             str(environment / "bin") + os.pathsep + self.environment["PATH"]
         )
-        for name in ("ruff", "vulture"):
+        for name in ("complexipy", "ruff", "vulture"):
             pinned = distribution(name).version
             self.write(
                 f"{name}-{pinned}.dist-info/METADATA",
@@ -511,7 +511,7 @@ class PythonLintGateTests(unittest.TestCase):
 
     def test_installer_uses_hashed_lint_export_without_api_packages(self):
         ledger = self.pip_capture()
-        local_tools = {"ruff", "vulture", "tomli"}
+        local_tools = {"complexipy", "ruff", "vulture", "tomli"}
         ci_tools = {
             "cfgv",
             "click",

@@ -30,7 +30,9 @@ from scripts.ci import (
     programs_in_strings,
     public_text,
     python_audit,
+    python_size,
 )
+from scripts.ci.exception_debt import debt_keys, exact, require
 from search.operations.shared import source_artifact
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -40,7 +42,6 @@ FALSE_POSITIVE = "confirmed false positive"
 POLICY = "confirmed policy exception"
 DEBT = "debt baseline"
 KINDS = {TEMPORARY, FALSE_POSITIVE, POLICY, DEBT}
-TOKEN = re.compile(r"@?[a-zA-Z0-9][a-zA-Z0-9_.+:/@~-]*")
 WILDCARD = re.compile(r"[*?\[\]{}|]")
 SUPPRESSION_FILE = re.compile(
     r"(?:^|[-_.])(?:allowlist|reviewed|baseline|suppressions?|waivers?|"
@@ -147,24 +148,12 @@ class Repository:
         return self.read(path).decode("utf-8", errors="surrogateescape")
 
 
-def require(condition: object, message: str) -> None:
-    if not condition:
-        raise ValueError(message)
-
-
 def issue_number(value: object) -> bool:
     return type(value) is int and value > 0
 
 
 def reason(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
-
-
-def exact(value: str) -> None:
-    require(
-        isinstance(value, str) and TOKEN.fullmatch(value),
-        "blanket or empty selector; provide an exact key",
-    )
 
 
 def temporary(key: str, row: dict, today: date, *, strict: bool) -> Entry:
@@ -464,60 +453,6 @@ def gitleaks_entries(repo: Repository, source: Source) -> Iterator[Entry]:
         "commit Gitleaks review edits so Git history can validate them",
     )
     yield from (Entry(key, source.issue) for key in entries)
-
-
-def debt_keys(name: str, data: bytes) -> Iterator[tuple[str, str, int]]:
-    """Read the native baseline as path, identity and multiplicity."""
-    if name in {"layout", "ruff", "import-linter"}:
-        yield from toml_debt_keys(name, tomllib.loads(data.decode()))
-        return
-    value = json.loads(data)
-    if name == "typecheck":
-        for path, rows in value["files"].items():
-            for row in rows:
-                yield (
-                    path.removeprefix("./"),
-                    json.dumps(row, sort_keys=True),
-                    1,
-                )
-        return
-    for path, rows in value.items():
-        for key, count in rows.items():
-            if name == "eslint-bulk":
-                yield f"web/{path}", key, count["count"]
-            else:
-                require(
-                    public_text.DIGEST.fullmatch(key), "invalid clone hash"
-                )
-                yield path, key, count
-
-
-def toml_debt_keys(name: str, value: dict) -> Iterator[tuple[str, str, int]]:
-    if name == "layout":
-        yield from ((path, "top level", 1) for path in value["top_level"])
-        yield from (
-            (path, "shell ceiling", limit)
-            for path, limit in value["shell_exceptions"].items()
-        )
-    elif name == "ruff":
-        lint = value["lint"]
-        require(
-            set(lint) <= {"select", "ignore", "mccabe", "per-file-ignores"},
-            "register new Ruff exclusion fields",
-        )
-        for rule in lint.get("ignore", []):
-            require(
-                re.fullmatch(r"[A-Z]+[0-9]{3,4}", rule),
-                "blanket or empty Ruff rule",
-            )
-            yield "", rule, 1
-    elif name == "import-linter":
-        for contract in value["tool"]["importlinter"]["contracts"]:
-            for edge in contract.get("ignore_imports", []):
-                caller, callee = edge.split(" -> ")
-                exact(caller)
-                exact(callee)
-                yield caller.replace(".", "/") + ".py", callee, 1
 
 
 def baseline(
@@ -1034,6 +969,29 @@ def is_candidate(file: Path, repo: Repository) -> bool:
     return config and bool(SUPPRESSION_FIELD.search(repo.text(str(file))))
 
 
+def debt_entries(
+    repo: Repository,
+    source: Source,
+    today: date,
+    base: str | None,
+    strict: bool,
+) -> Iterator[Entry]:
+    if source.name in python_size.GATES:
+        return size_entries(repo, source)
+    if source.name == "embedded-programs":
+        return embedded_entries(repo, source, today, base, strict)
+    return baseline(repo, source, base)
+
+
+def size_entries(repo: Repository, source: Source) -> Iterator[Entry]:
+    gate = python_size.GATES[source.name]
+    entries = python_size.read_baseline(repo.read(source.path), gate)
+    for path, rows in entries.items():
+        check_debt_target(repo, source.name, path, "")
+        for name in rows:
+            yield Entry(f"{path} {name}", source.issue)
+
+
 def entries_for(
     repo: Repository,
     source: Source,
@@ -1056,8 +1014,6 @@ def entries_for(
         return timed_reader(repo, source, today, strict, base)
     if name in {"python-audit", "python-version-forks", "npm-version-forks"}:
         return dependency_entries(repo, source, today, base, strict)
-    if name == "embedded-programs":
-        return embedded_entries(repo, source, today, base, strict)
     if name == "zizmor: ignore":
         review = source_review(repo, source, today, base, strict)
         return zizmor_entries(repo, source, inline.get(name, []), review)
@@ -1070,7 +1026,7 @@ def entries_for(
     if name == "gitleaks":
         return gitleaks_entries(repo, source)
     if source.kind == DEBT:
-        return baseline(repo, source, base)
+        return debt_entries(repo, source, today, base, strict)
     require(
         name
         in {

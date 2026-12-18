@@ -59,7 +59,7 @@ def checked_ruff(pinned):
 
 
 def check_policy(requirements, mode):
-    required = {"ruff", "vulture"}
+    required = {"complexipy", "ruff", "vulture"}
     if mode == "install-ci":
         required |= CI_TOOLS
     selected = select_pins(requirements, required, optional={"tomli"})
