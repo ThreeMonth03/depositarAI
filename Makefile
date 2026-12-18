@@ -9,6 +9,7 @@ help:
 	  'Start here: docs/guide/operations.md' \
 	  'Website development: docs/SEARCH_WEBSITE.md' \
 	  'Checks: test (no Docker), test-integration, test-image, verify-api-images, test-api, test-web, lint, typecheck, ci' \
+	  'Pinned offline check profiles: make ci-dev' \
 	  'PR static checks: make static (see docs/guide/development.md for setup)' \
 	  'SUITE selects a shard in CI. See docs/guide/development.md.' \
 	  'Embedded programs: make check-embedded-programs' \

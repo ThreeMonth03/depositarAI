@@ -16,6 +16,7 @@ SHA = re.compile(r"[0-9a-f]{40}\Z")
 # gateway.test_activation, so it stays out of this list.
 CORE_ONLY_TESTS = frozenset(
     {
+        "tests/unit/deployment/test_ci_workflows.py",
         "tests/unit/deployment/test_product_module_boundaries.py",
         "tests/unit/deployment/test_python_lint_gate.py",
     }

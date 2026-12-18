@@ -1,19 +1,18 @@
 """Private session infrastructure uses a single pinned, sealed CPU service."""
 
 import os
-from pathlib import Path
 import tempfile
-from types import SimpleNamespace
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from search.operations.config import DEFAULT_SESSION_PROJECT
-from search.operations.deployment import session_store
+from search.operations.deployment import redis_session_assets, session_store
 from search.operations.deployment.public_entry.profile import REDIS_IMAGE
 from search.operations.shared import private_io
 from search.web import session_limits
 from tests.unit.deployment.network_fixtures import NetworkCommands
-
 
 CONTAINER = "63" * 32
 NETWORK_ID = "f" * 64
@@ -28,7 +27,7 @@ IDENTITY = {
 def snapshot(root, webs=(), *, project=DEFAULT_SESSION_PROJECT):
     """Synthetic Docker inspections matching the Redis capability profile."""
     compose = session_store._config(root, project)
-    profile = compose["services"][session_store.SERVICE]
+    profile = compose["services"][redis_session_assets.SERVICE]
     name = compose["networks"]["private"]["name"]
     row = {
         "Id": CONTAINER,
@@ -37,7 +36,7 @@ def snapshot(root, webs=(), *, project=DEFAULT_SESSION_PROJECT):
         "Config": {
             "Labels": {
                 "com.docker.compose.project": project,
-                "com.docker.compose.service": session_store.SERVICE,
+                "com.docker.compose.service": redis_session_assets.SERVICE,
                 "com.docker.compose.oneoff": "False",
             },
             "Image": REDIS_IMAGE,
@@ -77,7 +76,7 @@ def snapshot(root, webs=(), *, project=DEFAULT_SESSION_PROJECT):
             "Networks": {
                 name: {
                     "NetworkID": NETWORK_ID,
-                    "Aliases": [session_store.SERVICE],
+                    "Aliases": [redis_session_assets.SERVICE],
                 }
             }
         },
@@ -156,7 +155,7 @@ class SessionStoreTests(unittest.TestCase):
     def test_redis_memory_reserves_all_session_slots_and_snapshots(self):
         config = dict(
             line.split(maxsplit=1)
-            for line in session_store.CONFIG.splitlines()
+            for line in redis_session_assets.CONFIG.splitlines()
         )
         maxmemory = int(config["maxmemory"])
         self.assertGreaterEqual(session_limits.SESSION_CAPACITY, 1000)
@@ -173,7 +172,7 @@ class SessionStoreTests(unittest.TestCase):
         )
         self.assertEqual(config["maxmemory-policy"], "noeviction")
         profile = session_store._config(self.root)["services"][
-            session_store.SERVICE
+            redis_session_assets.SERVICE
         ]
         self.assertGreaterEqual(profile["mem_limit"], maxmemory * 2)
 
@@ -257,7 +256,7 @@ class SessionStoreTests(unittest.TestCase):
             self.assertTrue(checkpoint.is_file())
 
     def test_offline_logging_migration_preserves_aof_and_password(self):
-        aof = self.provision() / session_store.AOF_INITIAL_LOG
+        aof = self.provision() / redis_session_assets.AOF_INITIAL_LOG
         aof.write_bytes(b"fixture AOF")
         password = self.root / session_store.PASSWORD
         original_password = password.read_bytes()
@@ -364,7 +363,7 @@ class SessionStoreTests(unittest.TestCase):
 
     def test_render_has_one_private_network_and_no_port_or_gpu(self):
         compose = session_store._config(self.root)
-        service = compose["services"][session_store.SERVICE]
+        service = compose["services"][redis_session_assets.SERVICE]
         self.assertEqual(service["image"], REDIS_IMAGE)
         self.assertIn("@sha256:", service["image"])
         self.assertEqual(service["networks"], ["private"])

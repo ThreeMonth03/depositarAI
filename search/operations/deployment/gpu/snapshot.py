@@ -1,12 +1,16 @@
 """Pure ownership proof of authenticated, unfiltered host snapshot facts."""
 
 from __future__ import annotations
+
 import hashlib
 import json
-from pathlib import PurePosixPath
 import re
-from search.operations.config import GPUConfig, GPU_UUID
+from pathlib import PurePosixPath
+
+from search.operations.config import GPUConfig
 from search.operations.shared import native_traces
+from search.operations.shared.gpu_identity import GPU_UUID
+
 from . import contract
 
 

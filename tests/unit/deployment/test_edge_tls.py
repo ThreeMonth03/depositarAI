@@ -16,8 +16,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from search.operations.deployment import edge_tls
+from search.operations.deployment import edge_tls, edge_tls_ssh
 from search.operations.deployment import edge_tls_config as edge
+from search.operations.deployment import office_edge_config as vm
 from search.operations.deployment.gpu import collect
 from search.operations.deployment.release.runtime import WEB_COMMAND
 from search.operations.image_recipes import NGINX_BASE
@@ -352,7 +353,7 @@ assert not runner.actions, runner.actions
     def test_reverse_command_uses_the_verified_origin_port(self):
         record_fixture_origin(self.root, self.prepare(port=29443))
         (self.root / "id").touch(mode=0o600)
-        command = edge_tls.reverse_ssh_command(self.reverse_settings())
+        command = edge_tls_ssh.reverse_command(self.reverse_settings())
         self.assertEqual(command.count("-R"), 1)
         self.assertEqual(
             command[command.index("-R") + 1],
@@ -402,7 +403,7 @@ assert not runner.actions, runner.actions
         )
 
     def test_vm_keeps_transient_statuses_out_of_maintenance(self):
-        rendered = edge.render_vm(
+        rendered = vm.render_vm(
             self.entry.public_origin,
             "origin.example.test",
             "192.0.2.20",
@@ -420,7 +421,7 @@ assert not runner.actions, runner.actions
         self.assertIn(b"<p>$vm_maintenance_en</p>", rendered)
 
     def test_vm_renders_bilingual_html_and_keeps_local_gateway_json(self):
-        rendered = edge.render_vm(
+        rendered = vm.render_vm(
             self.entry.public_origin,
             "origin.example.test",
             "192.0.2.20",
@@ -459,6 +460,7 @@ assert not runner.actions, runner.actions
     def test_render_vm_cli_keeps_mtls_and_uses_only_reverse_loopback(self):
         cli = [
             sys.executable,
+            "-I",
             "-S",
             "-B",
             str(edge.ASSETS.parents[1] / "scripts/edge_tls.py"),
@@ -479,9 +481,31 @@ assert not runner.actions, runner.actions
         self.assertEqual(missing.stdout, b"")
         self.assertIn(b"--allow-client-cidr", missing.stderr)
         cli.extend(("--allow-client-cidr", f"{edge.LOOPBACK}/32"))
-        direct = subprocess.check_output(
-            [*cli, "--origin-address", "192.0.2.10"], text=True
+        render = subprocess.run(
+            [
+                sys.executable,
+                "-X",
+                "importtime",
+                *cli[1:],
+                "--origin-address",
+                "192.0.2.10",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
         )
+        modules = {
+            line.rsplit("|", 1)[-1].strip()
+            for line in render.stderr.splitlines()
+        }
+        for suffix in (
+            "edge_tls",
+            "edge_tls_config",
+            "cutover",
+            "runtime_docker",
+        ):
+            self.assertNotIn(f"search.operations.deployment.{suffix}", modules)
+        direct = render.stdout
         self.assertIn("listen 8443 backlog=64;", direct)
         self.assertIn(
             "listen unix:/tmp/edge-https.sock ssl proxy_protocol;", direct
@@ -538,14 +562,14 @@ assert not runner.actions, runner.actions
     def test_vm_limits_and_allowlist_apply_to_both_transports(self):
         cidrs = (f"{edge.LOOPBACK}/32", "192.0.2.0/24")
         for config in (
-            edge.render_vm(
+            vm.render_vm(
                 self.entry.public_origin,
                 "origin.test",
                 edge.LOOPBACK,
                 443,
                 client_cidrs=cidrs,
             ),
-            edge.render_vm(
+            vm.render_vm(
                 self.entry.public_origin,
                 "origin.test",
                 edge.LOOPBACK,
@@ -600,9 +624,9 @@ assert not runner.actions, runner.actions
         ):
             with (
                 self.subTest(cidrs=cidrs),
-                self.assertRaises(edge.VMClientAllowlistError),
+                self.assertRaises(vm.VMClientAllowlistError),
             ):
-                edge.render_vm(
+                vm.render_vm(
                     self.entry.public_origin,
                     "origin.test",
                     edge.LOOPBACK,
@@ -690,7 +714,7 @@ docker() {
                 "FIXTURE_COMPOSE": compose,
                 "FIXTURE_VM_DIR": str(vm_dir),
             }
-            marker = vm_dir / edge.VM_MAINTENANCE_FILE
+            marker = vm_dir / vm.VM_MAINTENANCE_FILE
             for stage, missing, expected_rc, events in (
                 ("render", "max-size", 1, []),
                 ("render", "max-file", 1, []),

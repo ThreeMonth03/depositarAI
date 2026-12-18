@@ -82,6 +82,7 @@ K3S_ENTRY_POINTS = (
         (
             "scripts/depositarai.py",
             "search/operations/deployment/k3s_notice.py",
+            "search/web/site_notice.py",
         ),
         "tests.unit.operations.test_k3s_notice.K3sNoticeTests",
         ("search.operations.config",),

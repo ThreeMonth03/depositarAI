@@ -241,9 +241,11 @@ jobs:
         name: Configure the Docker Hub pull mirror
         run: bash scripts/ci/install-registry-mirror.sh "$RUNNER_TEMP"
       - &core-test-deps
-        name: Install checkout test dependencies
+        name: Install checkout test dependencies and ShellCheck
         # Load the action from the exact source checkout under a read-only token.
         uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
+        with:
+          extra-group: lint-ci
       - name: Run host checks
         id: check
         env:
@@ -305,7 +307,6 @@ jobs:
     steps:
       - *core-checkout
       - *require-core-source
-      - *setup-compose
       - name: Restore API BuildKit layers
         id: api-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -573,8 +574,7 @@ jobs:
       - *website-checkout
       - *record-checkout
       - *select-website
-      - &setup-compose-scoped
-        name: Install verified Docker Compose
+      - name: Install verified Docker Compose
         if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/github-env.sh install-compose "$RUNNER_TEMP"
       - *configure-pull-mirror-scoped
@@ -759,7 +759,6 @@ jobs:
           fetch-depth: 0
       - *record-checkout
       - *select-website
-      - *setup-compose-scoped
       - *configure-pull-mirror-scoped
       - *restore-web-npm
       - *download-website-fixture

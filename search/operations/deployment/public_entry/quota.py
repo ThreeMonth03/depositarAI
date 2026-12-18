@@ -5,8 +5,7 @@ the adapter supplies validated request variables.
 import json
 from pathlib import Path
 
-from .modes import OPEN_FILE
-
+from .policy import MODE_OPEN_FILE
 
 # The refund connects as the same restricted Redis user as limit-count.
 REDIS = {
@@ -127,7 +126,7 @@ def render_quota_selection(config, *, session=False, turn=False):
         "local core = require('apisix.core')",
         "local plugin = require('apisix.plugin')",
         "return function(_, ctx)",
-        f" local selection = io.open({json.dumps(OPEN_FILE)}, 'r')",
+        f" local selection = io.open({json.dumps(MODE_OPEN_FILE)}, 'r')",
         " local normal = selection and selection:read(10) == 'normal'",
         " if selection then selection:close() end",
         " if normal then return end",

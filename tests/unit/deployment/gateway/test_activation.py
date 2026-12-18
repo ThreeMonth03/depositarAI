@@ -7,6 +7,7 @@ import copy
 import json
 import os
 import re
+import subprocess
 import tempfile
 import unittest
 import uuid
@@ -19,7 +20,7 @@ from unittest import mock
 import pytest
 
 from search.operations.catalog import volume_policy
-from search.operations.deployment import composition
+from search.operations.deployment import composition, edge_assets
 from search.operations.deployment.gateway import activation
 from search.operations.shared import private_io
 from search.operations.state import locked_state
@@ -154,8 +155,13 @@ class NativeBootstrapTests(unittest.TestCase):
             ]
             environment = {"PATH": os.defpath, "LC_ALL": "C"}
             try:
-                return activation.image_build._run(
-                    argv, timeout=30, environment=environment
+                return subprocess.run(
+                    argv,
+                    timeout=30,
+                    env=environment,
+                    capture_output=True,
+                    text=True,
+                    check=False,
                 )
             finally:
                 # A timed-out Docker client does not prove its container
@@ -164,16 +170,18 @@ class NativeBootstrapTests(unittest.TestCase):
                 if cidfile.is_file():
                     cid = cidfile.read_text().strip()
                     if re.fullmatch(r"[0-9a-f]{64}", cid):
-                        activation.image_build._run(
+                        subprocess.run(
                             [*prefix, "container", "rm", "--force", cid],
                             timeout=10,
-                            environment=environment,
+                            env=environment,
+                            capture_output=True,
+                            check=False,
                         )
 
     def test_exact_bootstrap_serves_health_only_on_readonly_nonroot_rootfs(
         self,
     ):
-        result = self.run_bootstrap(activation.BOOTSTRAP)
+        result = self.run_bootstrap(edge_assets.BOOTSTRAP)
         self.assertEqual(
             result.returncode, 0, "readonly Nginx bootstrap failed"
         )

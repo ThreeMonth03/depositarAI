@@ -54,7 +54,28 @@ PYTEST_PROFILES = (
     ),
     ("duplication", "tests/unit/ci/", "duplication"),
     ("web/intranet", "tests/integration/", "web_intranet"),
-    ("web/oss-policy-native", "tests/integration/", "oss_policy_native"),
+    (
+        "web/oss-policy-anubis",
+        "tests/integration/",
+        "oss_policy_anubis and not "
+        "(oss_policy_native or oss_policy_runtime or oss_policy_move_native)",
+    ),
+    (
+        "web/oss-policy-native",
+        "tests/integration/",
+        "oss_policy_native or oss_policy_move_native",
+    ),
+    (
+        "web/oss-policy-runtime",
+        "tests/integration/",
+        "oss_policy_runtime and not oss_policy_move_gateway",
+    ),
+    (
+        "web/oss-gateway-a",
+        "tests/integration/",
+        "oss_gateway_a or oss_policy_move_gateway",
+    ),
+    ("web/oss-gateway-b", "tests/integration/", "oss_gateway_b"),
     (
         "web/all",
         "tests/integration/",

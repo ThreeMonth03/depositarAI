@@ -9,10 +9,10 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from search.operations.config import GPU_UUID
 from search.operations.deployment import k3s_certificates, k3s_tls
 from search.operations.deployment.k3s_affinity import check_affinity
 from search.operations.shared import persistent_usage
+from search.operations.shared.gpu_identity import GPU_UUID
 from search.operations.shared.paths import paths_overlap
 from search.serialization import strict_json
 

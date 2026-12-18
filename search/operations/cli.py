@@ -6,10 +6,10 @@ import argparse
 import importlib
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PUBLIC_COMMANDS = frozenset(
@@ -352,8 +352,8 @@ _CATALOG_PROJECTION_CODES = frozenset(
 
 def _catalog_error_policy(owner):
     if owner == "search.operations.catalog.policy":
+        from search.operations.catalog.policy import DIRECT_WRITE_CODES
         from search.operations.catalog.policy import (
-            DIRECT_WRITE_CODES,
             RuntimeError as CatalogRuntimeError,
         )
 
@@ -1911,11 +1911,10 @@ def _heartbeat_only(options):
 
 
 def _heartbeat_report(options):
-    from search.operations.config import load_config
-    from search.operations.heartbeat import operator
+    from search.operations.heartbeat import configuration, operator
 
-    config = load_config(options.config, repo_root=ROOT, inspect_models=False)
     if _heartbeat_only(options):
+        config = configuration.load(options.config, repo_root=ROOT)
         heartbeat = operator.heartbeat_report(
             config, options.heartbeat_office_ssh
         )
@@ -1923,7 +1922,20 @@ def _heartbeat_report(options):
             "blocked" if heartbeat["configuration"] == "incomplete" else "ok"
         )
         return {"schema_version": 1, "status": status, "heartbeat": heartbeat}
-    return operator.command(config, options)
+    if options.heartbeat_action == "run-host":
+        return operator.command(
+            configuration.load(
+                options.config, repo_root=ROOT, inspect_office=False
+            ),
+            options,
+        )
+
+    from search.operations.config import load_config
+
+    return operator.command(
+        load_config(options.config, repo_root=ROOT, inspect_models=False),
+        options,
+    )
 
 
 def _legacy_notice_report(options):

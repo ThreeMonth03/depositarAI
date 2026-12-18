@@ -151,6 +151,53 @@ class K3sNoticeTests(unittest.TestCase):
             json.loads(self.config_map.read_text())["data"],
         )
 
+    def test_cli_notice_is_visible_to_the_read_only_projection(self):
+        projection = self.root / "projection"
+        projection.mkdir()
+        mounted = projection / site_notice.FILENAME
+        mounted.symlink_to(Path("..data") / site_notice.FILENAME)
+
+        def project_config_map(revision):
+            generation = projection / revision
+            generation.mkdir()
+            data = json.loads(self.config_map.read_text())["data"]
+            if site_notice.FILENAME in data:
+                (generation / site_notice.FILENAME).write_text(
+                    data[site_notice.FILENAME]
+                )
+            pending = projection / "..data-next"
+            pending.symlink_to(revision)
+            pending.replace(projection / "..data")
+
+        private = self.root / "private-notice"
+        project_config_map("initial")
+        self.assertIsNone(
+            site_notice.public_notice(private, projected_root=projection)
+        )
+        status, report = self.run_notice("set")
+        self.assertEqual(0, status)
+        project_config_map("set")
+        self.assertEqual(
+            report["notice"],
+            site_notice.public_notice(private, projected_root=projection),
+        )
+        self.assertEqual((0, report), self.run_notice("show"))
+        self.assertEqual(
+            (0, site_notice.report(None)), self.run_notice("clear")
+        )
+        project_config_map("cleared")
+        self.assertIsNone(
+            site_notice.public_notice(private, projected_root=projection)
+        )
+        self.assert_calls(
+            "get deployment/web",
+            "patch configmap/custom-notice",
+            "get deployment/web",
+            "get configmap/custom-notice",
+            "get deployment/web",
+            "patch configmap/custom-notice",
+        )
+
     def test_show_and_clear_existing_binary_notice(self):
         start = "2030-01-15T13:30:00Z"
         end = "2030-01-15T14:00:00Z"

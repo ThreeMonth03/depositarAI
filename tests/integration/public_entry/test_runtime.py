@@ -20,15 +20,18 @@ from pathlib import Path
 
 import pytest
 
-from search.operations.deployment.public_entry.antibot import INGRESS
 from search.operations.deployment.public_entry.profile import (
     APISIX_IMAGE,
     REDIS_IMAGE,
     validate_public_entry_config,
-    write_public_entry,
 )
 from search.operations.image_recipes import NGINX_BASE
 from tests.integration.network_fixture import compose_networks
+from tests.integration.public_entry.entry_fixture import (
+    isolate_entry,
+    stage_entry,
+    with_redis_acl_user,
+)
 
 pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]
 
@@ -45,17 +48,13 @@ def _install_counter_reader(root):
 
 
 def with_counter_reader(script):
-    marker = "unset password digest\n"
-    if script.count(marker) != 1:
-        raise AssertionError("fixture Redis startup changed")
-    observer = (
-        "printf 'user fixture-counter-reader on #%s "
+    return with_redis_acl_user(
+        script,
+        "user fixture-counter-reader on #%s "
         "~plugin-limit-count:v1:/routes/turn:* "
         "~plugin-limit-count:v1:/routes/session-create:* "
-        "-@all +auth +ping +eval +scan +get +pexpiretime\\n' "
-        '"$digest" >> /tmp/users.acl\n'
+        "-@all +auth +ping +eval +scan +get +pexpiretime",
     )
-    return script.replace(marker, observer + marker)
 
 
 def read_entry_counters(compose):
@@ -107,6 +106,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
     burst_fixture = False
     challenge_lifetime = "24h"
     web_environment = {}
+    mode_settings = {}
     web_app = "search.web.app:create_app"
 
     @classmethod
@@ -270,6 +270,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
             "antibot_signing_key_file": str(root / "antibot-key"),
             "network_subnets": subnets,
             "trusted_proxy_cidrs": [cls.tls_front_address + "/32"],
+            **cls.mode_settings,
         }
         if cls.burst_fixture:
             # These cases isolate the existing visitor and network quotas.
@@ -278,7 +279,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
                 f"{DEFAULT_FIXTURE_SOURCE}/32"
             ]
         config = validate_public_entry_config(cls.entry_settings)
-        composition = write_public_entry(config, uid=uid, gid=gid)["compose"]
+        composition = stage_entry(config)
         composition["name"] = cls.project
         composition["networks"]["outbound"]["internal"] = True
         if cls.burst_fixture:
@@ -288,12 +289,8 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
                     "zone=expensive_ip burst=6", "zone=expensive_ip burst=24"
                 )
             )
-        services = composition["services"]
+        services = isolate_entry(composition)
         services["public-entry"]["image"] = images["apisix"]
-        services["public-entry"].pop("ports", None)
-        services["public-edge"].pop("ports", None)
-        services["public-edge"]["networks"].pop(INGRESS, None)
-        composition["networks"].pop(INGRESS, None)
         services["antibot"]["environment"]["COOKIE_EXPIRATION_TIME"] = (
             cls.challenge_lifetime
         )

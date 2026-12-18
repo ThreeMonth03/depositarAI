@@ -11,13 +11,20 @@ import unittest
 from contextlib import ExitStack, redirect_stdout
 from http.client import HTTPMessage
 from http.cookiejar import Cookie, MozillaCookieJar
+from ipaddress import IPv4Network
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 import pytest
 
+from search.operations.deployment.public_entry import profile
 from search.tests.public_entry import fixture
+from tests.integration.public_entry.entry_fixture import (
+    isolate_entry,
+    stage_entry,
+    with_redis_acl_user,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
@@ -39,6 +46,60 @@ class FixtureTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="depositar-fixture-")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+
+    def test_runtime_materializes_the_retained_admission_assets(self):
+        raw = {
+            "schema_version": 1,
+            "state_root": str(self.root),
+            "public_origin": "https://depositarai.test",
+            "trusted_proxy_cidrs": ["127.0.0.2/32"],
+            "antibot_enabled": True,
+            "network_subnets": {
+                role: str(subnet)
+                for role, subnet in zip(
+                    ("website", "quota", "outbound", "antibot-gateway"),
+                    IPv4Network(
+                        (profile.PRIVATE_IPV4[0].network_address, 26)
+                    ).subnets(new_prefix=28),
+                )
+            },
+        }
+        for key in (
+            "edge_secret_file",
+            "redis_password_file",
+            "guest_session_secret_file",
+            "antibot_signing_key_file",
+        ):
+            path = self.root / key
+            path.touch(mode=0o600)
+            path.write_text("a" * 64 + "\n")
+            raw[key] = str(path)
+        config = profile.validate_public_entry_config(raw)
+        expected = profile.render_public_entry(config)
+        composition = stage_entry(config)
+        self.assertEqual(expected["compose"], composition)
+        directory = self.root / "public-entry"
+        for name, asset in expected["assets"].items():
+            with self.subTest(asset=name):
+                file = directory / name
+                self.assertEqual(asset.encode(), file.read_bytes())
+                self.assertEqual(0o600, file.stat().st_mode & 0o777)
+        for name in expected["state_directories"]:
+            self.assertEqual(0o700, (directory / name).stat().st_mode & 0o777)
+        self.assertFalse((directory / "compose.json").exists())
+
+        services = isolate_entry(composition)
+        for name in ("public-entry", "public-edge"):
+            self.assertNotIn("ports", services[name])
+
+        script = (directory / "redis-start.sh").read_text()
+        diagnostic = "user fixture-storage on #%s ~fixture-storage -@all +get"
+        extended = with_redis_acl_user(script, diagnostic)
+        command = f"printf '{diagnostic}\\n' \"$digest\" >> /tmp/users.acl\n"
+        self.assertIn(command + "unset password digest\n", extended)
+        self.assertEqual(script, extended.replace(command, ""))
+        with self.assertRaisesRegex(AssertionError, "ACL initialization"):
+            with_redis_acl_user("changed startup", diagnostic)
 
     def provider(self):
         events = []

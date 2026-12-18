@@ -1,37 +1,46 @@
 """Downtime admission and recovery with a synthetic Docker/GPU host."""
 
-from contextlib import ExitStack, redirect_stderr, redirect_stdout
-from dataclasses import replace
 import errno
 import hashlib
 import io
 import json
 import os
-from pathlib import Path
 import stat
 import subprocess
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
-from search.operations import cli, lifecycle, model_integrity, model_volume
-from search.operations import config as product_config, state
-from search.operations.catalog.client_lease import lease_digest
-from search.operations.deployment import (
-    composition,
-    cutover,
-    edge_tls,
-    inference,
-    teardown,
+from search.operations import (
+    cli,
+    lifecycle,
+    model_integrity,
+    model_volume,
+    state,
 )
-from search.operations.deployment.runtime_docker import InferenceError
+from search.operations import config as product_config
+from search.operations.catalog.client_lease import lease_digest
 from search.operations.config import (
     ModelDigests,
     NativePublicEntry,
     model_volume_name,
 )
+from search.operations.deployment import (
+    composition,
+    cutover,
+    edge_tls_assets,
+    edge_tls_cli,
+    inference,
+    office_edge,
+    office_edge_config,
+    teardown,
+)
+from search.operations.deployment.runtime_docker import InferenceError
 from search.operations.shared import private_io, source_identity
 from search.operations.state import (
     ActivationOutcomeError,
@@ -43,7 +52,6 @@ from tests.unit.deployment.release.test_host import routed_release
 from tests.unit.deployment.release.test_peer import write as write_record
 from tests.unit.deployment.test_composition import catalog
 from tests.unit.deployment.test_teardown import FakeDocker
-
 
 REVISION = "a" * 40
 PREVIOUS = "b" * 40
@@ -58,7 +66,7 @@ GPU_CONTAINERS = (fixtures.SCOPE, fixtures.PLANNER, fixtures.RERANKER)
 class VmDowntimeTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.marker = self.root / cutover.edge_tls_config.VM_MAINTENANCE_FILE
+        self.marker = self.root / office_edge_config.VM_MAINTENANCE_FILE
         self.origin = "https://search.example.test"
         self.command = ["synthetic-cutover"]
         self.logging = {
@@ -66,7 +74,7 @@ class VmDowntimeTests(unittest.TestCase):
             "Config": {"max-size": "10m", "max-file": "3"},
         }
         self.docker = self.enterContext(
-            patch.object(cutover.runtime_docker, "Docker")
+            patch.object(office_edge.runtime_docker, "Docker")
         ).return_value
         self.docker.call.side_effect = self.inspect_listener
 
@@ -91,7 +99,7 @@ class VmDowntimeTests(unittest.TestCase):
                     {
                         "Type": "bind",
                         "Source": str(self.root.resolve()),
-                        "Destination": cutover.edge_tls_config.DIRECTORY,
+                        "Destination": edge_tls_assets.DIRECTORY,
                         "RW": False,
                     }
                 ],
@@ -110,11 +118,11 @@ class VmDowntimeTests(unittest.TestCase):
         ]
         error = io.StringIO()
         with patch.object(sys, "argv", argv), redirect_stderr(error):
-            result = edge_tls.main()
+            result = edge_tls_cli.main()
         return result, error.getvalue().strip()
 
     def run_downtime(self, restore_at=None):
-        cutover.vm_downtime(
+        office_edge.vm_downtime(
             self.root,
             self.origin,
             self.command,
@@ -135,17 +143,17 @@ class VmDowntimeTests(unittest.TestCase):
 
         with (
             patch.object(
-                cutover, "_verify_vm_maintenance", side_effect=preflight
+                office_edge, "_verify_vm_maintenance", side_effect=preflight
             ) as verifier,
-            patch.object(cutover.subprocess, "run", side_effect=cut_over),
+            patch.object(office_edge.subprocess, "run", side_effect=cut_over),
         ):
             self.run_downtime("2099-01-01T08:00:00+08:00")
         self.assertFalse(self.marker.exists())
 
     def test_failed_cutover_keeps_maintenance_until_recovered(self):
         with (
-            patch.object(cutover, "_verify_vm_maintenance"),
-            patch.object(cutover.subprocess, "run") as run,
+            patch.object(office_edge, "_verify_vm_maintenance"),
+            patch.object(office_edge.subprocess, "run") as run,
         ):
             run.side_effect = subprocess.CalledProcessError(1, self.command)
             with self.assertRaises(subprocess.CalledProcessError):
@@ -162,8 +170,10 @@ class VmDowntimeTests(unittest.TestCase):
         response.status = 503
         response.getheader.return_value = None
         with (
-            patch.object(cutover, "HTTPSConnection", return_value=connection),
-            patch.object(cutover.subprocess, "run") as run,
+            patch.object(
+                office_edge, "HTTPSConnection", return_value=connection
+            ),
+            patch.object(office_edge.subprocess, "run") as run,
             self.assertRaisesRegex(ValueError, "vm_maintenance_not_active"),
         ):
             self.run_downtime()
@@ -174,7 +184,7 @@ class VmDowntimeTests(unittest.TestCase):
         for missing in ("max-size", "max-file"):
             with self.subTest(missing=missing):
                 value = self.logging["Config"].pop(missing)
-                with patch.object(cutover.subprocess, "run") as run:
+                with patch.object(office_edge.subprocess, "run") as run:
                     self.assertEqual(
                         self.vm_cli("vm-switch-gateway"),
                         (1, "vm_listener_logging_policy_invalid"),
@@ -188,7 +198,7 @@ class VmDowntimeTests(unittest.TestCase):
             self.assertEqual(self.docker.call.call_count, 2)
             self.logging["Config"].pop("max-file")
 
-        with patch.object(cutover.subprocess, "run") as run:
+        with patch.object(office_edge.subprocess, "run") as run:
             self.assertEqual(self.vm_cli("vm-switch-gateway"), (0, ""))
             run.assert_called_once_with(self.command, check=True)
             self.assertEqual(self.docker.call.call_count, 4)
@@ -205,8 +215,8 @@ class VmDowntimeTests(unittest.TestCase):
         downtime = ("vm-downtime", "--public-origin", self.origin)
         refused = (1, "vm_listener_logging_policy_invalid")
         with (
-            patch.object(cutover.subprocess, "run") as run,
-            patch.object(cutover, "_verify_vm_maintenance"),
+            patch.object(office_edge.subprocess, "run") as run,
+            patch.object(office_edge, "_verify_vm_maintenance"),
         ):
             self.assertEqual(self.vm_cli("vm-switch-gateway"), refused)
             run.assert_not_called()

@@ -1,25 +1,28 @@
 """Persist the public entry's selected mode across deployment generations."""
 
-from contextlib import contextmanager, suppress
-from datetime import datetime, timezone
 import os
 import re
 import shutil
 import uuid
+from contextlib import contextmanager, suppress
+from datetime import datetime, timezone
 
 from search.operations.shared import persistent_usage, private_io
 from search.serialization import strict_json
 
+from .policy import MAINTENANCE_CODE as MAINTENANCE_CODE
+from .policy import MAINTENANCE_MARKER as MAINTENANCE_MARKER
+from .policy import (
+    MODE_MOUNT,
+    MODE_OPEN_FILE,
+)
 
 MODES = ("normal", "tightened", "maintenance")
 SELECTIONS = (*MODES, "status", "previous")
 STATE_DIRECTORY = "public-entry-mode"
 ENABLED_MARKER = ".public-entry-modes-enabled"
-# The native gateway rejects arbitrary mounts inside /run.
-MOUNT = "/etc/depositar-public-entry-mode"
-OPEN_FILE = MOUNT + "/current/open"
-MAINTENANCE_CODE = "public_entry_maintenance"
-MAINTENANCE_MARKER = b'data-public-entry-mode="maintenance"'
+MOUNT = MODE_MOUNT
+OPEN_FILE = MODE_OPEN_FILE
 ERROR_CODES = frozenset(
     {
         "public_entry_mode_state_invalid",

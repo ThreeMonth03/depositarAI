@@ -44,8 +44,11 @@ RUN apt-get -o Acquire::Check-Valid-Until=false \
     && install -d -m 0755 /run/sshd \
     && rm -rf /var/lib/apt/lists/*
 
+# Core unit fixtures execute Python with a minimal environment.
+RUN printf '%s\n' /opt/python/lib > /etc/ld.so.conf.d/ci-python.conf \
+    && ldconfig
+
 ENV PATH="/opt/python/bin:/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
-    LD_LIBRARY_PATH="/opt/python/lib" \
     LC_ALL=C.UTF-8 PYTHONDONTWRITEBYTECODE=1
 RUN groupadd --gid 10001 ci && useradd --uid 10001 --gid ci --create-home ci
 USER ci

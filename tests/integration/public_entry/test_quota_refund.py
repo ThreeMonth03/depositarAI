@@ -16,7 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from search.operations.deployment.edge_assets import REDIS_START
+from search.operations.deployment.public_entry import redis_disk
 from search.operations.deployment.public_entry.profile import (
     APISIX_IMAGE,
     REDIS_IMAGE,
@@ -131,7 +131,7 @@ class QuotaRefundRuntimeTests(unittest.TestCase):
     def test_real_redis_release_never_creates_or_underflows_counters(self):
         (script,) = RELEASE.findall(PLUGIN.read_text(encoding="utf-8"))
         (rules,) = re.findall(
-            r"user gateway on #[^\\\n]*?(-@all [^\\\n]+)\\n", REDIS_START
+            r"user gateway on #[^\\\n]*?(-@all [^\\\n]+)\\n", redis_disk.START
         )
         prefix = "plugin-limit-count:v1:/routes/turn:1:"
         # Run as the gateway's own restricted Redis user.

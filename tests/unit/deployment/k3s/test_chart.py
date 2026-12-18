@@ -5,6 +5,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -19,19 +20,16 @@ import yaml
 from search.api.retrieval.index import load_binding
 from search.catalog.index_name import catalog_index
 from search.model_policy import SCOPE_MODEL, SCOPE_MODEL_DIGEST
-from search.operations.deployment import composition, k3s_assets, session_store
-from search.operations.deployment.public_entry import profile
+from search.operations.deployment import (
+    k3s_assets,
+    redis_session_assets,
+    tls,
+)
 from search.planning import index_filters
 from search.secrets import read_secret
 from search.transport.concurrency import AIConcurrency
 from search.web import site_notice
 from search.web.origin import validate_origin
-from tests.unit.deployment.test_composition import (
-    INFERENCE_SOURCE,
-    REVISION,
-    catalog,
-    product,
-)
 
 ROOT = Path(__file__).resolve().parents[4]
 DEPLOY = ROOT / "deploy"
@@ -185,12 +183,14 @@ def validate(manifests, extra_schemas=None):
 
 
 def private_plans(test):
+    from search.operations.deployment.public_entry import profile
+
     tmp = tempfile.TemporaryDirectory()
     test.addCleanup(tmp.cleanup)
     root = Path(tmp.name)
     tls_root = root / "tls"
     tls_root.mkdir(mode=0o700)
-    for key in profile.tls.generation_files(*profile.tls.NATIVE_PEERS):
+    for key in tls.generation_files(*tls.NATIVE_PEERS):
         path = tls_root / key
         path.write_text("fixture")
         path.chmod(0o600)
@@ -227,6 +227,15 @@ def private_plans(test):
 
 
 def plan_services(config):
+    from search.operations.deployment import composition, session_store
+    from search.operations.deployment.public_entry import profile
+    from tests.unit.deployment.test_composition import (
+        INFERENCE_SOURCE,
+        REVISION,
+        catalog,
+        product,
+    )
+
     product_config = product()
     catalog_plan = catalog(product_config)
     render = composition.render_composition(
@@ -240,7 +249,7 @@ def plan_services(config):
         gid=1000,
         inference_source_sha256=INFERENCE_SOURCE,
     )
-    with patch.object(profile.tls, "certificate_serial", return_value="AA"):
+    with patch.object(tls, "certificate_serial", return_value="AA"):
         entry = profile.render_public_entry(config)
     catalog_services = yaml.safe_load(
         (DEPLOY / "compose/compose.catalog.yaml").read_text()
@@ -276,6 +285,14 @@ def plan_services(config):
     }
 
 
+def cluster_policy():
+    return k3s_assets.K3sEntryPolicy(
+        k3s_assets.ORIGIN,
+        Path("/fixture/tls"),
+        ("fd00::5/128",),
+    )
+
+
 class AssetsTests(unittest.TestCase):
     def test_country_destination_requires_service_and_raw_access_off(self):
         marker = "    access_log /dev/stdout abuse_sampled if=$abuse_keep;\n"
@@ -297,34 +314,40 @@ class AssetsTests(unittest.TestCase):
 
     def test_office_origin_terminates_mtls_and_trusts_only_the_sidecar(self):
         config = replace(
-            private_plans(self), public_origin="https://office.example.test"
+            cluster_policy(), public_origin="https://office.example.test"
         )
-        with patch.object(
-            profile.tls, "certificate_serial", return_value="AA"
+        # A reverse forward can reach the Pod from a translated peer.
+        for peer, other in (
+            ("192.0.2.7", "198.51.100.7"),
+            ("198.51.100.7", "192.0.2.7"),
         ):
-            assets = k3s_assets.render(
-                config,
-                dns_service_ip="203.0.113.53",
-                internal_cidrs=["203.0.113.0/25"],
-                office_peer="192.0.2.7",
-                client_fingerprints=["a" * 64],
-            )
-        origin = assets["officeOriginSettings"]["nginx.conf"]
-        edge = assets["entrySettings"]["antibot-nginx.conf"]
-        self.assertIn("proxy_pass http://127.0.0.1:8080;", origin)
-        self.assertIn("ssl_verify_client on;", origin)
-        self.assertIn("192.0.2.7/32 1;", origin)
-        self.assertIn("listen 127.0.0.1:8080;", edge)
-        self.assertIn("127.0.0.1/32 1;", edge)
-        self.assertIn("set_real_ip_from 127.0.0.1/32;", edge)
-        self.assertNotIn("set_real_ip_from 10.253.249.5/32;", edge)
+            with self.subTest(peer=peer):
+                with patch.object(
+                    tls, "certificate_serial", return_value="AA"
+                ):
+                    assets = k3s_assets.render(
+                        config,
+                        dns_service_ip="203.0.113.53",
+                        internal_cidrs=["203.0.113.0/25"],
+                        office_peer=peer,
+                        client_fingerprints=["a" * 64],
+                    )
+                origin = assets["officeOriginSettings"]["nginx.conf"]
+                edge = assets["entrySettings"]["antibot-nginx.conf"]
+                self.assertIn("proxy_pass http://127.0.0.1:8080;", origin)
+                self.assertIn("ssl_verify_client on;", origin)
+                self.assertIn(f"{peer}/32 1;", origin)
+                self.assertNotIn(f"{other}/32 1;", origin)
+                self.assertIn("listen 127.0.0.1:8080;", edge)
+                self.assertIn("127.0.0.1/32 1;", edge)
+                self.assertIn("set_real_ip_from 127.0.0.1/32;", edge)
+                (old_peer,) = config.trusted_proxy_cidrs
+                self.assertNotIn(f"set_real_ip_from {old_peer};", edge)
 
     def test_rendered_redis_assets_schedule_rewrite_with_aof_enabled(self):
-        with patch.object(
-            profile.tls, "certificate_serial", return_value="AA"
-        ):
+        with patch.object(tls, "certificate_serial", return_value="AA"):
             assets = k3s_assets.render(
-                private_plans(self),
+                cluster_policy(),
                 dns_service_ip="203.0.113.53",
                 internal_cidrs=["203.0.113.0/25"],
             )
@@ -362,13 +385,13 @@ class AssetsTests(unittest.TestCase):
                 self.assertIn('save ""', assets[settings]["redis.conf"])
 
     def test_native_assets_keep_tls_and_quota_policy(self):
+        from search.operations.deployment.public_entry import profile
+
         config = private_plans(self)
-        with patch.object(
-            profile.tls, "certificate_serial", return_value="AA"
-        ):
+        with patch.object(tls, "certificate_serial", return_value="AA"):
             compose = profile.render_public_entry(config)
             data = k3s_assets.render(
-                config,
+                cluster_policy(),
                 dns_service_ip="203.0.113.53",
                 internal_cidrs=["203.0.113.0/25"],
             )
@@ -407,16 +430,12 @@ class AssetsTests(unittest.TestCase):
         self.assertIn("listen 127.0.0.1:8080;", gateway)
         self.assertIn("location = /healthz { return 200; }", gateway)
         self.assertEqual(
-            session_store.START, data["sessionsSettings"]["start.sh"]
+            redis_session_assets.START, data["sessionsSettings"]["start.sh"]
         )
 
     def test_cpu_assets_use_the_nodeport_authority(self):
-        config = replace(
-            private_plans(self), public_origin=k3s_assets.CPU_ORIGIN
-        )
-        with patch.object(
-            profile.tls, "certificate_serial", return_value="AA"
-        ):
+        config = replace(cluster_policy(), public_origin=k3s_assets.CPU_ORIGIN)
+        with patch.object(tls, "certificate_serial", return_value="AA"):
             data = k3s_assets.render(
                 config,
                 dns_service_ip="203.0.113.53",
@@ -433,7 +452,7 @@ class AssetsTests(unittest.TestCase):
         self.assertIn("depositarai.test:30443", edge["apisix.yaml"])
         start = data["sessionsSettings"]["start.sh"]
         self.assertTrue(
-            start.endswith(session_store.START.split("umask 077\n")[1])
+            start.endswith(redis_session_assets.START.split("umask 077\n")[1])
         )
         with tempfile.TemporaryDirectory() as tmp:
             store = Path(tmp) / "data"
@@ -445,13 +464,13 @@ class AssetsTests(unittest.TestCase):
             self.assertEqual(
                 0, subprocess.run(command, check=False).returncode
             )
-            aof = store / session_store.AOF_DIR
-            manifest = aof / session_store.AOF_MANIFEST
+            aof = store / redis_session_assets.AOF_DIR
+            manifest = aof / redis_session_assets.AOF_MANIFEST
             self.assertEqual(
-                f"file {session_store.AOF_INITIAL_LOG} seq 1 type i\n",
+                f"file {redis_session_assets.AOF_INITIAL_LOG} seq 1 type i\n",
                 manifest.read_text(),
             )
-            increment = aof / session_store.AOF_INITIAL_LOG
+            increment = aof / redis_session_assets.AOF_INITIAL_LOG
             self.assertEqual(b"", increment.read_bytes())
             increment.write_bytes(b"retained")
             self.assertEqual(
@@ -465,20 +484,61 @@ class AssetsTests(unittest.TestCase):
             self.assertFalse(manifest.exists())
 
     def test_native_assets_require_private_route_inputs(self):
-        config = private_plans(self)
-        for candidate in (
-            replace(config, antibot_enabled=False),
-            replace(config, trusted_proxy_cidrs=()),
-            replace(config, native_gateway_subnet=None),
+        for networks, code in (
+            ((), "k3s_native_shadow_profile"),
+            (("0.0.0.0/0",), "trusted_proxy_invalid"),
         ):
-            with self.assertRaisesRegex(
-                ValueError, "k3s_native_shadow_profile"
+            with (
+                self.subTest(networks=networks),
+                self.assertRaisesRegex(ValueError, code),
             ):
                 k3s_assets.render(
-                    candidate,
+                    replace(cluster_policy(), trusted_proxy_cidrs=networks),
                     dns_service_ip="203.0.113.53",
                     internal_cidrs=["203.0.113.0/25"],
                 )
+
+    def test_country_observations_render_from_cluster_policy(self):
+        with patch.object(tls, "certificate_serial", return_value="AA"):
+            result = k3s_assets.render(
+                cluster_policy(),
+                dns_service_ip="203.0.113.53",
+                internal_cidrs=["203.0.113.0/25"],
+                country_collector="fixture.metrics.svc",
+            )
+        self.assertIn(
+            "fixture.metrics.svc",
+            result["entrySettings"]["antibot-nginx.conf"],
+        )
+
+    def test_assets_render_without_legacy_operator_settings(self):
+        suite = (
+            "tests.unit.deployment.k3s.test_chart.AssetsTests."
+            "test_country_observations_render_from_cluster_policy"
+        )
+        forbidden = (
+            "search.operations.config",
+            "search.operations.deployment.composition",
+            "search.operations.deployment.public_entry.modes",
+            "search.operations.deployment.public_entry.profile",
+            "search.operations.deployment.session_store",
+        )
+        program = (
+            "import sys\n"
+            f"sys.path.insert(0, {str(ROOT)!r})\n"
+            "from tests.unit.deployment.test_product_module_boundaries"
+            " import run_guarded_entry_point\n"
+            f"raise SystemExit(run_guarded_entry_point({suite!r},"
+            f" {forbidden!r}))"
+        )
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", "-c", program, str(ROOT)],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
 
 
 class HelmTests(unittest.TestCase):

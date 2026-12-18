@@ -2,7 +2,7 @@ name: Install checkout test dependencies
 description: Select Python and install the locked test environment.
 inputs:
   extra-group:
-    description: Optional uv group for type checking or coverage reporting.
+    description: Optional locked uv group for additional CI tools.
     required: false
 runs:
   using: composite

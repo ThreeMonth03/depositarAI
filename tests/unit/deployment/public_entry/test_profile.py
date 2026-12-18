@@ -58,6 +58,35 @@ class PublicEntryTests(unittest.TestCase):
             self.raw[name] = str(path)
         self.config = edge.validate_public_entry_config(self.raw)
 
+    def test_native_profile_projects_only_k3s_ingress_policy(self):
+        tls_directory = self.root / "tls"
+        config = replace(
+            self.config,
+            native_gateway_subnet="10.253.250.80/29",
+            native_gateway_tls=tls_directory,
+            quota_per_guest=12,
+            quota_individual_window_seconds=60,
+            observability_access=True,
+        )
+        projected = config.to_k3s_policy()
+        self.assertEqual(config.public_origin, projected.public_origin)
+        self.assertEqual(tls_directory, projected.tls_directory)
+        self.assertEqual(
+            config.trusted_proxy_cidrs, projected.trusted_proxy_cidrs
+        )
+        self.assertEqual(12, projected.quotas.quota_per_guest)
+        self.assertEqual(60, projected.quotas.quota_individual_window_seconds)
+        self.assertTrue(projected.observability_access)
+        for retired in (
+            self.config,
+            replace(config, antibot_enabled=False),
+            replace(config, edge_tls_subnet=config.native_gateway_subnet),
+        ):
+            with self.assertRaisesRegex(
+                ValueError, "k3s_native_shadow_profile"
+            ):
+                retired.to_k3s_policy()
+
     def plan(self):
         return edge.render_public_entry(self.config)
 

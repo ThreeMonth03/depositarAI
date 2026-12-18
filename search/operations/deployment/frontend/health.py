@@ -1,15 +1,15 @@
 """Interpret the existing read-only website health and homepage contracts."""
 
-from http.client import IncompleteRead
 import re
+from http.client import IncompleteRead
 
 from search.serialization import strict_json
-
 
 ASSET_MIME_TYPES = {
     "css": frozenset({"text/css"}),
     "js": frozenset({"text/javascript", "application/javascript"}),
 }
+LOOPBACK_PORT = 18083
 DOCUMENT_LIMIT = 256 * 1024
 ASSET_LIMIT = 4 * 1024 * 1024
 

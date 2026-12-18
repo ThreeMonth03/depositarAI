@@ -18,15 +18,18 @@ from pathlib import Path
 from search import eligibility
 from search.operations import model_mount
 from search.operations.config import (
-    GPU_UUID,
     GPUConfig,
     ProductConfig,
     _validate_model_volume,
     native_gateway_network,
 )
 from search.operations.deployment import edge_assets, session_store, tls
+from search.operations.deployment.frontend.health import (
+    LOOPBACK_PORT as LOOPBACK_PORT,
+)
 from search.operations.shared import native_traces
 from search.operations.shared.container_logging import logging_config
+from search.operations.shared.gpu_identity import GPU_UUID
 from search.operations.shared.network_pool import INFERENCE_BRIDGE_ROLES
 from search.transport.concurrency import CONCURRENCY_FIELD
 from search.web import site_notice
@@ -43,7 +46,6 @@ OLLAMA_SERVE = (
     "ln -snf /models/blobs /models/manifests /tmp/ollama-models && "
     "exec ollama serve"
 )
-LOOPBACK_PORT = 18083
 GATEWAY_PROJECT = "depositar-ai-gateway"
 GATEWAY_INGRESS = GATEWAY_PROJECT + "_ingress"
 NATIVE_PUBLIC_LABEL = "io.depositar.ai.native-public.version"
