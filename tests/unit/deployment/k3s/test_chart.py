@@ -2159,7 +2159,12 @@ class CutoverChartTests(unittest.TestCase):
 
     def test_refresh_slot_release_preserves_the_seed_deployment(self):
         def api_objects(slot):
-            result = self.render("--set-string", f"cutover.refreshSlot={slot}")
+            result = self.render(
+                "--set",
+                "cutover.gpuEnabled=true",
+                "--set-string",
+                f"cutover.refreshSlot={slot}",
+            )
             self.assertEqual(0, result.returncode, result.stderr)
             return {
                 row["kind"]: row
@@ -2173,9 +2178,12 @@ class CutoverChartTests(unittest.TestCase):
         key = "depositarai-catalog-slot"
         self.assertEqual(slot, promoted["Service"]["spec"]["selector"][key])
         self.assertEqual(seed["Deployment"], promoted["Deployment"])
+        spec = promoted["Deployment"]["spec"]
+        self.assertEqual("seed", spec["selector"]["matchLabels"][key])
+        self.assertEqual(1, spec["replicas"])
+        [api] = spec["template"]["spec"]["containers"]
         self.assertEqual(
-            "seed",
-            promoted["Deployment"]["spec"]["selector"]["matchLabels"][key],
+            {"cpu": "2", "memory": "2Gi"}, api["resources"]["requests"]
         )
 
     def test_cutover_starts_with_gpu_redis_and_office_disabled(self):

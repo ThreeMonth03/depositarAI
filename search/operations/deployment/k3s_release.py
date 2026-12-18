@@ -27,6 +27,7 @@ from search.operations.deployment.k3s_release_commands import (
     _require,
     _status,
     _template,
+    kubectl_wait,
 )
 from search.operations.deployment.k3s_release_slot import (
     RENDER_SECONDS,
@@ -271,13 +272,12 @@ class Release(SlotSync, RoutedVerification):
             time.sleep(1)
 
     def rollout(self, name, watch_deadline):
-        seconds = _remaining(watch_deadline)
+        wait, timeout = kubectl_wait(
+            _remaining(watch_deadline) + COMMAND_TIMEOUT_GRACE,
+            COMMAND_TIMEOUT_GRACE,
+        )
         self.kube(
-            "rollout",
-            "status",
-            f"deployment/{name}",
-            f"--timeout={seconds}s",
-            timeout=seconds + COMMAND_TIMEOUT_GRACE,
+            "rollout", "status", f"deployment/{name}", wait, timeout=timeout
         )
 
     def forward(self, command, revision, api_patch, images, *, timeout):

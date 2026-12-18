@@ -13,6 +13,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 from search.catalog import embedding
 from search.catalog.index_name import catalog_index
@@ -424,26 +425,32 @@ class StagingTests(unittest.TestCase):
             },
         }
         target = ("fixture-api", "192.0.2.3")
-        replies = {
-            "/v1/version": {
+
+        def routed_version(peer, api_key, _timeout):
+            self.assertEqual("192.0.2.2", peer)
+            self.assertEqual(key.read_text(), api_key)
+            return {
                 "revision": seed["revision"],
                 "catalog_manifest_sha256": seed["manifest"],
-            },
-            "/readyz": {
-                "ready": True,
-                "reranker_ready": True,
-                "documents": seed["documents"],
-            },
-        }
+            }
 
         def respond(request, **_):
             self.assertEqual(
                 "Bearer " + key.read_text(),
                 dict(request.headers)["Authorization"],
             )
-            path = request.url.removeprefix("http://192.0.2.2:8000")
+            url = urlsplit(request.url)
+            self.assertEqual(
+                ("http", "192.0.2.2", 8000, "/readyz"),
+                (url.scheme, url.hostname, url.port, url.path),
+            )
+            ready = {
+                "ready": True,
+                "reranker_ready": True,
+                "documents": seed["documents"],
+            }
             return HTTPResponse(
-                200, (), json.dumps(replies[path]).encode(), request.url
+                200, (), json.dumps(ready).encode(), request.url
             )
 
         diff = {
@@ -466,6 +473,7 @@ class StagingTests(unittest.TestCase):
             patch.object(refresh.Cluster, "target", return_value=target),
             patch.object(refresh.Cluster, "endpoints", return_value=[target]),
             patch.object(UrllibTransport, "send", side_effect=respond),
+            patch.object(refresh, "read_routed_version", routed_version),
             patch.object(
                 refresh.source_identity,
                 "require_clean_revision",
@@ -476,7 +484,7 @@ class StagingTests(unittest.TestCase):
             ) as sync,
         ):
             clock.now.return_value = datetime(
-                2026, 12, 17, 20, 10, tzinfo=timezone.utc
+                2026, 12, 17, 19, 30, tzinfo=timezone.utc
             )
             self.assertEqual("unchanged", refresh.run(cfg)["status"])
         self.assertEqual(

@@ -108,13 +108,14 @@ kubectl() { printf '%s\n' "$@"; }
         cases = (
             ("2026-12-15 04:29:59", False),
             ("2026-12-15 04:30:00", True),
-            ("2026-12-15 19:49:59", True),
-            ("2026-12-15 19:50:00", False),
-            ("2026-12-15 20:04:59", False),
-            ("2026-12-15 20:05:00", False),
+            ("2026-12-15 19:09:59", True),
+            ("2026-12-15 19:10:00", False),
+            ("2026-12-15 19:24:59", False),
+            ("2026-12-15 19:25:00", False),
             ("2026-12-15 20:45:59", False),
-            ("2026-12-15 20:46:00", True),
-            ("2026-12-16 19:50:00", False),
+            ("2026-12-15 20:47:59", False),
+            ("2026-12-15 20:48:00", True),
+            ("2026-12-16 19:10:00", False),
         )
         for now, allowed in cases:
             with self.subTest(now=now):
@@ -126,7 +127,7 @@ kubectl() { printf '%s\n' "$@"; }
 
     def test_forward_mutation_refuses_budget_that_spans_the_blackout(self):
         result = run_at(
-            "2026-12-15 19:49:00",
+            "2026-12-15 19:09:00",
             self.guard + "\nmutate 300 3600 300 printf changed",
         )
         self.assertNotEqual(0, result.returncode)
@@ -144,7 +145,7 @@ kubectl() { printf '%s\n' "$@"; }
 
     def test_release_guard_refuses_inside_a_shell_conditional(self):
         result = run_at(
-            "2026-12-15 19:36:59",
+            "2026-12-15 18:56:59",
             "helm() { printf '%s\\n' \"$1\"; }\n"
             + IMAGE_GUARD_STUB
             + image_guard()
@@ -184,10 +185,10 @@ helm() { printf '%s\n' "$@"; }
 kubectl() { :; }
 """
         cases = (
-            ("19:36:59", 79, 0, True, True),
-            ("19:36:59", 80, 0, True, False),
-            ("19:36:59", 79, 1, False, False),
-            ("19:37:00", 79, 0, False, False),
+            ("18:56:59", 79, 0, True, True),
+            ("18:56:59", 80, 0, True, False),
+            ("18:56:59", 79, 1, False, False),
+            ("18:57:00", 79, 0, False, False),
         )
         for now, usage, expired, measured, allowed in cases:
             with self.subTest(rollout=now, usage=usage):
@@ -208,7 +209,7 @@ kubectl() { :; }
                 self.assertEqual(
                     allowed, "route.enabled=true" in result.stdout.splitlines()
                 )
-        for now in ("19:55:00", "20:05:00", "20:45:59"):
+        for now in ("19:55:00", "19:25:00", "20:45:59"):
             with self.subTest(rollback=now):
                 result = run_at(
                     f"2026-12-15 {now}",

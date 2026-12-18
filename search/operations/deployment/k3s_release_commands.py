@@ -1,5 +1,6 @@
 """Run Helm and kubectl for a k3s release and read back its route."""
 
+import math
 import os
 import subprocess
 import sys
@@ -25,6 +26,15 @@ class ReleaseError(ValueError):
 def _require(condition, guard):
     if not condition:
         raise ReleaseError(guard)
+
+
+def kubectl_wait(seconds, margin):
+    """Reserve subprocess grace within the budget for a kubectl wait."""
+    timeout = math.floor(seconds)
+    wait = timeout - margin
+    if wait <= 0:
+        raise TimeoutError
+    return f"--timeout={wait}s", timeout
 
 
 def _run(tool, scope, args, timeout):

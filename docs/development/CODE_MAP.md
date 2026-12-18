@@ -121,7 +121,7 @@ bundle can include.
 | Source | What to look for |
 | --- | --- |
 | [deploy/systemd/depositarai-k3s-refresh.timer](../../deploy/systemd/depositarai-k3s-refresh.timer) | The daily k3s refresh schedule. |
-| [search/operations/deployment/k3s_refresh.py](../../search/operations/deployment/k3s_refresh.py) | `refresh_once` reviews sync changes, stages and probes the candidate, switches the serving Service, and restores the prior route on failure. |
+| [search/operations/deployment/k3s_refresh.py](../../search/operations/deployment/k3s_refresh.py) | `prepare` checks sync changes and verifies a candidate. `promote` switches the serving Service in the quiet window and restores the previous route on failure. |
 
 See the [k3s refresh runbook](../guide/operations.md#k3s-refresh-retention).
 
