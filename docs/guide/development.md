@@ -329,8 +329,7 @@ and install with pip hash verification. Keep wheels required for Python
 packages and allow the existing hashed jieba source distribution for the
 handbook. Reranker installs only its supplemental packages. The other
 reranker packages are inherited from its pinned CUDA/PyTorch base. Review
-updates beyond the Dependabot limits for Transformers, Tokenizers and
-Hugging Face Hub together.
+updates to Transformers, Tokenizers and Hugging Face Hub together.
 
 Run the Python vulnerability gate locally with Python 3.13 on Linux x86-64:
 

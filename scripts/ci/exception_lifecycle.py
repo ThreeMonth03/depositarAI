@@ -699,7 +699,8 @@ def dependabot(
         for row in update.get("ignore", []):
             key = f"{ecosystem}/{row['dependency-name']}"
             exact(key)
-            if (ecosystem == "uv") != (source.kind == TEMPORARY):
+            temporary_hold = ecosystem == "uv" or key == "npm/typescript"
+            if temporary_hold != (source.kind == TEMPORARY):
                 continue
             require(
                 row.get("versions") or row.get("update-types"),

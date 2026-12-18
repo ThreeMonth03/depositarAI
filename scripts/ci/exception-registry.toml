@@ -79,11 +79,9 @@ issue = 913
 name = "dependabot-holds"
 path = ".github/dependabot.yml"
 kind = "temporary risk acceptance"
-issue = 956
+issue = 952
 [source.reviews]
-"uv/huggingface-hub" = { issue = 956, owner = "ThreeMonth03", reviewed = "2026-12-17", expires = "2027-01-10", reason = "Transformers 4.57 keeps the earlier Hub API contract." }
-"uv/tokenizers" = { issue = 956, owner = "ThreeMonth03", reviewed = "2026-12-17", expires = "2027-01-10", reason = "The reranker lock must upgrade Tokenizers and Transformers together." }
-"uv/transformers" = { issue = 956, owner = "ThreeMonth03", reviewed = "2026-12-17", expires = "2027-01-10", reason = "The major upgrade needs compatibility and reranker score parity." }
+"npm/typescript" = { issue = 952, owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "The ESLint parser peer range ends below TypeScript 6.1." }
 
 [[source]]
 name = "dependabot-policy"
@@ -93,6 +91,7 @@ issue = 913
 reason = "Maintain the extractor JDK on LTS releases with a reviewed manual upgrade."
 [source.reviews]
 "docker/eclipse-temurin" = "The extractor follows the supported LTS release line."
+"npm/@types/node" = "Node declarations follow the deployed Node major."
 
 [[source]]
 name = "dependabot-description"
