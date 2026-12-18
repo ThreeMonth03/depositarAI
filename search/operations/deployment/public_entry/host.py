@@ -443,26 +443,3 @@ def prepare_public_entry(
         enable_modes="quota_modes" in plan,
     )
     return report
-
-
-def up_public_entry(
-    config_path,
-    release_compose,
-    web_image,
-    web_nginx_image,
-    *,
-    runner=subprocess.run,
-    image_inspector=inspect_web_image,
-    reuse_stopped_state=False,
-):
-    from .updates import bootstrap_public_entry
-
-    return bootstrap_public_entry(
-        config_path,
-        release_compose,
-        web_image,
-        web_nginx_image,
-        runner=runner,
-        image_inspector=image_inspector,
-        reuse_stopped_state=reuse_stopped_state,
-    )
