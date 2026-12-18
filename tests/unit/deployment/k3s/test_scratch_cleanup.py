@@ -1,15 +1,22 @@
 """Exercise scratch expiry with disposable directories and mount fixtures."""
 
 import os
+import shlex
 import tempfile
 import time
 import unittest
+from configparser import ConfigParser
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
 from scripts.operations import cleanup_scratch as cleanup
+
+SERVICE = (
+    Path(__file__).resolve().parents[4]
+    / "deploy/systemd/depositarai-scratch-cleanup.service.example"
+)
 
 
 class ScratchCleanupTests(unittest.TestCase):
@@ -71,6 +78,66 @@ class ScratchCleanupTests(unittest.TestCase):
         self.assertIn(f"Would remove {str(stale)!r}", self.out.getvalue())
         self.assertEqual(self.cleanup("--days", "1"), 0)
         self.assertFalse(stale.exists())
+
+    def test_user_service_appends_records_in_the_private_state_directory(self):
+        unit = ConfigParser(interpolation=None)
+        unit.read(SERVICE, encoding="utf-8")
+        service = unit["Service"]
+        self.assertEqual(
+            service["StateDirectory"], "depositarai-scratch-cleanup"
+        )
+        self.assertEqual(service["StateDirectoryMode"], "0700")
+        self.assertEqual(service["UMask"], "0077")
+        mode, path = shlex.split(service["ExecStart"])[-2:]
+        self.assertEqual(
+            (mode, path), ("--log-file", "${STATE_DIRECTORY}/cleanup.log")
+        )
+        state = self.base / service["StateDirectory"]
+        state.mkdir(mode=0o700)
+        log = state / "cleanup.log"
+
+        self.assertEqual(self.cleanup(mode, str(log)), 0)
+        empty_run = log.read_text(encoding="utf-8")
+        self.assertIn("Scratch cleanup finished (status 0)", empty_run)
+        stale = self.run_dir("stale")
+        self.assertEqual(self.cleanup(mode, str(log)), 0)
+        records = log.read_text(encoding="utf-8")
+        self.assertTrue(records.startswith(empty_run))
+        self.assertEqual(records.count("Scratch cleanup started"), 2)
+        self.assertIn(f"Removed {str(stale)!r}", records)
+        self.assertFalse(stale.exists())
+
+    def test_rotates_during_cleanup_and_keeps_one_backup(self):
+        log = self.base / "cleanup.log"
+        log.write_text("previous run\n", encoding="utf-8")
+        for index in range(20):
+            self.run_dir(f"stale-{index}")
+        limit = 512
+        with patch.object(cleanup, "LOG_MAX_BYTES", limit):
+            self.assertEqual(self.cleanup("--log-file", str(log)), 0)
+        self.assertEqual(list(self.root.iterdir()), [])
+        logs = set(self.base.glob("cleanup.log*"))
+        self.assertEqual(logs, {log, log.with_suffix(".log.1")})
+        for path in logs:
+            self.assertLessEqual(path.stat().st_size, limit)
+            self.assertNotIn("previous run", path.read_text(encoding="utf-8"))
+        self.assertIn("status 0", log.read_text(encoding="utf-8"))
+
+    def test_logs_failure_and_returns_the_cleanup_status(self):
+        log = self.base / "cleanup.log"
+        self.assertEqual(
+            self.cleanup("--log-file", str(log), root=self.base / "missing"), 1
+        )
+        records = log.read_text(encoding="utf-8")
+        self.assertIn("ERROR Scratch cleanup failed", records)
+        self.assertIn("ERROR Scratch cleanup finished (status 1)", records)
+
+    def test_unavailable_log_preserves_scratch(self):
+        stale = self.run_dir("stale")
+        log = self.base / "missing" / "cleanup.log"
+        self.assertEqual(self.cleanup("--log-file", str(log)), 1)
+        self.assertIn("Scratch cleanup log failed", self.err.getvalue())
+        self.assertTrue(stale.is_dir())
 
     def test_malformed_marker_is_ignored(self):
         run = self.run_dir("bad")

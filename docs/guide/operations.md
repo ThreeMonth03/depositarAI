@@ -316,8 +316,22 @@ python3 -I -B scripts/operations/cleanup_scratch.py "$SCRATCH_ROOT" --dry-run
 審核後以該帳號配置 `deploy/systemd/depositarai-scratch-cleanup.service.example`
 及配對的 user timer。在 unit 所指的私有環境檔填入 `SCRATCH_CLEANUP_SCRIPT`
 與 `SCRATCH_ROOT` 的絕對路徑。腳本位於 checkout 的
-`scripts/operations/cleanup_scratch.py`。先以相同帳號驗證 dry-run，再啟用每日 timer，
-從 journal 核對第一次執行及逐筆移除記錄。
+`scripts/operations/cleanup_scratch.py`。先以相同帳號驗證 dry-run，再啟用每日 timer。
+
+After the first scheduled run, check the service result and read its UTC
+timestamps, exit status, removals, and errors from `cleanup.log`. The user
+manager creates the account-owned directory with `StateDirectory=` and passes
+its path to the script via `STATE_DIRECTORY`. Read the log as the cleanup account.
+
+```sh
+tail -n 50 -- "${XDG_STATE_HOME:-$HOME/.local/state}/depositarai-scratch-cleanup/cleanup.log"
+```
+
+If the user manager sets a custom `XDG_STATE_HOME`, use that value. The script
+appends to the log and rotates it at about 1 MiB, retaining one previous file
+as `cleanup.log.1`. It records a start and an exit status even when no runs
+are eligible for removal. Install the revised script with the matching unit,
+reload the user units, and check the next scheduled run.
 
 手動封存時先停止該執行的寫入並核對來源身分。確認來源下面無其他掛載，
 且新建的 `ARCHIVE_DIR` 位於核可的外部封存區，與 `RUN_DIR` 互不包含。
