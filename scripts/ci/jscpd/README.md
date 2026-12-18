@@ -23,7 +23,7 @@ To reproduce CI from the repository root, use Node 24 and Python 3.12 or
 later. Commit the source changes first so the check can compare Git trees.
 
 ```sh
-npm ci --prefix scripts/ci/jscpd --ignore-scripts --no-audit --no-fund
+bash scripts/ci/install-npm.sh scripts/ci/jscpd
 python3 -I -S -B scripts/ci/duplication.py --base origin/main
 ```
 

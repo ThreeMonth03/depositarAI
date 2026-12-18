@@ -37,6 +37,7 @@ ENVIRONMENT_INPUTS = (
     *LOCKS,
     TOOLS,
     Path("scripts/ci/install-checkout-tests.sh"),
+    Path("scripts/ci/install-npm.sh"),
     Path("scripts/ci/install-python-profile.sh"),
     Path("scripts/ci/install_python_profile.py"),
     Path("scripts/ci/python-profiles.json"),

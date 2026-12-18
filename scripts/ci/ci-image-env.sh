@@ -39,7 +39,7 @@ for entry in scripts/ci/jscpd web; do
   destination="$prefix/npm/${entry##*/}"
   mkdir -p "$destination"
   cp "$source_root/$entry/"package*.json "$destination/"
-  npm ci --prefix "$destination" --ignore-scripts --no-audit --no-fund
+  bash "$source_root/scripts/ci/install-npm.sh" "$destination"
   npm ls --prefix "$destination" --all --json > "$destination/packages.json"
 done
 

@@ -40,6 +40,7 @@ WEBSITE_SUITES = {
 WEBSITE_SCOPE_GUARD = "steps.scope.outputs.run != 'false'"
 AGGREGATE_GUARD = "always() && github.event.pull_request.draft != true"
 LINT_ROOTS = ("search", "scripts", "tests", "deploy/docker")
+WEB_NPM_INSTALL = ["bash", "/install-npm.sh", "/web", "--prefer-offline"]
 PYTHON_BASE = (
     "python:3.13.18-slim-bookworm@sha256:"
     "f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3"
@@ -967,16 +968,47 @@ class WebsiteNpmCacheInvocationTests(unittest.TestCase):
         self.assertEqual(["image", "inspect", "fixture-node"], inspect)
         self.assertIn(f"type=bind,src={expected_cache},dst=/tmp/npm", install)
         self.assertIn("npm_config_cache=/tmp/npm", install)
+        self.assertIn(
+            f"type=bind,src={ROOT}/scripts/ci/install-npm.sh,"
+            "dst=/install-npm.sh,readonly",
+            install,
+        )
+        self.assertEqual(WEB_NPM_INSTALL, install[-len(WEB_NPM_INSTALL) :])
+
+    def test_shared_installer_uses_ci_with_the_fixed_flags(self):
+        with tempfile.TemporaryDirectory(prefix="install-npm-") as raw:
+            directory = Path(raw)
+            npm = directory / "npm"
+            npm.write_text('#!/bin/bash\nprintf "%s\\n" "$@"\n')
+            npm.chmod(0o700)
+            result = subprocess.run(
+                [
+                    "bash",
+                    "scripts/ci/install-npm.sh",
+                    "project with spaces",
+                    "--prefer-offline",
+                ],
+                cwd=ROOT,
+                env={
+                    **os.environ,
+                    "PATH": str(directory) + os.pathsep + os.environ["PATH"],
+                },
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
         self.assertEqual(
             [
-                "npm",
                 "ci",
+                "--prefix",
+                "project with spaces",
                 "--ignore-scripts",
                 "--no-audit",
                 "--no-fund",
                 "--prefer-offline",
             ],
-            install[-6:],
+            result.stdout.splitlines(),
         )
 
     def test_invalid_cache_paths_fail_before_any_docker_call(self):
@@ -1220,6 +1252,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 "web_contract" in args
                 or "web_common" in args
                 or "npm" in args
+                or "/install-npm.sh" in args
                 or "ruff" in args
                 or (kind == "docker" and args[0] == "build")
                 for kind, args in calls
@@ -1684,15 +1717,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 self.assertEqual(
                     1,
                     sum(
-                        args[-6:]
-                        == [
-                            "npm",
-                            "ci",
-                            "--ignore-scripts",
-                            "--no-audit",
-                            "--no-fund",
-                            "--prefer-offline",
-                        ]
+                        args[-len(WEB_NPM_INSTALL) :] == WEB_NPM_INSTALL
                         for args in docker
                     ),
                 )

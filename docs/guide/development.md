@@ -122,8 +122,8 @@ Prepare the same tools and inputs as CI before running the target:
   `bash scripts/ci/install-static-linters.sh "$VIRTUAL_ENV/bin"` for Hadolint,
   actionlint and reviewdog. The Python lock includes ShellCheck, yamllint
   and zizmor.
-- With Node 24.24.0 on `PATH`, use `npm ci --ignore-scripts --no-audit
-  --no-fund` in both `web/` and `scripts/ci/jscpd/`.
+- With Node 24.24.0 on `PATH`, run `bash scripts/ci/install-npm.sh web` and
+  `bash scripts/ci/install-npm.sh scripts/ci/jscpd` from the repository root.
 - Set `DOCS_PYTHON` to the interpreter for the separate locked handbook
   environment described under [Preview the handbook](#preview-handbook).
 - Put the verified Helm, kubeconform and Trivy versions on `PATH`. Set
@@ -204,13 +204,13 @@ the ordering of imports and exports. Apply its fixes to changed files with
 `npx eslint --fix` before running the formatter.
 
 To regenerate the mechanical lint changes from a clean policy commit, activate
-the locked Python lint environment, run `npm ci --prefix web` with the CI
-version of Node, then run `make regenerate-lint`. Review the resulting diff
-before committing it.
+the locked Python lint environment and use the CI version of Node. Run
+`bash scripts/ci/install-npm.sh web` followed by `make regenerate-lint`.
+Review the resulting diff before committing it.
 
 ```sh
+bash scripts/ci/install-npm.sh web
 cd web
-npm ci --ignore-scripts --no-audit --no-fund
 npm run format:check
 npm run lint
 npm run build
@@ -459,7 +459,8 @@ demo query and, optionally, the interface language (`zh-TW`, the default, or
 `en`).
 
 ```sh
-(cd web && npm ci --ignore-scripts --no-audit --no-fund && npx playwright install chromium)
+bash scripts/ci/install-npm.sh web
+(cd web && npx playwright install chromium)
 node web/acceptance/readme-screenshots.mjs "$BASE_URL" docs/assets/readme "$DEMO_QUERY" zh-TW
 ```
 
