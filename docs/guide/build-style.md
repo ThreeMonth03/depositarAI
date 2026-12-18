@@ -1,0 +1,235 @@
+# Build style
+
+When you change a dependency, image, or check, start with the file that owns
+its pin or command. Follow that file through the installer, image recipe,
+and CI entry point. Run commands from the repository root unless a step
+says otherwise. See [Development](development.md) for environment setup.
+
+## Pins
+
+| Layer | Rule and example | Enforcing check |
+| --- | --- | --- |
+| Python packages | Declare packages in the appropriate group in `dependencies/pyproject.toml`. Commit the resolved versions and artifact hashes in `dependencies/uv.lock`. The `docs` group declares MkDocs. | The `lint` job runs `uv lock --check --project dependencies --no-python-downloads` through `make static-lint`. `scripts/ci/exception_lifecycle.py --dependency-versions` requires current reviews for Python version splits. |
+| JavaScript packages | Keep two scopes, `web/package-lock.json` and `scripts/ci/jscpd/package-lock.json`, with their adjacent `package.json` files. For example, `jscpd` belongs in the detector scope. | `scripts/ci/install-npm.sh` uses `npm ci`, which checks the manifest against its lock. `tests/unit/ci/test_dependency_versions.py` checks Dependabot coverage. The dependency-version check reports npm version splits for review. |
+| Standalone tools | Put each tool's version, download URL, and checksum in `scripts/ci/tools.env`. For example, `install-hadolint.sh` reads the Hadolint URL and SHA-256 through `install-common.sh`. | `scripts/ci/tool_policy.py` checks for duplicate tool versions and checksums in its CI source scope and for Python package names owned by the dependency project. `scripts/ci/install-common.sh` verifies the downloaded bytes. |
+| Base images | Put each external pin in a literal `FROM` with a tag, digest, and a name ending in `-base`. Later stages can refer to that name. For example, the browser CI runner reads `node-base` from `deploy/docker/web-nginx/Dockerfile` via `search/operations/dockerfile.py`. | `tests/unit/deployment/test_dockerfile_policy.py` checks the declarations, repeated references outside Dockerfiles, and registered exceptions. |
+| OS packages | Review the package pins with the base that uses them. For example, `deploy/docker/ci/Dockerfile` installs exact apt package versions from a dated Ubuntu snapshot. `deploy/docker/web-nginx/Dockerfile` has its own Alpine patch list. | `scripts/ci/install_policy.py` guards the existing install sites. Hadolint runs with `.hadolint.yaml`, which waives DL3008. The hosted `scan` job checks image contents with Trivy. The package lists still live in individual Dockerfiles. |
+| GitHub Actions | Put the full commit SHA on each external `uses:` entry. For example, the handbook workflow pins `actions/checkout` and puts the release version in a comment. | `tests/unit/ci/test_github_pins.py` checks that SHA-pinned uses of the same action agree. The `lint` job audits workflow and action YAML with Zizmor. |
+
+`scripts/ci/tools.env` also owns the standard Python and Node runtime versions.
+Hosted setup reads them with `scripts/ci/github-env.sh versions`.
+`scripts/ci/tool_policy.py` checks that literal Python, Node and uv base
+tags match those versions. The reranker inherits Python 3.12 from its PyTorch
+base. The CI image uses Python 3.13 for checkout and handbook checks and its
+Ubuntu Python 3.12 for lint. The supported profile ranges are in
+`scripts/ci/python-profiles.json`.
+
+### Dependabot and coordinated base updates
+
+`.github/dependabot.yml` schedules monthly grouped updates for Python
+(`/dependencies`, using uv), both npm scopes, GitHub Actions, and Docker.
+`tests/unit/deployment/test_dockerfile_policy.py` checks that the Docker
+entry lists every tracked Dockerfile directory. The frozen OpenSearch
+catalog recipe still uses an ARG for its base. The coverage test checks the
+directory list.
+
+The Docker entry ignores version updates of `python`, `node`,
+`astral-sh/uv`, `ubuntu` and `nginx`, and major updates of
+`eclipse-temurin`. Dependabot cannot edit the files that own these versions,
+so its bumps would fail the checks below. Each ignore has a review in
+`scripts/ci/exception-registry.toml` that names the owning file, and
+`tests/unit/ci/test_dependency_versions.py` checks that Dependabot leaves
+these copies alone. Move them by hand:
+
+- **Python, Node or uv.** Update the `tools.env` pin and every affected
+  `FROM` in the same change. `scripts/ci/tool_policy.py` fails when a
+  Python, Node or uv base tag differs from `tools.env`. Digest refreshes of
+  the same tag stay automatic.
+- **Ubuntu.** Review the Python download's Ubuntu target in `tools.env`
+  together with the CI base and the apt snapshot.
+- **nginx.** Keep the tag and digest in the edge Compose files aligned with
+  `runtime-base` in the web-nginx Dockerfile, including digest refreshes.
+  `tests/unit/deployment/test_container_scan.py` checks that the full
+  Compose image references appear in the scan inventory.
+- **JDK.** Move it only between LTS releases.
+
+Review frozen OpenSearch inputs under the catalog recipe rules tracked in
+#910.
+
+## Installers
+
+| Ecosystem | Entry point and example | Enforcing check |
+| --- | --- | --- |
+| Python | Call `scripts/ci/install-python-profile.sh --profile NAME --python INTERPRETER --prefix PREFIX`. The CI image uses `--profile docs` for MkDocs. For the editable checkout itself, use `scripts/ci/install-checkout-tests.sh --editable` as shown in [Development](development.md#run-individual-checks). | `scripts/ci/install_python_profile.py` checks the interpreter range, exports the lock offline with the selected interpreter, installs with `--no-deps --require-hashes` and wheels by default, and verifies the installed versions. `tests/unit/ci/test_install_python_profile.py` checks incompatible interpreters, altered hashes, and the handbook's locked build backend and jieba source build. |
+| npm | Run `bash scripts/ci/install-npm.sh web` or pass `scripts/ci/jscpd` for the detector. The installer accepts `--prefer-offline` to reuse downloads and disables package lifecycle scripts. | `tests/test_search_ci_scope.py` checks the install command and fixed flags. |
+| Standalone tools | Use the tool's `scripts/ci/install-*.sh` wrapper, for example `bash scripts/ci/install-hadolint.sh "$TOOLS_BIN"` with a caller-owned destination. Wrappers use the shared downloader and artifact verification. | `tests/unit/ci/test_install_common.py` exercises the shared helpers. `scripts/ci/install-common.sh` checks the artifact hash before installation. |
+
+`scripts/ci/tool_policy.py` runs `scripts/ci/install_policy.py` in the
+`lint` job. It rejects new direct install commands such as `pip install`,
+`npm ci`, `npm install`, `apt-get install`, and `apk add`, and direct
+downloads via `curl`, `wget`, or `gh release download`. It scans tracked
+shell, Makefiles, workflow commands, Python strings and argument lists,
+Dockerfile `RUN` instructions, and shell examples in Markdown. The policy
+allows specific installer files and recognizes information requests and
+download probes that discard the response.
+
+`scripts/ci/remaining-install-sites.json` records inherited sites by path,
+command, fingerprint, count, and planned removal phase. For example, the
+web-nginx Dockerfile still has an inline npm install. Some hosted setup
+steps, including the handbook dependency install, still use direct
+commands too. When you remove a retained command, delete its entry or
+reduce its count. The check rejects growth and stale entries.
+
+## Images
+
+Use the repository-root build context and a per-image
+`Dockerfile.dockerignore` that admits the image's inputs. Start the
+Dockerfile with a version-and-digest-pinned frontend and
+`# check=error=true`. Declare literal named external bases, keep the
+shipped stage last, and set a numeric non-root `USER`. Put programs longer
+than five lines in files. For example, `deploy/docker/api/Dockerfile`
+starts with the pinned frontend and ends with the `production` stage.
+`tests/unit/deployment/test_dockerfile_policy.py` checks the frontend,
+base declarations, final user, and `RUN` heredoc length. The `lint` job runs
+Hadolint with `.hadolint.yaml`. Context and target come from the build
+recipe. The OpenSearch recipe retains its frozen template exception.
+The Redis and Ollama charts supply their runtime users, and the extractor
+has a bounded heredoc exception.
+
+For the four sealed runtime recipes in `search/operations/image_recipes.py`,
+the structural check compares the ordered external stage aliases and image
+repositories with the recipe and uses `search/operations/dockerfile.py` to
+check `COPY` and `ADD` sources against the declared inputs. For example, a
+tag or digest bump for the web image's `web-python-base` keeps its stage
+identity, while adding an undeclared file or changing the base repository
+fails. `tests/unit/deployment/test_source_bundle.py` exercises those cases.
+The API still byte-pins its pattern-based ignore file, and the frozen
+catalog recipe inputs keep their separate byte pins.
+
+A Bake definition is planned for [#1019 phase 4](https://github.com/ThreeMonth03/depositarAI/issues/1019).
+
+## Entry points
+
+### Make
+
+Use `make help` as the starting point. The current public list is frozen and
+may only shrink. `tests/test_search_ci_scope.py` checks every Make target
+name against the explicit allowlist. For example, `make format` delegates
+to `scripts/ci/python-lint.sh format`.
+
+| Use | Current targets |
+| --- | --- |
+| Start and check | `help`, `ci-dev`, `ci`, `lint`, `format`, `regenerate-lint`, `typecheck`, `check-embedded-programs` |
+| Tests | `test`, `test-integration`, `test-image`, `verify-api-images`, `test-api`, `test-web` |
+| Static checks | `static`, `static-lint`, `static-types`, `static-public-diff`, `static-contribution`, `static-contribution-fixtures`, `static-source`, `static-duplication`, `static-web`, `static-docs` |
+| Static deployment checks | `static-k3s-lint`, `static-k3s-fixtures`, `static-observability-lint`, `static-observability-fixtures`, `static-image-policy`, `static-chart-config`, `static-chart-scan`, `static-chart-policy` |
+| Product status and inputs | `product-doctor`, `product-status`, `product-sync`, `product-prepare-secrets`, `product-prepare-index`, `product-start-index`, `product-import-index`, `product-reconcile-index`, `product-build-vectors`, `product-stage-catalog`, `product-prepare-query` |
+| Product images and operations | `product-build-images`, `product-build-catalog-images`, `product-package`, `product-start-inference`, `product-start-release`, `product-prepare-gateway`, `product-activate-gateway`, `product-up-private` |
+
+### CI runner and operator CLI
+
+A shell check step in a workflow is one `bash scripts/ci/ci.sh <ID>` line.
+Put the command in `scripts/ci/jobs.toml`. For example, the handbook step
+calls `bash scripts/ci/ci.sh docs`, and the `docs` entry calls
+`make static-docs`. The runner uses Python 3.11 or newer for TOML support.
+It accepts `--local` for jobs with local inputs. Keep triggers,
+permissions, services, and other runner setup in workflow YAML.
+`tests/unit/ci/test_jobs_manifest.py` checks the mapping in both directions
+and holds the allowlists for setup, workflow control, and platform steps.
+
+Use `depositarai` for product operations. The installed console command
+and `python3 scripts/depositarai.py` both enter `search/operations/cli.py`.
+For example, use `depositarai build-images --help` to see the existing
+image staging interface. `tests/unit/operations/test_cli.py` checks help,
+argument handling and dispatch without loading configuration for help.
+
+### Programs belong in files
+
+Put a program longer than five lines in a file and call it from the
+entry point. For example, the `core-host` manifest job calls
+`scripts/ci/run-core-host.sh`. `scripts/ci/programs_in_strings.py` runs in
+`embedded-programs`. It checks Python and shell snippets, shell heredocs,
+and composite-action steps at five lines, with a separate 15-line limit
+for workflow YAML. The manifest test still requires one line for shell
+check steps. Dockerfile `RUN` heredocs use the separate Dockerfile test.
+
+`scripts/ci/programs-in-strings.json` records retained snippets by path,
+kind, fingerprint and count, plus existing lint findings. Prune occurrences
+and findings as they disappear. The check compares both against the base
+and runs static checks on retained snippets.
+`tests/unit/ci/test_programs_in_strings.py` exercises the detectors and
+the shrink-only baseline.
+
+## Local and hosted CI
+
+Build the pinned CI image, then run the manifest-selected checks from a
+clean, committed checkout.
+
+```sh
+bash scripts/ci/ci-image.sh build
+make ci-dev
+```
+
+`scripts/ci/ci_image_scope.py` selects checks using the workflow event and
+changed paths. For example, a handbook page change selects `docs`.
+`scripts/ci/ci_image_dev.py` runs selected offline lanes without network
+access or a Docker socket and with a read-only locked environment. The
+first use of a new environment key can download locked inputs during
+setup. Open the `receipt.json` path printed by the runner to check the
+commit, tree, base, image, lock and environment identities, and each lane's
+result. The receipt is advisory and includes skipped and hosted lanes.
+`tests/unit/ci/test_ci_image_dev.py` verifies scope, hosted deferrals and the
+clean-checkout requirement.
+
+Hosted CI runs the checks that require Docker or hosted services. For
+example, `api-images`, `core-api`, `private-website-browser` and `scan`
+need a Docker engine for builds, container-backed tests, or scans.
+`python-audit` needs the live advisory service. `dependency-review`,
+`contribution` and `publish` need GitHub facilities or event data.
+`scripts/ci/jobs.toml` records those dependencies with `container` and
+`hosted` fields. The hosted workflow or its manifest entry remains the
+check of record for those jobs.
+
+Install pre-commit from the locked `lint-ci` profile as shown in
+[Development](development.md#set-up-pre-commit). The local hooks
+`ruff-check` and `ruff-format` in `.pre-commit-config.yaml` use the same
+read-only Ruff commands as CI for matching changed files under `search/`,
+`scripts/`, `tests/` and `deploy/`. The `lint` job also runs the Python
+lint checks through `scripts/ci/python-lint.sh`.
+
+Before marking a PR ready, run affected checks, squash any fixups, and
+run these on the final head with the lint environment active and the CI
+image built.
+
+```sh
+pre-commit run --from-ref origin/main --to-ref HEAD
+make ci-dev
+```
+
+For handbook changes, the focused check is `bash scripts/ci/ci.sh docs`
+with `DOCS_PYTHON` set to the locked handbook interpreter. It runs MkDocs
+in strict mode with navigation and link validation. See
+[Preview the handbook](development.md#preview-handbook).
+
+## Adding something new
+
+- **Python dependency.** Add it to the consuming group in
+  `dependencies/pyproject.toml`. With the pinned uv, run
+  `uv lock --project dependencies`, review and commit `dependencies/uv.lock`,
+  and install and test the affected profile.
+- **Standalone tool.** Add the version, URL, and checksum to
+  `scripts/ci/tools.env`. Use a shared installer wrapper backed by
+  `install-common.sh`. Wire the same wrapper into its consumers and run
+  `lint`.
+- **Image.** Add a Dockerfile and its context allowlist. Declare the base
+  stages, add the Dockerfile directory to Dependabot, and update the build
+  recipe and scan inventory if the image is shipped. Run `image-policy`
+  and the affected recipe tests. Check the corresponding hosted build and
+  scan when the PR runs.
+- **CI check.** Put the program in a file and add an ID to
+  `scripts/ci/jobs.toml`. Set scope, inputs, and any hosted dependency.
+  Call the ID once per workflow check step and run the manifest test and
+  the affected job.
+- **Make target.** Reuse an existing target, manifest job, or operator
+  command. Keep the allowlist shrink-only. When retiring a target, remove
+  its callers and its entry in `tests/test_search_ci_scope.py`.

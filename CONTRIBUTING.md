@@ -1,5 +1,8 @@
 # Contributing
 
+Use the [build style guide](docs/guide/build-style.md) when changing pins,
+installers, images, build commands, or CI checks.
+
 Use one Issue for an independently verifiable outcome. Keep small implementation
 steps as checkboxes; give separately owned outcomes a linked sub-issue.
 Use the same form for bugs, changes and sub-issues.
