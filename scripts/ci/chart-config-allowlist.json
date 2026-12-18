@@ -1,5 +1,8 @@
 [
   {
+    "issue": 710,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2027-01-10",
     "reason": "The k3s pods run as non-root using the prepared deployment UID and GID. The operator sets ownership on the bound cache, private inputs, and persistent data. Renumbering requires a coordinated ownership migration and mount and runtime parity checks.",
     "findings": [
@@ -196,6 +199,9 @@
     ]
   },
   {
+    "issue": 710,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2027-01-10",
     "reason": "The eligibility writer is an explicitly named user. The namespaced Role grants get and patch on one pre-created ConfigMap, which is how the eligibility refresher publishes its report. The offline chart fixture checks the exact resource name and verbs.",
     "findings": [
@@ -207,6 +213,9 @@
     ]
   },
   {
+    "issue": 710,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2027-01-10",
     "reason": "These are the upstream APISIX, Anubis, and Ollama images selected by the deployment inventory. The reviewed digest and container are required for each exception. Review replacement pins along with routing and inference parity.",
     "findings": [
@@ -255,6 +264,9 @@
     ]
   },
   {
+    "issue": 710,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2027-01-10",
     "reason": "These are the upstream Alloy, Grafana, Loki, and Prometheus images selected by the chart. The reviewed digest and container are required for each exception. Review replacement pins along with collector, retention, and alerting parity.",
     "findings": [

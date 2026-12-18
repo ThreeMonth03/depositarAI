@@ -147,15 +147,12 @@ class PolicyTests(unittest.TestCase):
             "Results": [result],
         }
         expiry = date(2026, 12, 15)
-        policy = {
-            container_scan.finding_key("web", result, finding): expiry
-            for finding in (high, unfixed)
-        }
+        policy = {container_scan.finding_key("web", result, high): expiry}
         original = json.dumps(report)
         for image, today, findings in (
-            ("web", expiry, [critical, unfixed]),
-            ("web", date(2026, 12, 16), [high, critical, unfixed]),
-            ("other-image", expiry, [high, critical, unfixed]),
+            ("web", expiry, [critical]),
+            ("web", date(2026, 12, 16), [high, critical]),
+            ("other-image", expiry, [high, critical]),
         ):
             with self.subTest(image=image, today=today):
                 filtered = container_scan.actionable_report(
@@ -163,6 +160,18 @@ class PolicyTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     filtered["Results"][0]["Vulnerabilities"], findings
+                )
+                _, _, blockers = container_scan.evaluate(
+                    image, report, policy, today
+                )
+                self.assertEqual(
+                    blockers,
+                    {
+                        container_scan.finding_key(image, result, finding)
+                        for finding in filtered["Results"][0][
+                            "Vulnerabilities"
+                        ]
+                    },
                 )
         self.assertEqual(json.dumps(report), original)
 

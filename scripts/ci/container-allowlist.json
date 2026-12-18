@@ -1,21 +1,98 @@
 [
   {
+    "images": ["compose-redis", "session-redis"],
+    "issue": 976,
+    "owner": "coordinator",
+    "reviewed": "2026-12-18",
+    "expires": "2027-01-01",
+    "reason": "The newest Redis 8.4 Alpine image still ships the affected BusyBox packages. Keep the Redis 8.4 pins until a fixed upstream build is available.",
+    "packages": [
+      {"type": "alpine", "name": "busybox", "version": "1.37.0-r20", "advisories": ["CVE-2026-124747"]},
+      {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r20", "advisories": ["CVE-2026-124747"]},
+      {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r20", "advisories": ["CVE-2026-124747"]}
+    ]
+  },
+  {
+    "images": ["public-edge"],
+    "issue": 976,
+    "owner": "coordinator",
+    "reviewed": "2026-12-18",
+    "expires": "2027-01-01",
+    "reason": "The nginx 1.30 Alpine index still references the affected runtime. The public edge and TLS launchers consume upstream nginx directly and need a fixed upstream build.",
+    "packages": [
+      {"type": "alpine", "name": "busybox", "version": "1.37.0-r31", "advisories": ["CVE-2026-124747"]},
+      {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r31", "advisories": ["CVE-2026-124747"]},
+      {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r31", "advisories": ["CVE-2026-124747"]}
+    ]
+  },
+  {
+    "images": ["observability-grafana"],
+    "issue": 976,
+    "owner": "coordinator",
+    "reviewed": "2026-12-18",
+    "expires": "2027-01-01",
+    "reason": "The Grafana 13.4 Alpine images still carry the affected BusyBox packages. Keep the provisioning runtime on the current variant until an upstream build contains the fix.",
+    "packages": [
+      {"type": "alpine", "name": "busybox", "version": "1.37.0-r31", "advisories": ["CVE-2026-124747"]},
+      {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r31", "advisories": ["CVE-2026-124747"]},
+      {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r31", "advisories": ["CVE-2026-124747"]}
+    ]
+  },
+  {
+    "images": ["opensearch-base"],
+    "issue": 976,
+    "owner": "coordinator",
+    "reviewed": "2026-12-18",
+    "expires": "2027-01-01",
+    "reason": "The published Fess OpenSearch 3.10 image still ships the affected shadow-utils package. Keep the existing base pin until the #910 recipe batch.",
+    "packages": [
+      {"type": "amazon", "name": "shadow-utils", "version": "2:4.9-12.amzn2023.0.4", "advisories": ["CVE-2026-150246"]}
+    ]
+  },
+  {
+    "images": ["opensearch-search"],
+    "issue": 976,
+    "owner": "coordinator",
+    "reviewed": "2026-12-18",
+    "expires": "2027-01-01",
+    "reason": "Defer the shadow-utils fix to the #910 recipe batch to avoid a separate catalog restage.",
+    "packages": [
+      {"type": "amazon", "name": "shadow-utils", "version": "2:4.9-12.amzn2023.0.4", "advisories": ["CVE-2026-150246"]}
+    ]
+  },
+  {
     "images": ["filtered-embedding", "reranker", "reranker-base", "scope-model"],
+    "issue": 913,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2026-12-31",
-    "reason": "The vulnerability database added a shadow-utils advisory on 2026-12-17. Ubuntu has fixed login and passwd packages, but the pinned Ollama and CUDA 12.6 PyTorch runtime images were not rebuilt. Refresh the pinned digests or patch the packages in #761.",
+    "reason": "The vulnerability database added a shadow-utils advisory on 2026-12-17. Ubuntu has fixed login and passwd packages, but the pinned Ollama and CUDA 12.6 PyTorch runtime images were not rebuilt. Refresh the pinned digests or patch the packages in #913.",
     "packages": [
       {"type": "ubuntu", "name": "login", "version": "1:4.13+dfsg1-4ubuntu3.2", "advisories": ["CVE-2026-150246"]},
       {"type": "ubuntu", "name": "passwd", "version": "1:4.13+dfsg1-4ubuntu3.2", "advisories": ["CVE-2026-150246"]}
     ]
   },
   {
-    "images": ["compose-redis", "public-edge", "session-redis", "web-nginx"],
+    "images": ["compose-redis", "session-redis"],
+    "issue": 913,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2026-12-31",
-    "reason": "The vulnerability database added a second BusyBox advisory on 2026-12-17. Alpine has a fixed package, but the pinned upstream nginx and Redis images were not rebuilt yet. Refresh the pinned digests in #761.",
+    "reason": "The vulnerability database added a second BusyBox advisory on 2026-12-17. Alpine has a fixed package, but the pinned upstream nginx and Redis images were not rebuilt yet. Refresh the pinned digests in #913.",
     "packages": [
       {"type": "alpine", "name": "busybox", "version": "1.37.0-r20", "advisories": ["CVE-2026-38754"]},
       {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r20", "advisories": ["CVE-2026-38754"]},
-      {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r20", "advisories": ["CVE-2026-38754"]},
+      {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r20", "advisories": ["CVE-2026-38754"]}
+    ]
+  },
+  {
+    "images": ["public-edge"],
+    "issue": 913,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
+    "expires": "2026-12-31",
+    "reason": "The vulnerability database added a second BusyBox advisory on 2026-12-17. Alpine has a fixed package, but the pinned upstream nginx and Redis images were not rebuilt yet. Refresh the pinned digests in #913.",
+    "packages": [
       {"type": "alpine", "name": "busybox", "version": "1.37.0-r31", "advisories": ["CVE-2026-38754"]},
       {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r31", "advisories": ["CVE-2026-38754"]},
       {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r31", "advisories": ["CVE-2026-38754"]}
@@ -23,8 +100,11 @@
   },
   {
     "images": ["filtered-embedding"],
-    "expires": "2027-01-27",
-    "reason": "Ollama 0.40.22 leaves the same two fixable findings. Keep the runtime that produced the catalog vectors until a patched runtime passes embedding parity for query vectors. Reassess in #761.",
+    "issue": 913,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
+    "expires": "2027-01-16",
+    "reason": "Ollama 0.40.22 leaves the same two fixable findings. Keep the runtime that produced the catalog vectors until a patched runtime passes embedding parity for query vectors. Reassess in #913.",
     "packages": [
       {"type": "ubuntu", "name": "libc-bin", "version": "2.39-0ubuntu8.12", "advisories": [
         "CVE-2026-136270"
@@ -36,8 +116,11 @@
   },
   {
     "images": ["opensearch-base", "opensearch-search"],
+    "issue": 913,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2027-01-10",
-    "reason": "The published OpenSearch 3.10.1 image still carries these Amazon Linux packages. A patched base needs catalog, TLS and query parity in #761.",
+    "reason": "The published OpenSearch 3.10.1 image still carries these Amazon Linux packages. A patched base needs catalog, TLS and query parity in #913.",
     "packages": [
       {"type": "amazon", "name": "expat", "version": "2.8.3-1.amzn2023.0.1", "advisories": [
         "CVE-2026-102633", "CVE-2026-113351", "CVE-2026-115506",
@@ -99,9 +182,12 @@
     ]
   },
   {
-    "images": ["public-edge", "web-nginx"],
+    "images": ["public-edge"],
+    "issue": 913,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2027-01-10",
-    "reason": "The stable nginx refresh and mainline image both retain the three Alpine BusyBox findings. Recheck upstream and the gateway and TLS fixtures in #761.",
+    "reason": "The stable nginx refresh and mainline image both retain the three Alpine BusyBox findings. Recheck upstream and the gateway and TLS fixtures in #913.",
     "packages": [
       {"type": "alpine", "name": "busybox", "version": "1.37.0-r31", "advisories": [
         "CVE-2026-140044"
@@ -116,8 +202,11 @@
   },
   {
     "images": ["public-entry"],
+    "issue": 913,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2027-01-10",
-    "reason": "The published APISIX Debian image still carries these packages. The Ubuntu and Red Hat candidates add blockers and need entry parity in #761.",
+    "reason": "The published APISIX Debian image still carries these packages. The Ubuntu and Red Hat candidates add blockers and need entry parity in #913.",
     "packages": [
       {"type": "debian", "name": "bsdutils", "version": "1:2.38.1-5+deb12u3", "advisories": [
         "CVE-2026-53613"
@@ -171,8 +260,11 @@
   },
   {
     "images": ["reranker"],
+    "issue": 913,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2027-01-10",
-    "reason": "The reranker Python fixes need score and warmup parity with the pinned model on Pascal, tracked in #761.",
+    "reason": "The reranker Python fixes need score and warmup parity with the pinned model on Pascal, tracked in #913.",
     "packages": [
       {"type": "python-pkg", "name": "transformers", "version": "4.57.6", "advisories": [
         "CVE-2026-4372", "CVE-2026-5241", "CVE-2026-9856"
@@ -181,8 +273,11 @@
   },
   {
     "images": ["reranker", "reranker-base"],
+    "issue": 913,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2027-01-10",
-    "reason": "Newer PyTorch runtime images use CUDA 13. The deployed Pascal cards need a patched CUDA 12.6 image with score and warmup parity in #761.",
+    "reason": "Newer PyTorch runtime images use CUDA 13. The deployed Pascal cards need a patched CUDA 12.6 image with score and warmup parity in #913.",
     "packages": [
       {"type": "python-pkg", "name": "certifi", "version": "2026.6.17", "advisories": [
         "CVE-2026-144304"
@@ -489,8 +584,11 @@
   },
   {
     "images": ["scope-model"],
-    "expires": "2027-01-27",
-    "reason": "Ollama 0.40.22 still ships the affected Ubuntu packages. Reassess a patched inference image with Pascal and response parity checks in #761.",
+    "issue": 913,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
+    "expires": "2027-01-16",
+    "reason": "Ollama 0.40.22 still ships the affected Ubuntu packages. Reassess a patched inference image with Pascal and response parity checks in #913.",
     "packages": [
       {"type": "ubuntu", "name": "libc-bin", "version": "2.39-0ubuntu8.12", "advisories": [
         "CVE-2026-136270"
@@ -502,8 +600,11 @@
   },
   {
     "images": ["compose-redis"],
+    "issue": 710,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2027-01-10",
-    "reason": "Redis 8.4.10 fixes 17 keys. Keep the 8.4.2 Compose rollback artifacts until the coordinator verifies #710 AC-5, tracked in #761.",
+    "reason": "Redis 8.4.10 fixes 17 keys. Keep the 8.4.2 Compose rollback artifacts until the coordinator verifies #710 AC-5, tracked in #710.",
     "packages": [
       {"type": "alpine", "name": "busybox", "version": "1.37.0-r20", "advisories": [
         "CVE-2026-140044"
@@ -537,8 +638,11 @@
   },
   {
     "images": ["session-redis"],
+    "issue": 913,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2027-01-10",
-    "reason": "Redis 8.4.10 still ships the three Alpine BusyBox findings. Track a fixed upstream image in #761.",
+    "reason": "Redis 8.4.10 still ships the three Alpine BusyBox findings. Track a fixed upstream image in #913.",
     "packages": [
       {"type": "alpine", "name": "busybox", "version": "1.37.0-r20", "advisories": [
         "CVE-2026-140044"
@@ -553,8 +657,11 @@
   },
   {
     "images": ["public-entry"],
+    "issue": 913,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2027-01-10",
-    "reason": "Fixed Bookworm shadow packages are available. Applying them to APISIX requires a derived gateway image and routing, quota and mTLS parity in #761.",
+    "reason": "Fixed Bookworm shadow packages are available. Applying them to APISIX requires a derived gateway image and routing, quota and mTLS parity in #913.",
     "packages": [
       {"type": "debian", "name": "login", "version": "1:4.13+dfsg1-1+deb12u2", "advisories": [
         "CVE-2026-150246"
@@ -566,8 +673,11 @@
   },
   {
     "images": ["antibot"],
+    "issue": 913,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2027-01-10",
-    "reason": "Anubis 1.29.0 and the published main image still contain the affected x/net version. A rebuild needs challenge and pass compatibility in #761.",
+    "reason": "Anubis 1.29.0 and the published main image still contain the affected x/net version. A rebuild needs challenge and pass compatibility in #913.",
     "packages": [
       {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.62.0", "advisories": [
         "CVE-2026-97044", "CVE-2026-97047"
@@ -576,8 +686,11 @@
   },
   {
     "images": ["filtered-embedding", "scope-model"],
+    "issue": 913,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2027-01-10",
-    "reason": "Ollama 0.40.23-rc2 still carries these Go findings. A patched runtime needs Pascal inference and stored-vector parity in #761.",
+    "reason": "Ollama 0.40.23-rc2 still carries these Go findings. A patched runtime needs Pascal inference and stored-vector parity in #913.",
     "packages": [
       {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.63.0", "advisories": [
         "CVE-2026-97044", "CVE-2026-97047"
@@ -589,8 +702,11 @@
   },
   {
     "images": ["opensearch-base", "opensearch-search"],
+    "issue": 913,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2027-01-10",
-    "reason": "Amazon Linux has fixed these Python packages. The published OpenSearch image still uses the affected versions and a rebuilt base needs catalog and rollback checks in #761.",
+    "reason": "Amazon Linux has fixed these Python packages. The published OpenSearch image still uses the affected versions and a rebuilt base needs catalog and rollback checks in #913.",
     "packages": [
       {"type": "amazon", "name": "python3", "version": "3.9.25-1.amzn2023.0.11", "advisories": [
         "CVE-2026-15806", "CVE-2026-17084", "CVE-2026-18503", "CVE-2026-19672"
@@ -603,6 +719,9 @@
 ,
   {
     "images": ["gpu-device-plugin"],
+    "issue": 710,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2027-01-10",
     "reason": "The shipped NVIDIA plugin combines distro libraries with compiled Go binaries. The patched distro libraries and Go toolchain require a rebuilt plugin and verification of GPU resource discovery and GPU allocation on the supported k3s and Pascal configuration.",
     "packages": [
@@ -635,6 +754,9 @@
     "images": ["observability-alloy"],
     "issue": "#913",
     "owner": "ThreeMonth03",
+    "issue": 714,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2026-12-31",
     "reason": "The pinned upstream Alloy v1.22.1 image ships Ubuntu shadow packages at 1:4.13+dfsg1-4ubuntu3.2. Refresh the pin once the upstream image uses the fixed 1:4.13+dfsg1-4ubuntu3.4 or later, and verify pod discovery, log redaction and end-to-end collection.",
     "packages": [
@@ -644,6 +766,9 @@
   },
   {
     "images": ["observability-alloy"],
+    "issue": 714,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2027-01-10",
     "reason": "The Go and OpenTelemetry Collector fixes require an Alloy rebuild or upstream update. Verify Kubernetes pod discovery, access-log redaction, and end-to-end collection before switching the runtime.",
     "packages": [
@@ -666,6 +791,9 @@
     "images": ["observability-grafana"],
     "issue": "#913",
     "owner": "ThreeMonth03",
+    "issue": 714,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2026-12-31",
     "reason": "The pinned upstream Grafana 13.4.0 image ships Alpine BusyBox 1.37.0-r31. Refresh the pin once an upstream image includes Alpine's fixed 1.37.0-r33 or later, and verify dashboard provisioning, authentication and alert rules.",
     "packages": [
@@ -676,6 +804,9 @@
   },
   {
     "images": ["observability-grafana"],
+    "issue": 714,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2027-01-10",
     "reason": "The Alpine package fixes and the Go and Tempo updates require an upstream refresh or a rebuild. Verify dashboard provisioning, authentication and alert rules with the patched image.",
     "packages": [
@@ -715,6 +846,9 @@
   },
   {
     "images": ["observability-loki"],
+    "issue": 714,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2027-01-10",
     "reason": "The fixes are in the Go runtime and x/net linked into Loki. Verify ingestion, query behavior, and per-tenant retention against the patched image before changing the storage workload.",
     "packages": [
@@ -729,6 +863,9 @@
   },
   {
     "images": ["observability-prometheus"],
+    "issue": 714,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2027-01-10",
     "reason": "The fixes are in the Go runtime and x/net linked into Prometheus. Verify scrape and alert-rule behavior and TSDB compatibility with the patched image.",
     "packages": [
@@ -743,6 +880,9 @@
   },
   {
     "images": ["observability-python"],
+    "issue": 714,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-17",
     "expires": "2027-01-10",
     "reason": "The shipped Python helper image needs the fixed Debian packages and Python dependencies. Verify filesystem quota checks, retention updates, and volume compatibility with the refreshed image.",
     "packages": [

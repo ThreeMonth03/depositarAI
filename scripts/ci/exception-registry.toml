@@ -1,0 +1,194 @@
+# Source IDs select readers in exception_lifecycle.py.
+[[source]]
+name = "container"
+path = "scripts/ci/container-allowlist.json"
+kind = "temporary risk acceptance"
+issue = 913
+
+[[source]]
+name = "charts"
+path = "scripts/ci/chart-config-allowlist.json"
+kind = "temporary risk acceptance"
+issue = 913
+
+[[source]]
+name = "gitleaks"
+path = ".github/security/gitleaks-reviewed.json"
+kind = "confirmed false positive"
+issue = 913
+
+[[source]]
+name = "public-text"
+path = ".github/security/public-text-reviewed.json"
+kind = "confirmed false positive"
+issue = 913
+
+[[source]]
+name = "layout"
+path = "tests/unit/scripts_layout.toml"
+kind = "debt baseline"
+issue = 838
+
+[[source]]
+name = "jscpd"
+path = "scripts/ci/jscpd/baseline.json"
+kind = "debt baseline"
+issue = 838
+
+[[source]]
+name = "typecheck"
+path = ".basedpyright/baseline.json"
+kind = "debt baseline"
+issue = 894
+
+[[source]]
+name = "eslint-bulk"
+path = "web/eslint-suppressions.json"
+kind = "debt baseline"
+issue = 894
+
+[[source]]
+name = "ruff"
+path = "ruff.toml"
+kind = "debt baseline"
+issue = 913
+
+[[source]]
+name = "import-linter"
+path = "pyproject.toml"
+kind = "debt baseline"
+issue = 910
+
+[[source]]
+name = "noqa"
+path = "."
+kind = "confirmed policy exception"
+issue = 913
+[source.reviews]
+"search/http/views.py F401 1e1987723d606d8637d263c58756dfd59862f1672e851c3645cfb06644c02250" = "Loading the application first initializes Django for the view imports."
+
+[[source]]
+name = "eslint-disable"
+path = "."
+kind = "confirmed policy exception"
+issue = 913
+[source.reviews]
+"web/src/search/session.ts no-control-regex 12486bc9e48a6c016173d326f290507c5c763c8ba6c3743498aabc7e1827ce9a" = "Match the Python backend's handling of the four control separators."
+
+[[source]]
+name = "dependabot-holds"
+path = ".github/dependabot.yml"
+kind = "temporary risk acceptance"
+issue = 956
+[source.reviews]
+"uv/huggingface-hub" = { issue = 956, owner = "ThreeMonth03", reviewed = "2026-12-17", expires = "2027-01-10", reason = "Transformers 4.57 keeps the earlier Hub API contract." }
+"uv/tokenizers" = { issue = 956, owner = "ThreeMonth03", reviewed = "2026-12-17", expires = "2027-01-10", reason = "The reranker lock must upgrade Tokenizers and Transformers together." }
+"uv/transformers" = { issue = 956, owner = "ThreeMonth03", reviewed = "2026-12-17", expires = "2027-01-10", reason = "The major upgrade needs compatibility and reranker score parity." }
+
+[[source]]
+name = "dependabot-policy"
+path = ".github/dependabot.yml"
+kind = "confirmed policy exception"
+issue = 913
+reason = "Maintain the extractor JDK on LTS releases with a reviewed manual upgrade."
+[source.reviews]
+"docker/eclipse-temurin" = "The extractor follows the supported LTS release line."
+
+[[source]]
+name = "dependabot-description"
+path = "scripts/ci/contribution.py"
+kind = "confirmed policy exception"
+issue = 913
+reason = "Dependabot regenerates its description. Verify identity, commits and labels instead."
+
+[[source]]
+name = "vulture"
+path = "scripts/ci/python-unused.sh"
+kind = "confirmed policy exception"
+issue = 838
+reason = "Standard library overrides must preserve the inherited keyword interface."
+
+[[source]]
+name = "yamllint-scope"
+path = ".yamllint.yml"
+kind = "confirmed policy exception"
+issue = 913
+reason = "Helm templates and the embedded Loki configuration are validated after rendering."
+
+[[source]]
+name = "eslint-scope"
+path = "web/eslint.config.js"
+kind = "confirmed policy exception"
+issue = 913
+reason = "The generated contract is checked using the schema exporter and its own tests."
+
+[[source]]
+name = "prettier-scope"
+path = "web/.prettierignore"
+kind = "confirmed policy exception"
+issue = 913
+reason = "Generated outputs use the formatting of the source generators."
+
+[[source]]
+name = "basedpyright-scope"
+path = "pyproject.toml"
+kind = "confirmed policy exception"
+issue = 894
+reason = "The type gate covers Python product code and scripts. The test suite has its own gate."
+
+[[source]]
+name = "typescript-scope"
+path = "web/tsconfig.json"
+kind = "confirmed policy exception"
+issue = 894
+reason = "Check product code while relying on dependency maintainers for their declarations."
+
+[[source]]
+name = "sarif-scope"
+path = "scripts/ci/container_scan.py"
+kind = "confirmed policy exception"
+issue = 710
+reason = "The Compose rollback target remains gated and in raw artifacts during retirement."
+
+[[source]]
+name = "knip-scope"
+path = "web/knip.json"
+kind = "confirmed policy exception"
+issue = 913
+reason = "Generated browser contract exports are validated by the schema generator."
+
+
+[[source]]
+name = "python-audit"
+path = "scripts/ci/python-audit-allowlist.json"
+kind = "temporary risk acceptance"
+issue = 956
+
+[[source]]
+name = "embedded-programs"
+path = "scripts/ci/programs-in-strings.json"
+kind = "debt baseline"
+issue = 913
+[source.review]
+owner = "ThreeMonth03"
+reviewed = "2026-12-18"
+expires = "2027-01-17"
+reason = "Review the inherited snippets on a fixed schedule while the shrink-only ratchet remains in force."
+
+[[source]]
+name = "zizmor: ignore"
+path = "."
+kind = "temporary risk acceptance"
+issue = 913
+[source.review]
+owner = "ThreeMonth03"
+reviewed = "2026-12-18"
+expires = "2027-01-17"
+reason = "The checkout action comes from the checked out source and writes only a fixed runner-owned directory to GITHUB_PATH."
+[source.reviews]
+".github/actions/checkout-tests/action.yml github-env 3348c183d9bcde45a90313eef5ee4eeeabcd0253a242d9ffe31b9d1523c96f3e" = 1
+".github/workflows/ci.yml self-repository bf73f439495c8118ce355f18b9330aa219fb1f10431e82242d7bef0b45bd3e69" = 1
+".github/workflows/ci.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 11
+".github/workflows/duplication.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 1
+".github/workflows/observability-offline.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 1
+".github/workflows/package.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 2

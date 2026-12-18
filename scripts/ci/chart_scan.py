@@ -69,8 +69,10 @@ def findings(report):
 def gate(report, allowlist, today):
     counts = Counter()
     blocked = []
+    unmatched = set(allowlist)
     for key, finding in findings(report):
         counts[finding["Severity"]] += 1
+        unmatched.discard(key)
         if not has_exception(key, allowlist, today):
             profile, rule, _, _ = key
             line = finding["CauseMetadata"].get("StartLine")
@@ -85,7 +87,12 @@ def gate(report, allowlist, today):
     for profile, rule, line in sorted(blocked):
         location = f"{profile}.yaml:{line}" if line else f"{profile}.yaml"
         print(f"  - `{rule}` · `{location}`")
-    return int(bool(blocked))
+    if unmatched:
+        print(f"- Stale chart exception keys: {len(unmatched)}")
+        by_rule = Counter((profile, rule) for profile, rule, _, _ in unmatched)
+        for (profile, rule), count in sorted(by_rule.items()):
+            print(f"  - Remove {count} unused `{rule}` keys for `{profile}`.")
+    return int(bool(blocked or unmatched))
 
 
 def main():

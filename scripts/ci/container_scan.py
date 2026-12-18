@@ -69,22 +69,20 @@ def is_fixable_high_or_critical(finding):
     )
 
 
-def needs_review(image, result, finding, allowlist, today):
-    if is_fixable_high_or_critical(finding):
-        return not has_exception(
-            finding_key(image, result, finding), allowlist, today
-        )
-    return finding["Severity"] == "CRITICAL"
+def blocks_gate(image, result, finding, allowlist, today):
+    return is_fixable_high_or_critical(finding) and not has_exception(
+        finding_key(image, result, finding), allowlist, today
+    )
 
 
 def actionable_report(image, report, allowlist, today):
-    """Copy the Trivy report with only findings for Code Scanning."""
+    """Copy the Trivy report with only findings that block the gate."""
     results = []
     for result in image_results(report):
         findings = [
             finding
             for finding in result.get("Vulnerabilities") or ()
-            if needs_review(image, result, finding, allowlist, today)
+            if blocks_gate(image, result, finding, allowlist, today)
         ]
         results.append({**result, "Vulnerabilities": findings})
     return {**report, "Results": results}
@@ -108,9 +106,8 @@ def evaluate(image, report, allowlist, today):
 
 def gate(image, path, today):
     report = json.loads(path.read_text())
-    reported, fixable, blocked = evaluate(
-        image, report, exceptions(ALLOWLIST), today
-    )
+    allowlist = exceptions(ALLOWLIST)
+    reported, fixable, blocked = evaluate(image, report, allowlist, today)
     print(f"### Trivy · {image}\n")
     print(f"Image: `{report['ArtifactName']}`\n")
     for severity in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"):
@@ -118,9 +115,17 @@ def gate(image, path, today):
     print(f"- Unique fixable HIGH/CRITICAL: {len(fixable)}")
     print(f"- Active exceptions: {len(fixable - blocked)}")
     print(f"- Blocking findings: {len(blocked)}")
+    stale = {key for key in allowlist if key[0] == image} - fixable
+    if stale:
+        print(f"- Stale container exception keys: {len(stale)}")
+        for _, kind, package, version, advisory in sorted(stale):
+            print(
+                f"  - Remove the unused `{advisory}` exception "
+                f"for `{kind} {package} {version}`."
+            )
     for _, kind, package, version, advisory in sorted(blocked):
         print(f"  - `{advisory}` · `{package} {version}` ({kind})")
-    return int(bool(blocked))
+    return int(bool(blocked or stale))
 
 
 def anchor_result(result, source, line, digest):
