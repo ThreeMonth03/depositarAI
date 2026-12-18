@@ -169,6 +169,7 @@ hosted = "GitHub BuildKit cache export"
 command = "bash -e scripts/ci/export-api-cache.sh"
 
 [jobs.python-coverage]
+environment = "ci-image"
 workflow = "ci"
 job = "python-coverage"
 step = "Publish total and changed-line coverage"
@@ -176,6 +177,7 @@ command = "bash scripts/ci/report-python-coverage.sh"
 container = false
 scope = "pull_request"
 hosted = "GitHub artifacts from hosted test shards"
+profile = "coverage-report"
 
 [jobs.validate-jobs]
 workflow = "ci"

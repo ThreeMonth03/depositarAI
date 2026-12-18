@@ -28,5 +28,4 @@ package-source
 private-website
 public-diff
 python-audit
-python-coverage
 validate

@@ -390,27 +390,22 @@ jobs:
 
   python-coverage:
     if: github.event_name == 'pull_request'
-    needs: [core-host, core-host-contracts]
+    needs: [core-host, core-host-contracts, prepare-ci-image]
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    permissions: *ci-image-read
+    container: *ci-image
+    timeout-minutes: 15
     steps:
-      - name: Check out the source exercised by the host jobs
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Install checkout test dependencies
-        # Load the action from the exact source checkout under a read-only token.
-        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
-        with:
-          extra-group: coverage-report
+      - *checkout-ci-image-source
+      - *restore-ci-env
+      - *provision-ci-env
       - name: Download host coverage data
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: python-coverage-*
           path: ${{ runner.temp }}/python-coverage-shards
       - name: Publish total and changed-line coverage
+        id: python-coverage
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: bash scripts/ci/ci.sh python-coverage
@@ -422,6 +417,8 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 14
+      - *write-ci-receipt
+      - *upload-ci-receipt
 
   validate:
     # Keep the required check pending until the full run.

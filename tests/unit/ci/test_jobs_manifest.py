@@ -180,7 +180,10 @@ def check_environments(jobs, definitions, remaining, previous):
             assert name in eligible, (
                 f"{name}: CI image requires a Docker-free check"
             )
-            assert definition["needs"] == "prepare-ci-image", name
+            needs = definition["needs"]
+            if isinstance(needs, str):
+                needs = [needs]
+            assert "prepare-ci-image" in needs, name
             checks = {
                 step["id"]
                 for step in definition["steps"]
@@ -214,7 +217,10 @@ def test_ci_image_matches_manifest_and_remaining_ids_only_shrink():
     )
 
 
-def test_migrating_a_check_shrinks_the_remaining_list():
+@pytest.mark.parametrize(
+    "needs", ["prepare-ci-image", ["other", "prepare-ci-image"]]
+)
+def test_migrating_a_check_shrinks_the_remaining_list(needs):
     jobs = {
         "fixture": {
             "workflow": "ci",
@@ -228,7 +234,7 @@ def test_migrating_a_check_shrinks_the_remaining_list():
     check_environments(jobs, definitions, {"fixture"}, {"fixture"})
     job.update(
         container={"image": CI_IMAGE},
-        needs="prepare-ci-image",
+        needs=needs,
         steps=[{"id": "fixture", "run": "bash scripts/ci/ci.sh fixture"}],
     )
     with pytest.raises(AssertionError, match="environment drift"):

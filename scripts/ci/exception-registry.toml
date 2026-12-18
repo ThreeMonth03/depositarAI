@@ -270,7 +270,7 @@ expires = "2027-01-17"
 reason = "The checkout action writes only a fixed runner-owned directory to GITHUB_PATH. The CI image expression resolves to a SHA-256 reference validated by the preparation job."
 [source.reviews]
 ".github/actions/checkout-tests/action.yml github-env 3348c183d9bcde45a90313eef5ee4eeeabcd0253a242d9ffe31b9d1523c96f3e" = 1
-".github/workflows/ci.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 3
+".github/workflows/ci.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 2
 ".github/workflows/ci.yml unpinned-images a80a1c2532f6288c4da3ee885c512057d37f080e2cb1b87023f0b218d8a7fcbe" = 1
 ".github/workflows/duplication.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 1
 ".github/workflows/observability-offline.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 1
