@@ -3,6 +3,7 @@
 import re
 import unicodedata
 from dataclasses import dataclass
+from typing import Literal
 
 from pydantic import ValidationError
 
@@ -824,7 +825,14 @@ def coverage_extensions(plan, request, calendar):
     return browse_extensions(plan, includes, excludes)
 
 
-def browse_extensions(plan, includes, excludes, *, mode="any", previous=None):
+def browse_extensions(
+    plan,
+    includes,
+    excludes,
+    *,
+    mode: Literal["any", "all"] = "any",
+    previous=None,
+):
     if not (includes or excludes):
         return ExtensionCheck(plan)
     try:

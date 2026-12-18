@@ -132,7 +132,7 @@ class TurnEvent:
     def scope_outcome(self):
         if self.question is None:
             return None
-        if self.status == "rejected":
+        if self.status == "rejected" and self.reason is not None:
             return {"unsafe": "unsafe", "off_topic": "out_of_scope"}.get(
                 self.reason
             )

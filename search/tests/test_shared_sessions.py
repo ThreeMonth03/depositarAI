@@ -141,6 +141,50 @@ class SessionSchemaTests(unittest.TestCase):
                 )
 
 
+class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
+    async def test_command_timeout_closes_connection_without_retry(self):
+        store = RedisSessions("depositarai.test", "fixture")
+        self.addAsyncCleanup(store.close)
+        pool = store.redis.connection_pool
+        connection = pool.make_connection()
+        with (
+            mock.patch.object(pool, "get_connection", return_value=connection),
+            mock.patch.object(pool, "release"),
+            mock.patch.object(connection, "disconnect") as disconnect,
+            mock.patch.object(
+                store.redis,
+                "_send_command_parse_response",
+                side_effect=RedisTimeoutError,
+            ) as command,
+        ):
+            with self.assertRaises(SessionError) as failure:
+                await store._call("GET", "fixture")
+            self.assertEqual(
+                failure.exception.code, "session_store_unavailable"
+            )
+            command.assert_awaited_once()
+            disconnect.assert_awaited_once()
+
+    async def test_disabled_trace_index_reports_capture_unavailable(self):
+        store = RedisSessions("depositarai.test", "fixture")
+        self.addAsyncCleanup(store.close)
+        with self.assertRaises(SessionError) as failure:
+            _ = store.trace_allowance_index
+        self.assertEqual(failure.exception.code, "capture_unavailable")
+
+    async def test_missing_state_array_reports_store_unavailable(self):
+        store = RedisSessions("depositarai.test", "fixture")
+        self.addAsyncCleanup(store.close)
+        with mock.patch.object(store, "_script", return_value=None):
+            for method in (store.read, store._load_turn):
+                with self.subTest(method=method.__name__):
+                    with self.assertRaises(SessionError) as failure:
+                        await method("fixture", None)
+                    self.assertEqual(
+                        failure.exception.code, "session_store_unavailable"
+                    )
+
+
 class OverviewRestoreTests(unittest.IsolatedAsyncioTestCase):
     async def test_retry_only_restores_the_original_empty_slot(self):
         store = RedisSessions("example.test", "fixture")

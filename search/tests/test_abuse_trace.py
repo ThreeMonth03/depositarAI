@@ -1,6 +1,13 @@
 """Exercise private abuse records at the BFF and API request boundaries."""
 
 import asyncio
+import hmac
+import io
+import json
+import logging
+import tempfile
+import time
+import unittest
 from contextlib import (
     ExitStack,
     asynccontextmanager,
@@ -9,15 +16,8 @@ from contextlib import (
     redirect_stdout,
 )
 from dataclasses import replace
-import hmac
-import io
-import json
-import logging
 from pathlib import Path
-import tempfile
 from threading import Event
-import time
-import unittest
 from unittest.mock import Mock, patch
 
 import httpx
@@ -29,12 +29,15 @@ from search.api.conversation import app as conversation_api
 from search.api.conversation.contract import OverviewRequest
 from search.api.shared.admission import Busy
 from search.api.shared.config import Settings
-from search.http.abuse import SourcePseudonyms, mark_event
+from search.http.abuse import (
+    SourcePseudonyms,
+    adopt_authenticated_id,
+    mark_event,
+)
 from search.tests.fixtures import IDS, KEY, ConversationFixture
 from search.tests.web_support import ORIGIN, SETTINGS
 from search.web.app import create_app as website
 from search.web.sessions import SessionError, Sessions
-
 
 IP = "192.0.2.37"
 NETWORK = "192.0.2.0/24"
@@ -643,6 +646,16 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
             ],
             ["visitor", "visitor"],
         )
+
+
+class RequestCorrelationTests(unittest.TestCase):
+    def test_authenticated_id_without_an_audit_request_is_ignored(self):
+        scope = {
+            "headers": [(b"x-request-id", VALID_ID.encode("ascii"))],
+            "state": {},
+        }
+        adopt_authenticated_id(scope)
+        self.assertEqual(scope["state"], {})
 
 
 class SourcePseudonymTests(unittest.TestCase):

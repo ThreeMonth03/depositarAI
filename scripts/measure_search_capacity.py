@@ -223,8 +223,8 @@ class Client:
     def _open(self):
         self.token = None
         sample, _, value = self._request("session", "POST", "/api/session", {})
-        token = (value or {}).get("token")
-        if sample.status != 200 or not isinstance(token, str):
+        token = value.get("token") if value is not None else None
+        if value is None or sample.status != 200 or not isinstance(token, str):
             self.budget.fail()
             return False
         turns = value.get("max_turns")
@@ -347,7 +347,9 @@ def summarize(samples, window):
             sorted(Counter(f"{s.status} {s.code}" for s in turns).items())
         ),
         "server_stage_median_ms": medians,
-        "slowest_stage": max(components, key=medians.get, default=None),
+        "slowest_stage": max(
+            components, key=medians.__getitem__, default=None
+        ),
     }
     overviews = [sample for sample in samples if sample.kind == "overview"]
     if overviews:

@@ -337,6 +337,22 @@ class QueueTests(unittest.TestCase):
         )
         self.assertEqual(queue.read(first_root / "result.json"), receipt)
 
+    def test_invalid_active_intent_records_recovery_failure(self):
+        for invalid in (None, {"job_id": 123, "status": "clean"}):
+            with self.subTest(invalid=invalid):
+                identifier = self.submit()
+                self.start(identifier)
+                active = self.root / "active.json"
+                queue.write(active, invalid, replace=active.exists())
+                original = active.read_bytes()
+                with self.assertRaisesRegex(pueue.JobError, "^job_blocked$"):
+                    queue.execute(self.registry, identifier)
+                self.assertEqual(active.read_bytes(), original)
+                receipt = queue.read(
+                    queue.job_root(self.registry, identifier) / "result.json"
+                )
+                self.assertEqual(receipt["error"], "job_recovery_required")
+
     def test_global_lock_prevents_cross_job_overlap(self):
         identifier = self.submit()
         self.start(identifier)
@@ -686,6 +702,29 @@ class QueueTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(pueue.JobError, "artifact_changed"):
             queue.result(self.registry, identifier)
+
+    def test_result_uses_the_same_receipt_for_status_and_artifacts(self):
+        identifier = self.submit()
+        self.start(identifier)
+        queue.execute(self.registry, identifier)
+        receipt_file = (
+            queue.job_root(self.registry, identifier) / "result.json"
+        )
+        original_read = queue.read
+        receipt_reads = []
+
+        def read(path, **kwargs):
+            if path == receipt_file:
+                receipt_reads.append(path)
+                if len(receipt_reads) > 1:
+                    return []
+            return original_read(path, **kwargs)
+
+        with patch.object(queue, "read", side_effect=read):
+            self.assertEqual(
+                queue.result(self.registry, identifier)["status"], "checkpoint"
+            )
+        self.assertEqual(receipt_reads, [receipt_file])
 
     def test_empty_stream_cannot_gain_an_unrecorded_file(self):
         identifier = self.submit()

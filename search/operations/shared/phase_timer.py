@@ -12,14 +12,23 @@ import contextvars
 import functools
 import inspect
 import time
+from typing import TypedDict
 
-_CURRENT = contextvars.ContextVar("phase_timings", default=None)
+
+class PhaseTiming(TypedDict):
+    count: int
+    ms: int
+
+
+_CURRENT: contextvars.ContextVar[dict[str, PhaseTiming] | None] = (
+    contextvars.ContextVar("phase_timings", default=None)
+)
 
 
 @contextlib.contextmanager
 def recording():
     """Collect phases entered in this context into the yielded dictionary."""
-    timings = {}
+    timings: dict[str, PhaseTiming] = {}
     token = _CURRENT.set(timings)
     try:
         yield timings
@@ -27,7 +36,7 @@ def recording():
         _CURRENT.reset(token)
 
 
-def include(timings):
+def include(timings: dict[str, PhaseTiming]):
     """Include phase totals from a subordinate operation or worker."""
     current = _CURRENT.get()
     if current is not None:
@@ -38,7 +47,7 @@ def include(timings):
 
 
 @contextlib.contextmanager
-def phase(name):
+def phase(name: str):
     timings = _CURRENT.get()
     if timings is None:
         yield

@@ -4,6 +4,7 @@ import os
 import re
 import shlex
 from pathlib import Path
+from typing import Literal, overload
 
 from search.operations.shared import private_io
 from search.operations.shared.digests import canonical_json_sha256
@@ -36,7 +37,20 @@ def path(value):
     return result
 
 
-def read(filename, *, raw=False, maximum=MAX_RECORD):
+@overload
+def read(
+    filename, *, raw: Literal[True], maximum: int = MAX_RECORD
+) -> bytes: ...
+
+
+@overload
+def read(
+    filename, *, raw: bool = False, maximum: int = MAX_RECORD
+) -> object: ...
+
+
+def read(filename, *, raw: bool = False, maximum: int = MAX_RECORD) -> object:
+    """Read raw bytes or decode an untrusted JSON value."""
     filename = path(str(filename))
     fd = private_io.open_directory(filename.parent)
     try:

@@ -4,15 +4,14 @@ snapshots.
 
 import hashlib
 import os
-from pathlib import Path
 import re
+from pathlib import Path
 
 from search.operations.shared import private_io
 from search.quality.contract import plan_digest, validate_cases
 from search.serialization import strict_json
 
-from .pueue import require
-
+from .pueue import JobError, require
 
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 REVISION = re.compile(r"[0-9a-f]{40}\Z")
@@ -51,13 +50,15 @@ FIELDS = {
 
 
 def validate(profile, root):
-    require(
-        type(profile) is dict
-        and type(profile.get("type")) is str
-        and profile["type"] in FIELDS
-        and set(profile) == FIELDS[profile["type"]],
-        "profile_invalid",
-    )
+    if type(profile) is not dict:
+        raise JobError("job_profile_invalid")
+    kind = profile.get("type")
+    if (
+        type(kind) is not str
+        or kind not in FIELDS
+        or set(profile) != FIELDS[kind]
+    ):
+        raise JobError("job_profile_invalid")
     for key, value in profile.items():
         if key.endswith("_sha256") or key == "bundle_id":
             require(
@@ -73,9 +74,10 @@ def validate(profile, root):
         if key not in profile:
             continue
         value = profile[key]
+        if type(value) is not str:
+            raise JobError("job_path_invalid")
         require(
-            type(value) is str
-            and value.isascii()
+            value.isascii()
             and all(32 <= ord(character) < 127 for character in value),
             "path_invalid",
         )

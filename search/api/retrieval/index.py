@@ -7,6 +7,7 @@ import os
 import ssl
 import stat
 import urllib.request
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from functools import lru_cache
@@ -113,9 +114,9 @@ class EmbeddingTransport:
 
 
 class IndexClient:
-    format_urls = None
-    area_ids = None
-    area_filter = None
+    format_urls: dict[str, list[str]] | None = None
+    area_ids: frozenset[str] | None = None
+    area_filter: Mapping[str, object] | None = None
     map_area = False
     exact_urls = ()
 
@@ -227,7 +228,8 @@ class IndexClient:
 
     def retrieve(self, query, conditions, branch, vector):
         args = (query, conditions, branch, vector)
-        if not self.area_ids:
+        area_ids = self.area_ids
+        if not area_ids:
             return self._recall(*args)
         area_future = _area_recall_workers.submit(
             copy_context().run, self._recall, *args, in_area_only=True
@@ -235,7 +237,9 @@ class IndexClient:
         try:
             hits = self._recall(*args)
             try:
-                inside = area_future.result(timeout=self._in_area_wait(hits))
+                inside = area_future.result(
+                    timeout=self._in_area_wait(hits, area_ids)
+                )
             except Exception:
                 if self.map_area:
                     raise
@@ -248,14 +252,12 @@ class IndexClient:
         reserve = min(_AREA_RESERVE, MAX_RETRIEVED - len(hits))
         return hits + [hit for hit in inside if hit[0] not in known][:reserve]
 
-    def _in_area_wait(self, hits):
+    def _in_area_wait(self, hits, area_ids: frozenset[str]):
         deadline = current_deadline.get()
         # Map search needs the in-area ranking and the unknown ranking.
         if self.map_area:
             return deadline.remaining() if deadline is not None else None
-        if len(hits) == 20 and self.area_ids.issuperset(
-            key for key, _ in hits
-        ):
+        if len(hits) == 20 and area_ids.issuperset(key for key, _ in hits):
             return 0
         if deadline is None:
             return _AREA_RECALL_WAIT_S

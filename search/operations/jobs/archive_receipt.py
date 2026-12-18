@@ -157,13 +157,14 @@ def task_proof(registry, identifier, queued, task, *, cancelled):
     if cancelled:
         require(task is None, "archive_task_unverified")
         return
+    if type(task) is not dict or task.get("group") != "heavy":
+        raise JobError("job_archive_task_unverified")
+    status = task.get("status")
+    if type(status) is not dict or set(status) != {"Done"}:
+        raise JobError("job_archive_task_unverified")
+    done = status["Done"]
     require(
-        type(task) is dict
-        and task.get("group") == "heavy"
-        and type(task.get("status")) is dict
-        and set(task["status"]) == {"Done"}
-        and type(task["status"]["Done"]) is dict
-        and task["status"]["Done"].get("result") == "Success",
+        type(done) is dict and done.get("result") == "Success",
         "archive_task_unverified",
     )
     identity.task(
@@ -185,9 +186,10 @@ def _verify_archived(registry, identifier, directory):
         "archive_path_invalid",
     )
     record = identity.read(directory / "archive.json")
+    if type(record) is not dict:
+        raise JobError("job_archive_manifest_invalid")
     require(
-        type(record) is dict
-        and set(record) == MANIFEST_FIELDS
+        set(record) == MANIFEST_FIELDS
         and type(record["schema_version"]) is int
         and record["schema_version"] == 1
         and record["job_id"] == identifier
@@ -205,10 +207,10 @@ def _verify_archived(registry, identifier, directory):
         identity.read(directory / "request.json"),
         identity.read(directory / "result.json"),
     )
+    if type(request) is not dict or type(result) is not dict:
+        raise JobError("job_archive_manifest_invalid")
     require(
-        type(request) is dict
-        and type(result) is dict
-        and request.get("job_id") == identifier
+        request.get("job_id") == identifier
         and type(request.get("revision")) is str
         and identity.REVISION.fullmatch(request["revision"])
         and record["request_sha256"] == identity.digest(request)

@@ -16,6 +16,7 @@ import os
 import re
 import secrets
 import socket
+import ssl
 import stat
 import time
 from concurrent.futures import Future
@@ -193,6 +194,9 @@ def _registry_addresses(host, port, deadline):
 
 
 class _RegistryConnection(AbortableConnection, http.client.HTTPSConnection):
+    # HTTPSConnection initializes the context used by our custom connect().
+    _context: ssl.SSLContext
+
     def __init__(self, host, deadline):
         super().__init__(host)
         self.deadline = deadline

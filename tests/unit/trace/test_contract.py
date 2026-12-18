@@ -220,6 +220,26 @@ class ReplayTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "trace_replay_mismatch"):
             validate_event(value)
 
+    def test_non_search_catalog_decision_has_no_translation_to_validate(self):
+        value = event_v4(2)
+        value["output"].update(
+            status="clarification_required",
+            reason="catalog_reference",
+            search=None,
+            state=copy.deepcopy(value["state_before"]),
+        )
+        value["state_after"] = copy.deepcopy(value["state_before"])
+        value["execution"].update(
+            plan={"action": "ask_about_identified_record", "record_rank": 1},
+            parsed_conditions=None,
+            applied_conditions=None,
+        )
+        event = validate_event(value)
+        self.assertEqual(
+            event["execution"]["plan"], value["execution"]["plan"]
+        )
+        self.assertEqual(event["state_after"], value["state_before"])
+
 
 class ScoreTests(unittest.TestCase):
     def test_serialized_relevance_requires_a_separable_score_prefix(self):

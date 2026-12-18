@@ -54,9 +54,10 @@ def _active(registry, *, cancelled):
         require(cancelled, "archive_active_evidence_missing")
         return None
     active = identity.read(path)
+    if type(active) is not dict:
+        raise JobError("job_archive_recovery_required")
     require(
-        type(active) is dict
-        and set(active) == {"job_id", "status"}
+        set(active) == {"job_id", "status"}
         and type(active["job_id"]) is str
         and identity.JOB_ID.fullmatch(active["job_id"])
         and active["status"] == "clean",
@@ -157,7 +158,7 @@ def _source(registry, directory, request, *, expected=None, unlocked=False):
             expected is None or expected == proof, "archive_source_changed"
         )
         private_io.verify_directory(fd, frozen)
-        return proof, b"locked " + LOCK_REASON.encode() in rows
+        return proof, rows == fixed | {b"locked " + LOCK_REASON.encode()}
     finally:
         os.close(fd)
 
@@ -215,6 +216,24 @@ def _remove_frozen_source(
         queue.write(intent_file, intent, replace=True)
 
 
+def _validate_intent(intent: object, identifier, locks):
+    if type(intent) is not dict:
+        raise JobError("job_archive_recovery_required")
+    require(
+        set(intent) == INTENT_FIELDS
+        and type(intent["schema_version"]) is int
+        and intent["schema_version"] == 1
+        and intent.get("job_id") == identifier
+        and intent.get("phase") in PHASES
+        and type(intent["task_id"]) is int
+        and intent["task_id"] >= 0
+        and type(intent["cancelled"]) is bool,
+        "archive_recovery_required",
+    )
+    require(intent["locks"] == locks, "archive_lock_changed")
+    return intent
+
+
 def _archive(registry, identifier, locks):
     root = Path(registry["root"])
     source, target = root / "jobs" / identifier, root / "archive" / identifier
@@ -224,19 +243,7 @@ def _archive(registry, identifier, locks):
         identity.read(intent_file) if receipt.exists(intent_file) else None
     )
     if intent is not None:
-        require(
-            type(intent) is dict
-            and set(intent) == INTENT_FIELDS
-            and type(intent["schema_version"]) is int
-            and intent["schema_version"] == 1
-            and intent.get("job_id") == identifier
-            and intent.get("phase") in PHASES
-            and type(intent["task_id"]) is int
-            and intent["task_id"] >= 0
-            and type(intent["cancelled"]) is bool,
-            "archive_recovery_required",
-        )
-        require(intent["locks"] == locks, "archive_lock_changed")
+        intent = _validate_intent(intent, identifier, locks)
     require(
         not (receipt.exists(source) and receipt.exists(target)),
         "archive_duplicate_job",
@@ -272,9 +279,10 @@ def _archive(registry, identifier, locks):
     receipt.evidence_matches(directory, files, source=True)
     cancelled = result["status"] == "cancelled"
     if cancelled:
+        saved = identity.read(directory / "result.json")
         require(
-            set(identity.read(directory / "result.json"))
-            == {"job_id", "status", "request_sha256"}
+            type(saved) is dict
+            and set(saved) == {"job_id", "status", "request_sha256"}
             and set(files)
             <= {
                 "request.json",

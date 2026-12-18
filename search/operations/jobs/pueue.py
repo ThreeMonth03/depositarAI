@@ -208,14 +208,18 @@ class Pueue:
     def seal_environment(self, task_id):
         """Check and trim the persisted environment before releasing a task."""
         task = self.state()["tasks"].get(str(task_id))
+        if type(task) is not dict:
+            raise JobError("job_task_not_stashed")
+        status = task.get("status")
         require(
-            type(task) is dict and "Stashed" in task["status"],
+            type(status) is dict and "Stashed" in status,
             "task_not_stashed",
         )
         environment = task.get("envs")
+        if type(environment) is not dict:
+            raise JobError("job_task_environment_changed")
         require(
-            type(environment) is dict
-            and len(environment) <= 128
+            len(environment) <= 128
             and all(
                 environment.get(key) == value
                 for key, value in ENVIRONMENT.items()

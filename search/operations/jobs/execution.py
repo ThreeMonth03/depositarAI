@@ -9,8 +9,7 @@ from search.quality import batches
 from search.serialization import strict_json
 
 from . import profiles
-from .pueue import require
-
+from .pueue import JobError, require
 
 QUALITY_FILES = {
     "capture/run.json": batches.MAX_RECEIPT_BYTES,
@@ -96,56 +95,57 @@ def native_files(root, profile):
     return files
 
 
+def _checked_count(value: object, maximum: int, *, minimum: int = 0) -> int:
+    if type(value) is not int or not minimum <= value <= maximum:
+        raise JobError("job_operation_result_unverified")
+    return value
+
+
 def _resource(value, code, profile):
+    if type(value) is not dict:
+        raise JobError("job_operation_result_unverified")
+    status = value.get("status")
+    exit_codes = {"completed": 0, "partial": 1, "checkpoint": 2}
     require(
-        type(value) is dict
-        and type(value.get("schema_version")) is int
+        type(value.get("schema_version")) is int
         and value["schema_version"] == 1
-        and value.get("status") in {"completed", "partial", "checkpoint"}
         and value.get("plan_sha256") == profile["plan_sha256"]
-        and value.get("catalog_manifest_sha256") == profile["manifest_sha256"]
-        and all(
-            type(value.get(key)) is int and 0 <= value[key] <= MAX_SELECTED
-            for key in (
-                "selected_count",
-                "pending_count",
-                "profile_count",
-                "failed_count",
-                "retryable_count",
-                "attempted_count",
-            )
-        )
-        and value["attempted_count"] <= 20
-        and value["pending_count"] <= value["selected_count"]
-        and value["profile_count"]
-        <= value["selected_count"] - value["pending_count"]
-        and value["failed_count"]
-        <= value["selected_count"] - value["pending_count"]
-        and value["retryable_count"] <= value["failed_count"]
-        and code
-        == {"completed": 0, "partial": 1, "checkpoint": 2}[value["status"]]
-        and (value["status"] == "checkpoint") == bool(value["pending_count"])
-        and (value["status"] != "completed" or value["failed_count"] == 0)
-        and (value["status"] != "partial" or value["failed_count"] > 0),
+        and value.get("catalog_manifest_sha256") == profile["manifest_sha256"],
         "operation_result_unverified",
     )
-    return value["status"]
+    if type(status) is not str or status not in exit_codes:
+        raise JobError("job_operation_result_unverified")
+    selected = _checked_count(value.get("selected_count"), MAX_SELECTED)
+    pending = _checked_count(value.get("pending_count"), selected)
+    _checked_count(value.get("profile_count"), selected - pending)
+    failed = _checked_count(value.get("failed_count"), selected - pending)
+    _checked_count(value.get("retryable_count"), failed)
+    _checked_count(value.get("attempted_count"), min(20, MAX_SELECTED))
+    require(
+        code == exit_codes[status]
+        and (status == "checkpoint") == bool(pending)
+        and (status != "completed" or failed == 0)
+        and (status != "partial" or failed > 0),
+        "operation_result_unverified",
+    )
+    return status
 
 
 def _quality(value, code, root, request, files):
     profile = request["profile_definition"]
     run = strict_json(files["capture/run.json"])
+    if type(run) is not dict:
+        raise JobError("job_operation_result_unverified")
+    identity = run.get("identity")
     require(
         code == 0
-        and type(run) is dict
         and run.get("status") == "complete"
         and run.get("identity_verified") is True
         and run.get("operator_revision") == request["revision"]
-        and type(run.get("identity")) is dict
-        and run["identity"].get("operator_revision") == request["revision"]
-        and run["identity"].get("candidate_revision")
-        == profile["candidate_revision"]
-        and hashlib.sha256(private_io.canonical(run["identity"])).hexdigest()
+        and type(identity) is dict
+        and identity.get("operator_revision") == request["revision"]
+        and identity.get("candidate_revision") == profile["candidate_revision"]
+        and hashlib.sha256(private_io.canonical(identity)).hexdigest()
         == profile["expected_identity_sha256"]
         and private_io.canonical(value)
         == private_io.canonical(
@@ -176,10 +176,13 @@ def _quality(value, code, root, request, files):
     return "completed"
 
 
-def _vector(value, code, profile):
+def _sha256(value: object) -> bool:
+    return type(value) is str and profiles.SHA256.fullmatch(value) is not None
+
+
+def _vector_identity(value, profile):
     require(
-        type(value) is dict
-        and type(value.get("schema_version")) is int
+        type(value.get("schema_version")) is int
         and value["schema_version"] == 1
         and value.get("status") in {"vectors-complete", "checkpoint"}
         and value.get("revision") == profile["catalog_revision"]
@@ -188,74 +191,76 @@ def _vector(value, code, profile):
         and value.get("runtime_verified") is True
         and value.get("active_changed") is False
         and type(value.get("host_cleanup_verified")) is bool
-        and type(value.get("document_count")) is int
-        and value["document_count"] > 0
-        and type(value.get("completed_passes")) is int
-        and 0 <= value["completed_passes"] <= 128
-        and type(value.get("passes_this_invocation")) is int
-        and 0 <= value["passes_this_invocation"] <= 1
-        and value["passes_this_invocation"] <= value["completed_passes"]
-        and type(value.get("recipe_sha256")) is str
-        and profiles.SHA256.fullmatch(value["recipe_sha256"]),
+        and _sha256(value.get("recipe_sha256")),
         "operation_result_unverified",
     )
-    count, done, pending = (
-        value["document_count"],
-        value.get("done_count"),
-        value.get("pending_count"),
+
+
+def _verify_read_only_vector_pass(value, count: int, completed_passes: int):
+    reused = value.get("reused_documents")
+    computed = value.get("computed_documents")
+    admin_image_id = value.get("admin_image_id")
+    require(
+        value.get("read_only") is True
+        and completed_passes > 0
+        and _sha256(value.get("after_state_sha256"))
+        and _sha256(value.get("runtime_sha256"))
+        and (
+            type(reused) is int
+            and type(computed) is int
+            and 0 <= reused <= count
+            and 0 <= computed <= count
+            and reused + computed == count
+            or type(admin_image_id) is str
+            and admin_image_id.startswith("sha256:")
+            and _sha256(admin_image_id[7:])
+        ),
+        "operation_result_unverified",
     )
-    counted = (
-        type(done) is int
+
+
+def _vector(value, code, profile):
+    if type(value) is not dict:
+        raise JobError("job_operation_result_unverified")
+    _vector_identity(value, profile)
+    count = value.get("document_count")
+    if type(count) is not int or count <= 0:
+        raise JobError("job_operation_result_unverified")
+    completed_passes = _checked_count(value.get("completed_passes"), 128)
+    passes = _checked_count(
+        value.get("passes_this_invocation"), min(1, completed_passes)
+    )
+    done, pending = value.get("done_count"), value.get("pending_count")
+    counted_pending = (
+        pending
+        if type(done) is int
         and type(pending) is int
         and 0 <= done <= count
         and 0 <= pending <= count
         and done + pending == count
+        else None
     )
     if value["status"] == "vectors-complete":
         require(
             code == 0
             and value["host_cleanup_verified"] is True
-            and counted
-            and done == count
-            and pending == 0,
+            and counted_pending == 0,
             "operation_result_unverified",
         )
-        if value["passes_this_invocation"] == 0:
-            require(
-                value.get("read_only") is True
-                and value["completed_passes"] > 0
-                and all(
-                    type(value.get(key)) is str
-                    and profiles.SHA256.fullmatch(value[key])
-                    for key in ("after_state_sha256", "runtime_sha256")
-                )
-                and (
-                    all(
-                        type(value.get(key)) is int
-                        and 0 <= value[key] <= count
-                        for key in ("reused_documents", "computed_documents")
-                    )
-                    and value["reused_documents"] + value["computed_documents"]
-                    == count
-                    or type(value.get("admin_image_id")) is str
-                    and value["admin_image_id"].startswith("sha256:")
-                    and profiles.SHA256.fullmatch(value["admin_image_id"][7:])
-                ),
-                "operation_result_unverified",
-            )
+        if passes == 0:
+            _verify_read_only_vector_pass(value, count, completed_passes)
         return "completed"
     require(
         code == 2
         and (
-            counted
-            and pending > 0
+            counted_pending is not None
+            and counted_pending > 0
             or done is None
             and pending is None
-            and value["completed_passes"] == 0
+            and completed_passes == 0
         )
-        and value["host_cleanup_verified"]
-        is bool(value["passes_this_invocation"])
-        and (value["passes_this_invocation"] == 0 or counted),
+        and value["host_cleanup_verified"] is bool(passes)
+        and (passes == 0 or counted_pending is not None),
         "operation_result_unverified",
     )
     # No new pass is a valid native checkpoint, not evidence of completed work.

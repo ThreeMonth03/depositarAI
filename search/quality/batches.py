@@ -108,17 +108,17 @@ def _identity(value):
         "gpu_image_ids",
         "candidate_runtime",
     }
-    _require(
-        type(value) is dict and required <= value.keys(), "identity_invalid"
-    )
+    if type(value) is not dict or not required <= value.keys():
+        raise BatchEvidenceError("quality_batches_identity_invalid")
     _control_identity(value)
     for name in (
         "operator_revision",
         "candidate_revision",
         "production_revision",
     ):
+        revision = value[name]
         _require(
-            type(value[name]) is str and HEX40.fullmatch(value[name]),
+            type(revision) is str and HEX40.fullmatch(revision),
             "identity_invalid",
         )
     for name in (
@@ -128,21 +128,24 @@ def _identity(value):
         "model_manifest_sha256",
         "gpu_compute_sha256",
     ):
+        digest = value[name]
         _require(
-            type(value[name]) is str and HEX64.fullmatch(value[name]),
+            type(digest) is str and HEX64.fullmatch(digest),
             "identity_invalid",
         )
+    resident = value["resident_models"]
+    images = value["gpu_image_ids"]
+    if type(images) is not dict or not 1 <= len(images) <= 8:
+        raise BatchEvidenceError("quality_batches_identity_invalid")
     _require(
-        type(value["resident_models"]) is list
-        and 1 <= len(value["resident_models"]) <= 32
-        and all(type(row) is dict and row for row in value["resident_models"])
+        type(resident) is list
+        and 1 <= len(resident) <= 32
+        and all(type(row) is dict and row for row in resident)
         and type(value["candidate_runtime"]) is dict
-        and value["candidate_runtime"]
-        and type(value["gpu_image_ids"]) is dict
-        and 1 <= len(value["gpu_image_ids"]) <= 8,
+        and value["candidate_runtime"],
         "identity_invalid",
     )
-    for image in value["gpu_image_ids"].values():
+    for image in images.values():
         _require(
             type(image) is str and re.fullmatch(r"sha256:[0-9a-f]{64}", image),
             "identity_invalid",
@@ -163,30 +166,41 @@ def _number(value):
     return type(value) in (int, float) and math.isfinite(value) and value >= 0
 
 
-def _outcomes(value, plan, captured):
+def _outcome_cases(value: object, expected_count: int) -> list[object]:
+    if type(value) is not dict or set(value) != {"schema_version", "cases"}:
+        raise BatchEvidenceError("quality_batches_outcomes_invalid")
+    cases = value["cases"]
+    if type(cases) is not list or len(cases) != expected_count:
+        raise BatchEvidenceError("quality_batches_outcomes_invalid")
     _require(
-        type(value) is dict
-        and set(value) == {"schema_version", "cases"}
-        and type(value["schema_version"]) is int
-        and value["schema_version"] == 1
-        and type(value["cases"]) is list
-        and len(value["cases"]) == len(plan["cases"]),
+        type(value["schema_version"]) is int and value["schema_version"] == 1,
         "outcomes_invalid",
     )
+    return cases
+
+
+def _outcomes(value, plan, captured):
+    cases = _outcome_cases(value, len(plan["cases"]))
     actual = {case["id"]: case for case in captured["cases"]}
     completed_cases = completed_turns = 0
     stopped = False
-    for case, expected in zip(value["cases"], plan["cases"]):
+    for case, expected in zip(cases, plan["cases"]):
+        if type(case) is not dict or set(case) != {
+            "id",
+            "status",
+            "error",
+            "session_reset",
+            "turns",
+        }:
+            raise BatchEvidenceError("quality_batches_outcomes_invalid")
+        turns = case["turns"]
+        if type(turns) is not list or len(turns) != len(expected["turns"]):
+            raise BatchEvidenceError("quality_batches_outcomes_invalid")
         _require(
-            type(case) is dict
-            and set(case)
-            == {"id", "status", "error", "session_reset", "turns"}
-            and case["id"] == expected["id"]
+            case["id"] == expected["id"]
             and type(case["status"]) is str
             and case["status"] in {"complete", "failed", "not_run"}
-            and _error(case["error"])
-            and type(case["turns"]) is list
-            and len(case["turns"]) == len(expected["turns"]),
+            and _error(case["error"]),
             "outcomes_invalid",
         )
         _require(
@@ -194,7 +208,7 @@ def _outcomes(value, plan, captured):
         )
         ok = 0
         turn_stopped = False
-        for number, turn in enumerate(case["turns"], 1):
+        for number, turn in enumerate(turns, 1):
             _require(
                 type(turn) is dict
                 and type(turn.get("turn")) is int
@@ -229,7 +243,7 @@ def _outcomes(value, plan, captured):
                 ok += status == "ok"
         if case["status"] == "complete":
             _require(
-                ok == len(case["turns"])
+                ok == len(turns)
                 and case["error"] is None
                 and case["session_reset"] is True,
                 "outcomes_invalid",
@@ -238,7 +252,7 @@ def _outcomes(value, plan, captured):
         elif case["status"] == "not_run":
             _require(
                 ok == 0
-                and all(t["status"] == "not_run" for t in case["turns"])
+                and all(t["status"] == "not_run" for t in turns)
                 and case["error"] is None
                 and case["session_reset"] is None,
                 "outcomes_invalid",
@@ -253,8 +267,8 @@ def _outcomes(value, plan, captured):
             stopped = True
         observed = actual.get(case["id"])
         _require(
-            (observed is not None) == bool(ok)
-            and (not ok or len(observed["turns"]) == ok),
+            ok == (len(observed["turns"]) if observed is not None else 0)
+            and (observed is None or ok > 0),
             "capture_outcomes_mismatch",
         )
         completed_turns += ok
@@ -265,9 +279,12 @@ def _responses(capture, identity):
     for case in capture["cases"]:
         for turn in case["turns"]:
             reply = turn["response"].get("result")
+            if identity is None:
+                raise BatchEvidenceError(
+                    "quality_batches_response_identity_mismatch"
+                )
             _require(
                 type(reply) is dict
-                and identity is not None
                 and reply.get("revision") == identity["candidate_revision"],
                 "response_identity_mismatch",
             )
@@ -283,32 +300,36 @@ def _responses(capture, identity):
                 )
 
 
+def _artifact_bytes(value: object) -> dict[str, bytes]:
+    if type(value) is not dict or set(value) != NAMES:
+        raise BatchEvidenceError("quality_batches_artifacts_missing")
+    files = {}
+    for name, raw in value.items():
+        maximum = MAX_RECEIPT_BYTES if name == "run.json" else MAX_FILE_BYTES
+        if type(raw) is not bytes or not 1 <= len(raw) <= maximum:
+            raise BatchEvidenceError("quality_batches_artifact_size_invalid")
+        files[name] = raw
+    return files
+
+
 def _batch(record):
-    _require(
-        type(record) is dict and set(record) == {"plan", "files"},
-        "record_invalid",
-    )
-    plan, files = record["plan"], record["files"]
-    contract.validate_cases(plan)
+    if type(record) is not dict or set(record) != {"plan", "files"}:
+        raise BatchEvidenceError("quality_batches_record_invalid")
+    plan = contract.validate_cases(record["plan"])
     _require(
         len(plan["cases"]) <= 3
         and sum(len(c["turns"]) for c in plan["cases"]) <= 8,
         "subplan_invalid",
     )
-    _require(type(files) is dict and set(files) == NAMES, "artifacts_missing")
-    for name, raw in files.items():
-        maximum = MAX_RECEIPT_BYTES if name == "run.json" else MAX_FILE_BYTES
-        _require(
-            type(raw) is bytes and 1 <= len(raw) <= maximum,
-            "artifact_size_invalid",
-        )
+    files = _artifact_bytes(record["files"])
     run, captured, outcomes = (
         strict_json(files[name])
         for name in ("run.json", "capture.json", "outcomes.json")
     )
+    if type(run) is not dict:
+        raise BatchEvidenceError("quality_batches_receipt_invalid")
     _require(
-        type(run) is dict
-        and type(run.get("schema_version")) is int
+        type(run.get("schema_version")) is int
         and run["schema_version"] == 1
         and type(run.get("status")) is str
         and run["status"] in {"complete", "failed", "quarantined"}
@@ -321,13 +342,15 @@ def _batch(record):
         run.get("plan_sha256") == contract.plan_digest(plan),
         "plan_digest_mismatch",
     )
+    revision = run.get("operator_revision")
     _require(
-        type(run.get("operator_revision")) is str
-        and HEX40.fullmatch(run["operator_revision"]),
+        type(revision) is str and HEX40.fullmatch(revision),
         "identity_invalid",
     )
     identity = run["identity"]
     if identity is not None:
+        if type(identity) is not dict:
+            raise BatchEvidenceError("quality_batches_identity_invalid")
         _identity(identity)
         _require(
             run["operator_revision"] == identity["operator_revision"],
@@ -343,10 +366,11 @@ def _batch(record):
         "receipt_invalid",
     )
     artifacts = run.get("artifacts")
-    _require(
-        type(artifacts) is dict and set(artifacts) == {"capture", "outcomes"},
-        "artifacts_missing",
-    )
+    if type(artifacts) is not dict or set(artifacts) != {
+        "capture",
+        "outcomes",
+    }:
+        raise BatchEvidenceError("quality_batches_artifacts_missing")
     for key in ("capture", "outcomes"):
         artifact, name = artifacts[key], key + ".json"
         _require(
