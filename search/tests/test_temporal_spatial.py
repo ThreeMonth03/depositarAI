@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import pytest
 
-from search.catalog import spatial
+from search.catalog import geometry_limits, spatial
 from search.planning.conditions import (
     classify,
     classify_parts,
@@ -61,11 +61,11 @@ def _merged_townships(towns):
 
 class SpatialBudgetTests(unittest.TestCase):
     def test_publisher_geometry_can_reach_each_structural_limit(self):
-        shell = [[0, 0], [26, 0], [26, 6], [0, 6], [0, 0]]
+        shell = [[0, 0], [17, 0], [17, 17], [0, 17], [0, 0]]
         holes = [
             [[x, y], [x + 0.5, y], [x, y + 0.5], [x, y]]
-            for x in range(1, 26)
-            for y in range(1, 6)
+            for x in range(1, 17)
+            for y in range(1, 17)
         ]
         for shape, count in (
             (
@@ -74,14 +74,14 @@ class SpatialBudgetTests(unittest.TestCase):
             ),
             (
                 {"type": "Polygon", "coordinates": [shell, *holes]},
-                (1, 125, 505),
+                (1, 256, 1029),
             ),
             (
                 {
                     "type": "LineString",
-                    "coordinates": [[0, 0], [1, 1]] * 8192,
+                    "coordinates": [[0, 0], [1, 1]] * 32768,
                 },
-                (1, 0, 16384),
+                (1, 0, 65536),
             ),
         ):
             with self.subTest(kind=shape["type"]):
@@ -209,12 +209,12 @@ class SpatialBudgetTests(unittest.TestCase):
         polygon = {"type": "Polygon", "coordinates": [ring]}
         oversized_polygon = {
             "type": "Polygon",
-            "coordinates": [ring] * (spatial.MAX_POLYGON_HOLES + 2),
+            "coordinates": [ring] * (geometry_limits.MAX_POLYGON_HOLES + 2),
         }
         line = {
             "type": "LineString",
             "coordinates": [[120, 24], [121, 25]]
-            * (spatial.MAX_GEOMETRY_POSITIONS // 2),
+            * (geometry_limits.MAX_GEOMETRY_POSITIONS // 2),
         }
         for extra in (oversized_polygon, line):
             with self.subTest(kind=extra["type"]):

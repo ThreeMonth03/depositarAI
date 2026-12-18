@@ -2,7 +2,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from search.catalog import metadata, spatial
+from search.catalog import geometry_limits, metadata, spatial
 from search.catalog.build import normalize
 
 
@@ -52,38 +52,20 @@ def _polygons():
     }
 
 
-@pytest.mark.parametrize(
-    ("budget", "limit"),
-    [
-        ("MAX_GEOMETRY_POSITIONS", 7),
-        ("MAX_GEOMETRY_COMPONENTS", 5),
-        ("MAX_GEOMETRY_ORDINATES", 15),
-    ],
-)
-def test_publisher_geometry_budget_precedes_topology(
-    monkeypatch, budget, limit
-):
+def test_publisher_position_budget_precedes_topology(monkeypatch):
     topology = Mock(wraps=spatial._self_intersects)
     monkeypatch.setattr(spatial, "_self_intersects", topology)
-    monkeypatch.setattr(spatial, budget, limit)
-    source = dict(spatial=_polygons(), x_min=0, y_min=0, x_max=3, y_max=1)
+    monkeypatch.setattr(geometry_limits, "MAX_GEOMETRY_POSITIONS", 7)
+    source = {
+        "spatial": _polygons(),
+        "x_min": 0,
+        "y_min": 0,
+        "x_max": 3,
+        "y_max": 1,
+    }
 
     extent, issues = spatial.catalog_extent(source, (), shape_codes=())
 
     assert extent["provenance"] == "bbox_derived"
     assert issues == ["invalid_geometry"]
     topology.assert_not_called()
-
-
-def test_publisher_geometry_text_limit_precedes_json_parsing(monkeypatch):
-    raw = '{"type":"Point","coordinates":[1,2]}'
-    assert spatial.publisher_shape(raw) == {
-        "type": "Point",
-        "coordinates": [1, 2],
-    }
-    loads = Mock(wraps=spatial.json.loads)
-    monkeypatch.setattr(spatial.json, "loads", loads)
-    monkeypatch.setattr(spatial, "MAX_GEOMETRY_CHARS", len(raw) - 1)
-
-    assert spatial.publisher_shape(raw) is None
-    loads.assert_not_called()

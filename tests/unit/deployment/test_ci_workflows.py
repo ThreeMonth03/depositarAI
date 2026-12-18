@@ -711,7 +711,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
             return summary.read_text()
 
         report = run_summary()
-        self.assertIn("Deployment requires a catalog rebuild.", report)
+        self.assertIn("The Compose source pin covers these files.", report)
         self.assertEqual(
             ["Dockerfile", "removed.py", "staged.sh"],
             re.findall(r"(?m)^- `([^`]+)`$", report),

@@ -56,8 +56,8 @@ CATALOG_QUERY = _paths(
 )
 CATALOG_RETRIEVAL = _paths(
     "search/catalog/",
-    "bundle.py codec.py embedding.py index_name.py metadata.py regions.py "
-    "spatial.py",
+    "bundle.py codec.py embedding.py geometry_limits.py index_name.py "
+    "metadata.py regions.py spatial.py",
 )
 AREA_TABLES = _paths(
     "search/catalog/geo_data/",

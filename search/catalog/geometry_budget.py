@@ -5,7 +5,7 @@ import json
 import math
 import sys
 
-from search.catalog import spatial
+from search.catalog import geometry_limits, spatial
 from search.catalog.build.policy import BundleError
 from search.catalog.build.snapshot import load_source
 
@@ -25,9 +25,9 @@ def _distribution(counts, budget):
 def check_geometry_budget(snapshot, *, uncapped=False):
     """Report work through the first rejected charge, or full uncapped work."""
     limits = (
-        spatial.MAX_GEOMETRY_PARTS,
-        spatial.MAX_POLYGON_HOLES,
-        spatial.MAX_GEOMETRY_POSITIONS,
+        geometry_limits.MAX_GEOMETRY_PARTS,
+        geometry_limits.MAX_POLYGON_HOLES,
+        geometry_limits.MAX_GEOMETRY_POSITIONS,
     )
     maxima = (0, 0, 0)
     budget = spatial.GEOMETRY_WORK_BUDGET

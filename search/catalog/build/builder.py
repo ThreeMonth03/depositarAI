@@ -26,9 +26,15 @@ def _make_manifest(
     dataset_ids: Sequence[str],
     resource_count: int,
     counters: Mapping[str, Any],
+    recipe_version: Optional[int],
 ) -> Tuple[Dict[str, Any], bytes, str]:
     ids_payload = b"".join(
         identifier.encode("ascii") + b"\n" for identifier in dataset_ids
+    )
+    producer = (
+        identity.source_digest()
+        if recipe_version is None
+        else catalog_policy.recipe_source_identity(recipe_version)
     )
     core: Dict[str, Any] = {
         "schema_version": 1,
@@ -39,7 +45,7 @@ def _make_manifest(
         "dataset_ids_sha256": codec.sha256_bytes(ids_payload),
         "builder": {
             "name": catalog_policy.BUNDLE_BUILDER_NAME,
-            "source_sha256": identity.source_digest(),
+            "source_sha256": producer,
             "python_minimum": "3.9",
         },
         "policy": policy.POLICY,
@@ -129,12 +135,15 @@ def build_bundle(
         Mapping[str, Sequence[Mapping[str, Any]]]
     ] = None,
     resource_context_is_sealed: bool = False,
+    recipe_version: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Validate *input_path* and atomically publish a deterministic bundle.
 
     Callers may supply already normalized profiles from a verified bundle.
     These entries still undergo schema validation and candidate binding.
+    The retiring Compose producer uses the legacy source identity by default.
     """
+    identity.validate_recipe_version(recipe_version)
 
     source = storage._absolute_without_resolving(input_path)
     root = storage._absolute_without_resolving(output_root)
@@ -191,7 +200,7 @@ def build_bundle(
                 expanded_bytes,
             )
         manifest, manifest_bytes, bundle_digest = _make_manifest(
-            artifacts, dataset_ids, resource_count, counters
+            artifacts, dataset_ids, resource_count, counters, recipe_version
         )
         storage._write_plain(
             staging_descriptor, policy.MANIFEST_NAME, manifest_bytes

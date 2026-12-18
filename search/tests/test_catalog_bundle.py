@@ -94,6 +94,7 @@ EXPECTED_BUILDER_SOURCES = {
     "search/catalog/build/identity.py",
     "search/catalog/build/normalize.py",
     "search/catalog/regions.py",
+    "search/catalog/geometry_limits.py",
     "search/catalog/spatial.py",
     "search/catalog/build/policy.py",
     "search/catalog/build/snapshot.py",

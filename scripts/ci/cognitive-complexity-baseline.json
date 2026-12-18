@@ -145,7 +145,7 @@
       "build_bundle": 16
     },
     "search/catalog/build/normalize.py": {
-      "fess_document": 20
+      "fess_document": 19
     },
     "search/catalog/bundle.py": {
       "title_coverage": 17
@@ -263,7 +263,7 @@
       "_response_body": 17
     },
     "search/operations/metadata/sync.py": {
-      "compare": 18
+      "compare": 17
     },
     "search/operations/shared/bounded_json.py": {
       "_children_depth": 20

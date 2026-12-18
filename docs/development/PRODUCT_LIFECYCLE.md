@@ -284,6 +284,7 @@ Bundle 生成、匯入、向量、投影與查詢權限的相容性輸入。Slot
 | `search/catalog/geo_data/boundaries-0.json.gz.b85` | 將地區範圍與詮釋資料中的幾何綁定到 catalog 配方。 |
 | `search/catalog/geo_data/areas.json` | 固定縣市及鄉鎮市區名稱與鄰接關係。 |
 | `search/catalog/geo_data/regions.json` | 將地區範圍與詮釋資料中的幾何綁定到 catalog 配方。 |
+| `search/catalog/geometry_limits.py` | 限制發布者提供的幾何資料大小。 |
 | `search/catalog/spatial.py` | 將地區範圍與詮釋資料中的幾何綁定到 catalog 配方。 |
 | `search/catalog/build/policy.py` | 定義 builder 欄位、大小上限與驗證規則。 |
 | `search/catalog/build/snapshot.py` | 定義來源 JSONL snapshot 的讀取與邊界。 |

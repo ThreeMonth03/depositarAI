@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from calendar import monthrange
-from datetime import date
 import re
-from typing import Literal, get_args
 import unicodedata
-
+from calendar import monthrange
+from collections.abc import Mapping
+from datetime import date
+from typing import Literal, get_args
 
 CATALOG_LABEL = "depositar-public-dataset"
 
@@ -224,6 +224,35 @@ MAX_INVENTORY_PAGE = 100
 
 
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+# Older readers check the producer identity's shape and include it in the
+# bundle ID. Reserve a namespace in that field for versioned producers.
+_RECIPE_PREFIX = b"depositar-recipe-version".hex()
+MAX_RECIPE_VERSION = 2**64 - 1
+
+
+def recipe_source_identity(version: int) -> str:
+    """Encode a recipe version in the legacy manifest's producer field."""
+    return f"{_RECIPE_PREFIX}{version:016x}"
+
+
+def bundle_recipe_version(source_identity: str) -> int | None:
+    """Read the version from a validated producer identity."""
+    if source_identity.startswith(_RECIPE_PREFIX):
+        return int(source_identity[len(_RECIPE_PREFIX) :], 16)
+    return None
+
+
+def valid_bundle_builder(builder) -> bool:
+    return (
+        isinstance(builder, Mapping)
+        and set(builder) == {"name", "source_sha256", "python_minimum"}
+        and builder.get("name") == BUNDLE_BUILDER_NAME
+        and isinstance(builder.get("source_sha256"), str)
+        and SHA256_RE.fullmatch(builder["source_sha256"]) is not None
+        and bundle_recipe_version(builder["source_sha256"]) != 0
+    )
 
 
 NONCE_RE = re.compile(r"^[0-9a-f]{12}$")

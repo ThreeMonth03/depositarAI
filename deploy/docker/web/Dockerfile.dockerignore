@@ -21,6 +21,7 @@
 !search/catalog/formats.py
 !search/catalog/policy.py
 !search/catalog/query.py
+!search/catalog/geometry_limits.py
 !search/catalog/spatial.py
 !search/catalog/geo_data/areas.json
 !search/api/__init__.py

@@ -1,17 +1,21 @@
-"""Query-time condition states and index filters over projected metadata."""
+"""Query-time condition states and index filters over projected metadata.
+
+Query rules admit verified supplemental formats and count a known endpoint
+within the requested period as evidence of overlap.
+"""
 
 import re
 from functools import partial
 from typing import Literal, get_args
 
 from search.catalog.formats import canonical_format, extension_format
+from search.planning.predicates import FORMATS as INDEX_FORMATS
+from search.planning.predicates import FormatName as IndexFormatName
 from search.planning.predicates import (
-    FORMATS as INDEX_FORMATS,
-    FormatName as IndexFormatName,
     _checked_group,
     _classify_parts,
-    _compile_filters,
     _comparison,
+    _compile_filters,
     _format_terms,
     _logic,
     checked_bbox,

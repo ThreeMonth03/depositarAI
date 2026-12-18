@@ -286,6 +286,7 @@ class RuntimeDependencyTests(unittest.TestCase):
         self,
     ):
         recipe = image_recipes.RECIPES["conversation-api"]
+        self.assertEqual(set(), api_import_files() - recipe["inputs"])
         for source in (
             "search/api/retrieval/__init__.py",
             "search/api/retrieval/engine.py",

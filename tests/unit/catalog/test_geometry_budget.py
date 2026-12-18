@@ -6,12 +6,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from search.catalog import geometry_budget, spatial
+from search.catalog import geometry_budget, geometry_limits, spatial
 
 
 class GeometryBudgetTests(unittest.TestCase):
     def test_snapshot_report_includes_shapes_above_the_budget(self):
-        count = spatial.MAX_GEOMETRY_PARTS + 1
+        count = geometry_limits.MAX_GEOMETRY_PARTS + 1
         ordinary = {
             "type": "Polygon",
             "coordinates": [
