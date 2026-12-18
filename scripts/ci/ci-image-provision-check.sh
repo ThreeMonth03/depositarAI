@@ -1,10 +1,32 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Exercise the hosted provisioning command and apply the runner's PATH updates.
-set -eu
+set -euo pipefail
 mkdir -p "$(dirname -- "$GITHUB_ENV")"
 : > "$GITHUB_ENV"
 : > "$GITHUB_PATH"
+if [ "$#" -gt 0 ]; then
+    # The host checkout stays read-only. Replay ownership on a tmpfs copy.
+    mkdir -p "$GITHUB_WORKSPACE"
+    cd "$GITHUB_WORKSPACE"
+    cp -a --no-preserve=ownership -- "$1/." .
+    runner_uid=$(stat -c '%u' -- "$1")
+    chown -- "$runner_uid" . "$RUNNER_TEMP"
+    [[ ! -O . ]]
+    if git rev-parse --git-dir > /dev/null 2> "$GITHUB_ENV.git-error"; then
+        echo 'CI fixture accepted a runner-owned checkout before provisioning' >&2
+        exit 1
+    fi
+    grep -Fq 'detected dubious ownership' "$GITHUB_ENV.git-error"
+    if [ "$ENV_CACHE_HIT" != true ]; then
+        : > "$CI_ENV/.partial"
+    fi
+fi
 bash scripts/ci/ci-image-env.sh "$GITHUB_WORKSPACE" "$ENV_CACHE_HIT"
+if [ "$#" -gt 0 ]; then
+    [[ -O . && ! -O "$RUNNER_TEMP" ]]
+    test ! -e "$CI_ENV/.partial"
+    git rev-parse --git-dir >/dev/null
+fi
 test -s "$CI_ENV/inventory.json"
 test "$(readlink /opt/ci-runtime/source)" = "$GITHUB_WORKSPACE"
 if grep -q '^PATH=' "$GITHUB_ENV"; then
@@ -23,4 +45,7 @@ for tool in git python3 npm; do
     command -v "$tool" >/dev/null
 done
 test "$(command -v promtool)" = "$fixture_bin/promtool"
+if [ "$#" -gt 0 ] && [ "$ENV_CACHE_HIT" = true ]; then
+    bash scripts/ci/ci.sh core-source
+fi
 printf 'Hosted provisioning passed (cache hit: %s)\n' "${ENV_CACHE_HIT:-false}"

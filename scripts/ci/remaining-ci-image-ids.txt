@@ -1,6 +1,5 @@
 # Docker-free check IDs still awaiting a hosted CI image migration.
 catalog-compose
-catalog-summary
 chart-config
 chart-config-gate
 container-image-security
@@ -10,7 +9,6 @@ core-host-contracts
 core-host-runtime
 core-host-tests
 core-shell
-core-source
 core-syntax
 core-unit
 docs
@@ -26,6 +24,5 @@ observability-offline
 package-restore
 package-source
 private-website
-public-diff
 python-audit
 validate

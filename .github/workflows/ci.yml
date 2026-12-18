@@ -87,9 +87,7 @@ jobs:
         name: Provision or link the lock environment
         env:
           ENV_CACHE_HIT: ${{ steps.ci-env-cache.outputs.cache-hit }}
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          bash scripts/ci/ci-image-env.sh "$GITHUB_WORKSPACE" "$ENV_CACHE_HIT"
+        run: bash scripts/ci/ci-image-env.sh "$GITHUB_WORKSPACE" "$ENV_CACHE_HIT"
       - &save-ci-env
         name: Save the lock environment on main
         if: >-
@@ -201,22 +199,24 @@ jobs:
 
   core-source:
     if: github.event.pull_request.draft != true
+    needs: prepare-ci-image
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    permissions: *ci-image-read
+    container: *ci-image
+    timeout-minutes: 12
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
       source_tree: ${{ steps.source.outputs.tree }}
-      gate_outcome: ${{ steps.scan.outcome }}
+      gate_outcome: ${{ steps.core-source.outcome }}
     steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          fetch-depth: 0
+      - *checkout-ci-image-source
+      - *restore-ci-env
+      - *provision-ci-env
+      - *save-ci-env
       - &record-checkout
         name: Record actual checkout
         id: source
+        shell: bash
         run: |
           set -euo pipefail
           source_sha="$(git rev-parse HEAD)"
@@ -227,6 +227,7 @@ jobs:
           printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
 
       - name: Report catalog recipe changes
+        id: catalog-summary
         if: github.event_name == 'pull_request'
         env:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -234,19 +235,18 @@ jobs:
         run: bash scripts/ci/ci.sh catalog-summary
 
       - name: Scan public text in added PR lines
+        id: public-diff
         if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: bash scripts/ci/ci.sh public-diff
 
-      - name: Install and self-test the verified secret scanner
-        run: bash scripts/ci/github-env.sh install-gitleaks "$RUNNER_TEMP"
-
+      # The source check creates a private destination parent in the container.
       - name: Scan selected history and verify source packaging
-        id: scan
-        env:
-          STATIC_SOURCE_DIR: ${{ runner.temp }}/depositar-source-check
+        id: core-source
         run: bash scripts/ci/ci.sh core-source
+      - *write-ci-receipt
+      - *upload-ci-receipt
 
   core-host:
     needs: [core-source]
