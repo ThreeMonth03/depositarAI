@@ -181,6 +181,8 @@ const en: Messages = {
   overviewLoading: "Summarizing relevant datasets…",
   overviewNote:
     "AI summarizes the dataset descriptions. See the sources for details.",
+  overviewExpand: "Show full summary",
+  overviewCollapse: "Show less",
   overviewRetry: "Try again",
   weakerLabel: "Less relevant",
   missingFileLinks: "The catalog has no links for these files",

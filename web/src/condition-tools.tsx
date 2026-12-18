@@ -1,7 +1,5 @@
 import {
   Fragment,
-  lazy,
-  Suspense,
   useEffect,
   useId,
   useLayoutEffect,
@@ -19,8 +17,7 @@ import type {
   SearchState,
 } from "./api/endpoints";
 import type { ConditionEdit, ConditionGroup, ConditionValue } from "./api/turn";
-
-const MapSearch = lazy(() => import("./map-search"));
+import MapSearch from "./map-search";
 
 const languageNames = new Map<string, Intl.DisplayNames>();
 
@@ -640,21 +637,15 @@ export function ConditionToolbar({
           onSubmit={apply}
         >
           {editor.group === "place" ? (
-            <Suspense fallback={<p role="status">{m.mapLoading}</p>}>
-              <MapSearch
-                current={state.place ?? undefined}
-                disabled={disabled}
-                onSelect={(area) =>
-                  setValue(
-                    area
-                      ? { group: "place", area }
-                      : editor.id
-                        ? "remove"
-                        : null,
-                  )
-                }
-              />
-            </Suspense>
+            <MapSearch
+              current={state.place ?? undefined}
+              disabled={disabled}
+              onSelect={(area) =>
+                setValue(
+                  area ? { group: "place", area } : editor.id ? "remove" : null,
+                )
+              }
+            />
           ) : editor.group === "time" ? (
             <YearEditor
               state={state}

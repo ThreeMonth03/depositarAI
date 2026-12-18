@@ -644,7 +644,8 @@ button:disabled {
 }
 
 .has-conversation .viewport {
-  padding-block: var(--space-6);
+  --conversation-inset: var(--space-6);
+  padding-block: var(--conversation-inset);
 }
 
 .home-brand {
@@ -670,6 +671,14 @@ button:disabled {
 
 .home .composer-area {
   margin-block-start: 0;
+}
+
+.has-conversation .composer-area {
+  /* Keep the input visible when a reply replaces progress and folds old results. */
+  position: sticky;
+  inset-block-end: var(--conversation-inset);
+  z-index: 2;
+  overflow-anchor: none;
 }
 
 .composer {
@@ -1327,10 +1336,45 @@ button:disabled {
   background: var(--tint);
 }
 
+/* The same preview slot serves loading, ready and unavailable states. */
+.overview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-block-size: var(--space-8);
+  margin-block-end: var(--space-2);
+}
+
 .overview-title {
-  margin: 0 0 var(--space-2);
+  margin: 0;
   color: var(--accent);
   font-size: var(--text-base);
+}
+
+.overview-toggle {
+  min-block-size: var(--space-8);
+  font-size: var(--text-sm);
+}
+
+.overview-preview {
+  block-size: 8rem;
+  overflow: auto;
+}
+
+@media (max-width: 42rem) {
+  .overview-preview {
+    block-size: 13.75rem;
+  }
+}
+
+.overview-preview[data-expanded="true"] {
+  block-size: auto;
+  overflow: visible;
+}
+
+.overview-content {
+  display: flow-root;
 }
 
 .overview-text {
@@ -1486,7 +1530,11 @@ button:disabled {
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--surface);
-  scroll-margin-block-end: var(--space-3);
+  /* Keep the progress controls above the empty composer after submission. */
+  scroll-margin-block-end: calc(
+    var(--conversation-inset) + var(--target) + 2 * var(--space-2) + 2px +
+      var(--space-3)
+  );
 }
 
 .progress {
@@ -1617,7 +1665,7 @@ button:disabled {
   }
 
   .has-conversation .viewport {
-    padding-block: var(--space-4);
+    --conversation-inset: var(--space-4);
   }
 
   .result-card,

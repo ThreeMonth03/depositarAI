@@ -1,6 +1,14 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { localize, useMessages } from "./locale";
-import MapCanvas from "./map-canvas";
+import leafletLicense from "leaflet/LICENSE?url&no-inline";
 import {
   areaLabel,
   areas,
@@ -12,6 +20,8 @@ import {
 } from "./map-area";
 import type { Bounds } from "./map-area";
 import "./map.css";
+
+const MapCanvas = lazy(() => import("./map-canvas"));
 
 const counties = Object.entries(areas).filter(([code]) => code.length === 5);
 const coordinates = ["west", "south", "east", "north"] as const;
@@ -147,6 +157,12 @@ export default function MapSearch({
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
+  const loadMessage =
+    status === "loading"
+      ? m.mapLoading
+      : status === "error"
+        ? m.mapUnavailable
+        : "";
   const [error, setError] = useState(false);
   const [fittedBounds, setFittedBounds] = useState<Bounds>();
   const [boundsFor, setBoundsFor] = useState(area);
@@ -233,22 +249,46 @@ export default function MapSearch({
           onDraw={draw}
         />
       </div>
-      <div className="map-feedback" role="status">
-        {status === "loading" && m.mapLoading}
-        {status === "error" && m.mapUnavailable}
-        {area && m.mapSelected(areaLabel(area) ?? "")}
-        {mode === "draw" && <> {m.mapDrawHint}</>}
+      <div role="status">
+        <span className="sr-only">{loadMessage}</span>
+        {(area || mode === "draw") && (
+          <div className="map-feedback">
+            {area && m.mapSelected(areaLabel(area) ?? "")}
+            {mode === "draw" && <> {m.mapDrawHint}</>}
+          </div>
+        )}
       </div>
       {error && <p role="alert">{m.mapInvalidArea(MAX_BOX_DEGREES)}</p>}
-      <MapCanvas
-        area={area}
-        codes={codes}
-        drawing={!disabled && mode === "draw"}
-        view={view}
-        onDraw={draw}
-        onBounds={setFittedBounds}
-        onReady={setStatus}
-      />
+      <div className="map-viewport">
+        <Suspense>
+          <MapCanvas
+            area={area}
+            codes={codes}
+            drawing={!disabled && mode === "draw"}
+            view={view}
+            onDraw={draw}
+            onBounds={setFittedBounds}
+            onReady={setStatus}
+          />
+        </Suspense>
+        {loadMessage && (
+          <div className="map-load-status" aria-hidden="true">
+            {loadMessage}
+          </div>
+        )}
+      </div>
+      <div className="map-attribution">
+        <span>
+          <a
+            href={leafletLicense}
+            download="Leaflet-LICENSE.txt"
+            aria-label={m.mapLeafletLicense}
+          >
+            Leaflet
+          </a>
+          {m.mapAttribution}
+        </span>
+      </div>
     </div>
   );
 }

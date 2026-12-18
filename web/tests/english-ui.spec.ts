@@ -477,7 +477,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         const preview = coordinatePreview(page);
         try {
           await page.goto("/?lang=en");
-          // Make the summary's layout shift observable on scrolled viewports.
+          // Prevent scroll anchoring from masking movement at the pointer.
           await page.addStyleTag({
             content: "html { overflow-anchor: none; }",
           });
@@ -488,21 +488,23 @@ for (const [device, viewport] of Object.entries(viewports)) {
             coordinateGroup(page).getByLabel("West longitude"),
           ).not.toHaveValue("");
           await fillReversedLongitudes(page);
+          await expect(latest(page).locator(".overview-status")).toBeVisible();
           await preview.scrollIntoViewIfNeeded();
           const { x, y, width, height } = (await preview.boundingBox())!;
           const point = { x: x + width / 2, y: y + height / 2 };
+          const previewAtPointer = () =>
+            preview.evaluate(
+              (button, { x, y }) =>
+                button.contains(document.elementFromPoint(x, y)),
+              point,
+            );
           await page.mouse.move(point.x, point.y);
+          expect(await previewAtPointer()).toBe(true);
           await page.mouse.down();
           try {
             summary.resolve();
             await expect(latest(page).getByText(overviewText)).toBeVisible();
-            expect(
-              await preview.evaluate(
-                (button, { x, y }) =>
-                  button.contains(document.elementFromPoint(x, y)),
-                point,
-              ),
-            ).toBe(false);
+            expect(await previewAtPointer()).toBe(true);
           } finally {
             await page.mouse.up();
           }
