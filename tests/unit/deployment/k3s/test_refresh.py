@@ -340,6 +340,7 @@ class RefreshTests(unittest.TestCase):
             raise subprocess.CalledProcessError(1, "resourceVersion test")
         self.routed = new["value"]
         self.patches.append(self.routed)
+        return None
 
     def deploy(self, _cluster, _claim, active, candidate, binding, _password):
         path = self.root / candidate["slot"] / access.BINDING_NAME

@@ -133,7 +133,7 @@ def _bounded(operation, budget, *, cancel_on=()):
             return 128 + cancelled.args[0]
 
 
-def _retry(operation, budget):
+def _retry(operation, budget):  # noqa: RET503
     for delay in (*BACKOFF, None):
         status, error = operation()
         if (

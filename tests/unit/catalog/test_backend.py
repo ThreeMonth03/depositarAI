@@ -109,7 +109,7 @@ class CatalogBackendTests(unittest.TestCase):
         self.missing_origin_files = set()
         self.unreadable_origin_files = set()
 
-    def runner(self, argv, *, timeout):
+    def runner(self, argv, *, timeout):  # noqa: RET503
         self.calls.append((argv, timeout))
         handlers = (
             (argv[:1] == ["git"], self.run_git),

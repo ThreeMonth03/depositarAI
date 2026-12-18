@@ -74,6 +74,7 @@ class Application:
         if scope["type"] != "http":
             raise ValueError("Unsupported ASGI scope")
         await self._http(scope, receive, send)
+        return None
 
     async def _http(self, scope, receive, send):
         scoped = {**scope, "depositar.application": self}

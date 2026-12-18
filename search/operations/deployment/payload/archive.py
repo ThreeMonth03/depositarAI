@@ -168,7 +168,7 @@ def _oci_roots(small, images):
     return descriptors, expected
 
 
-def _oci_manifest(descriptor, digests, sizes, small):
+def _oci_manifest(descriptor, digests, sizes, small):  # noqa: RET503
     indexes = {
         "application/vnd.oci.image.index.v1+json",
         "application/vnd.docker.distribution.manifest.list.v2+json",

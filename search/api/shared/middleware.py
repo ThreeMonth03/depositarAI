@@ -89,6 +89,7 @@ def _post_status(headers, maximum):
         return 411
     if int(length) > maximum:
         return 413
+    return None
 
 
 def _empty_status(headers):
@@ -104,6 +105,7 @@ def _empty_status(headers):
         )
     ):
         return 400
+    return None
 
 
 def internal_error(scope):
@@ -136,6 +138,7 @@ class BoundaryMiddleware:
         ):
             return 401
         adopt_authenticated_id(scope)
+        return None
 
     async def _dispatch(self, scope, receive, send):
         if scope["type"] != "http":
@@ -175,6 +178,7 @@ class BoundaryMiddleware:
         except (ValueError, UnicodeError, RecursionError):
             return await reject(400)
         await self._forward(scope, receive, send, body)
+        return None
 
     async def _forward(self, scope, receive, send, body):
         async def send_headers(message):

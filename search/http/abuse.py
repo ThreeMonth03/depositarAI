@@ -92,6 +92,7 @@ def _forwarded_id(headers):
     ]
     if len(candidates) == 1 and re.fullmatch(rb"[0-9a-f]{32}", candidates[0]):
         return candidates[0].decode("ascii")
+    return None
 
 
 class SourcePseudonyms:
