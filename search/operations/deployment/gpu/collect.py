@@ -29,6 +29,7 @@ import selectors
 import signal
 import subprocess
 import time
+from pathlib import Path
 
 from search.operations.config import ProductConfig
 from search.serialization import strict_json
@@ -62,20 +63,6 @@ DOCKER_PREFIX = (
     "--config",
     "/proc/self/fd",
 )
-
-
-BIND_METADATA_PROGRAM = """import pathlib, stat, sys
-try:
-    path = pathlib.Path(sys.argv[1])
-    if str(path.resolve(strict=True)) != sys.argv[1]:
-        code = 'alias'
-    else:
-        mode = path.lstat().st_mode
-        code = 'ok' if stat.S_ISREG(mode) or stat.S_ISDIR(mode) else 'special'
-except (OSError, RuntimeError):
-    code = 'unverified'
-print(code)
-"""
 
 
 # A projected inspect record: no ordinary Env, Labels, Cmd, health logs, or
@@ -201,7 +188,8 @@ def _bind_metadata(raw):
 
 
 def _bind_command(source):
-    return ["python3", "-I", "-S", "-B", "-c", BIND_METADATA_PROGRAM, source]
+    program = Path(__file__).with_name("bind_metadata.py")
+    return ["python3", "-I", "-S", "-B", str(program), source]
 
 
 def probe_bind_source(source, *, runner=None, timeout=COMMAND_TIMEOUT_SECONDS):

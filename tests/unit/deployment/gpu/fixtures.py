@@ -159,7 +159,7 @@ class FakeRunner:
         return self.compute
 
     def _python_probe_output(self, argv):
-        if argv[1:5] != ["-I", "-S", "-B", "-c"]:
+        if argv[1:4] != ["-I", "-S", "-B"]:
             raise AssertionError("metadata probe must use isolated Python")
         return "ok\n"
 
