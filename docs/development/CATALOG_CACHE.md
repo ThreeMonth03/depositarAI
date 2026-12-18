@@ -182,7 +182,6 @@ and activation of a packaged release.
 
 ## Keep development checks bounded
 
-Use the [development guide](../guide/development.md) to select affected checks
-and the [CI performance reference](CI_PERFORMANCE.md) for gate selection and
-cache behavior. Real catalog/model acceptance is needed when data, models,
+Use [CI scope](../guide/development.md#ci-scope) to select affected checks
+and troubleshoot cache behavior. Real catalog/model acceptance is needed when data, models,
 runtime or relevant contracts change; a cache hit does not replace it.

@@ -120,7 +120,7 @@ image 內 import。Catalog 資料配方另做[相容性核對](CATALOG_CACHE.md)
 - 可公開的檢查結果留在 PR／CI；原始量測與操作收據放在 Git 外的私有儲存。
   操作文件描述目前怎麼做，不堆疊逐輪驗收紀錄。
 
-CI 入口與選取見 [CI performance](CI_PERFORMANCE.md)。原始碼交接使用
+CI 入口與選取見 [CI scope](../guide/development.md#ci-scope)。原始碼交接使用
 [source package](SOURCE_PACKAGE.md)；模型／metadata／映像素材由
 [產品包](PRODUCT_RESTORE.md)管理，完整產品更新及回退的範圍見
 [產品 CLI](PRODUCT_LIFECYCLE.md)。

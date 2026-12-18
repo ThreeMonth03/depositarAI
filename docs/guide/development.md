@@ -273,6 +273,22 @@ non-PR events, missing or mismatched SHAs, invalid diffs, and unknown paths
 all keep the full workflow. A change to the classifier itself runs the full
 workflow. Measure the time savings on a later fixture-only PR.
 
+### Coordinator merge helper
+
+```sh
+python3 -B scripts/ci/merge_pr.py 42 43
+```
+
+From a trusted clone with authenticated GitHub CLI, pass approved
+same-repository drafts in merge order. The helper checks strict protection
+and labels, rebases with a lease, and waits for exact-head Actions checks.
+A failed check reports the job URL and cancels sibling runs. Share one clone
+for the lock and coordinate PR edits and reruns.
+
+Worker PRs return to draft after a failed check or rejected merge. The helper
+also accepts ready same-repository Dependabot PRs and requests a rebase by
+comment when they are behind.
+
 ### Dependency security updates
 
 Dependabot opens security PRs when supported advisories have a patched

@@ -37,7 +37,7 @@ component contracts. Each procedure and contract has one primary reference.
 | Search and feedback events | [Event fields and configuration](development/app-events.md) |
 | Shared modules and packaging | [Module boundaries](development/SOURCE_REFACTOR.md), [repository layout](development/REPOSITORY_LAYOUT.md) |
 | Code and documentation style | [Style guide](../STYLE.md) |
-| CI operation and timing diagnosis | [CI performance](development/CI_PERFORMANCE.md) |
+| CI operation and timing diagnosis | [CI scope](guide/development.md#ci-scope) |
 
 ## Product behavior and design
 
