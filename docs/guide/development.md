@@ -245,11 +245,14 @@ python -m coverage report
 
 ## CI scope
 
-Draft PRs run lint, source verification, and the core host unit job in CI.
-The required `validate` and `private-website` checks stay pending.
-Mark the PR ready for review to start full CI on the same commit.
-Later pushes to ready PRs, pushes to `main`, and manual CI runs also run
-the full job set. A newer run cancels an in-progress run for the same ref.
+Repository workflow jobs are skipped while a PR is in draft. Use
+[Check your changes](#check-your-changes) to run `make static` and the
+affected tests locally. Once those pass, marking the PR ready for review
+emits the `ready_for_review` event and starts the applicable hosted checks
+on the same commit.
+
+Later pushes to ready PRs, pushes to `main`, and manual CI runs also
+trigger CI. A newer run cancels an in-progress run for the same ref.
 
 On ready PRs, `scripts/ci/changed-scope.py`
 can skip specialized website steps when the entire diff is limited to
