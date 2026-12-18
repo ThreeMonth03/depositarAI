@@ -75,7 +75,7 @@ MODULE_MOVES = {
         "search/operations/deployment/candidate/batch/execution.py"
     ),
     "search/operations/deployment/shared_batch_capture.py": (
-        "search/operations/deployment/candidate/batch/capture.py"
+        "search/quality/capture.py"
     ),
     "search/operations/deployment/shared_batch_probe.py": (
         "search/operations/deployment/candidate/batch/probe.py"

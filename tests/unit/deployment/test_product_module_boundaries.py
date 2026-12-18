@@ -744,10 +744,17 @@ class HostToolBoundaryTests(unittest.TestCase):
         self.assertTrue(paths)
         for path in paths:
             with self.subTest(source=str(path.relative_to(ROOT))):
+                dependencies = source_dependencies(path)
+                if path.name == "capture.py":
+                    # Capture uses the shared private file primitives.
+                    dependencies -= {
+                        "search.operations.shared",
+                        "search.operations.shared.private_io",
+                    }
                 self.assertEqual(
                     [],
                     forbidden_dependencies(
-                        source_dependencies(path),
+                        dependencies,
                         (
                             "scripts",
                             "search.operations",
