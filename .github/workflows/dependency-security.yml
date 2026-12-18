@@ -2,6 +2,7 @@ name: Dependency security
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -14,6 +15,7 @@ concurrency:
 
 jobs:
   python-audit:
+    if: github.event.pull_request.draft != true
     name: Python lock audit
     runs-on: ubuntu-24.04
     timeout-minutes: 8
@@ -29,7 +31,7 @@ jobs:
 
   dependency-review:
     name: Dependency Review
-    if: github.event_name == 'pull_request'
+    if: github.event.pull_request.draft != true && github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

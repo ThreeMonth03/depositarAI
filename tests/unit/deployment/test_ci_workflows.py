@@ -13,9 +13,14 @@ from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
+import yaml
+
 from scripts.ci import registry
 
 ROOT = Path(__file__).resolve().parents[3]
+WORKFLOWS = ROOT / ".github/workflows"
+PR_ACTIVITY_TYPES = ("opened", "synchronize", "reopened", "ready_for_review")
+DRAFT_GATE = "github.event.pull_request.draft != true"
 WEBSITE_SUITES = (
     ("oss-policy", "OSS_POLICY"),
     ("oss-policy-native", "OSS_POLICY_NATIVE"),
@@ -79,72 +84,78 @@ class TestInventoryTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr + result.stdout)
 
 
+def pull_request_workflows():
+    for path in sorted(WORKFLOWS.iterdir()):
+        if path.suffix not in {".yml", ".yaml"}:
+            continue
+        # BaseLoader leaves the GitHub Actions "on" key as a string.
+        workflow = yaml.load(path.read_text(encoding="utf-8"), yaml.BaseLoader)
+        events = workflow["on"]
+        if isinstance(events, str):
+            events = [events]
+        for event in ("pull_request", "pull_request_target"):
+            if event in events:
+                options = events[event] if isinstance(events, dict) else {}
+                yield path.name, event, options or {}, workflow["jobs"]
+
+
 class WorkflowSyntaxTests(unittest.TestCase):
-    def test_ci_and_image_security_recheck_prs_when_ready(self) -> None:
+    def test_ci_and_image_security_keep_non_pr_triggers(self) -> None:
         for name in ("ci.yml", "container-images.yml"):
             with self.subTest(workflow=name):
-                source = (ROOT / ".github/workflows" / name).read_text(
-                    encoding="utf-8"
-                )
+                source = (WORKFLOWS / name).read_text(encoding="utf-8")
                 self.assertIn("  push:\n    branches: [main]\n", source)
-                self.assertIn(
-                    "  pull_request:\n"
-                    "    types: [opened, synchronize, reopened, "
-                    "ready_for_review]\n",
-                    source,
-                )
                 self.assertIn("  workflow_dispatch:", source)
                 self.assertIn("  cancel-in-progress: true", source)
                 self.assertNotIn("pull_request_target", source)
 
-    def test_draft_ci_gates_all_jobs_except_fast_feedback(self) -> None:
-        source = (ROOT / ".github/workflows/ci.yml").read_text()
-        jobs = SourcePackageWorkflowTests.jobs(source)
-        fast_jobs = {"lint", "core-source", "core-host"}
-        aggregates = {"validate", "private-website"}
-        full_run = (
-            "github.event_name != 'pull_request' || "
-            "github.event.pull_request.draft == false"
-        )
-        self.assertLessEqual(fast_jobs | aggregates, jobs.keys())
-        for name, job in jobs.items():
-            with self.subTest(job=name):
-                conditions = re.findall(r"(?m)^    if: (.+)$", job)
-                if name in fast_jobs:
-                    self.assertEqual([], conditions)
-                elif name in aggregates:
-                    self.assertEqual([f"always() && ({full_run})"], conditions)
-                    self.assertIn(
-                        "    name: ${{ github.event.pull_request.draft && "
-                        f"'{name} (draft)' || '{name}'" + " }}\n",
-                        job,
-                    )
-                elif name == "python-coverage":
-                    self.assertEqual(
-                        [
-                            "github.event_name == 'pull_request' && "
-                            "github.event.pull_request.draft == false"
-                        ],
-                        conditions,
-                    )
-                else:
-                    self.assertEqual([full_run], conditions)
+    def test_pull_request_workflows_run_when_ready(self) -> None:
+        for workflow, event, options, _jobs in pull_request_workflows():
+            with self.subTest(workflow=workflow, event=event):
+                expected = PR_ACTIVITY_TYPES
+                if workflow == "contribution.yml":
+                    expected += ("edited", "labeled", "unlabeled")
+                self.assertCountEqual(expected, options.get("types", []))
 
-    def test_draft_image_security_skips_all_scan_jobs(self):
-        source = (ROOT / ".github/workflows/container-images.yml").read_text()
+    def test_draft_pull_request_workflows_skip_all_jobs(self) -> None:
+        status_override = re.compile(
+            r"\b(always|cancelled|failure)\s*\(", re.I
+        )
+        for workflow, event, _options, jobs in pull_request_workflows():
+            for name, job in jobs.items():
+                condition = job.get("if", "").strip()
+                condition = condition.removeprefix("${{").removesuffix("}}")
+                condition = condition.strip()
+                # Other dependent jobs inherit the default success() guard.
+                if job.get("needs") and not status_override.search(condition):
+                    continue
+                with self.subTest(workflow=workflow, event=event, job=name):
+                    condition = condition.removeprefix("always() && ")
+                    self.assertTrue(
+                        condition == DRAFT_GATE
+                        or condition.startswith(f"{DRAFT_GATE} && "),
+                        f"Add {DRAFT_GATE!r} to the job condition.",
+                    )
+
+    def test_ci_aggregates_keep_required_names_when_ready(self) -> None:
+        source = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
         jobs = SourcePackageWorkflowTests.jobs(source)
-        self.assertEqual(
-            {"inventory", "chart-config", "scan", "publish"}, jobs.keys()
+        for name in ("validate", "private-website"):
+            with self.subTest(job=name):
+                self.assertIn(
+                    "    name: ${{ github.event.pull_request.draft && "
+                    f"'{name} (draft)' || '{name}'" + " }}\n",
+                    jobs[name],
+                )
+                self.assertIn(
+                    f"    if: always() && {DRAFT_GATE}\n", jobs[name]
+                )
+
+    def test_image_scan_and_publish_use_inventory(self) -> None:
+        source = (WORKFLOWS / "container-images.yml").read_text(
+            encoding="utf-8"
         )
-        ready = (
-            "    if: github.event_name != 'pull_request' || "
-            "github.event.pull_request.draft == false\n"
-        )
-        self.assertIn(
-            ready,
-            jobs["inventory"],
-        )
-        self.assertIn(ready, jobs["chart-config"])
+        jobs = SourcePackageWorkflowTests.jobs(source)
         self.assertIn(
             "    needs: inventory\n"
             "    if: needs.inventory.outputs.images != '[]'\n",

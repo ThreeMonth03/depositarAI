@@ -10,6 +10,7 @@ on:
       - mkdocs.yml
       - .github/workflows/docs.yml
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - docs/guide/**
       - dependencies/**
@@ -26,6 +27,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.event.pull_request.draft != true
     name: Build reader handbook
     runs-on: ubuntu-24.04
     timeout-minutes: 10
