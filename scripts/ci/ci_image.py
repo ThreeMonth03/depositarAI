@@ -127,6 +127,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
         ),
     )
     children = parser.add_subparsers(dest="action", required=True)
+    children.add_parser("keys", help="print CI image and cache keys")
     children.add_parser("tag", help="print the content-derived image tag")
     children.add_parser("build", help="build the image if its tag is absent")
     children.add_parser(
@@ -528,6 +529,9 @@ def main(argv: list[str]) -> int:
     opts = arguments(argv)
     try:
         image_tag = tag(ROOT)
+        if opts.action == "keys":
+            print(f"image_key={image_tag.split(':', 1)[1]}")
+            return 0
         if opts.action == "tag":
             print(image_tag)
             return 0

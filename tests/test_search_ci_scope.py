@@ -746,6 +746,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         self.assertEqual(
             {
                 *validate_dependencies,
+                "prepare-ci-image",
                 "python-coverage",
                 "validate",
                 *self.scope.JOBS,

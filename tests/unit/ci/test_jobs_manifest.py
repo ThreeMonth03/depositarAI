@@ -28,6 +28,8 @@ SETUP_ACTIONS = {
 # Existing hosted environment setup and workflow control. The first validate
 # gate must read GitHub job results before the repository is checked out.
 SETUP_RUNS = {
+    "Compute CI image key",
+    "Resolve CI image digest",
     "Identify the runner Python",
     "Install only the locked Python lint tools",
     "Install verified Hadolint, actionlint and reviewdog",

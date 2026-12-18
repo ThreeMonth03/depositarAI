@@ -15,6 +15,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  prepare-ci-image:
+    if: github.event.pull_request.draft != true
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      image: ${{ steps.registry.outputs.image }}
+      image_id: ${{ steps.registry.outputs.image_id }}
+      image_key: ${{ steps.keys.outputs.image_key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Compute CI image key
+        id: keys
+        run: bash scripts/ci/ci-image.sh keys >> "$GITHUB_OUTPUT"
+      - name: Resolve CI image digest
+        id: registry
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          IMAGE_KEY: ${{ steps.keys.outputs.image_key }}
+          ALLOW_CI_IMAGE_PUSH: >-
+            ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+                (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        run: bash scripts/ci/ci-image.sh publish
+
   lint:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
