@@ -676,7 +676,7 @@ def _calendar_point(match):
 
 
 def _calendar_points(coverage, stated, segments, years):
-    points = {(year,) for year in years}
+    points: set[tuple[int, ...]] = {(year,) for year in years}
     for date in coverage.values():
         if date is not None and (span := _date_span(date, date)) is not None:
             points.add(span[0])

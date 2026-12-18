@@ -12,6 +12,7 @@ from search.api.conversation.contract import (
     removable_conditions,
 )
 from search.api.retrieval.schemas import ExtensionCondition, FormatCondition
+from search.api.shared.dates import Interval
 from search.catalog.spatial import areas
 from search.planning.predicates import FORMATS
 
@@ -19,6 +20,7 @@ pytestmark = pytest.mark.integration
 
 YEARS = st.integers(min_value=MIN_CONDITION_YEAR, max_value=MAX_CONDITION_YEAR)
 TOPICS = st.sampled_from(("rainfall", "河川水質", "地形圖"))
+AREA_CODES = st.sampled_from(tuple(sorted(areas())))
 
 
 def apply_edit(state, edit):
@@ -117,7 +119,7 @@ def test_disjoint_format_groups_commute_and_can_be_removed_independently(
 @settings(max_examples=48, derandomize=True, deadline=None)
 @given(
     topic=TOPICS,
-    code=st.sampled_from(tuple(sorted(areas()))),
+    code=AREA_CODES,
     group=st.sampled_from(
         (
             "publisher_include",
@@ -150,3 +152,75 @@ def test_map_and_catalog_edits_commute_and_remove_back_to_the_saved_state(
         apply_edit(with_both, {"op": "remove", "group": group}) == with_place
     )
     assert apply_edit(with_place, {"op": "remove", "group": "place"}) == state
+
+
+@settings(max_examples=48, derandomize=True, database=None)
+@given(
+    topic=TOPICS,
+    code=AREA_CODES,
+    values=st.lists(
+        st.sampled_from(FORMATS), min_size=3, max_size=3, unique=True
+    ),
+    group=st.sampled_from(("formats_include", "formats_exclude")),
+    mode=st.sampled_from(("any", "all")),
+)
+def test_updating_a_format_group_and_restoring_it_preserves_other_conditions(
+    topic, code, values, group, mode
+):
+    old, new, kept = values
+    original = FormatCondition(mode=mode, include=[old], exclude=[kept])
+    changed = FormatCondition(mode="any", include=[new], exclude=[kept])
+    forward = {"group": group, "mode": "any", "values": [new]}
+    inverse = {"group": group, "mode": mode, "values": [old]}
+    if group == "formats_exclude":
+        original = FormatCondition(mode=mode, include=[kept], exclude=[old])
+        changed = FormatCondition(mode=mode, include=[kept], exclude=[new])
+        del forward["mode"], inverse["mode"]
+    state = SearchState(
+        topic=topic,
+        time=Interval(start="2000-02", end=None),
+        place=f"county:{code}",
+        formats=original,
+        extensions=ExtensionCondition(include=["csv.gz"]),
+    )
+    before = state.model_dump()
+    updated = apply_edit(state, {"op": "update", "value": forward})
+    assert updated == state.model_copy(update={"formats": changed})
+    restored = apply_edit(updated, {"op": "update", "value": inverse})
+    assert restored.model_dump() == before
+    assert state.model_dump() == before
+
+
+@settings(max_examples=32, derandomize=True, database=None)
+@given(
+    topic=TOPICS,
+    code=AREA_CODES,
+    years=st.lists(YEARS, min_size=2, max_size=2, unique=True),
+    open_end=st.booleans(),
+)
+def test_updating_time_and_reapplying_the_saved_bound_is_an_inverse(
+    topic, code, years, open_end
+):
+    old, new = years
+    start = old if open_end else None
+    end = None if open_end else old
+    value = {"group": "time", "start_year": start, "end_year": end}
+    state = SearchState(
+        topic=topic,
+        time=Interval(
+            start=f"{old}-01-01" if open_end else None,
+            end=None if open_end else f"{old}-12-31",
+        ),
+        place=f"county:{code}",
+        formats=FormatCondition(include=["PDF"]),
+    )
+    field = "start_year" if open_end else "end_year"
+    updated = apply_edit(
+        state, {"op": "update", "value": {**value, field: new}}
+    )
+    expected = Interval(
+        start=f"{new}-01-01" if open_end else None,
+        end=None if open_end else f"{new}-12-31",
+    )
+    assert updated == state.model_copy(update={"time": expected})
+    assert apply_edit(updated, {"op": "update", "value": value}) == state

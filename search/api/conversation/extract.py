@@ -69,6 +69,7 @@ from .contract import (
     unresolved_reference,
     without_file_description,
 )
+from .cues import Cues
 from .time import (
     durations,
     literal_spec,
@@ -262,8 +263,14 @@ def literal_search_time(text, request, calendar):
     try:
         mode, unit, value = literal_spec(text)
         bounds = resolve_relative(
-            RelativeTime(
-                kind="relative", text=text, mode=mode, unit=unit, value=value
+            RelativeTime.model_validate(
+                {
+                    "kind": "relative",
+                    "text": text,
+                    "mode": mode,
+                    "unit": unit,
+                    "value": value,
+                }
             ),
             request.context.model_dump() if request.context else None,
             text,
@@ -703,8 +710,8 @@ class ClauseEvidence:
     A07, A08, A19, A21, A23–A26, P12, P13, C07.
     """
 
-    cues: cues.Cues
-    query_cues: cues.Cues
+    cues: Cues
+    query_cues: Cues
     titled_lookup: str | None
     catalog_use_subject: str | None
     defers_search: bool
@@ -1116,7 +1123,8 @@ def _read_part_year(date_text, calendar):
     periods = stated_civil_periods(calendar.query)
     if len(periods) == 1:
         period = _civil_bounds(*periods.pop())
-        return period.start, period.end
+        if period.start is not None and period.end is not None:
+            return period.start, period.end
     return None
 
 

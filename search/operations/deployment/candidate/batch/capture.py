@@ -194,20 +194,20 @@ class _Capture:
             self.close()
             raise
 
-    def verify(self):
+    def verify(self) -> int:
+        fd = self._fd
+        if fd is None:
+            raise SharedBatchCaptureError("shared_batch_capture_closed")
         try:
-            _require(self._fd is not None, "closed")
             self.parents.verify()
-            private_io.verify_directory(self._fd, self.destination)
-            _outside_git([*self.parents.fds, self._fd])
+            private_io.verify_directory(fd, self.destination)
+            _outside_git([*self.parents.fds, fd])
             records = {
                 entry["temporary"]: entry for entry in self.pending.values()
             } | self.published
-            _require(
-                set(os.listdir(self._fd)) == set(records), "output_changed"
-            )
+            _require(set(os.listdir(fd)) == set(records), "output_changed")
             for name, entry in records.items():
-                info = os.stat(name, dir_fd=self._fd, follow_symlinks=False)
+                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
                 _require(
                     stat.S_ISREG(info.st_mode)
                     and info.st_uid == os.geteuid()
@@ -218,30 +218,30 @@ class _Capture:
                     "output_changed",
                 )
                 raw = private_io.read_file(
-                    self._fd, name, mode=0o600, max_bytes=entry["maximum"]
+                    fd, name, mode=0o600, max_bytes=entry["maximum"]
                 )
                 # Timestamp resolution cannot establish content integrity.
                 _require(
                     len(raw) == entry["bytes"]
                     and hashlib.sha256(raw).hexdigest() == entry["sha256"]
                     and private_io.identity(
-                        os.stat(name, dir_fd=self._fd, follow_symlinks=False)
+                        os.stat(name, dir_fd=fd, follow_symlinks=False)
                     )
                     == entry["identity"],
                     "output_changed",
                 )
             self.parents.verify()
-            private_io.verify_directory(self._fd, self.destination)
-            _outside_git([*self.parents.fds, self._fd])
-            _require(
-                set(os.listdir(self._fd)) == set(records), "output_changed"
-            )
+            private_io.verify_directory(fd, self.destination)
+            _outside_git([*self.parents.fds, fd])
+            _require(set(os.listdir(fd)) == set(records), "output_changed")
         except SharedBatchCaptureError:
             raise
         except (OSError, ValueError, TypeError):
             raise SharedBatchCaptureError(
                 "shared_batch_capture_directory_changed"
             ) from None
+
+        return fd
 
     def write_json(self, name, value, *, max_bytes=MAX_OUTPUT_BYTES):
         """
@@ -288,11 +288,11 @@ class _Capture:
             ) from None
 
     def publish(self):
-        self.verify()
+        fd = self.verify()
         for name, entry in list(self.pending.items()):
             temporary = entry["temporary"]
             raw = private_io.read_file(
-                self._fd, temporary, mode=0o600, max_bytes=entry["maximum"]
+                fd, temporary, mode=0o600, max_bytes=entry["maximum"]
             )
             _require(
                 len(raw) == entry["bytes"]
@@ -302,17 +302,17 @@ class _Capture:
             os.link(
                 temporary,
                 name,
-                src_dir_fd=self._fd,
-                dst_dir_fd=self._fd,
+                src_dir_fd=fd,
+                dst_dir_fd=fd,
                 follow_symlinks=False,
             )
             # Track the link before fsync/verification so failure can revoke
             # it.
             self.published[name] = entry
-            os.unlink(temporary, dir_fd=self._fd)
+            os.unlink(temporary, dir_fd=fd)
             del self.pending[name]
             final_identity = private_io.identity(
-                os.stat(name, dir_fd=self._fd, follow_symlinks=False)
+                os.stat(name, dir_fd=fd, follow_symlinks=False)
             )
             # Linking changes ctime; pin it before reading the final content.
             _require(
@@ -320,14 +320,14 @@ class _Capture:
             )
             entry["identity"] = final_identity
             final = private_io.read_file(
-                self._fd, name, mode=0o600, max_bytes=entry["maximum"]
+                fd, name, mode=0o600, max_bytes=entry["maximum"]
             )
             _require(
                 len(final) == entry["bytes"]
                 and hashlib.sha256(final).hexdigest() == entry["sha256"],
                 "output_changed",
             )
-            os.fsync(self._fd)
+            os.fsync(fd)
             self.verify()
         self.verify()
 

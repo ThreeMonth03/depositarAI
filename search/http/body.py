@@ -2,7 +2,7 @@
 
 import asyncio
 
-from asgiref.typing import ASGIReceiveCallable
+from asgiref.typing import ASGIReceiveCallable, ASGIReceiveEvent
 
 
 def replay_body(
@@ -11,7 +11,7 @@ def replay_body(
     """Replay validated bytes once, then forward original receive events."""
     consumed = False
 
-    async def replay():
+    async def replay() -> ASGIReceiveEvent:
         nonlocal consumed
         if not consumed:
             consumed = True

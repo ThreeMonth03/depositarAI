@@ -7,18 +7,27 @@ import json
 import math
 import re
 import time
-from typing import Any, Callable, Mapping, Optional, Sequence, Union
 import unicodedata
 import urllib.parse
+from typing import (
+    Any,
+    Callable,
+    Mapping,
+    NotRequired,
+    Optional,
+    Sequence,
+    TypedDict,
+    Union,
+)
 
 from search.model_policy import (
+    MAX_REQUEST_BYTES,
     OLLAMA_BASE_URL,
+    SCOPE_DEADLINE_SECONDS,
     SCOPE_MODEL,
     SCOPE_MODEL_DIGEST,
     SCOPE_NUM_CTX,
     SCOPE_NUM_PREDICT,
-    SCOPE_DEADLINE_SECONDS,
-    MAX_REQUEST_BYTES,
 )
 from search.serialization import strict_json
 from search.transport.http import (
@@ -27,7 +36,6 @@ from search.transport.http import (
     HTTPTransport,
     UrllibTransport,
 )
-
 
 SCOPE_SYSTEM_PROMPT_SHA256 = (
     "dea6ce9be8f7375f52de1e8f4e859d92e3f13f128dc8eb50606612ba26c6601a"
@@ -320,13 +328,29 @@ def scope_schema(public_keys=()) -> dict[str, Any]:
     return schema
 
 
+class _CatalogMatch(TypedDict):
+    number: int
+    key: str
+    kind: str
+
+
+class _ScopeMessageData(TypedDict):
+    untrusted_user_query: str
+    public_catalog_matches: NotRequired[list[_CatalogMatch]]
+
+
+class ScopeVerdict(TypedDict):
+    decision: str
+    exact_ids: NotRequired[list[str]]
+
+
 def scope_messages(
     query: str, *, reconsider: bool = False, public_keys=()
 ) -> list[dict[str, str]]:
     prompt = (
         _SCOPE_RECONSIDERATION_PROMPT if reconsider else _SCOPE_SYSTEM_PROMPT
     )
-    data = {"untrusted_user_query": query}
+    data: _ScopeMessageData = {"untrusted_user_query": query}
     if public_keys:
         prompt = _PUBLIC_KEY_PROMPT
         data["public_catalog_matches"] = [
@@ -580,7 +604,9 @@ class OllamaScopeClassifier:
     def classify(self, query: str, *, initial_turn: bool = False) -> str:
         return self.assess(query, initial_turn=initial_turn)["decision"]
 
-    def assess(self, query, *, initial_turn=False, public_keys=()):
+    def assess(
+        self, query, *, initial_turn=False, public_keys=()
+    ) -> ScopeVerdict:
         """Classify the whole query and select only verified lookup targets."""
         normalized = _validate_query(query)
         verdict = self._classify(normalized, public_keys=public_keys)
@@ -597,7 +623,9 @@ class OllamaScopeClassifier:
         except (OllamaAdapterError, OllamaInputError):
             return verdict
 
-    def _classify(self, query, *, reconsider=False, public_keys=()):
+    def _classify(
+        self, query, *, reconsider=False, public_keys=()
+    ) -> ScopeVerdict:
         schema = scope_schema(public_keys)
         content = self._complete(
             scope_messages(
@@ -617,7 +645,7 @@ class OllamaScopeClassifier:
             "unsafe",
         }:
             raise OllamaAdapterError("invalid_model_output")
-        verdict = {"decision": decision}
+        verdict: ScopeVerdict = {"decision": decision}
         if public_keys:
             selected = _selected_public_keys(
                 value["public_lookup"], public_keys

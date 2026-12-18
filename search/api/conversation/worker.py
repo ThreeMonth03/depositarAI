@@ -712,7 +712,7 @@ def plan(payload):
         if not calendar_text(request.query).lunar_date
         else ()
     )
-    excluded_state = set(CATALOG_FIELDS)
+    excluded_state: set[str] = set(CATALOG_FIELDS)
     if is_area_preference(request.state.place) or is_map_area(
         request.state.place
     ):

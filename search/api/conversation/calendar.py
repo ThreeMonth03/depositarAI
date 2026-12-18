@@ -13,7 +13,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import date
 from functools import lru_cache, wraps
-from typing import TypeVar, cast
+from typing import NamedTuple, TypeVar, cast
 
 from search.planning.contract import checked_query
 from search.planning.predicates import date_bounds
@@ -95,8 +95,16 @@ _ERA = rf"(?:{_ROC}|{_CE}|{'|'.join(_JAPANESE_ERAS)})"
 _INVALID_ERA_DATE = (
     "日本年號或日期無效。請確認年號與年份，或直接輸入西元日期。"
 )
+_INVALID_CIVIL_DATE = "日期無效。請確認年月日，並註明民國或西元。"
 _MALFORMED_ERA_YEAR = re.compile(
     rf"(?:{'|'.join(_JAPANESE_ERAS)})\s*(?:[-−]\s*{_NUMBER}|[0-9]{{5,}})\s*年"
+)
+# Reject the whole invalid operand before scanning can read its suffix as a
+# separate, unmarked Gregorian year.
+_MALFORMED_CIVIL_YEAR = re.compile(
+    rf"(?:{_ROC}|{_CE})\s*(?:[-−]\s*(?:[0-9]+|{_NUMBER})|[0-9]{{5,}})"
+    r"(?=\s*年(?!\s*[級级])|$)",
+    re.IGNORECASE,
 )
 _DATE = re.compile(
     rf"(?:(?P<leading_month>{_NUMBER})\s*月(?:份)?\s*,?\s*)?"
@@ -507,6 +515,12 @@ class RangeCorrection:
     coverage_only: bool
 
 
+class _ReversedRange(NamedTuple):
+    span: tuple[int, int]
+    start: str
+    end: str
+
+
 @dataclass(frozen=True)
 class CalendarText:
     query: str
@@ -524,6 +538,7 @@ class CalendarText:
     condition_text: str | None = None
     range_correction: RangeCorrection | None = None
     excluded_range: tuple[str, str] | None = None
+    reversed_range: _ReversedRange | None = None
 
 
 class InvalidEraDate(ValueError):
@@ -1079,7 +1094,7 @@ def _year_part_bounds(year, part):
     )[1]
 
 
-def half_year_reply(pending, reply):
+def half_year_reply(pending: str, reply: str) -> tuple[str, str] | None:
     """Resolve a pending half-year with an explicit civil year."""
     part = _TIME_ONLY_PART.fullmatch(date_edit_text(pending))
     text = date_edit_text(reply)
@@ -1088,10 +1103,10 @@ def half_year_reply(pending, reply):
     year = calendar_text(text)
     if not year.literal or not year.exact or len(year.exact) != 4:
         return None
-    return tuple(
-        date.fromordinal(bound).isoformat()
-        for bound in _year_part_bounds(int(year.exact), part)
-    )
+    start, end = _year_part_bounds(int(year.exact), part)
+    return date.fromordinal(start).isoformat(), date.fromordinal(
+        end
+    ).isoformat()
 
 
 def _civil_period(query, match, year):
@@ -1288,7 +1303,7 @@ def _range_endpoint(query, match, other):
     return value
 
 
-def _reversed_range(query):
+def _reversed_range(query: str) -> _ReversedRange | None:
     """Return (span, start, end) of the first range written later first.
 
     The span covers both dates; start and end are the Gregorian endpoints
@@ -1314,7 +1329,9 @@ def _reversed_range(query):
             and earlier
             and date_bounds(later)[0] > date_bounds(earlier)[1]
         ):
-            return (first.start(), second.end()), earlier, later
+            return _ReversedRange(
+                (first.start(), second.end()), earlier, later
+            )
     return None
 
 
@@ -1343,7 +1360,7 @@ def reversed_range_message(start, end):
     )
 
 
-def literal_interval(text):
+def literal_interval(text: str) -> tuple[str, str] | None:
     """(start, end) when text is entirely one date or one ordered range.
 
     Dates are Gregorian, as the calendar rules read them; anything else,
@@ -1386,10 +1403,10 @@ def ordered_range(query: str) -> RangeCorrection | None:
     no second era question.
     """
     calendar = calendar_text(query)
-    if calendar.reason != "reversed_time":
+    if calendar.reversed_range is None:
         return None
     query = calendar.query
-    (low, high), start, end = _reversed_range(without_titles(query))
+    (low, high), start, end = calendar.reversed_range
     if _excluded_range(query[:low], query[high:]):
         return None
     first, last = (v + ("年" if len(v) == 4 else "") for v in (start, end))
@@ -1622,7 +1639,7 @@ def _english_mixed_endpoint(text):
 
 
 @_memoize_for_turn
-def english_month_text(query):
+def english_month_text(query: str) -> tuple[str, tuple[str, str] | None]:
     """Give explicit English dates the same tokens as numeric dates."""
     unquoted = _ENGLISH_DATE_QUOTES.sub(
         lambda match: " " * len(match[0]), without_titles(query)
@@ -1774,7 +1791,9 @@ def _month_edit_bounds(year, first, last):
     return ()
 
 
-def closed_range_edit(query, year):
+def closed_range_edit(
+    query: str, year: str | None
+) -> tuple[str, str] | tuple[()] | None:
     """Resolve a complete month/season edit, or return () if it needs dates."""
     text = _period_edit_text(query)
     english, explicit = english_month_text(text)
@@ -1796,8 +1815,10 @@ def closed_range_edit(query, year):
                 or _COMPACT_MONTH_RANGE.fullmatch(text, first.end())
             )
         ):
-            return tuple(
-                date.fromordinal(day).isoformat()[:7] for day in ranges.pop()
+            start, end = ranges.pop()
+            return (
+                date.fromordinal(start).isoformat()[:7],
+                date.fromordinal(end).isoformat()[:7],
             )
     if match := _MONTH_EDIT_RANGE.fullmatch(text):
         if not match["day"]:
@@ -1836,12 +1857,18 @@ def calendar_text(query, *, series_era=None, coverage_years=None):
         return CalendarText(query, lunar_date=True)
     if _MALFORMED_ERA_YEAR.search(unquoted):
         return CalendarText(query, "invalid_date", _INVALID_ERA_DATE)
+    if _MALFORMED_CIVIL_YEAR.search(unquoted):
+        return CalendarText(query, "invalid_date", _INVALID_CIVIL_DATE)
     # Before era checks, so 民國114年至109年 is one ROC range, not a
     # question about 109年.
     reversed_range = _reversed_range(unquoted)
     if reversed_range is not None:
-        message = reversed_range_message(*reversed_range[1:])
-        return CalendarText(query, "reversed_time", message)
+        message = reversed_range_message(
+            reversed_range.start, reversed_range.end
+        )
+        return CalendarText(
+            query, "reversed_time", message, reversed_range=reversed_range
+        )
     inferred, clarification = _resolve_short_years(
         unquoted, series_era, coverage_years
     )
@@ -1855,11 +1882,7 @@ def calendar_text(query, *, series_era=None, coverage_years=None):
     except InvalidEraDate:
         return CalendarText(query, "invalid_date", _INVALID_ERA_DATE)
     except ValueError:
-        return CalendarText(
-            query,
-            "invalid_date",
-            "日期無效。請確認年月日，並註明民國或西元。",
-        )
+        return CalendarText(query, "invalid_date", _INVALID_CIVIL_DATE)
     # Preserve the original offsets for separating the subject from the date.
     parsed = _civil_calendar(
         query,

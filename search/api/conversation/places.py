@@ -350,7 +350,7 @@ def _administrative_text(text):
     return _EN_SEARCH_PREFIX.sub("", _place_prefix(text))
 
 
-def _query_area_codes(name):
+def _query_area_codes(name: str) -> tuple[str, ...]:
     codes = lookup_query_place(name)
     if len(codes) <= 1:
         return codes
@@ -363,7 +363,7 @@ def _query_area_codes(name):
     )
 
 
-def _administrative_prefix(text):
+def _administrative_prefix(text: str) -> tuple[tuple[str, ...], str]:
     name = _administrative_text(text)
     if match := cues._ENGLISH_PLACE.match(name):
         word = match[0]
@@ -383,7 +383,7 @@ def _administrative_prefix(text):
     return (), ""
 
 
-def _english_admin(word):
+def _english_admin(word: str) -> tuple[str, ...]:
     codes = _query_area_codes(word)
     if not codes and (suffix := _EN_ADMIN_SUFFIX.search(word)):
         ending = "縣" if suffix[1].lower() == "county" else "市"
@@ -592,7 +592,9 @@ def listed_place(request, state, supported):
     return _place_result(with_keyword(state, missing), None, None), omission
 
 
-def ambiguous_keyword(query, choices=()):
+def ambiguous_keyword(
+    query: str, choices: tuple[str, ...] = ()
+) -> tuple[str, PlaceNotice]:
     prefixed, tail = _administrative_prefix(query)
     codes = tuple(dict.fromkeys(choices or prefixed))
     if len(codes) < 2:
@@ -606,14 +608,14 @@ def ambiguous_keyword(query, choices=()):
                 spatial.area_name(code)
                 for code in sorted({code[:5] for code in codes}, reverse=True)
             ]
-            choices = (
+            display_options = (
                 "和".join(labels) if len(labels) == 2 else "、".join(labels)
             )
             count = "兩" if len(labels) == 2 else f" {len(labels)} "
             return name, PlaceNotice(
                 coded(
                     "ambiguous_place",
-                    f"{name}有{choices}{count}處，可在地區選單指定",
+                    f"{name}有{display_options}{count}處，可在地區選單指定",
                     value=name,
                     options=labels,
                     count=len(labels),

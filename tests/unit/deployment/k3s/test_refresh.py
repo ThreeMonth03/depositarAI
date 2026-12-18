@@ -95,6 +95,15 @@ class ClusterCallTests(unittest.TestCase):
             self.cluster.target({"slot": "seed"}), ("new", "192.0.2.11")
         )
 
+    def test_get_rejects_non_object_output(self):
+        for raw in ("null", "[]", '"unexpected"'):
+            with self.subTest(raw=raw):
+                self.pods_path.write_text(raw)
+                with self.assertRaisesRegex(
+                    ValueError, "^k3s_refresh_resource_response_invalid$"
+                ):
+                    self.cluster.get("pods")
+
     def test_target_rejects_two_live_pods(self):
         self.set_pods(
             self.pod("first", "192.0.2.10"),

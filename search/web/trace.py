@@ -331,15 +331,19 @@ class SearchTrace:
                 and stage["dataset_ids"] != request.dataset_ids
             ):
                 stage = None
-            update = OverviewUpdate(
-                test_session_id=session.test_session_id,
-                epoch=epoch,
-                turn=turn,
-                request_id=request_id,
-                overview_update=stage
-                or _overview_stage(
-                    "unmeasured", "evidence_unavailable", request.dataset_ids
-                ),
+            update = OverviewUpdate.model_validate(
+                {
+                    "test_session_id": session.test_session_id,
+                    "epoch": epoch,
+                    "turn": turn,
+                    "request_id": request_id,
+                    "overview_update": stage
+                    or _overview_stage(
+                        "unmeasured",
+                        "evidence_unavailable",
+                        request.dataset_ids,
+                    ),
+                }
             )
             session.capture_status = self.sink.enqueue_overview(
                 update.model_dump()

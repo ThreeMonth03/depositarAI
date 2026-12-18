@@ -1,10 +1,10 @@
 """Bind relative selections to a public record and its verified period."""
 
+import re
+import unicodedata
 from calendar import monthrange
 from datetime import date, datetime, timedelta, timezone
 from heapq import nlargest
-import re
-import unicodedata
 
 from search.planning.conditions import classify_parts, supplemental_formats
 from search.planning.predicates import combine, date_bounds, project
@@ -12,12 +12,12 @@ from search.planning.predicates import combine, date_bounds, project
 from ..retrieval.engine import executable_conditions, public_conditions
 from ..retrieval.index import area_members, place_state
 from ..retrieval.results import catalog_card
-from ..retrieval.schemas import RetrievalResponse
+from ..retrieval.schemas import ConditionCounts, Conditions, RetrievalResponse
 from ..shared.catalog import sealed_bundle, withdrawals
+from ..shared.dates import Interval
+from . import catalog_answers
 from .calendar import number, series_title_period, stated_civil_periods
 from .contract import NUMBER_WORD
-from . import catalog_answers
-from ..shared.dates import Interval
 from .decisions import MAX_SHOWN_TITLE_CHARS, ShownPeriod
 from .time import month_shift
 
@@ -565,6 +565,7 @@ def selected_search(settings, bundle, identifiers, state, request_id, context):
         )
     if not withdrawals(settings).ids.isdisjoint(identifiers):
         return None
+    parsed_conditions = Conditions.model_validate(parsed)
     return RetrievalResponse(
         request_id=request_id,
         revision=settings.revision,
@@ -580,9 +581,9 @@ def selected_search(settings, bundle, identifiers, state, request_id, context):
         else [],
         timing_ms={},
         context_used=context,
-        parsed_conditions=parsed,
-        applied_conditions=parsed if conditions else None,
+        parsed_conditions=parsed_conditions,
+        applied_conditions=parsed_conditions if conditions else None,
         filter_scope="catalog_selection" if conditions else "none",
-        condition_counts=counts,
+        condition_counts=ConditionCounts.model_validate(counts),
         relevant_count=None,
     )

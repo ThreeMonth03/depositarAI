@@ -1,18 +1,25 @@
 """Normalize pinned NLSC TWD97 shapefiles and compute shared edges."""
 
 import argparse
-from base64 import b85encode
 import gzip
 import hashlib
-from io import BytesIO
 import json
+from base64 import b85encode
+from collections.abc import Iterator
+from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
 
 import shapefile
 from pyproj import Transformer
 from shapely import STRtree, make_valid, normalize, set_precision
-from shapely.geometry import MultiPolygon, mapping, shape
+from shapely.geometry import (
+    GeometryCollection,
+    MultiPolygon,
+    Polygon,
+    mapping,
+    shape,
+)
 from shapely.geometry.polygon import orient
 from shapely.ops import transform
 
@@ -35,10 +42,10 @@ MAX_SOURCE_BYTES = 1536 * 1024
 TOLERANCE = 0.0002
 
 
-def polygons(geometry):
-    if geometry.geom_type == "Polygon" and not geometry.is_empty:
+def polygons(geometry) -> Iterator[Polygon]:
+    if isinstance(geometry, Polygon) and not geometry.is_empty:
         yield geometry
-    elif geometry.geom_type in ("MultiPolygon", "GeometryCollection"):
+    elif isinstance(geometry, (MultiPolygon, GeometryCollection)):
         for child in geometry.geoms:
             yield from polygons(child)
 

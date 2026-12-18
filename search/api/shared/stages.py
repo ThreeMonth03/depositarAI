@@ -130,7 +130,9 @@ def legacy_safe_excerpt(value):
     return "".join(output)
 
 
-current_trace = ContextVar("stage_trace", default=None)
+current_trace: ContextVar["StageTrace | None"] = ContextVar(
+    "stage_trace", default=None
+)
 
 
 @contextmanager
