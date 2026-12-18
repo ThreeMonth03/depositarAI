@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -44,9 +45,8 @@ PLACEHOLDERS = {
     "-",
     "[ ]",
 }
-REPOSITORY = re.compile(
-    r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}\Z"
-)
+REPOSITORY_NAME = r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}"
+REPOSITORY = re.compile(REPOSITORY_NAME)
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]{0,31}://[^\s<>()]+")
 MARKDOWN_LINK = re.compile(r"!?\[[^\[\]\n]*\]\(([^()\[\]\n]*)\)")
@@ -69,6 +69,13 @@ EXPLICIT_CLOSING = re.compile(
     + rf"{CLOSING_KEYWORD}:?[ \t]+(?:#{ISSUE_NUMBER}|{GITHUB_ISSUE})\.?[ \t]*",
     re.IGNORECASE,
 )
+# https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue#linking-a-pull-request-to-an-issue-using-a-keyword
+COMMIT_CLOSING = re.compile(
+    rf"\b(?P<keyword>{CLOSING_KEYWORD})\b(?::\s*|\s+)"
+    rf"(?P<target>(?:{REPOSITORY_NAME})?#{ISSUE_NUMBER})",
+    re.IGNORECASE,
+)
+COMMIT_SHA = re.compile(r"[0-9a-f]{40}")
 REGRESSION_PHRASE = re.compile(
     r"\bfixes:?[ \t]+regression\b(?=[ \t]*(?:from\b|#|$))", re.IGNORECASE
 )
@@ -243,6 +250,12 @@ def _closing_line(line):
     return "".join(parts)
 
 
+def _explicit_closing_references(section, line, repository):
+    if section == "issue" and EXPLICIT_CLOSING.fullmatch(line):
+        return _references([line], repository)
+    return set()
+
+
 def _invalid_closing(prose, repository, *, allow_explicit=True):
     text = "\n".join(_closing_line(line) for _, line in prose)
     row = offset = 0
@@ -257,11 +270,7 @@ def _invalid_closing(prose, repository, *, allow_explicit=True):
             offset += len(prose[row][1]) + 1
             row += 1
         section, line = prose[row]
-        if (
-            section != "issue"
-            or EXPLICIT_CLOSING.fullmatch(line) is None
-            or not _references([line], repository)
-        ):
+        if not _explicit_closing_references(section, line, repository):
             return True
     return False
 
@@ -421,6 +430,93 @@ def _dependabot_label_issues(labels):
     return issues
 
 
+def _commit_messages(base, head):
+    if not all(COMMIT_SHA.fullmatch(sha) for sha in (base, head)):
+        raise ValueError
+    shallow = subprocess.check_output(
+        ["git", "rev-parse", "--is-shallow-repository"],
+        stderr=subprocess.DEVNULL,
+    )
+    if shallow != b"false\n":
+        raise ValueError
+    command = [
+        "git",
+        "log",
+        "-z",
+        "--format=%H%x00%B",
+        "--encoding=UTF-8",
+        "--no-notes",
+        "--no-show-signature",
+        f"{base}..{head}",
+        "--",
+    ]
+    with subprocess.Popen(
+        command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+    ) as git:
+        assert git.stdout is not None
+        raw = git.stdout.read(MAX_INPUT_BYTES + 1)
+        if len(raw) > MAX_INPUT_BYTES:
+            git.kill()
+            raise ValueError
+        if git.wait():
+            raise ValueError
+    fields = raw.decode("utf-8", errors="replace").split("\0")
+    if fields.pop() != "" or len(fields) % 2:
+        raise ValueError
+    commits = list(zip(fields[::2], fields[1::2]))
+    if not all(COMMIT_SHA.fullmatch(sha) for sha, _ in commits):
+        raise ValueError
+    return commits
+
+
+def _commit_closing_issues(payload, repository, deny_literals):
+    if (
+        "base" not in payload
+        and os.environ.get("REQUIRE_PR_COMMIT_RANGE") != "1"
+    ):
+        return []
+    try:
+        commits = _commit_messages(
+            payload["base"]["sha"], payload["head"]["sha"]
+        )
+    except (
+        KeyError,
+        TypeError,
+        ValueError,
+        OSError,
+        subprocess.SubprocessError,
+    ):
+        return [
+            "pr_commit_messages_unverified: "
+            "Could not read the complete PR commit range."
+        ]
+
+    body = payload["body"]
+    _, _, prose = _sections(body if type(body) is str else "", 2)
+    allowed = {
+        number
+        for section, line in prose
+        for number in _explicit_closing_references(section, line, repository)
+    }
+    issues = []
+    for sha, message in commits:
+        for match in COMMIT_CLOSING.finditer(message):
+            target = match["target"]
+            owner_repo, _, number = target.partition("#")
+            if number in allowed and (
+                not owner_repo
+                or owner_repo.casefold() == repository.casefold()
+            ):
+                continue
+            if any(public_text.categories(target, deny_literals)):
+                target = f"<redacted repository>#{number}"
+            issues.append(
+                f"pr_commit_closing_directive_invalid at {sha}: "
+                f"{match['keyword']} {target}. Reword the commit message."
+            )
+    return issues
+
+
 def _validate_pr_event(event, repository, deny_literals, source):
     payload = event["pull_request"]
     body = payload["body"]
@@ -502,7 +598,11 @@ def _event_issues(args, deny_literals):
         raise ValueError
     source = f"{path.name} ({kind}.body)"
     if kind == "pull_request":
-        return _validate_pr_event(event, repository, deny_literals, source)
+        issues = _validate_pr_event(event, repository, deny_literals, source)
+        issues.extend(
+            _commit_closing_issues(payload, repository, deny_literals)
+        )
+        return sorted(set(issues))
     return validate_issue(
         payload["body"],
         repository,

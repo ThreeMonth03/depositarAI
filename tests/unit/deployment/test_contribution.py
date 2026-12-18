@@ -280,6 +280,79 @@ class ContributionTests(unittest.TestCase):
             check=False,
         )
 
+    def commit_event(self, issue, *messages):
+        self.init_git()
+        self.git("commit", "--allow-empty", "-qm", "Resolved #814.")
+        base = self.git("rev-parse", "HEAD")
+        for message in messages:
+            self.git("commit", "--allow-empty", "-qm", message)
+        head = self.git("rev-parse", "HEAD")
+        event = self.event(body=pr_body(Issue=issue))
+        event["pull_request"].update(base={"sha": base}, head={"sha": head})
+        return event
+
+    def scan_commit_event(self, event):
+        path = self.root / "event.json"
+        path.write_text(json.dumps(event))
+        return self.scan_git(
+            environment={
+                "GITHUB_EVENT_NAME": "pull_request",
+                "GITHUB_EVENT_PATH": str(path),
+                "GITHUB_REPOSITORY": REPOSITORY,
+                "REQUIRE_PR_COMMIT_RANGE": "1",
+            }
+        )
+
+    def test_commit_body_with_accidental_closure_fails_even_before_head(self):
+        event = self.commit_event(
+            "Related to #976",
+            "Update cache handling\n\nUse the fixed #976 Redis keys.",
+            "Polish cache handling",
+        )
+        sha = self.git("rev-parse", "HEAD^")
+        result = self.scan_commit_event(event)
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertEqual(
+            [
+                f"pr_commit_closing_directive_invalid at {sha}: "
+                "fixed #976. Reword the commit message."
+            ],
+            json.loads(result.stdout)["issues"],
+        )
+
+    def test_commit_closures_match_the_explicit_issue_section_targets(self):
+        event = self.commit_event(
+            "Closes #976\nResolves: https://github.com/example/project/issues/9",
+            "FIXED: #976\n\nResolves EXAMPLE/PROJECT#9",
+        )
+        result = self.scan_commit_event(event)
+        self.assertEqual(0, result.returncode, result.stdout)
+
+    def test_cross_repository_commit_closure_requires_its_own_target(self):
+        event = self.commit_event("Closes #976", "ReSoLvEd: other/repo#976")
+        result = self.scan_commit_event(event)
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn("ReSoLvEd other/repo#976", result.stdout)
+
+    def test_commit_prose_without_a_closing_target_passes(self):
+        event = self.commit_event("Related to #976", "This fixes the cache.")
+        result = self.scan_commit_event(event)
+        self.assertEqual(0, result.returncode, result.stdout)
+
+    def test_clean_squashed_commit_passes(self):
+        event = self.commit_event(
+            "Related to #976", "Update cache handling\n\nRelated to #976"
+        )
+        result = self.scan_commit_event(event)
+        self.assertEqual(0, result.returncode, result.stdout)
+
+    def test_missing_commit_range_fails_closed(self):
+        event = self.commit_event("Related to #976", "Update cache handling")
+        event["pull_request"]["base"]["sha"] = "0" * 40
+        result = self.scan_commit_event(event)
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn("pr_commit_messages_unverified", result.stdout)
+
     def test_public_text_rejects_private_ipv4_network_boundaries(self):
         for address in (
             "10.255.255.254",
