@@ -20,6 +20,7 @@ import yaml
 from yaml.nodes import ScalarNode
 
 from scripts.ci.programs_in_strings import yaml_fields
+from search.operations import dockerfile
 from tests.support.ci_workflow import workflow_program
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_contracts]
@@ -41,10 +42,7 @@ WEBSITE_SCOPE_GUARD = "steps.scope.outputs.run != 'false'"
 AGGREGATE_GUARD = "always() && github.event.pull_request.draft != true"
 LINT_ROOTS = ("search", "scripts", "tests", "deploy/docker")
 WEB_NPM_INSTALL = ["bash", "/install-npm.sh", "/web", "--prefer-offline"]
-PYTHON_BASE = (
-    "python:3.13.18-slim-bookworm@sha256:"
-    "f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3"
-)
+PYTHON_BASE = dockerfile.base("deploy/docker/api/Dockerfile", "python-base")
 PYTHON_CONTEXT = (
     PYTHON_BASE
     + "=docker-image://mirror.gcr.io/library/python@"
@@ -950,7 +948,7 @@ class WebsiteNpmCacheInvocationTests(unittest.TestCase):
         start = source.index("if (( build_fixture || run_common ))")
         end = source.index("\nif (( run_common )); then", start)
         program = (
-            'set -euo pipefail\nproject_dir="$1"\nnode_image=fixture-node\n'
+            'set -euo pipefail\nproject_dir="$1"\n'
             "build_fixture=1\nrun_common=1\n" + source[start:end]
         )
         with tempfile.TemporaryDirectory(prefix="depositar-npm-cache-") as raw:
@@ -997,7 +995,12 @@ class WebsiteNpmCacheInvocationTests(unittest.TestCase):
         result, calls, expected_cache = self.run_npm_install()
         self.assertEqual(0, result.returncode, result.stderr)
         inspect, install = calls
-        self.assertEqual(["image", "inspect", "fixture-node"], inspect)
+        node = dockerfile.base(
+            "deploy/docker/web-nginx/Dockerfile", "node-base"
+        )
+        image = "mirror.gcr.io/library/" + node
+        self.assertEqual(["image", "inspect", image], inspect)
+        self.assertIn(image, install)
         self.assertIn(f"type=bind,src={expected_cache},dst=/tmp/npm", install)
         self.assertIn("npm_config_cache=/tmp/npm", install)
         self.assertIn(

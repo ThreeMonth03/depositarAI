@@ -12,6 +12,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
+from search.operations import dockerfile
 from search.operations.shared import private_io
 from search.operations.shared.bounded_process import captured_pipes
 from search.serialization import strict_json
@@ -41,9 +42,8 @@ ERROR_CODES = frozenset(
         "document_extractor_source_invalid",
     }
 )
-BASE_IMAGE = (
-    "eclipse-temurin:21-jdk-jammy@sha256:"
-    "22f88be5b263ffcbe2e2d70eeea13478a6010736146194f0bfb7f68d91d5bbf1"
+BASE_IMAGE = dockerfile.base(
+    "deploy/docker/extractor/Dockerfile", "temurin-base"
 )
 LEGACY_BASE_IMAGE = (
     "ghcr.io/codelibs/fess:15.8.0@sha256:"

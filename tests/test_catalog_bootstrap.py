@@ -12,12 +12,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from search.operations.catalog import backend
+
 REPOSITORY = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).resolve().with_name("fixtures") / "catalog_bootstrap"
-APPROVED_OS_IMAGE = (
-    "ghcr.io/codelibs/fess-opensearch:3.10.1@sha256:"
-    "d8475fc8e0169c7a266ecd2c8602cee853d44d4f0576a310ae57bd0c453e8a6f"
-)
+APPROVED_OS_IMAGE = backend.APPROVED_OPENSEARCH_BASE
 HASH_REVISION = "a" * 40
 HASH_IMAGE = "depositar-opensearch-search-hash:" + HASH_REVISION
 HASH_IMAGE_ID = "sha256:" + "b" * 64

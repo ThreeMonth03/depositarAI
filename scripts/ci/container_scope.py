@@ -24,6 +24,7 @@ FULL_SCAN_PATHS = {
     "scripts/ci/tools.env",
     "scripts/ci/registry.py",
     image_recipes.RECIPE_PATH,
+    "search/operations/dockerfile.py",
     str(container_scan.ALLOWLIST),
 }
 SHA = re.compile(r"[a-f0-9]{40}")

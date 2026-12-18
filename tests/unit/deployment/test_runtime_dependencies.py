@@ -11,6 +11,7 @@ from pathlib import Path
 
 import tomllib
 
+from search.operations import dockerfile as dockerfile_parser
 from search.operations import image_recipes
 from tests.unit.deployment.test_product_module_boundaries import (
     module_context,
@@ -207,7 +208,9 @@ class RuntimeDependencyTests(unittest.TestCase):
                 )
                 self.assertLessEqual(LOCK_INPUTS, exceptions)
                 self.assertIn("source=/ctx/dependencies,target=/deps", source)
-                self.assertIn(image_recipes.UV_BASE, source)
+                self.assertIn(
+                    dockerfile_parser.base(str(dockerfile), "uv-base"), source
+                )
                 self.assertIn("--require-hashes --only-binary=:all:", source)
 
     def test_sealed_recipes_include_every_local_copy_input(self) -> None:
@@ -321,7 +324,7 @@ class RuntimeDependencyTests(unittest.TestCase):
         self,
     ) -> None:
         source = (ROOT / API_DOCKERFILE).read_text()
-        _, source = source.split("FROM base AS runtime\n")
+        _, source = source.split("FROM python-base AS runtime\n")
         runtime, test_stage = source.split("FROM runtime AS tests\n")
         test_stage, production = test_stage.split(
             "FROM runtime AS production\n"

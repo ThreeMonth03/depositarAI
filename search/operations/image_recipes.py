@@ -6,15 +6,12 @@ import hashlib
 import json
 import re
 import sys
-from pathlib import Path
 from typing import NamedTuple
+
+from search.operations import dockerfile
 
 PLATFORM = "linux/amd64"
 RECIPE_PATH = "search/operations/image_recipes.py"
-OLLAMA_IMAGE = (
-    "ollama/ollama:0.40.22@sha256:"
-    "d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06"
-)
 APISIX_IMAGE = (
     "apache/apisix:3.21.0-debian@sha256:"
     "1741a8e1186e5c39ea10e6b4fb3e682534d1705efb8328195de5b41ad0657380"
@@ -28,35 +25,16 @@ ROLLBACK_REDIS_IMAGE = (
     "e1b6db24cb4fdd89f4bc9be09f671ea3bec92fbd7042554f76c34aa2be9b59ad"
 )
 
-# These pins also appear in the byte-pinned catalog recipe. Tests check both.
-APPROVED_OPENSEARCH_BASE = (
-    "ghcr.io/codelibs/fess-opensearch:3.10.1@sha256:"
-    "d8475fc8e0169c7a266ecd2c8602cee853d44d4f0576a310ae57bd0c453e8a6f"
-)
-FILTERED_EMBEDDING_BASE = (
-    "ollama/ollama:0.40.21@sha256:"
-    "8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd"
-)
-UV_BASE = (
-    "ghcr.io/astral-sh/uv:0.11.33@sha256:"
-    "77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7"
-)
-PYTHON_BASE = (
-    "python:3.13.18-slim-bookworm@sha256:"
-    "f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3"
-)
-NODE_BASE = (
-    "node:24.24.0-bookworm-slim@sha256:"
-    "115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8"
-)
-RERANKER_BASE = (
-    "pytorch/pytorch:2.14.1-cuda12.6-cudnn9-runtime@sha256:"
-    "1262abc856a428933c0477b4be87079173a0b087b7691c47fcb396b7b5775c56"
-)
-NGINX_BASE = (
-    "nginx:1.30.9-alpine@sha256:"
-    "f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5"
-)
+
+def __getattr__(name):
+    """Resolve existing pin attributes on access so imports stay IO-free."""
+    if name == "PYTHON_BASE":
+        return dockerfile.base("deploy/docker/api/Dockerfile", "python-base")
+    if name == "NGINX_BASE":
+        return dockerfile.base(
+            "deploy/docker/web-nginx/Dockerfile", "runtime-base"
+        )
+    raise AttributeError(name)
 
 
 def _paths(prefix, names):
@@ -155,11 +133,13 @@ API_PATTERNS = (
 RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
-        "dockerfile_sha256": "ddaff2791d85da283e5dbf614f87c8ed"
-        "2df32a0802ed8e0e713dcc9fb841972b",
+        # The API ignore has broad patterns; its exact semantics are reviewed.
         "dockerignore_sha256": "f6533e0379c97168eb54af1f5"
         "fe4ec889133e517791373de82aa2e29c716bf51",
-        "bases": (UV_BASE, PYTHON_BASE),
+        "base_stages": (
+            ("uv-base", "ghcr.io/astral-sh/uv"),
+            ("python-base", "python"),
+        ),
         "inputs": COMMON
         | HTTP
         | CATALOG_QUERY
@@ -181,21 +161,24 @@ RECIPES = {
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
-        "dockerfile_sha256": "bebbe243b6f04630ca6f7925b6cda3aa"
-        "e9cfbb7ee1c7fd3b50d35826b34159a4",
-        "bases": (UV_BASE, PYTHON_BASE),
+        "base_stages": (
+            ("uv-base", "ghcr.io/astral-sh/uv"),
+            ("web-python-base", "python"),
+        ),
     },
     "reranker": {
         "dockerfile": "deploy/docker/reranker/Dockerfile",
-        "dockerfile_sha256": "30d904b0d7c641f98b05f83b7c5590c5"
-        "7eee9495affd034d8e5df039020167ca",
-        "bases": (UV_BASE, RERANKER_BASE),
+        "base_stages": (
+            ("uv-base", "ghcr.io/astral-sh/uv"),
+            ("runtime-base", "pytorch/pytorch"),
+        ),
     },
     "web-nginx": {
         "dockerfile": "deploy/docker/web-nginx/Dockerfile",
-        "dockerfile_sha256": "53464eeb746f833f78845ebe9f5c1d1c"
-        "8bfcff5fd07b6b42d295289c23d28c1a",
-        "bases": (NODE_BASE, NGINX_BASE),
+        "base_stages": (
+            ("node-base", "node"),
+            ("runtime-base", "nginx"),
+        ),
     },
 }
 
@@ -204,7 +187,7 @@ class BuildRecipe(NamedTuple):
     dockerfile: str
     context: str = "."
     target: str = ""
-    base: str | None = None
+    base_stage: str = ""
     inputs: tuple[str, ...] = ()
 
 
@@ -212,7 +195,7 @@ BUILD_RECIPES = {
     name: BuildRecipe(
         recipe["dockerfile"],
         target="production" if name == "conversation-api" else "",
-        base=recipe["bases"][-1],
+        base_stage=recipe["base_stages"][-1][0],
     )
     for name, recipe in RECIPES.items()
 }
@@ -230,26 +213,28 @@ BUILD_RECIPES.update(
             "deploy/docker/ollama/Dockerfile",
             "deploy/docker/ollama",
             "filtered-embedding",
-            FILTERED_EMBEDDING_BASE,
+            "filtered-embedding-base",
         ),
         "scope-model": BuildRecipe(
             "deploy/docker/ollama/Dockerfile",
             "deploy/docker/ollama",
             "scope-model",
-            OLLAMA_IMAGE,
+            "scope-model-base",
         ),
         "session-redis": BuildRecipe(
             "deploy/docker/redis/Dockerfile",
             "deploy/docker/redis",
             "session-redis",
+            "redis-base",
         ),
         "public-edge": BuildRecipe(
             RECIPES["web-nginx"]["dockerfile"],
             target="runtime-base",
-            base=NGINX_BASE,
+            base_stage="runtime-base",
         ),
         "resource-extractor": BuildRecipe(
             "deploy/docker/extractor/Dockerfile",
+            base_stage="temurin-base",
             inputs=(
                 "deploy/docker/extractor/Main.java",
                 "deploy/docker/extractor/log4j2.xml",
@@ -258,7 +243,7 @@ BUILD_RECIPES.update(
         "reranker-base": BuildRecipe(
             RECIPES["reranker"]["dockerfile"],
             target="runtime-base",
-            base=RERANKER_BASE,
+            base_stage="runtime-base",
         ),
     }
 )
@@ -298,28 +283,62 @@ def inventory_paths(raw):
     return frozenset(paths)
 
 
-def reviewed_recipes(recipes=None, *, read_ignore=None):
-    """Resolve exact inventories for the reviewed build recipes."""
+def _resolve_recipe(recipe, read_source):
+    path = recipe["dockerfile"]
+    ignore = path + ".dockerignore"
+    raw = read_source(path)
+    raw_ignore = read_source(ignore)
+    digests = {
+        path: hashlib.sha256(raw).hexdigest(),
+        ignore: hashlib.sha256(raw_ignore).hexdigest(),
+    }
+    # Honor the Dockerfile byte pins in historical recipe revisions.
+    for file, key in (
+        (path, "dockerfile_sha256"),
+        (ignore, "dockerignore_sha256"),
+    ):
+        if key in recipe and digests[file] != recipe[key]:
+            raise ImageRecipeError("recipe_unreviewed")
+    if "inputs" not in recipe:
+        recipe = {
+            **recipe,
+            "inputs": inventory_paths(raw_ignore),
+            "patterns": (),
+        }
+    if "base_stages" in recipe:
+        recipe = {**recipe, "bases": _reviewed_bases(raw, recipe)}
+    return {**recipe, "recipe_digests": digests}
+
+
+def _reviewed_bases(raw, recipe):
+    try:
+        source = raw.decode("utf-8")
+        stages = dockerfile.external_stages(source)
+        dockerfile.check_copy_sources(source, recipe["inputs"])
+    except ValueError:
+        raise ImageRecipeError("recipe_unreviewed") from None
+    identities = tuple(
+        (stage.alias, stage.image.rsplit(":", 2)[0]) for stage in stages
+    )
+    if identities != recipe["base_stages"]:
+        raise ImageRecipeError("recipe_bases_changed")
+    return tuple(stage.image for stage in stages)
+
+
+def _checkout_source(path):
+    return (dockerfile.ROOT / path).read_bytes()
+
+
+def reviewed_recipes(recipes=None, *, read_source=None):
+    """Resolve recipe inputs and verify the Dockerfile against its policy."""
     if recipes is None:
         recipes = RECIPES
-    root = Path(__file__).resolve().parents[2]
-    resolved = {}
-    for name, recipe in recipes.items():
-        if "inputs" not in recipe:
-            path = recipe["dockerfile"] + ".dockerignore"
-            raw = (
-                (root / path).read_bytes()
-                if read_ignore is None
-                else read_ignore(path)
-            )
-            recipe = {
-                **recipe,
-                "inputs": inventory_paths(raw),
-                "patterns": (),
-                "dockerignore_sha256": hashlib.sha256(raw).hexdigest(),
-            }
-        resolved[name] = recipe
-    return resolved
+    if read_source is None:
+        read_source = _checkout_source
+    return {
+        name: _resolve_recipe(recipe, read_source)
+        for name, recipe in recipes.items()
+    }
 
 
 def main():

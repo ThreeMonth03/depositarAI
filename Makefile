@@ -57,7 +57,7 @@ static-lint:
 	lint-imports --no-cache
 	bash scripts/ci/static-check.sh imports
 	bash -o pipefail -ec "git ls-files -z -- '*.sh' '*.bash' | xargs -0 -r shellcheck --external-sources --source-path=SCRIPTDIR --source-path=."
-	bash -o pipefail -ec "git ls-files -z -- ':(glob)**/Dockerfile' ':(glob)**/*.Dockerfile' ':(glob)**/Dockerfile.*' ':(exclude,glob)**/*.dockerignore' | xargs -0 -r hadolint"
+	bash -o pipefail -ec "git ls-files -z -- ':(glob)**/Dockerfile' ':(glob)**/*.Dockerfile' ':(glob)**/Dockerfile.*' ':(exclude,glob)**/*.dockerignore' | xargs -0 -r hadolint --config .hadolint.yaml"
 	actionlint -color=false
 	yamllint --strict -c .yamllint.yml deploy
 	zizmor --offline --collect=workflows,actions .github
@@ -111,7 +111,8 @@ static-observability-fixtures:
 
 static-image-policy:
 	python3 -B -m unittest -v tests.unit.deployment.test_container_scan \
-	  tests.unit.deployment.test_container_scope tests.unit.deployment.test_chart_scan
+	  tests.unit.deployment.test_container_scope tests.unit.deployment.test_chart_scan \
+	  tests.unit.deployment.test_dockerfile_policy
 	@python3 -B -m scripts.ci.container_scope $(IMAGE_SCOPE_ARGS) $(if $(GITHUB_OUTPUT),>> "$$GITHUB_OUTPUT")
 
 static-chart-config:

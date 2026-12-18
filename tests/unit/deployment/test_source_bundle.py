@@ -17,6 +17,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from search.operations import dockerfile as dockerfile_parser
 from search.operations import image_recipes
 from search.operations.deployment import source_bundle as bundle
 from search.operations.deployment.release import probe
@@ -156,11 +157,23 @@ class SourceBundlePlanTests(unittest.TestCase):
             plan["services"]["web"]["source_map"],
         )
         self.assertEqual(
-            [image_recipes.UV_BASE, image_recipes.PYTHON_BASE],
+            [
+                dockerfile_parser.base(
+                    "deploy/docker/web/Dockerfile", "uv-base"
+                ),
+                dockerfile_parser.base(
+                    "deploy/docker/web/Dockerfile", "web-python-base"
+                ),
+            ],
             plan["services"]["web"]["base_images"],
         )
         self.assertEqual(
-            [image_recipes.NODE_BASE, image_recipes.NGINX_BASE],
+            [
+                dockerfile_parser.base(
+                    "deploy/docker/web-nginx/Dockerfile", "node-base"
+                ),
+                image_recipes.NGINX_BASE,
+            ],
             plan["services"]["web-nginx"]["base_images"],
         )
         conversation_sources = plan["services"]["conversation-api"][
@@ -321,22 +334,71 @@ class SourceBundlePlanTests(unittest.TestCase):
                 before["services"][service], after["services"][service]
             )
 
-    def test_recipe_and_ignore_mutations_require_review(
-        self,
-    ):
-        for path in (
-            "deploy/docker/web/Dockerfile",
-            "deploy/docker/web/Dockerfile.dockerignore",
+    def test_structural_validation_binds_new_pins_to_committed_bytes(self):
+        path = image_recipes.RECIPES["web"]["dockerfile"]
+        old_pin = dockerfile_parser.base(path, "web-python-base")
+        new_pin = old_pin.split("@", 1)[0] + "@sha256:" + "0" * 64
+        self.sources[path] = self.sources[path].replace(
+            old_pin.encode(), new_pin.encode()
+        )
+        self.tree[path]["object"] = blob(self.sources[path])
+        plan = self.plan()
+        self.assertEqual(plan["services"]["web"]["base_images"][-1], new_pin)
+        self.assertEqual(
+            plan["services"]["conversation-api"]["base_images"][-1],
+            image_recipes.PYTHON_BASE,
+        )
+
+    def test_same_alias_cannot_switch_base_repository(self):
+        path = image_recipes.RECIPES["web"]["dockerfile"]
+        original = dockerfile_parser.base(path, "web-python-base").encode()
+        replacement = b"fixture" + original[original.index(b":") :]
+        self.sources[path] = self.sources[path].replace(original, replacement)
+        self.tree[path]["object"] = blob(self.sources[path])
+        with self.assertRaisesRegex(
+            bundle.SourceBundleError, "recipe_bases_changed"
         ):
-            with self.subTest(path=path):
-                sources = dict(self.sources)
-                tree = copy.deepcopy(self.tree)
-                sources[path] += b"# changed\n"
-                tree[path]["object"] = blob(sources[path])
-                with self.assertRaisesRegex(
-                    bundle.SourceBundleError, "recipe_unreviewed"
-                ):
-                    bundle.plan_source_bundle(REVISION, tree, sources)
+            self.plan()
+
+    def test_undeclared_copy_sources_and_bases_fail_closed(self):
+        path = image_recipes.RECIPES["web"]["dockerfile"]
+        original = self.sources[path]
+        for change, diagnostic in (
+            (b'COPY ["missing.txt", "/tmp/"]', "recipe_unreviewed"),
+            (b"ADD missing.txt /tmp/", "recipe_unreviewed"),
+            (b"COPY --from=busybox /bin/sh /tmp/", "recipe_unreviewed"),
+            (b"FROM scratch AS stray", None),
+            (
+                b"FROM published:tag@sha256:" + b"a" * 64 + b" AS stray-base",
+                "recipe_bases_changed",
+            ),
+            (b"FROM ${UNREVIEWED} AS stray-base", "recipe_unreviewed"),
+        ):
+            with self.subTest(change=change):
+                self.sources[path] = original + b"\n" + change + b"\n"
+                self.tree[path]["object"] = blob(self.sources[path])
+                if diagnostic is None:
+                    self.plan()
+                else:
+                    with self.assertRaisesRegex(
+                        bundle.SourceBundleError, diagnostic
+                    ):
+                        self.plan()
+
+    def test_only_the_pattern_based_ignore_requires_a_byte_pin(self):
+        path = "deploy/docker/api/Dockerfile.dockerignore"
+        self.sources[path] += b"# changed\n"
+        self.tree[path]["object"] = blob(self.sources[path])
+        with self.assertRaisesRegex(
+            bundle.SourceBundleError, "recipe_unreviewed"
+        ):
+            self.plan()
+        self.sources = fixture_sources()
+        self.tree = fixture_tree(self.sources)
+        path = "deploy/docker/web/Dockerfile.dockerignore"
+        self.sources[path] += b"# changed\n"
+        self.tree[path]["object"] = blob(self.sources[path])
+        self.plan()
 
     def test_new_admitted_copy_inputs_are_rejected_not_silently_omitted(self):
         for path in (

@@ -1,4 +1,7 @@
-FROM ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+# syntax=docker/dockerfile:1.18.0@sha256:dabfc0969b935b2080555ace70ee69a5261af8a8f1b4df97b9e7fbcf6722eddf
+# check=error=true
+
+FROM ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea AS ubuntu-base
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -51,6 +54,6 @@ RUN printf '%s\n' /opt/python/lib > /etc/ld.so.conf.d/ci-python.conf \
 ENV PATH="/opt/python/bin:/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
     LC_ALL=C.UTF-8 PYTHONDONTWRITEBYTECODE=1
 RUN groupadd --gid 10001 ci && useradd --uid 10001 --gid ci --create-home ci
-USER ci
+USER 10001:10001
 ENTRYPOINT ["/bin/bash", "-ec", "umask 022; exec \"$@\"", "--"]
 CMD ["/bin/bash"]

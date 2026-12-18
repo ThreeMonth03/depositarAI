@@ -64,6 +64,7 @@ CONFIG_SECTIONS = {
     ".github/dependabot.yml": {"dependabot-holds", "dependabot-policy"},
     "web/tsconfig.json": {"typescript-scope"},
     ".yamllint.yml": {"yamllint-scope"},
+    ".hadolint.yaml": {"hadolint"},
     "web/knip.json": {"knip-scope"},
     "web/eslint.config.js": {"eslint-scope"},
     "web/.prettierignore": {"prettier-scope"},
@@ -763,6 +764,10 @@ def dependabot(
 
 
 def scope_keys(name: str, text: str) -> list[str]:
+    if name == "hadolint":
+        rules = yaml.safe_load(text)["ignored"]
+        require(rules == ["DL3008"], "review Hadolint ignores before widening")
+        return rules
     if name == "prettier-scope":
         return [
             row.strip()
@@ -920,6 +925,7 @@ def entries_for(
             "basedpyright-scope",
             "dependabot-description",
             "eslint-scope",
+            "hadolint",
             "knip-scope",
             "prettier-scope",
             "ruff-recipe-imports",

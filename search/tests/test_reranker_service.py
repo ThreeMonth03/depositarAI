@@ -16,6 +16,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from search.api import worker
+from search.api.shared import backend_contract
 from search.api.shared.backend import (
     BackendBusy,
     BackendFailure,
@@ -23,7 +24,7 @@ from search.api.shared.backend import (
     LocalBackend,
 )
 from search.api.shared.stages import capture_stages
-from search.reranker import contract, model
+from search.reranker import contract, model, server
 from search.reranker.server import InferenceSlot, Server
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_search]
@@ -274,6 +275,15 @@ def cpu_ranker():
     return ranker
 
 
+def batch_clock(test, *extra_modules):
+    clock = SimpleNamespace(now=100.0)
+    # Keep asyncio and thread waits on the real clock.
+    fake_time = SimpleNamespace(monotonic=lambda: clock.now)
+    for module in (model, server, *extra_modules):
+        test.enterContext(patch.object(module, "time", fake_time))
+    return clock
+
+
 class HTTPTests(unittest.TestCase):
     def setUp(self):
         self.ranker = cpu_ranker()
@@ -331,15 +341,6 @@ class HTTPTests(unittest.TestCase):
         )
         self.ranker._score_batch.assert_not_called()
 
-    def batch_clock(self):
-        clock = SimpleNamespace(now=100.0)
-        fake = SimpleNamespace(monotonic=lambda: clock.now)
-        for target in ("search.reranker.model", "search.reranker.server"):
-            patcher = patch(target + ".time", fake)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        return clock
-
     def rank_before(self, passages, deadline):
         return self.request(
             json.dumps({"query": "fixture", "passages": passages}),
@@ -350,7 +351,7 @@ class HTTPTests(unittest.TestCase):
         )
 
     def test_cold_batch_admission_reserves_inference_time(self):
-        self.batch_clock()
+        batch_clock(self)
         self.assertEqual(
             self.rank_before(["one"], 100.5), (504, {"error": "timeout"})
         )
@@ -358,7 +359,7 @@ class HTTPTests(unittest.TestCase):
         self.assertFalse(self.server.inference.locked())
 
     def test_request_admission_checks_every_batch_after_slot_wait(self):
-        clock = self.batch_clock()
+        clock = batch_clock(self)
         slot = self.server.inference
         acquire = slot.acquire
 
@@ -377,7 +378,7 @@ class HTTPTests(unittest.TestCase):
         self.assertFalse(slot.locked())
 
     def test_next_batch_uses_measured_inference_time(self):
-        clock = self.batch_clock()
+        clock = batch_clock(self)
 
         def score(_query, documents, _deadline):
             clock.now += 1.0
@@ -391,7 +392,7 @@ class HTTPTests(unittest.TestCase):
         self.assertFalse(self.server.inference.locked())
 
     def test_request_admission_uses_measured_inference_time(self):
-        clock = self.batch_clock()
+        clock = batch_clock(self)
 
         def score(_query, documents, _deadline):
             clock.now += 1.0
@@ -410,7 +411,7 @@ class HTTPTests(unittest.TestCase):
         self.assertFalse(self.server.inference.locked())
 
     def measure_slow_batch(self):
-        clock = self.batch_clock()
+        clock = batch_clock(self)
         timing = SimpleNamespace(elapsed=1.375)
 
         def score(_query, documents, _deadline):
@@ -479,7 +480,7 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(self.ranker._score_batch.call_count, 5)
 
     def test_admitted_batch_keeps_the_slot_until_its_forward_returns(self):
-        clock = self.batch_clock()
+        clock = batch_clock(self)
 
         def score(_query, documents, _deadline):
             clock.now += 2.0
@@ -729,12 +730,14 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_expired_waiter_frees_capacity_and_preserves_fifo(self):
-        self.server.lock_wait = 2
+        clock = batch_clock(self, backend_contract)
+        short_timeout = 2
+        self.server.lock_wait = contract.REQUEST_DEADLINE_S
         self.server.slots = threading.BoundedSemaphore(2)
         backend = RerankingBackend()
         tasks = []
 
-        def submit(query, timeout=3):
+        def submit(query, timeout=contract.REQUEST_DEADLINE_S):
             task = asyncio.create_task(
                 backend.call(
                     "rerank", self.payload | {"query": query}, timeout
@@ -745,16 +748,20 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
 
         try:
             with self.server.inference:
-                expired = submit("short", timeout=0.25)
+                expired = submit("short", timeout=short_timeout)
                 await self.wait_for_queue(1)
                 submit("first")
                 await self.wait_for_queue(2)
+                slot = self.server.inference
+                with slot._changed:
+                    clock.now += short_timeout
+                    slot._changed.notify_all()
                 with self.assertRaises(BackendTimeout):
                     await expired
                 await self.wait_for_queue(1)
                 self.assertTrue(
                     await asyncio.to_thread(
-                        self.server.slots.acquire, timeout=0.5
+                        self.server.slots.acquire, timeout=5
                     )
                 )
                 self.server.slots.release()
@@ -772,41 +779,40 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.server.inference.locked())
 
     async def test_expired_active_ranking_stops_before_its_next_batch(self):
+        clock = batch_clock(self, backend_contract)
         first, release_first = threading.Event(), threading.Event()
-        entered = threading.Event()
         batches, tasks = [], []
-        batch_seconds = 0.6
+        short_timeout = 2
 
         def score(query, documents, _deadline):
             batches.append((query, documents))
             if query == "long" and documents[0] == "0":
                 first.set()
-                release_first.wait(2)
+                self.assertTrue(release_first.wait(5))
             elif query == "short":
-                entered.set()
-                time.sleep(batch_seconds)
+                # Expire the short request while its first batch owns the slot.
+                clock.now += short_timeout + 0.125
             return [int(document) for document in documents]
 
         self.ranker._score_batch.side_effect = score
-        self.server.lock_wait = 2
+        self.server.lock_wait = contract.REQUEST_DEADLINE_S
         documents = [str(i) for i in range(8)]
-        long = self.submit("long", documents, 3)
+        long = self.submit("long", documents, contract.REQUEST_DEADLINE_S)
         tasks.append(long)
         try:
-            self.assertTrue(await asyncio.to_thread(first.wait, 1))
-            expired = self.submit("short", documents, 0.35)
+            self.assertTrue(await asyncio.to_thread(first.wait, 5))
+            expired = self.submit("short", documents, short_timeout)
             tasks.append(expired)
             await self.wait_for_queue(1)
-            healthy = self.submit("healthy", ["2", "1"], 2)
+            healthy = self.submit(
+                "healthy", ["2", "1"], contract.REQUEST_DEADLINE_S
+            )
             tasks.append(healthy)
             await self.wait_for_queue(2)
             release_first.set()
-            self.assertTrue(await asyncio.to_thread(entered.wait, 1))
             with self.assertRaises(BackendTimeout):
                 await expired
-            timed_out = time.monotonic()
             self.assertEqual([0, 1], (await healthy)["order"])
-            self.assertLess(time.monotonic() - timed_out, batch_seconds)
             self.assertEqual(list(range(8)), (await long)["scores"])
         finally:
             release_first.set()

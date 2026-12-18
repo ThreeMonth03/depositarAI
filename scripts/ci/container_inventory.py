@@ -6,7 +6,7 @@ from pathlib import Path
 
 import yaml
 
-from search.operations import image_recipes
+from search.operations import dockerfile, image_recipes
 
 CHART = Path("deploy/k3s/chart/workloads.yaml")
 OBSERVABILITY = Path("deploy/charts/observability/values.yaml")
@@ -15,23 +15,22 @@ PIN = re.compile(r"[^@\s]+@sha256:[a-f0-9]{64}")
 
 
 def built(name, recipe):
-    dockerfile, context, target, base, _ = recipe
-    line = 1
-    if base is not None or target:
-        tokens = slice(0, 2) if base else slice(-2, None)
-        match = ["FROM", base] if base else ["AS", target]
-        lines = Path(dockerfile).read_text().splitlines()
-        line = next(
-            n
-            for n, row in enumerate(lines, 1)
-            if row.startswith("FROM ") and row.split()[tokens] == match
-        )
+    path, context, target, base_stage, _ = recipe
+    line, base = 1, None
+    if alias := base_stage or target:
+        stages = dockerfile.from_stages(Path(path).read_text())
+        selected = next(stage for stage in stages if stage.alias == alias)
+        line = selected.line
+        if base_stage:
+            base = selected.image
+            if not dockerfile.PIN.fullmatch(base):
+                raise ValueError(f"{name} requires a digest-pinned base")
     return {
         "name": name,
-        "dockerfile": str(dockerfile),
+        "dockerfile": str(path),
         "context": str(context),
         "target": target,
-        "path": str(dockerfile),
+        "path": str(path),
         "line": line,
         "platform": image_recipes.PLATFORM,
         "base": base,
@@ -96,10 +95,15 @@ def inventory():
         for name, pin in chart_pins(workloads).items()
     }
     opensearch = image_recipes.BUILD_RECIPES["opensearch-search"]
-    base = image_recipes.APPROVED_OPENSEARCH_BASE
-    images[base] = pinned(
-        "opensearch-base", base, Path(opensearch.dockerfile), "ARG "
+    # The OpenSearch ARG remains part of the byte-pinned catalog recipe (#910).
+    path = Path(opensearch.dockerfile)
+    prefix = "ARG OPENSEARCH_BASE_IMAGE="
+    (base,) = (
+        row.removeprefix(prefix)
+        for row in path.read_text().splitlines()
+        if row.startswith(prefix)
     )
+    images[base] = pinned("opensearch-base", base, path, prefix)
     return [
         *builds.values(),
         *images.values(),
