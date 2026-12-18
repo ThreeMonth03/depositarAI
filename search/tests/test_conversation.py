@@ -3771,9 +3771,12 @@ class ConversationHTTPTests(unittest.TestCase):
             "reason": "off_topic",
         }
         self.backend.english = {"topic_en": ["river water level"]}
-        for query in (
-            "找 2024 年的河川水位 CSV 資料",
-            "找河川水位資料" + "觀測紀錄" * 126 + "水",
+        for query, omitted in (
+            (
+                "找 2024 年的河川水位 CSV 資料",
+                ["設定涵蓋期間 2024", "納入格式 CSV"],
+            ),
+            ("找河川水位資料" + "觀測紀錄" * 126 + "水", []),
         ):
             with self.subTest(query=query):
                 self.backend.calls.clear()
@@ -3784,7 +3787,17 @@ class ConversationHTTPTests(unittest.TestCase):
                 self.assertEqual(
                     SearchState(topic=query).model_dump(), value["state"]
                 )
-                self.assertEqual([], value["notices"])
+                notices = (value.get("notice_details") or {}).get(
+                    "notices", []
+                )
+                self.assertEqual(
+                    omitted,
+                    [
+                        label["value"]
+                        for notice in notices
+                        for label in notice.get("params", {}).get("labels", [])
+                    ],
+                )
                 self.assertNotIn("followup_notice", value)
                 calls = [
                     p for op, p, _ in self.backend.calls if op == "retrieve"

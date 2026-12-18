@@ -1365,6 +1365,12 @@ export function Results({
         />
       )}
       <ResultNotices result={result} unconfirmed={unconfirmed} />
+      {conditionEditor &&
+        result.notices?.some(
+          (notice) =>
+            hasNoticeCode(notice, "conditions_omitted") &&
+            notice.params.explanation === "condition_row",
+        ) && <p className="result-context">{m.conditionRowHint}</p>}
       {!conditionEditor && chips.length > 0 && (
         <div className="conditions" role="group" aria-label={m.appliedFilters}>
           {topic && (

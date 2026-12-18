@@ -65,7 +65,7 @@ from .calendar import (
     uncertain_date_text,
     without_titles,
 )
-from .check import ConditionResult
+from .check import ConditionResult, condition_guard
 from .check import action as action_check
 from .check import evidence as decision_evidence
 from .check import files as files_check
@@ -132,7 +132,7 @@ from .execute import shown_record
 from .execute.search import execute_search
 from .execute.search import state_query as _state_query
 from .extract import read_planning_value as _read_value
-from .notice_codes import NoticeText, coded
+from .notice_codes import NoticeText, coded, join_notices
 from .time import (
     relative_literals,
     time_only,
@@ -2890,6 +2890,9 @@ class _TurnContext:
             and not isinstance(message, NoticeText)
         ):
             message = coded("clarification", message, kind=reason)
+        notices = list(dict.fromkeys(notices))
+        if len(notices) > 4:
+            notices[3:] = [join_notices(notices[3:])]
         return TurnResponse(
             status=status,
             message=message,
@@ -2898,7 +2901,7 @@ class _TurnContext:
             reason=reason,
             timing_ms=self.timing,
             revision=self.engine.settings.revision,
-            notices=list(dict.fromkeys(notices)),
+            notices=notices,
             applied_place_label=_applied_place_label(plan, state, search),
             plan=plan,
             retrieval_text=retrieval_text,
@@ -3384,6 +3387,15 @@ class ConversationEngine:
                 planned.calendar,
                 self.search.supports_place,
             )
+            guard_omissions = ()
+            if (
+                isinstance(request, TurnRequest)
+                and not isinstance(request, ChoiceTurn)
+                and not _CLEAR_ALL.fullmatch(request.query)
+            ):
+                committed, guard_omissions = condition_guard.check_committed(
+                    request, committed, planned.calendar
+                )
             turn.applied = committed.plan
             notices, outcomes = finish_search(
                 committed,
@@ -3413,6 +3425,15 @@ class ConversationEngine:
                         if notice not in duplicates
                     ),
                 ]
+            if guard_notice := condition_guard.guard_notice(
+                getattr(request, "query", ""), guard_omissions, notices
+            ):
+                if "涵蓋期間" in guard_notice or "coverage" in guard_notice:
+                    vague = condition_notices.omitted_notice(
+                        [condition_notices.UNRESOLVED_PERIOD]
+                    )
+                    notices = [notice for notice in notices if notice != vague]
+                notices.append(guard_notice)
         return committed, notices, outcomes
 
     async def _unplanned(

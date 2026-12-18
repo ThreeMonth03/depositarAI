@@ -518,7 +518,8 @@
           "enum": [
             "unsupported",
             "format",
-            "period"
+            "period",
+            "condition_row"
           ],
           "title": "Explanation",
           "type": "string"

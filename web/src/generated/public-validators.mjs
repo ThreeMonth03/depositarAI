@@ -23,7 +23,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 	value: mod,
 	enumerable: true
 }) : target, mod));
-// node_modules/ajv/dist/runtime/ucs2length.js
+// ../../depositarai-scratch/run-guard813-kyNXkDYM/build-cache/web/node_modules/ajv/dist/runtime/ucs2length.js
 var require_ucs2length = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	function ucs2length(str) {
@@ -3148,7 +3148,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				"enum": [
 					"unsupported",
 					"format",
-					"period"
+					"period",
+					"condition_row"
 				],
 				"title": "Explanation",
 				"type": "string"
@@ -3334,7 +3335,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							}];
 							return false;
 						}
-						if (!(data4 === "unsupported" || data4 === "format" || data4 === "period")) {
+						if (!(data4 === "unsupported" || data4 === "format" || data4 === "period" || data4 === "condition_row")) {
 							validate43.errors = [{
 								instancePath: instancePath + "/explanation",
 								schemaPath: "#/properties/explanation/enum",

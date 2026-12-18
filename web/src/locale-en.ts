@@ -88,6 +88,7 @@ const notices: NoticeCatalog = {
       unsupported: " This filter isn’t supported.",
       format: " These formats can’t be used as filters.",
       period: " Check each period on the dataset page.",
+      condition_row: "",
     }[explanation ?? "none"] ?? ""),
   place_exclusion_unapplied: () => en.exclusionUnsupported,
   applied_area: ({ value }) => en.appliedAreaNotice(value),
@@ -208,6 +209,7 @@ const en: Messages = {
   exclusionUnsupported:
     "Location exclusions aren’t supported. Results may include these places.",
   filtersOmitted: (label: string) => `Not applied: ${label}`,
+  conditionRowHint: "You can adjust these filters below.",
   dismissOmission: (label: string) => `Dismiss notice: ${label}`,
   appliedAreaNotice: (label: string) => `Applied area: ${label}.`,
   keptConditions: (label: string) => `Still applied: ${label}`,

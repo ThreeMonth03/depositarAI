@@ -111,7 +111,8 @@ export type Value2 = string;
  * @maxItems 128
  */
 export type Labels1 = Label[];
-export type Explanation = "unsupported" | "format" | "period";
+export type Explanation =
+  "unsupported" | "format" | "period" | "condition_row";
 export type Text3 = string;
 export type Code4 = "degraded" | "plan_unavailable";
 export type Text4 = string;

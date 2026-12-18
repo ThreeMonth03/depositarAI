@@ -44,7 +44,9 @@ class Label(NoticeRecord):
 
 class Labels(NoticeRecord):
     labels: Annotated[list[Label], Field(max_length=128)]
-    explanation: NotRequired[Literal["unsupported", "format", "period"]]
+    explanation: NotRequired[
+        Literal["unsupported", "format", "period", "condition_row"]
+    ]
 
 
 class Bounds(NoticeRecord):
