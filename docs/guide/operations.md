@@ -5028,6 +5028,12 @@ GPU 搜尋依既有單槽設定逐一執行。兩邊都在排隊時，先接手�
 和用戶端位址送往入口。能連到任一台機器 loopback 埠的其他本機帳號仍須持有核准的
 VM 憑證私鑰才能通過主機驗證。
 
+For a k3s origin using SSH reverse transport, set `k3s_origin_port` in the
+private reverse settings in place of `state_root`. Use the port of the
+approved loopback k3s listener. Verify the source address seen by the origin
+Pod and use that address for its mTLS peer allowlist. Keep the VM forward
+port and its SSH authorization aligned with the installed tunnel.
+
 1. 沿用[網路與憑證準備](#prepare-office-edge-network)中的辦公室 ACL 和憑證設定。VM
    選一個空閒的非特權 HTTPS 埠，將它寫入 `public_origin`。另選一個空閒的
    loopback `forward_port`，與 VM 的 HTTPS 埠分開。主機沿用專用 bridge，確認

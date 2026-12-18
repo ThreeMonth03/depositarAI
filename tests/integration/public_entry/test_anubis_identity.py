@@ -26,6 +26,7 @@ from search.operations.deployment import (
     composition,
     edge_assets,
     edge_tls_config,
+    office_edge_config,
     redis_session_assets,
     tls,
 )
@@ -1062,7 +1063,9 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
                 )
 
     def assert_vm_maintenance_during_outage(self):
-        marker = self.office.certs / "vm" / edge_tls_config.VM_MAINTENANCE_FILE
+        marker = (
+            self.office.certs / "vm" / office_edge_config.VM_MAINTENANCE_FILE
+        )
         marker.write_text("2000-01-01T00:00:00Z\n")
         try:
             for path in ("/", "/api/turn"):
@@ -1365,7 +1368,9 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
     def test_office_planned_maintenance_keeps_healthy_origin_closed(self):
         published = self.compose("port", "vm-proxy", "8443").stdout.strip()
         port = int(published.rsplit(":", 1)[-1])
-        marker = self.office.certs / "vm" / edge_tls_config.VM_MAINTENANCE_FILE
+        marker = (
+            self.office.certs / "vm" / office_edge_config.VM_MAINTENANCE_FILE
+        )
         self.assertTrue(self.office.published_health(port))
         marker.write_text("2099-01-01T00:00:00Z\n")
         try:

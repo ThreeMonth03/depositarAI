@@ -31,7 +31,8 @@ prerequisites, side effects and incomplete installer boundaries.
 | [images/retention.py](deployment/images/retention.py) | Retire staged sources that no state record names, keeping every source a reader of completed evidence uses |
 | [candidate/](deployment/candidate/controller.py), [batch/](deployment/candidate/batch/execution.py) | Shared-model CPU candidates, independently verified catalog authority and bounded private case capture |
 | [frontend/](deployment/frontend/policy.py) | CPU development website admission, trace mounts and retained monitor receipt handling |
-| [edge_tls.py](deployment/edge_tls.py) | Office HTTPS proxy configuration and sealed origin ownership |
+| [office_edge.py](deployment/office_edge.py), [office_edge_config.py](deployment/office_edge_config.py), [edge_tls_ssh.py](deployment/edge_tls_ssh.py) | Office HTTPS listener verification, maintenance, configuration and reverse transport |
+| [edge_tls_assets.py](deployment/edge_tls_assets.py), [edge_tls.py](deployment/edge_tls.py) | Shared mTLS origin assets and legacy Docker origin sealing and ownership |
 | [release/controller.py](deployment/release/controller.py), [runtime.py](deployment/release/runtime.py), [probe.py](deployment/release/probe.py) | Private CPU release startup and completed-release verification; startup owns model and HTTP acceptance |
 | [gateway/preparation.py](deployment/gateway/preparation.py), [activation.py](deployment/gateway/activation.py) | Verify completed release authority without restarting services or repeating model acceptance; prepare routes and verify the routed website at first activation |
 | [gateway/runtime.py](deployment/gateway/runtime.py), [probe_runtime.py](deployment/gateway/probe_runtime.py) | Routing profile and bounded loopback HTTP acceptance; probes do not grant routing authority |

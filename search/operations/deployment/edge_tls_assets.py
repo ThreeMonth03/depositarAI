@@ -13,6 +13,10 @@ PORT = 8443
 DIRECTORY = "/run/edge-tls"
 FINGERPRINT_SCRIPT = "client-fingerprint.js"
 ABUSE_SCRIPT = "abuse.js"
+DIRECT = "direct"
+SSH_REVERSE = "ssh-reverse"
+TRANSPORTS = (DIRECT, SSH_REVERSE)
+LOOPBACK = "127.0.0.1"
 DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 FINGERPRINT = re.compile(r"[0-9a-f]{64}\Z")
 ORIGIN_SETTINGS = b"# origin settings "
@@ -117,6 +121,15 @@ def port_number(value):
     if type(value) is not int or not 1 <= value <= 65535:
         raise ValueError("edge_tls_port_invalid")
     return value
+
+
+def transport_address(transport, address):
+    if transport not in TRANSPORTS:
+        raise ValueError("edge_tls_transport_invalid")
+    address = ipv4(address)
+    if transport == SSH_REVERSE and address != LOOPBACK:
+        raise ValueError("edge_tls_loopback_required")
+    return address
 
 
 def render_proxy(

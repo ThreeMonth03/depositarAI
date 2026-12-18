@@ -304,25 +304,33 @@ class AssetsTests(unittest.TestCase):
         config = replace(
             private_plans(self), public_origin="https://office.example.test"
         )
-        with patch.object(
-            profile.tls, "certificate_serial", return_value="AA"
+        # A reverse forward can reach the Pod from a translated peer.
+        for peer, other in (
+            ("192.0.2.7", "198.51.100.7"),
+            ("198.51.100.7", "192.0.2.7"),
         ):
-            assets = k3s_assets.render(
-                config,
-                dns_service_ip="203.0.113.53",
-                internal_cidrs=["203.0.113.0/25"],
-                office_peer="192.0.2.7",
-                client_fingerprints=["a" * 64],
-            )
-        origin = assets["officeOriginSettings"]["nginx.conf"]
-        edge = assets["entrySettings"]["antibot-nginx.conf"]
-        self.assertIn("proxy_pass http://127.0.0.1:8080;", origin)
-        self.assertIn("ssl_verify_client on;", origin)
-        self.assertIn("192.0.2.7/32 1;", origin)
-        self.assertIn("listen 127.0.0.1:8080;", edge)
-        self.assertIn("127.0.0.1/32 1;", edge)
-        self.assertIn("set_real_ip_from 127.0.0.1/32;", edge)
-        self.assertNotIn("set_real_ip_from 10.253.249.5/32;", edge)
+            with self.subTest(peer=peer):
+                with patch.object(
+                    profile.tls, "certificate_serial", return_value="AA"
+                ):
+                    assets = k3s_assets.render(
+                        config,
+                        dns_service_ip="203.0.113.53",
+                        internal_cidrs=["203.0.113.0/25"],
+                        office_peer=peer,
+                        client_fingerprints=["a" * 64],
+                    )
+                origin = assets["officeOriginSettings"]["nginx.conf"]
+                edge = assets["entrySettings"]["antibot-nginx.conf"]
+                self.assertIn("proxy_pass http://127.0.0.1:8080;", origin)
+                self.assertIn("ssl_verify_client on;", origin)
+                self.assertIn(f"{peer}/32 1;", origin)
+                self.assertNotIn(f"{other}/32 1;", origin)
+                self.assertIn("listen 127.0.0.1:8080;", edge)
+                self.assertIn("127.0.0.1/32 1;", edge)
+                self.assertIn("set_real_ip_from 127.0.0.1/32;", edge)
+                (old_peer,) = config.trusted_proxy_cidrs
+                self.assertNotIn(f"set_real_ip_from {old_peer};", edge)
 
     def test_rendered_redis_assets_schedule_rewrite_with_aof_enabled(self):
         with patch.object(

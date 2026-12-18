@@ -1,24 +1,24 @@
 """Exercise the private SSH forward without a system daemon or Docker."""
 
-from contextlib import contextmanager
 import getpass
-from http.client import HTTPConnection
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
 import os
-from pathlib import Path
-from shlex import join
 import signal
 import socket
 import subprocess
 import sys
 import tempfile
-from threading import Thread
 import time
 import unittest
+from contextlib import contextmanager
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from shlex import join
+from threading import Thread
 
-from search.operations.deployment.edge_tls_config import ASSETS, LOOPBACK
 from search.operations.deployment import edge_tls_ssh
-
+from search.operations.deployment.edge_tls_assets import ASSETS, LOOPBACK
 
 SSHD = "/usr/sbin/sshd"
 
@@ -73,6 +73,37 @@ def probe(port, *, timeout=1):
             return response.status, response.read()
     finally:
         connection.close()
+
+
+class ReverseSettingsTests(unittest.TestCase):
+    def test_k3s_forward_is_loopback_and_requires_one_origin(self):
+        settings = {
+            "ssh_target": "fixture@depositarai.test",
+            "ssh_port": 22,
+            "forward_port": 18443,
+            "k3s_origin_port": 29443,
+        }
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        path = root / "reverse.json"
+        path.touch(mode=0o600)
+        path.write_text(json.dumps(settings))
+        command = edge_tls_ssh.reverse_command(path)
+        self.assertEqual(command.count("-R"), 1)
+        self.assertEqual(
+            command[command.index("-R") + 1],
+            "127.0.0.1:18443:127.0.0.1:29443",
+        )
+        for overrides in (
+            {"k3s_origin_port": True},
+            {"k3s_origin_port": "29443"},
+            {"k3s_origin_port": 65536},
+            {"state_root": str(root)},
+            {"origin_address": "192.0.2.7"},
+        ):
+            with self.subTest(overrides=overrides):
+                path.write_text(json.dumps(settings | overrides))
+                with self.assertRaises(ValueError):
+                    edge_tls_ssh.reverse_command(path)
 
 
 @unittest.skipUnless(
@@ -137,15 +168,19 @@ class ReverseSSHTests(unittest.TestCase):
         )
         daemon = self.enterContext(process([SSHD, "-D", "-e", "-f", outer]))
         self.wait_for(lambda: (self.root / "sshd.pid").exists(), 5, daemon)
-        return edge_tls_ssh.command(
-            self.root,
-            {
-                "ssh_target": f"{self.username}@{LOOPBACK}",
-                "ssh_port": self.outer_port,
-                "forward_port": self.port,
-            },
-            self.origin.server_port,
+        settings = self.root / "reverse.json"
+        settings.touch(mode=0o600)
+        settings.write_text(
+            json.dumps(
+                {
+                    "ssh_target": f"{self.username}@{LOOPBACK}",
+                    "ssh_port": self.outer_port,
+                    "forward_port": self.port,
+                    "k3s_origin_port": self.origin.server_port,
+                }
+            )
         )
+        return edge_tls_ssh.reverse_command(settings)
 
     def wait_for(self, ready, seconds, child):
         deadline = time.monotonic() + seconds
