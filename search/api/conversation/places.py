@@ -17,12 +17,12 @@ from .calendar import number
 from .check import ConditionResult
 from .contract import (
     ConditionEditRequest,
-    SearchState,
     _file_exclusion_evidence,
     _mask_file_edits,
 )
 from .decisions import MAX_SHOWN_TITLE_CHARS, PlaceAnchor, ShownPlace
 from .notice_codes import coded
+from .wire_types import SearchState
 
 
 @dataclass(frozen=True)

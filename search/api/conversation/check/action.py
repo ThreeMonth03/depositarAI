@@ -12,13 +12,9 @@ from ...shared.stages import (
 )
 from .. import cues, extract
 from ..commit import ChoiceTurn, carried_time, replace_plan_topic
-from ..contract import (
-    MESSAGES,
-    PlannerTurnPlan,
-    TurnPlan,
-    TurnResponse,
-    file_request_words,
-)
+from ..contract import TurnResponse, file_request_words
+from ..planner_models import PlannerTurnPlan, TurnPlan
+from ..public_replies import MESSAGES
 
 
 def recover_retained_switch(output, request, scope_search, clauses):

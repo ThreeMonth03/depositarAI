@@ -11,6 +11,7 @@ from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.contract import read_query
 from search.planning.predicates import TEXT_FORMATS, date_bounds
 
+from ..shared.dates import Interval
 from ..shared.stages import current_trace, record_planning
 from . import cues, places
 from .calendar import (
@@ -36,6 +37,7 @@ from .calendar import (
 )
 from .check import evidence as decision_evidence
 from .check import language_cues
+from .choice_grounding import unresolved_reference
 from .commit import (
     closed_replacement_period,
     initial_topic,
@@ -46,11 +48,6 @@ from .contract import (
     MIN_CONDITION_YEAR,
     ConditionEdit,
     ConditionEditRequest,
-    ConditionFormatEdit,
-    Interval,
-    MapArea,
-    RelativeTime,
-    TurnRequest,
     _civil_bounds,
     _split_clauses,
     carries_formats,
@@ -66,11 +63,12 @@ from .contract import (
     names_recoverable_file_format,
     request_extension_operand,
     stated_format_edit,
-    unresolved_reference,
     without_file_description,
 )
 from .cues import Cues
+from .file_edits import ConditionFormatEdit
 from .time import (
+    RelativeTime,
     durations,
     literal_spec,
     open_time_operand,
@@ -79,6 +77,7 @@ from .time import (
     stated_calendar_offsets,
     time_only,
 )
+from .wire_types import MapArea, TurnRequest
 
 _NARRATIVE_RECENT = re.compile(
     r"(?:^|(?<=[,.;!?。、\s])|(?<=我|們|们|師|师|授))最近"

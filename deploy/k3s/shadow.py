@@ -1,21 +1,18 @@
 """Serve the private-website catalog fixture from the CPU shadow index."""
 
-from hmac import compare_digest
 import json
 import os
-from pathlib import Path
 import ssl
+from hmac import compare_digest
+from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
 
 import httpx
 
-from search.api.conversation.contract import (
-    SearchState,
-    TurnPlan,
-    TurnRequest,
-    TurnResponse,
-)
+from search.api.conversation.contract import TurnResponse
+from search.api.conversation.planner_models import TurnPlan
+from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.retrieval.schemas import Card, RetrievalResponse
 
 INDEX = "/depositar-shadow-fixture"
@@ -133,6 +130,7 @@ def turn(index, manifest, request):
 def app():
     from django.http import HttpResponse, HttpResponseNotAllowed
     from django.urls import path
+
     from search.http.application import application
 
     fixture = json.loads(Path("/fixture/documents.json").read_text())

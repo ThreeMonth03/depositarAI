@@ -17,7 +17,7 @@ from ..shared.catalog import sealed_bundle, withdrawals
 from ..shared.dates import Interval
 from . import catalog_answers
 from .calendar import number, series_title_period, stated_civil_periods
-from .contract import NUMBER_WORD
+from .choice_grounding import NUMBER_WORD
 from .decisions import MAX_SHOWN_TITLE_CHARS, ShownPeriod
 from .time import month_shift
 

@@ -9,17 +9,12 @@ quality.
 
 from __future__ import annotations
 
-from inspect import getsource
 import json
 import math
 import re
 import subprocess
 import time
-
-from search.operations.shared import release_diagnostics as diagnostics
-from search.operations.deployment.runtime_docker import InferenceError
-from search.operations.deployment.turn_contract import INTERACTION_CHECK_SCRIPT
-from search.operations.shared import phase_timer
+from inspect import getsource
 
 from search.model_policy import (
     PLANNER_MODEL,
@@ -28,9 +23,12 @@ from search.model_policy import (
     SCOPE_MODEL_DIGEST,
     SCOPE_NUM_CTX,
 )
+from search.operations.deployment.runtime_docker import InferenceError
+from search.operations.deployment.turn_contract import INTERACTION_CHECK_SCRIPT
+from search.operations.shared import phase_timer
+from search.operations.shared import release_diagnostics as diagnostics
 from search.planning.model import OPTIONS as PLANNER_OPTIONS
 from search.transport.version import verify_ready
-
 
 MAX_OUTPUT_BYTES = 4096
 WARMUP_SECONDS = 305

@@ -20,11 +20,8 @@ from search.api.conversation.calendar import (
 from search.api.conversation.calendar import (
     QUOTED_TITLE as _TITLE_OR_QUOTE,
 )
-from search.api.conversation.contract import (
-    NUMBER_WORD,
-    format_replacement,
-    stated_formats,
-)
+from search.api.conversation.choice_grounding import NUMBER_WORD
+from search.api.conversation.contract import format_replacement, stated_formats
 from search.api.conversation.time import (
     durations,
     relative_literals,

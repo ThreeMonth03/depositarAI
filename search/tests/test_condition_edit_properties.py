@@ -8,9 +8,9 @@ from search.api.conversation.contract import (
     MAX_CONDITION_YEAR,
     MIN_CONDITION_YEAR,
     ConditionEditRequest,
-    SearchState,
     removable_conditions,
 )
+from search.api.conversation.wire_types import SearchState
 from search.api.retrieval.schemas import ExtensionCondition, FormatCondition
 from search.api.shared.dates import Interval
 from search.catalog.spatial import areas

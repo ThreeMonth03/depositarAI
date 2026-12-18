@@ -4,8 +4,9 @@ from search.catalog.query import MAX_QUERY_CHARS
 
 from .. import cues, extract, places
 from ..commit import ChoiceTurn, carried_time, replace_plan_topic
-from ..contract import TurnPlan, TurnRequest
 from ..extract import read_planning_value as _read_value
+from ..planner_models import TurnPlan
+from ..wire_types import TurnRequest
 from . import evidence as decision_evidence
 
 

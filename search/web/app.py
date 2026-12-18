@@ -16,16 +16,15 @@ from rest_framework.response import Response
 
 from search.api.conversation.contract import (
     MAX_CONDITION_YEAR,
-    MAX_FORMAT_VALUES,
     MIN_CONDITION_YEAR,
     ConditionEditRequest,
     ConditionValue,
-    MapArea,
-    OverviewLanguage,
     RepeatCondition,
     SetCondition,
-    TurnRequest,
 )
+from search.api.conversation.file_edits import MAX_FORMAT_VALUES
+from search.api.conversation.public_replies import OverviewLanguage
+from search.api.conversation.wire_types import MapArea, TurnRequest
 from search.api.shared.admission import (
     SEARCH_SLOTS,
     SEARCH_WAITING,

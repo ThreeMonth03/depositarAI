@@ -6,7 +6,7 @@ import pytest
 
 from search.api.conversation import engine
 from search.api.conversation.commit import PreparedTurn
-from search.api.conversation.contract import TurnPlan
+from search.api.conversation.planner_models import TurnPlan
 from search.tests.fixtures import (
     PLAN,
     ConversationHTTPFixture,

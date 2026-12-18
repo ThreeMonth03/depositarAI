@@ -16,7 +16,6 @@ from unittest.mock import Mock, patch
 from search import eligibility
 from search.api import worker as api_worker
 from search.api.conversation import cues
-from search.api.conversation.contract import MESSAGES, SearchState, TurnRequest
 from search.api.conversation.engine import (
     ANY_TIME,
     ConversationEngine,
@@ -28,6 +27,8 @@ from search.api.conversation.places import (
     resolve_area,
     without_distance,
 )
+from search.api.conversation.public_replies import MESSAGES
+from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.retrieval import index
 from search.api.retrieval.engine import RetrievalEngine
 from search.api.retrieval.schemas import (

@@ -7,13 +7,9 @@ from pydantic import ValidationError
 from .. import cues
 from .. import notices as condition_notices
 from ..commit import ChoiceTurn
-from ..contract import (
-    CatalogConditionPlan,
-    CatalogEdit,
-    CatalogInclude,
-    TurnPlan,
-)
+from ..planner_models import CatalogConditionPlan, TurnPlan
 from ..translation import needs_translation
+from ..wire_types import CatalogEdit, CatalogInclude
 from . import language_cues
 
 LANGUAGE_NAMES = {

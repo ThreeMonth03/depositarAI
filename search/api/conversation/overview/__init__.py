@@ -19,7 +19,7 @@ from ...shared.config import Settings
 from ...shared.model_transport import ModelTransport
 from ...shared.stages import current_trace, measure_model_call
 from .. import cues
-from ..contract import OverviewLanguage, OverviewRequest
+from ..public_replies import OverviewLanguage, OverviewRequest
 from .evidence import (
     MAX_FILE_YEARS,
     _index_datasets,

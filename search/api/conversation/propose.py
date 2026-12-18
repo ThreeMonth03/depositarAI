@@ -4,6 +4,7 @@ from pydantic import ValidationError
 
 from ..shared.admission import Busy
 from ..shared.backend import BackendFailure, observe_stage
+from ..shared.dates import Interval
 from ..shared.schemas import StrictModel
 from ..shared.stages import (
     Action,
@@ -11,7 +12,7 @@ from ..shared.stages import (
     record_planning,
     stage_status,
 )
-from .contract import Interval, PlannerTurnPlan
+from .planner_models import PlannerTurnPlan
 
 # Unreadable worker output allows a retry before plain search.
 UNREADABLE_PLANS = ("planner_incomplete", "planner_invalid_output")

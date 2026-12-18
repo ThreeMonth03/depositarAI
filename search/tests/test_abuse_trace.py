@@ -26,7 +26,7 @@ from django.http import Http404
 from uvicorn import Config, Server
 
 from search.api.conversation import app as conversation_api
-from search.api.conversation.contract import OverviewRequest
+from search.api.conversation.public_replies import OverviewRequest
 from search.api.shared.admission import Busy
 from search.api.shared.config import Settings
 from search.http.abuse import (

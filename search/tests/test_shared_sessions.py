@@ -20,14 +20,16 @@ from redis.exceptions import (
 
 from search.api.conversation.contract import (
     MAX_OVERVIEW_DATASETS,
-    ClarificationOptions,
     ConditionChoice,
     ConditionEditRequest,
-    OverviewRequest,
-    OverviewResponse,
-    SearchState,
     TurnResponse,
 )
+from search.api.conversation.planner_models import ClarificationOptions
+from search.api.conversation.public_replies import (
+    OverviewRequest,
+    OverviewResponse,
+)
+from search.api.conversation.wire_types import SearchState
 from search.api.retrieval.schemas import Card, RetrievalResponse, RetrievalText
 from search.catalog.formats import MAX_EXTENSION_CHARS
 from search.planning.predicates import FORMATS

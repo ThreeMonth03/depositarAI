@@ -12,8 +12,8 @@ import pytest
 
 from search.api.conversation import overview
 from search.api.conversation.app import create_app as create_api
-from search.api.conversation.contract import OverviewRequest
 from search.api.conversation.overview.reply import _worker_payload
+from search.api.conversation.public_replies import OverviewRequest
 from search.api.shared.config import Settings
 from search.tests.asgi_client import ASGITestClient
 from search.tests.fixtures import IDS, KEY

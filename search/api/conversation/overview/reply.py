@@ -8,7 +8,7 @@ import unicodedata
 from ...shared.admission import Slots
 from ...shared.backend import BackendFailure
 from ...shared.stages import current_trace
-from ..contract import OverviewResponse
+from ..public_replies import OverviewResponse
 from ..translation import needs_translation
 from .evidence import _content_words, _require_eligible
 from .sentences import (

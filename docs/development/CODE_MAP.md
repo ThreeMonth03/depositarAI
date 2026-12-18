@@ -46,6 +46,13 @@ See the [browser HTTP contract](../SEARCH_WEBSITE.md#browser-http-contract).
 | [search/api/conversation/engine.py](../../search/api/conversation/engine.py) | `ConversationEngine` coordinates scope, direct edits, proposals, evidence checks, and clarification. |
 | [search/api/conversation/commit.py](../../search/api/conversation/commit.py) | Committed search conditions and the retrieval request. |
 | [search/api/conversation/execute/search.py](../../search/api/conversation/execute/search.py) | Execution of a committed search through retrieval. |
+| [search/api/conversation/wire_types.py](../../search/api/conversation/wire_types.py) | Saved search state and incoming turn requests. |
+| [search/api/conversation/planner_models.py](../../search/api/conversation/planner_models.py) | Model proposals, validated plans, and plan application. |
+| [search/api/conversation/planner_schema.py](../../search/api/conversation/planner_schema.py) | Constrained JSON Schema supplied to the planner model. |
+| [search/api/conversation/file_edits.py](../../search/api/conversation/file_edits.py) | Typed file condition edits and their application to saved state. |
+| [search/api/conversation/contract.py](../../search/api/conversation/contract.py) | File condition grounding, structured edits, and turn replies. |
+| [search/api/conversation/choice_grounding.py](../../search/api/conversation/choice_grounding.py) | Recognition and resumption of literal clarification choices. |
+| [search/api/conversation/public_replies.py](../../search/api/conversation/public_replies.py) | Overview requests and replies, and conversation notices. |
 
 See the [conversation planning stages](CONVERSATION_PLANNING.md).
 

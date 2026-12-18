@@ -55,9 +55,10 @@ and tuning. JSON uses UTF-8. Only POST accepts a body, and all other methods
 require an empty body.
 
 The API provides no public Swagger UI. See
-[conversation/contract.py](../search/api/conversation/contract.py) for request
-and response types and [retrieval/schemas.py](../search/api/retrieval/schemas.py)
-for retrieval result types.
+[conversation requests](../search/api/conversation/wire_types.py),
+[turn responses](../search/api/conversation/contract.py),
+[overview responses](../search/api/conversation/public_replies.py), and
+[retrieval results](../search/api/retrieval/schemas.py) for the wire types.
 
 The API and BFF share strict response types. Deploy or roll back the pair
 together when changing the contract. Treat response validation failures

@@ -8,13 +8,13 @@ from search.api.conversation.catalog_answers import (
     filename_version,
     resource_links,
 )
-from search.api.conversation.contract import (
-    ResourceTarget,
-    TurnRequest,
-    compile_model_plan,
-    model_plan_schema,
-)
 from search.api.conversation.engine import ConversationEngine
+from search.api.conversation.planner_models import (
+    ResourceTarget,
+    compile_model_plan,
+)
+from search.api.conversation.planner_schema import model_plan_schema
+from search.api.conversation.wire_types import TurnRequest
 from search.api.shared.config import Settings
 from search.tests.fixtures import (
     IDS,

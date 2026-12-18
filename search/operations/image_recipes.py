@@ -95,9 +95,11 @@ API = (
     | _paths(
         "search/api/conversation/",
         "__init__.py app.py calendar.py catalog_answers.py commit.py "
-        "contract.py cues.py decisions.py engine.py "
-        "extract.py notice_codes.py notices.py periods.py places.py "
-        "propose.py rules.py time.py translation.py worker.py",
+        "choice_grounding.py contract.py cues.py decisions.py engine.py "
+        "extract.py file_edits.py notice_codes.py notices.py periods.py "
+        "places.py planner_models.py planner_schema.py propose.py "
+        "public_replies.py rules.py time.py translation.py wire_types.py "
+        "worker.py",
     )
     | _paths(
         "search/api/conversation/check/",
