@@ -1,15 +1,16 @@
 """The CI renderer installer must not trust downloads or alter host plugins."""
 
-from pathlib import Path
 import os
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
+from scripts.ci.tool_policy import MANIFEST, read_manifest
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts/ci/install-compose.sh"
-SHA256 = "c57ab918abd5b05ca7e7d0f275875dd1330a695074f309dc9eab1b49efafcd4b"
+PINS = read_manifest((ROOT / MANIFEST).read_text())
 
 
 class ComposeInstallerTests(unittest.TestCase):
@@ -27,17 +28,16 @@ class ComposeInstallerTests(unittest.TestCase):
         self.payload = self.root / "payload"
         self.payload.write_text(
             '#!/bin/bash\nprintf "executed\\n" >> "$CALLS"\n'
-            'printf "%s\\n" "${REPORTED_VERSION:-5.5.0}"\n'
+            'printf "%s\\n" "${REPORTED_VERSION:-$EXPECTED_VERSION}"\n'
         )
         self.environment = {
             **os.environ,
-            "GITHUB_ACTIONS": "true",
-            "RUNNER_TEMP": str(self.root),
-            "GITHUB_ENV": str(self.env_file),
             "PATH": str(self.bin) + ":" + os.environ["PATH"],
             "CALLS": str(self.calls),
+            "TEST_DESTINATION": str(self.root),
             "PAYLOAD": str(self.payload),
-            "EXPECTED_SHA256": SHA256,
+            "EXPECTED_SHA256": PINS["compose_sha256"],
+            "EXPECTED_VERSION": PINS["compose_version"],
         }
         self.stub(
             "uname",
@@ -69,8 +69,8 @@ class ComposeInstallerTests(unittest.TestCase):
             "docker",
             (
                 '[[ "$*" == "compose version --short" ]] || exit 9\n'
-                '[[ "$DOCKER_CONFIG" == "$RUNNER_TEMP"/depositar-compose.*'
-                " ]] || exit 9\n"
+                '[[ "$DOCKER_CONFIG" == "$TEST_DESTINATION"/'
+                "depositar-compose.* ]] || exit 9\n"
                 'printf "docker-selected\\n" >> "$CALLS"\n'
                 'if [[ "${WRONG_DOCKER_VERSION:-0}" == 1 ]]; then echo '
                 "2.38.2; exit 0; fi\n"
@@ -85,7 +85,7 @@ class ComposeInstallerTests(unittest.TestCase):
 
     def run_installer(self, **environment):
         return subprocess.run(
-            ["bash", str(SCRIPT)],
+            ["bash", str(SCRIPT), str(self.root)],
             env={**self.environment, **environment},
             cwd=ROOT,
             text=True,
@@ -106,7 +106,7 @@ class ComposeInstallerTests(unittest.TestCase):
                 "executed",
             ],
         )
-        line = self.env_file.read_text().strip()
+        line = result.stdout.strip()
         self.assertTrue(line.startswith("DOCKER_CONFIG="), line)
         config = Path(line.split("=", 1)[1])
         self.assertEqual(config.parent, self.root)
@@ -114,7 +114,6 @@ class ComposeInstallerTests(unittest.TestCase):
         self.assertEqual(config.stat().st_mode & 0o777, 0o700)
         plugin = config / "cli-plugins/docker-compose"
         self.assertEqual(plugin.stat().st_mode & 0o777, 0o700)
-        self.assertIn("5.5.0", result.stdout)
 
     def test_checksum_failure_cannot_execute_or_select_plugin(self):
         result = self.run_installer(BAD_HASH="1")
@@ -123,55 +122,64 @@ class ComposeInstallerTests(unittest.TestCase):
         self.assertEqual(
             self.calls.read_text().splitlines(), ["download", "verified"]
         )
-        self.assertEqual(self.env_file.read_text(), "")
-        plugin = next(
-            self.root.glob("depositar-compose.*/cli-plugins/docker-compose")
-        )
-        self.assertEqual(plugin.stat().st_mode & 0o111, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertFalse(list(self.root.glob("depositar-compose.*")))
 
     def test_network_failure_never_selects_plugin(self):
         result = self.run_installer(DOWNLOAD_FAIL="1")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.calls.read_text().splitlines(), ["download"])
-        self.assertEqual(self.env_file.read_text(), "")
+        self.assertEqual(result.stdout, "")
 
     def test_version_mismatch_never_selects_plugin(self):
         result = self.run_installer(REPORTED_VERSION="2.38.2")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("unexpected version", result.stderr)
-        self.assertEqual(self.env_file.read_text(), "")
+        self.assertEqual(result.stdout, "")
 
     def test_docker_selecting_another_plugin_never_exports_config(self):
         result = self.run_installer(WRONG_DOCKER_VERSION="1")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("did not select", result.stderr)
-        self.assertEqual(self.env_file.read_text(), "")
+        self.assertEqual(result.stdout, "")
 
-    def test_non_actions_and_other_architectures_fail_before_download(self):
-        for environment in (
-            {"GITHUB_ACTIONS": "false"},
-            {"TEST_ARCH": "aarch64"},
-        ):
-            with self.subTest(environment=environment):
-                result = self.run_installer(**environment)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertFalse(self.calls.exists())
-                self.assertEqual(self.env_file.read_text(), "")
+    def test_github_adapter_exports_only_the_verified_config(self):
+        paths = self.root / "github-path"
+        paths.touch()
+        result = subprocess.run(
+            [
+                "bash",
+                "scripts/ci/github-env.sh",
+                "install-compose",
+                str(self.root),
+            ],
+            cwd=ROOT,
+            env={
+                **self.environment,
+                "GITHUB_ENV": str(self.env_file),
+                "GITHUB_PATH": str(paths),
+            },
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(
+            self.env_file.read_text(), r"^DOCKER_CONFIG=/[^\n]+\n$"
+        )
+        self.assertEqual(paths.read_text(), "")
 
-    def test_invalid_runner_paths_fail_before_download(self):
-        symlink = self.root / "linked-env"
-        symlink.symlink_to(self.env_file)
-        for environment in (
-            {"RUNNER_TEMP": "/"},
-            {"RUNNER_TEMP": "relative"},
-            {"RUNNER_TEMP": str(self.root / "missing")},
-            {"GITHUB_ENV": str(self.root / "missing-env")},
-            {"GITHUB_ENV": str(symlink)},
-        ):
-            with self.subTest(environment=environment):
-                result = self.run_installer(**environment)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertFalse(self.calls.exists())
+    def test_other_architectures_fail_before_download(self):
+        result = self.run_installer(TEST_ARCH="aarch64")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.calls.exists())
+        self.assertEqual(result.stdout, "")
+
+    def test_invalid_destination_fails_before_download(self):
+        self.root = Path("/")
+        result = self.run_installer()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.calls.exists())
 
 
 if __name__ == "__main__":

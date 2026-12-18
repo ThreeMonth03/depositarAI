@@ -3,24 +3,19 @@ name: Documentation
 on:
   push:
     branches: [main]
-    paths:
+    paths: &docs-paths
       - docs/guide/**
       - dependencies/**
-      - scripts/ci/install-uv.sh
+      - scripts/ci/install-*.sh
+      - scripts/ci/tools.env
+      - scripts/ci/github-env.sh
       - mkdocs.yml
       - Makefile
       - scripts/ci/static-check.sh
       - .github/workflows/docs.yml
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - docs/guide/**
-      - dependencies/**
-      - scripts/ci/install-uv.sh
-      - mkdocs.yml
-      - Makefile
-      - scripts/ci/static-check.sh
-      - .github/workflows/docs.yml
+    paths: *docs-paths
 
 permissions:
   contents: read
@@ -48,10 +43,12 @@ jobs:
           source_tree="$(git rev-parse 'HEAD^{tree}')"
           [[ "$source_sha" == "$GITHUB_SHA" ]]
           printf 'DOCS_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
+      - id: ci-tools
+        run: bash scripts/ci/github-env.sh versions
       - name: Set up documentation Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.13.18'
+          python-version: ${{ steps.ci-tools.outputs.python }}
       - name: Install locked documentation dependencies
         run: |
           python -m venv "$RUNNER_TEMP/depositar-docs"

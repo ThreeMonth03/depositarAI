@@ -187,10 +187,10 @@ reason = "The checkout action comes from the checked out source and writes only 
 [source.reviews]
 ".github/actions/checkout-tests/action.yml github-env 3348c183d9bcde45a90313eef5ee4eeeabcd0253a242d9ffe31b9d1523c96f3e" = 1
 ".github/workflows/ci.yml self-repository bf73f439495c8118ce355f18b9330aa219fb1f10431e82242d7bef0b45bd3e69" = 1
-".github/workflows/ci.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 11
+".github/workflows/ci.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 4
 ".github/workflows/duplication.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 1
 ".github/workflows/observability-offline.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 1
-".github/workflows/package.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 2
+".github/workflows/package.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 1
 
 [[source]]
 name = "python-version-forks"

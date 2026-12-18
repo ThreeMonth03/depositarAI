@@ -16,11 +16,28 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+import yaml
+from yaml.nodes import ScalarNode
+
+from scripts.ci.programs_in_strings import yaml_fields
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_contracts]
 
 
 ROOT = Path(__file__).resolve().parents[1]
+CI_WORKFLOW = ROOT / ".github/workflows/ci.yml"
+WEBSITE_SUITES = {
+    "private-website-fixture": "oss-policy-common",
+    "private-website-oss-policy-common": "oss-policy-common",
+    "private-website-oss-policy": "oss-policy-anubis",
+    "private-website-oss-policy-native": "oss-policy-native",
+    "private-website-oss-policy-runtime": "oss-policy-runtime",
+    "private-website-oss-gateway": "oss-gateway-a",
+    "private-website-oss-gateway-b": "oss-gateway-b",
+    "private-website-browser": "browser",
+}
+WEBSITE_SCOPE_GUARD = "steps.scope.outputs.run != 'false'"
+AGGREGATE_GUARD = "always() && github.event.pull_request.draft != true"
 LINT_ROOTS = ("search", "scripts", "tests", "deploy/docker")
 PYTHON_BASE = (
     "python:3.13.18-slim-bookworm@sha256:"
@@ -677,158 +694,210 @@ class SpecialistChangedScopeTests(unittest.TestCase):
     def test_workflow_keeps_required_checks_and_the_complete_validate_gate(
         self,
     ):
-        source = (ROOT / ".github/workflows/ci.yml").read_text()
-        jobs = {
-            match[1]: match[2]
-            for match in re.finditer(
-                r"(?m)^  ([a-z][a-z0-9-]*):\n(.*?)(?=^  [a-z][a-z0-9-]*:|\Z)",
-                source.split("\njobs:\n", 1)[1],
-                re.S,
-            )
-        }
-        website_jobs = {
-            "private-website-fixture",
-            "private-website-oss-policy-common",
-            "private-website-oss-policy",
-            "private-website-oss-policy-native",
-            "private-website-oss-policy-runtime",
-            "private-website-oss-gateway",
-            "private-website-oss-gateway-b",
-            "private-website-browser",
+        # SafeLoader resolves aliases and merge keys in jobs and steps.
+        workflow = yaml.safe_load(CI_WORKFLOW.read_text(encoding="utf-8"))
+        jobs = workflow["jobs"]
+        validate_dependencies = {
+            "lint": "LINT_RESULT",
+            "core-source": "SOURCE_RESULT",
+            "core-host": "HOST_RESULT",
+            "core-host-contracts": "HOST_CONTRACTS_RESULT",
+            "core-api": "API_RESULT",
+            "web-static": "WEB_STATIC_RESULT",
+            "image-policy": "IMAGE_POLICY_RESULT",
+            "k3s-offline": "K3S_RESULT",
         }
         self.assertEqual(
             {
-                "lint",
-                "core-source",
-                "core-host",
-                "core-host-contracts",
-                "core-api",
-                "web-static",
-                "image-policy",
-                "k3s-offline",
+                *validate_dependencies,
                 "python-coverage",
                 "validate",
                 *self.scope.JOBS,
-                *website_jobs,
+                *WEBSITE_SUITES,
             },
             set(jobs),
         )
-        self.assertIn(
-            "needs: [lint, core-source, core-host, "
-            "core-host-contracts, core-api, web-static, "
-            "image-policy, k3s-offline]",
-            jobs["validate"],
+        validate = jobs["validate"]
+        self.assertCountEqual(validate_dependencies, validate["needs"])
+        self.assertEqual(AGGREGATE_GUARD, validate["if"])
+        results = next(
+            step
+            for step in validate["steps"]
+            if "LINT_RESULT" in step.get("env", {})
         )
-        self.assertIn("if: always()", jobs["validate"])
+        for name, variable in validate_dependencies.items():
+            self.assertEqual(
+                f"${{{{ needs.{name}.result }}}}", results["env"][variable]
+            )
+            self.assertIn(
+                f'test "${variable}" = success', results["run"].splitlines()
+            )
+        source_job = jobs["core-source"]
+        self.assertNotIn("needs", source_job)
         self.assertIn(
-            "LINT_RESULT: ${{ needs.lint.result }}", jobs["validate"]
+            "make static-source",
+            [step.get("run") for step in source_job["steps"]],
         )
-        self.assertIn('test "$LINT_RESULT" = success', jobs["validate"])
-        self.assertNotIn("needs:", jobs["core-source"])
-        self.assertIn("run: make static-source", jobs["core-source"])
         for name, phase in (
             ("core-host", "make test-integration SUITE=core"),
-            ("core-host-contracts", "make test-integration SUITE=contracts"),
+            (
+                "core-host-contracts",
+                "make test-integration SUITE=contracts\n"
+                "make test-integration SUITE=runtime",
+            ),
             ("core-api", "make test-api"),
         ):
             job = jobs[name]
-            self.assertIn("needs: [core-source]", job)
-            self.assertIn(phase, job)
-        self.assertIn(
-            "          make test-integration SUITE=contracts"
-            "\n          make test-integration SUITE=runtime",
-            jobs["core-host-contracts"],
-        )
-        for name in sorted(website_jobs):
-            gate = "private-website"
-            self.assertIn("runs-on: ubuntu-24.04", jobs[name])
-            if name == "private-website-fixture":
-                self.assertNotIn("needs:", jobs[name])
-            else:
-                self.assertIn("needs: [private-website-fixture]", jobs[name])
-            depth = 0 if name == "private-website-browser" else 2
-            self.assertIn(f"fetch-depth: {depth}", jobs[name])
-            self.assertIn(f"scripts/ci/changed-scope.py {gate}", jobs[name])
+            self.assertEqual(["core-source"], job["needs"])
             self.assertIn(
-                "CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}",
-                jobs[name],
+                phase,
+                next(
+                    step["run"]
+                    for step in job["steps"]
+                    if step.get("id") == "check"
+                ),
             )
-            self.assertIn("CI_HEAD_SHA: ${{ github.sha }}", jobs[name])
-            self.assertIn("if: steps.scope.outputs.run != 'false'", jobs[name])
-            self.assertIn("Report unaffected gate", jobs[name])
-        for suite in (
-            "oss-policy-common",
-            "oss-policy",
-            "oss-policy-native",
-            "oss-policy-runtime",
-            "oss-gateway",
-            "oss-gateway-b",
-            "browser",
-        ):
-            job = jobs["private-website-" + suite]
-            self.assertIn(
-                "run: make test-web SUITE="
-                + {
-                    "oss-policy": "oss-policy-anubis",
-                    "oss-gateway": "oss-gateway-a",
-                }.get(suite, suite),
-                job,
-            )
-            self.assertIn("id: website", job)
-            for field, value in (
-                ("scope_run", "steps.scope.outputs.run"),
-                ("gate_outcome", "steps.website.outcome"),
-                ("source_sha", "steps.source.outputs.sha"),
-                ("source_tree", "steps.source.outputs.tree"),
-            ):
-                self.assertIn(field + ": ${{ " + value + " }}", job)
+        for name, suite in WEBSITE_SUITES.items():
+            with self.subTest(job=name):
+                self.assert_website_job(name, suite, jobs[name])
         aggregate = jobs["private-website"]
-        needs = aggregate.split("needs:\n", 1)[1].split("    if:", 1)[0]
-        self.assertCountEqual(
-            website_jobs, re.findall(r"(?m)^      - (.+)$", needs)
+        self.assertCountEqual(WEBSITE_SUITES, aggregate["needs"])
+        self.assertEqual(AGGREGATE_GUARD, aggregate["if"])
+        for step in aggregate["steps"]:
+            self.assertNotIn("make test-web", step.get("run", ""))
+        # PyYAML's YAML 1.1 resolver can read the unquoted `on` as True.
+        events = workflow.get("on", workflow.get(True))
+        for options in events.values():
+            self.assertNotIn("paths-ignore", options or {})
+
+    def assert_website_job(self, name, suite, job):
+        self.assertEqual("ubuntu-24.04", job["runs-on"])
+        if name == "private-website-fixture":
+            self.assertNotIn("needs", job)
+        else:
+            self.assertEqual(["private-website-fixture"], job["needs"])
+        checkout = next(
+            step
+            for step in job["steps"]
+            if step.get("uses", "").startswith("actions/checkout@")
         )
-        self.assertIn("if: always()", aggregate)
-        self.assertNotIn("run: make test-web", aggregate)
-        self.assertNotIn("paths-ignore:", source)
+        depth = 0 if name == "private-website-browser" else 2
+        self.assertEqual(depth, checkout["with"]["fetch-depth"])
+        steps = {step.get("id"): step for step in job["steps"]}
+        scope = steps["scope"]
+        self.assertEqual(
+            "python3 scripts/ci/changed-scope.py private-website >> "
+            '"$GITHUB_OUTPUT"',
+            scope["run"],
+        )
+        self.assertEqual(
+            "${{ github.event.pull_request.base.sha }}",
+            scope["env"]["CI_BASE_SHA"],
+        )
+        self.assertEqual("${{ github.sha }}", scope["env"]["CI_HEAD_SHA"])
+        unaffected = next(
+            step
+            for step in job["steps"]
+            if step.get("name") == "Report unaffected gate"
+        )
+        self.assertEqual(
+            "steps.scope.outputs.run == 'false'", unaffected["if"]
+        )
+        self.assertEqual(WEBSITE_SCOPE_GUARD, steps["website"]["if"])
+        self.assertEqual(
+            f"make test-web SUITE={suite}", steps["website"]["run"]
+        )
+        for field, value in (
+            ("scope_run", "steps.scope.outputs.run"),
+            ("gate_outcome", "steps.website.outcome"),
+            ("source_sha", "steps.source.outputs.sha"),
+            ("source_tree", "steps.source.outputs.tree"),
+        ):
+            self.assertEqual(f"${{{{ {value} }}}}", job["outputs"][field])
 
     def test_cache_is_downloads_only_bounded_and_not_a_test_skip(self):
-        source = (ROOT / ".github/workflows/ci.yml").read_text()
-        jobs = dict(
-            re.findall(
-                r"(?m)^  ([a-z][a-z0-9-]*):\n(.*?)(?=^  [a-z][a-z0-9-]*:|\Z)",
-                source.split("\njobs:\n", 1)[1],
-                re.S,
-            )
-        )
-        for name in ("private-website-fixture", "private-website-browser"):
-            job = jobs[name]
-            for action in ("restore", "save"):
-                self.assertIn(
-                    f"actions/cache/{action}@"
-                    f"55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0",
-                    job,
+        source = CI_WORKFLOW.read_text(encoding="utf-8")
+        jobs = yaml.safe_load(source)["jobs"]
+        cache_pin = "55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
+        cache_actions = [
+            f"actions/cache/{action}@{cache_pin}"
+            for action in ("restore", "save")
+        ]
+        for name in (*WEBSITE_SUITES, "private-website"):
+            with self.subTest(job=name):
+                cache_steps = [
+                    step
+                    for step in jobs[name]["steps"]
+                    if step.get("uses", "").startswith(
+                        ("actions/cache@", "actions/cache/")
+                    )
+                ]
+                if name in {
+                    "private-website-fixture",
+                    "private-website-browser",
+                }:
+                    self.assertEqual(
+                        cache_actions, [step["uses"] for step in cache_steps]
+                    )
+                    self.assert_npm_download_cache(*cache_steps)
+                    self.assertEqual(
+                        cache_steps,
+                        [
+                            step
+                            for step in jobs[name]["steps"]
+                            if step.get("continue-on-error") is True
+                        ],
+                    )
+                else:
+                    self.assertEqual([], cache_steps)
+        runtime = jobs["private-website-oss-policy-runtime"]
+        self.assertNotIn("continue-on-error", runtime)
+        for step in runtime["steps"]:
+            self.assertNotIn("continue-on-error", step)
+        for job in jobs.values():
+            for step in job["steps"]:
+                self.assertNotIn(
+                    "web/node_modules", step.get("with", {}).get("path", "")
                 )
+                if "make test-web" in step.get("run", ""):
+                    self.assertNotIn("cache-hit", step.get("if", ""))
+                    self.assertNotIn("cache-hit", job.get("if", ""))
+
+        # Version annotations are comments on the defining action scalars.
+        lines = source.splitlines()
+        for _, key, value, _ in yaml_fields(
+            yaml.compose(source, Loader=yaml.SafeLoader)
+        ):
+            if (
+                key.value == "uses"
+                and isinstance(value, ScalarNode)
+                and value.value in cache_actions
+            ):
+                end = value.end_mark
+                self.assertEqual(
+                    "# v6.1.0", lines[end.line][end.column :].strip()
+                )
+
+    def assert_npm_download_cache(self, restore, save):
+        for step in (restore, save):
             self.assertEqual(
-                2, job.count("path: ${{ runner.temp }}/depositar-npm/_cacache")
+                "${{ runner.temp }}/depositar-npm/_cacache",
+                step["with"]["path"],
             )
-            self.assertIn("hashFiles('web/package-lock.json')", job)
-            self.assertIn("runner.arch", job)
-            self.assertEqual(2, job.count("timeout-minutes: 2\n"))
-            self.assertEqual(2, job.count("continue-on-error: true"))
-            self.assertIn("SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1", job)
-            self.assertIn(
-                "github.event.pull_request.head.repo.full_name == "
-                "github.repository",
-                job,
-            )
-            self.assertIn(
-                "success() && steps.scope.outputs.run != 'false'", job
-            )
-        self.assertNotIn(
-            "continue-on-error", jobs["private-website-oss-policy-runtime"]
+            self.assertEqual(2, step["timeout-minutes"])
+            self.assertIs(step["continue-on-error"], True)
+        self.assertIn(
+            "hashFiles('web/package-lock.json')", restore["with"]["key"]
         )
-        self.assertNotIn("path: web/node_modules", source)
-        self.assertNotRegex(source, r"if:.*cache-hit.*\n.*run: make test-web")
+        self.assertIn("runner.arch", restore["with"]["key"])
+        self.assertEqual(1, restore["env"]["SEGMENT_DOWNLOAD_TIMEOUT_MINS"])
+        self.assertEqual(WEBSITE_SCOPE_GUARD, restore["if"])
+        self.assertIn(
+            "github.event.pull_request.head.repo.full_name == "
+            "github.repository",
+            save["if"],
+        )
+        self.assertIn(f"success() && {WEBSITE_SCOPE_GUARD}", save["if"])
 
 
 class WebsiteNpmCacheInvocationTests(unittest.TestCase):

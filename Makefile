@@ -40,6 +40,8 @@ DOCS_PYTHON ?= python3
 static: $(STATIC_TARGETS) check-embedded-programs
 
 static-lint:
+	python3 -B -m unittest -v tests.unit.ci.test_tool_policy
+	python3 -B -m scripts.ci.tool_policy
 	uv lock --check --project dependencies --no-python-downloads
 	python3 -B -m unittest -v tests.unit.ci.test_dependency_versions
 	python3 -B -m scripts.ci.exception_lifecycle --dependency-versions --base "$${BASE_SHA:-origin/main}"
