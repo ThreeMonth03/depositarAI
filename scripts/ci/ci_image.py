@@ -98,14 +98,18 @@ def files_digest(root: Path, files: tuple[Path, ...]) -> str:
     return digest.hexdigest()
 
 
-def tag(root: Path) -> str:
+def image_key(root: Path) -> str:
     installers = tuple(
         path.relative_to(root)
         for path in (root / "scripts/ci").glob("install-*.sh")
     )
-    return "depositarai-ci:" + files_digest(
+    return files_digest(
         root, (DOCKERFILE, DOCKERIGNORE, TOOLS, *installers)
     )
+
+
+def tag(root: Path) -> str:
+    return "depositarai-ci:" + image_key(root)
 
 
 def container_lane(lane: str) -> bool:
@@ -289,7 +293,8 @@ def checkout_mount(checkout: Path, *, readonly: bool) -> list[str]:
     return args
 
 
-def environment_dir(checkout: Path, cache: Path, identity: str) -> Path:
+def environment_key(checkout: Path) -> str:
+    """Key the lock environment by its source inputs and CI image recipe."""
     key = files_digest(checkout, ENVIRONMENT_INPUTS)
     recipe = files_digest(
         ROOT,
@@ -297,7 +302,7 @@ def environment_dir(checkout: Path, cache: Path, identity: str) -> Path:
             path.relative_to(ROOT) for path in (BOOTSTRAP, BOOTSTRAP_INVENTORY)
         ),
     )
-    return cache / f"{key}-{identity.removeprefix('sha256:')}-{recipe}"
+    return f"{key}-{image_key(ROOT)}-{recipe}"
 
 
 def complete(destination: Path) -> bool:
@@ -324,7 +329,7 @@ def freeze(directory: Path) -> None:
 
 def bootstrap(checkout: Path, cache: Path, identity: str) -> Path:
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
-    destination = environment_dir(checkout, cache, identity)
+    destination = cache / environment_key(checkout)
     with destination.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if complete(destination):
@@ -461,7 +466,7 @@ def run(
 ) -> int:
     if not command:
         command = default_command(checkout, lane)
-    destination = environment_dir(checkout, cache, identity)
+    destination = cache / environment_key(checkout)
     if not complete(destination):
         raise ValueError("lock environment is absent; run ci-image.sh env")
     temp_request = os.environ.get("CI_IMAGE_TMPDIR")
@@ -530,7 +535,8 @@ def main(argv: list[str]) -> int:
     try:
         image_tag = tag(ROOT)
         if opts.action == "keys":
-            print(f"image_key={image_tag.split(':', 1)[1]}")
+            print(f"image_key={image_key(ROOT)}")
+            print(f"environment_key={environment_key(ROOT)}")
             return 0
         if opts.action == "tag":
             print(image_tag)

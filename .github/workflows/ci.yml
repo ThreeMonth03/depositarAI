@@ -26,12 +26,13 @@ jobs:
       image: ${{ steps.registry.outputs.image }}
       image_id: ${{ steps.registry.outputs.image_id }}
       image_key: ${{ steps.keys.outputs.image_key }}
+      environment_key: ${{ steps.keys.outputs.environment_key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Compute CI image key
+      - name: Compute CI image and environment keys
         id: keys
         run: bash scripts/ci/ci-image.sh keys >> "$GITHUB_OUTPUT"
       - name: Resolve CI image digest

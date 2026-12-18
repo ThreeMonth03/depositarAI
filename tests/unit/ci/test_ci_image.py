@@ -53,25 +53,38 @@ def test_lock_changes_environment_key_only(tmp_path):
     image_inputs(tmp_path)
     for lock in ci_image.ENVIRONMENT_INPUTS:
         put(tmp_path, lock, "lock")
-    cache = tmp_path / "cache"
-    identity = "sha256:" + "1" * 64
     original = ci_image.tag(tmp_path)
-    first = ci_image.environment_dir(tmp_path, cache, identity)
+    first = ci_image.environment_key(tmp_path)
     put(tmp_path, ci_image.LOCKS[0], "new lock")
     assert ci_image.tag(tmp_path) == original
-    assert ci_image.environment_dir(tmp_path, cache, identity) != first
-    before = ci_image.environment_dir(tmp_path, cache, identity)
+    assert ci_image.environment_key(tmp_path) != first
+    before = ci_image.environment_key(tmp_path)
     fetcher = Path("scripts/ci/fetch-observability-fixtures.sh")
     put(tmp_path, fetcher, "new fetcher")
-    assert ci_image.environment_dir(tmp_path, cache, identity) != before
-    second = "sha256:" + "2" * 64
-    assert ci_image.environment_dir(
-        tmp_path, cache, identity
-    ) != ci_image.environment_dir(tmp_path, cache, second)
+    assert ci_image.environment_key(tmp_path) != before
+
+
+def test_environment_key_binds_the_image_recipe(tmp_path, monkeypatch):
+    image_inputs(tmp_path)
+    for path in ci_image.ENVIRONMENT_INPUTS:
+        put(tmp_path, path, "lock")
+    for path in (ci_image.BOOTSTRAP, ci_image.BOOTSTRAP_INVENTORY):
+        source_path = path.relative_to(ci_image.ROOT)
+        put(tmp_path, source_path, "recipe")
+        monkeypatch.setattr(
+            ci_image,
+            "BOOTSTRAP" if path.suffix == ".sh" else "BOOTSTRAP_INVENTORY",
+            tmp_path / source_path,
+        )
+    monkeypatch.setattr(ci_image, "ROOT", tmp_path)
+    original = ci_image.environment_key(tmp_path)
+    put(tmp_path, ci_image.DOCKERFILE, "changed")
+    assert ci_image.environment_key(tmp_path) != original
 
 
 def test_inventory_recipe_changes_environment_key(tmp_path, monkeypatch):
     monkeypatch.setattr(ci_image, "ROOT", tmp_path)
+    image_inputs(tmp_path)
     for attribute in ("BOOTSTRAP", "BOOTSTRAP_INVENTORY"):
         original = getattr(ci_image, attribute)
         relative = Path("scripts/ci") / original.name
@@ -79,11 +92,9 @@ def test_inventory_recipe_changes_environment_key(tmp_path, monkeypatch):
         monkeypatch.setattr(ci_image, attribute, tmp_path / relative)
     for lock in ci_image.ENVIRONMENT_INPUTS:
         put(tmp_path, lock, "lock")
-    cache = tmp_path / "cache"
-    identity = "sha256:" + "1" * 64
-    first = ci_image.environment_dir(tmp_path, cache, identity)
+    first = ci_image.environment_key(tmp_path)
     ci_image.BOOTSTRAP_INVENTORY.write_text("new recipe")
-    assert ci_image.environment_dir(tmp_path, cache, identity) != first
+    assert ci_image.environment_key(tmp_path) != first
 
 
 @pytest.mark.parametrize(
