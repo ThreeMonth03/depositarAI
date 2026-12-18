@@ -13,12 +13,13 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from search.operations.deployment import edge_tls_config, tls
+from search.operations.config import native_gateway_network
+from search.operations.deployment import edge_tls_assets, tls
 from search.operations.deployment.source_bundle import NGINX_BASE
 from search.operations.shared.container_logging import logging_config
+
 from . import modes
 from .identity import CHALLENGE_HOURS
-
 
 ANUBIS_IMAGE = (
     "ghcr.io/techarohq/anubis:v1.29.0@sha256:"
@@ -68,10 +69,15 @@ def _native_antibot(config, result):
         _mount(config.native_gateway_tls / name, f"{tls.MOUNT_ROOT}/{name}")
         for name in tls.generation_files("public-edge")
     )
+
+
+def _native_antibot_nginx(nginx):
     mount = tls.MOUNT_ROOT
-    result["assets"]["antibot-nginx.conf"] = (
-        result["assets"]["antibot-nginx.conf"]
+    return (
+        nginx
+        # Anubis listens within the edge sandbox.
         .replace("http://antibot:8923", "http://127.0.0.1:8923")
+        # Authenticate both ends of the hop to APISIX.
         .replace(
             "set $gateway http://public-entry:9080;",
             f"""set $gateway https://public-entry:9443;
@@ -86,7 +92,7 @@ def _native_antibot(config, result):
 
 
 def _abuse_assets(config):
-    base = (edge_tls_config.ASSETS / edge_tls_config.ABUSE_SCRIPT).read_text(
+    base = (edge_tls_assets.ASSETS / edge_tls_assets.ABUSE_SCRIPT).read_text(
         encoding="utf-8"
     )
     policy = (ASSET_ROOT / "abuse-control.js").read_text(encoding="utf-8")
@@ -99,6 +105,11 @@ def _abuse_assets(config):
     template = (ASSET_ROOT / "abuse-control.conf.template").read_text(
         encoding="utf-8"
     )
+    networks = getattr(config, "abuse_allowlist", None) or ()
+    for cidr in networks:
+        if "%" in cidr:
+            raise ValueError("public_entry_abuse_allowlist")
+        ipaddress.ip_network(cidr, strict=True)
     allow = "\n".join(
         f"        {cidr} 1;"
         for cidr in getattr(config, "abuse_allowlist", None) or ()
@@ -136,10 +147,16 @@ def render_antibot(config, *, uid=None, gid=None):
     origin = urlsplit(config.public_origin)
     if origin.scheme != "https" or not origin.hostname:
         raise ValueError("public_entry_antibot_origin_invalid")
+    return _compose_antibot(config, origin, signing_key, uid=uid, gid=gid)
+
+
+def render_antibot_assets(config):
+    """Render the challenge policy for a validated edge profile."""
+    origin = urlsplit(config.public_origin)
     proxy_sources = config.trusted_proxy_cidrs
     audit_peer = ""
     if subnet := getattr(config, "edge_tls_subnet", None):
-        proxy_sources = (f"{edge_tls_config.link_network(subnet)[2]}/32",)
+        proxy_sources = (f"{native_gateway_network(subnet)[2]}/32",)
         audit_peer = f"        {proxy_sources[0]} 1;"
     for cidr in proxy_sources:
         # Never interpolate unparsed configuration into nginx directives.
@@ -156,7 +173,7 @@ def render_antibot(config, *, uid=None, gid=None):
         "PORT": str(origin.port or 443),
         "TRUSTED_PROXIES": trusted,
         "AUDIT_PEER": audit_peer,
-        "ABUSE": (edge_tls_config.ASSETS / "abuse.conf")
+        "ABUSE": (edge_tls_assets.ASSETS / "abuse.conf")
         .read_text(encoding="utf-8")
         .replace("@ABUSE_SCRIPT@", "/etc/nginx/abuse.js"),
         "ABUSE_CONTROL": abuse_config,
@@ -175,6 +192,22 @@ def render_antibot(config, *, uid=None, gid=None):
     # Bind the policy to that asset so they also detect policy-only changes.
     policy_hash = hashlib.sha256(policy.encode("utf-8")).hexdigest()
     template = f"# Anubis policy SHA-256: {policy_hash}\n{template}"
+    if getattr(config, "native_gateway_tls", None) is not None:
+        template = _native_antibot_nginx(template)
+    return {
+        "antibot-nginx.conf": template,
+        "antibot-errors.conf": (ASSET_ROOT / "errors.conf").read_text(
+            encoding="utf-8"
+        ),
+        "antibot-request.js": (ASSET_ROOT / "request.js").read_text(
+            encoding="utf-8"
+        ),
+        "antibot-policy.yaml": policy,
+        "abuse.js": abuse_source,
+    }
+
+
+def _compose_antibot(config, origin, signing_key, *, uid, gid):
     root = config.state_root / "public-entry"
     edge_address = pinned_edge(config.network_subnets[NETWORK])[1]
     runtime = {
@@ -189,17 +222,7 @@ def render_antibot(config, *, uid=None, gid=None):
         "networks": [NETWORK],
     }
     result = {
-        "assets": {
-            "antibot-nginx.conf": template,
-            "antibot-errors.conf": (ASSET_ROOT / "errors.conf").read_text(
-                encoding="utf-8"
-            ),
-            "antibot-request.js": (ASSET_ROOT / "request.js").read_text(
-                encoding="utf-8"
-            ),
-            "antibot-policy.yaml": policy,
-            "abuse.js": abuse_source,
-        },
+        "assets": render_antibot_assets(config),
         "services": {
             "public-edge": {
                 **runtime,
@@ -314,7 +337,7 @@ def render_antibot(config, *, uid=None, gid=None):
     }
     if getattr(config, "native_gateway_tls", None) is not None:
         _native_antibot(config, result)
-    if mode_enabled:
+    if getattr(config, "tightened_quotas", None):
         edge = result["services"]["public-edge"]
         edge["volumes"].append(
             _mount(config.state_root / modes.STATE_DIRECTORY, modes.MOUNT)

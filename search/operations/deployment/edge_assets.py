@@ -1,0 +1,580 @@
+"""Render gateway, APISIX and challenge assets shared by deployments."""
+
+import json
+import re
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from search.operations.config import native_gateway_network
+from search.operations.deployment import tls
+from search.operations.deployment.public_entry.antibot import (
+    NETWORK,
+    pinned_edge,
+)
+from search.operations.deployment.public_entry.identity import (
+    identity_lua,
+    render_identity,
+)
+from search.operations.deployment.public_entry.quota import (
+    lua_source,
+    render_counter,
+    render_quota_selection,
+    render_refund,
+)
+from search.operations.deployment.public_entry.redis_disk import (
+    START_COMMAND,
+    START_GUARD,
+)
+from search.operations.shared import redis_retention
+
+ASSETS = Path(__file__).resolve().parents[3] / "deploy/config/public-entry"
+NATIVE_PUBLIC_TARGET = 8081
+PRIVATE_LISTENER_ALIAS = "depositar-private-listener"
+APISIX_TLS_PORT = 9443
+# Request rate per source network on the anonymous API routes. A network is
+# a whole /24 or /48 site, so it gets more room than one address does.
+NETWORK_RATE = {"rate": 10, "burst": 40}
+
+
+def gateway_routes(alias, *, native_public=None):
+    # The caller cannot supply an origin, URL, arbitrary server or route text.
+    public = ""
+    private = "    include /etc/nginx/website.conf;"
+    if native_public is not None:
+        network = native_gateway_network(native_public["subnet"])
+        serial = native_public["apisix_serial"]
+        if not re.fullmatch(r"[0-9A-F]{2,40}", serial):
+            raise ValueError("native_public_contract_changed")
+        mount = tls.MOUNT_ROOT
+        public = f"""    server {{
+        listen {network[2]}:{NATIVE_PUBLIC_TARGET} ssl;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        ssl_certificate {mount}/native-gateway.pem;
+        ssl_certificate_key {mount}/native-gateway.key;
+        ssl_client_certificate {mount}/ca.pem;
+        ssl_verify_client on;
+        if ($ssl_client_serial != {serial}) {{ return 403; }}
+        include /etc/nginx/public-website.conf;
+    }}
+    server {{
+        listen 127.0.0.1:{NATIVE_PUBLIC_TARGET};
+        location = /_depositar_check {{
+            proxy_pass http://website/_depositar_public/v1/auth;
+            proxy_set_header Host $http_host;
+        }}
+        location / {{ return 404; }}
+    }}
+"""
+        private = f"""    server {{
+        listen 127.0.0.1:8080;
+        listen {PRIVATE_LISTENER_ALIAS}:8080;
+        include /etc/nginx/website-private.conf;
+    }}"""
+    return f"""worker_processes 1;
+pid /tmp/nginx.pid;
+error_log /dev/stderr crit;
+events {{ worker_connections 128; }}
+http {{
+    include /etc/nginx/http.conf;
+    upstream website {{
+        zone website 64k;
+        server {alias}:8000 resolve;
+        keepalive 4;
+    }}
+{private}
+{public}}}
+"""
+
+
+def asset_json(value):
+    return (
+        json.dumps(
+            value, ensure_ascii=True, sort_keys=True, indent=2, allow_nan=False
+        )
+        + "\n"
+    )
+
+
+def _sanitize(
+    config, *, api=False, mutating=False, cookie_auth=False, turn=False
+):
+    """Validate boundary inputs and stash the search-session bearer."""
+    authority = urlsplit(config.public_origin).netloc
+    return (
+        """return function(conf, ctx)
+ local core = require('apisix.core')
+ local h, err = ngx.req.get_headers(64)
+ if err then return 400, {error={code='invalid_request'}} end
+ for _, name in ipairs({'host','origin','authorization',"""
+        """'content-length','content-type'}) do
+  if type(h[name]) == 'table' then return 400, """
+        """{error={code='invalid_request'}} end
+ end
+ if type(h.host) ~= 'string' or string.lower(h.host) ~= %s then
+  return 421, {error={code='host_denied'}}
+ end
+ %s
+ %s
+ if h.cookie ~= nil and type(h.cookie) ~= 'string' then
+  return 400, {error={code='invalid_request'}}
+ end
+ ctx.depositar_authorization = h.authorization
+ -- Only the challenge edge sets this; the identity adapter alone reads it.
+ ctx.depositar_challenge = h['x-depositar-challenge']
+ for name in pairs(h) do
+  if string.sub(name, 1, 12) == 'x-depositar-' then
+   core.request.set_header(ctx, name, nil)
+  end
+ end
+ for _, name in ipairs({'Authorization','X-ID-Token','X-Raw-ID-Token',"""
+        """'X-Userinfo','X-Access-Token',
+  'X-Refresh-Token','Forwarded','X-Forwarded-Host','X-Forwarded-Proto',
+  'X-Forwarded-Port','X-Forwarded-For','X-Real-IP'}) do
+  core.request.set_header(ctx, name, nil)
+ end
+ core.request.set_header(ctx, 'X-Forwarded-Proto', 'https')
+ core.request.set_header(ctx, 'X-Forwarded-Host', %s)
+ core.request.set_header(ctx, 'X-Forwarded-Port', %s)
+ %s%s%s
+end"""
+    ) % (
+        json.dumps(authority),
+        "if ngx.var.args then return 400, {error={code='invalid_request'}} end"
+        if api
+        else "",
+        (
+            "if h.origin ~= "
+            + json.dumps(config.public_origin)
+            + " then return 403, {error={code='origin_denied'}} end"
+        )
+        if mutating
+        else (
+            "if h.origin and h.origin ~= "
+            + json.dumps(config.public_origin)
+            + " then return 403, {error={code='origin_denied'}} end"
+        )
+        if api
+        else "",
+        json.dumps(authority),
+        json.dumps(str(urlsplit(config.public_origin).port or 443)),
+        "" if cookie_auth else "core.request.set_header(ctx, 'Cookie', nil)",
+        (
+            "\n core.request.set_header(ctx, 'X-Depositar-Edge-Key', "
+            "os.getenv('DEPOSITAR_EDGE_KEY'))"
+            if config.native_gateway_subnet and not cookie_auth
+            else ""
+        ),
+        (
+            "\n ctx.depositar_observe_turn = true"
+            "\n core.request.set_header(ctx, 'X-Depositar-Observe-Turn', '1')"
+            if turn
+            else ""
+        ),
+    )
+
+
+def _apisix_start(config):
+    generation = ""
+    if config.native_gateway_subnet:
+        generation = (
+            'digest=$(printf "%s" "$DEPOSITAR_EDGE_KEY" | sha256sum)\n'
+            'export DEPOSITAR_EDGE_KEY_SHA256="${digest%% *}"\n'
+        )
+    template = (ASSETS / "apisix-start.sh").read_text(encoding="utf-8")
+    return template.replace("# @NATIVE_GENERATION@\n", generation)
+
+
+REDIS_START = (
+    (ASSETS / "quota-redis-acl.sh").read_text(encoding="utf-8")
+    + START_GUARD
+    + START_COMMAND
+    + redis_retention.START_REWRITE
+    + "exec redis-server /etc/redis/redis.conf\n"
+)
+
+REDIS_CONFIG = """bind 0.0.0.0
+port 6379
+protected-mode yes
+aclfile /tmp/users.acl
+dir /data
+appendonly yes
+appendfsync always
+no-appendfsync-on-rewrite no
+save ""
+maxmemory 64mb
+maxmemory-policy noeviction
+maxclients 128
+timeout 30
+tcp-keepalive 30
+loglevel warning
+logfile ""
+"""
+
+
+def website_upstream(config):
+    if config.native_gateway_subnet is not None:
+        network = native_gateway_network(config.native_gateway_subnet)
+        return f"{network[2]}:{NATIVE_PUBLIC_TARGET}"
+    return "public-frontend:8080"
+
+
+def render_apisix_routes(config):
+    """Render the ordered routes from an already validated profile."""
+    origin_host = urlsplit(config.public_origin).hostname
+    upstream = {
+        "type": "roundrobin",
+        "nodes": {website_upstream(config): 1},
+        "pass_host": "rewrite",
+        "upstream_host": urlsplit(config.public_origin).netloc,
+        "timeout": {"connect": 3, "send": 5, "read": 130},
+        # Retire idle connections before the frontend's 5s keepalive timeout.
+        "keepalive_pool": {"idle_timeout": 4},
+        "scheme": "https" if config.native_gateway_subnet else "http",
+    }
+    routes = []
+
+    def route(
+        identifier,
+        uri,
+        methods,
+        *,
+        api=False,
+        authenticated=False,
+        session=False,
+        turn=False,
+        versioned_assets=False,
+    ):
+        plugins = {
+            "serverless-pre-function": {
+                "phase": "rewrite",
+                "functions": [
+                    _sanitize(
+                        config,
+                        api=api,
+                        mutating=api and methods != ["GET"],
+                        cookie_auth=authenticated,
+                        turn=turn,
+                    )
+                ],
+            },
+            "limit-req": {
+                "rate": 3,
+                "burst": 12,
+                "key": "remote_addr",
+                # Every address of an IPv6 /48 is one place to the quota, so
+                # the guest-only API limits that place, not each address.
+                **(
+                    {**NETWORK_RATE, "key": "http_x_depositar_client_network"}
+                    if authenticated
+                    else {}
+                ),
+                "nodelay": True,
+                "allow_degradation": False,
+                "rejected_code": 429,
+                "_meta": {
+                    "error_response": {"error": {"code": "rate_limited"}}
+                },
+            },
+            "response-rewrite": {
+                "headers": {
+                    "set": {
+                        **(
+                            {}
+                            if versioned_assets
+                            else {"Cache-Control": "no-store"}
+                        ),
+                        "Referrer-Policy": "no-referrer",
+                        "X-Content-Type-Options": "nosniff",
+                        "X-Frame-Options": "DENY",
+                    }
+                }
+            },
+        }
+        if authenticated:
+            identity = [render_identity(config)]
+            if config.tightened_quotas:
+                identity.append(
+                    render_quota_selection(config, session=session, turn=turn)
+                )
+            plugins["serverless-post-function"] = {
+                "phase": "rewrite",
+                "functions": identity,
+            }
+        if turn or session:
+            plugins["limit-count"] = render_counter(config, session=session)
+        if turn or session:
+            plugins["depositar-quota-response"] = {"translate": turn}
+        if turn or session:
+            plugins["depositar-quota-refund"] = render_refund(
+                config, session=session
+            )
+        routes.append(
+            {
+                "id": identifier,
+                "uri": uri,
+                "methods": methods,
+                "host": origin_host,
+                "plugins": plugins,
+                "upstream": upstream,
+            }
+        )
+
+    route("public-home", "/", ["GET", "HEAD"])
+    route("public-help", "/help", ["GET", "HEAD"])
+    route("public-privacy", "/privacy", ["GET", "HEAD"])
+    route("public-trace-policy", "/trace-policy.json", ["GET"], api=True)
+    route("public-assets", "/assets/*", ["GET", "HEAD"], versioned_assets=True)
+    route("public-favicon", "/favicon.ico", ["GET", "HEAD"])
+    route("public-robots", "/robots.txt", ["GET", "HEAD"])
+    route("public-security", "/.well-known/security.txt", ["GET", "HEAD"])
+    route("public-social-preview", "/social-preview.png", ["GET", "HEAD"])
+    route("public-health", "/healthz", ["GET"])
+    route("access", "/api/access", ["GET"], api=True, authenticated=True)
+    route(
+        "session-create",
+        "/api/session",
+        ["POST"],
+        api=True,
+        authenticated=True,
+        session=True,
+    )
+    for name, uri, method in (
+        ("session-status", "session", "GET"),
+        ("session-withdraw", "session", "PATCH"),
+        ("session-delete", "session", "DELETE"),
+    ):
+        route(name, f"/api/{uri}", [method], api=True, authenticated=True)
+    route(
+        "turn", "/api/turn", ["POST"], api=True, authenticated=True, turn=True
+    )
+    # The website allows one overview per committed turn, so the turn quota
+    # also bounds overviews.
+    for name in ("overview", "interactions"):
+        route(name, f"/api/{name}", ["POST"], api=True, authenticated=True)
+    # Preserve the gateway response for unknown API and infrastructure URLs.
+    # Browser navigations can only be forwarded to the fixed 404 handler.
+    route("public-not-found", "/*", ["GET", "HEAD"])
+    fallback = routes[-1]
+    fallback["priority"] = -1
+    fallback["vars"] = [
+        ["http_accept", "~~", "text/html"],
+        ["uri", "~~", r"^/(?!(?:api|v1)(?:/|$)|[._])"],
+    ]
+    fallback["plugins"]["proxy-rewrite"] = {"uri": "/404"}
+    return routes
+
+
+APISIX_AUDIT_HTTP = r"""
+lua_shared_dict depositar_audit_keys 32k;
+lua_shared_dict depositar_audit_samples 1m;
+lua_shared_dict depositar_audit_budget 32k;
+lua_shared_dict depositar_defense_counts 32k;
+map $depositar_audit_sample $audit_keep {
+    0 0;
+    default 1;
+}
+map $depositar_audit_id $audit_id {
+    default $depositar_audit_id;
+    "" $request_id;
+}
+map "$depositar_audit_event:$status" $audit_event {
+    default $depositar_audit_event;
+    ~^:4 deny;
+    ~^:5 unavailable;
+    ~^: request;
+}
+map $uri $audit_route {
+    default other;
+    /api/turn turn;
+    /api/overview overview;
+    /api/session session;
+    /api/access session;
+    /healthz health;
+    ~^/(?:$|assets/|favicon\.ico$|robots\.txt$) static;
+}
+map $upstream_status $audit_tls_rejection {
+    "" 1;
+    default 0;
+}
+map $status $audit_status {
+    default null;
+    ~^[1-9][0-9][0-9]$ $status;
+}
+map $request_time $audit_duration_ms {
+    default 0;
+    ~^([1-9][0-9]*)\.([0-9]+)$ $1$2;
+    ~^0\.0*([1-9][0-9]*)$ $1;
+}
+map "$audit_id:$upstream_http_x_request_id" $audit_upstream_id {
+    default "";
+    "~^([0-9a-f]{32}):\1$" "";
+    "~^[0-9a-f]{32}:([0-9a-f]{32})$" $1;
+}
+log_format depositar_abuse escape=json
+    '{"event":"$audit_event","request_id":"$audit_id",'
+    '"route":"$audit_route","source":"$depositar_audit_source",'
+    '"status":$audit_status,"duration_ms":$audit_duration_ms,'
+    '"upstream_request_id":"$audit_upstream_id",'
+    '"sample_count":"$depositar_audit_sample"}';
+"""
+APISIX_AUDIT_SERVER = """
+set $depositar_audit_id "";
+set $depositar_audit_event "";
+set $depositar_audit_source "";
+set $depositar_audit_sample "";
+access_log /dev/stdout depositar_abuse if=$audit_keep;
+"""
+
+
+def _native_apisix_tls(config, apisix):
+    mount = tls.MOUNT_ROOT
+    serial = tls.certificate_serial(
+        config.native_gateway_tls / "public-edge.pem"
+    )
+    nginx = apisix["nginx_config"]
+    apisix["apisix"]["node_listen"] = [{"ip": "127.0.0.1", "port": 9080}]
+    nginx["envs"].append("DEPOSITAR_EDGE_KEY_SHA256")
+    nginx["http"]["real_ip_from"].append("127.0.0.1")
+    _, edge_peer = pinned_edge(config.network_subnets[NETWORK])
+    # Keep TLS termination in a separate nginx server. The APISIX access
+    # phase expects HTTPS requests to have matched an APISIX SSL object.
+    nginx["http_configuration_snippet"] += f"""
+geo $realip_remote_addr $audit_native_edge {{
+    default 0;
+    {edge_peer}/32 1;
+}}
+server {{
+    listen 127.0.0.1:9081;
+    location = / {{
+        content_by_lua_block {{
+            ngx.say(os.getenv("DEPOSITAR_EDGE_KEY_SHA256"))
+        }}
+    }}
+}}
+server {{
+    listen {APISIX_TLS_PORT} ssl;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_certificate {mount}/public-entry.pem;
+    ssl_certificate_key {mount}/public-entry.key;
+    ssl_client_certificate {mount}/ca.pem;
+    ssl_verify_client on;
+    set $depositar_audit_sample "";
+    access_log /dev/stdout depositar_abuse if=$audit_tls_rejection;
+    if ($audit_native_edge = 0) {{ return 403; }}
+    if ($ssl_client_serial != {serial}) {{ return 403; }}
+    location / {{
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_connect_timeout 3s;
+        proxy_send_timeout 5s;
+        proxy_read_timeout 130s;
+        proxy_buffering off;
+        proxy_pass http://127.0.0.1:9080;
+    }}
+}}
+"""
+    nginx["http_server_location_configuration_snippet"] = f"""
+proxy_ssl_certificate {mount}/public-entry.pem;
+proxy_ssl_certificate_key {mount}/public-entry.key;
+proxy_ssl_trusted_certificate {mount}/ca.pem;
+proxy_ssl_name native-gateway;
+proxy_ssl_server_name on;
+proxy_ssl_verify on;
+"""
+
+
+def render_apisix_assets(config):
+    """Return APISIX config, routes and files for a validated edge profile."""
+    routes = render_apisix_routes(config)
+    _, edge_peer = pinned_edge(config.network_subnets[NETWORK])
+    apisix_config = {
+        "apisix": {
+            "node_listen": 9080,
+            "enable_admin": False,
+            "enable_control": False,
+            "enable_server_tokens": False,
+            "ssl": {"enable": False},
+        },
+        "deployment": {
+            "role": "data_plane",
+            "role_data_plane": {"config_provider": "yaml"},
+        },
+        "plugins": [
+            "depositar-abuse",
+            "serverless-pre-function",
+            "serverless-post-function",
+            "limit-count",
+            "depositar-quota-response",
+            "depositar-quota-refund",
+            "limit-req",
+            "proxy-rewrite",
+            "response-rewrite",
+        ],
+        "nginx_config": {
+            "worker_processes": 1,
+            "error_log": "/dev/null",
+            "error_log_level": "crit",
+            ("http_configuration_snippet"): (
+                "client_header_buffer_size 1k;\n"
+                "large_client_header_buffers 2 8k;\n"
+                "reset_timedout_connection on;\n"
+                "client_body_temp_path /tmp/client_body;\n"
+                "proxy_temp_path /tmp/proxy;\n"
+                "fastcgi_temp_path /tmp/fastcgi;\n"
+                "uwsgi_temp_path /tmp/uwsgi;\n"
+                "scgi_temp_path /tmp/scgi;" + APISIX_AUDIT_HTTP
+            ),
+            "http_server_configuration_snippet": APISIX_AUDIT_SERVER,
+            "envs": [
+                "DEPOSITAR_EDGE_KEY",
+                "DEPOSITAR_REDIS_PASSWORD",
+                "DEPOSITAR_GUEST_SESSION_SECRET",
+            ],
+            "http": {
+                "enable_access_log": False,
+                "client_max_body_size": "4k",
+                "client_header_timeout": "5s",
+                "client_body_timeout": "5s",
+                "keepalive_timeout": "5s",
+                "send_timeout": "5s",
+                "real_ip_header": "X-Real-IP",
+                "real_ip_recursive": "off",
+                "real_ip_from": [edge_peer],
+            },
+        },
+    }
+    routes_config = {
+        "routes": routes,
+        "global_rules": [
+            {
+                "id": "depositar-abuse",
+                "plugins": {
+                    "depositar-abuse": {
+                        "peer": (
+                            "127.0.0.1"
+                            if config.native_gateway_subnet
+                            else edge_peer
+                        ),
+                    },
+                },
+            },
+        ],
+    }
+    assets = {
+        "apisix.yaml": asset_json(routes_config) + "#END\n",
+        "redis.conf": REDIS_CONFIG,
+        "apisix-start.sh": _apisix_start(config),
+        "redis-start.sh": REDIS_START,
+        "depositar_identity.lua": identity_lua(),
+        "depositar-quota-response.lua": lua_source("quota_response.lua"),
+        "depositar-quota-refund.lua": lua_source("quota_refund.lua"),
+        "depositar-abuse.lua": (ASSETS / "abuse.lua").read_text(
+            encoding="utf-8"
+        ),
+    }
+    if config.native_gateway_subnet is not None:
+        _native_apisix_tls(config, apisix_config)
+    assets["config.yaml"] = asset_json(apisix_config)
+    return assets, apisix_config, routes_config

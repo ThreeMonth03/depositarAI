@@ -1,31 +1,30 @@
 """Product-owned Redis for private release BFFs on one Docker host."""
 
-from contextlib import contextmanager
 import fcntl
 import hashlib
 import os
-from pathlib import Path
 import re
 import secrets
 import stat
 import time
+from contextlib import contextmanager
+from pathlib import Path
 
 from search.operations.config import (
     DEFAULT_SESSION_PROJECT,
     validate_session_project,
 )
-from search.operations.deployment import runtime_docker
-from search.operations.shared import namespace, network_pool, redis_retention
+from search.operations.deployment import redis_session_assets, runtime_docker
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.restart import host
-from search.operations.shared import private_io
-from search.secrets import read_secret
-from search.web.session_limits import (
-    REDIS_CONTAINER_MEMORY,
-    REDIS_MAX_MEMORY,
-    SNAPSHOT_TTL_SECONDS,
+from search.operations.shared import (
+    namespace,
+    network_pool,
+    private_io,
+    redis_retention,
 )
-
+from search.secrets import read_secret
+from search.web.session_limits import REDIS_CONTAINER_MEMORY
 
 REDIS_IMAGE = (
     "redis:8.4.2-alpine@sha256:"
@@ -44,9 +43,11 @@ SECRET_TARGET = "/run/secrets/session_redis_password"
 ENTRYPOINT = ["/bin/sh", "/run/session-store/start.sh"]
 MAX_RECORD_BYTES = 16384
 CONTAINER_ID = re.compile(r"[0-9a-f]{64}")
-AOF_DIR = "appendonlydir"
-AOF_MANIFEST = "appendonly.aof.manifest"
-AOF_INITIAL_LOG = "appendonly.aof.1.incr.aof"
+AOF_DIR = redis_session_assets.AOF_DIR
+AOF_MANIFEST = redis_session_assets.AOF_MANIFEST
+AOF_INITIAL_LOG = redis_session_assets.AOF_INITIAL_LOG
+START = redis_session_assets.START
+CONFIG = redis_session_assets.CONFIG
 AOF_ENTRY = re.compile(
     rb"file (appendonly\.aof\.([1-9][0-9]*)\.(base\.(?:rdb|aof)|incr\.aof)) "
     rb"seq \2 type ([bhi])(?: startoffset -?[0-9]+(?: endoffset -?[0-9]+)?)?"
@@ -57,52 +58,6 @@ HEALTH = [
     "redis-cli --no-auth-warning --user sessions ping | grep -qx PONG && "
     + redis_retention.REWRITE_READY,
 ]
-
-START = (
-    """#!/bin/sh
-set -eu
-umask 077
-# Provisioning seeds the first manifest. A restart must have one already.
-manifest=/data/appendonlydir/appendonly.aof.manifest
-test -s "$manifest"
-increment='^file appendonly[.]aof[.][0-9]+[.]incr[.]aof seq [0-9]+ type i( |$)'
-grep -Eq "$increment" "$manifest"
-password=$(cat /run/secrets/session_redis_password)
-case "$password" in *[!0-9a-f]*|'') exit 1;; esac
-test "${#password}" -eq 64
-digest=$(printf '%s' "$password" | sha256sum)
-digest=${digest%% *}
-# The Redis 8.4 AOF replay client uses the default ACL for writes queued
-# inside MULTI. Keep that user unable to authenticate.
-printf 'user default off resetpass ~depositar:session:* -@all \
-+set +del +zadd +zrem +zremrangebyscore +pexpireat +lpush +rpop\n\
-user sessions on #%s \
-~depositar:session:* -@all +auth +ping +eval +get +set +del \
-+time +zadd +zrem +zcard +zremrangebyscore +pexpireat +pttl \
-+llen +lpush +rpop\n' "$digest" \
-> /tmp/users.acl
-unset password digest
-"""
-    + f"snapshot_ttl_ms={SNAPSHOT_TTL_SECONDS * 1000}\n"
-    + redis_retention.START_REWRITE
-    + "exec redis-server /run/session-store/redis.conf\n"
-)
-
-CONFIG = f"""bind 0.0.0.0
-port 6379
-protected-mode yes
-aclfile /tmp/users.acl
-dir /data
-appendonly yes
-appendfsync always
-aof-load-truncated no
-save ""
-maxmemory {REDIS_MAX_MEMORY}
-maxmemory-policy noeviction
-maxclients 128
-tcp-keepalive 30
-loglevel warning
-"""
 
 
 class SessionStoreError(ValueError):

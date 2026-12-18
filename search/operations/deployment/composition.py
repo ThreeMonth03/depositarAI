@@ -9,15 +9,14 @@ The separate singleton gateway owns the private and optional public ports.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import hashlib
 import json
-from pathlib import Path
 import re
+from dataclasses import dataclass
+from pathlib import Path
 
 from search import eligibility
 from search.operations import model_mount
-from search.transport.concurrency import CONCURRENCY_FIELD
 from search.operations.config import (
     GPU_UUID,
     GPUConfig,
@@ -25,13 +24,13 @@ from search.operations.config import (
     _validate_model_volume,
     native_gateway_network,
 )
-from search.operations.deployment import session_store, tls
+from search.operations.deployment import edge_assets, session_store, tls
 from search.operations.shared import native_traces
 from search.operations.shared.container_logging import logging_config
 from search.operations.shared.network_pool import INFERENCE_BRIDGE_ROLES
+from search.transport.concurrency import CONCURRENCY_FIELD
 from search.web import site_notice
 from search.web.origin import NATIVE_PUBLIC_VERSION, validate_origin
-
 
 OLLAMA_IMAGE = (
     "ollama/ollama:0.40.22@sha256:"
@@ -51,8 +50,9 @@ NATIVE_PUBLIC_LABEL = "io.depositar.ai.native-public.version"
 NATIVE_PUBLIC_ORIGIN_LABEL = "io.depositar.ai.native-public.origin"
 NATIVE_GATEWAY_VERSION = "3"
 NATIVE_ENTRY_VERSION = "2"
-NATIVE_PUBLIC_TARGET = 8081
-PRIVATE_LISTENER_ALIAS = "depositar-private-listener"
+NATIVE_PUBLIC_TARGET = edge_assets.NATIVE_PUBLIC_TARGET
+PRIVATE_LISTENER_ALIAS = edge_assets.PRIVATE_LISTENER_ALIAS
+_route_text = edge_assets.gateway_routes
 REVISION = re.compile(r"[0-9a-f]{40}\Z")
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 PLAN_FIELDS = frozenset(
@@ -492,56 +492,6 @@ def _inference(config, source_revision, uid, gid, *, inference_source_sha256):
             "models": models,
         },
     }
-
-
-def _route_text(alias, *, native_public=None):
-    # The caller cannot supply an origin, URL, arbitrary server or route text.
-    public = ""
-    private = "    include /etc/nginx/website.conf;"
-    if native_public is not None:
-        network = native_gateway_network(native_public["subnet"])
-        serial = native_public["apisix_serial"]
-        if not re.fullmatch(r"[0-9A-F]{2,40}", serial):
-            raise ValueError("native_public_contract_changed")
-        mount = tls.MOUNT_ROOT
-        public = f"""    server {{
-        listen {network[2]}:{NATIVE_PUBLIC_TARGET} ssl;
-        ssl_protocols TLSv1.2 TLSv1.3;
-        ssl_certificate {mount}/native-gateway.pem;
-        ssl_certificate_key {mount}/native-gateway.key;
-        ssl_client_certificate {mount}/ca.pem;
-        ssl_verify_client on;
-        if ($ssl_client_serial != {serial}) {{ return 403; }}
-        include /etc/nginx/public-website.conf;
-    }}
-    server {{
-        listen 127.0.0.1:{NATIVE_PUBLIC_TARGET};
-        location = /_depositar_check {{
-            proxy_pass http://website/_depositar_public/v1/auth;
-            proxy_set_header Host $http_host;
-        }}
-        location / {{ return 404; }}
-    }}
-"""
-        private = f"""    server {{
-        listen 127.0.0.1:8080;
-        listen {PRIVATE_LISTENER_ALIAS}:8080;
-        include /etc/nginx/website-private.conf;
-    }}"""
-    return f"""worker_processes 1;
-pid /tmp/nginx.pid;
-error_log /dev/stderr crit;
-events {{ worker_connections 128; }}
-http {{
-    include /etc/nginx/http.conf;
-    upstream website {{
-        zone website 64k;
-        server {alias}:8000 resolve;
-        keepalive 4;
-    }}
-{private}
-{public}}}
-"""
 
 
 def native_public_web(profile, environment, volumes):

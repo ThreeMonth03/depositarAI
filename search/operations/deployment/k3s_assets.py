@@ -6,14 +6,15 @@ from ipaddress import IPv4Address, ip_network
 
 from search.operations.config import native_gateway_network
 from search.operations.deployment import (
-    composition,
-    edge_tls_config,
-    session_store,
+    edge_assets,
+    edge_tls_assets,
+    redis_session_assets,
+    tls,
 )
-from search.operations.deployment.public_entry import profile
 from search.operations.deployment.public_entry.antibot import (
     NETWORK,
     pinned_edge,
+    render_antibot_assets,
 )
 
 ORIGIN = "https://depositarai.test"
@@ -70,10 +71,10 @@ def enable_country_observations(nginx, collector):
     )
 
 
-def _edge_assets(config, plan, internal_cidrs, dns):
+def _edge_assets(config, internal_cidrs, dns):
     _, edge_peer = pinned_edge(config.network_subnets[NETWORK])
-    assets = dict(plan["assets"])
-    apisix = plan["apisix_config"]
+    assets, apisix, routes = edge_assets.render_apisix_assets(config)
+    assets.update(render_antibot_assets(config))
     http = apisix["nginx_config"]
     http["http"]["real_ip_from"] = [LOOPBACK]
     http["http_configuration_snippet"] = _replace(
@@ -83,11 +84,11 @@ def _edge_assets(config, plan, internal_cidrs, dns):
     )
     http["http_configuration_snippet"] = _replace(
         http["http_configuration_snippet"],
-        f"listen {profile.APISIX_TLS_PORT} ssl;",
-        f"listen {LOOPBACK}:{profile.APISIX_TLS_PORT} ssl;",
+        f"listen {edge_assets.APISIX_TLS_PORT} ssl;",
+        f"listen {LOOPBACK}:{edge_assets.APISIX_TLS_PORT} ssl;",
     )
     apisix["apisix"]["dns_resolver"] = [dns]
-    assets["config.yaml"] = profile._json(apisix)
+    assets["config.yaml"] = edge_assets.asset_json(apisix)
     edge_nginx = _replace(
         assets["antibot-nginx.conf"],
         "resolver 127.0.0.11 ",
@@ -96,13 +97,13 @@ def _edge_assets(config, plan, internal_cidrs, dns):
     # Keep the authenticated TLS hop inside the entry pod.
     edge_nginx = _replace(
         edge_nginx,
-        f"https://public-entry:{profile.APISIX_TLS_PORT};",
-        f"https://{LOOPBACK}:{profile.APISIX_TLS_PORT};",
+        f"https://public-entry:{edge_assets.APISIX_TLS_PORT};",
+        f"https://{LOOPBACK}:{edge_assets.APISIX_TLS_PORT};",
     )
     assets["antibot-nginx.conf"] = _replace(
         edge_nginx,
-        f"public-entry:{profile.APISIX_TLS_PORT} $http_authorization;",
-        f"{LOOPBACK}:{profile.APISIX_TLS_PORT} $http_authorization;",
+        f"public-entry:{edge_assets.APISIX_TLS_PORT} $http_authorization;",
+        f"{LOOPBACK}:{edge_assets.APISIX_TLS_PORT} $http_authorization;",
     )
     # Supply the actual cluster networks to the fail-closed identity adapter.
     # The native profile still supplies its TLS and quota settings.
@@ -112,20 +113,19 @@ def _edge_assets(config, plan, internal_cidrs, dns):
             str(i): cidr for i, cidr in enumerate(internal_cidrs)
         },
     )
-    routes = plan["apisix_routes"]
-    routes["routes"] = profile._render_apisix_routes(identity_config)
+    routes["routes"] = edge_assets.render_apisix_routes(identity_config)
     for route in routes["routes"]:
         route["upstream"]["nodes"] = {"web-nginx:8081": 1}
-    assets["apisix.yaml"] = profile._json(routes) + "#END\n"
+    assets["apisix.yaml"] = edge_assets.asset_json(routes) + "#END\n"
     return assets
 
 
 def _gateway_settings(config):
     network = native_gateway_network(config.native_gateway_subnet)
-    serial = profile.tls.certificate_serial(
+    serial = tls.certificate_serial(
         config.native_gateway_tls / "public-entry.pem"
     )
-    active = composition._route_text(
+    active = edge_assets.gateway_routes(
         "web", native_public={"subnet": str(network), "apisix_serial": serial}
     )
     active = _replace(
@@ -133,7 +133,7 @@ def _gateway_settings(config):
     )
     active = _replace(
         active,
-        f"        listen {composition.PRIVATE_LISTENER_ALIAS}:8080;\n",
+        f"        listen {edge_assets.PRIVATE_LISTENER_ALIAS}:8080;\n",
         "",
     )
     active = _replace(active, "server web:8000 resolve;", "server web:8000;")
@@ -155,9 +155,9 @@ def _gateway_settings(config):
 
 
 def _fixture_session_start():
-    aof = session_store.AOF_DIR
-    manifest = session_store.AOF_MANIFEST
-    initial_log = session_store.AOF_INITIAL_LOG
+    aof = redis_session_assets.AOF_DIR
+    manifest = redis_session_assets.AOF_MANIFEST
+    initial_log = redis_session_assets.AOF_INITIAL_LOG
     bootstrap = f"""# Seed a new fixture volume before Redis starts.
 aof=/data/{aof}
 if [ ! -e "$aof" ] && [ ! -L "$aof" ]; then
@@ -172,7 +172,7 @@ if [ ! -e "$aof" ] && [ ! -L "$aof" ]; then
     trap - EXIT
 fi
 """
-    return session_store.START.replace(
+    return redis_session_assets.START.replace(
         "umask 077\n", "umask 077\n" + bootstrap, 1
     )
 
@@ -186,7 +186,7 @@ def render(
     client_fingerprints=None,
     country_collector=None,
 ):
-    """Render private settings, optionally including the mTLS office origin."""
+    """Render settings from a validated profile, with optional office mTLS."""
     if (
         (
             office_peer is None
@@ -206,7 +206,7 @@ def render(
     if office_peer is not None:
         if config.public_origin == CPU_ORIGIN:
             raise ValueError("k3s_office_requires_product_profile")
-        origin = edge_tls_config.render_origin(
+        origin = edge_tls_assets.render_origin(
             config.public_origin,
             office_peer,
             client_fingerprints,
@@ -215,13 +215,12 @@ def render(
         )
         office["officeOriginSettings"] = {
             "nginx.conf": origin.decode("utf-8"),
-            "client-fingerprint.js": edge_tls_config.origin_script().decode(
+            "client-fingerprint.js": edge_tls_assets.origin_script().decode(
                 "utf-8"
             ),
         }
         config = replace(config, trusted_proxy_cidrs=(f"{LOOPBACK}/32",))
-    plan = profile.render_public_entry(config)
-    entry = _edge_assets(config, plan, networks, dns)
+    entry = _edge_assets(config, networks, dns)
     if office:
         nginx = _replace(
             entry["antibot-nginx.conf"],
@@ -247,8 +246,8 @@ def render(
             "start.sh": (
                 _fixture_session_start()
                 if config.public_origin == CPU_ORIGIN
-                else session_store.START
+                else redis_session_assets.START
             ),
-            "redis.conf": session_store.CONFIG,
+            "redis.conf": redis_session_assets.CONFIG,
         },
     }

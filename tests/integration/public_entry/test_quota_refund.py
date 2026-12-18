@@ -16,10 +16,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from search.operations.deployment.edge_assets import REDIS_START
 from search.operations.deployment.public_entry.profile import (
     APISIX_IMAGE,
     REDIS_IMAGE,
-    REDIS_START,
 )
 from search.operations.deployment.public_entry.quota import render_refund
 

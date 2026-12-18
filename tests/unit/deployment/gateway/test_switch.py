@@ -353,8 +353,9 @@ class GatewaySwitchTests(unittest.TestCase):
                 store.fd, "gateway", create=True
             )
             try:
+                limit = activation.image_build.MAX_RECORD_BYTES
                 for name, value in records.items():
-                    private_io.write_json(routed, name, value, max_bytes=4096)
+                    private_io.write_json(routed, name, value, max_bytes=limit)
                 for directory, files in (
                     (
                         "routes",
