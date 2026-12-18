@@ -54,24 +54,7 @@ ROUTE_ASSETS = (
 
 # Run the target checkout's renderer even when the deploy CLI is from a
 # different checkout (for example, during rollback with --target-source).
-_RENDER_ROUTE_HASHES = """\
-import hashlib
-import json
-from pathlib import Path
-import sys
-
-sys.path.insert(0, str(Path.cwd()))
-from search.operations.deployment.public_entry.profile import (
-    load_public_entry_config, render_public_entry,
-)
-
-config = load_public_entry_config(Path(sys.argv[1]))
-assets = render_public_entry(config)["assets"]
-print(json.dumps({
-    name: hashlib.sha256(assets[name].encode("utf-8")).hexdigest()
-    for name in sys.argv[2:] if name in assets
-}))
-"""
+_RENDER_ROUTE_HASHES = Path(__file__).with_name("route_hashes.py")
 
 
 def _native(profile):
@@ -669,8 +652,7 @@ def _target_route_hashes(config_file, repo_root, assets):
                 sys.executable,
                 "-I",
                 "-B",
-                "-c",
-                _RENDER_ROUTE_HASHES,
+                str(_RENDER_ROUTE_HASHES),
                 str(config_file),
                 *assets,
             ],
