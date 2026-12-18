@@ -1,13 +1,29 @@
 # 部署與維護
 
-目前的正常部署方式是在同一台已備好模型與 GPU 的 Linux 主機上進行私有試用。
-`up-private` 串接資料準備與首次私有網站啟用；主機軟體與模型須預先備妥。
-已確認相容的版本可[旁啟後切換與回退](#release-upgrade-and-rollback)，只在交換 gateway 時短暫中斷。
-跨不相容邊界或需要更換推論 slot 時，使用[停機更新](#release-downtime-upgrade)。
-以下命令都在 repository 根目錄，以操作帳號執行。
+私有測試站使用本機 k3s 與 Helm。部署前先核對現役版本、catalog 和辦公室入口。
+從操作帳號的核可 kubeconfig 選取站台，將 `SITE_NAMESPACE` 與 `HELM_RELEASE`
+設為交接紀錄中的 namespace 和 release。
 
-文件描述來源提供的操作；GitHub `main` 不代表正在服務的版本。確認網站能力時，
-須核對實際 release 與所綁定的 catalog；候選程式、資料或測試完成，都不會自動切換線上服務。
+<a id="k3s-serving-identity"></a>
+
+```sh
+helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
+kubectl --namespace "$SITE_NAMESPACE" get service conversation-api \
+  -o 'jsonpath={.spec.selector.depositarai-catalog-slot}{"\n"}'
+kubectl --namespace "$SITE_NAMESPACE" get endpointslices \
+  -l kubernetes.io/service-name=conversation-api
+```
+
+從具認證的私有入口讀取 `/v1/version` 和 `/readyz`，用實際 API revision、
+catalog manifest 與 Service endpoint 核對交接紀錄。用[辦公室入口驗收](#office-entry-smoke)
+核對 HTTPS 和搜尋，並確認[兩條外部心跳](#external-heartbeat)。
+從交接記錄的 Git revision 在 repository 根目錄執行後續指令。
+
+依 [Helm 與儲存前置條件](#k3s-offline-prep)準備映像、模型與站台私有輸入。
+服務中斷時依[站台回復](#k3s-recovery)判斷要回退 Helm、處理 catalog
+promotion 或重建卷。既有 Compose 切換演練見
+[原回退程序](#k3s-product-cutover)，其中保留原來的
+[版本切換](#release-upgrade-and-rollback)與[停機更新](#release-downtime-upgrade)程序。
 
 <a id="source-data-expiry"></a>
 
@@ -180,9 +196,8 @@ cutover from the recorded destinations as well.
 
 ## k3s 測試站的離線準備
 
-用 Helm 產出隔離測試站的 manifests，先以 fixtures 核對。辦公室入口維持原有
-Docker 轉送。實機並行、還原驗收與入口切換由管理者安排，避開每日
-**20:05–20:45 UTC** 的 refresh 時段。
+用 Helm 產出站台 manifests，先以隔離 fixtures 核對。實機還原驗收與入口切換由
+協調者在核可窗口安排，避開每日 **20:05–20:45 UTC** 的 refresh 時段。
 
 <a id="k3s-helm-inputs"></a>
 
@@ -201,8 +216,8 @@ catalog staging 與 vector build。定時 refresh 的切換另行驗收。
 - 以獨立的本機 PVC 提供 model cache（`api`、`embedding`、`reranker` 三個
   子目錄）、catalog bundle 及 OpenSearch 字典。以單一封存記錄對應目前的
   catalog bundle、manifest、embedding digest、唯讀查詢 binding 與映像
-  digest。內建映像使用 Compose 釘選的 digest。產品建置映像以核可的 digest
-  匯入容器執行環境，所有 Pod 只使用本機映像。資料與 GPU 的節點 label
+  digest。用 chart 與 release 收據核對所有映像 digest，在部署前匯入核可映像。
+  所有 Pod 只使用本機映像。資料與 GPU 的節點 label
   指向同一個具有 model cache PVC 的節點。第一次啟動前，依 StatefulSet
   名稱與 claim template 名稱預備並還原各資料 claim，確認 PV 可保留。
 - 以 ConfigMap 提供 OpenSearch 設定、唯讀 query binding、eligibility 與
@@ -563,6 +578,52 @@ chunk 需要重算，就計為一份 miss。先驗證所有候選 donor，再計
    協調者確認 staging Pod、PVC 及 PV 均已脫離 donor backing 目錄後，才
    撤除唯讀 bind。
 
+<a id="k3s-recovery"></a>
+
+### 站台回復與交接
+
+交接記錄保存核可的 Git revision、Helm revision 和私有 values、映像與模型
+digest、Service selector、catalog 與查詢 binding、Redis 與 PV/PVC 身分、
+站台 lease 和 refresh 設定。部署前和每次回復後用
+[現役身分](#k3s-serving-identity)與實際路由核對。從
+[原始碼交接](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SOURCE_PACKAGE.md#在本機打包與還原)
+可還原指定 Git checkout。模型來源、資料重建與保存範圍見
+[模型與復原](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md)。
+
+回復期間由辦公室入口管理者在[現役 VM 世代](#office-vm-start-gate)設定
+維護標記，經 HTTPS 確認回應後排空請求。停用 refresh timer，確認 service
+與 staging Job 已結束，再取得站台 lease 和同一 refresh root 的 writer 鎖。
+避開 refresh 窗口，完成驗證後才解除維護並恢復排程。
+
+<a id="k3s-release-rollback"></a>
+
+#### 回退相容的 Helm 版本
+
+從已驗證的交接紀錄選出 `GOOD_REVISION`。比對該 revision 的 values、映像、
+模型和 catalog 身分、API selector，以及 Redis 與索引 claim。保留現役及
+相容的前一代索引與資料卷。若 Helm revision 中的 Service selector 會指到
+錯誤的 catalog slot，先按下節復原相符的 catalog binding。
+
+在已核准的 namespace，以操作帳號執行
+`helm rollback "$HELM_RELEASE" "$GOOD_REVISION" --namespace "$SITE_NAMESPACE" --wait --timeout 10m`。
+等待工作負載就緒，核對 Service selector 與 EndpointSlices，只接受預期的 API
+release、catalog manifest 與具認證的 readiness。確認辦公室 HTTPS、mTLS、
+瀏覽器搜尋及兩條心跳；通過後恢復入口並啟用單一 k3s refresh 排程。
+
+<a id="k3s-catalog-recovery"></a>
+
+#### 復原 catalog promotion
+
+若 refresh 留下 `pending`，從相同 checkout 和私有 refresh 設定使用
+[refresh 的 rollback 程序](#k3s-refresh-retention)。保持 timer 停用和站台
+lease，將 refresh root 鎖交給 rollback 命令取得。確認原有 API endpoint、
+release、catalog manifest 和具認證的 readiness 後再繼續。
+
+若 promotion 已完成，依核可的前一代紀錄驗證相容的 bundle、唯讀 binding、
+查詢 ACL 和 claims，再以核可設定恢復前一代路由。重渲染 Helm 前比對
+`cutover.refreshSlot` 與實際 Service selector。若無可用的相容索引，走下節的
+空儲存重建。
+
 <a id="k3s-catalog-bootstrap"></a>
 
 ### 從空儲存重建 k3s 站台
@@ -591,7 +652,7 @@ chunk 需要重算，就計為一份 miss。先驗證所有候選 donor，再計
    目標 PVC 及 admin 憑證驗證後才解除暫停。接受 `vectors-complete`、正確的
    文件數與 chunk 數、全數 computed、known-ID hit 和已讀回的 write block。
    失敗或 checkpoint 時保留 work 和 index，按原 staging 重跑程序復原。
-3. 使用[查詢權限程序](#k3s-product-cutover)從同一收據發行 seed 的唯讀 binding
+3. 使用[查詢權限程序](#k3s-query-binding)從同一收據發行 seed 的唯讀 binding
    與 query credentials。保留 seed 的 index PVC 及已封存 bundle。用同一
    Helm release 停用 staging 與 index-only，啟用正式 serving values，
    設 `cutover.refreshSlot=seed`。驗證私有 API 版本、catalog manifest、
@@ -1734,7 +1795,8 @@ device holders，回復後重新核對 runtime、GPU ownership、模型暖機與
 - 依[正式 catalog staging](#k3s-catalog-staging) 用同一代現役證據驗收隔離索引。
   保留既有 StatefulSet、index PVC、storage class 與請求大小。核對 Retain、
   可用空間、inode、配額、64 GiB 預檢與跨 runtime 持有者。
-- 於 k3s 節點用現有 catalog-access provisioner。保持路由關閉，獨占 shadow
+- <a id="k3s-query-binding"></a>於 k3s 節點用現有 catalog-access provisioner。
+  保持路由關閉，獨占 shadow
   catalog 操作，確認 staging 已完成、無並行 Job 或 writer。下列變數從同一次
   驗收取得。`STAGE_RESULT` 是 Job 的 JSON 結果，`STAGE_OS_UID` 是該次驗收的
   OpenSearch Pod UID，`KNOWN_ID`、`SEALED_BUNDLE`、`SHADOW_CA_FILE` 分別取自
@@ -5499,7 +5561,12 @@ python3 scripts/depositarai.py --config "$heartbeat_config" heartbeat disable-of
 心跳 payload 與本機投遞紀錄只保存固定狀態和診斷代碼所需的資訊。要核對
 Healthchecks 的通知與收件人，使用維護者帳號在服務網頁檢查。
 
-## 打包交接與離線核對
+<a id="打包交接與離線核對"></a>
+
+## 舊 Compose 素材包的離線核對
+
+k3s 站台交接依[站台回復與交接](#k3s-recovery)。以下程序供既有
+Compose 素材包使用。
 
 資料與映像準備完成後，將 `package` 設為新的目的目錄，`gitleaks_bin` 設為已核對的執行檔。
 
@@ -5513,7 +5580,7 @@ python3 scripts/depositarai.py --config "$product_config" package-product \
 包內包含來源、metadata、映像及固定模型；真實設定、key與現役索引不在包內。
 不要加 `--external-models` 來製作完整交接包，該選項會省略模型內容。
 
-接收者依[產品包離線驗證與來源還原](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_RESTORE.md#使用方式)
+接收者依[產品包離線驗證與來源還原](https://github.com/ThreeMonth03/depositarAI/blob/1a4ba56cd2216bb32a2d89659348964ea6e50ea4/docs/development/PRODUCT_RESTORE.md#使用方式)
 核對素材並將來源還原到新目錄。
 
 Fess 時期製作的產品包，使用該包原始 revision 的 checkout 執行 `restore-product`。

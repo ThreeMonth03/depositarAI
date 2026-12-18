@@ -177,6 +177,30 @@ helm() { printf '%s %s\n' "$1" "${@: -1}" >&2; printf '%s\n' "$1"; }
                     expected.append(f"upgrade {slot}")
                 self.assertEqual(expected, result.stderr.splitlines())
 
+    def test_recovery_identity_reads_the_recorded_release_and_route(self):
+        section = HANDBOOK.read_text().split('id="k3s-serving-identity"', 1)[1]
+        recipe = section.split("```sh\n", 1)[1].split("```", 1)[0]
+        stubs = """
+set -e
+HELM_RELEASE=fixture-release
+SITE_NAMESPACE=fixture-namespace
+helm() { echo "helm $*"; }
+kubectl() { echo "kubectl $*"; }
+"""
+        result = run_at("2026-12-15 19:55:00", stubs + recipe)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.splitlines(),
+            [
+                "helm history fixture-release --namespace fixture-namespace",
+                "kubectl --namespace fixture-namespace get service "
+                "conversation-api -o "
+                'jsonpath={.spec.selector.depositarai-catalog-slot}{"\\n"}',
+                "kubectl --namespace fixture-namespace get endpointslices "
+                "-l kubernetes.io/service-name=conversation-api",
+            ],
+        )
+
     def test_documented_route_rollout_and_rollback(self):
         stubs = r"""
 SHADOW_VALUES=rehearsal.yaml

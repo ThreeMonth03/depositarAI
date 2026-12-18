@@ -1,9 +1,10 @@
 # Deployment assets
 
-Use `scripts/depositarai.py` as described in the
-[deployment and operations guide](../docs/guide/operations.md). Provide a
-`product.json` configuration. The CLI generates Compose definitions for the
-catalog, inference services, release, and gateway.
+Deploy the reviewed release with the [k3s Helm chart](k3s/chart/) and pinned
+image and model digests. Follow the [Helm prerequisites](../docs/guide/operations.md#k3s-offline-prep)
+and keep the [site recovery record](../docs/guide/operations.md#k3s-recovery)
+with the release. The legacy Compose assets below describe the earlier site
+and the isolated development and catalog tooling.
 
 For office HTTPS, follow the
 [VM edge setup](../docs/guide/operations.md#office-edge-tls) to forward traffic
@@ -51,9 +52,8 @@ filtered retrieval internally.
 - `env/` contains non-secret product, public edge, catalog, and development examples.
 - `config/` contains Nginx and OpenSearch configuration.
 
-The CLI generates the runtime configuration for the conversational product.
-Keep real credentials, model weights, indexes, and runtime state outside the
-source tree.
+Keep private Helm values, credentials, model weights, indexes, and runtime
+state outside the source tree.
 
 ## Container image vulnerability scanning
 
