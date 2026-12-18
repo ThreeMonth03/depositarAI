@@ -114,30 +114,18 @@ class BoundedProcessImportTests(unittest.TestCase):
     def test_isolated_import_needs_no_application_dependencies_or_runtime_io(
         self,
     ):
-        script = (
-            """
-import builtins, os, selectors, socket, subprocess, sys
-sys.path.insert(0, sys.argv[1])
-def unexpected(*args, **kwargs):
-    raise AssertionError('runtime IO during helper import')
-builtins.open = os.open = os.read = os.write = os.killpg = unexpected
-subprocess.Popen = socket.create_connection = unexpected
-selectors.DefaultSelector = unexpected
-from search.operations.shared import bounded_process
-assert callable(bounded_process.captured_pipes)
-for name in (
-    'search.api', 'search.operations.deployment', """
-            """'search.operations.catalog',
-    'search.operations.metadata', 'search.operations.shared.runtime_probe',
-    'fastapi', 'django', 'rest_framework', 'adrf', """
-            """'pydantic', 'torch',
-):
-    assert not any(key == name or key.startswith(name """
-            """+ '.') for key in sys.modules), name
-"""
+        fixture = (
+            Path(__file__).with_name("fixtures") / "import_bounded_process.py"
         )
         result = subprocess.run(
-            [sys.executable, "-I", "-S", "-B", "-c", script, str(ROOT)],
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                "-B",
+                str(fixture.resolve()),
+                str(ROOT),
+            ],
             capture_output=True,
             text=True,
             timeout=10,

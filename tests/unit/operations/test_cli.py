@@ -11,13 +11,13 @@ import stat
 import subprocess
 import sys
 import tempfile
-import textwrap
 import unittest
 from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[3]
 LAUNCHER = ROOT / "scripts/depositarai.py"
+CLI_PROBE = Path(__file__).resolve().with_name("fixtures") / "cli_startup.py"
 
 
 class CLIStartupTests(unittest.TestCase):
@@ -48,28 +48,20 @@ class CLIStartupTests(unittest.TestCase):
                 self.assertIn("usage:", result.stdout)
                 self.assertEqual([], list(checkout.rglob("__pycache__")))
 
-    def run_isolated(self, body):
-        program = (
-            "import contextlib, importlib.abc, io, json, runpy, sys\n"
-            "from pathlib import Path\n"
-            f"root = Path({str(ROOT)!r})\n"
-            f"launcher = {str(LAUNCHER)!r}\n"
-            "sys.path.insert(0, str(root))\n"
-            "output, errors = io.StringIO(), io.StringIO()\n"
-            "class BlockImports(importlib.abc.MetaPathFinder):\n"
-            "    def __init__(self, names): self.names = names\n"
-            "    def find_spec(self, fullname, path=None, target=None):\n"
-            "        if any(fullname == name or "
-            "fullname.startswith(name + '.') "
-            "for name in self.names):\n"
-            "            raise AssertionError('unexpected dependency: "
-            "' + fullname)\n" + textwrap.dedent(body)
-        )
+    def run_isolated(self, scenario, *arguments):
         with tempfile.TemporaryDirectory(
             prefix="depositar-cli-startup-"
         ) as cwd:
             result = subprocess.run(
-                [sys.executable, "-I", "-S", "-B", "-c", program],
+                [
+                    sys.executable,
+                    "-I",
+                    "-S",
+                    "-B",
+                    str(CLI_PROBE),
+                    scenario,
+                    *arguments,
+                ],
                 cwd=cwd,
                 capture_output=True,
                 text=True,
@@ -81,12 +73,7 @@ class CLIStartupTests(unittest.TestCase):
         return json.loads(result.stdout)
 
     def test_importing_cli_does_not_load_operator_implementations(self):
-        report = self.run_isolated("""
-            from search.operations import cli
-            loaded = sorted(name for name in sys.modules
-                            if name == 'search' or name.startswith('search.'))
-            print(json.dumps(loaded))
-        """)
+        report = self.run_isolated("import_cli")
         self.assertEqual(
             ["search", "search.operations", "search.operations.cli"], report
         )
@@ -147,27 +134,7 @@ class CLIStartupTests(unittest.TestCase):
             (["profile-resources", "derive"], 2),
         ):
             with self.subTest(arguments=arguments):
-                report = self.run_isolated(
-                    (
-                        f"""
-                    sys.argv = [launcher, *{arguments!r}]
-                    with """
-                        f"""contextlib.redirect_stdout(output), """
-                        f"""contextlib.redirect_stderr(errors):
-                        try:
-                            runpy.run_path(launcher, run_name='__main__')
-                        except SystemExit as error:
-                            code = error.code
-                    loaded = sorted(name for name in sys.modules
-                                    if name == """
-                        f"""'search' or name.startswith('search.'))
-                    print(json.dumps({{'code': """
-                        f"""code, 'out': output.getvalue(),
-                                      'err': """
-                        f"""errors.getvalue(), 'loaded': loaded}}))
-                """
-                    )
-                )
+                report = self.run_isolated("launcher_help", *arguments)
                 self.assertEqual(expected_code, report["code"])
                 self.assertEqual(
                     ["search", "search.operations", "search.operations.cli"],
@@ -182,58 +149,11 @@ class CLIStartupTests(unittest.TestCase):
                     self.assertIn("usage: depositarai.py", report["err"])
 
     def test_importing_launcher_does_not_expose_a_second_cli_interface(self):
-        report = self.run_isolated(
-            (
-                """
-            namespace = runpy.run_path(launcher, run_name='launcher_probe')
-            exposed = sorted(name for name in ('main', """
-                """'parser', 'load_config', 'lifecycle')
-                             if name in namespace)
-            loaded = sorted(name for name in sys.modules
-                            if name == 'search' or """
-                """name.startswith('search.'))
-            print(json.dumps({'exposed': exposed, 'loaded': loaded}))
-        """
-            )
-        )
+        report = self.run_isolated("import_launcher")
         self.assertEqual({"exposed": [], "loaded": []}, report)
 
     def test_doctor_dispatch_avoids_lifecycle_and_deployment_imports(self):
-        report = self.run_isolated(
-            (
-                """
-            sys.meta_path.insert(0, """
-                """BlockImports(('search.operations.lifecycle',
-                'search.operations.deployment', """
-                """'search.operations.catalog', 'search.catalog',
-                'search.api', 'search.planning')))
-            from search.operations import cli, config, doctor
-            marker, calls = object(), []
-            def load(path, *, repo_root, inspect_tls):
-                assert path == """
-                """Path('/unused/product.json') and repo_root == root
-                assert inspect_tls is False
-                return marker
-            def diagnose(
-                value, *, repo_root, deep_verify, vm_tls_dir, vm_local_tls_dir
-            ):
-                assert value is marker and repo_root == """
-                """root and deep_verify is True
-                assert vm_tls_dir is None
-                assert vm_local_tls_dir is None
-                calls.append('doctor')
-                return {'status': 'ready'}
-            config.load_config, doctor.run_doctor = load, diagnose
-            with contextlib.redirect_stdout(output), """
-                """contextlib.redirect_stderr(errors):
-                code = cli.main(['--config', """
-                """'/unused/product.json', 'doctor', '--deep'])
-            print(json.dumps({'code': code, 'out': """
-                """json.loads(output.getvalue()),
-                              'err': errors.getvalue(), 'calls': calls}))
-        """
-            )
-        )
+        report = self.run_isolated("doctor_dispatch")
         self.assertEqual(
             {
                 "code": 0,
@@ -245,40 +165,7 @@ class CLIStartupTests(unittest.TestCase):
         )
 
     def test_prepare_entry_does_not_load_update_or_restore_controllers(self):
-        report = self.run_isolated(
-            (
-                """
-            sys.meta_path.insert(0, """
-                """BlockImports(('search.operations.lifecycle',
-                'search.operations.deployment.public_entry.updates',
-                'search.operations.deployment.public_entry.preflight',
-                'search.operations.deployment.payload.restore',
-                'search.operations.catalog', """
-                """'search.catalog', 'search.api')))
-            from search.operations import cli
-            from search.operations.deployment.public_entry import host
-            calls = []
-            def prepare(config, release, image, frontend):
-                assert config == Path('/unused/entry.json')
-                assert release == """
-                """Path('/unused/release.json') and image == 'image-fixture'
-                assert frontend == 'frontend-image-fixture'
-                calls.append('prepare')
-                return {'status': 'prepared'}
-            host.prepare_public_entry = prepare
-            with contextlib.redirect_stdout(output), """
-                """contextlib.redirect_stderr(errors):
-                code = cli.main(['prepare-public-entry', """
-                """'--entry-config', '/unused/entry.json',
-                    '--release-compose', """
-                """'/unused/release.json', '--web-image', 'image-fixture',
-                    '--web-nginx-image', 'frontend-image-fixture'])
-            print(json.dumps({'code': code, 'out': """
-                """json.loads(output.getvalue()),
-                              'err': errors.getvalue(), 'calls': calls}))
-        """
-            )
-        )
+        report = self.run_isolated("prepare_entry_dispatch")
         self.assertEqual(
             {
                 "code": 0,
@@ -290,45 +177,7 @@ class CLIStartupTests(unittest.TestCase):
         )
 
     def test_up_private_forwards_staging_options_to_one_lifecycle_action(self):
-        report = self.run_isolated(
-            (
-                """
-            sys.meta_path.insert(0, """
-                """BlockImports(('search.operations.deployment',
-                'search.api', 'search.planning')))
-            from search.operations import cli, config, lifecycle
-            marker, calls = object(), []
-            def load(path, *, repo_root):
-                assert path == """
-                """Path('/unused/product.json') and repo_root == root
-                calls.append('config')
-                return marker
-            def up(value, **kwargs):
-                assert value is marker
-                assert kwargs == {'snapshot': """
-                """Path('/private/metadata.jsonl.gz'),
-                    'force': True, 'max_passes': 3, 'wall_seconds': 4800,
-                    'catalog_revision': 'a' * 40}
-                calls.append('up-private')
-                return {'status': 'gateway_active', 'active_changed': True}
-            def forbidden(*args, **kwargs):
-                raise AssertionError('CLI must not """
-                """implement the deployment steps')
-            config.load_config, lifecycle.up_private = load, up
-            lifecycle.stage_catalog = forbidden
-            with contextlib.redirect_stdout(output), """
-                """contextlib.redirect_stderr(errors):
-                code = cli.main(['--config', """
-                """'/unused/product.json', 'up-private',
-                    '--snapshot', '/private/metadata.jsonl.gz', '--force',
-                    '--max-passes', '3', '--wall-seconds', '4800',
-                    '--catalog-revision', 'a' * 40])
-            print(json.dumps({'code': code, 'out': """
-                """json.loads(output.getvalue()),
-                              'err': errors.getvalue(), 'calls': calls}))
-        """
-            )
-        )
+        report = self.run_isolated("up_private_dispatch")
         self.assertEqual(
             {
                 "code": 0,
@@ -340,30 +189,7 @@ class CLIStartupTests(unittest.TestCase):
         )
 
     def test_up_private_defaults_preserve_checkpoint_exit_code(self):
-        report = self.run_isolated(
-            (
-                """
-            from search.operations import cli, config, lifecycle
-            marker, calls = object(), []
-            config.load_config = lambda *args, **kwargs: marker
-            def up(value, **kwargs):
-                assert value is marker
-                assert kwargs == {'snapshot': None, 'force': False,
-                    'max_passes': 16, 'wall_seconds': 7200}
-                calls.append('up-private')
-                return {'operation': 'up-private', 'status': 'checkpoint',
-                    'active_changed': False, 'staging_only': True}
-            lifecycle.up_private = up
-            with contextlib.redirect_stdout(output), """
-                """contextlib.redirect_stderr(errors):
-                code = cli.main(['--config', """
-                """'/unused/product.json', 'up-private'])
-            print(json.dumps({'code': code, 'out': """
-                """json.loads(output.getvalue()),
-                              'err': errors.getvalue(), 'calls': calls}))
-        """
-            )
-        )
+        report = self.run_isolated("up_private_defaults")
         self.assertEqual(2, report["code"])
         self.assertEqual("checkpoint", report["out"]["status"])
         self.assertFalse(report["out"]["active_changed"])
@@ -374,36 +200,7 @@ class CLIStartupTests(unittest.TestCase):
     def test_up_private_fixed_diagnostics_are_safe_and_command_scoped(self):
         for kind in ("allowed", "private", "subclass", "other_command"):
             with self.subTest(kind=kind):
-                report = self.run_isolated(
-                    (
-                        f"""
-                    from search.operations import """
-                        f"""cli, config, doctor, lifecycle
-                    class Derived(lifecycle.UpPrivateError): pass
-                    Derived.__module__ = lifecycle.UpPrivateError.__module__
-                    exception = (Derived if {kind!r} == 'subclass'
-                                 else lifecycle.UpPrivateError)
-                    detail = """
-                        f"""('private-secret-fixture' if {kind!r} == 'private'
-                              else 'product_private_existing_activation')
-                    config.load_config = lambda *args, **kwargs: object()
-                    def fail(*args, **kwargs): raise exception(detail)
-                    lifecycle.up_private = doctor.run_doctor = fail
-                    command = 'doctor' if """
-                        f"""{kind!r} == 'other_command' else 'up-private'
-                    with """
-                        f"""contextlib.redirect_stdout(output), """
-                        f"""contextlib.redirect_stderr(errors):
-                        code = """
-                        f"""cli.main(['--config', '/unused/product.json', """
-                        f"""command])
-                    print(json.dumps({{'code': """
-                        f"""code, 'out': output.getvalue(),
-                                      'err': """
-                        f"""json.loads(errors.getvalue())}}))
-                """
-                    )
-                )
+                report = self.run_isolated("up_private_failure", kind)
                 self.assertEqual(1, report["code"])
                 self.assertEqual("", report["out"])
                 self.assertEqual("failed", report["err"]["status"])
@@ -423,43 +220,7 @@ class CLIStartupTests(unittest.TestCase):
     def test_unhandled_errors_still_propagate_without_a_failure_report(self):
         for metadata in ("ordinary", "standard", "catalog", "raising"):
             with self.subTest(metadata=metadata):
-                report = self.run_isolated(
-                    (
-                        f"""
-                    from search.operations import cli, config, doctor
-                    from search.catalog.errors import CatalogError
-                    reads = []
-                    class Unhandled(RuntimeError):
-                        @property
-                        def __class__(self):
-                            reads.append('class')
-                            if {metadata!r} == 'raising':
-                                raise """
-                        f"""AssertionError('private-class-fixture')
-                            return {{'ordinary': """
-                        f"""Unhandled, 'standard': ValueError,
-                                     'catalog': CatalogError}}[{metadata!r}]
-                    config.load_config = lambda *args, **kwargs: object()
-                    def fail(*args, **kwargs): """
-                        f"""raise Unhandled('private-error-fixture')
-                    doctor.run_doctor = fail
-                    with """
-                        f"""contextlib.redirect_stdout(output), """
-                        f"""contextlib.redirect_stderr(errors):
-                        try:
-                            cli.main(['--config', """
-                        f"""'/unused/product.json', 'doctor'])
-                        except Unhandled:
-                            raised = True
-                        else:
-                            raised = False
-                    print(json.dumps({{'raised': """
-                        f"""raised, 'out': output.getvalue(),
-                                      'err': """
-                        f"""errors.getvalue(), 'metadata_reads': reads}}))
-                """
-                    )
-                )
+                report = self.run_isolated("unhandled_error", metadata)
                 self.assertEqual(
                     {
                         "raised": True,
@@ -475,38 +236,7 @@ class CLIStartupTests(unittest.TestCase):
     ):
         for metadata in ("hostile", "list", "none", "forged"):
             with self.subTest(metadata=metadata):
-                report = self.run_isolated(
-                    (
-                        f"""
-                    from search.operations import cli, config, doctor
-                    class Metadata(str):
-                        def __eq__(self, other):
-                            raise AssertionError('private-metadata-fixture')
-                    class Foreign(ValueError): pass
-                    Foreign.__module__ = {{
-                        'hostile': """
-                        f"""Metadata('search.operations.catalog.policy'),
-                        'list': ['search.operations.catalog.policy'],
-                        'none': None,
-                        'forged': 'search.operations.catalog.policy',
-                    }}[{metadata!r}]
-                    config.load_config = lambda *args, **kwargs: object()
-                    def fail(*args, **kwargs):
-                        raise Foreign('catalog_runtime_not_healthy')
-                    doctor.run_doctor = fail
-                    with """
-                        f"""contextlib.redirect_stdout(output), """
-                        f"""contextlib.redirect_stderr(errors):
-                        code = """
-                        f"""cli.main(['--config', '/unused/product.json', """
-                        f"""'doctor'])
-                    print(json.dumps({{'code': """
-                        f"""code, 'out': output.getvalue(),
-                                      'err': """
-                        f"""json.loads(errors.getvalue())}}))
-                """
-                    )
-                )
+                report = self.run_isolated("foreign_error", metadata)
                 self.assertEqual(
                     {
                         "code": 1,
@@ -562,24 +292,7 @@ class CLIStartupTests(unittest.TestCase):
             ),
         ):
             with self.subTest(arguments=arguments):
-                report = self.run_isolated(f"""
-                    sys.meta_path.insert(0, BlockImports((
-                        'site', 'torch', 'transformers', 'django',
-                        'search.api', 'search.planning', 'search.catalog',
-                        'search.operations.config',
-                        'search.operations.deployment.provider')))
-                    sys.argv = [launcher, *{arguments!r}]
-                    with contextlib.redirect_stdout(output), \\
-                         contextlib.redirect_stderr(errors):
-                        try:
-                            runpy.run_path(launcher, run_name='__main__')
-                        except SystemExit as error:
-                            code = error.code
-                    loaded = sorted(name for name in sys.modules
-                        if name == 'search' or name.startswith('search.'))
-                    print(json.dumps({{'code': code, 'loaded': loaded,
-                        'out': output.getvalue(), 'err': errors.getvalue()}}))
-                """)
+                report = self.run_isolated("provider_help", *arguments)
                 self.assertEqual(report["code"], expected)
                 self.assertEqual(
                     report["loaded"],
@@ -601,50 +314,9 @@ class CLIStartupTests(unittest.TestCase):
             ("check-backend-provider", "verified"),
         ):
             with self.subTest(command=command):
-                report = self.run_isolated(f"""
-                    import os
-                    from unittest.mock import patch
-                    sys.meta_path.insert(0, BlockImports((
-                        'search.operations.config',
-                        'search.operations.lifecycle', 'search.api',
-                        'search.planning', 'search.catalog')))
-                    from search.operations import cli
-                    from search.operations.deployment.provider import (
-                        adoption, runtime)
-                    calls = []
-                    expected = {{'schema_version': 1, 'status': {status!r},
-                                'epoch': 1}}
-                    def adopt(config, bootstrap, *, expected_bootstrap_sha256):
-                        assert config == Path('/unused/provider-control.json')
-                        assert bootstrap == Path('/unused/bootstrap.json')
-                        assert expected_bootstrap_sha256 == 'a' * 64
-                        calls.append('adopt')
-                        return expected
-                    def check(config):
-                        assert config == Path('/unused/provider-control.json')
-                        calls.append('check')
-                        return expected
-                    adoption.adopt_running = adopt
-                    runtime.verify_provider = check
-                    arguments = [{command!r}, '--control-config',
-                                 '/unused/provider-control.json']
-                    if {command!r} == 'adopt-backend-provider':
-                        arguments += ['--bootstrap', '/unused/bootstrap.json',
-                            '--expected-bootstrap-sha256', 'a' * 64]
-                    with patch.object(cli, '_runtime_report',
-                                      side_effect=AssertionError('IO')), \\
-                         patch.object(Path, 'open',
-                                      side_effect=AssertionError('IO')), \\
-                         patch.object(os, 'open',
-                                      side_effect=AssertionError('IO')), \\
-                         contextlib.redirect_stdout(output), \\
-                         contextlib.redirect_stderr(errors):
-                        code = cli.main(arguments)
-                    print(json.dumps({{'code': code, 'calls': calls,
-                        'out': json.loads(output.getvalue()),
-                        'lines': output.getvalue().count('\\n'),
-                        'err': errors.getvalue()}}))
-                """)
+                report = self.run_isolated(
+                    "provider_dispatch", command, status
+                )
                 self.assertEqual(report["code"], 0)
                 self.assertEqual(
                     report["calls"],
@@ -665,34 +337,9 @@ class CLIStartupTests(unittest.TestCase):
         for command in ("adopt-backend-provider", "check-backend-provider"):
             for kind in ("allowed", "private", "subclass", "foreign"):
                 with self.subTest(command=command, kind=kind):
-                    report = self.run_isolated(f"""
-                        from search.operations import cli
-                        from search.operations.deployment.provider import (
-                            adoption, contract, runtime)
-                        class Derived(contract.ProviderError): pass
-                        Derived.__module__ = contract.__name__
-                        Foreign = type('ProviderError', (ValueError,),
-                                       {{'__module__': contract.__name__}})
-                        error_type = {{'allowed': contract.ProviderError,
-                            'private': contract.ProviderError,
-                            'subclass': Derived, 'foreign': Foreign}}[{kind!r}]
-                        detail = ('/unused/control-private-canary'
-                            if {kind!r} == 'private'
-                            else 'shared_backend_provider_busy')
-                        def fail(*args, **kwargs): raise error_type(detail)
-                        adoption.adopt_running = runtime.verify_provider = fail
-                        arguments = [{command!r}, '--control-config',
-                                     '/unused/provider-control.json']
-                        if {command!r} == 'adopt-backend-provider':
-                            arguments += ['--bootstrap', '/unused/bootstrap',
-                                '--expected-bootstrap-sha256', 'a' * 64]
-                        with contextlib.redirect_stdout(output), \\
-                             contextlib.redirect_stderr(errors):
-                            code = cli.main(arguments)
-                        print(json.dumps({{'code': code,
-                            'out': output.getvalue(),
-                            'err': json.loads(errors.getvalue())}}))
-                    """)
+                    report = self.run_isolated(
+                        "provider_failure", command, kind
+                    )
                     expected = {
                         "schema_version": 1,
                         "status": "failed",

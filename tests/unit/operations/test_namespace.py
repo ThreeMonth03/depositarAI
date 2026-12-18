@@ -20,23 +20,16 @@ from search.operations.shared import namespace
 class NamespaceTests(unittest.TestCase):
     def test_shared_import_has_no_filesystem_io_or_domain_dependencies(self):
         root = Path(__file__).resolve().parents[3]
-        script = (
-            "import os, pathlib, sys\n"
-            f"sys.path.insert(0, {str(root)!r})\n"
-            "def forbidden(*args, **kwargs):\n"
-            "    raise AssertionError('filesystem IO at import')\n"
-            "os.open = os.stat = os.fstat = forbidden\n"
-            "from search.operations.shared import namespace\n"
-            "assert issubclass(namespace.NamespaceError, ValueError)\n"
-            "loaded = {name for name in sys.modules "
-            "if name == 'search' or name.startswith('search.')}\n"
-            "assert loaded == {'search', 'search.operations', "
-            "'search.operations.shared', "
-            "'search.operations.shared.namespace'}, "
-            "sorted(loaded)\n"
-        )
+        fixture = Path(__file__).with_name("fixtures") / "import_namespace.py"
         result = subprocess.run(
-            [sys.executable, "-I", "-S", "-B", "-c", script],
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                "-B",
+                str(fixture.resolve()),
+                str(root),
+            ],
             cwd=root,
             capture_output=True,
             text=True,
