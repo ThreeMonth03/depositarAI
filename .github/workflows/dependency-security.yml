@@ -29,7 +29,7 @@ jobs:
         with:
           python-version: ${{ steps.ci-tools.outputs.python }}
       - name: Audit the locked Python versions
-        run: bash scripts/ci/python-audit.sh
+        run: bash scripts/ci/ci.sh python-audit
 
   dependency-review:
     name: Dependency Review

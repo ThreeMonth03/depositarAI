@@ -41,4 +41,4 @@ jobs:
       - name: Test the ratchet fixtures and check added lines
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: make static-duplication
+        run: bash scripts/ci/ci.sh duplication

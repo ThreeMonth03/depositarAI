@@ -142,13 +142,19 @@ def plan(selection: dict) -> tuple[dict, dict]:
 def lane_command(checkout: Path, lane: str, check: dict) -> list[str]:
     if lane == "network-probe":
         return default_command(checkout, lane)
-    script = check["command"]
+    command = ["bash", "scripts/ci/ci.sh", "--local", check.get("id", lane)]
     if check.get("prepare") == "web":
-        script = (
+        return [
+            "bash",
+            "-eo",
+            "pipefail",
+            "-c",
             'cp -a "$CI_ENV"/npm/web/node_modules web/ && '
-            "chmod u+w web/node_modules && " + script
-        )
-    return ["bash", "-eo", "pipefail", "-c", script]
+            'chmod u+w web/node_modules && exec "$@"',
+            "--",
+            *command,
+        ]
+    return command
 
 
 def check_environment(report: dict, selection: dict) -> dict[str, str]:

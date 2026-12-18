@@ -67,4 +67,4 @@ jobs:
       - name: Build reader handbook
         env:
           DOCS_PYTHON: ${{ runner.temp }}/depositar-docs/bin/python
-        run: make static-docs
+        run: bash scripts/ci/ci.sh docs

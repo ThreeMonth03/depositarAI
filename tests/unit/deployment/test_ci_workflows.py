@@ -16,6 +16,7 @@ from unittest.mock import patch
 import yaml
 
 from scripts.ci import registry
+from tests.support.ci_workflow import workflow_program
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOWS = ROOT / ".github/workflows"
@@ -197,7 +198,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
             aggregate,
         )
         self.assertIn(
-            "run: /usr/bin/python3 -B scripts/ci/container_security.py\n",
+            "run: bash scripts/ci/ci.sh container-image-security\n",
             aggregate,
         )
 
@@ -225,7 +226,9 @@ class WorkflowSyntaxTests(unittest.TestCase):
 
         inventory = jobs["inventory"]["steps"]
         emit_skipped, retain_skipped = inventory[-2:]
-        self.assertIn("container_scan skipped", emit_skipped["run"])
+        self.assertIn(
+            "container_scan skipped", workflow_program(emit_skipped["run"])
+        )
         self.assertEqual(
             "container-sarif-skipped", retain_skipped["with"]["name"]
         )
@@ -233,13 +236,13 @@ class WorkflowSyntaxTests(unittest.TestCase):
 
         scan = jobs["scan"]["steps"]
         prepare, retain, raw, gate = scan[-4:]
-        self.assertIn("container_scan sarif", prepare["run"])
+        self.assertIn("container_scan sarif", workflow_program(prepare["run"]))
         self.assertTrue(
             retain["with"]["name"].startswith("container-sarif-image-")
         )
         self.assertTrue(retain["with"]["path"].endswith(".sarif"))
         self.assertTrue(raw["with"]["name"].startswith("container-scan-"))
-        self.assertIn("container_scan gate", gate["run"])
+        self.assertIn("container_scan gate", workflow_program(gate["run"]))
 
     def test_weekly_exception_review_only_runs_the_repository_report(self):
         source = (WORKFLOWS / "exception-review.yml").read_text(
@@ -257,7 +260,11 @@ class WorkflowSyntaxTests(unittest.TestCase):
         )
         self.assertEqual(
             ["/usr/bin/python3 -B -m scripts.ci.exception_report"],
-            [step["run"] for step in job["steps"] if "run" in step],
+            [
+                workflow_program(step["run"])
+                for step in job["steps"]
+                if "run" in step
+            ],
         )
 
     def test_literal_run_blocks_are_valid_bash(self) -> None:
@@ -302,7 +309,11 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertIn("if: github.event_name == 'pull_request'", advisory)
         self.assertIn("github.event.pull_request.base.sha", advisory)
         self.assertIn("CI_HEAD_SHA: ${{ github.sha }}", advisory)
-        (command,) = literal_run_blocks(textwrap.indent(advisory, " " * 8))
+        command = next(
+            workflow_program(step["run"])
+            for step in workflow_job_steps("ci")["core-source"]
+            if step.get("name") == "Report catalog recipe changes"
+        )
         with tempfile.TemporaryDirectory(prefix="catalog-ci-summary-") as raw:
             self.check_catalog_summary(Path(raw), command)
 
@@ -406,7 +417,9 @@ class WorkflowSyntaxTests(unittest.TestCase):
                 commands = [
                     line
                     for step in ci[job]
-                    for line in step.get("run", "").splitlines()
+                    for line in workflow_program(
+                        step.get("run", "")
+                    ).splitlines()
                 ]
                 self.assertIn(installer, commands)
         for job in (
@@ -574,7 +587,7 @@ class RegistryMirrorWorkflowTests(unittest.TestCase):
             commands = [
                 line
                 for step in job
-                for line in step.get("run", "").splitlines()
+                for line in workflow_program(step.get("run", "")).splitlines()
             ]
             gate_index = next(
                 i for i, command in enumerate(commands) if gate in command
@@ -626,27 +639,24 @@ class SourcePackageWorkflowTests(unittest.TestCase):
             jobs["package"],
         )
         self.assertNotIn("always()", jobs["package"])
+        package_steps = workflow_job_steps("package")
         for name, command in (
             ("validate", "make ci SUITE=core"),
             ("private-website", "make test-web"),
         ):
             with self.subTest(job=name):
-                self.assertIn("run: " + command, jobs[name])
+                self.assertIn(
+                    command,
+                    [
+                        workflow_program(step.get("run", ""))
+                        for step in package_steps[name]
+                    ],
+                )
         ci_jobs = self.jobs(self.ci)
-        for name, phase in CORE_PHASES:
-            self.assertIn(
-                phase,
-                ci_jobs[name],
-            )
         for suite, _ in WEBSITE_SUITES:
+            check = f"private-website-{suite}"
             self.assertIn(
-                "run: make test-web SUITE="
-                + {
-                    "oss-policy": "oss-policy-anubis",
-                    "oss-gateway": "oss-gateway-a",
-                    "fixture": "oss-policy-common",
-                }.get(suite, suite),
-                ci_jobs["private-website-" + suite],
+                f"run: bash scripts/ci/ci.sh {check}\n", ci_jobs[check]
             )
         needs = ci_jobs["private-website"].split("needs:\n", 1)[1]
         self.assertCountEqual(
@@ -680,15 +690,20 @@ class SourcePackageWorkflowTests(unittest.TestCase):
         block = self.jobs(self.package)["package"]
         ordered = (
             "bash scripts/ci/github-env.sh install-gitleaks",
-            "bash scripts/ci/source-package.sh",
-            "bash scripts/ci/source-restore.sh",
+            "bash scripts/ci/ci.sh package-source",
+            "bash scripts/ci/ci.sh package-restore",
             "uses: actions/upload-artifact@",
         )
         positions = [block.index(value) for value in ordered]
         self.assertEqual(sorted(positions), positions)
-        self.assertIn('"$GITHUB_SHA" "$GITLEAKS_BINARY"', block)
+        package, restore = [
+            workflow_program(step["run"])
+            for step in workflow_job_steps("package")["package"]
+            if step.get("run", "").startswith("bash scripts/ci/ci.sh")
+        ]
+        self.assertIn('"$GITHUB_SHA" "$GITLEAKS_BINARY"', package)
         self.assertIn(
-            '"$RUNNER_TEMP/depositar-ai-release" "$GITHUB_SHA"', block
+            '"$RUNNER_TEMP/depositar-ai-release" "$GITHUB_SHA"', restore
         )
         self.assertIn("path: ${{ runner.temp }}/depositar-ai-release/", block)
         self.assertIn("if-no-files-found: error", block)
@@ -720,13 +735,11 @@ class WebsiteAggregateTests(unittest.TestCase):
         self.jobs = SourcePackageWorkflowTests.jobs(
             (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         )
-        blocks = [
-            block
-            for block in literal_run_blocks(self.jobs["private-website"])
-            if "OSS_POLICY_SCOPE_RUN" in block
-        ]
-        self.assertEqual(1, len(blocks))
-        self.aggregate = blocks[0]
+        self.aggregate = next(
+            step["run"]
+            for step in self.job_config["private-website"]["steps"]
+            if step.get("id") == "aggregate"
+        )
 
     @staticmethod
     def environment(*, unaffected=False):
@@ -763,6 +776,7 @@ class WebsiteAggregateTests(unittest.TestCase):
             environment.pop(key, None)
         return subprocess.run(
             ["bash", "-c", self.aggregate],
+            cwd=ROOT,
             env=environment,
             capture_output=True,
             text=True,
@@ -788,7 +802,7 @@ class WebsiteAggregateTests(unittest.TestCase):
         )
         self.assertNotIn("WORKFLOW_CANCELLED", aggregate)
         self.assertNotIn("continue-on-error", aggregate)
-        self.assertNotIn("${{", self.aggregate)
+        self.assertNotIn("${{", workflow_program(self.aggregate))
         for suite, prefix in WEBSITE_SUITES:
             job = self.job_config["private-website-" + suite]
             if suite == "fixture":
@@ -849,7 +863,9 @@ class WebsiteAggregateTests(unittest.TestCase):
         producer = self.jobs["private-website-fixture"]
         self.assertIn("CI_WEB_FIXTURE_MODE: produce", producer)
         self.assertIn("name: ${{ steps.images.outputs.artifact }}", producer)
-        self.assertIn("run: bash scripts/ci/web-fixture.sh save", producer)
+        self.assertIn(
+            "run: bash scripts/ci/ci.sh website-fixture-export", producer
+        )
         artifact = (
             "${{ needs.private-website-fixture.outputs.image_artifact }}"
         )
@@ -1202,7 +1218,9 @@ class CoreAggregateTests(unittest.TestCase):
             block for block in blocks if 'test "$LINT_RESULT"' in block
         )
         self.identity = next(
-            block for block in blocks if "SOURCE_SOURCE_SHA" in block
+            step["run"]
+            for step in self.job_config["validate"]["steps"]
+            if "SOURCE_SOURCE_SHA" in step.get("env", {})
         )
 
     @staticmethod
@@ -1227,7 +1245,7 @@ class CoreAggregateTests(unittest.TestCase):
         return values
 
     @staticmethod
-    def execute(block, values, *, missing=(), cwd=None):
+    def execute(block, values, *, missing=(), cwd=ROOT):
         environment = {**os.environ, **values}
         for key in missing:
             environment.pop(key, None)
@@ -1262,7 +1280,7 @@ class CoreAggregateTests(unittest.TestCase):
         self.assertIn(
             "run: bash scripts/ci/github-env.sh install-gitleaks", source
         )
-        self.assertIn("run: make static-source", source)
+        self.assertIn("run: bash scripts/ci/ci.sh core-source", source)
         self.assertIn("id: scan\n        env:", source)
         for name, prefix in STATIC_GATE_JOBS:
             self.assertIn(
@@ -1299,7 +1317,7 @@ class CoreAggregateTests(unittest.TestCase):
             )
             self.assertNotIn("if", check)
             self.assertNotIn("continue-on-error", check)
-            self.assertIn(phase, check["run"])
+            self.assertIn(phase, workflow_program(check["run"]))
             proof = next(
                 step for step in job["steps"] if step.get("id") == "source"
             )
@@ -1310,7 +1328,8 @@ class CoreAggregateTests(unittest.TestCase):
         api = self.jobs["core-api"]
         self.assertIn("API_IMAGE_IDS: ${{ steps.images.outputs.ids }}", api)
         self.assertLess(
-            api.index("make -s verify-api-images"), api.index("make test-api")
+            api.index("run: bash scripts/ci/ci.sh api-images"),
+            api.index("run: bash scripts/ci/ci.sh core-api"),
         )
         for block in (self.results, self.identity):
             self.assertEqual(
