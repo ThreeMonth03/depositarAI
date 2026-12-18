@@ -13,6 +13,7 @@ target-version = "py39"
 select = [
     "E4", "E7", "E9", "F", "E501", "B", "C90", "PIE",
     "I", "UP012", "SIM300", "RUF100", "C420", "RET501", "RET502", "RET505",
+    "DTZ",
     "PLE0116", "PLE1142", "PLW0120", "PLW0642", "PLW1508", "PLW1509",
 ]
 ignore = ["B023"]

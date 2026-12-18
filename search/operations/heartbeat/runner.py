@@ -207,7 +207,7 @@ def _valid_timestamp(value):
     if type(value) is not str or not _TIMESTAMP.fullmatch(value):
         return False
     try:
-        datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+        datetime.strptime(value, "%Y-%m-%dT%H:%M:%S%z")
     except ValueError:
         return False
     return True
