@@ -1,12 +1,11 @@
 """Derive the offline place table from the four pinned MOI CSV files."""
 
 import argparse
-from collections import defaultdict
 import csv
-from pathlib import Path
 import re
 import unicodedata
-
+from collections import defaultdict
+from pathlib import Path
 
 FILES = ("administrative", "landmarks", "natural", "settlements")
 HAN = re.compile(r"[㐀-鿿\U00020000-\U000323af]{2,40}")

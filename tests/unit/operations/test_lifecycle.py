@@ -2,23 +2,20 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 import errno
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
 
-from search.operations import cli
-from search.operations import lifecycle
-from search.operations import state
+from search.operations import cli, lifecycle, state
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.state import locked_state, operation
 from tests.unit.operations.metadata.fixtures import keyset_page
-
 
 REVISION = "a" * 40
 

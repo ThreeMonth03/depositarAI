@@ -1,14 +1,14 @@
 """Protect durable, manifest-bound resource progress and explicit retry
 policy."""
 
-from contextlib import ExitStack
 import hashlib
 import json
 import os
-from pathlib import Path
 import tempfile
-from types import SimpleNamespace
 import unittest
+from contextlib import ExitStack
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from search.catalog.build.builder import build_bundle
@@ -19,7 +19,6 @@ from search.operations.documents import (
     sets,
     source,
 )
-
 
 IMAGE = {
     "image_id": "sha256:" + "a" * 64,

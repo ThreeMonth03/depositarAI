@@ -1,14 +1,14 @@
 """Native runtime proof failures remain closed at the CLI and receipt
 boundary."""
 
-from contextlib import redirect_stderr, redirect_stdout
-from dataclasses import replace
 import io
 import json
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
 
 from search.operations import cli, lifecycle
@@ -22,7 +22,6 @@ from search.operations.deployment.runtime_docker import InferenceError
 from search.operations.state import locked_state, operation_receipts
 from tests.unit.deployment.test_composition import REVISION, product
 from tests.unit.deployment.test_inference_runtime import images, snapshot
-
 
 PRIVATE = "private-runtime-snapshot-must-never-be-printed"
 COMMANDS = (

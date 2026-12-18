@@ -1,5 +1,6 @@
-import { privateAccess } from "./access-fixture";
 import { expect, test } from "@playwright/test";
+
+import { privateAccess } from "./access-fixture";
 
 function expectSecurityHeaders(
   headers: Record<string, string>,

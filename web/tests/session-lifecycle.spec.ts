@@ -1,11 +1,12 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
+import type { Reply } from "../src/api/endpoints";
 import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
 import { privateAccess } from "./access-fixture";
-import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
-import type { Reply } from "../src/api/endpoints";
 
 function reply(version: number, referenceDate: string): Reply {
   return {

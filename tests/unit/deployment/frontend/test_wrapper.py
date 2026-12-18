@@ -3,15 +3,14 @@ commands.
 """
 
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 from search.operations.deployment.frontend.access import prepare_access
 from tests.unit.deployment.frontend.test_policy import composition
-
 
 ROOT = Path(__file__).resolve().parents[4]
 SCRIPT = ROOT / "scripts/search-web.sh"

@@ -1,28 +1,27 @@
 """CPU-only shared-backend ownership, locking and publication regressions."""
 
-from contextlib import ExitStack, contextmanager
 import copy
 import errno
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
-from types import MappingProxyType, SimpleNamespace
 import unittest
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
+from types import MappingProxyType, SimpleNamespace
 from unittest import mock
 
+from search import request_policy
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.deployment.candidate import controller
-from search import request_policy
 from search.operations.deployment.release import runtime
 from tests.unit.deployment.release.test_runtime import (
     evidence as release_evidence,
 )
-
 
 ROOT = Path(__file__).resolve().parents[4]
 REVISION = "a" * 40

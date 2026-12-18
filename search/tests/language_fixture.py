@@ -13,7 +13,6 @@ from search.tests.sealed_catalog_fixture import (
     evaluate,
 )
 
-
 LANGUAGE_TOPIC = "水質資料"
 
 

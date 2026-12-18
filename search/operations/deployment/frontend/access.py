@@ -1,15 +1,14 @@
 """Explicit client-address admission for the standalone intranet HTTP entry."""
 
-from ipaddress import IPv4Network
 import errno
 import os
-from pathlib import Path
 import uuid
+from ipaddress import IPv4Network
+from pathlib import Path
 
 from search.operations.shared import private_io
 from search.operations.shared.namespace import check_directory
 from search.web.origin import validate_origin
-
 
 PRIVATE_NETWORKS = tuple(
     IPv4Network(value)

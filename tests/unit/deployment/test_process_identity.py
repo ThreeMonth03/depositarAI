@@ -5,7 +5,6 @@ import unittest
 
 from search.operations.deployment import process_identity
 
-
 ROLES = (
     "scope-model",
     "answer-model",

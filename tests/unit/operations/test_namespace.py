@@ -1,17 +1,17 @@
 """Check Unix directory-chain trust with synthetic owners and private
 fixtures."""
 
-from contextlib import contextmanager
 import errno
 import fcntl
 import os
-from pathlib import Path
 import stat
 import subprocess
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
+from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from search.operations.shared import namespace

@@ -9,16 +9,16 @@ source intent requires operator investigation; it is never removed or retried.
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import re
+from pathlib import Path
 
 from search.operations.config import ProductConfig
 from search.operations.deployment import source_bundle
 from search.operations.shared import private_io
 from search.operations.shared.source_identity import require_clean_revision
 from search.operations.state import StateStore
-from . import build
 
+from . import build
 
 MAX_SOURCE_SLOTS = 16
 SLOT = re.compile(r"source-[0-9a-f]{40}\Z")

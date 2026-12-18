@@ -1,3 +1,4 @@
+import type { FormEvent } from "react";
 import {
   Fragment,
   useEffect,
@@ -6,17 +7,17 @@ import {
   useRef,
   useState,
 } from "react";
-import type { FormEvent } from "react";
-import { getLocale, getMessages, localize, useMessages } from "./locale";
-import type { LocalizedText } from "./locale";
-import { catalogFields } from "./api/endpoints";
+
 import type {
   CatalogFacets,
   CatalogField,
   ConditionTools,
   SearchState,
 } from "./api/endpoints";
+import { catalogFields } from "./api/endpoints";
 import type { ConditionEdit, ConditionGroup, ConditionValue } from "./api/turn";
+import type { LocalizedText } from "./locale";
+import { getLocale, getMessages, localize, useMessages } from "./locale";
 import MapSearch from "./map-search";
 
 const languageNames = new Map<string, Intl.DisplayNames>();

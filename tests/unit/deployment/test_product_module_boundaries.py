@@ -204,7 +204,7 @@ class RejectComposeImports(MetaPathFinder):
         if forbidden_dependencies((fullname,), self.forbidden):
             self.attempts.append(fullname)
             raise AssertionError(f"unexpected Compose dependency: {fullname}")
-        return None
+        return
 
 
 def run_guarded_entry_point(suite, forbidden):

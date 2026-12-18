@@ -22,16 +22,18 @@ and container configuration. No container is created or stopped.
 """
 
 from __future__ import annotations
+
 import math
 import os
 import selectors
 import signal
 import subprocess
 import time
+
 from search.operations.config import ProductConfig
 from search.serialization import strict_json
-from . import contract, snapshot
 
+from . import contract, snapshot
 
 MAX_BIND_SOURCES = 128
 

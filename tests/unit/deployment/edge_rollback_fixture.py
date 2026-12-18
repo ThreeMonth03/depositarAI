@@ -1,10 +1,10 @@
 """Exercise rollback with the deployment code and fixtures of a baseline."""
 
+import json
+import sys
 from contextlib import ExitStack
 from dataclasses import replace
-import json
 from pathlib import Path
-import sys
 
 from search.operations.config import _native_public_entry
 from search.operations.deployment.gateway import bindings, switch

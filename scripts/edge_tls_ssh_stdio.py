@@ -2,12 +2,11 @@
 """Serve a private SSH session with a deadline on client input."""
 
 import os
-from pathlib import Path
-from select import select
 import signal
 import subprocess
 import sys
-
+from pathlib import Path
+from select import select
 
 INPUT_TIMEOUT = 30
 

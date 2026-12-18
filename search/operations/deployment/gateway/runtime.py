@@ -9,14 +9,17 @@ Catalog, inference and ranking proofs remain separate, unchanged obligations.
 
 from __future__ import annotations
 
-from pathlib import Path
 import re
+from pathlib import Path
 
 from search.operations.catalog import client_lease, policy
 from search.operations.config import native_gateway_network
-from search.operations.deployment import composition, process_identity
+from search.operations.deployment import (
+    composition,
+    process_identity,
+    source_bundle,
+)
 from search.operations.deployment.release import runtime as release_runtime
-from search.operations.deployment import source_bundle
 from search.operations.shared import private_io
 
 ROLE = "web-nginx"
@@ -366,7 +369,7 @@ def _ports(row, service, built):
         ),
         "image_ports_invalid",
     )
-    ports = {key: None for key in exposed} | bindings
+    ports = dict.fromkeys(exposed) | bindings
     _require(
         _same(row["NetworkSettings"].get("Ports"), ports),
         "port_binding_changed",

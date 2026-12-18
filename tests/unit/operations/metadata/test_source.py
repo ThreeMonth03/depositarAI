@@ -1,17 +1,17 @@
 """Metadata transport and pagination contracts with synthetic responses."""
 
-from email.message import Message
 import hashlib
-from http.server import BaseHTTPRequestHandler, HTTPServer
 import itertools
 import json
 import os
 import socket
 import ssl
-from ssl import SSLCertVerificationError
 import threading
 import time
 import unittest
+from email.message import Message
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from ssl import SSLCertVerificationError
 from unittest.mock import MagicMock, Mock, patch
 from urllib.parse import parse_qs, urlsplit
 

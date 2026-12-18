@@ -1,8 +1,8 @@
 """Render the checked-in social card with librsvg and DejaVu Sans."""
 
-from pathlib import Path
 import subprocess
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 WEB = Path(__file__).resolve().parents[1] / "web"
 SVG_NAMESPACE = "http://www.w3.org/2000/svg"

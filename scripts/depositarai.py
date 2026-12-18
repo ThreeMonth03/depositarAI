@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Launch the private product CLI from a source checkout."""
 
-from pathlib import Path
 import sys
-
+from pathlib import Path
 
 if __name__ == "__main__":
     sys.dont_write_bytecode = True

@@ -1,14 +1,14 @@
 """Keep offline wrappers source-bound without renewing frozen acquisition."""
 
-from contextlib import ExitStack, contextmanager
-from copy import deepcopy
-import hashlib
 import fcntl
+import hashlib
 import json
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from contextlib import ExitStack, contextmanager
+from copy import deepcopy
+from pathlib import Path
 from unittest.mock import patch
 
 from search.catalog.build import builder, identity
@@ -22,7 +22,6 @@ from search.operations.documents import (
     source,
 )
 from search.operations.shared import private_io
-
 
 IMAGE = {
     "image_id": "sha256:" + "a" * 64,

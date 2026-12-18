@@ -1,19 +1,19 @@
 """Disposable public-entry browser probe and inference counter."""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 import copy
 import gzip
 import hashlib
-from html import unescape
-from http.cookiejar import MozillaCookieJar
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-from pathlib import Path
 import re
 import ssl
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from html import unescape
+from http.cookiejar import MozillaCookieJar
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import (
@@ -244,7 +244,7 @@ def _verify_challenge(jar, opener, payload, account):
         saved.write_text(query)
         jar.save(ignore_discard=True, ignore_expires=True)
         print(json.dumps({"status": 403}))
-        return
+        return None
     _redeem_challenge(jar, fetch, query)
 
 
@@ -489,7 +489,7 @@ def _renew_fixture_challenge(jar, payload):
 def probe(action, account, directory, payload=None):
     if action == "burst":
         print(json.dumps(burst(directory, payload)))
-        return
+        return None
     root = Path(directory)
     jar = MozillaCookieJar("/tmp/" + account + ".cookies")
     if Path(jar.filename).exists():

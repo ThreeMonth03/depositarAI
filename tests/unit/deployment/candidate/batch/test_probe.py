@@ -2,9 +2,7 @@
 services.
 """
 
-from contextlib import redirect_stderr, redirect_stdout
 import copy
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
 import math
@@ -12,12 +10,13 @@ import socket
 import threading
 import time
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import Mock, patch
 
 from search.operations.deployment.candidate.batch import probe
 from search.web.origin import OPERATOR_PREFIX
 from tests.unit.deployment.release.test_probe import TRACE_OFF
-
 
 ENDPOINT = "172.24.0.7"
 REVISION = "a" * 40

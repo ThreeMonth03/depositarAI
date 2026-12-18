@@ -7,9 +7,9 @@ import copy
 import hashlib
 import json
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from search.catalog import embedding
@@ -23,10 +23,9 @@ from search.operations.catalog import (
     reuse,
 )
 from search.operations.shared import private_io
-from tests.unit.catalog.test_projection import ProjectionClient
 from tests.unit.catalog.fixtures import host_context
+from tests.unit.catalog.test_projection import ProjectionClient
 from tests.unit.operations.test_metadata_sync import dataset
-
 
 PROFILE = {
     "schema_version": 1,
@@ -36,7 +35,7 @@ PROFILE = {
     "native_chunk_profile": chunks.PROFILE,
     "fess_build_arguments": {"FESS_BASE_IMAGE": "fixture-fess"},
     "fess_environment": {"FESS_JAVA_OPTS": " ".join(chunks.JAVA_OPTIONS)},
-    "fess_sources": {name: "3" * 64 for name in reuse.PROFILE_FILES},
+    "fess_sources": dict.fromkeys(reuse.PROFILE_FILES, "3" * 64),
     "embedding_image": "fixture-embedding-image",
     "embedding_environment": {"CUDA_VISIBLE_DEVICES": "-1"},
 }

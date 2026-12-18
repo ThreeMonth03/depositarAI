@@ -2,15 +2,14 @@
 
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from search.operations.catalog import commands
-
 
 ROOT = Path(__file__).resolve().parents[3]
 

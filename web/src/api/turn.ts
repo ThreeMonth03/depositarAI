@@ -1,6 +1,3 @@
-import { ApiError, isAttemptCapacity, record } from "./errors";
-import type { Session } from "./endpoints";
-import { fetchApi } from "./http";
 import type {
   PublicConditionIds,
   PublicOverview as Overview,
@@ -15,6 +12,9 @@ import {
   isPublicSessionStatus,
   isPublicTurnReply,
 } from "../generated/public-validators.mjs";
+import type { Session } from "./endpoints";
+import { ApiError, isAttemptCapacity, record } from "./errors";
+import { fetchApi } from "./http";
 
 export type ConditionGroup = keyof PublicConditionIds;
 type CatalogGroup = Exclude<

@@ -32,18 +32,18 @@ timed as its own ``gateway_outage_*`` phase inside ``gateway_outage``.
 
 from __future__ import annotations
 
-from contextlib import ExitStack, contextmanager
 import copy
-from enum import Enum
 import hashlib
 import os
-from pathlib import Path
 import subprocess
 import time
 import uuid
+from contextlib import ExitStack, contextmanager
+from enum import Enum
+from pathlib import Path
 
-from search.operations.catalog import execution, query
 from search.catalog.errors import CatalogError
+from search.operations.catalog import execution, query
 from search.operations.config import ProductConfig, ProductStorageError
 from search.operations.deployment import (
     composition,
@@ -57,23 +57,22 @@ from search.operations.deployment import (
 from search.operations.deployment.gateway import (
     activation,
     bindings,
-    preparation as gateway,
     probe_runtime,
-    runtime as gateway_runtime,
 )
+from search.operations.deployment.gateway import preparation as gateway
+from search.operations.deployment.gateway import runtime as gateway_runtime
 from search.operations.deployment.images import build as image_build
-from search.operations.lifecycle_errors import ProductLifecycleError
-from search.operations.model_integrity import ModelIntegrityError
 from search.operations.deployment.release import controller as release
 from search.operations.deployment.release import peer as release_peer
 from search.operations.deployment.teardown import DRAIN_SECONDS
+from search.operations.lifecycle_errors import ProductLifecycleError
+from search.operations.model_integrity import ModelIntegrityError
 from search.operations.shared import network_pool, phase_timer, private_io
 from search.operations.state import (
     ActivationOutcomeError,
     ProductStateError,
     StateStore,
 )
-
 
 INGRESS = composition.GATEWAY_PROJECT + "_ingress"
 SWAP_BINDING = "from"

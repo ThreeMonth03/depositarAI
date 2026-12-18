@@ -1,10 +1,6 @@
-import type {
-  PublicOverviewReply,
-  PublicSession,
-} from "../src/generated/public-types";
-import { turnFixture } from "./visual-baseline";
-import { expect } from "@playwright/test";
 import type { Locator, Page, Route } from "@playwright/test";
+import { expect } from "@playwright/test";
+
 import type {
   Card,
   ConditionTools,
@@ -12,7 +8,12 @@ import type {
   SearchConditions,
   TurnResult,
 } from "../src/api/endpoints";
+import type {
+  PublicOverviewReply,
+  PublicSession,
+} from "../src/generated/public-types";
 import { privateAccess } from "./access-fixture";
+import { turnFixture } from "./visual-baseline";
 
 const datasetTitle = "河川水質監測紀錄";
 export const switchToChinese = "Switch to Chinese";

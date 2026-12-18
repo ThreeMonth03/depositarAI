@@ -4,14 +4,14 @@ administration."""
 from __future__ import annotations
 
 import copy
-from dataclasses import replace
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
 
 from search.operations import doctor, lifecycle, model_volume
@@ -25,13 +25,13 @@ from search.operations.catalog.policy import (
     validate_runtime,
 )
 from search.operations.config import ModelDigests, model_volume_name
-from tests.unit.deployment.network_fixtures import NetworkCommands
 from tests.unit.catalog import test_backend as backend_fixture
 from tests.unit.catalog.volume_fixtures import (
     VolumeDocker,
     embedding_inspect,
     set_embedding_mount,
 )
+from tests.unit.deployment.network_fixtures import NetworkCommands
 
 REVISION, ROOT = backend_fixture.REVISION, backend_fixture.ROOT
 

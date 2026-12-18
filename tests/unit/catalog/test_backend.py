@@ -3,24 +3,23 @@
 from __future__ import annotations
 
 import copy
-from contextlib import ExitStack
-from dataclasses import replace
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import tempfile
 import time
-from types import SimpleNamespace
 import unittest
+from contextlib import ExitStack
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from search.catalog.build import builder
 from search.catalog.errors import CatalogError
 from search.operations import lifecycle, model_volume
-from search.operations.shared import private_io
 from search.operations.catalog import backend, commands, execution
 from search.operations.config import (
     GPUConfig,
@@ -29,6 +28,7 @@ from search.operations.config import (
     model_volume_name,
 )
 from search.operations.deployment import cutover
+from search.operations.shared import private_io
 from search.operations.state import locked_state
 from tests.test_validate_catalog_compose import (
     CATALOG_ROOT,
@@ -37,7 +37,6 @@ from tests.test_validate_catalog_compose import (
     valid_config,
 )
 from tests.unit.operations.test_metadata_sync import dataset
-
 
 ROOT = Path(__file__).resolve().parents[3]
 REVISION = "a" * 40
@@ -1392,9 +1391,9 @@ class CatalogBackendTests(unittest.TestCase):
                 with self.assertRaisesRegex(commands.BackendError, message):
                     check(altered)
         moved = (
-            "def validate(config):\n    pass\n\n\n"
-            "def derive_catalog_root(service):\n    return '/other'\n"
-        ).encode()
+            b"def validate(config):\n    pass\n\n\n"
+            b"def derive_catalog_root(service):\n    return '/other'\n"
+        )
         with self.assertRaisesRegex(
             commands.BackendError, "data root changed"
         ):

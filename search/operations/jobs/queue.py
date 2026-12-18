@@ -570,10 +570,9 @@ def verified_evidence(registry, identifier):
     )
     if receipt is None or outcome["status"] not in TERMINAL:
         raise JobError("job_result_unverified")
-    names: dict[str, int] = {
-        name: MAX_RECORD
-        for name in ("request.json", "queue.json", "result.json")
-    }
+    names: dict[str, int] = dict.fromkeys(
+        ("request.json", "queue.json", "result.json"), MAX_RECORD
+    )
     names.update(profiles.frozen_names(request["profile_definition"]))
     if receipt["status"] != "cancelled":
         names["operation.json"] = MAX_RECORD
@@ -708,7 +707,7 @@ def execute(registry, identifier):
         with locked(queue_root, "execution.lock"):
             no_archive_intent(queue_root)
             require(
-                ROOT == Path(registry["operator_source"]), "operator_changed"
+                Path(registry["operator_source"]) == ROOT, "operator_changed"
             )
             require(
                 task(

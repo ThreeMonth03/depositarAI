@@ -1,11 +1,11 @@
 """Retained binding markers fence ordinary product-state mutations."""
 
-from contextlib import redirect_stderr
 import io
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from contextlib import redirect_stderr
+from pathlib import Path
 from unittest.mock import patch
 
 from search.operations import cli, config

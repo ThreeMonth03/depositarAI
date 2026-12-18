@@ -1,22 +1,24 @@
 """GPU ownership collect fixtures and regressions."""
 
 from __future__ import annotations
+
 import json
-from pathlib import Path
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
+
 from search.operations.deployment import session_store
-from search.operations.deployment.gpu import contract as gpu_contract
 from search.operations.deployment.gpu import collect as gpu_collect
+from search.operations.deployment.gpu import contract as gpu_contract
 from tests.unit.deployment.gpu.fixtures import (
     CONFIG,
     CPU_ID,
     IMAGE,
-    FakeRunner,
     SCOPE,
     SCOPE_ID,
+    FakeRunner,
     bind,
     container,
     scope_container,

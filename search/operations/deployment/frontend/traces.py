@@ -4,7 +4,6 @@ from pathlib import PurePosixPath
 
 from search.trace.limits import TraceLimits
 
-
 TARGET = "/var/lib/depositar/traces"
 LIMIT_NAMES = {
     "TTL_SECONDS",

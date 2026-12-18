@@ -2,18 +2,17 @@
 fixtures.
 """
 
-from contextlib import contextmanager
 import errno
 import fcntl
 import os
-from pathlib import Path
 import stat
 import tempfile
 import unittest
+from contextlib import contextmanager
+from pathlib import Path
 from unittest.mock import patch
 
 from search.operations.deployment.frontend import access
-
 
 RULES = (
     b"# Direct TCP peers only. Loopback is for container health checks.\n"

@@ -1,17 +1,18 @@
-import type {
-  PublicOverviewReply,
-  PublicSession,
-  PublicTurnReply,
-} from "../src/generated/public-types";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
 import type {
   Card,
   Reply,
   SearchConditions,
   TurnResult,
 } from "../src/api/endpoints";
+import type {
+  PublicOverviewReply,
+  PublicSession,
+  PublicTurnReply,
+} from "../src/generated/public-types";
 import { resultSections } from "../src/search/summary";
 import { privateAccess } from "./access-fixture";
 import { serveBaseline, turnFixture } from "./visual-baseline";

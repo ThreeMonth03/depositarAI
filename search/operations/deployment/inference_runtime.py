@@ -9,13 +9,12 @@ from __future__ import annotations
 
 import re
 
-from search.transport.concurrency import AIConcurrency, CONCURRENCY_FIELD
 from search.operations import model_mount
 from search.operations.catalog import client_lease, policy
 from search.operations.deployment import process_identity
 from search.operations.deployment.gpu.contract import GPUContainerProof
 from search.operations.shared import private_io
-
+from search.transport.concurrency import CONCURRENCY_FIELD, AIConcurrency
 
 SERVICES = frozenset({"scope-model", "answer-model", "reranker"})
 ROLES = {

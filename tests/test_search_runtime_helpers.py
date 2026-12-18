@@ -2,12 +2,11 @@ from __future__ import annotations
 
 import importlib.util
 import io
-from pathlib import Path
 import re
 import unittest
-from unittest import mock
 import urllib.error
-
+from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 HEALTHCHECK_PATH = ROOT / "deploy/docker/opensearch/opensearch_healthcheck.py"

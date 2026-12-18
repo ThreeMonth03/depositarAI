@@ -1,5 +1,5 @@
-import { noticeLabels } from "./search/notices";
 import type { NoticeCatalog } from "./search/notices";
+import { noticeLabels } from "./search/notices";
 type ResultSuffix = (count: number) => string;
 
 const clarification: Partial<Record<string, string>> = {

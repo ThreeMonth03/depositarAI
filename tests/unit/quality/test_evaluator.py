@@ -2,14 +2,13 @@
 
 import copy
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from search.quality import contract, evaluator
 from search.api.conversation.calendar import calendar_text
-from search.tests.fixtures import formats, IDS, condition_document
+from search.quality import contract, evaluator
 from search.reranker.contract import (
     MODEL_ID,
     MODEL_REVISION,
@@ -20,10 +19,8 @@ from search.reranker.contract import (
     replay_release_id,
     text_sha256,
 )
-from search.tests.fixtures import result
-
+from search.tests.fixtures import IDS, condition_document, formats, result
 from tests.unit.quality.fixtures import capture, non_search, plan_for, turn
-
 
 CSV_ONLY = formats(["CSV"])
 

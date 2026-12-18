@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 async function ask(page: Page, query: string) {
   const turn = page.waitForResponse("**/api/turn");

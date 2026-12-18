@@ -3,20 +3,19 @@ GPU.
 """
 
 import copy
-from http import client as http_client
 import io
 import json
 import socket
 import subprocess
 import sys
 import unittest
+from http import client as http_client
 from unittest.mock import Mock, patch
 
-from search.operations.deployment.candidate import probe
-from search.web.origin import OPERATOR_PREFIX
 from search.operations.deployment import runtime_docker
+from search.operations.deployment.candidate import probe
 from search.operations.deployment.images import build as image_build
-
+from search.web.origin import OPERATOR_PREFIX
 
 CONTAINER = "a" * 64
 REVISION = "b" * 40

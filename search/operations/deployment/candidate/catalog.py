@@ -5,12 +5,12 @@ own product key, data, core image/storage proofs and read-only query authority;
 it never supplies an inferred or copied inference completion receipt.
 """
 
-from dataclasses import dataclass, replace
 import ast
 import copy
 import os
-from pathlib import Path
 import tempfile
+from dataclasses import dataclass, replace
+from pathlib import Path
 
 from search.catalog import embedding
 from search.catalog.bundle import CatalogBundle
@@ -36,7 +36,6 @@ from search.operations.shared import private_io
 from search.operations.shared.source_identity import require_clean_revision
 from search.operations.state import StateStore, locked_state
 from search.serialization import strict_json
-
 
 # Invoke only the operator-selected clean checkout, never a path from a case.
 # Its recipe authenticates its own catalog without redefining older receipts.

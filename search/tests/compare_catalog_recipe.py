@@ -3,20 +3,19 @@
 import argparse
 import filecmp
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
-
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def _write_inputs(root, bundle_path, manifest, output):
     sys.path.insert(0, str(root))
+    from search.catalog import embedding
     from search.catalog.build.identity import SOURCE_FILES, source_digest
     from search.catalog.bundle import CatalogBundle
-    from search.catalog import embedding
     from search.operations.catalog import backend, chunks
     from search.serialization import canonical_json
 

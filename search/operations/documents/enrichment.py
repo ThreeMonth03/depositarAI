@@ -4,23 +4,22 @@ builder.
 
 from __future__ import annotations
 
-from datetime import datetime
 import hashlib
 import json
 import math
 import os
-from pathlib import Path
 import re
 import time
+from datetime import datetime
+from pathlib import Path
 
-from search.catalog import resources
-from search.catalog import metadata
-from search.catalog.build import normalize, policy as build_policy, snapshot
+from search.catalog import metadata, resources
+from search.catalog.build import normalize, snapshot
+from search.catalog.build import policy as build_policy
 from search.catalog.bundle import RESOURCE_CONTEXT_NAME
 from search.operations.documents import controller, extractor, sets, source
 from search.operations.metadata.source import strict_json
 from search.operations.shared import private_io
-
 
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _FILE_TIMESTAMP = re.compile(

@@ -1,12 +1,12 @@
 """Exercise the Pod CPU gate without accessing a host runtime."""
 
-from contextlib import redirect_stdout
 import io
 import json
-from pathlib import Path
 import subprocess
-from tempfile import TemporaryDirectory
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from search.operations.deployment import k3s_affinity as affinity

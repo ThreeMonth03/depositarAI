@@ -7,19 +7,18 @@ without resetting setup costs; isolated boundaries need separately measured
 upper bounds. All runners are CPU fakes, without live service acceptance.
 """
 
-from contextlib import ExitStack, contextmanager, nullcontext
 import copy
-from pathlib import Path
 import subprocess
-from types import SimpleNamespace
 import unittest
+from contextlib import ExitStack, contextmanager, nullcontext
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from search.operations.deployment.runtime_docker import Docker
 from tests.unit.deployment.candidate.batch import test_execution as fixtures
 from tests.unit.deployment.candidate.batch import test_probe as http_fixtures
 from tests.unit.deployment.provider import fixtures as provider_fixtures
-
 
 CONVERSATION = fixtures.execution.probe.conversation
 LIVE = fixtures.controller.live

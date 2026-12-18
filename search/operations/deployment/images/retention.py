@@ -26,10 +26,10 @@ state, and whenever a source or record is ambiguous; it then moves nothing.
 
 from __future__ import annotations
 
-from contextlib import ExitStack
 import os
 import re
 import stat
+from contextlib import ExitStack
 
 from search.operations.config import ProductConfig
 from search.operations.deployment import inference, teardown
@@ -42,8 +42,8 @@ from search.operations.state import (
     operation_receipts,
     unmanaged_state_names,
 )
-from . import build, staging
 
+from . import build, staging
 
 PARENT = "image-builds"
 # Beside ``retired/``, not in it: older operator checkouts allocate

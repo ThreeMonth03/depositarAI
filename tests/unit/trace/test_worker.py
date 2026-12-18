@@ -1,23 +1,24 @@
 """Exercise actual thread admission, stalled publication and withdrawal."""
 
-from dataclasses import replace
-from pathlib import Path
 import tempfile
 import threading
 import time
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
 
 from search.operations.shared import private_io
 from search.trace.limits import TraceLimits
 from search.trace.worker import TraceSink
+
 from .fixtures import (
+    IDENTIFIER,
+    OTHER,
     event,
     event_v4,
     event_v7,
     overview_update,
-    IDENTIFIER,
-    OTHER,
 )
 
 

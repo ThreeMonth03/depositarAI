@@ -5,11 +5,10 @@ import json
 import time
 
 from search.model_policy import (
+    OLLAMA_BASE_URL,
     PLANNER_MODEL,
     PLANNER_MODEL_DIGEST,
-    OLLAMA_BASE_URL,
 )
-
 from search.transport.http import HTTPRequest
 
 OPTIONS = {"num_ctx": 16384, "num_predict": 2048, "temperature": 0, "seed": 11}

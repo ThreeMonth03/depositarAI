@@ -2,28 +2,29 @@
 
 import copy
 import json
+import subprocess
+import time
 from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
-import subprocess
 from types import SimpleNamespace
-import time
 from unittest.mock import Mock, patch
 
 from search.catalog import embedding
 from search.operations.catalog import client_lease, execution
 from search.operations.deployment import composition
 from search.operations.deployment.candidate import catalog
-from search.operations.deployment.provider import runtime, contract
+from search.operations.deployment.provider import contract, runtime
 from search.operations.deployment.release import runtime as cpu_runtime
+from tests.unit.catalog.test_client_lease import evidence as client_evidence
 from tests.unit.catalog.test_client_lease import (
-    evidence as client_evidence,
     leased_runtime_evidence,
     shared_evidence,
 )
 from tests.unit.deployment import test_inference_runtime as gpu_fixtures
-from tests.unit.deployment.release import test_runtime as cpu_fixtures
 from tests.unit.deployment.candidate import test_probe as probe_fixtures
+from tests.unit.deployment.release import test_runtime as cpu_fixtures
+
 from .test_contract import records
 
 
@@ -323,10 +324,13 @@ def image_binding_fixture(test, provider, host, docker=None, *, shared=None):
 
 def _checkpoint_evidence(test, data):
     """Real provider/image/runtime consumers with isolated native file I/O."""
-    from search.operations.deployment import inference, runtime_docker
-    from search.operations.deployment import credentials
-    from search.operations.deployment.images import build
+    from search.operations.deployment import (
+        credentials,
+        inference,
+        runtime_docker,
+    )
     from search.operations.deployment.candidate import probe
+    from search.operations.deployment.images import build
 
     stack = ExitStack()
     test.addCleanup(stack.close)

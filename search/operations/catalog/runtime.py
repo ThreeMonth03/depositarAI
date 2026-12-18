@@ -9,13 +9,11 @@ from search.operations.catalog import (
     execution,
     volumes,
 )
-from search.operations.catalog.policy import (
-    CONTAINER_ID as CONTAINER_ID,
-    IMAGE_ID as IMAGE_ID,
-    LABEL_PREFIX as LABEL_PREFIX,
-    SERVICES,
-    RuntimeError as RuntimeError,
-)
+from search.operations.catalog.policy import CONTAINER_ID as CONTAINER_ID
+from search.operations.catalog.policy import IMAGE_ID as IMAGE_ID
+from search.operations.catalog.policy import LABEL_PREFIX as LABEL_PREFIX
+from search.operations.catalog.policy import SERVICES
+from search.operations.catalog.policy import RuntimeError as RuntimeError
 from search.operations.shared import network_pool
 
 

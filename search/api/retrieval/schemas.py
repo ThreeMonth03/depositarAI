@@ -1,18 +1,5 @@
 """Internal retrieval inputs and the result embedded in a conversation turn."""
 
-from search.catalog.errors import UnsafeQuery
-from search.catalog.formats import MAX_EXTENSION_CHARS
-from search.catalog.query import normalize_query
-from search.catalog.resources import (
-    MAX_COLUMNS,
-    MAX_EXCERPT_CHARS,
-    MAX_RESOURCE_NAME_CHARS,
-    MAX_RESOURCES,
-    MAX_URL_CHARS,
-    resource_url,
-    validate_resource_context,
-)
-
 from typing import Annotated, Literal, get_args
 
 from pydantic import (
@@ -23,16 +10,27 @@ from pydantic import (
     model_validator,
 )
 
-
-from search.planning.clock import normalize_context
+from search.catalog.errors import UnsafeQuery
+from search.catalog.formats import MAX_EXTENSION_CHARS
 from search.catalog.policy import (
     CATALOG_FIELDS,
-    InferredLanguage,
     MAX_CATALOG_LABEL,
     MAX_FACET_OPTIONS,
     CatalogField,
+    InferredLanguage,
     catalog_label,
 )
+from search.catalog.query import MAX_ALTERNATES, normalize_query
+from search.catalog.resources import (
+    MAX_COLUMNS,
+    MAX_EXCERPT_CHARS,
+    MAX_RESOURCE_NAME_CHARS,
+    MAX_RESOURCES,
+    MAX_URL_CHARS,
+    resource_url,
+    validate_resource_context,
+)
+from search.planning.clock import normalize_context
 from search.planning.conditions import (
     PLACE_KEY,
     FormatName,
@@ -44,15 +42,14 @@ from search.planning.predicates import (
     combine,
 )
 from search.reranker.contract import RELEVANCE_FLOOR
+
+from ..shared.schemas import StrictModel
 from .metadata import (
-    validate_card_presentation,
     MAX_CARD_LANGUAGES,
+    validate_card_presentation,
     validate_published_languages,
     validate_temporal_coverage,
 )
-from search.catalog.query import MAX_ALTERNATES
-from ..shared.schemas import StrictModel
-
 
 # Calibrated 2026-12-13 for reranker revision 828765652b05 on 98 frozen #499
 # development pools with human judgments. Fit an absolute floor and a margin

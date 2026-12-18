@@ -1,8 +1,7 @@
 """Validated release settings for AI turn and runner capacity."""
 
-from dataclasses import dataclass
 import os
-
+from dataclasses import dataclass
 
 TURN_SLOTS = 1
 MAX_TURN_SLOTS = 4

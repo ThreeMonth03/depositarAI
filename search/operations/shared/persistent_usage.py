@@ -1,10 +1,9 @@
 """Byte budgets and read-only measurements for operational state."""
 
-from contextlib import contextmanager
 import os
 import re
 import stat
-
+from contextlib import contextmanager
 
 MIB = 1024**2
 QUOTA_BYTES = 512 * MIB

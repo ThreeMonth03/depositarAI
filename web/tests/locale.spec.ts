@@ -1,8 +1,9 @@
+import { expect, test } from "@playwright/test";
+
 import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
-import { expect, test } from "@playwright/test";
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
 import { privateAccess } from "./access-fixture";

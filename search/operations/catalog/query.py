@@ -15,24 +15,21 @@ import stat
 import time
 import uuid
 
-
 from search.operations.catalog import (
     access,
     connection,
     execution,
-    projection,
     policy,
+    projection,
     query_scan,
     reuse,
     vectors,
 )
 from search.operations.catalog.policy import RuntimeError
 from search.operations.catalog.transport import OpenSearchClient, failure_kind
-from search.operations.shared import private_io
-from search.operations.shared import phase_timer
+from search.operations.shared import phase_timer, private_io
 from search.operations.shared.source_identity import require_clean_revision
 from search.planning import index_filters
-
 
 MAX_RUNS = 128
 MAX_RECORD_BYTES = 32 * 1024

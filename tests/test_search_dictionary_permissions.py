@@ -3,15 +3,14 @@ from __future__ import annotations
 import errno
 import importlib.util
 import os
-from pathlib import Path
 import stat
 import subprocess
 import sys
 import tempfile
 import types
 import unittest
+from pathlib import Path
 from unittest import mock
-
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "scripts/search_dictionary_permissions.py"

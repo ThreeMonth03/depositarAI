@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
 import type { CatalogField, SearchConditions } from "../src/api/endpoints";
 import { anonymousAccess } from "./access-fixture";
 import {

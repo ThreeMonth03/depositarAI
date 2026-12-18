@@ -1,9 +1,9 @@
 """Normalize only tracked owned files inside a new private source snapshot."""
 
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from search.operations.jobs.pueue import JobError
 from search.operations.jobs.sources import restore_modes

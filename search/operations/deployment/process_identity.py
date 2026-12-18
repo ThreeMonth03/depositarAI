@@ -10,12 +10,11 @@ observation keeps its own fingerprint, so a further restart, another
 container or another process start still differs from every record.
 """
 
-from contextlib import contextmanager
 import contextvars
 import hashlib
+from contextlib import contextmanager
 
 from search.operations.shared import private_io
-
 
 _SUCCESSORS = contextvars.ContextVar("process_successors", default=())
 

@@ -58,12 +58,10 @@ class ProductPackagingTests(unittest.TestCase):
             "manifest_sha256": "c" * 64,
             "document_count": 1,
             "compose_sha256": "d" * 64,
-            "source_sha256": {
-                name: "e" * 64
-                for name in packaging.execution.service_sources(
-                    "opensearch-search"
-                )
-            },
+            "source_sha256": dict.fromkeys(
+                packaging.execution.service_sources("opensearch-search"),
+                "e" * 64,
+            ),
         }
         self.context = {
             "root": self.root / "catalog",

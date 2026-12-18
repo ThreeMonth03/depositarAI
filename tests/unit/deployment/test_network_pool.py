@@ -1,10 +1,10 @@
 """Allocation, capacity and failure diagnostics for product bridges."""
 
-from ipaddress import IPv4Address, IPv4Network
 import json
 import os
 import subprocess
 import unittest
+from ipaddress import IPv4Address, IPv4Network
 from unittest.mock import patch
 
 from search.operations import cli

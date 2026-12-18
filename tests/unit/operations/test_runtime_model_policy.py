@@ -1,15 +1,14 @@
 """Production residency changes neither inference settings nor model policy."""
 
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from search.api.shared.model_transport import ModelTransport
 from search.api.worker import run
-from search.transport.http import HTTPRequest, HTTPResponse
 from search.model_policy import OLLAMA_BASE_URL
-
+from search.transport.http import HTTPRequest, HTTPResponse
 
 ROOT = Path(__file__).resolve().parents[3]
 

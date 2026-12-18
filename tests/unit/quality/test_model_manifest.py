@@ -225,9 +225,9 @@ def test_compose_catalog_serving_profile(records):
 
 
 def test_manifest_inventory(records):
-    assert preparation.PINS == {
+    assert {
         name: digest for _, name, digest in (SCOPE, ANSWER)
-    }
+    } == preparation.PINS
     pins = {SCOPE, ANSWER, RERANKER, ROLLBACK}
     pins.update(_embedding_pin(digest) for digest in EMBEDDING_DIGESTS)
     assert len(records) == len(pins)

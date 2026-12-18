@@ -9,15 +9,15 @@ uses these instead. The other helpers stay there until that recipe next
 changes.
 """
 
-from functools import partial
 import re
+from functools import partial
 from typing import Literal, get_args
 
 from search.catalog.formats import canonical_format, extension_format
 from search.catalog.policy import CATALOG_FIELDS
+from search.planning.predicates import FORMATS as INDEX_FORMATS
+from search.planning.predicates import FormatName as IndexFormatName
 from search.planning.predicates import (
-    FORMATS as INDEX_FORMATS,
-    FormatName as IndexFormatName,
     _bbox_filters,
     _bbox_state,
     _catalog_filters,
@@ -34,9 +34,10 @@ from search.planning.predicates import (
     combine,
     extension_state,
     format_state,
+)
+from search.planning.predicates import (
     validate_conditions as _validate_index_conditions,
 )
-
 
 # Format names supported by the query-time capability over v8 indexes.
 # These are concrete formats declared in the verified catalog, including

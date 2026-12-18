@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-from contextlib import closing, suppress
-from datetime import datetime, timezone
 import fcntl
 import http.client
 import os
-from pathlib import Path
 import re
 import socket
 import ssl
 import subprocess
 import sys
+from contextlib import closing, suppress
+from datetime import datetime, timezone
+from pathlib import Path
 from time import monotonic
 from urllib.parse import urlsplit
 
@@ -20,7 +20,6 @@ from search.operations.deployment.frontend import health
 from search.operations.heartbeat import incident, settings, units
 from search.operations.shared import private_io
 from search.serialization import canonical_json, strict_json
-
 
 _RECEIPT_SIZE = 4096
 _RECEIPT = "delivery.json"

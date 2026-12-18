@@ -1,9 +1,6 @@
-import type {
-  PublicSession,
-  PublicTurnReply,
-} from "../src/generated/public-types";
-import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
 import type {
   Card,
   FormatCondition,
@@ -11,6 +8,10 @@ import type {
   TemporalCoverage,
   TurnResult,
 } from "../src/api/endpoints";
+import type {
+  PublicSession,
+  PublicTurnReply,
+} from "../src/generated/public-types";
 import { privateAccess } from "./access-fixture";
 
 async function mockSearch(page: Page, coverage: TemporalCoverage) {

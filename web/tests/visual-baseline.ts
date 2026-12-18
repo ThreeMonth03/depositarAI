@@ -1,5 +1,7 @@
-import type { APIResponse, Page, Route } from "@playwright/test";
 import { join } from "node:path";
+
+import type { APIResponse, Page, Route } from "@playwright/test";
+
 import type { PublicTurnReply } from "../src/generated/public-types";
 
 const legacyBundle = new WeakSet<Page>();

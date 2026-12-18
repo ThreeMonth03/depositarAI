@@ -221,11 +221,11 @@ class ProductRestoreTests(unittest.TestCase):
                 ROOT / "search/operations/shared/source_identity.py"
             ).read_bytes(),
             "scripts/depositarai.py": (
-                "import argparse\n"
-                "parser = argparse.ArgumentParser()\n"
-                "parser.add_argument('--config', required=True)\n"
-                "parser.parse_args()\n"
-            ).encode(),
+                b"import argparse\n"
+                b"parser = argparse.ArgumentParser()\n"
+                b"parser.add_argument('--config', required=True)\n"
+                b"parser.parse_args()\n"
+            ),
         }
         for name in (
             "search/operations/__init__.py",

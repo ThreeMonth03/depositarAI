@@ -6,14 +6,14 @@ The caller retains its product lock and independently committed source plan.
 
 from __future__ import annotations
 
-from contextlib import ExitStack
 import os
+from contextlib import ExitStack
 
 from search.operations.deployment import source_bundle
 from search.operations.deployment.runtime_docker import InferenceError
 from search.operations.shared import private_io
-from . import build
-from . import staging
+
+from . import build, staging
 
 
 def _equal(actual, expected, code):

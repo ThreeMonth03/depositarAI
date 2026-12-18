@@ -1,14 +1,16 @@
-import type { PublicSession } from "../src/generated/public-types";
 import { readFile, writeFile } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
+
 import type { Page, TestInfo } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
 import type { Access, Reply } from "../src/api/endpoints";
+import type { PublicSession } from "../src/generated/public-types";
 import {
   createResultExport,
   MAX_EXPORT_BYTES,
   serializeResultExport,
 } from "../src/search/export";
-import { privateAccess, anonymousAccess } from "./access-fixture";
+import { anonymousAccess, privateAccess } from "./access-fixture";
 
 const DATA_A = "data-" + "a".repeat(24);
 const DATA_B = "data-" + "b".repeat(24);

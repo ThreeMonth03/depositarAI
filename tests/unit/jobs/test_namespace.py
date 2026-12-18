@@ -1,8 +1,8 @@
 """Keep queue transport path selection on the shared namespace policy."""
 
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from search.operations.jobs import namespace
 from search.operations.shared.namespace import NamespaceError

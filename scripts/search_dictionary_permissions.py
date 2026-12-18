@@ -7,7 +7,6 @@ import os
 import stat
 import sys
 
-
 MAX_ENTRIES = 4096
 MAX_DEPTH = 16
 DIRECTORY_MODE = 0o700

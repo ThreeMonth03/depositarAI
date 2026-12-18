@@ -1,13 +1,13 @@
 """Provision explicit product bridges while preserving sealed Compose plans."""
 
+import os
+import re
+import subprocess
 from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
 from ipaddress import IPv4Address, IPv4Network, ip_network
 from itertools import chain
-import os
-import re
-import subprocess
 
 from search.operations.config import _BRIDGE_RANGES
 from search.serialization import strict_json

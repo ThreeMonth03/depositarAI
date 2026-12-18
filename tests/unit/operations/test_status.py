@@ -3,14 +3,14 @@ health."""
 
 from __future__ import annotations
 
-from dataclasses import replace
 import errno
 import hashlib
 import json
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from unittest import mock
 
 from search.catalog.errors import BundleError
@@ -18,7 +18,6 @@ from search.operations import lifecycle, local_status, refresh, state
 from search.operations.shared import private_io
 from tests.unit.deployment.test_composition import product
 from tests.unit.operations.metadata.fixtures import keyset_page
-
 
 REVISION = "a" * 40
 BUNDLE = "b" * 64

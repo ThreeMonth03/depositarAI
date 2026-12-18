@@ -1,6 +1,7 @@
-import { anonymousAccess, privateAccess } from "./access-fixture";
-import { expect, test } from "@playwright/test";
 import type { Page, Route } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
+import { anonymousAccess, privateAccess } from "./access-fixture";
 
 // The CI fixture scores the first two "颱風路徑" results as relevant and returns
 // one overview sentence citing both; "摘要失敗" makes the overview model fail.

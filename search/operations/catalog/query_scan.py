@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ProcessPoolExecutor, as_completed
-from contextlib import contextmanager
-from dataclasses import replace
 import hashlib
 import math
 import multiprocessing
 import os
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from contextlib import contextmanager
+from dataclasses import replace
 
 from search.catalog.codec import _json_wire_copy
 from search.operations.catalog import chunks, projection
 from search.operations.catalog.transport import OpenSearchClient
 from search.operations.shared import phase_timer, private_io
-
 
 MIN_PARALLEL_DOCUMENTS = 1_000
 MAX_WORKERS = 6

@@ -8,17 +8,16 @@ The default command runner and image JSON parsing remain owned by image_build.
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import re
 import subprocess
 import time
+from pathlib import Path
 
 from search.operations.deployment.images import build as image_build
 from search.operations.shared.bounded_process import (
     MAX_INPUT_BYTES,
     valid_input,
 )
-
 
 MAX_COMMANDS = 64
 TOTAL_SECONDS = 1800

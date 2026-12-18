@@ -8,12 +8,13 @@ from search.planning.conditions import (
     validate_conditions,
 )
 from search.planning.predicates import combine, project
+
 from ..shared.backend import LocalBackend
 from ..shared.catalog import sealed_bundle
 from ..shared.config import Settings
 from ..worker import run as api_run
-from .results import MAX_RETRIEVED
 from .index import area_members, place_state
+from .results import MAX_RETRIEVED
 
 
 class RetrievalBackend(LocalBackend):

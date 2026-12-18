@@ -1,12 +1,12 @@
 """Check listener admission on isolated fixture connections."""
 
-from contextlib import closing
-from http.client import HTTPConnection, HTTPSConnection
 import errno
-from pathlib import Path
 import socket
 import ssl
 import sys
+from contextlib import closing
+from http.client import HTTPConnection, HTTPSConnection
+from pathlib import Path
 
 
 def _transport_denial(error):

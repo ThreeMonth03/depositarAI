@@ -1,22 +1,21 @@
 """Bounded operator stdin and closed CLI diagnostics; no Docker or queries."""
 
-from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import io
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
 import uuid
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
 
 from search.operations.deployment.candidate import controller
-
 
 ROOT = Path(__file__).resolve().parents[4]
 FIXTURES = Path(__file__).with_name("fixtures")

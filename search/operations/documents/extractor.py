@@ -2,20 +2,19 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
 import hashlib
 import os
-from pathlib import Path
 import re
 import stat
 import subprocess
 import tempfile
 import uuid
+from contextlib import contextmanager
+from pathlib import Path
 
 from search.operations.shared import private_io
 from search.operations.shared.bounded_process import captured_pipes
 from search.serialization import strict_json
-
 
 EXTRACTOR_SCHEMA_VERSION = 1
 MAX_INPUT_BYTES = 16 * 1024**2

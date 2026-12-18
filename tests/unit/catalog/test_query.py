@@ -4,18 +4,19 @@ Docker/OpenSearch."""
 from __future__ import annotations
 
 import base64
-from contextlib import contextmanager, nullcontext, redirect_stderr
 import copy
 import hashlib
 import io
 import json
 import os
-from pathlib import Path
 import tempfile
 import time
 import unittest
+from contextlib import contextmanager, nullcontext, redirect_stderr
+from pathlib import Path
 from unittest.mock import Mock, patch
 
+from search.operations import cli, lifecycle
 from search.operations.catalog import (
     access,
     connection,
@@ -26,17 +27,16 @@ from search.operations.catalog import (
     reuse,
     transport,
 )
-from search.operations import cli, lifecycle
 from search.operations.shared import private_io
+from tests.unit.catalog.fixtures import host_context
 from tests.unit.catalog.test_access import AccessClient
 from tests.unit.catalog.test_projection import (
     INDEX,
     ProjectionClient,
     make_bundle,
 )
-from tests.unit.catalog.fixtures import host_context
-from tests.unit.catalog.test_transport import Response
 from tests.unit.catalog.test_reuse import PROFILE
+from tests.unit.catalog.test_transport import Response
 
 READ_MATERIALS = connection.materials
 EXPORT_CACHE = reuse.export

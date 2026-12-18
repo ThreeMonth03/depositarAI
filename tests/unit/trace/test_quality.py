@@ -1,27 +1,27 @@
 """Use actual evidence, independent expectations and one sealed catalog."""
 
 import copy
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from search.catalog.bundle import CatalogBundle
 from search.catalog.errors import BundleError
 from search.quality.evaluator import evaluate
 from search.trace.quality import capture
 from search.trace.store import TraceStore
+
 from .fixtures import (
     DATASET,
+    IDENTIFIER,
+    OTHER,
     event,
     event_v3,
     event_v4,
     event_v6,
-    IDENTIFIER,
-    OTHER,
     plan,
     sealed_bundle,
 )
-
 
 PDF = {"mode": "any", "include": ["PDF"], "exclude": []}
 

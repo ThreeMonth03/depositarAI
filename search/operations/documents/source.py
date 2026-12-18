@@ -6,15 +6,14 @@ import hashlib
 import http.client
 import io
 import math
-from pathlib import Path
 import re
 import subprocess
 import time
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from search.operations.documents import cache
 from search.operations.shared.bounded_process import captured_pipes
-
 
 MAX_FILE_BYTES = cache.MAX_FILE_BYTES
 MAX_HEADER_BYTES = 65536

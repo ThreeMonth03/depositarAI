@@ -2,24 +2,21 @@
 
 from __future__ import annotations
 
+import fcntl
+import os
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, fields
 from datetime import datetime, timezone
-import fcntl
 from hashlib import sha256
-import os
 from pathlib import Path
-import re
 from uuid import uuid4
 
 from search.operations.heartbeat import incident
-from search.operations.heartbeat.incident import (
-    matches as _matches,
-    timestamp as _timestamp,
-)
+from search.operations.heartbeat.incident import matches as _matches
+from search.operations.heartbeat.incident import timestamp as _timestamp
 from search.operations.shared import private_io
 from search.serialization import strict_json
-
 
 _JSON_RECORD_LIMIT = 4096
 _OUTPUT_LIMIT = 128 * 1024

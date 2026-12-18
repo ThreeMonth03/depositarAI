@@ -1,9 +1,9 @@
 """Small, file-backed configuration. No caller-controlled upstream URLs."""
 
-from dataclasses import dataclass
 import os
-from pathlib import Path
 import re
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional
 
 from search.transport.version import (

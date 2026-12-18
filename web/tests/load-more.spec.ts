@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
 import { fixture, reply, results, sampleCards } from "./english-fixture";
 import { serveBaseline } from "./visual-baseline";
 

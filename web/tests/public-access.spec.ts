@@ -1,11 +1,12 @@
+import AxeBuilder from "@axe-core/playwright";
+import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
 import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
-import AxeBuilder from "@axe-core/playwright";
 import { anonymousAccess, privateAccess } from "./access-fixture";
-import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
 
 const session = {
   token: "test-search-session-token",

@@ -1,7 +1,9 @@
 """GPU ownership snapshot fixtures and regressions."""
 
 from __future__ import annotations
+
 import unittest
+
 from search.operations.config import GPUConfig
 from search.operations.deployment.gpu import contract as gpu_contract
 from search.operations.deployment.gpu import snapshot as gpu_snapshot

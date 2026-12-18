@@ -1,14 +1,14 @@
 """Revalidate private restore inputs and inspect the selected local daemon."""
 
-from contextlib import ExitStack, contextmanager
 import hashlib
 import os
-from pathlib import Path
 import re
 import stat
 import subprocess
 import tempfile
 import time
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
 
 from search.operations import doctor
 from search.operations.config import load_config
@@ -16,7 +16,6 @@ from search.operations.deployment import credentials
 from search.operations.deployment.images import build
 from search.operations.deployment.payload import identity, restore
 from search.operations.state import locked_state
-
 
 IMAGE_ERRORS = frozenset(
     "product_package_" + code

@@ -12,11 +12,9 @@ from __future__ import annotations
 
 import os
 
-from search.operations.deployment import composition
+from search.operations.deployment import composition, session_store
 from search.operations.deployment.images import build as image_build
-from search.operations.deployment import session_store
 from search.operations.shared import native_traces, private_io
-
 
 ROUTED = "gateway"
 STANDBY = "gateway-standby"

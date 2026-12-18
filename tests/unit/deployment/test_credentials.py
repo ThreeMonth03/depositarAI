@@ -1,21 +1,20 @@
 """Real private key files and receipts; no Docker or network mutations."""
 
-from dataclasses import replace
 import errno
 import hashlib
 import json
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
 
-from search.secrets import read_secret
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.deployment import credentials
 from search.operations.shared import private_io
 from search.operations.state import locked_state
-
+from search.secrets import read_secret
 
 REVISION = "a" * 40
 

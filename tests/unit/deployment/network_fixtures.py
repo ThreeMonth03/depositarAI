@@ -1,8 +1,8 @@
 """Minimal Docker network metadata and allocation fixtures."""
 
+import json
 from hashlib import sha256
 from ipaddress import ip_network
-import json
 from unittest.mock import patch
 
 from search.operations.shared import network_pool

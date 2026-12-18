@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import argparse
 import os
-from pathlib import Path
 import re
 import subprocess
-
+from pathlib import Path
 
 JOBS = frozenset({"private-website"})
 SHA = re.compile(r"[0-9a-f]{40}\Z")

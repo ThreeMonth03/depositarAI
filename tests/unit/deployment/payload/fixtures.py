@@ -4,9 +4,9 @@ import gzip
 import hashlib
 import io
 import json
-from pathlib import Path
 import subprocess
 import tarfile
+from pathlib import Path
 
 from search.operations.shared import private_io
 

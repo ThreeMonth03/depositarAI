@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { TurnWait } from "./api/turn";
 
+import type { TurnWait } from "./api/turn";
 import { useMessages } from "./locale";
 
 export function SearchProgress({

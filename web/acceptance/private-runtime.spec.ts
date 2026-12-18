@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
+
+import { expect, test } from "@playwright/test";
 
 test("one real private search, responsive results and session reset", async ({
   page,

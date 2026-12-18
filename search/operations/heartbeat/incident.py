@@ -1,15 +1,14 @@
 """Persist local incident transitions for heartbeat probes."""
 
-from contextlib import suppress
-from datetime import datetime
 import logging
 import os
 import re
+from contextlib import suppress
+from datetime import datetime
 from uuid import uuid4
 
 from search.operations.shared import private_io
 from search.serialization import strict_json
-
 
 # Preserve the logger name used by the original heartbeat observer.
 _LOG = logging.getLogger("search.operations.deployment.frontend.alert")

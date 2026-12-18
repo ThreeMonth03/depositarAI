@@ -1,9 +1,10 @@
-import { expect, test } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { expect, test } from "@playwright/test";
 
 test("private runtime lists its test using only the public data identity", () => {
   const parent = mkdtempSync(join(tmpdir(), "private-runtime-config-"));

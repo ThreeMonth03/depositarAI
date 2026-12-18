@@ -7,18 +7,18 @@ request can hold the slot only until its current micro-batch returns. A
 process watchdog remains in place for stuck CUDA work.
 """
 
-from collections import deque
-from contextlib import contextmanager
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import select
-from socket import timeout as SocketTimeout
 import threading
 import time
+from collections import deque
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socket import timeout as SocketTimeout
 
 from search.serialization import strict_json
-from .model import batch_metrics
+
 from .contract import (
     DEADLINE_HEADER,
     LOCK_WAIT_S,
@@ -30,9 +30,10 @@ from .contract import (
     PROMPT_DIGEST_HEADER,
     PROMPT_SHA256,
     REQUEST_DEADLINE_S,
-    validate_request,
     validate_order,
+    validate_request,
 )
+from .model import batch_metrics
 
 
 class SlotBusy(Exception):

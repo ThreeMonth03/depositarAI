@@ -3,13 +3,13 @@ Docker/GPU."""
 
 from __future__ import annotations
 
-from contextlib import redirect_stderr, redirect_stdout
 import errno
 import io
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
 from search.operations import cli, lifecycle
@@ -22,7 +22,6 @@ from search.operations.state import (
     operation_receipts,
 )
 from tests.unit.operations.metadata.fixtures import keyset_page
-
 
 REVISION = "a" * 40
 PRIVATE = "private-storage-detail-must-not-be-printed"
@@ -252,7 +251,7 @@ class ActivationOutcomeTests(unittest.TestCase):
 
         def activate(*args, **options):
             self.activate(*args, **options)
-            return None
+            return
 
         report, owner = self.run_cli(side_effect=activate)
         owner.assert_called_once()

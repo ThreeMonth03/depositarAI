@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from email.message import Message
 import io
 import json
 import time
 import unittest
 import urllib.error
 import urllib.parse
+from email.message import Message
 from unittest.mock import Mock, patch
 
 from search.operations.metadata import source, visibility

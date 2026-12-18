@@ -18,14 +18,14 @@ catalog index volume, data and receipts remain available for inspection.
 
 from __future__ import annotations
 
-from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
 import hashlib
 import os
-from pathlib import Path
 import re
 import subprocess
 import time
+from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
+from pathlib import Path
 
 from search.operations.catalog import execution, policy
 from search.operations.catalog.backend import MAX_SLOTS
@@ -33,8 +33,8 @@ from search.operations.config import ProductConfig
 from search.operations.deployment import runtime_docker, teardown
 from search.operations.deployment.gateway import bindings
 from search.operations.deployment.images import build as image_build
-from search.operations.deployment.restart import host
 from search.operations.deployment.release import controller as release
+from search.operations.deployment.restart import host
 from search.operations.shared import private_io
 from search.operations.state import StateStore, started_receipts
 

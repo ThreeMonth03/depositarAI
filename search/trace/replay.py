@@ -12,6 +12,7 @@ from search.api.shared.stage_contract import (
 from search.api.shared.stages import PLANNING_STAGES, TURN_STAGES
 from search.operations.shared import private_io
 from search.serialization import strict_json
+
 from . import files
 from .contract import validate_event
 

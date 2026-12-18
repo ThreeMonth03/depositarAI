@@ -1,6 +1,7 @@
-import { readFile, readdir } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
+import { readdir, readFile } from "node:fs/promises";
+
 import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 // Enable this flow only against the deterministic CPU HTTP fixture.
 test.skip(

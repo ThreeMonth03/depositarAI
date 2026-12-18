@@ -1,22 +1,21 @@
 """Read Fess v8 evidence emitted by the pinned historical implementation."""
 
-from contextlib import ExitStack, nullcontext
 import io
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tarfile
 import tempfile
-from types import SimpleNamespace
 import unittest
+from contextlib import ExitStack, nullcontext
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from search.catalog.bundle import CatalogBundle
 from search.operations.catalog import connection, execution, query
 from search.operations.deployment.release import peer
 from tests.unit.catalog.test_query import QueryClient
-
 
 FESS_V8 = "63c3e04e"
 PRODUCE = """

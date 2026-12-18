@@ -3,11 +3,11 @@
 import ast
 import copy
 import os
-from pathlib import Path
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from search.operations.catalog import commands, execution
@@ -159,7 +159,7 @@ class CatalogExecutionTests(unittest.TestCase):
 class CatalogPrebuiltImageReceiptTests(unittest.TestCase):
     def setUp(self):
         self.sources = {
-            name: {path: "a" * 64 for path in execution.service_sources(name)}
+            name: dict.fromkeys(execution.service_sources(name), "a" * 64)
             for name in ("opensearch-search",)
         }
         self.reference = "ollama/ollama:0.32.14@sha256:" + "f" * 64

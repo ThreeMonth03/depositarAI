@@ -1,14 +1,13 @@
 """Keep image fixture ownership and cleanup errors on the real parent test."""
 
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from tests.unit.deployment.images import fixtures as image_fixtures
-
 
 ROOT = Path(__file__).resolve().parents[4]
 

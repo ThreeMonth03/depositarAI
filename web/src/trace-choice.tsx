@@ -1,6 +1,6 @@
+import type { CaptureStatus, TracePolicy, TraceStatus } from "./api/endpoints";
 import { traceRetentionPeriod, useLocale, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
-import type { CaptureStatus, TracePolicy, TraceStatus } from "./api/endpoints";
 
 function captureMessage(status: CaptureStatus, m: Messages): string {
   switch (status) {

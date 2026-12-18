@@ -12,14 +12,14 @@ import subprocess
 from pathlib import Path
 
 from search.operations.config import native_gateway_network
-from search.secrets import read_secret
-from search.serialization import strict_json
-from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from search.operations.deployment import composition, tls
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.public_entry import profile as entry_profile
 from search.operations.deployment.public_entry.antibot import INGRESS
 from search.operations.shared import network_pool
+from search.secrets import read_secret
+from search.serialization import strict_json
+from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from search.web.origin import (
     NATIVE_PUBLIC_CHECK,
     NATIVE_PUBLIC_HEADER,
@@ -28,7 +28,6 @@ from search.web.origin import (
     validate_origin,
 )
 from search.web.site_notice import MOUNT as NOTICE_MOUNT
-
 
 MAX_PEERS = 32
 MAX_OUTPUT_BYTES = 256 * 1024

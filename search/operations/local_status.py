@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from contextlib import ExitStack
 import hashlib
 import os
 import re
 import stat
+from contextlib import ExitStack
 
 from search.operations import refresh
 from search.operations.deployment.composition import GATEWAY_PROJECT
@@ -14,7 +14,6 @@ from search.operations.deployment.gateway import bindings
 from search.operations.shared import private_io
 from search.operations.state import MAX_BYTES, ROUTING_OPERATIONS
 from search.serialization import strict_json
-
 
 _CATALOG_OPERATIONS = frozenset(
     {

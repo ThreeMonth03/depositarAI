@@ -1,10 +1,9 @@
 """Check the forwarded header set on requests to the isolated Anubis."""
 
+import re
 from contextlib import closing
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import re
-
 
 PROBE_LANGUAGE = "zh-TW,zh;q=0.9,en;q=0.8"
 ALLOWED = {

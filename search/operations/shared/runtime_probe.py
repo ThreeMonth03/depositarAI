@@ -9,28 +9,27 @@ cannot prevent an ordinary request from restoring a ten-minute unload timer.
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 import dataclasses
 import json
 import math
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 
-from search.serialization import strict_json
 from search.api.shared.peers import service_address
 from search.model_policy import (
+    OLLAMA_BASE_URL,
     PLANNER_MODEL,
     PLANNER_MODEL_DIGEST,
-    OLLAMA_BASE_URL,
-    SCOPE_NUM_CTX,
-    SCOPE_NUM_PREDICT,
     SCOPE_MODEL,
     SCOPE_MODEL_DIGEST,
+    SCOPE_NUM_CTX,
+    SCOPE_NUM_PREDICT,
 )
-from search.scope import scope_messages, scope_schema
 from search.planning.model import OPTIONS as PLANNER_OPTIONS
+from search.scope import scope_messages, scope_schema
+from search.serialization import strict_json
 from search.transport.http import HTTPRequest, HTTPResponse, UrllibTransport
-
 
 MAX_RESPONSE_BYTES = 128 * 1024
 TOTAL_BUDGET_SECONDS = 300

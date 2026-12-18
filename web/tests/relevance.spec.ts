@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 // The CI fixture reranker scores "火星探測影像" below the relevance floor for
 // every result, and "颱風路徑" above it for the first two results only.

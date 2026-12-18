@@ -7,7 +7,6 @@ from pathlib import PurePosixPath
 
 from search.operations.deployment import source_bundle
 
-
 MAX_RECORD_BYTES = 1024**2
 MAX_ASSET_BYTES = 1024**3
 MAX_ARCHIVE_BYTES = 64 * 1024**3

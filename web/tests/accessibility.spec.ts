@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
 import type { Locator, Page, Route, TestInfo } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
 import { privateAccess } from "./access-fixture";
 
 test.use({ launchOptions: { args: ["--disable-gpu"] } });

@@ -1,10 +1,10 @@
 """Issue and rotate local trust material without replacing live files."""
 
-from pathlib import Path
 import stat
 import subprocess
-from tempfile import TemporaryDirectory
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from search.operations.deployment import tls
 

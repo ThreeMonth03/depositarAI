@@ -1,24 +1,23 @@
 """Batch lifecycle, audit publication and offline quality interoperability."""
 
-from contextlib import contextmanager, redirect_stdout
 import copy
-from dataclasses import replace
 import hashlib
 import io
 import json
-from pathlib import Path
 import tempfile
 import time
-from types import SimpleNamespace
 import unittest
+from contextlib import contextmanager, redirect_stdout
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from search.quality import batches, contract, evaluator
 from search.operations.deployment.candidate import controller
 from search.operations.deployment.candidate.batch import execution
+from search.quality import batches, contract, evaluator
 from tests.unit.deployment.test_composition import product
 from tests.unit.quality.fixtures import turn
-
 
 REVISION = "a" * 40
 MANIFEST = "b" * 64

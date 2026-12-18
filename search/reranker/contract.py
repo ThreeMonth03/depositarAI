@@ -2,9 +2,9 @@
 metadata projection, without ML imports.
 """
 
-from hashlib import sha256
 import math
 import re
+from hashlib import sha256
 
 from search.catalog.resources import validate_resource_context
 

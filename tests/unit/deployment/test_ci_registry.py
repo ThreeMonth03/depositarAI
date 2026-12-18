@@ -1,19 +1,18 @@
 """Exercise CI retry policy without a registry or Docker daemon."""
 
-from contextlib import ExitStack, redirect_stderr, redirect_stdout, suppress
 import io
 import os
-from pathlib import Path
 import select
 import signal
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import ExitStack, redirect_stderr, redirect_stdout, suppress
+from pathlib import Path
 from unittest.mock import call, patch
 
 from scripts.ci import registry
-
 
 IMAGE = "registry.example.test/python@sha256:" + "a" * 64
 

@@ -1,20 +1,19 @@
 """Replay synthetic HTTP and compare the complete sync transcript."""
 
+import json
+import unittest
 from collections import deque
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
-import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-import unittest
 from unittest.mock import patch
 from uuid import UUID
 
 from search.operations import cli
 from search.operations.metadata import source, sync
 from tests.unit.operations.metadata.test_source import Response, dataset, wire
-
 
 FIXTURE = Path(__file__).with_name("sync_parity.json")
 

@@ -13,12 +13,12 @@ from search.operations.deployment.images import build as image_build
 from search.operations.deployment.images import staging as image_staging
 from search.operations.shared import private_io
 from search.operations.state import locked_state
+from tests.unit.deployment.images.fixtures import FakeDocker as FakeDocker
+from tests.unit.deployment.images.fixtures import ImageStagingFixture
 from tests.unit.deployment.images.fixtures import (
-    FakeDocker as FakeDocker,
-    ImageStagingFixture,
     fixture_sources as fixture_sources,
-    fixture_tree as fixture_tree,
 )
+from tests.unit.deployment.images.fixtures import fixture_tree as fixture_tree
 
 
 class ProductImageStagingTests(unittest.TestCase):

@@ -4,12 +4,14 @@ import asyncio
 import copy
 import dataclasses
 import json
+import time
+import unittest
 from math import ceil
 from pathlib import Path
 from types import SimpleNamespace
-import unittest
-import time
 from unittest.mock import patch
+
+from pydantic import ValidationError
 
 from search.api import worker
 from search.api.retrieval.engine import (
@@ -17,14 +19,13 @@ from search.api.retrieval.engine import (
     rank_when_free,
     ranking_calls,
 )
-from pydantic import ValidationError
-
 from search.api.retrieval.schemas import (
     Conditions,
     RetrievalRequest,
     RetrievalResponse,
 )
-from search.api.retrieval.worker import RetrievalBackend, run as worker_run
+from search.api.retrieval.worker import RetrievalBackend
+from search.api.retrieval.worker import run as worker_run
 from search.api.shared.admission import ScoreSession
 from search.api.shared.backend import (
     BackendBusy,

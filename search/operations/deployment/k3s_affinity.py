@@ -1,11 +1,10 @@
 """Check k3s workload and sandbox threads against the Pod CPU boundary."""
 
-from collections import defaultdict
 import json
 import os
-from pathlib import Path
 import subprocess
-
+from collections import defaultdict
+from pathlib import Path
 
 POD_CPUS = frozenset(range(16, 32))
 

@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import ast
-from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
-from pathlib import Path
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
 from search.operations import cli, lifecycle, lifecycle_errors

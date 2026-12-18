@@ -1,23 +1,22 @@
 """Exercise TLS inventory and both operator commands with local fixtures."""
 
-from contextlib import redirect_stderr, redirect_stdout
-from dataclasses import replace
-from datetime import datetime, timedelta, timezone
 import io
 import json
 import os
-from pathlib import Path
 import ssl
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest import mock
 
 from search.operations import cli, config, doctor, state
 from search.operations.deployment import edge_tls, tls, tls_expiry
 from tests.unit.deployment.test_composition import product
-
 
 NATIVE_ROLES = {
     "native_public_edge",

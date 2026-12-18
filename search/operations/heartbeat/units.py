@@ -4,17 +4,16 @@ The office installer runs this source through the operator's existing SSH
 session. It intentionally uses only the standard library.
 """
 
-from base64 import b64decode
-from contextlib import contextmanager, suppress
 import fcntl
 import json
 import os
-from pathlib import Path
 import stat
 import subprocess
 import sys
 import tempfile
-
+from base64 import b64decode
+from contextlib import contextmanager, suppress
+from pathlib import Path
 
 _OWNER = b"# Managed by depositarai heartbeat\n"
 _OFFICE_MARKER = ".managed"

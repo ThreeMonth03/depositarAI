@@ -1,12 +1,12 @@
 """Frozen resource sets authenticate references without scanning private
 caches."""
 
-from copy import deepcopy
 import hashlib
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from copy import deepcopy
+from pathlib import Path
 from unittest.mock import patch
 
 from search.operations.documents import sets

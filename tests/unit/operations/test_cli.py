@@ -1,10 +1,6 @@
 """Native CLI startup and selected-command dependency boundaries."""
 
-from contextlib import redirect_stderr, redirect_stdout
-from dataclasses import replace
-from datetime import datetime, timezone
 import io
-from pathlib import Path
 import json
 import shutil
 import stat
@@ -12,8 +8,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
+from datetime import datetime, timezone
+from pathlib import Path
 from unittest import mock
-
 
 ROOT = Path(__file__).resolve().parents[3]
 LAUNCHER = ROOT / "scripts/depositarai.py"
@@ -80,6 +79,7 @@ class CLIStartupTests(unittest.TestCase):
 
     def test_planned_gateway_stop_uses_the_preview_target(self):
         from unittest.mock import patch
+
         from search.operations import cli, config, lifecycle
 
         source = Path("/fixture/target")
@@ -361,8 +361,8 @@ class CLIStartupTests(unittest.TestCase):
 
 class ReleaseDiagnosticBoundaryTests(unittest.TestCase):
     def run_error(self, command, error):
-        from contextlib import redirect_stderr, redirect_stdout
         import io
+        from contextlib import redirect_stderr, redirect_stdout
         from unittest.mock import patch
 
         from search.operations import cli
@@ -875,8 +875,8 @@ def raised_codes(path):
 
 class ActivationDiagnosticBoundaryTests(unittest.TestCase):
     def test_only_closed_activation_errors_can_claim_a_changed_pointer(self):
-        from contextlib import redirect_stderr, redirect_stdout
         import io
+        from contextlib import redirect_stderr, redirect_stdout
         from unittest.mock import patch
 
         from search.operations import cli
@@ -938,8 +938,8 @@ class ActivationDiagnosticBoundaryTests(unittest.TestCase):
 
 class ResourceBatchCLITests(unittest.TestCase):
     def test_root_run_is_rejected_before_state_or_resource_operations(self):
-        from contextlib import redirect_stderr, redirect_stdout
         import io
+        from contextlib import redirect_stderr, redirect_stdout
         from unittest.mock import patch
 
         from search.operations import cli
@@ -1028,8 +1028,8 @@ class ResourceBatchCLITests(unittest.TestCase):
                 self.assertIsNone(cli._operator_error_code(error, command))
 
     def invoke(self, arguments, action, result, *, owner=None):
-        from contextlib import redirect_stdout
         import io
+        from contextlib import redirect_stdout
         from unittest.mock import patch
 
         from search.operations import cli
@@ -1187,8 +1187,8 @@ class ResourceBatchCLITests(unittest.TestCase):
                 )
 
     def test_derivation_failure_exposes_only_a_closed_diagnostic(self):
-        from contextlib import redirect_stderr, redirect_stdout
         import io
+        from contextlib import redirect_stderr, redirect_stdout
         from unittest.mock import patch
 
         from search.operations import cli
@@ -1236,8 +1236,8 @@ class ResourceBatchCLITests(unittest.TestCase):
     def test_explicit_and_active_profile_selections_are_mutually_exclusive(
         self,
     ):
-        from contextlib import redirect_stderr
         import io
+        from contextlib import redirect_stderr
 
         from search.operations import cli
 
@@ -1331,8 +1331,8 @@ class ResourceBatchCLITests(unittest.TestCase):
                 )
 
     def test_profile_baseline_requires_a_set_before_lifecycle_dispatch(self):
-        from contextlib import redirect_stderr
         import io
+        from contextlib import redirect_stderr
         from unittest.mock import patch
 
         from search.operations import cli, config, lifecycle
@@ -1647,8 +1647,8 @@ class ExtractorDiagnosticCLITests(unittest.TestCase):
     )
 
     def invoke_failure(self, error, command):
-        from contextlib import redirect_stderr, redirect_stdout
         import io
+        from contextlib import redirect_stderr, redirect_stdout
         from unittest.mock import patch
 
         from search.operations import cli

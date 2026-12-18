@@ -1,10 +1,10 @@
-import { localize } from "../locale";
-import type { LocalizedText } from "../locale";
-import { isPublicProblem } from "../generated/public-validators.mjs";
 import type {
-  PublicTraceStatus as TraceStatus,
   PublicAccess as Access,
+  PublicTraceStatus as TraceStatus,
 } from "../generated/public-types";
+import { isPublicProblem } from "../generated/public-validators.mjs";
+import type { LocalizedText } from "../locale";
+import { localize } from "../locale";
 
 export function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
 import errno
 import hashlib
 import io
 import os
-from pathlib import Path
 import stat
 import tempfile
-from types import SimpleNamespace
 import unittest
+from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from scripts import search_model_source as model_source

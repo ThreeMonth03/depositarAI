@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
 import type { Page, Response } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
 import type { PublicTurnResult } from "../src/generated/public-types";
 import { isPublicTurnReply } from "../src/generated/public-validators.mjs";
 

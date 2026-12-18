@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import math
+import time
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-import math
-import time
 from typing import Callable
-
 
 SEARCH_SLOTS = 1
 # Turns that may wait for a slot, at most one per client.

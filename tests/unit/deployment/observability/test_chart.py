@@ -1,23 +1,22 @@
 """Check the chart, runtime input contracts and filesystem policy offline."""
 
-from contextlib import closing
-from copy import deepcopy
-from hashlib import sha256
 import importlib.util
 import json
 import os
-from pathlib import Path, PurePosixPath
 import re
 import shutil
 import sqlite3
 import subprocess
 import tempfile
-from types import SimpleNamespace
 import unittest
+from contextlib import closing
+from copy import deepcopy
+from hashlib import sha256
+from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import yaml
-
 
 ROOT = Path(__file__).resolve().parents[4]
 CHART = ROOT / "deploy/charts/observability"

@@ -1,17 +1,16 @@
 """Exercise the shared runtime client without starting a Docker process."""
 
-from pathlib import Path
 import hashlib
 import json
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from search.operations.deployment import inference, runtime_docker
-from search.operations.deployment.images import build as image_build
 from search.operations.deployment.candidate import probe
-
+from search.operations.deployment.images import build as image_build
 
 ROOT = Path(__file__).resolve().parents[3]
 

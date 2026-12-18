@@ -21,28 +21,28 @@ for review.
 
 from __future__ import annotations
 
-from contextlib import contextmanager
 import fcntl
 import hashlib
-from http.client import HTTPException, IncompleteRead
 import math
 import os
-from pathlib import Path
 import random
 import re
-from ssl import SSLCertVerificationError
 import stat
 import time
 import urllib.error
 import uuid
+from contextlib import contextmanager
+from http.client import HTTPException, IncompleteRead
+from pathlib import Path
+from ssl import SSLCertVerificationError
 
 from search.catalog import metadata, spatial
 from search.catalog.build import (
     builder,
     policy,
-    snapshot as snapshots,
-    storage as build_storage,
 )
+from search.catalog.build import snapshot as snapshots
+from search.catalog.build import storage as build_storage
 from search.catalog.bundle import (
     MAX_MANIFEST_BYTES,
     RESOURCE_CONTEXT_NAME,
@@ -50,7 +50,6 @@ from search.catalog.bundle import (
 )
 from search.operations.metadata import source, storage
 from search.operations.shared import private_io
-
 
 MAX_RUNS = 128
 CONSISTENCY_RETRY_DELAYS = ((120, 150), (240, 270))

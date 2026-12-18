@@ -3,16 +3,14 @@
 import contextlib
 import io
 import json
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from search.operations import cli
-from search.operations.deployment.public_entry import host
-from search.operations.deployment.public_entry import preflight
-from search.operations.deployment.public_entry import updates
+from search.operations.deployment.public_entry import host, preflight, updates
 
 
 class PublicEntryCLITests(unittest.TestCase):

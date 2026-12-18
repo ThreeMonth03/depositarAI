@@ -1,15 +1,16 @@
 """Retire stopped, unreferenced catalogs under the product and slot locks."""
 
 from __future__ import annotations
+
+import hashlib
+import os
+import re
+import stat
 from collections import Counter
 from contextlib import ExitStack
 from dataclasses import dataclass
-import hashlib
-import os
 from pathlib import Path
 from time import monotonic
-import re
-import stat
 from uuid import uuid4
 
 from search.operations.catalog import (
@@ -38,7 +39,6 @@ from search.operations.state import (
     unmanaged_state_names,
 )
 from search.serialization import strict_json
-
 
 KEEP_RECENT = 2
 ARCHIVE = "retired-catalogs"

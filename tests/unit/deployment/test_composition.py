@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import copy
-from dataclasses import replace
 import json
-from pathlib import Path
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from unittest import mock
 
-from search.transport.concurrency import AIConcurrency
 from search.catalog import embedding
 from search.operations.config import (
     GPUConfig,
@@ -17,14 +16,14 @@ from search.operations.config import (
     ProductConfig,
     model_volume_name,
 )
-from search.operations.deployment.gpu import snapshot as gpu_snapshot
 from search.operations.deployment.composition import (
     LOOPBACK_PORT,
     OLLAMA_IMAGE,
     QueryBindingPaths,
     render_composition,
 )
-
+from search.operations.deployment.gpu import snapshot as gpu_snapshot
+from search.transport.concurrency import AIConcurrency
 
 REVISION = "a" * 40
 INFERENCE_SOURCE = "6" * 64

@@ -1,17 +1,18 @@
 """Explicit bootstrap acceptance never precedes native and FD exit fences."""
 
-from contextlib import ExitStack, contextmanager, nullcontext, redirect_stderr
 import copy
 import hashlib
 import io
 import json
-from types import SimpleNamespace
 import time
 import unittest
+from contextlib import ExitStack, contextmanager, nullcontext, redirect_stderr
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from search.operations import cli
 from search.operations.deployment.provider import adoption, authority, contract
+
 from .test_authority import PrivateFixture
 from .test_contract import records
 
@@ -274,11 +275,11 @@ class ProviderAdoptionTests(PrivateFixture, unittest.TestCase):
         return SimpleNamespace(state_root=native_root), before
 
     def _reject_native_close_drift(self, drift):
+        from search import request_policy as policy
         from search.operations import state as product_state
         from search.operations.catalog import execution, query
         from search.operations.deployment import credentials, inference
         from search.operations.deployment.candidate import catalog, controller
-        from search import request_policy as policy
         from search.operations.deployment.release import controller as native
 
         config, before = self._native_exit_fixture()

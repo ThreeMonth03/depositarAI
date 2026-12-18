@@ -1,7 +1,8 @@
-import { chromium, expect } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { argv } from "node:process";
+
+import { chromium, expect } from "@playwright/test";
 
 const labels = {
   "zh-TW": { composer: "搜尋或追問", submit: "送出搜尋", overview: "AI 摘要" },

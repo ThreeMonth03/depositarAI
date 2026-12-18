@@ -4,19 +4,18 @@ snapshot.
 
 from __future__ import annotations
 
-from copy import deepcopy
 import hashlib
 import os
-from pathlib import Path
 import re
 import stat
+from copy import deepcopy
+from pathlib import Path
 
 from search.catalog.policy import MAX_DOCUMENTS
 from search.catalog.resources import MAX_RESOURCES
 from search.operations.documents import controller
 from search.operations.metadata.source import strict_json
 from search.operations.shared import private_io
-
 
 MAX_SELECTED = MAX_DOCUMENTS * MAX_RESOURCES
 MAX_SET_BYTES = 8 * 1024**2

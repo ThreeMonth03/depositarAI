@@ -2,10 +2,11 @@
 
 import unittest
 from unittest.mock import patch
+
 from search.api.shared.model_transport import ModelTransport
 from search.api.shared.peers import service_address
-from search.transport.http import HTTPRequest, HTTPResponse
 from search.model_policy import OLLAMA_BASE_URL
+from search.transport.http import HTTPRequest, HTTPResponse
 
 
 class ModelTransportTests(unittest.TestCase):

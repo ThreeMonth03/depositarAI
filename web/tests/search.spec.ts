@@ -1,5 +1,6 @@
-import { privateAccess } from "./access-fixture";
 import { expect, test } from "@playwright/test";
+
+import { privateAccess } from "./access-fixture";
 
 async function ask(page: import("@playwright/test").Page, query: string) {
   await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);

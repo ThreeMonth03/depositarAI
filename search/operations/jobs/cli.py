@@ -10,15 +10,15 @@ from search.operations.jobs.pueue import JobError
 def _dispatch(registry, arguments):
     if arguments.operation == "submit":
         return queue.submit(registry, queue.read(arguments.request))
-    elif arguments.operation == "status" and arguments.job is None:
+    if arguments.operation == "status" and arguments.job is None:
         return queue.statuses(registry)
-    elif arguments.operation == "status":
+    if arguments.operation == "status":
         return queue.status(registry, arguments.job)
-    elif arguments.operation == "result":
+    if arguments.operation == "result":
         return queue.result(registry, arguments.job)
-    elif arguments.operation == "cancel":
+    if arguments.operation == "cancel":
         return queue.cancel(registry, arguments.job)
-    elif arguments.operation == "archive":
+    if arguments.operation == "archive":
         from search.operations.jobs.archive import archive
 
         return archive(registry, arguments.job)

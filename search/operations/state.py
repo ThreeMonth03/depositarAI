@@ -4,25 +4,24 @@ success.
 
 from __future__ import annotations
 
-from contextlib import contextmanager
-from dataclasses import replace
 import fcntl
 import hashlib
 import os
-from pathlib import Path
 import re
 import stat
 import uuid
+from contextlib import contextmanager
+from dataclasses import replace
+from pathlib import Path
 
+from search.operations.catalog.policy import DIRECT_WRITE_CODES
 from search.operations.catalog.policy import (
-    DIRECT_WRITE_CODES,
     RuntimeError as CatalogRuntimeError,
 )
 from search.operations.config import (
     ProductConfig,
     _model_digests,
 )
-from search.operations.shared import release_diagnostics as diagnostics
 from search.operations.model_integrity import (
     ModelIntegrityError,
     admitted_cache,
@@ -34,8 +33,8 @@ from search.operations.shared import (
     persistent_usage,
     private_io,
 )
+from search.operations.shared import release_diagnostics as diagnostics
 from search.serialization import strict_json
-
 
 MAX_BYTES = 1024 * 1024
 MAX_OPERATIONS = 128

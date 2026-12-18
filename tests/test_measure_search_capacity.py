@@ -1,15 +1,14 @@
 """The capacity script follows website sessions and reports no secrets."""
 
 import contextlib
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
 import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
 from scripts import measure_search_capacity as capacity
-
 
 TOKEN = "secret-session-token"
 COOKIE = "private-cookie-value"
