@@ -2556,7 +2556,7 @@ class CatalogBundleTests(unittest.TestCase):
 
     def test_text_phase_preserves_counters_and_exception_boundaries(self):
         counters = {}
-        value = " <b>２０２４</b>&nbsp;Ａ‮	B "
+        value = " <b>２０２４</b>&nbsp;Ａ\u202e	B "
         cleaned = catalog_metadata._clean_text(
             value, "title", counters, "title"
         )
@@ -2594,7 +2594,7 @@ class CatalogBundleTests(unittest.TestCase):
             ),
             self.assertRaises(ValueError) as raised,
         ):
-            catalog_metadata._clean_text("‮", "title", {}, "title")
+            catalog_metadata._clean_text("\u202e", "title", {}, "title")
         self.assertIs(raised.exception, counter_failure)
 
     def test_dataset_identity_precedes_late_fields_and_preserves_years(self):
