@@ -160,9 +160,8 @@ Docker images, install models in configured directories or establish runtime
 authority. Keep the original package and reverify its assets before use.
 
 Separately prepare the host, private product configuration, model directories
-and required local images, including their runtime identity checks. Full
-fresh-host installation and registry identity restore are not provided by
-`restore-product`. Once those prerequisites are ready and metadata is synced
+and required local images, including their runtime identity checks. Once
+those prerequisites are ready and metadata is synced
 from the packaged snapshot, choose the package's original catalog revision
 when preparing its fresh slot:
 

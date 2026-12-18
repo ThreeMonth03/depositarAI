@@ -92,33 +92,11 @@ native BFF 的 trace 掛載點。私有 loopback 與公開入口都會提供同�
 停止、切換或回退後需開始新搜尋。一般搜尋仍可透過共用 Redis 接續。
 停止 writer 後，使用下方的私有維護命令匯出或修剪紀錄。
 
-### 獨立開發前端
+### 網站測試環境
 
-使用獨立前端的專用 env file，加入下列設定；路徑為合成範例：
-
-```dotenv
-WEB_TRACE_DIRECTORY=<紀錄的私有目錄>
-```
-
-目錄須事先存在，由 `WEB_UID` 對應帳號持有並使用 `0700`，紀錄檔為 `0600`。
-選擇專用目錄，避免與 API key、CA、source checkout、模型或 catalog 重疊。
-工具不自動建立 bind 來源，不替既有檔案放寬權限。
-
-先只驗證設定：
-
-設定 `trace_root` 為紀錄的私有目錄、`frontend_env` 為網站環境檔，`private_dir` 為私有輸入與輸出目錄。
-
-```bash
-SEARCH_WEB_ENV_FILE="$frontend_env" \
-  bash scripts/search-web.sh config
-```
-
-wrapper 只讀專用 env file 的設定，不採外層 shell 的 `WEB_TRACE_*` 覆寫。
-配置目錄時才加入 `compose.search-web.traces.yaml`，容器內固定掛載到
-獨立 BFF 的 trace 掛載點。這是唯一新增的可寫 bind；容器根目錄、API key、選填 CA
-與其他輸入維持唯讀。移除 `WEB_TRACE_DIRECTORY` 即恢復關閉擷取的設定。
-設定驗證不啟停服務；更新開發映像使用[獨立開發前端](../SEARCH_WEBSITE.md#standalone-cpu-frontend-for-development)的 `up`。
-新來源合併不代表現役服務已啟用。
+獨立前端的 trace 配置由[網站測試環境](../SEARCH_WEBSITE.md#website-fixtures)
+提供。使用專用的測試輸出目錄，避免與 API key、CA、source checkout、模型或
+catalog 重疊。附加的 trace 掛載使用固定容器路徑。
 
 | env file 選項 | 預設值 | 預算 |
 |---|---:|---|

@@ -8,8 +8,8 @@ and the isolated development and catalog tooling.
 
 For office HTTPS, follow the
 [VM edge setup](../docs/guide/operations.md#office-edge-tls) to forward traffic
-to the product host. For CPU-only website development, follow the
-[website configuration](../docs/SEARCH_WEBSITE.md) for `scripts/search-web.sh`.
+to the product host. For frontend development, use the
+[website test fixtures](../docs/SEARCH_WEBSITE.md#website-fixtures).
 
 ## Deployment components
 
@@ -20,17 +20,13 @@ API and search sessions.
 
 Start with the [product.json example](env/product.example.json).
 [composition.py](../search/operations/deployment/composition.py) generates the
-product Compose definitions by component. The CPU development site uses
-[search-web.sh](../scripts/search-web.sh), the
-[base Compose file](compose/compose.search-web.yaml), and the
-[environment example](env/.env.search-web.example). Choose overlays from
-the same Compose directory as needed.
+product Compose definitions by component.
 
 | Component | Image recipe | Compose and configuration | Operator code |
 |---|---|---|---|
 | Conversation API | [API Dockerfile](docker/api/Dockerfile), targets `production` by default and `tests` in CI | Generated release Compose, with API settings in [config.py](../search/api/shared/config.py) | [composition.py](../search/operations/deployment/composition.py) generates configuration, [release/controller.py](../search/operations/deployment/release/controller.py) controls releases |
-| `web` (Django BFF) | [BFF Dockerfile](docker/web/Dockerfile) | Generated release Compose or [CPU website Compose](compose/compose.search-web.yaml), each with its own settings | [composition.py](../search/operations/deployment/composition.py) generates product configuration, [validate_search_web.py](../scripts/validate_search_web.py) validates development Compose |
-| `web-nginx` (static assets and proxy) | [Nginx Dockerfile](docker/web-nginx/Dockerfile) builds the React app | Generated gateway Compose or [CPU website Compose](compose/compose.search-web.yaml), using the [Nginx configuration](config/web-nginx/) | [composition.py](../search/operations/deployment/composition.py) generates configuration, [gateway/activation.py](../search/operations/deployment/gateway/activation.py) activates it |
+| `web` (Django BFF) | [BFF Dockerfile](docker/web/Dockerfile) | Generated release Compose | [composition.py](../search/operations/deployment/composition.py) generates product configuration, [validate_search_web.py](../scripts/validate_search_web.py) validates the website fixture |
+| `web-nginx` (static assets and proxy) | [Nginx Dockerfile](docker/web-nginx/Dockerfile) builds the React app | Generated gateway Compose using the [Nginx configuration](config/web-nginx/) | [composition.py](../search/operations/deployment/composition.py) generates configuration, [gateway/activation.py](../search/operations/deployment/gateway/activation.py) activates it |
 | Reranker | [Reranker Dockerfile](docker/reranker/Dockerfile) | Generated inference Compose, with the model specified in the product configuration | [composition.py](../search/operations/deployment/composition.py) generates configuration, [inference.py](../search/operations/deployment/inference.py) controls inference services |
 | Ollama model service | Pinned upstream image | Generated inference and release Compose and [catalog Compose](compose/compose.catalog.yaml), with [model manifests](models/ollama/) | [composition.py](../search/operations/deployment/composition.py), [catalog/backend.py](../search/operations/catalog/backend.py) |
 | OpenSearch and CPU Ollama | [OpenSearch Dockerfile](docker/opensearch/Dockerfile) | [Catalog Compose](compose/compose.catalog.yaml), [OpenSearch configuration](config/opensearch/) | [Catalog bootstrap](../scripts/bootstrap-catalog.sh) |
@@ -38,7 +34,7 @@ the same Compose directory as needed.
 | Website session Redis | Pinned upstream Redis image | Generated Compose and Redis configuration | [session_store.py](../search/operations/deployment/session_store.py) generates configuration and controls the service |
 | Public edge (APISIX, Anubis, quota Redis) | Pinned upstream images | Generated edge Compose, [example profile](env/public-entry.example.json), and [edge configuration](config/public-entry/) | [public_entry/profile.py](../search/operations/deployment/public_entry/profile.py) and [antibot.py](../search/operations/deployment/public_entry/antibot.py) generate configuration, [host.py](../search/operations/deployment/public_entry/host.py) controls the services |
 | Office HTTPS proxy | Pinned upstream image | [VM Compose](edge-tls/vm.compose.json) and [edge configuration](edge-tls/) | [office_edge_config.py](../search/operations/deployment/office_edge_config.py) renders the VM listener and [k3s_assets.py](../search/operations/deployment/k3s_assets.py) renders the k3s origin |
-| Legacy native HTTPS and Docker origin | Pinned upstream image | [Native HTTPS Compose](edge-tls/native.compose.json) and [edge configuration](edge-tls/) | [edge_tls_config.py](../search/operations/deployment/edge_tls_config.py) renders native HTTPS and [edge_tls.py](../search/operations/deployment/edge_tls.py) manages the sealed Docker origin |
+| Legacy Docker origin | Pinned upstream image | [Edge configuration](edge-tls/) | [edge_tls.py](../search/operations/deployment/edge_tls.py) manages the sealed Docker origin |
 
 The API, website, databases, and model services have separate resources and
 credentials. All searches go through the Conversation API, which handles
@@ -48,7 +44,6 @@ filtered retrieval internally.
 
 - `docker/` contains project-built image recipes and their build-context allowlists.
 - `compose/compose.catalog.yaml` defines index services for catalog preparation.
-- `compose/compose.search-web.yaml` defines the CPU development site.
 - `env/` contains non-secret product, public edge, catalog, and development examples.
 - `config/` contains Nginx and OpenSearch configuration.
 

@@ -73,7 +73,7 @@ def render_vm(
         (tls.ASSETS / "maintenance.html").read_text(encoding="utf-8").rstrip()
     )
     return tls.render_proxy(
-        "vm",
+        ("vm", tls.ASSETS / "vm.conf.template"),
         authority_parts,
         "$proxy_protocol_addr",
         listen,

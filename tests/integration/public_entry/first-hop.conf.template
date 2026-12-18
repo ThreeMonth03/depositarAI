@@ -1,0 +1,26 @@
+load_module /usr/lib/nginx/modules/ngx_http_js_module.so;
+@COMMON@
+@STREAM@
+http {
+    map $upstream_http_x_request_id $audit_id {
+        default $request_id;
+        "~\A[0-9a-f]{32}\z" $upstream_http_x_request_id;
+    }
+    @HTTP@
+    server {
+        listen unix:/tmp/edge-https.sock ssl proxy_protocol;
+        set_real_ip_from unix:;
+        real_ip_header proxy_protocol;
+        server_name @HOST@;
+        ssl_certificate /etc/nginx/native-tls/server.crt;
+        ssl_certificate_key /etc/nginx/native-tls/server.key;
+        default_type application/json;
+        if ($http_host != "@AUTHORITY@") {
+            return 421 '{"error":{"code":"misdirected_request"}}';
+        }
+        location / {
+            @PROXY@
+            proxy_pass http://@ENTRY@;
+        }
+    }
+}
