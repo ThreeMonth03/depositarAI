@@ -2,6 +2,7 @@
   "kind": "debt baseline",
   "tracking_issue": 913,
   "entries": [
+    {"path": ".github/actions/checkout-tests/action.yml", "kind": "workflow-run", "sha256": "0d77f85ef55a13dfb996bc7d6078169072b6ac743b3413caf593b98ea723f8c8", "count": 1, "reason": "Installs the locked checkout test environment pending #975 PR-3."},
     {"path": ".github/workflows/ci.yml", "kind": "workflow-run", "sha256": "2594497da0c069831763920bc5857eb1fa603d9f30af9dcd6b5fd74b06bc75df", "count": 1, "reason": "Aggregates exact-source evidence from the website CI shards."},
     {"path": ".github/workflows/container-images.yml", "kind": "workflow-run", "sha256": "63f47df41897f0e6c5a8f66b1461b102d7c8b9d2da856553b37c0de8c812258e", "count": 1, "reason": "Bound to the image matrix and installed-package scan outputs."},
     {"path": "scripts/bootstrap-catalog.sh", "kind": "heredoc", "sha256": "1ea7b54745f96ab596165018d965c1765899633230fb6f45ed412c0f5dfa67d8", "count": 1, "reason": "Sealed catalog bootstrap input (#910), pending Compose retirement (#710)."},
