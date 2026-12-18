@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import re
 import stat
@@ -11,6 +12,7 @@ import time
 from contextlib import contextmanager
 from errno import EXDEV
 from fcntl import LOCK_EX, LOCK_NB, flock
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 MARKER = ".depositarai-scratch"
@@ -29,6 +31,7 @@ RETAINED_SUFFIXES = frozenset(
     {".gguf", ".safetensors", ".onnx", ".pt", ".pth", ".ckpt", ".faiss"}
 )
 DAY = 86400
+LOG_MAX_BYTES = 1024 * 1024
 DIRECTORY = os.O_DIRECTORY | os.O_NOFOLLOW
 ENTRY = os.O_PATH | os.O_NOFOLLOW
 Filesystem = tuple[int, str]
@@ -184,7 +187,11 @@ def clean_run(
         return "Removed"
 
 
-def clean(path: Path, cutoff: float, *, dry_run: bool) -> int:
+def print_report(message: str, *, error: bool = False) -> None:
+    print(message, file=sys.stderr if error else sys.stdout, flush=True)
+
+
+def clean(path: Path, cutoff: float, *, dry_run: bool, report) -> int:
     root = open_root(path)
     failures = 0
     try:
@@ -193,17 +200,69 @@ def clean(path: Path, cutoff: float, *, dry_run: bool) -> int:
         for name in sorted(os.listdir(root)):
             try:
                 action = clean_run(root, name, mount, cutoff, dry_run=dry_run)
-                if action:
-                    print(f"{action} {str(path / name)!r}", flush=True)
             except OSError as error:
                 failures += 1
-                print(
+                report(
                     f"Could not finish {str(path / name)!r}: {error}",
-                    file=sys.stderr,
+                    error=True,
                 )
+            else:
+                if action:
+                    report(f"{action} {str(path / name)!r}")
     finally:
         os.close(root)
     return int(bool(failures))
+
+
+def run_cleanup(args: argparse.Namespace, report) -> int:
+    try:
+        return clean(
+            args.scratch_root,
+            time.time() - args.days * DAY,
+            dry_run=args.dry_run,
+            report=report,
+        )
+    except (OSError, ValueError) as error:
+        report(f"Scratch cleanup failed: {error}", error=True)
+        return 1
+
+
+class CleanupLog(RotatingFileHandler):
+    def handleError(self, record):
+        # Stop cleanup if it can no longer record removals.
+        raise OSError("cannot write scratch cleanup log") from sys.exc_info()[
+            1
+        ]
+
+
+def run_logged(args: argparse.Namespace) -> int:
+    handler = CleanupLog(
+        args.log_file,
+        maxBytes=LOG_MAX_BYTES,
+        backupCount=1,
+        encoding="utf-8",
+        errors="backslashreplace",
+    )
+    formatter = logging.Formatter(
+        "%(asctime)sZ %(levelname)s %(message)s", "%Y-%m-%dT%H:%M:%S"
+    )
+    formatter.converter = time.gmtime
+    handler.setFormatter(formatter)
+    logger = logging.Logger(__name__)
+    logger.addHandler(handler)
+
+    def report(message: str, *, error: bool = False) -> None:
+        logger.log(logging.ERROR if error else logging.INFO, message)
+
+    try:
+        report("Scratch cleanup started")
+        status = run_cleanup(args, report)
+        report(
+            f"Scratch cleanup finished (status {status})", error=bool(status)
+        )
+        return status
+    finally:
+        handler.close()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -211,19 +270,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("scratch_root", type=Path)
     parser.add_argument("--days", type=int, default=7)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--log-file", type=Path, help="append to a rotating log"
+    )
     args = parser.parse_args(argv)
     if args.days < 1:
         parser.error("--days must be a positive integer")
     if os.geteuid() == 0:
         parser.error("refusing to run as root")
+    if args.log_file is None:
+        return run_cleanup(args, print_report)
     try:
-        return clean(
-            args.scratch_root,
-            time.time() - args.days * DAY,
-            dry_run=args.dry_run,
-        )
-    except (OSError, ValueError) as error:
-        print(f"Scratch cleanup failed: {error}", file=sys.stderr)
+        return run_logged(args)
+    except OSError as error:
+        print_report(f"Scratch cleanup log failed: {error}", error=True)
         return 1
 
 

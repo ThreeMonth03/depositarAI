@@ -4,7 +4,9 @@ Description=Expire completed regenerable depositarAI agent scratch
 [Service]
 Type=oneshot
 EnvironmentFile=%h/.config/depositarai/scratch-cleanup.env
-ExecStart=/usr/bin/python3 -I -B ${SCRATCH_CLEANUP_SCRIPT} ${SCRATCH_ROOT}
+StateDirectory=depositarai-scratch-cleanup
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -I -B ${SCRATCH_CLEANUP_SCRIPT} ${SCRATCH_ROOT} --log-file ${STATE_DIRECTORY}/cleanup.log
 Nice=19
 UMask=0077
 NoNewPrivileges=yes

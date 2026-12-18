@@ -8,6 +8,11 @@ import unittest
 
 
 HANDBOOK = Path(__file__).resolve().parents[4] / "docs/guide/operations.md"
+IMAGE_GUARD_STUB = (
+    Path(__file__)
+    .with_name("image_guard_fixture.bash")
+    .read_text(encoding="utf-8")
+)
 CLOCK = r"""
 fixed_now=$1
 shift
@@ -19,6 +24,11 @@ date() {
   fi
 }
 """
+
+
+def image_guard():
+    section = HANDBOOK.read_text().split('id="k3s-image-filesystem"', 1)[1]
+    return section.split("```bash\n", 1)[1].split("```", 1)[0]
 
 
 def run_at(now, shell):
@@ -134,13 +144,26 @@ SHADOW_VALUES=rehearsal.yaml
 helm() { printf '%s\n' "$@"; }
 kubectl() { :; }
 """
-        for now, allowed in (("19:36:59", True), ("19:37:00", False)):
-            with self.subTest(rollout=now):
+        cases = (
+            ("19:36:59", 79, True, True),
+            ("19:36:59", 80, True, False),
+            ("19:37:00", 79, False, False),
+        )
+        for now, usage, measured, allowed in cases:
+            with self.subTest(rollout=now, usage=usage):
                 result = run_at(
                     f"2026-12-15 {now}",
-                    self.guard + stubs + self.route_rollout,
+                    self.guard
+                    + stubs
+                    + IMAGE_GUARD_STUB
+                    + image_guard()
+                    + f"image_usage={usage}\n"
+                    + self.route_rollout,
                 )
                 self.assertEqual(allowed, result.returncode == 0, result)
+                self.assertEqual(
+                    measured, f"Measured {usage}%" in result.stdout
+                )
                 self.assertEqual(
                     allowed, "route.enabled=true" in result.stdout.splitlines()
                 )
@@ -196,7 +219,11 @@ curl() {
                         "-euo",
                         "pipefail",
                         "-c",
-                        stubs + "index=depositar-shadow-fixture" + steps,
+                        stubs
+                        + IMAGE_GUARD_STUB
+                        + image_guard()
+                        + "index=depositar-shadow-fixture"
+                        + steps,
                         "test",
                         mode,
                     ],
