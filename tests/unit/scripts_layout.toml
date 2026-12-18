@@ -19,7 +19,6 @@ top_level = [
     "scripts/prepare_search_models.py",
     "scripts/read_env.py",
     "scripts/search-lib.sh",
-    "scripts/search-web.sh",
     "scripts/search_dictionary_permissions.py",
     "scripts/search_jobs.py",
     "scripts/search_model_source.py",
@@ -33,5 +32,4 @@ top_level = [
 
 [shell_exceptions]
 "scripts/bootstrap-catalog.sh" = 974
-"scripts/search-web.sh" = 102
 "scripts/test-search-web.sh" = 300

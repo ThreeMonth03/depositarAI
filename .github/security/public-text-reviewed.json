@@ -293,16 +293,6 @@
     }
   },
   "Sample environment files illustrate local binds and synthetic ingress and backend settings.": {
-    "deploy/env/.env.search-web-intranet.example": {
-      "host_port": [
-        "4ff4921b544631c31c8cfb586c41085b0dead31ee9ab89ad723eb1cb74b3560d"
-      ],
-      "private_ipv4": [
-        "007668ffbb5b249778dfe30304ce0e9232d5eb5e04dbdc7bb0b83785f3dfb1b5",
-        "3f97a792097a5e8b2910089eb3802a298e702e455238c74681cb9761393a5769",
-        "4ff4921b544631c31c8cfb586c41085b0dead31ee9ab89ad723eb1cb74b3560d"
-      ]
-    },
     "deploy/env/public-entry.example.json": {
       "private_ipv4": [
         "1037dcf4f98652115a4a7d95a7de147900e996a8bf229b74e9bc7a2b2f5f3357",
