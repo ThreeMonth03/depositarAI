@@ -1,7 +1,10 @@
 """Validate request clocks without inferring the host clock or location."""
 
-from datetime import datetime
+from __future__ import annotations
+
 import re
+from datetime import datetime
+from typing import overload
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 _TIMESTAMP = re.compile(
@@ -10,7 +13,15 @@ _TIMESTAMP = re.compile(
 )
 
 
-def normalize_context(value):
+@overload
+def normalize_context(value: None) -> None: ...
+
+
+@overload
+def normalize_context(value: dict) -> dict[str, str]: ...
+
+
+def normalize_context(value: dict | None) -> dict[str, str] | None:
     """Validate an RFC3339 instant and named
     zone before placing them in a prompt.
     """

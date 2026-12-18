@@ -137,6 +137,22 @@ class SharedRequestPolicyTests(unittest.TestCase):
         )
         self.reject()
 
+    def test_null_reranker_diagnostics_keep_the_wire_policy(self):
+        engine = "search/api/retrieval/engine.py"
+        guarded = (
+            "digests = (\n"
+            '                        value.pop("_reranker_digests", None)\n'
+            "                        if value is not None\n"
+            "                        else None\n"
+            "                    )"
+        )
+        legacy = 'digests = value.pop("_reranker_digests", None)'
+        current = self.invoke()
+        self.change(engine, guarded, legacy)
+        self.assertEqual(self.invoke(), current)
+        self.change(engine, legacy, guarded.replace("is not None", "is None"))
+        self.reject()
+
     def test_model_completion_policy_is_bound(self):
         self.assertIn("model_slots_sha256", self.invoke()["policy"])
         self.change(

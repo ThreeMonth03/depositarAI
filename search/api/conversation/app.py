@@ -49,6 +49,7 @@ from ..shared.backend import BackendFailure
 from ..shared.catalog import withdrawals
 from ..shared.config import CONVERSATION_CONTRACT_VERSION, Settings
 from ..shared.middleware import (
+    ERRORS,
     BoundaryMiddleware,
     error_details,
     internal_error,
@@ -384,7 +385,7 @@ class SlotSearch(PrivateView):
         if event is not None:
             event.http_status = response.status_code
             if value is None:
-                event.reason = response.data["error"]["code"]
+                event.reason = ERRORS.get(response.status_code, ERRORS[500])[0]
             else:
                 event.returned(value)
         return response
@@ -392,15 +393,18 @@ class SlotSearch(PrivateView):
     def respond(self, value):
         if value.status == "degraded":
             mark_event("degraded")
+        return Response(
+            self.response_data(value),
+            status=503 if value.status == "unavailable" else 200,
+        )
+
+    def response_data(self, value):
         data = value.model_dump()
         if isinstance(value, TurnResponse) and (
             details := notice_details(value)
         ):
             data["notice_details"] = details
-        return Response(
-            data,
-            status=503 if value.status == "unavailable" else 200,
-        )
+        return data
 
 
 class Turn(SlotSearch):
@@ -439,25 +443,27 @@ class Turn(SlotSearch):
         finally:
             PUBLIC_PLAIN_SLOTS.reset(token)
 
-    def respond(self, value):
-        response = super().respond(value)
-        _fit_turn_facets(response.data)
+    def response_data(self, value):
+        data = super().response_data(value)
+        _fit_turn_facets(data)
         if (
             self.request.headers.get(CLARIFICATION_HEADER)
             != CLARIFICATION_CAPABILITY
-            and response.data["plan"] is not None
+            and (plan := data["plan"]) is not None
         ):
-            response.data["plan"].pop("clarification", None)
+            plan.pop("clarification", None)
         replay = value.search._rerank_replay if value.search else None
         if (
             replay is not None
             and len(canonical_json(replay)) <= MAX_REPLAY_BYTES
         ):
-            data = {**response.data, RERANK_REPLAY_FIELD: replay}
+            proposed = {**data, RERANK_REPLAY_FIELD: replay}
             renderer = JSONRenderer()
-            if len(renderer.render(data)) <= _turn_response_budget(data):
-                response.data = data
-        return response
+            if len(renderer.render(proposed)) <= _turn_response_budget(
+                proposed
+            ):
+                return proposed
+        return data
 
 
 class SessionCache(PrivateView):

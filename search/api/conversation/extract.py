@@ -4,7 +4,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import Callable, TypeVar
+from typing import Callable, Generic, TypeVar, overload
 
 from search.catalog.errors import UnsafeQuery
 from search.catalog.query import MAX_QUERY_CHARS
@@ -448,8 +448,8 @@ def coverage_file_clauses(calendar):
     suffix = correction.after.strip().rstrip(".!?。")
     if not suffix or suffix.casefold() == "instead":
         return ()
-    join = _COVERAGE_TAIL_JOIN.match(suffix)
-    clauses = tuple(filter_clauses(suffix[join.end() :]))
+    suffix = _COVERAGE_TAIL_JOIN.sub("", suffix, count=1)
+    clauses = tuple(filter_clauses(suffix))
     if clauses and all(
         file_format_filter(c) or extension_filter_operand(c) for c in clauses
     ):
@@ -969,19 +969,34 @@ class TextEvidence:
         return cues.updated_object(self.query, self._request.state.topic)
 
 
+_Text = TypeVar("_Text", bound=TextEvidence | None, covariant=True)
+
+
 @dataclass(frozen=True)
-class TurnEvidence:
+class TurnEvidence(Generic[_Text]):
     """Keep evidence from user wording and structured input distinct."""
 
-    text: TextEvidence | None
+    text: _Text
     filter_bar: FilterBarEvidence
+
+
+@overload
+def read(
+    request: TurnRequest, *, waiver: str | None = None
+) -> TurnEvidence[TextEvidence]: ...
+
+
+@overload
+def read(
+    request: ConditionEditRequest, *, waiver: str | None = None
+) -> TurnEvidence[None]: ...
 
 
 def read(
     request: TurnRequest | ConditionEditRequest,
     *,
     waiver: str | None = None,
-) -> TurnEvidence:
+) -> TurnEvidence[TextEvidence | None]:
     """Read literal text and structured filter inputs for this turn."""
     if isinstance(request, ConditionEditRequest):
         return TurnEvidence(None, FilterBarEvidence(edit=request.edit))

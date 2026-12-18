@@ -386,7 +386,8 @@ def client_identity(binding, revision):
     identity = (
         authority.get("catalog_identity") if type(authority) is dict else None
     )
-    require(type(plan) is dict and type(identity) is dict, "identity_invalid")
+    if type(plan) is not dict or type(identity) is not dict:
+        raise SharedCatalogError("shared_backend_catalog_identity_invalid")
     producer = plan.get("revision")
     require(
         all(

@@ -884,7 +884,8 @@ def _provision_recorded(context, opensearch_factory):
     completed_runs, pending = _history(
         history, identity, scan, context["bundle"], hashes, recovering=True
     )
-    _require_ready_receipt(history, identity, ready, completed_runs)
+    if ready is not None:
+        _require_ready_receipt(history, identity, ready, completed_runs)
     archive, unfinished = _archived_runs(
         history,
         identity,
@@ -1010,9 +1011,7 @@ def _read_query_ready(context, root, identity):
     return ready, hashes
 
 
-def _require_ready_receipt(history, identity, ready, completed_runs):
-    if ready is None:
-        return None
+def _require_ready_receipt(history, identity, ready: dict, completed_runs):
     path = history / ready["run_id"]
     if completed_runs < 1 or not projection.same_json(
         ready["identity"], identity

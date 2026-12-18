@@ -247,10 +247,10 @@ def run_batch(
             excluded = _excluded_paths(profile, profile["_control"], cases)
             with controller.journal(profile["state_root"]) as store:
                 record = controller.current(store)
-                controller.require(
-                    record is not None and record["phase"] == "running",
-                    "candidate_not_running",
-                )
+                if record is None or record["phase"] != "running":
+                    raise controller.SharedBackendError(
+                        "shared_backend_candidate_not_running"
+                    )
                 controller.require(
                     record["revision"] == expected_revision,
                     "batch_candidate_changed",
@@ -286,7 +286,14 @@ def run_batch(
                             session.remaining(1, deadline=query_deadline)
 
                         try:
-                            binding = session.candidate.image_binding
+                            candidate = session.candidate
+                            # attach_record installs the candidate only after
+                            # validating its source and runtime bindings.
+                            if candidate is None:
+                                raise controller.SharedBackendError(
+                                    "shared_backend_candidate_not_running"
+                                )
+                            binding = candidate.image_binding
                             bff_app_sha256 = binding.web_app_sha256
                             controller.require(
                                 expected_identity_sha256 is None

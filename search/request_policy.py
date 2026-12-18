@@ -260,9 +260,9 @@ def _value(node, constants, attributes=None):
         _require(node.id in constants)
         return constants[node.id]
     if isinstance(node, ast.Attribute):
+        attributes = {} if attributes is None else attributes
         _require(
-            attributes is not None
-            and isinstance(node.value, ast.Name)
+            isinstance(node.value, ast.Name)
             and node.value.id == "self"
             and node.attr in attributes
         )
@@ -844,7 +844,12 @@ _RERANKER_DIAGNOSTICS = {
     ),
     "boundary": (
         (
-            'digests = value.pop("_reranker_digests", None)',
+            # Both forms leave rank validation to validate_ranking.
+            (
+                'digests = value.pop("_reranker_digests", None)',
+                'digests = value.pop("_reranker_digests", None)'
+                " if value is not None else None",
+            ),
             "",
         ),
         (
@@ -977,8 +982,13 @@ def _without_reranker_diagnostics(node, name):
         return node
     projected = copy.deepcopy(node)
     for current, legacy in changes:
-        expected = [ast.dump(part) for part in ast.parse(dedent(current)).body]
-        matches = list(_statement_matches(projected, expected))
+        forms = (current,) if isinstance(current, str) else current
+        matches = []
+        for form in forms:
+            expected = [
+                ast.dump(part) for part in ast.parse(dedent(form)).body
+            ]
+            matches.extend(_statement_matches(projected, expected))
         if len(matches) != 1:
             return node
         statements, start, end = matches[0]

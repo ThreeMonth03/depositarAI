@@ -1212,8 +1212,10 @@ def stated_date_literals(query):
         if _written_date(query, match)
     }
     inferred, _ = _resolve_short_years(query)
-    for span, era in inferred.items():
-        match = _DATE.fullmatch(query, *span)
+    for match in _DATE.finditer(query) if inferred else ():
+        span = match.span()
+        if (era := inferred.get(span)) is None:
+            continue
         try:
             years[span] = match, _gregorian_year(number(match["year"]), era)
         except ValueError:
@@ -1757,11 +1759,11 @@ def _season_edit(text, year):
     parts = _SEASON_LINK.split(text)
     if len(parts) != 2:
         return None
-    endpoints = [_season_months(part) for part in parts]
-    if not all(endpoints):
+    start, end = map(_season_months, parts)
+    if start is None or end is None:
         return None
-    first, last = endpoints[0][0], endpoints[-1][1]
-    if endpoints[0][0] > endpoints[0][1] or endpoints[-1][0] > last:
+    first, last = start[0], end[1]
+    if first > start[1] or end[0] > last:
         return ()
     return _month_edit_bounds(year, first, last)
 

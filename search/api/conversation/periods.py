@@ -466,10 +466,11 @@ def _select(side, identifiers, metadata, excluded):
 
 
 def resolve_periods(sides, identifiers, metadata, excluded):
-    selected = [
+    candidates = [
         _select(side, identifiers, metadata, excluded) for side in sides
     ]
-    if any(item is None for item in selected):
+    selected = [item for item in candidates if item is not None]
+    if len(selected) != len(candidates):
         return None
     if len({key for key, _ in selected}) != len(selected):
         return None
