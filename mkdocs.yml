@@ -8,6 +8,7 @@ nav:
   - Deployment and Operations: operations.md
   - Architecture: architecture.md
   - Development: development.md
+  - Build Style: build-style.md
   - Code Map: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CODE_MAP.md
 
 theme:
