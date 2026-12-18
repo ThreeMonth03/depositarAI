@@ -59,6 +59,7 @@ static-lint:
 	python3 -B -m scripts.ci.python_signatures
 	lint-imports --no-cache
 	bash scripts/ci/static-check.sh imports
+	bash scripts/ci/static-check.sh ruff-changed
 	bash -o pipefail -ec "git ls-files -z -- '*.sh' '*.bash' | xargs -0 -r shellcheck --external-sources --source-path=SCRIPTDIR --source-path=."
 	bash -o pipefail -ec "git ls-files -z -- ':(glob)**/Dockerfile' ':(glob)**/*.Dockerfile' ':(glob)**/Dockerfile.*' ':(exclude,glob)**/*.dockerignore' | xargs -0 -r hadolint --config .hadolint.yaml"
 	actionlint -color=false

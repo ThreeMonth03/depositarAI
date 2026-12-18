@@ -191,3 +191,55 @@ class PythonGateTests(unittest.TestCase):
         result = self.run_module("scripts.ci.python_signatures")
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("PLR0913 work", result.stderr)
+
+    @unittest.skipUnless(
+        shutil.which("reviewdog"), "requires static lint tools"
+    )
+    def test_ruff_ratchet_uses_changed_lines(self):
+        for folder in ("scripts", "tests", "deploy"):
+            (self.repo / folder).mkdir()
+        self.write(SOURCE, "def before(unused):\n    return 0\n")
+        self.commit_base()
+        self.write(SOURCE, "def before(unused):\n    return 1\n")
+        result = self.run_changed_ruff()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        self.write(SOURCE, "def before(revised):\n    return 1\n")
+        result = self.run_changed_ruff()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("ARG001", result.stdout + result.stderr)
+
+        self.write("search/new.py", "def added(extra):\n    return 1\n")
+        result = self.run_changed_ruff()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("search/new.py", result.stdout + result.stderr)
+
+    @unittest.skipUnless(
+        shutil.which("reviewdog"), "requires static lint tools"
+    )
+    def test_ruff_ratchet_selects_all_scoped_families(self):
+        for folder in ("scripts", "tests", "deploy"):
+            (self.repo / folder).mkdir()
+        fixture = Path(__file__).with_name("fixtures") / "ruff-ratchet.py.txt"
+        source = fixture.read_text(encoding="utf-8")
+        self.write(SOURCE, source)
+        result = self.run_changed_ruff()
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, output)
+        for code in ("SIM102", "PTH109", "TRY300"):
+            self.assertIn(code, output)
+        self.assertNotIn("Failed to lint", output)
+
+    def run_changed_ruff(self):
+        script_dir = self.repo / "scripts/ci"
+        script_dir.mkdir(exist_ok=True)
+        for name in ("tools.env", "static-check.sh", "ruff-changed.toml"):
+            shutil.copyfile(ROOT / "scripts/ci" / name, script_dir / name)
+        return subprocess.run(
+            ["bash", "scripts/ci/static-check.sh", "ruff-changed"],
+            cwd=self.repo,
+            env={**os.environ, "BASE_SHA": self.base},
+            capture_output=True,
+            text=True,
+            check=False,
+        )

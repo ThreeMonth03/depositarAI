@@ -1,0 +1,12 @@
+import os
+
+
+def convert(value, enabled):
+    if value:
+        if enabled:
+            return os.getcwd()
+    try:
+        parsed = int(value)
+        return parsed
+    except ValueError:
+        return 0
