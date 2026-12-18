@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Shared checks for installers that write only to a caller-owned directory.
+# shellcheck source=scripts/ci/tools.env
+source "$(dirname -- "${BASH_SOURCE[0]}")/tools.env"
+
+prepare_destination() {
+  local requested=${1:?Expected a destination directory}
+  [[ "$(uname -s)" == Linux && "$(uname -m)" == x86_64 ]]
+  [[ "$requested" != / && "$requested" != *$'\n'* && "$requested" != *$'\r'* ]]
+  mkdir -p -- "$requested"
+  destination="$(cd -- "$requested" && pwd -P)"
+  [[ "$destination" != / && "$destination" != *$'\n'* && "$destination" != *$'\r'* ]]
+}
+
+prepare_download() {
+  prepare_destination "$1"
+  scratch="$(mktemp -d "$destination/.download.XXXXXX")"
+  trap 'rm -rf -- "$scratch"' EXIT
+}
+
+download_verified() {
+  local url=$1 digest=$2 output=$3
+  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+    --tlsv1.2 --connect-timeout 10 --max-time 120 --retry 3 --retry-max-time 240 \
+    --output "$output" "$url"
+  printf '%s  %s\n' "$digest" "$output" | sha256sum --check --status ||
+    { printf 'Download failed SHA256 verification: %s\n' "$url" >&2; return 1; }
+}
+
+extract_archive() {
+  tar --extract --file "$scratch/archive" --directory "$scratch" \
+    --no-same-owner --no-same-permissions "$@"
+}
+
+install_archive_binary() {
+  local tool=$1 url=$2 digest=$3 member=$4
+  download_verified "$url" "$digest" "$scratch/archive"
+  extract_archive "$member"
+  install -m 0755 -- "$scratch/$member" "$destination/$tool"
+}

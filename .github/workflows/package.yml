@@ -16,11 +16,14 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Install verified Docker Compose
-        run: bash scripts/ci/install-compose.sh
-      - name: Configure the Docker Hub pull mirror
-        run: bash scripts/ci/install-registry-mirror.sh
-      - name: Install checkout test dependencies
+      - &setup-compose
+        name: Install verified Docker Compose
+        run: bash scripts/ci/github-env.sh install-compose "$RUNNER_TEMP"
+      - &configure-pull-mirror
+        name: Configure the Docker Hub pull mirror
+        run: bash scripts/ci/install-registry-mirror.sh "$RUNNER_TEMP"
+      - &package-test-deps
+        name: Install checkout test dependencies
         # Load the action from the exact source checkout under a read-only token.
         uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
       - name: Validate search, API and runtime packages
@@ -35,13 +38,9 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Install verified Docker Compose
-        run: bash scripts/ci/install-compose.sh
-      - name: Configure the Docker Hub pull mirror
-        run: bash scripts/ci/install-registry-mirror.sh
-      - name: Install checkout test dependencies
-        # Load the action from the exact source checkout under a read-only token.
-        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
+      - *setup-compose
+      - *configure-pull-mirror
+      - *package-test-deps
       - name: Unit, TypeScript, build and real HTTP browser tests
         run: make test-web
 
@@ -57,7 +56,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install and self-test the verified secret scanner
-        run: bash scripts/ci/install-gitleaks.sh
+        run: bash scripts/ci/github-env.sh install-gitleaks "$RUNNER_TEMP"
       - name: Scan selected history and package tracked source only
         run: |
           bash scripts/ci/source-package.sh \

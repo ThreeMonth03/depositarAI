@@ -1,32 +1,31 @@
 #!/usr/bin/env bash
-# Match the public-entry test station on disposable GitHub-hosted jobs.
+# Install the CLI alone or configure the disposable public-entry test runner.
 set -euo pipefail
+# shellcheck source=scripts/ci/install-common.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/install-common.sh"
 
-[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_OS:-}" == Linux && "${RUNNER_ARCH:-}" == X64 ]]
-[[ -n "${RUNNER_TEMP:-}" && -d "$RUNNER_TEMP" ]]
-packages="$(mktemp -d "$RUNNER_TEMP/depositar-engine.XXXXXX")"
-readonly pool=https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64
-readonly engine_version=29.7.2
-readonly suffix='-1~ubuntu.24.04~noble_amd64.deb'
-
-download() {
-  local package="$1" digest="$2"
-  curl --fail --silent --show-error --location --proto '=https' \
-    --proto-redir '=https' --max-time 120 --retry 3 \
-    --output "$packages/$package" "$pool/$package"
-  printf '%s  %s\n' "$digest" "$packages/$package" | sha256sum --check
-}
-
-# https://download.docker.com/linux/ubuntu/dists/noble/stable/binary-amd64/Packages.gz
-download "containerd.io_2.2.6${suffix}" ad9d5ed46615d5adf0fab492101996a395776f0f15fdc37ff425c59d5c4dca02
-download "docker-ce-cli_${engine_version}${suffix}" 920a5fa031f33f2dd5b56b4a9bc4c725bc9549d6007004a6610a469873ec69fe
-download "docker-ce_${engine_version}${suffix}" 8243f97d569a0fa33ea32417e399e9f524e7d75d3898fa9d24e0eadaa486af68
+mode=${2:---host}
+case "$mode" in
+  --host) [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] ;;
+  --cli-only) ;;
+  *) echo 'Expected --host or --cli-only.' >&2; exit 2 ;;
+esac
+prepare_download "$1"
+download_verified "$docker_cli_url" "$docker_cli_sha256" "$scratch/cli.deb"
+if [[ "$mode" == --cli-only ]]; then
+  dpkg -x "$scratch/cli.deb" "$scratch/cli"
+  install -m 0755 -- "$scratch/cli/usr/bin/docker" "$destination/"
+  printf 'PATH=%s\n' "$destination"
+  exit 0
+fi
+download_verified "$containerd_url" "$containerd_sha256" "$scratch/containerd.deb"
+download_verified "$engine_url" "$engine_sha256" "$scratch/engine.deb"
 
 # Install on the system socket used by the isolated gateway's Docker client.
 # Stop the preinstalled engine first: newer runner images ship a different
 # containerd, and starting Docker before the pinned containerd is ready fails.
 sudo systemctl stop docker.socket docker.service containerd.service
-sudo dpkg -i "$packages"/containerd.io_*.deb "$packages"/docker-ce-cli_*.deb "$packages"/docker-ce_*.deb
+sudo dpkg -i "$scratch/containerd.deb" "$scratch/cli.deb" "$scratch/engine.deb"
 sudo systemctl daemon-reload
 sudo systemctl restart containerd.service
 for attempt in 1 2 3; do
@@ -44,5 +43,5 @@ for attempt in 1 2 3; do
   sleep "$((attempt * 3))"
 done
 actual_version="$(docker -H unix:///var/run/docker.sock version --format '{{.Server.Version}}')"
-printf 'Docker Engine server %s\n' "$actual_version"
+printf 'Docker Engine server %s\n' "$actual_version" >&2
 test "$actual_version" = "$engine_version"

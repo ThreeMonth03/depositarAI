@@ -91,9 +91,11 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - id: ci-tools
+        run: bash scripts/ci/github-env.sh versions
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.24.0'
+          node-version: ${{ steps.ci-tools.outputs.node }}
           package-manager-cache: false
       # Load the action from the exact source checkout under a read-only token.
       - uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
@@ -133,40 +135,18 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Fetch and verify Helm and kubeconform before the offline tests
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          gh release download v0.7.0 -R yannh/kubeconform \
-            -p kubeconform-linux-amd64.tar.gz -D "$RUNNER_TEMP"
           bash scripts/ci/install-helm.sh "$RUNNER_TEMP"
-          (
-            cd "$RUNNER_TEMP"
-            printf '%s  %s\n' c31518ddd122663b3f3aa874cfe8178cb0988de944f29c74a0b9260920d115d3 \
-              kubeconform-linux-amd64.tar.gz | sha256sum -c -
-            tar -xzf kubeconform-linux-amd64.tar.gz kubeconform
-          )
+          bash scripts/ci/install-kubeconform.sh "$RUNNER_TEMP"
       - name: Fetch and verify staging API schemas
-        run: |
-          set -euo pipefail
-          schema_tag=7fca119d49e7885cffbf34a388944091d3548c6a
-          schema_source="https://raw.githubusercontent.com/yannh/kubernetes-json-schema/$schema_tag/v1.36.0-standalone-strict"
-          mkdir "$RUNNER_TEMP/k3s-staging-schemas"
-          cd "$RUNNER_TEMP/k3s-staging-schemas"
-          curl --proto '=https' -fsSLO "$schema_source/job-batch-v1.json"
-          curl --proto '=https' -fsSLO "$schema_source/configmap-v1.json"
-          sha256sum -c <<'SUMS'
-          f49fee30367890a492146d63c3c433a7853e9088ebfe9e25cc792ec4b1400f18  job-batch-v1.json
-          e0eaddebd677c08aa092b2da2264d86ac4fc34eed112b9fac2945b3f00c1e9b1  configmap-v1.json
-          SUMS
+        run: bash scripts/ci/github-env.sh fetch-k3s-schemas "$RUNNER_TEMP/k3s-staging-schemas"
       - name: Lint the k3s chart
         run: PATH="$RUNNER_TEMP:$PATH" make static-k3s-lint
       - name: Run fixtures with networking disabled
         run: |
           sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" -- \
             env "PATH=$RUNNER_TEMP:$PATH" \
-            "K3S_STAGING_SCHEMAS=$RUNNER_TEMP/k3s-staging-schemas" \
-            make static-k3s-fixtures
+            "K3S_STAGING_SCHEMAS=$K3S_STAGING_SCHEMAS" make static-k3s-fixtures
 
   core-source:
     if: github.event.pull_request.draft != true
@@ -183,7 +163,8 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
-      - name: Record actual checkout
+      - &record-checkout
+        name: Record actual checkout
         id: source
         run: |
           set -euo pipefail
@@ -212,7 +193,7 @@ jobs:
         run: make static-public-diff
 
       - name: Install and self-test the verified secret scanner
-        run: bash scripts/ci/install-gitleaks.sh
+        run: bash scripts/ci/github-env.sh install-gitleaks "$RUNNER_TEMP"
 
       - name: Scan selected history and verify source packaging
         id: scan
@@ -224,18 +205,20 @@ jobs:
     needs: [core-source]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    outputs:
+    outputs: &core-check-outputs
       source_sha: ${{ steps.source.outputs.sha }}
       source_tree: ${{ steps.source.outputs.tree }}
       gate_outcome: ${{ steps.check.outcome }}
     steps:
-      - name: Check out source
+      - &core-checkout
+        name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
-      - name: Require checked source before product checks
+      - &require-core-source
+        name: Require checked source before product checks
         id: source
         env:
           SOURCE_GATE_OUTCOME: ${{ needs.core-source.outputs.gate_outcome }}
@@ -251,11 +234,14 @@ jobs:
           [[ "$source_sha" == "$EXPECTED_SHA" && "$source_tree" == "$EXPECTED_TREE" ]]
           printf 'sha=%s\ntree=%s\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
           printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
-      - name: Install verified Docker Compose
-        run: bash scripts/ci/install-compose.sh
-      - name: Configure the Docker Hub pull mirror
-        run: bash scripts/ci/install-registry-mirror.sh
-      - name: Install checkout test dependencies
+      - &setup-compose
+        name: Install verified Docker Compose
+        run: bash scripts/ci/github-env.sh install-compose "$RUNNER_TEMP"
+      - &configure-pull-mirror
+        name: Configure the Docker Hub pull mirror
+        run: bash scripts/ci/install-registry-mirror.sh "$RUNNER_TEMP"
+      - &core-test-deps
+        name: Install checkout test dependencies
         # Load the action from the exact source checkout under a read-only token.
         uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
       - name: Run host checks
@@ -283,40 +269,13 @@ jobs:
     needs: [core-source]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    outputs:
-      source_sha: ${{ steps.source.outputs.sha }}
-      source_tree: ${{ steps.source.outputs.tree }}
-      gate_outcome: ${{ steps.check.outcome }}
+    outputs: *core-check-outputs
     steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Require checked source before product checks
-        id: source
-        env:
-          SOURCE_GATE_OUTCOME: ${{ needs.core-source.outputs.gate_outcome }}
-          EXPECTED_SHA: ${{ needs.core-source.outputs.source_sha }}
-          EXPECTED_TREE: ${{ needs.core-source.outputs.source_tree }}
-        run: |
-          set -euo pipefail
-          source_sha="$(git rev-parse HEAD)"
-          source_tree="$(git rev-parse 'HEAD^{tree}')"
-          [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" == "$GITHUB_SHA" ]]
-          [[ "$source_tree" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$SOURCE_GATE_OUTCOME" == success ]]
-          [[ "$source_sha" == "$EXPECTED_SHA" && "$source_tree" == "$EXPECTED_TREE" ]]
-          printf 'sha=%s\ntree=%s\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
-          printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
-      - name: Install verified Docker Compose
-        run: bash scripts/ci/install-compose.sh
-      - name: Configure the Docker Hub pull mirror
-        run: bash scripts/ci/install-registry-mirror.sh
-      - name: Install checkout test dependencies
-        # Load the action from the exact source checkout under a read-only token.
-        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
+      - *core-checkout
+      - *require-core-source
+      - *setup-compose
+      - *configure-pull-mirror
+      - *core-test-deps
       - name: Run host contract and runtime checks
         id: check
         env:
@@ -342,35 +301,11 @@ jobs:
     needs: [core-source]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    outputs:
-      source_sha: ${{ steps.source.outputs.sha }}
-      source_tree: ${{ steps.source.outputs.tree }}
-      gate_outcome: ${{ steps.check.outcome }}
+    outputs: *core-check-outputs
     steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Require checked source before product checks
-        id: source
-        env:
-          SOURCE_GATE_OUTCOME: ${{ needs.core-source.outputs.gate_outcome }}
-          EXPECTED_SHA: ${{ needs.core-source.outputs.source_sha }}
-          EXPECTED_TREE: ${{ needs.core-source.outputs.source_tree }}
-        run: |
-          set -euo pipefail
-          source_sha="$(git rev-parse HEAD)"
-          source_tree="$(git rev-parse 'HEAD^{tree}')"
-          [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" == "$GITHUB_SHA" ]]
-          [[ "$source_tree" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$SOURCE_GATE_OUTCOME" == success ]]
-          [[ "$source_sha" == "$EXPECTED_SHA" && "$source_tree" == "$EXPECTED_TREE" ]]
-          printf 'sha=%s\ntree=%s\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
-          printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
-      - name: Install verified Docker Compose
-        run: bash scripts/ci/install-compose.sh
+      - *core-checkout
+      - *require-core-source
+      - *setup-compose
       - name: Restore API BuildKit layers
         id: api-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -514,16 +449,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Record actual checkout
-        id: source
-        run: |
-          set -euo pipefail
-          source_sha="$(git rev-parse HEAD)"
-          source_tree="$(git rev-parse 'HEAD^{tree}')"
-          [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" == "$GITHUB_SHA" ]]
-          [[ "$source_tree" =~ ^[0-9a-f]{40}$ ]]
-          printf 'sha=%s\ntree=%s\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
-          printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
+      - *record-checkout
       - name: Require all core checks and matching source evidence
         env:
           SOURCE_GATE_OUTCOME: ${{ needs.core-source.outputs.gate_outcome }}
@@ -564,32 +490,27 @@ jobs:
       image_artifact: ${{ steps.images.outputs.artifact }}
       attempt: ${{ steps.images.outputs.attempt }}
     steps:
-      - name: Check out source
+      - &website-checkout
+        name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 2
-      - name: Record actual checkout
-        id: source
-        run: |
-          set -euo pipefail
-          source_sha="$(git rev-parse HEAD)"
-          source_tree="$(git rev-parse 'HEAD^{tree}')"
-          [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" == "$GITHUB_SHA" ]]
-          [[ "$source_tree" =~ ^[0-9a-f]{40}$ ]]
-          printf 'sha=%s\ntree=%s\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
-          printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
-      - name: Select affected specialist gate
+      - *record-checkout
+      - &select-website
+        name: Select affected specialist gate
         id: scope
         env:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CI_HEAD_SHA: ${{ github.sha }}
         run: python3 scripts/ci/changed-scope.py private-website >> "$GITHUB_OUTPUT"
-      - name: Configure the Docker Hub pull mirror
+      - &configure-pull-mirror-scoped
+        name: Configure the Docker Hub pull mirror
         if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/install-registry-mirror.sh
-      - name: Restore npm downloads
+        run: bash scripts/ci/install-registry-mirror.sh "$RUNNER_TEMP"
+      - &restore-web-npm
+        name: Restore npm downloads
         id: npm-cache
         if: steps.scope.outputs.run != 'false'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -599,8 +520,8 @@ jobs:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
         with:
           path: ${{ runner.temp }}/depositar-npm/_cacache
-          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-${{ hashFiles('web/package-lock.json') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-
+          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-${{ hashFiles('scripts/ci/tools.env') }}-${{ hashFiles('web/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-${{ hashFiles('scripts/ci/tools.env') }}-
       - name: Build website fixtures and check runtime imports
         id: website
         if: steps.scope.outputs.run != 'false'
@@ -621,7 +542,8 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 1
-      - name: Save npm downloads
+      - &save-web-npm
+        name: Save npm downloads
         if: >-
           success() && steps.scope.outputs.run != 'false' &&
           steps.npm-cache.outputs.cache-hit != 'true' &&
@@ -633,7 +555,8 @@ jobs:
         with:
           path: ${{ runner.temp }}/depositar-npm/_cacache
           key: ${{ steps.npm-cache.outputs.cache-primary-key }}
-      - name: Report unaffected gate
+      - &report-unaffected-website
+        name: Report unaffected gate
         if: steps.scope.outputs.run == 'false'
         run: echo 'No website dependency changed; the full validate gate still runs.'
 
@@ -641,47 +564,29 @@ jobs:
     needs: [private-website-fixture]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    outputs:
+    outputs: &website-check-outputs
       scope_run: ${{ steps.scope.outputs.run }}
       gate_outcome: ${{ steps.website.outcome }}
       source_sha: ${{ steps.source.outputs.sha }}
       source_tree: ${{ steps.source.outputs.tree }}
     steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          fetch-depth: 2
-      - name: Record actual checkout
-        id: source
-        run: |
-          set -euo pipefail
-          source_sha="$(git rev-parse HEAD)"
-          source_tree="$(git rev-parse 'HEAD^{tree}')"
-          [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" == "$GITHUB_SHA" ]]
-          [[ "$source_tree" =~ ^[0-9a-f]{40}$ ]]
-          printf 'sha=%s\ntree=%s\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
-          printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
-      - name: Select affected specialist gate
-        id: scope
-        env:
-          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          CI_HEAD_SHA: ${{ github.sha }}
-        run: python3 scripts/ci/changed-scope.py private-website >> "$GITHUB_OUTPUT"
-      - name: Install verified Docker Compose
+      - *website-checkout
+      - *record-checkout
+      - *select-website
+      - &setup-compose-scoped
+        name: Install verified Docker Compose
         if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/install-compose.sh
-      - name: Configure the Docker Hub pull mirror
-        if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/install-registry-mirror.sh
-      - name: Download this run's website fixture
+        run: bash scripts/ci/github-env.sh install-compose "$RUNNER_TEMP"
+      - *configure-pull-mirror-scoped
+      - &download-website-fixture
+        name: Download this run's website fixture
         if: steps.scope.outputs.run != 'false'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.private-website-fixture.outputs.image_artifact }}
           path: ${{ runner.temp }}/web-fixture
-      - name: Install checkout test dependencies
+      - &website-test-deps
+        name: Install checkout test dependencies
         if: steps.scope.outputs.run != 'false'
         # Load the action from the exact source checkout under a read-only token.
         uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
@@ -692,62 +597,43 @@ jobs:
           CI_WEB_FIXTURE_MODE: consume
           CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
         run: make test-web SUITE=oss-policy-common
-      - name: Report unaffected gate
-        if: steps.scope.outputs.run == 'false'
-        run: echo 'No website dependency changed; the full validate gate still runs.'
+      - *report-unaffected-website
 
   private-website-oss-policy:
     needs: [private-website-fixture]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    outputs:
+    outputs: &website-shard-outputs
       scope_run: ${{ steps.scope.outputs.run }}
       gate_outcome: ${{ steps.website.outcome }}
       source_sha: ${{ steps.source.outputs.sha }}
       source_tree: ${{ steps.source.outputs.tree }}
       shard_id: ${{ steps.source.outputs.shard_id }}
     steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          fetch-depth: 2
-      - name: Record actual checkout
+      - *website-checkout
+      - name: Record checkout for Anubis policy
         id: source
-        run: |
+        env:
+          CI_WEBSITE_SHARD: anubis
+        run: &record-website-shard |
           set -euo pipefail
           source_sha="$(git rev-parse HEAD)"
           source_tree="$(git rev-parse 'HEAD^{tree}')"
           [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" == "$GITHUB_SHA" ]]
           [[ "$source_tree" =~ ^[0-9a-f]{40}$ ]]
-          printf 'sha=%s\ntree=%s\nshard_id=anubis\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
+          printf 'sha=%s\ntree=%s\nshard_id=%s\n' "$source_sha" "$source_tree" "$CI_WEBSITE_SHARD" >> "$GITHUB_OUTPUT"
           printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
-      - name: Select affected specialist gate
-        id: scope
-        env:
-          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          CI_HEAD_SHA: ${{ github.sha }}
-        run: python3 scripts/ci/changed-scope.py private-website >> "$GITHUB_OUTPUT"
-      - name: Install verified Docker Engine for public-entry tests
+      - *select-website
+      - &setup-public-entry-docker
+        name: Prepare Docker Engine, Compose and the pull mirror
         if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/install-test-engine.sh
-      - name: Install verified Docker Compose
-        if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/install-compose.sh
-      - name: Configure the Docker Hub pull mirror
-        if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/install-registry-mirror.sh
-      - name: Download this run's website fixture
-        if: steps.scope.outputs.run != 'false'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.private-website-fixture.outputs.image_artifact }}
-          path: ${{ runner.temp }}/web-fixture
-      - name: Install checkout test dependencies
-        if: steps.scope.outputs.run != 'false'
-        # Load the action from the exact source checkout under a read-only token.
-        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
+        shell: bash
+        run: |
+          bash scripts/ci/install-test-engine.sh "$RUNNER_TEMP"
+          bash scripts/ci/github-env.sh install-compose "$RUNNER_TEMP"
+          bash scripts/ci/install-registry-mirror.sh "$RUNNER_TEMP"
+      - *download-website-fixture
+      - *website-test-deps
       - name: OSS policy runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
@@ -756,188 +642,74 @@ jobs:
           CI_WEB_FIXTURE_MODE: consume
           CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
         run: make test-web SUITE=oss-policy-anubis
-      - name: Report unaffected gate
-        if: steps.scope.outputs.run == 'false'
-        run: echo 'No website dependency changed; the full validate gate still runs.'
+      - *report-unaffected-website
 
   private-website-oss-policy-native:
     needs: [private-website-fixture]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    outputs:
-      scope_run: ${{ steps.scope.outputs.run }}
-      gate_outcome: ${{ steps.website.outcome }}
-      source_sha: ${{ steps.source.outputs.sha }}
-      source_tree: ${{ steps.source.outputs.tree }}
-      shard_id: ${{ steps.source.outputs.shard_id }}
+    outputs: *website-shard-outputs
     steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          fetch-depth: 2
-      - name: Record actual checkout
+      - *website-checkout
+      - name: Record checkout for native authorization policy
         id: source
-        run: |
-          set -euo pipefail
-          source_sha="$(git rev-parse HEAD)"
-          source_tree="$(git rev-parse 'HEAD^{tree}')"
-          [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" == "$GITHUB_SHA" ]]
-          [[ "$source_tree" =~ ^[0-9a-f]{40}$ ]]
-          printf 'sha=%s\ntree=%s\nshard_id=native\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
-          printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
-      - name: Select affected specialist gate
-        id: scope
         env:
-          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          CI_HEAD_SHA: ${{ github.sha }}
-        run: python3 scripts/ci/changed-scope.py private-website >> "$GITHUB_OUTPUT"
-      - name: Install verified Docker Engine for public-entry tests
-        if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/install-test-engine.sh
-      - name: Install verified Docker Compose
-        if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/install-compose.sh
-      - name: Configure the Docker Hub pull mirror
-        if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/install-registry-mirror.sh
-      - name: Download this run's website fixture
-        if: steps.scope.outputs.run != 'false'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.private-website-fixture.outputs.image_artifact }}
-          path: ${{ runner.temp }}/web-fixture
-      - name: Install checkout test dependencies
-        if: steps.scope.outputs.run != 'false'
-        # Load the action from the exact source checkout under a read-only token.
-        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
-      - name: OSS policy runtime tests
+          CI_WEBSITE_SHARD: native
+        run: *record-website-shard
+      - *select-website
+      - *setup-public-entry-docker
+      - *download-website-fixture
+      - *website-test-deps
+      - name: Native authorization policy checks
         id: website
         if: steps.scope.outputs.run != 'false'
         env:
           CI_WEB_FIXTURE_MODE: consume
           CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
         run: make test-web SUITE=oss-policy-native
-      - name: Report unaffected gate
-        if: steps.scope.outputs.run == 'false'
-        run: echo 'No website dependency changed; the full validate gate still runs.'
+      - *report-unaffected-website
 
   private-website-oss-policy-runtime:
     needs: [private-website-fixture]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    outputs:
-      scope_run: ${{ steps.scope.outputs.run }}
-      gate_outcome: ${{ steps.website.outcome }}
-      source_sha: ${{ steps.source.outputs.sha }}
-      source_tree: ${{ steps.source.outputs.tree }}
-      shard_id: ${{ steps.source.outputs.shard_id }}
+    outputs: *website-shard-outputs
     steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          fetch-depth: 2
-      - name: Record actual checkout
+      - *website-checkout
+      - name: Record checkout for public runtime policy
         id: source
-        run: |
-          set -euo pipefail
-          source_sha="$(git rev-parse HEAD)"
-          source_tree="$(git rev-parse 'HEAD^{tree}')"
-          [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" == "$GITHUB_SHA" ]]
-          [[ "$source_tree" =~ ^[0-9a-f]{40}$ ]]
-          printf 'sha=%s\ntree=%s\nshard_id=runtime\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
-          printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
-      - name: Select affected specialist gate
-        id: scope
         env:
-          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          CI_HEAD_SHA: ${{ github.sha }}
-        run: python3 scripts/ci/changed-scope.py private-website >> "$GITHUB_OUTPUT"
-      - name: Install verified Docker Engine for public-entry tests
-        if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/install-test-engine.sh
-      - name: Install verified Docker Compose
-        if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/install-compose.sh
-      - name: Configure the Docker Hub pull mirror
-        if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/install-registry-mirror.sh
-      - name: Download this run's website fixture
-        if: steps.scope.outputs.run != 'false'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.private-website-fixture.outputs.image_artifact }}
-          path: ${{ runner.temp }}/web-fixture
-      - name: Install checkout test dependencies
-        if: steps.scope.outputs.run != 'false'
-        # Load the action from the exact source checkout under a read-only token.
-        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
-      - name: OSS policy runtime tests
+          CI_WEBSITE_SHARD: runtime
+        run: *record-website-shard
+      - *select-website
+      - *setup-public-entry-docker
+      - *download-website-fixture
+      - *website-test-deps
+      - name: Public runtime policy checks
         id: website
         if: steps.scope.outputs.run != 'false'
         env:
           CI_WEB_FIXTURE_MODE: consume
           CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
         run: make test-web SUITE=oss-policy-runtime
-      - name: Report unaffected gate
-        if: steps.scope.outputs.run == 'false'
-        run: echo 'No website dependency changed; the full validate gate still runs.'
+      - *report-unaffected-website
 
   private-website-oss-gateway:
     needs: [private-website-fixture]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    outputs:
-      scope_run: ${{ steps.scope.outputs.run }}
-      gate_outcome: ${{ steps.website.outcome }}
-      source_sha: ${{ steps.source.outputs.sha }}
-      source_tree: ${{ steps.source.outputs.tree }}
-      shard_id: ${{ steps.source.outputs.shard_id }}
+    outputs: *website-shard-outputs
     steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          fetch-depth: 2
-      - name: Record actual checkout
+      - *website-checkout
+      - name: Record checkout for gateway shard A
         id: source
-        run: |
-          set -euo pipefail
-          source_sha="$(git rev-parse HEAD)"
-          source_tree="$(git rev-parse 'HEAD^{tree}')"
-          [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" == "$GITHUB_SHA" ]]
-          [[ "$source_tree" =~ ^[0-9a-f]{40}$ ]]
-          printf 'sha=%s\ntree=%s\nshard_id=a\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
-          printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
-      - name: Select affected specialist gate
-        id: scope
         env:
-          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          CI_HEAD_SHA: ${{ github.sha }}
-        run: python3 scripts/ci/changed-scope.py private-website >> "$GITHUB_OUTPUT"
-      - name: Install verified Docker Engine for public-entry tests
-        if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/install-test-engine.sh
-      - name: Install verified Docker Compose
-        if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/install-compose.sh
-      - name: Configure the Docker Hub pull mirror
-        if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/install-registry-mirror.sh
-      - name: Download this run's website fixture
-        if: steps.scope.outputs.run != 'false'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.private-website-fixture.outputs.image_artifact }}
-          path: ${{ runner.temp }}/web-fixture
-      - name: Install checkout test dependencies
-        if: steps.scope.outputs.run != 'false'
-        # Load the action from the exact source checkout under a read-only token.
-        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
+          CI_WEBSITE_SHARD: a
+        run: *record-website-shard
+      - *select-website
+      - *setup-public-entry-docker
+      - *download-website-fixture
+      - *website-test-deps
       - name: OSS gateway shard A runtime tests
         id: website
         if: steps.scope.outputs.run != 'false'
@@ -945,82 +717,38 @@ jobs:
           CI_WEB_FIXTURE_MODE: consume
           CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
         run: make test-web SUITE=oss-gateway-a
-      - name: Report unaffected gate
-        if: steps.scope.outputs.run == 'false'
-        run: echo 'No website dependency changed; the full validate gate still runs.'
+      - *report-unaffected-website
 
   private-website-oss-gateway-b:
     needs: [private-website-fixture]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    outputs:
-      scope_run: ${{ steps.scope.outputs.run }}
-      gate_outcome: ${{ steps.website.outcome }}
-      source_sha: ${{ steps.source.outputs.sha }}
-      source_tree: ${{ steps.source.outputs.tree }}
-      shard_id: ${{ steps.source.outputs.shard_id }}
+    outputs: *website-shard-outputs
     steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          fetch-depth: 2
-      - name: Record actual checkout
+      - *website-checkout
+      - name: Record checkout for gateway shard B
         id: source
-        run: |
-          set -euo pipefail
-          source_sha="$(git rev-parse HEAD)"
-          source_tree="$(git rev-parse 'HEAD^{tree}')"
-          [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" == "$GITHUB_SHA" ]]
-          [[ "$source_tree" =~ ^[0-9a-f]{40}$ ]]
-          printf 'sha=%s\ntree=%s\nshard_id=b\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
-          printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
-      - name: Select affected specialist gate
-        id: scope
         env:
-          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          CI_HEAD_SHA: ${{ github.sha }}
-        run: python3 scripts/ci/changed-scope.py private-website >> "$GITHUB_OUTPUT"
-      - name: Install verified Docker Engine for public-entry tests
-        if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/install-test-engine.sh
-      - name: Install verified Docker Compose
-        if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/install-compose.sh
-      - name: Configure the Docker Hub pull mirror
-        if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/install-registry-mirror.sh
-      - name: Download this run's website fixture
-        if: steps.scope.outputs.run != 'false'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.private-website-fixture.outputs.image_artifact }}
-          path: ${{ runner.temp }}/web-fixture
-      - name: Install checkout test dependencies
-        if: steps.scope.outputs.run != 'false'
-        # Load the action from the exact source checkout under a read-only token.
-        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
-      - name: OSS gateway shard B runtime tests
+          CI_WEBSITE_SHARD: b
+        run: *record-website-shard
+      - *select-website
+      - *setup-public-entry-docker
+      - *download-website-fixture
+      - *website-test-deps
+      - name: Gateway integration checks, shard B
         id: website
         if: steps.scope.outputs.run != 'false'
         env:
           CI_WEB_FIXTURE_MODE: consume
           CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
         run: make test-web SUITE=oss-gateway-b
-      - name: Report unaffected gate
-        if: steps.scope.outputs.run == 'false'
-        run: echo 'No website dependency changed; the full validate gate still runs.'
+      - *report-unaffected-website
 
   private-website-browser:
     needs: [private-website-fixture]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    outputs:
-      scope_run: ${{ steps.scope.outputs.run }}
-      gate_outcome: ${{ steps.website.outcome }}
-      source_sha: ${{ steps.source.outputs.sha }}
-      source_tree: ${{ steps.source.outputs.tree }}
+    outputs: *website-check-outputs
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1029,50 +757,13 @@ jobs:
           persist-credentials: false
           # The PR event's visual baseline may predate the merge parents.
           fetch-depth: 0
-      - name: Record actual checkout
-        id: source
-        run: |
-          set -euo pipefail
-          source_sha="$(git rev-parse HEAD)"
-          source_tree="$(git rev-parse 'HEAD^{tree}')"
-          [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" == "$GITHUB_SHA" ]]
-          [[ "$source_tree" =~ ^[0-9a-f]{40}$ ]]
-          printf 'sha=%s\ntree=%s\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
-          printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
-      - name: Select affected specialist gate
-        id: scope
-        env:
-          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          CI_HEAD_SHA: ${{ github.sha }}
-        run: python3 scripts/ci/changed-scope.py private-website >> "$GITHUB_OUTPUT"
-      - name: Install verified Docker Compose
-        if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/install-compose.sh
-      - name: Configure the Docker Hub pull mirror
-        if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/install-registry-mirror.sh
-      - name: Restore npm downloads
-        id: npm-cache
-        if: steps.scope.outputs.run != 'false'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        timeout-minutes: 2
-        continue-on-error: true
-        env:
-          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
-        with:
-          path: ${{ runner.temp }}/depositar-npm/_cacache
-          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-${{ hashFiles('web/package-lock.json') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-node24.24.0-
-      - name: Download this run's website fixture
-        if: steps.scope.outputs.run != 'false'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.private-website-fixture.outputs.image_artifact }}
-          path: ${{ runner.temp }}/web-fixture
-      - name: Install checkout test dependencies
-        if: steps.scope.outputs.run != 'false'
-        # Load the action from the exact source checkout under a read-only token.
-        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
+      - *record-checkout
+      - *select-website
+      - *setup-compose-scoped
+      - *configure-pull-mirror-scoped
+      - *restore-web-npm
+      - *download-website-fixture
+      - *website-test-deps
       - name: Real HTTP browser tests
         id: website
         if: steps.scope.outputs.run != 'false'
@@ -1091,21 +782,8 @@ jobs:
           path: web/test-results/ui-preview/*.png
           if-no-files-found: error
           retention-days: 30
-      - name: Save npm downloads
-        if: >-
-          success() && steps.scope.outputs.run != 'false' &&
-          steps.npm-cache.outputs.cache-hit != 'true' &&
-          steps.npm-cache.outputs.cache-primary-key != '' &&
-          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        timeout-minutes: 2
-        continue-on-error: true
-        with:
-          path: ${{ runner.temp }}/depositar-npm/_cacache
-          key: ${{ steps.npm-cache.outputs.cache-primary-key }}
-      - name: Report unaffected gate
-        if: steps.scope.outputs.run == 'false'
-        run: echo 'No website dependency changed; the full validate gate still runs.'
+      - *save-web-npm
+      - *report-unaffected-website
 
   private-website:
     # Keep the required check pending until the full run.
@@ -1129,16 +807,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 2
-      - name: Record actual checkout
-        id: source
-        run: |
-          set -euo pipefail
-          source_sha="$(git rev-parse HEAD)"
-          source_tree="$(git rev-parse 'HEAD^{tree}')"
-          [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" == "$GITHUB_SHA" ]]
-          [[ "$source_tree" =~ ^[0-9a-f]{40}$ ]]
-          printf 'sha=%s\ntree=%s\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
-          printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
+      - *record-checkout
       - name: Require all website suites and matching source evidence
         id: aggregate
         if: always() && !cancelled()

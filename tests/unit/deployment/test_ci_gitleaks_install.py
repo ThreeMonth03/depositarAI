@@ -1,15 +1,16 @@
 """Checksum and functional controls before the CI scanner can be selected."""
 
-from pathlib import Path
 import os
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
+from scripts.ci.tool_policy import MANIFEST, read_manifest
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts/ci/install-gitleaks.sh"
-SHA256 = "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+PINS = read_manifest((ROOT / MANIFEST).read_text())
 
 
 class GitleaksInstallerTests(unittest.TestCase):
@@ -21,36 +22,21 @@ class GitleaksInstallerTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.bin = self.root / "bin"
         self.bin.mkdir()
-        self.env_file = self.root / "github-env"
-        self.env_file.touch()
         self.calls = self.root / "calls"
         self.payload = self.root / "payload"
-        self.payload.write_text(
-            (
-                "#!/bin/bash\n"
-                "set -euo pipefail\n"
-                'if [[ "$1" == version ]]; then\n'
-                '  printf "version\\n" >> "$CALLS"\n'
-                '  echo "${REPORTED_VERSION:-8.30.1}"; exit 0\n'
-                "fi\n"
-                'printf "scan\\n" >> "$CALLS"\n'
-                '[[ "$*" == *"--redact=100"* && "$*" == '
-                '*"--ignore-gitleaks-allow"* ]] || exit 9\n'
-                'if [[ "${@: -1}" == */positive.txt ]]; then\n'
-                '  exit "${POSITIVE_STATUS:-1}"\n'
-                "fi\n"
-                'exit "${NEGATIVE_STATUS:-0}"\n'
-            )
+        self.payload.write_bytes(
+            Path(__file__)
+            .with_name("fixtures")
+            .joinpath("gitleaks_payload.bash")
+            .read_bytes()
         )
         self.environment = {
             **os.environ,
-            "GITHUB_ACTIONS": "true",
-            "RUNNER_TEMP": str(self.root),
-            "GITHUB_ENV": str(self.env_file),
             "PATH": str(self.bin) + ":" + os.environ["PATH"],
             "CALLS": str(self.calls),
             "PAYLOAD": str(self.payload),
-            "EXPECTED_SHA256": SHA256,
+            "EXPECTED_SHA256": PINS["gitleaks_sha256"],
+            "EXPECTED_VERSION": PINS["gitleaks_version"],
         }
         self.stub(
             "uname",
@@ -97,7 +83,7 @@ class GitleaksInstallerTests(unittest.TestCase):
 
     def run_installer(self, **environment):
         return subprocess.run(
-            ["bash", str(SCRIPT)],
+            ["bash", str(SCRIPT), str(self.root)],
             cwd=ROOT,
             env={**self.environment, **environment},
             capture_output=True,
@@ -112,13 +98,13 @@ class GitleaksInstallerTests(unittest.TestCase):
             ["download", "verified", "extracted", "version", "scan", "scan"],
             self.calls.read_text().splitlines(),
         )
-        line = self.env_file.read_text().strip()
+        line = result.stdout.strip()
         self.assertTrue(line.startswith("GITLEAKS_BINARY="))
         binary = Path(line.split("=", 1)[1])
-        self.assertEqual(binary.parent.parent, self.root)
-        self.assertEqual(0o700, binary.stat().st_mode & 0o777)
+        self.assertEqual(binary.parent, self.root)
+        self.assertEqual(0o755, binary.stat().st_mode & 0o777)
         self.assertIn(
-            "synthetic positive and negative controls passed", result.stdout
+            "synthetic positive and negative controls passed", result.stderr
         )
 
     def test_checksum_failure_cannot_extract_or_execute_download(self):
@@ -128,13 +114,13 @@ class GitleaksInstallerTests(unittest.TestCase):
         self.assertEqual(
             ["download", "verified"], self.calls.read_text().splitlines()
         )
-        self.assertEqual("", self.env_file.read_text())
+        self.assertEqual("", result.stdout)
 
     def test_network_failure_never_exports_binary(self):
         result = self.run_installer(DOWNLOAD_FAIL="1")
         self.assertNotEqual(0, result.returncode)
         self.assertEqual(["download"], self.calls.read_text().splitlines())
-        self.assertEqual("", self.env_file.read_text())
+        self.assertEqual("", result.stdout)
 
     def test_wrong_version_never_runs_controls(self):
         result = self.run_installer(REPORTED_VERSION="8.18.4")
@@ -143,7 +129,7 @@ class GitleaksInstallerTests(unittest.TestCase):
             ["download", "verified", "extracted", "version"],
             self.calls.read_text().splitlines(),
         )
-        self.assertEqual("", self.env_file.read_text())
+        self.assertEqual("", result.stdout)
 
     def test_positive_control_must_report_exact_detection_status(self):
         for status in ("0", "2", "124"):
@@ -151,38 +137,18 @@ class GitleaksInstallerTests(unittest.TestCase):
                 result = self.run_installer(POSITIVE_STATUS=status)
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn("positive control", result.stderr)
-                self.assertEqual("", self.env_file.read_text())
+                self.assertEqual("", result.stdout)
 
     def test_negative_control_must_pass(self):
         result = self.run_installer(NEGATIVE_STATUS="1")
         self.assertNotEqual(0, result.returncode)
         self.assertIn("negative control", result.stderr)
-        self.assertEqual("", self.env_file.read_text())
+        self.assertEqual("", result.stdout)
 
-    def test_non_actions_and_other_architectures_fail_before_download(self):
-        for environment in (
-            {"GITHUB_ACTIONS": "false"},
-            {"TEST_ARCH": "aarch64"},
-        ):
-            with self.subTest(environment=environment):
-                result = self.run_installer(**environment)
-                self.assertNotEqual(0, result.returncode)
-                self.assertFalse(self.calls.exists())
-
-    def test_invalid_runner_paths_fail_before_download(self):
-        linked_env = self.root / "linked-env"
-        linked_env.symlink_to(self.env_file)
-        for environment in (
-            {"RUNNER_TEMP": "/"},
-            {"RUNNER_TEMP": "relative"},
-            {"RUNNER_TEMP": str(self.root / "missing")},
-            {"GITHUB_ENV": str(self.root / "missing-env")},
-            {"GITHUB_ENV": str(linked_env)},
-        ):
-            with self.subTest(environment=environment):
-                result = self.run_installer(**environment)
-                self.assertNotEqual(0, result.returncode)
-                self.assertFalse(self.calls.exists())
+    def test_other_architectures_fail_before_download(self):
+        result = self.run_installer(TEST_ARCH="aarch64")
+        self.assertNotEqual(0, result.returncode)
+        self.assertFalse(self.calls.exists())
 
 
 if __name__ == "__main__":

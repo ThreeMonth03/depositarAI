@@ -2,12 +2,13 @@
 # Preserve canonical image references used by the integration fixtures.
 set -euo pipefail
 
-[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
-[[ "${RUNNER_OS:-}" == Linux && -d "${RUNNER_TEMP:-}" ]]
+[[ "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
+# shellcheck source=scripts/ci/install-common.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/install-common.sh"
+prepare_download "$1"
 readonly mirror='https://mirror.gcr.io'
 readonly config='/etc/docker/daemon.json'
-pending="$(mktemp "$RUNNER_TEMP/depositar-docker.XXXXXX.json")"
-trap 'rm -f -- "$pending"' EXIT
+pending="$scratch/daemon.json"
 
 if sudo test -e "$config"; then
   sudo cat "$config"
@@ -20,7 +21,7 @@ sudo systemctl reload docker.service
 
 for attempt in 1 2 3 4 5; do
   if [[ "$(docker -H unix:///var/run/docker.sock info --format '{{json .RegistryConfig.Mirrors}}')" == "[\"$mirror/\"]" ]]; then
-    printf 'Docker Hub pull mirror: %s\n' "$mirror"
+    printf 'Docker Hub pull mirror: %s\n' "$mirror" >&2
     exit 0
   fi
   sleep "$attempt"

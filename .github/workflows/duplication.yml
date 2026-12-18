@@ -26,10 +26,12 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - id: ci-tools
+        run: bash scripts/ci/github-env.sh versions
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.24.0'
+          node-version: ${{ steps.ci-tools.outputs.node }}
           package-manager-cache: false
       - name: Install the locked detector
         run: npm ci --prefix scripts/ci/jscpd --ignore-scripts --no-audit --no-fund
