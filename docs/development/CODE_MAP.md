@@ -65,6 +65,17 @@ See the [browser HTTP contract](../SEARCH_WEBSITE.md#browser-http-contract).
 
 See the [conversation planning stages](CONVERSATION_PLANNING.md).
 
+### Conversation tests
+
+| Behavior | Test modules |
+| --- | --- |
+| Planner cues, schema, worker output and retry budgets | [Cues](../../search/tests/test_conversation_cues.py), [planner schema](../../search/tests/test_conversation_planner_schema.py), [planner](../../search/tests/test_conversation_planner.py) |
+| Condition validation, literal evidence and clarification | [Condition edits](../../search/tests/test_conversation_condition_edits.py), [file grounding](../../search/tests/test_conversation_file_grounding.py), [choices](../../search/tests/test_conversation_choices.py), [places](../../search/tests/test_conversation_places.py) |
+| Calendar parsing, follow-ups and committed coverage | [Calendar text](../../search/tests/test_conversation_calendar_text.py), [calendar turns](../../search/tests/test_conversation_calendar_turns.py), [calendar commit](../../search/tests/test_conversation_calendar_commit.py), [time turns](../../search/tests/test_conversation_time_turns.py) |
+| Search topics, catalog fields and session translation | [Topic turns](../../search/tests/test_conversation_topic_turns.py), [catalog](../../search/tests/test_conversation_catalog.py), [translation](../../search/tests/test_conversation_translation.py) |
+| HTTP admission, public turn replies and overview handoff | [HTTP endpoints](../../search/tests/test_conversation_http_endpoints.py), [turn replies](../../search/tests/test_conversation_turn_replies.py), [overview handoff](../../search/tests/test_conversation_overview_handoff.py) |
+| Replay outcome validation and shared HTTP setup | [Replay](../../search/tests/test_conversation_replay.py), [test support](../../search/tests/conversation_test_support.py) |
+
 ## Retrieval
 
 | Source | What to look for |

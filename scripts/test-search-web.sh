@@ -168,10 +168,11 @@ if (( run_common )); then
         search/api/conversation/{catalog_edits,choice_grounding,condition_edits,file_edits,file_grounding,planner_models,planner_schema,public_replies,turn_replies,wire_types}.py search/api/conversation/engine.py search/api/conversation/worker.py \
         search/api/conversation/commit.py search/api/conversation/check \
         search/api/conversation/notices.py \
-        search/api/conversation/{calendar,calendar_cache,calendar_eras,calendar_masking,calendar_ranges,civil_dates}.py search/tests/test_conversation_calendar.py \
+        search/api/conversation/{calendar,calendar_cache,calendar_eras,calendar_masking,calendar_ranges,civil_dates}.py \
         search/api/conversation/time.py search/tests/test_conversation_time.py \
         search/operations/deployment/frontend/access.py \
-        search/tests/test_conversation.py search/tests/test_search_web.py search/tests/test_search_web_identity.py search/tests/web_fixture.py
+        search/tests/test_conversation_{calendar_commit,calendar_text,calendar_turns,catalog,choices,condition_edits,cues,file_grounding}.py \
+        search/tests/{conversation_test_support,test_search_web,test_search_web_identity,web_fixture,test_conversation_{http_endpoints,overview_handoff,places,planner,planner_schema,replay,time_turns,topic_turns,translation,turn_replies}}.py
   done
   for action in check format; do
     options=(--config ruff.toml --no-cache)

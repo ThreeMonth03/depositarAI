@@ -17,10 +17,12 @@ from collections import Counter
 from contextlib import contextmanager, redirect_stdout
 from copy import deepcopy
 from hashlib import sha256
+from importlib import import_module
 from inspect import signature
 from pathlib import Path
 from unittest.mock import patch
 
+LEGACY_API_TEST = "test_conversation"
 COORDINATED_TOPIC_TESTS = (
     "test_topic_completion_leaves_condition_clauses_out_of_retrieval",
     "test_topic_completion_preserves_applied_time_and_file_conditions",
@@ -37,13 +39,45 @@ def _expectations():
     )
 
 
-def _record_api(base, names, group):
-    from search.tests.test_conversation import ConversationHTTPTests
+def _api_test_modules():
+    from search.tests import (
+        test_conversation_catalog,
+        test_conversation_choices,
+        test_conversation_condition_edits,
+        test_conversation_file_grounding,
+        test_conversation_http_endpoints,
+        test_conversation_overview_handoff,
+        test_conversation_places,
+        test_conversation_planner,
+        test_conversation_time_turns,
+        test_conversation_topic_turns,
+        test_conversation_translation,
+        test_conversation_turn_replies,
+    )
 
+    return (
+        test_conversation_catalog,
+        test_conversation_choices,
+        test_conversation_condition_edits,
+        test_conversation_file_grounding,
+        test_conversation_http_endpoints,
+        test_conversation_overview_handoff,
+        test_conversation_places,
+        test_conversation_planner,
+        test_conversation_time_turns,
+        test_conversation_topic_turns,
+        test_conversation_translation,
+        test_conversation_turn_replies,
+    )
+
+
+def _record_api(base, names, group):
+    modules = _api_test_modules()
+    test_classes = tuple(module.ConversationHTTPTests for module in modules)
     rows = []
     counts = Counter()
 
-    class RecordingTest(ConversationHTTPTests):
+    class RecordingTest(*test_classes):
         model = None
 
         def use_model_output(self, **fields):
@@ -68,17 +102,42 @@ def _record_api(base, names, group):
             rows.append(row)
             return super().send(clarification=clarification, **body)
 
-    selected = names or _added_methods(base, "test_conversation.py")
+    selected = names or _added_api_methods(base, modules)
     _run_recording(RecordingTest, selected)
     return rows
 
 
-def _added_methods(base, file):
-    diff = subprocess.check_output(
-        ["git", "diff", "-U0", base, "--", f"search/tests/{file}"],
+def _test_diff(base, files):
+    return subprocess.check_output(
+        [
+            "git",
+            "diff",
+            "-U0",
+            base,
+            "--",
+            *(f"search/tests/{file}" for file in files),
+        ],
         text=True,
     )
-    return re.findall(r"^\+    def (test_\w+)\(", diff, re.M)
+
+
+def _added_api_methods(base, modules):
+    files = [Path(module.__file__).name for module in modules]
+    # A pre-split base reports every moved method as an addition.
+    old_diff = _test_diff(base, [f"{LEGACY_API_TEST}.py"])
+    moved = set(re.findall(r"^-(    def test_\w+\(.*)$", old_diff, re.M))
+    declarations = re.findall(
+        r"^\+(    def (test_\w+)\(.*)$", _test_diff(base, files), re.M
+    )
+    return [
+        name for declaration, name in declarations if declaration not in moved
+    ]
+
+
+def _added_methods(base, file):
+    return re.findall(
+        r"^\+    def (test_\w+)\(", _test_diff(base, [file]), re.M
+    )
 
 
 def _run_recording(test_class, names):
@@ -228,9 +287,16 @@ def _result(response, value, backend):
 
 
 def _replay_api(rows):
-    from search.tests.test_conversation import ConversationHTTPTests
+    support = "search.tests.conversation_test_support"
+    try:
+        test = import_module(support).ConversationHTTPCase()
+    except ModuleNotFoundError as error:
+        if error.name != support:
+            raise
+        # Replay can run from an archived checkout predating the split.
+        legacy = import_module(f"search.tests.{LEGACY_API_TEST}")
+        test = legacy.ConversationHTTPTests()
 
-    test = ConversationHTTPTests()
     test.setUp()
     capable = "clarification" in signature(test.send).parameters
     try:
