@@ -134,8 +134,7 @@ if [[ "$fixture_mode" == consume ]]; then
 fi
 if (( run_common )); then
   python3 -m pytest -v --durations=25 tests/test_search_web_deploy.py -m web_contract
-  docker compose --env-file deploy/env/.env.search-web.example -f deploy/compose/compose.search-web.yaml \
-    config --format json | python3 -m scripts.validate_search_web
+  python3 -m scripts.ci.web_fixture_config | python3 -m scripts.validate_search_web
   begin_phase python-images
 fi
 if (( build_fixture )); then
@@ -181,7 +180,7 @@ if (( run_common )); then
       --mount "type=bind,src=$project_dir/ruff.toml,dst=/app/ruff.toml,readonly" \
       --mount "type=bind,src=$project_dir/scripts,dst=/app/scripts,readonly" \
       --mount "type=bind,src=$project_dir/tests,dst=/app/tests,readonly" \
-      depositar-search-api:ci ruff "$action" "${options[@]}" scripts/validate_search_web.py \
+      depositar-search-api:ci ruff "$action" "${options[@]}" scripts/validate_search_web.py scripts/ci/web_fixture_config.py \
         tests/test_search_web_deploy.py tests/integration/test_intranet_web_runtime.py
   done
   begin_phase npm
