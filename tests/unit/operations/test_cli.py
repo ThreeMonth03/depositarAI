@@ -1263,7 +1263,6 @@ class OperatorErrorOwnerTests(unittest.TestCase):
             runtime_docker,
         )
         from search.operations.deployment.images import retention, staging
-        from search.operations.deployment.payload import restore
         from search.operations.deployment.provider import contract as provider
         from search.operations.deployment.public_entry import (
             preflight,
@@ -1307,11 +1306,6 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                 retention.RetentionError,
                 "image_retention_partial_source",
                 "retire-images",
-            ),
-            (
-                restore.ProductRestoreError,
-                "product_restore_manifest_invalid",
-                "restore-product",
             ),
             (
                 provider.ProviderError,

@@ -989,10 +989,10 @@ class PayloadBoundaryTests(unittest.TestCase):
         directory = ROOT / "search/operations/deployment/payload"
         owner = "search.operations.deployment.payload."
         boundaries = {
-            "contract": ("plan", "archive", "export", "collect", "restore"),
-            "plan": ("archive", "export", "collect", "restore"),
-            "archive": ("plan", "export", "collect", "restore"),
-            "export": ("collect", "restore"),
+            "contract": ("plan", "archive", "export", "collect"),
+            "plan": ("archive", "export", "collect"),
+            "archive": ("plan", "export", "collect"),
+            "export": ("collect",),
         }
         for name, forbidden in boundaries.items():
             with self.subTest(owner=name):

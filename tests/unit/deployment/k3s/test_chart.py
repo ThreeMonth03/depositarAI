@@ -34,6 +34,7 @@ from search.web.origin import validate_origin
 
 ROOT = Path(__file__).resolve().parents[4]
 DEPLOY = ROOT / "deploy"
+WEBSITE_FIXTURE = ROOT / "tests/fixtures/website/compose.yaml"
 CHART = DEPLOY / "k3s/chart"
 SCHEMAS = DEPLOY / "k3s/schemas"
 FIXTURE = Path(__file__).with_name("values.yaml")
@@ -922,12 +923,10 @@ class HelmTests(unittest.TestCase):
                 self.assertNotEqual(0, helm("--set", option).returncode)
 
     def test_external_office_boundary_and_legacy_website_coverage(self):
-        website = DEPLOY / "compose/compose.search-web.yaml"
-        standalone = yaml.safe_load(website.read_text())["services"]
+        standalone = yaml.safe_load(WEBSITE_FIXTURE.read_text())["services"]
         self.assertLessEqual(set(standalone), set(self.containers))
         external = DEPLOY / "edge-tls"
         for name in (
-            "native.compose.json",
             "vm.compose.json",
             "vm.ssh-reverse.compose.yaml",
         ):
@@ -945,13 +944,9 @@ class HelmTests(unittest.TestCase):
             "driver": "local",
             "options": {"max-size": "10m", "max-file": "3"},
         }
-        for relative in (
-            "compose/compose.search-web.yaml",
-            "edge-tls/native.compose.json",
-            "edge-tls/vm.compose.json",
-        ):
-            with self.subTest(compose=relative):
-                for service in yaml.safe_load((DEPLOY / relative).read_text())[
+        for compose in (WEBSITE_FIXTURE, DEPLOY / "edge-tls/vm.compose.json"):
+            with self.subTest(compose=compose):
+                for service in yaml.safe_load(compose.read_text())[
                     "services"
                 ].values():
                     self.assertEqual(service["logging"], expected)

@@ -141,7 +141,6 @@ def prepare_entry_dispatch():
                 "search.operations.lifecycle",
                 "search.operations.deployment.public_entry.updates",
                 "search.operations.deployment.public_entry.preflight",
-                "search.operations.deployment.payload.restore",
                 "search.operations.catalog",
                 "search.catalog",
                 "search.api",
