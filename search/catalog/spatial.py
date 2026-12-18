@@ -378,7 +378,7 @@ def _geometry_counts(value, depth=0):
     yield 0, 1, 0
     name = value.get("type")
     if not isinstance(name, str):
-        raise ValueError("publisher geometry type is invalid")
+        raise TypeError("publisher geometry type is invalid")
     if name == "GeometryCollection":
         children = value.get("geometries")
         if not isinstance(children, (list, tuple)) or not children:

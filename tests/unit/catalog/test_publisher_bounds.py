@@ -62,7 +62,13 @@ def test_publisher_geometry_budget_precedes_topology(
     topology = Mock(wraps=spatial._self_intersects)
     monkeypatch.setattr(spatial, "_self_intersects", topology)
     monkeypatch.setattr(spatial, budget, limit)
-    source = dict(spatial=_polygons(), x_min=0, y_min=0, x_max=3, y_max=1)
+    source = {
+        "spatial": _polygons(),
+        "x_min": 0,
+        "y_min": 0,
+        "x_max": 3,
+        "y_max": 1,
+    }
 
     extent, issues = spatial.catalog_extent(source, (), shape_codes=())
 

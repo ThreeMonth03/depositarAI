@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from calendar import monthrange
-from datetime import date
 import re
-from typing import Literal, get_args
 import unicodedata
-
+from calendar import monthrange
+from collections.abc import Mapping
+from datetime import date
+from typing import Literal, get_args
 
 CATALOG_LABEL = "depositar-public-dataset"
 
@@ -224,6 +224,25 @@ MAX_INVENTORY_PAGE = 100
 
 
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def valid_bundle_builder(builder):
+    """Validate the versioned or legacy producer identity in a manifest."""
+    if (
+        not isinstance(builder, Mapping)
+        or builder.get("name") != BUNDLE_BUILDER_NAME
+        or builder.get("python_minimum") != "3.9"
+    ):
+        return False
+    fields = builder.keys() - {"name", "python_minimum"}
+    if fields == {"recipe_version"}:
+        version = builder["recipe_version"]
+        return type(version) is int and version >= 1
+    return (
+        fields == {"source_sha256"}
+        and isinstance(builder["source_sha256"], str)
+        and SHA256_RE.fullmatch(builder["source_sha256"]) is not None
+    )
 
 
 NONCE_RE = re.compile(r"^[0-9a-f]{12}$")

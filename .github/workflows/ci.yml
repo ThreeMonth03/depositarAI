@@ -236,6 +236,14 @@ jobs:
           CI_HEAD_SHA: ${{ github.sha }}
         run: bash scripts/ci/ci.sh catalog-summary
 
+      - name: Verify the catalog recipe version and sample
+        id: catalog-recipe
+        if: github.event_name == 'pull_request'
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.sha }}
+        run: bash scripts/ci/ci.sh catalog-recipe
+
       - name: Scan public text in added PR lines
         id: public-diff
         if: github.event_name == 'pull_request'

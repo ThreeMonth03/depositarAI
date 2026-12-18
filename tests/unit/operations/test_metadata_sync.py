@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.error import URLError
 
+from search.catalog.build import builder
 from search.catalog.build import snapshot as snapshots
 from search.catalog.build.policy import BundleError
 from search.catalog.bundle import CatalogBundle
@@ -113,7 +114,7 @@ class CatalogSyncTests(unittest.TestCase):
 
     def test_download_deadline_leaves_time_for_the_local_build(self):
         now = 1000.0
-        build_bundle = syncer.builder.build_bundle
+        build_bundle = builder.build_bundle
 
         def fetch(after_id, rows, deadline):
             nonlocal now
@@ -128,7 +129,7 @@ class CatalogSyncTests(unittest.TestCase):
 
         with (
             patch.object(syncer.time, "monotonic", side_effect=lambda: now),
-            patch.object(syncer.builder, "build_bundle", side_effect=build),
+            patch.object(builder, "build_bundle", side_effect=build),
         ):
             report = syncer.sync(self.cache, fetch=fetch)
         self.assertEqual(824.0, report["elapsed_seconds"])
@@ -715,9 +716,9 @@ class CatalogSyncTests(unittest.TestCase):
                 syncer.time, "time", return_value=first["fetched_at"] + 60
             ),
             patch.object(
-                syncer.builder,
+                builder,
                 "build_bundle",
-                wraps=syncer.builder.build_bundle,
+                wraps=builder.build_bundle,
             ) as build,
         ):
             second = self.sync(ttl_seconds=60)
@@ -771,6 +772,9 @@ class CatalogSyncTests(unittest.TestCase):
         recipe = deepcopy(manifest)
         recipe["bundle_id"] = "a" * 64
         recipe["builder"]["source_sha256"] = "b" * 64
+        self.assertEqual(content, syncer._profile_baseline_content(recipe))
+        recipe["builder"].pop("source_sha256")
+        recipe["builder"]["recipe_version"] = 1
         self.assertEqual(content, syncer._profile_baseline_content(recipe))
         for value in (1.0, True):
             with self.subTest(dataset_count=value, type=type(value)):
@@ -850,7 +854,7 @@ class CatalogSyncTests(unittest.TestCase):
 
     def test_online_observation_precedes_build_and_survives_two_ttl_hits(self):
         clock = [1000]
-        build = syncer.builder.build_bundle
+        build = builder.build_bundle
 
         def fetch(*args):
             clock[0] += 1
@@ -862,9 +866,7 @@ class CatalogSyncTests(unittest.TestCase):
 
         with (
             patch.object(source.time, "time", side_effect=lambda: clock[0]),
-            patch.object(
-                syncer.builder, "build_bundle", side_effect=build_later
-            ),
+            patch.object(builder, "build_bundle", side_effect=build_later),
         ):
             first = syncer.sync(self.cache, fetch=fetch)
         observation = first["source_observation"]

@@ -322,9 +322,23 @@ When adding or moving runtime modules, check source inputs, Docker `COPY`,
 per-image ignore files, and imports inside the target images. Keep host
 operator and test helpers out of serving images. If you change catalog data
 formats, projections, or vector recipes, check existing catalog
-compatibility. Builder source and package boundaries are part of the manifest
-and data recipe. Changes to those inputs require a new catalog, import, and
-vector build even when the search documents stay the same.
+compatibility. The retiring Compose bootstrap uses the legacy source pin.
+The k3s refresh records `RECIPE_VERSION` in new bundle manifests and requires
+that version when loading a candidate for staging.
+
+The PR gate compares the offline sample's output with the digest recorded in
+`search/catalog/build/identity.py`. The sample uses sanitized representatives of the
+frozen catalog's CSV and PDF profiles, extension evidence, complete and
+partial dates, inferred labels, geometry, bounding-box fallback, and sparse
+records. It runs the builder and reader, OpenSearch projection and schema,
+query rules, chunking, embedding request encoding, and the writer with
+fixture vectors for fresh and reused embeddings. Image and operator changes
+that the offline sample cannot verify require a version bump.
+
+For an intentional recipe change, increment `RECIPE_VERSION` and run
+`python3 -B -m scripts.ci.catalog_recipe_output` to compute the new digest.
+Review the output change before replacing `SAMPLE_SHA256`. Verify full-bundle
+parity or describe intended differences in the PR.
 
 ### Python coverage
 

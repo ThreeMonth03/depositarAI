@@ -1262,7 +1262,7 @@ class RefreshTests(unittest.TestCase):
     def test_local_timeout_keeps_retry_evidence_in_failure_receipts(self):
         now = 1000.0
         fetch_page = fetcher(self.changed_rows())
-        build_bundle = sync.builder.build_bundle
+        build_bundle = builder.build_bundle
 
         def read(*args):
             nonlocal now
@@ -1281,7 +1281,7 @@ class RefreshTests(unittest.TestCase):
             patch.object(time, "monotonic", side_effect=lambda: now),
             patch.object(refresh, "monotonic_ns", return_value=10**12),
             patch.object(time, "sleep"),
-            patch.object(sync.builder, "build_bundle", side_effect=build),
+            patch.object(builder, "build_bundle", side_effect=build),
             self.assertRaises(sync.ObservationError),
         ):
             lifecycle.refresh_catalog(

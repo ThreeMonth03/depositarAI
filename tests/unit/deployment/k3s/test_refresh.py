@@ -657,12 +657,23 @@ class RefreshTests(unittest.TestCase):
 
     def test_reverted_extent_builds_new_index_without_writing_seed(self):
         self.run_window()
+        first = self.state()["active"]
         self.extent(EXTENT_A)
         second = self.run_window(day=16)
         self.assertEqual(len(self.rows), second["reused_documents"])
+        self.assertNotEqual(
+            self.cfg["seed"]["bundle_id"], self.state()["active"]["bundle_id"]
+        )
+
+        self.extent(EXTENT_B)
+        with patch.object(refresh, "retire"):
+            self.run_window(day=17)
         state = self.state()
         active = state["active"]
-        self.assertEqual(self.cfg["seed"]["bundle_id"], active["bundle_id"])
+        self.assertEqual(first["bundle_id"], active["bundle_id"])
+        self.assertNotEqual(
+            refresh.release_index(first), refresh.release_index(active)
+        )
         self.assertNotEqual(self.seed.index, refresh.release_index(active))
         for method, _ in self.seed.calls:
             self.assertNotIn(method, {"PUT", "DELETE"})

@@ -1,8 +1,8 @@
 """Shape offline resource enrichment and allowlisted Fess documents."""
 
-from itertools import chain
 import re
 import unicodedata
+from itertools import chain
 from typing import (
     Any,
     Dict,
@@ -13,7 +13,6 @@ from typing import (
     Sequence,
 )
 
-from . import policy
 from search.catalog import formats
 from search.catalog import resources as resource_contract
 from search.catalog.metadata import (
@@ -24,6 +23,7 @@ from search.catalog.metadata import (
 )
 from search.catalog.policy import inferred_region_text
 
+from . import policy
 
 # Scrub each complete at-sign token; varied public text must not leak
 # email-like addresses.

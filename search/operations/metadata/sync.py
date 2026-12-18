@@ -37,10 +37,7 @@ from pathlib import Path
 from ssl import SSLCertVerificationError
 
 from search.catalog import metadata, spatial
-from search.catalog.build import (
-    builder,
-    policy,
-)
+from search.catalog.build import policy
 from search.catalog.build import snapshot as snapshots
 from search.catalog.build import storage as build_storage
 from search.catalog.bundle import (
@@ -769,15 +766,16 @@ def _retain_snapshot(root, snapshots_fd, run_fd):
 
 
 def _stage_snapshot(
-    root, root_fd, folders, run_id, run_fd, download, snapshot, fetch, deadline
+    target, root_fd, folders, run_id, run_fd, download, snapshot, fetch, cutoff
 ):
     """Acquire and seal a snapshot and baseline without publishing latest."""
+    root = target.cache_root
     if snapshot is None:
         records, interval = download.acquire(fetch)
     else:
         records = snapshots.load_source(str(storage.real_path(snapshot)))
         interval = (None, None)
-    _check_deadline(deadline)
+    _check_deadline(cutoff)
     _verify_cache_directories(root, root_fd, folders, run_id, run_fd)
     reconciled = download.reconciliation.confirmed
     if reconciled:
@@ -800,7 +798,7 @@ def _stage_snapshot(
         raise storage.SyncError("metadata snapshot exceeds its line limit")
     build_storage.write_gzip_jsonl(run_fd, "snapshot.jsonl.gz", rows)
     incoming = root / "runs" / run_id / "snapshot.jsonl.gz"
-    built = builder.build_bundle(incoming, root / "bundles")
+    built = target.build(incoming)
     bundle_path = Path(built["bundle_path"])
     catalog = CatalogBundle.load(
         bundle_path,
@@ -842,7 +840,8 @@ def _profile_baseline_content(manifest):
     value = dict(manifest)
     value.pop("bundle_id")
     value["builder"] = dict(value["builder"])
-    value["builder"].pop("source_sha256")
+    value["builder"].pop("source_sha256", None)
+    value["builder"].pop("recipe_version", None)
     return source.canonical(value)
 
 
@@ -1006,7 +1005,7 @@ def _unchanged_profile_evidence(routed_bundle, built, catalog):
 
 
 def _build_with_profiles(
-    root,
+    target,
     snapshot_path,
     built,
     catalog,
@@ -1039,9 +1038,8 @@ def _build_with_profiles(
             *routed_bundle, built, catalog
         )
         enriched = (
-            builder.build_bundle(
+            target.build(
                 snapshot_path,
-                root / "bundles",
                 resource_context=context,
                 resource_context_is_sealed=True,
             )
@@ -1062,9 +1060,7 @@ def _build_with_profiles(
                 deadline=deadline,
             )
             report.update(baseline_report)
-            enriched = builder.build_bundle(
-                snapshot_path, root / "bundles", resource_context=context
-            )
+            enriched = target.build(snapshot_path, resource_context=context)
     if (
         enriched["manifest"]["artifacts"]["source.jsonl.gz"]
         != built["manifest"]["artifacts"]["source.jsonl.gz"]
@@ -1115,7 +1111,7 @@ def _validate_profile_selection(
 
 
 def _select_candidate(
-    root,
+    target,
     root_fd,
     folders,
     run_id,
@@ -1128,14 +1124,16 @@ def _select_candidate(
     force,
 ):
     if snapshot is None and ttl_seconds > 0 and not force:
-        candidate = _cached_candidate(root, root_fd, folders, ttl_seconds)
+        candidate = _cached_candidate(
+            target.cache_root, root_fd, folders, ttl_seconds
+        )
         if candidate is not None:
             cache_hit, latest, snapshot_path, _, catalog = candidate
             if cache_hit:
                 cache_used_at = source.operator_time()
                 # Rebuild the metadata baseline before applying this run's
                 # profile selection.
-                built = builder.build_bundle(snapshot_path, root / "bundles")
+                built = target.build(snapshot_path)
                 catalog = CatalogBundle.load(
                     Path(built["bundle_path"]),
                     expected_manifest_sha256=built["manifest_sha256"],
@@ -1149,7 +1147,7 @@ def _select_candidate(
                     cache_used_at,
                 )
     built, _, catalog, snapshot_path, latest = _stage_snapshot(
-        root,
+        target,
         root_fd,
         folders,
         run_id,
@@ -1285,7 +1283,9 @@ def sync(
     if outer_deadline is not None:
         deadline = min(deadline, outer_deadline)
     download = _Download(min(download_deadline, deadline), retry=retry_source)
-    with locked_cache(cache_root) as (root, root_fd, folders):
+    if not isinstance(cache_root, storage.CatalogTarget):
+        cache_root = storage.CatalogTarget(Path(cache_root))
+    with locked_cache(cache_root.cache_root) as (root, root_fd, folders):
         run_id, run_fd = _open_run(folders["runs"])
         try:
             storage.write_record(
@@ -1293,7 +1293,7 @@ def sync(
             )
             built, catalog, snapshot_path, latest, cache_hit, cache_used_at = (
                 _select_candidate(
-                    root,
+                    cache_root,
                     root_fd,
                     folders,
                     run_id,
@@ -1307,7 +1307,7 @@ def sync(
                 )
             )
             built, catalog, profile_report = _build_with_profiles(
-                root,
+                cache_root,
                 snapshot_path,
                 built,
                 catalog,
