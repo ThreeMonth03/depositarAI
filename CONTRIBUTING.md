@@ -104,6 +104,10 @@ same behavior. Coordinate the interface and resource ownership, not just paths.
 
 ## Pull requests
 
+Keep pull requests in draft until the local checks pass. Mark the pull request
+ready for review once to run the repository's hosted CI on the verified
+revision.
+
 Use the [PR template](.github/pull_request_template.md). State the motivation,
 method and results, and link the Issue being delivered. Describe the final diff
 for someone who has not read the conversation.

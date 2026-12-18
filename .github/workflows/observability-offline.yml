@@ -2,6 +2,7 @@ name: Observability offline
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'deploy/charts/observability/**'
       - 'deploy/k3s/values-metrics.yaml'
@@ -32,6 +33,7 @@ concurrency:
 
 jobs:
   observability-offline:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

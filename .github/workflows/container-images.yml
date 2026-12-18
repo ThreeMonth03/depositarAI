@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   inventory:
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -43,7 +43,7 @@ jobs:
 
   chart-config:
     name: Trivy / rendered chart configuration
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -226,6 +226,7 @@ jobs:
     name: Publish container SARIF
     needs: [inventory, scan]
     if: >-
+      github.event.pull_request.draft != true &&
       !cancelled() && needs.inventory.result == 'success' &&
       (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository)

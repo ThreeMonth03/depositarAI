@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   jscpd:
+    if: github.event.pull_request.draft != true
     name: Copy-paste ratchet
     runs-on: ubuntu-24.04
     timeout-minutes: 5
