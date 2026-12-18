@@ -19,6 +19,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from search.operations import image_recipes
 from search.operations.deployment import source_bundle
 from search.operations.shared import private_io
 from search.operations.shared.bounded_process import (
@@ -291,7 +292,7 @@ def _build_arguments(root, plan, service, slot):
         "build",
         "--pull",
         "--platform",
-        "linux/amd64",
+        image_recipes.PLATFORM,
         "--network",
         "default",
         "--progress",

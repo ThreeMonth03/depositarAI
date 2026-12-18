@@ -45,7 +45,7 @@ class ScopeTests(unittest.TestCase):
             ),
             (
                 "deploy/docker/redis/Dockerfile",
-                {"session-redis", "compose-redis"},
+                {"session-redis"},
             ),
             ("deploy/docker/opensearch/.dockerignore", {"opensearch-search"}),
             ("deploy/docker/extractor/log4j2.xml", {"resource-extractor"}),
@@ -62,7 +62,7 @@ class ScopeTests(unittest.TestCase):
             (str(container_inventory.GPU_PLUGIN), {"gpu-device-plugin"}),
             (
                 "search/operations/deployment/session_store.py",
-                {"compose-redis"},
+                set(),
             ),
         )
         for path, expected in cases:
@@ -170,13 +170,13 @@ class ScopeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "skipped.sarif"
             container_scan.skipped_sarif(
-                path, ["web", "reranker", "compose-redis"]
+                path, ["web", "reranker", "session-redis"]
             )
             report = json.loads(path.read_text())
         self.assertEqual(report["version"], "2.1.0")
         self.assertEqual(
             [run["automationDetails"]["id"] for run in report["runs"]],
-            ["trivy/web/", "trivy/reranker/"],
+            ["trivy/web/", "trivy/reranker/", "trivy/session-redis/"],
         )
         for run in report["runs"]:
             self.assertEqual(run["tool"]["driver"]["name"], "Trivy")

@@ -718,6 +718,22 @@ class K3sEntryPointBoundaryTests(unittest.TestCase):
                     0, result.returncode, result.stderr + result.stdout
                 )
 
+    def test_image_recipe_consumers_exclude_compose_imports(self):
+        sources = (
+            "search/operations/image_recipes.py",
+            "scripts/ci/container_inventory.py",
+            "scripts/ci/container_scope.py",
+            "scripts/ci/api_payload.py",
+            "scripts/ci/web_images.py",
+            "tests/unit/deployment/test_runtime_dependencies.py",
+        )
+        forbidden = COMPOSE_OPERATOR_MODULES + (
+            "search.operations.catalog.backend",
+            "search.operations.deployment.images",
+            "search.operations.deployment.source_bundle",
+        )
+        self.assertEqual([], compose_import_chains(sources, forbidden))
+
 
 class HostToolBoundaryTests(unittest.TestCase):
     def test_quality_is_independent_of_operators_and_models(

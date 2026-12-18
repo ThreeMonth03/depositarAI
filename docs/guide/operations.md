@@ -249,6 +249,12 @@ helm template shadow deploy/k3s/chart --namespace depositarai-shadow \
 | `public-edge`（含 office origin） | `deploy/docker/web-nginx/Dockerfile` | `runtime-base` |
 | `web-nginx` | `deploy/docker/web-nginx/Dockerfile` | 最終 stage |
 
+建置前可依映像名稱查詢核可的 Dockerfile、context、target 與平台：
+
+```sh
+python3 -B -m search.operations.image_recipes scope-model
+```
+
 更換 embedding 映像前比對查詢向量與檢索排序。Catalog refresh 會核對現役
 Pod 與 staging receipt 的完整映像身分。按新 digest 重新驗收 staging 與
 vector reuse，再切換 refresh 設定。

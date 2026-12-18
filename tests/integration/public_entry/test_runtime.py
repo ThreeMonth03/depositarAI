@@ -27,7 +27,7 @@ from search.operations.deployment.public_entry.profile import (
     validate_public_entry_config,
     write_public_entry,
 )
-from search.operations.deployment.source_bundle import NGINX_BASE
+from search.operations.image_recipes import NGINX_BASE
 from tests.integration.network_fixture import compose_networks
 
 pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]

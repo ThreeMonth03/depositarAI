@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import pytest
 
+from search.operations import image_recipes
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.deployment.payload import collect as packaging
 from search.operations.deployment.payload import export as package_export
@@ -202,7 +203,7 @@ class ProductPackagingTests(unittest.TestCase):
                 "image_id": "sha256:" + format(index, "x") * 64,
                 "image_environment_sha256": "e" * 64,
             }
-            if role in packaging.source_bundle.RECIPES:
+            if role in image_recipes.RECIPES:
                 authority["images"][role] = {
                     **proof,
                     "schema_version": 1,

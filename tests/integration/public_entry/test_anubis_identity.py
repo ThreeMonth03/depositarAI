@@ -38,7 +38,7 @@ from search.operations.deployment.public_entry.profile import (
     write_public_entry,
 )
 from search.operations.deployment.release.runtime import WEB_COMMAND
-from search.operations.deployment.source_bundle import NGINX_BASE
+from search.operations.image_recipes import NGINX_BASE
 from search.operations.shared import native_traces, private_io
 from search.web.origin import OPERATOR_PREFIX
 from search.web.site_notice import ALLOWANCE_KEY_FILE, DELETION_CONTACT_FILE

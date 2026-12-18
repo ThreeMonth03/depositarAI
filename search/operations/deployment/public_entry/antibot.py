@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 from search.operations.config import native_gateway_network
 from search.operations.deployment import edge_tls_assets, tls
-from search.operations.deployment.source_bundle import NGINX_BASE
+from search.operations.image_recipes import NGINX_BASE
 from search.operations.shared.container_logging import logging_config
 
 from . import modes

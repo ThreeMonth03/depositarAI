@@ -3,13 +3,14 @@
 import copy
 import hashlib
 import os
-from pathlib import Path
 import subprocess
 import sys
-from types import SimpleNamespace
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
+from search.operations import image_recipes
 from search.operations.deployment import (
     inference,
     runtime_docker,
@@ -26,7 +27,6 @@ from tests.unit.deployment.images.fixtures import (
     ImageStagingFixture,
     fixture_tree,
 )
-
 
 ROOT = Path(__file__).resolve().parents[4]
 
@@ -121,16 +121,16 @@ class CompletedImageAuthorityTests(unittest.TestCase):
     def test_new_website_recipe_preserves_original_manifest(
         self,
     ):
-        path = source_bundle.RECIPES["web"]["dockerfile"]
+        path = image_recipes.RECIPES["web"]["dockerfile"]
         sources = dict(self.fixture.sources)
         sources[path] += b"\n# changed UI recipe\n"
-        recipes = copy.deepcopy(source_bundle.RECIPES)
+        recipes = copy.deepcopy(image_recipes.RECIPES)
         recipes["web"]["dockerfile_sha256"] = hashlib.sha256(
             sources[path]
         ).hexdigest()
         tree = fixture_tree(sources)
         tree["search/catalog/query.py"]["mode"] = "100755"
-        with mock.patch.object(source_bundle, "RECIPES", recipes):
+        with mock.patch.object(image_recipes, "RECIPES", recipes):
             current = source_bundle.plan_source_bundle("f" * 40, tree, sources)
             with self.assertRaises(source_bundle.SourceBundleError):
                 source_bundle._verified_plan(self.fixture.plan)

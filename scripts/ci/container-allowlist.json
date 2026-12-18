@@ -503,35 +503,6 @@
     ]
   },
   {
-    "images": ["compose-redis"],
-    "issue": 710,
-    "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2027-01-10",
-    "reason": "Redis 8.4.10 fixes 17 keys. Keep the 8.4.2 Compose rollback artifacts until the coordinator verifies #710 AC-5, tracked in #710.",
-    "packages": [
-      {"type": "alpine", "name": "libcrypto3", "version": "3.5.6-r0", "advisories": [
-        "CVE-2026-107494", "CVE-2026-124709", "CVE-2026-14456", "CVE-2026-45447"
-      ]},
-      {"type": "alpine", "name": "libssl3", "version": "3.5.6-r0", "advisories": [
-        "CVE-2026-107494", "CVE-2026-124709", "CVE-2026-14456", "CVE-2026-45447"
-      ]},
-      {"type": "alpine", "name": "musl", "version": "1.2.5-r12", "advisories": [
-        "CVE-2026-107891"
-      ]},
-      {"type": "alpine", "name": "musl-utils", "version": "1.2.5-r12", "advisories": [
-        "CVE-2026-107891"
-      ]},
-      {"type": "alpine", "name": "setpriv", "version": "2.41-r9", "advisories": [
-        "CVE-2026-53612", "CVE-2026-53613", "CVE-2026-53614", "CVE-2026-76642",
-        "CVE-2026-78408", "CVE-2026-78410"
-      ]},
-      {"type": "alpine", "name": "zlib", "version": "1.3.2-r0", "advisories": [
-        "CVE-2026-85091"
-      ]}
-    ]
-  },
-  {
     "images": ["public-entry"],
     "issue": 913,
     "owner": "ThreeMonth03",

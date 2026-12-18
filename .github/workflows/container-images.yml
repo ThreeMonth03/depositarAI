@@ -100,6 +100,7 @@ jobs:
       DOCKERFILE: ${{ matrix.dockerfile }}
       BUILD_CONTEXT: ${{ matrix.context }}
       BUILD_TARGET: ${{ matrix.target }}
+      IMAGE_PLATFORM: ${{ matrix.platform }}
       SOURCE_PATH: ${{ matrix.path }}
       SOURCE_LINE: ${{ matrix.line }}
     steps:
@@ -140,14 +141,15 @@ jobs:
             mkdir -p "$jar_cache"
             options+=(--build-context "extractor-jar-cache=$jar_cache")
           fi
-          python3 -B scripts/ci/registry.py build --platform linux/amd64 \
+          python3 -B scripts/ci/registry.py build --platform "$IMAGE_PLATFORM" \
             --iidfile "$RUNNER_TEMP/image.id" --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
             "${options[@]}" -f "$DOCKERFILE" "$BUILD_CONTEXT"
       - name: Verify copied build context inventory
         if: matrix.name == 'web' || matrix.name == 'web-nginx' || matrix.name == 'reranker'
         run: |
           set -euo pipefail
-          python3 -B scripts/ci/registry.py build --target context-inventory \
+          python3 -B scripts/ci/registry.py build --platform "$IMAGE_PLATFORM" \
+            --target context-inventory \
             --output "type=local,dest=$RUNNER_TEMP/image-context" -f "$DOCKERFILE" "$BUILD_CONTEXT"
           python3 -B -c '
           import sys
@@ -185,26 +187,8 @@ jobs:
           key: ${{ steps.extractor-jar-cache.outputs.cache-primary-key }}
       - name: Scan installed packages
         id: report
-        run: |
-          set -euo pipefail
-          trivy="$RUNNER_TEMP/trivy"
-          report="$RUNNER_TEMP/scan/$IMAGE_NAME"
-          scan_date=$(date -u +%F)
-          printf 'scan_date=%s\n' "$scan_date" >> "$GITHUB_OUTPUT"
-          mkdir -p "$RUNNER_TEMP/scan"
-          source=remote
-          image="$IMAGE_PIN"
-          if [[ -n "$DOCKERFILE" ]]; then
-            source=docker
-            image=$(cat "$RUNNER_TEMP/image.id")
-            [[ "$image" =~ ^sha256:[0-9a-f]{64}$ ]]
-          fi
-          "$trivy" image --cache-dir "$RUNNER_TEMP/trivy-cache" \
-            --image-src "$source" --platform linux/amd64 --scanners vuln \
-            --no-progress --timeout 18m --ignorefile '' --list-all-pkgs=false \
-            --format json --output "$report.json" "$image"
+        run: bash scripts/ci/scan-container-image.sh
       - name: Prepare SARIF for findings that block the image gate
-        if: matrix.name != 'compose-redis'
         env:
           SCAN_DATE: ${{ steps.report.outputs.scan_date }}
         run: |
@@ -219,7 +203,6 @@ jobs:
           /usr/bin/python3 -B -m scripts.ci.container_scan sarif \
             "$IMAGE_NAME" "$SOURCE_PATH" "$SOURCE_LINE" "$sarif"
       - name: Retain validated image SARIF
-        if: matrix.name != 'compose-redis'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: container-sarif-image-${{ matrix.name }}

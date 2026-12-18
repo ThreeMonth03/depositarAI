@@ -6,27 +6,16 @@ from pathlib import Path
 
 import yaml
 
-from search.catalog import embedding
-from search.operations.catalog.backend import APPROVED_OPENSEARCH_BASE
-from search.operations.deployment import (
-    composition,
-    session_store,
-    source_bundle,
-)
+from search.operations import image_recipes
 
 CHART = Path("deploy/k3s/chart/workloads.yaml")
 OBSERVABILITY = Path("deploy/charts/observability/values.yaml")
 GPU_PLUGIN = Path("deploy/k3s/gpu/device-plugin.yaml")
-OPENSEARCH = Path("deploy/docker/opensearch/Dockerfile")
-EXTRACTOR = Path("deploy/docker/extractor/Dockerfile")
-OLLAMA = Path("deploy/docker/ollama/Dockerfile")
-REDIS = Path("deploy/docker/redis/Dockerfile")
 PIN = re.compile(r"[^@\s]+@sha256:[a-f0-9]{64}")
 
 
-def built(
-    name, dockerfile, context: str | Path = ".", target="", *, base=None
-):
+def built(name, recipe):
+    dockerfile, context, target, base, _ = recipe
     line = 1
     if base is not None or target:
         tokens = slice(0, 2) if base else slice(-2, None)
@@ -44,6 +33,7 @@ def built(
         "target": target,
         "path": str(dockerfile),
         "line": line,
+        "platform": image_recipes.PLATFORM,
         "base": base,
     }
 
@@ -57,7 +47,13 @@ def pinned(name, image, path, prefix):
         for n, row in enumerate(path.read_text().splitlines(), 1)
         if row.startswith(prefix) and digest in row
     )
-    return {"name": name, "pin": image, "path": str(path), "line": line}
+    return {
+        "name": name,
+        "pin": image,
+        "path": str(path),
+        "line": line,
+        "platform": image_recipes.PLATFORM,
+    }
 
 
 def chart_pins(workloads):
@@ -85,59 +81,24 @@ def auxiliary_pins():
 def inventory():
     workloads = yaml.safe_load(CHART.read_text())
     builds = {
-        name: built(
-            name,
-            recipe["dockerfile"],
-            target="production" if name == "conversation-api" else "",
-            base=recipe["bases"][-1],
-        )
-        for name, recipe in source_bundle.RECIPES.items()
+        name: built(name, recipe)
+        for name, recipe in image_recipes.BUILD_RECIPES.items()
     }
-    builds["opensearch-search"] = built(
-        "opensearch-search", OPENSEARCH, OPENSEARCH.parent
-    )
-    for name, base in (
-        ("filtered-embedding", embedding.IMAGE),
-        ("scope-model", composition.OLLAMA_IMAGE),
-    ):
-        builds[name] = built(name, OLLAMA, OLLAMA.parent, name, base=base)
-    builds["session-redis"] = built(
-        "session-redis", REDIS, REDIS.parent, "session-redis"
-    )
-    builds["public-edge"] = built(
-        "public-edge",
-        builds["web-nginx"]["dockerfile"],
-        target="runtime-base",
-        base=source_bundle.NGINX_BASE,
-    )
-    if set(builds) != {
+    if set(builds) - {"resource-extractor", "reranker-base"} != {
         name
         for name, workload in workloads.items()
         if "image" not in workload and "imageKey" not in workload
     }:
         raise ValueError("Chart workloads and built image recipes differ")
-    builds["resource-extractor"] = built("resource-extractor", EXTRACTOR)
 
     images = {
         pin: pinned(name, pin, CHART, "  image:")
         for name, pin in chart_pins(workloads).items()
     }
-    images[APPROVED_OPENSEARCH_BASE] = pinned(
-        "opensearch-base", APPROVED_OPENSEARCH_BASE, OPENSEARCH, "ARG "
-    )
-    builds["reranker-base"] = built(
-        "reranker-base",
-        builds["reranker"]["dockerfile"],
-        target="runtime-base",
-        base=source_bundle.RERANKER_BASE,
-    )
-    # Compose is retained for rollback through #710 AC-5.
-    builds["compose-redis"] = built(
-        "compose-redis",
-        REDIS,
-        REDIS.parent,
-        "compose-redis",
-        base=session_store.REDIS_IMAGE,
+    opensearch = image_recipes.BUILD_RECIPES["opensearch-search"]
+    base = image_recipes.APPROVED_OPENSEARCH_BASE
+    images[base] = pinned(
+        "opensearch-base", base, Path(opensearch.dockerfile), "ARG "
     )
     return [
         *builds.values(),

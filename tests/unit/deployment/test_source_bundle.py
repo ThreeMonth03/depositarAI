@@ -10,22 +10,22 @@ import errno
 import hashlib
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
+from search.operations import image_recipes
 from search.operations.deployment import source_bundle as bundle
 from search.operations.deployment.release import probe
 from search.operations.shared import private_io
+from tests.unit.deployment.images.fixtures import blob as blob
 from tests.unit.deployment.images.fixtures import (
-    blob as blob,
     fixture_sources as fixture_sources,
-    fixture_tree as fixture_tree,
 )
-
+from tests.unit.deployment.images.fixtures import fixture_tree as fixture_tree
 
 ROOT = Path(__file__).resolve().parents[3]
 REVISION = "a" * 40
@@ -156,11 +156,11 @@ class SourceBundlePlanTests(unittest.TestCase):
             plan["services"]["web"]["source_map"],
         )
         self.assertEqual(
-            [bundle.UV_BASE, bundle.PYTHON_BASE],
+            [image_recipes.UV_BASE, image_recipes.PYTHON_BASE],
             plan["services"]["web"]["base_images"],
         )
         self.assertEqual(
-            [bundle.NODE_BASE, bundle.NGINX_BASE],
+            [image_recipes.NODE_BASE, image_recipes.NGINX_BASE],
             plan["services"]["web-nginx"]["base_images"],
         )
         conversation_sources = plan["services"]["conversation-api"][
@@ -201,8 +201,10 @@ class SourceBundlePlanTests(unittest.TestCase):
             )
 
     def test_area_paths_are_literal_in_the_historical_recipe(self):
-        raw = Path(bundle.__file__).read_bytes()
-        self.assertEqual(bundle.RECIPES, bundle._historical_recipes(raw))
+        raw = Path(image_recipes.__file__).read_bytes()
+        self.assertEqual(
+            image_recipes.RECIPES, bundle._historical_recipes(raw)
+        )
 
     def test_input_order_does_not_change_identity_or_mutate_inputs(self):
         before = copy.deepcopy((self.tree, self.sources))
@@ -376,8 +378,8 @@ class SourceBundlePlanTests(unittest.TestCase):
     def test_context_inventory_rejects_nonliteral_rules(self):
         for rule in ("!web/*.ts", "!web/src/", "!web/../out", "!web//secret"):
             with self.subTest(rule=rule):
-                with self.assertRaises(bundle.SourceBundleError):
-                    bundle.inventory_paths(f"**\n{rule}\n".encode())
+                with self.assertRaises(image_recipes.ImageRecipeError):
+                    image_recipes.inventory_paths(f"**\n{rule}\n".encode())
 
     def test_committed_closure_rejects_extra_and_missing_raw_bytes(self):
         for change in ("extra", "missing"):
@@ -749,6 +751,35 @@ class SourceBundleStageTests(unittest.TestCase):
         self.assertEqual(planned, self.stage())
         again = bundle.committed_source_plan(self.repo, self.revision)
         self.assertEqual(planned, again)
+
+    def test_historical_plan_reads_both_recipe_locations(self):
+        recipes = Path(image_recipes.__file__).read_bytes()
+        expected = {}
+        for name in (
+            "search/operations/deployment/source_bundle.py",
+            image_recipes.RECIPE_PATH,
+        ):
+            path = self.repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(recipes)
+            self.git("add", ".")
+            self.commit()
+            revision = self.git("rev-parse", "HEAD").strip()
+            expected[revision] = bundle.committed_source_plan(
+                self.repo, revision
+            )
+        (self.repo / "README").write_text("Later revision\n")
+        self.git("add", ".")
+        self.commit()
+        operator = self.git("rev-parse", "HEAD").strip()
+        for revision, plan in expected.items():
+            with self.subTest(revision=revision):
+                self.assertEqual(
+                    plan,
+                    bundle.committed_source_plan(
+                        self.repo, revision, operator_revision=operator
+                    ),
+                )
 
     def test_committed_plan_rejects_dirty_or_different_revision(
         self,

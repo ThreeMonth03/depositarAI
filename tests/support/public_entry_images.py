@@ -1,6 +1,6 @@
 """Image pins for the public-entry acceptance fixtures."""
 
-from search.operations.deployment.source_bundle import PYTHON_BASE
+from search.operations.image_recipes import PYTHON_BASE
 
 PROBE_IMAGE = "mirror.gcr.io/library/python@" + PYTHON_BASE.split("@", 1)[1]
 OLD_ANUBIS_IMAGE = (
