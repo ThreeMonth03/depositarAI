@@ -45,38 +45,7 @@ OK = {
 OK_BYTES = json.dumps(OK).encode()
 FAILURE = b'{"error":"frontend_check_failed"}\n'
 LOGGER = "search.operations.deployment.frontend.alert"
-SUBPROCESS = """
-from datetime import datetime
-import json
-import os
-from pathlib import Path
-import sys
-from search.operations.deployment.frontend.alert import (
-    AlertMonitorError, MockSink, replay_cron_receipt,
-)
-
-receipt, output, now, ttl = json.load(sys.stdin)
-sink = MockSink()
-
-def send(event):
-    sink(event)
-    if sys.argv[2] == "interrupt":
-        print(json.dumps(event), flush=True)
-        os._exit(71)
-
-try:
-    status = replay_cron_receipt(
-        Path(sys.argv[1]),
-        receipt.encode(),
-        output.encode(),
-        now=datetime.fromisoformat(now),
-        ttl_seconds=ttl,
-        sink=send,
-    ).status
-except AlertMonitorError as error:
-    status = str(error)
-print(json.dumps([status, list(sink.events.values())]))
-"""
+FIXTURES = Path(__file__).with_name("fixtures")
 
 
 def receipt_for(
@@ -335,8 +304,8 @@ class AlertTests(unittest.TestCase):
             [
                 sys.executable,
                 "-B",
-                "-c",
-                SUBPROCESS,
+                str(FIXTURES / "observe_cron_receipt.py"),
+                str(Path(__file__).resolve().parents[4]),
                 str(self.state_root),
                 mode,
             ],

@@ -70,19 +70,10 @@ class SourceArtifactTests(unittest.TestCase):
         self.scanner = self.root / "gitleaks"
         self.scanner.write_text(
             (
-                "#!/usr/bin/env python3\n"
-                "import json, os, sys\n"
-                "if sys.argv[1:] == ['version']:\n"
-                "    print(os.environ.get('TEST_SCANNER_VERSION', '8.30.1'))\n"
-                "    sys.exit(0)\n"
-                "with open(os.environ['TEST_SCAN_LOG'], 'w') as output:\n"
-                "    ignore = sys.argv[sys.argv.index('--gitleaks-ignore-path'"
-                ") + 1]\n"
-                "    with open(ignore) as ignored:\n"
-                "        ignore_contents = ignored.read()\n"
-                "    json.dump({'argv': sys.argv[1:], 'env_keys': "
-                "list(os.environ), 'ignore': ignore_contents}, output)\n"
-                "sys.exit(int(os.environ.get('TEST_SCAN_STATUS', '0')))\n"
+                (
+                    Path(__file__).with_name("fixtures")
+                    / "source_artifact_scanner.py"
+                ).read_text(encoding="utf-8")
             )
         )
         self.scanner.chmod(0o700)

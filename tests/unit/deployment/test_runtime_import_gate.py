@@ -60,16 +60,10 @@ class RuntimeImportGateTests(unittest.TestCase):
         fake_docker = self.bin / "docker"
         fake_docker.write_text(
             f"#!{sys.executable}\n"
-            "import json, os, sys\n"
-            "from pathlib import Path\n"
-            "with open(os.environ['DEPOSITAR_IMPORT_GATE_CALL_LOG'], "
-            "'a') as log:\n"
-            "    log.write(json.dumps(sys.argv[1:]) + '\\n')\n"
-            "Path(os.environ['DEPOSITAR_IMPORT_GATE_PROBE']).write_bytes("
-            "sys.stdin.buffer.read())\n"
-            "print('fake Docker: imports accepted')\n"
-            "sys.exit(int(os.environ.get("
-            "'DEPOSITAR_IMPORT_GATE_EXIT_CODE', '0')))\n",
+            + (
+                Path(__file__).with_name("fixtures")
+                / "record_runtime_imports.py"
+            ).read_text(encoding="utf-8"),
             encoding="utf-8",
         )
         fake_docker.chmod(0o700)

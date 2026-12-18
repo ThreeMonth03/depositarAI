@@ -7,7 +7,6 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import textwrap
 import unittest
 
 from search.operations.deployment.frontend.access import prepare_access
@@ -16,60 +15,7 @@ from tests.unit.deployment.frontend.test_policy import composition
 
 ROOT = Path(__file__).resolve().parents[4]
 SCRIPT = ROOT / "scripts/search-web.sh"
-GIT = """
-import sys
-
-arguments = sys.argv[1:]
-if arguments == ["rev-parse", "HEAD"]:
-    print("1" * 40)
-elif arguments[:3] == ["diff", "--quiet", "HEAD"]:
-    pass
-elif arguments == ["archive", "1" * 40]:
-    sys.stdout.buffer.write(b"fixture archive\\n")
-else:
-    raise SystemExit("unexpected Git fixture command")
-"""
-DOCKER = """
-import json
-import os
-from pathlib import Path
-import sys
-
-root = Path(os.environ["FRONTEND_FIXTURE_ROOT"])
-arguments = sys.argv[1:]
-with (root / "calls.jsonl").open("a", encoding="ascii") as stream:
-    stream.write(json.dumps(arguments) + "\\n")
-
-def change_admission(stage):
-    if os.environ["FRONTEND_FIXTURE_FAULT"] != stage:
-        return
-    marker = root / (stage + ".injected")
-    if marker.exists():
-        return
-    admission = root / "intranet-allow.conf"
-    admission.chmod(0o600)
-    admission.write_text("allow all;\\n", encoding="ascii")
-    admission.chmod(0o444)
-    marker.touch(mode=0o600)
-
-if arguments[0] == "build":
-    if sys.stdin.buffer.read() != b"fixture archive\\n":
-        raise SystemExit("missing Git archive fixture")
-    change_admission("build")
-elif arguments[0] == "compose":
-    if arguments[-3:] == ["config", "--format", "json"]:
-        print((root / "compose.json").read_text(encoding="ascii"))
-    elif arguments[-2:] == ["config", "--quiet"]:
-        pass
-    elif "stop" in arguments:
-        change_admission("stop")
-    elif "up" in arguments or arguments[-1] in ("down", "ps"):
-        pass
-    else:
-        raise SystemExit("unexpected Compose fixture command")
-else:
-    raise SystemExit("unexpected Docker fixture command")
-"""
+FIXTURES = Path(__file__).with_name("fixtures")
 
 
 class FrontendWrapperTests(unittest.TestCase):
@@ -83,10 +29,13 @@ class FrontendWrapperTests(unittest.TestCase):
         self.bin = self.root / "bin"
         self.bin.mkdir(mode=0o700)
         (self.bin / "python3").symlink_to(sys.executable)
-        for name, program in (("git", GIT), ("docker", DOCKER)):
+        for name in ("git", "docker"):
             target = self.bin / name
             target.write_text(
-                f"#!{sys.executable}\n" + textwrap.dedent(program),
+                f"#!{sys.executable}\n"
+                + (FIXTURES / f"frontend_{name}.py").read_text(
+                    encoding="utf-8"
+                ),
                 encoding="utf-8",
             )
             target.chmod(0o700)

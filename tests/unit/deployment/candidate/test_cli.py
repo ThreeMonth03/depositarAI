@@ -19,58 +19,8 @@ from search.operations.deployment.candidate import controller
 
 
 ROOT = Path(__file__).resolve().parents[4]
+FIXTURES = Path(__file__).with_name("fixtures")
 ARGUMENTS = ["--config", "/fixture/product.json", "query", "--stdin"]
-CHILD = (
-    "\n"
-    "import hashlib\n"
-    "import os\n"
-    "from pathlib import Path\n"
-    "import runpy\n"
-    "import sys\n"
-    "\n"
-    "root = Path(sys.argv[1])\n"
-    "sys.path.insert(0, str(root))\n"
-    "from search.operations.deployment.candidate import "
-    "controller\n"
-    "\n"
-    "controller.QUERY_INPUT_SECONDS = 0.2\n"
-    "\n"
-    "def checked(config, operation, *, source, text, "
-    "batch_identity):\n"
-    "    assert config == '/fixture/product.json'\n"
-    "    assert operation == 'query' and source is None and "
-    "batch_identity is False\n"
-    "    assert text not in '\\0'.join(sys.argv)\n"
-    "    assert all(text not in item for pair in "
-    "os.environ.items() for item in pair)\n"
-    "    return {'status': 'accepted',\n"
-    "            'query_sha256': "
-    "hashlib.sha256(text.encode('utf-8')).hexdigest()}\n"
-    "\n"
-    "controller.operate = checked\n"
-    "launcher = root / 'scripts/share_search_backend.py'\n"
-    "sys.argv = [str(launcher), '--config', "
-    "'/fixture/product.json', 'query', '--stdin']\n"
-    "runpy.run_path(str(launcher), run_name='__main__')\n"
-)
-REJECTED_CHILD = r"""
-from pathlib import Path
-import runpy
-import sys
-
-root = Path(sys.argv[1])
-arguments = sys.argv[2:]
-sys.path.insert(0, str(root))
-from search.operations.deployment.candidate import controller
-
-def forbidden(*args, **kwargs):
-    raise AssertionError('rejected arguments reached an operation')
-
-controller.operate = controller._query_stdin = forbidden
-launcher = root / 'scripts/share_search_backend.py'
-sys.argv = [str(launcher), *arguments]
-runpy.run_path(str(launcher), run_name='__main__')
-"""
 
 
 class CandidateCLIInputTests(unittest.TestCase):
@@ -224,7 +174,14 @@ class CandidateCLIInputTests(unittest.TestCase):
 
 class CandidateCLIProcessTests(unittest.TestCase):
     def arguments(self):
-        return [sys.executable, "-I", "-S", "-B", "-c", CHILD, str(ROOT)]
+        return [
+            sys.executable,
+            "-I",
+            "-S",
+            "-B",
+            str(FIXTURES / "accept_query_stdin.py"),
+            str(ROOT),
+        ]
 
     def environment(self):
         return {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"}
@@ -273,8 +230,7 @@ class CandidateCLIProcessTests(unittest.TestCase):
                         "-I",
                         "-S",
                         "-B",
-                        "-c",
-                        REJECTED_CHILD,
+                        str(FIXTURES / "reject_query_arguments.py"),
                         str(ROOT),
                         *arguments,
                     ],

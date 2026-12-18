@@ -656,16 +656,9 @@ socket.getaddrinfo = lambda _, *args, **kw: resolve("127.0.0.1", *args, **kw)
 
     def test_dns_error_never_exposes_the_resolver_exception(self):
         worker = runner.host_worker()
-        worker[-2] = """
-import socket
-import sys
-resolve = socket.getaddrinfo
-def resolve_test(host, *args, **kwargs):
-    if host != "127.0.0.1":
-        raise socket.gaierror("synthetic resolver error")
-    return resolve(host, *args, **kwargs)
-socket.getaddrinfo = resolve_test
-""" + worker[-2]
+        worker[-2] = (
+            Path(__file__).with_name("fixtures") / "fail_external_dns.py"
+        ).read_text(encoding="utf-8") + worker[-2]
         failed = self.heartbeat(worker=worker, url=URLS["host"])
         self.assertEqual(failed["last_attempt"]["delivery"], "dns_error")
         self.assertIsNone(failed["last_sent"])

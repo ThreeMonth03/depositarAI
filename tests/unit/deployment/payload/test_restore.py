@@ -206,15 +206,11 @@ class ProductRestoreTests(unittest.TestCase):
                 HISTORICAL_BACKEND.encode()
             ),
             "search/operations/catalog/execution.py": (
-                "import hashlib\n"
-                "from search.operations.shared import private_io\n"
-                "def digest_record(value):\n"
-                "    return hashlib.sha256("
-                "private_io.canonical(value)).hexdigest()\n"
-                "def service_sources(role):\n"
-                "    return ('fixture/opensearch.py',) if role == "
-                "'opensearch-search' else ('fixture/fess.py',)\n"
-            ).encode(),
+                (
+                    Path(__file__).with_name("fixtures")
+                    / "historical_catalog_execution.py"
+                ).read_bytes()
+            ),
             "search/operations/catalog/administration.py": (
                 b"ADMIN_FILES = ('fixture/admin.py',)\n"
             ),
@@ -912,18 +908,15 @@ class ProductRestoreTests(unittest.TestCase):
     def test_metadata_closure_hashes_git_blobs_without_importing_digest_code(
         self,
     ):
-        guard = """
-import sys
-class RejectBuilder:
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname == "search.catalog.build.identity":
-            raise RuntimeError("packaged_digest_code_must_not_execute")
-sys.meta_path.insert(0, RejectBuilder())
-"""
         proof = product_restore._python(
             [
                 "-c",
-                guard + product_restore.SOURCE_PROOF,
+                (
+                    Path(__file__).with_name("fixtures")
+                    / "reject_packaged_digest_import.py"
+                ).read_text(encoding="utf-8")
+                + "\n"
+                + product_restore.SOURCE_PROOF,
                 self.repo,
                 self.package,
                 self.anchor,

@@ -41,42 +41,20 @@ class ImageFixtureBoundaryTests(unittest.TestCase):
     def test_isolated_import_needs_no_test_cases_or_filesystem_and_process_io(
         self,
     ):
-        script = (
-            "\n"
-            "import builtins\n"
-            "import io\n"
-            "import os\n"
-            "from pathlib import Path\n"
-            "import subprocess\n"
-            "import sys\n"
-            "import tempfile\n"
-            "sys.path.insert(0, sys.argv[1])\n"
-            "def forbidden(*args, **kwargs):\n"
-            '    raise AssertionError("fixture import performed filesystem '
-            'or process IO")\n'
-            "subprocess.Popen = forbidden\n"
-            "subprocess.run = forbidden\n"
-            "tempfile.TemporaryDirectory = forbidden\n"
-            "tempfile.mkdtemp = forbidden\n"
-            "builtins.open = forbidden\n"
-            "io.open = forbidden\n"
-            "Path.open = forbidden\n"
-            "Path.mkdir = forbidden\n"
-            "os.open = forbidden\n"
-            "os.mkdir = forbidden\n"
-            "from tests.unit.deployment.images import fixtures as "
-            "image_fixtures\n"
-            "assert image_fixtures.ImageStagingFixture.__bases__ == "
-            "(object,)\n"
-            "for name in sys.modules:\n"
-            '    assert name != "unittest" and not '
-            'name.startswith("unittest."), name\n'
-            '    if name.startswith("tests."):\n'
-            '        assert not any(part.startswith("test_") for part in '
-            'name.split(".")), name\n'
-        )
         result = subprocess.run(
-            [sys.executable, "-I", "-S", "-B", "-c", script, str(ROOT)],
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                "-B",
+                str(
+                    Path(__file__).parents[1]
+                    / "fixtures"
+                    / "images"
+                    / "import_image_fixtures.py"
+                ),
+                str(ROOT),
+            ],
             capture_output=True,
             text=True,
             timeout=10,

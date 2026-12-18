@@ -227,24 +227,18 @@ class WriterTests(unittest.TestCase):
         self.assertEqual(2, resumed["done_count"])
 
     def test_resume_after_the_intent_link_is_published(self):
-        child = """
-import os
-import sys
-from pathlib import Path
-from search.operations.catalog.writer import Intents
-from search.operations.shared import private_io
-
-link = os.link
-def interrupted(*args, **kwargs):
-    link(*args, **kwargs)
-    os._exit(75)
-
-os.link = interrupted
-fd = private_io.open_directory(Path(sys.argv[1]), create=True)
-Intents(fd, "a" * 64).intend({"dataset_id": "fixture", "content": ["text"]})
-"""
         result = subprocess.run(
-            [sys.executable, "-B", "-c", child, str(self.intents)], timeout=15
+            [
+                sys.executable,
+                "-B",
+                str(
+                    Path(__file__).with_name("fixtures")
+                    / "interrupt_published_intent.py"
+                ),
+                str(self.intents),
+                str(Path(__file__).resolve().parents[3]),
+            ],
+            timeout=15,
         )
         self.assertEqual(75, result.returncode)
         (published,) = self.intents.glob("*.json")
