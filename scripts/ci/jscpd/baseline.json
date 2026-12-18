@@ -1,32 +1,6 @@
 {
   ".github/workflows/ci.yml": {
-    "14d3f5ab377535d2ebbe65c6f67e3c93258d590a900ae65a8121f32f0b374c51": 2,
-    "3066e231833e06124c8778aceeffa634b9782b39bf6218913689239df5f09898": 5,
-    "3deba569f4daf0c4ded6f84b19884ccbe950a9f02d4d9e6186acfd5215841be7": 2,
-    "4245743d4ba20bb78fa7721ff041b786765ad04e363de2b60cf1ac570e134f4f": 2,
-    "61dc9652551ef2afbfd4524961e7d5fb7d86ca5ff6e10e56d914eddf8f94e0d7": 2,
-    "6270ede8a8b840c8ded2de2ea0b16adc1a0a7403a736a5a1c696aa6ab9e48d22": 3,
-    "655d889f537bc24ddcd788bcadadafc8b2e509b8edad946bb9d7cb15bc1fc163": 2,
-    "65e22db7cb1a685b1af921c893a75f47354c5d6e9a66fcabe7fc1c4feacd9c32": 2,
-    "66785108a1496cfe6361e796eaaee263478cb737a6c7ed3a8dccdc8896507cf5": 3,
-    "6971b21617f1f31590ebe9141e0d0f98e8ff4a21d90c53483a2298ba984da49d": 2,
-    "76e313403bd00b630fd273dc4d7bd6120c4f438d79dca204f8364bf02533eaeb": 2,
-    "8da0441df6e53abd55e78142f97eb23b974729af6f6cbc4236249cff63292481": 2,
-    "9557ca683fc71cee3b7bbd89a2d571864738b2ec3a9b564256d23b1ed7cb539d": 2,
-    "aab5ac3159275cf7435c92a369b43bb7d2107ff5d39cbb619e24a9caed976d9f": 6,
-    "ad6b3b19b837a0055c62f5b0fe86ad3c29d2aefad0bcdc53ca33eaf9f3d93bdf": 2,
-    "b6fdab82ceefb5e8d2fdf3fafa16ec23c636c831de5f2d1583b5a4f3fe818b27": 2,
-    "b9b2b396ce0073f872b94a86c86f3e95d1725a90e86d79d82dcd3207ede28353": 3,
-    "c7ee8373c54f42ff0d122faa5a8710ce1d252ad76e7965801ba33433e88c2fca": 2,
-    "dbb3a0c6e8e4b401b5e1ed0617ec03ccf4412aa8272faa79826ad5cf76678f9f": 2,
-    "e7fcdb739ff828db88e33bc87ea281f059d04d1b0f945350fc85fb4d03efd25f": 2,
-    "fa09087126b57e5635699336ee937e6eba5bbd0d990f3d5a3858c5b0ec354445": 6
-  },
-  ".github/workflows/docs.yml": {
-    "950ef729e6e0f587c390f946cbe385fd20d1b24c94c839ad422a107a9d4ba2db": 2
-  },
-  ".github/workflows/package.yml": {
-    "3e236f70eef299e7e2cc9bcd2d6e5b70b8c883cc24e3a2c49ed5ab87baa845b5": 2
+    "c7ee8373c54f42ff0d122faa5a8710ce1d252ad76e7965801ba33433e88c2fca": 2
   },
   "deploy/charts/observability/files/image-filesystem-alerts.yaml": {
     "1889fe51d84027ee7b79efc01736adbf83ae356438e0f8ce7d4d33660c9eda1f": 2
@@ -149,12 +123,6 @@
   },
   "tests/unit/catalog/test_runtime.py": {
     "15ed979bf46d0ce905a7c1567fd4bfd3f1a6a720fb7c88ebdb06f9ff25204469": 2
-  },
-  "tests/unit/deployment/test_ci_compose_install.py": {
-    "212ee02b7b43417157442bea81b0523a850890da87eb240f124750f27a41a46e": 1
-  },
-  "tests/unit/deployment/test_ci_gitleaks_install.py": {
-    "212ee02b7b43417157442bea81b0523a850890da87eb240f124750f27a41a46e": 1
   },
   "tests/unit/operations/test_activation_outcome.py": {
     "ef5f421bfcfb58227a81a72821cd03ce2f620844b4c09b264668d2f84bdf34be": 1

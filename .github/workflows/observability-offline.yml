@@ -14,9 +14,10 @@ on:
       - 'dependencies/**'
       - 'Makefile'
       - 'scripts/ci/static-check.sh'
-      - 'scripts/ci/install-checkout-tests.sh'
-      - 'scripts/ci/install-uv.sh'
-      - 'scripts/ci/install-helm.sh'
+      - 'scripts/ci/install-*.sh'
+      - 'scripts/ci/tools.env'
+      - 'scripts/ci/fetch-observability-fixtures.sh'
+      - 'scripts/ci/github-env.sh'
       - 'scripts/ci/observability-fixtures.sh'
       - '.github/actions/checkout-tests/action.yml'
       - 'search/operations/deployment/public_entry/**'
@@ -48,17 +49,9 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Prepare verified Helm and schema validator
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          gh release download v0.7.0 -R yannh/kubeconform \
-            -p kubeconform-linux-amd64.tar.gz -D "$RUNNER_TEMP"
           bash scripts/ci/install-helm.sh "$RUNNER_TEMP"
-          cd "$RUNNER_TEMP"
-          printf '%s  %s\n' c31518ddd122663b3f3aa874cfe8178cb0988de944f29c74a0b9260920d115d3 \
-            kubeconform-linux-amd64.tar.gz | sha256sum -c -
-          tar -xzf kubeconform-linux-amd64.tar.gz kubeconform
+          bash scripts/ci/install-kubeconform.sh "$RUNNER_TEMP"
       - name: Lint the observability chart
         run: PATH="$RUNNER_TEMP:$PATH" make static-observability-lint
       - name: Validate with networking disabled
@@ -69,6 +62,4 @@ jobs:
         # Load the action from the exact source checkout under a read-only token.
         uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
       - name: Test the producer pipeline and alert queries offline
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/observability-fixtures.sh

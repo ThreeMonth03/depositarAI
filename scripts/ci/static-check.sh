@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# shellcheck source=scripts/ci/tools.env
+source "$(dirname -- "${BASH_SOURCE[0]}")/tools.env"
 
 base_commit() {
   if [[ -n "${BASE_SHA:-}" ]]; then
@@ -66,7 +68,7 @@ case "${1:?Select a static check}" in
   k3s-lint)
     values=tests/unit/deployment/k3s/values.yaml
     cpu=deploy/k3s/values-shadow-cpu.yaml
-    k3s_args=(deploy/k3s/chart --namespace depositarai-shadow --kube-version 1.36.0 -f "$values")
+    k3s_args=(deploy/k3s/chart --namespace depositarai-shadow --kube-version "$k3s_schema_version" -f "$values")
     helm lint --strict "${k3s_args[@]}"
     helm lint --strict "${k3s_args[@]}" -f "$cpu"
     helm lint --strict "${k3s_args[@]}" -f "$cpu" -f tests/unit/deployment/k3s/values-staging.yaml
@@ -75,9 +77,9 @@ case "${1:?Select a static check}" in
     chart=deploy/charts/observability
     values=tests/unit/deployment/observability/values.yaml
     helm lint --strict "$chart" --namespace depositarai-shadow --kube-version 1.34.0 -f "$values"
-    helm lint --strict "$chart" --namespace depositarai-metrics --kube-version 1.36.0 \
+    helm lint --strict "$chart" --namespace depositarai-metrics --kube-version "$k3s_schema_version" \
       -f deploy/k3s/values-metrics.yaml
-    helm lint --strict "$chart" --namespace fixture-observability --kube-version 1.36.0 \
+    helm lint --strict "$chart" --namespace fixture-observability --kube-version "$k3s_schema_version" \
       -f deploy/k3s/values-observability.yaml -f "$values" --set-string productNamespace=fixture-product
     ;;
   *) echo 'Unknown static check.' >&2; exit 2 ;;

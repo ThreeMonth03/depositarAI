@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Scan the Kubernetes manifests produced by the offline chart fixtures.
 set -euo pipefail
+# shellcheck source=scripts/ci/tools.env
+source "$(dirname -- "${BASH_SOURCE[0]}")/tools.env"
 
 helm=$1
 trivy=$2
@@ -13,7 +15,7 @@ k3s() {
   local profile=$1
   shift
   "$helm" template shadow deploy/k3s/chart --namespace depositarai-shadow \
-    --kube-version 1.36.0 -f tests/unit/deployment/k3s/values.yaml \
+    --kube-version "$k3s_schema_version" -f tests/unit/deployment/k3s/values.yaml \
     "$@" > "$scratch/rendered/$profile.yaml"
 }
 
@@ -40,8 +42,8 @@ k3s k3s-eligibility --set \
   --set notice.writer=fixture-writer
 
 observability obs-default depositarai-shadow 1.34.0
-observability obs-metrics depositarai-metrics 1.36.0 -f deploy/k3s/values-metrics.yaml
-observability obs-product fixture-observability 1.36.0 -f deploy/k3s/values-observability.yaml \
+observability obs-metrics depositarai-metrics "$k3s_schema_version" -f deploy/k3s/values-metrics.yaml
+observability obs-product fixture-observability "$k3s_schema_version" -f deploy/k3s/values-observability.yaml \
   --set-string productNamespace=fixture-product
 observability obs-country fixture-observability 1.34.0 \
   --set productNamespace=fixture-product,collectCountry=true
