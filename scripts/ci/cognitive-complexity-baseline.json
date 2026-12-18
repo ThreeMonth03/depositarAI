@@ -214,18 +214,6 @@
     "search/operations/catalog/vectors.py": {
       "_build": 18
     },
-    "search/operations/deployment/candidate/batch/execution.py": {
-      "_observations": 25,
-      "run_batch": 29
-    },
-    "search/operations/deployment/candidate/controller.py": {
-      "candidate_rows": 24,
-      "stop": 24,
-      "_query_stdin": 16
-    },
-    "search/operations/deployment/candidate/probe.py": {
-      "_invoke": 18
-    },
     "search/operations/deployment/composition.py": {
       "_configuration": 16,
       "_catalog": 17
@@ -471,9 +459,6 @@
     },
     "tests/unit/deployment/network_fixtures.py": {
       "NetworkCommands::call": 20
-    },
-    "tests/unit/deployment/provider/fixtures.py": {
-      "_checkpoint_evidence": 22
     },
     "tests/unit/deployment/release/test_host.py": {
       "SnapshotDocker::call": 29

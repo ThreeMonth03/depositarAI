@@ -41,9 +41,6 @@
     "search/operations/cli.py": {
       "<module>": 1889
     },
-    "search/operations/deployment/candidate/controller.py": {
-      "<module>": 1253
-    },
     "search/operations/deployment/gateway/activation.py": {
       "<module>": 1362
     },

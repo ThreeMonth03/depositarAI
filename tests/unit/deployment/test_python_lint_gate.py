@@ -103,10 +103,6 @@ class PythonLintGateTests(unittest.TestCase):
         self.write("search/quality/__init__.py", "")
         self.write("search/trace/__init__.py", "")
         self.write(
-            "search/operations/deployment/candidate/batch/__init__.py", ""
-        )
-        self.write("search/operations/deployment/provider/__init__.py", "")
-        self.write(
             "search/operations/documents/__init__.py", '"""Fixtures."""\n'
         )
         self.write("search/operations/jobs/archive.py", "")
