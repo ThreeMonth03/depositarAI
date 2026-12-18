@@ -24,6 +24,7 @@ from scripts.ci import (
     chart_scan,
     container_scan,
     dependency_versions,
+    duplication,
     programs_in_strings,
     public_text,
     python_audit,
@@ -499,14 +500,26 @@ def baseline(
         blob = repo.git("show", f"{base}:{source.path}")
         for path, key, count in debt_keys(source.name, blob):
             previous[path, key] += count
-        require(current <= previous, "baseline grew; fix the new debt")
+        added = current - previous
+        if added:
+            # The duplication scan proves that seeded clones exist on the base.
+            require(
+                source.name == "jscpd"
+                and duplication.is_expansion_base(repo.root, base)
+                and all(
+                    duplication.is_expanded_scope(Path(path))
+                    for path, _ in added
+                ),
+                "baseline grew; fix the new debt",
+            )
 
 
 def check_debt_target(
     repo: Repository, name: str, path: str, key: str
 ) -> None:
     if path:
-        exact(path)
+        selector = path.removeprefix(".github/") if name == "jscpd" else path
+        exact(selector)
         require(path in repo.paths, f"stale baseline path {path}; remove it")
     if name == "layout" and key == "shell ceiling":
         require(

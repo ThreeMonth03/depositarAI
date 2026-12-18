@@ -4,7 +4,10 @@ import sys
 import tempfile
 import unittest
 from collections import Counter
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -34,6 +37,81 @@ export function readRecord(value: string, known: Set<string>): string[] {
 }
 """
 SHELL = (FIXTURES / "clone_example.sh").read_text(encoding="utf-8")
+
+WORKFLOW = """\
+name: Fixture
+runs:
+  using: composite
+  steps:
+    - name: Prepare the asset catalogue
+      uses: example/prepare
+      with:
+        catalogue: catalogue.json
+        manifest: manifest.json
+        destination: extracted
+        integrity: verify
+        retention: weekly
+    - name: Publish the release summary
+      shell: bash
+      run: python3 scripts/summary.py --format json --output release.json
+"""
+HELM = """\
+{{- if .Values.service.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "fixture.fullname" . }}
+spec:
+  replicas: {{ .Values.service.replicas }}
+  template:
+    spec:
+      containers:
+        - name: fixture-service
+          image: {{ .Values.service.image | quote }}
+          imagePullPolicy: IfNotPresent
+{{- end }}
+"""
+DOCKERFILE = """\
+FROM example/base AS build
+WORKDIR /workspace
+COPY app.py ./app.py
+COPY assets ./assets
+ENV PYTHONUNBUFFERED=1
+ENV ARTIFACT_ROOT=/workspace/assets
+RUN python3 -m compileall -q app.py && python3 app.py --prepare-assets
+RUN python3 app.py --bundle --manifest assets/manifest.json
+USER app
+ENTRYPOINT ["python3", "app.py", "--serve"]
+"""
+CSS = """\
+.status-panel > .badge[aria-current="true"] {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) 3fr;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--status-foreground);
+  background-color: var(--status-background);
+  border: 1px solid var(--status-border);
+  border-radius: 0.5rem;
+  margin-block-start: 1.25rem;
+  padding: 0.75rem 1rem;
+}
+"""
+PYTHON_TEST = PYTHON + "\n" + PYTHON.replace("record", "payload")
+TYPESCRIPT_TEST = TYPESCRIPT + "\n" + TYPESCRIPT.replace("Record", "Entries")
+
+NEW_SCOPE_CASES = (
+    (
+        ".github/workflows/peer.yml",
+        ".github/actions/fixture/action.yml",
+        WORKFLOW,
+    ),
+    ("deploy/compose/peer.yaml", "deploy/k3s/chart/fixture.yml", HELM),
+    ("deploy/docker/peer/Dockerfile.fixture", "Dockerfile", DOCKERFILE),
+    ("web/src/peer.css", "web/src/original.css", CSS),
+    ("tests/test_peer.py", "tests/test_original.py", PYTHON_TEST),
+    ("web/tests/peer.spec.ts", "web/src/original.test.tsx", TYPESCRIPT_TEST),
+)
 
 
 class DuplicationTests(unittest.TestCase):
@@ -95,6 +173,7 @@ class DuplicationTests(unittest.TestCase):
             ("search/peer.py", "search/original.py", PYTHON),
             ("web/src/peer.tsx", "web/src/original.ts", TYPESCRIPT),
             ("deploy/peer.sh", "scripts/original.sh", SHELL),
+            *NEW_SCOPE_CASES,
         )
         for _, original, source in cases:
             self.write(original, source)
@@ -110,6 +189,95 @@ class DuplicationTests(unittest.TestCase):
             sorted(cases), diagnostics, strict=True
         ):
             self.assertRegex(diagnostic, rf"\A{re.escape(peer)}:\d+-\d+\Z")
+
+    def test_baselined_clones_pass_in_new_scopes(self):
+        for peer, original, source in NEW_SCOPE_CASES:
+            self.write(original, source)
+            self.write(peer, source)
+        revision = self.commit()
+        _, occurrences = duplication.scan(self.repo, revision)
+        self.assertEqual(
+            {clone.path for clone in occurrences},
+            {
+                path
+                for peer, original, _ in NEW_SCOPE_CASES
+                for path in (peer, original)
+            },
+        )
+        duplication.write_baseline(
+            self.baseline, Counter(clone.key for clone in occurrences)
+        )
+        base = self.commit()
+        for peer, _, source in NEW_SCOPE_CASES:
+            first, second, rest = source.split("\n", 2)
+            self.write(peer, f"{first}\n{second} \n{rest}")
+        self.commit()
+        result = self.run_ratchet(base)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_short_test_clones_pass(self):
+        base = self.git("rev-parse", "HEAD")
+        self.write("tests/test_original.py", PYTHON)
+        self.write("tests/test_peer.py", PYTHON)
+        self.write("web/src/original.ts", TYPESCRIPT)
+        self.write("web/src/peer.test.tsx", TYPESCRIPT)
+        self.write("web/tests/peer.spec.ts", TYPESCRIPT)
+        self.commit()
+        result = self.run_ratchet(base)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_expansion_can_only_seed_existing_clones_in_new_scopes(self):
+        peer, original, source = NEW_SCOPE_CASES[0]
+        self.write(original, source)
+        self.write(peer, source)
+        self.write(duplication.SCANNER_PATH, "# Previous scanner.\n")
+        base = self.commit()
+        legacy_blob = self.git(
+            "rev-parse", f"{base}:{duplication.SCANNER_PATH}"
+        ).encode()
+
+        def list_clones(revision):
+            _, occurrences = duplication.scan(self.repo, revision)
+            duplication.write_baseline(
+                self.baseline, Counter(clone.key for clone in occurrences)
+            )
+            return self.commit()
+
+        expanded = list_clones(base)
+        with patch.object(duplication, "LEGACY_SCANNER_BLOB", legacy_blob):
+            self.assertEqual(
+                duplication.check(self.repo, base, prune=False), 0
+            )
+
+            # A new legacy-language clone cannot be hidden in the same update.
+            self.write("search/peer.py", PYTHON)
+            list_clones(self.commit())
+            with redirect_stdout(StringIO()) as diagnostics:
+                self.assertEqual(
+                    duplication.check(self.repo, base, prune=False), 1
+                )
+            self.assertIn("search/peer.py:", diagnostics.getvalue())
+
+            # A cloned workflow added after the base cannot be seeded either.
+            (self.repo / "search/peer.py").unlink()
+            new_peer = ".github/workflows/new_peer.yml"
+            self.write(new_peer, source)
+            list_clones(self.commit())
+            with redirect_stdout(StringIO()) as diagnostics:
+                self.assertEqual(
+                    duplication.check(self.repo, base, prune=False), 1
+                )
+            self.assertIn(f"{new_peer}:", diagnostics.getvalue())
+
+        # After expansion, the ordinary shrink-only check covers workflow YAML.
+        self.git("checkout", "--detach", expanded)
+        self.write(duplication.SCANNER_PATH, "# Expanded scanner.\n")
+        migrated = self.commit()
+        self.write(".github/workflows/new_peer.yml", source)
+        list_clones(self.commit())
+        result = self.run_ratchet(migrated)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"{duplication.BASELINE}:1-1\n", result.stdout)
 
     def test_untouched_clone_passes_after_its_lines_move(self):
         base = self.record_existing_clone()
