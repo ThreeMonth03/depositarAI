@@ -368,8 +368,7 @@ documentation under `docs/`, `README.md`, or content edits to these tests.
 - `tests/unit/deployment/test_python_lint_gate.py`
 - `tests/unit/deployment/test_product_module_boundaries.py`
 
-The lint and core host gates cover these tests. The website runner imports
-`release/test_host` via `gateway.test_activation`, so it is outside this list.
+The lint and core host gates cover these tests.
 Before adding a path, check that the website runner, Dockerfiles, and
 production code do not reference it. Use the exact path. The website and
 aggregate jobs still report their status when steps are skipped.

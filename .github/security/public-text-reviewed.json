@@ -504,11 +504,6 @@
         "4333060330f71d496fcd650ddded0831a3e850b6f3fdb12ac33e715f1dc1a901"
       ]
     },
-    "tests/unit/deployment/gateway/test_activation.py": {
-      "private_ipv4": [
-        "4ab81ed4116dd5e349d1cff178af3e3d21028b161dd154b3a9aa6409d3075fa6"
-      ]
-    },
     "tests/unit/deployment/gateway/test_preparation.py": {
       "private_ipv4": [
         "d07117073b3995c87f9f0274bc3eefddeb966404b05e7bff3f94a6ec386266d4"

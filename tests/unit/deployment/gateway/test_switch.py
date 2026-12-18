@@ -28,7 +28,7 @@ from search.operations.deployment.gateway import activation, bindings, switch
 from search.operations.shared import private_io
 from search.operations.state import locked_state
 from tests.unit.catalog import test_query as query_tests
-from tests.unit.deployment.gateway import test_activation as activation_tests
+from tests.unit.deployment.gateway import test_preparation as preparation_tests
 from tests.unit.deployment.release.compatibility_fixtures import (
     BASELINE,
     PRE_MTLS,
@@ -177,12 +177,12 @@ def run_cli(fixture, *flags, use_catalog=True):
 @unittest.skipIf(os.geteuid() == 0, "gateway operator requires non-root")
 class GatewaySwitchTests(unittest.TestCase):
     # The activation fixture's helpers; its own setUp needs them by name.
-    prepare = activation_tests.GatewayActivationTests.prepare
-    mock_source = activation_tests.GatewayActivationTests.mock_source
-    models = activation_tests.GatewayActivationTests.models
-    query = activation_tests.GatewayActivationTests.query
+    prepare = preparation_tests.GatewayActivationFixture.prepare
+    mock_source = preparation_tests.GatewayActivationFixture.mock_source
+    models = preparation_tests.GatewayActivationFixture.models
+    query = preparation_tests.GatewayActivationFixture.query
     runtime_inventory = (
-        activation_tests.GatewayActivationTests.runtime_inventory
+        preparation_tests.GatewayActivationFixture.runtime_inventory
     )
 
     def setUp(
@@ -196,7 +196,7 @@ class GatewaySwitchTests(unittest.TestCase):
         source_repo=None,
         revision=None,
     ):
-        activation_tests.GatewayActivationTests.setUp(
+        preparation_tests.GatewayActivationFixture.setUp(
             self,
             native_public=native_public,
             edge_subnet=edge_subnet,
@@ -556,7 +556,7 @@ class GatewaySwitchTests(unittest.TestCase):
             key: options[key]
             for key in ("revision", "bundle_id", "manifest_sha256")
         }
-        return activation_tests.probe_report(identity, options)
+        return preparation_tests.probe_report(identity, options)
 
     def switch(self):
         with locked_state(self.config) as store:
