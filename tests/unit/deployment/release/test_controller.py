@@ -1754,8 +1754,8 @@ class PrivateReleaseTests(unittest.TestCase):
         clock = SimpleNamespace(monotonic=lambda: 100)
 
         def accept(*args, **kwargs):
-            clock.monotonic = (
-                lambda: 100 + release.runtime_docker.TOTAL_SECONDS
+            clock.monotonic = lambda: (
+                100 + release.runtime_docker.TOTAL_SECONDS
             )
             return self.acceptance
 

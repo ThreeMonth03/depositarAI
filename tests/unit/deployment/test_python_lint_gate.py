@@ -193,7 +193,8 @@ class PythonLintGateTests(unittest.TestCase):
         before = self.snapshot()
         result = self.run_command("make", "lint")
         self.assertNotEqual(0, result.returncode)
-        self.assertIn("Would reformat: search/example.py", result.stdout)
+        self.assertIn("search/example.py", result.stdout)
+        self.assertIn("would be reformatted", result.stdout.lower())
         self.assertFalse(marker.exists())
         self.assertEqual(before, self.snapshot())
 
@@ -302,7 +303,7 @@ class PythonLintGateTests(unittest.TestCase):
     def test_each_real_tool_failure_is_read_only(self):
         cases = (
             ("import os\n", "F401"),
-            ("value=1\n", "Would reformat"),
+            ("value=1\n", "would be reformatted"),
             (
                 "def component(unread_probe):\n    return 1\n",
                 "unused variable 'unread_probe'",

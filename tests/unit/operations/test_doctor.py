@@ -569,11 +569,14 @@ class ProductDoctorTests(unittest.TestCase):
         self.assertEqual(marker.read_text(), "kept")
 
     def test_missing_probe_image_never_pulls_or_runs_and_blocks(self):
-        self.runner.fail = lambda argv: argv[:3] == [
-            "docker",
-            "image",
-            "inspect",
-        ]
+        self.runner.fail = lambda argv: (
+            argv[:3]
+            == [
+                "docker",
+                "image",
+                "inspect",
+            ]
+        )
         result = self.run_doctor()
         self.assertEqual(
             self.codes(result)["storage_probe_image"],

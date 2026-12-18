@@ -376,8 +376,9 @@ class FixtureTests(unittest.TestCase):
                 events = []
                 jar = mock.Mock(filename="/tmp/alice.cookies")
                 jar.__iter__ = mock.Mock(
-                    side_effect=lambda: events.append("flags")
-                    or iter([cookie, other])
+                    side_effect=lambda: (
+                        events.append("flags") or iter([cookie, other])
+                    )
                 )
                 jar.save.side_effect = lambda **_k: events.append("jar-save")
                 response = Response(

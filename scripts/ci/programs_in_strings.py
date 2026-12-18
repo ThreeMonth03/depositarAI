@@ -326,14 +326,15 @@ def inherited(
     }
 
 
-def lint_command(language: str) -> list[str]:
-    if language == "python":
+def lint_command(group: str) -> list[str]:
+    if group != "shell":
         return [
             sys.executable,
             "-m",
             "ruff",
             "check",
             "--isolated",
+            f"--target-version={group}",
             "--no-cache",
             "--select",
             "E4,E7,E9,F,B",
@@ -366,20 +367,32 @@ def write_snippet(directory: Path, index: int, snippet: Snippet) -> Path:
     return file
 
 
+def snippet_lint_group(file: Path) -> str:
+    if file.suffix == ".sh":
+        return "shell"
+    # Preserve the host lint floor for portable snippets. Use the product
+    # target when the snippet itself requires newer Python syntax.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SyntaxWarning)
+        try:
+            ast.parse(file.read_text(encoding="utf-8"), feature_version=(3, 9))
+        except SyntaxError:
+            return "py312"
+    return "py39"
+
+
 def lint_snippets(snippets: list[Snippet]) -> dict[Key, set[str]]:
     diagnostics: dict[Key, set[str]] = {}
     with tempfile.TemporaryDirectory(prefix="embedded-programs-") as scratch:
         directory = Path(scratch)
-        groups: dict[str, list[str]] = {"python": [], "shell": []}
+        groups: dict[str, list[str]] = {}
         for index, snippet in enumerate(snippets):
             if snippet.language not in {"python", "python3", "bash", "sh"}:
                 continue
             file = write_snippet(directory, index, snippet)
-            group = "python" if file.suffix == ".py" else "shell"
-            groups[group].append(str(file))
+            groups.setdefault(snippet_lint_group(file), []).append(str(file))
         for group, files in groups.items():
-            if files:
-                collect_findings(group, files, snippets, diagnostics)
+            collect_findings(group, files, snippets, diagnostics)
     return diagnostics
 
 
@@ -393,7 +406,7 @@ def collect_findings(group, files, snippets, diagnostics):
     if run.returncode not in {0, 1}:
         raise ValueError(f"Could not run the locked {group} linter.")
     for finding in json.loads(run.stdout):
-        if group == "python":
+        if group != "shell":
             file = finding["filename"]
             line = finding["location"]["row"]
             column = finding["location"]["column"]

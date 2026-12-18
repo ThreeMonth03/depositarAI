@@ -41,6 +41,8 @@ static: $(STATIC_TARGETS) check-embedded-programs
 
 static-lint:
 	uv lock --check --project dependencies --no-python-downloads
+	python3 -B -m unittest -v tests.unit.ci.test_dependency_versions
+	python3 -B -m scripts.ci.exception_lifecycle --dependency-versions --base "$${BASE_SHA:-origin/main}"
 	python3 -B -m unittest -v tests.unit.deployment.test_python_lint_gate
 	node --test tests/office-smoke.test.cjs
 	$(MAKE) lint

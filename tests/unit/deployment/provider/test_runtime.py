@@ -57,8 +57,8 @@ class ProviderRuntimeTests(unittest.TestCase):
         add_sessions(backend.compose, groups, networks)
         provider.docker = SnapshotDocker((groups, networks))
         provider.deadline = time.monotonic() + 30
-        provider._snapshot.side_effect = (
-            lambda *args: runtime.Provider._snapshot(provider, *args)
+        provider._snapshot.side_effect = lambda *args: (
+            runtime.Provider._snapshot(provider, *args)
         )
         with patch.object(
             session_store, "recorded", return_value=SESSION_IDENTITY

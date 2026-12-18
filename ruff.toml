@@ -1,6 +1,13 @@
 # Shared policy for the Ruff version pinned in dependencies/uv.lock.
 line-length = 79
 indent-width = 4
+# Keep the baseline used before Ruff raised its default Python version.
+target-version = "py39"
+
+[per-file-target-version]
+# These files use pattern matching under the product Python requirement.
+"search/operations/deployment/source_bundle.py" = "py312"
+"tests/unit/catalog/test_client_lease.py" = "py312"
 
 [lint]
 select = ["E4", "E7", "E9", "F", "E501", "B", "C90", "PIE"]

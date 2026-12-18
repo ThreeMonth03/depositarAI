@@ -371,8 +371,8 @@ class VectorReuseTests(unittest.TestCase):
             self.source_client, self.source["bundle"]
         )
         ready = self.ready(self.source, scan)
-        self.source_client.search_fault = (
-            lambda response, _start, _scan: response.update(timed_out=True)
+        self.source_client.search_fault = lambda response, _start, _scan: (
+            response.update(timed_out=True)
         )
         with self.assertRaisesRegex(ValueError, "catalog_vector_reuse_"):
             reuse.export(self.source, self.source_client, scan, ready)

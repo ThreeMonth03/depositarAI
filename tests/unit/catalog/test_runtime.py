@@ -1590,8 +1590,8 @@ class CatalogVolumeStartTests(unittest.TestCase):
             model_volume, "admit", return_value={"status": "verified"}
         ):
             catalog.setUp(model_digests=digests)
-            catalog.startup_mutation = (
-                lambda: catalog.set_observed_embedding_mount(observed)
+            catalog.startup_mutation = lambda: (
+                catalog.set_observed_embedding_mount(observed)
             )
             receipt = catalog.start_index()
             self.assertEqual(receipt["status"], "running")
