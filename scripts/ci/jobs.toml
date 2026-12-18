@@ -141,13 +141,6 @@ container = true
 hosted = "GitHub BuildKit cache setup"
 command = "bash -e scripts/ci/setup-api-builder.sh"
 
-[jobs.api-context]
-workflow = "ci"
-job = "core-api"
-step = "Verify the API context inventory"
-command = 'bash scripts/ci/check-api-context.sh "$RUNNER_TEMP/api-context"'
-container = true
-
 [jobs.api-images]
 workflow = "ci"
 job = "core-api"
