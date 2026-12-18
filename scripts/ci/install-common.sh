@@ -15,6 +15,9 @@ prepare_destination() {
 prepare_download() {
   prepare_destination "$1"
   scratch="$(mktemp -d "$destination/.download.XXXXXX")"
+  # mktemp creates 0700, and `cp -a scratch/. destination/` copies that mode onto
+  # the tool root, which hides the tool from a non-root container user.
+  chmod 0755 -- "$scratch"
   trap 'rm -rf -- "$scratch"' EXIT
 }
 
