@@ -308,10 +308,6 @@ jobs:
         timeout-minutes: 2
         continue-on-error: true
         run: bash scripts/ci/ci.sh api-builder
-      - name: Verify the API context inventory
-        env:
-          CI_API_BUILDER: ${{ steps.api-builder.outputs.name }}
-        run: bash scripts/ci/ci.sh api-context
       - name: Verify API images
         id: images
         env:

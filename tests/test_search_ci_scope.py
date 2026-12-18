@@ -2045,6 +2045,7 @@ class CorePhaseInvocationTests(unittest.TestCase):
         for relative in (
             "Makefile",
             "scripts/ci/check-core-shell.sh",
+            "scripts/ci/check-api-images.sh",
             "scripts/ci/test-integration.sh",
             "scripts/ci/run-pytest.sh",
             "scripts/ci/registry.py",
@@ -2076,6 +2077,7 @@ class CorePhaseInvocationTests(unittest.TestCase):
             target.write_text(program)
             target.chmod(0o700)
         self.trace = self.root / "trace.jsonl"
+        self.outputs = self.root / "github-output"
         inherited = {
             key: value
             for key, value in os.environ.items()
@@ -2092,11 +2094,13 @@ class CorePhaseInvocationTests(unittest.TestCase):
             **inherited,
             "PATH": str(self.binary) + os.pathsep + os.environ["PATH"],
             "CI_FAKE_TRACE": str(self.trace),
+            "GITHUB_OUTPUT": str(self.outputs),
             "PYTHONDONTWRITEBYTECODE": "1",
         }
 
     def invoke(self, *command, failure="", image_ids=""):
         self.trace.unlink(missing_ok=True)
+        self.outputs.unlink(missing_ok=True)
         result = subprocess.run(
             command,
             cwd=self.root,
@@ -2135,6 +2139,43 @@ class CorePhaseInvocationTests(unittest.TestCase):
         runtime, tests = images.stdout.split()
         self.assertEqual("sha256:" + "a" * 64, runtime)
         self.assertEqual("sha256:" + "b" * 64, tests)
+        self.assertIn(
+            f"check=build-image-ids runtime={runtime} tests={tests}",
+            images.stderr,
+        )
+        self.assertIn(
+            "check=context-inventory target=context-inventory", images.stderr
+        )
+        export, inventory = preparation[1:3]
+        self.assertEqual("docker", export["tool"])
+        self.assertEqual(
+            [
+                "buildx",
+                "build",
+                "--platform",
+                "linux/amd64",
+                "--target",
+                "context-inventory",
+                "--output",
+                "type=local,dest=context",
+                "-f",
+                "deploy/docker/api/Dockerfile",
+                ".",
+            ],
+            export["argv"],
+        )
+        self.assertEqual("python3", inventory["tool"])
+        self.assertIn("check_api_context", inventory["argv"][2])
+        self.assertEqual("context/ctx", inventory["argv"][-1])
+
+        hosted, hosted_preparation = self.invoke(
+            "bash", "scripts/ci/check-api-images.sh"
+        )
+        self.assertEqual(0, hosted.returncode, hosted.stderr)
+        self.assertEqual(preparation, hosted_preparation)
+        self.assertEqual("", hosted.stdout)
+        self.assertEqual(f"ids={runtime} {tests}\n", self.outputs.read_text())
+
         result, consumer = self.invoke(
             "make", "test-api", image_ids=images.stdout.strip()
         )
@@ -2286,6 +2327,34 @@ class CorePhaseInvocationTests(unittest.TestCase):
                 self.assertEqual(code, result.returncode, result.stderr)
                 if script == verify:
                     self.assertEqual("", result.stdout)
+
+        for failure, code in (("context-export", 25), ("api-context", 26)):
+            with self.subTest(failure=failure):
+                result, calls = self.invoke(
+                    "bash", "scripts/ci/check-api-images.sh", failure=failure
+                )
+                self.assertEqual(2, result.returncode, result.stderr)
+                self.assertIn(f"Error {code}", result.stderr)
+                self.assertEqual("", result.stdout)
+                self.assertFalse(self.outputs.exists())
+                self.assertFalse(
+                    any(row["argv"][0] == "build" for row in calls)
+                )
+
+        for image_tag in (
+            "depositar-search-conversation:ci",
+            "depositar-search-api:ci",
+        ):
+            with self.subTest(image_tag=image_tag):
+                result, _ = self.invoke(
+                    "bash",
+                    "scripts/ci/check-api-images.sh",
+                    failure="image-id-" + image_tag,
+                )
+                self.assertEqual(2, result.returncode, result.stderr)
+                self.assertIn("Error 1", result.stderr)
+                self.assertNotIn("check=build-image-ids", result.stderr)
+                self.assertFalse(self.outputs.exists())
 
         for ids in (
             "",

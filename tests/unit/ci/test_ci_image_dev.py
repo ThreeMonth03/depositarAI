@@ -115,6 +115,9 @@ def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
         "core-host-runtime",
     } <= local.keys()
     assert outcomes["core-host-runtime-docker"]["result"] == "hosted"
+    for stage in ("api-images", "core-api"):
+        assert outcomes[stage]["result"] == "hosted"
+        assert stage not in local
 
 
 def test_push_uses_full_container_inventory(checkout, monkeypatch):
