@@ -13,41 +13,27 @@ for package in search scripts; do
 done
 
 install_python() {
-  local name=$1 interpreter=$2
-  shift 2
+  local name=$1 interpreter=$2 profile=$3
   local bin="$prefix/$name/bin"
-  "$interpreter" -m venv "$prefix/$name"
-  uv export --project dependencies --frozen --no-python-downloads --quiet \
-    "$@" -o "$prefix/$name/requirements.txt"
-  local options=(--only-binary=:all:)
-  if [[ "$name" == docs ]]; then
-    # The locked backend must be installed before pip builds jieba.
-    local backend="$prefix/$name/build-requirements.txt"
-    uv export --project dependencies --frozen --no-python-downloads --quiet \
-      --only-group build-backend -o "$backend"
-    "$bin/python" -I -m pip install --require-hashes --only-binary=:all: \
-      -r "$backend"
-    options+=(--no-binary=jieba --no-build-isolation)
-  fi
-  "$bin/python" -I -m pip install --require-hashes "${options[@]}" \
-    -r "$prefix/$name/requirements.txt"
+  bash "$source_root/scripts/ci/install-python-profile.sh" \
+    --profile "$profile" --python "$interpreter" --prefix "$prefix/$name" \
+    --export "$prefix/$name/requirements.txt"
   case "$name" in
     lint|checkout|typecheck|coverage-report)
-      # The lint-ci and checkout groups already include the locked backend.
-      "$bin/python" -I -m pip install --no-deps --no-build-isolation --no-index \
-        -e "$prefix/project"
+      bash "$source_root/scripts/ci/install-checkout-tests.sh" \
+        --editable "$bin/python" "$prefix/project"
       ;;
   esac
   "$bin/python" -I -m pip check
   "$bin/python" -I -m pip list --format json > "$prefix/$name/packages.json"
 }
 
-install_python lint /usr/bin/python3 --only-group lint --only-group lint-ci
-install_python typecheck python3 --only-group checkout --only-group typecheck
-install_python checkout python3 --only-group checkout
-install_python coverage-report python3 --only-group checkout --only-group coverage-report
-install_python docs python3 --only-group docs
-install_python audit python3 --only-group audit
+install_python lint /usr/bin/python3 lint-ci
+install_python typecheck python3 checkout-typecheck
+install_python checkout python3 checkout
+install_python coverage-report python3 checkout-coverage
+install_python docs python3 docs
+install_python audit python3 audit
 
 for entry in scripts/ci/jscpd web; do
   destination="$prefix/npm/${entry##*/}"

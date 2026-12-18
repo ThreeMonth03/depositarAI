@@ -4,7 +4,15 @@ import sys
 from pathlib import Path
 
 
+def record_call(record):
+    with open(os.environ["PIP_CAPTURE_LEDGER"], "a", encoding="utf-8") as log:
+        print(json.dumps(record), file=log)
+
+
 def main():
+    if "--verify" in sys.argv:
+        record_call({"verify": sys.argv[-1]})
+        return
     module = sys.argv.index("-m") if "-m" in sys.argv else -1
     if module > 0 and sys.argv[module + 1] == "pip":
         arguments = sys.argv[module + 2 :]
@@ -14,10 +22,7 @@ def main():
             record.update(
                 requirements=lock_path.read_text(), temporary=str(lock_path)
             )
-        with open(
-            os.environ["PIP_CAPTURE_LEDGER"], "a", encoding="utf-8"
-        ) as log:
-            print(json.dumps(record), file=log)
+        record_call(record)
         if arguments == ["check"]:
             raise SystemExit(int(os.environ["PIP_CAPTURE_CHECK_STATUS"]))
         return

@@ -1,15 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-python3 -m venv "$RUNNER_TEMP/depositar-tests"
-test_bin="$RUNNER_TEMP/depositar-tests/bin"
-bash scripts/ci/install-uv.sh "$test_bin"
-groups=(--only-group checkout)
-if [[ -n "$EXTRA_GROUP" ]]; then
-  groups+=(--only-group "$EXTRA_GROUP")
+install_editable() {
+  "$1" -I -B -m pip install --no-build-isolation --no-index --no-deps -e "$2"
+}
+if [[ ${1:-} == --editable && $# == 3 ]]; then
+  install_editable "$2" "$3"
+  exit
 fi
-"$test_bin/uv" export --quiet --project dependencies --frozen --no-python-downloads \
-  "${groups[@]}" -o "$RUNNER_TEMP/test-requirements.txt"
-"$test_bin/python" -m pip install --disable-pip-version-check \
-  --require-hashes --only-binary=:all: -r "$RUNNER_TEMP/test-requirements.txt"
-"$test_bin/python" -m pip install --no-build-isolation --no-index --no-deps -e .
+if (( $# )); then
+  echo 'Usage: install-checkout-tests.sh [--editable INTERPRETER PROJECT]' >&2
+  exit 2
+fi
+
+case "${EXTRA_GROUP:-}" in
+  "") profile=checkout ;;
+  lint-ci) profile=checkout-lint ;;
+  typecheck) profile=checkout-typecheck ;;
+  coverage-report) profile=checkout-coverage ;;
+  *) echo "Unsupported checkout extra group: $EXTRA_GROUP" >&2; exit 2 ;;
+esac
+prefix="$RUNNER_TEMP/depositar-tests"
+test_bin="$prefix/bin"
+python3 -m venv "$prefix"
+bash scripts/ci/install-uv.sh "$test_bin"
+PATH="$test_bin:$PATH" bash scripts/ci/install-python-profile.sh \
+  --profile "$profile" --python "$test_bin/python" --prefix "$prefix" \
+  --export "$RUNNER_TEMP/test-requirements.txt"
+install_editable "$test_bin/python" .

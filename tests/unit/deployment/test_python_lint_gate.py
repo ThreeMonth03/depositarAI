@@ -32,6 +32,10 @@ class PythonLintGateTests(unittest.TestCase):
             "ruff.toml",
             "scripts/ci/python-lint.sh",
             "scripts/ci/lint_tool_policy.py",
+            "scripts/ci/install-python-profile.sh",
+            "scripts/ci/install_python_profile.py",
+            "scripts/ci/python-profiles.json",
+            "scripts/ci/tools.env",
             "dependencies/pyproject.toml",
             "dependencies/uv.lock",
             "scripts/ci/python-unused.sh",
@@ -485,7 +489,7 @@ class PythonLintGateTests(unittest.TestCase):
                 self.assertEqual(
                     0, result.returncode, result.stdout + result.stderr
                 )
-                install, *checks = map(
+                install, verify, *checks = map(
                     json.loads, ledger.read_text().splitlines()
                 )
                 self.assertEqual(["-I", "-B"], install["python_flags"])
@@ -497,12 +501,16 @@ class PythonLintGateTests(unittest.TestCase):
                         "--no-deps",
                         "--require-hashes",
                         "--only-binary=:all:",
+                        "--force-reinstall",
                         "-r",
                         temporary,
                     ],
                     install["arguments"],
                 )
-                pins = install["requirements"].splitlines()
+                self.assertEqual(verify, {"verify": temporary})
+                pins = re.sub(
+                    r"\\\n[ \t]+", "", install["requirements"]
+                ).splitlines()
                 self.assertEqual(
                     expected, {line.split("==", 1)[0] for line in pins}
                 )
@@ -545,7 +553,10 @@ class PythonLintGateTests(unittest.TestCase):
             "bash", "scripts/ci/python-lint.sh", "install-ci"
         )
         self.assertEqual(17, result.returncode)
-        install, check = map(json.loads, ledger.read_text().splitlines())
+        install, verify, check = map(
+            json.loads, ledger.read_text().splitlines()
+        )
+        self.assertEqual(verify, {"verify": install["temporary"]})
         self.assertEqual(["check"], check["arguments"])
         self.assertFalse(Path(install["temporary"]).exists())
 

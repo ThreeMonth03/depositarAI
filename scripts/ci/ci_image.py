@@ -36,6 +36,10 @@ LOCKS = (
 ENVIRONMENT_INPUTS = (
     *LOCKS,
     TOOLS,
+    Path("scripts/ci/install-checkout-tests.sh"),
+    Path("scripts/ci/install-python-profile.sh"),
+    Path("scripts/ci/install_python_profile.py"),
+    Path("scripts/ci/python-profiles.json"),
     Path("scripts/ci/fetch-k3s-schemas.sh"),
     Path("scripts/ci/fetch-observability-fixtures.sh"),
     Path("scripts/ci/install-common.sh"),
