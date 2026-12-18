@@ -12,7 +12,7 @@ import ipaddress
 import os
 import re
 import stat
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from math import gcd
 from pathlib import Path
 from urllib.parse import SplitResult, urlsplit
@@ -38,6 +38,7 @@ from search.web.origin import NATIVE_PUBLIC_VERSION
 
 from . import modes, redis_disk
 from .antibot import INGRESS, NETWORK, pinned_edge, render_antibot
+from .policy import QUOTA_DEFAULTS, EntryQuotas, normalize_trusted_proxies
 from .quota import CEILINGS
 
 APISIX_IMAGE = (
@@ -128,37 +129,11 @@ LIMIT_BOUNDS = {
     "session_global": (1, 100000),
     "session_window_seconds": (60, 86400),
 }
-DEFAULT_LIMITS = {
-    "loopback_port": 18084,
-    "quota_per_guest": 20,
-    "quota_per_network": 60,
-    "quota_global": 300,
-    "quota_window_seconds": 3600,
-    "session_limit": 10,
-    "session_per_network": 40,
-    "session_global": 1000,
-    "session_window_seconds": 3600,
-}
-
+DEFAULT_LIMITS = {"loopback_port": 18084, **QUOTA_DEFAULTS}
 
 # One source network may use at most this fraction of a site-wide budget,
 # so a few networks cannot exhaust it for everyone else.
 NETWORK_SHARE = 4
-# The guest-only mode counts visitors by the address its proxies report, so
-# it trusts only named proxies on loopback or a private network, each within
-# one site-sized prefix.
-PROXY_RANGES = tuple(
-    ipaddress.ip_network(cidr)
-    for cidr in (
-        "127.0.0.0/8",
-        "10.0.0.0/8",
-        "172.16.0.0/12",
-        "192.168.0.0/16",
-        "::1/128",
-        "fc00::/7",
-    )
-)
-PROXY_PREFIX_MINIMUM = {4: 16, 6: 48}
 
 
 class PublicEntryError(ValueError):
@@ -199,6 +174,31 @@ class PublicEntryConfig:
 
     abuse_allowlist: tuple[str, ...] | None = None
     observability_access: bool | None = None
+
+    def to_k3s_policy(self):
+        """Adapt a native entry profile during the rollback window."""
+        from search.operations.deployment.k3s_assets import K3sEntryPolicy
+
+        if (
+            not self.native_gateway_subnet
+            or self.native_gateway_tls is None
+            or self.edge_tls_subnet
+            or not self.antibot_enabled
+        ):
+            raise ValueError("k3s_native_shadow_profile_required")
+        return K3sEntryPolicy(
+            public_origin=self.public_origin,
+            tls_directory=self.native_gateway_tls,
+            trusted_proxy_cidrs=self.trusted_proxy_cidrs,
+            quotas=EntryQuotas(
+                **{
+                    field.name: getattr(self, field.name)
+                    for field in fields(EntryQuotas)
+                }
+            ),
+            abuse_allowlist=self.abuse_allowlist or (),
+            observability_access=bool(self.observability_access),
+        )
 
     def publishing_subnet(self) -> ipaddress.IPv4Network:
         """Reserve the deterministic publishing subnet for a new profile."""
@@ -534,38 +534,10 @@ def _parse_network_subnets(value):
 
 
 def _normalize_trusted_proxy_cidrs(cidrs, *, narrow=False):
-    """Return unique canonical proxy CIDRs in the original input order.
-
-    :param narrow: require at least one proxy, each on loopback or a private
-        network within PROXY_PREFIX_MINIMUM.
-    """
-    _require(type(cidrs) is list and len(cidrs) <= 16, "trusted_proxy_invalid")
-    _require(not narrow or cidrs, "trusted_proxy_required")
-    normalized = []
-    for cidr in cidrs:
-        _require(type(cidr) is str, "trusted_proxy_invalid")
-        try:
-            network = ipaddress.ip_network(cidr, strict=True)
-        except ValueError:
-            network = None
-        _require(network is not None, "trusted_proxy_invalid")
-        _require(
-            network.prefixlen > 0 and not network.is_multicast,
-            "trusted_proxy_invalid",
-        )
-        _require(
-            not narrow
-            or network.prefixlen >= PROXY_PREFIX_MINIMUM[network.version]
-            and any(
-                network.version == private.version
-                and network.subnet_of(private)
-                for private in PROXY_RANGES
-            ),
-            "trusted_proxy_invalid",
-        )
-        normalized.append(str(network))
-    _require(len(set(normalized)) == len(normalized), "trusted_proxy_invalid")
-    return tuple(normalized)
+    try:
+        return normalize_trusted_proxies(cidrs, narrow=narrow)
+    except ValueError as error:
+        raise PublicEntryError(str(error)) from None
 
 
 def _parse_abuse_settings(value, parsed):

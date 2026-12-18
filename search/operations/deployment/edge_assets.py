@@ -5,7 +5,6 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from search.operations.config import native_gateway_network
 from search.operations.deployment import tls
 from search.operations.deployment.public_entry import redis_disk
 from search.operations.deployment.public_entry.antibot import (
@@ -14,7 +13,7 @@ from search.operations.deployment.public_entry.antibot import (
 )
 from search.operations.deployment.public_entry.identity import (
     identity_lua,
-    render_identity,
+    render_identity_policy,
 )
 from search.operations.deployment.public_entry.quota import (
     lua_source,
@@ -24,7 +23,8 @@ from search.operations.deployment.public_entry.quota import (
 )
 
 ASSETS = Path(__file__).resolve().parents[3] / "deploy/config/public-entry"
-NATIVE_PUBLIC_TARGET = 8081
+PUBLIC_GATEWAY_PORT = 8081
+NATIVE_PUBLIC_TARGET = PUBLIC_GATEWAY_PORT
 PRIVATE_LISTENER_ALIAS = "depositar-private-listener"
 APISIX_TLS_PORT = 9443
 # Request rate per source network on the anonymous API routes. A network is
@@ -54,17 +54,53 @@ http {
 
 
 def gateway_routes(alias, *, native_public=None):
-    # The caller cannot supply an origin, URL, arbitrary server or route text.
-    public = ""
+    """Render the private gateway and its optional Compose mTLS listener."""
     private = "    include /etc/nginx/website.conf;"
+    public = ""
     if native_public is not None:
+        from search.operations.config import native_gateway_network
+
         network = native_gateway_network(native_public["subnet"])
-        serial = native_public["apisix_serial"]
-        if not re.fullmatch(r"[0-9A-F]{2,40}", serial):
-            raise ValueError("native_public_contract_changed")
-        mount = tls.MOUNT_ROOT
-        public = f"""    server {{
-        listen {network[2]}:{NATIVE_PUBLIC_TARGET} ssl;
+        public = _mtls_gateway_server(
+            f"{network[2]}:{NATIVE_PUBLIC_TARGET}",
+            native_public["apisix_serial"],
+        )
+        private = f"""    server {{
+        listen 127.0.0.1:8080;
+        listen {PRIVATE_LISTENER_ALIAS}:8080;
+        include /etc/nginx/website-private.conf;
+    }}"""
+    return _gateway_config(f"{alias}:8000 resolve", private, public)
+
+
+def render_cluster_gateway(apisix_serial, *, cpu_fixture):
+    """Render the k3s gateway and its product health listener."""
+    private = """    server {
+        listen 127.0.0.1:8080;
+        include /etc/nginx/website-private.conf;
+    }"""
+    public = _mtls_gateway_server(str(PUBLIC_GATEWAY_PORT), apisix_serial)
+    if not cpu_fixture:
+        # Retain the loopback UI and add the product health server.
+        public = (
+            """    server {
+        listen 127.0.0.1:8080;
+        access_log off;
+        location = /healthz { return 200; }
+        location / { return 404; }
+    }
+"""
+            + public
+        )
+    return _gateway_config("web:8000", private, public)
+
+
+def _mtls_gateway_server(listener, serial):
+    if not re.fullmatch(r"[0-9A-F]{2,40}", serial):
+        raise ValueError("native_public_contract_changed")
+    mount = tls.MOUNT_ROOT
+    return f"""    server {{
+        listen {listener} ssl;
         ssl_protocols TLSv1.2 TLSv1.3;
         ssl_certificate {mount}/native-gateway.pem;
         ssl_certificate_key {mount}/native-gateway.key;
@@ -74,7 +110,7 @@ def gateway_routes(alias, *, native_public=None):
         include /etc/nginx/public-website.conf;
     }}
     server {{
-        listen 127.0.0.1:{NATIVE_PUBLIC_TARGET};
+        listen 127.0.0.1:{PUBLIC_GATEWAY_PORT};
         location = /_depositar_check {{
             proxy_pass http://website/_depositar_public/v1/auth;
             proxy_set_header Host $http_host;
@@ -82,11 +118,9 @@ def gateway_routes(alias, *, native_public=None):
         location / {{ return 404; }}
     }}
 """
-        private = f"""    server {{
-        listen 127.0.0.1:8080;
-        listen {PRIVATE_LISTENER_ALIAS}:8080;
-        include /etc/nginx/website-private.conf;
-    }}"""
+
+
+def _gateway_config(upstream, private, public):
     return f"""worker_processes 1;
 pid /tmp/nginx.pid;
 error_log /dev/stderr crit;
@@ -95,7 +129,7 @@ http {{
     include /etc/nginx/http.conf;
     upstream website {{
         zone website 64k;
-        server {alias}:8000 resolve;
+        server {upstream};
         keepalive 4;
     }}
 {private}
@@ -113,10 +147,16 @@ def asset_json(value):
 
 
 def _sanitize(
-    config, *, api=False, mutating=False, cookie_auth=False, turn=False
+    public_origin,
+    *,
+    gateway_tls,
+    api=False,
+    mutating=False,
+    cookie_auth=False,
+    turn=False,
 ):
     """Validate boundary inputs and stash the search-session bearer."""
-    authority = urlsplit(config.public_origin).netloc
+    authority = urlsplit(public_origin).netloc
     return (
         """return function(conf, ctx)
  local core = require('apisix.core')
@@ -161,24 +201,24 @@ end"""
         else "",
         (
             "if h.origin ~= "
-            + json.dumps(config.public_origin)
+            + json.dumps(public_origin)
             + " then return 403, {error={code='origin_denied'}} end"
         )
         if mutating
         else (
             "if h.origin and h.origin ~= "
-            + json.dumps(config.public_origin)
+            + json.dumps(public_origin)
             + " then return 403, {error={code='origin_denied'}} end"
         )
         if api
         else "",
         json.dumps(authority),
-        json.dumps(str(urlsplit(config.public_origin).port or 443)),
+        json.dumps(str(urlsplit(public_origin).port or 443)),
         "" if cookie_auth else "core.request.set_header(ctx, 'Cookie', nil)",
         (
             "\n core.request.set_header(ctx, 'X-Depositar-Edge-Key', "
             "os.getenv('DEPOSITAR_EDGE_KEY'))"
-            if config.native_gateway_subnet and not cookie_auth
+            if gateway_tls and not cookie_auth
             else ""
         ),
         (
@@ -190,9 +230,9 @@ end"""
     )
 
 
-def _apisix_start(config):
+def _apisix_start(gateway_tls):
     generation = ""
-    if config.native_gateway_subnet:
+    if gateway_tls:
         generation = (
             'digest=$(printf "%s" "$DEPOSITAR_EDGE_KEY" | sha256sum)\n'
             'export DEPOSITAR_EDGE_KEY_SHA256="${digest%% *}"\n'
@@ -206,23 +246,41 @@ REDIS_CONFIG = redis_disk.CONFIG
 
 def website_upstream(config):
     if config.native_gateway_subnet is not None:
+        from search.operations.config import native_gateway_network
+
         network = native_gateway_network(config.native_gateway_subnet)
         return f"{network[2]}:{NATIVE_PUBLIC_TARGET}"
     return "public-frontend:8080"
 
 
 def render_apisix_routes(config):
-    """Render the ordered routes from an already validated profile."""
-    origin_host = urlsplit(config.public_origin).hostname
+    """Render the ordered routes from an already validated Compose profile."""
+    return render_policy_routes(
+        config,
+        public_origin=config.public_origin,
+        trusted_networks=(
+            *config.trusted_proxy_cidrs,
+            *(getattr(config, "network_subnets", None) or {}).values(),
+        ),
+        website=website_upstream(config),
+        gateway_tls=bool(config.native_gateway_subnet),
+    )
+
+
+def render_policy_routes(
+    quotas, *, public_origin, trusted_networks, website, gateway_tls
+):
+    """Render the public route policy for an explicit gateway and peers."""
+    origin_host = urlsplit(public_origin).hostname
     upstream = {
         "type": "roundrobin",
-        "nodes": {website_upstream(config): 1},
+        "nodes": {website: 1},
         "pass_host": "rewrite",
-        "upstream_host": urlsplit(config.public_origin).netloc,
+        "upstream_host": urlsplit(public_origin).netloc,
         "timeout": {"connect": 3, "send": 5, "read": 130},
         # Retire idle connections before the frontend's 5s keepalive timeout.
         "keepalive_pool": {"idle_timeout": 4},
-        "scheme": "https" if config.native_gateway_subnet else "http",
+        "scheme": "https" if gateway_tls else "http",
     }
     routes = []
 
@@ -242,7 +300,8 @@ def render_apisix_routes(config):
                 "phase": "rewrite",
                 "functions": [
                     _sanitize(
-                        config,
+                        public_origin,
+                        gateway_tls=gateway_tls,
                         api=api,
                         mutating=api and methods != ["GET"],
                         cookie_auth=authenticated,
@@ -284,22 +343,24 @@ def render_apisix_routes(config):
             },
         }
         if authenticated:
-            identity = [render_identity(config)]
-            if config.tightened_quotas:
+            identity = [
+                render_identity_policy(quotas, public_origin, trusted_networks)
+            ]
+            if quotas.tightened_quotas:
                 identity.append(
-                    render_quota_selection(config, session=session, turn=turn)
+                    render_quota_selection(quotas, session=session, turn=turn)
                 )
             plugins["serverless-post-function"] = {
                 "phase": "rewrite",
                 "functions": identity,
             }
         if turn or session:
-            plugins["limit-count"] = render_counter(config, session=session)
+            plugins["limit-count"] = render_counter(quotas, session=session)
         if turn or session:
             plugins["depositar-quota-response"] = {"translate": turn}
         if turn or session:
             plugins["depositar-quota-refund"] = render_refund(
-                config, session=session
+                quotas, session=session
             )
         routes.append(
             {
@@ -419,16 +480,13 @@ access_log /dev/stdout depositar_abuse if=$audit_keep;
 """
 
 
-def _native_apisix_tls(config, apisix):
+def _apisix_tls(apisix, edge_peer, serial, listener):
     mount = tls.MOUNT_ROOT
-    serial = tls.certificate_serial(
-        config.native_gateway_tls / "public-edge.pem"
-    )
     nginx = apisix["nginx_config"]
     apisix["apisix"]["node_listen"] = [{"ip": "127.0.0.1", "port": 9080}]
     nginx["envs"].append("DEPOSITAR_EDGE_KEY_SHA256")
-    nginx["http"]["real_ip_from"].append("127.0.0.1")
-    _, edge_peer = pinned_edge(config.network_subnets[NETWORK])
+    if edge_peer != "127.0.0.1":
+        nginx["http"]["real_ip_from"].append("127.0.0.1")
     # Keep TLS termination in a separate nginx server. The APISIX access
     # phase expects HTTPS requests to have matched an APISIX SSL object.
     nginx["http_configuration_snippet"] += f"""
@@ -445,7 +503,7 @@ server {{
     }}
 }}
 server {{
-    listen {APISIX_TLS_PORT} ssl;
+    listen {listener} ssl;
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_certificate {mount}/public-entry.pem;
     ssl_certificate_key {mount}/public-entry.key;
@@ -479,9 +537,23 @@ proxy_ssl_verify on;
 
 
 def render_apisix_assets(config):
-    """Return APISIX config, routes and files for a validated edge profile."""
+    """Render APISIX settings for a validated Compose profile."""
     routes = render_apisix_routes(config)
     _, edge_peer = pinned_edge(config.network_subnets[NETWORK])
+    serial = None
+    if config.native_gateway_subnet is not None:
+        serial = tls.certificate_serial(
+            config.native_gateway_tls / "public-edge.pem"
+        )
+    return render_apisix_config(
+        routes, edge_peer=edge_peer, tls_client_serial=serial
+    )
+
+
+def render_apisix_config(
+    routes, *, edge_peer, tls_client_serial=None, tls_address=None, dns=None
+):
+    """Render APISIX settings from its ordered routes and ingress peers."""
     apisix_config = {
         "apisix": {
             "node_listen": 9080,
@@ -547,7 +619,7 @@ def render_apisix_assets(config):
                     "depositar-abuse": {
                         "peer": (
                             "127.0.0.1"
-                            if config.native_gateway_subnet
+                            if tls_client_serial is not None
                             else edge_peer
                         ),
                     },
@@ -558,7 +630,7 @@ def render_apisix_assets(config):
     assets = {
         "apisix.yaml": asset_json(routes_config) + "#END\n",
         "redis.conf": REDIS_CONFIG,
-        "apisix-start.sh": _apisix_start(config),
+        "apisix-start.sh": _apisix_start(tls_client_serial is not None),
         "redis-start.sh": redis_disk.START,
         "depositar_identity.lua": identity_lua(),
         "depositar-quota-response.lua": lua_source("quota_response.lua"),
@@ -567,7 +639,14 @@ def render_apisix_assets(config):
             encoding="utf-8"
         ),
     }
-    if config.native_gateway_subnet is not None:
-        _native_apisix_tls(config, apisix_config)
+    if tls_client_serial is not None:
+        listener = (
+            f"{tls_address}:{APISIX_TLS_PORT}"
+            if tls_address is not None
+            else str(APISIX_TLS_PORT)
+        )
+        _apisix_tls(apisix_config, edge_peer, tls_client_serial, listener)
+    if dns is not None:
+        apisix_config["apisix"]["dns_resolver"] = [dns]
     assets["config.yaml"] = asset_json(apisix_config)
     return assets, apisix_config, routes_config

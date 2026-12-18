@@ -112,12 +112,16 @@
         "ed2f1e426a6d09a614e9964c3dc3857e3e3b9f15dd0e1d60775ea1b25d6806b9"
       ]
     },
-    "search/operations/deployment/public_entry/profile.py": {
+    "search/operations/deployment/public_entry/policy.py": {
       "private_ipv4": [
-        "207e922ac34448d6030300803ff4c2669e4dbb36ad58e042f751a1b498cd3ad3",
         "3c671691ce438d916ee9827efb792e630ca439d01e3323a0729eafe3340894dc",
         "4427176f06f216776ed5a8c9d334cec10e5fd215a71eabfc4fc9a2cb5faddf16",
         "c6b656eb5d80d62ea96dac5639397b00a049410b033acf2842bf7b8acbf1c54c"
+      ]
+    },
+    "search/operations/deployment/public_entry/profile.py": {
+      "private_ipv4": [
+        "207e922ac34448d6030300803ff4c2669e4dbb36ad58e042f751a1b498cd3ad3"
       ]
     },
     "search/operations/shared/network_pool.py": {
@@ -233,20 +237,15 @@
     },
     "search/operations/deployment/edge_assets.py": {
       "host_port": [
-        "0fd8195fa70847dd2ee9a7c6fa324cd2f28ea514a0ea2e3292d5489837db5615"
-      ]
-    },
-    "search/operations/deployment/k3s_assets.py": {
-      "host_port": [
-        "11515a43036c9991300a4c652038d473dadd3a4c150186e07b080d98e3f69b8c",
-        "877df6f6732c06cfe3bf70cdfda577dc5b5303afb5cf49d654b4c138b1cfbea8"
+        "0fd8195fa70847dd2ee9a7c6fa324cd2f28ea514a0ea2e3292d5489837db5615",
+        "5e748d7768f0e83a529fdcdecc704a6afba07e6249717faed295d043096d4130"
       ]
     },
     "search/operations/deployment/public_entry/antibot.py": {
       "host_port": [
-        "a65b78ebe027c3eed07fb6783963a3542130d0020053d589e3aed3cdfe6fbb5e",
-        "d92a003f9485c9ab50789ffb86ccec54287411ce7b30ec2255c58b0c7389b07a",
-        "e81da2d2518b036ecb310b3ad06e37091953b85cdbbf9f71329d2a97097366c6"
+        "51cfd034492906d6a325ea9ca17dcd0b5cc96b9bfb60c666f61ae6d971f2a16f",
+        "6a36b4b842e610531bf8b4c22b6a63c7e39cec1f012958a1caff90bd2749ea34",
+        "a1cfb370d3b623ccd52157e6376a7c4c3d72e92479a3a5653f7213df09b08a69"
       ]
     },
     "search/operations/deployment/public_entry/host.py": {

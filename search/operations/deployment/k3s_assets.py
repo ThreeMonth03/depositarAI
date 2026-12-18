@@ -1,10 +1,11 @@
-"""Render private ConfigMap data from the existing native-entry plans."""
+"""Render private ConfigMap data for k3s ingress and sessions."""
 
 import re
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from ipaddress import IPv4Address, ip_network
+from pathlib import Path
+from typing import Protocol
 
-from search.operations.config import native_gateway_network
 from search.operations.deployment import (
     edge_assets,
     edge_tls_assets,
@@ -12,14 +13,32 @@ from search.operations.deployment import (
     tls,
 )
 from search.operations.deployment.public_entry.antibot import (
-    NETWORK,
-    pinned_edge,
-    render_antibot_assets,
+    render_challenge_assets,
+)
+from search.operations.deployment.public_entry.policy import (
+    EntryQuotas,
+    normalize_trusted_proxies,
 )
 
 ORIGIN = "https://depositarai.test"
 CPU_ORIGIN = f"{ORIGIN}:30443"
 LOOPBACK = "127.0.0.1"
+
+
+@dataclass(frozen=True)
+class K3sEntryPolicy:
+    """Ingress inputs for the cluster, with validated public-entry quotas."""
+
+    public_origin: str
+    tls_directory: Path
+    trusted_proxy_cidrs: tuple[str, ...] = ()
+    quotas: EntryQuotas = EntryQuotas()
+    abuse_allowlist: tuple[str, ...] = ()
+    observability_access: bool = False
+
+
+class K3sEntryPolicySource(Protocol):
+    def to_k3s_policy(self) -> K3sEntryPolicy: ...
 
 
 def _replace(text, old, new):
@@ -71,87 +90,36 @@ def enable_country_observations(nginx, collector):
     )
 
 
-def _edge_assets(config, internal_cidrs, dns):
-    _, edge_peer = pinned_edge(config.network_subnets[NETWORK])
-    assets, apisix, routes = edge_assets.render_apisix_assets(config)
-    assets.update(render_antibot_assets(config))
-    http = apisix["nginx_config"]
-    http["http"]["real_ip_from"] = [LOOPBACK]
-    http["http_configuration_snippet"] = _replace(
-        http["http_configuration_snippet"],
-        f"{edge_peer}/32 1;",
-        f"{LOOPBACK}/32 1;",
+def _entry_settings(policy, internal_cidrs, dns, *, office):
+    routes = edge_assets.render_policy_routes(
+        policy.quotas,
+        public_origin=policy.public_origin,
+        trusted_networks=(*policy.trusted_proxy_cidrs, *internal_cidrs),
+        website=f"web-nginx:{edge_assets.PUBLIC_GATEWAY_PORT}",
+        gateway_tls=True,
     )
-    http["http_configuration_snippet"] = _replace(
-        http["http_configuration_snippet"],
-        f"listen {edge_assets.APISIX_TLS_PORT} ssl;",
-        f"listen {LOOPBACK}:{edge_assets.APISIX_TLS_PORT} ssl;",
+    assets, _, _ = edge_assets.render_apisix_config(
+        routes,
+        edge_peer=LOOPBACK,
+        tls_client_serial=tls.certificate_serial(
+            policy.tls_directory / "public-edge.pem"
+        ),
+        tls_address=LOOPBACK,
+        dns=dns,
     )
-    apisix["apisix"]["dns_resolver"] = [dns]
-    assets["config.yaml"] = edge_assets.asset_json(apisix)
-    edge_nginx = _replace(
-        assets["antibot-nginx.conf"],
-        "resolver 127.0.0.11 ",
-        f"resolver {dns} ",
+    assets.update(
+        render_challenge_assets(
+            policy.public_origin,
+            policy.trusted_proxy_cidrs,
+            abuse_allowlist=policy.abuse_allowlist,
+            observability_access=policy.observability_access,
+            mode_enabled=bool(policy.quotas.tightened_quotas),
+            mtls_gateway=LOOPBACK,
+            dns_resolver=dns,
+            listen_address=LOOPBACK if office else None,
+        )
     )
-    # Keep the authenticated TLS hop inside the entry pod.
-    edge_nginx = _replace(
-        edge_nginx,
-        f"https://public-entry:{edge_assets.APISIX_TLS_PORT};",
-        f"https://{LOOPBACK}:{edge_assets.APISIX_TLS_PORT};",
-    )
-    assets["antibot-nginx.conf"] = _replace(
-        edge_nginx,
-        f"public-entry:{edge_assets.APISIX_TLS_PORT} $http_authorization;",
-        f"{LOOPBACK}:{edge_assets.APISIX_TLS_PORT} $http_authorization;",
-    )
-    # Supply the actual cluster networks to the fail-closed identity adapter.
-    # The native profile still supplies its TLS and quota settings.
-    identity_config = replace(
-        config,
-        network_subnets={
-            str(i): cidr for i, cidr in enumerate(internal_cidrs)
-        },
-    )
-    routes["routes"] = edge_assets.render_apisix_routes(identity_config)
-    for route in routes["routes"]:
-        route["upstream"]["nodes"] = {"web-nginx:8081": 1}
-    assets["apisix.yaml"] = edge_assets.asset_json(routes) + "#END\n"
     return assets
-
-
-def _gateway_settings(config):
-    network = native_gateway_network(config.native_gateway_subnet)
-    serial = tls.certificate_serial(
-        config.native_gateway_tls / "public-entry.pem"
-    )
-    active = edge_assets.gateway_routes(
-        "web", native_public={"subnet": str(network), "apisix_serial": serial}
-    )
-    active = _replace(
-        active, f"listen {network[2]}:8081 ssl;", "listen 8081 ssl;"
-    )
-    active = _replace(
-        active,
-        f"        listen {edge_assets.PRIVATE_LISTENER_ALIAS}:8080;\n",
-        "",
-    )
-    active = _replace(active, "server web:8000 resolve;", "server web:8000;")
-    if config.public_origin == CPU_ORIGIN:
-        # Use the existing private UI listener for the loopback port-forward.
-        return {"active.conf": active}
-    active = _replace(
-        active,
-        "    server {\n        listen 8081 ssl;",
-        "    server {\n"
-        "        listen 127.0.0.1:8080;\n"
-        "        access_log off;\n"
-        "        location = /healthz { return 200; }\n"
-        "        location / { return 404; }\n"
-        "    }\n"
-        "    server {\n        listen 8081 ssl;",
-    )
-    return {"active.conf": active}
 
 
 def _fixture_session_start():
@@ -178,7 +146,7 @@ fi
 
 
 def render(
-    config,
+    config: K3sEntryPolicy | K3sEntryPolicySource,
     *,
     dns_service_ip,
     internal_cidrs,
@@ -186,16 +154,18 @@ def render(
     client_fingerprints=None,
     country_collector=None,
 ):
-    """Render settings from a validated profile, with optional office mTLS."""
+    """Render ConfigMap data from a k3s ingress policy and cluster inputs."""
+    policy = (
+        config
+        if isinstance(config, K3sEntryPolicy)
+        else config.to_k3s_policy()
+    )
     if (
         (
             office_peer is None
-            and config.public_origin not in (ORIGIN, CPU_ORIGIN)
+            and policy.public_origin not in (ORIGIN, CPU_ORIGIN)
         )
-        or not config.native_gateway_subnet
-        or config.edge_tls_subnet
-        or not config.antibot_enabled
-        or (office_peer is None and not config.trusted_proxy_cidrs)
+        or (office_peer is None and not policy.trusted_proxy_cidrs)
         or (office_peer is None and client_fingerprints is not None)
         or not internal_cidrs
     ):
@@ -204,10 +174,10 @@ def render(
     networks = tuple(str(ip_network(cidr)) for cidr in internal_cidrs)
     office = {}
     if office_peer is not None:
-        if config.public_origin == CPU_ORIGIN:
+        if policy.public_origin == CPU_ORIGIN:
             raise ValueError("k3s_office_requires_product_profile")
         origin = edge_tls_assets.render_origin(
-            config.public_origin,
+            policy.public_origin,
             office_peer,
             client_fingerprints,
             LOOPBACK,
@@ -219,16 +189,16 @@ def render(
                 "utf-8"
             ),
         }
-        config = replace(config, trusted_proxy_cidrs=(f"{LOOPBACK}/32",))
-    entry = _edge_assets(config, networks, dns)
-    if office:
-        nginx = _replace(
-            entry["antibot-nginx.conf"],
-            "listen 8080;",
-            f"listen {LOOPBACK}:8080;",
+        proxies = (f"{LOOPBACK}/32",)
+    else:
+        proxies = normalize_trusted_proxies(
+            list(policy.trusted_proxy_cidrs), narrow=True
         )
+    policy = replace(policy, trusted_proxy_cidrs=proxies)
+    entry = _entry_settings(policy, networks, dns, office=bool(office))
+    if office:
         entry["antibot-nginx.conf"] = _replace(
-            nginx,
+            entry["antibot-nginx.conf"],
             "geo $realip_remote_addr $entry_audit_peer {\n"
             "        default 0;\n",
             "geo $realip_remote_addr $entry_audit_peer {\n"
@@ -238,16 +208,19 @@ def render(
         entry["antibot-nginx.conf"] = enable_country_observations(
             entry["antibot-nginx.conf"], country_collector
         )
+    cpu = policy.public_origin == CPU_ORIGIN
+    gateway = edge_assets.render_cluster_gateway(
+        tls.certificate_serial(policy.tls_directory / "public-entry.pem"),
+        cpu_fixture=cpu,
+    )
     return {
         **office,
         "entrySettings": entry,
-        "gatewaySettings": _gateway_settings(config),
+        "gatewaySettings": {"active.conf": gateway},
         "sessionsSettings": {
-            "start.sh": (
-                _fixture_session_start()
-                if config.public_origin == CPU_ORIGIN
-                else redis_session_assets.START
-            ),
+            "start.sh": _fixture_session_start()
+            if cpu
+            else redis_session_assets.START,
             "redis.conf": redis_session_assets.CONFIG,
         },
     }
