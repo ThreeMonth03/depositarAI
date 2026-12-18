@@ -18,18 +18,7 @@
     "owner": "coordinator",
     "reviewed": "2026-12-18",
     "expires": "2027-01-01",
-    "reason": "The published Fess OpenSearch 3.10 image still ships the affected shadow-utils package. Keep the existing base pin until the #910 recipe batch.",
-    "packages": [
-      {"type": "amazon", "name": "shadow-utils", "version": "2:4.9-12.amzn2023.0.4", "advisories": ["CVE-2026-150246"]}
-    ]
-  },
-  {
-    "images": ["opensearch-search"],
-    "issue": 976,
-    "owner": "coordinator",
-    "reviewed": "2026-12-18",
-    "expires": "2027-01-01",
-    "reason": "Defer the shadow-utils fix to the #910 recipe batch to avoid a separate catalog restage.",
+    "reason": "The pinned Fess OpenSearch base still ships the affected shadow-utils release. The derived search image installs and checks the fixed release.",
     "packages": [
       {"type": "amazon", "name": "shadow-utils", "version": "2:4.9-12.amzn2023.0.4", "advisories": ["CVE-2026-150246"]}
     ]
