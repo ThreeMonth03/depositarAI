@@ -415,11 +415,6 @@
         "9a4f9c80aa926ec805ababf9cb63d21860746e7320737d9efbe1c998ff020e67"
       ]
     },
-    "tests/integration/public_entry/test_updates.py": {
-      "private_ipv4": [
-        "34fd5f12c485c7ca7440a1a4080fc747f491edfb3c64d6fcf853e8adb036a9c6"
-      ]
-    },
     "tests/integration/test_model_cache.py": {
       "private_ipv4": [
         "24675e0b2f9c03c068c337bdcd02ea0e4720bb9a95555633f04cc07d09e552cd"
@@ -954,11 +949,6 @@
         "814977558d054732d48a72ff23389454bd9c98ba4463e6d7b1b7ccec1b52c2fc",
         "a71bb5e01ff8dd1118c5bf1527f8f1f96eb85c19ba2659695089ba72379be157",
         "a7395b7dcb4915942e3c276bff4cf65301777e30cb16573f09616964295d945c"
-      ]
-    },
-    "tests/integration/public_entry/test_updates.py": {
-      "host_port": [
-        "60b1c3ebd83b0fd7dbe6cfd16baef189f35ca598eb42c893ab677344c517e67b"
       ]
     },
     "tests/test_search_web_deploy.py": {

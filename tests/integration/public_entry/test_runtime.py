@@ -107,6 +107,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
     burst_fixture = False
     challenge_lifetime = "24h"
     web_environment = {}
+    mode_settings = {}
     web_app = "search.web.app:create_app"
 
     @classmethod
@@ -270,6 +271,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
             "antibot_signing_key_file": str(root / "antibot-key"),
             "network_subnets": subnets,
             "trusted_proxy_cidrs": [cls.tls_front_address + "/32"],
+            **cls.mode_settings,
         }
         if cls.burst_fixture:
             # These cases isolate the existing visitor and network quotas.
