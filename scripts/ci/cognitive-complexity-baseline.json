@@ -430,10 +430,6 @@
     "tests/unit/ci/test_github_pins.py": {
       "action_pin_errors": 19
     },
-    "tests/unit/deployment/gateway/test_runtime.py": {
-      "GatewayRuntimeTests::test_only_exact_ipv4_loopback_binding_accepted_in_both_native_views": 16,
-      "GatewayRuntimeTests::test_gateway_source_image_command_identity_and_environment_closed": 16
-    },
     "tests/unit/deployment/k3s/test_chart.py": {
       "CatalogStagingChartTests::test_ollama_model_roots_use_writable_scratch": 30,
       "CutoverChartTests::test_ai_concurrency_only_changes_expected_workload_environment": 33
@@ -441,17 +437,8 @@
     "tests/unit/deployment/network_fixtures.py": {
       "NetworkCommands::call": 20
     },
-    "tests/unit/deployment/release/test_host.py": {
-      "SnapshotDocker::call": 29
-    },
-    "tests/unit/deployment/release/test_runtime.py": {
-      "ReleaseRuntimeTests::test_mount_readonly_source_propagation_and_unknown_tmpfs_drift": 18
-    },
     "tests/unit/deployment/test_ci_workflows.py": {
       "WebsiteAggregateTests::test_source_outputs_follow_actual_git_head_and_tree": 19
-    },
-    "tests/unit/deployment/test_inference_runtime.py": {
-      "snapshot": 16
     },
     "tests/unit/deployment/test_product_module_boundaries.py": {
       "imported_attributes": 24

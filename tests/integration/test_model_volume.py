@@ -41,7 +41,9 @@ from tests.unit.catalog import test_runtime as catalog_fixture
 from tests.unit.catalog.test_access import AccessClient
 from tests.unit.catalog.test_direct_writer import VECTOR, Index
 from tests.unit.catalog.volume_fixtures import embedding_inspect
-from tests.unit.deployment.release import test_runtime as release_fixture
+from tests.unit.deployment.release_runtime_fixtures import (
+    volume_release_evidence,
+)
 from tests.unit.operations.test_model_cache import ModelFixture
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
@@ -525,7 +527,7 @@ class ModelVolumeDockerTests(ModelFixture):
             self.assertEqual(receipt["status"], "running")
             self.assertEqual(catalog.start_index(), receipt)
         self.assertIsNotNone(observed)
-        values = release_fixture.volume_evidence(
+        values = volume_release_evidence(
             self.digests,
             observed,
             catalog_slot=(catalog.fixture.config, catalog.plan, receipt),
