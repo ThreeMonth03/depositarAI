@@ -4,6 +4,8 @@
 Use Related to #123 for partial work. If merge completes all required outcomes,
 put Closes #123 on its own line in this section, one directive per line.
 Never embed closing directives in other prose, including negated statements.
+For each PR that introduced a regression, add Fixes regression from #123
+on its own line here.
 The sub-issue itself must link its parent. -->
 
 ## Motivation
