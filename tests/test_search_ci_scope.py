@@ -211,40 +211,72 @@ class SearchCIScopeTests(unittest.TestCase):
         makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
         targets = {
             name
-            for group in re.findall(
-                r"^([a-z][a-z0-9 -]*):", makefile, flags=re.MULTILINE
+            for rule in re.findall(
+                r"^([^\s:#][^#:\n]*):(?!=)",
+                makefile.replace("\\\n", " "),
+                flags=re.MULTILINE,
             )
-            for name in group.split()
+            for name in rule.split()
+            if name != ".PHONY"
         }
-        required = {
-            "help",
-            "lint",
+        # This public target list may only shrink as entry points retire.
+        allowed = {
             "check-embedded-programs",
-            "format",
-            "regenerate-lint",
-            "typecheck",
-            "static",
-            "test-integration",
-            "test-image",
-            "verify-api-images",
-            "test-api",
-            "test",
             "ci",
             "ci-dev",
-            "test-web",
-            "product-package",
+            "format",
+            "help",
+            "lint",
             "product-activate-gateway",
+            "product-build-catalog-images",
+            "product-build-images",
+            "product-build-vectors",
+            "product-doctor",
+            "product-import-index",
+            "product-package",
+            "product-prepare-gateway",
+            "product-prepare-index",
+            "product-prepare-query",
+            "product-prepare-secrets",
+            "product-reconcile-index",
+            "product-stage-catalog",
+            "product-start-index",
+            "product-start-inference",
+            "product-start-release",
+            "product-status",
+            "product-sync",
             "product-up-private",
+            "regenerate-lint",
+            "static",
+            "static-chart-config",
+            "static-chart-policy",
+            "static-chart-scan",
+            "static-contribution",
+            "static-contribution-fixtures",
+            "static-docs",
+            "static-duplication",
+            "static-image-policy",
+            "static-k3s-fixtures",
+            "static-k3s-lint",
+            "static-lint",
+            "static-observability-fixtures",
+            "static-observability-lint",
+            "static-public-diff",
+            "static-source",
+            "static-types",
+            "static-web",
+            "test",
+            "test-api",
+            "test-image",
+            "test-integration",
+            "test-web",
+            "typecheck",
+            "verify-api-images",
         }
-        self.assertTrue(required <= targets)
-        self.assertTrue(
-            all(
-                name in required or name.startswith(("product-", "static-"))
-                for name in targets
-            )
+        self.assertFalse(
+            targets - allowed,
+            f"New public Make targets: {', '.join(sorted(targets - allowed))}",
         )
-        self.assertRegex(makefile, r"(?m)^test:$")
-        self.assertRegex(makefile, r"(?m)^ci:$")
         self.assertIn(".DEFAULT_GOAL := help", makefile)
 
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
