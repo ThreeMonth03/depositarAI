@@ -414,6 +414,51 @@ class ProducerCollectorTests(unittest.TestCase):
         result = command(PROMTOOL, "test", "rules", str(path))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_edge_turn_metric_counts_only_outer_edge_completions(self):
+        fixture = self.rendered_fixture()
+        config = render_plan()["assets"]["antibot-nginx.conf"]
+
+        def completion(status, event, route="turn"):
+            return edge_record(
+                config,
+                "abuse_sampled",
+                audit_id="3" * 32,
+                audit_route=route,
+                audit_event=event,
+                audit_log_source="",
+                audit_status=status,
+                audit_duration_ms=5,
+                abuse_sample=1,
+                abuse_rejected=0,
+            )
+
+        unavailable = completion(503, "unavailable")
+        entries = [
+            completion(200, "request"),
+            unavailable,
+            completion(500, "unavailable", route="overview"),
+            completion(429, "rate_limit"),
+            {**unavailable, "event": "edge_traffic"},
+            {k: v for k, v in unavailable.items() if k != "sample_count"},
+            completion(502, "unavailable"),
+        ]
+        start = fixture.end - SECOND
+        fixture.push([(start + i, row) for i, row in enumerate(entries)])
+        fixture.push([(start, unavailable)], "public-entry")
+
+        def counts():
+            status, raw = request(fixture.metrics, "/metrics")
+            self.assertEqual(status, 200)
+            return {
+                dict(labels)["status_class"]: value
+                for labels, value in metric_samples(
+                    raw.decode(), "depositar_edge_turn_responses_total"
+                ).items()
+            }
+
+        fixture.wait_for(lambda: counts().get("5", 0) >= 2)
+        self.assertEqual(counts(), {"2": 1, "5": 2})
+
     def defense_metric_samples(self, fixture):
         amounts = {
             "depositar_defense_requests_count": sum(EDGE_TOTALS.values())

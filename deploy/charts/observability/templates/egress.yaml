@@ -130,3 +130,36 @@ spec:
       ports:
         - {port: 8000, protocol: TCP}
 {{- end }}
+{{- if .Values.productHealth.secretNames }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- $selector | nindent 14 }}
+              app.kubernetes.io/component: product-health
+      ports:
+        - {port: 9809, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-product-health-egress
+spec:
+  podSelector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+      app.kubernetes.io/component: product-health
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: {{ printf "%s/32" .Values.apiServer.address | quote }}
+      ports:
+        - {port: {{ int .Values.apiServer.port }}, protocol: TCP}
+    {{- range .Values.productHealth.edgeTargets }}
+    - to:
+        - ipBlock:
+            cidr: {{ printf "%s/32" .address | quote }}
+      ports:
+        - {port: {{ int .port }}, protocol: TCP}
+    {{- end }}
+{{- end }}

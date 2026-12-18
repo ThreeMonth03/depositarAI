@@ -161,6 +161,9 @@ spec:
             {{- else if $.Values.grafana.alertRulesConfigMap }}
             - {name: alerts, mountPath: /etc/grafana/provisioning/alerting, readOnly: true}
             {{- end }}
+            {{- if $.Values.productHealth.secretNames }}
+            - {name: config, mountPath: /etc/grafana/provisioning/alerting/product-health-alerts.yaml, subPath: product-health-alerts.yaml, readOnly: true}
+            {{- end }}
             {{- if $.Values.imageFilesystem.claimName }}
             - {name: config, mountPath: /etc/grafana/provisioning/alerting/image-filesystem-alerts.yaml, subPath: image-filesystem-alerts.yaml, readOnly: true}
             {{- end }}

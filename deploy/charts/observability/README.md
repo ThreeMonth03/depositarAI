@@ -127,6 +127,35 @@ is empty.
   acceptance evidence. Sites that manage their own rule file can use
   `grafana.alertRulesConfigMap` with bundled rules disabled.
 
+## Product certificates and search availability
+
+Enable `productHealth.secretNames` with the Secret names referenced by the
+product release's Pod templates and Ingress TLS entries. Set the explicit
+`productNamespace` and use the full log-collection profile. Update the list
+when a release changes a Secret reference. The reader uses a dedicated
+service account with namespace-scoped `get` permission for just those
+names. It scans all PEM certificates in each Secret key, including chain
+certificates, and exports only the expiry timestamp, Secret, key, subject CN
+and SHA-256 fingerprint.
+
+For edge listeners outside the product namespace, set
+`productHealth.edgeTargets` with a unique `name`, a unicast IPv4 `address`,
+a TLS `port`, and the DNS `serverName` sent as SNI. Use the approved edge
+inventory. Each entry permits only its host and TCP port in the default-deny
+policy. The reader measures the certificates offered on that listener
+through a TLS handshake and can read the chain after expiry. The
+`depositar_certificate_source_up` metric shows whether each Secret or
+listener could be read. Check this metric and fresh expiry samples before
+accepting a rollout.
+
+Grafana warns at 30 days and alerts at critical severity at 7 days.
+The named OpenSearch StatefulSet and conversation API Deployment report
+whether their expected and observed Pods are Ready. A separate rule
+evaluates the share of HTTP 5xx responses among the public edge's observed
+2xx, 3xx and 5xx turn completions over two minutes. It uses the existing
+edge audit records independently of raw access collection. Both search
+rules require two minutes of persistence and evaluate every 30 seconds.
+
 ## k3s image filesystem
 
 Set `imageFilesystem.claimName` to enable collection and Grafana alerts at

@@ -16,4 +16,5 @@ PATH="$fixture_bin:$PATH" \
   nice -n 19 python -B -m unittest -v \
     tests.integration.public_entry.test_abuse_alerts \
     tests.integration.public_entry.test_image_filesystem_alerts \
+    tests.integration.public_entry.test_product_health_alerts \
     tests.integration.public_entry.test_observability_pipeline

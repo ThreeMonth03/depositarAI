@@ -25,6 +25,10 @@ data:
   image-filesystem-alerts.yaml: |
     {{- .Files.Get "files/image-filesystem-alerts.yaml" | nindent 4 }}
   {{- end }}
+  {{- if .Values.productHealth.secretNames }}
+  product-health-alerts.yaml: |
+    {{- .Files.Get "files/product-health-alerts.yaml" | nindent 4 }}
+  {{- end }}
   prometheus.yaml: |
     global:
       scrape_interval: 15s
@@ -53,6 +57,11 @@ data:
       - job_name: observability-storage
         static_configs:
           - targets: [{{ $name }}-qa:3100, {{ $name }}-access:3100]
+      {{- end }}
+      {{- if .Values.productHealth.secretNames }}
+      - job_name: product-health
+        static_configs:
+          - targets: [{{ $name }}-product-health:9809]
       {{- end }}
       {{- if .Values.imageFilesystem.claimName }}
       - job_name: k3s-image-filesystem
