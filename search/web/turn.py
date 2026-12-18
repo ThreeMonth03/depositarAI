@@ -204,7 +204,8 @@ async def admitted_turn(
         data = turn.model_dump()
         try:
             snapshot = trace.begin(session, {**data, "query": turn.query})
-        except Exception:
+        except Exception:  # noqa: BLE001
+            # Capture setup failure must allow the admitted turn to continue.
             trace.gap(session, "projection_invalid")
         _choice_reply(session, data)
         trace_options = (

@@ -348,7 +348,8 @@ def _deliver_pending(fd, state, sink, verified_revisions):
     event.update(_project_revisions(event, verified_revisions))
     try:
         sink(event.copy())
-    except Exception:
+    except Exception:  # noqa: BLE001
+        # Classify every delivery callback failure with a fixed code.
         raise AlertMonitorError("alert_sink_failed") from None
     state.pending_event = None
     incident.write_state(fd, asdict(state))

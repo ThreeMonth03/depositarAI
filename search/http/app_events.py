@@ -272,7 +272,8 @@ class AppEventSink:
                         "write_failures_total": current[1],
                     },
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001
+                # Retry the drop report when the event sink fails.
                 return reported
         return current
 
@@ -289,7 +290,8 @@ class AppEventSink:
             else:
                 try:
                     self._write(timestamp, event.fields(self.keep_raw))
-                except Exception:
+                except Exception:  # noqa: BLE001
+                    # Account for event failures and keep draining the queue.
                     self.write_failures += 1
                 finally:
                     self.queue.task_done()

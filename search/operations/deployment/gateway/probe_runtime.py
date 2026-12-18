@@ -207,7 +207,8 @@ def _admit_probe(
             )
     except GatewayProbeRuntimeError:
         raise
-    except Exception:
+    except Exception:  # noqa: BLE001
+        # Reject any unverifiable probe identity with a fixed diagnostic.
         raise GatewayProbeRuntimeError(
             "gateway_probe_runtime_identity_invalid"
         ) from None
@@ -232,7 +233,8 @@ def _website_result(
                 bundle_id,
                 manifest_sha256,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
+            # Any invalid probe result must still allow safe helper cleanup.
             pass
     return website
 
@@ -465,7 +467,8 @@ def verify_gateway_from_image(
         output, start_failed = None, False
         try:
             output = call(["start", "--attach", container_id], timeout=285)
-        except Exception:
+        except Exception:  # noqa: BLE001
+            # A failed attach still needs an independent exit inspection.
             start_failed = True
         # A timed-out client can leave daemon work running. Only an
         # independently
@@ -518,7 +521,8 @@ def verify_gateway_from_image(
         )
         _require(time.monotonic() <= deadline)
         return report
-    except Exception:
+    except Exception:  # noqa: BLE001
+        # Record failed gateway probes with a fixed diagnostic.
         try:
             publish(
                 "failure.json",
@@ -530,7 +534,8 @@ def verify_gateway_from_image(
                     "helper_removed_verified": removed,
                 },
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
+            # A receipt write failure must preserve the probe failure.
             pass
         raise GatewayProbeRuntimeError(
             "gateway_probe_runtime_failed"

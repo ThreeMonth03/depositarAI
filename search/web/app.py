@@ -778,7 +778,8 @@ def _lifecycle(stores, sink, limits, events):
 
         try:
             sink.start()
-        except Exception:
+        except Exception:  # noqa: BLE001
+            # An optional trace sink failure must allow app startup.
             pass
         task = asyncio.create_task(reap())
         try:
@@ -791,7 +792,8 @@ def _lifecycle(stores, sink, limits, events):
                 await sessions.close()
             try:
                 sink.close(limits.shutdown_seconds)
-            except Exception:
+            except Exception:  # noqa: BLE001
+                # Trace cleanup must allow the remaining shutdown steps.
                 pass
 
     return lifespan
@@ -868,7 +870,8 @@ async def _capture_session(sessions, captured, access: AccessIdentity, trace):
             if error.code == "session_capacity"
             else "unavailable"
         )
-    except Exception:
+    except Exception:  # noqa: BLE001
+        # Any capture-session failure returns a fixed unavailable status.
         return None, "unavailable"
 
     admitted = False

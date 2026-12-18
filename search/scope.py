@@ -406,7 +406,8 @@ class OllamaScopeClassifier:
     def _remaining(self, started: float) -> float:
         try:
             elapsed = float(self._clock()) - started
-        except Exception:
+        except Exception:  # noqa: BLE001
+            # Sanitize any failure from the injected clock.
             raise OllamaAdapterError("clock_failure") from None
         if not math.isfinite(elapsed) or elapsed < 0:
             raise OllamaAdapterError("clock_failure")
@@ -427,7 +428,8 @@ class OllamaScopeClassifier:
             response = self._transport.send(
                 request, timeout=timeout, max_bytes=max_bytes
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
+            # Sanitize any failure from the injected transport.
             raise OllamaAdapterError("upstream_unavailable") from None
         self._remaining(started)
         if not isinstance(response, HTTPResponse):
@@ -526,7 +528,8 @@ class OllamaScopeClassifier:
             raise OllamaInputError("model request exceeds its byte cap")
         try:
             started = float(self._clock())
-        except Exception:
+        except Exception:  # noqa: BLE001
+            # Sanitize any failure when starting the injected clock.
             raise OllamaAdapterError("clock_failure") from None
         if not math.isfinite(started):
             raise OllamaAdapterError("clock_failure")

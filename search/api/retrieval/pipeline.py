@@ -92,7 +92,8 @@ def _optional_vector(client, queries, conditions, deadline):
         return deadline.run(
             _vector_recall, client, queries, conditions, vectors
         )
-    except Exception:
+    except Exception:  # noqa: BLE001
+        # Any optional vector failure falls back to keyword recall.
         return None
 
 

@@ -389,7 +389,8 @@ def create(
         if before_publish is not None:
             try:
                 before_publish()
-            except Exception:
+            except Exception:  # noqa: BLE001
+                # Any authority callback failure must block publication.
                 contract.fail("publication_authority_failed")
         private_io.verify_directory(root_fd, destination)
         _verify_copies(destination, copies)

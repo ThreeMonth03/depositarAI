@@ -185,7 +185,8 @@ def _registry_addresses(host, port, deadline):
             result.set_result(
                 socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
             )
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001
+            # Deliver resolver failures to the caller waiting on the future.
             result.set_exception(error)
 
     # A stalled system resolver must not hold the caller past the deadline.

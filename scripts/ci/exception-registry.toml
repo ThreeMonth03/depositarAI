@@ -76,6 +76,12 @@ path = "ruff.toml"
 kind = "temporary risk acceptance"
 issue = 710
 [source.reviews]
+"search/operations/catalog/projection.py BLE001" = { issue = 838, owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "The projection masks transport failures with a fixed error. Preserve catalog recipe bytes until a planned recipe update." }
+"search/operations/deployment/candidate/batch/execution.py BLE001" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
+"search/operations/deployment/candidate/batch/probe.py BLE001" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
+"search/operations/deployment/payload/restore.py BLE001" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
+"search/operations/metadata/source.py BLE001" = { issue = 838, owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "The metadata worker relays failures to its waiting caller. Preserve catalog recipe bytes until a planned recipe update." }
+"search/transport/http.py BLE001" = { issue = 838, owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Open failures are sanitized and response-close failures stay best effort. Preserve catalog recipe bytes until a planned recipe update." }
 "search/operations/catalog/backend.py S102" = { issue = 838, owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "The exact Git revision supplies the sealed Compose policy. Preserve catalog recipe bytes until a planned recipe update." }
 "tests/unit/deployment/candidate/test_catalog.py S102" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
 "tests/unit/deployment/candidate/test_probe.py S102" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
@@ -102,6 +108,37 @@ issue = 913
 "search/http/views.py F401 1e1987723d606d8637d263c58756dfd59862f1672e851c3645cfb06644c02250" = "Loading the application first initializes Django for the view imports."
 "tests/unit/deployment/observability/test_chart.py S608 dc172f244dea748b0c783cfd455ec2924dda0f87f35a4dfe14bf6d93472dfcb0" = "The in-memory SQLite test interpolates only fixed fixture table names."
 "tests/unit/deployment/observability/test_chart.py S608 1d1937f64b8783cfc7b53e6101714bd8556bdddd1634753ff92fcc4ad702489d" = "The in-memory SQLite test interpolates only fixed fixture table names."
+"search/api/retrieval/engine.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "Facet labels are optional even if their background read fails."
+"search/api/retrieval/engine.py BLE001 d20ec145e97d1a0d64ab79a4fdcf8e9eb677ff592019e48427168ab49462fc61" = "Relay every read failure to the awaiting request."
+"search/api/retrieval/pipeline.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "Any optional vector failure falls back to keyword recall."
+"search/api/shared/backend.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "The adapter returns a fixed error for any backend failure."
+"search/api/worker.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "Readiness treats any reranker probe failure as degradation."
+"search/http/abuse.py BLE001 1ac5b89098403148a33ba7f20ba4da7b6771cbfbdfecfe00acc71266a3b8bebf" = "Count audit sink failures without interrupting the request."
+"search/http/abuse.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "A failed ASGI recovery is recorded as a cancelled request."
+"search/http/abuse.py BLE001 d20ec145e97d1a0d64ab79a4fdcf8e9eb677ff592019e48427168ab49462fc61" = "The ASGI boundary recovers and audits application failures."
+"search/http/app_events.py BLE001 1ac5b89098403148a33ba7f20ba4da7b6771cbfbdfecfe00acc71266a3b8bebf" = "Retry the drop report when the event sink fails."
+"search/http/app_events.py BLE001 955c8cd08fb14e8bfb43c87910aa759b9234598d081ebc5dee389b03719e5087" = "Account for event failures and keep draining the queue."
+"search/http/application.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "The ASGI lifespan reports all startup and shutdown failures."
+"search/operations/deployment/frontend/alert.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "Classify every delivery callback failure with a fixed code."
+"search/operations/deployment/gpu/collect.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "Fail closed and sanitize diagnostics from any probe or injected callback failure."
+"search/operations/deployment/gateway/probe_runtime.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "Classify probe failures and keep failure handling and safe cleanup possible."
+"search/operations/deployment/gateway/probe_runtime.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "Classify probe failures and keep failure handling and safe cleanup possible."
+"search/operations/deployment/k3s_refresh.py BLE001 482b6f054c54ea4a552b1f3e1833bef777a0c1ef2541d5ab952d20f0359d4368" = "The CLI reports unexpected failures with a fixed result schema."
+"search/operations/deployment/payload/export.py BLE001 1ac5b89098403148a33ba7f20ba4da7b6771cbfbdfecfe00acc71266a3b8bebf" = "Any authority callback failure must block publication."
+"search/operations/deployment/release/web_acceptance.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "Emit the bounded failure report for any acceptance error."
+"search/operations/heartbeat/runner.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "Report unexpected heartbeat worker and VM failures with fixed result codes."
+"search/operations/heartbeat/units.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "The remote entry point emits a fixed failure exit message."
+"search/operations/lifecycle.py BLE001 7d6d05a1512d61f7678d553af15a7e925d756adb0f2a061e0b752269e34ed19d" = "Record cleanup errors without replacing the release failure."
+"search/operations/models/preparation.py BLE001 d20ec145e97d1a0d64ab79a4fdcf8e9eb677ff592019e48427168ab49462fc61" = "Deliver resolver failures to the caller waiting on the future."
+"search/quality/capture.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "Discard partial captures after any failure in the managed block."
+"search/reranker/server.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "Return fixed HTTP status and body for unexpected model failures."
+"search/scope.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "Sanitize injected clock and transport failures before returning to callers."
+"search/web/app.py BLE001 1ac5b89098403148a33ba7f20ba4da7b6771cbfbdfecfe00acc71266a3b8bebf" = "Trace cleanup must allow the remaining shutdown steps."
+"search/web/app.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "Any capture-session failure returns a fixed unavailable status."
+"search/web/app.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "An optional trace sink failure must allow app startup."
+"search/web/trace.py BLE001 1ac5b89098403148a33ba7f20ba4da7b6771cbfbdfecfe00acc71266a3b8bebf" = "Keep optional capture and deletion failures within tracing so search can finish."
+"search/web/trace.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "Keep optional capture and deletion failures within tracing so search can finish."
+"search/web/turn.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "Capture setup failure must allow the admitted turn to continue."
 
 [[source]]
 name = "eslint-disable"

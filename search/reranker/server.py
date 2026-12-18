@@ -240,7 +240,8 @@ class Handler(BaseHTTPRequestHandler):
             return 503, {"error": "busy"}
         except TimeoutError:
             return 504, {"error": "timeout"}
-        except Exception:
+        except Exception:  # noqa: BLE001
+            # Return fixed HTTP status and body for unexpected model failures.
             return 503, {"error": "ranking_unavailable"}
 
     def _disconnected(self):

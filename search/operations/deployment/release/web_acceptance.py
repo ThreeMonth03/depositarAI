@@ -88,7 +88,8 @@ class WebAcceptance:
         """Emit a bounded report after the browser acceptance sequence."""
         try:
             self.run()
-        except Exception:
+        except Exception:  # noqa: BLE001
+            # Emit the bounded failure report for any acceptance error.
             pass
         self.emit(self.report)
 

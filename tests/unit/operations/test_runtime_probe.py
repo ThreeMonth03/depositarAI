@@ -19,7 +19,7 @@ from search.model_policy import (
 from search.operations.shared import runtime_probe
 from search.operations.shared.runtime_probe import ProbeTransport, probe_models
 from search.planning.model import LocalPlanner
-from search.scope import OllamaScopeClassifier
+from search.scope import OllamaAdapterError, OllamaScopeClassifier
 from search.transport.http import HTTPRequest, HTTPResponse
 
 
@@ -216,10 +216,10 @@ class RuntimeProbeTests(unittest.TestCase):
         scope = OllamaScopeClassifier(
             transport=Capture("scope", ModelHTTP("scope", Clock()))
         )
-        try:
+        with self.assertRaisesRegex(
+            OllamaAdapterError, "upstream_unavailable"
+        ):
             scope.classify("尋找公開的降雨資料集")
-        except Exception:
-            pass
         for role, upstream in (
             ("scope", self.scope),
             ("planner", self.planner),

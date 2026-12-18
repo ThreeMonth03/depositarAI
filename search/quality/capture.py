@@ -387,7 +387,8 @@ def capture_run(destination, *, excluded=()):
         if capture is not None:
             capture.discard()
         raise
-    except Exception:
+    except Exception:  # noqa: BLE001
+        # Discard partial captures after any failure in the managed block.
         if capture is not None:
             capture.discard()
         raise SharedBatchCaptureError("shared_batch_capture_failed") from None
