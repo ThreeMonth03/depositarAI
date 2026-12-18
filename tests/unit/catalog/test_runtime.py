@@ -10,8 +10,10 @@ import os
 import shutil
 import subprocess
 import unittest
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import patch
 
 from search.operations import doctor, lifecycle, model_volume
@@ -297,7 +299,12 @@ class CatalogRuntimeTests(unittest.TestCase):
     def network_inspect_command(self, argv, timeout):
         return self.completed(argv, [self.network])
 
-    docker_commands = {
+    docker_commands: ClassVar[
+        dict[
+            str | tuple[str, str],
+            Callable[..., subprocess.CompletedProcess[str]],
+        ]
+    ] = {
         "volume": volume_command,
         "run": volume_command,
         "build": build_command,

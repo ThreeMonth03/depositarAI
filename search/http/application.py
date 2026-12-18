@@ -130,7 +130,8 @@ class Application:
                     raise ValueError("Expected ASGI lifespan shutdown")
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception:  # noqa: BLE001
+            # The ASGI lifespan reports all startup and shutdown failures.
             await send(
                 {
                     "type": "lifespan." + phase + ".failed",

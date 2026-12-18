@@ -224,7 +224,7 @@ def _ready(settings):
                 and strict_json(response.body)
                 == {"ready": True, "model_revision": MODEL_REVISION}
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             # Optional ranking may degrade without taking search offline.
             pass
     return result

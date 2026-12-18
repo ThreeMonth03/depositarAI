@@ -197,7 +197,8 @@ class SearchTrace:
             status = self.sink.reserve(
                 session.test_session_id, session.expires + TURN_TIMEOUT
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
+            # Any reservation failure makes optional capture unavailable.
             return "unavailable"
         return None if status == "ready" else status
 
@@ -221,7 +222,8 @@ class SearchTrace:
                     session.capture_status = value["capture_status"]
                 if value["deletion_status"] != "none":
                     session.deletion_status = value["deletion_status"]
-            except Exception:
+            except Exception:  # noqa: BLE001
+                # Report an unavailable capture status when the sink fails.
                 session.capture_status = "unavailable"
         identifier = session.test_session_id if session else None
         return {
@@ -255,7 +257,8 @@ class SearchTrace:
             if status not in DELETION_STATUSES - {"none"}:
                 raise ValueError("trace_deletion_status_invalid")
             session.deletion_status = status
-        except Exception:
+        except Exception:  # noqa: BLE001
+            # Report deletion failure while preserving the consent fence.
             session.deletion_status = "unavailable"
         return self.status(session)
 
@@ -291,7 +294,8 @@ class SearchTrace:
                 max(1, session.trace_attempt),
                 code,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
+            # A failed gap write must allow the search to finish.
             pass
 
     def finish(self, session, snapshot, result, started, reason):
@@ -305,7 +309,8 @@ class SearchTrace:
             event = validate_event(
                 self._event(session, snapshot, result, started, reason)
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
+            # Record projection failure without interrupting the search.
             self.gap(session, "projection_invalid")
             return
         try:
@@ -313,7 +318,7 @@ class SearchTrace:
             if status not in CAPTURE_STATUSES:
                 raise ValueError("trace_capture_status_invalid")
             session.capture_status = status
-        except Exception:
+        except Exception:  # noqa: BLE001
             # Diagnostics never include payloads or exception text.
             self.gap(session, "unavailable")
 
@@ -347,12 +352,14 @@ class SearchTrace:
             session.capture_status = self.sink.enqueue_overview(
                 update.model_dump()
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
+            # Any overview trace failure must preserve the overview response.
             try:
                 self.sink.note_gap(
                     session.test_session_id, epoch, turn, "projection_invalid"
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001
+                # A failed gap write must preserve the unavailable status.
                 pass
             session.capture_status = "unavailable"
 

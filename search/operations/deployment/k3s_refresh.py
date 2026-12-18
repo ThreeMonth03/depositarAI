@@ -647,7 +647,8 @@ def main(argv=None):
         if args.preflight:
             print(json.dumps(result))
             return 1
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001
+        # The CLI reports unexpected failures with a fixed result schema.
         result = {
             "status": "failed",
             "reason": "k3s_refresh_blocked",

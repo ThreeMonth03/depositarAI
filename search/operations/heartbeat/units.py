@@ -276,5 +276,6 @@ def _office_apply(action):
 if __name__ == "__main__":
     try:
         _office_apply(sys.argv[1])
-    except Exception:
+    except Exception:  # noqa: BLE001
+        # The remote entry point emits a fixed failure exit message.
         sys.exit("heartbeat_office_operation_failed")

@@ -644,7 +644,7 @@ class RetrievalEngine:
         try:
             Thread(target=self._read_facets, args=(read,), daemon=True).start()
             self._facet_metadata = await asyncio.wrap_future(read)
-        except Exception:
+        except Exception:  # noqa: BLE001
             # Optional labels stay absent for the rest of this process.
             pass
 
@@ -653,7 +653,8 @@ class RetrievalEngine:
             return
         try:
             read.set_result(catalog.read_facet_metadata(self.settings))
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001
+            # Relay every read failure to the awaiting request.
             read.set_exception(error)
 
     @property

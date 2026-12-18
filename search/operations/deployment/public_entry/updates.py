@@ -941,7 +941,7 @@ def _cleanup(target, runner, removable):
     cleanup = {"stop_entrance": "succeeded", "remove": "not_needed"}
     try:
         _stop(target, runner)
-    except Exception as error:
+    except (OSError, subprocess.SubprocessError) as error:
         cleanup.update(
             stop_entrance="failed",
             stop_failure=diagnostics.command_failure(error),
@@ -958,7 +958,7 @@ def _cleanup(target, runner, removable):
                 timeout=90,
             )
             cleanup["remove"] = "succeeded"
-        except Exception as error:
+        except (OSError, subprocess.SubprocessError) as error:
             cleanup.update(
                 remove="failed",
                 remove_failure=diagnostics.command_failure(error),

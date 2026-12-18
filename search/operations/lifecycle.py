@@ -574,7 +574,8 @@ def _retire_failed_release(config, repo_root, docker_runner, *, enabled):
                     repo_root=repo_root,
                     docker_runner=docker_runner,
                 )
-            except (Exception, KeyboardInterrupt) as cleanup_error:
+            except (Exception, KeyboardInterrupt) as cleanup_error:  # noqa: BLE001
+                # Record cleanup errors without replacing the release failure.
                 error.cleanup_error = cleanup_error
         raise
 

@@ -73,7 +73,7 @@ class AuditLogHandler(logging.Handler):
                 stream = self.stream
                 stream.write(self.format(record) + "\n")
                 stream.flush()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 # Logging's default error handler also writes to stderr.
                 self.write_failures += 1
             finally:
@@ -291,7 +291,8 @@ class RequestAudit:
             if not request.complete:
                 request.events.add("cancel")
             raise
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001
+            # The ASGI boundary recovers and audits application failures.
             if "cancel" not in request.events:
                 await self._recover(request, scope, receive, send, error)
 
@@ -305,5 +306,6 @@ class RequestAudit:
             elif not request.complete:
                 # An already started response cannot be replaced.
                 await send({"type": "http.response.body", "body": b""})
-        except Exception:
+        except Exception:  # noqa: BLE001
+            # A failed ASGI recovery is recorded as a cancelled request.
             request.events.add("cancel")

@@ -66,7 +66,12 @@ class JobsCLITests(unittest.TestCase):
             stack.enter_context(redirect_stderr(errors))
             try:
                 code = search_jobs.main(argv)
-            except BaseException as error:
+            except (
+                SystemExit,
+                RuntimeError,
+                GeneratorExit,
+                TypeError,
+            ) as error:
                 return {
                     "raised": type(error).__name__,
                     "exception": error,
@@ -236,6 +241,7 @@ class JobsCLITests(unittest.TestCase):
                     fail_at=stage,
                 )
                 self.assertEqual(type(failure).__name__, result["raised"])
+                self.assertIs(failure, result["exception"])
                 self.assertEqual("", result["out"] + result["err"])
         result = self.run_cli(["execute", "--job", "a" * 32], value={1, 2})
         self.assertEqual("TypeError", result["raised"])

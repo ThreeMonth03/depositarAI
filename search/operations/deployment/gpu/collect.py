@@ -406,11 +406,9 @@ def run_gpu_ownership(
         return result
     except contract.GPUOwnershipError as error:
         code = _failure_code(error)
-    except Exception:
-        # Injected tool/filesystem diagnostics may contain secrets. Never
-        # expose
-        # exception text or result stdout/stderr in the public preflight
-        # report.
+    except Exception:  # noqa: BLE001
+        # Fail closed if a probe or injected callback raises, and keep
+        # its diagnostics out of the public report.
         code = "gpu_ownership_preflight_failed"
     return {
         "schema_version": 1,

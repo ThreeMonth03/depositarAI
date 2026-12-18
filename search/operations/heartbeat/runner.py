@@ -143,7 +143,8 @@ def worker_main():
     """Keep network exception details and the secret out of process output."""
     try:
         code = _network_call(strict_json(sys.stdin.buffer.read(128 * 1024)))
-    except Exception:
+    except Exception:  # noqa: BLE001
+        # The worker maps every probe failure to its fixed result code.
         code = "network_error"
     print(code)
 
@@ -207,7 +208,7 @@ def _valid_timestamp(value):
     if type(value) is not str or not _TIMESTAMP.fullmatch(value):
         return False
     try:
-        datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+        datetime.strptime(value, "%Y-%m-%dT%H:%M:%S%z")
     except ValueError:
         return False
     return True
@@ -385,7 +386,8 @@ def vm_main():
     except (settings.HeartbeatSettingsError, HeartbeatBusy) as error:
         print(error)
         return 1
-    except Exception:
+    except Exception:  # noqa: BLE001
+        # The VM CLI reports unexpected failure with a fixed code.
         print("heartbeat_run_failed")
         return 1
     print(canonical_json(result).decode("ascii").strip())

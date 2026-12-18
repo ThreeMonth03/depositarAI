@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import hashlib
 from types import SimpleNamespace
+from typing import ClassVar
 
 from search.api.conversation.translation import needs_translation
 from search.api.retrieval.results import RANKING, TOP_K
@@ -257,7 +258,7 @@ class ConversationFixture:
         }
 
     # Model operations answer a copy of the attribute a test sets.
-    MODEL_REPLIES = {
+    MODEL_REPLIES: ClassVar[dict[str, str]] = {
         "scope": "scope",
         "conversation_plan": "plan",
         "conversation_translate": "translation",

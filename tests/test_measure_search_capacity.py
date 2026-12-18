@@ -6,6 +6,7 @@ import json
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import ClassVar
 from unittest.mock import patch
 
 from scripts import measure_search_capacity as capacity
@@ -371,7 +372,7 @@ class MeasureTests(unittest.TestCase):
 
 
 class LocalHandler(BaseHTTPRequestHandler):
-    seen = []
+    seen: ClassVar[list[tuple[str, dict[str, str], bytes]]] = []
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", "0"))

@@ -5,7 +5,7 @@ import json
 import re
 from contextlib import asynccontextmanager, nullcontext
 from hmac import compare_digest
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 from urllib.parse import urlsplit
 
 from django.http import JsonResponse
@@ -543,7 +543,7 @@ class WebBoundary:
 
 
 class WebsiteView(APIView):
-    public_reply = {}
+    public_reply: ClassVar[dict[str, str]] = {}
 
     def finalize_response(self, request, response, *args, **kwargs):
         response = super().finalize_response(
@@ -778,7 +778,8 @@ def _lifecycle(stores, sink, limits, events):
 
         try:
             sink.start()
-        except Exception:
+        except Exception:  # noqa: BLE001
+            # An optional trace sink failure must allow app startup.
             pass
         task = asyncio.create_task(reap())
         try:
@@ -791,7 +792,8 @@ def _lifecycle(stores, sink, limits, events):
                 await sessions.close()
             try:
                 sink.close(limits.shutdown_seconds)
-            except Exception:
+            except Exception:  # noqa: BLE001
+                # Trace cleanup must allow the remaining shutdown steps.
                 pass
 
     return lifespan
@@ -868,7 +870,8 @@ async def _capture_session(sessions, captured, access: AccessIdentity, trace):
             if error.code == "session_capacity"
             else "unavailable"
         )
-    except Exception:
+    except Exception:  # noqa: BLE001
+        # Any capture-session failure returns a fixed unavailable status.
         return None, "unavailable"
 
     admitted = False
@@ -916,8 +919,13 @@ def _capture_problem(choice, settings, *, public):
 
 def _session_view(sessions, captured, backend, trace, settings, upstream):
     class SessionView(WebsiteView):
-        http_method_names = ["get", "post", "patch", "delete"]
-        public_reply = {
+        http_method_names: ClassVar[list[str]] = [
+            "get",
+            "post",
+            "patch",
+            "delete",
+        ]
+        public_reply: ClassVar[dict[str, str]] = {
             "GET": "sessionStatus",
             "POST": "session",
             "PATCH": "sessionStatus",
@@ -1014,8 +1022,8 @@ def _session_store(settings):
 
 def _trace_policy_view(sessions, trace):
     class TracePolicyView(WebsiteView):
-        http_method_names = ["get"]
-        public_reply = {"GET": "tracePolicy"}
+        http_method_names: ClassVar[list[str]] = ["get"]
+        public_reply: ClassVar[dict[str, str]] = {"GET": "tracePolicy"}
 
         async def get(self, request):
             return Response(
@@ -1068,16 +1076,16 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
     interaction_request = TypeAdapter(BrowserInteraction)
 
     class HealthView(WebsiteView):
-        http_method_names = ["get"]
-        public_reply = {"GET": "health"}
+        http_method_names: ClassVar[list[str]] = ["get"]
+        public_reply: ClassVar[dict[str, str]] = {"GET": "health"}
 
         async def get(self, request):
             await sessions.check()
             return Response({"status": "ok"})
 
     class AccessView(WebsiteView):
-        http_method_names = ["get"]
-        public_reply = {"GET": "access"}
+        http_method_names: ClassVar[list[str]] = ["get"]
+        public_reply: ClassVar[dict[str, str]] = {"GET": "access"}
 
         async def get(self, request):
             version = _access_version(request)
@@ -1100,8 +1108,8 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
             )
 
     class OverviewView(WebsiteView):
-        http_method_names = ["post"]
-        public_reply = {"POST": "overview"}
+        http_method_names: ClassVar[list[str]] = ["post"]
+        public_reply: ClassVar[dict[str, str]] = {"POST": "overview"}
 
         async def post(self, request):
             payload = UserOverview.model_validate(request.data)
@@ -1123,8 +1131,8 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                 )
 
     class TurnView(WebsiteView):
-        http_method_names = ["post"]
-        public_reply = {"POST": "turn"}
+        http_method_names: ClassVar[list[str]] = ["post"]
+        public_reply: ClassVar[dict[str, str]] = {"POST": "turn"}
 
         async def post(self, request):
             response = await _observe_website_turn(
@@ -1146,7 +1154,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
             return response
 
     class InteractionView(WebsiteView):
-        http_method_names = ["post"]
+        http_method_names: ClassVar[list[str]] = ["post"]
 
         async def post(self, request):
             payload = interaction_request.validate_python(request.data)

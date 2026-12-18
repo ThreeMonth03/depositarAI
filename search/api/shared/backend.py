@@ -95,7 +95,7 @@ class LocalBackend:
             return strict_json(_bounded(value))
         except BackendFailure:
             raise
-        except Exception:
+        except Exception:  # noqa: BLE001
             # Adapter diagnostics may contain model text or credentials.
             raise BackendFailure("backend unavailable") from None
 

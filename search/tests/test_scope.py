@@ -427,12 +427,9 @@ class ScopeAdapterTests(unittest.TestCase):
                 classifier = OllamaScopeClassifier(
                     transport=transport, clock=lambda: 100.0
                 )
-                failure = None
-                try:
+                with self.assertRaises(OllamaAdapterError) as caught:
                     classifier.classify("找公開水質資料")
-                except Exception as error:
-                    failure = error
-                self.assertIsInstance(failure, OllamaAdapterError)
+                failure = caught.exception
                 self.assertEqual(failure.code, "invalid_model_output")
                 self.assertNotIn(UPSTREAM_SECRET, str(failure))
                 self.assertEqual(
