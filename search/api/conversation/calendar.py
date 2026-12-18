@@ -13,7 +13,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import date
 from functools import lru_cache, wraps
-from typing import TypeVar, cast
+from typing import NamedTuple, TypeVar, cast
 
 from search.planning.contract import checked_query
 from search.planning.predicates import date_bounds
@@ -515,6 +515,12 @@ class RangeCorrection:
     coverage_only: bool
 
 
+class _ReversedRange(NamedTuple):
+    span: tuple[int, int]
+    start: str
+    end: str
+
+
 @dataclass(frozen=True)
 class CalendarText:
     query: str
@@ -532,6 +538,7 @@ class CalendarText:
     condition_text: str | None = None
     range_correction: RangeCorrection | None = None
     excluded_range: tuple[str, str] | None = None
+    reversed_range: _ReversedRange | None = None
 
 
 class InvalidEraDate(ValueError):
@@ -1296,7 +1303,7 @@ def _range_endpoint(query, match, other):
     return value
 
 
-def _reversed_range(query):
+def _reversed_range(query: str) -> _ReversedRange | None:
     """Return (span, start, end) of the first range written later first.
 
     The span covers both dates; start and end are the Gregorian endpoints
@@ -1322,7 +1329,9 @@ def _reversed_range(query):
             and earlier
             and date_bounds(later)[0] > date_bounds(earlier)[1]
         ):
-            return (first.start(), second.end()), earlier, later
+            return _ReversedRange(
+                (first.start(), second.end()), earlier, later
+            )
     return None
 
 
@@ -1394,10 +1403,10 @@ def ordered_range(query: str) -> RangeCorrection | None:
     no second era question.
     """
     calendar = calendar_text(query)
-    if calendar.reason != "reversed_time":
+    if calendar.reversed_range is None:
         return None
     query = calendar.query
-    (low, high), start, end = _reversed_range(without_titles(query))
+    (low, high), start, end = calendar.reversed_range
     if _excluded_range(query[:low], query[high:]):
         return None
     first, last = (v + ("年" if len(v) == 4 else "") for v in (start, end))
@@ -1854,8 +1863,12 @@ def calendar_text(query, *, series_era=None, coverage_years=None):
     # question about 109年.
     reversed_range = _reversed_range(unquoted)
     if reversed_range is not None:
-        message = reversed_range_message(*reversed_range[1:])
-        return CalendarText(query, "reversed_time", message)
+        message = reversed_range_message(
+            reversed_range.start, reversed_range.end
+        )
+        return CalendarText(
+            query, "reversed_time", message, reversed_range=reversed_range
+        )
     inferred, clarification = _resolve_short_years(
         unquoted, series_era, coverage_years
     )

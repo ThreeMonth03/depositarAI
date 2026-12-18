@@ -184,42 +184,6 @@
                 }
             }
         ],
-        "./search/api/conversation/calendar.py": [
-            {
-                "code": "reportGeneralTypeIssues",
-                "range": {
-                    "startColumn": 30,
-                    "endColumn": 68,
-                    "lineCount": 1
-                }
-            }
-        ],
-        "./search/api/conversation/places.py": [
-            {
-                "code": "reportGeneralTypeIssues",
-                "range": {
-                    "startColumn": 50,
-                    "endColumn": 55,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportGeneralTypeIssues",
-                "range": {
-                    "startColumn": 38,
-                    "endColumn": 43,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportGeneralTypeIssues",
-                "range": {
-                    "startColumn": 57,
-                    "endColumn": 62,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./search/api/retrieval/engine.py": [
             {
                 "code": "reportCallIssue",
@@ -342,16 +306,6 @@
                 "range": {
                     "startColumn": 44,
                     "endColumn": 53,
-                    "lineCount": 1
-                }
-            }
-        ],
-        "./search/http/body.py": [
-            {
-                "code": "reportReturnType",
-                "range": {
-                    "startColumn": 11,
-                    "endColumn": 17,
                     "lineCount": 1
                 }
             }
