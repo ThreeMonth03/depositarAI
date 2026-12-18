@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 
 REPOSITORY = Path(__file__).resolve().parents[1]
+FIXTURES = Path(__file__).resolve().with_name("fixtures") / "catalog_bootstrap"
 APPROVED_OS_IMAGE = (
     "ghcr.io/codelibs/fess-opensearch:3.10.1@sha256:"
     "d8475fc8e0169c7a266ecd2c8602cee853d44d4f0576a310ae57bd0c453e8a6f"
@@ -50,6 +51,11 @@ def write_file(path: Path, value: str, mode: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(value, encoding="utf-8")
     path.chmod(mode)
+
+
+def install_fixture(destination: Path, name: str) -> None:
+    shutil.copyfile(FIXTURES / name, destination)
+    destination.chmod(0o700)
 
 
 def sha256(path: Path) -> str:
@@ -111,69 +117,15 @@ class CatalogBootstrapTests(unittest.TestCase):
 
     @staticmethod
     def write_default_fake_docker(fake_bin: Path) -> None:
-        write_file(
-            fake_bin / "docker",
-            """#!/usr/bin/env bash
-set -eu
-case "${1:-}" in
-  ps|volume) exit 0 ;;
-  version) exit 42 ;;
-  *) exit 42 ;;
-esac
-""",
-            0o700,
-        )
+        install_fixture(fake_bin / "docker", "docker_unavailable.sh")
 
     @staticmethod
     def write_fake_openssl(fake_bin: Path) -> None:
-        write_file(
-            fake_bin / "openssl",
-            """#!/usr/bin/env bash
-set -eu
-case "${1:-}" in
-  verify) exit 0 ;;
-  pkey) printf 'test-public-key\\n'; exit 0 ;;
-  x509)
-    case " $* " in
-      *' -text '*) printf 'CA:TRUE\\n' ;;
-      *' -pubkey '*) printf 'test-public-key\\n' ;;
-    esac
-    exit 0
-    ;;
-  *) exit 41 ;;
-esac
-""",
-            0o700,
-        )
+        install_fixture(fake_bin / "openssl", "openssl_certificate.sh")
 
     @staticmethod
     def write_model_sha256_wrapper(fake_bin: Path) -> None:
-        write_file(
-            fake_bin / "sha256sum",
-            f"""#!/usr/bin/env bash
-set -eu
-if [[ $# -eq 1 ]]; then
-  case "$1" in
-    */ollama/models/{MODEL_MANIFEST}|*/ollama/models/{V2_MANIFEST})
-      printf '%s  %s\\n' '3b190e632ef8093f7118dff7c98d8575"""
-            f"""e1a8fa70e133e86bf74e77b666f2df31' "$1"
-      exit 0
-      ;;
-    */ollama/models/blobs/sha256-*)
-      name="${{1##*/sha256-}}"
-      case "$name" in
-        {MODEL_DIGEST}|{CONFIG_DIGEST}|{PARAMS_DIGEST})
-          printf '%s  %s\\n' "$name" "$1"
-          exit 0
-          ;;
-      esac
-      ;;
-  esac
-fi
-exec /usr/bin/sha256sum "$@"
-""",
-            0o700,
-        )
+        install_fixture(fake_bin / "sha256sum", "model_sha256sum.sh")
 
     @staticmethod
     def prepare_managed_root(root: Path) -> None:
@@ -274,6 +226,7 @@ exec /usr/bin/sha256sum "$@"
         *arguments: str,
         include_hash_image: bool = True,
         include_project: bool = True,
+        fixture_env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         if include_project and "--isolated-project" not in arguments:
             arguments = ("--isolated-project", PROJECT, *arguments)
@@ -287,6 +240,15 @@ exec /usr/bin/sha256sum "$@"
             )
         environment = os.environ.copy()
         environment["PATH"] = f"{fake_bin}:/usr/bin:/bin"
+        if (fake_bin / "sha256sum").exists():
+            environment.update(
+                FAKE_MODEL_MANIFEST=MODEL_MANIFEST,
+                FAKE_V2_MANIFEST=V2_MANIFEST,
+                FAKE_MODEL_DIGEST=MODEL_DIGEST,
+                FAKE_CONFIG_DIGEST=CONFIG_DIGEST,
+                FAKE_PARAMS_DIGEST=PARAMS_DIGEST,
+            )
+        environment.update(fixture_env or {})
         return subprocess.run(
             [str(project / "scripts" / "bootstrap-catalog.sh"), *arguments],
             cwd=project,
@@ -426,25 +388,18 @@ exec /usr/bin/sha256sum "$@"
                     f"volume-guard-{existing}"
                 )
                 log = fake_bin.parent / "docker.log"
-                volume_result = (
-                    f"printf '%s\\n' '{PROJECT}-index'; exit 0"
-                    if existing
-                    else "exit 47"
+                install_fixture(
+                    fake_bin / "docker", "docker_volume_inventory.sh"
                 )
-                write_file(
-                    fake_bin / "docker",
-                    f"""#!/usr/bin/env bash
-set -eu
-printf '%s\\n' "$*" >>'{log}'
-case "${{1:-}}" in
-  ps) exit 0 ;;
-  volume) {volume_result} ;;
-  *) exit 48 ;;
-esac
-""",
-                    0o700,
+                result = self.run_bootstrap(
+                    project,
+                    fake_bin,
+                    fixture_env={
+                        "FAKE_DOCKER_LOG": str(log),
+                        "FAKE_VOLUME_EXISTS": str(int(existing)),
+                        "FAKE_INDEX_VOLUME": f"{PROJECT}-index",
+                    },
                 )
-                result = self.run_bootstrap(project, fake_bin)
                 self.assertNotEqual(result.returncode, 0)
                 expected = (
                     "catalog index volume exists"
@@ -496,17 +451,7 @@ esac
     ) -> None:
         project, root, fake_bin = self.workspace("existing-container")
         self.prepare_managed_root(root)
-        write_file(
-            fake_bin / "docker",
-            """#!/usr/bin/env bash
-set -eu
-case "${1:-}" in
-  ps) printf '%s\n' '0123456789ab'; exit 0 ;;
-  *) exit 42 ;;
-esac
-""",
-            0o700,
-        )
+        install_fixture(fake_bin / "docker", "docker_existing_container.sh")
 
         result = self.run_bootstrap(project, fake_bin)
 
@@ -514,39 +459,26 @@ esac
         self.assertIn("a catalog container exists", result.stderr)
         self.assertFalse((root / "secrets").exists())
 
-    def fake_existing_project(self, fake_bin: Path, existing: str) -> Path:
-        log = fake_bin.parent / "docker-arguments.log"
-        write_file(
-            fake_bin / "docker",
-            f"""#!/usr/bin/env bash
-set -eu
-printf '%s\\n' "$*" >>'{log}'
-case "${{1:-}}" in
-  ps)
-    [[ " $* " != *' label=com.docker.compose.project={existing} '* ]] \\
-      || printf '%s\\n' '0123456789ab'
-    exit 0
-    ;;
-  volume) exit 0 ;;
-  *) exit 42 ;;
-esac
-""",
-            0o700,
-        )
-        return log
-
     def test_isolated_catalog_creates_secrets_beside_running_peer(
         self,
     ) -> None:
         project, root, fake_bin = self.workspace("isolated-old-live")
         isolated = PROJECT
         other_project = "depositar-ai-catalog-" + "c" * 12 + "-" + "d" * 12
-        log = self.fake_existing_project(fake_bin, other_project)
+        log = fake_bin.parent / "docker-arguments.log"
+        install_fixture(fake_bin / "docker", "docker_project_inventory.sh")
         old_secret = self.base / "old-live-secret"
         write_file(old_secret, "must remain unchanged\n", 0o600)
 
         result = self.run_bootstrap(
-            project, fake_bin, "--isolated-project", isolated
+            project,
+            fake_bin,
+            "--isolated-project",
+            isolated,
+            fixture_env={
+                "FAKE_DOCKER_LOG": str(log),
+                "FAKE_DOCKER_PROJECT": other_project,
+            },
         )
 
         # The fake daemon deliberately stops after the credential check, before
@@ -577,10 +509,18 @@ esac
     ) -> None:
         project, root, fake_bin = self.workspace("isolated-new-live")
         isolated = PROJECT
-        log = self.fake_existing_project(fake_bin, isolated)
+        log = fake_bin.parent / "docker-arguments.log"
+        install_fixture(fake_bin / "docker", "docker_project_inventory.sh")
 
         result = self.run_bootstrap(
-            project, fake_bin, "--isolated-project", isolated
+            project,
+            fake_bin,
+            "--isolated-project",
+            isolated,
+            fixture_env={
+                "FAKE_DOCKER_LOG": str(log),
+                "FAKE_DOCKER_PROJECT": isolated,
+            },
         )
 
         self.assertNotEqual(result.returncode, 0)
@@ -670,23 +610,7 @@ exit 46
     ) -> None:
         project, root, fake_bin = self.workspace("atomic-failure")
         counter = self.base / "openssl-count"
-        write_file(
-            fake_bin / "openssl",
-            """#!/usr/bin/env bash
-set -eu
-count=0
-[[ ! -f "$FAKE_OPENSSL_COUNT" ]] || count=$(<"$FAKE_OPENSSL_COUNT")
-count=$((count + 1))
-printf '%s' "$count" >"$FAKE_OPENSSL_COUNT"
-[[ "$count" -ne 1 ]] || exit 43
-case "$count" in
-  1) printf '%064d\\n' 0 ;;
-  2) printf '%064d\\n' 1 ;;
-  *) printf '%064d\\n' 2 ;;
-esac
-""",
-            0o700,
-        )
+        install_fixture(fake_bin / "openssl", "openssl_generation_failure.sh")
         environment = os.environ.copy()
         environment["PATH"] = f"{fake_bin}:/usr/bin:/bin"
         environment["FAKE_OPENSSL_COUNT"] = str(counter)
@@ -713,50 +637,7 @@ esac
         project, root, fake_bin = self.workspace("bcrypt-user")
         docker_log = self.base / "bcrypt-docker.log"
         docker_count = self.base / "bcrypt-docker-count"
-        write_file(
-            fake_bin / "docker",
-            "#!/usr/bin/env bash\n"
-            "set -eu\n"
-            "{\n"
-            "  printf 'CALL'\n"
-            '  for argument in "$@"; do\n'
-            "    printf '\t%s' \"$argument\"\n"
-            "  done\n"
-            "  printf '\n"
-            "'\n"
-            '} >>"$FAKE_DOCKER_LOG"\n'
-            'case "${1:-}" in\n'
-            "  ps|volume|version) exit 0 ;;\n"
-            "  image)\n"
-            "    printf '%s\n"
-            '\' \'{"id":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
-            'bbbbbbbbbbbbbbbbbbbbbbbbbb","revision":'
-            '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}\'\n'
-            "    exit 0\n"
-            "    ;;\n"
-            "  run)\n"
-            "    IFS= read -r password\n"
-            '    [[ "$password" =~ ^[0-9a-f]{64}$ ]] || exit 44\n'
-            "    count=0\n"
-            '    [[ ! -f "$FAKE_DOCKER_COUNT" ]] || '
-            'count=$(<"$FAKE_DOCKER_COUNT")\n'
-            "    count=$((count + 1))\n"
-            '    printf \'%s\' "$count" >"$FAKE_DOCKER_COUNT"\n'
-            '    if [[ "$count" == 1 ]]; then\n'
-            "      printf '%s\n"
-            "' '$2y$12$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-            "AAAAAAAA'\n"
-            "    else\n"
-            "      printf '%s\n"
-            "' '$2y$12$BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
-            "BBBBBBBB'\n"
-            "    fi\n"
-            "    exit 0\n"
-            "    ;;\n"
-            "  *) exit 42 ;;\n"
-            "esac\n",
-            0o700,
-        )
+        install_fixture(fake_bin / "docker", "docker_bcrypt.sh")
         environment = os.environ.copy()
         environment["PATH"] = f"{fake_bin}:/usr/bin:/bin"
         environment["FAKE_DOCKER_LOG"] = str(docker_log)
@@ -884,18 +765,12 @@ esac
                 project, root, fake_bin = self.workspace(
                     f"bcrypt-invalid-metadata-{number}"
                 )
-                raw = json.dumps(metadata)
-                write_file(
-                    fake_bin / "docker",
-                    "#!/usr/bin/env bash\nset -eu\n"
-                    'case "${1:-}" in\n'
-                    "  ps|volume|version) exit 0 ;;\n"
-                    f"  image) printf '%s\\n' '{raw}'; exit 0 ;;\n"
-                    "  run) exit 99 ;;\n"
-                    "  *) exit 42 ;;\nesac\n",
-                    0o700,
+                install_fixture(fake_bin / "docker", "docker_invalid_image.sh")
+                result = self.run_bootstrap(
+                    project,
+                    fake_bin,
+                    fixture_env={"FAKE_IMAGE_METADATA": json.dumps(metadata)},
                 )
-                result = self.run_bootstrap(project, fake_bin)
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn("image provenance mismatch", result.stderr)
                 self.assertFalse(

@@ -40,20 +40,18 @@ class MetadataStorageTests(unittest.TestCase):
 
     def test_import_does_not_load_cache_or_catalog_orchestrators(self):
         root = Path(__file__).resolve().parents[3]
-        script = (
-            "import sys\n"
-            f"sys.path.insert(0, {str(root)!r})\n"
-            "import search.operations.metadata.storage\n"
-            "for namespace in ('search.operations.metadata.sync', "
-            "'search.operations.catalog', 'search.operations.lifecycle', "
-            "'search.operations.deployment'):\n"
-            "    assert not any(name == namespace or "
-            "name.startswith(namespace + '.') "
-            "for name in sys.modules), namespace\n"
-            "print('metadata storage imports independently')\n"
+        fixture = (
+            Path(__file__).with_name("fixtures") / "import_metadata_storage.py"
         )
         completed = subprocess.run(
-            [sys.executable, "-I", "-S", "-B", "-c", script],
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                "-B",
+                str(fixture.resolve()),
+                str(root),
+            ],
             capture_output=True,
             text=True,
             timeout=10,
