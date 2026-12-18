@@ -14,6 +14,7 @@ select = [
     "E4", "E7", "E9", "F", "E501", "B", "C90", "PIE",
     "I", "UP012", "SIM300", "RUF100", "C420", "RET501", "RET502", "RET505",
     "DTZ", "PLE", "PGH004", "RUF006", "RUF008", "RUF024",
+    "S102", "S113", "S307", "S602", "S604", "S608",
     "PLW0120", "PLW0642", "PLW1508", "PLW1509",
 ]
 ignore = ["B023"]
@@ -51,7 +52,7 @@ docstring-code-format = false
 "search/catalog/resources.py" = ["I001"]
 "search/catalog/spatial.py" = ["I001"]
 "search/operations/catalog/access.py" = ["I001"]
-"search/operations/catalog/backend.py" = ["I001"]
+"search/operations/catalog/backend.py" = ["I001", "S102"]
 "search/operations/catalog/chunk_boundary.py" = ["I001"]
 "search/operations/catalog/chunks.py" = ["I001"]
 "search/operations/catalog/connection.py" = ["I001"]
@@ -68,3 +69,9 @@ docstring-code-format = false
 
 # Temporary file/rule exceptions are reviewed in the CI exception registry.
 "tests/unit/deployment/payload/test_admission.py" = ["RUF024"]
+"tests/unit/deployment/candidate/test_catalog.py" = ["S102"]
+"tests/unit/deployment/candidate/test_probe.py" = ["S102"]
+"tests/unit/deployment/release/compatibility_fixtures.py" = ["S102"]
+"tests/unit/deployment/release/test_controller.py" = ["S102"]
+"tests/unit/deployment/release/test_probe.py" = ["S102"]
+"tests/unit/deployment/test_cutover.py" = ["S102"]

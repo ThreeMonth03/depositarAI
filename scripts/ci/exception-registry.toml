@@ -76,6 +76,13 @@ path = "ruff.toml"
 kind = "temporary risk acceptance"
 issue = 710
 [source.reviews]
+"search/operations/catalog/backend.py S102" = { issue = 838, owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "The exact Git revision supplies the sealed Compose policy. Preserve catalog recipe bytes until a planned recipe update." }
+"tests/unit/deployment/candidate/test_catalog.py S102" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
+"tests/unit/deployment/candidate/test_probe.py S102" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
+"tests/unit/deployment/release/compatibility_fixtures.py S102" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
+"tests/unit/deployment/release/test_controller.py S102" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
+"tests/unit/deployment/release/test_probe.py S102" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
+"tests/unit/deployment/test_cutover.py S102" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
 "tests/unit/deployment/payload/test_admission.py RUF024" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
 
 [[source]]
@@ -91,6 +98,8 @@ kind = "confirmed policy exception"
 issue = 913
 [source.reviews]
 "search/http/views.py F401 1e1987723d606d8637d263c58756dfd59862f1672e851c3645cfb06644c02250" = "Loading the application first initializes Django for the view imports."
+"tests/unit/deployment/observability/test_chart.py S608 dc172f244dea748b0c783cfd455ec2924dda0f87f35a4dfe14bf6d93472dfcb0" = "The in-memory SQLite test interpolates only fixed fixture table names."
+"tests/unit/deployment/observability/test_chart.py S608 1d1937f64b8783cfc7b53e6101714bd8556bdddd1634753ff92fcc4ad702489d" = "The in-memory SQLite test interpolates only fixed fixture table names."
 
 [[source]]
 name = "eslint-disable"
