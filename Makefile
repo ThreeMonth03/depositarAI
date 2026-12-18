@@ -111,7 +111,8 @@ static-observability-fixtures:
 
 static-image-policy:
 	python3 -B -m unittest -v tests.unit.deployment.test_container_scan \
-	  tests.unit.deployment.test_container_scope tests.unit.deployment.test_chart_scan
+	  tests.unit.deployment.test_container_scope tests.unit.deployment.test_chart_scan \
+	  tests.unit.deployment.test_dockerfile_policy
 	@python3 -B -m scripts.ci.container_scope $(IMAGE_SCOPE_ARGS) $(if $(GITHUB_OUTPUT),>> "$$GITHUB_OUTPUT")
 
 static-chart-config:

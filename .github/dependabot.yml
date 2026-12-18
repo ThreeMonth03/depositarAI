@@ -41,12 +41,15 @@ updates:
 
   - package-ecosystem: docker
     directories:
+      - /deploy/docker/api
+      - /deploy/docker/ci
       - /deploy/docker/extractor
+      - /deploy/docker/ollama
+      - /deploy/docker/opensearch
+      - /deploy/docker/redis
       - /deploy/docker/reranker
-    # The other base images have pins that must be updated together.
-    allow:
-      - dependency-name: eclipse-temurin
-      - dependency-name: pytorch/pytorch
+      - /deploy/docker/web
+      - /deploy/docker/web-nginx
     ignore:
       # Move the JDK only between LTS releases, by hand (#897 review).
       - dependency-name: eclipse-temurin
