@@ -48,7 +48,7 @@ OFFLINE = {
         "make static-observability-lint static-observability-fixtures"
     ),
     "web-static": (
-        f"cp -a {ENV}/npm/web/node_modules web/ && "
+        f"cp -R {ENV}/npm/web/node_modules web/ && "
         "chmod u+w web/node_modules && make static-web"
     ),
 }

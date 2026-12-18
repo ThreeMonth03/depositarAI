@@ -4,17 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 import subprocess
 import tempfile
+from pathlib import Path
 
+from search.operations import image_recipes
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.deployment import source_bundle
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.images import staging as image_staging
 from search.operations.shared import private_io
 from search.operations.state import locked_state
-
 
 ROOT = Path(__file__).resolve().parents[4]
 
@@ -26,7 +26,7 @@ def blob(raw):
 
 
 def fixture_sources():
-    reviewed = source_bundle.reviewed_recipes()
+    reviewed = image_recipes.reviewed_recipes()
     selected = set().union(
         *(
             recipe["inputs"]

@@ -5,8 +5,15 @@ builder=()
 if [[ -n "${CI_API_BUILDER:-}" ]]; then
   builder=(--builder "$CI_API_BUILDER")
 fi
-docker buildx build "${builder[@]}" --target context-inventory \
-  --output "type=local,dest=$output" -f deploy/docker/api/Dockerfile .
+read -r platform dockerfile context < <(python3 -B -c '
+from search.operations.image_recipes import BUILD_RECIPES, PLATFORM
+
+recipe = BUILD_RECIPES["conversation-api"]
+print(PLATFORM, recipe.dockerfile, recipe.context)
+')
+docker buildx build "${builder[@]}" --platform "$platform" \
+  --target context-inventory --output "type=local,dest=$output" \
+  -f "$dockerfile" "$context"
 python3 -B -c '
 import sys
 from pathlib import Path

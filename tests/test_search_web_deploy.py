@@ -1,4 +1,4 @@
-"""Rendered policies for the standalone CPU frontend."""
+"""Check CPU website fixture policy and the standalone rollback wrapper."""
 
 import copy
 import json
@@ -10,6 +10,11 @@ from pathlib import Path
 
 import pytest
 
+from scripts.ci.web_fixture_config import (
+    INTRANET_ENV,
+    WEBSITE_ENV,
+    render_website,
+)
 from scripts.validate_search_web import validate
 
 pytestmark = [pytest.mark.web, pytest.mark.web_contract]
@@ -20,28 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class WebsiteDeploymentTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        remote_env = {
-            key: value
-            for key, value in os.environ.items()
-            if not key.startswith(("WEB_", "SEARCH_API_", "COMPOSE_"))
-        }
-        cls.remote = json.loads(
-            subprocess.check_output(
-                [
-                    "docker",
-                    "compose",
-                    "--env-file",
-                    "deploy/env/.env.search-web.example",
-                    "-f",
-                    "deploy/compose/compose.search-web.yaml",
-                    "config",
-                    "--format",
-                    "json",
-                ],
-                cwd=ROOT,
-                env=remote_env,
-            )
-        )
+        cls.remote = render_website()
 
     def test_remote_wrapper_uses_its_dedicated_env_file(self):
         result = subprocess.run(
@@ -49,9 +33,7 @@ class WebsiteDeploymentTests(unittest.TestCase):
             cwd=ROOT,
             env=dict(
                 os.environ,
-                SEARCH_WEB_ENV_FILE=str(
-                    ROOT / "deploy/env/.env.search-web.example"
-                ),
+                SEARCH_WEB_ENV_FILE=str(WEBSITE_ENV),
                 WEB_UPSTREAM="http://unapproved.example.org",
                 WEB_UPSTREAM_CA_FILE="/unapproved/caller-ca.pem",
             ),
@@ -82,33 +64,8 @@ class WebsiteDeploymentTests(unittest.TestCase):
         validate(self.remote)
 
     def test_private_ca_override_renders_fixed_read_only_mount(self):
-        value = json.loads(
-            subprocess.check_output(
-                [
-                    "docker",
-                    "compose",
-                    "--env-file",
-                    "deploy/env/.env.search-web.example",
-                    "-f",
-                    "deploy/compose/compose.search-web.yaml",
-                    "-f",
-                    "deploy/compose/compose.search-web.ca.yaml",
-                    "config",
-                    "--format",
-                    "json",
-                ],
-                cwd=ROOT,
-                env={
-                    **{
-                        key: value
-                        for key, value in os.environ.items()
-                        if not key.startswith(("WEB_", "COMPOSE_"))
-                    },
-                    "WEB_UPSTREAM_CA_FILE": (
-                        "/private/certificates/upstream ca.pem"
-                    ),
-                },
-            )
+        value = render_website(
+            "ca", WEB_UPSTREAM_CA_FILE="/fixture/certificates/upstream ca.pem"
         )
         web = value["services"]["web"]
         self.assertEqual(
@@ -120,7 +77,7 @@ class WebsiteDeploymentTests(unittest.TestCase):
             for mount in web["volumes"]
             if mount["target"] == "/run/certs/upstream-ca.pem"
         )
-        self.assertEqual("/private/certificates/upstream ca.pem", ca["source"])
+        self.assertEqual("/fixture/certificates/upstream ca.pem", ca["source"])
         self.assertTrue(ca["read_only"])
         self.assertFalse(ca["bind"]["create_host_path"])
         validate(value)
@@ -179,8 +136,7 @@ class WebsiteDeploymentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "web.env"
             path.write_text(
-                (ROOT / "deploy/env/.env.search-web.example").read_text()
-                + "\n"
+                (WEBSITE_ENV).read_text() + "\n"
                 "WEB_UID=1003\n"
                 "WEB_GID=1003\n"
                 "WEB_UPSTREAM_CA_FILE=/private/approved-ca.pem\n"
@@ -206,7 +162,7 @@ class WebsiteDeploymentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "web.env"
             path.write_text(
-                (ROOT / "deploy/env/.env.search-web.example").read_text()
+                (WEBSITE_ENV).read_text()
                 + "\nWEB_UPSTREAM_CA_FILE=relative-ca.pem\n"
             )
             result = subprocess.run(
@@ -223,27 +179,8 @@ class WebsiteDeploymentTests(unittest.TestCase):
         )
 
     def test_trace_override_uses_fixed_output_and_preserves_readonly_key(self):
-        value = json.loads(
-            subprocess.check_output(
-                [
-                    "docker",
-                    "compose",
-                    "--env-file",
-                    "deploy/env/.env.search-web.example",
-                    "-f",
-                    "deploy/compose/compose.search-web.yaml",
-                    "-f",
-                    "deploy/compose/compose.search-web.traces.yaml",
-                    "config",
-                    "--format",
-                    "json",
-                ],
-                cwd=ROOT,
-                env={
-                    **os.environ,
-                    "WEB_TRACE_DIRECTORY": "/private/synthetic-traces",
-                },
-            )
+        value = render_website(
+            "traces", WEB_TRACE_DIRECTORY="/fixture/synthetic-traces"
         )
         web = value["services"]["web"]
         self.assertEqual(
@@ -251,7 +188,7 @@ class WebsiteDeploymentTests(unittest.TestCase):
         )
         writable = [m for m in web["volumes"] if not m.get("read_only")]
         self.assertEqual(1, len(writable))
-        self.assertEqual("/private/synthetic-traces", writable[0]["source"])
+        self.assertEqual("/fixture/synthetic-traces", writable[0]["source"])
         self.assertFalse(writable[0]["bind"]["create_host_path"])
         self.assertTrue(web["volumes"][0]["read_only"])
         validate(value)
@@ -260,7 +197,7 @@ class WebsiteDeploymentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "web.env"
             path.write_text(
-                (ROOT / "deploy/env/.env.search-web.example").read_text()
+                (WEBSITE_ENV).read_text()
                 + "\nWEB_TRACE_DIRECTORY=/private/synthetic-traces\n"
             )
             result = subprocess.run(
@@ -284,7 +221,7 @@ class WebsiteDeploymentTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as temporary:
                 path = Path(temporary) / "web.env"
                 path.write_text(
-                    (ROOT / "deploy/env/.env.search-web.example").read_text()
+                    (WEBSITE_ENV).read_text()
                     + "\nWEB_TRACE_DIRECTORY="
                     + directory
                     + "\n"
@@ -533,32 +470,7 @@ def drift_intranet_mount(value, mutation, access_file):
 class IntranetDeploymentTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        environment = {
-            key: value
-            for key, value in os.environ.items()
-            if not key.startswith(("WEB_", "SEARCH_API_", "COMPOSE_"))
-        }
-        cls.rendered = json.loads(
-            subprocess.check_output(
-                [
-                    "docker",
-                    "compose",
-                    "--project-name",
-                    "depositar-search-intranet",
-                    "--env-file",
-                    "deploy/env/.env.search-web-intranet.example",
-                    "-f",
-                    "deploy/compose/compose.search-web.yaml",
-                    "-f",
-                    "deploy/compose/compose.search-web.intranet.yaml",
-                    "config",
-                    "--format",
-                    "json",
-                ],
-                cwd=ROOT,
-                env=environment,
-            )
-        )
+        cls.rendered = render_website("intranet", intranet=True)
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -719,7 +631,7 @@ class IntranetDeploymentTests(unittest.TestCase):
     ):
         path = self.access_file.parent / "web.env"
         path.write_text(
-            (ROOT / "deploy/env/.env.search-web-intranet.example").read_text()
+            (INTRANET_ENV).read_text()
             + f"\nWEB_ACCESS_FILE={self.access_file}\n"
         )
         private_source = (

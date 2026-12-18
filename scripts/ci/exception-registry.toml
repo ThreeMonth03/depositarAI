@@ -143,13 +143,6 @@ issue = 894
 reason = "Check product code while relying on dependency maintainers for their declarations."
 
 [[source]]
-name = "sarif-scope"
-path = "scripts/ci/container_scan.py"
-kind = "confirmed policy exception"
-issue = 710
-reason = "The Compose rollback target remains gated and in raw artifacts during retirement."
-
-[[source]]
 name = "knip-scope"
 path = "web/knip.json"
 kind = "confirmed policy exception"

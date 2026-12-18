@@ -20,6 +20,7 @@ DOCKERIGNORE = DOCKERFILE.with_suffix(".dockerignore")
 BOOTSTRAP = ROOT / "scripts/ci/ci-image-env.sh"
 BOOTSTRAP_INVENTORY = BOOTSTRAP.with_name("ci_image_inventory.py")
 ENVIRONMENT = Path("/opt/ci-env")
+LOCAL_CACHE_ROOT = Path("/var/tmp")
 SOCKET = Path("/var/run/docker.sock")
 CI_SLICE = "depositarai-ci.slice"
 CI_CPUS = "4-11"
@@ -111,7 +112,8 @@ def arguments(argv: list[str]) -> argparse.Namespace:
         description="Build and use the pinned Linux amd64 CI environment.",
         epilog=(
             "CI_IMAGE_CHECKOUT selects the source checkout. "
-            "CI_IMAGE_CACHE selects the lock cache. "
+            "CI_IMAGE_CACHE selects the lock cache "
+            "(default: a private directory under /var/tmp). "
             "CI_IMAGE_RUNNER_DIR selects bind-mounted scratch for check files "
             "and paths passed to the Docker daemon. "
             "CI_IMAGE_TMPDIR selects a separate short bind path for TMPDIR. "
@@ -486,11 +488,23 @@ def run(
 
 
 def cache_dir() -> Path:
-    default = (
-        Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
-        / "depositarai-ci"
-    )
-    return Path(os.environ.get("CI_IMAGE_CACHE", default)).resolve()
+    configured = os.environ.get("CI_IMAGE_CACHE")
+    if configured:
+        return Path(configured).resolve()
+    # Local disk, not the home directory: a networked home has a small quota,
+    # and its NFSv4 ACLs make the lanes' permission-preserving copies fail.
+    path = LOCAL_CACHE_ROOT / f"depositarai-ci-cache-{os.getuid()}"
+    path.mkdir(mode=0o700, exist_ok=True)
+    metadata = path.lstat()
+    if (
+        not stat.S_ISDIR(metadata.st_mode)
+        or metadata.st_uid != os.getuid()
+        or metadata.st_mode & 0o077
+    ):
+        raise ValueError(
+            f"{path} must be a private directory owned by this user"
+        )
+    return path
 
 
 def main(argv: list[str]) -> int:

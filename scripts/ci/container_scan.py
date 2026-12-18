@@ -9,8 +9,6 @@ from pathlib import Path
 
 ALLOWLIST = Path("scripts/ci/container-allowlist.json")
 GATE_SEVERITIES = {"HIGH", "CRITICAL"}
-# Keep the rollback-only Compose target in the gate and raw scan artifacts.
-SARIF_EXCLUDED_IMAGES = {"compose-redis"}
 
 
 def exception_keys(group):
@@ -185,7 +183,6 @@ def skipped_sarif(path, images):
             "results": [],
         }
         for image in images
-        if image not in SARIF_EXCLUDED_IMAGES
     ]
     path.write_text(json.dumps({"version": "2.1.0", "runs": runs}) + "\n")
 

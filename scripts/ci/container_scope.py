@@ -10,30 +10,20 @@ from pathlib import Path
 import yaml
 
 from scripts.ci import container_inventory, container_scan
-from search.operations.deployment.source_bundle import reviewed_recipes
+from search.operations import image_recipes
 
 FULL_SCAN_PATHS = {
     ".github/workflows/container-images.yml",
     "scripts/ci/container_inventory.py",
     "scripts/ci/container_scan.py",
+    "scripts/ci/scan-container-image.sh",
     "scripts/ci/container_scope.py",
     "scripts/ci/install-trivy.sh",
     "scripts/ci/install-common.sh",
     "scripts/ci/tools.env",
     "scripts/ci/registry.py",
-    "search/operations/deployment/source_bundle.py",
+    image_recipes.RECIPE_PATH,
     str(container_scan.ALLOWLIST),
-}
-EXTRA_INPUTS = {
-    "compose-redis": {"search/operations/deployment/session_store.py"},
-    "opensearch-search": {
-        "deploy/docker/opensearch/.dockerignore",
-        "deploy/docker/opensearch/opensearch_healthcheck.py",
-    },
-    "resource-extractor": {
-        "deploy/docker/extractor/Main.java",
-        "deploy/docker/extractor/log4j2.xml",
-    },
 }
 SHA = re.compile(r"[a-f0-9]{40}")
 
@@ -48,7 +38,7 @@ def build_changed(image, paths, recipes):
     name = image["name"]
     recipe = recipes.get(name, {})
     exact = {dockerfile, dockerfile + ".dockerignore"}
-    exact.update(EXTRA_INPUTS.get(name, ()))
+    exact.update(image_recipes.BUILD_RECIPES[name].inputs)
     exact.update(recipe.get("inputs", ()))
     return not exact.isdisjoint(paths) or any(
         matches(pattern, path)
@@ -72,7 +62,7 @@ def required_images(images, paths, old_pins=None):
     """Return the inventory rows with changed build or registry inputs."""
     if paths is None or not FULL_SCAN_PATHS.isdisjoint(paths):
         return images
-    recipes = reviewed_recipes()
+    recipes = image_recipes.reviewed_recipes()
     return [
         image
         for image in images

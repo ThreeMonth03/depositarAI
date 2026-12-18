@@ -1,35 +1,35 @@
 """Check origin seal and GPU admission against synthetic Docker evidence."""
 
-from dataclasses import replace
 import errno
 import fcntl
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
-from types import SimpleNamespace
 import unittest
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from search.operations.deployment import edge_tls, edge_tls_config as edge
+from search.operations.deployment import edge_tls
+from search.operations.deployment import edge_tls_config as edge
 from search.operations.deployment.gpu import collect
 from search.operations.deployment.release.runtime import WEB_COMMAND
-from search.operations.deployment.source_bundle import NGINX_BASE
+from search.operations.image_recipes import NGINX_BASE
 from search.operations.shared import private_io
 from search.serialization import canonical_json
 from tests.unit.deployment.gpu.fixtures import (
     CONFIG,
     CPU_ID,
-    FakeRunner,
     IMAGE,
+    FakeRunner,
     container,
 )
-
 
 NETWORK = "b" * 64
 SUBNET = edge.link_network("10.240.10.0/29")

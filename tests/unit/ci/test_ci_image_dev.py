@@ -76,7 +76,9 @@ def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
         ci_image_scope.container_inventory, "inventory", lambda: images
     )
     monkeypatch.setattr(
-        ci_image_scope.container_scope, "reviewed_recipes", lambda: recipes
+        ci_image_scope.container_scope.image_recipes,
+        "reviewed_recipes",
+        lambda: recipes,
     )
     scope = ci_image_scope.scope(root, base, head, "pull_request")
     local, outcomes = ci_image_dev.plan(scope, "pull_request")

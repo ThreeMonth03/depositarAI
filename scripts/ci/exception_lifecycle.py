@@ -67,7 +67,6 @@ CONFIG_SECTIONS = {
     "web/eslint.config.js": {"eslint-scope"},
     "web/.prettierignore": {"prettier-scope"},
     "scripts/ci/python-unused.sh": {"vulture"},
-    "scripts/ci/container_scan.py": {"sarif-scope"},
     "scripts/ci/contribution.py": {"dependabot-description"},
 }
 SHELL_LIMIT = 100
@@ -770,11 +769,6 @@ def scope_keys(name: str, text: str) -> list[str]:
     if name == "vulture":
         (block,) = re.findall(r"framework_arguments=\((.*?)\n\)", text, re.S)
         return re.findall(r'"([^"]+)"', block)
-    if name == "sarif-scope":
-        (block,) = re.findall(
-            r"(?m)^SARIF_EXCLUDED_IMAGES\s*=\s*\{(.*)\}", text
-        )
-        return json.loads(f"[{block}]")
     return []
 
 
@@ -887,7 +881,6 @@ def entries_for(
             "eslint-scope",
             "knip-scope",
             "prettier-scope",
-            "sarif-scope",
             "typescript-scope",
             "vulture",
             "yamllint-scope",

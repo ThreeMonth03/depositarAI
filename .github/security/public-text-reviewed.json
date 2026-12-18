@@ -316,6 +316,16 @@
         "5efe4f0db9a994e6669ee4b821197c9408eded35085c84b652c9605bb67d666a",
         "b4f477bdd3d5a8a26f32e61fa8cefcbeb6e814cf57cf469c10b67c9d66a2449a"
       ]
+    },
+    "tests/fixtures/website/intranet.env": {
+      "host_port": [
+        "4ff4921b544631c31c8cfb586c41085b0dead31ee9ab89ad723eb1cb74b3560d"
+      ],
+      "private_ipv4": [
+        "007668ffbb5b249778dfe30304ce0e9232d5eb5e04dbdc7bb0b83785f3dfb1b5",
+        "3f97a792097a5e8b2910089eb3802a298e702e455238c74681cb9761393a5769",
+        "4ff4921b544631c31c8cfb586c41085b0dead31ee9ab89ad723eb1cb74b3560d"
+      ]
     }
   },
   "Synthetic address fixtures exercise private network classification and validation.": {

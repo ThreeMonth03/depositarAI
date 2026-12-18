@@ -25,7 +25,7 @@ from search.operations.deployment.public_entry.antibot import (
     pinned_edge,
     render_antibot,
 )
-from search.operations.deployment.source_bundle import NGINX_BASE
+from search.operations.image_recipes import NGINX_BASE
 from search.tests.public_entry.fixture import BROWSER_HEADERS
 from tests.integration.public_entry import test_runtime as runtime_fixture
 from tests.support.public_entry_images import PROBE_IMAGE

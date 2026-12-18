@@ -3,7 +3,52 @@ set -euo pipefail
 if [[ ${1:-} == dev ]]; then
   shift
   runner_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-  PYTHONPATH="$runner_root" exec python3 -B "$runner_root/scripts/ci/ci_image_dev.py" "$@"
+  slots=${CI_DEV_SLOTS-2}
+  case "$slots" in
+    [1-4]) ;;
+    *)
+      printf '%s\n' 'ci-dev: CI_DEV_SLOTS must be an integer from 1 to 4' >&2
+      exit 2
+      ;;
+  esac
+
+  # Share the slots across worktrees on this host, including with a networked home.
+  slot_dir=${CI_DEV_SLOT_DIR:-"/var/tmp/depositarai-ci-slots-$UID"}
+  (umask 077 && mkdir -p -- "$slot_dir")
+  if [[ -L $slot_dir || ! -O $slot_dir || $(stat -c '%a' -- "$slot_dir") != 700 ]]; then
+    printf '%s\n' 'ci-dev: slot directory must be private and account-owned' >&2
+    exit 2
+  fi
+
+  SECONDS=0
+  next_report=0
+  while :; do
+    holders=()
+    for ((slot = 1; slot <= slots; slot++)); do
+      slot_file=$slot_dir/$slot.lock
+      exec {slot_fd}>>"$slot_file"
+      if flock --nonblock --conflict-exit-code 75 "$slot_fd"; then
+        printf 'pid=%s worktree=%q\n' "$$" "$runner_root" >"$slot_file"
+        # The controller retains the descriptor across exec. Keep the lock file
+        # in place so the kernel can release the same lock when the run exits.
+        PYTHONPATH="$runner_root" exec python3 -B "$runner_root/scripts/ci/ci_image_dev.py" "$@"
+      else
+        status=$?
+      fi
+      exec {slot_fd}>&-
+      if [[ $status != 75 ]]; then
+        exit "$status"
+      fi
+      IFS= read -r holder <"$slot_file" || holder='owner starting'
+      holders+=("slot $slot ($holder)")
+    done
+    if ((SECONDS >= next_report)); then
+      printf 'ci-dev: waited %s s for a local CI slot. Holders: %s\n' \
+        "$SECONDS" "${holders[*]}" >&2
+      next_report=$((SECONDS + 5))
+    fi
+    sleep 1
+  done
 fi
 if [[ ${1:-} == graph ]]; then
   shift

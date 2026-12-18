@@ -11,7 +11,7 @@ from pathlib import Path
 
 import tomllib
 
-from search.operations.deployment import source_bundle
+from search.operations import image_recipes
 from tests.unit.deployment.test_product_module_boundaries import (
     module_context,
     source_dependencies,
@@ -123,7 +123,7 @@ def check_api_context(root: Path) -> None:
     imports = api_import_files()
     if missing := imports - context:
         raise SystemExit(f"API context missing imports: {sorted(missing)}")
-    expected = source_bundle.RECIPES["conversation-api"]["inputs"]
+    expected = image_recipes.RECIPES["conversation-api"]["inputs"]
     if context != expected:
         raise SystemExit(
             f"API context differs: missing={sorted(expected - context)}, "
@@ -137,9 +137,9 @@ def check_api_context(root: Path) -> None:
 
 def check_product_context(name: str, root: Path) -> None:
     """Compare a BuildKit context export with its committed inventory."""
-    recipe = source_bundle.RECIPES[name]
+    recipe = image_recipes.RECIPES[name]
     ignore = ROOT / (recipe["dockerfile"] + ".dockerignore")
-    expected = source_bundle.inventory_paths(ignore.read_bytes())
+    expected = image_recipes.inventory_paths(ignore.read_bytes())
     files = {
         path.relative_to(root).as_posix(): path
         for path in root.rglob("*")
@@ -207,11 +207,11 @@ class RuntimeDependencyTests(unittest.TestCase):
                 )
                 self.assertLessEqual(LOCK_INPUTS, exceptions)
                 self.assertIn("source=/ctx/dependencies,target=/deps", source)
-                self.assertIn(source_bundle.UV_BASE, source)
+                self.assertIn(image_recipes.UV_BASE, source)
                 self.assertIn("--require-hashes --only-binary=:all:", source)
 
     def test_sealed_recipes_include_every_local_copy_input(self) -> None:
-        for name, recipe in source_bundle.reviewed_recipes().items():
+        for name, recipe in image_recipes.reviewed_recipes().items():
             if name == "conversation-api":
                 # The BuildKit inventory checks the API context in CI.
                 continue
@@ -274,7 +274,7 @@ class RuntimeDependencyTests(unittest.TestCase):
     def test_runtime_recipe_contains_current_retrieval_and_shared_contract(
         self,
     ):
-        recipe = source_bundle.RECIPES["conversation-api"]
+        recipe = image_recipes.RECIPES["conversation-api"]
         for source in (
             "search/api/retrieval/__init__.py",
             "search/api/retrieval/engine.py",
@@ -302,7 +302,7 @@ class RuntimeDependencyTests(unittest.TestCase):
     ):
         metadata = "search/api/retrieval/metadata.py"
         results = "search/api/retrieval/results.py"
-        recipes = source_bundle.reviewed_recipes()
+        recipes = image_recipes.reviewed_recipes()
         for service in ("conversation-api", "web"):
             with self.subTest(service=service):
                 for shared in (
@@ -313,7 +313,7 @@ class RuntimeDependencyTests(unittest.TestCase):
                 ):
                     self.assertIn(shared, recipes[service]["inputs"])
         self.assertIn(
-            results, source_bundle.RECIPES["conversation-api"]["inputs"]
+            results, image_recipes.RECIPES["conversation-api"]["inputs"]
         )
         self.assertNotIn(results, recipes["web"]["inputs"])
 
@@ -339,7 +339,7 @@ class RuntimeDependencyTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertNotEqual("search/api", path.rstrip("/"))
                 self.assertFalse(path.startswith("search/tests"))
-        recipe = source_bundle.RECIPES["conversation-api"]
+        recipe = image_recipes.RECIPES["conversation-api"]
         self.assertFalse(
             any(path.startswith("search/tests/") for path in recipe["inputs"])
         )

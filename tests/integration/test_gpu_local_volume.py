@@ -11,7 +11,7 @@ import pytest
 from search.operations.deployment.gpu import collect as gpu_collect
 from search.operations.deployment.gpu import contract as gpu_contract
 from search.operations.deployment.gpu import snapshot as gpu_snapshot
-from search.operations.deployment.source_bundle import NGINX_BASE
+from search.operations.image_recipes import NGINX_BASE
 
 pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]
 

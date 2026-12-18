@@ -22,7 +22,7 @@ import pytest
 from search.catalog import embedding as embedding_policy
 from search.catalog.build import builder, identity
 from search.catalog.bundle import ARTIFACT_NAMES, MANIFEST_NAME, CatalogBundle
-from search.operations import doctor
+from search.operations import doctor, image_recipes
 from search.operations.deployment import composition, source_bundle
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.payload import archive as image_archive
@@ -578,7 +578,7 @@ class ProductRestoreTests(unittest.TestCase):
 
         with (
             mock.patch.object(subprocess, "Popen", side_effect=spawn),
-            mock.patch.object(source_bundle, "RECIPES", {}),
+            mock.patch.object(image_recipes, "RECIPES", {}),
             mock.patch.dict(
                 os.environ,
                 {

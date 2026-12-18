@@ -19,7 +19,7 @@ def collect():
 
 
 def verify():
-    from search.operations.deployment.source_bundle import RECIPES
+    from search.operations.image_recipes import RECIPES
 
     expected = {
         "/app/" + path

@@ -1,27 +1,26 @@
 """Prepare and operate the host TLS origin independently of releases."""
 
 import argparse
-from contextlib import contextmanager
 import fcntl
-from hashlib import sha256
 import os
-from pathlib import Path
-from secrets import token_hex
 import stat
 import subprocess
 import sys
+from contextlib import contextmanager
+from hashlib import sha256
+from pathlib import Path
+from secrets import token_hex
 from uuid import uuid4
 
+from search.operations.deployment import edge_tls_config as tls
 from search.operations.deployment import (
-    edge_tls_config as tls,
     edge_tls_ssh,
     runtime_docker,
 )
 from search.operations.deployment.gpu import contract, snapshot
-from search.operations.deployment.source_bundle import NGINX_BASE
+from search.operations.image_recipes import NGINX_BASE
 from search.operations.shared import container_logging, private_io
 from search.serialization import canonical_json, strict_json
-
 
 NAME = "depositar-edge-tls-origin"
 STATE = "edge-tls"

@@ -10,34 +10,42 @@ from pathlib import Path
 import yaml
 
 from scripts.ci import container_inventory, container_scan
-from tests.unit.deployment.k3s.test_chart import plan_services, private_plans
+from search.catalog import embedding
+from search.operations import image_recipes
+from search.operations.catalog import backend
 
 
 class InventoryTests(unittest.TestCase):
-    def test_compose_images_have_a_scan_or_a_patched_derivative(self):
+    def test_k3s_and_office_images_have_scan_coverage(self):
         images = container_inventory.inventory()
         names = {image["name"] for image in images}
         self.assertEqual(len(images), len(names))
         # The publisher submits the reports in one code scanning upload.
-        self.assertLessEqual(
-            len(names - container_scan.SARIF_EXCLUDED_IMAGES),
-            20,
-        )
+        self.assertLessEqual(len(names), 20)
+        self.assertEqual({row["platform"] for row in images}, {"linux/amd64"})
         pins = {image.get("pin", image.get("base")) for image in images}
         builds = {image["name"] for image in images if "dockerfile" in image}
-        services = plan_services(private_plans(self))
+        workloads = yaml.safe_load(container_inventory.CHART.read_text())
 
-        for role, config in services.items():
+        for role, config in workloads.items():
             with self.subTest(role=role):
-                image = config["image"]
-                if "@sha256:" in image:
-                    self.assertIn(image, pins)
+                if "image" in config:
+                    self.assertIn(config["image"], pins)
                 else:
-                    self.assertIn(role, builds)
+                    self.assertIn(config.get("imageKey", role), builds)
         for path in Path("deploy/edge-tls").glob("*.compose.json"):
             services = json.loads(path.read_text())["services"]
             for service in services.values():
                 self.assertIn(service["image"], pins)
+
+    def test_catalog_image_bases_match_the_pinned_catalog_recipe(self):
+        self.assertEqual(
+            image_recipes.APPROVED_OPENSEARCH_BASE,
+            backend.APPROVED_OPENSEARCH_BASE,
+        )
+        self.assertEqual(
+            image_recipes.FILTERED_EMBEDDING_BASE, embedding.IMAGE
+        )
 
     def test_observability_and_gpu_pins_match_the_shipped_sources(self):
         images = {row["name"]: row for row in container_inventory.inventory()}
@@ -61,7 +69,7 @@ class InventoryTests(unittest.TestCase):
         self.assertIn(row["pin"], line)
 
     def test_product_image_findings_point_to_the_pinned_runtime_base(self):
-        recipes = container_inventory.source_bundle.RECIPES
+        recipes = image_recipes.RECIPES
         for image in container_inventory.inventory():
             name = image["name"]
             if name not in recipes:
@@ -74,7 +82,7 @@ class InventoryTests(unittest.TestCase):
                 )
 
     def test_reviewed_recipe_digests_match_dockerfiles(self):
-        for name, recipe in container_inventory.source_bundle.RECIPES.items():
+        for name, recipe in image_recipes.RECIPES.items():
             with self.subTest(image=name):
                 dockerfile = Path(recipe["dockerfile"]).read_bytes()
                 self.assertEqual(
