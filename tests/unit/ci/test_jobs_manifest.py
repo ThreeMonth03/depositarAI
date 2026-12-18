@@ -1,17 +1,22 @@
 """Keep hosted workflow calls and manifest job IDs in sync."""
 
+import os
 import re
 from collections import Counter
 from pathlib import Path
 
 import pytest
+import tomllib
 import yaml
 
+from scripts.ci.ci_image_dev import git
 from scripts.ci.ci_image_scope import WORKFLOWS
-from scripts.ci.ci_job import manifest
+from scripts.ci.ci_job import MANIFEST, manifest
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
+REMAINING = Path("scripts/ci/remaining-ci-image-ids.txt")
+CI_IMAGE = "${{ needs.prepare-ci-image.outputs.image }}"
 CALL = re.compile(r"bash scripts/ci/ci\.sh ([a-z][a-z0-9-]*)")
 
 # Checkout, runtime setup, cache and artifact transfer.
@@ -30,12 +35,8 @@ SETUP_ACTIONS = {
 SETUP_RUNS = {
     "Compute CI image and environment keys",
     "Resolve CI image digest",
-    "Identify the runner Python",
-    "Install only the locked Python lint tools",
-    "Install verified Hadolint, actionlint and reviewdog",
+    "Provision or link the lock environment",
     "ci-tools",
-    "npm ci --prefix web --ignore-scripts --no-audit --no-fund",
-    "Install verified Helm and Trivy",
     "Fetch and verify Helm and kubeconform before the offline tests",
     "Fetch and verify staging API schemas",
     "Install and self-test the verified secret scanner",
@@ -76,15 +77,20 @@ PLATFORM_STEPS = {
 }
 
 
-def workflow_steps(workflows):
+def workflow_jobs(workflows):
     for workflow in sorted(workflows.iterdir()):
         if workflow.suffix not in {".yml", ".yaml"}:
             continue
         document = yaml.safe_load(workflow.read_text())
         for job, definition in document["jobs"].items():
-            matrix = bool(definition.get("strategy", {}).get("matrix"))
-            for step in definition.get("steps", []):
-                yield workflow.stem, job, matrix, step
+            yield (workflow.stem, job), definition
+
+
+def workflow_steps(workflows):
+    for (workflow, job), definition in workflow_jobs(workflows):
+        matrix = bool(definition.get("strategy", {}).get("matrix"))
+        for step in definition.get("steps", []):
+            yield workflow, job, matrix, step
 
 
 def step_id(workflow, job, step):
@@ -145,6 +151,93 @@ def check_manifest(workflows, jobs):
 
 def test_manifest_covers_hosted_check_steps_in_both_directions():
     check_manifest(ROOT / WORKFLOWS, manifest(ROOT))
+
+
+def docker_free(jobs):
+    return {
+        name
+        for name, job in jobs.items()
+        if not job["container"] and "command" in job
+    }
+
+
+def remaining_ids(source):
+    return {line for line in source.splitlines() if line and line[0] != "#"}
+
+
+def check_environments(jobs, definitions, remaining, previous):
+    eligible = docker_free(jobs)
+    migrated = set()
+    for name, entry in jobs.items():
+        parent = jobs[entry["covered_by"]] if "covered_by" in entry else entry
+        location = (parent["workflow"], parent["job"])
+        definition = definitions[location]
+        image = definition.get("container", {}).get("image")
+        in_image = image == CI_IMAGE
+        if in_image:
+            assert name in eligible, (
+                f"{name}: CI image requires a Docker-free check"
+            )
+            assert definition["needs"] == "prepare-ci-image", name
+            migrated.add(name)
+        expected = "ci-image" if in_image else None
+        assert entry.get("environment") == expected, (
+            f"{name}: environment drift"
+        )
+    assert remaining == eligible - migrated, "update remaining CI image IDs"
+    assert remaining <= previous, "remaining CI image IDs must only shrink"
+
+
+def test_ci_image_matches_manifest_and_remaining_ids_only_shrink():
+    base = os.environ.get("BASE_SHA") or "origin/main"
+    comparison = git(ROOT, "merge-base", "--", base, "HEAD")
+    if git(ROOT, "ls-tree", comparison, "--", str(REMAINING)):
+        previous = remaining_ids(
+            git(ROOT, "show", f"{comparison}:{REMAINING}")
+        )
+    else:
+        original = tomllib.loads(git(ROOT, "show", f"{comparison}:{MANIFEST}"))
+        previous = docker_free(original["jobs"])
+    check_environments(
+        manifest(ROOT),
+        dict(workflow_jobs(ROOT / WORKFLOWS)),
+        remaining_ids((ROOT / REMAINING).read_text()),
+        previous,
+    )
+
+
+def test_migrating_a_check_shrinks_the_remaining_list():
+    jobs = {
+        "fixture": {
+            "workflow": "ci",
+            "job": "lint",
+            "container": False,
+            "command": "make test",
+        }
+    }
+    job = {}
+    definitions = {("ci", "lint"): job}
+    check_environments(jobs, definitions, {"fixture"}, {"fixture"})
+    job.update(container={"image": CI_IMAGE}, needs="prepare-ci-image")
+    with pytest.raises(AssertionError, match="environment drift"):
+        check_environments(jobs, definitions, set(), {"fixture"})
+    jobs["fixture"]["environment"] = "ci-image"
+    with pytest.raises(AssertionError, match="update remaining"):
+        check_environments(jobs, definitions, {"fixture"}, {"fixture"})
+    check_environments(jobs, definitions, set(), {"fixture"})
+
+
+def test_unmigrating_a_check_cannot_grow_the_remaining_list():
+    jobs = {
+        "fixture": {
+            "workflow": "ci",
+            "job": "lint",
+            "container": False,
+            "command": "make test",
+        }
+    }
+    with pytest.raises(AssertionError, match="must only shrink"):
+        check_environments(jobs, {("ci", "lint"): {}}, {"fixture"}, set())
 
 
 @pytest.fixture

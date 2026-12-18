@@ -7,6 +7,7 @@
 # hosted explains checks that need services, platform actions or job data.
 
 [jobs.lint]
+environment = "ci-image"
 workflow = "ci"
 job = "lint"
 step = "Run shared static lint checks"
@@ -15,6 +16,7 @@ container = false
 profile = "lint"
 
 [jobs.embedded-programs]
+environment = "ci-image"
 workflow = "ci"
 job = "lint"
 step = "Check retained embedded programs and baseline"
@@ -23,6 +25,7 @@ container = false
 profile = "typecheck"
 
 [jobs.python-types]
+environment = "ci-image"
 workflow = "ci"
 job = "lint"
 step = "Check Python types and baseline"
@@ -31,6 +34,7 @@ container = false
 profile = "typecheck"
 
 [jobs.web-static]
+environment = "ci-image"
 workflow = "ci"
 job = "web-static"
 command = "make static-web"
@@ -38,6 +42,7 @@ container = false
 prepare = "web"
 
 [jobs.image-policy]
+environment = "ci-image"
 workflow = "ci"
 job = "image-policy"
 step = "Validate the image policy and inventory"
@@ -46,12 +51,12 @@ container = false
 local = { command = 'GITHUB_EVENT_NAME="$CI_DEV_EVENT" make static-image-policy IMAGE_SCOPE_ARGS=--local-comparison' }
 
 [jobs.image-chart-policy]
+environment = "ci-image"
 workflow = "ci"
 job = "image-policy"
 step = "Check rendered chart policy"
-command = 'PATH="$RUNNER_TEMP:$PATH" make static-chart-config'
+command = "make static-chart-config"
 container = false
-local = { command = "make static-chart-config" }
 
 [jobs.k3s-lint]
 workflow = "ci"

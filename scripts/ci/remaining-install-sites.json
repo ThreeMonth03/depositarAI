@@ -1,6 +1,4 @@
 [
-  [".github/workflows/ci.yml", "npm", "bbbf05bf9fde696cfe7c0e5776c439bdd0cd30ec919958297bb7992c10951484", 1, 1],
-  [".github/workflows/ci.yml", "pip", "dd7f81c38f2f45fd22c0f3caca16033a666b9c67108f6d15998477689e47dcb5", 1, 1],
   [".github/workflows/docs.yml", "pip", "83b7c27d6730f66620e16679f6da39f685466f9a37e7823bbc164edf1b357011", 1, 1],
   [".github/workflows/docs.yml", "pip", "e4b8dbfbed84700fbaf6f3c375f7c0746c39f0fd43f106e78637f9c9b851c3c4", 1, 1],
   [".github/workflows/duplication.yml", "npm", "ee09970b448ef8d7c84ddc9a442477381c036dbc8f91e2d081b0c419213b1808", 1, 1],
@@ -30,7 +28,6 @@
   ["search/operations/deployment/public_entry/host.py", "wget", "20588f8af0801a84877852c6e9e79a56b65203c309ddac8438753490bb247156", 1, 5],
   ["search/operations/documents/source.py", "curl", "4c1fd0beaf863dd5887940b2ff897971e5859a87709e9b57e72d09575b44902b", 1, 5],
   ["tests/test_validate_catalog_compose.py", "curl", "787072751e643ba6d35d1408875efc1e6b0ab2e4fb6d66de2643b1fa2e3cdfaa", 1, 4],
-  ["tests/unit/ci/test_jobs_manifest.py", "npm", "bbbf05bf9fde696cfe7c0e5776c439bdd0cd30ec919958297bb7992c10951484", 1, 1],
   ["tests/unit/deployment/gateway/test_probe_runtime.py", "curl", "69b0d73491c38511df3549e522505f01ed35d0e92aac879a972183fb9db66cbe", 1, 5],
   ["tests/unit/deployment/public_entry/test_preflight.py", "curl", "063c579f32478516ade4373e6606b97642123012f0d78658ba732bb0663c07ef", 1, 5],
   ["tests/unit/operations/documents/test_source.py", "curl", "725e46e8507c309ca43575680874482f34bc0655d52b51c7ec3b7c1dcbb7c0a3", 1, 5]

@@ -435,6 +435,7 @@ def run_command(
             destination / "npm/jscpd/node_modules", modules, readonly=True
         )
     environment = {
+        "CI_ENV": str(ENVIRONMENT),
         "CI_VENV": f"{ENVIRONMENT}/{profile or python_group(lane)}",
         "RUNNER_TEMP": str(scratch),
         "TMPDIR": str(temporary),

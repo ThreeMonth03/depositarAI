@@ -13,7 +13,6 @@ from tempfile import TemporaryDirectory, mkdtemp
 from time import monotonic
 
 from scripts.ci.ci_image import (
-    ENVIRONMENT,
     LOCKS,
     ROOT,
     bootstrap,
@@ -142,19 +141,7 @@ def plan(selection: dict) -> tuple[dict, dict]:
 def lane_command(checkout: Path, lane: str, check: dict) -> list[str]:
     if lane == "network-probe":
         return default_command(checkout, lane)
-    command = ["bash", "scripts/ci/ci.sh", "--local", check.get("id", lane)]
-    if check.get("prepare") == "web":
-        return [
-            "bash",
-            "-eo",
-            "pipefail",
-            "-c",
-            'cp -a "$CI_ENV"/npm/web/node_modules web/ && '
-            'chmod u+w web/node_modules && exec "$@"',
-            "--",
-            *command,
-        ]
-    return command
+    return ["bash", "scripts/ci/ci.sh", "--local", check.get("id", lane)]
 
 
 def check_environment(report: dict, selection: dict) -> dict[str, str]:
@@ -164,7 +151,6 @@ def check_environment(report: dict, selection: dict) -> dict[str, str]:
         "CI_HEAD_SHA": report["commit"],
         "CI_SKIPPED_IMAGES": json.dumps(selection["skipped_images"]),
         "CI_DEV_EVENT": report["event"],
-        "CI_ENV": str(ENVIRONMENT),
         "HOME": CI_HOME,
         "UV_OFFLINE": "1",
         "TMPDIR": "/tmp",

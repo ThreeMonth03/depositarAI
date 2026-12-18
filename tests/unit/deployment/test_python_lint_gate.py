@@ -653,7 +653,8 @@ class PythonLintWorkflowTests(unittest.TestCase):
         self.assertLess(
             lint_target.index(MODULE), lint_target.index("$(MAKE) lint")
         )
-        self.assertIn("scripts/ci/python-lint.sh install-ci", lint)
+        self.assertIn("needs: prepare-ci-image", lint)
+        self.assertIn("scripts/ci/ci-image-env.sh", lint)
         self.assertIn("persist-credentials: false", lint)
         self.assertIn(
             "needs: [lint, core-source, core-host, "
