@@ -1,5 +1,66 @@
 [
   {
+    "images": ["compose-redis", "session-redis"],
+    "issue": 976,
+    "owner": "coordinator",
+    "reviewed": "2026-12-18",
+    "expires": "2027-01-01",
+    "reason": "The newest Redis 8.4 Alpine image still ships the affected BusyBox packages. Keep the Redis 8.4 pins until a fixed upstream build is available.",
+    "packages": [
+      {"type": "alpine", "name": "busybox", "version": "1.37.0-r20", "advisories": ["CVE-2026-124747"]},
+      {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r20", "advisories": ["CVE-2026-124747"]},
+      {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r20", "advisories": ["CVE-2026-124747"]}
+    ]
+  },
+  {
+    "images": ["public-edge"],
+    "issue": 976,
+    "owner": "coordinator",
+    "reviewed": "2026-12-18",
+    "expires": "2027-01-01",
+    "reason": "The nginx 1.30 Alpine index still references the affected runtime. The public edge and TLS launchers consume upstream nginx directly and need a fixed upstream build.",
+    "packages": [
+      {"type": "alpine", "name": "busybox", "version": "1.37.0-r31", "advisories": ["CVE-2026-124747"]},
+      {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r31", "advisories": ["CVE-2026-124747"]},
+      {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r31", "advisories": ["CVE-2026-124747"]}
+    ]
+  },
+  {
+    "images": ["observability-grafana"],
+    "issue": 976,
+    "owner": "coordinator",
+    "reviewed": "2026-12-18",
+    "expires": "2027-01-01",
+    "reason": "The Grafana 13.4 Alpine images still carry the affected BusyBox packages. Keep the provisioning runtime on the current variant until an upstream build contains the fix.",
+    "packages": [
+      {"type": "alpine", "name": "busybox", "version": "1.37.0-r31", "advisories": ["CVE-2026-124747"]},
+      {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r31", "advisories": ["CVE-2026-124747"]},
+      {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r31", "advisories": ["CVE-2026-124747"]}
+    ]
+  },
+  {
+    "images": ["opensearch-base"],
+    "issue": 976,
+    "owner": "coordinator",
+    "reviewed": "2026-12-18",
+    "expires": "2027-01-01",
+    "reason": "The published Fess OpenSearch 3.10 image still ships the affected shadow-utils package. Keep the existing base pin until the #910 recipe batch.",
+    "packages": [
+      {"type": "amazon", "name": "shadow-utils", "version": "2:4.9-12.amzn2023.0.4", "advisories": ["CVE-2026-150246"]}
+    ]
+  },
+  {
+    "images": ["opensearch-search"],
+    "issue": 976,
+    "owner": "coordinator",
+    "reviewed": "2026-12-18",
+    "expires": "2027-01-01",
+    "reason": "Defer the shadow-utils fix to the #910 recipe batch to avoid a separate catalog restage.",
+    "packages": [
+      {"type": "amazon", "name": "shadow-utils", "version": "2:4.9-12.amzn2023.0.4", "advisories": ["CVE-2026-150246"]}
+    ]
+  },
+  {
     "images": ["filtered-embedding", "reranker", "reranker-base", "scope-model"],
     "issue": 913,
     "owner": "ThreeMonth03",
@@ -25,7 +86,7 @@
     ]
   },
   {
-    "images": ["public-edge", "web-nginx"],
+    "images": ["public-edge"],
     "issue": 913,
     "owner": "ThreeMonth03",
     "reviewed": "2026-12-17",
@@ -121,7 +182,7 @@
     ]
   },
   {
-    "images": ["public-edge", "web-nginx"],
+    "images": ["public-edge"],
     "issue": 913,
     "owner": "ThreeMonth03",
     "reviewed": "2026-12-17",
