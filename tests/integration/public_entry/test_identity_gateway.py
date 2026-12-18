@@ -4,6 +4,7 @@ session.
 
 import json
 import unittest
+from pathlib import Path
 
 import pytest
 
@@ -14,64 +15,8 @@ pytestmark = [pytest.mark.web, pytest.mark.oss_gateway_b]
 
 # Only synthetic credentials in the disposable probe container are accessed.
 # Nothing returns raw cookie or bearer values to the host test process.
-COOKIE_PROBE = (
-    "\n"
-    "from http.cookiejar import MozillaCookieJar\n"
-    "from urllib.error import HTTPError\n"
-    "from urllib.request import Request, build_opener, "
-    "HTTPCookieProcessor, HTTPSHandler\n"
-    "from pathlib import Path\n"
-    "import json\n"
-    "import shutil\n"
-    "import ssl\n"
-    "import sys\n"
-    "account, operation, argument = sys.argv[1:]\n"
-    "path = Path('/tmp/' + account + '.cookies')\n"
-    "if operation in ('snapshot', 'restore'):\n"
-    "    backup = Path('/tmp/' + account + '.cookie-backup-' + argument)\n"
-    "    source, destination = (path, backup) if operation == "
-    "'snapshot' else (backup, path)\n"
-    "    shutil.copyfile(source, destination)\n"
-    "    print(json.dumps({'changed': True}))\n"
-    "    raise SystemExit\n"
-    "jar = MozillaCookieJar(str(path))\n"
-    "jar.load(ignore_discard=True, ignore_expires=True)\n"
-    "if operation == 'expire':\n"
-    "    cookie = next(cookie for cookie in jar if cookie.name == argument)\n"
-    "    cookie.expires = 1\n"
-    "    jar.save(ignore_discard=True, ignore_expires=True)\n"
-    "    print(json.dumps({'changed': True}))\n"
-    "    raise SystemExit\n"
-    "if operation == 'tamper':\n"
-    "    cookie = next(cookie for cookie in jar if cookie.name == "
-    "argument)\n"
-    "    offset = len(cookie.value) // 2\n"
-    "    replacement = 'A' if cookie.value[offset] != 'A' else 'B'\n"
-    "    cookie.value = cookie.value[:offset] + replacement + cookie."
-    "value[offset + 1:]\n"
-    "    jar.save(ignore_discard=True, ignore_expires=True)\n"
-    "    print(json.dumps({'changed': True}))\n"
-    "    raise SystemExit\n"
-    "origin = 'https://public.test:9443'\n"
-    "opener = build_opener(HTTPCookieProcessor(jar), "
-    "HTTPSHandler(context=ssl.create_default_context(cafile='/fixture/tl"
-    "s.crt')))\n"
-    "if operation == 'delete':\n"
-    "    saved = json.loads(Path('/tmp/' + account + '.session')."
-    "read_text())\n"
-    "    request = Request(origin + '/api/session', method='DELETE', "
-    "headers={\n"
-    "        'Origin': origin, 'Authorization': 'Bearer ' + "
-    "saved['token']})\n"
-    "else:\n"
-    "    raise ValueError('unsupported isolated cookie operation')\n"
-    "try:\n"
-    "    response = opener.open(request, timeout=10)\n"
-    "except HTTPError as error:\n"
-    "    response = error\n"
-    "response.read(128 * 1024)\n"
-    "jar.save(ignore_discard=True, ignore_expires=True)\n"
-    "print(json.dumps({'status': response.status}))\n"
+COOKIE_PROBE = (Path(__file__).parent / "fixtures/cookie_probe.py").read_text(
+    encoding="utf-8"
 )
 
 
