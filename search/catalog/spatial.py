@@ -23,6 +23,22 @@ TABLE_FILES = tuple(
     for name in (BOUNDARY_FILE, "areas.json", "regions.json")
 )
 UNKNOWN = {"provenance": "unknown"}
+# Admission limits for publisher geometry before any segment comparisons.
+MAX_PUBLISHER_SHAPE_CHARS = 512_000
+MAX_PUBLISHER_VERTICES = 16_384
+MAX_PUBLISHER_COMPONENTS = 128
+MAX_PUBLISHER_ORDINATES = 4 * MAX_PUBLISHER_VERTICES
+MAX_PUBLISHER_TOPOLOGY_WORK = 600_000
+
+
+class _TopologyBudget:
+    def __init__(self):
+        self.remaining = MAX_PUBLISHER_TOPOLOGY_WORK
+
+    def charge(self, count):
+        self.remaining -= count
+        if self.remaining < 0:
+            raise ValueError("publisher geometry topology exceeds budget")
 
 
 @lru_cache(maxsize=1)
@@ -117,7 +133,7 @@ def _edges(ring):
     return list(zip(ring, ring[1:]))
 
 
-def _self_intersects(ring):
+def _self_intersects(ring, work):
     # Sort by western endpoint so disjoint x ranges are never compared.
     edges = _edges(ring)
     ordered = sorted(
@@ -127,6 +143,7 @@ def _self_intersects(ring):
     active = []
     for entry in ordered:
         west, _, index, a, b = entry
+        work.charge(len(active))
         active = [other for other in active if other[1] >= west]
         for _, _, other, c, d in active:
             if abs(index - other) in (1, len(edges) - 1):
@@ -153,7 +170,7 @@ def ring_contains(ring, point, *, boundary=True):
     return inside
 
 
-def _ring(value):
+def _ring(value, work):
     positions = _items(value, _position, 4)
     if positions[0] != positions[-1]:
         raise ValueError("unclosed ring")
@@ -162,7 +179,7 @@ def _ring(value):
         p for i, p in enumerate(positions) if not i or p != positions[i - 1]
     ]
     area = sum(_cross(points[0], a, b) for a, b in _edges(points))
-    if len(points) < 4 or area == 0 or _self_intersects(points):
+    if len(points) < 4 or area == 0 or _self_intersects(points, work):
         raise ValueError("invalid polygon ring")
     if max(p[0] for p in points) - min(p[0] for p in points) > 180:
         raise ValueError("ambiguous antimeridian ring")
@@ -183,7 +200,7 @@ def _boxes_overlap(a, b, tolerance=0):
     )
 
 
-def _crossing_edges(first, second, tolerance=0):
+def _crossing_edges(first, second, tolerance=0, *, work=None):
     ordered = sorted(
         (min(a[0], b[0]), max(a[0], b[0]), group, a, b)
         for group, ring in enumerate((first, second))
@@ -192,6 +209,8 @@ def _crossing_edges(first, second, tolerance=0):
     active = [[], []]
     for west, east, group, a, b in ordered:
         other = active[1 - group]
+        if work is not None:
+            work.charge(len(other))
         other[:] = [
             segment for segment in other if segment[0] + tolerance >= west
         ]
@@ -203,8 +222,11 @@ def _crossing_edges(first, second, tolerance=0):
         active[group].append((east, a, b))
 
 
-def _rings_intersect(first, second, tolerance=0):
-    return next(_crossing_edges(first, second, tolerance), None) is not None
+def _rings_intersect(first, second, tolerance=0, *, work=None):
+    return (
+        next(_crossing_edges(first, second, tolerance, work=work), None)
+        is not None
+    )
 
 
 def _point_segment_distance(point, a, b):
@@ -240,10 +262,12 @@ def _overlapping_edges(a, b, c, d):
     return ab[0] * ab[1] < 0 and cd[0] * cd[1] < 0
 
 
-def _interior_edge(first, second):
+def _interior_edge(first, second, work):
     # Split edges at touching vertices and check each resulting segment.
+    vertices = sum(map(len, second))
     for ring in first:
         for a, b in _edges(ring):
+            work.charge(vertices)
             west, south, east, north = _bounds((a, b))
             contacts = sorted(
                 {tuple(a), tuple(b)}
@@ -256,6 +280,7 @@ def _interior_edge(first, second):
                     and _cross(a, b, p) == 0
                 }
             )
+            work.charge((len(contacts) - 1) * vertices)
             if any(
                 _inside(
                     second,
@@ -268,81 +293,142 @@ def _interior_edge(first, second):
     return False
 
 
-def _polygons_overlap(first, second):
-    if not _boxes_overlap(_bounds(first[0]), _bounds(second[0])):
-        return False
+def _polygons_overlap(first, second, work):
     crossing = False
     for ring in first:
         for other in second:
-            for edges in _crossing_edges(ring, other):
+            work.charge(len(ring) + len(other))
+            for edges in _crossing_edges(ring, other, work=work):
                 if _overlapping_edges(*edges):
                     return True
                 crossing = True
     if crossing:
-        return _interior_edge(first, second) or _interior_edge(second, first)
+        return _interior_edge(first, second, work) or _interior_edge(
+            second, first, work
+        )
+    work.charge(sum(map(len, first)) + sum(map(len, second)))
     return _inside(first, second[0][0]) or _inside(second, first[0][0])
 
 
-def _polygon(value):
+def _holes_overlap(first, second, work):
+    work.charge(len(first) + len(second))
+    return (
+        ring_contains(first, second[0])
+        or ring_contains(second, first[0])
+        or _rings_intersect(first, second, work=work)
+    )
+
+
+def _polygon(value, work):
     if not isinstance(value, (list, tuple)) or not value:
         raise ValueError("empty polygon")
-    outer = _ring(value[0])
+    outer = _ring(value[0], work)
     holes = []
     for item in value[1:]:
-        hole = _ring(item)
+        hole = _ring(item, work)
+        work.charge(len(outer) + len(hole))
         if (
             not ring_contains(outer, hole[0], boundary=False)
-            or _rings_intersect(outer, hole)
-            or any(
-                ring_contains(other, hole[0])
-                or ring_contains(hole, other[0])
-                or _rings_intersect(other, hole)
-                for other in holes
-            )
+            or _rings_intersect(outer, hole, work=work)
+            or any(_holes_overlap(other, hole, work) for other in holes)
         ):
             raise ValueError("invalid polygon hole")
         holes.append(hole)
     return [outer, *holes]
 
 
-def _multipolygon(value):
-    parts = _items(value, _polygon)
-    if any(_polygons_overlap(a, b) for a, b in combinations(parts, 2)):
+def _multipolygon(value, work):
+    parts = _items(value, lambda item: _polygon(item, work))
+    bounded = [(_bounds(part[0]), part) for part in parts]
+    if any(
+        _boxes_overlap(first, second) and _polygons_overlap(a, b, work)
+        for (first, a), (second, b) in combinations(bounded, 2)
+    ):
         raise ValueError("overlapping multipolygon parts")
     return parts
 
 
 _COORDINATES = {
-    "Point": _position,
-    "MultiPoint": lambda value: _items(value, _position),
-    "LineString": _line,
-    "MultiLineString": lambda value: _items(value, _line),
-    "Polygon": _polygon,
-    "MultiPolygon": _multipolygon,
+    "Point": (0, _position),
+    "MultiPoint": (1, lambda value: _items(value, _position)),
+    "LineString": (1, _line),
+    "MultiLineString": (2, lambda value: _items(value, _line)),
+    "Polygon": (2, _polygon),
+    "MultiPolygon": (3, _multipolygon),
 }
 
 
-def _geometry(value, depth=0):
+def _coordinate_counts(value, depth):
+    if not isinstance(value, (list, tuple)) or not value:
+        raise ValueError("empty or incomplete geometry")
+    if depth == 0:
+        yield 1, 0, len(value)
+        return
+    limit = MAX_PUBLISHER_VERTICES if depth == 1 else MAX_PUBLISHER_COMPONENTS
+    if len(value) > limit:
+        raise ValueError("publisher geometry exceeds budget")
+    yield 0, 1, 0
+    for item in value:
+        yield from _coordinate_counts(item, depth - 1)
+
+
+def _geometry_counts(value, depth=0):
     if not isinstance(value, dict) or "crs" in value or depth > 4:
         raise ValueError("expected a WGS84 geometry")
+    yield 0, 1, 0
+    name = value.get("type")
+    if not isinstance(name, str):
+        raise ValueError("publisher geometry type is invalid")
+    if name == "GeometryCollection":
+        children = value.get("geometries")
+        if not isinstance(children, (list, tuple)) or not children:
+            raise ValueError("empty geometry collection")
+        for child in children:
+            yield from _geometry_counts(child, depth + 1)
+    else:
+        levels, _ = _COORDINATES[name]
+        yield from _coordinate_counts(value.get("coordinates"), levels)
+
+
+def _check_geometry_budget(value):
+    vertices = components = ordinates = 0
+    for points, parts, axes in _geometry_counts(value):
+        vertices += points
+        components += parts
+        ordinates += axes
+        if (
+            vertices > MAX_PUBLISHER_VERTICES
+            or components > MAX_PUBLISHER_COMPONENTS
+            or ordinates > MAX_PUBLISHER_ORDINATES
+        ):
+            raise ValueError("publisher geometry exceeds budget")
+
+
+def _geometry(value, work):
     name = value.get("type")
     if name == "GeometryCollection":
         return {
             "type": name,
             "geometries": _items(
-                value.get("geometries"),
-                lambda item: _geometry(item, depth + 1),
+                value.get("geometries"), lambda item: _geometry(item, work)
             ),
         }
-    return {
-        "type": name,
-        "coordinates": _COORDINATES[name](value.get("coordinates")),
-    }
+    _, parse = _COORDINATES[name]
+    raw = value.get("coordinates")
+    coordinates = (
+        parse(raw, work) if name in ("Polygon", "MultiPolygon") else parse(raw)
+    )
+    return {"type": name, "coordinates": coordinates}
 
 
 def publisher_shape(raw):
     try:
-        return _geometry(json.loads(raw) if isinstance(raw, str) else raw)
+        if isinstance(raw, str):
+            if len(raw) > MAX_PUBLISHER_SHAPE_CHARS:
+                return None
+            raw = json.loads(raw)
+        _check_geometry_budget(raw)
+        return _geometry(raw, _TopologyBudget())
     except (ValueError, KeyError, TypeError, OverflowError, RecursionError):
         return None
 

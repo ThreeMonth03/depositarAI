@@ -1222,14 +1222,14 @@ def file_years(names: List[Any], modified: Any) -> Tuple[int, ...]:
 
 # Republic of China (民國) year N is Western year N + 1911.
 ROC_OFFSET = 1911
-_ROC_TO = r"\s*[~\-〜–—至到]\s*"
+_ROC_TO = r"[~\-〜–—至到]"
 # Leftmost first: a range (108~109年度, 104-111年), a year with its month
 # or day (114年5月, 110年1月14日), a fiscal year (111年度) or a bare year
 # (113年-...). A number after a digit, letter, ".", "+" or "第" is a
 # chainage (1K+450), a code or an ordinal, not a year.
 _ROC_PERIOD = re.compile(
     r"(?<![0-9A-Za-z.+第])(?P<roc>民國\s*)?(?P<year>[0-9]{2,3})\s*(?:"
-    r"(?:年度?)?" + _ROC_TO + r"(?:民國\s*)?(?P<until>[0-9]{2,3})\s*年"
+    r"(?:年度?\s*)?" + _ROC_TO + r"\s*(?:民國\s*)?(?P<until>[0-9]{2,3})\s*年"
     r"(?P<fiscal_until>度)?"
     r"|年\s*(?P<month>[0-9]{1,2})\s*月(?:\s*(?P<day>[0-9]{1,2})\s*日)?"
     r"(?P<months>\s*(?:[及和與、,]|" + _ROC_TO + r")\s*[0-9]{1,2}\s*月)?"
