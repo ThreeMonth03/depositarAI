@@ -6,8 +6,10 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from search.api.conversation.contract import TurnRequest
 from search.api.conversation.places import (
     area_includes,
+    area_label,
     named_area,
     resolve_area,
     supported_anchor,
@@ -20,6 +22,14 @@ pytestmark = pytest.mark.integration
 AREA_CODES = tuple(sorted(spatial.areas()))
 TOWN_CODES = tuple(code for code in AREA_CODES if len(code) == 8)
 REGIONS = tuple(sorted(spatial.regions()))
+SPACE = st.sampled_from(("", " ", "\t", "　", " 　"))
+FULL_WIDTH = str.maketrans(
+    {
+        char: chr(ord(char) + 0xFEE0)
+        for char in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    }
+    | {" ": "　"}
+)
 
 
 def shared_town_names():
@@ -107,3 +117,56 @@ def test_same_center_radius_order_respects_the_search_cap(radii):
     assert supported_anchor(outer[0]) == outer[0]
     assert area_includes(outer[0], inner[0])
     assert area_includes(inner[0], outer[0]) == (low == high)
+
+
+@settings(max_examples=48, derandomize=True, database=None)
+@given(
+    place=st.sampled_from(
+        (
+            ("Taipei City", "臺北市"),
+            ("New Taipei", "新北市"),
+            ("Hsinchu County", "新竹縣"),
+            ("Hsinchu City", "新竹市"),
+            ("Chiayi County", "嘉義縣"),
+            ("Chiayi City", "嘉義市"),
+            ("Matsu", "連江縣"),
+            ("Kinmen", "金門縣"),
+        )
+    ),
+    left=SPACE,
+    right=SPACE,
+)
+def test_padded_and_full_width_aliases_resolve_to_the_canonical_area(
+    place, left, right
+):
+    alias, canonical = place
+    key, choices = named_area(canonical, "area")
+    assert key is not None
+    assert choices == ()
+    assert area_label(key) == canonical
+
+    for name in (canonical, alias, alias.translate(FULL_WIDTH)):
+        request = TurnRequest(query=f"{left}{name}{right}")
+        assert named_area(request.query, "area") == (key, ())
+
+
+@settings(max_examples=40, derandomize=True, database=None)
+@given(
+    location=st.sampled_from(
+        (
+            "臺灣西部",
+            "日本北部",
+            "加拿大東部",
+            "花蓮南部",
+            "臺灣北部和臺灣南部",
+        )
+    ),
+    topic=st.sampled_from(("水文資料", "潮汐觀測", "道路資料")),
+    left=SPACE,
+    right=SPACE,
+)
+def test_unsupported_directional_regions_are_reported_as_omitted(
+    location, topic, left, right
+):
+    request = TurnRequest(query=f"{left}找{location}的{topic}{right}")
+    assert resolve_area(request.query) == (None, "地區篩選", ())
