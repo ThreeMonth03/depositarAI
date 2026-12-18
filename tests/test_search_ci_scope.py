@@ -228,6 +228,7 @@ class SearchCIScopeTests(unittest.TestCase):
             "test-api",
             "test",
             "ci",
+            "ci-dev",
             "test-web",
             "product-package",
             "product-activate-gateway",

@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 .PHONY: help lint check-embedded-programs format typecheck test test-integration \
-  test-image verify-api-images test-api test-web ci
+  test-image verify-api-images test-api test-web ci ci-dev
 
 help:
 	@printf '%s\n' \
@@ -139,6 +139,9 @@ test-api:
 
 test-web:
 	bash scripts/test-search-web.sh --suite "$${SUITE:-all}"
+
+ci-dev:
+	bash "$(dir $(lastword $(MAKEFILE_LIST)))scripts/ci/ci-image.sh" dev
 
 ci:
 	$(MAKE) test
