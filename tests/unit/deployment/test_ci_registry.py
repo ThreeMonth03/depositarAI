@@ -246,12 +246,10 @@ class RegistryBuildCancellationTests(unittest.TestCase):
             docker = Path(temporary) / "docker"
             docker.write_text(
                 f"#!{sys.executable}\n"
-                "import os, subprocess, sys\n"
-                "assert sys.argv[1] == 'build'\n"
-                "child = subprocess.Popen([sys.executable, '-c', "
-                "'import time; time.sleep(30)'])\n"
-                "print(os.getpgrp(), flush=True)\n"
-                "child.wait()\n"
+                + (
+                    Path(__file__).with_name("fixtures")
+                    / "registry_build_process_group.py"
+                ).read_text(encoding="utf-8"),
             )
             docker.chmod(0o700)
             for signum in (signal.SIGTERM, signal.SIGINT):

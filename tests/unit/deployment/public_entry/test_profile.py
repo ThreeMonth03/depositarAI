@@ -127,19 +127,6 @@ class PublicEntryTests(unittest.TestCase):
             "file appendonly.aof.1.base.rdb seq 1 type b\n"
             "file appendonly.aof.1.incr.aof seq 1 type i\n"
         )
-        writer = (
-            "import errno, os, resource, sys\n"
-            "limit, hard = resource.getrlimit(resource.RLIMIT_FSIZE)\n"
-            "assert 4096 < limit == hard < 128 * 1024\n"
-            "fd = os.open(sys.argv[1], os.O_WRONLY)\n"
-            "os.ftruncate(fd, limit)\n"
-            "try:\n"
-            "    os.ftruncate(fd, limit + 1)\n"
-            "except OSError as exc:\n"
-            "    assert exc.errno == errno.EFBIG\n"
-            "else:\n"
-            "    raise AssertionError('missing file limit')\n"
-        )
         start = self.plan()["assets"]["redis-start.sh"]
         self.assertIn(START_GUARD, start)
         command = [
@@ -148,11 +135,11 @@ class PublicEntryTests(unittest.TestCase):
             "-c",
             START_GUARD
             + 'quota_disk_limit "$1" 160 4 32\n'
-            + 'exec "$2" -S -B -c "$3" "$4"',
+            + 'exec "$2" -S -B "$3" "$4"',
             "fixture",
             str(data),
             sys.executable,
-            writer,
+            str(Path(__file__).with_name("fixtures") / "quota_file_limit.py"),
             str(tail),
         ]
         subprocess.run(command, check=True, capture_output=True)

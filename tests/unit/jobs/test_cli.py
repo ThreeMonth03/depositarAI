@@ -84,29 +84,15 @@ class JobsCLITests(unittest.TestCase):
         }
 
     def test_importing_the_cli_does_not_load_archival(self):
-        program = """
-import importlib.abc
-import sys
-
-sys.path.insert(0, sys.argv[1])
-
-class BlockArchive(importlib.abc.MetaPathFinder):
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname == "search.operations.jobs.archive":
-            raise AssertionError("unexpected archival import")
-
-sys.meta_path.insert(0, BlockArchive())
-from search.operations.jobs import cli as search_jobs
-assert "search.operations.jobs.archive" not in sys.modules
-"""
         result = subprocess.run(
             [
                 sys.executable,
                 "-I",
                 "-S",
                 "-B",
-                "-c",
-                program,
+                str(
+                    Path(__file__).with_name("fixtures") / "import_jobs_cli.py"
+                ),
                 str(Path(__file__).resolve().parents[3]),
             ],
             capture_output=True,

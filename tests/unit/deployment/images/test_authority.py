@@ -41,40 +41,20 @@ class ImageAuthorityBoundaryTests(unittest.TestCase):
     def test_fresh_import_does_not_load_controllers_or_model_dependencies(
         self,
     ):
-        script = (
-            "\n"
-            "import subprocess\n"
-            "import sys\n"
-            "sys.path.insert(0, sys.argv[1])\n"
-            "def forbidden_process(*args, **kwargs):\n"
-            '    raise AssertionError("image authority import started a '
-            'process")\n'
-            "subprocess.Popen = forbidden_process\n"
-            "from search.operations.deployment.images import authority as "
-            "image_authority\n"
-            "from search.operations.deployment.runtime_docker import "
-            "InferenceError\n"
-            "assert image_authority.InferenceError is InferenceError\n"
-            "for name in (\n"
-            '    "search.operations.deployment.inference",\n'
-            '    "search.operations.deployment.release",\n'
-            '    "search.operations.deployment.gateway",\n'
-            '    "search.operations.deployment.gateway.activation",\n'
-            '    "search.operations.deployment.payload",\n'
-            '    "search.operations.deployment.inference_runtime",\n'
-            '    "search.operations.deployment.gpu",\n'
-            '    "search.operations.doctor", "search.reranker.model",\n'
-            '    "search.operations.models.preparation", "search.api",\n'
-            '    "torch", "fastapi", "django", "rest_framework", '
-            '"adrf", "pydantic",\n'
-            "):\n"
-            "    assert not any(\n"
-            '        loaded == name or loaded.startswith(name + ".") for '
-            "loaded in sys.modules\n"
-            "    ), name\n"
-        )
         result = subprocess.run(
-            [sys.executable, "-I", "-S", "-B", "-c", script, str(ROOT)],
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                "-B",
+                str(
+                    Path(__file__).parents[1]
+                    / "fixtures"
+                    / "images"
+                    / "import_authority.py"
+                ),
+                str(ROOT),
+            ],
             capture_output=True,
             text=True,
             timeout=10,

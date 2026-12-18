@@ -8,22 +8,16 @@ import unittest
 
 
 HANDBOOK = Path(__file__).resolve().parents[4] / "docs/guide/operations.md"
+FIXTURES = Path(__file__).with_name("fixtures")
 IMAGE_GUARD_STUB = (
     Path(__file__)
     .with_name("image_guard_fixture.bash")
     .read_text(encoding="utf-8")
 )
-CLOCK = r"""
-fixed_now=$1
-shift
-date() {
-  if [[ $* == '-u +%s' ]]; then
-    printf '%s\n' "$fixed_now"
-  else
-    command date "$@"
-  fi
-}
-"""
+
+
+def read_fixture(name):
+    return (FIXTURES / name).read_text(encoding="utf-8")
 
 
 def image_guard():
@@ -34,7 +28,13 @@ def image_guard():
 def run_at(now, shell):
     epoch = int(datetime.fromisoformat(f"{now}+00:00").timestamp())
     return subprocess.run(
-        ["bash", "-c", f"{CLOCK}\n{shell}", "phase2-test", str(epoch)],
+        [
+            "bash",
+            "-c",
+            read_fixture("runbook_fixed_clock.sh") + shell,
+            "phase2-test",
+            str(epoch),
+        ],
         capture_output=True,
         text=True,
         timeout=5,
@@ -185,32 +185,7 @@ class ShadowIndexRunbookTests(unittest.TestCase):
         steps = phase2.split("\n   index=depositar-shadow-fixture", 1)[
             1
         ].split("\n   kubectl", 1)[0]
-        stubs = r"""
-SHADOW_QUERY_CURL_CONFIG=query.conf
-SHADOW_ADMIN_CURL_CONFIG=admin.conf
-SHADOW_VALUES=fixture-values
-mode=$1
-mutate() { shift 3; "$@"; }
-helm() { printf '%s\n' upgraded; }
-curl() {
-  case ${!#} in
-    */_search)
-      [[ "$*" == *"$id"* ]] || return 1
-      hit=$id
-      [[ $mode != wrong-hit ]] || hit=wrong-id
-      printf '{"timed_out":false,"_shards":{"failed":0},
-        "hits":{"hits":[{"_index":"%s","_id":"%s"}]}}' "$index" "$hit"
-      ;;
-    */_settings*)
-      blocked=true
-      [[ $mode != no-block ]] || blocked=false
-      printf '{"%s":{"settings":{"index.blocks.write":"%s"}}}' \
-        "$index" "$blocked"
-      ;;
-    *) return 1 ;;
-  esac
-}
-"""
+        stubs = read_fixture("shadow_index_responses.sh")
         for mode in ("ok", "wrong-hit", "no-block"):
             with self.subTest(mode=mode):
                 result = subprocess.run(
@@ -248,88 +223,13 @@ class CpuRunbookTests(unittest.TestCase):
         self.state = Path(self.enterContext(TemporaryDirectory()))
         self.checkpoint = self.state / "cpu_manager_state"
         (self.state / "checkpoint-path").write_text(str(self.checkpoint))
-        self.stubs = """
-set -euo pipefail
-CPU_STATE=$1
-CPU_SLICE_CGROUP=$CPU_STATE/slice
-SYSTEM_UNIT_DIR=$CPU_STATE
-K3S_NODE=fixture
-K3S_CONFIG=$CPU_STATE/config.yaml
-K3S_DROPIN_DIR=$CPU_STATE/dropin
-fault=$2
-cpu_has() { test -f "$CPU_STATE/$1.done"; }
-fail_on() {
-  if [[ $1 == "$fault" ]]; then
-    printf 'injected failure: %s\n' "$1" >&2
-    return 1
-  fi
-}
-undo_file() {
-  local target=${!#}
-  fail_on "$1:${target##*/}" && command "$@"
-}
-cp() { undo_file cp "$@"; }
-mv() { undo_file mv "$@"; }
-rmdir() { undo_file rmdir "$@"; }
-rm() {
-  local arg status=0
-  local -a options=()
-  for arg; do
-    case "$arg" in
-      -*) options+=("$arg") ;;
-      *) undo_file rm "${options[@]}" "$arg" || status=1 ;;
-    esac
-  done
-  return "$status"
-}
-systemctl() {
-  local action="$*"
-  case "$1" in
-    show)
-      if test -f "$CPU_STATE/$2.state"; then
-        cat "$CPU_STATE/$2.state"
-      else
-        printf '%s\n' active
-      fi
-      return ;;
-    daemon-reload)
-      if cpu_has stop; then action=reload-k3s; else action=reload-slice; fi ;;
-  esac
-  fail_on "$action" || return
-  case "$action" in
-    'stop depositaraipods.slice')
-      test -f "$SYSTEM_UNIT_DIR/$2" || return
-      command rm -- "$CPU_SLICE_CGROUP/cgroup.events"
-      command rmdir -- "$CPU_SLICE_CGROUP"
-      printf '%s\n' inactive > "$CPU_STATE/$2.state" ;;
-    'stop k3s') printf '%s\n' inactive > "$CPU_STATE/$2.state" ;;
-    'start k3s')
-      printf '%s\n' active > "$CPU_STATE/$2.state"
-      local checkpoint
-      checkpoint=$(cat "$CPU_STATE/checkpoint-path")
-      if test ! -e "$checkpoint"; then
-        printf '%s' original > "$checkpoint"
-      fi ;;
-  esac
-  printf '%s\n' "$*"
-}
-kubectl() {
-  fail_on "$*" || return
-  case "$1" in
-    cordon) printf '%s\n' true > "$CPU_STATE/current-unschedulable" ;;
-    uncordon) printf '%s\n' false > "$CPU_STATE/current-unschedulable" ;;
-  esac
-  printf '%s\n' "$*"
-}
-stat() { printf '%s\n' cgroup2fs; }
-"""
 
     def run_rollback(self, step, *, state=None, fault=""):
         return subprocess.run(
             [
                 "bash",
                 "-c",
-                self.stubs + step,
+                read_fixture("cpu_rollback_commands.sh") + step,
                 "rollback",
                 str(state or self.state),
                 fault,
@@ -341,39 +241,7 @@ stat() { printf '%s\n' cgroup2fs; }
         )
 
     def test_apply_stops_before_mutations_on_bad_schedulability_read(self):
-        stubs = r"""
-set -euo pipefail
-CPU_BACKUP=$1
-CPU_CHECKPOINT=$CPU_BACKUP/cpu_manager_state
-K3S_CONFIG=$CPU_BACKUP/original.yaml
-PHASE2_CONFIG=$CPU_BACKUP/phase2.yaml
-HOST_ASSETS=$CPU_BACKUP
-SYSTEM_UNIT_DIR=$CPU_BACKUP/units
-K3S_DROPIN_DIR=$CPU_BACKUP/dropin
-K3S_NODE=fixture
-DRAIN_TIMEOUT=1s
-mkdir "$SYSTEM_UNIT_DIR"
-touch "$K3S_CONFIG" "$PHASE2_CONFIG" \
-  "$HOST_ASSETS/depositaraipods.slice" "$HOST_ASSETS/phase2-slice.conf"
-kubectl() {
-  if [[ $1 == get ]]; then
-    printf '%s\n' '{"spec":{"unschedulable":false}}'
-  else
-    printf 'kubectl %s\n' "$1"
-  fi
-}
-systemctl() { printf 'systemctl %s\n' "$1"; }
-read_value=$2
-read_status=$3
-cat() {
-  if [[ $1 == "$CPU_STATE/unschedulable" ]]; then
-    printf '%s\n' 'injected schedulability read' >&2
-    printf '%s\n' "$read_value"
-    return "$read_status"
-  fi
-  command cat "$@"
-}
-"""
+        stubs = read_fixture("cpu_apply_schedulability.sh")
         for value, status in (("false", "1"), ("unknown", "0")):
             with (
                 self.subTest(value=value, status=status),

@@ -57,17 +57,6 @@ class RuntimeDockerTests(unittest.TestCase):
     ):
         sentinel = "PRIVATE_STDIN_SENTINEL_測試"
         revision = "b" * 40
-        program = (
-            "\n"
-            "import hashlib, json, os, sys\n"
-            "payload = json.loads(sys.stdin.buffer.read(4097))\n"
-            "text = payload['query']\n"
-            "assert text not in repr(sys.argv)\n"
-            "assert text not in repr(dict(os.environ))\n"
-            "print(json.dumps({'result': {'revision': payload['revision'],\n"
-            "    'input_sha256': hashlib.sha256(text.encode()).hexdigest()}, "
-            "'context_used': {}}))\n"
-        )
         calls = []
 
         def runner(arguments, *, timeout, environment, input_bytes):
@@ -88,7 +77,16 @@ class RuntimeDockerTests(unittest.TestCase):
             self.assertNotIn(sentinel, str(arguments))
             self.assertNotIn(sentinel, str(environment))
             result = image_build._run(
-                [sys.executable, "-I", "-S", "-B", "-c", program],
+                [
+                    sys.executable,
+                    "-I",
+                    "-S",
+                    "-B",
+                    str(
+                        Path(__file__).with_name("fixtures")
+                        / "read_query_stdin.py"
+                    ),
+                ],
                 timeout=timeout,
                 environment=environment,
                 input_bytes=input_bytes,
@@ -176,44 +174,18 @@ class RuntimeDockerTests(unittest.TestCase):
     def test_fresh_import_does_not_load_controllers_or_model_dependencies(
         self,
     ):
-        script = (
-            "\n"
-            "import subprocess\n"
-            "import sys\n"
-            "sys.path.insert(0, sys.argv[1])\n"
-            "def forbidden_process(*args, **kwargs):\n"
-            '    raise AssertionError("runtime client import started a '
-            'process")\n'
-            "subprocess.Popen = forbidden_process\n"
-            "from search.operations.deployment import runtime_docker\n"
-            "client = runtime_docker.Docker(\n"
-            '    "/private-client",\n'
-            "    lambda argv, **kwargs: subprocess.CompletedProcess(argv, 0, "
-            'b"", b""),\n'
-            ")\n"
-            "assert runtime_docker.project_inventory(client, "
-            '"private-project") == ([], set())\n'
-            "assert runtime_docker.project_inventories(client, "
-            '["private-project"]) == {"private-project": ([], set())}\n'
-            "for name in (\n"
-            '    "search.operations.deployment.inference",\n'
-            '    "search.operations.deployment.release",\n'
-            '    "search.operations.deployment.gateway",\n'
-            '    "search.operations.deployment.gateway.activation",\n'
-            '    "search.operations.deployment.inference_runtime",\n'
-            '    "search.operations.deployment.gpu",\n'
-            '    "search.operations.models.preparation",\n'
-            '    "torch", "fastapi", "django", "rest_framework", '
-            '"adrf", "pydantic",\n'
-            "):\n"
-            "    assert not any(\n"
-            '        loaded == name or loaded.startswith(name + ".") for '
-            "loaded in sys.modules\n"
-            "    ), name\n"
-            "assert runtime_docker.MAX_COMMANDS == 64\n"
-        )
         result = subprocess.run(
-            [sys.executable, "-I", "-S", "-B", "-c", script, str(ROOT)],
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                "-B",
+                str(
+                    Path(__file__).with_name("fixtures")
+                    / "import_runtime_docker.py"
+                ),
+                str(ROOT),
+            ],
             capture_output=True,
             text=True,
             timeout=10,

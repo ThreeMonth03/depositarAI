@@ -33,35 +33,18 @@ class CatalogCommandTests(unittest.TestCase):
     def test_isolated_import_has_no_orchestration_or_process_side_effects(
         self,
     ):
-        script = (
-            """
-import subprocess
-import sys
-sys.path.insert(0, sys.argv[1])
-def forbidden(*args, **kwargs):
-    raise AssertionError("catalog command import started a process")
-subprocess.Popen = forbidden
-subprocess.run = forbidden
-from search.operations.catalog import commands
-for name in (
-    "search.operations.catalog.backend",
-    "search.operations.catalog.execution",
-    "search.operations.catalog.runtime",
-    "search.operations.catalog.volumes",
-    "search.operations.catalog.vectors",
-    "search.catalog",
-    "search.api", "torch", "fastapi", "django", """
-            """"rest_framework", "adrf", "pydantic",
-):
-    assert not any(
-        loaded == name or loaded.startswith(name + """
-            """".") for loaded in sys.modules
-    ), name
-assert commands.MAX_OUTPUT_BYTES == 4 * 1024**2
-"""
-        )
         result = subprocess.run(
-            [sys.executable, "-I", "-S", "-B", "-c", script, str(ROOT)],
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                "-B",
+                str(
+                    Path(__file__).with_name("fixtures")
+                    / "import_catalog_commands.py"
+                ),
+                str(ROOT),
+            ],
             capture_output=True,
             text=True,
             timeout=10,
@@ -81,20 +64,6 @@ assert commands.MAX_OUTPUT_BYTES == 4 * 1024**2
             "COMPOSE": "preserved-compose",
             "DEPOSITAR_COMMAND_TEST": "factory-snapshot",
         }
-        script = (
-            """
-import json, os, sys
-keys = json.loads(sys.argv[1])
-record = {
-    "cwd": os.getcwd(),
-    "stdin": sys.stdin.read(),
-    "environment": {key: os.environ.get(key) for key in keys},
-}
-sys.stdout.buffer.write(json.dumps(record).encode() + """
-            """b"\\r\\nsecond\\rthird\\n")
-sys.stderr.buffer.write(b"private warning\\r\\n")
-"""
-        )
         with tempfile.TemporaryDirectory(
             prefix="catalog-command-"
         ) as directory:
@@ -106,8 +75,10 @@ sys.stderr.buffer.write(b"private warning\\r\\n")
                     result = runner(
                         [
                             sys.executable,
-                            "-c",
-                            script,
+                            str(
+                                Path(__file__).with_name("fixtures")
+                                / "report_process_environment.py"
+                            ),
                             json.dumps(list(environment)),
                         ],
                         timeout=10,

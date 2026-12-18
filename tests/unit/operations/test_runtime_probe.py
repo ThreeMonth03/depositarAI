@@ -380,25 +380,18 @@ class RuntimeProbeTests(unittest.TestCase):
         self,
     ):
         root = Path(__file__).resolve().parents[3]
-        script = (
-            """
-import sys
-sys.path.insert(0, sys.argv[1])
-from search.operations.shared import runtime_probe
-from search.api.shared import peers
-assert runtime_probe.service_address is peers.service_address
-for name in (
-    "search.api.worker", "search.api.selector", "search.api.shared.config",
-    "search.api.retrieval.fess", "fastapi", "django", """
-            """"rest_framework", "adrf", "pydantic", "torch", """
-            """
-):
-    assert not any(key == name or key.startswith(name """
-            """+ ".") for key in sys.modules), name
-"""
-        )
         result = subprocess.run(
-            [sys.executable, "-I", "-S", "-B", "-c", script, str(root)],
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                "-B",
+                str(
+                    Path(__file__).with_name("fixtures")
+                    / "import_runtime_probe.py"
+                ),
+                str(root),
+            ],
             capture_output=True,
             timeout=10,
             text=True,
