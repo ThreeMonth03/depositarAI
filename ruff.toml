@@ -70,8 +70,4 @@ docstring-code-format = false
 "search/transport/http.py" = ["I001", "BLE001"]
 
 # Temporary file/rule exceptions are reviewed in the CI exception registry.
-"search/operations/deployment/candidate/batch/execution.py" = ["BLE001"]
-"search/operations/deployment/candidate/batch/probe.py" = ["BLE001", "C408"]
-"tests/unit/deployment/candidate/test_probe.py" = ["S102"]
-"search/operations/deployment/provider/adoption.py" = ["RET504"]
 "tests/unit/deployment/k3s/test_chart.py" = ["RET504"]

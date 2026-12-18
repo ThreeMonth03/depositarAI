@@ -81,13 +81,6 @@
         "13130e8876fbfbc5746b83e2c4d06385c15dabfa32c21ce444330eabd9f9e75d"
       ]
     },
-    "search/operations/deployment/candidate/batch/probe.py": {
-      "private_ipv4": [
-        "3c671691ce438d916ee9827efb792e630ca439d01e3323a0729eafe3340894dc",
-        "4427176f06f216776ed5a8c9d334cec10e5fd215a71eabfc4fc9a2cb5faddf16",
-        "c6b656eb5d80d62ea96dac5639397b00a049410b033acf2842bf7b8acbf1c54c"
-      ]
-    },
     "search/operations/deployment/frontend/access.py": {
       "private_ipv4": [
         "9720133b59b4b2d6c1074dd39eeff7789bf1dd21db5c32e84a8a0d4e9b1d2bc1"
@@ -454,11 +447,6 @@
     "tests/unit/catalog/test_transport.py": {
       "private_ipv4": [
         "239a1879064978502af44fefbf224ff4e6b0cc32a9b4f96f3b9d3f2846ab7fd2"
-      ]
-    },
-    "tests/unit/deployment/candidate/batch/test_execution.py": {
-      "private_ipv4": [
-        "3f145f9a142220e163d4c7d097af36f422747e1feff0584115bf62cf957c5ee3"
       ]
     },
     "tests/unit/deployment/frontend/test_access.py": {
