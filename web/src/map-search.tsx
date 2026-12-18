@@ -34,15 +34,10 @@ function CoordinateForm({
   onDraw: (bounds: Bounds) => void;
 }) {
   const m = useMessages();
-  const initialValues = () =>
-    coordinates.map((_, index) =>
-      bounds ? String(Number(bounds[index].toFixed(7))) : "",
-    );
-  const [fields, setFields] = useState(() => ({
-    bounds,
-    values: initialValues(),
-  }));
-  if (fields.bounds !== bounds) setFields({ bounds, values: initialValues() });
+  const [editing, setEditing] = useState(false);
+  const [defaultBounds, setDefaultBounds] = useState(bounds);
+  // The map can supply defaults while the user is selecting or typing a value.
+  if (!editing && defaultBounds !== bounds) setDefaultBounds(bounds);
   const [issue, setIssue] = useState<ReturnType<typeof boxIssue>>();
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const errorId = useId();
@@ -62,6 +57,12 @@ function CoordinateForm({
       className="condition-fields map-coordinates"
       disabled={disabled}
       onChange={() => setIssue(undefined)}
+      onFocus={() => setEditing(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          setEditing(false);
+        }
+      }}
       onKeyDown={(event) => {
         if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
           event.preventDefault();
@@ -86,12 +87,36 @@ function CoordinateForm({
             aria-describedby={
               issue?.fields.includes(index) ? errorId : undefined
             }
-            defaultValue={bounds ? Number(bounds[index].toFixed(7)) : ""}
+            defaultValue={
+              defaultBounds ? Number(defaultBounds[index].toFixed(7)) : ""
+            }
             required
           />
         </label>
       ))}
-      <button type="button" className="condition-action" onClick={preview}>
+      <button
+        type="button"
+        className="condition-action"
+        onPointerDown={(event) => {
+          // A late summary above the editor can move this button mid-click.
+          if (event.pointerType === "mouse" && event.button === 0) {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }
+        }}
+        onPointerMove={(event) => {
+          const button = event.currentTarget;
+          if (
+            event.pointerType === "mouse" &&
+            button.hasPointerCapture(event.pointerId) &&
+            !button.contains(
+              document.elementFromPoint(event.clientX, event.clientY),
+            )
+          ) {
+            button.releasePointerCapture(event.pointerId);
+          }
+        }}
+        onClick={preview}
+      >
         {m.applyCoordinates}
       </button>
       {issue && (
