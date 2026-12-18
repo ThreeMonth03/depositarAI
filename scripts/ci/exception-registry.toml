@@ -192,3 +192,28 @@ reason = "The checkout action comes from the checked out source and writes only 
 ".github/workflows/duplication.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 1
 ".github/workflows/observability-offline.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 1
 ".github/workflows/package.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 2
+
+[[source]]
+name = "python-version-forks"
+path = "dependencies/uv.lock"
+kind = "temporary risk acceptance"
+issue = 913
+# Review an exact sorted version pair or set before keeping a fork.
+
+[[source]]
+name = "npm-version-forks"
+path = "."
+kind = "confirmed policy exception"
+issue = 913
+reason = "Report non-overlapping version ranges across both npm locks."
+[source.reviews]
+"@oxc-project/types" = { versions = ["0.162.0", "0.163.0"], reason = "Oxc Parser uses the 0.162 API and Rolldown pins 0.163." }
+ajv = { versions = ["6.15.0", "8.20.0"], reason = "ESLint requires AJV 6 and the web schema tools require AJV 8." }
+argparse = { versions = ["2.0.1", "3.0.4"], reason = "js-yaml 4 requires argparse 2 and js-yaml 5 requires argparse 3." }
+eslint-visitor-keys = { versions = ["3.4.3", "5.0.1"], reason = "ESLint utilities require 3 and both ESLint and TypeScript ESLint require 5." }
+hookified = { versions = ["1.15.1", "2.2.0"], reason = "The cacheable family requires 1 while qified requires 2." }
+ignore = { versions = ["5.3.2", "7.0.18"], reason = "ESLint requires 5 and the TypeScript ESLint plugin requires 7." }
+js-yaml = { versions = ["4.3.3", "5.6.0"], reason = "JSON Schema Ref Parser requires 4 and JSON Schema to TypeScript requires 5." }
+json-schema-traverse = { versions = ["0.4.1", "1.0.0"], reason = "AJV 6 requires the 0.4 API and AJV 8 requires the 1.0 API." }
+semver = { versions = ["6.3.2", "7.8.6"], reason = "Babel requires 6 and TypeScript ESTree requires 7." }
+typescript = { versions = ["6.0.3", "7.0.2"], reason = "The ESLint parser requires TypeScript below 6.1 while the production build uses the native TypeScript 7 alias." }

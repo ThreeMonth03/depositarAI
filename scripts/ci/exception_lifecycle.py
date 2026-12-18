@@ -23,6 +23,7 @@ import yaml
 from scripts.ci import (
     chart_scan,
     container_scan,
+    dependency_versions,
     programs_in_strings,
     public_text,
     python_audit,
@@ -74,6 +75,7 @@ TIMED_SOURCES = {
     "charts",
     "dependabot-holds",
     "python-audit",
+    "python-version-forks",
     "zizmor: ignore",
 }
 
@@ -604,6 +606,85 @@ def inline_entries(repo: Repository, source: Source, rows) -> Iterator[Entry]:
     )
 
 
+def previous_reviews(repo: Repository, base: str | None, name: str) -> dict:
+    raw_base = base_blob(repo, base, REGISTRY)
+    return next(
+        (
+            row.get("reviews", {})
+            for row in tomllib.loads(
+                raw_base.decode() if raw_base else ""
+            ).get("source", [])
+            if row["name"] == name
+        ),
+        {},
+    )
+
+
+def python_fork_entries(
+    repo: Repository,
+    source: Source,
+    today: date,
+    base: str | None,
+    strict: bool,
+) -> Iterator[Entry]:
+    lock = tomllib.loads(repo.text(source.path))
+    forks = dependency_versions.multi_versions(
+        dependency_versions.python_packages(lock)
+    )
+    previous = previous_reviews(repo, base, source.name)
+    for name, versions in forks.items():
+        shown = ", ".join(versions)
+        row = source.reviews.get(name)
+        if not isinstance(row, dict):
+            raise ValueError(f"unregistered Python fork {name} ({shown})")
+        require(
+            row.get("versions") == list(versions),
+            f"Python fork {name} versions changed ({shown})",
+        )
+        exact(name)
+        entry = temporary(f"{name} ({shown})", row, today, strict=strict)
+        check_renewal(row, previous.get(name, {}))
+        yield entry
+    stale = source.reviews.keys() - forks.keys()
+    require(not stale, f"remove stale Python fork reviews: {sorted(stale)}")
+
+
+def npm_forks(repo: Repository) -> dict[str, tuple[str, ...]]:
+    return dependency_versions.multi_versions(
+        pair
+        for path in dependency_versions.NPM_LOCKS
+        for pair in dependency_versions.npm_packages(
+            json.loads(repo.read(path))
+        )
+    )
+
+
+def npm_fork_reason(
+    source: Source, name: str, versions: tuple[str, ...]
+) -> str:
+    row = source.reviews.get(name, {})
+    if row.get("versions") == list(versions) and reason(row.get("reason")):
+        return row["reason"]
+    return ""
+
+
+def dependency_entries(
+    repo: Repository,
+    source: Source,
+    today: date,
+    base: str | None,
+    strict: bool,
+) -> Iterator[Entry]:
+    if source.name == "python-audit":
+        yield from audit_entries(repo, source, today, base, strict)
+    elif source.name == "python-version-forks":
+        yield from python_fork_entries(repo, source, today, base, strict)
+    else:
+        for name, versions in npm_forks(repo).items():
+            if npm_fork_reason(source, name, versions):
+                yield Entry(f"{name} ({', '.join(versions)})", source.issue)
+
+
 def dependabot(
     repo: Repository,
     source: Source,
@@ -611,17 +692,7 @@ def dependabot(
     strict: bool,
     base: str | None,
 ) -> Iterator[Entry]:
-    raw_base = base_blob(repo, base, REGISTRY)
-    previous = next(
-        (
-            row.get("reviews", {})
-            for row in tomllib.loads(
-                raw_base.decode() if raw_base else ""
-            ).get("source", [])
-            if row["name"] == source.name
-        ),
-        {},
-    )
+    previous = previous_reviews(repo, base, source.name)
     observed = set()
     for update in yaml.safe_load(repo.read(source.path))["updates"]:
         ecosystem = update["package-ecosystem"]
@@ -777,8 +848,8 @@ def entries_for(
     name = source.name
     if name in {"container", "charts"}:
         return scanner_entries(repo, source, today, strict, base)
-    if name == "python-audit":
-        return audit_entries(repo, source, today, base, strict)
+    if name in {"python-audit", "python-version-forks", "npm-version-forks"}:
+        return dependency_entries(repo, source, today, base, strict)
     if name == "embedded-programs":
         return embedded_entries(repo, source, today, base, strict)
     if name == "zizmor: ignore":
@@ -820,6 +891,11 @@ def load_sources(repo: Repository) -> list[Source]:
         sources and len({row.name for row in sources}) == len(sources),
         "register each exception source exactly once",
     )
+    require(
+        {"python-version-forks", "npm-version-forks"}
+        <= {row.name for row in sources},
+        "register dependency version checks",
+    )
     for row in sources:
         require(
             (row.kind == TEMPORARY) == (row.name in TIMED_SOURCES),
@@ -829,6 +905,11 @@ def load_sources(repo: Repository) -> list[Source]:
             row.kind in KINDS and issue_number(row.issue),
             f"{row.name}: provide a valid kind and tracking Issue",
         )
+        if row.name == "python-version-forks":
+            require(
+                row.path == dependency_versions.PYTHON_LOCK,
+                "use the repository Python dependency lock",
+            )
         if row.name == "embedded-programs":
             require(row.kind == DEBT, "classify embedded programs as debt")
         if row.kind == POLICY and row.name not in {"noqa", "eslint-disable"}:
@@ -877,12 +958,44 @@ def collect(
     return result, errors
 
 
+def dependency_version_check(repo: Repository, base: str | None) -> int:
+    sources = {row.name: row for row in load_sources(repo)}
+    python = sources["python-version-forks"]
+    npm = sources["npm-version-forks"]
+    failed = False
+    try:
+        entries = tuple(
+            python_fork_entries(
+                repo, python, datetime.now(UTC).date(), base, True
+            )
+        )
+    except ValueError as error:
+        print(error)
+        failed = True
+    else:
+        print(f"Python multi-version packages: {len(entries)}")
+        for entry in entries:
+            print(
+                f"  {entry.key} (Issue #{entry.issue}, "
+                f"expires {entry.expires})"
+            )
+    versions = npm_forks(repo)
+    print(f"npm multi-version packages across both locks: {len(versions)}")
+    for name, pins in versions.items():
+        note = npm_fork_reason(npm, name, pins) or "unreviewed version split"
+        print(f"  {name} ({', '.join(pins)}): {note}")
+    return int(failed)
+
+
 def main() -> int:
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base")
+    parser.add_argument("--dependency-versions", action="store_true")
     args = parser.parse_args()
+    if args.dependency_versions:
+        return dependency_version_check(Repository(ROOT), args.base)
     values, errors = collect(
         Repository(ROOT), datetime.now(UTC).date(), base=args.base
     )
