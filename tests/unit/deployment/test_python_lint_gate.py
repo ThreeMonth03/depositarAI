@@ -16,6 +16,8 @@ import venv
 from importlib.metadata import distribution
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[3]
 MODULE = "tests.unit.deployment.test_python_lint_gate"
 
@@ -284,12 +286,24 @@ class PythonLintGateTests(unittest.TestCase):
             shutil.copytree(
                 package.locate_file(metadata), Path(purelib) / metadata
             )
-        shutil.copy2(
-            Path(sys.executable).parent / "ruff", interpreter.parent / "ruff"
-        )
+        ruff = interpreter.parent / "ruff"
         self.environment["PATH"] = (
             str(interpreter.parent) + os.pathsep + self.environment["PATH"]
         )
+        for command in (
+            ("make", "lint"),
+            (
+                "bash",
+                "scripts/ci/python-lint.sh",
+                "ruff-check",
+                "search/example.py",
+            ),
+        ):
+            result = self.run_command(*command)
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn("Install the locked Ruff binary", result.stderr)
+
+        shutil.copy2(Path(sys.executable).parent / "ruff", ruff)
         before = self.snapshot()
         result = self.run_command("make", "lint")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
@@ -394,6 +408,26 @@ class PythonLintGateTests(unittest.TestCase):
                 str(directory) + os.pathsep + self.environment["PATH"]
             )
 
+    def test_pre_commit_hooks_use_the_ci_lint_entrypoint(self):
+        config = yaml.safe_load(
+            (ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+        )
+        (repo,) = config["repos"]
+        self.assertEqual("local", repo["repo"])
+        self.assertEqual(
+            {"ruff-check", "ruff-format"},
+            {hook["id"] for hook in repo["hooks"]},
+        )
+        for hook in repo["hooks"]:
+            with self.subTest(hook=hook["id"]):
+                self.assertEqual("system", hook["language"])
+                self.assertEqual(
+                    f"bash scripts/ci/python-lint.sh {hook['id']}",
+                    hook["entry"],
+                )
+                self.assertFalse(hook.get("additional_dependencies"))
+                self.assertFalse(hook.get("args"))
+
     def test_wrong_or_missing_tool_version_refuses_before_checks(self):
         for tool, replacement in (("ruff", "0"), ("vulture", None)):
             with self.subTest(tool=tool):
@@ -409,10 +443,27 @@ class PythonLintGateTests(unittest.TestCase):
                     )
                 self.substitute_lint_export(source)
                 before = self.snapshot()
-                result = self.run_command("make", "lint")
-                self.assertNotEqual(0, result.returncode)
-                self.assertNotIn("All checks passed!", result.stdout)
-                self.assertEqual(before, self.snapshot())
+                commands = [("make", "lint")]
+                commands.extend(
+                    (
+                        "bash",
+                        "scripts/ci/python-lint.sh",
+                        mode,
+                        "search/example.py",
+                    )
+                    for mode in ("ruff-check", "ruff-format")
+                )
+                for command in commands:
+                    result = self.run_command(*command)
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertIn(
+                        "Lint tool pins are missing"
+                        if replacement is None
+                        else "Install the locked lint tools",
+                        result.stderr,
+                    )
+                    self.assertNotIn("All checks passed!", result.stdout)
+                    self.assertEqual(before, self.snapshot())
 
     def test_absent_tool_packages_refuse_without_installing(self):
         environment = self.directory / "empty-environment"
@@ -462,18 +513,28 @@ class PythonLintGateTests(unittest.TestCase):
         ledger = self.pip_capture()
         local_tools = {"ruff", "vulture", "tomli"}
         ci_tools = {
-            "import-linter",
+            "cfgv",
             "click",
+            "distlib",
+            "filelock",
             "grimp",
-            "rich",
+            "identify",
+            "import-linter",
             "markdown-it-py",
             "mdurl",
+            "nodeenv",
+            "packaging",
+            "pathspec",
+            "platformdirs",
+            "pre-commit",
             "pygments",
+            "python-discovery",
+            "pyyaml",
+            "rich",
             "setuptools",
             "shellcheck-py",
+            "virtualenv",
             "yamllint",
-            "pathspec",
-            "pyyaml",
             "zizmor",
         }
         before = self.snapshot()

@@ -1,8 +1,11 @@
 """Validate and select the locked Python lint tools."""
 
 import re
+import subprocess
 import sys
+import sysconfig
 from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 
 CI_TOOLS = {
     "import-linter",
@@ -11,6 +14,7 @@ CI_TOOLS = {
     "rich",
     "markdown-it-py",
     "mdurl",
+    "pre-commit",
     "pygments",
     "setuptools",
     "shellcheck-py",
@@ -41,6 +45,19 @@ def select_pins(requirements, required, *, optional=()):
     return selected
 
 
+def checked_ruff(pinned):
+    ruff = Path(sysconfig.get_path("scripts")) / "ruff"
+    try:
+        reported = subprocess.check_output([ruff, "--version"], text=True)
+    except (OSError, subprocess.CalledProcessError):
+        reported = ""
+    if reported.split()[:2] != ["ruff", pinned]:
+        raise SystemExit(
+            "Install the locked Ruff binary in the lint environment."
+        )
+    return ruff
+
+
 def check_policy(requirements, mode):
     required = {"ruff", "vulture"}
     if mode == "install-ci":
@@ -64,6 +81,7 @@ def check_policy(requirements, mode):
             raise SystemExit(
                 "Install the locked lint tools before running checks."
             )
+        print(checked_ruff(selected["ruff"][0]))
 
 
 if __name__ == "__main__":
