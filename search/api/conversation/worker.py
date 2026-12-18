@@ -773,6 +773,10 @@ class ConversationBackend(RetrievalBackend):
         "conversation_catalog_answer",
     }
 
+    def __init__(self, *, settings: Settings | None = None, **kwargs):
+        super().__init__(**kwargs)
+        self._settings = settings
+
     def dispatch(self, operation, payload):
         if operation not in ConversationBackend.operations:
             raise ValueError("unsupported operation")
@@ -784,4 +788,5 @@ class ConversationBackend(RetrievalBackend):
             return catalog_answers.generate(payload)
         if operation == "conversation_overview":
             return overview.generate(payload)
-        return retrieval_run(operation, payload, Settings.from_environment())
+        settings = self._settings or Settings.from_environment()
+        return retrieval_run(operation, payload, settings)
