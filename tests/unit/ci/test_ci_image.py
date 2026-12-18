@@ -1,6 +1,7 @@
 """Test the CI image inputs and command line without a Docker daemon."""
 
 import os
+import stat
 import subprocess
 from pathlib import Path
 
@@ -185,3 +186,28 @@ def test_disk_tmp_replaces_the_tmpfs(tmp_path):
     assert f"type=bind,src={tmp_path},dst=/tmp" in args
     assert not any(value.startswith("/tmp:") for value in args)
     assert "--read-only" in args
+
+
+def test_default_cache_is_a_private_local_directory(tmp_path, monkeypatch):
+    monkeypatch.delenv("CI_IMAGE_CACHE", raising=False)
+    monkeypatch.setattr(ci_image, "LOCAL_CACHE_ROOT", tmp_path)
+    cache = ci_image.cache_dir()
+    assert cache == tmp_path / f"depositarai-ci-cache-{os.getuid()}"
+    assert stat.S_IMODE(cache.stat().st_mode) == 0o700
+
+
+@pytest.mark.parametrize("kind", ["symlink", "shared"])
+def test_default_cache_refuses_a_planted_directory(
+    tmp_path, monkeypatch, kind
+):
+    monkeypatch.delenv("CI_IMAGE_CACHE", raising=False)
+    monkeypatch.setattr(ci_image, "LOCAL_CACHE_ROOT", tmp_path)
+    path = tmp_path / f"depositarai-ci-cache-{os.getuid()}"
+    if kind == "symlink":
+        (tmp_path / "elsewhere").mkdir()
+        path.symlink_to(tmp_path / "elsewhere")
+    else:
+        path.mkdir()
+        path.chmod(0o777)
+    with pytest.raises(ValueError, match="private directory"):
+        ci_image.cache_dir()

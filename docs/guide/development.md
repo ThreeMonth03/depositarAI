@@ -88,7 +88,8 @@ make ci-dev CI_DEV_BASE=origin/main
 The default comparison uses the merge base with `origin/main`. Check runs
 use an offline container and a read-only lock environment. The first run for
 a new environment key downloads the locked dependencies and fixture assets
-before running checks. The receipt under `/var/tmp` records the source and
+into a private cache under `/var/tmp` (`CI_IMAGE_CACHE` overrides it; keep it
+off a networked home) before running checks. The receipt under `/var/tmp` records the source and
 environment identities, lane results, and checks deferred to hosted CI.
 The receipt is advisory because workers share the same host account.
 
