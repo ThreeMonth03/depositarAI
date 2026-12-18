@@ -1,6 +1,5 @@
 """Coverage and policy fixtures for the container scan."""
 
-import hashlib
 import json
 import tempfile
 import unittest
@@ -10,7 +9,6 @@ from pathlib import Path
 import yaml
 
 from scripts.ci import container_inventory, container_scan
-from search.catalog import embedding
 from search.operations import image_recipes
 from search.operations.catalog import backend
 
@@ -38,14 +36,11 @@ class InventoryTests(unittest.TestCase):
             for service in services.values():
                 self.assertIn(service["image"], pins)
 
-    def test_catalog_image_bases_match_the_pinned_catalog_recipe(self):
-        self.assertEqual(
-            image_recipes.APPROVED_OPENSEARCH_BASE,
-            backend.APPROVED_OPENSEARCH_BASE,
-        )
-        self.assertEqual(
-            image_recipes.FILTERED_EMBEDDING_BASE, embedding.IMAGE
-        )
+    def test_opensearch_scan_still_anchors_the_frozen_catalog_base(self):
+        images = {row["name"]: row for row in container_inventory.inventory()}
+        row = images["opensearch-base"]
+        self.assertEqual(backend.APPROVED_OPENSEARCH_BASE, row["pin"])
+        self.assert_pin_location(row, Path(row["path"]))
 
     def test_observability_and_gpu_pins_match_the_shipped_sources(self):
         images = {row["name"]: row for row in container_inventory.inventory()}
@@ -69,7 +64,7 @@ class InventoryTests(unittest.TestCase):
         self.assertIn(row["pin"], line)
 
     def test_product_image_findings_point_to_the_pinned_runtime_base(self):
-        recipes = image_recipes.RECIPES
+        recipes = image_recipes.reviewed_recipes()
         for image in container_inventory.inventory():
             name = image["name"]
             if name not in recipes:
@@ -79,15 +74,6 @@ class InventoryTests(unittest.TestCase):
                 self.assertEqual(
                     ["FROM", recipes[name]["bases"][-1]],
                     rows[image["line"] - 1].split()[:2],
-                )
-
-    def test_reviewed_recipe_digests_match_dockerfiles(self):
-        for name, recipe in image_recipes.RECIPES.items():
-            with self.subTest(image=name):
-                dockerfile = Path(recipe["dockerfile"]).read_bytes()
-                self.assertEqual(
-                    recipe["dockerfile_sha256"],
-                    hashlib.sha256(dockerfile).hexdigest(),
                 )
 
     def test_policy_entries_use_inventory_names(self):

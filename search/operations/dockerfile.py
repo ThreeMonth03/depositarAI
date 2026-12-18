@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import re
+import shlex
 from pathlib import Path
 from typing import NamedTuple
 
@@ -12,11 +14,11 @@ PIN = re.compile(
     r"[\w][\w.-]*@sha256:[0-9a-f]{64}"
 )
 FROM = re.compile(
-    r"(?:--platform=[^\s]+\s+)?(\S+)(?:\s+AS\s+([\w.-]+))?",
+    r"(\S+)(?:\s+AS\s+([\w.-]+))?",
     re.IGNORECASE,
 )
 HEREDOC = re.compile(
-    r"(?:^|\s|\d)<<(-?)(?:'([^']+)'|\"([^\"]+)\"|([\w.-]+))(?=\s|$)"
+    r"(?:^|\s|\d)<<(?!<)(-?)(?:'([^']+)'|\"([^\"]+)\"|([\w.-]+))(?=\s|$)"
 )
 
 
@@ -96,6 +98,83 @@ def base(path: str, alias: str) -> str:
         if stage.alias == alias and PIN.fullmatch(stage.image)
     )
     return stage.image
+
+
+def external_stages(source: str) -> tuple[Stage, ...]:
+    """Require distinct pinned external bases and valid earlier stage refs."""
+    if re.search(r"^\s*#\s*escape\s*=", source, re.I | re.M):
+        raise ValueError("dockerfile_escape_invalid")
+    stages = set()
+    images = set()
+    external = []
+    for stage in from_stages(source):
+        if stage.alias and stage.alias in stages:
+            raise ValueError("dockerfile_stage_duplicate")
+        if stage.image != "scratch" and stage.image.lower() not in stages:
+            if PIN.fullmatch(stage.image) is None:
+                raise ValueError("dockerfile_base_invalid")
+            if not stage.alias.endswith("-base") or stage.image in images:
+                raise ValueError("dockerfile_base_owner_invalid")
+            images.add(stage.image)
+            external.append(stage)
+        if stage.alias:
+            stages.add(stage.alias)
+    return tuple(external)
+
+
+_COPY_FLAG = re.compile(r"--([a-z-]+)=([^\s]+)\s+")
+_LOCAL_PATH = re.compile(r"[.a-zA-Z0-9_/-]+")
+
+
+def _copy_sources(arguments, stages):
+    flags = {}
+    while match := _COPY_FLAG.match(arguments):
+        name, value = match.groups()
+        if name in flags or name not in {"chown", "chmod", "from"}:
+            raise ValueError("dockerfile_copy_flag_invalid")
+        arguments = arguments[match.end() :]
+        flags[name] = value
+    if "from" in flags and flags["from"].lower() not in stages:
+        raise ValueError("dockerfile_copy_stage_invalid")
+    parts = (
+        json.loads(arguments)
+        if arguments.startswith("[")
+        else shlex.split(arguments, comments=False)
+    )
+    if (
+        not isinstance(parts, list)
+        or len(parts) < 2
+        or any(not isinstance(part, str) for part in parts)
+    ):
+        raise ValueError("dockerfile_copy_invalid")
+    return () if "from" in flags else parts[:-1]
+
+
+def _declared(source, inputs):
+    # The declared inventory already restricts the context. Directory copies
+    # select its descendants, and COPY . selects that complete inventory.
+    path = source.removeprefix("./").strip("/")
+    if source in {".", "./"}:
+        return bool(inputs)
+    if ".." in path.split("/") or _LOCAL_PATH.fullmatch(path) is None:
+        return False
+    return path in inputs or any(
+        item.startswith(path + "/") for item in inputs
+    )
+
+
+def check_copy_sources(source: str, inputs) -> None:
+    """Require context COPY and ADD sources to resolve within the inventory."""
+    stages = {stage.alias for stage in from_stages(source) if stage.alias}
+    for row in instructions(source):
+        if row.command in {"COPY", "ADD"} and not row.heredocs:
+            if any(
+                not _declared(path, inputs)
+                for path in _copy_sources(row.arguments, stages)
+            ):
+                raise ValueError("dockerfile_copy_input_unreviewed")
+        elif row.command in {"COPY", "ADD", "ONBUILD"}:
+            raise ValueError("dockerfile_copy_invalid")
 
 
 if __name__ == "__main__":

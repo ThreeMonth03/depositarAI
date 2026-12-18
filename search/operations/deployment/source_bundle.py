@@ -2,9 +2,8 @@
 
 The planner seals reviewed Dockerfiles and their committed build inputs.
 Exact deny-all inventories supply the web, browser and reranker paths. The
-older API recipe still pins its ignore bytes and lists its inputs. New
-COPY inputs or build recipes require an explicit contract review. This
-module covers the four product images built from the repository.
+API recipe pins its pattern-based ignore and lists its inputs. Recipes check
+COPY and ADD sources and resolve pinned bases from the committed Dockerfile.
 
 ``source_sha256`` is SHA256 of ``private_io.canonical(service_source_map)``.
 The
@@ -128,11 +127,15 @@ def _path(value):
         raise SourceBundleError("source_bundle_path_invalid")
 
 
-def _reviewed_recipes(recipes=None, *, read_ignore=None):
+def _reviewed_recipes(recipes=None, *, read_source=None):
     try:
-        return image_recipes.reviewed_recipes(recipes, read_ignore=read_ignore)
+        return image_recipes.reviewed_recipes(recipes, read_source=read_source)
     except image_recipes.ImageRecipeError as error:
         raise SourceBundleError("source_bundle_" + str(error)) from None
+    except (KeyError, OSError):
+        raise SourceBundleError(
+            "source_bundle_copy_closure_incomplete"
+        ) from None
 
 
 def _matches(path, pattern):
@@ -227,12 +230,9 @@ def _plan(revision, records, recipes):
         dockerfile = recipe["dockerfile"]
         dockerignore = dockerfile + ".dockerignore"
         if any(
-            records[path]["sha256"] != recipe[key]
+            records[path]["sha256"] != digest
             or records[path]["mode"] != "100644"
-            for path, key in (
-                (dockerfile, "dockerfile_sha256"),
-                (dockerignore, "dockerignore_sha256"),
-            )
+            for path, digest in recipe["recipe_digests"].items()
         ):
             raise SourceBundleError("source_bundle_recipe_unreviewed")
         source_map = {
@@ -288,18 +288,28 @@ def plan_source_bundle(
     authority;
     the host must authenticate the revision/tree before staging or building.
     """
-    recipes = _reviewed_recipes(recipes)
     _revision(revision)
+    if type(committed_sources) is not dict:
+        raise SourceBundleError("source_bundle_committed_closure_invalid")
+    recipes = _reviewed_recipes(
+        recipes, read_source=lambda path: _recipe_blob(committed_sources[path])
+    )
+    return _plan_bundle(revision, tracked_tree, committed_sources, recipes)
+
+
+def _recipe_blob(raw):
+    if type(raw) is not bytes or not 1 <= len(raw) <= MAX_FILE_BYTES:
+        raise SourceBundleError("source_bundle_file_byte_limit")
+    return raw
+
+
+def _plan_bundle(revision, tracked_tree, committed_sources, recipes):
     selected = _closure(tracked_tree, recipes)
-    if type(committed_sources) is not dict or set(committed_sources) != set(
-        selected
-    ):
+    if set(committed_sources) != set(selected):
         raise SourceBundleError("source_bundle_committed_closure_invalid")
     records, total = {}, 0
     for path in selected:
-        raw = committed_sources[path]
-        if type(raw) is not bytes or not 1 <= len(raw) <= MAX_FILE_BYTES:
-            raise SourceBundleError("source_bundle_file_byte_limit")
+        raw = _recipe_blob(committed_sources[path])
         total += len(raw)
         if total > MAX_TOTAL_BYTES:
             raise SourceBundleError("source_bundle_total_byte_limit")
@@ -704,7 +714,7 @@ def _committed_sources(git, revision, *, operator_revision=None):
         if revision == checkout
         else _git_recipes(git, tree)
     )
-    inventories = {}
+    recipe_sources = {}
 
     def read_source(path):
         return git.raw(
@@ -712,19 +722,26 @@ def _committed_sources(git, revision, *, operator_revision=None):
             max_bytes=MAX_FILE_BYTES,
         )
 
-    def read_inventory(path):
-        inventories[path] = read_source(path)
-        return inventories[path]
+    def read_recipe(path):
+        _path(path)
+        raw = _recipe_blob(read_source(path))
+        _check_blob(raw, tree[path]["object"])
+        recipe_sources[path] = raw
+        return raw
 
-    recipes = _reviewed_recipes(recipes, read_ignore=read_inventory)
+    recipes = _reviewed_recipes(recipes, read_source=read_recipe)
     sources, total = {}, 0
     for path in _closure(tree, recipes):
-        raw = inventories[path] if path in inventories else read_source(path)
+        raw = (
+            recipe_sources[path]
+            if path in recipe_sources
+            else read_source(path)
+        )
         total += len(raw)
         if total > MAX_TOTAL_BYTES:
             raise SourceBundleError("source_bundle_total_byte_limit")
         sources[path] = raw
-    plan = plan_source_bundle(revision, tree, sources, recipes=recipes)
+    plan = _plan_bundle(revision, tree, sources, recipes)
     git.clean(checkout)
     if revision != checkout:
         plan = _HistoricalPlan(plan, recipes)

@@ -1,7 +1,6 @@
 """Prove completed image authority against real private staging receipts."""
 
 import copy
-import hashlib
 import os
 import subprocess
 import sys
@@ -10,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from search.operations import image_recipes
+from search.operations import dockerfile, image_recipes
 from search.operations.deployment import (
     inference,
     runtime_docker,
@@ -122,19 +121,32 @@ class CompletedImageAuthorityTests(unittest.TestCase):
         self,
     ):
         path = image_recipes.RECIPES["web"]["dockerfile"]
-        sources = dict(self.fixture.sources)
-        sources[path] += b"\n# changed UI recipe\n"
-        recipes = copy.deepcopy(image_recipes.RECIPES)
-        recipes["web"]["dockerfile_sha256"] = hashlib.sha256(
-            sources[path]
-        ).hexdigest()
-        tree = fixture_tree(sources)
-        tree["search/catalog/query.py"]["mode"] = "100755"
-        with mock.patch.object(image_recipes, "RECIPES", recipes):
-            current = source_bundle.plan_source_bundle("f" * 40, tree, sources)
-            with self.assertRaises(source_bundle.SourceBundleError):
+        with (self.fixture.repo / path).open("ab") as file:
+            file.write(b"\n# changed UI recipe\n")
+        self.fixture.git("add", path)
+        self.fixture.git(
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@invalid",
+            "commit",
+            "-m",
+            "Change website recipe",
+        )
+        revision = self.fixture.git("rev-parse", "HEAD").strip()
+        with mock.patch.object(dockerfile, "ROOT", self.fixture.repo):
+            current = source_bundle.committed_source_plan(
+                self.fixture.repo, revision
+            )
+            with self.assertRaisesRegex(
+                source_bundle.SourceBundleError, "recipe_unreviewed"
+            ):
                 source_bundle._verified_plan(self.fixture.plan)
             original, authority = self.read_origin(current)
+        self.assertNotEqual(
+            current["services"]["web"]["source_sha256"],
+            self.fixture.plan["services"]["web"]["source_sha256"],
+        )
         self.assertEqual(self.fixture.plan, original)
         self.assertEqual(self.fixture.revision, authority["revision"])
 
