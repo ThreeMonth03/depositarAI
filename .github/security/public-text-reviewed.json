@@ -463,8 +463,7 @@
     },
     "tests/unit/deployment/candidate/batch/test_execution.py": {
       "private_ipv4": [
-        "3f145f9a142220e163d4c7d097af36f422747e1feff0584115bf62cf957c5ee3",
-        "5beb35329982fe1e59e3e1d38572fbcb00925689e2bc897db9ae20c06ed86267"
+        "3f145f9a142220e163d4c7d097af36f422747e1feff0584115bf62cf957c5ee3"
       ]
     },
     "tests/unit/deployment/candidate/batch/test_probe.py": {
