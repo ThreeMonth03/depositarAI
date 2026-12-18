@@ -31,21 +31,17 @@ class SecretTests(unittest.TestCase):
         fifo = self.root / "fifo"
         os.mkfifo(fifo, 0o600)
         source = Path(__file__).resolve().parents[2]
-        script = (
-            "import sys\n"
-            "from pathlib import Path\n"
-            f"sys.path.insert(0, {str(source)!r})\n"
-            "from search.secrets import read_secret\n"
-            "try:\n"
-            f"    read_secret(Path({str(fifo)!r}))\n"
-            "except ValueError as error:\n"
-            "    assert str(error) == 'invalid secret file'\n"
-            "    print('fifo rejected')\n"
-            "else:\n"
-            "    raise AssertionError('FIFO accepted as a private key')\n"
-        )
+        probe = source / "search/tests/fixtures/reject_secret_fifo.py"
         result = subprocess.run(
-            [sys.executable, "-I", "-S", "-B", "-c", script],
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                "-B",
+                str(probe),
+                str(source),
+                str(fifo),
+            ],
             capture_output=True,
             text=True,
             timeout=5,

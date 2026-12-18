@@ -61,29 +61,20 @@ run_browser_fixture() {
   fi
   begin_phase browser
   local browser_cpus=2 browser_pids=256
-  local browser_command=(npm test)
+  local browser_command=(npm test) browser_mount=()
   if [[ "${CI_WEB_BROWSER_WORKERS:-}" == 4 ]]; then
     browser_cpus=4
     browser_pids=512
-    browser_command=(bash -c "$(cat <<'BROWSER'
-status=0
-npm test || status=$?
-for metric in pids.peak pids.events memory.peak memory.events; do
-  if [[ -r "/sys/fs/cgroup/$metric" ]]; then
-    printf "CI_BROWSER_RESOURCE %s\n" "$metric"
-    cat "/sys/fs/cgroup/$metric"
-  fi
-done
-exit "$status"
-BROWSER
-)")
+    local browser_script=/browser-test-with-metrics.sh
+    browser_mount=(--mount "type=bind,src=$project_dir/scripts/ci/browser-test-with-metrics.sh,dst=$browser_script,readonly")
+    browser_command=(bash "$browser_script")
   fi
   docker run --rm --pull never --network "container:$ci_name-nginx" --ipc=private --shm-size=256m \
     --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
     --cpus "$browser_cpus" --memory 2g --pids-limit "$browser_pids" -e HOME=/tmp/browser-home \
     -e DEPOSITAR_TEST_TRACE_RUNTIME=1 -e NVIDIA_VISIBLE_DEVICES=void \
     -e CI_WEB_BROWSER_WORKERS \
-    "${visual_baseline[@]}" \
+    "${visual_baseline[@]}" "${browser_mount[@]}" \
     --mount "type=bind,src=$project_dir/web,dst=/web" --workdir /web \
     "$browser_image" "${browser_command[@]}"
   if [[ "$fixture_mode" == consume ]]; then

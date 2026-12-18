@@ -1,0 +1,9 @@
+[ca]
+default_ca=fixture_ca
+[fixture_ca]
+database=ca/expired.index
+new_certs_dir=ca
+serial=ca/expired.serial
+policy=subject
+[subject]
+commonName=supplied

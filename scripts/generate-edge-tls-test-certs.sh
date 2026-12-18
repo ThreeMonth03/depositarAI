@@ -7,6 +7,7 @@ if [[ $# != 3 || ! $2 =~ ^[a-z0-9.-]+$ || ! $3 =~ ^[a-z0-9.-]+$ || $2 == "$3" ]]
   echo "Usage: $0 NEW_DIRECTORY OFFICE_DNS_NAME ORIGIN_DNS_NAME" >&2
   exit 2
 fi
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 mkdir -- "$1"
 cd -- "$1"
 mkdir ca origin vm probe
@@ -27,17 +28,7 @@ issue() {
     "$purpose" "$name" > "$path.ext"
   if [[ $serial == expired ]]; then
     touch ca/expired.index
-    cat > ca/expired.cnf <<'EOF'
-[ca]
-default_ca=fixture_ca
-[fixture_ca]
-database=ca/expired.index
-new_certs_dir=ca
-serial=ca/expired.serial
-policy=subject
-[subject]
-commonName=supplied
-EOF
+    cp -- "$script_dir/ci/fixtures/edge-tls-expired.cnf" ca/expired.cnf
     openssl ca -batch -notext -rand_serial -md sha256 \
       -config ca/expired.cnf \
       -startdate 20000101000000Z -enddate 20000102000000Z \
