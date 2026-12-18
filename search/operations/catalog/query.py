@@ -1002,7 +1002,7 @@ def _read_query_ready(context, root, identity):
         ready = _read_sealed_ready(root)
     except FileNotFoundError:
         return None, None
-    if set(path.name for path in root.iterdir()) != QUERY_FILES:
+    if {path.name for path in root.iterdir()} != QUERY_FILES:
         raise RuntimeError("catalog_query_inventory_changed")
     _query, hashes = _credentials(root, context["bundle"], identity["index"])
     return ready, hashes
@@ -1240,7 +1240,7 @@ def _recheck_run_state(
         and not projection.same_json(_read(root, "ready.json"), ready)
     ):
         raise RuntimeError("catalog_query_receipt_changed")
-    if set(path.name for path in root.iterdir()) != (
+    if {path.name for path in root.iterdir()} != (
         QUERY_FILES if ready is not None else QUERY_FILES - {"ready.json"}
     ):
         raise RuntimeError("catalog_query_inventory_changed")

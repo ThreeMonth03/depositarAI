@@ -1554,7 +1554,7 @@ class CatalogQueryTests(unittest.TestCase):
                 kwargs = (
                     {}
                     if user == "admin"
-                    else dict(username=user, password=password)
+                    else {"username": user, "password": password}
                 )
                 if path.endswith("/_bulk"):
                     payload = body.decode()

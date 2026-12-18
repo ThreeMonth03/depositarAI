@@ -402,17 +402,20 @@ class StagingTests(unittest.TestCase):
         key = root / "key"
         key.write_text("a" * 64)
         key.chmod(0o600)
-        seed = dict(
-            bundle_id=stage["bundle_id"],
-            bundle_path=inputs["bundle"],
-            manifest=stage["manifest_sha256"],
-            documents=stage["document_count"],
-            revision=stage["revision"],
-            vectors_sha256=stage["vectors_sha256"],
-        )
-        cfg = dict(
-            root=str(root), kubeconfig="fixture", api_key=str(key), seed=seed
-        )
+        seed = {
+            "bundle_id": stage["bundle_id"],
+            "bundle_path": inputs["bundle"],
+            "manifest": stage["manifest_sha256"],
+            "documents": stage["document_count"],
+            "revision": stage["revision"],
+            "vectors_sha256": stage["vectors_sha256"],
+        }
+        cfg = {
+            "root": str(root),
+            "kubeconfig": "fixture",
+            "api_key": str(key),
+            "seed": seed,
+        }
         service = {
             "metadata": {"uid": "api-service"},
             "spec": {
@@ -422,13 +425,15 @@ class StagingTests(unittest.TestCase):
         }
         target = ("fixture-api", "192.0.2.3")
         replies = {
-            "/v1/version": dict(
-                revision=seed["revision"],
-                catalog_manifest_sha256=seed["manifest"],
-            ),
-            "/readyz": dict(
-                ready=True, reranker_ready=True, documents=seed["documents"]
-            ),
+            "/v1/version": {
+                "revision": seed["revision"],
+                "catalog_manifest_sha256": seed["manifest"],
+            },
+            "/readyz": {
+                "ready": True,
+                "reranker_ready": True,
+                "documents": seed["documents"],
+            },
         }
 
         def respond(request, **_):

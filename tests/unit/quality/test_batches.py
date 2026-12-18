@@ -550,7 +550,7 @@ class BatchAggregationTests(unittest.TestCase):
             ("additional", {1: "integer key"}),
             ("additional", "x" * 4097),
             ("additional", {"value": float("nan")}),
-            ("additional", tuple()),
+            ("additional", ()),
         ):
             with self.subTest(key=key, value_type=type(value).__name__):
                 expected = fixture_identity()

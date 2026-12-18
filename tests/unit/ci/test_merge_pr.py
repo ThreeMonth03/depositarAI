@@ -21,31 +21,35 @@ class Commands:
         self.fetched = BASE
         self.behind = self.dependabot = None
         self.reject = False
-        self.policy = dict(strict=True, enabled=True, contexts=["validate"])
+        self.policy = {
+            "strict": True,
+            "enabled": True,
+            "contexts": ["validate"],
+        }
         self.runs = [self.run(1)]
         self.before = []
         self.checks = [[self.check(1)]]
 
     def run(self, suite, *, number=42, status="completed"):
-        return dict(
-            id=suite,
-            check_suite_id=suite,
-            head_sha=self.head,
-            head_branch="topic",
-            pull_requests=[{"number": number}],
-            status=status,
-            conclusion="success",
-        )
+        return {
+            "id": suite,
+            "check_suite_id": suite,
+            "head_sha": self.head,
+            "head_branch": "topic",
+            "pull_requests": [{"number": number}],
+            "status": status,
+            "conclusion": "success",
+        }
 
     def check(self, suite, conclusion="success"):
-        return dict(
-            name="validate",
-            head_sha=self.head,
-            status="completed",
-            check_suite={"id": suite},
-            conclusion=conclusion,
-            html_url=URL,
-        )
+        return {
+            "name": "validate",
+            "head_sha": self.head,
+            "status": "completed",
+            "check_suite": {"id": suite},
+            "conclusion": conclusion,
+            "html_url": URL,
+        }
 
     def git(self, args):
         if args[0] == "rev-parse":
@@ -63,9 +67,10 @@ class Commands:
 
     def api(self, path):
         if path.endswith("/protection"):
-            return dict(
-                required_status_checks=self.policy, enforce_admins=self.policy
-            )
+            return {
+                "required_status_checks": self.policy,
+                "enforce_admins": self.policy,
+            }
         if "/actions/runs?" in path:
             assert f"head_sha={self.head}" in path
             return [
@@ -89,18 +94,18 @@ class Commands:
             self.number = number
             bot = self.dependabot == number
             labels = [
-                dict(name=name) for name in ("bug", "area:ci", "priority:P2")
+                {"name": name} for name in ("bug", "area:ci", "priority:P2")
             ]
-            return dict(
-                state="OPEN",
-                baseRefName="main",
-                isCrossRepository=False,
-                isDraft=self.ready != number,
-                headRefOid=self.head,
-                headRefName="topic",
-                author={"login": "app/dependabot" if bot else "worker"},
-                labels=[] if bot else labels,
-            )
+            return {
+                "state": "OPEN",
+                "baseRefName": "main",
+                "isCrossRepository": False,
+                "isDraft": self.ready != number,
+                "headRefOid": self.head,
+                "headRefName": "topic",
+                "author": {"login": "app/dependabot" if bot else "worker"},
+                "labels": [] if bot else labels,
+            }
         if action == "ready":
             self.ready = None if "--undo" in flags else number
         if action == "merge" and self.reject:

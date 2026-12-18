@@ -115,16 +115,16 @@ class LegacyQueryTests(unittest.TestCase):
         def runner(argv, **_options):
             return subprocess.CompletedProcess(argv, 0, "", "")
 
-        context = dict(
-            plan=plan,
-            bundle=bundle,
-            root=root,
-            repo=root,
-            source_revision="e" * 40,
-            client_revision=plan["revision"],
-            compose=fixture["compose"],
-            runner=runner,
-        )
+        context = {
+            "plan": plan,
+            "bundle": bundle,
+            "root": root,
+            "repo": root,
+            "source_revision": "e" * 40,
+            "client_revision": plan["revision"],
+            "compose": fixture["compose"],
+            "runner": runner,
+        }
         lease = {
             "catalog_project": plan["project"],
             "bundle_id": bundle.bundle_id,

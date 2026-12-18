@@ -164,7 +164,11 @@ def _condition_choice(edit, session, sessions):
 
 
 def _upstream_turn(payload, session, sessions, context):
-    fields = dict(state=session.state, context=context, top_k=payload.top_k)
+    fields = {
+        "state": session.state,
+        "context": context,
+        "top_k": payload.top_k,
+    }
     if isinstance(payload, UserTurn):
         if payload.search_anyway is not None and not compare_digest(
             payload.search_anyway,

@@ -17,7 +17,7 @@ def compare_memberships(snapshot, town_archive):
     rows = boundary_rows(town_archive, "TOWN_MOI_1120317")
     codes = [code for code, _ in rows]
     full = STRtree([geometry for _, (_, geometry) in rows])
-    counts = dict(geometries=0, full_memberships=0, lost=0, extra=0)
+    counts = {"geometries": 0, "full_memberships": 0, "lost": 0, "extra": 0}
     with snapshot.open(encoding="utf-8") as packages:
         for line in packages:
             geometry = spatial.publisher_shape(json.loads(line).get("spatial"))

@@ -280,22 +280,22 @@ def stage(cluster, cfg, active, candidate, bundle, work):
     ]["spec"]["containers"]
     pinned = cfg["embedding"]["services"]["ollama-embedding"]["image"]
     check(model["image"] == pinned and "@sha256:" in pinned)
-    service = dict(
-        active=active,
-        index_peer=peer,
-        embedding_peer=embedding_peer,
-        revision=candidate["revision"],
-        project="opensearch-search",
-        bundle=str(bundle),
-        manifest_sha256=candidate["manifest"],
-        state=str(work),
-        password=cfg["admin_password"],
-        ca=cfg["ca"],
-        embedding=cfg["embedding"],
-        document_count=candidate["documents"],
-        vector_chunk_count=candidate["chunks"],
-        known_id=candidate["known_id"],
-    )
+    service = {
+        "active": active,
+        "index_peer": peer,
+        "embedding_peer": embedding_peer,
+        "revision": candidate["revision"],
+        "project": "opensearch-search",
+        "bundle": str(bundle),
+        "manifest_sha256": candidate["manifest"],
+        "state": str(work),
+        "password": cfg["admin_password"],
+        "ca": cfg["ca"],
+        "embedding": cfg["embedding"],
+        "document_count": candidate["documents"],
+        "vector_chunk_count": candidate["chunks"],
+        "known_id": candidate["known_id"],
+    }
     context = backend.service_context(service)
     context["generation"] = candidate["generation"]
     result = vectors.build(
@@ -477,19 +477,19 @@ def refresh_once(
         bundle_path, expected_manifest_sha256=report["manifest_sha256"]
     )
     generation = uuid4().hex[:16]
-    candidate = dict(
-        bundle_id=bundle.bundle_id,
-        generation=generation,
-        manifest=bundle.manifest_sha256,
-        bundle_path=str(bundle_path),
-        revision=revision,
-        slot=generation,
-        documents=len(bundle.documents),
-        chunks=sum(
+    candidate = {
+        "bundle_id": bundle.bundle_id,
+        "generation": generation,
+        "manifest": bundle.manifest_sha256,
+        "bundle_path": str(bundle_path),
+        "revision": revision,
+        "slot": generation,
+        "documents": len(bundle.documents),
+        "chunks": sum(
             len(chunks.split(row["content"])) for row in bundle.documents
         ),
-        known_id=bundle.documents[0]["dataset_id"],
-    )
+        "known_id": bundle.documents[0]["dataset_id"],
+    }
     check(bundle_path == cache / "bundles" / ("sha256-" + bundle.bundle_id))
     check(candidate["slot"] != active["slot"])
     seed_index = release_index(cfg["seed"])

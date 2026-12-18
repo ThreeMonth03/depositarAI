@@ -293,7 +293,7 @@ class CatalogBackendTests(unittest.TestCase):
             json.loads((Path(result["work_root"]) / "plan.json").read_text()),
         )
         self.assertEqual(
-            set((*backend.STAGED_FILES, *backend.BUILD_FILES)),
+            {*backend.STAGED_FILES, *backend.BUILD_FILES},
             set(result["source_sha256"]),
         )
         compose = json.loads(Path(result["compose_file"]).read_text())
@@ -677,16 +677,16 @@ class CatalogBackendTests(unittest.TestCase):
     def test_retained_compose_build_root_must_be_normalized_and_coherent(self):
         first = self.prepare()
         compose = json.loads(Path(first["compose_file"]).read_text())
-        arguments = dict(
-            repo_root=ROOT,
-            data_root=Path(first["data_root"]),
-            project=first["project"],
-            uid=os.geteuid(),
-            gid=os.getegid(),
-            policy_source=(
+        arguments = {
+            "repo_root": ROOT,
+            "data_root": Path(first["data_root"]),
+            "project": first["project"],
+            "uid": os.geteuid(),
+            "gid": os.getegid(),
+            "policy_source": (
                 ROOT / "scripts/validate_catalog_compose.py"
             ).read_bytes(),
-        )
+        }
         for path in ("relative", "/tmp/source/../other", "/tmp//source", True):
             with (
                 self.subTest(path=path),
@@ -774,13 +774,11 @@ class CatalogBackendTests(unittest.TestCase):
         )
         inputs = {row["path"]: row for row in proof["inputs"]}
         self.assertEqual(
-            list(
-                (
-                    *backend.STAGED_FILES,
-                    *backend.BUILD_FILES,
-                    *backend.DATA_FILES,
-                )
-            ),
+            [
+                *backend.STAGED_FILES,
+                *backend.BUILD_FILES,
+                *backend.DATA_FILES,
+            ],
             [row["path"] for row in proof["inputs"]],
         )
         self.assertEqual({"bytes"}, {row["mode"] for row in inputs.values()})
@@ -1271,14 +1269,14 @@ class CatalogBackendTests(unittest.TestCase):
         data = self.root / "data"
         config = adapted_config(data, project)
         policy = (ROOT / "scripts/validate_catalog_compose.py").read_bytes()
-        arguments = dict(
-            repo_root=ROOT,
-            data_root=data,
-            project=project,
-            uid=os.geteuid(),
-            gid=os.getegid(),
-            policy_source=policy,
-        )
+        arguments = {
+            "repo_root": ROOT,
+            "data_root": data,
+            "project": project,
+            "uid": os.geteuid(),
+            "gid": os.getegid(),
+            "policy_source": policy,
+        }
         backend.validate_compose(config, **arguments)
         mutations = (
             lambda c: c.update(name="depositar-catalog"),
