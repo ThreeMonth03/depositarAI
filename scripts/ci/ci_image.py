@@ -63,6 +63,7 @@ OFFLINE_LANES = {
     "container-image-security",
     "contribution",
     "core-source",
+    "core-unit",
     "docs",
     "duplication",
     "image-policy",
@@ -364,6 +365,8 @@ def default_command(checkout: Path, lane: str) -> list[str]:
     if lane == "network-probe":
         script = ROOT / "scripts/ci/ci_image_probe.py"
         return ["python3", "-I", "-B", str(script)]
+    if lane == "core-unit":
+        return ["make", "test"]
     entry = checkout / "scripts/ci/ci.sh"
     if entry.is_file():
         return ["/bin/bash", str(entry), "job", lane]
@@ -391,10 +394,15 @@ def run_command(
     disk_tmp: bool = False,
 ) -> list[str]:
     container = container_lane(lane)
+    temporary_at_tmp = temporary if disk_tmp else None
+    if lane == "core-unit" and temporary_at_tmp is None:
+        # The model-volume tests exercise the real disk admission for /tmp.
+        temporary_at_tmp = scratch / "core-unit-tmp"
+        temporary_at_tmp.mkdir(mode=0o700, exist_ok=True)
     args = docker_run(
         "host" if container else "none",
         socket=SOCKET if container else None,
-        temporary_at_tmp=temporary if disk_tmp else None,
+        temporary_at_tmp=temporary_at_tmp,
     )
     args += checkout_mount(checkout, readonly=False)
     args += mount(destination, ENVIRONMENT, readonly=True)
@@ -423,6 +431,8 @@ def run_command(
         f"GITHUB_WORKSPACE={checkout}",
         "--env",
         "GITLEAKS_BINARY=/usr/local/bin/gitleaks",
+        "--env",
+        f"SHELLCHECK_BINARY={ENVIRONMENT}/lint/bin/shellcheck",
         "--workdir",
         str(checkout),
         identity,

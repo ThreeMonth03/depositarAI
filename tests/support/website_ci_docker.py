@@ -42,6 +42,11 @@ if __name__ == "__main__":
             cached.touch()
         if command[0] == "compose":
             assert cached.exists()
+            client = Path(arguments[3])
+            plugin = client / "cli-plugins/docker-compose"
+            installed = root / "runner-docker/cli-plugins/docker-compose"
+            assert plugin.resolve(strict=True) == installed
+            assert not (client / "config.json").exists()
             file = Path(command[command.index("-f") + 1])
             model = json.loads(file.read_bytes())
             assert set(model["services"]) == {"session-redis"}

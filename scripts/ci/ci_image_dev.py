@@ -31,6 +31,7 @@ TEMP_ROOT = Path("/var/tmp")
 OFFLINE = {
     "chart-config": "make static-chart-config",
     "core-source": "make static-source",
+    "core-unit": None,
     "docs": "make static-docs",
     "duplication": "make static-duplication",
     "image-policy": "make static-image-policy static-chart-config",
@@ -190,6 +191,8 @@ def lane_command(checkout: Path, lane: str, event: str) -> list[str]:
     if lane == "network-probe":
         return default_command(checkout, lane)
     script = OFFLINE[lane]
+    if script is None:
+        return default_command(checkout, lane)
     if lane == "core-source" and event == "pull_request":
         script = "make static-public-diff && " + script
     if lane == "observability-offline":

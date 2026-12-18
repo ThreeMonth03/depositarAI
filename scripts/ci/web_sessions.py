@@ -86,6 +86,15 @@ def provision(root):
 def prepare(root, project):
     client = root / "docker-client"
     client.mkdir(mode=0o700)
+    # Hosted installs put the pinned plugin in a private Docker config.
+    # Keep it visible without importing that client's config or credentials.
+    docker_config = os.environ.get("DOCKER_CONFIG")
+    if docker_config:
+        relative = Path("cli-plugins/docker-compose")
+        plugin = Path(docker_config) / relative
+        if plugin.is_file():
+            (client / relative.parent).mkdir(mode=0o700)
+            (client / relative).symlink_to(plugin.resolve(strict=True))
     command = [
         "docker",
         "--host",

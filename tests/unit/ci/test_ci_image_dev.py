@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci import ci_image_dev, ci_image_scope
+from scripts.ci import ci_image, ci_image_dev, ci_image_scope
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
@@ -108,8 +108,9 @@ def test_push_uses_full_container_inventory(checkout, monkeypatch):
 
 
 @pytest.mark.parametrize("stage", [False, True])
-def test_dev_refuses_dirty_tree_before_docker(checkout, stage):
+def test_dev_refuses_dirty_tree_before_docker(checkout, monkeypatch, stage):
     root, base = checkout
+    monkeypatch.setenv("CI_DEV_SLOT_DIR", str(root / ".git" / "ci-slots"))
     if stage:
         with (root / "scripts/ci/changed-scope.py").open("a") as selector:
             selector.write("\n# uncommitted\n")
@@ -134,3 +135,21 @@ def test_observability_lane_runs_shared_suite_with_frozen_assets():
         "bash scripts/ci/observability-fixtures.sh "
         "/opt/ci-env/fixtures/observability"
     )
+
+
+def test_core_unit_lane_uses_make_with_local_scratch(checkout):
+    root, _ = checkout
+    command = ci_image_dev.lane_command(root, "core-unit", "push")
+    assert command == ["make", "test"]
+    local, _ = ci_image_dev.plan(
+        {"scans": [], "website": [], "image_gate": False, "filtered": {}},
+        "push",
+    )
+    assert "core-unit" in local
+    assert not ci_image.container_lane("core-unit")
+    scratch = root / "scratch"
+    scratch.mkdir()
+    args = ci_image.run_command(
+        root, root / "env", scratch, "image", "core-unit", command
+    )
+    assert f"type=bind,src={scratch / 'core-unit-tmp'},dst=/tmp" in args

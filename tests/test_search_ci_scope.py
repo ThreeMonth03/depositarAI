@@ -484,11 +484,14 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         self,
     ):
         candidate = "tests/unit/deployment/test_product_module_boundaries.py"
-        lint_only = {
+        other_core_only = {
+            "tests/unit/deployment/test_ci_workflows.py",
             "tests/unit/deployment/test_python_lint_gate.py",
         }
-        self.assertEqual({candidate, *lint_only}, self.scope.CORE_ONLY_TESTS)
-        for path in lint_only:
+        self.assertEqual(
+            {candidate, *other_core_only}, self.scope.CORE_ONLY_TESTS
+        )
+        for path in other_core_only:
             with self.subTest(path=path):
                 self.assertEqual(
                     set(), self.scope.required_jobs([path], frozenset({path}))
@@ -1289,6 +1292,13 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 executable.chmod(0o700)
             client_environment = dict(os.environ)
             client_environment.update(environment or {})
+            if mode == "redis-client":
+                config = temporary / "runner-docker"
+                plugin = config / "cli-plugins/docker-compose"
+                plugin.parent.mkdir(parents=True)
+                plugin.write_text("fixture verified plugin")
+                (config / "config.json").write_text("{}")
+                client_environment["DOCKER_CONFIG"] = str(config)
             client_environment.update(
                 PATH=str(temporary)
                 + os.pathsep
@@ -1994,7 +2004,7 @@ class CorePhaseInvocationTests(unittest.TestCase):
         self.binary.mkdir()
         fixture = ROOT / "tests/unit/ci/fixtures/core_phase_cli.py"
         program = f"#!{sys.executable}\n" + fixture.read_text(encoding="utf-8")
-        for name in ("python3", "docker"):
+        for name in ("python3", "docker", "shellcheck"):
             target = self.binary / name
             target.write_text(program)
             target.chmod(0o700)
@@ -2002,7 +2012,14 @@ class CorePhaseInvocationTests(unittest.TestCase):
         inherited = {
             key: value
             for key, value in os.environ.items()
-            if key not in {"MAKEFLAGS", "MAKELEVEL", "MFLAGS", "SUITE"}
+            if key
+            not in {
+                "MAKEFLAGS",
+                "MAKELEVEL",
+                "MFLAGS",
+                "SHELLCHECK_BINARY",
+                "SUITE",
+            }
         }
         self.environment = {
             **inherited,

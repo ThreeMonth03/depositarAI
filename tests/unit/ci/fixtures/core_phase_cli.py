@@ -14,6 +14,8 @@ if "--iidfile" in args:
 with open(os.environ["CI_FAKE_TRACE"], "a") as trace:
     trace.write(json.dumps({"tool": tool, "argv": logged}) + "\n")
 failure = os.environ.get("CI_FAKE_FAILURE", "")
+if tool == "shellcheck":
+    sys.exit(22 if failure == "shellcheck" else 0)
 if tool == "python3":
     if args[:2] == ["-B", "scripts/ci/registry.py"]:
         os.execv(sys.executable, [sys.executable, *args])
@@ -40,7 +42,5 @@ if tool == "docker":
     if args[:1] == ["compose"] and failure == "compose":
         sys.exit(23)
     if args[:1] == ["run"]:
-        if any("koalaman/shellcheck:" in arg for arg in args):
-            sys.exit(22 if failure == "shellcheck" else 0)
         if "image and not dedicated" in args and failure == "api-tests":
             sys.exit(21)

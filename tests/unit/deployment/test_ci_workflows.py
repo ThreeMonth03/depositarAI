@@ -394,13 +394,12 @@ class WorkflowSyntaxTests(unittest.TestCase):
         ci = workflow_job_steps("ci")
         package = workflow_job_steps("package")
         for job in (
-            "core-api",
             "core-host",
             "core-host-contracts",
             *(
                 f"private-website-{suite}"
                 for suite, _ in WEBSITE_SUITES
-                if suite != "fixture"
+                if suite not in {"fixture", "browser"}
             ),
         ):
             with self.subTest(job=job):
@@ -410,10 +409,29 @@ class WorkflowSyntaxTests(unittest.TestCase):
                     for line in step.get("run", "").splitlines()
                 ]
                 self.assertIn(installer, commands)
+        for job in (
+            "core-api",
+            "private-website-fixture",
+            "private-website-browser",
+        ):
+            with self.subTest(job=job):
+                self.assertFalse(
+                    any(
+                        "install-compose" in step.get("run", "")
+                        for step in ci[job]
+                    )
+                )
         for job in ("validate", "private-website"):
             self.assertIn(
                 installer, [step.get("run") for step in package[job]]
             )
+        for steps in (ci["core-host"], package["validate"]):
+            checkout = next(
+                step
+                for step in steps
+                if step.get("uses") == "./.github/actions/checkout-tests"
+            )
+            self.assertEqual(checkout["with"]["extra-group"], "lint-ci")
 
     def test_new_ci_helpers_are_in_the_core_syntax_and_unit_checks(
         self,

@@ -31,6 +31,7 @@ esac
 project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$project_dir"
 source scripts/ci/web-browser.sh
+source scripts/ci/web-sessions.sh
 ci_name="depositar-web-ci-$$"
 browser_fixture_started=0
 browser_pull_pid=''
@@ -81,17 +82,6 @@ wait_for_browser_image() {
   wait "$browser_pull_pid" || status=$?
   browser_pull_pid=''
   return "$status"
-}
-session_unittest() {
-  "${session_engine[@]}" run --pull never --rm --name "$session_project-test" --network "${session_project}_private" \
-    --read-only --cap-drop ALL --security-opt no-new-privileges \
-    --tmpfs "/tmp:rw,nosuid,nodev,noexec,size=1m,mode=1777" \
-    --user "$(id -u):$(id -g)" -e NVIDIA_VISIBLE_DEVICES=void \
-    -e DEPOSITAR_TEST_SESSION_REDIS_HOST=session-redis \
-    -e DEPOSITAR_TEST_SESSION_REDIS_PASSWORD_FILE=/run/secrets/session_redis_password \
-    --mount "type=bind,src=$session_fixture/sessions/password,dst=/run/secrets/session_redis_password,readonly" \
-    --mount "type=bind,src=$project_dir/search,dst=/app/search,readonly" \
-    "$@"
 }
 cleanup() {
   local status=$?
@@ -263,27 +253,7 @@ fi
 if [[ "$suite" == all || ( "$suite" == browser && "$fixture_mode" == local ) ||
       ( "$suite" == oss-policy-common && "$fixture_mode" == consume ) ]]; then
   begin_phase shared-sessions
-  session_fixture="$(mktemp -d "${TMPDIR:-/tmp}/depositar-codex-sessions-ci.XXXXXX")"
-  session_project="depositar-codex-sessions-ci-$$-${session_fixture##*.}"
-  session_project=${session_project,,}
-  session_engine=(env -u DOCKER_CONTEXT -u DOCKER_HOST docker
-    --host unix:///var/run/docker.sock --config "$session_fixture/docker-client")
-  store_compose=("${session_engine[@]}" compose --env-file /dev/null -f "$session_fixture/compose.json")
-  python3 -B -m scripts.ci.web_sessions "$session_fixture" "$session_project"
-  "${store_compose[@]}" up --detach --no-recreate --no-build --pull never --wait --wait-timeout 60
-  session_unittest depositar-search-web:ci python -m unittest search.tests.test_shared_sessions -v
-  mkdir -m 700 "$session_fixture/checkpoint"
-  checkpoint_options=(
-    -e DEPOSITAR_TEST_SESSION_RESTART_FILE=/checkpoint/token
-    --mount "type=bind,src=$session_fixture/checkpoint,dst=/checkpoint"
-  )
-  restart_tests=search.tests.test_shared_sessions.SharedSessionsTests
-  session_unittest "${checkpoint_options[@]}" depositar-search-web:ci \
-    python -m unittest "$restart_tests.test_write_restart_checkpoint" -v
-  "${store_compose[@]}" restart --timeout 10 session-redis
-  "${store_compose[@]}" up --detach --no-recreate --no-build --pull never --wait --wait-timeout 60
-  session_unittest "${checkpoint_options[@]}" depositar-search-web:ci \
-    python -m unittest "$restart_tests.test_read_restart_checkpoint" -v
+  run_shared_sessions "$project_dir"
   begin_phase gateway-bootstrap
   bootstrap_image_id="$(docker image inspect --format '{{.Id}}' depositar-search-web-nginx:ci)"
   DEPOSITAR_TEST_GATEWAY_IMAGE="$bootstrap_image_id" \

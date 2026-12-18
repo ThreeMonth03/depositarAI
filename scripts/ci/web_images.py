@@ -16,7 +16,6 @@ def pull_suite_images(suite):
     images = (
         APISIX_IMAGE,
         ROLLBACK_REDIS_IMAGE,
-        ROLLBACK_REDIS_IMAGE,
         NGINX_BASE,
         ANUBIS_IMAGE,
         PROBE_IMAGE,
