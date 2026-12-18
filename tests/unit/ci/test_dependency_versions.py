@@ -1,5 +1,6 @@
 """Check Dependabot coverage and the dependency version gates."""
 
+import json
 import os
 import subprocess
 import unittest
@@ -11,7 +12,7 @@ from unittest.mock import Mock, patch
 
 import yaml
 
-from scripts.ci import dependency_versions, exception_lifecycle
+from scripts.ci import dependency_versions, exception_lifecycle, tool_policy
 
 TODAY = date(2026, 12, 18)
 
@@ -55,6 +56,46 @@ class DependabotCoverageTests(unittest.TestCase):
                 missing.append(f"{ecosystem}: {manifest}")
         self.assertFalse(
             missing, "Missing Dependabot coverage: " + ", ".join(missing)
+        )
+
+    def test_dependabot_leaves_checked_base_copies_alone(self):
+        # A base version that another file must repeat cannot pass a
+        # Dependabot pull request, because Dependabot edits only Dockerfiles.
+        root = Path(__file__).resolve().parents[3]
+        config = yaml.safe_load((root / ".github/dependabot.yml").read_text())
+        (docker,) = (
+            update
+            for update in config["updates"]
+            if update["package-ecosystem"] == "docker"
+        )
+        versions = {
+            f"version-update:semver-{level}"
+            for level in ("major", "minor", "patch")
+        }
+        ignored = {
+            entry["dependency-name"]
+            for entry in docker.get("ignore", [])
+            if versions <= set(entry.get("update-types", []))
+        }
+
+        def dependabot_name(image):
+            name = image.split("@", 1)[0].rsplit(":", 1)[0]
+            first, _, rest = name.partition("/")
+            return rest if rest and ("." in first or ":" in first) else name
+
+        checked = set()
+        for path in root.glob("deploy/docker/*/Dockerfile"):
+            for match in tool_policy.DOCKER_RUNTIME.finditer(path.read_text()):
+                image = match.group(0).split()[-1]
+                checked.add(dependabot_name(image))
+        checked.add("ubuntu")  # tools.env installs Docker packages for 24.04.
+        for path in root.glob("deploy/edge-tls/*.compose.json"):
+            for service in json.loads(path.read_text())["services"].values():
+                checked.add(dependabot_name(service["image"]))
+        self.assertTrue(checked)
+        self.assertFalse(
+            sorted(checked - ignored),
+            "Dependabot would bump base versions that another file pins",
         )
 
 
