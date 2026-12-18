@@ -530,7 +530,7 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
         for method, expected in (("GET", 200), ("HEAD", 405), ("DELETE", 405)):
             consumed = False
 
-            async def receive():
+            async def receive():  # noqa: RET503
                 nonlocal consumed
                 if not consumed:
                     consumed = True
@@ -657,7 +657,7 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
 
             second_consumed = False
 
-            async def second_receive():
+            async def second_receive():  # noqa: RET503
                 nonlocal second_consumed
                 if not second_consumed:
                     second_consumed = True

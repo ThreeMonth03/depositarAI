@@ -471,6 +471,7 @@ def _label_format(label):
         return wrapper
     if note.strip() in _FORMAT_ENCODINGS:
         return name
+    return None
 
 
 def _link_is_format(before, after, previous, following):
@@ -554,6 +555,7 @@ def _date_span(start, end):
         return tuple(map(int, start.split("-"))), tuple(
             map(int, end.split("-"))
         )
+    return None
 
 
 def _matched_span(match, first, last):

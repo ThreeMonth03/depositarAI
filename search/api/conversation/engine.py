@@ -1282,8 +1282,7 @@ def _model_plan(output, request, request_id, waived, response, calendar, text):
         )
     # A waived time question searches without time, whatever the model
     # kept, set or chose from the pending text.
-    plan = without_time(plan) if waived else plan
-    return plan
+    return without_time(plan) if waived else plan
 
 
 def _pending_distance_query(request):

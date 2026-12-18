@@ -163,19 +163,20 @@ class RefreshTests(unittest.TestCase):
             "embedding": {
                 embedding.CATALOG_MANIFEST: embedding.MODEL_DIGEST,
                 "services": {
-                    "ollama-embedding": dict(
-                        image=embedding.IMAGE, environment={}
-                    )
+                    "ollama-embedding": {
+                        "image": embedding.IMAGE,
+                        "environment": {},
+                    }
                 },
             },
-            "seed": dict(
-                bundle_id=bundle.bundle_id,
-                bundle_path=seed["bundle_path"],
-                manifest=bundle.manifest_sha256,
-                documents=len(self.rows),
-                revision=REVISION,
-                vectors_sha256=proof["vectors_sha256"],
-            ),
+            "seed": {
+                "bundle_id": bundle.bundle_id,
+                "bundle_path": seed["bundle_path"],
+                "manifest": bundle.manifest_sha256,
+                "documents": len(self.rows),
+                "revision": REVISION,
+                "vectors_sha256": proof["vectors_sha256"],
+            },
         }
         self.routed = "seed"
         self.cluster = refresh.Cluster(self.cfg, 0)
@@ -318,14 +319,16 @@ class RefreshTests(unittest.TestCase):
             return {"spec": {"template": pod}}
         self.assertEqual("service", kind)
         if verb == "get":
-            return dict(
-                metadata=dict(
-                    uid="fixture", resourceVersion=str(len(self.patches))
-                ),
-                spec=dict(
-                    selector={refresh.SLOT: self.routed}, clusterIP=SERVICE_IP
-                ),
-            )
+            return {
+                "metadata": {
+                    "uid": "fixture",
+                    "resourceVersion": str(len(self.patches)),
+                },
+                "spec": {
+                    "selector": {refresh.SLOT: self.routed},
+                    "clusterIP": SERVICE_IP,
+                },
+            }
         uid, version, old, new, _ = json.loads(args[3])
         self.assertEqual("fixture", uid["value"])
         self.assertEqual(str(len(self.patches)), version["value"])
@@ -340,6 +343,7 @@ class RefreshTests(unittest.TestCase):
             raise subprocess.CalledProcessError(1, "resourceVersion test")
         self.routed = new["value"]
         self.patches.append(self.routed)
+        return None
 
     def deploy(self, _cluster, _claim, active, candidate, binding, _password):
         path = self.root / candidate["slot"] / access.BINDING_NAME
@@ -374,16 +378,18 @@ class RefreshTests(unittest.TestCase):
             if self.reject_routed and peer == SERVICE_IP and slot != "seed":
                 self.cluster.deadline = time.monotonic()
                 return HTTPResponse(503, (), b"{}", request.url)
-            data = dict(
-                ready=True, reranker_ready=True, documents=len(self.rows)
-            )
+            data = {
+                "ready": True,
+                "reranker_ready": True,
+                "documents": len(self.rows),
+            }
         else:
             self.assertEqual("/v1/version", path)
             manifest = self.manifests[slot]
             if self.wrong_manifest and peer == SERVICE_IP and slot != "seed":
                 manifest = self.manifests["seed"]
                 self.cluster.deadline = time.monotonic()
-            data = dict(revision=REVISION, catalog_manifest_sha256=manifest)
+            data = {"revision": REVISION, "catalog_manifest_sha256": manifest}
         return HTTPResponse(200, (), json.dumps(data).encode(), request.url)
 
     def set_window(self, day=15, minute=10):

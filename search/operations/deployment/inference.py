@@ -597,8 +597,7 @@ def _completed_slot(slot_fd, identity, compose):
         compose,
         "inference_compose_changed",
     )
-    complete = image_build._record(slot_fd, "complete.json")
-    return complete
+    return image_build._record(slot_fd, "complete.json")
 
 
 def _recorded_slot_proofs(docker, parent_fd, name):

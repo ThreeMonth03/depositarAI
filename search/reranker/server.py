@@ -156,6 +156,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/healthz":
             return self.reply(404, {"error": "not_found"})
         self.reply(200, {"ready": True, "model_revision": MODEL_REVISION})
+        return None
 
     def _request_length(self):
         lengths = self.headers.get_all("Content-Length", [])
@@ -218,6 +219,7 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             batch_metrics.reset(token)
         self.reply(status, value, ranking=status == 200, metrics=metrics)
+        return None
 
     def _rank_before(self, query, passages, deadline):
         started = False

@@ -205,7 +205,7 @@ def _challenge_proof(data, difficulty):
             break
     else:
         raise ValueError("fixture challenge budget exceeded")
-    query = urlencode(
+    return urlencode(
         {
             "id": data["id"],
             "response": digest,
@@ -214,7 +214,6 @@ def _challenge_proof(data, difficulty):
             "elapsedTime": 1000,
         }
     )
-    return query
 
 
 def _verify_challenge(jar, opener, payload, account):
@@ -246,6 +245,7 @@ def _verify_challenge(jar, opener, payload, account):
         print(json.dumps({"status": 403}))
         return None
     _redeem_challenge(jar, fetch, query)
+    return None
 
 
 def _redeem_challenge(jar, fetch, query):
@@ -519,6 +519,7 @@ def probe(action, account, directory, payload=None):
         response = error
     raw = response.read(16384)
     _probe_result(action, account, jar, response, raw)
+    return None
 
 
 STORAGE_FORWARD_COUNT = Path("/tmp/storage-forward-count")

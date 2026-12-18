@@ -606,9 +606,11 @@ class ColleagueSearchTests(unittest.TestCase):
             ("02", "08", "05", "11"),
             strict=True,
         ):
-            row["temporal_coverage"] = dict(
-                start=f"2026-{month}", end=f"2026-{month}", status="complete"
-            )
+            row["temporal_coverage"] = {
+                "start": f"2026-{month}",
+                "end": f"2026-{month}",
+                "status": "complete",
+            }
         self.score([4, 2, -13, -14])
         for query in (
             "潮間帶調查的最新一期在哪裡？",

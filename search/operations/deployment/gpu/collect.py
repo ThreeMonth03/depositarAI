@@ -443,12 +443,11 @@ def _stream_command_output(
     if remaining <= 0:
         raise contract.GPUOwnershipError("gpu_ownership_command_timeout")
     process.wait(timeout=remaining)
-    result = contract.CommandResult(
+    return contract.CommandResult(
         process.returncode,
         streams["stdout"].decode("utf-8", errors="strict"),
         streams["stderr"].decode("utf-8", errors="strict"),
     )
-    return result
 
 
 def _gather_gpu_snapshot(

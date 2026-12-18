@@ -164,7 +164,11 @@ def _condition_choice(edit, session, sessions):
 
 
 def _upstream_turn(payload, session, sessions, context):
-    fields = dict(state=session.state, context=context, top_k=payload.top_k)
+    fields = {
+        "state": session.state,
+        "context": context,
+        "top_k": payload.top_k,
+    }
     if isinstance(payload, UserTurn):
         if payload.search_anyway is not None and not compare_digest(
             payload.search_anyway,
@@ -307,6 +311,7 @@ def _post_status(headers):
         return 411, "length_required"
     if int(length) > 4096:
         return 413, "body_limit"
+    return None
 
 
 def _empty_status(headers):
@@ -318,6 +323,7 @@ def _empty_status(headers):
         or int(length) != 0
     ):
         return 400, "invalid_request"
+    return None
 
 
 def _boundary_problem(status, code):
@@ -406,6 +412,7 @@ class WebBoundary:
             state["public_entry"] = self.public_only or identity.required
             state["owner"] = access.principal.owner
             state["edge_identity"] = identity
+        return None
 
     async def _public(self, scope, receive, send, headers, duplicate):
         if self.public_origin is None or not scope["path"].startswith(
@@ -422,6 +429,7 @@ class WebBoundary:
                 {**scope, "path": path}, receive, send, headers
             )
         await response(scope, receive, send)
+        return None
 
     async def _public_authenticated(self, scope, receive, send, headers):
         authorization_probe = (
@@ -514,6 +522,7 @@ class WebBoundary:
         if scope["path"] not in _WEB_ROUTES:
             return await reject(404, "not_found")
         await self._forward(scope, receive, send, body)
+        return None
 
     async def _forward(self, scope, receive, send, body):
         async def secure_send(message):
