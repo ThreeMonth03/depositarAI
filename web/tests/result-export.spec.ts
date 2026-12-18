@@ -118,6 +118,20 @@ function csvRows(content: string): string[][] {
   return rows;
 }
 
+test("export omits the area preference from filter metadata", () => {
+  const input = reply();
+  const preference = `prefer:${10002}`;
+  input.result.state.place = preference;
+  input.result.search!.applied_conditions!.place = preference;
+  const exported = snapshot(input);
+  expect(exported.metadata.state.place).toBe(preference);
+  expect(exported.metadata.applied_conditions?.place).toBeNull();
+  expect(exported.metadata.applied_conditions?.time).toEqual(
+    input.result.search!.applied_conditions!.time,
+  );
+  expect(exported.items[0].condition_parts).not.toHaveProperty("place");
+});
+
 test("export projects one reply deeply and excludes unapproved fields", () => {
   const input = reply();
   const expected = structuredClone(input);

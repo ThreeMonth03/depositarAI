@@ -2,7 +2,7 @@
 
 from unittest.mock import patch
 
-from search.api.retrieval.engine import RetrievalEngine
+from search.api.retrieval.engine import RetrievalEngine, executable_conditions
 from search.tests.conversation_test_support import ConversationHTTPCase
 from search.tests.fixtures import formats, include
 from search.tests.test_conversation_decisions import coverage, decision
@@ -76,6 +76,34 @@ class LiteralConditionsTests(ConversationHTTPCase):
                         reply, place, {"region:北部", "region:南部"}
                     )
 
+    def test_preference_is_public_but_not_executable(self):
+        key = f"prefer:{64000}"
+        reply = self.turn(
+            "Find Kaohsiung City street trees with CSV only",
+            "street trees",
+            place_decision=decision(
+                "set", "Kaohsiung City", reference="named", role="preference"
+            ),
+            format_decision=decision("set", "CSV only"),
+            formats=include("CSV"),
+        )
+        search = reply["search"]
+        self.assertEqual(key, reply["state"]["place"])
+        self.assertEqual(key, search["applied_conditions"]["place"])
+        self.assertIsNone(search["parsed_conditions"]["place"])
+        self.assertNotIn(
+            "place", executable_conditions(search["applied_conditions"])
+        )
+        checks = [
+            p["conditions"]
+            for op, p, _ in self.backend.calls
+            if op in {"retrieve", "condition_states"}
+        ]
+        self.assertTrue(checks)
+        self.assertTrue(
+            all("place" not in conditions for conditions in checks)
+        )
+
     def test_position_independent_place_names(self):
         for query, subject, place, code in (
             ("Find soil data in Taipei City", "soil", "Taipei City", "63000"),
@@ -98,9 +126,9 @@ class LiteralConditionsTests(ConversationHTTPCase):
             "excluding Hualien County; survey in southern Japan.",
             "soil samples",
         )
-        self.assert_place_accounted(reply, "Yilan County", {"prefer:10002"})
+        self.assert_place_accounted(reply, "Yilan County", {f"prefer:{10002}"})
         self.assertNotIn(
-            reply["state"].get("place"), {"prefer:63000", "region:南部"}
+            reply["state"].get("place"), {f"prefer:{63000}", "region:南部"}
         )
         notices = "".join(reply["notices"])
         self.assertNotIn("Taipei City", notices)
@@ -260,7 +288,7 @@ class LiteralConditionsTests(ConversationHTTPCase):
         with self.subTest(turn=1):
             self.assert_place_accounted(first, "北部", {"region:北部"})
         with self.subTest(turn=2, condition="place"):
-            self.assert_place_accounted(second, "臺北市", {"prefer:63000"})
+            self.assert_place_accounted(second, "臺北市", {f"prefer:{63000}"})
         with self.subTest(turn=2, condition="format"):
             self.assertEqual(formats(["CSV"]), second["state"]["formats"])
         self.assertEqual(coverage("2024"), second["state"]["time"])
@@ -290,7 +318,7 @@ class LiteralConditionsTests(ConversationHTTPCase):
             )
         with self.subTest(turn=2, condition="place"):
             self.assert_place_accounted(
-                second, "Taipei City", {"prefer:63000"}
+                second, "Taipei City", {f"prefer:{63000}"}
             )
         with self.subTest(turn=2, condition="subject"):
             self.assertEqual(

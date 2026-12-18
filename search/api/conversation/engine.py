@@ -27,6 +27,7 @@ from search.planning.predicates import (
 
 from ..retrieval.engine import RetrievalEngine
 from ..retrieval.schemas import (
+    Conditions,
     RetrievalRequest,
     RetrievalResponse,
     RetrievalText,
@@ -2863,11 +2864,10 @@ async def _search_answer(request, result, outside_preferred_area):
         search = catalog_answers.order_by_recency(search)
         followup = MESSAGES["recency_order"]
         notices = [n for n in notices if n != MESSAGES["time_unapplied"]]
-    if is_area_preference(result.state.place) and search.cards:
-        outside = await outside_preferred_area(
-            result.state.place, (card.dataset_id for card in search.cards)
+    if is_area_preference(result.state.place):
+        search = await _publish_area_preference(
+            search, result.state.place, outside_preferred_area
         )
-        search = catalog_answers.order_by_area(search, outside)
     return result.model_copy(
         update={
             "search": search,
@@ -2878,6 +2878,21 @@ async def _search_answer(request, result, outside_preferred_area):
             )
             if isinstance(request, TurnRequest)
             else result.comparison_visible_count,
+        }
+    )
+
+
+async def _publish_area_preference(search, place, outside_preferred_area):
+    if search.cards:
+        outside = await outside_preferred_area(
+            place, (card.dataset_id for card in search.cards)
+        )
+        search = catalog_answers.order_by_area(search, outside)
+    # Publish the preference only after card conditions have been evaluated.
+    applied = search.applied_conditions or Conditions()
+    return search.model_copy(
+        update={
+            "applied_conditions": applied.model_copy(update={"place": place})
         }
     )
 

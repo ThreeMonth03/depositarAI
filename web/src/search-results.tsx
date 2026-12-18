@@ -25,7 +25,7 @@ import {
   RelaxConditions,
 } from "./condition-tools";
 import { getMessages, localize, useLocale, useMessages } from "./locale";
-import { areaLabel } from "./map-area";
+import { areaLabel, isAreaPreference } from "./map-area";
 import type { ResultExportSnapshot } from "./search/export";
 import { ResultExportError, serializeResultExport } from "./search/export";
 import { hasNoticeCode, noticeLabels, renderNotice } from "./search/notices";
@@ -204,7 +204,7 @@ function extensionChip({ mode, include, exclude }: ExtensionCondition): string {
 function placeConditionLabel(place: string): string | undefined {
   const m = getMessages();
   const label = areaLabel(place);
-  return place.startsWith("prefer:") && label ? m.preferredPlace(label) : label;
+  return isAreaPreference(place) && label ? m.preferredPlace(label) : label;
 }
 
 function conditionChips(
@@ -577,7 +577,11 @@ function AboutResult({
     return <p className="result-context condition-caption">{caption}</p>;
   const counts = search.condition_counts;
   const wanted = applied
-    ? FIELDS.filter((field) => applied[field])
+    ? FIELDS.filter(
+        (field) =>
+          applied[field] &&
+          (field !== "place" || !isAreaPreference(applied.place)),
+      )
         .map((field) => goal(field, applied))
         .join(m.listSeparator)
     : "";
@@ -1320,8 +1324,11 @@ export function Results({
   );
   const topic = result.status === "ok" ? result.state.topic : null;
   const zeroConfirmed = !hasConfirmed && (filtered || mapArea);
+  const areaPreference = isAreaPreference(
+    applied?.place ?? conditionEditor?.state.place,
+  );
   const relaxChoices = chips.flatMap(({ group, label, id }) =>
-    id ? [{ group, label, id }] : [],
+    id && (group !== "place" || !areaPreference) ? [{ group, label, id }] : [],
   );
   const renderCard = (
     index: number,

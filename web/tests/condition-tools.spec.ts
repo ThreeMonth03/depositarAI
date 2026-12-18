@@ -73,6 +73,42 @@ async function followUp(page: Page, text: string) {
   );
 }
 
+test("area preference stays removable without becoming a filter", async ({
+  page,
+}) => {
+  const first = await firstSearch(page, "找宜蘭縣的海岸侵蝕");
+  const key = `prefer:${10002}`;
+  const label = "宜蘭縣（優先排序）";
+  expect(first.result.search?.applied_conditions?.place).toBe(key);
+  expect(first.result.search?.parsed_conditions?.place).toBeNull();
+  expect(
+    first.result.search?.cards.every(
+      (card) => card.condition_status === "not_checked",
+    ),
+  ).toBe(true);
+  await expect(byName(page, `移除條件：${label}`)).toBeVisible();
+  await expect(relax(page)).toHaveCount(0);
+
+  await byName(page, "時間").click();
+  const second = await setYears(page, "2090");
+  expect(second.result.state.place).toBe(key);
+  await expect(relax(page).getByRole("button")).toHaveText(["不限年份"]);
+  const download = page.waitForEvent("download");
+  await page.locator(".result-export > summary").last().click();
+  await page.getByRole("button", { name: "下載清單 JSON" }).last().click();
+  const saved = JSON.parse(
+    await readFile(await (await download).path(), "utf8"),
+  );
+  expect(saved.metadata.state.place).toBe(key);
+  expect(saved.metadata.applied_conditions.place).toBeNull();
+
+  const remove = byName(page, `移除條件：${label}`);
+  const third = await turn(page, () => remove.press("Enter"));
+  expect(third.result.state.place).toBeUndefined();
+  await expect(remove).toHaveCount(0);
+  expectTime(third, "2090");
+});
+
 function expectTime(reply: Reply, year: string) {
   expect(reply.result.state.time).toEqual({
     start: `${year}-01-01`,

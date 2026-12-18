@@ -38,6 +38,7 @@ from search.api.conversation.turn_replies import (
 )
 from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.retrieval import index as retrieval_index
+from search.api.retrieval.engine import RetrievalEngine
 from search.api.retrieval.metadata import (
     MAX_TURN_LANGUAGE_BYTES,
     MAX_TURN_PRESENTATION_BYTES,
@@ -1657,6 +1658,61 @@ class WebHTTPTests(unittest.TestCase):
 
         self.upstream.turn = turn
         return backend
+
+    def test_preference_chip_round_trips_and_removes_without_filtering(self):
+        with patch.object(RetrievalEngine, "supports_place", True):
+            backend = self.use_conversation_engine()
+            self.assert_preference_session(backend)
+
+    def assert_preference_session(self, backend):
+        self.token = self.client.post(
+            "/api/session", json={}, headers={"Origin": ORIGIN}
+        ).json()["token"]
+        self.headers["Authorization"] = "Bearer " + self.token
+        topic = "coastal erosion"
+        preference = f"prefer:{10002}"
+        quote = {"source": "turn", "text": topic}
+        backend.plan = {
+            **PLAN,
+            "topic": topic,
+            "decisions": {
+                "subject": {"operation": "set", **quote},
+                "time": {"operation": "clear", **quote},
+                "format": {"operation": "clear", **quote},
+                "place": {
+                    "operation": "set",
+                    "source": "turn",
+                    "text": "Yilan County",
+                    "reference": "named",
+                    "role": "preference",
+                },
+            },
+        }
+        first = self.reference_turn("Find Yilan County coastal erosion", 0)
+        self.assertEqual(preference, first.state.place)
+        self.assertEqual(preference, first.search.applied_conditions.place)
+        self.assertIsNone(first.search.parsed_conditions.place)
+        self.assertTrue(
+            all(
+                card.condition_status == "not_checked"
+                for card in first.search.cards
+            )
+        )
+        second = self.reference_turn("只要 CSV", 1)
+        self.assertEqual(preference, second.state.place)
+        self.assertEqual(preference, second.search.applied_conditions.place)
+        self.assertTrue(
+            all(
+                "place" not in payload["conditions"]
+                for op, payload, _ in backend.calls
+                if op in {"retrieve", "condition_states"}
+            )
+        )
+        tools = self.store.get(self.token)
+        ids = self.store.condition_ids(tools)
+        removed = self.edit({"op": "remove", "id": ids["place"]}, version=2)
+        self.assertEqual(200, removed.status_code, removed.text)
+        self.assertNotIn("place", removed.json()["result"]["state"])
 
     def test_catalog_followups_preserve_toolbar_conditions(self):
         backend = self.use_conversation_engine()

@@ -20,6 +20,10 @@ export function isMapArea(value: unknown): value is string {
   return match !== null && (!match[1] || Object.hasOwn(areas, match[1]));
 }
 
+export function isAreaPreference(value: unknown): boolean {
+  return typeof value === "string" && value.startsWith("prefer:");
+}
+
 const regionKeys = {
   北部: "regionNorth",
   中部: "regionCentral",

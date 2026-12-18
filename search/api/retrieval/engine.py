@@ -358,6 +358,8 @@ def executable_conditions(parsed):
     for name in ("place", "formats", "extensions", *CATALOG_FIELDS):
         if parsed.get(name) is not None:
             conditions[name] = parsed[name]
+    if is_area_preference(conditions.get("place")):
+        del conditions["place"]
     validate_conditions(conditions)
     return conditions
 
