@@ -264,23 +264,31 @@ Prometheus 以 Pod loopback 抓取 `depositar_image_filesystem_used_percent`。
 
 #### 在匯入映像與執行 Helm 前檢查容量
 
-產品 release 的映像匯入與 Helm 由私有交接程序驅動。在映像所在節點，將
-`K3S_IMAGE_STORE` 設成上面核對的目錄。從核可的 repo checkout 執行
-`guard`，每次匯入／拉取與每次正式 Helm 安裝或升級各呼叫一次。將兩個
-已審查命令各自以 Bash 陣列傳給 guard，並在私有 release helper 使用下列入口：
+On the node that holds the images, set `K3S_IMAGE_STORE` to the verified
+containerd image-store directory. Define this function from the approved
+checkout root in the Bash shell that will run the rollout. Call it before
+each image import or pull and before each Helm install or upgrade that
+deploys workloads or enables routing. Private release helpers can use the
+same entry point.
 
 ```bash
-python3 -I -B deploy/charts/observability/files/image-filesystem.py \
-  guard "${K3S_IMAGE_STORE:?select the active image store}" \
-  "${image_import_command[@]}" || exit 1
-python3 -I -B deploy/charts/observability/files/image-filesystem.py \
-  guard "${K3S_IMAGE_STORE:?select the active image store}" \
-  "${helm_command[@]}" || exit 1
+guard_image_space() {
+  python3 -I -B deploy/charts/observability/files/image-filesystem.py \
+    guard "${K3S_IMAGE_STORE:?select the active image store}" "$@"
+}
 ```
 
-每次呼叫都重新量測並列印使用率。使用率等於或超過 80%，或量測失敗時，
-guard 會回傳失敗並停止該命令。只量測時使用 `check`。若 refresh 使用新 API
-映像，先依同一門檻完成映像與 Helm 準備。每日 catalog refresh 使用既有映像與路由。
+Pass each reviewed command to the guard as a Bash array.
+
+```bash
+guard_image_space "${image_import_command[@]}" || exit 1
+guard_image_space "${helm_command[@]}" || exit 1
+```
+
+Each call measures and prints current usage. The guard blocks the command
+at 80% or higher and on measurement failure. Use `check` to measure usage
+alone. Apply the same guard when preparing new API images and deploying them
+for catalog refresh. The daily catalog refresh reuses existing images and routes.
 
 #### Agent scratch 與封存
 
@@ -372,6 +380,9 @@ affinity 與雙向預綁。以 `findmnt`、`df`、`df -i` 及實際配額確認�
 目錄的擁有者。每次傳輸前重測兩處的 20 GiB 保留空間。依現役收據的
 完整 `repository@sha256:…` refs 準備映像，使用 CPU 30–31、nice 19、
 idle I/O 與 timeout。
+
+Verify that the private helper runs each import and pull command through
+`guard_image_space`.
 
 - 三個本機建置映像由 `docker save` 串流到
   `k3s ctr -n k8s.io images import --local --base-name <repository> --digests -`。
@@ -848,6 +859,9 @@ GPU 和 catalog writer。使用已審查的來源，將 inventory、憑證和結
 下一次 20:05 UTC，20:05 至 20:45 的整個區間暫停正向變更。
 操作或驗證用完各自預算、失敗或中斷時，停止後續步驟，確認當前狀態後立即直接執行
 該步回復命令。回復在任何時刻皆可執行。
+
+Load `guard_image_space` from the [image filesystem preflight](#k3s-image-filesystem)
+in the same shell before running the deployment steps.
 
 ```bash
 set -euo pipefail
@@ -1348,7 +1362,7 @@ rm -f -- "$CPU_STATE/cordon.done"
    原始文件後才 Ready。關閉索引 slow log 與原始 request audit。
 
    ```bash
-   mutate 360 600 660 helm upgrade --install shadow deploy/k3s/chart \
+   mutate 360 600 660 guard_image_space helm upgrade --install shadow deploy/k3s/chart \
      --namespace depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
      --set indexOnly=true --wait --timeout 5m --atomic
    kubectl -n depositarai-shadow get pods,pvc,ingress
@@ -1374,7 +1388,7 @@ rm -f -- "$CPU_STATE/cordon.done"
      "$url/_settings?flat_settings=true" |
      jq -e --arg index "$index" \
        '.[$index].settings["index.blocks.write"] == "true"' >/dev/null
-   mutate 360 600 660 helm upgrade shadow deploy/k3s/chart \
+   mutate 360 600 660 guard_image_space helm upgrade shadow deploy/k3s/chart \
      --namespace depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
      --wait --timeout 5m --atomic
    kubectl -n depositarai-shadow get pods,services,ingress,cronjobs
@@ -1419,7 +1433,7 @@ rm -f -- "$CPU_STATE/cordon.done"
    測試結果及第 4 步命中證據通過後才掛路由。
 
    ```bash
-   mutate 360 600 720 helm upgrade shadow deploy/k3s/chart \
+   mutate 360 600 720 guard_image_space helm upgrade shadow deploy/k3s/chart \
      --namespace depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
      --set route.enabled=true --wait --timeout 5m --atomic
    kubectl -n depositarai-shadow get ingress
@@ -1470,7 +1484,7 @@ rm -f -- "$CPU_STATE/cordon.done"
    done < "$PRIVATE_METRICS_IMAGES"
    mutate 60 960 720 kubectl -n depositarai-metrics create secret generic depositarai-metrics-grafana \
      --from-file=admin-password="$GRAFANA_PASSWORD_FILE"
-   mutate 360 600 720 helm upgrade --install phase2 deploy/charts/observability \
+   mutate 360 600 720 guard_image_space helm upgrade --install phase2 deploy/charts/observability \
      --namespace depositarai-metrics -f deploy/k3s/values-metrics.yaml \
      --wait --timeout 5m --atomic
    kubectl -n depositarai-metrics get pods,pvc,svc,ingress
@@ -1699,10 +1713,13 @@ server 憑證、key 及測試 CA 建立預檢專用 Secret，keys 為 `server.cr
 listener。`CUTOVER_VALUES` 是完整私有 serving values，`OFFICE_PRECHECK_VALUES`
 填預檢的 `cutover.office.settings` 與 `cutover.office.tls`。
 
+Load `guard_image_space` from the [image filesystem preflight](#k3s-image-filesystem)
+before the Helm upgrade.
+
 ~~~bash
-helm upgrade shadow deploy/k3s/chart -n depositarai-shadow \
+guard_image_space helm upgrade shadow deploy/k3s/chart -n depositarai-shadow \
   -f "$CUTOVER_VALUES" -f "$OFFICE_PRECHECK_VALUES" \
-  --set cutover.office.precheck=true,cutover.office.enabled=false --wait --timeout 5m
+  --set cutover.office.precheck=true,cutover.office.enabled=false --wait --timeout 5m || exit 1
 kubectl -n depositarai-shadow port-forward --address 127.0.0.1 \
   deployment/public-edge 18443:8443
 ~~~
