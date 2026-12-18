@@ -3,6 +3,7 @@
 import asyncio
 import re
 from contextlib import asynccontextmanager, nullcontext
+from typing import ClassVar
 
 from django.http import HttpResponse, JsonResponse
 from django.urls import path, re_path
@@ -200,7 +201,7 @@ class PrivateView(APIView):
 
 
 class Health(PrivateView):
-    http_method_names = ["get"]
+    http_method_names: ClassVar[list[str]] = ["get"]
 
     async def get(self, _request):
         return Response({"status": "ok"})
@@ -240,7 +241,7 @@ async def eligibility_metrics(request, settings):
 
 
 class Version(PrivateView):
-    http_method_names = ["get"]
+    http_method_names: ClassVar[list[str]] = ["get"]
     # Not ``settings``: DRF views read their framework settings from it.
     service_settings: Settings | None = None
 
@@ -270,7 +271,7 @@ class Version(PrivateView):
 
 
 class CheckEligibility(PrivateView):
-    http_method_names = ["post"]
+    http_method_names: ClassVar[list[str]] = ["post"]
     service_settings = None
 
     async def post(self, request):
@@ -292,7 +293,7 @@ class CheckEligibility(PrivateView):
 
 
 class Ready(PrivateView):
-    http_method_names = ["get"]
+    http_method_names: ClassVar[list[str]] = ["get"]
     readiness: BackendReadiness | None = None
     retrieval: RetrievalEngine | None = None
 
@@ -338,7 +339,7 @@ def _attach_stages(response, trace, payload):
 class SlotSearch(PrivateView):
     """Validate one request and run it within the engine's admission."""
 
-    http_method_names = ["post"]
+    http_method_names: ClassVar[list[str]] = ["post"]
     request_model: TypeAdapter | None = None
     public_plain_slots = None
 
@@ -474,7 +475,7 @@ class Turn(SlotSearch):
 
 
 class SessionCache(PrivateView):
-    http_method_names = ["delete"]
+    http_method_names: ClassVar[list[str]] = ["delete"]
     engine: ConversationEngine | None = None
 
     async def delete(self, request):

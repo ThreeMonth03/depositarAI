@@ -3,6 +3,7 @@
 import json
 import unittest
 from time import time as wall_time
+from typing import ClassVar
 from unittest.mock import Mock, patch
 
 import pytest
@@ -474,7 +475,7 @@ class ChineseTopicTests(unittest.TestCase):
 
 
 class TranslationWorkerTests(unittest.TestCase):
-    REQUEST = {"topic": "coral reef survey"}
+    REQUEST: ClassVar[dict[str, str]] = {"topic": "coral reef survey"}
 
     def generate(self, output, payload=REQUEST):
         planner = Mock()

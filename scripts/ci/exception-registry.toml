@@ -84,6 +84,8 @@ issue = 710
 "tests/unit/deployment/release/test_probe.py S102" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
 "tests/unit/deployment/test_cutover.py S102" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
 "tests/unit/deployment/payload/test_admission.py RUF024" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
+"tests/unit/deployment/images/test_retention.py RUF012" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
+"tests/unit/deployment/public_entry/test_updates.py RUF012" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
 
 [[source]]
 name = "import-linter"

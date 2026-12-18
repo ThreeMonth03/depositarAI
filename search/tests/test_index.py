@@ -1246,7 +1246,7 @@ class IndexPipelineTests(unittest.TestCase):
             calls = []
 
             class Client:
-                by_id = {row["dataset_id"]: row}
+                by_id = MappingProxyType({row["dataset_id"]: row})
 
                 def embed(self, queries):
                     self.queries = queries

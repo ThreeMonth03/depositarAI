@@ -9,6 +9,7 @@ import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -337,7 +338,7 @@ class PublicEntryUpdatesRuntimeTests(PublicEntryUpdatesRuntimeFixture):
 
 class PublicEntryModeRuntimeTests(PublicEntryUpdatesRuntimeFixture):
     counter_observer = True
-    mode_settings = {
+    mode_settings: ClassVar[dict[str, int | dict[str, int]]] = {
         "session_limit": 2,
         "tightened_quotas": {
             "quota_per_guest": 1,

@@ -17,6 +17,7 @@ import unittest
 import uuid
 from collections import Counter
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -105,8 +106,8 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
     counter_observer = False
     burst_fixture = False
     challenge_lifetime = "24h"
-    web_environment = {}
-    mode_settings = {}
+    web_environment: ClassVar[dict[str, str]] = {}
+    mode_settings: ClassVar[dict[str, int | dict[str, int]]] = {}
     web_app = "search.web.app:create_app"
 
     @classmethod
@@ -1126,7 +1127,9 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
 
 
 class PublicEntryTracePolicyTests(PublicEntryRuntimeFixture):
-    web_environment = {"WEB_TRACE_ROOT": "/tmp/public-trace-fixture"}
+    web_environment: ClassVar[dict[str, str]] = {
+        "WEB_TRACE_ROOT": "/tmp/public-trace-fixture"
+    }
 
     def test_public_gateway_without_persistent_capture_keeps_search(self):
         account = "trace-guest"
