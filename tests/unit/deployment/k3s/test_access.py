@@ -1,14 +1,13 @@
 """Exercise phase-2 access decisions with synthetic RBAC inventories."""
 
-from contextlib import redirect_stdout
 import io
 import json
+import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
 
 from search.operations.deployment import k3s_access as access
-
 
 CONTROLLER = "persistent-volume-binder"
 BOOTSTRAP = f"system:controller:{CONTROLLER}"

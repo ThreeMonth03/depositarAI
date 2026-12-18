@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+
 import type { TurnResult } from "../src/api/endpoints";
 import { getLocale, setLocale } from "../src/locale";
 import { resultSummary } from "../src/search/summary";

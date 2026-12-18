@@ -1,12 +1,12 @@
 """Pinned FP32 NVIDIA cross-encoder, fully resident on exactly one GPU."""
 
 import hashlib
+import time
 from collections import deque
 from contextlib import nullcontext
 from contextvars import ContextVar
 from math import ceil
 from pathlib import Path
-import time
 from time import perf_counter_ns
 
 from .contract import INFERENCE_BUDGET_S, MODEL_SHA256, prompt, rank_scores

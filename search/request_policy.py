@@ -9,14 +9,13 @@ from __future__ import annotations
 
 import ast
 import copy
-from functools import lru_cache
 import hashlib
-from pathlib import Path
 import re
+from functools import lru_cache
+from pathlib import Path
 from textwrap import dedent
 
 from search.serialization import canonical_json
-
 
 SOURCE_FILES = (
     "search/model_policy.py",

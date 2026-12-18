@@ -1,6 +1,6 @@
-import { getMessages } from "../locale";
-import { catalogFields } from "../api/endpoints";
 import type { Card, TurnResult } from "../api/endpoints";
+import { catalogFields } from "../api/endpoints";
+import { getMessages } from "../locale";
 import { isMapArea } from "../map-area";
 
 type Search = NonNullable<TurnResult["search"]>;

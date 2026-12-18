@@ -2,18 +2,17 @@
 semantics."""
 
 import copy
-from contextlib import ExitStack
 import hashlib
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from contextlib import ExitStack
+from pathlib import Path
 from unittest.mock import call, patch
 
 from search.operations.documents import controller, extractor
-
 
 IMAGE = {
     "image_id": "sha256:" + "b" * 64,

@@ -1,4 +1,4 @@
-import { hasNoticeCode, renderNotice } from "./search/notices";
+import type { RefObject } from "react";
 import {
   Fragment,
   lazy,
@@ -8,10 +8,11 @@ import {
   useRef,
   useState,
 } from "react";
-import type { RefObject } from "react";
 import { createRoot } from "react-dom/client";
 import TextareaAutosize from "react-textarea-autosize";
-import { AnswerFeedback, FeedbackProvider } from "./search-feedback";
+
+import { localize, useMessages } from "./locale";
+import { hasNoticeCode, renderNotice } from "./search/notices";
 import {
   DEFAULT_RESULT_LIMIT,
   MAX_QUERY_LENGTH,
@@ -19,17 +20,18 @@ import {
   useSearchSession,
 } from "./search/session";
 import { resultCount, resultSummary } from "./search/summary";
-import { Results, TurnNotice } from "./search-results";
-import { RetryCountdown, SearchProgress } from "./search-progress";
 import { SearchAccess, SiteNoticeBanner } from "./search-access";
+import { AnswerFeedback, FeedbackProvider } from "./search-feedback";
 import {
   BrandMark,
   LocaleToggle,
   SearchHelp,
   useHelpNavigation,
 } from "./search-help";
+import { RetryCountdown, SearchProgress } from "./search-progress";
+import { Results, TurnNotice } from "./search-results";
 import { TraceChoice } from "./trace-choice";
-import { localize, useMessages } from "./locale";
+
 import "./styles.css";
 
 const PrivacyPage = lazy(() => import("./privacy/page"));

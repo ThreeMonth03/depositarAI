@@ -6,7 +6,6 @@ import unittest
 
 from search.operations.catalog import results
 
-
 BUNDLE_ID = "a" * 64
 MANIFEST_SHA256 = "b" * 64
 

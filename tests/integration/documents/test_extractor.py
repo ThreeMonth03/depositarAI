@@ -4,14 +4,13 @@ import csv
 import hashlib
 import io
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from search.operations.documents import extractor
 from search.serialization import strict_json
-
 
 ROOT = Path(__file__).resolve().parents[3]
 

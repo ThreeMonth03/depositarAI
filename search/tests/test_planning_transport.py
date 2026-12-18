@@ -5,13 +5,14 @@ network.
 import json
 import unittest
 from unittest.mock import Mock
+
+from search.api.shared.stages import capture_stages, measure_model_call
 from search.model_policy import (
     PLANNER_MODEL,
     PLANNER_MODEL_DIGEST,
 )
-from search.api.shared.stages import capture_stages, measure_model_call
+from search.planning.model import OPTIONS, LocalPlanner
 from search.transport.http import HTTPResponse
-from search.planning.model import LocalPlanner, OPTIONS
 
 
 class PlanningTransportTests(unittest.TestCase):

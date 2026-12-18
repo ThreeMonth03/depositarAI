@@ -2,19 +2,18 @@
 queries.
 """
 
-from contextlib import contextmanager
 import copy
 import hashlib
 import os
-from pathlib import Path
 import re
 import stat
 import uuid
+from contextlib import contextmanager
+from pathlib import Path
 
-from search.quality.contract import validate_cases
 from search.operations.shared import private_io
+from search.quality.contract import validate_cases
 from search.serialization import strict_json
-
 
 MAX_CASE_BYTES = 64 * 1024
 MAX_OUTPUT_BYTES = 8 * 1024**2

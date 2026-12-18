@@ -6,37 +6,38 @@ runtime reconciliation; no automatic recovery controller or container adoption
 exists.
 """
 
-from contextlib import closing, contextmanager
 import copy
 import hashlib
-from io import BytesIO
-import json
 import http.client
+import json
 import os
-from pathlib import Path
 import re
-from socket import timeout as SocketTimeout
 import stat
 import subprocess
 import sys
-from types import SimpleNamespace
 import uuid
+from contextlib import closing, contextmanager
+from io import BytesIO
+from pathlib import Path
+from socket import timeout as SocketTimeout
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 from search.operations.deployment import tls
 from search.operations.deployment.frontend import health
-from search.serialization import strict_json
-from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from search.operations.deployment.public_entry import (
     diagnostics,
     host,
     modes,
-    profile as public_entry,
+    preflight,
+    redis_disk,
 )
-from search.operations.deployment.public_entry import preflight, redis_disk
+from search.operations.deployment.public_entry import profile as public_entry
 from search.operations.deployment.public_entry.antibot import INGRESS
 from search.operations.shared import persistent_usage, private_io
 from search.operations.shared.container_logging import logging_config
+from search.serialization import strict_json
+from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from search.web.site_notice import MOUNT as NOTICE_MOUNT
 
 EDGE_SERVICES = frozenset({"public-entry", "quota-redis"})

@@ -3,12 +3,12 @@
 import hashlib
 import json
 import os
+import tempfile
 from operator import ge, gt, le, lt
 from pathlib import Path
-import tempfile
 
 from search.catalog.build import builder
-from search.catalog.bundle import CatalogBundle, MANIFEST_NAME
+from search.catalog.bundle import MANIFEST_NAME, CatalogBundle
 
 
 def evaluate(query, flat):

@@ -11,31 +11,30 @@ loopback endpoint; these prepared records grant neither capability.
 
 from __future__ import annotations
 
-from contextlib import ExitStack
 import copy
 import hashlib
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import time
+from contextlib import ExitStack
+from pathlib import Path
 
 from search.operations.config import ProductConfig
-from search.operations.deployment import composition
-from search.operations.deployment.images import authority as image_evidence
+from search.operations.deployment import (
+    composition,
+    inference,
+    runtime_docker,
+    source_bundle,
+)
 from search.operations.deployment.gateway import bindings
 from search.operations.deployment.gateway import runtime as gateway_runtime
-from search.operations.deployment import inference
+from search.operations.deployment.images import authority as image_evidence
 from search.operations.deployment.images import build as image_build
-from search.operations.deployment.release import (
-    controller as release,
-    runtime as release_runtime,
-)
-from search.operations.deployment import runtime_docker, source_bundle
-from search.operations.shared import private_io
-from search.operations.shared import phase_timer
+from search.operations.deployment.release import controller as release
+from search.operations.deployment.release import runtime as release_runtime
+from search.operations.shared import phase_timer, private_io
 from search.operations.state import StateStore
-
 
 FILES = {"intent.json", "compose.json", "prepared.json", "routes"}
 ROUTES = {"candidate.conf"}

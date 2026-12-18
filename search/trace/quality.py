@@ -4,6 +4,7 @@ import copy
 from collections.abc import Mapping
 
 from search.quality.contract import validate_cases
+
 from .contract import validate_quality_event
 
 

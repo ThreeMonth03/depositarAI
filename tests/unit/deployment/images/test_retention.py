@@ -5,9 +5,9 @@ from __future__ import annotations
 import ast
 import json
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from search.operations import cli, lifecycle
@@ -22,7 +22,6 @@ from tests.unit.deployment.images.fixtures import (
     ImageStagingFixture,
     fixture_tree,
 )
-
 
 ROOT = Path(__file__).resolve().parents[4]
 RECORDS = ("stage-started", "stage-complete", "image-complete")

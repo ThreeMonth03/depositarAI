@@ -1,11 +1,10 @@
 """Validate public resource cards and private provenance without runtime
 deps."""
 
-from copy import deepcopy
 import unittest
+from copy import deepcopy
 
 from search.catalog import resources
-
 
 IDENTIFIER = "11111111-1111-4111-8111-111111111111"
 

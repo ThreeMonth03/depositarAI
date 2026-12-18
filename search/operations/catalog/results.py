@@ -7,7 +7,6 @@ from typing import Any, Mapping, Optional
 
 from search.serialization import strict_json
 
-
 MAX_BYTES = 4 * 1024 * 1024
 
 

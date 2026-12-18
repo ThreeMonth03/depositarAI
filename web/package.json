@@ -8,7 +8,8 @@
     "build": "node node_modules/typescript-native/bin/tsc --noEmit && vite build",
     "format:check": "prettier --check src tests *.js *.ts *.json index.html",
     "test": "playwright test",
-    "lint": "eslint --max-warnings 0 src tests acceptance \"*.js\" \"*.ts\" && knip --include exports,types",
+    "lint": "npm run lint:eslint && knip --include exports,types",
+    "lint:eslint": "eslint --max-warnings 0 src tests acceptance \"*.js\" \"*.ts\"",
     "test:typecheck": "tsc --project tsconfig.test.json"
   },
   "dependencies": {
@@ -30,6 +31,7 @@
     "ajv-formats": "3.0.1",
     "eslint": "10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
+    "eslint-plugin-simple-import-sort": "14.0.0",
     "globals": "17.15.0",
     "json-schema-to-typescript": "16.0.0",
     "knip": "6.56.0",

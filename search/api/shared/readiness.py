@@ -9,7 +9,6 @@ import time
 from search.api.shared.admission import FairQueue
 from search.api.shared.backend import BackendFailure, BackendTimeout
 
-
 CACHE_SECONDS = 30
 BACKEND_SECONDS = 25
 # Longest wait for a running turn before reporting busy. With the backend

@@ -1,26 +1,26 @@
 """Pinned-model warmup mocked at the HTTP boundary, with no real inference."""
 
 import json
-from pathlib import Path
 import subprocess
 import sys
-from threading import Barrier
 import time
 import unittest
+from pathlib import Path
+from threading import Barrier
 from unittest.mock import Mock, patch
 
 from search.model_policy import (
+    OLLAMA_BASE_URL,
     PLANNER_MODEL,
     PLANNER_MODEL_DIGEST,
-    OLLAMA_BASE_URL,
     SCOPE_MODEL,
     SCOPE_MODEL_DIGEST,
 )
-from search.transport.http import HTTPRequest, HTTPResponse
 from search.operations.shared import runtime_probe
 from search.operations.shared.runtime_probe import ProbeTransport, probe_models
 from search.planning.model import LocalPlanner
 from search.scope import OllamaScopeClassifier
+from search.transport.http import HTTPRequest, HTTPResponse
 
 
 class Clock:

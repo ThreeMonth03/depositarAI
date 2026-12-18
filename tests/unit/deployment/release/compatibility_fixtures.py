@@ -1,11 +1,10 @@
 """Load the historical producer from a pinned Git object."""
 
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 from types import ModuleType
 from unittest import mock
-
 
 BASELINE = "634aab1eec4e3e861d6a60ef6448aaed748b9fe3"
 PRE_MTLS = "13ea0232850fa1df6881e96560e24ff99d88e701"

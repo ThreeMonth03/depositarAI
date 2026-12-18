@@ -1,11 +1,11 @@
 """Retain a private namespace and immutable provider reference seals."""
 
-from contextlib import contextmanager
 import fcntl
 import hashlib
 import os
-from pathlib import Path
 import stat
+from contextlib import contextmanager
+from pathlib import Path
 
 from search.operations.shared import namespace, private_io
 from search.serialization import strict_json

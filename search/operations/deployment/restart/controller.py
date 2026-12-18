@@ -26,15 +26,15 @@ running container, and never starts a model stack of its own.
 
 from __future__ import annotations
 
-from contextlib import ExitStack, contextmanager
 import hashlib
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import time
-from types import SimpleNamespace
 import uuid
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
+from types import SimpleNamespace
 
 from search.operations.catalog import execution, query
 from search.operations.config import ProductConfig
@@ -48,11 +48,11 @@ from search.operations.deployment import (
 from search.operations.deployment.gateway import (
     activation,
     bindings,
-    preparation as gateway,
     probe_runtime,
-    runtime as gateway_runtime,
     switch,
 )
+from search.operations.deployment.gateway import preparation as gateway
+from search.operations.deployment.gateway import runtime as gateway_runtime
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.release import controller as release
 from search.operations.deployment.release import peer as release_peer
@@ -61,10 +61,10 @@ from search.operations.deployment.restart import epoch, host
 from search.operations.shared import private_io
 from search.operations.state import (
     StateStore,
-    close_interrupted as close_receipt,
     operation_receipts,
     started_receipts,
 )
+from search.operations.state import close_interrupted as close_receipt
 
 TOTAL_SECONDS = activation.TOTAL_SECONDS + host.START_SECONDS
 PREFLIGHT_SECONDS = 120

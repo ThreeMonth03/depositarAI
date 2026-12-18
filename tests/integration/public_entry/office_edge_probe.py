@@ -1,12 +1,12 @@
 """Probe the origin without exposing the synthetic client key or headers."""
 
-from email.utils import parsedate_to_datetime
-from http.client import HTTPSConnection
 import json
 import re
 import socket
 import ssl
 import sys
+from email.utils import parsedate_to_datetime
+from http.client import HTTPSConnection
 
 
 def assert_response_policy(headers, *, hsts, challenge=False, immutable=False):

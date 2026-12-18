@@ -23,10 +23,9 @@ seals the actual client identity before accepting this separate runtime phase.
 from __future__ import annotations
 
 import hashlib
-from pathlib import PurePosixPath
 import re
+from pathlib import PurePosixPath
 
-from search.transport.concurrency import AIConcurrency, CONCURRENCY_FIELD
 from search.catalog import embedding
 from search.catalog.index_name import CATALOG_INDEX_PREFIX, valid_catalog_index
 from search.operations import model_mount
@@ -34,7 +33,7 @@ from search.operations.catalog import policy
 from search.operations.deployment import session_store, source_bundle
 from search.operations.shared import private_io
 from search.operations.shared.container_logging import logging_config
-
+from search.transport.concurrency import CONCURRENCY_FIELD, AIConcurrency
 
 SERVICE = "conversation-api"
 LABEL_PREFIX = "io.depositar.ai.source."

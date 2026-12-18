@@ -2,7 +2,6 @@
 
 from pathlib import PurePosixPath
 
-
 TARGET = "/run/depositar/traces"
 FIELD = "trace_directory"
 INPUTS = "trace_protected_inputs"

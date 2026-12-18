@@ -2,18 +2,18 @@
 Docker.
 """
 
-from copy import deepcopy
-import hashlib
 import fcntl
+import hashlib
 import json
 import os
-from pathlib import Path
 import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from copy import deepcopy
+from pathlib import Path
 from unittest.mock import patch
 
 from search.operations.jobs import execution, pueue, queue

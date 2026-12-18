@@ -4,9 +4,9 @@ Constructing a record does not establish trust.
 """
 
 from __future__ import annotations
-from dataclasses import dataclass
-import re
 
+import re
+from dataclasses import dataclass
 
 CONTAINER_ID = re.compile(r"[0-9a-f]{64}\Z")
 

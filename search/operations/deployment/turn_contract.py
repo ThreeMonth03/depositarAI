@@ -1,7 +1,7 @@
 """Validate the feedback proofs on fresh BFF turn responses."""
 
-from inspect import getsource
 import re
+from inspect import getsource
 
 
 def interaction_matches_result(value, result):

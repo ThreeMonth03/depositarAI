@@ -1,8 +1,8 @@
 """Archive old metadata runs while retaining evidence read by the product."""
 
-from contextlib import ExitStack
 import os
 import re
+from contextlib import ExitStack
 
 from search.operations import refresh
 from search.operations.deployment import catalog_stop, teardown

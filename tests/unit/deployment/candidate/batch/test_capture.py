@@ -6,14 +6,14 @@ import copy
 import hashlib
 import json
 import os
-from pathlib import Path
 import stat
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from search.quality.contract import plan_digest
 from search.operations.deployment.candidate.batch import capture
+from search.quality.contract import plan_digest
 
 
 def cases():

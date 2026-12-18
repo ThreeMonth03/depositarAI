@@ -6,9 +6,9 @@ from __future__ import annotations
 import copy
 import json
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from search.api.retrieval import index as index_client

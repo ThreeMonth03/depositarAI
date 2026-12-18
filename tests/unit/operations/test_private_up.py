@@ -7,14 +7,14 @@ source/data boundaries and the existing granular operation journal.
 
 from __future__ import annotations
 
-from contextlib import ExitStack, redirect_stderr, redirect_stdout
 import copy
 import errno
 import io
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
 from search.catalog.bundle import CatalogBundle
@@ -27,8 +27,8 @@ from search.operations.deployment import (
     first_activation,
     inference,
 )
-from search.operations.deployment.images import staging as image_staging
 from search.operations.deployment.gateway import activation, preparation
+from search.operations.deployment.images import staging as image_staging
 from search.operations.deployment.release import controller as release
 from search.operations.metadata import sync as metadata_sync
 from search.operations.state import (
@@ -37,7 +37,6 @@ from search.operations.state import (
     operation_receipts,
 )
 from tests.unit.operations.metadata.fixtures import keyset_page
-
 
 REVISION = "a" * 40
 CHANGED_REVISION = "c" * 40

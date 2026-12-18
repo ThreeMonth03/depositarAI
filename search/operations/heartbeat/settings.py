@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
 import os
-from pathlib import Path
 import re
+from dataclasses import asdict, dataclass
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from search.operations.shared import private_io
 from search.serialization import strict_json
-
 
 CHECKS = ("host", "office_vm")
 HOST_CHECK_NAME = "depositar-host"

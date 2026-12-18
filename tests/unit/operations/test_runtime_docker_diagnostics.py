@@ -3,14 +3,14 @@ Docker."""
 
 from __future__ import annotations
 
-from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from search.operations import cli, lifecycle
@@ -22,7 +22,6 @@ from search.operations.state import (
     locked_state,
     operation_receipts,
 )
-
 
 ROOT = Path(__file__).resolve().parents[3]
 REVISION = "a" * 40

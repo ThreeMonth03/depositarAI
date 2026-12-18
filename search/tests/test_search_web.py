@@ -4448,7 +4448,7 @@ class TransportTests(unittest.TestCase):
             SimpleNamespace(id=key, score=row["rank_fusion_score"])
             for key, row in documents.items()
         ]
-        branches = {name: documents for name in ("lexical", "vector")}
+        branches = dict.fromkeys(("lexical", "vector"), documents)
         display = {
             key: {
                 "resources": [{"name": "無連結來源", "description": ""}] * 256

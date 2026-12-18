@@ -9,22 +9,21 @@ import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from search.operations.deployment import source_bundle
 from search.operations.deployment.images import build
 from search.operations.shared import private_io
+from tests.unit.deployment.images.fixtures import FakeDocker as FakeDocker
 from tests.unit.deployment.images.fixtures import (
-    FakeDocker as FakeDocker,
     fixture_sources as fixture_sources,
-    fixture_tree as fixture_tree,
 )
-
+from tests.unit.deployment.images.fixtures import fixture_tree as fixture_tree
 
 REVISION = "a" * 40
 

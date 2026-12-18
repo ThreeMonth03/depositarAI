@@ -1,7 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { retention } from "../src/privacy/policy";
+
 import type { Retention } from "../src/privacy/policy";
+import { retention } from "../src/privacy/policy";
 import { anonymousAccess } from "./access-fixture";
 import { expectEnglish, switchToChinese } from "./english-fixture";
 

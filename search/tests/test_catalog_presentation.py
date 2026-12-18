@@ -19,9 +19,9 @@ pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 
 def test_display_limits_match_catalog_normalization():
-    assert DISPLAY_STRING_LIMITS == {
+    assert {
         field: STRING_LIMITS[field] for field in DISPLAY_STRING_LIMITS
-    }
+    } == DISPLAY_STRING_LIMITS
 
 
 class CatalogPresentationTests(unittest.TestCase):

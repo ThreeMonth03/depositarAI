@@ -23,9 +23,8 @@ from search.operations.deployment import (
     source_bundle,
 )
 from search.operations.deployment.gpu.contract import TraceBindProof
-from search.operations.shared.container_logging import logging_config
 from search.operations.shared import native_traces, private_io
-
+from search.operations.shared.container_logging import logging_config
 
 SERVICES = frozenset({"web", "conversation-api", "filtered-embedding"})
 WEB_COMMAND = (

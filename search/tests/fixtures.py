@@ -2,25 +2,21 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
-from search.catalog.query import normalize_query
-from search.catalog.formats import format_evidence
-
 import copy
 import hashlib
+from types import SimpleNamespace
 
-from search.api.shared.backend import BackendFailure
 from search.api.conversation.translation import needs_translation
 from search.api.retrieval.results import RANKING, TOP_K
-
+from search.api.shared.backend import BackendFailure
+from search.catalog.formats import format_evidence
+from search.catalog.query import normalize_query
 from search.reranker.contract import (
     MODEL_REVISION,
     MODEL_SHA256,
     PROMPT_SHA256,
     rank_scores,
 )
-
 
 KEY = "1" * 64
 IDS = [f"00000000-0000-0000-0000-{index:012d}" for index in range(1, 8)]
@@ -313,12 +309,12 @@ class ConversationHTTPFixture:
     def __init__(
         self, parent, backend=None, *, query="找氣候資料", **settings
     ):
-        from pathlib import Path
         import tempfile
+        from pathlib import Path
 
-        from search.tests.asgi_client import ASGITestClient
         from search.api.conversation.app import create_app
         from search.api.shared.config import Settings
+        from search.tests.asgi_client import ASGITestClient
 
         temporary = tempfile.TemporaryDirectory()
         parent.addCleanup(temporary.cleanup)

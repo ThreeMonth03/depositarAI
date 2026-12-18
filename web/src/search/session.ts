@@ -5,6 +5,17 @@ import {
   useRef,
   useState,
 } from "react";
+
+import type {
+  Access,
+  ConditionTools,
+  OverviewSentence,
+  ReportInteraction,
+  Session,
+  TraceStatus,
+  TurnResult,
+} from "../api/endpoints";
+import { reportInteraction, requestAccess } from "../api/endpoints";
 import {
   ApiError,
   classifySearchError,
@@ -12,8 +23,8 @@ import {
   isVerificationRequired,
   maintenanceMessage,
 } from "../api/errors";
-import { reportInteraction, requestAccess } from "../api/endpoints";
 import { request } from "../api/http";
+import type { ConditionEdit, TurnSubmission, TurnWait } from "../api/turn";
 import {
   BUSY_RETRY_ATTEMPTS,
   busyRetryAfter,
@@ -27,21 +38,11 @@ import {
   retryWhileBusy,
   sendTurn,
 } from "../api/turn";
-import type {
-  Access,
-  ConditionTools,
-  OverviewSentence,
-  ReportInteraction,
-  Session,
-  TraceStatus,
-  TurnResult,
-} from "../api/endpoints";
-import type { ConditionEdit, TurnSubmission, TurnWait } from "../api/turn";
-import { createResultExport } from "./export";
-import type { ResultExportSnapshot } from "./export";
-import { getLocale, localize } from "../locale";
 import type { LocalizedText } from "../locale";
+import { getLocale, localize } from "../locale";
 import { isMapArea } from "../map-area";
+import type { ResultExportSnapshot } from "./export";
+import { createResultExport } from "./export";
 import {
   canAutomaticallyVerify,
   canReplay,

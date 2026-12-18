@@ -2,9 +2,10 @@
 conditions into one OpenSearch query.
 """
 
-from copy import deepcopy
 import math
+from copy import deepcopy
 
+from search.catalog import spatial
 from search.catalog.embedding import DIMENSIONS
 from search.catalog.policy import (
     CATALOG_LABEL,
@@ -13,16 +14,15 @@ from search.catalog.policy import (
 )
 from search.catalog.query import normalize_query
 from search.eligibility import DATASET_ID, MAX_DATASETS
-from search.catalog import spatial
+from search.planning.conditions import compile_filters, validate_conditions
 from search.planning.index_filters import (
     FIELD,
     FIELDS,
-    VERSION,
-    VECTOR_PATH,
     VECTOR_FIELD,
+    VECTOR_PATH,
+    VERSION,
     validate_bundle_id,
 )
-from search.planning.conditions import compile_filters, validate_conditions
 
 
 def _unknown_area(key):

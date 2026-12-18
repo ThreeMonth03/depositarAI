@@ -5,8 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from ..shared.schemas import StrictModel
 from ..shared.dates import Interval
+from ..shared.schemas import StrictModel
 
 
 class ConditionDecision(StrictModel):

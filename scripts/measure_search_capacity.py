@@ -15,14 +15,10 @@ SEARCH_LOAD_COOKIE environment variable, never from the command line.
 from __future__ import annotations
 
 import argparse
-from collections import Counter
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
 import http.client
 import json
 import math
 import os
-from pathlib import Path
 import re
 import ssl
 import statistics
@@ -31,7 +27,10 @@ import threading
 import time
 import urllib.error
 import urllib.request
-
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
 
 QUERIES = (
     "找河川水質觀測資料",

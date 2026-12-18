@@ -3,13 +3,13 @@ only."""
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 import copy
-from dataclasses import replace
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
 
 from search.catalog.build import builder
@@ -25,7 +25,6 @@ from search.planning.conditions import classify
 from search.planning.predicates import project
 from tests.unit.catalog.test_transport import Response
 from tests.unit.operations.test_metadata_sync import dataset
-
 
 INDEX = "fess.20261008120000"
 

@@ -1196,8 +1196,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.operation == "batch":
-            from .batch.execution import run_batch
             from .batch.capture import SharedBatchCaptureError
+            from .batch.execution import run_batch
 
             try:
                 value = run_batch(

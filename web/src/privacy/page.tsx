@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from "react";
-import { requestTracePolicy } from "../api/endpoints";
+
 import type { TracePolicy } from "../api/endpoints";
+import { requestTracePolicy } from "../api/endpoints";
 import { traceRetentionPeriod, useLocale, useMessages } from "../locale";
 import { BrandMark, LocaleToggle } from "../search-help";
 import { privacyPolicy, retention } from "./policy";

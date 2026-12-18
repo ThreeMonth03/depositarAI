@@ -13,7 +13,6 @@ from __future__ import annotations
 import math
 import re
 
-
 MAX_DEPTH = 64
 MAX_NUMBER_BYTES = 64
 

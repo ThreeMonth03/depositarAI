@@ -1,6 +1,7 @@
-import { defineConfig } from "@playwright/test";
 import { lstatSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
+
+import { defineConfig } from "@playwright/test";
 
 // This separate configuration never enters the normal fixture browser suite.
 // An explicit invocation authorizes exactly one real search, without retries.

@@ -1,8 +1,8 @@
 """Finite budgets shared by runtime and packaging validation."""
 
-from dataclasses import asdict, dataclass
 import hashlib
 import math
+from dataclasses import asdict, dataclass
 
 from search.operations.shared.private_io import canonical
 

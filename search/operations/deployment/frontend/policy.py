@@ -1,8 +1,7 @@
 """Shared admission policy for the standalone CPU frontend composition."""
 
-from pathlib import PurePosixPath
 import re
-
+from pathlib import PurePosixPath
 
 from . import traces
 

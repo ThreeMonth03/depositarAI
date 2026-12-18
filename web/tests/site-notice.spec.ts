@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
 import type { SiteNotice } from "../src/api/endpoints";
 import { anonymousAccess } from "./access-fixture";
 import { fixture, reply, search } from "./english-fixture";

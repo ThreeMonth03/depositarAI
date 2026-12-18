@@ -1,14 +1,13 @@
 """Retry transient registry failures when fetching pinned CI images."""
 
-from contextlib import ExitStack, suppress
 import os
-from pathlib import Path
 import re
 import signal
 import subprocess
 import sys
 import time
-
+from contextlib import ExitStack, suppress
+from pathlib import Path
 
 DOCKER_HUB_MIRROR = "mirror.gcr.io"
 OFFICIAL_BASE = re.compile(

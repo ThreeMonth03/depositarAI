@@ -12,11 +12,12 @@ phrases in the expected script are used.
 import json
 import re
 
+from search.catalog.query import MAX_ALTERNATES
 from search.planning.contract import checked_query
 from search.planning.model import LocalPlanner
 from search.serialization import strict_json
+
 from ..retrieval.engine import _chinese
-from search.catalog.query import MAX_ALTERNATES
 from ..shared.model_transport import ModelTransport
 from ..shared.stages import measure_model_call
 

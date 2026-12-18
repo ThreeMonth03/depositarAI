@@ -1,18 +1,17 @@
 """Fixture-only AC-1 admission checks."""
 
+import json
+import os
+import tempfile
+import unittest
 from contextlib import redirect_stdout
 from copy import deepcopy
 from io import StringIO
-import json
-import os
 from pathlib import Path
-import tempfile
 from types import SimpleNamespace
-import unittest
 from unittest.mock import patch
 
 from search.operations.deployment import k3s_preflight as preflight
-
 
 NOW = 2_000_000_000
 GIB = 1024**3

@@ -3,20 +3,21 @@
 import contextlib
 import io
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from search.operations import cli, config as product_config, lifecycle
+from search.operations import cli, lifecycle
+from search.operations import config as product_config
 from search.operations.catalog import vectors
 from search.operations.catalog.policy import (
     RuntimeError as CatalogRuntimeError,
 )
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.state import locked_state
-from tests.unit.operations.test_lifecycle import REVISION, dataset
 from tests.unit.operations.metadata.fixtures import keyset_page
+from tests.unit.operations.test_lifecycle import REVISION, dataset
 
 
 class VectorInputLifecycleTests(unittest.TestCase):

@@ -13,12 +13,12 @@ import json
 import re
 import subprocess
 
+from search.operations.deployment.turn_contract import INTERACTION_CHECK_SCRIPT
+from search.operations.shared.bounded_process import MAX_INPUT_BYTES
 from search.planning.contract import checked_query
 from search.serialization import strict_json
-from search.operations.shared.bounded_process import MAX_INPUT_BYTES
-from search.operations.deployment.turn_contract import INTERACTION_CHECK_SCRIPT
-from ..runtime_docker import InferenceError
 
+from ..runtime_docker import InferenceError
 
 CONTAINER = re.compile(r"[0-9a-f]{64}\Z")
 REVISION = re.compile(r"[0-9a-f]{40}\Z")

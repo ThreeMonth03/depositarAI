@@ -1,9 +1,11 @@
-import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
-import type { Locator, Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import type { ConditionEdit } from "../src/api/turn";
+
+import AxeBuilder from "@axe-core/playwright";
+import type { Locator, Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
 import type { Reply } from "../src/api/endpoints";
+import type { ConditionEdit } from "../src/api/turn";
 import { anonymousAccess } from "./access-fixture";
 
 const toolbar = (page: Page) =>

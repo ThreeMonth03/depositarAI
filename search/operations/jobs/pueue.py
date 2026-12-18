@@ -1,19 +1,18 @@
 """Bounded transport to the reviewed private Pueue instance."""
 
-from contextlib import contextmanager
 import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
 import subprocess
+from contextlib import contextmanager
+from pathlib import Path
 
 from search.operations.shared import private_io
 from search.operations.shared.bounded_process import captured_pipes
 from search.serialization import strict_json
 
 from . import namespace
-
 
 BINARY_SHA256 = (
     "c1b10d7e4e62211075ddd0e1dc3e8cbfc5a43d662cb3be7402a28504e23fcb51"

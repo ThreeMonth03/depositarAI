@@ -25,7 +25,6 @@ from search.planning.contract import checked_query
 from search.serialization import strict_json
 from search.web.origin import OPERATOR_PREFIX
 
-
 MAX_RESPONSE_BYTES = 256 * 1024
 MAX_TURNS = 8
 ORIGIN = "http://127.0.0.1:18083"

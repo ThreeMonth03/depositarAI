@@ -12,7 +12,6 @@ from search.operations.catalog.policy import (
     LABEL_PREFIX,
     RuntimeError,
 )
-
 from search.serialization import canonical_json
 
 ALIAS = "catalog-index"

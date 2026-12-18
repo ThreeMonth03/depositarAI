@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
-.PHONY: help lint check-embedded-programs format typecheck test test-integration \
-  test-image verify-api-images test-api test-web ci ci-dev
+.PHONY: help lint check-embedded-programs format regenerate-lint typecheck test \
+  test-integration test-image verify-api-images test-api test-web ci ci-dev
 
 help:
 	@printf '%s\n' \
@@ -13,7 +13,8 @@ help:
 	  'PR static checks: make static (see docs/guide/development.md for setup)' \
 	  'SUITE selects a shard in CI. See docs/guide/development.md.' \
 	  'Embedded programs: make check-embedded-programs' \
-	  'Explicit Python formatting: make format'
+	  'Explicit Python formatting: make format' \
+	  'Regenerate safe lint fixes: make regenerate-lint'
 
 lint:
 	bash scripts/ci/python-lint.sh check
@@ -24,6 +25,9 @@ check-embedded-programs:
 
 format:
 	bash scripts/ci/python-lint.sh format
+
+regenerate-lint:
+	bash scripts/ci/regenerate-lint.sh
 
 typecheck:
 	bash scripts/ci/python-typecheck.sh

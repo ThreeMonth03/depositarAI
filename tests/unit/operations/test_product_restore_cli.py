@@ -4,8 +4,8 @@ errors."""
 import contextlib
 import io
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from search.operations import cli

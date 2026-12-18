@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 const map = (page: Page) =>
   page.getByRole("region", { name: "搜尋範圍地圖", exact: true });

@@ -1,11 +1,13 @@
-import { useMessages } from "./locale";
-import { useEffect, useRef } from "react";
-import type { PointerEvent } from "react";
-import * as L from "leaflet";
 import type { FeatureCollection, Geometry } from "geojson";
+import * as L from "leaflet";
+import type { PointerEvent } from "react";
+import { useEffect, useRef } from "react";
+
 import basemapURL from "./assets/basemap.json.gz?url";
-import "leaflet/dist/leaflet.css";
+import { useMessages } from "./locale";
 import type { Bounds } from "./map-area";
+
+import "leaflet/dist/leaflet.css";
 
 const world = L.latLngBounds([-90, -180], [90, 180]);
 const taiwan = L.latLngBounds([21.8, 117.9], [26.4, 122.1]);

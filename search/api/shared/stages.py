@@ -1,12 +1,12 @@
 """Bound the diagnostic evidence exchanged on a consented private request."""
 
+import re
+import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
 from enum import StrEnum
-import re
 from threading import Lock
-import time
 from typing import Literal, get_args
 
 STAGE_TRACE_HEADER = "X-Search-Stages-V1"

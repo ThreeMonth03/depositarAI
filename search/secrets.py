@@ -1,9 +1,9 @@
 """Read private hexadecimal keys without trusting mutable file metadata."""
 
 import os
-from pathlib import Path
 import re
 import stat
+from pathlib import Path
 
 
 def read_secret(path: Path) -> str:

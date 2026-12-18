@@ -1,9 +1,9 @@
 """Read the Fess vector and import cleanup evidence for a running slot."""
 
-from contextlib import contextmanager
-from itertools import islice
 import os
 import re
+from contextlib import contextmanager
+from itertools import islice
 
 from search.operations.catalog import commands, execution, results
 from search.operations.catalog.policy import (
@@ -13,7 +13,6 @@ from search.operations.catalog.policy import (
 )
 from search.operations.shared import private_io
 from search.serialization import strict_json
-
 
 RUN = r"[0-9a-f]{32}"
 START = (

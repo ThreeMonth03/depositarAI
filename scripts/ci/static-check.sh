@@ -14,7 +14,8 @@ base_commit() {
 case "${1:?Select a static check}" in
   imports)
     base=$(base_commit)
-    ruff check --config ruff.toml --no-cache --select I --exit-zero --output-format rdjson \
+    ruff check --config ruff.toml --config 'lint.per-file-ignores = {}' \
+      --no-cache --select I --exit-zero --output-format rdjson \
       search scripts tests deploy |
       reviewdog -f=rdjson -filter-mode=added -fail-level=any \
         -diff="git diff --no-ext-diff --no-color $base HEAD --"

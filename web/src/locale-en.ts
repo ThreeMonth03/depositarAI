@@ -1,6 +1,6 @@
-import { noticeLabels } from "./search/notices";
-import type { NoticeCatalog } from "./search/notices";
 import type { Messages } from "./locale-zh-tw";
+import type { NoticeCatalog } from "./search/notices";
+import { noticeLabels } from "./search/notices";
 
 const seconds = new Intl.NumberFormat("en", {
   style: "unit",

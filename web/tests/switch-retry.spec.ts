@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
 import type { Page, Request } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
 import { anonymousAccess } from "./access-fixture";
 
 const input = (page: Page) => page.getByRole("textbox", { name: "搜尋或追問" });

@@ -6,20 +6,19 @@ observations only in the explicitly selected private directory. Normal output
 is sanitized.
 """
 
+import re
+import time
 from collections.abc import Mapping
 from contextlib import ExitStack
 from pathlib import Path
-import re
-import time
 
-from search.quality.contract import plan_digest
 from search.operations import config as product_config
 from search.operations.deployment import source_bundle
 from search.operations.deployment.provider import runtime as provider_runtime
-from .. import controller
-from . import capture
-from . import probe
+from search.quality.contract import plan_digest
 
+from .. import controller
+from . import capture, probe
 
 FINAL_AUDIT_RESERVE = 300
 MAX_CAPTURE_BYTES = 8 * 1024**2

@@ -1,21 +1,23 @@
 """GPU ownership volumes fixtures and regressions."""
 
 from __future__ import annotations
+
 import copy
-from dataclasses import replace
 import json
 import unittest
+from dataclasses import replace
 from unittest import mock
+
 from search.operations.config import ModelDigests, model_volume_name
+from search.operations.deployment.gpu import collect as gpu_collect
 from search.operations.deployment.gpu import contract as gpu_contract
 from search.operations.deployment.gpu import snapshot as gpu_snapshot
-from search.operations.deployment.gpu import collect as gpu_collect
 from tests.unit.deployment.gpu.fixtures import (
     CONFIG,
     GPUS,
     INVENTORY,
-    LocalVolumeRunner,
     SCOPE,
+    LocalVolumeRunner,
     local_volume_proof,
     scope_container,
     volume_container,

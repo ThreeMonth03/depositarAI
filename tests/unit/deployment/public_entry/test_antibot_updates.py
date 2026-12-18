@@ -92,7 +92,7 @@ class AntibotUpdatesTests(fixture.PublicEntryUpdatesTests):
     ):
         started = self.invoke(updates.bootstrap_public_entry)
         prepared = json.loads((self.base / "prepared.json").read_text())
-        self.assertTrue(ANTIBOT_ASSETS <= set(prepared["files"]))
+        self.assertTrue(set(prepared["files"]) >= ANTIBOT_ASSETS)
         snapshot = updates._read_snapshot(self.base, started["generation"])
         self.assertEqual(snapshot["asset_sha256"], prepared["files"])
         self.assertEqual(set(snapshot["compose"]["services"]), ALL_SERVICES)

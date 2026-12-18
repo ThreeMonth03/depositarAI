@@ -1,21 +1,20 @@
 """Emit only allowlisted request metadata for abuse investigation."""
 
 import asyncio
-from contextvars import ContextVar
-from dataclasses import dataclass, field
-from functools import partial
 import hmac
 import json
 import logging
-from queue import Full, Queue, ShutDown
 import re
 import secrets
 import sys
-from threading import Thread
 import time
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from functools import partial
+from queue import Full, Queue, ShutDown
+from threading import Thread
 
 from search.http.responses import asgi_response
-
 
 REQUEST_ID_HEADER = "X-Request-ID"
 _REQUEST_ID = b"x-request-id"

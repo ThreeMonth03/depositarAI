@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
-import zhTW from "./locale-zh-tw";
+
 import type { Messages } from "./locale-zh-tw";
+import zhTW from "./locale-zh-tw";
 
 export type Locale = "zh-TW" | "en";
 const storageKey = "depositar.locale";

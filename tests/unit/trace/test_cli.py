@@ -1,33 +1,33 @@
 """Keep operator exports private and stdout free of captured payloads."""
 
-from contextlib import redirect_stdout
-from dataclasses import replace
 import io
 import json
-from pathlib import Path
 import stat
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from dataclasses import replace
+from pathlib import Path
 
+from search.api.shared.stages import StageTrace
 from search.catalog.bundle import CatalogBundle
 from search.reranker.contract import text_sha256
 from search.trace.cli import main
 from search.trace.limits import TraceLimits
 from search.trace.store import TraceStore
-from search.api.shared.stages import StageTrace
+
 from . import fixtures
 from .fixtures import (
-    event,
     DATASET,
-    event_v5,
     IDENTIFIER,
+    event,
     event_v4,
+    event_v5,
     event_v6,
     overview_update,
     plan,
     sealed_bundle,
 )
-
 
 UNDISPLAYED = "00000000-0000-4000-8000-000000000002"
 

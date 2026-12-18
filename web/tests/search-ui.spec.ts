@@ -1,7 +1,9 @@
-import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
-import type { Locator, Page, Response, Route } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+
+import AxeBuilder from "@axe-core/playwright";
+import type { Locator, Page, Response, Route } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
 import type { Overview, Reply } from "../src/api/endpoints";
 import { privateAccess } from "./access-fixture";
 import { serveBaseline, turnFixture } from "./visual-baseline";

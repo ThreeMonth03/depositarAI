@@ -1,12 +1,12 @@
 """Overviews cite returned datasets and keep only checked sentences."""
 
 import json
-from pathlib import Path
 import tempfile
-from types import MappingProxyType, SimpleNamespace
-import unittest
-from unittest.mock import patch
 import unicodedata
+import unittest
+from pathlib import Path
+from types import MappingProxyType, SimpleNamespace
+from unittest.mock import patch
 
 from search import eligibility
 from search.api.conversation import overview

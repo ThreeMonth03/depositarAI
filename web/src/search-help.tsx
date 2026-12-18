@@ -1,10 +1,11 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+
 import type { Access } from "./api/endpoints";
+import searchSymbol from "./assets/search-symbol.svg?no-inline";
 import { setLocale, useLocale, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
-import searchSymbol from "./assets/search-symbol.svg?no-inline";
 
 export function BrandMark({
   size = "small",

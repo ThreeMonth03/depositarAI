@@ -1,10 +1,10 @@
 """Build the website basemap from pinned Natural Earth and Taiwan data."""
 
 import argparse
-from collections import defaultdict
 import gzip
 import hashlib
 import json
+from collections import defaultdict
 from pathlib import Path
 
 from shapely import normalize, set_precision, union_all

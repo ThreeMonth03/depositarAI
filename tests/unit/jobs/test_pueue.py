@@ -1,20 +1,19 @@
 """Bind verified transport inputs to real, harmless native child processes."""
 
-from contextlib import nullcontext
 import errno
 import fcntl
 import hashlib
 import os
-from pathlib import Path
 import shutil
 import stat
 import subprocess
 import tempfile
 import unittest
+from contextlib import nullcontext
+from pathlib import Path
 from unittest.mock import patch
 
 from search.operations.jobs import pueue
-
 
 SEALS = (
     fcntl.F_SEAL_WRITE

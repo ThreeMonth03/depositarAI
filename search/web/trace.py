@@ -1,26 +1,25 @@
 """Project consented website turns without exposing request credentials."""
 
-from datetime import datetime, timezone
 import os
 import re
 import secrets
 import time
+from datetime import datetime, timezone
 
 from search.operations.shared import private_io
 from search.secrets import read_secret
-from search.web.site_notice import ALLOWANCE_KEY_FILE, DELETION_CONTACT_FILE
-from search.web.upstream import TURN_TIMEOUT
 from search.trace.contract import (
-    TRACE_VERSION,
-    NOTICE_VERSION,
-    LEGACY_NOTICE_VERSION,
     CAPTURE_STATUSES,
     DELETION_STATUSES,
+    LEGACY_NOTICE_VERSION,
+    NOTICE_VERSION,
+    TRACE_VERSION,
     UNAVAILABLE_TRACE,
     OverviewUpdate,
     validate_event,
 )
-
+from search.web.site_notice import ALLOWANCE_KEY_FILE, DELETION_CONTACT_FILE
+from search.web.upstream import TURN_TIMEOUT
 
 SEARCH_FIELDS = {
     "request_id",

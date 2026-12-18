@@ -1,16 +1,17 @@
 """Exercise real private-file fences, locks and immutable authority on CPU."""
 
-from dataclasses import replace
 import hashlib
-from pathlib import Path
-from types import SimpleNamespace
 import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from search.operations.deployment.provider import authority, contract
 from search.operations.shared import private_io
 from tests.unit.deployment.test_composition import product
+
 from .test_contract import records
 
 

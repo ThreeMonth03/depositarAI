@@ -1,20 +1,20 @@
 """Keep provider proofs independent of a retired API-A instance."""
 
-import hashlib
 import copy
+import hashlib
+import sys
+import tempfile
+import time
+import unittest
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import replace
 from pathlib import Path
-import sys
-import tempfile
 from types import SimpleNamespace
-import time
-import unittest
 from unittest.mock import Mock, patch
 
 from search.operations.catalog import execution
 from search.operations.deployment import inference_runtime, session_store
-from search.operations.deployment.provider import runtime, contract
+from search.operations.deployment.provider import contract, runtime
 from search.operations.shared import private_io
 from search.operations.state import locked_state
 from tests.unit.deployment import test_inference_runtime as gpu_fixtures
@@ -26,17 +26,16 @@ from tests.unit.deployment.release.test_host import (
 from tests.unit.deployment.test_session_store import (
     IDENTITY as SESSION_IDENTITY,
 )
-from .test_contract import records
-
 
 from .fixtures import (
-    provider_fixture,
-    model_checkpoint_fixture,
-    image_binding_fixture,
     checkpoint_evidence,
-    shared_checkpoint_evidence,
     dual_snapshot,
+    image_binding_fixture,
+    model_checkpoint_fixture,
+    provider_fixture,
+    shared_checkpoint_evidence,
 )
+from .test_contract import records
 
 
 class ProviderRuntimeTests(unittest.TestCase):
@@ -657,8 +656,8 @@ class ProviderRuntimeTests(unittest.TestCase):
         self,
     ):
         from search.operations.deployment import inference
-        from search.operations.deployment.images import build
         from search.operations.deployment.candidate import probe
+        from search.operations.deployment.images import build
 
         provider, backend, compute = model_checkpoint_fixture()
         policy = probe_fixtures.POLICY

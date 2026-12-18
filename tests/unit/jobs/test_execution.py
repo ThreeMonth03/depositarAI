@@ -1,12 +1,12 @@
 """Verify native typed evidence with CPU fixtures, never models or services."""
 
-from copy import deepcopy
 import hashlib
 import json
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from copy import deepcopy
+from pathlib import Path
 
 from search.operations.jobs import execution, profiles, queue
 from search.operations.jobs.pueue import JobError

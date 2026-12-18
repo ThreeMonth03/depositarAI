@@ -1,10 +1,11 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
+import type { TracePolicy, TraceStatus } from "../src/api/endpoints";
 import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
-import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
-import type { TracePolicy, TraceStatus } from "../src/api/endpoints";
 import { anonymousAccess, privateAccess } from "./access-fixture";
 
 const noticeVersion = "search-trace-v3";

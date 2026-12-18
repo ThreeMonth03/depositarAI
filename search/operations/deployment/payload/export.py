@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from contextlib import ExitStack
 import hashlib
 import os
-from pathlib import Path, PurePosixPath
 import stat
 import subprocess
 import tarfile
 import tempfile
+from contextlib import ExitStack
+from pathlib import Path, PurePosixPath
 
 from scripts import search_model_source
 from search.operations.deployment.images import build as image_build

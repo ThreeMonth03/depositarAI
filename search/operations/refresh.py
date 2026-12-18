@@ -30,15 +30,14 @@ import os
 import time
 from time import monotonic_ns
 
-from search.operations.shared import release_diagnostics as diagnostics
 from search.operations.metadata import sync as metadata_sync
+from search.operations.shared import release_diagnostics as diagnostics
 from search.operations.state import (
     ActivationOutcomeError,
     named_operation_receipts,
     sync_failure_name,
 )
 from search.operations.withdrawals import observed_at
-
 
 SUMMARY = "catalog-refresh.json"
 RETIRE_METADATA = "retire-metadata-runs"

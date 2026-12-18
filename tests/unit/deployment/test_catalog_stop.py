@@ -9,16 +9,16 @@ from __future__ import annotations
 
 import ast
 import contextlib
-from dataclasses import replace
 import fcntl
 import io
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
-from types import SimpleNamespace
 import unittest
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from search.operations import cli, lifecycle, local_status

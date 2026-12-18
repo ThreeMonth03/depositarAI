@@ -4,16 +4,17 @@ service.
 
 from __future__ import annotations
 
-from contextlib import ExitStack, contextmanager, nullcontext
 import os
-from pathlib import Path
 import re
 import stat
 import time
+from contextlib import ExitStack, contextmanager, nullcontext
+from pathlib import Path
 from types import SimpleNamespace
 
 from search.catalog.bundle import CatalogBundle
 from search.operations.config import ProductConfig
+from search.operations.lifecycle_errors import ProductLifecycleError
 from search.operations.metadata import sync as catalog_sync
 from search.operations.shared import phase_timer, private_io
 from search.operations.shared.source_identity import require_clean_revision
@@ -31,9 +32,6 @@ from search.operations.state import (
     sync_failure_name,
     update_model_configs,
 )
-
-
-from search.operations.lifecycle_errors import ProductLifecycleError
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -868,7 +866,8 @@ def _switch_gateway_locked(
 ):
     from functools import partial
 
-    from search.operations.deployment.gateway import recovery, switch as step
+    from search.operations.deployment.gateway import recovery
+    from search.operations.deployment.gateway import switch as step
     from search.operations.deployment.release.controller import ReleaseError
 
     with ExitStack() as guard:
@@ -953,9 +952,8 @@ def recover_runtime(
     maintenance outage with no routed release, recover the session store.
     Only stopped recorded containers start.
     """
-    from search.operations.deployment.restart import controller as restart
-
     from search.operations.deployment.release import peer
+    from search.operations.deployment.restart import controller as restart
 
     source_revision = revision(repo_root)
     with locked_state(config) as store:
@@ -1625,7 +1623,7 @@ def _validate_vector_outcome(result, candidate, source_revision):
 
 
 def _validate_stage_budget(max_passes, wall_seconds):
-    from search.operations.catalog.vectors import MIN_BUILD_SECONDS, MAX_PASSES
+    from search.operations.catalog.vectors import MAX_PASSES, MIN_BUILD_SECONDS
 
     if (
         type(max_passes) is not int

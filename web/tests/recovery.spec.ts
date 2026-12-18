@@ -1,9 +1,10 @@
+import { expect, test } from "@playwright/test";
+
 import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
 import { privateAccess } from "./access-fixture";
-import { expect, test } from "@playwright/test";
 
 const session = {
   token: "recovery-test-session",

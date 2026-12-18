@@ -4,11 +4,11 @@ receipts.
 Domain owners are fake; these tests do not start Docker or prove runtime
 health."""
 
-from contextlib import ExitStack
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from contextlib import ExitStack
+from pathlib import Path
 from unittest.mock import patch
 
 from search.catalog.bundle import CatalogBundle
@@ -21,7 +21,6 @@ from search.operations.state import (
     locked_state,
     operation,
 )
-
 
 REVISION = "a" * 40
 

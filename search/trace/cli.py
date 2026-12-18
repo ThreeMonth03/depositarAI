@@ -13,10 +13,11 @@ from search.operations.deployment.candidate.batch.capture import (
 from search.operations.shared import private_io
 from search.quality.evaluator import evaluate
 from search.serialization import strict_json
+
+from . import replay
 from .contract import validate_quality_event
 from .limits import TraceLimits
 from .quality import capture
-from . import replay
 from .store import TraceStore
 
 

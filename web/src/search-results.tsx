@@ -1,22 +1,7 @@
-import { hasNoticeCode, noticeLabels, renderNotice } from "./search/notices";
-import { Fragment, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { getMessages, localize, useLocale, useMessages } from "./locale";
-import { catalogFields, safeDatasetUrl } from "./api/endpoints";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
+
 import type { ReportInteraction } from "./api/endpoints";
-import { AnswerFeedback, CardFeedback } from "./search-feedback";
-import {
-  ConditionGuidance,
-  ConditionToolbar,
-  languageLabel,
-  RelaxConditions,
-} from "./condition-tools";
-import type { ConditionChip, SubmitEdit } from "./condition-tools";
-import { areaLabel } from "./map-area";
-import { ResultExportError, serializeResultExport } from "./search/export";
-import type { ResultExportSnapshot } from "./search/export";
-import type { OverviewView } from "./search/session";
-import { conditionsApplied, resultSections } from "./search/summary";
 import type {
   Card,
   ConditionField,
@@ -31,6 +16,22 @@ import type {
   TemporalCoverage,
   TurnResult,
 } from "./api/endpoints";
+import { catalogFields, safeDatasetUrl } from "./api/endpoints";
+import type { ConditionChip, SubmitEdit } from "./condition-tools";
+import {
+  ConditionGuidance,
+  ConditionToolbar,
+  languageLabel,
+  RelaxConditions,
+} from "./condition-tools";
+import { getMessages, localize, useLocale, useMessages } from "./locale";
+import { areaLabel } from "./map-area";
+import type { ResultExportSnapshot } from "./search/export";
+import { ResultExportError, serializeResultExport } from "./search/export";
+import { hasNoticeCode, noticeLabels, renderNotice } from "./search/notices";
+import type { OverviewView } from "./search/session";
+import { conditionsApplied, resultSections } from "./search/summary";
+import { AnswerFeedback, CardFeedback } from "./search-feedback";
 
 function lastDay(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();

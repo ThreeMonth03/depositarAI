@@ -1,21 +1,21 @@
 """Grounded resource context and explicit selection across metadata cache
 hits."""
 
-from copy import deepcopy
-from dataclasses import replace
 import gzip
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from copy import deepcopy
+from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
 
-from search.catalog.bundle import CatalogBundle, RESOURCE_CONTEXT_NAME
 from search.catalog import metadata
 from search.catalog.build import identity, normalize
+from search.catalog.bundle import RESOURCE_CONTEXT_NAME, CatalogBundle
 from search.catalog.errors import BundleError
 from search.operations import lifecycle, local_status, state
 from search.operations.deployment.gateway import activation
@@ -31,7 +31,6 @@ from search.operations.shared import private_io
 from search.planning import index_filters
 from tests.unit.deployment.test_composition import product
 from tests.unit.operations.metadata.fixtures import keyset_page
-
 
 DATASET = "00000000-0000-4000-8000-000000000001"
 RESOURCE = "11111111-1111-4111-8111-111111111111"

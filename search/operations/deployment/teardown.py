@@ -14,17 +14,16 @@ product lock and the operation receipt.
 
 from __future__ import annotations
 
-from contextlib import ExitStack
 import os
-from pathlib import Path
 import re
 import subprocess
 import tempfile
 import time
+from contextlib import ExitStack
+from pathlib import Path
 
 from search.operations.config import ProductConfig
-from search.operations.deployment import composition, inference
-from search.operations.deployment import runtime_docker
+from search.operations.deployment import composition, inference, runtime_docker
 from search.operations.deployment.gateway import bindings
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.release import controller as release

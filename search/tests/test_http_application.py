@@ -63,6 +63,18 @@ class HTTPSettingsTests(unittest.TestCase):
 
 
 class HTTPApplicationTests(unittest.IsolatedAsyncioTestCase):
+    def test_views_bootstrap_django_in_a_fresh_process(self):
+        env = os.environ.copy()
+        env.pop("DJANGO_SETTINGS_MODULE", None)
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", "import search.http.views"],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=20,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     async def test_concurrent_factories_keep_routes_separate(self):
         entered = {name: asyncio.Event() for name in ("api", "web")}
         release = asyncio.Event()

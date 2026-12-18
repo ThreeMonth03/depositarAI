@@ -1,4 +1,5 @@
 import { getLocale, getMessages, subscribeLocale } from "./locale";
+
 import "./main";
 
 const description = document.querySelector<HTMLMetaElement>(

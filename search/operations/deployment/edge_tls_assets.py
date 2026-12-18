@@ -54,7 +54,7 @@ class ConnectionBudget:
         if not (
             GATEWAY_CONNECTIONS <= self.total <= total_limit
             and (self.peer is None or 12 <= self.peer < self.total)
-            and GATEWAY_READ_SECONDS <= self.upstream_read
+            and self.upstream_read >= GATEWAY_READ_SECONDS
             and self.upstream_read + 10 <= self.idle <= 300
         ):
             raise ConnectionBudgetError()

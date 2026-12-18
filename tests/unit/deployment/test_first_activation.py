@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 import json
 import os
-from pathlib import Path
 import stat
 import subprocess
 import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from unittest import mock
 
 from search.operations import state
@@ -19,7 +19,6 @@ from search.operations.deployment import (
     first_activation,
 )
 from tests.unit.deployment.test_composition import product
-
 
 PROJECT = composition.GATEWAY_PROJECT
 CONTAINERS = [

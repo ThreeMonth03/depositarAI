@@ -1,17 +1,16 @@
 """Adopt one fully verified native provider into new control state."""
 
-from contextlib import ExitStack, contextmanager
 import hashlib
 import os
-from pathlib import Path
 import time
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
 
 from search.operations.shared import private_io
 from search.operations.shared.source_identity import require_clean_revision
 from search.serialization import strict_json
 
 from . import authority, contract, runtime
-
 
 BOOTSTRAP_FIELDS = {
     "schema_version",
@@ -110,13 +109,13 @@ def _expected_native(bootstrap, config):
 
 @contextmanager
 def _verified_native(bootstrap, bootstrap_sha256):
-    from search.operations.state import locked_state, operation_receipts
     from search.operations.catalog import execution
     from search.operations.deployment.candidate import catalog, controller
+    from search.operations.deployment.release import controller as native
+    from search.operations.state import locked_state, operation_receipts
     from search.request_policy import (
         validate_shared_request_policy,
     )
-    from search.operations.deployment.release import controller as native
 
     profile = {
         key: Path(value) if key != "schema_version" else value
@@ -245,8 +244,9 @@ def _candidate_absent(state, prior):
 
 def _native_inputs(stack, config, store, context, source, revision, bootstrap):
     from types import SimpleNamespace
-    from search.operations.deployment.release import controller
+
     from search.operations.deployment.images import build
+    from search.operations.deployment.release import controller
 
     deadline = time.monotonic() + controller.runtime_docker.TOTAL_SECONDS
     inputs = controller._runtime_inputs(
@@ -353,8 +353,8 @@ def _seal_observation(state, compute, namespaces):
 
 def _records(state, profile, bootstrap_sha256):
     from search.operations.deployment import source_bundle
-    from search.operations.deployment.images import authority as images
     from search.operations.deployment.candidate.catalog import Catalog
+    from search.operations.deployment.images import authority as images
 
     inputs, host = state.inputs, state.host
     plan = source_bundle.committed_source_plan(state.source, state.revision)

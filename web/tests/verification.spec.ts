@@ -1,9 +1,10 @@
+import type { Page, Route } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
 import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
-import { expect, test } from "@playwright/test";
-import type { Page, Route } from "@playwright/test";
 import { anonymousAccess, privateAccess } from "./access-fixture";
 
 const queryKey = "depositar.verification.query";

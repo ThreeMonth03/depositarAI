@@ -3,9 +3,9 @@
 import hashlib
 import json
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from search.operations.jobs import profiles
 from search.operations.jobs.pueue import JobError
@@ -27,9 +27,9 @@ class ProfileTests(unittest.TestCase):
             directory.mkdir(mode=0o700)
         self.config = self.inputs / "native.json"
         self.config_bytes = (
-            '{\n  "state_root": "/absolute/private/native-state",\n'
-            '  "schema_version": 1\n}\n'
-        ).encode()
+            b'{\n  "state_root": "/absolute/private/native-state",\n'
+            b'  "schema_version": 1\n}\n'
+        )
         self.write(self.config, self.config_bytes)
         self.cases = self.inputs / "cases.json"
         self.plan = self.make_plan((1,))

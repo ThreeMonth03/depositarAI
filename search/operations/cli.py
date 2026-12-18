@@ -358,14 +358,13 @@ def _catalog_error_policy(owner):
         )
 
         return CatalogRuntimeError, _CATALOG_RUNTIME_CODES | DIRECT_WRITE_CODES
-    elif owner == "search.operations.catalog.access":
+    if owner == "search.operations.catalog.access":
         from search.operations.catalog.access import AccessError
 
         return AccessError, _CATALOG_ACCESS_CODES
-    else:
-        from search.operations.catalog.projection import ProjectionError
+    from search.operations.catalog.projection import ProjectionError
 
-        return ProjectionError, _CATALOG_PROJECTION_CODES
+    return ProjectionError, _CATALOG_PROJECTION_CODES
 
 
 _PRIVATE_RUNTIME_POLICIES = {
@@ -402,16 +401,15 @@ def _product_error_policy(owner):
         from search.operations import lifecycle
 
         return lifecycle.UpPrivateError, lifecycle.UP_PRIVATE_ERROR_CODES
-    elif owner == "search.operations.deployment.provider.contract":
+    if owner == "search.operations.deployment.provider.contract":
         from search.operations.deployment.provider import contract
 
         return contract.ProviderError, contract.ERROR_CODES
-    else:
-        from search.operations.deployment.payload import (
-            restore as product_restore,
-        )
+    from search.operations.deployment.payload import (
+        restore as product_restore,
+    )
 
-        return product_restore.ProductRestoreError, product_restore.ERROR_CODES
+    return product_restore.ProductRestoreError, product_restore.ERROR_CODES
 
 
 def _lifecycle_error_policy(_owner):
@@ -488,10 +486,9 @@ def _image_error_policy(owner):
         from search.operations.deployment.images import staging
 
         return staging.ImageStagingError, staging.ERROR_CODES
-    else:
-        from search.operations.deployment.images import retention
+    from search.operations.deployment.images import retention
 
-        return retention.RetentionError, retention.ERROR_CODES
+    return retention.RetentionError, retention.ERROR_CODES
 
 
 def _gateway_error_policy(owner):
@@ -499,22 +496,21 @@ def _gateway_error_policy(owner):
         from search.operations.deployment.gateway import preparation
 
         return preparation.GatewayError, preparation.ERROR_CODES
-    elif owner == "search.operations.deployment.gateway.switch":
+    if owner == "search.operations.deployment.gateway.switch":
         from search.operations.deployment.gateway import switch
 
         return switch.SwitchError, switch.ERROR_CODES
-    elif owner == "search.operations.deployment.gateway.recovery":
+    if owner == "search.operations.deployment.gateway.recovery":
         from search.operations.deployment.gateway import recovery
 
         return recovery.RecoveryError, recovery.ERROR_CODES
-    elif owner == "search.operations.deployment.restart.controller":
+    if owner == "search.operations.deployment.restart.controller":
         from search.operations.deployment.restart import controller
 
         return controller.RestartError, controller.ERROR_CODES
-    else:
-        from search.operations.deployment.gateway import activation
+    from search.operations.deployment.gateway import activation
 
-        return activation.GatewayActivationError, activation.ERROR_CODES
+    return activation.GatewayActivationError, activation.ERROR_CODES
 
 
 def _public_entry_error_policy(owner):
@@ -530,10 +526,9 @@ def _public_entry_error_policy(owner):
         from search.operations.deployment.public_entry import modes
 
         return modes.ModeError, modes.ERROR_CODES
-    else:
-        from search.operations.deployment.public_entry import updates
+    from search.operations.deployment.public_entry import updates
 
-        return updates.PublicEntryUpdateError, updates.ERROR_CODES
+    return updates.PublicEntryUpdateError, updates.ERROR_CODES
 
 
 def _document_error_policy(owner):
@@ -541,26 +536,25 @@ def _document_error_policy(owner):
         from search.operations.documents import extractor
 
         return extractor.ExtractorError, extractor.ERROR_CODES
-    elif owner == "search.operations.documents.controller":
+    if owner == "search.operations.documents.controller":
         from search.operations.documents import controller
 
         return controller.ProfileError, controller.ERROR_CODES
-    elif owner == "search.operations.documents.batches":
+    if owner == "search.operations.documents.batches":
         from search.operations.documents import batches
 
         return batches.BatchError, batches.ERROR_CODES
-    elif owner == "search.operations.documents.derivation":
+    if owner == "search.operations.documents.derivation":
         from search.operations.documents import derivation
 
         return derivation.DerivationError, derivation.ERROR_CODES
-    elif owner == "search.operations.documents.sets":
+    if owner == "search.operations.documents.sets":
         from search.operations.documents import sets
 
         return sets.ProfileSetError, sets.ERROR_CODES
-    else:
-        from search.operations.documents import enrichment
+    from search.operations.documents import enrichment
 
-        return enrichment.EnrichmentError, enrichment.ERROR_CODES
+    return enrichment.EnrichmentError, enrichment.ERROR_CODES
 
 
 def _network_pool_error_policy(_owner):
@@ -1663,13 +1657,13 @@ def _runtime_report(options):
 
     if options.command in _CATALOG_REPORTS:
         return _CATALOG_REPORTS[options.command](lifecycle, config, options)
-    elif options.command in {
+    if options.command in {
         "preflight-update",
         "preflight-model-cutover",
         "stop-gateway",
     }:
         return _update_report(lifecycle, config, options)
-    elif options.command == "build-vectors":
+    if options.command == "build-vectors":
         return lifecycle.build_vectors(
             config,
             max_passes=options.max_passes,
@@ -1677,32 +1671,32 @@ def _runtime_report(options):
             expected_inputs_sha256=options.expected_inputs_sha256,
             **_staging_options(options),
         )
-    elif (
+    if (
         options.command == "start-index"
         and options.prebuilt_images is not None
     ):
         return lifecycle.start_index(
             config, prebuilt_images=_prebuilt_receipt(options.prebuilt_images)
         )
-    elif (
+    if (
         options.command == "prepare-index"
         and options.catalog_revision is not None
     ):
         return lifecycle.prepare_index(
             config, catalog_revision=options.catalog_revision
         )
-    elif options.command == "package-product":
+    if options.command == "package-product":
         return lifecycle.package_product(
             config,
             destination=options.destination,
             scanner=options.scanner,
             include_models=not options.external_models,
         )
-    elif options.command == "stop-release":
+    if options.command == "stop-release":
         return lifecycle.stop_release(
             config, slot=options.release, end_rollback=options.end_rollback
         )
-    elif options.command in _NAMED_TARGETS:
+    if options.command in _NAMED_TARGETS:
         action, keyword, option = _NAMED_TARGETS[options.command]
         return getattr(lifecycle, action)(
             config, **{keyword: getattr(options, option)}
@@ -1828,7 +1822,7 @@ def _profile_report(options):
             header_policy=options.header_policy.replace("-", "_"),
             source_root=ROOT,
         )
-    elif options.profile_action == "run":
+    if options.profile_action == "run":
         return batches.run(
             options.bundle,
             options.state_root,
@@ -1837,7 +1831,7 @@ def _profile_report(options):
             retry_failed=options.retry_failed,
             source_root=ROOT,
         )
-    elif options.profile_action == "derive":
+    if options.profile_action == "derive":
         from search.operations.documents import derivation
 
         return derivation.derive(

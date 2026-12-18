@@ -14,7 +14,6 @@ from search.http.responses import json_response
 from search.secrets import read_secret
 from search.serialization import strict_json
 
-
 ERRORS = {
     400: ("invalid_request", "Invalid request."),
     401: ("unauthorized", "A valid service API key is required."),
@@ -126,7 +125,7 @@ class BoundaryMiddleware:
 
     def _authenticate(self, scope, headers):
         if scope["path"] in ("/healthz", "/metrics"):
-            return
+            return None
         try:
             key = read_secret(self.key_file)
         except (OSError, ValueError, UnicodeError):

@@ -1,10 +1,11 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
+import type { ResourceContext, ResourceLink } from "../src/api/endpoints";
 import type {
   PublicSession,
   PublicVersionResource,
 } from "../src/generated/public-types";
-import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
-import type { ResourceContext, ResourceLink } from "../src/api/endpoints";
 import { privateAccess } from "./access-fixture";
 
 const csv: ResourceContext = {

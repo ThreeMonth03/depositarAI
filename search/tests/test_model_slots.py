@@ -1,17 +1,18 @@
 """CPU-only simulation of API admission and model HTTP exchanges."""
 
 import asyncio
-from threading import Event
 import unittest
+from threading import Event
 from unittest.mock import patch
 
 from search.api.shared.admission import FairQueue
-from search.api.shared.backend import BackendFailure
-from search.api.shared.backend import BackendTimeout, LocalBackend
-from search.api.shared.model_slots import held_model, model_caller
-from search.api.shared.model_slots import send_model
+from search.api.shared.backend import (
+    BackendFailure,
+    BackendTimeout,
+    LocalBackend,
+)
+from search.api.shared.model_slots import held_model, model_caller, send_model
 from search.transport.http import HTTPRequest, HTTPResponse
-
 
 ROLES = {
     "scope": "scope",

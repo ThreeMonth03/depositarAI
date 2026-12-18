@@ -619,7 +619,7 @@ def validate_public_entry_config(
         _require(type(value) is dict, "fields")
         _reject_retired_fields(value)
         _require(
-            REQUIRED_FIELDS <= value.keys()
+            value.keys() >= REQUIRED_FIELDS
             and not value.keys() - REQUIRED_FIELDS - OPTIONAL_FIELDS,
             "fields",
         )

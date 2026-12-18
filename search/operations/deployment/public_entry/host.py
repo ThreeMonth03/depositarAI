@@ -11,19 +11,18 @@ import copy
 import fcntl
 import hashlib
 import os
-from pathlib import Path
 import re
 import stat
 import subprocess
 import uuid
+from pathlib import Path
 
-from search.serialization import strict_json
-from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from search.operations.deployment import composition
 from search.operations.deployment.public_entry import modes
 from search.operations.deployment.public_entry import profile as public_entry
 from search.operations.shared import persistent_usage, private_io
-
+from search.serialization import strict_json
+from search.transport.version import CONVERSATION_CONTRACT_VERSION
 
 IMAGE = re.compile(r"sha256:[0-9a-f]{64}\Z")
 RELEASE = re.compile(r"depositar-ai-release-[0-9a-f]{12}-[0-9a-f]{12}\Z")

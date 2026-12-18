@@ -1,11 +1,10 @@
 """Exercise the documented k3s maintenance guard with a fixed UTC clock."""
 
+import subprocess
+import unittest
 from datetime import datetime
 from pathlib import Path
-import subprocess
 from tempfile import TemporaryDirectory
-import unittest
-
 
 HANDBOOK = Path(__file__).resolve().parents[4] / "docs/guide/operations.md"
 FIXTURES = Path(__file__).with_name("fixtures")

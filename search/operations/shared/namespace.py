@@ -7,8 +7,8 @@ policies.
 """
 
 import os
-from pathlib import Path
 import stat
+from pathlib import Path
 
 
 class NamespaceError(ValueError):

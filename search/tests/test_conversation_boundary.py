@@ -1,12 +1,12 @@
 """Current HTTP authentication, input bounds and safe errors with real ASGI."""
 
 import asyncio
-from contextlib import suppress
-from dataclasses import replace
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from contextlib import suppress
+from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
 
 import httpx
@@ -15,13 +15,13 @@ from search.api.conversation import app as conversation_app
 from search.api.conversation.app import create_app
 from search.api.shared.admission import FairQueue
 from search.api.shared.config import Settings
-from search.api.shared.readiness import BackendReadiness
 from search.api.shared.middleware import BoundaryMiddleware
+from search.api.shared.readiness import BackendReadiness
 from search.http.body import bounded_body
 from search.tests.fixtures import (
+    KEY,
     ConversationFixture,
     ConversationHTTPFixture,
-    KEY,
 )
 
 

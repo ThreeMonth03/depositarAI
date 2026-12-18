@@ -1,10 +1,3 @@
-import { PUBLIC_WARNINGS } from "../generated/public-types";
-import {
-  catalogFields,
-  isConditionField,
-  placeKey,
-  safeDatasetUrl,
-} from "../api/endpoints";
 import type {
   Card,
   CatalogField,
@@ -14,6 +7,13 @@ import type {
   SearchState,
   TemporalCoverage,
 } from "../api/endpoints";
+import {
+  catalogFields,
+  isConditionField,
+  placeKey,
+  safeDatasetUrl,
+} from "../api/endpoints";
+import { PUBLIC_WARNINGS } from "../generated/public-types";
 
 export const MAX_EXPORT_BYTES = 1024 * 1024;
 

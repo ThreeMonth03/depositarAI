@@ -1,12 +1,11 @@
 """Audit RBAC grants from a private phase-2 cluster inventory."""
 
 import argparse
-from collections import defaultdict
 import json
+from collections import defaultdict
 from pathlib import Path
 
 from search.operations.deployment.k3s_preflight import read_evidence
-
 
 PLUGIN = "depositarai-gpu-plugin"
 PRODUCT = "depositarai-shadow"

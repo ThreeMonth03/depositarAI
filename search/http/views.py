@@ -5,6 +5,7 @@ and application-owned authentication.
 # DRF resolves settings while importing its view classes.
 from . import application as _application  # noqa: F401
 
+# isort: split
 from adrf.views import APIView as AsyncAPIView
 from rest_framework.negotiation import DefaultContentNegotiation
 from rest_framework.parsers import JSONParser

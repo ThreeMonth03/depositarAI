@@ -1,23 +1,22 @@
 """Exercise real state IO and a mock sink with synthetic cron snapshots."""
 
-from datetime import datetime
 import fcntl
-from hashlib import sha256
 import json
 import os
-from pathlib import Path
-from stat import S_IMODE
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 import unittest
+from datetime import datetime
+from hashlib import sha256
+from pathlib import Path
+from stat import S_IMODE
+from tempfile import TemporaryDirectory
 
 from search.operations.deployment.frontend.alert import (
     AlertMonitorError,
     MockSink,
     replay_cron_receipt,
 )
-
 
 TTL = 900
 FIRST = "2026-01-01T00:00:00Z"

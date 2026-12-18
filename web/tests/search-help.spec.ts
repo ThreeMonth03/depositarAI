@@ -1,9 +1,10 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+
 import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
-import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
 import { anonymousAccess, privateAccess } from "./access-fixture";
 
 const chapters = [

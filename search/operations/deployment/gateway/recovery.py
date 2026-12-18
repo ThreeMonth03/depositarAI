@@ -36,36 +36,31 @@ journal and that it published no pointer.
 
 from __future__ import annotations
 
-from contextlib import ExitStack, contextmanager
 import hashlib
 import os
-from pathlib import Path
 import re
 import stat
 import subprocess
 import time
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
 
 from search.operations.catalog import execution
 from search.operations.config import ProductConfig
 from search.operations.deployment import composition, runtime_docker
-from search.operations.deployment.gateway import (
-    activation,
-    bindings,
-    preparation as gateway,
-    probe_runtime,
-    runtime as gateway_runtime,
-    switch,
-)
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.release import controller as release
 from search.operations.deployment.release import peer as release_peer
 from search.operations.shared import phase_timer, private_io
 from search.operations.state import (
     StateStore,
-    close_interrupted as close_receipt,
     started_receipts,
 )
+from search.operations.state import close_interrupted as close_receipt
 
+from . import activation, bindings, probe_runtime, switch
+from . import preparation as gateway
+from . import runtime as gateway_runtime
 
 ACTIONS = frozenset({"resume", "abort"})
 JOURNAL_FILES = {"intent.json", "stopped.json", "exchanged.json"}
@@ -576,9 +571,9 @@ class _Recovery(switch._Switch):
         ):
             routed = place == bindings.ROUTED
             _require(
-                gateway.FILES <= names
+                names >= gateway.FILES
                 and names <= allowed | ({"activation"} if routed else set())
-                and gateway.ROUTES <= routes
+                and routes >= gateway.ROUTES
                 and routes
                 <= gateway.ROUTES | ({"active.conf"} if routed else set()),
                 "bindings_changed",

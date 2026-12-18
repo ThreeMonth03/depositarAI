@@ -1,9 +1,9 @@
 """Resolve bounded, literal public identifiers from a verified catalog."""
 
-from dataclasses import dataclass
 import re
-from types import MappingProxyType
 import unicodedata
+from dataclasses import dataclass
+from types import MappingProxyType
 
 from search.eligibility import DATASET_ID
 

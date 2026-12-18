@@ -1,13 +1,13 @@
 """Model snapshots and interrupted transfers using disposable directories."""
 
-from dataclasses import replace
 import os
-from pathlib import Path
 import shutil
 import stat
 import tempfile
 import time
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
 
 from search.operations import config, model_cache, model_integrity, state

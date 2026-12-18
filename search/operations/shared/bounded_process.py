@@ -5,12 +5,11 @@ This context owns the selector and pipes, and always terminates the spawned
 process group, including descendants left behind by an exited leader.
 """
 
-from contextlib import contextmanager
 import os
 import selectors
 import signal
 import time
-
+from contextlib import contextmanager
 
 MAX_INPUT_BYTES = 4096
 

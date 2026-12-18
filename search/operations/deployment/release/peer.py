@@ -17,14 +17,13 @@ one release's API, and every host snapshot proves both catalogs.
 
 from __future__ import annotations
 
-from contextlib import ExitStack
 import copy
-from dataclasses import dataclass, replace
 import hashlib
 import os
 import re
+from contextlib import ExitStack
+from dataclasses import dataclass, replace
 
-from search.transport.concurrency import AIConcurrency, CONCURRENCY_FIELD
 from search.operations.catalog import client_lease, execution, query
 from search.operations.deployment import composition
 from search.operations.deployment.gateway import bindings
@@ -35,7 +34,7 @@ from search.operations.deployment.images import build as image_build
 from search.operations.deployment.release import runtime as release_runtime
 from search.operations.deployment.runtime_docker import InferenceError
 from search.operations.shared import private_io
-
+from search.transport.concurrency import CONCURRENCY_FIELD, AIConcurrency
 
 INGRESS = composition.GATEWAY_PROJECT + "_ingress"
 POINTER_FIELDS = {

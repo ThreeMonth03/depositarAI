@@ -4,7 +4,6 @@ import re
 import sys
 from importlib.metadata import PackageNotFoundError, version
 
-
 CI_TOOLS = {
     "import-linter",
     "click",

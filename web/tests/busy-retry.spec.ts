@@ -1,7 +1,8 @@
-import { anonymousAccess, privateAccess } from "./access-fixture";
-import { expect, test } from "@playwright/test";
-import type { Access } from "../src/api/endpoints";
 import type { Page, Route } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
+import type { Access } from "../src/api/endpoints";
+import { anonymousAccess, privateAccess } from "./access-fixture";
 
 // A busy reply means the service did not admit the search. The page waits
 // for the advertised time and sends the same request again by itself; a

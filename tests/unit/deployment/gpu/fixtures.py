@@ -1,14 +1,15 @@
 """GPU ownership fixtures fixtures and regressions."""
 
 from __future__ import annotations
-import copy
-from dataclasses import asdict
-import json
-from pathlib import Path
-from search.operations.config import GPUConfig, ProductConfig
-from search.operations.deployment.gpu import contract as gpu_contract
-from search.operations.deployment.gpu import collect as gpu_collect
 
+import copy
+import json
+from dataclasses import asdict
+from pathlib import Path
+
+from search.operations.config import GPUConfig, ProductConfig
+from search.operations.deployment.gpu import collect as gpu_collect
+from search.operations.deployment.gpu import contract as gpu_contract
 
 UUIDS = tuple(
     f"GPU-00000000-0000-0000-0000-{index:012d}" for index in range(1, 5)

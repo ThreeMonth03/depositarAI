@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import ast
+import unittest
 from importlib.util import resolve_name
 from pathlib import Path
-import unittest
 from unittest.mock import patch
-
 
 ROOT = next(
     path

@@ -319,9 +319,7 @@ class ResidentModelFilesTests(unittest.TestCase):
 
     def test_pinned_manifest_is_rehashed_before_cache_admission(self):
         _, stamp = self.deep()
-        changed = {
-            name: "f" * 64 for name in inference.prepare_search_models.PINS
-        }
+        changed = dict.fromkeys(inference.prepare_search_models.PINS, "f" * 64)
         with mock.patch.object(
             inference.prepare_search_models, "PINS", changed
         ):

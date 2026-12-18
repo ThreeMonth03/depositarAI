@@ -4,10 +4,10 @@ artifacts.
 
 import hashlib
 import os
-from pathlib import Path, PurePosixPath
 import re
 import stat
 import tempfile
+from pathlib import Path, PurePosixPath
 
 from search.operations.shared import private_io
 from search.serialization import strict_json

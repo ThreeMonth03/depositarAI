@@ -1,10 +1,11 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
 import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
 import { anonymousAccess } from "./access-fixture";
-import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
 
 const session = {
   token: "test-search-session-token",

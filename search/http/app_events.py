@@ -1,18 +1,18 @@
 """Versioned search and feedback records delivered to stdout best-effort."""
 
 import asyncio
+import json
+import os
+import re
+import sys
+import time
+import unicodedata
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-import json
-import os
 from queue import Empty, Full, Queue, ShutDown
-import re
-import sys
 from threading import Thread
-import time
 from typing import Literal
-import unicodedata
 
 from pydantic import BaseModel
 

@@ -3,16 +3,15 @@
 import hashlib
 import json
 import os
-from pathlib import Path
 import signal
 import subprocess
 import sys
-from types import SimpleNamespace
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
 from search.operations.shared import bounded_process
-
 
 ROOT = Path(__file__).resolve().parents[3]
 

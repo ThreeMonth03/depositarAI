@@ -1,19 +1,19 @@
 """Exercise the disposable entry. Cookie values stay in this process."""
 
-from contextlib import ExitStack, closing, contextmanager
-from email.utils import parsedate_to_datetime
 import errno
 import gzip
-from http.client import HTTPConnection
-from http.cookies import SimpleCookie
 import json
 import os
-from pathlib import Path
 import re
 import socket
 import ssl
 import sys
 import time
+from contextlib import ExitStack, closing, contextmanager
+from email.utils import parsedate_to_datetime
+from http.client import HTTPConnection
+from http.cookies import SimpleCookie
+from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from office_edge_probe import (
@@ -27,7 +27,6 @@ from public_entry_fixture import (
     _challenge_proof,
     _read_challenge,
 )
-
 
 PASS_NAME = re.compile(r"techaro\.lol-anubis-auth-[0-9a-f]{8}\Z")
 GUEST_NAME = "__Host-depositar-guest"

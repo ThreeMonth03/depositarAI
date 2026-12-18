@@ -5,7 +5,6 @@ including an explicit intranet HTTP mode.
 from ipaddress import IPv4Address, IPv4Network
 from urllib.parse import SplitResult, urlsplit
 
-
 NATIVE_PUBLIC_VERSION = "1"
 NATIVE_PUBLIC_ROOT = "/_depositar_public/"
 NATIVE_PUBLIC_PREFIX = NATIVE_PUBLIC_ROOT + "v" + NATIVE_PUBLIC_VERSION

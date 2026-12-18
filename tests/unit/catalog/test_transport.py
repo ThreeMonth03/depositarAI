@@ -6,7 +6,6 @@ import base64
 import http.server
 import io
 import json
-from pathlib import Path
 import shutil
 import socket
 import ssl
@@ -15,10 +14,10 @@ import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from search.operations.catalog import transport
-
 
 INDEX = "fess.20261008000000"
 PEER = "172.30.0.2"

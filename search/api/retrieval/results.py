@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import hashlib
 import math
 import re
-from typing import Any, Mapping, Optional, Tuple
 import urllib.parse
+from dataclasses import dataclass
+from typing import Any, Mapping, Optional, Tuple
 
 from search.catalog import spatial
+from search.catalog.codec import _json_wire_copy
 from search.catalog.policy import INFERRED_LANGUAGES
 from search.catalog.query import MAX_TOP_K, normalize_query
 from search.catalog.resources import validate_resource_context
-from search.catalog.codec import _json_wire_copy
 
 from .metadata import (
     bounded_text,
@@ -22,7 +22,6 @@ from .metadata import (
     validate_published_languages,
     validate_temporal_coverage,
 )
-
 
 TOP_K = 5
 # Keep the published ranking value for existing API and trace consumers.

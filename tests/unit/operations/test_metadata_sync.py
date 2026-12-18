@@ -4,22 +4,22 @@ services."""
 from __future__ import annotations
 
 import fcntl
-from copy import deepcopy
 import hashlib
 import json
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from copy import deepcopy
+from pathlib import Path
 from unittest.mock import patch
 from urllib.error import URLError
 
+from search.catalog.build import snapshot as snapshots
 from search.catalog.build.policy import BundleError
 from search.catalog.bundle import CatalogBundle
-from search.catalog.build import snapshot as snapshots
 from search.catalog.errors import CatalogError
-from search.operations.metadata import sync as syncer
 from search.operations.metadata import source, storage
+from search.operations.metadata import sync as syncer
 from tests.unit.operations.metadata.fixtures import keyset_page
 
 

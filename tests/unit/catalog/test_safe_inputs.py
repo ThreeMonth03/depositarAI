@@ -3,22 +3,18 @@ validation."""
 
 from __future__ import annotations
 
-from search.catalog.bundle import _open_sealed
-from search.catalog.errors import BundleError
-
 import hashlib
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from search.catalog.build import policy, storage
-
-from search.operations.metadata import (
-    storage as metadata_storage,
-    sync as catalog_sync,
-)
+from search.catalog.bundle import _open_sealed
+from search.catalog.errors import BundleError
+from search.operations.metadata import storage as metadata_storage
+from search.operations.metadata import sync as catalog_sync
 
 
 class CatalogSafeInputTests(unittest.TestCase):

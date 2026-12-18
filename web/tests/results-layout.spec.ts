@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
 import type { Reply } from "../src/api/endpoints";
 
 interface ShiftEntry extends PerformanceEntry {

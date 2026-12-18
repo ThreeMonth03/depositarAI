@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import stat
 import tempfile
-from types import SimpleNamespace
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from search import eligibility
@@ -166,7 +166,7 @@ class WithdrawalTests(unittest.TestCase):
         self.assertEqual({IDS[0], IDS[1]}, self.listed().ids)
         self.asked.clear()
         # An older catalog listing the dataset again is not evidence.
-        report = self.check(answers={key: visibility.PUBLIC for key in IDS})
+        report = self.check(answers=dict.fromkeys(IDS, visibility.PUBLIC))
         self.assertEqual([IDS[1]], report["restored"])
         self.assertEqual([IDS[1]], self.asked)
         self.assertEqual({IDS[0]}, self.listed().ids)
@@ -215,7 +215,7 @@ class WithdrawalTests(unittest.TestCase):
         with patch.object(withdrawals, "ANOMALY_MINIMUM", 1):
             report = self.check(
                 public=["alpha"],
-                answers={key: visibility.NOT_FOUND for key in IDS},
+                answers=dict.fromkeys(IDS, visibility.NOT_FOUND),
             )
         self.assertEqual("anomaly", report["status"])
         self.assertFalse(report["changed"])
@@ -233,7 +233,7 @@ class WithdrawalTests(unittest.TestCase):
         with patch.object(withdrawals, "MAX_CONFIRMATIONS", 1):
             report = self.check(
                 public=["alpha"],
-                answers={key: visibility.NOT_FOUND for key in IDS},
+                answers=dict.fromkeys(IDS, visibility.NOT_FOUND),
             )
         self.assertEqual([IDS[1]], report["withdrawn"])
         self.assertEqual(1, report["unknown"])

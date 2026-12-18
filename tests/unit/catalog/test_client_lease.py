@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import copy
-from dataclasses import replace
 import hashlib
 import json
+import unittest
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-import unittest
 from unittest import mock
 
 from search.catalog.index_name import catalog_index
@@ -26,7 +26,6 @@ from search.operations.deployment.composition import (
 from search.operations.shared import private_io
 from tests.unit.catalog import test_backend as backend_fixture
 from tests.unit.catalog import test_runtime as runtime_fixture
-
 
 REVISION = "a" * 40
 BUNDLE = "b" * 64

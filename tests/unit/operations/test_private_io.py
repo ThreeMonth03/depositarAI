@@ -5,10 +5,10 @@ from __future__ import annotations
 import errno
 import json
 import os
-from pathlib import Path
 import stat
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from search.operations.shared import private_io as io

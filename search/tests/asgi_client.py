@@ -2,9 +2,9 @@
 
 from functools import partial
 
+import httpx
 from anyio.from_thread import start_blocking_portal
 from asgi_lifespan import LifespanManager
-import httpx
 
 
 class ASGITestClient:

@@ -8,11 +8,11 @@ and restart steps are fakes: this proves the selection, not a deployment.
 
 from __future__ import annotations
 
+import tempfile
+import unittest
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
-import tempfile
-import unittest
 from unittest import mock
 
 from search.operations import lifecycle
@@ -23,7 +23,6 @@ from search.operations.lifecycle_errors import ProductLifecycleError
 from search.operations.state import locked_state, operation_receipts
 from tests.unit.deployment.release.test_peer import write
 from tests.unit.deployment.test_composition import product
-
 
 REVISION = "a" * 40
 OLD, NEW = "1" * 12 + "-" + "a" * 12, "2" * 12 + "-" + "a" * 12

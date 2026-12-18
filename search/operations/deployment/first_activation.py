@@ -7,10 +7,10 @@ requires an explicit operator workflow; this check never repairs or adopts it.
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import time
+from pathlib import Path
 
 from search.operations import state
 from search.operations.deployment import (
@@ -20,7 +20,6 @@ from search.operations.deployment import (
     session_store,
 )
 from search.operations.shared import private_io
-
 
 ERROR_CODES = frozenset(
     {

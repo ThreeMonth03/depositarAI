@@ -1,7 +1,7 @@
 """Validate browser feedback against targets issued with search replies."""
 
-from hmac import compare_digest, digest
 import json
+from hmac import compare_digest, digest
 from typing import Annotated, Literal
 
 from pydantic import Field

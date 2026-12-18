@@ -18,9 +18,9 @@ def records():
         "source_plan_sha256": "c" * 64,
         "inference_identity": {
             "schema_version": 2,
-            "image_ids": {
-                role: "sha256:" + "d" * 64 for role in contract.GPU_ROLES
-            },
+            "image_ids": dict.fromkeys(
+                contract.GPU_ROLES, "sha256:" + "d" * 64
+            ),
         },
         "inference_complete_sha256": "e" * 64,
         "model_manifest_sha256": "f" * 64,

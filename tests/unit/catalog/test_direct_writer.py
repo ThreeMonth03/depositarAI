@@ -2,12 +2,12 @@
 
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from search.api.retrieval.index import IndexClient
@@ -26,7 +26,6 @@ from search.operations.catalog.transport import OFF_INDEX, _operation
 from search.operations.shared import private_io
 from search.planning import index_filters as filters
 from tests.unit.catalog.test_projection import make_bundle
-
 
 VECTOR = [1.0] + [0.0] * 767
 SHARDS = {"total": 1, "successful": 1, "failed": 0}

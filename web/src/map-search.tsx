@@ -1,3 +1,4 @@
+import leafletLicense from "leaflet/LICENSE?url&no-inline";
 import {
   lazy,
   Suspense,
@@ -7,8 +8,9 @@ import {
   useRef,
   useState,
 } from "react";
+
 import { localize, useMessages } from "./locale";
-import leafletLicense from "leaflet/LICENSE?url&no-inline";
+import type { Bounds } from "./map-area";
 import {
   areaLabel,
   areas,
@@ -18,7 +20,7 @@ import {
   MAX_BOX_DEGREES,
   regions,
 } from "./map-area";
-import type { Bounds } from "./map-area";
+
 import "./map.css";
 
 const MapCanvas = lazy(() => import("./map-canvas"));
