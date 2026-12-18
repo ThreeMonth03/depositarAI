@@ -76,6 +76,29 @@ tables, ORM, or migrations.
 
 ## Check your changes
 
+From a clean checkout, build the pinned CI image and use `make ci-dev` to
+run the selected non-container checks.
+
+```sh
+bash scripts/ci/ci-image.sh build
+make ci-dev
+make ci-dev CI_DEV_BASE=origin/main
+```
+
+The default comparison uses the merge base with `origin/main`. Check runs
+use an offline container and a read-only lock environment. The first run for
+a new environment key downloads the locked dependencies and fixture assets
+before running checks. The receipt under `/var/tmp` records the source and
+environment identities, lane results, and checks deferred to hosted CI.
+The receipt is advisory because workers share the same host account.
+
+The single hosted run when the coordinator marks the draft ready verifies
+container lanes, including image builds and scans and Compose-backed website
+suites. If a live-test lease blocks container starts, run the relevant
+non-container checks natively against the exact tree. The lab machine can
+provide optional overflow for `make ci-dev` when it is free from training
+and the development host has no available slot or a lease blocks starts.
+
 Run the pull request's source-only checks from the repository root with
 `make static`. CI calls the same `static-*` targets in separate jobs. Use
 `make -k static` to continue independent checks after a failure.

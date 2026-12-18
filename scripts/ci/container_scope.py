@@ -90,12 +90,13 @@ def git(cwd, *arguments):
     ).stdout
 
 
-def changed_paths(cwd, base, head):
+def changed_paths(cwd, base, head, *, merge_commit=True):
     if not all(SHA.fullmatch(value) for value in (base, head)):
         raise ValueError("Missing PR commit SHA")
-    checkout = git(cwd, "rev-parse", "HEAD", "HEAD^1").decode().splitlines()
-    if checkout != [head, base]:
-        raise ValueError("Expected a PR merge commit with the event base")
+    refs = ("HEAD", "HEAD^1") if merge_commit else ("HEAD",)
+    expected = [head, base] if merge_commit else [head]
+    if git(cwd, "rev-parse", *refs).decode().splitlines() != expected:
+        raise ValueError("Checkout does not match the scope comparison")
     # A rename is a deletion and an addition. Both paths can affect builds.
     raw = git(cwd, "diff", "--name-only", "--no-renames", "-z", base, head)
     if len(raw) > 1024**2 or (raw and not raw.endswith(b"\0")):
@@ -103,14 +104,14 @@ def changed_paths(cwd, base, head):
     return set(raw[:-1].decode().split("\0")) if raw else set()
 
 
-def select_images(images, environment, *, cwd):
+def select_images(images, environment, *, cwd, merge_commit=True):
     if environment.get("GITHUB_EVENT_NAME") != "pull_request":
         return images
     base = environment.get("CI_BASE_SHA", "")
     head = environment.get("CI_HEAD_SHA", "")
     chart = str(container_inventory.CHART)
     try:
-        paths = changed_paths(cwd, base, head)
+        paths = changed_paths(cwd, base, head, merge_commit=merge_commit)
         old_pins = None
         if chart in paths:
             workloads = yaml.safe_load(git(cwd, "show", f"{base}:{chart}"))
