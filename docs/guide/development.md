@@ -361,9 +361,14 @@ with Python 3.10 or newer and install the locked dependencies.
 ```sh
 python3.13 -m venv .venv-docs
 bash scripts/ci/install-uv.sh .venv-docs/bin
+.venv-docs/bin/uv export --project dependencies --frozen \
+  --only-group build-backend --python .venv-docs/bin/python \
+  -o .venv-docs/build-backend.txt
+.venv-docs/bin/python -m pip install --require-hashes --only-binary=:all: \
+  -r .venv-docs/build-backend.txt
 .venv-docs/bin/uv export --project dependencies --frozen --only-group docs \
   --python .venv-docs/bin/python -o .venv-docs/requirements.txt
-.venv-docs/bin/python -m pip install --require-hashes \
+.venv-docs/bin/python -m pip install --require-hashes --no-build-isolation \
   --only-binary=:all: --no-binary=jieba -r .venv-docs/requirements.txt
 .venv-docs/bin/python -m mkdocs serve
 ```

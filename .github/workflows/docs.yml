@@ -54,10 +54,20 @@ jobs:
           python-version: '3.13'
       - name: Install locked documentation dependencies
         run: |
+          python -m venv "$RUNNER_TEMP/depositar-docs"
+          docs_python="$RUNNER_TEMP/depositar-docs/bin/python"
           bash scripts/ci/install-uv.sh "$RUNNER_TEMP/bin"
-          "$RUNNER_TEMP/bin/uv" export --quiet --project dependencies --frozen --no-python-downloads \
+          uv="$RUNNER_TEMP/bin/uv"
+          "$uv" export --quiet --project dependencies --frozen --no-python-downloads \
+            --only-group build-backend -o "$RUNNER_TEMP/docs-backend.txt"
+          "$docs_python" -m pip install --disable-pip-version-check --require-hashes \
+            --only-binary=:all: -r "$RUNNER_TEMP/docs-backend.txt"
+          "$uv" export --quiet --project dependencies --frozen --no-python-downloads \
             --only-group docs -o "$RUNNER_TEMP/doc-requirements.txt"
-          python -m pip install --disable-pip-version-check --require-hashes \
-            --only-binary=:all: --no-binary=jieba -r "$RUNNER_TEMP/doc-requirements.txt"
+          "$docs_python" -m pip install --disable-pip-version-check --require-hashes \
+            --no-build-isolation --only-binary=:all: --no-binary=jieba \
+            -r "$RUNNER_TEMP/doc-requirements.txt"
       - name: Build reader handbook
+        env:
+          DOCS_PYTHON: ${{ runner.temp }}/depositar-docs/bin/python
         run: make static-docs

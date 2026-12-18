@@ -476,6 +476,7 @@ class PythonLintGateTests(unittest.TestCase):
             "markdown-it-py",
             "mdurl",
             "pygments",
+            "setuptools",
             "shellcheck-py",
             "yamllint",
             "pathspec",

@@ -26,5 +26,5 @@ runs:
           "${groups[@]}" -o "$RUNNER_TEMP/test-requirements.txt"
         "$test_bin/python" -m pip install --disable-pip-version-check \
           --require-hashes --only-binary=:all: -r "$RUNNER_TEMP/test-requirements.txt"
-        "$RUNNER_TEMP/depositar-tests/bin/python" -m pip install -e . --no-deps
+        "$test_bin/python" -m pip install --no-build-isolation --no-index --no-deps -e .
         echo "$RUNNER_TEMP/depositar-tests/bin" >> "$GITHUB_PATH"
