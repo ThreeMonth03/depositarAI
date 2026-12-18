@@ -25,7 +25,6 @@
     {"path": "tests/test_search_web_deploy.py", "kind": "python-string", "sha256": "777114139a67842e019e3de3d1d7642a01721601151623578c11433e688a3db8", "count": 2, "reason": "Subprocess or shell fixture constructed at the test boundary.", "findings": ["E401@2:1"]},
     {"path": "tests/test_search_web_deploy.py", "kind": "python-string", "sha256": "dbc275f94ce4d3ce078deacbfb581e1256fca96f622b23af6a24865104f0c727", "count": 1, "reason": "Subprocess or shell fixture constructed at the test boundary.", "findings": ["E401@2:1", "E701@11:22", "E701@12:26", "E701@8:23"]},
     {"path": "tests/unit/catalog/test_legacy_query.py", "kind": "python-string", "sha256": "275d158812f3100f61586adddc3913a9b8ddd599f12931467d5d0b501be49997", "count": 1, "reason": "Subprocess or shell fixture constructed at the test boundary."},
-    {"path": "tests/unit/deployment/gateway/test_recovery.py", "kind": "python-string", "sha256": "5f9a6f62831972a66a84bfb522e073ad117e87ddc6a8cd2d6937477f8c489a6b", "count": 1, "reason": "Subprocess or shell fixture constructed at the test boundary."},
     {"path": "tests/unit/deployment/test_edge_tls.py", "kind": "python-string", "sha256": "9ce63a0eea36e157520730a98bb9179a774aebae098112512d76c691105f9c35", "count": 1, "reason": "Subprocess or shell fixture constructed at the test boundary."},
     {"path": "tests/unit/deployment/test_edge_tls.py", "kind": "shell-string", "sha256": "d1779241d8db8e85aee75c82a1967491150e41ddbf48e5e34dcf3e2f4125e973", "count": 1, "reason": "Subprocess or shell fixture constructed at the test boundary."}
   ]

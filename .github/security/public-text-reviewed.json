@@ -504,18 +504,6 @@
         "4333060330f71d496fcd650ddded0831a3e850b6f3fdb12ac33e715f1dc1a901"
       ]
     },
-    "tests/unit/deployment/gateway/test_preparation.py": {
-      "private_ipv4": [
-        "d07117073b3995c87f9f0274bc3eefddeb966404b05e7bff3f94a6ec386266d4"
-      ]
-    },
-    "tests/unit/deployment/gateway/test_switch.py": {
-      "private_ipv4": [
-        "761ff3f2e7458da22f284b6c09c29541ad050f0d824fd8191ae44f55c7756f2a",
-        "9f592a3871f6829091c6ab02e461ffe38e9016e3ff72a757b8367c67207fdee9",
-        "ec104e1a3029a0ebb22b012077e71b9272ada581c134d1aa49bd5f5010e8dfa0"
-      ]
-    },
     "tests/unit/deployment/k3s/test_chart.py": {
       "private_ipv4": [
         "07a47da2c661dc3b549e73cf84c59803ee81943a5cacc632886b03afd777cca1",
