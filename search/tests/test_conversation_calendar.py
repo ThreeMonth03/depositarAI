@@ -12,21 +12,29 @@ from unittest.mock import patch as mock_patch
 
 import pytest
 
-from search.api.conversation import calendar
+from search.api.conversation import calendar_masking, civil_dates
 from search.api.conversation.calendar import (
-    CalendarText,
     calendar_text,
-    compares_quantities,
     corrected_pending,
     literal_interval,
-    number,
     ordered_range,
+)
+from search.api.conversation.calendar_cache import calendar_turn_cache
+from search.api.conversation.calendar_eras import number
+from search.api.conversation.calendar_masking import (
+    stated_record_counts,
+    without_quantities,
+)
+from search.api.conversation.calendar_ranges import (
+    english_month_text,
     range_text,
+)
+from search.api.conversation.civil_dates import (
+    CalendarText,
+    compares_quantities,
     stated_civil_periods,
     stated_date_literals,
-    stated_record_counts,
     stated_years,
-    without_quantities,
 )
 from search.api.conversation.engine import (
     ConversationEngine,
@@ -61,16 +69,16 @@ class CalendarTextTests(unittest.TestCase):
         async def check(parse):
             question = Question("Find April 2024 records at 2000 sites")
             reference = weakref.ref(question)
-            async with calendar.calendar_turn_cache():
+            async with calendar_turn_cache():
                 parse(question)
                 del question
                 self.assertIsNotNone(reference())
             self.assertIsNone(reference())
 
         for parse in (
-            calendar._quantity_spans,
-            calendar._date_matches,
-            calendar.english_month_text,
+            calendar_masking._quantity_spans,
+            civil_dates._date_matches,
+            english_month_text,
         ):
             with self.subTest(parser=parse.__name__):
                 asyncio.run(check(parse))
@@ -1125,10 +1133,10 @@ class CalendarEngineTests(unittest.TestCase):
         query = "潮位觀測資料 2020年6月、2020年7月,至少 1500 筆"
         with (
             mock_patch.object(
-                calendar, "_DATE", wraps=calendar._DATE
+                civil_dates, "_DATE", wraps=civil_dates._DATE
             ) as dates,
             mock_patch.object(
-                calendar, "_QUANTITY", wraps=calendar._QUANTITY
+                calendar_masking, "_QUANTITY", wraps=calendar_masking._QUANTITY
             ) as quantities,
         ):
             result = self.turn(query)

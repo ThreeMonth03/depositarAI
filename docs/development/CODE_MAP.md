@@ -53,6 +53,12 @@ See the [browser HTTP contract](../SEARCH_WEBSITE.md#browser-http-contract).
 | [search/api/conversation/contract.py](../../search/api/conversation/contract.py) | File condition grounding, structured edits, and turn replies. |
 | [search/api/conversation/choice_grounding.py](../../search/api/conversation/choice_grounding.py) | Recognition and resumption of literal clarification choices. |
 | [search/api/conversation/public_replies.py](../../search/api/conversation/public_replies.py) | Overview requests and replies, and conversation notices. |
+| [search/api/conversation/calendar.py](../../search/api/conversation/calendar.py) | Calendar normalization, range corrections, and date replies. |
+| [search/api/conversation/calendar_eras.py](../../search/api/conversation/calendar_eras.py) | Year numerals, era tables, and Gregorian conversion. |
+| [search/api/conversation/civil_dates.py](../../search/api/conversation/civil_dates.py) | Civil date parsing, scope, and period endpoints. |
+| [search/api/conversation/calendar_ranges.py](../../search/api/conversation/calendar_ranges.py) | Month and season ranges and range exclusion wording. |
+| [search/api/conversation/calendar_masking.py](../../search/api/conversation/calendar_masking.py) | Offset-preserving title and quantity masking. |
+| [search/api/conversation/calendar_cache.py](../../search/api/conversation/calendar_cache.py) | Lifecycle of the per-turn parser cache. |
 
 See the [conversation planning stages](CONVERSATION_PLANNING.md).
 

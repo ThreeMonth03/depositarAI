@@ -8,19 +8,18 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from search.api.conversation.calendar import (
+from search.api.conversation.calendar import literal_interval
+from search.api.conversation.calendar_masking import (
     BOOK_TITLE,
-    english_month_text,
-    literal_interval,
     stated_record_counts,
-    stated_years,
-    time_wording,
     without_titles,
 )
-from search.api.conversation.calendar import (
+from search.api.conversation.calendar_masking import (
     QUOTED_TITLE as _TITLE_OR_QUOTE,
 )
+from search.api.conversation.calendar_ranges import english_month_text
 from search.api.conversation.choice_grounding import NUMBER_WORD
+from search.api.conversation.civil_dates import stated_years, time_wording
 from search.api.conversation.contract import format_replacement, stated_formats
 from search.api.conversation.time import (
     durations,

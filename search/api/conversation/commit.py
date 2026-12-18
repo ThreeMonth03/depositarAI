@@ -21,24 +21,24 @@ from ..shared.stages import (
 )
 from . import cues, places
 from . import notices as condition_notices
-from .calendar import (
-    CalendarText,
-    english_month_text,
-    half_year_reply,
-    modified_date_scope,
+from .calendar import half_year_reply, uncertain_date_text
+from .calendar_masking import (
     quantity_only_evidence,
-    range_text,
+    without_quantities,
+    without_titles,
+)
+from .calendar_ranges import english_month_text, range_text
+from .check import ConditionResult
+from .choice_grounding import ChoiceReply
+from .civil_dates import (
+    CalendarText,
+    modified_date_scope,
     references_period,
     stated_civil_periods,
     stated_date_literals,
     stated_month_ranges,
     stated_years,
-    uncertain_date_text,
-    without_quantities,
-    without_titles,
 )
-from .check import ConditionResult
-from .choice_grounding import ChoiceReply
 from .contract import (
     TurnResponse,
     _civil_bounds,

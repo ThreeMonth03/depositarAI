@@ -4,7 +4,8 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from .calendar import number, stated_civil_periods
+from .calendar_eras import number
+from .civil_dates import stated_civil_periods
 from .contract import (
     _FILE_CONDITION,
     _FORMAT_CHOICE,

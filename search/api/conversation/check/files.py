@@ -13,11 +13,9 @@ from ...retrieval.schemas import ExtensionCondition, FormatCondition
 from ...shared.dates import Interval
 from .. import cues, extract
 from .. import notices as condition_notices
-from ..calendar import (
-    date_operand,
-    stated_civil_periods,
-    stated_range_parts,
-)
+from ..calendar import date_operand
+from ..calendar_ranges import stated_range_parts
+from ..civil_dates import stated_civil_periods
 from ..commit import (
     ChoiceTurn,
     closed_replacement_period,

@@ -13,7 +13,7 @@ from search.planning.conditions import FORMATS, is_area_preference, is_map_area
 
 from ..shared.stages import ConditionOutcome
 from . import cues
-from .calendar import number
+from .calendar_eras import number
 from .check import ConditionResult
 from .contract import (
     ConditionEditRequest,

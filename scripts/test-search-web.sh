@@ -168,7 +168,7 @@ if (( run_common )); then
         search/api/conversation/{contract,choice_grounding,file_edits,planner_models,planner_schema,public_replies,wire_types}.py search/api/conversation/engine.py search/api/conversation/worker.py \
         search/api/conversation/commit.py search/api/conversation/check \
         search/api/conversation/notices.py \
-        search/api/conversation/calendar.py search/tests/test_conversation_calendar.py \
+        search/api/conversation/{calendar,calendar_cache,calendar_eras,calendar_masking,calendar_ranges,civil_dates}.py search/tests/test_conversation_calendar.py \
         search/api/conversation/time.py search/tests/test_conversation_time.py \
         search/operations/deployment/frontend/access.py \
         search/tests/test_conversation.py search/tests/test_search_web.py search/tests/test_search_web_identity.py search/tests/web_fixture.py

@@ -16,7 +16,8 @@ from ..shared.config import Settings
 from ..shared.model_transport import ModelTransport
 from ..shared.stages import record_model_call
 from . import catalog_answers, overview, translation
-from .calendar import calendar_text, without_titles
+from .calendar import calendar_text
+from .calendar_masking import without_titles
 from .decisions import STATE_FIELD_IDS
 from .planner_models import (
     InvalidModelExtensions,

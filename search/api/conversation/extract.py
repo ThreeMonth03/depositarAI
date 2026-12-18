@@ -15,29 +15,29 @@ from ..shared.dates import Interval
 from ..shared.stages import current_trace, record_planning
 from . import cues, places
 from .calendar import (
-    CalendarText,
     calendar_text,
     civil_day_edit,
     closed_range_edit,
-    date_edit_text,
     date_operand,
-    english_month_text,
-    exclusion_lower_bound,
-    explicit_quantity_years,
     literal_interval,
     lunar_date_text,
     search_calendar,
-    stated_civil_periods,
-    stated_coverage_dates,
-    stated_month_ranges,
-    stated_range_parts,
-    stated_years,
-    time_wording,
-    without_titles,
 )
+from .calendar_masking import explicit_quantity_years, without_titles
+from .calendar_ranges import english_month_text, stated_range_parts
 from .check import evidence as decision_evidence
 from .check import language_cues
 from .choice_grounding import unresolved_reference
+from .civil_dates import (
+    CalendarText,
+    date_edit_text,
+    exclusion_lower_bound,
+    stated_civil_periods,
+    stated_coverage_dates,
+    stated_month_ranges,
+    stated_years,
+    time_wording,
+)
 from .commit import (
     closed_replacement_period,
     initial_topic,

@@ -6,14 +6,16 @@ from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.contract import checked_query
 
 from . import cues
-from .calendar import (
+from .calendar_masking import (
+    stated_record_counts,
+    without_quantities,
+    without_titles,
+)
+from .civil_dates import (
     compares_quantities,
     exclusion_lower_bound,
     stated_date_literals,
-    stated_record_counts,
     stated_years,
-    without_quantities,
-    without_titles,
 )
 from .contract import (
     _split_clauses,

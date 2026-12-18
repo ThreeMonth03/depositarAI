@@ -2,7 +2,7 @@
 
 import copy
 
-from .calendar import fiscal_year_offset
+from .calendar_eras import fiscal_year_offset
 from .decisions import STATE_FIELD_IDS, decision_schema_definitions
 from .planner_models import CatalogTurnPlan, ModelTurnPlan
 

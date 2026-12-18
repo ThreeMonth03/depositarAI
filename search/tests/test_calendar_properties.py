@@ -9,9 +9,11 @@ from hypothesis import strategies as st
 
 from search.api.conversation.calendar import (
     calendar_text,
-    covering_range,
     literal_interval,
     ordered_range,
+)
+from search.api.conversation.calendar_ranges import (
+    covering_range,
     period_touches,
     range_text,
 )

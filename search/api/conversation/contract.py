@@ -29,7 +29,9 @@ from ..retrieval.schemas import (
 )
 from ..shared.dates import Interval
 from ..shared.schemas import StrictModel
-from .calendar import calendar_text, range_text, stated_civil_periods
+from .calendar import calendar_text
+from .calendar_ranges import range_text
+from .civil_dates import stated_civil_periods
 from .file_edits import (
     MAX_FORMAT_VALUES,
     ConditionFormatEdit,
