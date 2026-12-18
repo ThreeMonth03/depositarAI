@@ -123,23 +123,15 @@ def _entry_settings(policy, internal_cidrs, dns, *, office):
 
 
 def _fixture_session_start():
-    aof = redis_session_assets.AOF_DIR
-    manifest = redis_session_assets.AOF_MANIFEST
-    initial_log = redis_session_assets.AOF_INITIAL_LOG
-    bootstrap = f"""# Seed a new fixture volume before Redis starts.
-aof=/data/{aof}
-if [ ! -e "$aof" ] && [ ! -L "$aof" ]; then
-    test -z "$(ls -A /data)"
-    pending=$(mktemp -d /data/.session-aof.XXXXXX)
-    trap 'rm -f "$pending/{initial_log}" "$pending/{manifest}"
-          rmdir "$pending"' EXIT
-    : > "$pending/{initial_log}"
-    printf '%s\n' 'file {initial_log} seq 1 type i' > "$pending/{manifest}"
-    mv -nT "$pending" "$aof"
-    test ! -e "$pending"
-    trap - EXIT
-fi
-"""
+    template = (
+        Path(__file__).resolve().parents[3]
+        / "deploy/config/session-redis/fixture-bootstrap.sh.template"
+    ).read_text(encoding="utf-8")
+    bootstrap = (
+        template.replace("@AOF@", redis_session_assets.AOF_DIR)
+        .replace("@MANIFEST@", redis_session_assets.AOF_MANIFEST)
+        .replace("@INITIAL_LOG@", redis_session_assets.AOF_INITIAL_LOG)
+    )
     return redis_session_assets.START.replace(
         "umask 077\n", "umask 077\n" + bootstrap, 1
     )
