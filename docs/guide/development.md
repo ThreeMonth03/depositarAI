@@ -106,6 +106,15 @@ check GitHub's PR merge commit. Set `PR_EVENT` to a local JSON file containing
 Without an event, the target runs the validator's fixture tests and the
 added-lines scan.
 
+Run `make static-duplication` to check new copies of code on added lines.
+The pinned detector covers production Python, JavaScript, TypeScript and shell,
+CSS under `web/src/`, YAML under `.github/` and `deploy/` (including Helm YAML
+templates), and Dockerfiles. Production code uses a minimum of 50 tokens and
+8 lines. Python and web TypeScript tests run in a separate pass at 100 tokens
+and 16 lines to filter out short fixture setup. See the
+[copy-paste ratchet guide](https://github.com/ThreeMonth03/depositarAI/blob/main/scripts/ci/jscpd/README.md)
+for the exact scopes and how to prune the baseline after removing clones.
+
 Run the tests that directly cover your change. For example, test import
 boundaries without starting services.
 

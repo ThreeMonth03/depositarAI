@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -19,10 +20,20 @@ JSCPD = Path(__file__).resolve().with_name("jscpd") / (
 )
 MIN_TOKENS = 50
 MIN_LINES = 8
-SOURCE_ROOTS = ("search", "scripts", "web/src", "deploy")
+TEST_MIN_TOKENS = 100
+TEST_MIN_LINES = 16
+TEST_ROOTS = ("tests", "web/acceptance", "web/src", "web/tests")
 SHELL_SUFFIXES = {".sh", ".bash"}
-SOURCE_SUFFIXES = SHELL_SUFFIXES | {".py", ".ts", ".tsx", ".js", ".jsx"}
-EXCLUDED_DIRS = {"test", "tests", "fixtures", "generated", "vendor", "schemas"}
+WEB_TEST_SUFFIXES = {".ts", ".tsx"}
+SOURCE_SUFFIXES = SHELL_SUFFIXES | WEB_TEST_SUFFIXES | {".py", ".js", ".jsx"}
+YAML_SUFFIXES = {".yaml", ".yml"}
+EXCLUDED_DIRS = {"fixtures", "generated", "vendor", "schemas"}
+TEST_DIRS = {"test", "tests", "__tests__"}
+TEST_STEMS = ("_test", ".test", ".spec")
+DOCKERFILE_VARIANT = re.compile(r"Dockerfile\.[A-Za-z0-9_.-]+")
+SCANNER_PATH = "scripts/ci/duplication.py"
+# The last production-only scanner. Only its base tree may seed new scopes.
+LEGACY_SCANNER_BLOB = b"519ce655f6867dbcac6a7a9ec1221e1fec605cd2"
 HUNK = re.compile(rb"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.M)
 
 
@@ -47,25 +58,75 @@ def git(repo: Path, *args: str, data: bytes | None = None) -> bytes:
     ).stdout
 
 
-def is_source(path: Path) -> bool:
-    suffixes = SHELL_SUFFIXES if path.parts[0] == "deploy" else SOURCE_SUFFIXES
-    return (
-        path.suffix in suffixes
-        and not EXCLUDED_DIRS.intersection(path.parts[:-1])
-        and not path.name.startswith(("test_", "test-", "fixture_"))
-        and not path.stem.endswith(("_test", ".test", ".spec", ".generated"))
+def is_dockerfile_variant(path: Path) -> bool:
+    return bool(
+        DOCKERFILE_VARIANT.fullmatch(path.name)
+        and not path.name.endswith(".dockerignore")
     )
 
 
-def snapshot(repo: Path, revision: str, destination: Path) -> set[str]:
+def is_added_source(path: Path) -> bool:
+    return (
+        (
+            path.parts[0] in {".github", "deploy"}
+            and path.suffix in YAML_SUFFIXES
+        )
+        or (path.is_relative_to("web/src") and path.suffix == ".css")
+        or path.name == "Dockerfile"
+        or path.suffix.lower() == ".dockerfile"
+        or is_dockerfile_variant(path)
+    )
+
+
+def is_source(path: Path) -> bool:
+    if (
+        (EXCLUDED_DIRS | TEST_DIRS).intersection(path.parts[:-1])
+        or path.name.startswith(("test_", "test-", "fixture_"))
+        or path.stem.endswith((*TEST_STEMS, ".generated"))
+        or path.is_relative_to("web/acceptance")
+    ):
+        return False
+    if is_added_source(path):
+        return True
+    if path.is_relative_to("deploy"):
+        return path.suffix in SHELL_SUFFIXES
+    return path.suffix in SOURCE_SUFFIXES and (
+        path.parts[0] in {"search", "scripts"}
+        or path.is_relative_to("web/src")
+    )
+
+
+def is_test_source(path: Path) -> bool:
+    if EXCLUDED_DIRS.intersection(path.parts[:-1]) or path.stem.endswith(
+        ".generated"
+    ):
+        return False
+    if path.is_relative_to("tests"):
+        return path.suffix == ".py"
+    return path.suffix in WEB_TEST_SUFFIXES and (
+        path.is_relative_to("web/tests")
+        or path.is_relative_to("web/acceptance")
+        or bool(TEST_DIRS.intersection(path.parts[:-1]))
+        or path.name.startswith(("test_", "test-"))
+        or path.stem.endswith(TEST_STEMS)
+    )
+
+
+def snapshot(
+    repo: Path,
+    revision: str,
+    destination: Path,
+    roots: tuple[str, ...],
+    include: Callable[[Path], bool],
+) -> set[str]:
     """Stage only regular source blobs from the given Git tree."""
-    listing = git(repo, "ls-tree", "-rz", revision, "--", *SOURCE_ROOTS)
+    listing = git(repo, "ls-tree", "-rz", revision, "--", *roots)
     sources = {}
     for row in listing.split(b"\0")[:-1]:
         metadata, name = row.split(b"\t", 1)
         mode, _, oid = metadata.split()
         path = os.fsdecode(name)
-        if mode.startswith(b"100") and is_source(Path(path)):
+        if mode.startswith(b"100") and include(Path(path)):
             sources[path] = oid
 
     batch = b"".join(oid + b"\n" for oid in sources.values())
@@ -84,8 +145,21 @@ def run_jscpd(
     output: Path,
     min_tokens: int,
     min_lines: int,
-    max_size: int,
+    paths: set[str],
 ) -> list[dict]:
+    largest = max((directory / path).stat().st_size for path in paths)
+    docker_names = sorted(
+        {
+            Path(path).name
+            for path in paths
+            if is_dockerfile_variant(Path(path))
+        }
+    )
+    format_options = (
+        ["--formats-names", "docker:" + ",".join(docker_names)]
+        if docker_names
+        else []
+    )
     subprocess.run(
         [
             "node",
@@ -100,7 +174,8 @@ def run_jscpd(
             "--cross-formats",
             "typescript,tsx",
             "--max-size",
-            str(max_size),
+            str(largest + 1),
+            *format_options,
             "--reporters",
             "json",
             "--output",
@@ -137,34 +212,50 @@ def occurrence(member: dict, path: str, source: bytes) -> Occurrence:
     return Occurrence(path, sha256(b"\n".join(text)).hexdigest(), lines)
 
 
-def scan(
-    repo: Path,
-    revision: str,
-    min_tokens: int = MIN_TOKENS,
-    min_lines: int = MIN_LINES,
+def scan_scope(
+    source: Path, paths: set[str], min_tokens: int, min_lines: int
 ) -> tuple[list[dict], set[Occurrence]]:
+    if not paths:
+        return [], set()
+    reports = run_jscpd(
+        source,
+        source.with_name(source.name + "-report"),
+        min_tokens,
+        min_lines,
+        paths,
+    )
+    contents = {}
+    occurrences = set()
+    for report in reports:
+        for side in ("firstFile", "secondFile"):
+            member = report[side]
+            path = Path(member["name"]).as_posix()
+            if path not in paths:
+                raise ValueError("Untracked jscpd result")
+            if path not in contents:
+                contents[path] = (source / path).read_bytes()
+            occurrences.add(occurrence(member, path, contents[path]))
+    return reports, occurrences
+
+
+def scan(repo: Path, revision: str) -> tuple[list[dict], set[Occurrence]]:
     with TemporaryDirectory(prefix="duplication-") as temporary:
         root = Path(temporary)
         source = root / "source"
-        paths = snapshot(repo, revision, source)
-        if not paths:
-            return [], set()
-        largest = max((source / path).stat().st_size for path in paths)
-        reports = run_jscpd(
-            source, root / "report", min_tokens, min_lines, largest + 1
+        tests = root / "tests"
+        reports, occurrences = scan_scope(
+            source,
+            snapshot(repo, revision, source, (), is_source),
+            MIN_TOKENS,
+            MIN_LINES,
         )
-        contents = {}
-        occurrences = set()
-        for report in reports:
-            for side in ("firstFile", "secondFile"):
-                member = report[side]
-                path = Path(member["name"]).as_posix()
-                if path not in paths:
-                    raise ValueError("Untracked jscpd result")
-                if path not in contents:
-                    contents[path] = (source / path).read_bytes()
-                occurrences.add(occurrence(member, path, contents[path]))
-        return reports, occurrences
+        test_reports, test_occurrences = scan_scope(
+            tests,
+            snapshot(repo, revision, tests, TEST_ROOTS, is_test_source),
+            TEST_MIN_TOKENS,
+            TEST_MIN_LINES,
+        )
+    return reports + test_reports, occurrences | test_occurrences
 
 
 def edits_for(repo: Path, revisions: str, path: str) -> list[tuple[int, ...]]:
@@ -267,21 +358,40 @@ def new_occurrences(
     }
 
 
+def base_occurrences(
+    repo: Path, base: str, listed: Counter, touched: bool
+) -> tuple[Counter, set[Occurrence]]:
+    if not git(repo, "ls-tree", base, "--", BASELINE.as_posix()):
+        # The first baseline can only adopt clones from the merge base.
+        _, old = scan(repo, base)
+        return Counter(clone.key for clone in old), old
+
+    inherited = read_baseline(git(repo, "show", f"{base}:{BASELINE}"))
+    expanding = not listed <= inherited and (
+        git(
+            repo, "ls-tree", "--format=%(objectname)", base, "--", SCANNER_PATH
+        ).strip()
+        == LEGACY_SCANNER_BLOB
+    )
+    old = scan(repo, base)[1] if touched or expanding else set()
+    if expanding:
+        inherited |= Counter(
+            clone.key
+            for clone in old
+            if is_added_source(Path(clone.path))
+            or is_test_source(Path(clone.path))
+        )
+    return inherited, old
+
+
 def check(repo: Path, base: str, *, prune: bool) -> int:
     base = git(repo, "merge-base", "--", base, "HEAD").decode().strip()
     _, head = scan(repo, "HEAD")
     head_counts = Counter(clone.key for clone in head)
     touched = touched_occurrences(repo, f"{base}...HEAD", head)
-    inherited_file = git(repo, "ls-tree", base, "--", BASELINE.as_posix())
-    old = scan(repo, base)[1] if touched or not inherited_file else set()
-    if inherited_file:
-        inherited = read_baseline(git(repo, "show", f"{base}:{BASELINE}"))
-    else:
-        # The first baseline can only adopt clones from the merge base.
-        inherited = Counter(clone.key for clone in old)
-
     file = repo / BASELINE
     listed = read_baseline(file.read_bytes())
+    inherited, old = base_occurrences(repo, base, listed, bool(touched))
     grew = not listed <= inherited
     allowed = listed & inherited
     remaining = allowed & head_counts
