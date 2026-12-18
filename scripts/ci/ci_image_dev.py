@@ -249,6 +249,7 @@ def receipt(checkout: Path, revision: dict, event: str, digest: str) -> dict:
     """Record the source and environment shared by local and hosted checks."""
     return {
         **revision,
+        "dirty": False,
         "event": event,
         "image_id": digest,
         "image_digest": digest,

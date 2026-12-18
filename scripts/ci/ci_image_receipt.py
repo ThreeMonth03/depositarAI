@@ -1,7 +1,9 @@
-"""Write a hosted receipt for the CI image checks in this job."""
+"""Validate CI image receipts and write hosted check outcomes."""
 
 import json
 import os
+import re
+from collections.abc import Iterable
 from pathlib import Path
 
 from scripts.ci.ci_image import IMAGE_ID, ROOT
@@ -14,6 +16,86 @@ OUTCOMES = {
     "skipped": "skipped",
     "cancelled": "cancelled",
 }
+RAN = {"pass", "fail"}
+LANE_OUTCOMES = (*OUTCOMES.values(), "hosted")
+GIT_OID = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})")
+SHA256 = re.compile(r"[a-f0-9]{64}")
+IMAGE_TAG = re.compile(r"depositarai-ci:[a-f0-9]{64}")
+ENVIRONMENT_KEY = re.compile(r"[a-f0-9]{64}(?:-[a-f0-9]{64}){2}")
+IDENTITY_FIELDS = {
+    "commit": GIT_OID,
+    "tree": GIT_OID,
+    "base": GIT_OID,
+    "image_tag": IMAGE_TAG,
+    "image_digest": IMAGE_ID,
+    "environment_key": ENVIRONMENT_KEY,
+}
+
+
+def load_receipt(path: Path) -> dict:
+    """Read the shared local and hosted receipt format."""
+    try:
+        report = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise ValueError("could not read receipt JSON") from error
+    if not isinstance(report, dict):
+        raise ValueError("receipt must be a JSON object")
+    for field, pattern in IDENTITY_FIELDS.items():
+        value = report.get(field)
+        if not isinstance(value, str) or not pattern.fullmatch(value):
+            raise ValueError(f"invalid receipt field {field}")
+    locks = report.get("lock_digests")
+    if (
+        not isinstance(locks, dict)
+        or not locks
+        or not all(
+            isinstance(value, str) and SHA256.fullmatch(value)
+            for value in locks.values()
+        )
+    ):
+        raise ValueError("invalid receipt lock digests")
+    lanes = report.get("lanes")
+    if not isinstance(lanes, dict) or not all(
+        isinstance(lane, dict) and lane.get("result") in LANE_OUTCOMES
+        for lane in lanes.values()
+    ):
+        raise ValueError("invalid receipt check outcomes")
+    if report.get("result") not in ("pass", "fail"):
+        raise ValueError("invalid receipt result")
+    return report
+
+
+def outcome(report: dict, name: str) -> str:
+    return report["lanes"].get(name, {}).get("result", "missing")
+
+
+def validate_receipt(
+    report: dict,
+    *,
+    tree: str,
+    required: Iterable[str] = (),
+    allow_failures: bool = False,
+) -> None:
+    """Require a clean source tree and outcomes for the requested checks.
+
+    Parity can compare recorded failures. The default requires a passing
+    receipt for admission. Older receipts came from clean-only producers.
+    """
+    if report.get("dirty", False) is not False:
+        raise ValueError("receipt records a dirty tree")
+    if report["tree"] != tree:
+        raise ValueError("receipt tree differs from the expected tree")
+    for name in sorted(required):
+        result = outcome(report, name)
+        if result not in RAN:
+            raise ValueError(f"required check {name} did not run ({result})")
+        if result == "fail" and not allow_failures:
+            raise ValueError(f"required check {name} failed")
+    if not allow_failures and (
+        report["result"] != "pass"
+        or any(lane["result"] == "fail" for lane in report["lanes"].values())
+    ):
+        raise ValueError("receipt contains a failed result")
 
 
 def job_results(jobs: dict, job_name: str, steps: dict) -> dict:
