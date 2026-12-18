@@ -471,9 +471,6 @@
     "tests/unit/deployment/release/test_runtime.py": {
       "ReleaseRuntimeTests::test_mount_readonly_source_propagation_and_unknown_tmpfs_drift": 18
     },
-    "tests/unit/deployment/restart/test_recovery.py": {
-      "FakeDocker::answer": 17
-    },
     "tests/unit/deployment/test_ci_workflows.py": {
       "WebsiteAggregateTests::test_source_outputs_follow_actual_git_head_and_tree": 19
     },
@@ -516,15 +513,9 @@
       "_error_calls": 20,
       "raised_codes": 23
     },
-    "tests/unit/operations/test_lifecycle_diagnostics.py": {
-      "_literal_codes": 20
-    },
     "tests/unit/operations/test_model_source.py": {
       "SearchModelSourceTests::shared_metadata": 16,
       "SearchModelSourceTests::test_copy_close_errors_follow_standard_exception_context": 17
-    },
-    "tests/unit/operations/test_private_up.py": {
-      "PrivateUpTests::test_final_receipt_failure_keeps_activation_without_repeating": 25
     }
   }
 }

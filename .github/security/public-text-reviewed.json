@@ -571,22 +571,10 @@
         "fcd6b0a324a70a9f5709613a7b94f777a14b5149fa7b7ad96858c984f356ecda"
       ]
     },
-    "tests/unit/deployment/release/test_peer.py": {
-      "private_ipv4": [
-        "27577d94e7e1d147b438d2555cce58907c4005975e423512721f0f00afa570f7",
-        "9c3b81969707133cf8bcc550d8acfe4aaac4feda57af3cbdb89546462d4b859b"
-      ]
-    },
     "tests/unit/deployment/release/test_runtime.py": {
       "private_ipv4": [
         "24675e0b2f9c03c068c337bdcd02ea0e4720bb9a95555633f04cc07d09e552cd",
         "c135d060bb40b942c8c100db290f54256e86b9a4e78f3f21429a6cecd997a824"
-      ]
-    },
-    "tests/unit/deployment/test_cutover.py": {
-      "private_ipv4": [
-        "5b9b297dc01152249818bdcf43db064df7c3e8b1ef8b199732fa371e479a0fde",
-        "9c3b81969707133cf8bcc550d8acfe4aaac4feda57af3cbdb89546462d4b859b"
       ]
     },
     "tests/unit/deployment/test_edge_tls.py": {
